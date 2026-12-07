@@ -7,16 +7,7 @@ import cats.mtl.{Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{
-  DelegFailure,
-  FlatRecording,
-  LedgerDefect,
-  PoolFailure,
-  Pot,
-  PredicateFailure,
-  ProtocolParams,
-  TestLedger
-}
+import xyz.kd5ujc.scarab.ledger.{FlatRecording, LedgerDefect, ProtocolParams, TestLedger}
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoPParams, AlonzoTestKit}
 import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTestKit}
@@ -48,7 +39,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyDelplPredFailure,
   ShelleyPoolPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.rules.{Convert, Globals, Judge, Judgment, RuleT, focus}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Judgment, RuleT, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
@@ -378,61 +369,3 @@ object EraDelegsRun:
           case ShelleyDelplEvent.DelegEvent(g) =>
             d.delegEvent(g) match
               case ShelleyDelegEvent.DelegNewEpoch(epoch) => Told.NewEpoch(epoch)
-
-  /** The era DELEGS's failure in the node's flat form, which the flat encoder writes for the eras
-    * before Conway: the same values, a hash as its bytes, a coin, an epoch or a slot as its
-    * integer, a network as its wire byte.
-    */
-  def flatOf[E <: EraTag](f: Rec[E])(using d: DelegsEra[E]): PredicateFailure = f match
-    case ShelleyDelegsPredFailure.DelplFailure(delpl) =>
-      d.delpl(delpl) match
-        case ShelleyDelplPredFailure.PoolFailure(p) => PredicateFailure.pool(flatPool(d.pool(p)))
-        case ShelleyDelplPredFailure.DelegFailure(g) =>
-          PredicateFailure.deleg(flatDeleg(d.deleg(g)))
-
-  private def flatPot(pot: MIRPot): Pot = pot match
-    case MIRPot.ReservesMIR => Pot.Reserves
-    case MIRPot.TreasuryMIR => Pot.Treasury
-
-  def flatDeleg[E <: EraTag](f: ShelleyDelegPredFailure[E]): DelegFailure =
-    import ShelleyDelegPredFailure.*
-    f match
-      case StakeKeyAlreadyRegisteredDELEG(c) =>
-        DelegFailure.StakeKeyAlreadyRegistered(Convert.back(c))
-      case StakeKeyNotRegisteredDELEG(c) => DelegFailure.StakeKeyNotRegistered(Convert.back(c))
-      case StakeKeyNonZeroAccountBalanceDELEG(coin) =>
-        DelegFailure.StakeKeyHasNonZeroAccountBalance(coin.value)
-      case StakeDelegationImpossibleDELEG(c) =>
-        DelegFailure.StakeDelegationImpossible(Convert.back(c))
-      case WrongCertificateTypeDELEG()      => DelegFailure.WrongCertificateType
-      case GenesisKeyNotInMappingDELEG(g)   => DelegFailure.GenesisKeyNotInMapping(g.bytes)
-      case DuplicateGenesisDelegateDELEG(k) => DelegFailure.DuplicateGenesisDelegate(k.bytes)
-      case InsufficientForInstantaneousRewardsDELEG(pot, m) =>
-        DelegFailure.InsufficientForInstantaneousRewards(flatPot(pot), m.storedBy(_.value))
-      case MIRCertificateTooLateinEpochDELEG(m) =>
-        DelegFailure.MIRCertificateTooLateinEpoch(m.storedBy(_.toBigInt))
-      case DuplicateGenesisVRFDELEG(vrf)     => DelegFailure.DuplicateGenesisVRF(vrf.bytes)
-      case MIRTransferNotCurrentlyAllowed()  => DelegFailure.MIRTransferNotCurrentlyAllowed
-      case MIRNegativesNotCurrentlyAllowed() => DelegFailure.MIRNegativesNotCurrentlyAllowed
-      case InsufficientForTransferDELEG(pot, m) =>
-        DelegFailure.InsufficientForTransfer(flatPot(pot), m.storedBy(_.value))
-      case MIRProducesNegativeUpdate()    => DelegFailure.MIRProducesNegativeUpdate
-      case MIRNegativeTransfer(pot, c)    => DelegFailure.MIRNegativeTransfer(flatPot(pot), c.value)
-      case DelegateeNotRegisteredDELEG(p) => DelegFailure.DelegateeNotRegistered(p.bytes)
-
-  def flatPool[E <: EraTag](f: ShelleyPoolPredFailure[E]): PoolFailure = f match
-    case ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL(p) =>
-      PoolFailure.StakePoolNotRegisteredOnKey(p.bytes)
-    case ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL(current, latest) =>
-      PoolFailure.StakePoolRetirementWrongEpoch(
-        current.storedBy(_.toBigInt),
-        latest.storedBy(_.toBigInt)
-      )
-    case ShelleyPoolPredFailure.StakePoolCostTooLowPOOL(m) =>
-      PoolFailure.StakePoolCostTooLow(m.storedBy(_.value))
-    case ShelleyPoolPredFailure.WrongNetworkPOOL(m, p) =>
-      PoolFailure.WrongNetworkPool(m.storedBy(_.wire), p.bytes)
-    case ShelleyPoolPredFailure.PoolMedataHashTooBig(p, size) =>
-      PoolFailure.PoolMedataHashTooBig(p.bytes, size)
-    case ShelleyPoolPredFailure.VRFKeyHashAlreadyRegistered(p, v) =>
-      PoolFailure.VRFKeyHashAlreadyRegistered(p.bytes, v.bytes)

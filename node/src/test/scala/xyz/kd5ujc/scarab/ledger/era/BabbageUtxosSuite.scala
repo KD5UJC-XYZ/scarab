@@ -14,8 +14,6 @@ import xyz.kd5ujc.scarab.ledger.{
   GenDelegPair,
   LedgerDefect,
   PlutusCase,
-  PpupFailure,
-  PredicateFailure,
   ProtocolParams,
   TestLedger,
   TranslationError,
@@ -23,19 +21,22 @@ import xyz.kd5ujc.scarab.ledger.{
   TxEnv,
   TxIn,
   Update as StoredUpdate,
-  UtxoFailure,
-  UtxosFailure,
   ParamUpdate
 }
 import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageEraUTxO, BabbagePParams, BabbageTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoEvent,
+  AlonzoUtxoPredFailure,
   AlonzoUtxosEvent,
   AlonzoUtxosPredFailure,
   BabbageUtxo,
+  BabbageUtxoPredFailure,
   BabbageUtxos,
+  BabbageUtxowPredFailure,
   FailureDescription,
+  LedgerMempoolEra,
   PpupEnv,
+  ShelleyLedgerPredFailure,
   ShelleyPpup,
   ShelleyPpupEvent,
   ShelleyPpupPredFailure,
@@ -60,7 +61,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.consensus.state.MirrorStep
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.Word64
-import xyz.kd5ujc.scarab.node.mempool.Rejection
+import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.node.read.ErasStates
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, ScarabEvaluator, ScriptEvaluator}
@@ -91,6 +92,22 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   import BabbageRecorded.*
 
   private val t = EraTx.babbage
+
+  private def epochNo(n: BigInt): EpochNo = right(s"epoch $n")(EpochNo.fromBigInt(n))
+  private def protVerOf(major: Int, minor: Long): ProtVer =
+    ProtVer(
+      Version.mkVersion(major).getOrElse(fail(s"version $major")),
+      xyz.kd5ujc.scarab.ledger.Unsigned
+        .wrapping[xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32](BigInt(minor))
+    )
+  private def asLedger(f: URec): ShelleyLedgerPredFailure[Babbage] =
+    ShelleyLedgerPredFailure.UtxowFailure[Babbage](
+      BabbageUtxowPredFailure.UtxoFailure(
+        BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+          AlonzoUtxoPredFailure.UtxosFailure(f)
+        )
+      )
+    )
 
   // the counts the corpora give, asserted so that a loader that loses a case fails
   private val DepositCases = 3
@@ -212,18 +229,18 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
 
   // ---- what each side decided, compared as one type
 
-  /** A failure of PPUP or UTXOS: PPUP's as the flat failure (whose projection it is), the scripts'
-    * by their verdict, each failing script by its cause and request.
+  /** A failure of PPUP or UTXOS: PPUP's as the era failure, the scripts' by their verdict, each
+    * failing script by its cause and request.
     */
   private enum Seen:
-    case Ppup(failure: PpupFailure)
+    case Ppup(failure: ShelleyPpupPredFailure[Babbage])
     case Collected(errors: List[Collect])
     case PassedUnexpectedly(flag: Boolean)
     case FailedUnexpectedly(flag: Boolean, failures: List[(EraUtxoRun.Cause, Option[EvalRequest])])
 
   private def seenOf(needed: Vector[AlonzoPlutusPurpose[AsIxItem, Babbage]])(f: URec): Seen =
     f match
-      case AlonzoUtxosPredFailure.UpdateFailure(p) => Seen.Ppup(flatPpupOf(p))
+      case AlonzoUtxosPredFailure.UpdateFailure(p) => Seen.Ppup(p)
       case AlonzoUtxosPredFailure.CollectErrors(es) =>
         Seen.Collected(es.toList.map(collectOf(needed)))
       case AlonzoUtxosPredFailure.ValidationTagMismatch(
@@ -301,30 +318,6 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     typedRun(j, TxEnv.Validation.All, ScarabEvaluator.default)._3 match
       case Right(Left(failures)) => failures
       case other                 => fail(s"${j.name}: not refused: $other")
-
-  /** An era failure of UTXOS or PPUP as the flat failure the node's refusal encoder writes, as the
-    * era encoder of Conway's failures projects a script's failure (`ConwayFailureCbor`): its cause
-    * and its request.
-    */
-  private def flatOf(f: URec): PredicateFailure = f match
-    case AlonzoUtxosPredFailure.UpdateFailure(p) =>
-      PredicateFailure.utxo(UtxoFailure.Update(flatPpupOf(p)))
-    case AlonzoUtxosPredFailure.ValidationTagMismatch(flag, description) =>
-      PredicateFailure.utxo(
-        UtxoFailure.Utxos(
-          UtxosFailure.ValidationTagMismatch(
-            flag == IsPhase2Valid.Phase2Valid,
-            description match
-              case TagMismatchDescription.PassedUnexpectedly => None
-              case TagMismatchDescription.FailedUnexpectedly(fs) =>
-                Some(fs.toList.toVector.map { case FailureDescription.PlutusFailure(cause, pwc) =>
-                  xyz.kd5ujc.scarab.ledger
-                    .PlutusFailure(cause, Bytes.empty, Some(PlutusWithContext.evalRequest(pwc)))
-                })
-          )
-        )
-      )
-    case AlonzoUtxosPredFailure.CollectErrors(es) => fail(s"not encoded here: $es")
 
   private def typedOutcome(
       j: Judged,
@@ -492,7 +485,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   )
 
   /** PPUP's outcome: its failures, or the governance state after as the node stores it. */
-  private type PpupOutcome = Either[List[PpupFailure], StoredGov]
+  private type PpupOutcome = Either[List[ShelleyPpupPredFailure[Babbage]], StoredGov]
 
   private def typedPpup(c: PpupCase): PpupOutcome =
     // the proposal as a body's decoder read it, or as read from its stored form
@@ -501,7 +494,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     val pp = PParams[Babbage](right(s"${c.name} parameters")(BabbagePParams.fromStored(c.pp)))
     PpupRun.run(c.globals, PpupEnv(slotNo(c.slot), pp, c.genDelegs), Some(kept), gov) match
       case Left(defect)                  => fail(s"${c.name}: era defect $defect")
-      case Right(Left(failures))         => Left(failures.toList.map(flatPpupOf))
+      case Right(Left(failures))         => Left(failures.toList)
       case Right(Right((after, events))) =>
         // `tellEvent $ PpupNewEpoch nextEpochNo`, once
         assertEquals(
@@ -545,7 +538,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     )
     typed
 
-  private def ok[A](a: A): Either[List[PpupFailure], A] = Right(a)
+  private def ok[A](a: A): Either[List[ShelleyPpupPredFailure[Babbage]], A] = Right(a)
 
   private val g = TestLedger.globals
   // epochs of 100 slots, a stability window of 3k/f = 12: in epoch 5 (slots 500 to 599) the point of
@@ -597,11 +590,15 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     import xyz.kd5ujc.scarab.ledger.VotingPeriod.*
     assertEquals(
       ppupBoth(crafted("next before", tooLate5 - 1, update(6, 1 -> p))),
-      Left(List(PpupFailure.PPUpdateWrongEpoch(5, 6, VoteForThisEpoch)))
+      Left(
+        List(ShelleyPpupPredFailure.PPUpdateWrongEpoch(epochNo(5), epochNo(6), VoteForThisEpoch))
+      )
     )
     assertEquals(
       ppupBoth(crafted("this at", tooLate5, update(5, 1 -> p))),
-      Left(List(PpupFailure.PPUpdateWrongEpoch(5, 5, VoteForNextEpoch)))
+      Left(
+        List(ShelleyPpupPredFailure.PPUpdateWrongEpoch(epochNo(5), epochNo(5), VoteForNextEpoch))
+      )
     )
     // the first slot of the epoch and its last
     assertEquals(ppupBoth(crafted("first slot", 500, update(5, 1 -> p))).isRight, true)
@@ -637,11 +634,8 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       ppupBoth(crafted("non-genesis", 510, u).copy(genDelegs = delegs(1, 2, 3))),
       Left(
         List(
-          PpupFailure.NonGenesisUpdate(
-            xyz.kd5ujc.scarab.ledger.Mismatch(
-              Set(genesis(1).bytes, genesis(9).bytes),
-              Set(1, 2, 3).map(genesis(_).bytes)
-            )
+          ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Babbage](
+            Mismatch(Set(genesis(1), genesis(9)), Set(1, 2, 3).map(genesis))
           )
         )
       )
@@ -664,7 +658,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
         ppupBoth(
           crafted(s"cannot ($major, $minor)", 510, update(5, 1 -> proposal(protVer(major, minor))))
         ),
-        Left(List(PpupFailure.PVCannotFollow(major, minor)))
+        Left(List(ShelleyPpupPredFailure.PVCannotFollowPPUP[Babbage](protVerOf(major, minor))))
       )
     }
     // six delegates, two of them with versions that cannot follow: the first by key hash is named,
@@ -680,7 +674,7 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     )
     assertEquals(
       ppupBoth(crafted("two that cannot follow", 510, mixed)),
-      Left(List(PpupFailure.PVCannotFollow(8, 2)))
+      Left(List(ShelleyPpupPredFailure.PVCannotFollowPPUP[Babbage](protVerOf(8, 2))))
     )
   }
 
@@ -694,11 +688,15 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       ppupBoth(crafted("all three", 510, u).copy(genDelegs = delegs(1))).leftMap(_.reverse),
       Left(
         List(
-          PpupFailure.NonGenesisUpdate(
-            xyz.kd5ujc.scarab.ledger.Mismatch(Set(genesis(9).bytes), Set(genesis(1).bytes))
+          ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Babbage](
+            Mismatch(Set(genesis(9)), Set(genesis(1)))
           ),
-          PpupFailure.PVCannotFollow(9, 1),
-          PpupFailure.PPUpdateWrongEpoch(5, 7, VoteForThisEpoch)
+          ShelleyPpupPredFailure.PVCannotFollowPPUP[Babbage](protVerOf(9, 1)),
+          ShelleyPpupPredFailure.PPUpdateWrongEpoch[Babbage](
+            epochNo(5),
+            epochNo(7),
+            VoteForThisEpoch
+          )
         )
       )
     )
@@ -935,14 +933,9 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     // one script fails unexpectedly, in one of the three
     assertEquals(carried.sum, 1)
     alone.foreach { r =>
-      val failures = typedFailures(r.judged).map(flatOf)
+      val failures = typedFailures(r.judged).map(asLedger)
       assertEquals(
-        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-          Rejection.Ledger(
-            xyz.kd5ujc.scarab.ledger.LedgerFailure.Rejected(r.judged.flat.body.id, failures)
-          ),
-          Some(ProtocolEra.Babbage)
-        ),
+        LedgerFailureCbor.applyTxError(LedgerMempoolEra.SBabbage, failures),
         Right(r.reason),
         r.judged.name
       )
@@ -968,16 +961,13 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       case Outcome.Refused(List(Seen.Ppup(f))) => f
       case other                               => fail(s"not one failure of PPUP: $other")
     failure match
-      case PpupFailure.NonGenesisUpdate(m) =>
+      case ShelleyPpupPredFailure.NonGenesisUpdatePPUP(m) =>
         assertEquals(m.supplied.size, 1)
-        assertEquals(m.expected, r.judged.cert.dState.genDelegs.keySet.map(_.bytes))
+        assertEquals(m.expected, r.judged.cert.dState.genDelegs.keySet)
       case other => fail(s"not NonGenesisUpdatePPUP: $other")
-    val encoded = xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(
-        xyz.kd5ujc.scarab.ledger.LedgerFailure
-          .Rejected(r.judged.flat.body.id, PredicateFailure.utxo(UtxoFailure.Update(failure)))
-      ),
-      Some(ProtocolEra.Babbage)
+    val encoded = LedgerFailureCbor.applyTxError(
+      LedgerMempoolEra.SBabbage,
+      NonEmptyChain.one(asLedger(AlonzoUtxosPredFailure.UpdateFailure(failure)))
     )
     assertEquals(encoded, Right(r.reason))
   }
@@ -1134,8 +1124,8 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       Outcome.Refused(
         List(
           Seen.Ppup(
-            PpupFailure.NonGenesisUpdate(
-              xyz.kd5ujc.scarab.ledger.Mismatch(Set(genesis(1).bytes), Set.empty)
+            ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Babbage](
+              Mismatch(Set(genesis(1)), Set.empty)
             )
           )
         )
@@ -1155,9 +1145,9 @@ class BabbageUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       Outcome.Refused(
         List(
           Seen.Ppup(
-            PpupFailure.PPUpdateWrongEpoch(
-              10,
-              11,
+            ShelleyPpupPredFailure.PPUpdateWrongEpoch[Babbage](
+              epochNo(10),
+              epochNo(11),
               xyz.kd5ujc.scarab.ledger.VotingPeriod.VoteForThisEpoch
             )
           )

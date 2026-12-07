@@ -9,7 +9,7 @@ import monocle.Lens
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{LedgerDefect, LedgerFailure, TxEnv, Utxo, UtxowFailure}
+import xyz.kd5ujc.scarab.ledger.{LedgerDefect, TxEnv, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoEvent,
   AlonzoUtxowEvent,
@@ -18,6 +18,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   BabbageUtxowPredFailure,
   EmbedUtxoInUtxow,
   InjectUtxowFailure,
+  LedgerMempoolEra,
+  ShelleyLedgerPredFailure,
   ShelleyUtxowEvent,
   ShelleyUtxowPredFailure,
   UtxoEnv,
@@ -25,11 +27,10 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, contramap, focus}
 import xyz.kd5ujc.scarab.ledger.state.{Babbage, UTxOState, UtxoTables, Word64}
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
-import xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
+import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
-import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Babbage's UTXOW on the era types whole (`BabbageUtxow.utxowTransition`, cardano-ledger f649f975
   * `Babbage/Rules/Utxow.hs:283-425`): the MIR quorum (`babbageUtxowMirTransition`), then
@@ -215,17 +216,25 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       case Left(failures) => failures
       case Right(_)       => fail(s"${j.name}: not refused")
 
-  private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
-    xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, eraFailures(j).map(flatWOf(j)))),
-      Some(ProtocolEra.Babbage)
+  private def refusalItem(j: Judged): Either[LedgerFailureCbor.Unencodable, Bytes] =
+    LedgerFailureCbor.applyTxError(
+      LedgerMempoolEra.SBabbage,
+      eraFailures(j).map(ShelleyLedgerPredFailure.UtxowFailure[Babbage](_))
     )
+
+  private def ownName(f: Rec): String = f match
+    case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+          AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(s)
+        ) =>
+      s.productPrefix
+    case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(a) => a.productPrefix
+    case other                                                      => other.productPrefix
 
   /** The names of UTXOW's own failures, in their order, UTXO's as `UTXO`. */
   private def names(o: Outcome): List[String] = o match
     case Outcome.Refused(fs) =>
       fs.map {
-        case WSeen.Own(f)  => f.productPrefix
+        case WSeen.Own(f)  => ownName(f)
         case WSeen.Utxo(_) => "UTXO"
       }
     case Outcome.Accepted(_, _) => Nil
@@ -238,14 +247,14 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   /** UTXOW's own failures the corpora reach, under 11.1 and `All`. */
   private val corporaReach = Vector(
     "ExtraRedeemers",
-    "ExtraneousScriptWitnesses",
-    "MIRInsufficientGenesisSigs",
+    "ExtraneousScriptWitnessesUTXOW",
+    "MIRInsufficientGenesisSigsUTXOW",
     "MalformedReferenceScripts",
     "MalformedScriptWitnesses",
     "MissingRedeemers",
     "MissingRequiredDatums",
-    "MissingScriptWitnesses",
-    "MissingVKeyWitnesses",
+    "MissingScriptWitnessesUTXOW",
+    "MissingVKeyWitnessesUTXOW",
     "NotAllowedSupplementalDatums",
     "PPViewHashesDontMatch"
   )
@@ -304,11 +313,13 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     // a missing redeemer among them, its purpose in its flat form
     assert(
       alone.exists(r =>
-        eraFailures(r.judged).exists(f =>
-          flatUtxowOf(r.judged)(f) match
-            case Right(UtxowFailure.MissingRedeemers(_)) => true
-            case _                                       => false
-        )
+        eraFailures(r.judged).exists {
+          case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+                AlonzoUtxowPredFailure.MissingRedeemers(_)
+              ) =>
+            true
+          case _ => false
+        }
       )
     )
   }
@@ -328,14 +339,7 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       )
     )
     outcomes.foreach { (j, reason, _) =>
-      reason.foreach(bytes =>
-        assertEquals(
-          PreConwayFailureCbor
-            .applyTxError(ProtocolEra.Babbage, eraFailures(j).toList.toVector.map(flatWOf(j))),
-          Right(Some(bytes)),
-          j.name
-        )
-      )
+      reason.foreach(bytes => assertEquals(refusalItem(j), Right(bytes), j.name))
     }
   }
 
@@ -349,7 +353,7 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     // policy, UTXO's failures after; UTXO's are compared with the flat rule's (`same`) and held to the
     // reference's measurements by `BabbageUtxoSuite`
     outcomes.foreach((n, os) =>
-      os.foreach((k, o) => assertEquals(own(o), List("MissingVKeyWitnesses"), s"$n $k"))
+      os.foreach((k, o) => assertEquals(own(o), List("MissingVKeyWitnessesUTXOW"), s"$n $k"))
     )
   }
 
@@ -373,7 +377,7 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     assertEquals(
       ownByPolicy(j),
       Map(
-        TxEnv.Validation.All -> Set(List("InvalidWitnesses")),
+        TxEnv.Validation.All -> Set(List("InvalidWitnessesUTXOW")),
         TxEnv.Validation.NonStatic -> Set(Nil)
       )
     )
@@ -400,10 +404,10 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       byPolicy(TxEnv.Validation.All),
       Set(
         List(
-          "ScriptWitnessNotValidating",
-          "ExtraneousScriptWitnesses",
+          "ScriptWitnessNotValidatingUTXOW",
+          "ExtraneousScriptWitnessesUTXOW",
           "ExtraRedeemers",
-          "InvalidWitnesses",
+          "InvalidWitnessesUTXOW",
           "PPViewHashesDontMatch"
         )
       )
@@ -412,8 +416,8 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       byPolicy(TxEnv.Validation.NonStatic),
       Set(
         List(
-          "ScriptWitnessNotValidating",
-          "ExtraneousScriptWitnesses",
+          "ScriptWitnessNotValidatingUTXOW",
+          "ExtraneousScriptWitnessesUTXOW",
           "ExtraRedeemers",
           "PPViewHashesDontMatch"
         )
@@ -504,34 +508,35 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       .judged
     def withQuorum(q: Word64): Judged =
       base.copy(globals = base.globals.copy(ledger = base.globals.ledger.copy(updateQuorum = q)))
+    def mirSigners(f: Rec): Option[Set[Bytes]] = f match
+      case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+            AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+              ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW(s)
+            )
+          ) =>
+        Some(s)
+      case _ => None
     val signers = eraFailures(base).toList
-      .map(flatUtxowOf(base))
-      .collectFirst { case Right(UtxowFailure.MIRInsufficientGenesisSigs(s)) => s }
+      .collectFirst(Function.unlift(mirSigners))
       .getOrElse(fail("no MIR failure"))
-    assert(own(everyWay(base)).headOption.contains("MIRInsufficientGenesisSigs"))
+    assert(own(everyWay(base)).headOption.contains("MIRInsufficientGenesisSigsUTXOW"))
     assert(
       !own(everyWay(withQuorum(Word64.fromUnsigned(signers.size.toLong))))
-        .contains("MIRInsufficientGenesisSigs")
+        .contains("MIRInsufficientGenesisSigsUTXOW")
     )
     // the count is compared with the quorum narrowed to an Int (`Shelley/Rules/Utxow.hs:470`,
     // cardano-ledger f649f975; #1540): 2^63 - 1 is still short, and from 2^63 up the quorum wraps
     // to a negative Int that every count reaches
     assert(
       own(everyWay(withQuorum(Word64.fromUnsigned(Long.MaxValue)))).headOption
-        .contains("MIRInsufficientGenesisSigs")
+        .contains("MIRInsufficientGenesisSigsUTXOW")
     )
     Vector(Word64.fromUnsigned(Long.MinValue), Word64.max).foreach { q =>
-      assert(!own(everyWay(withQuorum(q))).contains("MIRInsufficientGenesisSigs"), q.decimal)
+      assert(!own(everyWay(withQuorum(q))).contains("MIRInsufficientGenesisSigsUTXOW"), q.decimal)
     }
     val short = withQuorum(Word64.fromUnsigned(signers.size.toLong + 1))
-    assert(own(everyWay(short)).headOption.contains("MIRInsufficientGenesisSigs"))
-    assert(
-      eraFailures(short).toList
-        .map(flatUtxowOf(short))
-        .contains(
-          Right(UtxowFailure.MIRInsufficientGenesisSigs(signers))
-        )
-    )
+    assert(own(everyWay(short)).headOption.contains("MIRInsufficientGenesisSigsUTXOW"))
+    assert(eraFailures(short).toList.flatMap(mirSigners).contains(signers))
     // with an input the set does not hold, UTXO's failure comes after the quorum's, as the flat
     // rule records them
     val in = short.flat.body.inputs.head
@@ -541,7 +546,7 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       state = short.state.copy[Babbage](utxo = UtxoTables(Utxo.fromMap(known)))
     )
     val o = everyWay(lacking)
-    assertEquals(names(o).headOption, Some("MIRInsufficientGenesisSigs"))
+    assertEquals(names(o).headOption, Some("MIRInsufficientGenesisSigsUTXOW"))
     assert(names(o).contains("UTXO"), names(o).toString)
   }
 
