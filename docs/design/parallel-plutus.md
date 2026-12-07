@@ -208,13 +208,13 @@ more than it saves.
 ### Where preparing pays
 
 A body is prepared only when its redeemers declare, summed, at least 200,000,000 CPU steps
-(`Phase2.payingSteps`, #85); below that every body runs serially, in all three bodies (the era runs'
-and the flat rules'). The declared steps are the sum BBODY's `validateExUnits` takes
+(`Phase2.payingSteps`, #85); below that every body runs serially, in both era bodies (`EraBlockRun`
+and `DijkstraBlockRun`; the former flat body used the same floor until #85 removed it). The declared steps are the sum BBODY's `validateExUnits` takes
 (`getTotalExUnits`), known before any script runs; spent steps are not. Verdicts, state, naming and
 counters do not depend on the choice: a prepared body's result is the serial run's.
 `PlutusThresholdSuite` (node) checks the node's own choice at one, two, four and eight workers: the
 recorded testnet blocks on both sides of the floor, cheap and heavy script blocks of both eras, no
-verdict at each heavy script, cheap scripts declaring heavy units and the flat body, each prepared
+verdict at each heavy script, and cheap scripts declaring heavy units, each prepared
 exactly where it is `worthwhile` and to the serial run's result. The suites above that check the
 prepared path on blocks of cheap scripts keep preparing them wherever they may be (`preparable`,
 `AlwaysPrepared` in the node's tests), below the floor too.
