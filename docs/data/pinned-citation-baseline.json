@@ -42,7 +42,6 @@
   "node/src/test/scala/xyz/kd5ujc/scarab/node/ConfigSuite.scala": 2,
   "node/src/test/scala/xyz/kd5ujc/scarab/node/PipelineBackpressureSuite.scala": 1,
   "node/src/test/scala/xyz/kd5ujc/scarab/node/genesis/UpstreamGenesisReplay.scala": 2,
-  "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/PreConwayFailureCborSuite.scala": 1,
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LedgerSnapshotImport.scala": 1,
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LedgerSnapshots.scala": 1,
   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/CertStateCodecs.scala": 14,

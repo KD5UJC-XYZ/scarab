@@ -14,9 +14,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, NodeOrders, 
   * codecs' values and the sets, maps, lists and maybes they nest in); and the voting procedures and
   * pool relays of Conway's context errors and certificates.
   *
-  * Conway's encoder of the era's failures ([[ConwayFailureCbor]]), the encoder of the eras before
-  * Conway ([[LedgerFailureCbor]]) and the context errors' ([[ContextFailureCbor]]) write with
-  * these.
+  * Conway's encoder of the era's failures ([[ConwayFailureCbor]]) and the encoder of the eras
+  * before Conway ([[LedgerFailureCbor]]) write with these.
   */
 object FailureCbor:
   private[ntc] type W = CborOut
@@ -147,6 +146,24 @@ object FailureCbor:
   private[ntc] def value(w: W, v: Value): Unit = { put(w, v)(using UtxoCodecs.value); () }
 
   // ---- shared encodings
+
+  /** The text and Base64 reconstruction bytes of a Plutus script's failure
+    * (`FailureDescription.PlutusFailure`, `Alonzo/Rules/Utxos.hs:259-290`, cardano-ledger
+    * f649f975), shared by [[ConwayFailureCbor]] and [[LedgerFailureCbor]]. A typed context always
+    * prints; a request whose arguments the printer cannot read is Scarab's own defect
+    * ([[RefusalPresentationError.InvalidPlutusContext]]), keeping the failure and the printer's
+    * typed cause.
+    */
+  private[ntc] def described(
+      failure: PlutusFailure
+  ): Either[RefusalPresentationError, (String, Bytes)] =
+    PlutusFailureCbor
+      .description(failure)
+      .left
+      .map(e => RefusalPresentationError.InvalidPlutusContext(failure, e))
+      .map(text =>
+        (text.getOrElse(failure.cause.message), PlutusFailureCbor.reconstruction(failure))
+      )
 
   /** Conway's voting procedures in a context error (`VotingProceduresFieldNotSupported`): the map
     * of voters to the map of action ids to their procedures, sorted as the reference's maps.

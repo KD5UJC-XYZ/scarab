@@ -66,9 +66,9 @@ recorded anywhere in the judgment. The machine now carries that judgment:
   depth of the nest from the applied rule. The flatten walks an explicit stack of pending blocks
   with their direction (ADR 0011): linear in the failures, constant in the JVM stack.
 - `Judgment.run(rule, policy)` applies a rule and returns a defect, the refusal's predicate failures
-  (`NonEmptyChain`), or the state. `Refusal[Fail]` splits a raised failure into the two; for the
-  ledger, `LedgerFailure.Rejected` holds the predicate failures and the `LedgerDefect` cases
-  (`Undecodable`, `Unavailable`, `Vocab`) are defects.
+  (`NonEmptyChain`), or the state. `Refusal[Fail]` splits a raised failure into the two; in the
+  era-typed rules each rule records its own era `*PredFailure` type on `Judge[F, Rec]` and raises
+  only defects (`LedgerDefect`: `Undecodable`, `Unavailable`, `Vocab`, and the rest).
 
 `JudgmentSuite` checks the order against a literal port of `Extended.hs:703-722` on random rule
 trees, the certificate recursion of CERTS and DELEGS (`gamma :|> c`) for one to eight certificates
@@ -78,7 +78,7 @@ of 100,000 failures, nests and certificates on a 256 KiB stack.
 ### Rule boundaries (#412, part 2)
 
 - The rules of a transaction are `JudgedSts[Env, S, Sig, Rec, Fail]`: their transition also takes
-  `Judge[F, PredicateFailure]`. The epoch and tick rules stay `Sts` (their reference predicate
+  `Judge[F, Rec]` for the rule's era-typed predicate failure `Rec`. The epoch and tick rules stay `Sts` (their reference predicate
   failures cannot occur), and so does the block's BBODY and LEDGERS.
 - `JudgedSts.trans` is the reference's `trans`, a nest at every site the reference has one:
   MEMPOOL → LEDGER; Conway LEDGER → CERTS, GOV, UTXOW; Shelley-to-Babbage LEDGER → DELEGS, UTXOW;

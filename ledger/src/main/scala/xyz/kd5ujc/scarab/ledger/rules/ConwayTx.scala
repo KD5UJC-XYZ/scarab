@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
-import cats.Applicative
-import cats.mtl.Raise
-import cats.syntax.all.*
 import monocle.{Focus, Lens}
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
-  LedgerFailure,
   PlutusStats,
   TxChecks,
   Purpose,
@@ -19,11 +15,9 @@ import xyz.kd5ujc.scarab.ledger.{
   Utxo as NodeUtxo
 }
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 // What the rules of the Conway LEDGER share: the node's counters beside the Haskell state, the
-// environments (Haskell's `UtxoEnv`, `CertEnv` ...), the transaction annotated with the
-// outputs it resolves (`StAnnTx`), the lenses into the state, and the raising of a refusal.
+// transaction annotated with the outputs it resolves (`StAnnTx`), and the lenses into the state.
 
 /** A state with the node's phase-2 counters beside it. The counters are the node's bookkeeping of
   * how many scripts were evaluated (`NodeExtras.plutus`); Haskell's `UTXOS` has no state for them,
@@ -102,28 +96,3 @@ object CertLens:
   val committee
       : Lens[ConwayCertState, SortedMap[Credential[ColdCommittee], CommitteeAuthorization]] =
     ConwayCertState.vState.andThen(VState.committeeState).andThen(CommitteeState.creds)
-
-/** Raising a ledger defect from a pure conversion. */
-private[rules] object Refuse:
-  /** The value of a conversion into the state's vocabulary, or its refusal. */
-  def vocab[F[_]: Applicative, A](result: Either[VocabError, A])(using
-      Raise[F, LedgerFailure]
-  ): F[A] = Sts.lift[F, LedgerFailure, A](result.leftMap(LedgerFailure.Vocab(_)))
-
-  /** The value of a conversion of a quantity of the ledger state, its parameters included, into its
-    * vocabulary type; out of range it is no refusal of the transaction `id` but the node's stop
-    * ([[LedgerFailure.StateOutOfRange]]: the reference's `compactCoinOrError`).
-    */
-  def state[F[_]: Applicative, A](id: Bytes, result: Either[VocabError, A])(using
-      Raise[F, LedgerFailure]
-  ): F[A] = Sts.lift[F, LedgerFailure, A](result.leftMap(LedgerFailure.StateOutOfRange(id, _)))
-
-  /** The layout of `build` 's state, or the defect of a build whose layout is not implemented yet
-    * ([[LedgerFailure.LayoutNotYet]]), which the node's setup refuses before any rule runs.
-    */
-  def layout[F[_]: Applicative](build: ReferenceBuild)(using
-      Raise[F, LedgerFailure]
-  ): F[StateLayout] =
-    Sts.lift[F, LedgerFailure, StateLayout](
-      StateLayout.of(build).leftMap(LedgerFailure.LayoutNotYet(_))
-    )

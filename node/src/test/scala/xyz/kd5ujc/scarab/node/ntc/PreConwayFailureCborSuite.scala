@@ -32,7 +32,6 @@ import xyz.kd5ujc.scarab.ledger.era.{
   IsPhase2Valid,
   MIRPot,
   Mismatch,
-  PlutusWithContext,
   PoolCert,
   ProtVer,
   Relation,
@@ -433,13 +432,17 @@ class PreConwayFailureCborSuite extends FunSuite:
       ),
       "81" + "8204" + "81" + "8200" + "8200" + "8204" + "83" + "0d" + "20" + "14"
     )
-    // [4 PPViewHashesDontMatch, [supplied none, expected hash]]
+    // [4 PPViewHashesDontMatch, [supplied none, expected 32-byte ScriptIntegrityHash]]
+    // Alonzo/TxBody.hs:125 & Hashes.hs:122 (f649f975): ScriptIntegrityHash is Blake2b-256.
+    val scriptDataHash = Bytes(Vector.fill(32)(0x55.toByte))
     assertEquals(
       reason(
         LedgerMempoolEra.SAlonzo,
-        alonzoUtxow(AlonzoUtxowPredFailure.PPViewHashesDontMatch(Mismatch(None, Some(keyHash))))
+        alonzoUtxow(
+          AlonzoUtxowPredFailure.PPViewHashesDontMatch(Mismatch(None, Some(scriptDataHash)))
+        )
       ),
-      "81" + "8204" + "81" + "8200" + "8204" + "82" + "80" + "81" + "581c" + h
+      "81" + "8204" + "81" + "8200" + "8204" + "82" + "80" + "81" + "5820" + scriptDataHash.hex
     )
     // [7 ExtraRedeemers, [[tag, index]]] at the UTXOW level
     assertEquals(
@@ -707,7 +710,7 @@ class PreConwayFailureCborSuite extends FunSuite:
 
   test("Alonzo: a certificate no script can name in a purpose has no encoding") {
     // a pool certificate needs no script witness (`LedgerFailureCbor.certOf`,
-    // `Shelley/TxCert.hs:577-586`)
+    // `Shelley/TxCert.hs:577-586`, cardano-ledger f649f975)
     val retire = EraTxCert.alonzo.mkRetirePoolTxCert(poolKeyHash, epoch(10))
     val purpose = AlonzoPlutusPurpose.AlonzoCertifying[AsItem, Alonzo](AsItem(retire))
     assertEquals(
@@ -720,6 +723,23 @@ class PreConwayFailureCborSuite extends FunSuite:
       LedgerFailureCbor.NoReferenceEncoding.Certificate(
         ShelleyTxCertRep.ShelleyTxCertPool(PoolCert.RetirePool(poolKeyHash, epoch(10)))
       )
+    )
+    // a key-credential unregistration is excluded at purpose selection
+    // (`getScriptWitnessShelleyTxCert`, `Shelley/TxCert.hs:580`, cardano-ledger f649f975),
+    // while `LedgerFailureCbor.certOf` encodes any `ShelleyDelegCert` constructed manually
+    // (`encodeShelleyDelegCert`, `:428-435`)
+    val keyUnreg = EraTxCert.alonzo.mkUnRegTxCert(Credential.KeyHashObj[Staking](stakingKeyHash))
+    assertEquals(EraTxCert.alonzo.getScriptWitnessTxCert(keyUnreg), None)
+    val manualPurpose = AlonzoPlutusPurpose.AlonzoCertifying[AsItem, Alonzo](AsItem(keyUnreg))
+    assertEquals(
+      reason(
+        LedgerMempoolEra.SAlonzo,
+        alonzoUtxow(
+          AlonzoUtxowPredFailure.MissingRedeemers(NonEmptyList.one(manualPurpose -> scriptHash))
+        )
+      ),
+      "81" + "8204" + "81" + "8200" + "8201" + "81" + "82" +
+        ("8202" + "8201" + "8200" + "581c" + h) + script
     )
   }
 
@@ -819,28 +839,84 @@ class PreConwayFailureCborSuite extends FunSuite:
     val desc = TagMismatchDescription.FailedUnexpectedly(
       NonEmptyList.one(FailureDescription.PlutusFailure(evaluation, pwc))
     )
-    val expectedBase64 = PlutusFailureCbor.reconstruction(
-      PlutusFailure(evaluation, Bytes.empty, Some(PlutusWithContext.evalRequest(pwc)))
+    // Independent reconstruction bytes from the pinned Haskell context-matrix oracle for
+    // `original-alonzo-pv6-v1-plain` (not computed through `PlutusFailureCbor.reconstruction`).
+    val matrix = io.circe.parser
+      .parse(
+        java.nio.file.Files.readString(
+          java.nio.file.Path.of("fixtures/reference/context-matrix/matrix.json")
+        )
+      )
+      .fold(e => fail(e.message), identity)
+      .asArray
+      .getOrElse(fail("not an array"))
+    val oracleRow = matrix
+      .find(_.hcursor.get[String]("name").contains("original-alonzo-pv6-v1-plain"))
+      .getOrElse(fail("missing original-alonzo-pv6-v1-plain in context matrix"))
+    val oracleContext = hex(
+      oracleRow.hcursor
+        .downField("oracle")
+        .downField("scripts")
+        .downArray
+        .get[String]("contextCbor")
+        .fold(e => fail(e.message), identity)
     )
+    val expectedBase64 = Bytes.fromArray(java.util.Base64.getEncoder.encode(oracleContext.toArray))
     // Alonzo/Rules/Utxos.hs:259-309 (f649f975): PlutusFailure keeps constructor tag 1,
-    // its rendered text ("InvalidReturnValue; trace: trace") and reconstruction bytes.
-    val prefix =
-      "8300f582018183017820496e76616c696452657475726e56616c75653b2074726163653a207472616365"
-    val alonzoHex = reason(
-      LedgerMempoolEra.SAlonzo,
-      alonzoUtxos(AlonzoUtxosPredFailure.ValidationTagMismatch(IsPhase2Valid.Phase2Valid, desc))
+    // its rendered text ("InvalidReturnValue; trace: trace") and Base64 reconstruction bytes.
+    val utxos =
+      "8300f582018183017820496e76616c696452657475726e56616c75653b2074726163653a207472616365" +
+        CborOut.build(_.bytes(expectedBase64)).hex
+    assertEquals(
+      reason(
+        LedgerMempoolEra.SAlonzo,
+        alonzoUtxos(AlonzoUtxosPredFailure.ValidationTagMismatch(IsPhase2Valid.Phase2Valid, desc))
+      ),
+      "81" + "8204" + "81" + "8200" + "8200" + "8204" + "8207" + utxos
     )
-    val babbageHex = reason(
-      LedgerMempoolEra.SBabbage,
-      babbageUtxos(AlonzoUtxosPredFailure.ValidationTagMismatch(IsPhase2Valid.Phase2Valid, desc))
+    assertEquals(
+      reason(
+        LedgerMempoolEra.SBabbage,
+        babbageUtxos(AlonzoUtxosPredFailure.ValidationTagMismatch(IsPhase2Valid.Phase2Valid, desc))
+      ),
+      "81" + "8205" + "81" + "8200" + "8202" + "8201" + "8207" + utxos
     )
-    assert(alonzoHex.contains(prefix) && alonzoHex.endsWith(expectedBase64.hex), alonzoHex)
-    assert(babbageHex.contains(prefix) && babbageHex.endsWith(expectedBase64.hex), babbageHex)
     evaluation match
       case EvalFailure.Script(ScriptFailure.Uplc(original, logs)) =>
         assertEquals(original, EvaluationError.InvalidReturnValue)
         assertEquals(logs, Vector("trace"))
       case other => fail(s"changed evaluator cause: $other")
+  }
+
+  test(
+    "malformed contexts retain their typed defect and original evaluator cause in the shared presenter"
+  ) {
+    val original = EvaluationError.Cek(CekFailure(CekError.ErrorTerm, None))
+    val request = EvalRequest(
+      PlutusLanguage.V1,
+      10,
+      hex("0102"),
+      Vector.empty,
+      Vector.empty,
+      ExUnits.zero
+    )
+    val failure = PlutusFailure(
+      EvalFailure.Script(ScriptFailure.Uplc(original, Vector("trace"))),
+      hex("0304"),
+      Some(request)
+    )
+    // Both `LedgerFailureCbor` (Alonzo, Babbage) and `ConwayFailureCbor` (Conway) delegate
+    // `FailureDescription.PlutusFailure` rendering to `FailureCbor.described`.
+    FailureCbor.described(failure) match
+      case Left(RefusalPresentationError.InvalidPlutusContext(retained, cause)) =>
+        assertEquals(cause, PlutusContextText.Error.Arguments(request.language, 0))
+        assert(retained eq failure)
+        retained.cause match
+          case EvalFailure.Script(ScriptFailure.Uplc(error, logs)) =>
+            assertEquals(error, original)
+            assertEquals(logs, Vector("trace"))
+          case other => fail(s"changed evaluator cause: $other")
+      case other => fail(s"silently encoded malformed context: $other")
   }
 
   // A malformed context makes the explicit-error description observable: it is a presentation

@@ -6,7 +6,6 @@ import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import cats.data.NonEmptyVector
 import cats.syntax.all.*
 import scala.util.chaining.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
@@ -480,19 +479,6 @@ class AlonzoPlutusContextRefusalsSuite
         )
       }
 
-  /** The flat path's failures to collect `s` 's scripts, none where it collects them. */
-  private def flatCollectErrors(s: Seen): Vector[FlatCollectError] =
-    Phase2
-      .collect[Alonzo](
-        s.flat,
-        s.params,
-        s.flat.witnesses.scriptsByHash,
-        s.spent,
-        Map.empty,
-        s.posix
-      )
-      .fold(_.toVector, _ => Vector.empty)
-
   test(
     "the recorded redeemer-index transactions: the collections are the flat path's, and the reference's failures"
   ) {
@@ -500,17 +486,23 @@ class AlonzoPlutusContextRefusalsSuite
       val collected = sameCollection(r.seen)
       sameTxInfo(r.seen)
       // a failure to collect is among the reference's failures, as UTXOS's `CollectErrors`, byte for
-      // byte
-      NonEmptyVector.fromVector(flatCollectErrors(r.seen)).foreach { errors =>
-        val utxos = ContextFailureCbor
-          .utxos(ContextFailureCbor.ContextEra.Alonzo, errors)
-          .getOrElse(fail(s"${r.kind}: no encoding"))
-        val reason = r.reason.getOrElse(fail(s"${r.kind}: accepted, though not collected"))
-        assert(
-          reason.hex.sliding(utxos.hex.length, 2).contains(utxos.hex),
-          s"${r.kind}: ${utxos.hex} not in ${reason.hex}"
-        )
-      }
+      // byte, written by Alonzo's era encoder (`LedgerFailureCbor.utxosAlonzo`)
+      AlonzoPlutusEvaluate
+        .collectPlutusScriptsWithContext[Alonzo](r.seen.posix, r.seen.pp, r.seen.era, r.seen.utxo)
+        .left
+        .foreach { errors =>
+          val utxos = LedgerFailureCbor
+            .utxosAlonzo(
+              xyz.kd5ujc.scarab.ledger.era.rules.AlonzoUtxosPredFailure
+                .CollectErrors[Alonzo](errors)
+            )
+            .fold(e => fail(s"${r.kind}: no encoding: $e"), identity)
+          val reason = r.reason.getOrElse(fail(s"${r.kind}: accepted, though not collected"))
+          assert(
+            reason.hex.sliding(utxos.hex.length, 2).contains(utxos.hex),
+            s"${r.kind}: ${utxos.hex} not in ${reason.hex}"
+          )
+        }
       r.kind -> collected.fold(
         _.map {
           case Collected.NoRedeemer(tag, ix) => (tag, ix)
