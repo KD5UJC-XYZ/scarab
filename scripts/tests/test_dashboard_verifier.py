@@ -47,7 +47,28 @@ class DashboardVerifierTest(unittest.TestCase):
     def test_loki_cannot_use_the_prometheus_rate_interval(self):
         with self.assertRaisesRegex(ValueError, 'unresolved'):
             VERIFIER.substitute('$__rate_interval', 'host', 'container', datasource='loki')
-        self.assertEqual(VERIFIER.substitute('$__auto', 'host', 'container', datasource='loki'), '5m')
+        self.assertEqual(VERIFIER.substitute('$__auto', 'host', 'container', datasource='loki'), '$__auto')
+
+    def test_loki_auto_uses_request_step_or_full_instant_span(self):
+        panel = {'datasource': {'type': 'loki', 'uid': 'loki'}}
+        for mode, expected in [('range', '30s'), ('instant', '7200s')]:
+            request, = VERIFIER.requests_for_target(panel, {'queryType': mode}, 'count_over_time({a="b"}[$__auto])',
+                                                    'http://prom', 'http://loki', 10000, 7200)
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(request['url']).query)
+            self.assertEqual(query['query'], [request['expression']])
+            self.assertIn('[' + expected + ']', request['expression'])
+            if mode == 'range':
+                self.assertEqual(query['step'], [expected])
+
+    def test_mixed_and_nonmixed_datasource_routing(self):
+        target = {'datasource': {'uid': 'loki', 'type': 'loki'}}
+        for parent in [{'type': 'prometheus'}, {'uid': 'different-loki', 'type': 'loki'}]:
+            with self.assertRaisesRegex(ValueError, 'conflicts'):
+                VERIFIER.effective_source({'datasource': parent}, target)
+        mixed = {'datasource': {'uid': '-- Mixed --', 'type': 'datasource'}}
+        self.assertEqual(VERIFIER.effective_source(mixed, target), target['datasource'])
+        with self.assertRaisesRegex(ValueError, 'no datasource'):
+            VERIFIER.effective_source(mixed, {})
 
     def test_requesting_leios_requires_its_provisioned_model(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as err:

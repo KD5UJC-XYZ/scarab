@@ -39,7 +39,7 @@ def substitute(expression, host, container, window='1h', rate_window='5m', extra
     values = {
         'host': json.dumps(re.escape(host))[1:-1],
         'container': json.dumps(re.escape(container))[1:-1],
-        '__range': window, '__auto': rate_window, '__rate_interval': rate_window,
+        '__range': window, '__auto': '$__auto', '__rate_interval': rate_window,
         'peer:raw': '.*', 'expected': '14', 'epoch': '5d',
     }
 
@@ -64,10 +64,23 @@ def panels(items):
         yield from panels(item.get('panels', []))
 
 
+def effective_source(panel, target):
+    parent = panel.get('datasource', {})
+    child = target.get('datasource', {})
+    if not isinstance(parent, dict) or not isinstance(child, dict):
+        raise ValueError(f'unsupported datasource: {parent!r}, {child!r}')
+    if parent.get('uid') == '-- Mixed --':
+        if not child:
+            raise ValueError('mixed panel target has no datasource')
+        return child
+    if parent and child and any(parent.get(k) and child.get(k) and parent[k] != child[k]
+                                for k in ('uid', 'type')):
+        raise ValueError(f'target datasource conflicts with panel datasource: {child!r}, {parent!r}')
+    return {**child, **parent}
+
+
 def requests_for_target(panel, target, expression, prometheus_url, loki_url, now, range_seconds):
-    datasource = target.get('datasource', panel.get('datasource', {}))
-    if not isinstance(datasource, dict):
-        raise ValueError(f'unsupported datasource {datasource!r}')
+    datasource = effective_source(panel, target)
     kind = datasource.get('type') or datasource.get('uid')
     if kind not in {'prometheus', 'loki'}:
         raise ValueError(f'unsupported datasource {datasource!r}')
@@ -86,13 +99,18 @@ def requests_for_target(panel, target, expression, prometheus_url, loki_url, now
         modes.append(query_type)
     result = []
     for mode in modes:
-        params = {'query': expression}
+        step = '30s'
+        resolved = expression
+        if kind == 'loki':
+            auto = f'{range_seconds}s' if mode == 'instant' else step
+            resolved = expression.replace('${__auto}', auto).replace('$__auto', auto)
+        params = {'query': resolved}
         if kind == 'prometheus':
             endpoint = '/api/v1/query' if mode == 'instant' else '/api/v1/query_range'
             if mode == 'instant':
                 params['time'] = f'{now:.3f}'
             else:
-                params.update(start=f'{now - range_seconds:.3f}', end=f'{now:.3f}', step='30s')
+                params.update(start=f'{now - range_seconds:.3f}', end=f'{now:.3f}', step=step)
             base = prometheus_url
         else:
             endpoint = '/loki/api/v1/query' if mode == 'instant' else '/loki/api/v1/query_range'
@@ -100,9 +118,9 @@ def requests_for_target(panel, target, expression, prometheus_url, loki_url, now
                 params['time'] = str(int(now * 1e9))
             else:
                 params.update(start=str(int((now - range_seconds) * 1e9)),
-                              end=str(int(now * 1e9)), step='30s', limit='20', direction='backward')
+                              end=str(int(now * 1e9)), step=step, limit='20', direction='backward')
             base = loki_url
-        result.append({'datasource': kind, 'mode': mode, 'expression': expression,
+        result.append({'datasource': kind, 'mode': mode, 'expression': resolved,
                        'url': base + endpoint + '?' + urllib.parse.urlencode(params)})
     return result
 
@@ -163,7 +181,7 @@ def main(argv=None):
     parser.add_argument('--leios-node', action='append', default=[], help='Also verify the Leios dashboard for these node labels (repeatable)')
     parser.add_argument('--leios-threshold', type=float, help='Observed committee threshold for the selected network')
     parser.add_argument('--window', default='1h', help='Stat/increase window substituted for $__range (default: 1h)')
-    parser.add_argument('--rate-window', default='5m', help='Rate/LogQL window (default: 5m)')
+    parser.add_argument('--rate-window', default='5m', help='Prometheus rate interval (default: 5m)')
     parser.add_argument('--range-window', default='5m', help='Time span actually fetched for range panels (default: 5m)')
     args = parser.parse_args(argv)
     try:
@@ -202,19 +220,19 @@ def main(argv=None):
             for panel in panels(dashboard.get('panels', [])):
                 for target in panel.get('targets', []):
                     # Grafana evaluates expressions and shared-panel references after the datasource queries.
-                    if leios and target.get('datasource', {}).get('uid') in {'-- Dashboard --', '__expr__'}:
-                        continue
                     if target.get('hide') and not leios:
                         continue
-                    target_count += 1
                     identity = {'dashboard': dashboard.get('uid', path.stem),
                                 'panel': panel.get('title', ''), 'ref_id': target.get('refId', '')}
                     try:
+                        source = effective_source(panel, target)
+                        if leios and source.get('uid') in {'-- Dashboard --', '__expr__'}:
+                            continue
+                        target_count += 1
                         if not target.get('expr'):
                             raise ValueError('target has no expression')
-                        source = target.get('datasource', panel.get('datasource', {}))
                         expr = substitute(target['expr'], args.host, args.container, args.window, args.rate_window,
-                                          leios_vars if leios else None, source.get('type') if isinstance(source, dict) else None)
+                                          leios_vars if leios else None, source.get('type') or source.get('uid'))
                         for request in requests_for_target(panel, target, expr, prom, loki, now, span):
                             key = (request['datasource'], request['mode'], request['expression'])
                             if key not in queries:
