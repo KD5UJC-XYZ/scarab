@@ -4583,7 +4583,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     flat encoder. Slice 13b removed the flat rules, `PreConway` (ADR 0007, amendment of 2026-12-06),
     `PreConwayFailureCbor`, `ContextFailureCbor`, and the flat `PredicateFailure` hierarchy; only the
     four shared types (`Mismatch`, `VotingPeriod`, `PpupFailure`, `PlutusFailure`) remain in
-    `FailureTypes.scala`. A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
+    `FailureTypes.scala`. Slice 13c removed `ShelleyBasedEra.atLeast` (ADR 0007, amendment of
+    2026-12-07), replacing its last caller in `ProtocolParams.update` with an exhaustive match on
+    `ShelleyBasedEra[E]`. A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
     as Conway's is, and the governance state's write-back calls the flat `UpdateChecks.voted` for a record
     an earlier build stored as voted outside the era's record (`ShelleyGovState.scala`).
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that

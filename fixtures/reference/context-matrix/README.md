@@ -27,9 +27,10 @@ start, 250ms slots, finite interval bounds, reference scripts and inline/witness
 successful row compares *every* request byte and count in order before comparing evaluation verdicts
 and successful budgets. The full request includes arguments and complete contexts, so matching
 script hashes alone cannot pass. Refusals compare collection stage and ordered closed error
-categories; Conway refusals additionally compare the complete typed error CBOR. Historical full
-Haskell error bytes remain retained without claiming historical wire payload parity. Diagnostic text
-parity is excluded.
+categories; Babbage (all 20 refused rows, via `LedgerFailureCbor`) and Conway (all 115 refused rows,
+via `ConwayFailureCbor`) additionally compare the complete typed error CBOR (the matrix has no
+refused Alonzo rows). Historical full Haskell error bytes remain retained without claiming
+historical wire payload parity. Diagnostic text parity is excluded.
 
 The independent observer's [recipe](../../../scripts/oracle/plutus/context-matrix/README.md),
 `provenance.json` and `manifest.json` bind package/source pins, immutable image/executable, generator

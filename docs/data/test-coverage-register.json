@@ -2058,14 +2058,31 @@
       "id": "pre-conway-refusal-encoding",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "The refusals of the eras from Shelley to Babbage written from the era rules' failures (LedgerFailureCbor) where they differ from the flat encoder's: a wrong network's set of addresses (in Conway's encoder too), an Alonzo output of lovelace only with a bootstrap address, Babbage's mempool measure over its execution units and a value not conserved past 2^64 - 1, none of which a recording holds; and the integrity hash mismatch under Babbage's UTXOW, where the two encoders agree below protocol version 11 (PPViewHashesDontMatch, 4, which a recorded Babbage refusal holds, utxow-spend-redeemer-without-datum-wrong-hash of fixtures/reference/refusals/babbage-devnet) and version 11's ScriptIntegrityHashMismatch, 8, which no recording holds.",
-      "assertion": "Write each failure and require the bytes derived by hand from the reference's EncCBOR instances (cardano-ledger f649f975) and the consensus measure's nesting (ouroboros-consensus 82ecba32); where the flat encoder differs, require its other bytes, and for the integrity hash below version 11 the same bytes from both.",
-      "rationale": "The refusal corpus holds none of the cases where the encoders differ, nor version 11's integrity hash failure, so the corpus replay cannot show them.",
+      "scope": "The refusals of the eras from Shelley to Babbage written from the era rules' failures (LedgerFailureCbor) for edge cases no recording holds (alongside below-version-11 PPViewHashesDontMatch, tag 4, which corpus replay also covers via utxow-spend-redeemer-without-datum-wrong-hash of fixtures/reference/refusals/babbage-devnet): a wrong network's set of addresses (in Conway's encoder too), an Alonzo output of lovelace only with a bootstrap address, Babbage's mempool measure over its execution units, a value not conserved past 2^64 - 1, and Babbage UTXOW integrity hash mismatch from protocol version 11 (ScriptIntegrityHashMismatch, tag 8).",
+      "assertion": "Write each failure through LedgerFailureCbor and require the bytes derived by hand from the reference's EncCBOR instances (cardano-ledger f649f975) and the consensus measure's nesting (ouroboros-consensus 82ecba32).",
+      "rationale": "The refusal corpus holds none of those remaining edge cases nor version 11's integrity hash failure (tag 8), so corpus replay alone cannot show them.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
       "resolution": "Covered by the hand-derived bytes; a recorded refusal of each from the reference would replace them.",
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LedgerFailureCborSuite.scala"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "plutus-failure-wire-description",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Wire presentation of Conway Plutus script failures via FailureCbor.described (shared by ConwayFailureCbor and LedgerFailureCbor) against the pinned Haskell script-results oracle (fixtures/reference/script-results). Pre-Conway synthetic FailedUnexpectedly framing is pinned separately in PreConwayFailureCborSuite; remaining evaluator diagnostic differences are tracked under #796.",
+      "assertion": "Every Conway phase-2 validity-tag refusal in the 25-row oracle produces the reference's exact description text and Base64-encoded PlutusWithContext reconstruction bytes inside the UTXOS CBOR.",
+      "rationale": "FailureCbor.described chooses message rendering, falls back to evaluator text, and returns a typed InvalidPlutusContext on malformed contexts rather than taking a pre-rendered string like scriptFailureToFailureDescription; ScriptResultWireSuite pins the Conway oracle wire bytes, while PreConwayFailureCborSuite and ConwayFailureCborContextSuite pin synthetic malformed-context retention.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered for Conway by ScriptResultWireSuite; pre-Conway synthetic golden framing stays in PreConwayFailureCborSuite and other evaluator diagnostic gaps remain tracked under #796.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ScriptResultWireSuite.scala",
+        "fixtures/reference/script-results/aggregation.json",
+        "fixtures/reference/script-results/README.md"
       ],
       "candidateRequired": false
     }
