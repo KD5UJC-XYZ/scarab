@@ -75,34 +75,41 @@ trees, the certificate recursion of CERTS and DELEGS (`gamma :|> c`) for one to 
 in the Babbage and Conway nesting, the flag, the two policies, `Monad` and `Tell` laws, and judgments
 of 100,000 failures, nests and certificates on a 256 KiB stack.
 
-### Rule boundaries (#412, part 2)
+### Rule boundaries (#412, part 2; historical flat-rule path superseded in #85)
 
-- The rules of a transaction are `JudgedSts[Env, S, Sig, Rec, Fail]`: their transition also takes
-  `Judge[F, Rec]` for the rule's era-typed predicate failure `Rec`. The epoch and tick rules stay `Sts` (their reference predicate
-  failures cannot occur), and so does the block's BBODY and LEDGERS.
-- `JudgedSts.trans` is the reference's `trans`, a nest at every site the reference has one:
-  MEMPOOL → LEDGER; Conway LEDGER → CERTS, GOV, UTXOW; Shelley-to-Babbage LEDGER → DELEGS, UTXOW;
-  UTXOW → UTXO → UTXOS; CERTS → CERTS (the prefix) and CERT → DELEG, POOL, GOVCERT; DELEGS →
-  DELEGS and DELPL → POOL, DELEG. CERTS and DELEGS recurse on the prefix of the certificates with
-  a fold that builds the nested program, so the first certificate is the deepest. PPUP is a
-  sub-rule of UTXO from Shelley to Mary and of UTXOS in Alonzo (after the scripts) and Babbage
-  (before them).
-- MEMPOOL (`Mempool`) is the root of a submitted Conway transaction, as in the reference; the
-  mempool runs it under `Accumulate`. Revalidation of held transactions runs LEDGER under
-  `FirstFailure`, where only the verdict counts.
-- LEDGERS runs a transaction's rules with `Judge.raising`: a recorded failure is raised as the
-  transaction's, so the block keeps its first-failure verdict, with no nest and no record in the
-  machine. `JudgedSts.apply` runs a rule that way.
+The bullets below record how #412 originally wired the flat transaction rules (`JudgedSts`,
+`Test[PredicateFailure]`, `Judge.raising`). In the current era-typed ledger (#85), transaction
+rules are plain tagless-final functions taking `Judge[F, Rec]` over each rule's era-specific
+`*PredFailure` type, `LEDGERS` (`ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/Ledger.scala`)
+passes the typed `Judge` directly into `LEDGER`, and the block runner
+(`ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/EraApplyBlock.scala`) judges `BBODY`
+under `RuleT.Policy.Accumulate`.
+
+- (Historical at #412) The flat rules of a transaction were `JudgedSts[Env, S, Sig, Rec, Fail]`
+  taking `Judge[F, Rec]`; the epoch and tick rules stay `Sts` (their reference predicate failures
+  cannot occur).
+- (Historical at #412) `JudgedSts.trans` mirrored the reference's `trans`, nesting at every rule
+  boundary: MEMPOOL → LEDGER; Conway LEDGER → CERTS, GOV, UTXOW; Shelley-to-Babbage LEDGER → DELEGS,
+  UTXOW; UTXOW → UTXO → UTXOS; CERTS → CERTS (the prefix) and CERT → DELEG, POOL, GOVCERT; DELEGS →
+  DELEGS and DELPL → POOL, DELEG. CERTS and DELEGS recurse on the prefix of the certificates with a
+  fold that builds the nested program, so the first certificate is the deepest. PPUP is a sub-rule
+  of UTXO from Shelley to Mary and of UTXOS in Alonzo (after the scripts) and Babbage (before them).
+- MEMPOOL is the root of a submitted Conway transaction, as in the reference; the mempool runs it
+  under `Accumulate`. Revalidation of held transactions runs LEDGER under `FirstFailure`, where only
+  the verdict counts.
+- (Historical at #412) The flat LEDGERS ran a transaction's rules with `Judge.raising`, keeping a
+  first-failure verdict with no nest.
 - The checks of LEDGER and MEMPOOL, and the base case of CERTS, record their failures in the
   reference's `Test`/`runTest` style (`rules/Test.scala`, `Sts.runTest`, `Sts.predicate`,
   `Sts.failOnNonEmpty`). Script evaluation runs only when nothing has failed (`whenFailureFree`);
   the contexts are still collected, so `CollectErrors` is reported.
 - Every rule of a transaction records its predicate failures and raises only defects: UTXO, UTXOW
   and UTXOS (parts 3 and 4), DELEG, POOL, GOVCERT, GOV, the Shelley DELEG with the MIR certificates,
-  and PPUP (part 5). Each goes on after a failure to the state the reference makes. The pure checks
-  that can also end in a defect have the type `Either[LedgerDefect, Test[PredicateFailure]]`, so a
-  raised refusal cannot come from them. While parts 2 to 4 were in flight, a sub-rule that still
-  raised its refusal ended alone at its nest; that boundary is gone.
+  and PPUP (part 5). Each goes on after a failure to the state the reference makes. Pure checks that
+  can also end in a defect return `Either[Defect, Test[Rec]]` (originally
+  `Either[LedgerDefect, Test[PredicateFailure]]` on the flat path), so a raised refusal cannot come
+  from them. While parts 2 to 4 were in flight, a sub-rule that still raised its refusal ended alone
+  at its nest; that boundary is gone.
 
 ## What is preserved
 

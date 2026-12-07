@@ -861,12 +861,15 @@ class PreConwayFailureCborSuite extends FunSuite:
         .get[String]("contextCbor")
         .fold(e => fail(e.message), identity)
     )
+    assertEquals(oracleContext.size, 896)
     val expectedBase64 = Bytes.fromArray(java.util.Base64.getEncoder.encode(oracleContext.toArray))
+    assertEquals(expectedBase64.size, 1196)
     // Alonzo/Rules/Utxos.hs:259-309 (f649f975): PlutusFailure keeps constructor tag 1,
-    // its rendered text ("InvalidReturnValue; trace: trace") and Base64 reconstruction bytes.
+    // its rendered text ("InvalidReturnValue; trace: trace") and Base64 reconstruction bytes
+    // (1,196 bytes -> major type 2, 2-byte length 0x04ac: literal header 5904ac).
     val utxos =
       "8300f582018183017820496e76616c696452657475726e56616c75653b2074726163653a207472616365" +
-        CborOut.build(_.bytes(expectedBase64)).hex
+        "5904ac" + expectedBase64.hex
     assertEquals(
       reason(
         LedgerMempoolEra.SAlonzo,
