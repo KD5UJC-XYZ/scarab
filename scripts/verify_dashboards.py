@@ -34,14 +34,22 @@ def base_url(value):
     return value.rstrip('/')
 
 
-def substitute(expression, host, container, window='1h', rate_window='5m'):
+def substitute(expression, host, container, window='1h', rate_window='5m', extra=None, datasource=None):
     """Mirror selector interpolation, including both regex and query-string escaping."""
     values = {
         'host': json.dumps(re.escape(host))[1:-1],
         'container': json.dumps(re.escape(container))[1:-1],
-        '__range': window, '__auto': rate_window, '__rate_interval': rate_window,
+        '__range': window, '__auto': '$__auto', '__rate_interval': rate_window,
         'peer:raw': '.*', 'expected': '14', 'epoch': '5d',
     }
+
+    if datasource == 'loki':
+        if '${__auto}' in expression:
+            raise ValueError('unsupported Loki macro ${__auto}')
+        del values['__rate_interval']
+    if datasource == 'prometheus':
+        del values['__auto']
+    values.update(extra or {})
 
     def replace(match):
         key = match[1] or match[2]
@@ -58,13 +66,28 @@ def panels(items):
         yield from panels(item.get('panels', []))
 
 
-def requests_for_target(panel, target, expression, prometheus_url, loki_url, now, range_seconds):
-    datasource = target.get('datasource', panel.get('datasource', {}))
-    if not isinstance(datasource, dict):
-        raise ValueError(f'unsupported datasource {datasource!r}')
+def effective_source(panel, target):
+    parent = panel.get('datasource', {})
+    child = target.get('datasource', {})
+    if not isinstance(parent, dict) or not isinstance(child, dict):
+        raise ValueError(f'unsupported datasource: {parent!r}, {child!r}')
+    if parent.get('uid') == '-- Mixed --':
+        if not child:
+            raise ValueError('mixed panel target has no datasource')
+        return child
+    if parent and child and any(parent.get(k) and child.get(k) and parent[k] != child[k]
+                                for k in ('uid', 'type')):
+        raise ValueError(f'target datasource conflicts with panel datasource: {child!r}, {parent!r}')
+    return {**child, **parent}
+
+
+def requests_for_target(panel, target, expression, prometheus_url, loki_url, now, range_seconds, *, selected_window):
+    datasource = effective_source(panel, target)
     kind = datasource.get('type') or datasource.get('uid')
     if kind not in {'prometheus', 'loki'}:
         raise ValueError(f'unsupported datasource {datasource!r}')
+    if datasource.get('uid', kind) != kind:
+        raise ValueError(f'unprovisioned datasource UID/type pair {datasource!r}')
     modes = []
     if kind == 'prometheus':
         if target.get('instant'):
@@ -80,13 +103,18 @@ def requests_for_target(panel, target, expression, prometheus_url, loki_url, now
         modes.append(query_type)
     result = []
     for mode in modes:
-        params = {'query': expression}
+        step = '30s'
+        resolved = expression
+        if kind == 'loki':
+            auto = selected_window if mode == 'instant' else step
+            resolved = expression.replace('$__auto', auto)
+        params = {'query': resolved}
         if kind == 'prometheus':
             endpoint = '/api/v1/query' if mode == 'instant' else '/api/v1/query_range'
             if mode == 'instant':
                 params['time'] = f'{now:.3f}'
             else:
-                params.update(start=f'{now - range_seconds:.3f}', end=f'{now:.3f}', step='30s')
+                params.update(start=f'{now - range_seconds:.3f}', end=f'{now:.3f}', step=step)
             base = prometheus_url
         else:
             endpoint = '/loki/api/v1/query' if mode == 'instant' else '/loki/api/v1/query_range'
@@ -94,9 +122,9 @@ def requests_for_target(panel, target, expression, prometheus_url, loki_url, now
                 params['time'] = str(int(now * 1e9))
             else:
                 params.update(start=str(int((now - range_seconds) * 1e9)),
-                              end=str(int(now * 1e9)), step='30s', limit='20', direction='backward')
+                              end=str(int(now * 1e9)), step=step, limit='20', direction='backward')
             base = loki_url
-        result.append({'datasource': kind, 'mode': mode, 'expression': expression,
+        result.append({'datasource': kind, 'mode': mode, 'expression': resolved,
                        'url': base + endpoint + '?' + urllib.parse.urlencode(params)})
     return result
 
@@ -154,9 +182,11 @@ def main(argv=None):
     parser.add_argument('--container', required=True, help='Literal container label value, safely regex escaped')
     parser.add_argument('--output', required=True, type=pathlib.Path, help='Private JSON evidence file')
     parser.add_argument('--dashboard-dir', type=pathlib.Path, default=DEFAULT_DASHBOARDS)
-    parser.add_argument('--window', default='1h', help='Stat/increase window substituted for $__range (default: 1h)')
-    parser.add_argument('--rate-window', default='5m', help='Rate/LogQL window (default: 5m)')
-    parser.add_argument('--range-window', default='5m', help='Time span actually fetched for range panels (default: 5m)')
+    parser.add_argument('--leios-node', action='append', default=[], help='Also verify the Leios dashboard for these node labels (repeatable)')
+    parser.add_argument('--leios-threshold', type=float, help='Observed committee threshold for the selected network')
+    parser.add_argument('--window', default='1h', help='Selected dashboard span for both backends, including instant Loki $__auto (default: 1h)')
+    parser.add_argument('--rate-window', default='5m', help='Prometheus rate interval (default: 5m)')
+    parser.add_argument('--range-window', default='5m', help='Range-query sampling span, independent of the dashboard macro window (default: 5m)')
     args = parser.parse_args(argv)
     try:
         prom = base_url(args.prometheus_url)
@@ -172,21 +202,43 @@ def main(argv=None):
     if not files:
         parser.error(f'no dashboard JSON files in {args.dashboard_dir}')
     target_count = 0
+    if args.leios_node and (args.leios_threshold is None or not 0 < args.leios_threshold <= 1):
+        parser.error('--leios-node requires --leios-threshold in (0, 1]')
+    leios_vars = {
+        'instance': '|'.join(json.dumps(re.escape(node))[1:-1] for node in args.leios_node),
+        'tallyInstance': json.dumps(next(iter(args.leios_node), ''))[1:-1],
+        'fanInInstance': json.dumps(next(iter(args.leios_node), ''))[1:-1],
+        'name': '.*', 'thread': '.*', 'rbHash': '.+', 'voterId': '.+', 'window': '60',
+        '__interval': args.rate_window, 'threshold': str(args.leios_threshold), '1': '${1}',
+    }
+    inspected = 0
+    inspected_leios = False
     for path in files:
         try:
             dashboard = json.loads(path.read_text())
+            leios = dashboard.get('uid') == 'scarab-leios'
+            if leios and not args.leios_node:
+                continue
+            inspected_leios |= leios
+            inspected += 1
             for panel in panels(dashboard.get('panels', [])):
                 for target in panel.get('targets', []):
-                    if target.get('hide'):
+                    # Grafana evaluates expressions and shared-panel references after the datasource queries.
+                    if target.get('hide') and not leios:
                         continue
-                    target_count += 1
                     identity = {'dashboard': dashboard.get('uid', path.stem),
                                 'panel': panel.get('title', ''), 'ref_id': target.get('refId', '')}
                     try:
+                        source = effective_source(panel, target)
+                        if leios and source.get('uid') in {'-- Dashboard --', '__expr__'}:
+                            continue
+                        target_count += 1
                         if not target.get('expr'):
                             raise ValueError('target has no expression')
-                        expr = substitute(target['expr'], args.host, args.container, args.window, args.rate_window)
-                        for request in requests_for_target(panel, target, expr, prom, loki, now, span):
+                        expr = substitute(target['expr'], args.host, args.container, args.window, args.rate_window,
+                                          leios_vars if leios else None, source.get('type') or source.get('uid'))
+                        for request in requests_for_target(panel, target, expr, prom, loki, now, span,
+                                                           selected_window=args.window):
                             key = (request['datasource'], request['mode'], request['expression'])
                             if key not in queries:
                                 request['used_by'] = []
@@ -196,16 +248,20 @@ def main(argv=None):
                         failures.append(dict(identity, status='error', error=str(error)))
         except (OSError, ValueError) as error:
             failures.append({'dashboard_file': str(path), 'status': 'error', 'error': str(error)})
+    if args.leios_node and not inspected_leios:
+        parser.error('--leios-node requires the generated scarab-leios dashboard')
+    if not inspected and not failures:
+        parser.error('no dashboards selected: pass --leios-node to verify the Leios fleet dashboard')
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
         results = list(executor.map(observe, queries.values()))
     errors = len(failures) + sum(item['status'] == 'error' for item in results)
-    summary = {'dashboards': len(files), 'targets': target_count, 'distinct_queries': len(results),
+    summary = {'dashboards': inspected, 'targets': target_count, 'distinct_queries': len(results),
                'errors': errors, 'empty': sum(item.get('data_state') == 'empty' for item in results),
                'with_nonfinite': sum(item.get('nonfinite_samples', 0) > 0 for item in results),
                'elapsed_seconds': round(time.monotonic() - started, 3),
                'summed_query_seconds': round(sum(item['duration_seconds'] for item in results), 3)}
     evidence = {'recorded_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                'host': args.host, 'container': args.container, 'window': args.window,
+                'host': args.host, 'container': args.container, 'leios_nodes': args.leios_node, 'window': args.window,
                 'rate_window': args.rate_window, 'range_window': args.range_window,
                 'summary': summary, 'configuration_errors': failures, 'queries': results}
     args.output.parent.mkdir(parents=True, exist_ok=True)

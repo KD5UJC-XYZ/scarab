@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+[Unit]
+Description=Reconcile the Leios monitoring collector with the running node containers
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/leios-fleet
+ExecStart=/usr/bin/python3 collector.py inventory.json
