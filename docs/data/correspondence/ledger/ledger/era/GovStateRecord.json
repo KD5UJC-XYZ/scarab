@@ -6,7 +6,7 @@
     "def ledger.era.GovStateRecord.view",
     "def ledger.era.GovStateRecord.viewOver"
    ],
-   "reason": "Readers projecting Dijkstra's era-typed parameters (PParams[Dijkstra], FuturePParams[Dijkstra]) onto the node's flat ProtocolParams / FuturePParams (view over ProtocolParams.empty, viewOver over a restored sidecar record, and futureView), used by EraLedger, the state codec, and projections; the reference holds each era's governance record directly and has no flat projection"
+   "reason": "Readers projecting Dijkstra's era-typed parameters (PParams[Dijkstra], FuturePParams[Dijkstra]) onto the node's flat ProtocolParams / FuturePParams (view over ProtocolParams.empty, viewOver over a restored sidecar record, and futureView), used by EraLedger, snapshot sidecar parameter handling (RestoredParams.written), and projections; the reference holds each era's governance record directly and has no flat projection"
   },
   {
    "definitions": [
