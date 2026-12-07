@@ -575,15 +575,21 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
     val ratified = es1.ls.utxo.gov.drepPulsing.ratify
     assertEquals(ratified.enacted, expected.enacted)
     assertEquals(es1.ls.utxo.gov.proposals.roots, before.enact.prevIds)
+    assertEquals(es1.ls.utxo.deposited.value, BigInt(582_000_123L))
     val enactedAction = ratified.enacted.headOption.getOrElse(fail("expected enacted proposal"))
     val returnCred =
       ok(Convert.credential[S.Staking](enactedAction.proposal.returnAccount.credential))
-    val balanceBefore = es1.ls.cert.dState.accounts.states.get(returnCred).map(_.balance.toBigInt)
-    val treasuryBefore = es1.chainAccount.treasury.value
+    assertEquals(
+      (
+        es1.ls.cert.dState.accounts.states.get(returnCred).map(_.balance.toBigInt),
+        es1.chainAccount.treasury.value
+      ),
+      (Some(BigInt(0L)), BigInt(0L))
+    )
     val es2 = Sts(ConwayEpoch.sts)(globals, (), es1, boundary2)
       .fold(e => fail(s"boundary 2 failed: $e"), identity)
     // Enacted proposal is removed, its lineage root becomes expected.enact.prevIds,
-    // the deposit pot drops by 123 to 582,000,000, and the deposit is refunded or added to treasury.
+    // the deposit pot drops by 123 to 582,000,000, and the deposit is refunded solely to returnCred.
     assert(!es2.ls.utxo.gov.proposals.actions.exists(_.id == enactedAction.id))
     assert(es2.ls.utxo.gov.proposals.actions.size < actions.size)
     assertEquals(es2.ls.utxo.gov.proposals.roots, expected.enact.prevIds)
@@ -591,17 +597,13 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
     assertEquals(es2.ls.utxo.gov.committee, expected.enact.committee)
     assertEquals(es2.ls.utxo.gov.constitution, expected.enact.constitution)
     assertEquals(es2.ls.utxo.gov.curPParams, expected.enact.params)
-    balanceBefore match
-      case Some(beforeBal) =>
-        assertEquals(
-          es2.ls.cert.dState.accounts.states.get(returnCred).map(_.balance.toBigInt),
-          Some(beforeBal + enactedAction.proposal.deposit)
-        )
-      case None =>
-        assertEquals(
-          es2.chainAccount.treasury.value,
-          treasuryBefore + enactedAction.proposal.deposit
-        )
+    assertEquals(
+      (
+        es2.ls.cert.dState.accounts.states.get(returnCred).map(_.balance.toBigInt),
+        es2.chainAccount.treasury.value
+      ),
+      (Some(BigInt(123L)), BigInt(0L))
+    )
   }
 
   test("competing actions expose native supplied-order behavior") {
