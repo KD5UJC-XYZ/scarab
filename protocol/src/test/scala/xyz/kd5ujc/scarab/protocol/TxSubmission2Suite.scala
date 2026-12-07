@@ -519,4 +519,99 @@ class TxSubmission2Suite extends munit.FunSuite:
       codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, chunkedConwayRequestTxs),
       DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
     )
+
+    // Oversized chunked Dijkstra ID consumes through `0xff` before failing with hash length.
+    val extraHex = "aabbccdd"
+    val oversizedChunkedHash =
+      "5f50" + id.hex.take(32) + "54" + id.hex.drop(32) + extraHex + "ff"
+    val oversizedReplyIds = hex("82019f828207" + oversizedChunkedHash + "1864ff")
+    val oversizedRequestTxs = hex("82029f8207" + oversizedChunkedHash + "ff")
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, oversizedReplyIds.dropRight(4)),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, oversizedReplyIds),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(36))
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, oversizedRequestTxs.dropRight(2)),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, oversizedRequestTxs),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(36))
+    )
+    val shortChunkedRequestTxs = hex("82029f82075f50" + id.hex.take(32) + "ffff")
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, shortChunkedRequestTxs.dropRight(2)),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, shortChunkedRequestTxs),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(16))
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        hex("82029f82075f6161")
+      ),
+      DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+    )
+
+    // Chunk-level incremental resume preserves progress so many empty chunks decode in linear work.
+    val emptyChunkCount = 2000
+    val fragmentedHash =
+      "5f" + ("40" * (emptyChunkCount / 2)) + "50" + id.hex.take(32) +
+        ("40" * (emptyChunkCount / 2)) + "50" + id.hex.drop(32) + "ff"
+    val fragmentedReplyIds = hex("82019f828207" + fragmentedHash + "1864ff")
+    val inc = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
+    val (finalCursor, finalResult) =
+      (1 until fragmentedReplyIds.size).foldLeft((inc.initial, DecodeResult.NeedMore: DecodeResult[TxSubmission2Engine.Message[EraTxId, EraTx]])) {
+        case ((cur, _), n) => inc.resume(cur, fragmentedReplyIds.take(n))
+      }
+    assertEquals(finalResult, DecodeResult.NeedMore)
+    val (_, completed) = inc.resume(finalCursor, fragmentedReplyIds)
+    assertEquals(
+      completed,
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.ReplyIds(
+          Vector(TxSubmission2Engine.Offer(EraTxId(Era.Dijkstra, id), 100L))
+        ),
+        fragmentedReplyIds.size
+      )
+    )
+
+    // Verify chunkedBytes Progress advances monotonically chunk-by-chunk across resumes.
+    val rawChunked = hex(fragmentedHash)
+    val wireLimits = ProtocolWire.Limits(TxSubmission2.MaxMessageBytes, TxSubmission2.MaxOriginalBytes)
+    val chunkBoundaries = Vector(501, 1001, 1018, 1518, rawChunked.size - 1)
+    val (progressAfterChunks, retainedBytes, totalCount) = chunkBoundaries.foldLeft(
+      (ProtocolWire.Progress.none, Bytes.empty, 0L)
+    ) { case ((prevProgress, _, _), prefixLen) =>
+      val prefix = rawChunked.take(prefixLen)
+      val attempt = ProtocolWire.attempt {
+        val reader = ProtocolWire.Reader(prefix, wireLimits, prevProgress)
+        ProtocolWire.resumed[Unit, (Bytes, Long)](reader) {
+          DecodeResult.Decoded(reader.bytesOrChunked(32), reader.position)
+        }
+      }
+      attempt match
+        case Right(ProtocolWire.Attempt.Short(_, nextProg)) =>
+          val chunkProg =
+            nextProg.chunkedBytes.getOrElse(fail(s"expected ChunkedBytes progress at $prefixLen"))
+          assertEquals(chunkProg.at.position, prefixLen)
+          assertEquals(chunkProg.kept.size, chunkProg.kept.size.min(32))
+          prevProgress.chunkedBytes.foreach(prev => assert(chunkProg.at.position > prev.at.position))
+          (nextProg, chunkProg.kept, chunkProg.total)
+        case other => fail(s"unexpected chunked attempt at $prefixLen: $other")
+    }
+    assertEquals(totalCount, 32L)
+    assertEquals(retainedBytes, id)
+    val finishChunked = ProtocolWire.attempt {
+      val reader = ProtocolWire.Reader(rawChunked, wireLimits, progressAfterChunks)
+      reader.bytesOrChunked(32)
+    }
+    assertEquals(finishChunked, Right((id, 32L)))
   }

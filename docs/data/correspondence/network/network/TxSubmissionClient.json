@@ -17,9 +17,10 @@
  "glue": [
   {
    "definitions": [
-    "def network.TxSubmissionClient.Source#bodyAt"
+    "def network.TxSubmissionClient.TicketedSource#bodies",
+    "trait network.TxSubmissionClient.TicketedSource"
    ],
-   "reason": "ticket-scoped transaction body lookup for outbound relay (mempoolLookupTx, TxSubmission/Outbound.hs:175-187), defaulting to body(id) for non-mempool sources without ticket storage"
+   "reason": "snapshot-atomic ticketed lookup for mutable pools (mempoolLookupTx, TxSubmission/Outbound.hs:175-187, ouroboros-network c45735a5); static/immutable inventories implement Source.body without ticket tracking"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/TxSubmissionClient.scala"

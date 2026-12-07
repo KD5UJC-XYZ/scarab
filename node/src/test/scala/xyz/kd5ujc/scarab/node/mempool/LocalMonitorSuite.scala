@@ -976,16 +976,23 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
                       _ <- send(ch, State.Acquired, Message.NextTx)
                       txBefore <- receive(ch, State.Busy(Kind.NextTx))
                       _ <- send(ch, State.Acquired, Message.AwaitAcquire)
-                      waiting <- Handle
-                        .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
-                        .rescue(e => IO.pure(Left(e)))
-                        .start
-                      _ <- settle
-                      dropped <- mempool.sync(Right(nextLedger), nextSlot)
-                      _ = assertEquals(dropped, Vector.empty, s"$from->$to sync dropped")
-                      a2 <- waiting.joinWithNever.flatMap(
-                        _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
-                      )
+                      a2 <- Resource
+                        .make(
+                          Handle
+                            .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
+                            .rescue(e => IO.pure(Left(e)))
+                            .start
+                        )(_.cancel)
+                        .use { waiting =>
+                          for
+                            _ <- settle
+                            dropped <- mempool.sync(Right(nextLedger), nextSlot)
+                            _ = assertEquals(dropped, Vector.empty, s"$from->$to sync dropped")
+                            res <- waiting.joinWithNever.flatMap(
+                              _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
+                            )
+                          yield res
+                        }
                       _ <- send(ch, State.Acquired, Message.NextTx)
                       txAfter <- receive(ch, State.Busy(Kind.NextTx))
                       _ <- send(
@@ -1117,27 +1124,41 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
                     _ <- send(ch, State.Acquired, Message.NextTx)
                     txBefore <- receive(ch, State.Busy(Kind.NextTx))
                     _ <- send(ch, State.Acquired, Message.AwaitAcquire)
-                    waiting <- Handle
-                      .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
-                      .rescue(e => IO.pure(Left(e)))
-                      .start
-                    _ <- settle
-                    _ <- mempool.sync(Right(dijkstraAtCrossing), tip32.slot)
-                    a2 <- waiting.joinWithNever.flatMap(
-                      _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
-                    )
+                    a2 <- Resource
+                      .make(
+                        Handle
+                          .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
+                          .rescue(e => IO.pure(Left(e)))
+                          .start
+                      )(_.cancel)
+                      .use { waiting =>
+                        for
+                          _ <- settle
+                          _ <- mempool.sync(Right(dijkstraAtCrossing), tip32.slot)
+                          res <- waiting.joinWithNever.flatMap(
+                            _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
+                          )
+                        yield res
+                      }
                     _ <- send(ch, State.Acquired, Message.NextTx)
                     txAtCross <- receive(ch, State.Busy(Kind.NextTx))
                     _ <- send(ch, State.Acquired, Message.AwaitAcquire)
-                    waiting2 <- Handle
-                      .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
-                      .rescue(e => IO.pure(Left(e)))
-                      .start
-                    _ <- settle
-                    _ <- mempool.add(dijkstraSubmitted, Source.Local)
-                    a3 <- waiting2.joinWithNever.flatMap(
-                      _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
-                    )
+                    a3 <- Resource
+                      .make(
+                        Handle
+                          .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
+                          .rescue(e => IO.pure(Left(e)))
+                          .start
+                      )(_.cancel)
+                      .use { waiting2 =>
+                        for
+                          _ <- settle
+                          _ <- mempool.add(dijkstraSubmitted, Source.Local)
+                          res <- waiting2.joinWithNever.flatMap(
+                            _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
+                          )
+                        yield res
+                      }
                     _ <- send(ch, State.Acquired, Message.NextTx)
                     txAfter <- receive(ch, State.Busy(Kind.NextTx))
                     _ <- send(

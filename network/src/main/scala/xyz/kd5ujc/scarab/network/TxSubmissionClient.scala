@@ -31,19 +31,21 @@ object TxSubmissionClient:
     /** Completes once a transaction with a ticket above `ticket` exists. */
     def awaitAfter(ticket: Long): F[Unit]
 
-    /** The transaction, in the era it is held in, if it is still held. */
-    def body(id: Bytes): F[Option[EraTx]]
-
-    /** The transaction advertised with `ticket`, in the era it is held in, if that ticket is still
-      * held (`mempoolLookupTx`, `TxSubmission/Outbound.hs:175-187`, ouroboros-network c45735a5).
-      * Non-mempool sources without ticket-indexed storage fall back to `body(id)`.
+    /** Immutable batch lookup by transaction hash, for static inventories whose entries never
+      * leave or cross eras. Mutable pools implement [[TicketedSource]] instead.
       */
-    def bodyAt(id: Bytes, ticket: Long): F[Option[EraTx]] =
-      val _ = ticket
-      body(id)
+    def body(id: Bytes): F[Option[EraTx]]
 
     /** How the transactions it holds are read, which the codec checks each one it sends with. */
     def reader: TxSubmission2.TransactionReader
+
+  /** A mutable [[Source]] whose offered tickets can leave or cross eras, resolving an entire
+    * `MsgRequestTxs` batch atomically against one captured snapshot (`mempoolLookupTx`,
+    * `TxSubmission/Outbound.hs:175-187`, ouroboros-network c45735a5).
+    */
+  trait TicketedSource[F[_]] extends Source[F]:
+    /** Resolve an ordered batch of `(id, ticket)` offers against one captured snapshot. */
+    def bodies(requests: Vector[(Bytes, Long)]): F[Vector[EraTx]]
 
   /** `run` ends when the peer closes the protocol or, with `finish`, once that completes and the
     * peer next asks for transactions and waits: a blocking request is the only moment this side may
@@ -63,8 +65,13 @@ object TxSubmissionClient:
           .after(ticket, max)
           .map(_.map(h => TxSubmission2Runtime.Held(EraTxId(h.era, h.id), h.bytes, h.ticket)))
       def awaitAfter(ticket: Long) = source.awaitAfter(ticket)
-      def body(id: EraTxId) = source.body(id.id)
-      override def bodyAt(id: EraTxId, ticket: Long) = source.bodyAt(id.id, ticket)
+      def bodies(requests: Vector[(EraTxId, Long)]) = source match
+        case ticketed: TicketedSource[F] =>
+          ticketed.bodies(requests.map((tid, ticket) => (tid.id, ticket)))
+        case _ =>
+          TxSubmission2Runtime.immutableBodies[F, EraTxId, EraTx](tid => source.body(tid.id))(
+            requests
+          )
     TxSubmission2Runtime.client(
       channel,
       typedSource,

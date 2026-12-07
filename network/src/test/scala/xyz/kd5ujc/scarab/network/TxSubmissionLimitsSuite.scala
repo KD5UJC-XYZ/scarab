@@ -395,9 +395,12 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         }
       def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
       def awaitAfter(ticket: Long) = IO.unit
-      def body(id: Bytes) = IO.pure(ids.indexOf(id) match
-        case -1 => None
-        case n  => Some(large(n)))
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        TxSubmission2Runtime.immutableBodies[IO, Bytes, Bytes](id =>
+          IO.pure(ids.indexOf(id) match
+            case -1 => None
+            case n  => Some(large(n)))
+        )(requests)
     def put(
         channel: MuxChannel[IO],
         state: State,
@@ -708,27 +711,31 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
               for
                 c <- client.channel(4)
                 s <- server.channel(4)
-                running <- typed(TxSubmissionServer.run(s, sink)).start
-                _ <- send(c, State.Init, Role.Client, Message.Init)
-                _ <- receive(c, State.Idle, Role.Server)
-                _ <- put(
-                  c,
-                  State.Ids(true),
-                  TxSubmission2Engine.Message.ReplyIds(
-                    Vector(TxSubmission2Engine.Offer(EraTxId(from, id), 10))
-                  )
-                )
-                request <- c.recvPrefix(TxSubmission2.maxMessageBytes(State.Idle))(
-                  eras.decodePrefix(State.Idle, Role.Server, _)
-                )
-                _ <- put(
-                  c,
-                  State.Txs,
-                  TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(to, replyTx)))
-                )
-                // the server takes it and asks for more ids
-                _ <- receive(c, State.Idle, Role.Server)
-                _ <- running.cancel
+                request <- Resource
+                  .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                  .use { _ =>
+                    for
+                      _ <- send(c, State.Init, Role.Client, Message.Init)
+                      _ <- receive(c, State.Idle, Role.Server)
+                      _ <- put(
+                        c,
+                        State.Ids(true),
+                        TxSubmission2Engine.Message.ReplyIds(
+                          Vector(TxSubmission2Engine.Offer(EraTxId(from, id), 10))
+                        )
+                      )
+                      req <- c.recvPrefix(TxSubmission2.maxMessageBytes(State.Idle))(
+                        eras.decodePrefix(State.Idle, Role.Server, _)
+                      )
+                      _ <- put(
+                        c,
+                        State.Txs,
+                        TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(to, replyTx)))
+                      )
+                      // the server takes it and asks for more ids
+                      _ <- receive(c, State.Idle, Role.Server)
+                    yield req
+                  }
               yield request
             }
           }
@@ -785,17 +792,21 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           for
             c <- client.channel(4)
             s <- server.channel(4)
-            running <- typed(TxSubmissionClient.run(c, multiSource)).start
-            _ <- take(s, State.Init)
-            _ <- put(s, State.Idle, TxSubmission2Engine.Message.RequestIds(true, 0, 7))
-            offered <- take(s, State.Ids(true))
-            ids = offered match
-              case TxSubmission2Engine.Message.ReplyIds(os) => os.map(_.transactionId)
-              case other                                    => fail(s"unexpected $other")
-            _ <- put(s, State.Idle, TxSubmission2Engine.Message.RequestTxs(ids))
-            bodies <- take(s, State.Txs)
-            _ <- running.cancel
-          yield (ids, bodies)
+            out <- Resource
+              .make(typed(TxSubmissionClient.run(c, multiSource)).start)(_.cancel)
+              .use { _ =>
+                for
+                  _ <- take(s, State.Init)
+                  _ <- put(s, State.Idle, TxSubmission2Engine.Message.RequestIds(true, 0, 7))
+                  offered <- take(s, State.Ids(true))
+                  ids = offered match
+                    case TxSubmission2Engine.Message.ReplyIds(os) => os.map(_.transactionId)
+                    case other                                    => fail(s"unexpected $other")
+                  _ <- put(s, State.Idle, TxSubmission2Engine.Message.RequestTxs(ids))
+                  bodies <- take(s, State.Txs)
+                yield (ids, bodies)
+              }
+          yield out
         }
       })
       .map {
@@ -839,21 +850,25 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
               for
                 c <- client.channel(4)
                 s <- server.channel(4)
-                running <- typed(TxSubmissionServer.run(s, sink)).start
-                _ <- send(c, State.Init, Role.Client, Message.Init)
-                _ <- receive(c, State.Idle, Role.Server)
-                _ <- put(
-                  c,
-                  State.Ids(true),
-                  TxSubmission2Engine.Message.ReplyIds(
-                    Vector(TxSubmission2Engine.Offer(EraTxId(Era.Conway, id), 10))
-                  )
-                )
-                _ <- receive(c, State.Idle, Role.Server)
-                _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
-                // the server took the reply and asks for more ids, acknowledging the one
-                next <- receive(c, State.Idle, Role.Server)
-                _ <- running.cancel
+                next <- Resource
+                  .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                  .use { _ =>
+                    for
+                      _ <- send(c, State.Init, Role.Client, Message.Init)
+                      _ <- receive(c, State.Idle, Role.Server)
+                      _ <- put(
+                        c,
+                        State.Ids(true),
+                        TxSubmission2Engine.Message.ReplyIds(
+                          Vector(TxSubmission2Engine.Offer(EraTxId(Era.Conway, id), 10))
+                        )
+                      )
+                      _ <- receive(c, State.Idle, Role.Server)
+                      _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
+                      // the server took the reply and asks for more ids, acknowledging the one
+                      n <- receive(c, State.Idle, Role.Server)
+                    yield n
+                  }
               yield next
             }
           }
@@ -902,23 +917,27 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
                 for
                   c <- client.channel(4)
                   s <- server.channel(4)
-                  running <- typed(TxSubmissionServer.run(s, sink)).start
-                  _ <- send(c, State.Init, Role.Client, Message.Init)
-                  _ <- receive(c, State.Idle, Role.Server)
-                  _ <- put(
-                    c,
-                    State.Ids(true),
-                    TxSubmission2Engine.Message.ReplyIds(
-                      Vector(
-                        TxSubmission2Engine.Offer(idOf(parent), 10),
-                        TxSubmission2Engine.Offer(idOf(child), 10)
-                      )
-                    )
-                  )
-                  _ <- receive(c, State.Idle, Role.Server)
-                  _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
-                  next <- receive(c, State.Idle, Role.Server)
-                  _ <- running.cancel
+                  next <- Resource
+                    .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                    .use { _ =>
+                      for
+                        _ <- send(c, State.Init, Role.Client, Message.Init)
+                        _ <- receive(c, State.Idle, Role.Server)
+                        _ <- put(
+                          c,
+                          State.Ids(true),
+                          TxSubmission2Engine.Message.ReplyIds(
+                            Vector(
+                              TxSubmission2Engine.Offer(idOf(parent), 10),
+                              TxSubmission2Engine.Offer(idOf(child), 10)
+                            )
+                          )
+                        )
+                        _ <- receive(c, State.Idle, Role.Server)
+                        _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
+                        n <- receive(c, State.Idle, Role.Server)
+                      yield n
+                    }
                 yield next
               }
             }
@@ -945,14 +964,19 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
               for
                 c <- client.channel(4)
                 s <- server.channel(4)
-                running <- typed(TxSubmissionServer.run(s, sink)).start
-                _ <- send(c, State.Init, Role.Client, Message.Init)
-                _ <- receive(c, State.Idle, Role.Server)
-                offers = Vector.tabulate(if duplicate then 2 else 4)(n =>
-                  RelayOffer(id(if duplicate then 0 else n), 10)
-                )
-                _ <- send(c, State.Ids(true), Role.Client, Message.ReplyIds(offers))
-                ended <- running.joinWithNever
+                ended <- Resource
+                  .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                  .use { running =>
+                    for
+                      _ <- send(c, State.Init, Role.Client, Message.Init)
+                      _ <- receive(c, State.Idle, Role.Server)
+                      offers = Vector.tabulate(if duplicate then 2 else 4)(n =>
+                        RelayOffer(id(if duplicate then 0 else n), 10)
+                      )
+                      _ <- send(c, State.Ids(true), Role.Client, Message.ReplyIds(offers))
+                      end <- running.joinWithNever
+                    yield end
+                  }
               yield ended
             }
           }

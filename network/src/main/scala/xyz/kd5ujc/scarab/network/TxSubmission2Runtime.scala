@@ -23,15 +23,18 @@ private[network] object TxSubmission2Runtime:
   trait Source[F[_], I, B]:
     def after(ticket: Long, max: Int): F[Vector[Held[I]]]
     def awaitAfter(ticket: Long): F[Unit]
-    def body(id: I): F[Option[B]]
 
-    /** The body of the entry advertised under `ticket`, or `None` once that ticket has left
-      * (`mempoolLookupTx`, `TxSubmission/Outbound.hs:175-187`, ouroboros-network c45735a5). Sources
-      * without ticket-indexed storage fall back to `body(id)`.
+    /** Resolve an ordered batch of `(id, ticket)` offers atomically against one captured
+      * snapshot, omitting any ticket that is no longer held (`mempoolLookupTx`,
+      * `TxSubmission/Outbound.hs:175-187`, ouroboros-network c45735a5).
       */
-    def bodyAt(id: I, ticket: Long): F[Option[B]] =
-      val _ = ticket
-      body(id)
+    def bodies(requests: Vector[(I, Long)]): F[Vector[B]]
+
+  /** Lookup adapter for immutable inventories whose entries never leave or change era. */
+  def immutableBodies[F[_]: cats.Applicative, I, B](
+      lookup: I => F[Option[B]]
+  )(requests: Vector[(I, Long)]): F[Vector[B]] =
+    requests.flatTraverse((id, _) => lookup(id).map(_.toVector))
 
   trait Sink[F[_], I, B]:
     def known(id: I): F[Boolean]
@@ -193,19 +196,18 @@ private[network] object TxSubmission2Runtime:
     def answerTxs(window: Window[I], ids: Vector[I]): F[Window[I]] =
       rules.bodies(window.unacked.map(_.advertised), ids).fold(illegal, F.pure).flatMap { marked =>
         val updated = window.unacked.zip(marked).map((o, m) => o.copy(advertised = m))
-        def ticketFor(id: I): Option[Long] =
+        val requests = ids.flatMap { id =>
           window.unacked.iterator
             .zip(marked.iterator)
             .collectFirst {
               case (before, after)
                   if !before.advertised.requested && after.requested &&
                     rules.requested(Vector(id), after.id) =>
-                before.ticket
+                (id, before.ticket)
             }
-        ids
-          .flatTraverse(id =>
-            ticketFor(id).fold(source.body(id))(source.bodyAt(id, _)).map(_.toVector)
-          )
+        }
+        source
+          .bodies(requests)
           .flatMap(found =>
             found.traverse(body => codec.bodySize(body).fold(illegal, F.pure)).flatMap { sizes =>
               val bodies = found.take(TxSubmissionPolicy.replyWithin(sizes))

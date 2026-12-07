@@ -1026,12 +1026,12 @@ class EraMempoolSuite
         fetchedIds <- Ref.of[IO, Vector[Bytes]](Vector.empty)
         submittedBodies <- Ref.of[IO, Vector[EraTx]](Vector.empty)
         baseSource = sender.source
-        spySource = new TxSubmissionClient.Source[IO]:
+        spySource = new TxSubmissionClient.TicketedSource[IO]:
           def after(ticket: Long, max: Int) = baseSource.after(ticket, max)
           def awaitAfter(ticket: Long) = baseSource.awaitAfter(ticket)
           def body(id: Bytes) = fetchedIds.update(_ :+ id) *> baseSource.body(id)
-          override def bodyAt(id: Bytes, ticket: Long) =
-            fetchedIds.update(_ :+ id) *> baseSource.bodyAt(id, ticket)
+          def bodies(requests: Vector[(Bytes, Long)]) =
+            fetchedIds.update(_ ++ requests.map(_._1)) *> baseSource.bodies(requests)
           def reader = baseSource.reader
         baseSink = receiver.sink(fatal)
         spySink = new TxSubmissionServer.Sink[IO]:
@@ -1138,12 +1138,23 @@ class EraMempoolSuite
       ch.recvPrefix(eraWire.maxMessageBytes(st))(eraWire.decodePrefix(st, ChainSync.Role.Client, _))
 
     val (babbageRaw, babbageParts) = payment(Era.Babbage, i = 1)
+    val (babbageRaw2, babbageParts2) = payment(Era.Babbage, i = 2)
     val (conwayRaw, conwayParts) = payment(Era.Conway, i = 2)
 
     val forkCase = for
       mempool <- Mempool
         .create[IO](Right(ledger(Era.Babbage)), 1000, translating, None, MempoolEvents.none[IO])
       _ <- mempool.add(babbageRaw, Source.Local).map(r => assertEquals(r, Right(babbageParts.id)))
+      _ <- mempool.add(babbageRaw2, Source.Local).map(r => assertEquals(r, Right(babbageParts2.id)))
+      batchCalls <- Ref.of[IO, Vector[Vector[(Bytes, Long)]]](Vector.empty)
+      baseSource = mempool.source
+      ticketedSpy = new TxSubmissionClient.TicketedSource[IO]:
+        def after(ticket: Long, max: Int) = baseSource.after(ticket, max)
+        def awaitAfter(ticket: Long) = baseSource.awaitAfter(ticket)
+        def body(id: Bytes) = baseSource.body(id)
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          batchCalls.update(_ :+ requests) *> baseSource.bodies(requests)
+        def reader = baseSource.reader
       out <- Resource
         .eval(Bearer.inMemory[IO]())
         .flatMap { (cEnd, sEnd) =>
@@ -1163,7 +1174,7 @@ class EraMempoolSuite
             reply <- Resource
               .make(
                 Handle
-                  .allow[NetworkError](TxSubmissionClient.run(c, mempool.source))
+                  .allow[NetworkError](TxSubmissionClient.run(c, ticketedSpy))
                   .rescue(e => IO.raiseError(RuntimeException(e.message)))
                   .start
               )(_.cancel)
@@ -1173,7 +1184,7 @@ class EraMempoolSuite
                   _ <- put(
                     s,
                     TxSubmission2.State.Idle,
-                    TxSubmission2Engine.Message.RequestIds(true, 0, 1)
+                    TxSubmission2Engine.Message.RequestIds(true, 0, 2)
                   )
                   offered <- take(s, TxSubmission2.State.Ids(true))
                   _ <- mempool.sync(Right(ledger(Era.Conway)), 1001)
@@ -1181,7 +1192,10 @@ class EraMempoolSuite
                     s,
                     TxSubmission2.State.Idle,
                     TxSubmission2Engine.Message.RequestTxs(
-                      Vector(EraTxId(Era.Babbage, babbageParts.id))
+                      Vector(
+                        EraTxId(Era.Babbage, babbageParts.id),
+                        EraTxId(Era.Babbage, babbageParts2.id)
+                      )
                     )
                   )
                   bodies <- take(s, TxSubmission2.State.Txs)
@@ -1195,21 +1209,32 @@ class EraMempoolSuite
               }
           yield reply
         }
+      calls <- batchCalls.get
     yield
       val (offered, bodies) = out
       val babbageSize =
         TxSubmission2.advertisedSize(babbageRaw.size).fold(e => fail(e.message), identity)
+      val babbageSize2 =
+        TxSubmission2.advertisedSize(babbageRaw2.size).fold(e => fail(e.message), identity)
       assertEquals(
         offered,
         TxSubmission2Engine.Message.ReplyIds(
           Vector(
-            TxSubmission2Engine.Offer(EraTxId(Era.Babbage, babbageParts.id), babbageSize)
+            TxSubmission2Engine.Offer(EraTxId(Era.Babbage, babbageParts.id), babbageSize),
+            TxSubmission2Engine.Offer(EraTxId(Era.Babbage, babbageParts2.id), babbageSize2)
           )
         )
       )
       assertEquals(
+        calls,
+        Vector(Vector(babbageParts.id -> 1L, babbageParts2.id -> 2L)),
+        "single ReplyTxs resolves all tickets in one snapshot lookup"
+      )
+      assertEquals(
         bodies,
-        TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Conway, babbageRaw)))
+        TxSubmission2Engine.Message.ReplyTxs(
+          Vector(EraTx(Era.Conway, babbageRaw), EraTx(Era.Conway, babbageRaw2))
+        )
       )
 
     val readmitCase = for

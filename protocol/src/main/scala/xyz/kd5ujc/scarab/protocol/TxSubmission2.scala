@@ -149,11 +149,17 @@ object TxSubmission2:
           shelleyBased(in.uint().value)
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedTransactionID))
         // `fromEraCBOR @era` uses the era's lowest protocol version; Dijkstra (12) accepts
-        // chunked byte strings (`Decoder.hs:355-373`, cardano-ledger f649f975), earlier eras
-        // require a definite one.
+        // chunked byte strings (`Decoder.hs:355-373`, cardano-ledger f649f975), checking the
+        // 32-byte `SafeHash` length only after the string completes (`DecCBOR.hs:492-497`).
         val result = era match
-          case Era.Dijkstra => in.bytesOrChunked(32)
-          case _            => in.bytes(32)
+          case Era.Dijkstra =>
+            val (bytes, total) = in.bytesOrChunked(32)
+            if total != 32L then
+              bad(ProtocolError.TransactionIDMustBe32Bytes(total.min(Int.MaxValue.toLong).toInt))
+            bytes
+          case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
+              Era.Conway =>
+            in.bytes(32)
         checkId(result)
         EraTxId(era, result)
       def validateOffer(offer: TxSubmission2Engine.Offer[EraTxId])(using ProtocolWire.Scope): Unit =
