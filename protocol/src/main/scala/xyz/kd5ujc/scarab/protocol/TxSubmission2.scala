@@ -148,7 +148,14 @@ object TxSubmission2:
         val era =
           shelleyBased(in.uint().value)
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedTransactionID))
-        val result = in.bytes(32); checkId(result); EraTxId(era, result)
+        // `fromEraCBOR @era` uses the era's lowest protocol version; Dijkstra (12) accepts
+        // chunked byte strings (`Decoder.hs:355-373`, cardano-ledger f649f975), earlier eras
+        // require a definite one.
+        val result = era match
+          case Era.Dijkstra => in.bytesOrChunked(32)
+          case _            => in.bytes(32)
+        checkId(result)
+        EraTxId(era, result)
       def validateOffer(offer: TxSubmission2Engine.Offer[EraTxId])(using ProtocolWire.Scope): Unit =
         checkId(offer.transactionId.id)
         if offer.advertisedSize <= 0 || offer.advertisedSize > 0xffffffffL then

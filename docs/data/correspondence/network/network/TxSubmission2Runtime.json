@@ -28,9 +28,10 @@
   {
    "definitions": [
     "def network.TxSubmission2Runtime.Rules#requested",
+    "def network.TxSubmission2Runtime.Source#bodyAt",
     "val network.TxSubmission2Runtime.eraRules"
    ],
-   "reason": "the reference's credit and request rules (TxSubmissionPolicy) over era-tagged ids, comparing them by their hash as OneEraGenTxId's Eq and Ord do, a received transaction answering the request when its id is one asked for"
+   "reason": "the reference's credit, ticket-scoped body lookup, and request rules (TxSubmissionPolicy) over era-tagged ids, comparing them by their hash as OneEraGenTxId's Eq and Ord do, a received transaction answering the request when its id is one asked for"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/TxSubmission2Runtime.scala"

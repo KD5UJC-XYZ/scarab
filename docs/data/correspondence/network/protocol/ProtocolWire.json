@@ -43,6 +43,12 @@
  "glue": [
   {
    "definitions": [
+    "def protocol.ProtocolWire.Reader#bytesOrChunked"
+   ],
+   "reason": "bounded wire-cursor helper reading definite or chunked (indefinite) byte strings for eras whose decoder version accepts chunked hashes (DecoderVersion 12+)"
+  },
+  {
+   "definitions": [
     "class protocol.ProtocolWire.Listing",
     "class protocol.ProtocolWire.Mark",
     "class protocol.ProtocolWire.Progress",

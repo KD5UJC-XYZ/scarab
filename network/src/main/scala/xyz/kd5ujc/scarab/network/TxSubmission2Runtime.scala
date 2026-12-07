@@ -25,6 +25,14 @@ private[network] object TxSubmission2Runtime:
     def awaitAfter(ticket: Long): F[Unit]
     def body(id: I): F[Option[B]]
 
+    /** The body of the entry advertised under `ticket`, or `None` once that ticket has left
+      * (`mempoolLookupTx`, `TxSubmission/Outbound.hs:175-187`, ouroboros-network c45735a5). Sources
+      * without ticket-indexed storage fall back to `body(id)`.
+      */
+    def bodyAt(id: I, ticket: Long): F[Option[B]] =
+      val _ = ticket
+      body(id)
+
   trait Sink[F[_], I, B]:
     def known(id: I): F[Boolean]
     def submit(originals: Vector[B])(using Raise[F, NetworkError]): F[Unit]
@@ -88,7 +96,8 @@ private[network] object TxSubmission2Runtime:
     then Left(ProtocolError.InvalidTxSubmission2Limits)
     else Right(())
 
-  private final case class Window[I](unacked: Vector[Advertised[I]], cursor: Long)
+  private final case class Offered[I](advertised: Advertised[I], ticket: Long)
+  private final case class Window[I](unacked: Vector[Offered[I]], cursor: Long)
 
   /** The side that offers transactions and serves their bodies.
     * @param served
@@ -172,7 +181,8 @@ private[network] object TxSubmission2Runtime:
                 send(State.Ids(blocking), TxSubmission2Engine.Message.ReplyIds(encoded)).as(
                   Some(
                     Window(
-                      retained ++ held.map(h => TxSubmissionPolicy.Advertised(h.id)),
+                      retained ++ held
+                        .map(h => Offered(TxSubmissionPolicy.Advertised(h.id), h.ticket)),
                       held.lastOption.fold(window.cursor)(_.ticket)
                     )
                   )
@@ -181,9 +191,21 @@ private[network] object TxSubmission2Runtime:
           }
         }
     def answerTxs(window: Window[I], ids: Vector[I]): F[Window[I]] =
-      rules.bodies(window.unacked, ids).fold(illegal, F.pure).flatMap { marked =>
+      rules.bodies(window.unacked.map(_.advertised), ids).fold(illegal, F.pure).flatMap { marked =>
+        val updated = window.unacked.zip(marked).map((o, m) => o.copy(advertised = m))
+        def ticketFor(id: I): Option[Long] =
+          window.unacked.iterator
+            .zip(marked.iterator)
+            .collectFirst {
+              case (before, after)
+                  if !before.advertised.requested && after.requested &&
+                    rules.requested(Vector(id), after.id) =>
+                before.ticket
+            }
         ids
-          .flatTraverse(id => source.body(id).map(_.toVector))
+          .flatTraverse(id =>
+            ticketFor(id).fold(source.body(id))(source.bodyAt(id, _)).map(_.toVector)
+          )
           .flatMap(found =>
             found.traverse(body => codec.bodySize(body).fold(illegal, F.pure)).flatMap { sizes =>
               val bodies = found.take(TxSubmissionPolicy.replyWithin(sizes))
@@ -191,7 +213,7 @@ private[network] object TxSubmission2Runtime:
                 served.traverse_(_(bodies))
             }
           )
-          .as(window.copy(unacked = marked))
+          .as(window.copy(unacked = updated))
       }
     def loop(window: Window[I]): F[Unit] =
       receive(State.Idle).flatMap {

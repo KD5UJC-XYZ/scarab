@@ -300,11 +300,9 @@ private[protocol] object ProtocolWire:
       val h = read()
       if h / 32 != 6 then bad(ProtocolError.ExpectedTag)
       argument(h & 31)
-    def bytes(max: Int)(using Scope): Bytes =
-      val h = read()
-      if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
+    private def definiteBytes(ai: Int, max: Int)(using Scope): Bytes =
       val n = bounded(
-        argument(h & 31),
+        argument(ai),
         math.min(max, limits.maxStringBytes),
         ProtocolError.StringLimitExceeded
       )
@@ -312,6 +310,36 @@ private[protocol] object ProtocolWire:
       val value = input.slice(pos, pos + n).compact
       pos += n
       value
+
+    def bytes(max: Int)(using Scope): Bytes =
+      val h = read()
+      if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
+      definiteBytes(h & 31, max)
+
+    /** Read a definite or chunked (indefinite) byte string up to `max` total bytes (`decodeBytes` /
+      * `ifDecoderVersionAtLeast (natVersion @12)`, `Decoder.hs:355-373`, cardano-ledger f649f975).
+      */
+    def bytesOrChunked(max: Int)(using Scope): Bytes =
+      val h = read()
+      if h / 32 != 2 then bad(ProtocolError.ExpectedDefiniteByteString)
+      else if (h & 31) != 31 then definiteBytes(h & 31, max)
+      else
+        val limit = math.min(max, limits.maxStringBytes)
+        @scala.annotation.tailrec
+        def loop(chunks: Vector[Bytes], total: Int): Bytes =
+          if peek == 255 then
+            read()
+            chunks.foldLeft(Bytes.empty)(_ ++ _)
+          else
+            val chunk = read()
+            if chunk / 32 != 2 || (chunk & 31) == 31 then bad(ProtocolError.InvalidStringChunk)
+            val n =
+              bounded(argument(chunk & 31), limit - total, ProtocolError.StringLimitExceeded)
+            need(n)
+            val part = input.slice(pos, pos + n).compact
+            pos += n
+            loop(chunks :+ part, total + n)
+        loop(Vector.empty, 0)
     def mapLength()(using Scope): Int =
       val h = read()
       if h / 32 != 5 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteMap)

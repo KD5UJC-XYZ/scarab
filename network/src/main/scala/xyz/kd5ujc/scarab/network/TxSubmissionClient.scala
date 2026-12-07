@@ -34,6 +34,14 @@ object TxSubmissionClient:
     /** The transaction, in the era it is held in, if it is still held. */
     def body(id: Bytes): F[Option[EraTx]]
 
+    /** The transaction advertised with `ticket`, in the era it is held in, if that ticket is still
+      * held (`mempoolLookupTx`, `TxSubmission/Outbound.hs:175-187`, ouroboros-network c45735a5).
+      * Non-mempool sources without ticket-indexed storage fall back to `body(id)`.
+      */
+    def bodyAt(id: Bytes, ticket: Long): F[Option[EraTx]] =
+      val _ = ticket
+      body(id)
+
     /** How the transactions it holds are read, which the codec checks each one it sends with. */
     def reader: TxSubmission2.TransactionReader
 
@@ -56,6 +64,7 @@ object TxSubmissionClient:
           .map(_.map(h => TxSubmission2Runtime.Held(EraTxId(h.era, h.id), h.bytes, h.ticket)))
       def awaitAfter(ticket: Long) = source.awaitAfter(ticket)
       def body(id: EraTxId) = source.body(id.id)
+      override def bodyAt(id: EraTxId, ticket: Long) = source.bodyAt(id.id, ticket)
     TxSubmission2Runtime.client(
       channel,
       typedSource,

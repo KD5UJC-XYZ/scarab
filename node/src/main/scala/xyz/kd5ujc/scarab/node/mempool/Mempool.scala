@@ -693,6 +693,17 @@ object Mempool:
         // the transaction as it is held now, in the era of the pool's ledger
         def body(id: Bytes) =
           state.get.map(_.entries.find(_.id == id).map(e => TxSubmission2.EraTx(e.era, e.raw)))
+        // lookup against the exact advertised ticket, omitting removed entries even if the same
+        // hash was readmitted under a newer ticket
+        override def bodyAt(id: Bytes, ticket: Long) =
+          state.get.map { s =>
+            import scala.collection.Searching.Found
+            s.entries.view.map(_.ticket).search(ticket) match
+              case Found(at) =>
+                val entry = s.entries(at)
+                Option.when(entry.id == id)(TxSubmission2.EraTx(entry.era, entry.raw))
+              case _ => None
+          }
         def reader = RelayedTransactions.of(build)
 
       def sink(fatal: Fatal => F[Unit]): TxSubmissionServer.Sink[F] =

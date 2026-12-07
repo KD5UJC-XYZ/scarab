@@ -4626,11 +4626,15 @@ Conway's rules on the classes follow as the rest of stage 2.
   - `TxSubmission2.eraCodec` and `TxSubmission2.TransactionReader.{body(Bytes, Era), read(Bytes, Era)}`
     (constructed directly with `TxSubmission2.TransactionReader.of`, with `TxSubmission2.eraBodyId` hashing the
     body in its era) carry `[era, id]` and `[era, #6.24(tx)]` across every Shelley-based era (`Shelley` to
-    `Dijkstra`), while `TxSubmission2.codec` and `ProtocolError.ExpectedConway*` stay intact as the Conway-only
-    upstream-mock facade until flat-transaction callers migrate.
+    `Dijkstra`, reading chunked 32-byte `GenTxId` at Dijkstra via `ProtocolWire.Reader.bytesOrChunked`), while
+    `TxSubmission2.codec` and `ProtocolError.ExpectedConway*` stay intact as the Conway-only upstream-mock facade
+    until flat-transaction callers migrate.
   - `TxSubmission2Runtime.eraRules` matches received bodies against requested ids by hash across hard-fork era
-    crossings (`OneEraGenTxId`), and `Mempool.add(raw, source)` reports `Rejection.NoLedger` when the pool has no
-    ledger instead of falling back to `Era.Conway.index`; `LocalSubmission`'s dead `ConwayEra` constant is removed.
+    crossings (`OneEraGenTxId`), `TxSubmission2Runtime.client`/`Mempool.source.bodyAt` track the offered
+    mempool ticket per outstanding advertisement (`Outbound.hs:175-187`), `LocalMonitor`/`LocalTxMonitorServer`
+    identify snapshots by `(slot, ordered tickets)` (`LocalTxMonitor/Server.hs:95-106`), and
+    `Mempool.add(raw, source)` reports `Rejection.NoLedger` when the pool has no ledger instead of falling back
+    to `Era.Conway.index`; `LocalSubmission`'s dead `ConwayEra` constant is removed.
   - Evidence (raw run data is not published): `TxSubmission2Suite`, `ServerSuite`, `ResponderLifetimeSuite`,
     `TxSubmissionLimitsSuite`, `LocalTxMonitorServerSuite`, `LocalMonitorSuite` and `EraMempoolSuite` exercise
     `Init`/`RequestIds`/`ReplyIds`/`RequestTxs`/`ReplyTxs` and `Acquire`/`NextTx`/`HasTx`/`GetSizes`/`GetMeasures`/`AwaitAcquire`

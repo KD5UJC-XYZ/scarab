@@ -502,9 +502,26 @@ class ServerSuite extends FailsOnUncaught:
           for
             c <- client.channel(4)
             s <- server.channel(4, Mux.Role.Responder)
-            _ <- typed(TxSubmissionClient.run(c, source)).start
-            _ <- typed(TxSubmissionServer.run(s, sink)).start
-            _ <- received.waitUntil(_.size >= eraTxs.size - 1).timeout(5.seconds)
+            _ <- (
+              Resource.make(typed(TxSubmissionClient.run(c, source)).start)(_.cancel),
+              Resource.make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+            ).tupled.use { (cFiber, sFiber) =>
+              val earlyExit = IO
+                .race(
+                  cFiber.joinWithNever.map("client" -> _),
+                  sFiber.joinWithNever.map("server" -> _)
+                )
+                .flatMap {
+                  case Left((who, Left(err)))  => IO.raiseError(RuntimeException(s"$who: $err"))
+                  case Right((who, Left(err))) => IO.raiseError(RuntimeException(s"$who: $err"))
+                  case Left((who, Right(()))) =>
+                    IO.raiseError(RuntimeException(s"$who exited early"))
+                  case Right((who, Right(()))) =>
+                    IO.raiseError(RuntimeException(s"$who exited early"))
+                }
+              IO.race(earlyExit, received.waitUntil(_.size >= eraTxs.size - 1).timeout(5.seconds))
+                .void
+            }
           yield ()
         }
       }

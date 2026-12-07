@@ -28,7 +28,10 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     def awaitAfter(ticket: Long) = IO.unit
     def body(txId: Bytes) = IO.pure(None)
 
-  /** A transaction the structural reader frames: `[{}, {}, true, null]`. */
+  /** Transactions the structural reader frames: 3-member `[{}, {}, null]` for Shelley..Mary and
+    * 4-member `[{}, {}, true, null]` for Alonzo..Dijkstra.
+    */
+  private val shelleyTransaction = Bytes(Vector(0x83, 0xa0, 0xa0, 0xf6).map(_.toByte))
   private val transaction = Bytes(Vector(0x84, 0xa0, 0xa0, 0xf5, 0xf6).map(_.toByte))
   private val holding: TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
     def reader = TxSubmission2Fixtures.structural
@@ -679,7 +682,18 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       Era.Babbage -> Era.Conway,
       Era.Conway -> Era.Dijkstra
     )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(transaction, Era.Allegra),
+      Left(xyz.kd5ujc.scarab.protocol.ProtocolError.ExpectedConwayTransactionMembers)
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(transaction, Era.Mary),
+      Left(xyz.kd5ujc.scarab.protocol.ProtocolError.ExpectedConwayTransactionMembers)
+    )
     transitions.traverse_ { (from, to) =>
+      val replyTx = to match
+        case Era.Shelley | Era.Allegra | Era.Mary => shelleyTransaction
+        case _                                    => transaction
       TestControl
         .executeEmbed(for
           taken <- Ref.of[IO, Vector[EraTx]](Vector.empty)
@@ -710,7 +724,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
                 _ <- put(
                   c,
                   State.Txs,
-                  TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(to, transaction)))
+                  TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(to, replyTx)))
                 )
                 // the server takes it and asks for more ids
                 _ <- receive(c, State.Idle, Role.Server)
@@ -726,7 +740,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             Right(TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(from, id)))),
             s"$from -> $to"
           )
-          assertEquals(got, Vector(EraTx(to, transaction)), s"$from -> $to")
+          assertEquals(got, Vector(EraTx(to, replyTx)), s"$from -> $to")
         }
     }
 
@@ -809,7 +823,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     List(
       Vector(EraTx(Era.Conway, transaction), EraTx(Era.Conway, transaction)),
       Vector(EraTx(Era.Conway, transaction), EraTx(Era.Babbage, transaction)),
-      Vector(EraTx(Era.Shelley, transaction), EraTx(Era.Dijkstra, transaction))
+      Vector(EraTx(Era.Shelley, shelleyTransaction), EraTx(Era.Dijkstra, transaction))
     ).traverse { reply =>
       TestControl
         .executeEmbed(for

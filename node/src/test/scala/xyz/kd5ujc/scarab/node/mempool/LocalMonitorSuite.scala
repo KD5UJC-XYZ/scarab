@@ -1197,3 +1197,73 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       }
     yield ()
   }
+
+  test(
+    "AwaitAcquire wakes on same-slot remove and readmission of the same hash via ticket change"
+  ) {
+    val magic = 42L
+    val (raw, id) = pay(1)
+    for
+      mempool <- Mempool.create[IO](Right(ledger(4)), 1000, env, None, MempoolEvents.none[IO])
+      _ <- mempool.add(raw, Source.Local).map(r => assertEquals(r, Right(id)))
+      snap1 <- mempool.snapshot
+      _ = assertEquals(snap1.entries.map(_.ticket), Vector(1L))
+      source = LocalMonitor.source(mempool)
+      out <- Resource
+        .eval(Bearer.inMemory[IO]())
+        .flatMap { (clientEnd, serverEnd) =>
+          Handle
+            .allow[NetworkError](
+              NodeToClientServer
+                .accept(
+                  serverEnd,
+                  magic,
+                  _ => IO.pure(LocalTxSubmissionServer.Response.Accepted),
+                  GenTx.reader,
+                  txMonitor = Some(source)
+                )
+                .void
+            )
+            .rescue(_ => IO.unit)
+            .background
+            .as(clientEnd)
+        }
+        .use { clientEnd =>
+          Handle
+            .allow[NetworkError] {
+              Mux.resource(clientEnd, Set(0, 9), Mux.Config()).use { mux =>
+                for
+                  hs <- mux.channel(0)
+                  _ <- HandshakeClient.run(
+                    hs,
+                    Vector(23 -> Handshake.Data(magic)),
+                    suite = Handshake.Suite.NodeToClient
+                  )
+                  ch <- mux.channel(9)
+                  _ <- send(ch, State.Idle, Message.Acquire)
+                  a1 <- receive(ch, State.Acquiring)
+                  _ <- send(ch, State.Acquired, Message.NextTx)
+                  tx1 <- receive(ch, State.Busy(Kind.NextTx))
+                  // Remove and readmit the same transaction at the same slot: only its ticket advances.
+                  _ <- mempool.removeTxsEvenIfValid(Set(id))
+                  _ <- mempool.add(raw, Source.Local).map(r => assertEquals(r, Right(id)))
+                  snap2 <- mempool.snapshot
+                  _ = assertEquals(snap2.entries.map(_.ticket), Vector(2L))
+                  _ <- send(ch, State.Acquired, Message.AwaitAcquire)
+                  a2 <- receive(ch, State.Acquiring).timeout(2.seconds)
+                  _ <- send(ch, State.Acquired, Message.NextTx)
+                  tx2 <- receive(ch, State.Busy(Kind.NextTx))
+                  _ <- send(ch, State.Acquired, Message.Release)
+                  _ <- send(ch, State.Idle, Message.Done)
+                yield (a1, tx1, a2, tx2)
+              }
+            }
+            .rescue(e => IO.raiseError(RuntimeException(e.message)))
+        }
+    yield
+      val (a1, tx1, a2, tx2) = out
+      assertEquals(a1, Message.Acquired(BigInt(1001)))
+      assertEquals(tx1, Message.ReplyNextTx(Some(LocalMonitor.wrapTx(Era.Conway, raw))))
+      assertEquals(a2, Message.Acquired(BigInt(1001)))
+      assertEquals(tx2, Message.ReplyNextTx(Some(LocalMonitor.wrapTx(Era.Conway, raw))))
+  }

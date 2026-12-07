@@ -14,5 +14,13 @@
   "trait network.TxSubmissionClient.Running": null,
   "trait network.TxSubmissionClient.Source": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def network.TxSubmissionClient.Source#bodyAt"
+   ],
+   "reason": "ticket-scoped transaction body lookup for outbound relay (mempoolLookupTx, TxSubmission/Outbound.hs:175-187), defaulting to body(id) for non-mempool sources without ticket storage"
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/TxSubmissionClient.scala"
 }

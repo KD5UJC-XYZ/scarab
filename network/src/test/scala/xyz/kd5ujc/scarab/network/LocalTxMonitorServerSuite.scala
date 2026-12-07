@@ -36,7 +36,7 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
       txs.map(n => Held(txItem(n), TxMeasure(10 + n, n * 2, n * 3, n))),
       item => Right(txs.exists(n => idItem(n) == item)),
       capacity,
-      (BigInt(slot), txs.map(txItem))
+      (BigInt(slot), txs.map(_.toLong))
     )
 
   /** The toy mempool: its current snapshot, replaced by the test. */
@@ -456,7 +456,7 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
             items.exists((_, n) => shelleyBased.exists(e => eraIdItem(e, n) == item))
           ),
         capacity,
-        (BigInt(slot), held.map(_.tx))
+        (BigInt(slot), items.map((_, n) => n.toLong))
       )
     val initial = shelleyBased.zipWithIndex.map((e, i) => e -> (i + 1))
     val next = Vector(Era.Dijkstra -> 1, Era.Dijkstra -> 99)

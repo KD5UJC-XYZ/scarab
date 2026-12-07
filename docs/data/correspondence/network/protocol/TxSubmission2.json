@@ -64,11 +64,22 @@
    ]
   },
   "def protocol.TxSubmission2.eraBodyId": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "f6b1806dd3856cfc",
-   "note": "body hash of a Shelley-based transaction in its era, tagged with that era",
-   "structure": "same",
+   "note": "protocol-level body hash helper for a Shelley-based EraTx: unlike ledger txIdTx over a decoded transaction, eraBodyId rejects Byron (ExpectedShelleyBasedGenTx), bounds advertised wire size, extracts raw body bytes via reader.body(tx.original, tx.era), hashes with Blake2b-256 as txIdTx/mkShelleyTx does, and re-tags the hash with tx.era",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
+   "structure": "differs",
    "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Core.hs",
+     "lines": [
+      660,
+      664
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "txIdTx"
+    },
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
      "lines": [
@@ -77,7 +88,7 @@
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
-     "symbol": "txIdTx"
+     "symbol": "mkShelleyTx"
     }
    ]
   },
@@ -102,7 +113,7 @@
   },
   "object protocol.TxSubmission2": {
    "class": "Gap",
-   "digest": "e6fda913aa7d1e66",
+   "digest": "f99be7974c7e6943",
    "note": "the node runs eraCodec, which carries the GenTx and GenTxId of every Shelley-based era under the era's index, as the reference's dispatchEncoder and dispatchDecoder do; a Byron GenTx or GenTxId is a protocol error here, where the reference decodes it and its mempool refuses it with the era mismatch. codec, Conway's alone, is the view the Message facade keeps; a message's lists have no bound on their length but the state's byte limit (byteLimitsTxSubmission2), as the reference's codec reads them",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
    "structure": "differs",

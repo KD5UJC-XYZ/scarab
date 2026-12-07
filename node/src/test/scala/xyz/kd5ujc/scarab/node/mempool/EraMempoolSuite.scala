@@ -35,7 +35,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Shelley,
   ShelleyBasedEra
 }
-import xyz.kd5ujc.scarab.network.{Bearer, Mux, TxSubmissionClient, TxSubmissionServer}
+import xyz.kd5ujc.scarab.network.{Bearer, Mux, TxSubmissionClient, TxSubmissionServer, recvPrefix}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.{MirrorRules, NodeSetup}
 import xyz.kd5ujc.scarab.node.read.ConwayView
@@ -851,10 +851,14 @@ class EraMempoolSuite
   private def relayOverWire(
       sender: Mempool[IO],
       receiver: Mempool[IO],
-      expected: Vector[Bytes]
+      expected: Vector[Bytes],
+      customSource: Option[TxSubmissionClient.Source[IO]] = None,
+      customSink: Option[TxSubmissionServer.Sink[IO]] = None
   ): IO[Unit] =
     val fatal: xyz.kd5ujc.scarab.node.Fatal => IO[Unit] =
       f => IO(fail(s"unexpected fatal: $f"))
+    val source = customSource.getOrElse(sender.source)
+    val sink = customSink.getOrElse(receiver.sink(fatal))
     Resource
       .eval(Bearer.inMemory[IO]())
       .flatMap { (cEnd, sEnd) =>
@@ -871,19 +875,33 @@ class EraMempoolSuite
           s <- Handle
             .allow[NetworkError](serverMux.channel(4, Mux.Role.Responder))
             .rescue(e => IO.raiseError(RuntimeException(e.message)))
-          cFiber <- Handle
-            .allow[NetworkError](TxSubmissionClient.run(c, sender.source))
-            .rescue(e => IO.raiseError(RuntimeException(e.message)))
-            .start
-          sFiber <- Handle
-            .allow[NetworkError](TxSubmissionServer.run(s, receiver.sink(fatal)))
-            .rescue(e => IO.raiseError(RuntimeException(e.message)))
-            .start
-          _ <- receiver
-            .awaitChange(s => !expected.forall(s.contains))
-            .timeout(5.seconds)
-          _ <- cFiber.cancel
-          _ <- sFiber.cancel
+          _ <- (
+            Resource.make(
+              Handle
+                .allow[NetworkError](TxSubmissionClient.run(c, source))
+                .rescue(e => IO.raiseError(RuntimeException(e.message)))
+                .start
+            )(_.cancel),
+            Resource.make(
+              Handle
+                .allow[NetworkError](TxSubmissionServer.run(s, sink))
+                .rescue(e => IO.raiseError(RuntimeException(e.message)))
+                .start
+            )(_.cancel)
+          ).tupled.use { (cFiber, sFiber) =>
+            val earlyExit = IO
+              .race(cFiber.joinWithNever, sFiber.joinWithNever)
+              .flatMap {
+                case Left(()) =>
+                  IO.raiseError(RuntimeException("TxSubmissionClient exited early"))
+                case Right(()) =>
+                  IO.raiseError(RuntimeException("TxSubmissionServer exited early"))
+              }
+            IO.race(
+              earlyExit,
+              receiver.awaitChange(st => !expected.forall(st.contains)).timeout(5.seconds)
+            ).void
+          }
         yield ()
       }
 
@@ -898,14 +916,28 @@ class EraMempoolSuite
         MempoolEvents.none[IO]
       )
       res <- pool.add(raw, Source.Local)
-    yield assertEquals(res, Left(Rejection.NoLedger(ConwayView.Unavailable.InByron)))
+      emptyRes <- pool.add(Bytes.empty, Source.Local)
+    yield
+      assertEquals(res, Left(Rejection.NoLedger(ConwayView.Unavailable.InByron)))
+      assertEquals(emptyRes, Left(Rejection.NoLedger(ConwayView.Unavailable.InByron)))
   }
 
   test("TxSubmission2.eraCodec under Leios build carries Dijkstra alongside Shelley..Conway") {
-    val leiosCodec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Leios))
+    val leiosReader = RelayedTransactions.of(ReferenceBuild.Leios)
+    val leiosCodec = TxSubmission2.eraCodec(leiosReader)
     val etx = EraTx(Era.Dijkstra, dijkstraSubmitted)
     val tid = EraTxId(Era.Dijkstra, dijkstraTxId)
     assertEquals(leiosCodec.bodyId(etx), Right(tid))
+    // Production reader enforces pre-Alonzo 3-member envelope framing in Allegra and Mary.
+    val fourMember = Bytes(Vector(0x84, 0xa0, 0xa0, 0xf5, 0xf6).map(_.toByte))
+    assertEquals(
+      leiosReader.body(fourMember, Era.Allegra),
+      Left(ProtocolError.ExpectedConwayTransactionMembers)
+    )
+    assertEquals(
+      leiosReader.body(fourMember, Era.Mary),
+      Left(ProtocolError.ExpectedConwayTransactionMembers)
+    )
     val offerMsg =
       TxSubmission2Engine.Message.ReplyIds(Vector(TxSubmission2Engine.Offer(tid, 500L)))
     val offerWire = leiosCodec
@@ -975,6 +1007,8 @@ class EraMempoolSuite
   test(
     "end-to-end NtN TxSubmission2 relays pre-Conway transactions into a Conway pool and deduplicates by hash"
   ) {
+    val fatal: xyz.kd5ujc.scarab.node.Fatal => IO[Unit] =
+      f => IO(fail(s"unexpected fatal: $f"))
     shelleyBased.traverse_ { from =>
       val (raw1, parts1) = payment(from, i = 1)
       val (raw2, parts2) = payment(from, i = 2)
@@ -989,10 +1023,284 @@ class EraMempoolSuite
           .map(r => assertEquals(r, Right(parts1.id)))
         _ <- sender.add(raw1, Source.Local).map(r => assertEquals(r, Right(parts1.id)))
         _ <- sender.add(raw2, Source.Local).map(r => assertEquals(r, Right(parts2.id)))
-        _ <- relayOverWire(sender, receiver, Vector(parts1.id, parts2.id))
+        fetchedIds <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+        submittedBodies <- Ref.of[IO, Vector[EraTx]](Vector.empty)
+        baseSource = sender.source
+        spySource = new TxSubmissionClient.Source[IO]:
+          def after(ticket: Long, max: Int) = baseSource.after(ticket, max)
+          def awaitAfter(ticket: Long) = baseSource.awaitAfter(ticket)
+          def body(id: Bytes) = fetchedIds.update(_ :+ id) *> baseSource.body(id)
+          override def bodyAt(id: Bytes, ticket: Long) =
+            fetchedIds.update(_ :+ id) *> baseSource.bodyAt(id, ticket)
+          def reader = baseSource.reader
+        baseSink = receiver.sink(fatal)
+        spySink = new TxSubmissionServer.Sink[IO]:
+          def reader = baseSink.reader
+          def known(id: Bytes) = baseSink.known(id)
+          def submit(originals: Vector[EraTx])(using cats.mtl.Raise[IO, NetworkError]) =
+            submittedBodies.update(_ ++ originals) *> baseSink.submit(originals)
+        _ <- relayOverWire(
+          sender,
+          receiver,
+          Vector(parts1.id, parts2.id),
+          Some(spySource),
+          Some(spySink)
+        )
         snap <- receiver.snapshot
+        gotFetched <- fetchedIds.get
+        gotSubmitted <- submittedBodies.get
       yield
         assertEquals(snap.entries.map(_.era), Vector(Era.Conway, Era.Conway))
         assertEquals(snap.entries.map(_.id), Vector(parts1.id, parts2.id))
+        assertEquals(gotFetched, Vector(parts2.id), s"$from known() must suppress fetch of parts1")
+        assertEquals(
+          gotSubmitted,
+          Vector(EraTx(from, raw2)),
+          s"$from only unseen transaction crosses wire"
+        )
     }
+  }
+
+  test(
+    "end-to-end NtN TxSubmission2 relays Conway transaction into a Dijkstra pool under Leios build"
+  ) {
+    dijkstraStates.flatMap { states =>
+      val tr = dijkstraSetup.praos.forks.transition(dijkstraSetup.praos.geometry.k)
+      def envAt(i: Int, ref: BlockRef) = MempoolEnv(
+        dijkstraSetup.globals,
+        dijkstraSetup.praos.geometry,
+        PlutusBackend.default.evaluator,
+        PlutusBackend.default.decoder,
+        clock = Some(era => dijkstraSetup.txClock.at(states(i), era, ref.slot + 1))
+      )
+      val (last, before, conwayPool) = (1 to 36).reverseIterator
+        .map(i =>
+          (
+            i,
+            BlockRef(
+              dijkstraChain(i - 1)._1.slot,
+              dijkstraChain(i - 1)._1.hash,
+              dijkstraChain(i - 1)._1.blockNo
+            )
+          )
+        )
+        .collectFirst(Function.unlift { (i, t) =>
+          PoolLedger.at(states(i), Some(t), envAt(i, t), tr) match
+            case Right(Right(l: ConwayPoolLedger)) => Some((i, t, l))
+            case _                                 => None
+        })
+        .getOrElse(fail("no Conway ledger before Dijkstra crossing"))
+      val tip36 =
+        BlockRef(dijkstraChain(36)._1.slot, dijkstraChain(36)._1.hash, dijkstraChain(36)._1.blockNo)
+      val dEnv = envAt(37, tip36)
+      val dLedger = PoolLedger.at(states(37), Some(tip36), dEnv, tr) match
+        case Right(Right(l)) => l
+        case other           => fail(s"unexpected Dijkstra ledger: $other")
+      for
+        sender <- Mempool.create[IO](
+          Right(conwayPool),
+          before.slot,
+          envAt(last, before),
+          None,
+          MempoolEvents.none[IO]
+        )
+        receiver <- Mempool.create[IO](
+          Right(dLedger),
+          tip36.slot,
+          dEnv,
+          None,
+          MempoolEvents.none[IO]
+        )
+        _ <- sender
+          .add(dijkstraSubmitted, Source.Local)
+          .map(r => assertEquals(r, Right(dijkstraTxId)))
+        _ <- relayOverWire(sender, receiver, Vector(dijkstraTxId))
+        snap <- receiver.snapshot
+      yield
+        assertEquals(snap.entries.map(_.era), Vector(Era.Dijkstra))
+        assertEquals(snap.entries.map(_.id), Vector(dijkstraTxId))
+    }
+  }
+
+  test(
+    "TxSubmissionClient serves a surviving ticket across a hard fork and omits a removed ticket after readmission"
+  ) {
+    val eraWire = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Release11_2))
+    def put(
+        ch: xyz.kd5ujc.scarab.network.MuxChannel[IO],
+        st: TxSubmission2.State,
+        msg: TxSubmission2Engine.Message[EraTxId, EraTx]
+    ) =
+      eraWire
+        .encode(st, ChainSync.Role.Server, msg)
+        .fold(e => IO.raiseError(RuntimeException(e.message)), ch.send)
+    def take(ch: xyz.kd5ujc.scarab.network.MuxChannel[IO], st: TxSubmission2.State) =
+      ch.recvPrefix(eraWire.maxMessageBytes(st))(eraWire.decodePrefix(st, ChainSync.Role.Client, _))
+
+    val (babbageRaw, babbageParts) = payment(Era.Babbage, i = 1)
+    val (conwayRaw, conwayParts) = payment(Era.Conway, i = 2)
+
+    val forkCase = for
+      mempool <- Mempool
+        .create[IO](Right(ledger(Era.Babbage)), 1000, translating, None, MempoolEvents.none[IO])
+      _ <- mempool.add(babbageRaw, Source.Local).map(r => assertEquals(r, Right(babbageParts.id)))
+      out <- Resource
+        .eval(Bearer.inMemory[IO]())
+        .flatMap { (cEnd, sEnd) =>
+          (
+            Mux.resource(cEnd, Set(4), Mux.Config(role = Mux.Role.Initiator)),
+            Mux.resource(sEnd, Set(4), Mux.Config(role = Mux.Role.Responder))
+          ).tupled
+        }
+        .use { (clientMux, serverMux) =>
+          for
+            c <- Handle
+              .allow[NetworkError](clientMux.channel(4))
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            s <- Handle
+              .allow[NetworkError](serverMux.channel(4, Mux.Role.Responder))
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            reply <- Resource
+              .make(
+                Handle
+                  .allow[NetworkError](TxSubmissionClient.run(c, mempool.source))
+                  .rescue(e => IO.raiseError(RuntimeException(e.message)))
+                  .start
+              )(_.cancel)
+              .use { cFiber =>
+                val talk = for
+                  _ <- take(s, TxSubmission2.State.Init)
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestIds(true, 0, 1)
+                  )
+                  offered <- take(s, TxSubmission2.State.Ids(true))
+                  _ <- mempool.sync(Right(ledger(Era.Conway)), 1001)
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestTxs(
+                      Vector(EraTxId(Era.Babbage, babbageParts.id))
+                    )
+                  )
+                  bodies <- take(s, TxSubmission2.State.Txs)
+                yield (offered, bodies)
+                IO.race(
+                  cFiber.joinWithNever *> IO.raiseError[Nothing](
+                    RuntimeException("TxSubmissionClient exited early")
+                  ),
+                  talk
+                ).map(_.merge)
+              }
+          yield reply
+        }
+    yield
+      val (offered, bodies) = out
+      val babbageSize =
+        TxSubmission2.advertisedSize(babbageRaw.size).fold(e => fail(e.message), identity)
+      assertEquals(
+        offered,
+        TxSubmission2Engine.Message.ReplyIds(
+          Vector(
+            TxSubmission2Engine.Offer(EraTxId(Era.Babbage, babbageParts.id), babbageSize)
+          )
+        )
+      )
+      assertEquals(
+        bodies,
+        TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Conway, babbageRaw)))
+      )
+
+    val readmitCase = for
+      mempool <- Mempool
+        .create[IO](Right(ledger(Era.Conway)), 1000, translating, None, MempoolEvents.none[IO])
+      _ <- mempool.add(conwayRaw, Source.Local).map(r => assertEquals(r, Right(conwayParts.id)))
+      out <- Resource
+        .eval(Bearer.inMemory[IO]())
+        .flatMap { (cEnd, sEnd) =>
+          (
+            Mux.resource(cEnd, Set(4), Mux.Config(role = Mux.Role.Initiator)),
+            Mux.resource(sEnd, Set(4), Mux.Config(role = Mux.Role.Responder))
+          ).tupled
+        }
+        .use { (clientMux, serverMux) =>
+          for
+            c <- Handle
+              .allow[NetworkError](clientMux.channel(4))
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            s <- Handle
+              .allow[NetworkError](serverMux.channel(4, Mux.Role.Responder))
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            reply <- Resource
+              .make(
+                Handle
+                  .allow[NetworkError](TxSubmissionClient.run(c, mempool.source))
+                  .rescue(e => IO.raiseError(RuntimeException(e.message)))
+                  .start
+              )(_.cancel)
+              .use { cFiber =>
+                val talk = for
+                  _ <- take(s, TxSubmission2.State.Init)
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestIds(true, 0, 1)
+                  )
+                  offered1 <- take(s, TxSubmission2.State.Ids(true))
+                  // Remove ticket 1 and readmit the same tx hash under ticket 2 before requesting body
+                  _ <- mempool.removeTxsEvenIfValid(Set(conwayParts.id))
+                  _ <- mempool
+                    .add(conwayRaw, Source.Local)
+                    .map(r => assertEquals(r, Right(conwayParts.id)))
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestTxs(
+                      Vector(EraTxId(Era.Conway, conwayParts.id))
+                    )
+                  )
+                  staleBodies <- take(s, TxSubmission2.State.Txs)
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestIds(true, 1, 1)
+                  )
+                  offered2 <- take(s, TxSubmission2.State.Ids(true))
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestTxs(
+                      Vector(EraTxId(Era.Conway, conwayParts.id))
+                    )
+                  )
+                  freshBodies <- take(s, TxSubmission2.State.Txs)
+                yield (offered1, staleBodies, offered2, freshBodies)
+                IO.race(
+                  cFiber.joinWithNever *> IO.raiseError[Nothing](
+                    RuntimeException("TxSubmissionClient exited early")
+                  ),
+                  talk
+                ).map(_.merge)
+              }
+          yield reply
+        }
+    yield
+      val (offered1, staleBodies, offered2, freshBodies) = out
+      val conwaySize =
+        TxSubmission2.advertisedSize(conwayRaw.size).fold(e => fail(e.message), identity)
+      val expectedOffer = TxSubmission2Engine.Message.ReplyIds(
+        Vector(
+          TxSubmission2Engine.Offer(EraTxId(Era.Conway, conwayParts.id), conwaySize)
+        )
+      )
+      assertEquals(offered1, expectedOffer)
+      assertEquals(staleBodies, TxSubmission2Engine.Message.ReplyTxs(Vector.empty))
+      assertEquals(offered2, expectedOffer)
+      assertEquals(
+        freshBodies,
+        TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Conway, conwayRaw)))
+      )
+
+    forkCase *> readmitCase
   }

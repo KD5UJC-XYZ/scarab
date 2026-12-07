@@ -486,4 +486,37 @@ class TxSubmission2Suite extends munit.FunSuite:
         )
       )
     )
+
+    // Dijkstra (DecoderVersion 12) accepts a chunked 32-byte GenTxId in both ReplyIds and
+    // RequestTxs; Conway refuses the same chunked encoding.
+    val chunkedHash = "5f50" + id.hex.take(32) + "50" + id.hex.drop(32) + "ff"
+    val chunkedDijkstraReplyIds = hex("82019f828207" + chunkedHash + "1864ff")
+    val chunkedConwayReplyIds = hex("82019f828206" + chunkedHash + "1864ff")
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, chunkedDijkstraReplyIds),
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.ReplyIds(
+          Vector(TxSubmission2Engine.Offer(EraTxId(Era.Dijkstra, id), 100L))
+        ),
+        chunkedDijkstraReplyIds.size
+      )
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, chunkedConwayReplyIds),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+
+    val chunkedDijkstraRequestTxs = hex("82029f8207" + chunkedHash + "ff")
+    val chunkedConwayRequestTxs = hex("82029f8206" + chunkedHash + "ff")
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, chunkedDijkstraRequestTxs),
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(Era.Dijkstra, id))),
+        chunkedDijkstraRequestTxs.size
+      )
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, chunkedConwayRequestTxs),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
   }
