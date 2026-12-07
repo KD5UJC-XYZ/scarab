@@ -527,7 +527,12 @@ class TxSubmission2Suite extends munit.FunSuite:
     val oversizedReplyIds = hex("82019f828207" + oversizedChunkedHash + "1864ff")
     val oversizedRequestTxs = hex("82029f8207" + oversizedChunkedHash + "ff")
     assertEquals(
-      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, oversizedReplyIds.dropRight(4)),
+      codec
+        .decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          oversizedReplyIds.take(oversizedReplyIds.size - 4)
+        ),
       DecodeResult.NeedMore
     )
     assertEquals(
@@ -535,7 +540,11 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(36))
     )
     assertEquals(
-      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, oversizedRequestTxs.dropRight(2)),
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        oversizedRequestTxs.take(oversizedRequestTxs.size - 2)
+      ),
       DecodeResult.NeedMore
     )
     assertEquals(
@@ -544,7 +553,12 @@ class TxSubmission2Suite extends munit.FunSuite:
     )
     val shortChunkedRequestTxs = hex("82029f82075f50" + id.hex.take(32) + "ffff")
     assertEquals(
-      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, shortChunkedRequestTxs.dropRight(2)),
+      codec
+        .decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          shortChunkedRequestTxs.take(shortChunkedRequestTxs.size - 2)
+        ),
       DecodeResult.NeedMore
     )
     assertEquals(
@@ -568,8 +582,13 @@ class TxSubmission2Suite extends munit.FunSuite:
     val fragmentedReplyIds = hex("82019f828207" + fragmentedHash + "1864ff")
     val inc = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
     val (finalCursor, finalResult) =
-      (1 until fragmentedReplyIds.size).foldLeft((inc.initial, DecodeResult.NeedMore: DecodeResult[TxSubmission2Engine.Message[EraTxId, EraTx]])) {
-        case ((cur, _), n) => inc.resume(cur, fragmentedReplyIds.take(n))
+      (1 until fragmentedReplyIds.size).foldLeft(
+        (
+          inc.initial,
+          DecodeResult.NeedMore: DecodeResult[TxSubmission2Engine.Message[EraTxId, EraTx]]
+        )
+      ) { case ((cur, _), n) =>
+        inc.resume(cur, fragmentedReplyIds.take(n))
       }
     assertEquals(finalResult, DecodeResult.NeedMore)
     val (_, completed) = inc.resume(finalCursor, fragmentedReplyIds)
@@ -585,7 +604,8 @@ class TxSubmission2Suite extends munit.FunSuite:
 
     // Verify chunkedBytes Progress advances monotonically chunk-by-chunk across resumes.
     val rawChunked = hex(fragmentedHash)
-    val wireLimits = ProtocolWire.Limits(TxSubmission2.MaxMessageBytes, TxSubmission2.MaxOriginalBytes)
+    val wireLimits =
+      ProtocolWire.Limits(TxSubmission2.MaxMessageBytes, TxSubmission2.MaxOriginalBytes)
     val chunkBoundaries = Vector(501, 1001, 1018, 1518, rawChunked.size - 1)
     val (progressAfterChunks, retainedBytes, totalCount) = chunkBoundaries.foldLeft(
       (ProtocolWire.Progress.none, Bytes.empty, 0L)
@@ -603,7 +623,9 @@ class TxSubmission2Suite extends munit.FunSuite:
             nextProg.chunkedBytes.getOrElse(fail(s"expected ChunkedBytes progress at $prefixLen"))
           assertEquals(chunkProg.at.position, prefixLen)
           assertEquals(chunkProg.kept.size, chunkProg.kept.size.min(32))
-          prevProgress.chunkedBytes.foreach(prev => assert(chunkProg.at.position > prev.at.position))
+          prevProgress.chunkedBytes.foreach(prev =>
+            assert(chunkProg.at.position > prev.at.position)
+          )
           (nextProg, chunkProg.kept, chunkProg.total)
         case other => fail(s"unexpected chunked attempt at $prefixLen: $other")
     }

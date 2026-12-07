@@ -24,8 +24,8 @@ private[network] object TxSubmission2Runtime:
     def after(ticket: Long, max: Int): F[Vector[Held[I]]]
     def awaitAfter(ticket: Long): F[Unit]
 
-    /** Resolve an ordered batch of `(id, ticket)` offers atomically against one captured
-      * snapshot, omitting any ticket that is no longer held (`mempoolLookupTx`,
+    /** Resolve an ordered batch of `(id, ticket)` offers atomically against one captured snapshot,
+      * omitting any ticket that is no longer held (`mempoolLookupTx`,
       * `TxSubmission/Outbound.hs:175-187`, ouroboros-network c45735a5).
       */
     def bodies(requests: Vector[(I, Long)]): F[Vector[B]]

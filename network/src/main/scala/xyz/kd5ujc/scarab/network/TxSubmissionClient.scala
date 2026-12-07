@@ -31,8 +31,8 @@ object TxSubmissionClient:
     /** Completes once a transaction with a ticket above `ticket` exists. */
     def awaitAfter(ticket: Long): F[Unit]
 
-    /** Immutable batch lookup by transaction hash, for static inventories whose entries never
-      * leave or cross eras. Mutable pools implement [[TicketedSource]] instead.
+    /** Immutable batch lookup by transaction hash, for static inventories whose entries never leave
+      * or cross eras. Mutable pools implement [[TicketedSource]] instead.
       */
     def body(id: Bytes): F[Option[EraTx]]
 
