@@ -62,8 +62,7 @@
    "class": "Mirror",
    "digest": "f3846b793c83ecb3",
    "evidence": [
-    "ScriptResultWireSuite",
-    "PlutusFailureReferenceSuite"
+    "ScriptResultWireSuite"
    ],
    "note": "unlike scriptFailureToFailureDescription, which takes an already-rendered message, Scarab renders an explicit error at the wire boundary, falls back to the evaluator text otherwise, and returns a typed InvalidPlutusContext on malformed requests (the synthetic malformed-context path is tested in PreConwayFailureCborSuite and ConwayFailureCborContextSuite)",
    "structure": "differs",

@@ -94,9 +94,10 @@ under `RuleT.Policy.Accumulate`.
   DELEGS and DELPL → POOL, DELEG. CERTS and DELEGS recurse on the prefix of the certificates with a
   fold that builds the nested program, so the first certificate is the deepest. PPUP is a sub-rule
   of UTXO from Shelley to Mary and of UTXOS in Alonzo (after the scripts) and Babbage (before them).
-- MEMPOOL is the root of a submitted Conway transaction, as in the reference; the mempool runs it
-  under `Accumulate`. Revalidation of held transactions runs LEDGER under `FirstFailure`, where only
-  the verdict counts.
+- (Historical at #412) MEMPOOL was the root of a submitted Conway transaction, run under `Accumulate`,
+  while revalidation of held transactions ran LEDGER under `FirstFailure`, where only the verdict
+  counted. Current Conway reapplication routes through MEMPOOL under `Accumulate`
+  (`ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/ConwayMempoolRun.scala`).
 - (Historical at #412) The flat LEDGERS ran a transaction's rules with `Judge.raising`, keeping a
   first-failure verdict with no nest.
 - The checks of LEDGER and MEMPOOL, and the base case of CERTS, record their failures in the

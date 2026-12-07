@@ -63,7 +63,7 @@ class ProtocolParamsUpdateSuite extends FunSuite:
   }
 
   test(
-    "key 17 partitions all seven Shelley-based eras exhaustively: per word up to Alonzo, per byte from Babbage"
+    "key 17 partitions all seven Shelley-based eras exhaustively: per word in Alonzo (and legacy stored updates in Shelley–Mary), per byte from Babbage"
   ) {
     def check[E <: EraTag](expectByte: Boolean)(using ShelleyBasedEra[E]): Unit =
       val after = applied[E](alonzo, 17 -> key17)
