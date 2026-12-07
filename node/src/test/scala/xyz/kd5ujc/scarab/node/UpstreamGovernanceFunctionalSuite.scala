@@ -574,14 +574,21 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
       .fold(e => fail(s"boundary 1 failed: $e"), identity)
     val ratified = es1.ls.utxo.gov.drepPulsing.ratify
     assertEquals(ratified.enacted, expected.enacted)
+    assertEquals(
+      (es1.ls.utxo.gov.committee, ratified.enact.committee),
+      (before.enact.committee, expected.enact.committee)
+    )
+    assertEquals(es1.ls.utxo.gov.constitution, before.enact.constitution)
+    assertEquals(es1.ls.utxo.gov.curPParams, before.enact.params)
     assertEquals(es1.ls.utxo.gov.proposals.roots, before.enact.prevIds)
     assertEquals(es1.ls.utxo.deposited.value, BigInt(582_000_123L))
     val enactedAction = ratified.enacted.headOption.getOrElse(fail("expected enacted proposal"))
     val returnCred =
       ok(Convert.credential[S.Staking](enactedAction.proposal.returnAccount.credential))
+    val balances1 = es1.ls.cert.dState.accounts.states.view.mapValues(_.balance.toBigInt).toMap
     assertEquals(
       (
-        es1.ls.cert.dState.accounts.states.get(returnCred).map(_.balance.toBigInt),
+        balances1.get(returnCred),
         es1.chainAccount.treasury.value
       ),
       (Some(BigInt(0L)), BigInt(0L))
@@ -597,13 +604,15 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
     assertEquals(es2.ls.utxo.gov.committee, expected.enact.committee)
     assertEquals(es2.ls.utxo.gov.constitution, expected.enact.constitution)
     assertEquals(es2.ls.utxo.gov.curPParams, expected.enact.params)
+    val balances2 = es2.ls.cert.dState.accounts.states.view.mapValues(_.balance.toBigInt).toMap
     assertEquals(
       (
-        es2.ls.cert.dState.accounts.states.get(returnCred).map(_.balance.toBigInt),
+        balances2.get(returnCred),
         es2.chainAccount.treasury.value
       ),
       (Some(BigInt(123L)), BigInt(0L))
     )
+    assertEquals(balances2, balances1.updated(returnCred, BigInt(123L)))
   }
 
   test("competing actions expose native supplied-order behavior") {
