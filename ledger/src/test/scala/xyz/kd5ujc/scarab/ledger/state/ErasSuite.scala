@@ -11,16 +11,20 @@ class ErasSuite extends FunSuite:
   import ShelleyBasedEra.*
 
   /** Era-generic: the witness refines `E`, so `CertState[E]` reduces in each branch. */
-  private def certName[E <: EraTag](era: ShelleyBasedEra[E], cert: CertState[E]): String = era match
-    case SConway =>
-      val c: ConwayCertState = cert
-      s"conway ${c.pState.stakePools.size}"
-    case SShelley =>
-      val c: ShelleyCertState = cert
-      s"shelley ${c.pState.stakePools.size}"
-    // a group of eras gets no refinement from an alternative pattern; the witness's proof does it
-    case SAllegra | SMary | SAlonzo | SBabbage | SDijkstra =>
-      era.cert.on(cert)(c => s"shelley-based ${c.dState.genDelegs.size}", c => s"conway $c")
+  private def certName[E <: EraTag](era: ShelleyBasedEra[E], cert: CertState[E]): String =
+    def shelley(c: ShelleyCertState): String = s"shelley-based ${c.dState.genDelegs.size}"
+    era match
+      case SConway =>
+        val c: ConwayCertState = cert
+        s"conway ${c.pState.stakePools.size}"
+      case SShelley =>
+        val c: ShelleyCertState = cert
+        s"shelley ${c.pState.stakePools.size}"
+      case SAllegra  => shelley(cert)
+      case SMary     => shelley(cert)
+      case SAlonzo   => shelley(cert)
+      case SBabbage  => shelley(cert)
+      case SDijkstra => s"conway $cert"
 
   private def isConway[E <: EraTag](using era: ShelleyBasedEra[E]): Boolean = era match
     case SConway => true
@@ -94,7 +98,10 @@ class ErasSuite extends FunSuite:
     )
     assert(typeCheckErrors("val g: GovState[Dijkstra] = LedgerStateGen.conwayGov").nonEmpty)
     assert(typeCheckErrors("val c: CertState[Dijkstra] = LedgerStateGen.shelleyCert").nonEmpty)
-    assert(ShelleyBasedEra.SDijkstra.shapes.isRight)
+    assertEquals(
+      typeCheckErrors("val s: InstantStake[Dijkstra] = LedgerStateGen.conwayInstant"),
+      Nil
+    )
     assertEquals(
       typeCheckErrors(
         "def f[E <: EraTag](era: ShelleyBasedEra[E], c: CertState[E]): ConwayCertState = era match { case ShelleyBasedEra.SConway => c; case _ => LedgerStateGen.conwayCert }"

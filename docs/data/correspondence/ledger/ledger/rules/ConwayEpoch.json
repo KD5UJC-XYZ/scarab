@@ -11,7 +11,7 @@
  "entries": {
   "def ledger.rules.ConwayEpoch.enact": {
    "class": "Mirror",
-   "digest": "8657a352c5105405",
+   "digest": "99d9ec3098a63bcc",
    "evidence": [
     "DijkstraEpochReferenceSuite",
     "LeiosEpochReferenceSuite"
@@ -32,7 +32,7 @@
   },
   "def ledger.rules.ConwayEpoch.withFreshPulser": {
    "class": "Mirror",
-   "digest": "f0552f8e1060c18b",
+   "digest": "ebbb92c83d069ec6",
    "evidence": [
     "DijkstraEpochReferenceSuite",
     "LeiosEpochReferenceSuite"

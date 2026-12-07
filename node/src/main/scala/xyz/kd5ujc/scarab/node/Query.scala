@@ -313,23 +313,26 @@ object Projection:
       pulsed: Option[mirror.DRComplete],
       donation: mirror.Coin
   )(using era: ShelleyBasedEra[E]): Json =
-    era.gov match
-      case mirror.GovShape.Era(ev) => dijkstraGovJson(ev(gov), voting, donation)
-      case mirror.GovShape.Proposed(_) | mirror.GovShape.Flat(_) =>
-        val conway = EraViews.conwayGov(gov)
-        val proposals = conway.fold(flat.Proposals.empty)(_.proposals)
-        Json.obj(
-          "proposals" -> proposals.actions.map(proposal).asJson,
-          "committee" -> committee(conway.flatMap(_.committee)),
-          "constitution" -> constitution(
-            conway.fold(flat.ConwayGenesis.noConstitution)(_.constitution)
-          ),
-          "committeeState" -> committeeState(voting),
-          "prevGovActionIds" -> prevIds(proposals.roots),
-          "ratify" -> pulsed.fold(Json.Null)(p => ratifyState(p.ratify)),
-          "drepDistr" -> pulsed.fold(Json.Null)(p => coinMap(p.snapshot.drepDistr, drepKey)),
-          "donation" -> donation.value.asJson
-        )
+    def flatGovJson(conway: Option[mirror.ConwayGovState]): Json =
+      val proposals = conway.fold(flat.Proposals.empty)(_.proposals)
+      Json.obj(
+        "proposals" -> proposals.actions.map(proposal).asJson,
+        "committee" -> committee(conway.flatMap(_.committee)),
+        "constitution" -> constitution(
+          conway.fold(flat.ConwayGenesis.noConstitution)(_.constitution)
+        ),
+        "committeeState" -> committeeState(voting),
+        "prevGovActionIds" -> prevIds(proposals.roots),
+        "ratify" -> pulsed.fold(Json.Null)(p => ratifyState(p.ratify)),
+        "drepDistr" -> pulsed.fold(Json.Null)(p => coinMap(p.snapshot.drepDistr, drepKey)),
+        "donation" -> donation.value.asJson
+      )
+    era match
+      case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+          ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage =>
+        flatGovJson(None)
+      case ShelleyBasedEra.SConway   => flatGovJson(Some(gov))
+      case ShelleyBasedEra.SDijkstra => dijkstraGovJson(gov, voting, donation)
 
   /** Dijkstra's governance state, the era's record, shown as [[govJson]] shows Conway's: each
     * action as the flat record's, a parameter change with the keys its update sets.

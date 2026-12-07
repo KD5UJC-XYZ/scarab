@@ -198,19 +198,26 @@ final class MirrorEraRead[E <: EraTag](val state: NewEpochState[E])(using
     })
 
   def ppup: Read[(Map[Bytes, flat.ParamUpdate], Map[Bytes, flat.ParamUpdate])] =
-    Right(
-      era.gov.on(ls.utxo.gov)(
-        g =>
-          (
-            g.curProposals.iterator.map((k, u) => k.bytes -> u).toMap,
-            g.futureProposals.iterator.map((k, u) => k.bytes -> u).toMap
-          ),
-        _ => (Map.empty, Map.empty),
-        _ => (Map.empty, Map.empty)
+    import ShelleyBasedEra.*
+    def shelley(g: ShelleyGovState) =
+      (
+        g.curProposals.iterator.map((k, u) => k.bytes -> u).toMap,
+        g.futureProposals.iterator.map((k, u) => k.bytes -> u).toMap
       )
-    )
+    val gov = ls.utxo.gov
+    Right(era match
+      case SShelley            => shelley(gov)
+      case SAllegra            => shelley(gov)
+      case SMary               => shelley(gov)
+      case SAlonzo             => shelley(gov)
+      case SBabbage            => shelley(gov)
+      case SConway | SDijkstra => (Map.empty, Map.empty))
 
   def pulsed: Read[Option[DRComplete]] =
-    Right(era.gov.on(ls.utxo.gov)(_ => None, conway => Some(conway.drepPulsing), _ => None))
+    import ShelleyBasedEra.*
+    val gov = ls.utxo.gov
+    Right(era match
+      case SShelley | SAllegra | SMary | SAlonzo | SBabbage | SDijkstra => None
+      case SConway                                                      => Some(gov.drepPulsing))
 
   def nes: Read[NewEpochState[E]] = Right(state)

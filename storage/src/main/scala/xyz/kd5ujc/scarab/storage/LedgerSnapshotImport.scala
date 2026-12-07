@@ -466,10 +466,18 @@ object LedgerSnapshotImport:
   ): Either[Error, Unit] =
     def credentials(m: scala.collection.immutable.SortedMap[Credential[Staking], CompactCoin]) =
       m.iterator.map((key, coin) => Convert.back(key) -> coin.toBigInt).toMap
-    val same = era.instantStake.on(expected)(
-      shelley =>
-        credentials(shelley.credentialStake) == utxo.stake &&
-          shelley.ptrStake.iterator.map((key, coin) => key -> coin.toBigInt).toMap == utxo.ptrStake,
-      conway => credentials(conway.credentialStake) == utxo.stake
-    )
+    import ShelleyBasedEra.*
+    def shelley(s: ShelleyInstantStake): Boolean =
+      credentials(s.credentialStake) == utxo.stake &&
+        s.ptrStake.iterator.map((key, coin) => key -> coin.toBigInt).toMap == utxo.ptrStake
+    def conway(c: ConwayInstantStake): Boolean =
+      credentials(c.credentialStake) == utxo.stake
+    val same = era match
+      case SShelley  => shelley(expected)
+      case SAllegra  => shelley(expected)
+      case SMary     => shelley(expected)
+      case SAlonzo   => shelley(expected)
+      case SBabbage  => shelley(expected)
+      case SConway   => conway(expected)
+      case SDijkstra => conway(expected)
     Either.cond(same, (), Error.InstantStakeMismatch)

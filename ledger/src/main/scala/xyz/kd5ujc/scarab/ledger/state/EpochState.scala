@@ -183,7 +183,7 @@ object NewEpochState:
   /** The state of an empty chain at `epoch`, of any era (see [[Empty]]). */
   def empty[E <: EraTag](epoch: EpochNo, params: ProtocolParams)(using
       ShelleyBasedEra[E],
-      FlatGov[E]
+      EmptyGov[E]
   ): NewEpochState[E] =
     NewEpochState[E](
       epoch,

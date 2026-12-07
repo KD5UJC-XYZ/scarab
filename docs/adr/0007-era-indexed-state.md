@@ -116,3 +116,14 @@ updates in Shelley to Mary — wire decoders reject key 17 before Alonzo — and
 Babbage onward), now matches exhaustively on `ShelleyBasedEra[E]`, so adding an era forces the compiler
 to check that site as well. Decoder-version checks (`DecoderVersion.atLeast`, mirroring
 `ifDecoderVersionAtLeast`) are unchanged.
+
+## Amendment (2026-12-07): grouped shape witnesses removed
+
+The grouped shape witnesses (`ShelleyShapes`, `ConwayShapes`, `EraShape`, `GovShape`, `FlatGov`, and
+`ShelleyBasedEra.{shapes, cert, accounts, instantStake, gov, stashedAvvm}`), superseded by item 2 of the
+amendment of 2026-11-14 and [ADR 0026](0026-scala-3-9.md#amendment-2026-11-14-the-shape-proofs-are-superseded),
+are removed ([#85](https://github.com/KD5UJC-XYZ/scarab/issues/85), stage 5 slice 13d, following the separate
+byte-identical storage-format pull request [#1714](https://github.com/KD5UJC-XYZ/scarab/pull/1714)). Every
+era-generic caller now matches exhaustively on `ShelleyBasedEra[E]` (one branch per era where match-type
+reduction is required), takes concrete family equalities (`CertState[E] =:= ConwayCertState`), or uses the
+per-era `EmptyGov[E]` type class (defined for Shelley through Conway).

@@ -9,5 +9,21 @@
   "object ledger.state.Empty": null,
   "val ledger.state.Empty.pState": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.state.EmptyGov#govState",
+    "given ledger.state.EmptyGov.allegra",
+    "given ledger.state.EmptyGov.alonzo",
+    "given ledger.state.EmptyGov.babbage",
+    "given ledger.state.EmptyGov.conway",
+    "given ledger.state.EmptyGov.mary",
+    "given ledger.state.EmptyGov.shelley",
+    "object ledger.state.EmptyGov",
+    "trait ledger.state.EmptyGov"
+   ],
+   "reason": "Per-era empty governance-state builder from flat ProtocolParams for Shelley through Conway (excluding Dijkstra, whose governance record carries era PParams[Dijkstra]); the reference builds each era's empty state with its own era-indexed PParams via def"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/Empty.scala"
 }

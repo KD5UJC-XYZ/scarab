@@ -1568,9 +1568,10 @@ Conway's rules on the classes follow as the rest of stage 2.
 - **Dijkstra's governance state stored on the era types** (#826, a storage format change of its own, FMT-1;
   `state/Eras.scala`, `era/StoredGov.scala`, `haskell/state/NodeTypeCodecs.scala`; `Dijkstra/Governance.hs:29` and
   `Core/PParams.hs:204-301`, cardano-ledger 9df9f98c). This supersedes the tick bullet's seam above:
-  - The ledger state's governance family of Dijkstra is the era's record, `ConwayGovState[Dijkstra]`
-    (`GovShape.Era`); Conway's is still the flat record, and the eras before it Shelley's. The setters of the flat
-    parameters take the proof that the record is a flat one (`FlatGov`); the readers that still take the flat
+  - The ledger state's governance family of Dijkstra is the era's record, `ConwayGovState[Dijkstra]`;
+    Conway's is still the flat record, and the eras before it Shelley's (historically distinguished via
+    the grouped governance-shape and flat-governance witnesses, removed in stage 5 slice 13d in favour of
+    exhaustive `ShelleyBasedEra[E]` matches and the per-era `EmptyGov[E]` type class). The readers that still take the flat
     parameters read Dijkstra's written over a record whose other eras' fields are zero (`GovStateRecord.view`), as
     the codec of the flat record read them. The tick's seam reads and writes nothing: the rules take the record out
     of the state and put back the one they leave (`StoredGov.onRecord`), the reward update and RUPD read the record
@@ -4585,7 +4586,10 @@ Conway's rules on the classes follow as the rest of stage 2.
     four shared types (`Mismatch`, `VotingPeriod`, `PpupFailure`, `PlutusFailure`) remain in
     `FailureTypes.scala`. Slice 13c removed `ShelleyBasedEra.atLeast` (ADR 0007, amendment of
     2026-12-07), replacing its last caller in `ProtocolParams.update` with an exhaustive match on
-    `ShelleyBasedEra[E]`. A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
+    `ShelleyBasedEra[E]`. Slice 13d removed the grouped shape witnesses (`ShelleyShapes`, `ConwayShapes`,
+    `EraShape`, `GovShape`, `FlatGov`, and `ShelleyBasedEra.{shapes, cert, accounts, instantStake, gov,
+    stashedAvvm}`) after the separate byte-identical storage-format PR (#1714) replaced the five storage codec
+    calls with exhaustive `ShelleyBasedEra[E]` matches (ADR 0007 and ADR 0026 amendments of 2026-12-07). A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
     as Conway's is, and the governance state's write-back calls the flat `UpdateChecks.voted` for a record
     an earlier build stored as voted outside the era's record (`ShelleyGovState.scala`).
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that

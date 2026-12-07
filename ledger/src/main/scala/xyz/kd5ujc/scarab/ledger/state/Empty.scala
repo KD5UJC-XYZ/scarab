@@ -15,12 +15,55 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.ledger.ConwayGenesis
 
+/** Per-era builder for an empty governance state from flat [[ProtocolParams]]: Shelley through
+  * Conway (Dijkstra's governance record is parameterised by the era's own `PParams[Dijkstra]`).
+  */
+trait EmptyGov[E <: EraTag]:
+  def govState(params: ProtocolParams): GovState[E]
+
+object EmptyGov:
+  private def emptyShelley(params: ProtocolParams): ShelleyGovState =
+    ShelleyGovState(Sorted.empty, Sorted.empty, params, params, FuturePParams.NoPParamsUpdate)
+
+  private def emptyConway(params: ProtocolParams): ConwayGovState =
+    val constitution = Constitution(ConwayGenesis.noAnchor, None)
+    val enact = EnactState(
+      Some(Committee(Map.empty, Rational.zero)),
+      constitution,
+      params,
+      params,
+      BigInt(0),
+      Map.empty,
+      PrevIds()
+    )
+    ConwayGovState(
+      Proposals.empty,
+      None,
+      constitution,
+      params,
+      params,
+      FuturePParams.NoPParamsUpdate,
+      DRComplete(
+        PulsingSnapshot.empty,
+        RatifyState(enact, Vector.empty, Set.empty, delayed = false)
+      )
+    )
+
+  given shelley: EmptyGov[Shelley] = emptyShelley(_)
+  given allegra: EmptyGov[Allegra] = emptyShelley(_)
+  given mary: EmptyGov[Mary] = emptyShelley(_)
+  given alonzo: EmptyGov[Alonzo] = emptyShelley(_)
+  given babbage: EmptyGov[Babbage] = emptyShelley(_)
+  given conway: EmptyGov[Conway] = emptyConway(_)
+
 /** The empty value of each era-dependent part of the state, chosen by the era witness: the type
   * families of `Eras.scala` reduce in each branch, so no cast is needed. The protocol parameters
   * are the one thing an empty state cannot invent, so they are an argument. These are the states of
   * a chain at its first block: nothing registered, nothing staked, nothing proposed.
   */
 object Empty:
+  import ShelleyBasedEra.*
+
   val pState: PState = PState(Sorted.empty, Sorted.empty, Sorted.empty, Sorted.empty)
 
   private val noRewards: InstantaneousRewards =
@@ -29,67 +72,62 @@ object Empty:
   private val vState: VState =
     VState(Sorted.empty, CommitteeState(Sorted.empty), EpochNo.fromUnsigned(0L))
 
-  def certState[E <: EraTag](using era: ShelleyBasedEra[E]): CertState[E] = era.cert.make(
+  private val shelleyCert: ShelleyCertState =
     ShelleyCertState(
       pState,
       DState(ShelleyAccounts(Sorted.empty, Sorted.empty), Sorted.empty, Sorted.empty, noRewards)
-    ),
+    )
+
+  private val conwayCert: ConwayCertState =
     ConwayCertState(
       vState,
       pState,
       DState(ConwayAccounts(Sorted.empty), Sorted.empty, Sorted.empty, noRewards)
     )
-  )
 
-  def instantStake[E <: EraTag](using era: ShelleyBasedEra[E]): InstantStake[E] =
-    era.instantStake.make(
-      ShelleyInstantStake(Sorted.empty, Sorted.empty),
-      ConwayInstantStake(Sorted.empty)
-    )
+  def certState[E <: EraTag](using era: ShelleyBasedEra[E]): CertState[E] = era match
+    case SShelley  => shelleyCert
+    case SAllegra  => shelleyCert
+    case SMary     => shelleyCert
+    case SAlonzo   => shelleyCert
+    case SBabbage  => shelleyCert
+    case SConway   => conwayCert
+    case SDijkstra => conwayCert
+
+  private val shelleyInstant: ShelleyInstantStake =
+    ShelleyInstantStake(Sorted.empty, Sorted.empty)
+
+  private val conwayInstant: ConwayInstantStake =
+    ConwayInstantStake(Sorted.empty)
+
+  def instantStake[E <: EraTag](using era: ShelleyBasedEra[E]): InstantStake[E] = era match
+    case SShelley  => shelleyInstant
+    case SAllegra  => shelleyInstant
+    case SMary     => shelleyInstant
+    case SAlonzo   => shelleyInstant
+    case SBabbage  => shelleyInstant
+    case SConway   => conwayInstant
+    case SDijkstra => conwayInstant
 
   /** The governance state with `params` as the current and the previous parameters, no update
     * pending, and (Conway) no committee, an anchorless constitution and a completed empty pulser.
     */
-  def govState[E <: EraTag](params: ProtocolParams)(using flat: FlatGov[E]): GovState[E] =
-    flat.record.fold(
-      _.flip(
-        ShelleyGovState(Sorted.empty, Sorted.empty, params, params, FuturePParams.NoPParamsUpdate)
-      ),
-      ev => {
-        val constitution = Constitution(ConwayGenesis.noAnchor, None)
-        val enact = EnactState(
-          Some(Committee(Map.empty, Rational.zero)),
-          constitution,
-          params,
-          params,
-          BigInt(0),
-          Map.empty,
-          PrevIds()
-        )
-        ev.flip(
-          ConwayGovState(
-            Proposals.empty,
-            None,
-            constitution,
-            params,
-            params,
-            FuturePParams.NoPParamsUpdate,
-            DRComplete(
-              PulsingSnapshot.empty,
-              RatifyState(enact, Vector.empty, Set.empty, delayed = false)
-            )
-          )
-        )
-      }
-    )
+  def govState[E <: EraTag](params: ProtocolParams)(using empty: EmptyGov[E]): GovState[E] =
+    empty.govState(params)
 
   /** `StashedAVVMAddresses`: the UTxO (empty) in Shelley, `()` after. */
-  def stashedAvvm[E <: EraTag](using era: ShelleyBasedEra[E]): StashedAVVM[E] =
-    era.stashedAvvm.make(UtxoTables(Utxo.empty), ())
+  def stashedAvvm[E <: EraTag](using era: ShelleyBasedEra[E]): StashedAVVM[E] = era match
+    case SShelley  => UtxoTables(Utxo.empty)
+    case SAllegra  => ()
+    case SMary     => ()
+    case SAlonzo   => ()
+    case SBabbage  => ()
+    case SConway   => ()
+    case SDijkstra => ()
 
   def ledgerState[E <: EraTag](params: ProtocolParams)(using
       ShelleyBasedEra[E],
-      FlatGov[E]
+      EmptyGov[E]
   ): LedgerState[E] =
     LedgerState[E](
       certState[E],
@@ -105,7 +143,7 @@ object Empty:
 
   def epochState[E <: EraTag](params: ProtocolParams)(using
       ShelleyBasedEra[E],
-      FlatGov[E]
+      EmptyGov[E]
   ): EpochState[E] =
     EpochState[E](
       ChainAccountState(Coin.zero, Coin.zero),

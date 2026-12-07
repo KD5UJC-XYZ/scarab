@@ -24,7 +24,6 @@
   "def ledger.rules.EraLedger.solidify": null,
   "def ledger.rules.EraLedger.withGenDelegs": null,
   "def ledger.rules.EraLedger.withIRewards": null,
-  "def ledger.rules.EraLedger.withPParams": null,
   "def ledger.rules.EraLedger.withPState": null,
   "object ledger.rules.EraLedger": null
  },

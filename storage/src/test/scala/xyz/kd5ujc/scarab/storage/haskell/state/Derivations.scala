@@ -84,17 +84,31 @@ object Derivations:
     */
   private def poolsOf[E <: EraTag](cert: CertState[E])(using
       era: ShelleyBasedEra[E]
-  ): (PState, Vector[(Credential[Staking], KeyHash[StakePool])]) = era.cert.on(cert)(
-    c => (c.pState, c.dState.accounts.states.toVector.flatMap((k, a) => a.pool.map(k -> _))),
-    c => (c.pState, c.dState.accounts.states.toVector.flatMap((k, a) => a.pool.map(k -> _)))
-  )
+  ): (PState, Vector[(Credential[Staking], KeyHash[StakePool])]) =
+    import ShelleyBasedEra.*
+    def shelley(c: ShelleyCertState) =
+      (c.pState, c.dState.accounts.states.toVector.flatMap((k, a) => a.pool.map(k -> _)))
+    def conway(c: ConwayCertState) =
+      (c.pState, c.dState.accounts.states.toVector.flatMap((k, a) => a.pool.map(k -> _)))
+    era match
+      case SShelley  => shelley(cert)
+      case SAllegra  => shelley(cert)
+      case SMary     => shelley(cert)
+      case SAlonzo   => shelley(cert)
+      case SBabbage  => shelley(cert)
+      case SConway   => conway(cert)
+      case SDijkstra => conway(cert)
 
   private def futureOf[E <: EraTag](g: GovState[E])(using era: ShelleyBasedEra[E]): String =
-    era.gov.on(g)(
-      _.futurePParams.productPrefix,
-      _.futurePParams.productPrefix,
-      _.cgsFuturePParams.productPrefix
-    )
+    import ShelleyBasedEra.*
+    era match
+      case SShelley  => g.futurePParams.productPrefix
+      case SAllegra  => g.futurePParams.productPrefix
+      case SMary     => g.futurePParams.productPrefix
+      case SAlonzo   => g.futurePParams.productPrefix
+      case SBabbage  => g.futurePParams.productPrefix
+      case SConway   => g.futurePParams.productPrefix
+      case SDijkstra => g.cgsFuturePParams.productPrefix
 
   /** The derivations of the current era of a file, if it is a Shelley-based one. */
   def ofFile(file: HaskellLedgerFile): Option[Derivations] = file.ledger.state match

@@ -459,7 +459,15 @@ object StateGen:
       .flatMap(g => GovStateRecord.fromStored[Dijkstra](g).fold(_ => Gen.fail, Gen.const))
 
   def govState[E <: EraTag](using era: ShelleyBasedEra[E]): Gen[GovState[E]] =
-    era.gov.instance(shelleyGov[E], conwayGov, dijkstraGov)
+    import ShelleyBasedEra.*
+    era match
+      case SShelley  => shelleyGov[Shelley]
+      case SAllegra  => shelleyGov[Allegra]
+      case SMary     => shelleyGov[Mary]
+      case SAlonzo   => shelleyGov[Alonzo]
+      case SBabbage  => shelleyGov[Babbage]
+      case SConway   => conwayGov
+      case SDijkstra => dijkstraGov
 
   // ---- certificate state
 
@@ -504,15 +512,30 @@ object StateGen:
       .map(PState(_, _, _, _))
 
   def certState[E <: EraTag](using era: ShelleyBasedEra[E]): Gen[CertState[E]] =
-    era.cert.instance(
-      Gen.zip(pState, dState(arb[ShelleyAccounts])).map(ShelleyCertState(_, _)),
-      Gen
-        .zip(arb[VState], pState, dState(arb[ConwayAccounts]))
-        .map(ConwayCertState(_, _, _))
-    )
+    import ShelleyBasedEra.*
+    def shelley = Gen.zip(pState, dState(arb[ShelleyAccounts])).map(ShelleyCertState(_, _))
+    def conway = Gen
+      .zip(arb[VState], pState, dState(arb[ConwayAccounts]))
+      .map(ConwayCertState(_, _, _))
+    era match
+      case SShelley  => shelley
+      case SAllegra  => shelley
+      case SMary     => shelley
+      case SAlonzo   => shelley
+      case SBabbage  => shelley
+      case SConway   => conway
+      case SDijkstra => conway
 
   def instantStake[E <: EraTag](using era: ShelleyBasedEra[E]): Gen[InstantStake[E]] =
-    era.instantStake.instance(arb[ShelleyInstantStake], arb[ConwayInstantStake])
+    import ShelleyBasedEra.*
+    era match
+      case SShelley  => arb[ShelleyInstantStake]
+      case SAllegra  => arb[ShelleyInstantStake]
+      case SMary     => arb[ShelleyInstantStake]
+      case SAlonzo   => arb[ShelleyInstantStake]
+      case SBabbage  => arb[ShelleyInstantStake]
+      case SConway   => arb[ConwayInstantStake]
+      case SDijkstra => arb[ConwayInstantStake]
 
   // ---- the states of an era
 

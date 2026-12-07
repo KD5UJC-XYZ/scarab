@@ -11,9 +11,14 @@ import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, EraLedgerState, MirrorState}
+import xyz.kd5ujc.scarab.consensus.state.{
+  ConsensusMirrorEnv,
+  EraLedgerState,
+  MirrorState,
+  ShelleyLedgerState
+}
 import xyz.kd5ujc.scarab.ledger.{Block, ParamUpdate, StorageError}
-import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, EraTag, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
@@ -125,32 +130,31 @@ class SnapshotV10Suite extends CatsEffectSuite:
 
   /** The state with every proposal of the current epoch replaced by `update` (an Alonzo state). */
   private def withProposals(m: MirrorState, update: ParamUpdate): MirrorState =
+    def replaceIn[E <: EraTag](
+        era: ShelleyBasedEra[E],
+        state: ShelleyLedgerState[E]
+    ): MirrorState = era match
+      case ShelleyBasedEra.SAlonzo =>
+        val ls = state.nes.es.ls
+        val gov = ls.utxo.gov
+        val next = gov.copy(curProposals =
+          xyz.kd5ujc.scarab.ledger.state.Sorted
+            .map(gov.curProposals.toList.map((k, _) => k -> update))
+        )
+        val nes = state.nes.copy(es =
+          state.nes.es.copy(ls = ls.copy[Alonzo](utxo = ls.utxo.copy[Alonzo](gov = next)))
+        )
+        m.copy(ext =
+          m.ext.copy(ledgerState =
+            m.ext.ledgerState.withState(
+              EraLedgerState.InShelleyEra(era, state.copy(nes = nes))
+            )
+          )
+        )
+      case _ => fail("not an Alonzo state")
     m.ext.ledgerState.state match
-      case i: EraLedgerState.InShelleyEra[e] =>
-        i.era match
-          case ShelleyBasedEra.SAlonzo =>
-            // the era's proof, not a refinement of `e`: a type bound by a type pattern is not refined
-            val ls = i.state.nes.es.ls
-            val next = i.era.gov.update(ls.utxo.gov)(
-              gov =>
-                gov.copy(curProposals =
-                  xyz.kd5ujc.scarab.ledger.state.Sorted
-                    .map(gov.curProposals.toList.map((k, _) => k -> update))
-                ),
-              identity,
-              identity
-            )
-            val nes = i.state.nes
-              .copy(es = i.state.nes.es.copy(ls = ls.copy[e](utxo = ls.utxo.copy[e](gov = next))))
-            m.copy(ext =
-              m.ext.copy(ledgerState =
-                m.ext.ledgerState.withState(
-                  EraLedgerState.InShelleyEra(i.era, i.state.copy(nes = nes))
-                )
-              )
-            )
-          case _ => fail("not an Alonzo state")
-      case _ => fail("not a Shelley-based state")
+      case i: EraLedgerState.InShelleyEra[e] => replaceIn(i.era, i.state)
+      case _                                 => fail("not a Shelley-based state")
 
   test("an Alonzo update naming key 17, the lovelace per word, is written and comes back") {
     val Some((_, base)) =
