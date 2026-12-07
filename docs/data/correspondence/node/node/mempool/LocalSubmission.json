@@ -8,8 +8,7 @@
   "def node.mempool.LocalSubmission.unwrap": null,
   "enum node.mempool.LocalSubmission.DijkstraNoEncoding": null,
   "object node.mempool.LocalSubmission": null,
-  "type node.mempool.LocalSubmission.NoReply": null,
-  "val node.mempool.LocalSubmission.ConwayEra": null
+  "type node.mempool.LocalSubmission.NoReply": null
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/LocalSubmission.scala"
 }

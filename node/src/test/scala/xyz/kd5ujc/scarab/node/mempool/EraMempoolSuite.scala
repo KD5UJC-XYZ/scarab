@@ -2,11 +2,22 @@
 package xyz.kd5ujc.scarab.node.mempool
 
 import xyz.kd5ujc.scarab.node.mempool.FlatEntries.tx
-import cats.effect.{IO, Ref}
+import cats.effect.{IO, Ref, Resource}
+import cats.mtl.Handle
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.StorageError
+import io.circe.parser
+import java.nio.file.{Files, Path}
+import scala.concurrent.duration.*
+import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.{Header, LeiosBlock, NodeError, StorageError}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ProtocolError, TxSubmission2, TxSubmission2Engine}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  NetworkError,
+  ProtocolError,
+  TxSubmission2,
+  TxSubmission2Engine
+}
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -24,7 +35,13 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Shelley,
   ShelleyBasedEra
 }
+import xyz.kd5ujc.scarab.network.{Bearer, Mux, TxSubmissionClient, TxSubmissionServer}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
+import xyz.kd5ujc.scarab.node.{MirrorRules, NodeSetup}
+import xyz.kd5ujc.scarab.node.read.ConwayView
+import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.state.MirrorState
+import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 import TestLedger.{out, txIn}
@@ -787,4 +804,195 @@ class EraMempoolSuite
         Vector(Rejection.WrongEra(Era.Conway.index, Era.Babbage)),
         "the Conway one is refused with the era mismatch"
       )
+  }
+
+  private lazy val devnetDir = Path.of("fixtures", "dijkstra-devnet")
+  private lazy val dijkstraSetup: NodeSetup =
+    NodeSetup
+      .fromDirectory(ReferenceBuild.Leios)(devnetDir.resolve("genesis"))
+      .fold(e => fail(e.message), identity)
+  private lazy val dijkstraChain: Vector[(Header, Bytes)] =
+    Files
+      .readAllLines(devnetDir.resolve("blocks.tsv"))
+      .asScala
+      .toVector
+      .drop(1)
+      .filter(_.nonEmpty)
+      .map(_.split('\t'))
+      .take(38)
+      .map { r =>
+        val raw = Bytes.fromHex(r(4)).fold(e => fail(e.message), identity)
+        Block
+          .decode(raw, dijkstraSetup.praos.geometry.byron.epochSlots)
+          .fold(e => fail(e.message), _.header) -> raw
+      }
+  private lazy val dijkstraStates: IO[Vector[MirrorState]] =
+    val rules = new MirrorRules[IO](
+      dijkstraSetup.praos,
+      dijkstraSetup.globals,
+      dijkstraSetup.byronRules,
+      dijkstraSetup.handOver,
+      dijkstraSetup.byronHistory,
+      PlutusBackend.default
+    )
+    dijkstraChain.foldLeftM(Vector(dijkstraSetup.mirrorStart)) { case (acc, (hdr, raw)) =>
+      Handle
+        .allow[NodeError](rules(acc.last, hdr, raw).map(acc :+ _))
+        .rescue(e => IO(fail(e.message)))
+    }
+  private lazy val dijkstraSubmitted: Bytes =
+    val json = parser.parse(Files.readString(devnetDir.resolve("transaction.json")))
+    val hexStr =
+      json.flatMap(_.hcursor.get[String]("cborHex")).fold(e => fail(e.getMessage), identity)
+    Bytes.fromHex(hexStr).fold(e => fail(e.message), identity)
+  private lazy val dijkstraTxId: Bytes =
+    LeiosBlock.decode(dijkstraChain(37)._2).fold(e => fail(e.message), _.transactions.head.id)
+
+  private def relayOverWire(
+      sender: Mempool[IO],
+      receiver: Mempool[IO],
+      expected: Vector[Bytes]
+  ): IO[Unit] =
+    val fatal: xyz.kd5ujc.scarab.node.Fatal => IO[Unit] =
+      f => IO(fail(s"unexpected fatal: $f"))
+    Resource
+      .eval(Bearer.inMemory[IO]())
+      .flatMap { (cEnd, sEnd) =>
+        (
+          Mux.resource(cEnd, Set(4), Mux.Config(role = Mux.Role.Initiator)),
+          Mux.resource(sEnd, Set(4), Mux.Config(role = Mux.Role.Responder))
+        ).tupled
+      }
+      .use { (clientMux, serverMux) =>
+        for
+          c <- Handle
+            .allow[NetworkError](clientMux.channel(4))
+            .rescue(e => IO.raiseError(RuntimeException(e.message)))
+          s <- Handle
+            .allow[NetworkError](serverMux.channel(4, Mux.Role.Responder))
+            .rescue(e => IO.raiseError(RuntimeException(e.message)))
+          cFiber <- Handle
+            .allow[NetworkError](TxSubmissionClient.run(c, sender.source))
+            .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            .start
+          sFiber <- Handle
+            .allow[NetworkError](TxSubmissionServer.run(s, receiver.sink(fatal)))
+            .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            .start
+          _ <- receiver
+            .awaitChange(s => !expected.forall(s.contains))
+            .timeout(5.seconds)
+          _ <- cFiber.cancel
+          _ <- sFiber.cancel
+        yield ()
+      }
+
+  test("Mempool.add with no ledger returns NoLedger rather than guessing Conway") {
+    val (raw, _) = payment(Era.Shelley)
+    for
+      pool <- Mempool.create[IO](
+        Left(ConwayView.Unavailable.InByron),
+        BigInt(-1),
+        translating,
+        None,
+        MempoolEvents.none[IO]
+      )
+      res <- pool.add(raw, Source.Local)
+    yield assertEquals(res, Left(Rejection.NoLedger(ConwayView.Unavailable.InByron)))
+  }
+
+  test("TxSubmission2.eraCodec under Leios build carries Dijkstra alongside Shelley..Conway") {
+    val leiosCodec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Leios))
+    val etx = EraTx(Era.Dijkstra, dijkstraSubmitted)
+    val tid = EraTxId(Era.Dijkstra, dijkstraTxId)
+    assertEquals(leiosCodec.bodyId(etx), Right(tid))
+    val offerMsg =
+      TxSubmission2Engine.Message.ReplyIds(Vector(TxSubmission2Engine.Offer(tid, 500L)))
+    val offerWire = leiosCodec
+      .encode(TxSubmission2.State.Ids(true), ChainSync.Role.Client, offerMsg)
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      leiosCodec.decodePrefix(TxSubmission2.State.Ids(true), ChainSync.Role.Client, offerWire),
+      ChainSync.DecodeResult.Decoded(offerMsg, offerWire.size)
+    )
+    val bodyMsg = TxSubmission2Engine.Message.ReplyTxs(Vector(etx))
+    val bodyWire = leiosCodec
+      .encode(TxSubmission2.State.Txs, ChainSync.Role.Client, bodyMsg)
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      leiosCodec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, bodyWire),
+      ChainSync.DecodeResult.Decoded(bodyMsg, bodyWire.size)
+    )
+  }
+
+  test("end-to-end NtN TxSubmission2 relay admits transactions in every Shelley-based era") {
+    dijkstraStates.flatMap { states =>
+      val sameEraTests = eras.traverse_ { era =>
+        val (raw, parts) = payment(era)
+        for
+          sender <- Mempool
+            .create[IO](Right(ledger(era)), 1000, translating, None, MempoolEvents.none[IO])
+          receiver <- Mempool
+            .create[IO](Right(ledger(era)), 1000, translating, None, MempoolEvents.none[IO])
+          _ <- sender.add(raw, Source.Local).map(r => assertEquals(r, Right(parts.id)))
+          _ <- relayOverWire(sender, receiver, Vector(parts.id))
+          snap <- receiver.snapshot
+        yield
+          assertEquals(snap.entries.map(_.era), Vector(era), s"$era relayed era")
+          assertEquals(snap.entries.map(_.id), Vector(parts.id), s"$era relayed id")
+      }
+      val tip36 =
+        BlockRef(dijkstraChain(36)._1.slot, dijkstraChain(36)._1.hash, dijkstraChain(36)._1.blockNo)
+      val tr = dijkstraSetup.praos.forks.transition(dijkstraSetup.praos.geometry.k)
+      val dEnv = MempoolEnv(
+        dijkstraSetup.globals,
+        dijkstraSetup.praos.geometry,
+        PlutusBackend.default.evaluator,
+        PlutusBackend.default.decoder,
+        clock = Some(era => dijkstraSetup.txClock.at(states(37), era, tip36.slot + 1))
+      )
+      val dLedger = PoolLedger.at(states(37), Some(tip36), dEnv, tr) match
+        case Right(Right(l)) => l
+        case other           => fail(s"unexpected Dijkstra ledger: $other")
+      val dijkstraRelay = for
+        sender <- Mempool
+          .create[IO](Right(dLedger), tip36.slot, dEnv, None, MempoolEvents.none[IO])
+        receiver <- Mempool
+          .create[IO](Right(dLedger), tip36.slot, dEnv, None, MempoolEvents.none[IO])
+        _ <- sender
+          .add(dijkstraSubmitted, Source.Local)
+          .map(r => assertEquals(r, Right(dijkstraTxId)))
+        _ <- relayOverWire(sender, receiver, Vector(dijkstraTxId))
+        snap <- receiver.snapshot
+      yield
+        assertEquals(snap.entries.map(_.era), Vector(Era.Dijkstra))
+        assertEquals(snap.entries.map(_.id), Vector(dijkstraTxId))
+
+      sameEraTests *> dijkstraRelay
+    }
+  }
+
+  test(
+    "end-to-end NtN TxSubmission2 relays pre-Conway transactions into a Conway pool and deduplicates by hash"
+  ) {
+    shelleyBased.traverse_ { from =>
+      val (raw1, parts1) = payment(from, i = 1)
+      val (raw2, parts2) = payment(from, i = 2)
+      for
+        sender <- Mempool
+          .create[IO](Right(ledger(from)), 1000, translating, None, MempoolEvents.none[IO])
+        receiver <- Mempool
+          .create[IO](Right(ledger(Era.Conway)), 1000, translating, None, MempoolEvents.none[IO])
+        // Pre-populate receiver with raw1 translated to Conway so cross-era known() skips it
+        _ <- receiver
+          .submit(Submission(from.index, raw1), Source.Local)
+          .map(r => assertEquals(r, Right(parts1.id)))
+        _ <- sender.add(raw1, Source.Local).map(r => assertEquals(r, Right(parts1.id)))
+        _ <- sender.add(raw2, Source.Local).map(r => assertEquals(r, Right(parts2.id)))
+        _ <- relayOverWire(sender, receiver, Vector(parts1.id, parts2.id))
+        snap <- receiver.snapshot
+      yield
+        assertEquals(snap.entries.map(_.era), Vector(Era.Conway, Era.Conway))
+        assertEquals(snap.entries.map(_.id), Vector(parts1.id, parts2.id))
+    }
   }

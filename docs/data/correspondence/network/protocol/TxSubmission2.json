@@ -63,9 +63,27 @@
     }
    ]
   },
+  "def protocol.TxSubmission2.eraBodyId": {
+   "class": "Mirror",
+   "digest": "f6b1806dd3856cfc",
+   "note": "body hash of a Shelley-based transaction in its era, tagged with that era",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      204,
+      206
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "txIdTx"
+    }
+   ]
+  },
   "def protocol.TxSubmission2.eraCodec": {
    "class": "Gap",
-   "digest": "4a92ba985c7840b1",
+   "digest": "3c1b3cc5703535c2",
    "note": "[era, #6.24(tx)] and [era, id] of every Shelley-based era, each transaction read by the decoders of the era it names; a Byron GenTx or GenTxId, which the reference decodes, is a protocol error here",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
    "structure": "differs",
@@ -103,6 +121,13 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def protocol.TxSubmission2.TransactionReader.of",
+    "object protocol.TxSubmission2.TransactionReader"
+   ],
+   "reason": "factory constructing a multi-era TransactionReader from (original, era) readers while keeping the 1-argument Conway facade forwarders"
+  },
   {
    "definitions": [
     "def protocol.TxSubmission2.fromEraEngine"

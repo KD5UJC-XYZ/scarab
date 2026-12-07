@@ -330,3 +330,160 @@ class TxSubmission2Suite extends munit.FunSuite:
     assertEquals(frames.map(_.payload.size), Vector.fill(38)(65535) :+ 9671)
     assertEquals(Bytes(frames.flatMap(_.payload.value)), bytes)
   }
+
+  test(
+    "eraCodec and eraBodyId carry every Shelley-based era (Shelley..Dijkstra) and reject Byron"
+  ) {
+    import TxSubmission2.{EraTx, EraTxId}
+    val shelleyBased = Vector(
+      Era.Shelley,
+      Era.Allegra,
+      Era.Mary,
+      Era.Alonzo,
+      Era.Babbage,
+      Era.Conway,
+      Era.Dijkstra
+    )
+    val reader = TxSubmission2.TransactionReader.of(
+      (original, era) =>
+        era match
+          case Era.Byron => Left(ProtocolError.ExpectedShelleyBasedGenTx)
+          case Era.Shelley | Era.Allegra | Era.Mary | Era.Dijkstra =>
+            // 3-member envelope [body, wits, aux]
+            TxSubmission2Fixtures.structural.body(original, era)
+          case Era.Alonzo | Era.Babbage | Era.Conway =>
+            TxSubmission2Fixtures.structural.body(original, era),
+      (original, era) => TxSubmission2Fixtures.structural.read(original, era)
+    )
+    val codec = TxSubmission2.eraCodec(reader)
+    val bodyMap = (n: Int) => Bytes(Vector(0xa1.toByte, n.toByte, 0x01.toByte))
+    val txFor: (Era, Int) => Bytes = (era, n) =>
+      era match
+        case Era.Shelley | Era.Allegra | Era.Mary | Era.Dijkstra =>
+          Bytes(Vector(0x83.toByte) ++ bodyMap(n).value ++ Vector(0xa0.toByte, 0xf6.toByte))
+        case Era.Byron | Era.Alonzo | Era.Babbage | Era.Conway =>
+          Bytes(
+            Vector(0x84.toByte) ++ bodyMap(n).value ++ Vector(0xa0.toByte, 0xf5.toByte, 0xf6.toByte)
+          )
+
+    val eraTxs = shelleyBased.zipWithIndex.map((e, i) => EraTx(e, txFor(e, i + 1)))
+    val eraIds =
+      eraTxs.map(t => TxSubmission2.eraBodyId(t)(using reader).fold(e => fail(e.message), identity))
+    assertEquals(eraIds.map(_.era), shelleyBased)
+
+    val offers = eraIds.zip(eraTxs).map { (tid, t) =>
+      val size = TxSubmission2.advertisedSize(t.original.size).fold(e => fail(e.message), identity)
+      TxSubmission2Engine.Offer(tid, size)
+    }
+
+    val multiMessages = Vector(
+      (TxSubmission2.State.Init, Role.Client, TxSubmission2Engine.Message.Init),
+      (
+        TxSubmission2.State.Idle,
+        Role.Server,
+        TxSubmission2Engine.Message.RequestIds(true, 0, 7)
+      ),
+      (
+        TxSubmission2.State.Ids(true),
+        Role.Client,
+        TxSubmission2Engine.Message.ReplyIds(offers)
+      ),
+      (
+        TxSubmission2.State.Idle,
+        Role.Server,
+        TxSubmission2Engine.Message.RequestTxs(eraIds)
+      ),
+      (
+        TxSubmission2.State.Txs,
+        Role.Client,
+        TxSubmission2Engine.Message.ReplyTxs(eraTxs)
+      ),
+      (TxSubmission2.State.Ids(true), Role.Client, TxSubmission2Engine.Message.Done)
+    )
+    multiMessages.foreach { case (st, role, msg) =>
+      val wire = codec.encode(st, role, msg).fold(e => fail(e.message), identity)
+      assertEquals(codec.decodePrefix(st, role, wire), DecodeResult.Decoded(msg, wire.size))
+      // Every prefix needs more; trailing byte leaves exact consumed length.
+      (0 until wire.size).foreach(n =>
+        assertEquals(codec.decodePrefix(st, role, wire.take(n)), DecodeResult.NeedMore)
+      )
+      assertEquals(
+        codec.decodePrefix(st, role, Bytes(wire.value :+ 0.toByte)),
+        DecodeResult.Decoded(msg, wire.size)
+      )
+    }
+
+    // Individual eras encode with their own HFC era index.
+    shelleyBased.zip(eraIds).zip(eraTxs).foreach { case ((era, tid), etx) =>
+      assertEquals(codec.bodyId(etx), Right(tid))
+      val idWire = codec
+        .encode(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          TxSubmission2Engine.Message.RequestTxs(Vector(tid))
+        )
+        .fold(e => fail(e.message), identity)
+      assertEquals(
+        idWire.value.slice(3, 5),
+        Vector(0x82.toByte, era.index.toByte),
+        s"RequestTxs encodes era index for $era"
+      )
+    }
+
+    // Byron and unknown era indices are rejected on both ID and GenTx.
+    assertEquals(
+      TxSubmission2.eraBodyId(EraTx(Era.Byron, tx))(using reader),
+      Left(ProtocolError.ExpectedShelleyBasedGenTx)
+    )
+    assertEquals(
+      codec.encode(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(Era.Byron, id)))
+      ),
+      Left(ProtocolError.ExpectedShelleyBasedTransactionID)
+    )
+    Vector("00", "08").foreach { idxHex =>
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          hex(s"82029f82${idxHex}5820" + id.hex + "ff")
+        ),
+        DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+      )
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Txs,
+          Role.Client,
+          hex(s"82039f82${idxHex}d8184584a0a0f5f6ff")
+        ),
+        DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedGenTx)
+      )
+    }
+
+    // Era-aware TransactionReader refusal is propagated for the exact era it came from.
+    val babbageOnlyRefusing = TxSubmission2.TransactionReader.of(
+      (original, era) =>
+        if era == Era.Babbage then Left(ProtocolError.TransactionBodyIsNotAMap)
+        else reader.body(original, era),
+      (original, era) =>
+        if era == Era.Babbage then Left(ProtocolError.TransactionBodyIsNotAMap)
+        else reader.read(original, era)
+    )
+    assertEquals(
+      TxSubmission2.eraBodyId(EraTx(Era.Babbage, txFor(Era.Babbage, 1)))(using babbageOnlyRefusing),
+      Left(ProtocolError.TransactionBodyIsNotAMap)
+    )
+    assertEquals(
+      TxSubmission2.eraBodyId(EraTx(Era.Dijkstra, txFor(Era.Dijkstra, 1)))(using
+        babbageOnlyRefusing
+      ),
+      Right(
+        EraTxId(
+          Era.Dijkstra,
+          xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(bodyMap(1))
+        )
+      )
+    )
+  }

@@ -309,6 +309,93 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
     }
   }
 
+  test(
+    "hot TxSubmission2 responder serves multi-era ReplyIds and ReplyTxs across promotion cycles"
+  ) {
+    import xyz.kd5ujc.scarab.protocol.{Era, TxSubmission2Engine}
+    import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
+    val shelleyBased = Vector(
+      Era.Shelley,
+      Era.Allegra,
+      Era.Mary,
+      Era.Alonzo,
+      Era.Babbage,
+      Era.Conway,
+      Era.Dijkstra
+    )
+    val eras = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    val raw = Bytes(Vector(0x83, 0xa1, 0x01, 0x02, 0xa0, 0xf6).map(_.toByte))
+    for
+      submitted <- Ref.of[IO, Vector[EraTx]](Vector.empty)
+      probe <- Probe.create
+      handlers = {
+        val base = probe.handlers(parking = false)
+        new ServerHandlers[IO, Bytes](
+          base.codec,
+          base.chainSync,
+          base.blocks,
+          new TxSubmissionServer.Sink[IO]:
+            def reader = TxSubmission2Fixtures.structural
+            def known(id: Bytes) = IO.pure(false)
+            def submit(originals: Vector[EraTx])(using Raise[IO, NetworkError]) =
+              submitted.update(_ ++ originals)
+          ,
+          base.peerSharing
+        )
+      }
+      outcome <- accepted(handlers) { peer =>
+        def round(era: Era) =
+          val etx = EraTx(era, raw)
+          val tid = eras.bodyId(etx).fold(e => fail(e.message), identity)
+          val replyIds = eras
+            .encode(
+              TxSubmission2.State.Ids(true),
+              ChainSync.Role.Client,
+              TxSubmission2Engine.Message.ReplyIds(Vector(TxSubmission2Engine.Offer(tid, 16L)))
+            )
+            .fold(e => fail(e.message), identity)
+          val replyTxs = eras
+            .encode(
+              TxSubmission2.State.Txs,
+              ChainSync.Role.Client,
+              TxSubmission2Engine.Message.ReplyTxs(Vector(etx))
+            )
+            .fold(e => fail(e.message), identity)
+          for
+            txs <- peer.mux.channel(Protocols.TxSubmission2, Mux.Role.Initiator)
+            _ <- txInit(txs)
+            _ <- txs.send(replyIds)
+            asked <- txs.recvPrefix(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(
+              eras.decodePrefix(TxSubmission2.State.Idle, ChainSync.Role.Server, _)
+            )
+            _ <- txs.send(replyTxs)
+            next <- txs.recvPrefix(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(
+              eras.decodePrefix(TxSubmission2.State.Idle, ChainSync.Role.Server, _)
+            )
+            _ <- txs.send(tx(TxSubmission2.State.Ids(true), TxSubmission2.Message.Done))
+          yield (asked, next)
+        for
+          (_, _, _) <- establishedRound(peer.mux)
+          rounds <- shelleyBased.traverse(round)
+          got <- submitted.get
+        yield (rounds, got)
+      }
+    yield outcome match
+      case Right((rounds, got)) =>
+        assertEquals(got, shelleyBased.map(EraTx(_, raw)))
+        rounds.zip(shelleyBased).foreach { case ((asked, next), era) =>
+          assert(
+            asked match
+              case TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(`era`, _))) => true
+              case _                                                                 => false
+            ,
+            s"$era RequestTxs: $asked"
+          )
+          assertEquals(next, TxSubmission2Engine.Message.RequestIds(true, 1, 3))
+        }
+      case Left(error) => fail(error.message)
+  }
+
   // A peer may cut its byte stream into SDUs as the mux protocol allows, so the message that ends
   // one conversation and the first of the next can share one. The reference's mux returns a
   // finished job's trailing bytes to the ingress queue, whose bytes start the next responder on

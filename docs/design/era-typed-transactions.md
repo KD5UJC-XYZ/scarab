@@ -4616,6 +4616,25 @@ Conway's rules on the classes follow as the rest of stage 2.
     calls with exhaustive `ShelleyBasedEra[E]` matches (ADR 0007 and ADR 0026 amendments of 2026-12-07). A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
     as Conway's is, and the governance state's write-back calls the flat `UpdateChecks.voted` for a record
     an earlier build stored as voted outside the era's record (`ShelleyGovState.scala`).
+- **`TxSubmission2` and the local monitor in every Shelley-based era** (stage 6c; `protocol/.../TxSubmission2.scala`,
+  `network/.../TxSubmission2Runtime.scala`, `network/.../TxSubmissionClient.scala`,
+  `network/.../TxSubmissionServer.scala`, `network/.../LocalTxMonitorServer.scala`,
+  `node/.../mempool/LocalMonitor.scala`, `node/.../mempool/Mempool.scala`,
+  `node/.../mempool/LocalSubmission.scala`; ouroboros-consensus 82ecba32
+  `HardFork/Combinator/Serialisation/SerialiseNodeToNode.hs:80-109,156-166`, `AcrossEras.hs:127-181`,
+  `Shelley/Ledger/Mempool.hs:204-266`, `LocalTxMonitor/Server.hs:21-106`, `Mempool/Impl/Common.hs:549-586`):
+  - `TxSubmission2.eraCodec` and `TxSubmission2.TransactionReader.{body(Bytes, Era), read(Bytes, Era)}`
+    (constructed directly with `TxSubmission2.TransactionReader.of`, with `TxSubmission2.eraBodyId` hashing the
+    body in its era) carry `[era, id]` and `[era, #6.24(tx)]` across every Shelley-based era (`Shelley` to
+    `Dijkstra`), while `TxSubmission2.codec` and `ProtocolError.ExpectedConway*` stay intact as the Conway-only
+    upstream-mock facade until flat-transaction callers migrate.
+  - `TxSubmission2Runtime.eraRules` matches received bodies against requested ids by hash across hard-fork era
+    crossings (`OneEraGenTxId`), and `Mempool.add(raw, source)` reports `Rejection.NoLedger` when the pool has no
+    ledger instead of falling back to `Era.Conway.index`; `LocalSubmission`'s dead `ConwayEra` constant is removed.
+  - Evidence (raw run data is not published): `TxSubmission2Suite`, `ServerSuite`, `ResponderLifetimeSuite`,
+    `TxSubmissionLimitsSuite`, `LocalTxMonitorServerSuite`, `LocalMonitorSuite` and `EraMempoolSuite` exercise
+    `Init`/`RequestIds`/`ReplyIds`/`RequestTxs`/`ReplyTxs` and `Acquire`/`NextTx`/`HasTx`/`GetSizes`/`GetMeasures`/`AwaitAcquire`
+    across every Shelley-based era (`Shelley` through `Dijkstra`) and across hard-fork era boundaries.
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that
   does, each under a differential against the flat rule on the recorded blocks and the refusal corpus.
 - The body is read through the flat decoder for now. What only the projection refuses (an update, genesis

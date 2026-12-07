@@ -399,9 +399,13 @@ object Mempool:
       private val build = env.globals.referenceBuild
 
       def add(raw: Bytes, source: Source)(using Raise[F, StorageError]) =
-        // a transaction of the pool's own era, whichever it is when its turn comes
+        // a transaction of the pool's own era, whichever it is when its turn comes; without a
+        // ledger there is no era to read in, so report NoLedger rather than guessing one
         added(
-          s => MempoolState.read(Submission(s.era.fold(Era.Conway.index)(_.index), raw), build),
+          s =>
+            s.base
+              .leftMap(Rejection.NoLedger(_))
+              .flatMap(l => MempoolState.read(Submission(l.era.index, raw), build)),
           source
         ).map(_.leftMap(_.rejection))
 

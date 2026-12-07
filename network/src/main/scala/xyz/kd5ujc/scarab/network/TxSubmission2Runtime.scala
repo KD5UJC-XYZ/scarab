@@ -8,7 +8,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.protocol.{NetworkError, ProtocolError, TxSubmission2, TxSubmission2Engine}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Role
 
-/** Shared TxSubmission2 client/server drivers. Production Conway and upstream `Any` adapters use
+/** Shared TxSubmission2 client/server drivers. Production multi-era and upstream `Any` adapters use
   * the same request, acknowledgement, and body-fetch loops; wire profiles remain independent.
   */
 private[network] object TxSubmission2Runtime:

@@ -7,10 +7,10 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import ChainSync.Role
 import ProtocolWire.{attempt, bad, get}
 
-/** TxSubmission2's wire profiles: [[eraCodec]], whose transactions and ids are the hard-fork
-  * combinator's of every Shelley-based era, which the node runs, and [[codec]], the view of
-  * Conway's alone that the `Message` facade keeps. Source pins and local policy:
-  * docs/design/network-limits.md.
+/** TxSubmission2's wire profiles: [[eraCodec]], the primary multi-era codec whose transactions and
+  * ids are the hard-fork combinator's of every Shelley-based era (`Shelley` through `Dijkstra`),
+  * which the node runs, and [[codec]], the view of Conway's alone kept for the `Message`
+  * upstream-mock facade. Source pins and local policy: docs/design/network-limits.md.
   */
 object TxSubmission2:
   val MiniProtocolId = 4
@@ -54,42 +54,60 @@ object TxSubmission2:
       case TxSubmission2Engine.Message.ReplyTxs(originals) => Message.ReplyTxs(originals)
       case TxSubmission2Engine.Message.Done                => Message.Done
 
-  /** How the transactions of the era a codec carries are read: the reference's TxSubmission2 codec
-    * takes the transaction decoder of the block type (`codecTxSubmission2` over `decodeNodeToNode`,
+  /** How the transactions of each era are read: the reference's TxSubmission2 codec takes the
+    * transaction decoder of the block type (`codecTxSubmission2` over `decodeNodeToNode`,
     * `Ouroboros/Consensus/Network/NodeToNode.hs`, ouroboros-consensus 82ecba32), which for a
     * `GenTx` is the era's own after the hard-fork combinator's era index (`dispatchDecoder`,
     * `HardFork/Combinator/Serialisation/SerialiseNodeToNode.hs:80-109,156-159`), and for a
     * Shelley-based era is the ledger's decoder of the transaction inside CBOR-in-CBOR
-    * (`unwrapCBORinCBOR (eraDecoder @era decCBOR)`, `Shelley/Ledger/Mempool.hs:261-266`). This
-    * codec reads only Conway's index, so the reader is that of Conway's transactions; the ledger
-    * that knows their structure supplies it, as the protocols here do not.
+    * (`unwrapCBORinCBOR (eraDecoder @era decCBOR)`, `Shelley/Ledger/Mempool.hs:261-266`).
+    *
+    * [[body(Bytes, Era)]] and [[read(Bytes, Era)]] are the primary multi-era entry points for
+    * Shelley-based eras (`Shelley` through `Dijkstra`). The 1-argument [[body(Bytes)]] and
+    * [[read(Bytes)]] methods remain for the Conway upstream-mock facade ([[codec]]) until all
+    * callers migrate off Conway-only readers.
     */
   trait TransactionReader:
-    /** The bytes of the body of the transaction `original`, as the era's decoder reads them: the
-      * transaction id is their hash. A refusal where `original` is not a transaction those decoders
-      * frame.
-      */
+    /** The bytes of the body of the Conway transaction `original` for the Conway-only facade. */
     def body(original: Bytes): Either[ProtocolError, Bytes]
 
-    /** [[body]], once the era's decoders have read the whole transaction `original`: a refusal
-      * where they refuse it. The reference's codec reads every transaction of a reply so, and a
-      * transaction they refuse fails the codec (`DecoderFailure`, network
+    /** [[body]] once Conway's decoders have read the whole transaction `original` for the
+      * Conway-only facade (#708).
+      */
+    def read(original: Bytes): Either[ProtocolError, Bytes]
+
+    /** The bytes of the body of the transaction `original` in `era`, as that era's decoder reads
+      * them: the transaction id is their hash. A refusal where `original` is not a transaction
+      * those decoders frame. A reader of Conway's transactions alone refuses the other eras.
+      */
+    def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+      if era == Era.Conway then body(original) else Left(ProtocolError.ExpectedConwayGenTx)
+
+    /** [[body]] of `original` in `era`, once `era` 's decoders have read the whole transaction: a
+      * refusal where they refuse it. The reference's codec reads every transaction of a reply so,
+      * and a transaction they refuse fails the codec (`DecoderFailure`, network
       * `Ouroboros/Network/Driver/Simple.hs:171`, c45735a5), which ends the connection
       * (`ShutdownPeer`, the unit of `RethrowPolicy`, `Ouroboros/Network/RethrowPolicy.hs:99-103`).
       * A transaction this side sends is written by the reference's encoder, not read; so only a
       * reply this side takes is read whole here (#708).
       */
-    def read(original: Bytes): Either[ProtocolError, Bytes]
-
-    /** [[body]] of a transaction of `era`. A reader of Conway's transactions alone refuses those of
-      * the other eras as [[codec]] does.
-      */
-    def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
-      if era == Era.Conway then body(original) else Left(ProtocolError.ExpectedConwayGenTx)
-
-    /** [[read]] of a transaction of `era`, as [[body]] of one. */
     def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
       if era == Era.Conway then read(original) else Left(ProtocolError.ExpectedConwayGenTx)
+
+  object TransactionReader:
+    /** Build a multi-era [[TransactionReader]] from explicit `(original, era)` readers, with the
+      * 1-argument Conway facade methods forwarding to `Era.Conway`.
+      */
+    def of(
+        readBody: (Bytes, Era) => Either[ProtocolError, Bytes],
+        readWhole: (Bytes, Era) => Either[ProtocolError, Bytes]
+    ): TransactionReader = new TransactionReader:
+      def body(original: Bytes): Either[ProtocolError, Bytes] = readBody(original, Era.Conway)
+      def read(original: Bytes): Either[ProtocolError, Bytes] = readWhole(original, Era.Conway)
+      override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        readBody(original, era)
+      override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        readWhole(original, era)
 
   /** A transaction id as the hard-fork combinator carries it, `[era, id]` (`dispatchEncoder` and
     * `dispatchDecoder` of `GenTxId`,
@@ -150,6 +168,17 @@ object TxSubmission2:
         val value = in.bytes(MaxOriginalBytes); original(value, reader.read(_, era))
         EraTx(era, value)
 
+  /** The transaction id of `tx` in its Shelley-based era: the hash of its body as `reader` reads it
+    * (`txIdTx`, `Shelley/Ledger/Mempool.hs:204-206`, ouroboros-consensus 82ecba32), within the size
+    * this codec carries; Byron is refused with [[ProtocolError.ExpectedShelleyBasedGenTx]].
+    */
+  def eraBodyId(tx: EraTx)(using reader: TransactionReader): Either[ProtocolError, EraTxId] =
+    if shelleyBased(tx.era.index).isEmpty then Left(ProtocolError.ExpectedShelleyBasedGenTx)
+    else
+      advertisedSize(tx.original.size)
+        .flatMap(_ => reader.body(tx.original, tx.era))
+        .map(body => EraTxId(tx.era, Blake2b.hash256.hash(body)))
+
   /** The codec of the hard-fork combinator's `GenTx` and `GenTxId` of every Shelley-based era, its
     * transactions read by `reader` in the era each names: the reference's TxSubmission2 codec over
     * the `HardForkBlock` 's (`dispatchDecoder`, `SerialiseNodeToNode.hs:80-109`,
@@ -162,10 +191,7 @@ object TxSubmission2:
     TxSubmission2Engine.codec(
       eraProfile(reader),
       advertisedSize,
-      t =>
-        advertisedSize(t.original.size)
-          .flatMap(_ => reader.body(t.original, t.era))
-          .map(body => EraTxId(t.era, Blake2b.hash256.hash(body)))
+      eraBodyId(_)(using reader)
     )
 
   /** An engine message of [[eraCodec]] as the facade shows it: each id and transaction without its
@@ -232,7 +258,9 @@ object TxSubmission2:
   def transition(state: State, sender: Role, message: Message): Either[ProtocolError, State] =
     TxSubmission2Engine.transition(state, sender, toEngine(message))
 
-  /** Size of the actual Conway GenTx encoding, excluding ReplyTxs list/message/mux framing. */
+  /** Size of a Shelley-based `GenTx` encoding (`[era, #6.24(tx)]` for `Shelley` through
+    * `Dijkstra`), excluding `ReplyTxs` list/message/mux framing.
+    */
   def advertisedSize(originalBytes: Int): Either[ProtocolError, Long] =
     if originalBytes <= 0 || originalBytes > MaxOriginalBytes then
       Left(ProtocolError.OriginalSizeOutsidePolicy(originalBytes, MaxOriginalBytes))
@@ -330,5 +358,7 @@ object TxSubmission2:
       Inventory(offers, Vector.empty, Set.empty)
     }
 
-/** Wire size includes the Conway era and CBOR-in-CBOR envelope, not mux/message overhead. */
+/** Wire size includes the Shelley-based era tag and CBOR-in-CBOR envelope, not mux/message
+  * overhead.
+  */
 final case class RelayOffer(transactionId: Bytes, advertisedSize: Long)

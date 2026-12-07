@@ -44,3 +44,12 @@ object TxSubmission2Fixtures:
 
     // no ledger here: a reply's transaction is read as its envelope
     def read(original: Bytes): Either[ProtocolError, Bytes] = body(original)
+
+    override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] = era match
+      case Era.Byron => Left(ProtocolError.ExpectedShelleyBasedGenTx)
+      case Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway |
+          Era.Dijkstra =>
+        body(original)
+
+    override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+      body(original, era)
