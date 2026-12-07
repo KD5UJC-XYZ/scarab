@@ -94,8 +94,8 @@ test cases and on the recorded corpora's cases where its own former flat transac
 same (but for three rows its README names), recorded by this project's Apache-2.0 tests before the flat
 checks were removed. The project-generated judgment digests are distributed under this project's
 Apache-2.0 license; the row keys in alonzo-types.jsonl also copy public-chain output bytes from
-fixtures/preview/alonzo-txs.hex (see Captured chain data below and fixtures/preview/README.md). No key
-is included.
+fixtures/preview/alonzo-txs.hex and fixtures/preview/alonzo-first-20.hex (see Captured chain data below
+and fixtures/preview/README.md). No key is included.
 
 This source distribution includes test fixtures derived from Cardano Ledger,
 Cardano Base, Ouroboros Network, Ouroboros Consensus, Amaru and Scalus-node.
