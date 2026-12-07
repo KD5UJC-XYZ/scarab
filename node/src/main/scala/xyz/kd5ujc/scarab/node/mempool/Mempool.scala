@@ -205,7 +205,7 @@ trait Mempool[F[_]]:
   ): F[Vector[(Entry, Rejection)]]
 
   /** Offer our transactions to a peer (we are the TxSubmission2 client). */
-  def source: TxSubmissionClient.TicketedSource[F]
+  def source: TxSubmissionClient.Source[F]
 
   /** Collect a peer's transactions (we are the TxSubmission2 server). */
   def sink(fatal: Fatal => F[Unit]): TxSubmissionServer.Sink[F]
@@ -676,7 +676,7 @@ object Mempool:
           yield out
         }
 
-      val source: TxSubmissionClient.TicketedSource[F] = new TxSubmissionClient.TicketedSource[F]:
+      val source: TxSubmissionClient.Source[F] = new TxSubmissionClient.Source[F]:
         def after(ticket: Long, max: Int) =
           state.get.map(
             _.after(ticket)
@@ -690,9 +690,6 @@ object Mempool:
               else version.waitUntil(_ > seenVersion) *> awaitAfter(ticket)
             }
           }
-        // the transaction as it is held now, in the era of the pool's ledger
-        def body(id: Bytes) =
-          state.get.map(_.entries.find(_.id == id).map(e => TxSubmission2.EraTx(e.era, e.raw)))
         // resolve the whole ReplyTxs batch against one captured snapshot, omitting removed
         // tickets even if the same hash was readmitted under a newer ticket
         def bodies(requests: Vector[(Bytes, Long)]) =

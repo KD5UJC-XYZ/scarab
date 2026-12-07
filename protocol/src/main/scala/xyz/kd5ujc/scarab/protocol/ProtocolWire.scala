@@ -111,17 +111,20 @@ private[protocol] object ProtocolWire:
     */
   final case class Spanning(start: Mark, at: Mark)
 
-  /** An indefinite byte string [[Reader.bytesOrChunked]] had not read whole when its input ran out:
-    * `start` is the mark right after its `0x5f` head, `at` is the mark before the chunk header or
-    * break where input ran out, `kept` holds up to `retain` payload bytes read so far, and `total`
-    * is every payload byte consumed so far (including surplus discarded past `retain`).
+  /** An indefinite byte string [[Reader.bytesOrChunked]] had read when its input ran out: `start`
+    * is the mark right after its `0x5f` head, `at` is the mark before the next chunk header or
+    * break, `kept` holds up to `retain` payload bytes read so far, `total` is every payload byte
+    * consumed so far (including surplus discarded past `retain`), and `end` is `Some` mark right
+    * after its `0xff` break once the whole byte string completed before a later field ran out of
+    * input.
     */
   final case class ChunkedBytes(
       start: Mark,
       at: Mark,
       kept: Bytes,
       retain: Int,
-      total: Long
+      total: Long,
+      end: Option[Mark] = None
   )
 
   /** What a reader whose input ran out leaves for a longer prefix of the same input, so that no
@@ -252,6 +255,12 @@ private[protocol] object ProtocolWire:
     private var chunkKept = Bytes.empty
     private var chunkRetain = 0
     private var chunkTotal = 0L
+    private var chunkEnd: Option[Mark] = None
+
+    /** Forget a completed chunked byte string once its enclosing protocol element finishes. */
+    def settleChunked(): Unit =
+      chunking = false
+      chunkEnd = None
 
     def position: Int = pos
     def mark: Mark = Mark(pos, items)
@@ -280,7 +289,7 @@ private[protocol] object ProtocolWire:
         ),
         Option.when(spanned)(Spanning(spanStart, spanAt)),
         Option.when(chunking)(
-          ChunkedBytes(chunkStart, chunkAt, chunkKept, chunkRetain, chunkTotal)
+          ChunkedBytes(chunkStart, chunkAt, chunkKept, chunkRetain, chunkTotal, chunkEnd)
         )
       )
 
@@ -344,17 +353,19 @@ private[protocol] object ProtocolWire:
       if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
       definiteBytes(h & 31, max)
 
-    /** Read a definite or chunked (indefinite) byte string within the message limits, retaining at
-      * most `retain` payload bytes and returning `(retained, totalLength)`. Consumes all chunks
-      * through the break before returning `totalLength` and preserves chunk-level progress across
-      * incremental resumes (`decodeBytes` / `ifDecoderVersionAtLeast (natVersion @12)`,
-      * `Decoder.hs:355-373`, cardano-ledger f649f975).
+    /** Read a definite or chunked (indefinite) byte string within the remaining message budget,
+      * retaining at most `retain` payload bytes and returning `(retained, totalLength)`. Consumes
+      * all payload bytes / chunks through the break before returning `totalLength` and preserves
+      * chunk-level progress (including a completed item whose enclosing element ran out of input in
+      * a later field) across incremental resumes (`decodeBytes` /
+      * `ifDecoderVersionAtLeast (natVersion @12)`, `Decoder.hs:355-373`, cardano-ledger f649f975).
       */
     def bytesOrChunked(retain: Int)(using Scope): (Bytes, Long) =
       val h = read()
       if h / 32 != 2 then bad(ProtocolError.ExpectedDefiniteByteString)
       else if (h & 31) != 31 then
-        val n = bounded(argument(h & 31), limits.maxStringBytes, ProtocolError.StringLimitExceeded)
+        val len = argument(h & 31)
+        val n = bounded(len, limits.maxMessageBytes - pos, ProtocolError.MessageByteLimitExceeded)
         need(n)
         val take = math.min(n, retain)
         val value = input.slice(pos, pos + take).compact
@@ -362,35 +373,53 @@ private[protocol] object ProtocolWire:
         (value, n.toLong)
       else
         val start = mark
-        resumeChunked match
-          case Some(kept) if kept.start == start && kept.retain == retain =>
+        def readChunks(): (Bytes, Long) =
+          chunkStart = start
+          chunkRetain = retain
+          chunkEnd = None
+          chunking = true
+          while
+            chunkAt = mark
+            peek != 255
+          do
+            val chunk = read()
+            if chunk / 32 != 2 || (chunk & 31) == 31 then bad(ProtocolError.InvalidStringChunk)
+            val len = argument(chunk & 31)
+            val n =
+              bounded(len, limits.maxMessageBytes - pos, ProtocolError.MessageByteLimitExceeded)
+            need(n)
+            if chunkKept.size < retain then
+              val take = math.min(n, retain - chunkKept.size)
+              chunkKept = chunkKept ++ input.slice(pos, pos + take).compact
+            pos += n
+            chunkTotal += n.toLong
+          read()
+          chunkEnd = Some(mark)
+          (chunkKept, chunkTotal)
+
+        resumeChunked.filter(kept => kept.start == start && kept.retain == retain) match
+          case Some(kept) =>
             resumeChunked = None
-            resumeAt(kept.at)
-            chunkKept = kept.kept
-            chunkTotal = kept.total
-          case Some(_) | None =>
+            kept.end match
+              case Some(endMark) =>
+                resumeAt(endMark)
+                chunkStart = start
+                chunkAt = kept.at
+                chunkKept = kept.kept
+                chunkRetain = retain
+                chunkTotal = kept.total
+                chunkEnd = Some(endMark)
+                chunking = true
+                (kept.kept, kept.total)
+              case None =>
+                resumeAt(kept.at)
+                chunkKept = kept.kept
+                chunkTotal = kept.total
+                readChunks()
+          case None =>
             chunkKept = Bytes.empty
             chunkTotal = 0L
-        chunkStart = start
-        chunkRetain = retain
-        chunking = true
-        while
-          chunkAt = mark
-          peek != 255
-        do
-          val chunk = read()
-          if chunk / 32 != 2 || (chunk & 31) == 31 then bad(ProtocolError.InvalidStringChunk)
-          val n =
-            bounded(argument(chunk & 31), limits.maxStringBytes, ProtocolError.StringLimitExceeded)
-          need(n)
-          if chunkKept.size < retain then
-            val take = math.min(n, retain - chunkKept.size)
-            chunkKept = chunkKept ++ input.slice(pos, pos + take).compact
-          pos += n
-          chunkTotal += n.toLong
-        read()
-        chunking = false
-        (chunkKept, chunkTotal)
+            readChunks()
     def mapLength()(using Scope): Int =
       val h = read()
       if h / 32 != 5 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteMap)

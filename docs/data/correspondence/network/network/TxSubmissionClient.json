@@ -5,7 +5,6 @@
   "def network.TxSubmissionClient.Running#terminate": null,
   "def network.TxSubmissionClient.Source#after": null,
   "def network.TxSubmissionClient.Source#awaitAfter": null,
-  "def network.TxSubmissionClient.Source#body": null,
   "def network.TxSubmissionClient.Source#reader": null,
   "def network.TxSubmissionClient.background": null,
   "def network.TxSubmissionClient.backgroundFinishing": null,
@@ -14,13 +13,32 @@
   "trait network.TxSubmissionClient.Running": null,
   "trait network.TxSubmissionClient.Source": null
  },
+ "entries": {
+  "def network.TxSubmissionClient.Source#bodies": {
+   "class": "Mirror",
+   "digest": "ba41625cda9093c2",
+   "note": "resolves an ordered batch of advertised (id, ticket) offers against one captured snapshot",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs",
+     "lines": [
+      169,
+      187
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "recvMsgRequestTxs"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
-    "def network.TxSubmissionClient.TicketedSource#bodies",
-    "trait network.TxSubmissionClient.TicketedSource"
+    "def network.TxSubmissionClient.immutableBodies"
    ],
-   "reason": "snapshot-atomic ticketed lookup for mutable pools (mempoolLookupTx, TxSubmission/Outbound.hs:175-187, ouroboros-network c45735a5); static/immutable inventories implement Source.body without ticket tracking"
+   "reason": "explicit hash-only lookup adapter for immutable/static inventories whose entries never leave or cross eras"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/TxSubmissionClient.scala"

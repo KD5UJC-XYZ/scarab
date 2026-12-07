@@ -279,8 +279,10 @@ private[scarab] object TxSubmission2Engine:
                   r.read(); collected
                 case Some(_) =>
                   ProtocolWire.short(f) match
-                    case Some(value) => loop(collected :+ value)
-                    case None        => short
+                    case Some(value) =>
+                      r.settleChunked()
+                      loop(collected :+ value)
+                    case None => short
             loop(resumed.fold(Vector.empty[A])(_.collected))
           def uint16(): Int =
             val n = r.uint().value

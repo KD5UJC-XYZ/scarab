@@ -391,7 +391,7 @@ class ServerSuite extends FailsOnUncaught:
       received <- SignallingRef[IO, Vector[Bytes]](Vector.empty)
       held <- SignallingRef[IO, Vector[TxSubmissionClient.Held]](Vector.empty)
       emptied <- Deferred[IO, Unit]
-      bodies = txs.map(t => TxSubmission2.bodyId(t).toOption.get -> t).toMap
+      txBodies = txs.map(t => TxSubmission2.bodyId(t).toOption.get -> t).toMap
       source = new TxSubmissionClient.Source[IO]:
         def reader = TxSubmission2Fixtures.structural
         def after(ticket: Long, max: Int) =
@@ -401,14 +401,17 @@ class ServerSuite extends FailsOnUncaught:
             if h.exists(_.ticket > ticket) then IO.unit
             else emptied.complete(()) *> held.waitUntil(_.exists(_.ticket > ticket))
           )
-        def body(id: Bytes) = IO.pure(
-          bodies
-            .get(id)
-            .map(
-              xyz.kd5ujc.scarab.protocol.TxSubmission2
-                .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, _)
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          TxSubmissionClient.immutableBodies[IO](id =>
+            IO.pure(
+              txBodies
+                .get(id)
+                .map(
+                  xyz.kd5ujc.scarab.protocol.TxSubmission2
+                    .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, _)
+                )
             )
-        )
+          )(requests)
       sink = new TxSubmissionServer.Sink[IO]:
         def reader = TxSubmission2Fixtures.structural
         def known(id: Bytes) = IO.pure(id == ids(1))
@@ -490,7 +493,8 @@ class ServerSuite extends FailsOnUncaught:
           held.get.map(_.filter(_.ticket > ticket).take(max))
         def awaitAfter(ticket: Long) =
           held.waitUntil(_.exists(_.ticket > ticket))
-        def body(id: Bytes) = IO.pure(byId.get(id))
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          TxSubmissionClient.immutableBodies[IO](id => IO.pure(byId.get(id)))(requests)
       sink = new TxSubmissionServer.Sink[IO]:
         def reader = TxSubmission2Fixtures.structural
         def known(id: Bytes) = IO.pure(id == knownId)

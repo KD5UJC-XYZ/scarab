@@ -87,8 +87,8 @@ class TxSubmitPeerSuite extends FailsOnUncaught:
       rest <- source.after(2L, 8)
       none <- source.after(3L, 8)
       _ <- source.awaitAfter(2L)
-      body <- source.body(other.id)
-      unknown <- source.body(hex("ef" * 32))
+      body <- source.bodies(Vector(other.id -> 2L)).map(_.headOption)
+      unknown <- source.bodies(Vector(hex("ef" * 32) -> 99L)).map(_.headOption)
     yield
       assertEquals(first.map(h => (h.id, h.ticket)), Vector((tx.id, 1L), (other.id, 2L)))
       assertEquals(rest.map(h => (h.id, h.ticket)), Vector((third.id, 3L)))

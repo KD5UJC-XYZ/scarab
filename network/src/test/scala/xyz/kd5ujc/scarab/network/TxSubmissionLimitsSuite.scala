@@ -26,7 +26,8 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     def reader = TxSubmission2Fixtures.structural
     def after(ticket: Long, max: Int) = IO.pure(all.filter(_.ticket > ticket).take(max))
     def awaitAfter(ticket: Long) = IO.unit
-    def body(txId: Bytes) = IO.pure(None)
+    def bodies(requests: Vector[(Bytes, Long)]) =
+      TxSubmissionClient.immutableBodies[IO](_ => IO.pure(None))(requests)
 
   /** Transactions the structural reader frames: 3-member `[{}, {}, null]` for Shelley..Mary and
     * 4-member `[{}, {}, true, null]` for Alonzo..Dijkstra.
@@ -37,12 +38,15 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     def reader = TxSubmission2Fixtures.structural
     def after(ticket: Long, max: Int) = IO.pure(all.filter(_.ticket > ticket).take(max))
     def awaitAfter(ticket: Long) = IO.unit
-    def body(txId: Bytes) = IO.pure(
-      Some(
-        xyz.kd5ujc.scarab.protocol.TxSubmission2
-          .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
-      )
-    )
+    def bodies(requests: Vector[(Bytes, Long)]) =
+      TxSubmissionClient.immutableBodies[IO](_ =>
+        IO.pure(
+          Some(
+            xyz.kd5ujc.scarab.protocol.TxSubmission2
+              .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
+          )
+        )
+      )(requests)
 
   private def send(channel: MuxChannel[IO], state: State, role: Role, message: Message)(using
       Net
@@ -486,12 +490,15 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     def reader = TxSubmission2Fixtures.structural
     def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
     def awaitAfter(ticket: Long) = IO.unit
-    def body(txId: Bytes) = IO.pure(
-      Some(
-        xyz.kd5ujc.scarab.protocol.TxSubmission2
-          .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
-      )
-    )
+    def bodies(requests: Vector[(Bytes, Long)]) =
+      TxSubmissionClient.immutableBodies[IO](_ =>
+        IO.pure(
+          Some(
+            xyz.kd5ujc.scarab.protocol.TxSubmission2
+              .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
+          )
+        )
+      )(requests)
 
   /** Sends `requests` to the offering side one at a time, each after the answer to the one before:
     * the answers, and how the side ended if it ended.
@@ -617,7 +624,8 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         def reader = TxSubmission2Fixtures.structural
         def after(ticket: Long, max: Int) = IO.pure(Vector.empty)
         def awaitAfter(ticket: Long) = IO.raiseError[Unit](cause)
-        def body(txId: Bytes) = IO.pure(None)
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          TxSubmissionClient.immutableBodies[IO](_ => IO.pure(None))(requests)
       TestControl
         .executeEmbed(typed {
           linked(protocols = Set(4)).use { (client, server) =>
@@ -777,7 +785,8 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       def reader = TxSubmission2Fixtures.structural
       def after(ticket: Long, max: Int) = IO.pure(heldAll.filter(_.ticket > ticket).take(max))
       def awaitAfter(ticket: Long) = IO.unit
-      def body(txId: Bytes) = IO.pure(byId.get(txId))
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        TxSubmissionClient.immutableBodies[IO](txId => IO.pure(byId.get(txId)))(requests)
     def put(
         channel: MuxChannel[IO],
         state: State,

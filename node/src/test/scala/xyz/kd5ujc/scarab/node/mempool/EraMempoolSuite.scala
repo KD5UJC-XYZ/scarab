@@ -400,7 +400,7 @@ class EraMempoolSuite
       sink = pool.sink(failure => IO(fail(s"unexpected fatal: $failure")))
       _ <- sink.submit(Vector(EraTx(Era.Mary, mary)))
       offered <- pool.source.after(0L, 10)
-      bodies <- offered.traverse(h => pool.source.body(h.id))
+      bodies <- pool.source.bodies(offered.map(h => h.id -> h.ticket)).map(_.map(Some(_)))
     yield
       assertEquals(local, Right(babbageParts.id))
       assertEquals(
@@ -766,7 +766,7 @@ class EraMempoolSuite
       sink = pool.sink(failure => IO(fail(s"unexpected fatal: $failure")))
       _ <- sink.submit(Vector(EraTx(Era.Babbage, babbage)))
       offered <- pool.source.after(0L, 10)
-      body <- pool.source.body(parts.id)
+      body <- pool.source.bodies(offered.map(h => h.id -> h.ticket)).map(_.headOption)
     yield
       assertEquals(offered.map(h => (h.id, h.era)), Vector(parts.id -> Era.Conway))
       assertEquals(body, Some(EraTx(Era.Conway, babbage)))
@@ -1026,10 +1026,9 @@ class EraMempoolSuite
         fetchedIds <- Ref.of[IO, Vector[Bytes]](Vector.empty)
         submittedBodies <- Ref.of[IO, Vector[EraTx]](Vector.empty)
         baseSource = sender.source
-        spySource = new TxSubmissionClient.TicketedSource[IO]:
+        spySource = new TxSubmissionClient.Source[IO]:
           def after(ticket: Long, max: Int) = baseSource.after(ticket, max)
           def awaitAfter(ticket: Long) = baseSource.awaitAfter(ticket)
-          def body(id: Bytes) = fetchedIds.update(_ :+ id) *> baseSource.body(id)
           def bodies(requests: Vector[(Bytes, Long)]) =
             fetchedIds.update(_ ++ requests.map(_._1)) *> baseSource.bodies(requests)
           def reader = baseSource.reader
@@ -1148,10 +1147,9 @@ class EraMempoolSuite
       _ <- mempool.add(babbageRaw2, Source.Local).map(r => assertEquals(r, Right(babbageParts2.id)))
       batchCalls <- Ref.of[IO, Vector[Vector[(Bytes, Long)]]](Vector.empty)
       baseSource = mempool.source
-      ticketedSpy = new TxSubmissionClient.TicketedSource[IO]:
+      ticketedSpy = new TxSubmissionClient.Source[IO]:
         def after(ticket: Long, max: Int) = baseSource.after(ticket, max)
         def awaitAfter(ticket: Long) = baseSource.awaitAfter(ticket)
-        def body(id: Bytes) = baseSource.body(id)
         def bodies(requests: Vector[(Bytes, Long)]) =
           batchCalls.update(_ :+ requests) *> baseSource.bodies(requests)
         def reader = baseSource.reader

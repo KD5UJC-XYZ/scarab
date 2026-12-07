@@ -636,4 +636,64 @@ class TxSubmission2Suite extends munit.FunSuite:
       reader.bytesOrChunked(32)
     }
     assertEquals(finishChunked, Right((id, 32L)))
+
+    // P2 #1: A single chunk (and definite string) above maxOriginalBytes (65,536) in ReplyIds
+    // waits for its end (`NeedMore`) and then fails with TransactionIDMustBe32Bytes(65537).
+    val largeChunkPayload = Bytes(id.value ++ Vector.fill(65537 - 32)(0xaa.toByte))
+    val largeChunkHeader = hex("5a00010001") // major 2, uint32 len 65537
+    val largeChunkedReplyIds =
+      hex("82019f8282075f") ++ largeChunkHeader ++ largeChunkPayload ++ hex("ff1864ff")
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        largeChunkedReplyIds.take(largeChunkedReplyIds.size - 4)
+      ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, largeChunkedReplyIds),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+    val largeDefiniteReplyIds =
+      hex("82019f828207") ++ largeChunkHeader ++ largeChunkPayload ++ hex("1864ff")
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        largeDefiniteReplyIds.take(largeDefiniteReplyIds.size - 4)
+      ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, largeDefiniteReplyIds),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+
+    // P3 #1: Poison consumed chunk bytes with Paced.Reserved: once consumed, neither subsequent
+    // chunks nor a split offer size field (`1a 00000100`) ever rescan consumed chunk headers.
+    val pacedReplyIds = hex("82019f828207" + fragmentedHash + "1a00000100ff")
+    val chunkStartOffset = 7 // right after `82 01 9f 82 82 07 5f`
+    val chunkCut = chunkStartOffset + 500
+    val poisonedInputs = Paced.poisoned(
+      pacedReplyIds,
+      head = chunkCut,
+      from = chunkStartOffset,
+      until = chunkCut,
+      whole = pacedReplyIds.size
+    )
+    val pacedResults = Paced.resumedOn(
+      codec.incremental(TxSubmission2.State.Ids(false), Role.Client),
+      poisonedInputs
+    )
+    assertEquals(pacedResults.init, Vector.fill(poisonedInputs.size - 1)(DecodeResult.NeedMore))
+    assertEquals(
+      pacedResults.last,
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.ReplyIds(
+          Vector(TxSubmission2Engine.Offer(EraTxId(Era.Dijkstra, id), 256L))
+        ),
+        pacedReplyIds.size
+      )
+    )
   }

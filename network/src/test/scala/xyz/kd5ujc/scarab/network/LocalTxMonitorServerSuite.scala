@@ -114,8 +114,8 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
             .map(_.message)
         )
         .rescue(e => IO.pure(e.message))
-        .start
-        .flatMap { server =>
+        .background
+        .use { _ =>
           Handle
             .allow[NetworkError] {
               Mux.resource(clientEnd, Set(0, 5, 6, 9), Mux.Config()).use { mux =>
@@ -143,7 +143,7 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
               }
             }
             .rescue(e => IO.raiseError[A](RuntimeException(e.message)))
-            .flatMap(out => server.cancel.as(out -> "client finished"))
+            .map(out => out -> "client finished")
         }
     }
 
