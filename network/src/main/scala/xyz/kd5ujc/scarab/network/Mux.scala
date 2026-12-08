@@ -3,7 +3,8 @@ package xyz.kd5ujc.scarab.network
 
 import cats.Monad
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
-import cats.effect.std.{Mutex, Queue}
+import cats.effect.std.Mutex
+import scala.collection.immutable.Queue
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -186,14 +187,20 @@ object Mux:
       maxMessageBytes = xyz.kd5ujc.scarab.protocol.LocalStateQuery.MaxResultBytes
     )
 
+  private final case class IngressState(
+      frames: Queue[(BigInt, Bytes)],
+      bytes: Long,
+      received: BigInt,
+      consumed: BigInt
+  )
+  private object IngressState:
+    val empty: IngressState = IngressState(Queue.empty, 0L, BigInt(0), BigInt(0))
+
   /** The unread bytes of one mini-protocol and side: the payloads the reader has queued and the
     * channel has not taken, and how many bytes they are.
     */
   private final class Ingress[F[_]: Async](
-      queue: Queue[F, (BigInt, Bytes)],
-      queued: SignallingRef[F, Long],
-      received: Ref[F, BigInt],
-      consumed: Ref[F, BigInt],
+      state: SignallingRef[F, IngressState],
       read: F[Unit],
       val limit: Long
   ):
@@ -201,37 +208,46 @@ object Mux:
       * size it would have had.
       */
     def offer(payload: Bytes): F[Option[Long]] =
-      received.updateAndGet(_ + 1).flatMap { sequence =>
+      state.modify { st =>
+        val sequence = st.received + 1
         // Native ingress counts bytes. Empty SDUs do not create unbounded queue items.
-        if payload.size == 0 then Async[F].pure(None)
+        if payload.size == 0 then (st.copy(received = sequence), None)
         else
-          queued
-            .modify { held =>
-              val grown = held + payload.size
-              if grown <= limit then (grown, None) else (held, Some(grown))
-            }
-            .flatTap(over => queue.offer(sequence -> payload).whenA(over.isEmpty))
+          val grown = st.bytes + payload.size
+          if grown <= limit then
+            (
+              IngressState(st.frames.enqueue(sequence -> payload), grown, sequence, st.consumed),
+              None
+            )
+          else (st.copy(received = sequence), Some(grown))
       }
 
-    private def taken(value: (BigInt, Bytes)): F[Bytes] =
-      queued.update(_ - value._2.size) *> consumed.set(value._1) *> read.as(value._2)
+    def takeBatch(single: Boolean): F[List[Bytes]] =
+      state
+        .modify { st =>
+          if st.frames.isEmpty then (st, Nil)
+          else if single then
+            st.frames.dequeueOption match
+              case None => (st, Nil)
+              case Some(((seq, payload), rest)) =>
+                (
+                  st.copy(frames = rest, bytes = st.bytes - payload.size, consumed = seq),
+                  List(payload)
+                )
+          else
+            val drained = st.frames.iterator.map(_._2).toList
+            val lastSeq = st.frames.lastOption.fold(st.consumed)(_._1)
+            (st.copy(frames = Queue.empty, bytes = 0L, consumed = lastSeq), drained)
+        }
+        .flatTap(taken => read.replicateA_(taken.size))
 
-    private def takeBatch(batch: List[(BigInt, Bytes)]): F[Vector[Bytes]] =
-      if batch.isEmpty then Async[F].pure(Vector.empty)
-      else
-        val total = batch.foldLeft(0L)(_ + _._2.size)
-        queued.update(_ - total) *> batch.lastOption.traverse_((seq, _) => consumed.set(seq)) *>
-          batch.traverse_(_ => read).as(batch.iterator.map(_._2).toVector)
-
-    def tryTake: F[Option[Bytes]] = queue.tryTake.flatMap(_.traverse(taken))
-    def tryTakeBatch: F[Vector[Bytes]] = queue.tryTakeN(None).flatMap(takeBatch)
-    def pendingFrames: F[Boolean] = (received.get, consumed.get).mapN(_ > _)
+    def pendingFrames: F[Boolean] = state.get.map(st => st.received > st.consumed)
 
     /** Wait until bytes are queued that the channel has not taken. */
-    def awaitBytes: F[Unit] = queued.waitUntil(_ > 0)
+    def awaitBytes: F[Unit] = state.waitUntil(_.bytes > 0)
 
     /** The bytes queued now (tests). */
-    def held: F[Long] = queued.get
+    def held: F[Long] = state.get.map(_.bytes)
 
   private final class HandshakeInput[F[_]: Async](
       pending: Ref[F, Option[(Deferred[F, Unit], Boolean)]],
@@ -424,23 +440,15 @@ object Mux:
       inbound <- Resource.eval(
         (for p <- protocols.toList; r <- roles yield (p, r))
           .traverse { key =>
-            (
-              Queue.unbounded[F, (BigInt, Bytes)],
-              SignallingRef.of[F, Long](0L),
-              Ref.of[F, BigInt](0),
-              Ref.of[F, BigInt](0)
-            ).mapN((queue, queued, received, consumed) =>
+            SignallingRef.of[F, IngressState](IngressState.empty).map { st =>
               val rawHandshake = key == (Protocols.Handshake -> config.role)
               key -> new Ingress[F](
-                queue,
-                queued,
-                received,
-                consumed,
+                st,
                 handshakeInput.filter(_ => rawHandshake).traverse_(_.consumed),
                 if handshake && rawHandshake then WireMux.WireMaxPayloadBytes
                 else config.ingressLimit(key._1)
               )
-            )
+            }
           }
           .map(_.toMap)
       )
@@ -683,7 +691,7 @@ object Mux:
                 lock <- Mutex[F]
                 // SDUs from a captured batch that did not fit beside buffered bytes: held in FIFO
                 // order for the next round after the buffered message has been consumed
-                pending <- Ref[F].of(Vector.empty[Bytes])
+                pending <- Ref[F].of(List.empty[Bytes])
               yield key -> (
                 channel(
                   protocol,
@@ -810,7 +818,7 @@ object Mux:
       closed: Deferred[F, NetworkError],
       buffer: ReceiveBuffer,
       lock: Mutex[F],
-      pending: Ref[F, Vector[Bytes]],
+      pending: Ref[F, List[Bytes]],
       config: Config,
       dispatch: Dispatch[F],
       handshakeInput: Option[HandshakeInput[F]]
@@ -841,22 +849,6 @@ object Mux:
          })
 
     def flush: F[Unit] = F.race(closed.get, outbound.flush).void
-
-    // Queued SDUs are delivered before a close is reported; the reader closes only after enqueueing.
-    private def nextPayload(using Raise[F, NetworkError]): F[Bytes] = permitted *>
-      queuedOrClosed(ingress.tryTake, closed.tryGet).flatMap {
-        case Some(Right(payload)) => F.pure(payload)
-        case Some(Left(reason))   => reason.raise[F, Bytes]
-        // Nothing yet: wait until bytes are queued, the connection closes or the application is
-        // installed, then look again. The wait takes nothing from the queue, so a closure that wins
-        // the race never cancels a receive that has already dequeued a payload (issue 389).
-        case None =>
-          val queued = dispatch.configured.flatMap {
-            case true  => ingress.awaitBytes
-            case false => F.race(dispatch.installed.get, ingress.awaitBytes).void
-          }
-          F.race(closed.get, queued) *> F.cede *> nextPayload
-      }
 
     def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
         Raise[F, NetworkError]
@@ -892,36 +884,56 @@ object Mux:
                 else handshakeInput.traverse_(_.continue) *> await(next)
           }
 
-        // Wait for an SDU, or take a finite snapshot of already-queued SDUs once before decoding
-        // again (`Network/Mux.hs:712-723`, ouroboros-network c45735a5).
-        def drain(batch: Vector[Bytes], cursor: S): F[A] =
-          def appendAll(i: Int): F[A] =
-            if i >= batch.size then decodeNow(cursor)
-            else
-              val next = batch(i)
-              F.delay(buffer.append(next)).flatMap { fits =>
-                if fits then appendAll(i + 1)
-                else pending.update(batch.drop(i) ++ _) *> decodeNow(cursor)
-              }
-          appendAll(0)
-
+        // Wait for an SDU, or capture the entire queued ingress batch atomically into `pending`
+        // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5) before transferring into `buffer`
+        // without cancellation windows between dequeue and buffer insertion.
         def await(cursor: S): F[A] =
-          pending.getAndSet(Vector.empty).flatMap {
-            case first +: tail => append(first) *> drain(tail, cursor)
-            case _             => nextPayload.flatMap(append(_) *> more(cursor))
+          def takeOrWait: F[Unit] = F.uncancelable { poll =>
+            pending.get.flatMap {
+              case _ :: _ => F.unit
+              case Nil =>
+                ingress.takeBatch(handshakeInput.isDefined).flatMap {
+                  case batch @ (_ :: _) =>
+                    pending.set(batch)
+                  case Nil =>
+                    closed.tryGet.flatMap {
+                      case Some(reason) =>
+                        ingress.takeBatch(handshakeInput.isDefined).flatMap {
+                          case last @ (_ :: _) => pending.set(last)
+                          case Nil             => reason.raise[F, Unit]
+                        }
+                      case None =>
+                        val queued = dispatch.configured.flatMap {
+                          case true  => ingress.awaitBytes
+                          case false => F.race(dispatch.installed.get, ingress.awaitBytes).void
+                        }
+                        poll(F.race(closed.get, queued) *> F.cede) *> takeOrWait
+                    }
+                }
+            }
           }
 
-        def more(cursor: S): F[A] =
-          // The handshake mux decodes after every SDU: it must not read ahead into SDUs that
-          // belong to the application protocols.
-          if handshakeInput.isDefined then decodeNow(cursor)
-          else permitted *> ingress.tryTakeBatch.flatMap(drain(_, cursor))
+          def drainPending: F[A] =
+            F.uncancelable { _ =>
+              pending.get.flatMap {
+                case Nil => F.pure(Right(()): Either[Boolean, Unit])
+                case h :: t =>
+                  F.delay {
+                    val wasEmpty = buffer.size == 0
+                    (wasEmpty, buffer.append(h))
+                  }.flatMap {
+                    case (_, true)      => pending.set(t).as(Left(true))
+                    case (true, false)  => F.pure(Left(false))
+                    case (false, false) => F.pure(Right(()))
+                  }
+              }
+            }.flatMap {
+              case Left(true)  => drainPending
+              case Left(false) => NetworkError.IngressLimit(id, Int.MaxValue).raise[F, A]
+              case Right(())   => decodeNow(cursor)
+            }
 
-        def append(payload: Bytes): F[Unit] =
-          F.delay(buffer.append(payload)).flatMap { fits =>
-            if fits then F.unit
-            else NetworkError.IngressLimit(id, Int.MaxValue).raise[F, Unit]
-          }
+          permitted *> takeOrWait *> drainPending
 
         decodeNow(initial)
       }

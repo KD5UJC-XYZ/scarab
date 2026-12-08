@@ -1081,3 +1081,44 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
     )
+
+  test("MuxChannel.recv preserves fromCodecs MessageByteLimitExceeded over IngressLimit"):
+    import xyz.kd5ujc.scarab.protocol.{ChainSync, ProtocolError, TxSubmission2, TxSubmission2Engine}
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val maxBytes = 100
+    val codec = TxSubmission2Engine
+      .fromCodecs[Bytes, Bytes](
+        maxOriginalBytes = 65536,
+        maxAdvertisedSize = 65552L,
+        maxMessageBytes = _ => maxBytes,
+        encodeId = id => Right(id),
+        decodeId = id => Right(id),
+        encodeBody = b => Right(b),
+        decodeBody = _ => Left(ProtocolError.MessageByteLimitExceeded),
+        checkOffer = _ => Right(()),
+        advertisedSize = n => Right(n.toLong),
+        bodyId = b => Right(b)
+      )
+      .toOption
+      .get
+    val wire = hex("82039f84a0a0f5f6ff")
+    val trailing = Bytes(Vector.fill(maxBytes)(0.toByte))
+    assert(wire.size <= maxBytes && (wire ++ trailing).size > maxBytes)
+    val muxDecoder = codec.muxIncremental(TxSubmission2Engine.State.Txs, ChainSync.Role.Client)
+    typed {
+      linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          _ <- c.send(wire ++ trailing)
+          got <- s.recv(maxBytes)(muxDecoder)
+        yield got
+      }
+    }.map(got =>
+      assertEquals(
+        got,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
+        )
+      )
+    )

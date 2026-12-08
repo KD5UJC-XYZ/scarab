@@ -304,3 +304,66 @@ class UpstreamMuxLifecycleSuite extends FailsOnUncaught:
           .timeout(5.seconds)
       )
       .map(result => assertEquals(result, Right((hex("01020304"), true))))
+
+  test("cancelling a multi-SDU receive preserves buffered, pending, and queued bytes in order"):
+    // Also exercises a bounded ReceiveBuffer leaving a multi-SDU tail in channel pending state.
+    val multiSdu = simulatedThenReal {
+      Peers.typed {
+        Peers
+          .linked(
+            protocols = Set(1),
+            client = Mux.Config(sduSize = 2),
+            server = Mux.Config(role = Mux.Role.Responder, sduSize = 2, receiveBufferLimit = 4)
+          )
+          .use { (client, server) =>
+            for
+              c <- client.channel(1)
+              s <- server.channel(1)
+              _ <- c.send(hex("010203040506"))
+              _ <- c.flush
+              first <- s.recvPrefix(4)(exactly(4))
+              canceled <- Resource
+                .make(
+                  Peers.typed(s.recvPrefix(4)(exactly(4))).start
+                )(_.cancel)
+                .use { inflight =>
+                  inflight.cancel *> inflight.join
+                }
+              _ <- c.send(hex("0708"))
+              _ <- c.flush
+              second <- s.recvPrefix(4)(exactly(4))
+            yield (first, canceled.isCanceled, second)
+          }
+      }
+    } { (runtime, result) =>
+      assertEquals(result, Right((hex("01020304"), true, hex("05060708"))), runtime)
+    }
+    val concurrentCancel = simulatedThenReal {
+      Peers.typed {
+        Peers
+          .linked(
+            protocols = Set(1),
+            client = Mux.Config(sduSize = 2),
+            server = Mux.Config(role = Mux.Role.Responder, sduSize = 2)
+          )
+          .use { (client, server) =>
+            for
+              c <- client.channel(1)
+              s <- server.channel(1)
+              outcome <- Resource
+                .make(
+                  Peers.typed(s.recvPrefix(65536)(exactly(8))).start
+                )(_.cancel)
+                .use { recvFiber =>
+                  c.send(hex("010203040506")) *> c.flush *> recvFiber.cancel *> recvFiber.join
+                }
+              _ <- c.send(hex("0708"))
+              _ <- c.flush
+              rest <- s.recvPrefix(65536)(exactly(8))
+            yield (outcome.isCanceled, rest)
+          }
+      }
+    } { (runtime, result) =>
+      assertEquals(result, Right((true, hex("0102030405060708"))), runtime)
+    }
+    multiSdu *> concurrentCancel

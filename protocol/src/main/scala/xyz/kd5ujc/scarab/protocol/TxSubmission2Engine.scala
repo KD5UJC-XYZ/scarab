@@ -154,9 +154,12 @@ private[scarab] object TxSubmission2Engine:
             ProtocolWire.Scope
         ): Unit =
           val bytes = get(encodeBody(value)); item(bytes, state); writer.raw(bytes)
-        def readBody(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): B = get(
+        override private[protocol] def readBodyResult(reader: ProtocolWire.Reader)(using
+            ProtocolWire.Scope
+        ): Either[ProtocolError, B] =
           decodeBody(reader.item())
-        )
+        def readBody(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): B =
+          get(readBodyResult(reader))
       Right(codec(profile, advertisedSize, bodyId))
 
   def transition[I, B](
