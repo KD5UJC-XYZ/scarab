@@ -705,79 +705,89 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
     val overSignedDefiniteId =
       exactEraBase ++ Bytes.fromHex("82065b8000000000000000").toOption.get
     assertEquals(overSignedDefiniteId.size, 65544)
+    val maxSignedDefiniteId =
+      exactEraBase ++ Bytes.fromHex("82065b7fffffffffffffff").toOption.get
+    assertEquals(maxSignedDefiniteId.size, 65544)
     val overSignedChunkId = exactLimitOpen ++ Bytes.fromHex("5b8000000000000000").toOption.get
     assertEquals(overSignedChunkId.size, 65544)
+    val maxSignedChunkId = exactLimitOpen ++ Bytes.fromHex("5b7fffffffffffffff").toOption.get
+    assertEquals(maxSignedChunkId.size, 65544)
+    val laterBadChunkId =
+      exactLimitOpen ++ Bytes.fromHex("41aa5b8000000000000000").toOption.get
+    assertEquals(laterBadChunkId.size, 65546)
     val decoder = TxSubmission2
       .eraCodec(TxSubmission2Fixtures.structural)
       .muxIncremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
+    val txsDecoder = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .muxIncremental(TxSubmission2.State.Txs, ChainSync.Role.Client)
     val eagerHeader10 = Bytes.fromHex("82029f82075a00010000").toOption.get
+    def tx(n: Int): Bytes = Bytes(Vector.fill(n)(0.toByte))
+    val tx65536 =
+      Bytes.fromHex("84a1005a0000fff5").toOption.get ++ tx(65525) ++
+        Bytes.fromHex("a0f5f6").toOption.get
+    val wrapped65545 = Bytes.fromHex("8206d8185a00010000").toOption.get ++ tx65536
+    val tx9276 =
+      Bytes.fromHex("84a100592433").toOption.get ++ tx(9267) ++
+        Bytes.fromHex("a0f5f6").toOption.get
+    val wrapped9283 = Bytes.fromHex("8206d81859243c").toOption.get ++ tx9276
+    val replyTxsTagAt2500000 =
+      Bytes.fromHex("82039f").toOption.get ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++
+        wrapped9283 ++ Bytes.fromHex("8206d818").toOption.get
+    assertEquals(replyTxsTagAt2500000.size, 2500000)
+    val maxSignedBodyStandAlone =
+      Bytes.fromHex("82039f8206d8185b7fffffffffffffff").toOption.get
+    val overSignedBodyStandAlone =
+      Bytes.fromHex("82039f8206d8185b8000000000000000").toOption.get
+    val maxSignedBodyCross =
+      replyTxsTagAt2500000 ++ Bytes.fromHex("5b7fffffffffffffff").toOption.get
+    val overSignedBodyCross =
+      replyTxsTagAt2500000 ++ Bytes.fromHex("5b8000000000000000").toOption.get
+    def recvIdle(msg: Bytes): IO[Either[NetworkError, Any]] = typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId),
+        client = Mux.Config(sduSize = 65535),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          _ <- c.send(msg)
+          got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+        yield got
+      }
+    }
+    def recvTxs(msg: Bytes): IO[Either[NetworkError, Any]] = typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId),
+        client = Mux.Config(sduSize = 65535, maxMessageBytes = 3000000),
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 65535,
+          ingressLimit = _ => 3000000L
+        )
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          _ <- c.send(msg)
+          got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Txs))(txsDecoder)
+        yield got
+      }
+    }
     for
-      over <- typed {
-        linked(
-          protocols = Set(TxSubmission2.MiniProtocolId),
-          client = Mux.Config(sduSize = 65535),
-          server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
-        ).use { (client, server) =>
-          for
-            c <- client.channel(TxSubmission2.MiniProtocolId)
-            s <- server.channel(TxSubmission2.MiniProtocolId)
-            _ <- c.send(overLimit65536)
-            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
-          yield got
-        }
-      }
-      openBadId <- typed {
-        linked(
-          protocols = Set(TxSubmission2.MiniProtocolId),
-          client = Mux.Config(sduSize = 65535),
-          server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
-        ).use { (client, server) =>
-          for
-            c <- client.channel(TxSubmission2.MiniProtocolId)
-            s <- server.channel(TxSubmission2.MiniProtocolId)
-            _ <- c.send(openChunkBadId)
-            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
-          yield got
-        }
-      }
-      badDefiniteLen <- typed {
-        linked(
-          protocols = Set(TxSubmission2.MiniProtocolId),
-          client = Mux.Config(sduSize = 65535),
-          server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
-        ).use { (client, server) =>
-          for
-            c <- client.channel(TxSubmission2.MiniProtocolId)
-            s <- server.channel(TxSubmission2.MiniProtocolId)
-            _ <- c.send(overSignedDefiniteId)
-            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
-          yield got
-        }
-      }
-      badChunkLen <- typed {
-        linked(
-          protocols = Set(TxSubmission2.MiniProtocolId),
-          client = Mux.Config(sduSize = 65535),
-          server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
-        ).use { (client, server) =>
-          for
-            c <- client.channel(TxSubmission2.MiniProtocolId)
-            s <- server.channel(TxSubmission2.MiniProtocolId)
-            _ <- c.send(overSignedChunkId)
-            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
-          yield got
-        }
-      }
-      eager <- typed {
-        linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
-          for
-            c <- client.channel(TxSubmission2.MiniProtocolId)
-            s <- server.channel(TxSubmission2.MiniProtocolId)
-            _ <- c.send(eagerHeader10)
-            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
-          yield got
-        }
-      }
+      over <- recvIdle(overLimit65536)
+      openBadId <- recvIdle(openChunkBadId)
+      badDefiniteLen <- recvIdle(overSignedDefiniteId)
+      maxDefiniteLen <- recvIdle(maxSignedDefiniteId)
+      badChunkLen <- recvIdle(overSignedChunkId)
+      maxChunkLen <- recvIdle(maxSignedChunkId)
+      laterBadChunk <- recvIdle(laterBadChunkId)
+      eager <- recvIdle(eagerHeader10)
+      maxBody <- recvTxs(maxSignedBodyStandAlone)
+      overBody <- recvTxs(overSignedBodyStandAlone)
+      maxBodyCross <- recvTxs(maxSignedBodyCross)
+      overBodyCross <- recvTxs(overSignedBodyCross)
     yield
       assertEquals(over, Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 65536)))
       assertEquals(
@@ -795,7 +805,21 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
       assertEquals(
+        maxDefiniteLen,
+        Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 65544))
+      )
+      assertEquals(
         badChunkLen,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.InvalidStringChunk)
+        )
+      )
+      assertEquals(
+        maxChunkLen,
+        Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 65544))
+      )
+      assertEquals(
+        laterBadChunk,
         Left(
           NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.InvalidStringChunk)
         )
@@ -804,6 +828,28 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         eager,
         Left(
           NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
+        )
+      )
+      assertEquals(
+        maxBody,
+        Left(NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.StringLimitExceeded))
+      )
+      assertEquals(
+        overBody,
+        Left(
+          NetworkError
+            .Decode(TxSubmission2.MiniProtocolId, ProtocolError.ExpectedDefiniteByteString)
+        )
+      )
+      assertEquals(
+        maxBodyCross,
+        Left(NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.StringLimitExceeded))
+      )
+      assertEquals(
+        overBodyCross,
+        Left(
+          NetworkError
+            .Decode(TxSubmission2.MiniProtocolId, ProtocolError.ExpectedDefiniteByteString)
         )
       )
 

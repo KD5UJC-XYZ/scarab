@@ -307,8 +307,6 @@ private[scarab] object TxSubmission2Engine:
             resumed.foreach(l => r.resumeAt(l.at))
             @scala.annotation.tailrec
             def loop(collected: Vector[A]): Vector[A] =
-              if enforceCompletedLimit && r.position > limit then
-                bad(ProtocolError.MessageByteLimitExceeded)
               val at = r.mark
               def short: Nothing =
                 ProtocolWire.keep(wrap(ProtocolWire.Listing(start, at, collected, -1L)), r)

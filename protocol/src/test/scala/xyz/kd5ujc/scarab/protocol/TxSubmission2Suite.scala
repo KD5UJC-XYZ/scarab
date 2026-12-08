@@ -1578,17 +1578,19 @@ class TxSubmission2Suite extends munit.FunSuite:
       _ => Right(TxSubmission2.EraTxId(Era.Conway, id))
     )
     val conwayEntry = "82065820" + id.hex
-    // 6,000 entries = 216,004 bytes (> 3x 65,535 StIdle limit). Only 1,821 elements are visited
-    // (1,820 fitting in 65,535 + 1 crossing element), never scanning the remaining ~4,179 entries.
-    val totalEntries = 6000
-    val hugeRequestTxs = hex("82029f" + (conwayEntry * totalEntries) + "ff")
+    // Both 6,000-entry (216 KB) and 12,000-entry (432 KB) lists are capped by the `65,535 + 65,535`
+    // bounded standalone view (`3,640` entries fit in `131,070` bytes + 1 crossing = `3,641`).
+    val hugeRequestTxs = hex("82029f" + (conwayEntry * 6000) + "ff")
+    val largerRequestTxs = hex("82029f" + (conwayEntry * 12000) + "ff")
     assert(hugeRequestTxs.size > 3 * 65535)
-    visitedIds.set(0)
-    assertEquals(
-      countingCodec.decodePrefix(State.Idle, Role.Server, hugeRequestTxs),
-      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
-    )
-    assertEquals(visitedIds.get(), 1821)
+    Vector(hugeRequestTxs, largerRequestTxs).foreach { oversized =>
+      visitedIds.set(0)
+      assertEquals(
+        countingCodec.decodePrefix(State.Idle, Role.Server, oversized),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+      assertEquals(visitedIds.get(), 3641)
+    }
 
     visitedIds.set(0)
     val incHuge = countingCodec.incremental(State.Idle, Role.Server)
@@ -1599,7 +1601,7 @@ class TxSubmission2Suite extends munit.FunSuite:
       incHuge.resume(ih1, hugeRequestTxs)._2,
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
-    assertEquals(visitedIds.get(), 1821)
+    assertEquals(visitedIds.get(), 3641)
 
     // Declaring an unbuffered definite 32-byte ID at byte 65,527 (`65,527 + 32 > 65,535`) eagerly
     // refuses with MessageByteLimitExceeded (`visitedIds == 1821`).
@@ -1622,6 +1624,24 @@ class TxSubmission2Suite extends munit.FunSuite:
       )
     )
     assertEquals(visitedIds.get(), 1)
+
+    // Within the bounded final-SDU window (`limit + 65,535`), standalone decodePrefix, incremental
+    // resume, and muxIncremental all agree on a malformed element following a crossing element.
+    val prodCodec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    val dijkstraPad46 = "82075f" + ("40" * 8) + "5820" + id.hex + "ff"
+    val exactEraBase = hex("82029f" + (conwayEntry * 1819) + dijkstraPad46)
+    val crossingThenMalformed = exactEraBase ++ hex(conwayEntry + "82085820" + id.hex + "ff")
+    val expectedMismatch = DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+    assertEquals(
+      prodCodec.decodePrefix(State.Idle, Role.Server, crossingThenMalformed),
+      expectedMismatch
+    )
+    val incCross = prodCodec.incremental(State.Idle, Role.Server)
+    val (ic1, icr1) = incCross.resume(incCross.initial, exactEraBase)
+    assertEquals(icr1, DecodeResult.NeedMore)
+    assertEquals(incCross.resume(ic1, crossingThenMalformed)._2, expectedMismatch)
+    val muxCross = prodCodec.muxIncremental(State.Idle, Role.Server)
+    assertEquals(muxCross.resume(muxCross.initial, crossingThenMalformed)._2, expectedMismatch)
 
     // Production eraCodec bounds oversized ReplyTxs work identically.
     val tx65536 = hex("84a1005a0000fff5") ++ Bytes(Vector.fill(65525)(0.toByte)) ++ hex("a0f5f6")
@@ -1659,7 +1679,7 @@ class TxSubmission2Suite extends munit.FunSuite:
     )
     assertEquals(bodyReads.get(), 1)
 
-    // Huge adversarial chunk stream past StIdle limit aborts after the first over-limit chunk.
+    // Adversarial chunk stream past StIdle limit stops at the `65,535 + 65,535` bounded view.
     val dijkstraPad45 = "82075f" + ("40" * 7) + "5820" + id.hex + "ff"
     val exactLimitOpen = hex("82029f" + (conwayEntry * 1819) + dijkstraPad45 + "82075f")
     val hugeChunks = exactLimitOpen ++ Bytes(Vector.fill(100000)(0x40.toByte)) ++ hex("ff")

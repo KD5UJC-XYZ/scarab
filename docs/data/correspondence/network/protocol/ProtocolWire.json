@@ -43,7 +43,7 @@
  "entries": {
   "def protocol.ProtocolWire.Reader#bytesOrChunked": {
    "class": "Gap",
-   "digest": "01b7504332dd3872",
+   "digest": "6fb4da2b8222d458",
    "note": "reads definite or indefinite/chunked byte strings within message byte limits and preserves chunk-level progress across incremental receives (ChunkedBytes): unlike ledger decodeBytes which allocates all chunk bytes before packByteString checks fixed length, bytesOrChunked retains at most retain payload bytes while still consuming all chunks through 0xff before returning (kept, totalLength) so callers report hash length at the same wire boundary without quadratic rescans or unbounded allocation. Also checks each unbuffered definite or chunk length declaration eagerly against limits.maxMessageBytes - pos (returning MessageByteLimitExceeded on a header-only over-budget prefix such as 65,536 bytes in StIdle while still validating already-buffered chunks), whereas Ouroboros.Network.Driver.Limits.runDecoderWithLimit (Limits.hs:315-331) counts bytes actually received and still waits at that prefix.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
    "structure": "differs",
@@ -133,7 +133,7 @@
     "type protocol.ProtocolWire.Keep",
     "val protocol.ProtocolWire.Progress.none"
    ],
-   "reason": "how a decoder keeps its progress on a message not all of which has arrived, so that a longer prefix is read on from where it stopped and nothing read whole is read again: the reference keeps that progress in its decoder's continuation (cborg 0.2.10.0 deserialiseIncremental, src/Codec/CBOR/Read.hs:169-172 and 1254-1260; typed-protocols 1.2.2.0 convertCborDecoderLBS, cborg/Network/TypedProtocol/Codec/CBOR.hs:136-164), fed a chunk at a time by runDecoderWithLimit (ouroboros-network framework/lib/Ouroboros/Network/Driver/Limits.hs:281-331 at c45735a5 and 4646039f); here a decoder's cursor holds it as a value. What each codec accepts and refuses, and where, is the codec's as before; each codec's incremental is its decodePrefix as the multiplexer takes it (decodePrefix is it started afresh), the reading itself in the codec's own definitions as before"
+   "reason": "how a decoder keeps its progress on a message not all of which has arrived, so that a longer prefix is read on from where it stopped and nothing read whole is read again: the reference keeps that progress in its decoder's continuation (cborg 0.2.10.0 deserialiseIncremental, src/Codec/CBOR/Read.hs:169-172 and 1254-1260; typed-protocols 1.2.2.0 convertCborDecoderLBS, cborg/Network/TypedProtocol/Codec/CBOR.hs:136-164), fed a chunk at a time by runDecoderWithLimit (ouroboros-network framework/lib/Ouroboros/Network/Driver/Limits.hs:281-331 at c45735a5 and 4646039f); here a decoder's cursor holds it as a value. What each codec accepts and refuses, and where, remains in the codec's own definitions; decodePrefix is incremental started afresh, while TxSubmission2's overrun distinction between incremental and muxIncremental is recorded in TxSubmission2Engine.json"
   }
  ],
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ProtocolWire.scala"
