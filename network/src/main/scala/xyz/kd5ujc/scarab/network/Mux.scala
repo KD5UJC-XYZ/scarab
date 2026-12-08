@@ -11,7 +11,7 @@ import fs2.{Chunk, Pull, Stream}
 import fs2.concurrent.SignallingRef
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
-import xyz.kd5ujc.scarab.protocol.IncrementalDecoder
+import xyz.kd5ujc.scarab.protocol.{IncrementalDecoder, ProtocolError}
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
 import scala.concurrent.duration.*
 
@@ -874,6 +874,9 @@ object Mux:
                     handshakeInput
                       .traverse_(input => F.delay(buffer.clear()) *> input.complete)
                       .as(value)
+              case Right((_, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)))
+                  if held.size > maxBytes =>
+                NetworkError.IngressLimit(id, held.size).raise[F, A]
               case Right((_, DecodeResult.Failed(reason))) =>
                 NetworkError.Decode(id, reason).raise[F, A]
               case Right((next, DecodeResult.NeedMore)) =>

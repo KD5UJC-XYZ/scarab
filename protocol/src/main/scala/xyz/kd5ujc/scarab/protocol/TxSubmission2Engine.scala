@@ -30,8 +30,8 @@ private[scarab] object TxSubmission2Engine:
     def maxMessageBytes(state: State): Int
     def writeId(value: I, state: State, writer: ProtocolWire.Writer)(using ProtocolWire.Scope): Unit
     def readId(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): I
-    def readOfferArity(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): Int =
-      reader.arrayLength()
+    def readOfferArity(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): BigInt =
+      BigInt(reader.arrayLength())
     def readOfferSize(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): BigInt =
       reader.uint().value
     def validateOffer(offer: Offer[I])(using ProtocolWire.Scope): Unit
@@ -307,7 +307,7 @@ private[scarab] object TxSubmission2Engine:
               Message.RequestIds(blocking, uint16(), uint16())
             case (State.Ids(_), 2, 1) if tag == 1 =>
               Message.ReplyIds(list(kept.collect { case Kept.Offers(l) => l })(Kept.Offers(_)) {
-                if profile.readOfferArity(r) != 2 then bad(ProtocolError.OfferArity)
+                if profile.readOfferArity(r) != BigInt(2) then bad(ProtocolError.OfferArity)
                 val id = profile.readId(r)
                 val size = profile.readOfferSize(r)
                 if size <= 0 || size > 0xffffffffL then bad(ProtocolError.SizeOutsideUint32)
@@ -326,6 +326,8 @@ private[scarab] object TxSubmission2Engine:
             case (State.Ids(true), 1, 4) if tag == 4 => Message.Done
             case _ => bad(ProtocolError.UnknownTxSubmission2TagStateArity)
           get(transition(state, sender, message))
+          if r.position > profile.maxMessageBytes(state) then
+            bad(ProtocolError.MessageByteLimitExceeded)
           DecodeResult.Decoded(message, r.position)
         }
     )

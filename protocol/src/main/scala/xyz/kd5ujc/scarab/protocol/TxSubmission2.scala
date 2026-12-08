@@ -144,7 +144,8 @@ object TxSubmission2:
         checkId(value.id); writer.head(4, 2); writer.head(0, value.era.index)
         writer.head(2, 32); writer.raw(value.id)
       def readId(in: ProtocolWire.Reader)(using ProtocolWire.Scope): EraTxId =
-        if in.arrayLengthBuffered() != 2 then bad(ProtocolError.ExpectedShelleyBasedTransactionID)
+        if in.arrayArityBuffered() != BigInt(2) then
+          bad(ProtocolError.ExpectedShelleyBasedTransactionID)
         val era =
           shelleyBased(in.uintBuffered().value)
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedTransactionID))
@@ -165,8 +166,8 @@ object TxSubmission2:
         checkId(offer.transactionId.id)
         if offer.advertisedSize <= 0 || offer.advertisedSize > 0xffffffffL then
           bad(ProtocolError.SizeOutsideUint32)
-      override def readOfferArity(in: ProtocolWire.Reader)(using ProtocolWire.Scope): Int =
-        in.arrayLengthBuffered()
+      override def readOfferArity(in: ProtocolWire.Reader)(using ProtocolWire.Scope): BigInt =
+        in.arrayArityBuffered()
       override def readOfferSize(in: ProtocolWire.Reader)(using ProtocolWire.Scope): BigInt =
         in.uintBuffered().value
       def writeBody(value: EraTx, state: State, writer: ProtocolWire.Writer)(using
@@ -177,7 +178,7 @@ object TxSubmission2:
         writer.head(4, 2); writer.head(0, value.era.index); writer.head(6, 24)
         writer.head(2, value.original.size); writer.raw(value.original)
       def readBody(in: ProtocolWire.Reader)(using ProtocolWire.Scope): EraTx =
-        if in.arrayLengthBuffered() != 2 then bad(ProtocolError.ExpectedShelleyBasedGenTx)
+        if in.arrayArityBuffered() != BigInt(2) then bad(ProtocolError.ExpectedShelleyBasedGenTx)
         val era =
           shelleyBased(in.uintBuffered().value)
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedGenTx))

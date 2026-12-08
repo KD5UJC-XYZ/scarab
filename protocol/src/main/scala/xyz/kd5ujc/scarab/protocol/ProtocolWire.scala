@@ -402,15 +402,16 @@ private[protocol] object ProtocolWire:
       if h / 32 != 0 || ai > 27 then bad(ProtocolError.ExpectedUint64)
       get(UInt64.from(argumentBuffered(ai)))
 
-    /** Read a definite CBOR array length waiting on buffered availability at an exact message-limit
-      * boundary (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
+    /** Read a definite CBOR array arity waiting on buffered availability without capping at
+      * `limits.maxItems`, so fixed-arity decoders reject oversized lengths with their own arity
+      * error (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
       */
-    def arrayLengthBuffered()(using Scope): Int =
+    def arrayArityBuffered()(using Scope): BigInt =
       val h = readBuffered()
       val ai = h & 31
       needHeaderArgs(headerArgSize(ai))
       if h / 32 != 4 || ai > 27 then bad(ProtocolError.ExpectedDefiniteArray)
-      bounded(argumentBuffered(ai), limits.maxItems, ProtocolError.ArrayLimitExceeded)
+      argumentBuffered(ai)
 
     /** Read a CBOR tag waiting on buffered availability at an exact message-limit boundary
       * (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
@@ -438,7 +439,6 @@ private[protocol] object ProtocolWire:
       if n > input.size - pos then
         if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
         else bad(ProtocolError.TruncatedCbor)
-      if n > limits.maxMessageBytes - pos then bad(ProtocolError.MessageByteLimitExceeded)
       val value = input.slice(pos, pos + n).compact
       pos += n
       value

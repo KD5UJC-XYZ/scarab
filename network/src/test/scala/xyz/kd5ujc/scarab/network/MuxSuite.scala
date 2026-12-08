@@ -675,3 +675,55 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         }
       }.map(result => assertEquals(result, Right(())))
     }
+
+  test("MuxChannel.recv turns actual byte-limit overruns into IngressLimit and keeps eager Decode"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      ProtocolError,
+      TxSubmission2,
+      TxSubmission2Fixtures
+    }
+    val id =
+      Bytes.fromHex("d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c").toOption.get
+    val conwayEntry = Bytes.fromHex("82065820" + id.hex).toOption.get
+    val overLimit65536 =
+      Bytes.fromHex("82029f").toOption.get ++ Vector.fill(1819)(conwayEntry).reduce(_ ++ _) ++
+        Bytes.fromHex("82075f" + ("40" * 11) + "5820" + id.hex + "ff").toOption.get
+    assertEquals(overLimit65536.size, 65536)
+    val decoder = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .incremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
+    val eagerHeader10 = Bytes.fromHex("82029f82075a00010000").toOption.get
+    for
+      over <- typed {
+        linked(
+          protocols = Set(TxSubmission2.MiniProtocolId),
+          client = Mux.Config(sduSize = 65535),
+          server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
+        ).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            _ <- c.send(overLimit65536)
+            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+          yield got
+        }
+      }
+      eager <- typed {
+        linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            _ <- c.send(eagerHeader10)
+            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+          yield got
+        }
+      }
+    yield
+      assertEquals(over, Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 65536)))
+      assertEquals(
+        eager,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
+        )
+      )

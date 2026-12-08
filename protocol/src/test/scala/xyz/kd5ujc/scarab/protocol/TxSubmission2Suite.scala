@@ -1100,7 +1100,10 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
 
-    // ReplyTxs body byte-string length header (`41`) ending at exact 2,500,000 waits (`NeedMore`).
+    // ReplyTxs body byte-string length header (`41`) ending at exact 2,500,000 waits (`NeedMore`);
+    // once complete body bytes arrive past 2,500,000, malformed bodies report their decode error
+    // (`UndecodableTransaction` / `ExpectedDefiniteArray`), while a valid crossing tx reaches
+    // MessageByteLimitExceeded at the outer list boundary.
     val tx9275 = hex("84a100592432") ++ Bytes(Vector.fill(9266)(0.toByte)) ++ hex("a0f5f6")
     assertEquals(tx9275.size, 9275)
     val wrapped9282 = hex("8206d81859243b") ++ tx9275
@@ -1124,12 +1127,45 @@ class TxSubmission2Suite extends munit.FunSuite:
       codec.decodePrefix(
         TxSubmission2.State.Txs,
         Role.Client,
+        replyTxsBodyLenAt2500000 ++ hex("83")
+      ),
+      DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+    )
+    assertEquals(
+      incReplyBodyLen.resume(rbl2, replyTxsBodyLenAt2500000 ++ hex("83"))._2,
+      DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
         replyTxsBodyLenAt2500000 ++ hex("aa")
       ),
-      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
     )
     assertEquals(
       incReplyBodyLen.resume(rbl2, replyTxsBodyLenAt2500000 ++ hex("aa"))._2,
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
+    )
+    val replyTxsCrossValid =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9282 ++ hex(
+        "8206d8184584a0a0f5f6"
+      )
+    assertEquals(replyTxsCrossValid.size, 2500005)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsCrossValid.take(2500000)),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsCrossValid),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    val incValidCross = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (vcCross1, vrCross1) =
+      incValidCross.resume(incValidCross.initial, replyTxsCrossValid.take(2500000))
+    assertEquals(vrCross1, DecodeResult.NeedMore)
+    assertEquals(
+      incValidCross.resume(vcCross1, replyTxsCrossValid)._2,
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
 
@@ -1156,7 +1192,8 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
     )
 
-    // Reserved ai > 27 (`1c`, `9c`, `dc`) in buffered readers retain field-specific diagnostics.
+    // Reserved ai > 27 (`1c`, `9c`, `dc`) and oversized array arity (`9a00010000` = 65,536) in
+    // buffered readers retain field-specific diagnostics matching upstream `decodeListLenOf 2`.
     assertEquals(
       codec.decodePrefix(
         TxSubmission2.State.Ids(false),
@@ -1172,6 +1209,18 @@ class TxSubmission2Suite extends munit.FunSuite:
     assertEquals(
       codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, hex("82039f8206dc")),
       DecodeResult.Failed(ProtocolError.ExpectedTag)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, hex("82019f9a00010000")),
+      DecodeResult.Failed(ProtocolError.OfferArity)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex("82029f9a00010000")),
+      DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, hex("82039f9a00010000")),
+      DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedGenTx)
     )
 
     // Conway facade rejects `0x59` in offer-size position immediately with ExpectedUint64;
