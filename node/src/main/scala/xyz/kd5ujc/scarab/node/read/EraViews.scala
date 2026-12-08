@@ -87,10 +87,19 @@ object EraViews:
 
   def account[E <: EraTag](c: CertState[E], cred: Credential[Staking])(using
       era: ShelleyBasedEra[E]
-  ): Option[Account] = era.cert.on(c)(
-    _.dState.accounts.states.get(cred).map(a => Account(a.balance, a.deposit, a.pool, None)),
-    _.dState.accounts.states.get(cred).map(a => Account(a.balance, a.deposit, a.pool, a.drep))
-  )
+  ): Option[Account] =
+    def shelley(s: ShelleyCertState) =
+      s.dState.accounts.states.get(cred).map(a => Account(a.balance, a.deposit, a.pool, None))
+    def conway(s: ConwayCertState) =
+      s.dState.accounts.states.get(cred).map(a => Account(a.balance, a.deposit, a.pool, a.drep))
+    era match
+      case SShelley  => shelley(c)
+      case SAllegra  => shelley(c)
+      case SMary     => shelley(c)
+      case SAlonzo   => shelley(c)
+      case SBabbage  => shelley(c)
+      case SConway   => conway(c)
+      case SDijkstra => conway(c)
 
   /** The voting state, from Conway. */
   def vState[E <: EraTag](c: CertState[E])(using era: ShelleyBasedEra[E]): Option[VState] =
