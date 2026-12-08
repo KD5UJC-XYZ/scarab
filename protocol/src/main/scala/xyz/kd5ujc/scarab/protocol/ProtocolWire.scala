@@ -360,6 +360,10 @@ private[protocol] object ProtocolWire:
       case 27 => 8
       case _  => 0
 
+    private def needHeaderArgs(n: Int)(using Scope): Unit =
+      if n > input.size - pos then bad(ProtocolError.TruncatedCbor)
+      if n > limits.maxMessageBytes - pos then bad(ProtocolError.MessageByteLimitExceeded)
+
     private def definiteWithinMessage(ai: Int, retain: Int)(using Scope): (Bytes, Long) =
       val len = argument(ai)
       val n = bounded(len, limits.maxMessageBytes - pos, ProtocolError.MessageByteLimitExceeded)
@@ -375,7 +379,7 @@ private[protocol] object ProtocolWire:
       */
     def definiteBytesBounded(retain: Int)(using Scope): (Bytes, Long) =
       val h = read()
-      need(headerArgSize(h & 31))
+      needHeaderArgs(headerArgSize(h & 31))
       if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
       definiteWithinMessage(h & 31, retain)
 
@@ -388,7 +392,7 @@ private[protocol] object ProtocolWire:
       */
     def bytesOrChunked(retain: Int)(using Scope): (Bytes, Long) =
       val h = read()
-      need(headerArgSize(h & 31))
+      needHeaderArgs(headerArgSize(h & 31))
       if h / 32 != 2 then bad(ProtocolError.ExpectedDefiniteByteString)
       else if (h & 31) != 31 then definiteWithinMessage(h & 31, retain)
       else
@@ -403,7 +407,7 @@ private[protocol] object ProtocolWire:
             peek != 255
           do
             val chunk = read()
-            need(headerArgSize(chunk & 31))
+            needHeaderArgs(headerArgSize(chunk & 31))
             if chunk / 32 != 2 || (chunk & 31) == 31 then bad(ProtocolError.InvalidStringChunk)
             val len = argument(chunk & 31)
             val n =

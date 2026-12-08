@@ -796,6 +796,58 @@ class TxSubmission2Suite extends munit.FunSuite:
       )
     }
 
+    // Near-limit fragmented wrong-type `0x19` at byte 65,534 in StIdle (1 budget byte left):
+    // yields NeedMore while the 2 header argument bytes have not arrived, then exceeds limit.
+    val conwayEntry = "82065820" + id.hex
+    val dijkstraPad44 = "82075f" + ("40" * 6) + "5820" + id.hex + "ff"
+    val nearLimitOuterBase = hex("82029f" + (conwayEntry * 1819) + dijkstraPad44)
+    Vector(Era.Conway, Era.Dijkstra).foreach { era =>
+      val idx = f"${era.index}%02x"
+      val at65534 = nearLimitOuterBase ++ hex(s"82${idx}19")
+      assertEquals(at65534.size, 65534)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534 ++ hex("00")),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534 ++ hex("0001")),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+      val incNear = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+      val (nc1, nr1) = incNear.resume(incNear.initial, at65534)
+      assertEquals(nr1, DecodeResult.NeedMore)
+      val (nc2, nr2) = incNear.resume(nc1, at65534 ++ hex("00"))
+      assertEquals(nr2, DecodeResult.NeedMore)
+      val (_, nr3) = incNear.resume(nc2, at65534 ++ hex("0001"))
+      assertEquals(nr3, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
+    }
+    val dijkstraPad43 = "82075f" + ("40" * 5) + "5820" + id.hex + "ff"
+    val nearLimitChunk = hex("82029f" + (conwayEntry * 1819) + dijkstraPad43 + "82075f19")
+    assertEquals(nearLimitChunk.size, 65534)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, nearLimitChunk),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, nearLimitChunk ++ hex("00")),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, nearLimitChunk ++ hex("0001")),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    val incNearChunk = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+    val (cc1, cr1) = incNearChunk.resume(incNearChunk.initial, nearLimitChunk)
+    assertEquals(cr1, DecodeResult.NeedMore)
+    val (cc2, cr2) = incNearChunk.resume(cc1, nearLimitChunk ++ hex("00"))
+    assertEquals(cr2, DecodeResult.NeedMore)
+    val (_, cr3) = incNearChunk.resume(cc2, nearLimitChunk ++ hex("0001"))
+    assertEquals(cr3, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
+
     // Header-only over-budget declarations fail immediately with MessageByteLimitExceeded in both
     // definite and chunked GenTxId paths (distinct from reference Limits.hs byte counting).
     Vector(Era.Conway, Era.Dijkstra).foreach { era =>

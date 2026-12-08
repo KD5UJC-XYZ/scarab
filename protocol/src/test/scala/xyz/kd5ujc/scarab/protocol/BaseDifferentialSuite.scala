@@ -153,7 +153,7 @@ class BaseDifferentialSuite extends munit.FunSuite:
             assertEquals(mutated.size, 292)
             assertEquals(mutated.byteOr(257)(-1)(_ & 255), 0x58)
             val declaredLen = mutated.byteOr(258)(-1)(_ & 255)
-            assert(declaredLen > 32)
+            assertEquals(declaredLen, 40)
             val preCuts = (0 until 259).toVector
             val preExpected =
               preCuts.map(cut => BaseDecoders.txSubmission2(at, who, mutated.take(cut), reader))
@@ -164,26 +164,24 @@ class BaseDifferentialSuite extends munit.FunSuite:
               BaseDecoders.txSubmission2(at, who, mutated.take(259), reader),
               DecodeResult.Failed(ProtocolError.StringLimitExceeded)
             )
+            val missing = 259 + declaredLen - mutated.size
+            assertEquals(missing, 7)
+            val completed = Bytes(mutated.value ++ Vector.fill(missing)(0.toByte))
+            assertEquals(completed.size, 299)
+            val divCuts = (259 until completed.size).toVector
             assertEquals(
-              codec.decodePrefix(at, who, mutated.take(259)),
-              DecodeResult.NeedMore
-            )
-            val completed = Bytes(mutated.take(259).value ++ Vector.fill(declaredLen)(0.toByte))
-            assertEquals(
-              codec.decodePrefix(at, who, completed.take(completed.size - 1)),
-              DecodeResult.NeedMore
+              divCuts.map(cut => codec.decodePrefix(at, who, completed.take(cut))),
+              Vector.fill(divCuts.size)(DecodeResult.NeedMore)
             )
             assertEquals(
               codec.decodePrefix(at, who, completed),
-              DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(declaredLen))
+              DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(40))
             )
-            val inc = codec.incremental(at, who)
-            val (curAt259, resAt259) = inc.resume(inc.initial, mutated.take(259))
-            assertEquals(resAt259, DecodeResult.NeedMore)
-            val (_, resAtEnd) = inc.resume(curAt259, completed)
+            val allCuts = (0 to completed.size).toVector
             assertEquals(
-              resAtEnd,
-              DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(declaredLen))
+              Paced.resumed(codec.incremental(at, who), completed, allCuts),
+              preExpected ++ Vector.fill(divCuts.size)(DecodeResult.NeedMore) :+
+                DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(40))
             )
             nonDivergent
           else

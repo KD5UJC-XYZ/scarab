@@ -478,27 +478,31 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   /** Offers `id(0)`, `id(1)`, then `id(0)` again under a later ticket, as a mempool that took the
     * transaction back after it left holds it.
     */
-  private val readmitting: TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
-    private val held = Vector(0, 1, 0).zipWithIndex.map { (n, at) =>
-      TxSubmissionClient.Held(
-        id(n),
-        transaction.size,
-        at + 1L,
-        xyz.kd5ujc.scarab.protocol.Era.Conway
-      )
-    }
-    def reader = TxSubmission2Fixtures.structural
-    def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
-    def awaitAfter(ticket: Long) = IO.unit
-    def bodies(requests: Vector[(Bytes, Long)]) =
-      TxSubmissionClient.immutableBodies[IO](_ =>
-        IO.pure(
-          Some(
-            xyz.kd5ujc.scarab.protocol.TxSubmission2
-              .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
-          )
+  private def readmitting(
+      onBodies: Vector[(Bytes, Long)] => IO[Unit]
+  ): TxSubmissionClient.Source[IO] =
+    new TxSubmissionClient.Source[IO]:
+      private val held = Vector(0, 1, 0).zipWithIndex.map { (n, at) =>
+        TxSubmissionClient.Held(
+          id(n),
+          transaction.size,
+          at + 1L,
+          xyz.kd5ujc.scarab.protocol.Era.Conway
         )
-      )(requests)
+      }
+      def reader = TxSubmission2Fixtures.structural
+      def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
+      def awaitAfter(ticket: Long) = IO.unit
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        onBodies(requests) *>
+          TxSubmissionClient.immutableBodies[IO](_ =>
+            IO.pure(
+              Some(
+                xyz.kd5ujc.scarab.protocol.TxSubmission2
+                  .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
+              )
+            )
+          )(requests)
 
   /** Sends `requests` to the offering side one at a time, each after the answer to the one before:
     * the answers, and how the side ended if it ended.
@@ -556,18 +560,23 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     // the order of the reference's default inbound side (`Inbound/V1.hs` 291-292, 365-375, 417-447):
     // the omitted or served first advertisement is acknowledged locally, the id offered again is
     // asked for before that acknowledgement is sent
-    converse(
-      readmitting,
-      List(
-        Message.RequestIds(true, 0, 2),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestIds(false, 0, 1),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestTxs(Vector(id(1))),
-        Message.RequestIds(false, 1, 0),
-        Message.RequestTxs(Vector(id(0)))
+    for
+      recorded <- IO.ref(Vector.empty[(Bytes, Long)])
+      result <- converse(
+        readmitting(reqs => recorded.update(_ ++ reqs)),
+        List(
+          Message.RequestIds(true, 0, 2),
+          Message.RequestTxs(Vector(id(0))),
+          Message.RequestIds(false, 0, 1),
+          Message.RequestTxs(Vector(id(0))),
+          Message.RequestTxs(Vector(id(1))),
+          Message.RequestIds(false, 1, 0),
+          Message.RequestTxs(Vector(id(0)))
+        )
       )
-    ).map(result =>
+      tickets <- recorded.get
+    yield
+      assertEquals(tickets, Vector((id(0), 1L), (id(0), 3L), (id(1), 2L)))
       assertEquals(
         result,
         Right(
@@ -584,20 +593,24 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           )
         )
       )
-    )
 
   test("acknowledgement drops the advertisements with their marks, and only those"):
-    converse(
-      readmitting,
-      List(
-        Message.RequestIds(true, 0, 1),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestIds(true, 1, 2),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestIds(false, 1, 0),
-        Message.RequestTxs(Vector(id(0)))
+    for
+      recorded <- IO.ref(Vector.empty[(Bytes, Long)])
+      result <- converse(
+        readmitting(reqs => recorded.update(_ ++ reqs)),
+        List(
+          Message.RequestIds(true, 0, 1),
+          Message.RequestTxs(Vector(id(0))),
+          Message.RequestIds(true, 1, 2),
+          Message.RequestTxs(Vector(id(0))),
+          Message.RequestIds(false, 1, 0),
+          Message.RequestTxs(Vector(id(0)))
+        )
       )
-    ).map(result =>
+      tickets <- recorded.get
+    yield
+      assertEquals(tickets, Vector((id(0), 1L), (id(0), 3L)))
       assertEquals(
         result,
         Right(
@@ -613,7 +626,6 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           )
         )
       )
-    )
 
   for unexpected <- List(false, true) do
     test(s"uncaught local source ${if unexpected then "bug" else "IOException"} remains a defect"):
