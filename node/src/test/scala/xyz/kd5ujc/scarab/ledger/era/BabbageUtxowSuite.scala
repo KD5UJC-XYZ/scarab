@@ -174,7 +174,7 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
     val era = eraOutcome(j, validation, build)
     recordedAs(
-      s"${j.name} ${build.name} $validation",
+      FlatRuleCells.caseKey(j.name, build, validation),
       Vector(eraJudgment(j, validation, build) match
         case Left(failures) =>
           // and each missing redeemer's purpose as the reference's encoder writes it: its index,

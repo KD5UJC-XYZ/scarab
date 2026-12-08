@@ -54,9 +54,8 @@ object FlatRecording:
       s"W${canonical(xyz.kd5ujc.scarab.ledger.era.PlutusWithContext.evalRequest(pwc))}" +
         canonical(pwc.pwcScript.plutusRunnableScriptHash)
     case p: Product if p.productArity > 0 =>
-      p.productIterator
-        .map(canonical)
-        .mkString(s"P${leaf(p.productPrefix)}${p.productArity}(", "", ")")
+      val (arity, fields) = recordedFields(p)
+      fields.map(canonical).mkString(s"P${leaf(p.productPrefix)}${arity}(", "", ")")
     case null => "N"
     case xs: cats.data.NonEmptyVector[?] =>
       val eraSummaries = xs.iterator.collect { case e: Horizon.Era => e }.size
@@ -155,14 +154,7 @@ object FlatRecording:
     case xs: cats.data.Chain[?] => xs.iterator.map(canonicalOfBlocks).mkString("[", ",", "]")
     case xs: Array[?]           => xs.iterator.map(canonicalOfBlocks).mkString("[", ",", "]")
     case p: Product if p.productArity > 0 =>
-      // The block recordings predate W49. Preserve the recorded text when the new fields are
-      // empty, and include their contents when present.
-      val fields = p match
-        case ls: state.LedgerState[?] if ls.lastEbAnnouncement.isEmpty =>
-          p.productIterator.take(p.productArity - 1)
-        case ps: state.PState if ps.blsKeyHashes.isEmpty =>
-          p.productIterator.take(p.productArity - 1)
-        case _ => p.productIterator
+      val (_, fields) = recordedFields(p)
       fields.map(canonicalOfBlocks).mkString(s"${p.productPrefix}(", ",", ")")
     case null => "null"
     case other =>
@@ -170,6 +162,23 @@ object FlatRecording:
       if text == s"${other.getClass.getName}@${Integer.toHexString(other.hashCode)}"
       then Assertions.fail(s"no canonical text: an instance of ${other.getClass.getName}")
       text
+
+  /** Both sets of recordings predate W49. Omit its two new fields when empty, retaining the
+    * recorded product arity and field order. A populated field still contributes its full value.
+    */
+  private def recordedFields(p: Product): (Int, Iterator[Any]) =
+    def without(name: String): (Int, Iterator[Any]) =
+      (
+        p.productArity - 1,
+        p.productElementNames.zip(p.productIterator).collect {
+          case (field, value) if field != name => value
+        }
+      )
+    p match
+      case ls: state.LedgerState[?] if ls.lastEbAnnouncement.isEmpty =>
+        without("lastEbAnnouncement")
+      case ps: state.PState if ps.blsKeyHashes.isEmpty => without("blsKeyHashes")
+      case _                                           => (p.productArity, p.productIterator)
 
   /** The cell of a value: the digest of its canonical text. */
   def cell(a: Any): String = digest(canonical(a))

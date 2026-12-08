@@ -216,7 +216,7 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     val ev = evaluator.getOrElse(j.ctx.evaluator)
     val era = eraOutcome(j, validation, build, ev)
     recordedAs(
-      s"${j.name} ${build.name} $validation",
+      FlatRuleCells.caseKey(j.name, build, validation),
       Vector(eraJudgment(j, validation, build, ev) match
         case Left(failures) => FlatRuleCells.refused(failures.toList)
         case Right((_, _, events)) =>

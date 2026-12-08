@@ -2,14 +2,25 @@
 package xyz.kd5ujc.scarab.ledger.era
 
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.FlatRecording
+import xyz.kd5ujc.scarab.ledger.{FlatRecording, TxEnv}
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, LedgerState, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The cells of `fixtures/pre-conway-flat-rules` (#85): what the era rules gave on a case once the
   * flat rules gave the same, in the era's own types, so that the era rules stay held to the flat
   * rules' judgments once those are deleted.
   */
 object FlatRuleCells:
+  /** Row identity of the pre-Conway rules recorded at #85. The case still runs under the selected
+    * build; the Leios column of these historical recordings was named at rc-2026w47.
+    */
+  def caseKey(name: String, build: ReferenceBuild, validation: TxEnv.Validation): String =
+    val column = build match
+      case ReferenceBuild.Release11_1 => "11.1"
+      case ReferenceBuild.Release11_2 => "11.2"
+      case ReferenceBuild.Leios       => "leios-rc-2026w47"
+    s"$name $column $validation"
+
   /** A refusal: `R:` and the cell of the era's failures, whole and in order. */
   def refused(failures: Iterable[Any]): String = "R:" + FlatRecording.cell(failures.toList)
 

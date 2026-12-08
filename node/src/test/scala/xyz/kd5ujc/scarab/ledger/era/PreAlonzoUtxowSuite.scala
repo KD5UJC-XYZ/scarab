@@ -338,7 +338,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
   protected def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
     val era = eraOutcome(j, validation, build)
     recordedAs(
-      s"${j.name} ${build.name} $validation",
+      FlatRuleCells.caseKey(j.name, build, validation),
       Vector(eraJudgment(j, validation, build) match
         case Left(failures) => FlatRuleCells.refused(failures.toList)
         case Right((_, _, events)) =>
