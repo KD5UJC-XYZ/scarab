@@ -20,11 +20,23 @@ The primary sample pairs one successful validation on each node by EB slot and f
 | All sizes | 1,426 | 71.9 | 130.7 | 105.9 | 186.0 | 1,157/1,426 |
 <!-- /register -->
 
-![Three histograms of the same EBs on both pools. The small-closure distributions overlap. For large closures Scarab's distribution is concentrated at lower times.](../assets/musashi-eb-validation-w49.png)
+![Six elapsed-time histograms. The top row compares closure sizes. The bottom row shows a December 8 near-overlap, a sustained Scarab lead and a reference-pool lead.](../assets/musashi-eb-validation-w49.png)
 
-The figure groups the primary sample into 5 ms bins. The [1 ms histogram counts](../data/musashi-eb-validation-w49.csv) cover the complete observed range for both samples. Each row counts durations in the half-open interval from `lower_ms` to `lower_ms + 1`. Within each source and size band, omitted bins have zero observations on both nodes. Sum consecutive bins to redraw the figure or choose a wider interval. Each series uses the number of paired EBs in its own size band as its denominator.
+The [six-panel data](../data/musashi-eb-validation-w49-panels.csv) give the counts in every 5 ms bin, including empty bins, and the UTC coverage of each panel. Each curve sums to 100% within its panel. The top row uses the 1,426 primary pairs. The [1 ms counts by closure size](../data/musashi-eb-validation-w49.csv) also include the earlier supplementary sample, labelled separately. In that file omitted bins have zero observations on both nodes. All bins include their lower bound and exclude their upper bound.
 
 In 356 of the 363 small closures, both nodes reported reapplying every transaction. In this subset the medians were 26.8 ms on Scarab and 24.1 ms on the reference pool. The traces distinguish a full application from a reapplication. They do not identify which earlier check warmed a cache, which transactions used scripts, or how much CPU work each node did before its timer started. The size bands describe the workload seen here. They are not implementation thresholds.
+
+### Comparing the December 8 traffic windows
+
+The bottom row uses 625 EBs from three selected windows. Some also appear in the top row. Each timing difference below is computed on the same EB before taking the median.
+
+- **14:27–16:00 UTC.** The median closure contained 75 transactions. Both pools reapplied every transaction on 207 of 209 EBs. Their durations were within 5 ms on 109 pairs. The median paired difference favored the reference by 4.5 ms.
+- **16:00–18:00 UTC.** The median closure contained 1,533 transactions. Scarab finished sooner on all 350 EBs, with a median paired lead of 62.3 ms. Even on the 56 EBs where both pools reapplied every transaction, its median lead was 47.7 ms.
+- **18:10–18:43 UTC.** The median closure contained 239.5 transactions. Both pools reapplied every transaction on all 66 EBs. The reference finished sooner on 55, with a median paired lead of 9.2 ms across the 66.
+
+For the traffic comparison, the reference relay retained bodies for 116, 173 and 36 matched EBs in the three windows, respectively. Sampling up to five evenly spaced transaction positions per available closure found redeemers in 564 of 572 sampled transactions in the first window and 170 of 180 in the last. In the middle window 864 of 865 sampled transactions were 1,301-byte transfers with one input, one output, one key witness, no mint and no redeemer. These samples describe the traffic. They do not measure script execution during the timed interval.
+
+**Compare another node.** The [December 8 per-EB measurements](../data/musashi-eb-validation-w49-traffic.csv) contain the slot, full hash, timings in milliseconds and full-validation counts for both pools. Join your successful voting traces on `(eb_slot, eb_hash)` using the trace fields below. Select the window by EB slot time, with inclusive starts and exclusive ends. In panel order the slot intervals are [484020, 489600), [489600, 496800) and [497400, 499380). Convert your duration from seconds to milliseconds and compare only the EBs observed on both sides. Blank traffic-sample fields indicate an unavailable body.
 
 ### What the timers measure
 
@@ -39,7 +51,7 @@ Scarab starts its monotonic timer before calling the voter's validation function
 3. For each pair, sum the two transaction counts on each side, check that the sums agree, and assign the size band shown above. For a 1 ms bin, take the floor of the decimal duration in seconds multiplied by 1,000. Count each side independently. The published CSV contains aggregate counts. The raw node traces are not published.
 4. For the supplementary sample, use retained Scarab vote summaries from the same build before December 6 at 17:22 UTC. Each summary kept a slot, the first 16 hexadecimal characters of the hash, the recorded duration and both transaction counts. Match a single summary to a single reference timed event at the same slot and prefix, require an equal transaction total, and exclude full-trace pairs. No slot-and-prefix key mapped to multiple full hashes in the input. On all 1,434 overlapping Scarab keys with a summary and full trace, at least one event agreed exactly on duration and both counts. The supplementary pairs spanned 12:01–17:21 UTC on December 6. Their completion timestamps on the two nodes differed by less than four seconds.
 
-The supplementary sample adds **694 distinct EBs**. The table and figure above use only full-hash pairs. The CSV identifies the primary sample as `full` and this earlier sample as `summary`. The earlier observations show the same size-dependent pattern.
+The supplementary sample adds **694 distinct EBs**. The primary table and both rows of the figure use only full-hash pairs. The 1 ms CSV identifies the primary sample as `full` and this earlier sample as `summary`. The earlier observations show the same size-dependent pattern.
 
 <!-- register:table perf-80.t2 -->
 | Closure transactions | EBs | Scarab p50 (ms) | Reference p50 (ms) | Scarab p95 (ms) | Reference p95 (ms) | Scarab shorter |
