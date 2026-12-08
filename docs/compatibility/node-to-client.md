@@ -37,6 +37,26 @@ a query of Dijkstra reads its arguments at Dijkstra's version 12 and is answered
 While the acquired ledger is in Byron, `GetUpdateInterfaceState` is answered with the reference's bytes, `toByronCBOR` of the update-interface state (#726): `ByronUpdateInterfaceSuite` requires the node's encoding of each of the 12 states of `fixtures/reference/byron-update-state` (oracle `scripts/oracle/byron-update-state`, the released `cardano-ledger-byron` 1.3.0.0: genesis states, proposals, votes, endorsements, installer metadata, key orders, type bounds) and the answer at the genesis of `fixtures/eras/genesis` to be the reference's encoding of that genesis's state.
 `NtcQueryRecordsSuite` covers the `GovActionId` records of `GetProposals` (#700).
 
+### W49a client against W49 servers
+
+The W49a release enables the local-state queries `GetStakePoolState` (tag 40) and `GetLeiosCommittee` (tag 41) on the negotiated version. The upstream consensus patch changes their version checks. Both result encoders stay the same. [Release notes](https://github.com/input-output-hk/ouroboros-leios/releases/tag/rc-2026w49a) · [Consensus diff](https://github.com/IntersectMBO/ouroboros-consensus/commit/9a86feebb6e95625f5f0acf8d60a82a989ead3a4)
+
+On 2026-12-08 the released Linux x86-64 W49a CLI (`e0341690`) queried integrated Scarab (`c798521d2`) and the Haskell W49 reference (`2d43d1c5`) on a private Dijkstra devnet. Both sockets advertised only `NodeToClientV_23`. The original W49 CLI exited with status 1 for both queries against the same Haskell server, reporting an unsupported feature for the protocol version.
+
+| UTC | Common Dijkstra block, slot and hash | What matched on both servers |
+|---|---|---|
+| 22:58:46 | 130 · 649 · `43c014f213d00945c6b85fe87e0288435966fe627e098b5966f4d835eae7bff8` | All three pool records before BLS registration. Both current and future committees had three weighted seats. |
+| 23:00:43 | 364 · 1822 · `f6a42f3ae8113413c8b940e51fbf265b47ef095838ef37c588eac581e0ac0441` | All three pool records after one pool registered its key, including the key and its registration epoch. The same key appeared in one of three seats in each committee. |
+
+For each row, query the tip on both sockets, run the following commands on each socket, then query both tips again. Retain the comparison only when all four tip reads give the same point and both commands succeed on both nodes. Compare the complete parsed JSON values, preserving array order.
+
+```sh
+cardano-cli dijkstra query pool-state --all-stake-pools --output-json --testnet-magic 1082026 --socket-path "$socket"
+cardano-cli dijkstra query leios-committee --output-json --testnet-magic 1082026 --socket-path "$socket"
+```
+
+At block 364 the SHA-256 of the pool-state result was `fe384706962296e1effa3c2483bc63fd53bf01faeaedbafd59b9346a2252e8a8` and the committee result was `4220305367e275e08662aa9c4e10e64d4e5b11f40c44a9ee8de5cc15295901d3`. Each digest is over the UTF-8 encoding of Python’s `json.dumps(result, sort_keys=True, separators=(',', ':'))`. Other private chains will have their own points, pool IDs and digests. This check covers these two CLI results at the observed states. Comparing historical snapshot encodings requires its own reference captures.
+
 ## Explicitly unchecked or unconfirmed
 
 LocalStateQuery answers `ledger-state` (`DebugNewEpochState`/`DebugEpochState`, also `GetCBOR`, in every Shelley-based era;

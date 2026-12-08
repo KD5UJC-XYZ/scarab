@@ -161,6 +161,16 @@
    ]
   },
   {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "revision": "e03416909feecf583004640c7b914b40f780f95c",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
+   "role": "The rc-2026w49a release build of the CLI used for the two v23 local-state query comparisons against W49 servers.",
+   "dependents": [
+    "docs/compatibility/node-to-client.md"
+   ]
+  },
+  {
    "name": "cardano-ledger",
    "repository": "IntersectMBO/cardano-ledger",
    "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
@@ -609,6 +619,17 @@
    "role": "Leios testnet reference: the consensus of rc-2026w49 as re-tagged on 2026-12-04 (cardano-node 2d43d1c5), the reference build `leios-rc-2026w49`'s consensus pin: the re-cut's 34a515b8 with cardano-ledger pinned at 7e72138b (ledger#6310) and its goldens regenerated (#1573).",
    "dependents": [
     "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
+   ]
+  },
+  {
+   "name": "ouroboros-consensus",
+   "repository": "IntersectMBO/ouroboros-consensus",
+   "revision": "9a86feebb6e95625f5f0acf8d60a82a989ead3a4",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
+   "role": "The W49a client compatibility check for GetStakePoolState and GetLeiosCommittee. The patch enables both queries on Shelley node-to-client version 16.",
+   "dependents": [
+    "docs/compatibility/node-to-client.md",
+    "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LeiosQueryGoldenSuite.scala"
    ]
   },
   {

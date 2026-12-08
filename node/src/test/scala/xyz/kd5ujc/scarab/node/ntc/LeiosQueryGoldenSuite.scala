@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
   * [[LeiosQueryTableSuite]]'s. W49a removes that version guard for both queries
   * (ouroboros-consensus 9a86feebb6e95625f5f0acf8d60a82a989ead3a4,
   * `Shelley/Ledger/Query.hs:514-515`). This comparison is from source. The fixtures below come from
-  * w48 and a W49a client session would verify interoperability.
+  * w48. The W49a client comparison is recorded in docs/compatibility/node-to-client.md.
   */
 class LeiosQueryGoldenSuite extends FunSuite:
   import BlockQuery.*
