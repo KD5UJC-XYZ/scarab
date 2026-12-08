@@ -399,7 +399,7 @@ private[protocol] object ProtocolWire:
       val h = readBuffered()
       val ai = h & 31
       needHeaderArgs(headerArgSize(ai))
-      if h / 32 != 0 then bad(ProtocolError.ExpectedUint64)
+      if h / 32 != 0 || ai > 27 then bad(ProtocolError.ExpectedUint64)
       get(UInt64.from(argumentBuffered(ai)))
 
     /** Read a definite CBOR array length waiting on buffered availability at an exact message-limit
@@ -409,7 +409,7 @@ private[protocol] object ProtocolWire:
       val h = readBuffered()
       val ai = h & 31
       needHeaderArgs(headerArgSize(ai))
-      if h / 32 != 4 || ai == 31 then bad(ProtocolError.ExpectedDefiniteArray)
+      if h / 32 != 4 || ai > 27 then bad(ProtocolError.ExpectedDefiniteArray)
       bounded(argumentBuffered(ai), limits.maxItems, ProtocolError.ArrayLimitExceeded)
 
     /** Read a CBOR tag waiting on buffered availability at an exact message-limit boundary
@@ -419,7 +419,7 @@ private[protocol] object ProtocolWire:
       val h = readBuffered()
       val ai = h & 31
       needHeaderArgs(headerArgSize(ai))
-      if h / 32 != 6 then bad(ProtocolError.ExpectedTag)
+      if h / 32 != 6 || ai > 27 then bad(ProtocolError.ExpectedTag)
       argumentBuffered(ai)
 
     /** Read a definite CBOR byte string waiting on buffered availability at an exact message-limit
@@ -435,7 +435,10 @@ private[protocol] object ProtocolWire:
         math.min(max, limits.maxStringBytes),
         ProtocolError.StringLimitExceeded
       )
-      need(n)
+      if n > input.size - pos then
+        if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
+        else bad(ProtocolError.TruncatedCbor)
+      if n > limits.maxMessageBytes - pos then bad(ProtocolError.MessageByteLimitExceeded)
       val value = input.slice(pos, pos + n).compact
       pos += n
       value
