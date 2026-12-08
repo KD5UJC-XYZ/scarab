@@ -1082,43 +1082,96 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       )
     )
 
-  test("MuxChannel.recv preserves fromCodecs MessageByteLimitExceeded over IngressLimit"):
+  test("MuxChannel.recv preserves fromCodecs callback MessageByteLimitExceeded over IngressLimit"):
     import xyz.kd5ujc.scarab.protocol.{ChainSync, ProtocolError, TxSubmission2, TxSubmission2Engine}
     def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
     val maxBytes = 100
-    val codec = TxSubmission2Engine
+    val trailing = Bytes(Vector.fill(maxBytes)(0.toByte))
+    def mkCodec(
+        onId: Bytes => Either[ProtocolError, Bytes] = Right(_),
+        onOffer: TxSubmission2Engine.Offer[Bytes] => Either[ProtocolError, Unit] = _ => Right(()),
+        onBody: Bytes => Either[ProtocolError, Bytes] = Right(_)
+    ) = TxSubmission2Engine
       .fromCodecs[Bytes, Bytes](
         maxOriginalBytes = 65536,
         maxAdvertisedSize = 65552L,
         maxMessageBytes = _ => maxBytes,
         encodeId = id => Right(id),
-        decodeId = id => Right(id),
+        decodeId = onId,
         encodeBody = b => Right(b),
-        decodeBody = _ => Left(ProtocolError.MessageByteLimitExceeded),
-        checkOffer = _ => Right(()),
+        decodeBody = onBody,
+        checkOffer = onOffer,
         advertisedSize = n => Right(n.toLong),
         bodyId = b => Right(b)
       )
       .toOption
       .get
-    val wire = hex("82039f84a0a0f5f6ff")
-    val trailing = Bytes(Vector.fill(maxBytes)(0.toByte))
-    assert(wire.size <= maxBytes && (wire ++ trailing).size > maxBytes)
-    val muxDecoder = codec.muxIncremental(TxSubmission2Engine.State.Txs, ChainSync.Role.Client)
-    typed {
-      linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
-        for
-          c <- client.channel(TxSubmission2.MiniProtocolId)
-          s <- server.channel(TxSubmission2.MiniProtocolId)
-          _ <- c.send(wire ++ trailing)
-          got <- s.recv(maxBytes)(muxDecoder)
-        yield got
-      }
-    }.map(got =>
-      assertEquals(
-        got,
-        Left(
-          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
-        )
+    val cases = Vector(
+      (
+        "decodeBody",
+        TxSubmission2Engine.State.Txs,
+        ChainSync.Role.Client,
+        hex("82039f84a0a0f5f6ff"),
+        mkCodec(onBody = _ => Left(ProtocolError.MessageByteLimitExceeded))
+      ),
+      (
+        "decodeId",
+        TxSubmission2Engine.State.Idle,
+        ChainSync.Role.Server,
+        hex("82029f450102030405ff"),
+        mkCodec(onId = _ => Left(ProtocolError.MessageByteLimitExceeded))
+      ),
+      (
+        "checkOffer",
+        TxSubmission2Engine.State.Ids(false),
+        ChainSync.Role.Client,
+        hex("82019f824501020304050aff"),
+        mkCodec(onOffer = _ => Left(ProtocolError.MessageByteLimitExceeded))
       )
     )
+    cases.traverse_ { case (label, state, sender, wire, codec) =>
+      assert(wire.size <= maxBytes && (wire ++ trailing).size > maxBytes, label)
+      val muxDecoder = codec.muxIncremental(state, sender)
+      typed {
+        linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            _ <- c.send(wire ++ trailing)
+            got <- s.recv(maxBytes)(muxDecoder)
+          yield got
+        }
+      }.map(got =>
+        assertEquals(
+          got,
+          Left(
+            NetworkError
+              .Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
+          ),
+          label
+        )
+      )
+    }
+
+  test("MuxChannel.recv fails immediately with IngressLimit when ReceiveBuffer is full"):
+    val first = Bytes.fromHex("01020304").toOption.get
+    val next = Bytes.fromHex("05").toOption.get
+    typed {
+      linked(
+        protocols = Set(2),
+        client = Mux.Config(sduSize = 4),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 4, receiveBufferLimit = 4)
+      ).use { (client, server) =>
+        for
+          c <- client.channel(2)
+          s <- server.channel(2)
+          _ <- c.send(first)
+          _ <- c.flush
+          _ <- c.send(next)
+          _ <- c.flush
+          got <- s.recvPrefix(65536)(exactly(5))
+        yield got
+      }
+    }
+      .timeout(5.seconds)
+      .map(got => assertEquals(got, Left(NetworkError.IngressLimit(2, Int.MaxValue))))

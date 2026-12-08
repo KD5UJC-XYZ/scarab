@@ -743,7 +743,10 @@ object Mux:
           val handshakePending = inbound.toVector
             .filter(_._1._1 == Protocols.Handshake)
             .traverse { (key, ingress) =>
-              ingress.pendingFrames.map(_ || channels(key)._2.size > 0)
+              val (_, buffer, pending) = channels(key)
+              (ingress.pendingFrames, pending.get.map(_.nonEmpty)).mapN { (inQ, pend) =>
+                inQ || buffer.size > 0 || pend
+              }
             }
             .map(_.contains(true))
           val validation = invalid.fold(dispatch.install(allowed, handshakePending)) { (p, role) =>
@@ -797,10 +800,10 @@ object Mux:
     * is reported (issue 389, where a clean shutdown's last message was reported as the peer's close
     * instead).
     */
-  private[network] def queuedOrClosed[F[_]: Monad](
-      tryTake: F[Option[Bytes]],
+  private[network] def queuedOrClosed[F[_]: Monad, A](
+      tryTake: F[Option[A]],
       closure: F[Option[NetworkError]]
-  ): F[Option[Either[NetworkError, Bytes]]] =
+  ): F[Option[Either[NetworkError, A]]] =
     tryTake.flatMap {
       case Some(payload) => Monad[F].pure(Some(Right(payload)))
       case None =>
@@ -888,52 +891,61 @@ object Mux:
         // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5) before transferring into `buffer`
         // without cancellation windows between dequeue and buffer insertion.
         def await(cursor: S): F[A] =
-          def takeOrWait: F[Unit] = F.uncancelable { poll =>
-            pending.get.flatMap {
-              case _ :: _ => F.unit
-              case Nil =>
-                ingress.takeBatch(handshakeInput.isDefined).flatMap {
-                  case batch @ (_ :: _) =>
-                    pending.set(batch)
+          def takeOrWait: F[Unit] =
+            permitted *> F
+              .uncancelable { _ =>
+                pending.get.flatMap {
+                  case _ :: _ => F.pure(true)
                   case Nil =>
-                    closed.tryGet.flatMap {
-                      case Some(reason) =>
-                        ingress.takeBatch(handshakeInput.isDefined).flatMap {
-                          case last @ (_ :: _) => pending.set(last)
-                          case Nil             => reason.raise[F, Unit]
-                        }
-                      case None =>
-                        val queued = dispatch.configured.flatMap {
-                          case true  => ingress.awaitBytes
-                          case false => F.race(dispatch.installed.get, ingress.awaitBytes).void
-                        }
-                        poll(F.race(closed.get, queued) *> F.cede) *> takeOrWait
+                    val batchTake =
+                      ingress.takeBatch(handshakeInput.isDefined).map {
+                        case Nil => None
+                        case b   => Some(b)
+                      }
+                    queuedOrClosed(batchTake, closed.tryGet).flatMap {
+                      case Some(Right(batch)) => pending.set(batch).as(true)
+                      case Some(Left(reason)) => reason.raise[F, Boolean]
+                      case None               => F.pure(false)
                     }
                 }
-            }
-          }
+              }
+              .flatMap {
+                case true => F.unit
+                case false =>
+                  val queued = dispatch.configured.flatMap {
+                    case true  => ingress.awaitBytes
+                    case false => F.race(dispatch.installed.get, ingress.awaitBytes).void
+                  }
+                  F.race(closed.get, queued) *> F.cede *> takeOrWait
+              }
 
-          def drainPending: F[A] =
+          def drainPending(progressed: Boolean): F[A] =
             F.uncancelable { _ =>
               pending.get.flatMap {
                 case Nil => F.pure(Right(()): Either[Boolean, Unit])
                 case h :: t =>
                   F.delay {
                     val wasEmpty = buffer.size == 0
-                    (wasEmpty, buffer.append(h))
+                    (wasEmpty, buffer.appendPrefix(h))
                   }.flatMap {
-                    case (_, true)      => pending.set(t).as(Left(true))
-                    case (true, false)  => F.pure(Left(false))
-                    case (false, false) => F.pure(Right(()))
+                    case (_, (true, rest)) if rest.isEmpty =>
+                      pending.set(t).as(Left(true))
+                    case (_, (true, rest)) =>
+                      pending.set(rest :: t).as(Right(()))
+                    case (true, (false, _)) =>
+                      F.pure(Left(false))
+                    case (false, (false, _)) =>
+                      if progressed then F.pure(Right(()))
+                      else F.pure(Left(false))
                   }
               }
             }.flatMap {
-              case Left(true)  => drainPending
+              case Left(true)  => drainPending(true)
               case Left(false) => NetworkError.IngressLimit(id, Int.MaxValue).raise[F, A]
               case Right(())   => decodeNow(cursor)
             }
 
-          permitted *> takeOrWait *> drainPending
+          takeOrWait *> drainPending(progressed = false)
 
         decodeNow(initial)
       }

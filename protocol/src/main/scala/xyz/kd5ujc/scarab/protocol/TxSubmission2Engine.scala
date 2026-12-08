@@ -31,11 +31,17 @@ private[scarab] object TxSubmission2Engine:
     def maxMessageBytes(state: State): Int
     def writeId(value: I, state: State, writer: ProtocolWire.Writer)(using ProtocolWire.Scope): Unit
     def readId(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): I
+    private[protocol] def readIdResult(reader: ProtocolWire.Reader)(using
+        ProtocolWire.Scope
+    ): Either[ProtocolError, I] = Right(readId(reader))
     def readOfferArity(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): BigInt =
       BigInt(reader.arrayLength())
     def readOfferSize(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): BigInt =
       reader.uint().value
     def validateOffer(offer: Offer[I])(using ProtocolWire.Scope): Unit
+    private[protocol] def validateOfferResult(offer: Offer[I])(using
+        ProtocolWire.Scope
+    ): Either[ProtocolError, Unit] = Right(validateOffer(offer))
     def writeBody(value: B, state: State, writer: ProtocolWire.Writer)(using
         ProtocolWire.Scope
     ): Unit
@@ -146,10 +152,18 @@ private[scarab] object TxSubmission2Engine:
             ProtocolWire.Scope
         ): Unit =
           val bytes = get(encodeId(value)); item(bytes, state); writer.raw(bytes)
-        def readId(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): I = get(
+        override private[protocol] def readIdResult(reader: ProtocolWire.Reader)(using
+            ProtocolWire.Scope
+        ): Either[ProtocolError, I] =
           decodeId(reader.item())
-        )
-        def validateOffer(offer: Offer[I])(using ProtocolWire.Scope): Unit = get(checkOffer(offer))
+        def readId(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): I =
+          get(readIdResult(reader))
+        override private[protocol] def validateOfferResult(offer: Offer[I])(using
+            ProtocolWire.Scope
+        ): Either[ProtocolError, Unit] =
+          checkOffer(offer)
+        def validateOffer(offer: Offer[I])(using ProtocolWire.Scope): Unit =
+          get(validateOfferResult(offer))
         def writeBody(value: B, state: State, writer: ProtocolWire.Writer)(using
             ProtocolWire.Scope
         ): Unit =
@@ -371,16 +385,27 @@ private[scarab] object TxSubmission2Engine:
                 case (State.Ids(_), 2, 1) if tag == 1 =>
                   Message.ReplyIds(list(kept.collect { case Kept.Offers(l) => l })(Kept.Offers(_)) {
                     if profile.readOfferArity(r) != BigInt(2) then bad(ProtocolError.OfferArity)
-                    val id = profile.readId(r)
+                    val id = profile.readIdResult(r) match
+                      case Right(value) => value
+                      case Left(err) =>
+                        boundary.break(AttemptOutcome.Embedded(err))(using embedded)
                     val size = profile.readOfferSize(r)
                     if size <= 0 || size > 0xffffffffL then bad(ProtocolError.SizeOutsideUint32)
                     val offer = Offer(id, size.toLong)
-                    profile.validateOffer(offer)
+                    profile.validateOfferResult(offer) match
+                      case Right(()) => ()
+                      case Left(err) =>
+                        boundary.break(AttemptOutcome.Embedded(err))(using embedded)
                     offer
                   })
                 case (State.Idle, 2, 2) if tag == 2 =>
                   Message.RequestTxs(
-                    list(kept.collect { case Kept.Ids(l) => l })(Kept.Ids(_))(profile.readId(r))
+                    list(kept.collect { case Kept.Ids(l) => l })(Kept.Ids(_)) {
+                      profile.readIdResult(r) match
+                        case Right(value) => value
+                        case Left(err) =>
+                          boundary.break(AttemptOutcome.Embedded(err))(using embedded)
+                    }
                   )
                 case (State.Txs, 2, 3) if tag == 3 =>
                   Message.ReplyTxs(
