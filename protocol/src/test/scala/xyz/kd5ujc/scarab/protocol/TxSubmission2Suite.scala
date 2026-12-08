@@ -763,6 +763,14 @@ class TxSubmission2Suite extends munit.FunSuite:
             codec.decodePrefix(st, role, hex(prefix + idx + "5f")),
             DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
           )
+        if era == Era.Conway || era == Era.Dijkstra then
+          Vector("5c", "5d", "5e").foreach { reservedOuter =>
+            assertEquals(
+              codec.decodePrefix(st, role, hex(prefix + idx + reservedOuter)),
+              DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString),
+              s"$era outer reserved header 0x$reservedOuter rejected as ExpectedDefiniteByteString"
+            )
+          }
       }
     }
     Vector("82029f82075f", "82029f82075f4401020304").foreach { chunkPrefix =>
@@ -903,6 +911,77 @@ class TxSubmission2Suite extends munit.FunSuite:
       val (_, sr3) = incEra.resume(sc2, afterEra ++ hex("00"))
       assertEquals(sr3, DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString))
     }
+
+    // Incomplete multi-byte header overrun (`0x1a0000` at 65,534..65,536) reports
+    // MessageByteLimitExceeded even in standalone decodePrefix because input.size > 65,535.
+    Vector(
+      nearLimitOuterBase ++ hex("82061a"),
+      nearLimitOuterBase ++ hex("82071a"),
+      hex("82029f" + (conwayEntry * 1819) + dijkstraPad43 + "82075f1a")
+    ).foreach { at65534FourArg =>
+      assertEquals(at65534FourArg.size, 65534)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534FourArg ++ hex("00")),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534FourArg ++ hex("0000")),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+      val incOver = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+      val (oc1, or1) = incOver.resume(incOver.initial, at65534FourArg)
+      assertEquals(or1, DecodeResult.NeedMore)
+      val (_, or2) = incOver.resume(oc1, at65534FourArg ++ hex("0000"))
+      assertEquals(or2, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
+    }
+
+    // StIdle ending right after `0x82` before `era` at 65,535, and ReplyIds ending right after
+    // a 32-byte chunked Dijkstra ID at 2,500,000 before `offer.size`, both return NeedMore.
+    val dijkstraPad47 = "82075f" + ("40" * 9) + "5820" + id.hex + "ff"
+    val beforeEra65535 = hex("82029f" + (conwayEntry * 1819) + dijkstraPad47 + "82")
+    assertEquals(beforeEra65535.size, 65535)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, beforeEra65535),
+      DecodeResult.NeedMore
+    )
+    val incBeforeEra = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+    val (ecEra1, erEra1) = incBeforeEra.resume(incBeforeEra.initial, beforeEra65535.take(65533))
+    assertEquals(erEra1, DecodeResult.NeedMore)
+    val (ecEra2, erEra2) = incBeforeEra.resume(ecEra1, beforeEra65535)
+    assertEquals(erEra2, DecodeResult.NeedMore)
+    assertEquals(
+      incBeforeEra.resume(ecEra2, beforeEra65535 ++ hex("07"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, beforeEra65535 ++ hex("20")),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+
+    val replyIdsAt2500000 =
+      hex("82019f8282075f") ++ Bytes(Vector.fill(2499958)(0x40.toByte)) ++ hex(
+        "5820" + id.hex + "ff"
+      )
+    assertEquals(replyIdsAt2500000.size, 2500000)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incReplySize = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
+    val (rc1, rr1) =
+      incReplySize.resume(incReplySize.initial, replyIdsAt2500000.take(2500000 - 35))
+    assertEquals(rr1, DecodeResult.NeedMore)
+    val (rc2, rr2) = incReplySize.resume(rc1, replyIdsAt2500000)
+    assertEquals(rr2, DecodeResult.NeedMore)
+    assertEquals(
+      incReplySize.resume(rc2, replyIdsAt2500000 ++ hex("0a"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec
+        .decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsAt2500000 ++ hex("f6")),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
 
     // Header-only over-budget declarations fail immediately with MessageByteLimitExceeded in both
     // definite and chunked GenTxId paths (distinct from reference Limits.hs byte counting).

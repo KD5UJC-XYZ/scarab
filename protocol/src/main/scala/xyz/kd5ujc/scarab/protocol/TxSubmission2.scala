@@ -146,7 +146,7 @@ object TxSubmission2:
       def readId(in: ProtocolWire.Reader)(using ProtocolWire.Scope): EraTxId =
         if in.arrayLength() != 2 then bad(ProtocolError.ExpectedShelleyBasedTransactionID)
         val era =
-          shelleyBased(in.uint().value)
+          shelleyBased(in.uintBuffered().value)
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedTransactionID))
         // `fromEraCBOR @era` uses the era's lowest protocol version; Dijkstra (12) accepts
         // chunked byte strings (`Decoder.hs:355-373`, cardano-ledger f649f975), earlier eras
@@ -175,7 +175,8 @@ object TxSubmission2:
       def readBody(in: ProtocolWire.Reader)(using ProtocolWire.Scope): EraTx =
         if in.arrayLength() != 2 then bad(ProtocolError.ExpectedShelleyBasedGenTx)
         val era =
-          shelleyBased(in.uint().value).getOrElse(bad(ProtocolError.ExpectedShelleyBasedGenTx))
+          shelleyBased(in.uintBuffered().value)
+            .getOrElse(bad(ProtocolError.ExpectedShelleyBasedGenTx))
         if in.tag() != 24 then bad(ProtocolError.ExpectedShelleyBasedGenTx)
         val value = in.bytes(MaxOriginalBytes); original(value, reader.read(_, era))
         EraTx(era, value)

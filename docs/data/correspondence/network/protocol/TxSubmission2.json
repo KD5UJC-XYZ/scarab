@@ -113,7 +113,7 @@
   },
   "object protocol.TxSubmission2": {
    "class": "Gap",
-   "digest": "e83b88ad40ed475d",
+   "digest": "674d316a2ac2566a",
    "note": "the node runs eraCodec, which carries the GenTx and GenTxId of every Shelley-based era under the era's index, as the reference's dispatchEncoder and dispatchDecoder do; a Byron GenTx or GenTxId is a protocol error here, where the reference decodes it and its mempool refuses it with the era mismatch. codec, Conway's alone, is the view the Message facade keeps; a message's lists have no bound on their length but the state's byte limit (byteLimitsTxSubmission2), as the reference's codec reads them",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
    "structure": "differs",

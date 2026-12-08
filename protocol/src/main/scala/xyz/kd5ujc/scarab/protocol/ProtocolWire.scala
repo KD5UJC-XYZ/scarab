@@ -362,7 +362,7 @@ private[protocol] object ProtocolWire:
 
     private def peekBuffered()(using Scope): Int =
       if pos >= input.size then
-        if pos > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
+        if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
         else bad(ProtocolError.TruncatedCbor)
       input.byteOr(pos)(bad(ProtocolError.TruncatedCbor))(_ & 255)
 
@@ -373,8 +373,34 @@ private[protocol] object ProtocolWire:
 
     private def needHeaderArgs(n: Int)(using Scope): Unit =
       if n < 0 || n > input.size - pos then
-        if pos > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
+        if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
         else bad(ProtocolError.TruncatedCbor)
+
+    /** Read a CBOR unsigned integer waiting on buffered availability at an exact message-limit
+      * boundary (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
+      */
+    def uintBuffered()(using Scope): UInt64 =
+      val h = readBuffered()
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 0 then bad(ProtocolError.ExpectedUint64)
+      val value =
+        if ai < 24 then BigInt(ai)
+        else
+          val n = ai match
+            case 24 => 1
+            case 25 => 2
+            case 26 => 4
+            case 27 => 8
+            case _  => bad(ProtocolError.ReservedOrIndefiniteArgument)
+          var acc = BigInt(0)
+          var i = 0
+          while i < n do
+            acc = (acc << 8) | readBuffered()
+            i += 1
+          acc
+      if pos > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
+      get(UInt64.from(value))
 
     private def definiteWithinMessage(ai: Int, retain: Int)(using Scope): (Bytes, Long) =
       val len = argument(ai)
@@ -391,9 +417,10 @@ private[protocol] object ProtocolWire:
       */
     def definiteBytesBounded(retain: Int)(using Scope): (Bytes, Long) =
       val h = readBuffered()
-      needHeaderArgs(headerArgSize(h & 31))
-      if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
-      definiteWithinMessage(h & 31, retain)
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 2 || ai > 27 then bad(ProtocolError.ExpectedDefiniteByteString)
+      definiteWithinMessage(ai, retain)
 
     /** Read a definite or chunked (indefinite) byte string within the remaining message budget,
       * retaining at most `retain` payload bytes and returning `(retained, totalLength)`. Consumes
@@ -404,9 +431,10 @@ private[protocol] object ProtocolWire:
       */
     def bytesOrChunked(retain: Int)(using Scope): (Bytes, Long) =
       val h = readBuffered()
-      needHeaderArgs(headerArgSize(h & 31))
-      if h / 32 != 2 then bad(ProtocolError.ExpectedDefiniteByteString)
-      else if (h & 31) != 31 then definiteWithinMessage(h & 31, retain)
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 2 || (ai > 27 && ai != 31) then bad(ProtocolError.ExpectedDefiniteByteString)
+      else if ai != 31 then definiteWithinMessage(ai, retain)
       else
         val start = mark
         def readChunks(): (Bytes, Long) =

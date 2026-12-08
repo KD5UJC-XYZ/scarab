@@ -302,7 +302,7 @@ private[scarab] object TxSubmission2Engine:
               Message.ReplyIds(list(kept.collect { case Kept.Offers(l) => l })(Kept.Offers(_)) {
                 if r.arrayLength() != 2 then bad(ProtocolError.OfferArity)
                 val id = profile.readId(r)
-                val size = r.uint().value
+                val size = r.uintBuffered().value
                 if size <= 0 || size > 0xffffffffL then bad(ProtocolError.SizeOutsideUint32)
                 val offer = Offer(id, size.toLong)
                 profile.validateOffer(offer)
