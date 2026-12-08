@@ -233,7 +233,7 @@ class ConwayMempoolRunSuite extends FunSuite:
     val (left, compared) =
       corpus
         .filterNot(_.afterAdmitted)
-        .partition(s => Capacity.phase1(s.flat, s.ledger.params).isLeft)
+        .partition(s => ConwayPools.measured(s.raw, s.ledger.params).isLeft)
     assertEquals(left.map(_.label).toSet, Measured, "the cases the measure refuses")
     assertEquals(
       corpus.filter(_.afterAdmitted).map(_.label).toSet,

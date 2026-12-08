@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import cats.data.NonEmptyVector
 import io.circe.Json
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
@@ -59,7 +58,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   *     row's failures, the era's typed causes, to the reference's `CollectError` bytes.
   * The corpora carry no era history, so slot `s` is the time `s` seconds for both paths.
   */
-class BabbagePlutusContextRefusalsSuite extends FunSuite:
+class BabbagePlutusContextRefusalsSuite
+    extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "babbage-plutus-context-refusals.jsonl"
   private given ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
   private val t = EraTx.babbage
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
@@ -191,10 +193,8 @@ class BabbagePlutusContextRefusalsSuite extends FunSuite:
     assertEquals(era, flat, s.label)
     era
 
-  private def flatWitsNeeded(s: Seen): Set[Bytes] =
-    BabbageTestKit.flatWitsNeeded(s.flat, s.known, s.genDelegs)
-
-  test(
+  recordedTest(
+    "corpora",
     "every Babbage case of the refusal corpora: TxInfos, contexts, scripts and keys are the flat path's"
   ) {
     // the Babbage cases of the corpora: a loader that loses one fails here
@@ -230,11 +230,8 @@ class BabbagePlutusContextRefusalsSuite extends FunSuite:
           )
         )
       )
-      assertEquals(
-        u.getWitsVKeyNeeded[TxLevel.Top](certState, s.utxo, t.body[TxLevel.Top](s.era)),
-        flatWitsNeeded(s),
-        s.label
-      )
+      val wits = u.getWitsVKeyNeeded[TxLevel.Top](certState, s.utxo, t.body[TxLevel.Top](s.era))
+      recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(wits)))
       (Vector(v1, v2), collected, needed(s).size)
     }
     // what the cases reach: 64 TxInfos, 59 built and five refused; seven requests and one redeemer
@@ -405,21 +402,15 @@ class BabbagePlutusContextRefusalsSuite extends FunSuite:
           true
         case Left(errors) =>
           assert(!field[Boolean](oracle, "collected"), s.label)
-          // each failure the era's typed cause, a translation's as the flat failure the encoder takes
-          val flat = errors.toList.map {
-            case CollectError.BadTranslation(failure) =>
-              FlatCollectError.BadTranslation(asFlat(failure))
-            case other => fail(s"${s.label}: $other")
-          }
           val reference = CborOut.build(w =>
             w.array(2).uint(1).raw(hex(field[String](oracle, "collectErrorsCbor")))
           )
           assertEquals(
-            ContextFailureCbor.utxos(
-              ContextFailureCbor.ContextEra.Babbage,
-              NonEmptyVector.fromVector(flat.toVector).getOrElse(fail("no failure"))
+            LedgerFailureCbor.utxosBabbage(
+              xyz.kd5ujc.scarab.ledger.era.rules.AlonzoUtxosPredFailure
+                .CollectErrors[Babbage](errors)
             ),
-            Some(reference),
+            Right(reference),
             s.label
           )
           false

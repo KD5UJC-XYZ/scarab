@@ -4,9 +4,7 @@
   "def node.ntc.FailureCbor.credential": null,
   "def node.ntc.FailureCbor.element": null,
   "def node.ntc.FailureCbor.eraMismatch": null,
-  "def node.ntc.FailureCbor.exUnits": null,
   "def node.ntc.FailureCbor.govActionId": null,
-  "def node.ntc.FailureCbor.group": null,
   "def node.ntc.FailureCbor.hash": null,
   "def node.ntc.FailureCbor.hashSet": null,
   "def node.ntc.FailureCbor.int": null,
@@ -14,17 +12,13 @@
   "def node.ntc.FailureCbor.map": null,
   "def node.ntc.FailureCbor.maybe": null,
   "def node.ntc.FailureCbor.maybeHash": null,
-  "def node.ntc.FailureCbor.pool": null,
-  "def node.ntc.FailureCbor.protVer": null,
   "def node.ntc.FailureCbor.put": null,
   "def node.ntc.FailureCbor.relayBytes": null,
   "def node.ntc.FailureCbor.rewardAccount": null,
   "def node.ntc.FailureCbor.set": null,
   "def node.ntc.FailureCbor.small": null,
-  "def node.ntc.FailureCbor.swapped": null,
   "def node.ntc.FailureCbor.txIn": null,
   "def node.ntc.FailureCbor.txOut": null,
-  "def node.ntc.FailureCbor.validationTagMismatch": null,
   "def node.ntc.FailureCbor.value": null,
   "def node.ntc.FailureCbor.voter": null,
   "def node.ntc.FailureCbor.votingProcedures": null,
@@ -61,6 +55,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "putAddr"
+    }
+   ]
+  },
+  "def node.ntc.FailureCbor.described": {
+   "class": "Mirror",
+   "digest": "f3846b793c83ecb3",
+   "evidence": [
+    "ScriptResultWireSuite"
+   ],
+   "note": "unlike scriptFailureToFailureDescription, which takes an already-rendered message, Scarab renders an explicit error at the wire boundary, falls back to the evaluator text otherwise, and returns a typed InvalidPlutusContext on malformed requests (the synthetic malformed-context path is tested in PreConwayFailureCborSuite and ConwayFailureCborContextSuite)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxos.hs",
+     "lines": [
+      288,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "scriptFailureToFailureDescription"
     }
    ]
   }

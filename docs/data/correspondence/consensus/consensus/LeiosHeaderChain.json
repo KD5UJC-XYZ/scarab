@@ -11,5 +11,15 @@
   "object consensus.LeiosHeaderChain": null,
   "val consensus.LeiosHeaderChain.GenesisEpochs": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class consensus.LeiosHeaderChain.Protocol",
+    "def consensus.LeiosHeaderChain.Protocol#epochNonce",
+    "enum consensus.LeiosHeaderChain.InitialError"
+   ],
+   "reason": "Typed Praos protocol bundle and typed initialization error rejecting PBFT initial states for Praos header-chain validation (#85 Stage 6b)"
+  }
+ ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/LeiosHeaderChain.scala"
 }

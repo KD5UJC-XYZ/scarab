@@ -333,7 +333,7 @@ class EraLoad:
     def keep_raw_reason(self, era, tx, label, expect):
         """The reference's raw `ApplyTxErr` for a refused transaction of an earlier era, over
         LocalTxSubmission, kept with the transaction in `refused-raw.jsonl` of the run directory:
-        the bytes the Scala encodings of those eras (`PreConwayFailureCbor`) are checked against."""
+        the bytes the Scala encodings of those eras (`LedgerFailureCbor`) are checked against."""
         try:
             with self.lsq_factory() as s:
                 reason = s.submit(tx, self.ERA_INDEX[era])

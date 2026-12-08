@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import xyz.kd5ujc.scarab.ledger.testByteStrings
+import cats.data.{NonEmptyChain, NonEmptyList}
 import io.circe.parser.parse
-import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
-import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.protocol.Era
 import java.nio.file.{Files, Path}
+import munit.FunSuite
 import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
+import xyz.kd5ujc.scarab.ledger.{Address, ScriptKind, TxIn, TxOut, testByteStrings}
+import xyz.kd5ujc.scarab.ledger.era.{Mismatch, StoredTxOut, UTxOs}
+import xyz.kd5ujc.scarab.ledger.era.rules.*
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, Alonzo, EraTag, Mary, Shelley, SlotNo}
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** The failures of the eras before Conway against what the reference node (11.1.3) answered.
   *
@@ -19,8 +22,8 @@ import scala.jdk.CollectionConverters.*
   * Allegra, Mary and Alonzo; the Plutus and witness refusals of Alonzo, Babbage and Conway are in
   * [[PlutusFailureReferenceSuite]] (`fixtures/devnet/refused-raw-plutus.jsonl`).
   *
-  * Each failure is rebuilt from the payload of the recorded reason (the outputs, the slots) and
-  * written by [[PreConwayFailureCbor]]; the bytes must be the recorded ones.
+  * Each failure is rebuilt in its era's types from the payload of the recorded reason (the outputs,
+  * the slots) and written by [[LedgerFailureCbor]]; the bytes must be the recorded ones.
   */
 class PreConwayFailureReferenceSuite extends FunSuite:
   private final case class Record(label: String, era: Era, mustReject: String, reason: Bytes)
@@ -63,47 +66,117 @@ class PreConwayFailureReferenceSuite extends FunSuite:
     case CborValue.UInt(v) => v
     case other             => fail(s"not an unsigned integer: $other")
 
+  private def slotNo(n: BigInt): SlotNo =
+    SlotNo.fromBigInt(n).fold(e => fail(s"slot $n: $e"), identity)
+
   private def txOut(n: Node): TxOut =
     TxOut
       .decode(n, Address.Mode.Rigorous, TxOut.Forms.Stored, ScriptKind.newestKnown)
       .fold(e => fail(e.message), identity)
 
-  /** The failure the recorded reason reports, from its payload. */
-  private def failureOf(r: Record, reason: Node): PredicateFailure =
+  private def nel[A](xs: Vector[A]): NonEmptyList[A] =
+    NonEmptyList.fromList(xs.toList).getOrElse(fail("empty failure payload"))
+
+  private val dummyIn = TxIn(Bytes(Vector.fill(32)(0.toByte)), 0)
+
+  private def eraOut[E <: EraTag](n: Node)(using
+      StoredTxOut[E]
+  ): xyz.kd5ujc.scarab.ledger.era.TxOut[E] =
+    UTxOs
+      .fromStored[E](Map(dummyIn -> txOut(n)))
+      .fold(e => fail(s"output: $e"), _.unUTxO.getOrElse(dummyIn, fail("no output")))
+
+  private def encode[E <: EraTag](
+      era: LedgerMempoolEra[E],
+      failure: ShelleyLedgerPredFailure[E]
+  ): Bytes =
+    LedgerFailureCbor
+      .applyTxError(era, NonEmptyChain.one(failure))
+      .fold(error => fail(s"$error"), identity)
+
+  private def delegInShelley(
+      f: ShelleyDelegPredFailure[Shelley]
+  ): ShelleyLedgerPredFailure[Shelley] =
+    ShelleyLedgerPredFailure.DelegsFailure(
+      ShelleyDelegsPredFailure.DelplFailure(ShelleyDelplPredFailure.DelegFailure(f))
+    )
+
+  private def delegInMary(f: ShelleyDelegPredFailure[Mary]): ShelleyLedgerPredFailure[Mary] =
+    ShelleyLedgerPredFailure.DelegsFailure(
+      ShelleyDelegsPredFailure.DelplFailure(ShelleyDelplPredFailure.DelegFailure(f))
+    )
+
+  /** Rebuilds and encodes the recorded reason's failure in its era's types. */
+  private def encodedOf(r: Record, reason: Node): Bytes =
     // [[era, [failure]]]: the LEDGER failure is the first of the list
     val ledger = at(reason, 0, 1, 0)
-    r.mustReject match
-      case "OutputTooSmallUTxO" =>
-        // Shelley to Mary: LEDGER [0, UTXOW [4, UTXO [6, outputs]]]
-        PredicateFailure.utxo(
-          UtxoFailure.OutputTooSmall(items(at(ledger, 1, 1, 1)).map(txOut))
+    (r.era, r.mustReject) match
+      case (Era.Shelley, "OutputTooSmallUTxO") =>
+        val outs = nel(items(at(ledger, 1, 1, 1)).map(eraOut[Shelley]))
+        encode(
+          LedgerMempoolEra.SShelley,
+          ShelleyLedgerPredFailure.UtxowFailure[Shelley](
+            ShelleyUtxowPredFailure.UtxoFailure(ShelleyUtxoPredFailure.OutputTooSmallUTxO(outs))
+          )
         )
-      case "OutputTooBigUTxO" if r.era == Era.Alonzo =>
-        // LEDGER [0, UTXOW [0, [4, UTXO [12, [[size, max, output]]]]]]
-        PredicateFailure.utxo(
-          UtxoFailure.OutputTooBig(
-            items(at(ledger, 1, 1, 1, 1)).map(t =>
-              (uint(at(t, 0)).toInt, uint(at(t, 1)).toInt, txOut(at(t, 2)))
+      case (Era.Shelley, "MIRCertificateTooLate") =>
+        val m = at(ledger, 1, 1, 1, 1)
+        encode(
+          LedgerMempoolEra.SShelley,
+          delegInShelley(
+            ShelleyDelegPredFailure.MIRCertificateTooLateinEpochDELEG(
+              Mismatch(slotNo(uint(at(m, 0))), slotNo(uint(at(m, 1))))
             )
           )
         )
-      case "OutputTooBigUTxO" =>
-        // Allegra and Mary: the outputs alone (the sizes are not in the failure)
-        PredicateFailure.utxo(
-          UtxoFailure.OutputTooBig(items(at(ledger, 1, 1, 1)).map(o => (0, 0, txOut(o))))
-        )
-      case "MIRCertificateTooLate" =>
-        // LEDGER [1, DELEGS [1, DELPL [1, DELEG [8, [slot, first slot too late]]]]]
-        val mismatch = at(ledger, 1, 1, 1, 1)
-        PredicateFailure.deleg(
-          DelegFailure.MIRCertificateTooLateinEpoch(
-            Mismatch(uint(at(mismatch, 0)), uint(at(mismatch, 1)))
+      case (Era.Allegra, "OutputTooSmallUTxO") =>
+        val outs = nel(items(at(ledger, 1, 1, 1)).map(eraOut[Allegra]))
+        encode(
+          LedgerMempoolEra.SAllegra,
+          ShelleyLedgerPredFailure.UtxowFailure[Allegra](
+            ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooSmallUTxO(outs))
           )
         )
-      case "MIRTransferNotCurrentlyAllowed" =>
-        PredicateFailure.deleg(DelegFailure.MIRTransferNotCurrentlyAllowed)
-      case "MIRNegativesNotCurrentlyAllowed" =>
-        PredicateFailure.deleg(DelegFailure.MIRNegativesNotCurrentlyAllowed)
+      case (Era.Mary, "OutputTooSmallUTxO") =>
+        val outs = nel(items(at(ledger, 1, 1, 1)).map(eraOut[Mary]))
+        encode(
+          LedgerMempoolEra.SMary,
+          ShelleyLedgerPredFailure.UtxowFailure[Mary](
+            ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooSmallUTxO(outs))
+          )
+        )
+      case (Era.Mary, "OutputTooBigUTxO") =>
+        val outs = nel(items(at(ledger, 1, 1, 1)).map(eraOut[Mary]))
+        encode(
+          LedgerMempoolEra.SMary,
+          ShelleyLedgerPredFailure.UtxowFailure[Mary](
+            ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.OutputTooBigUTxO(outs))
+          )
+        )
+      case (Era.Mary, "MIRTransferNotCurrentlyAllowed") =>
+        encode(
+          LedgerMempoolEra.SMary,
+          delegInMary(ShelleyDelegPredFailure.MIRTransferNotCurrentlyAllowed())
+        )
+      case (Era.Mary, "MIRNegativesNotCurrentlyAllowed") =>
+        encode(
+          LedgerMempoolEra.SMary,
+          delegInMary(ShelleyDelegPredFailure.MIRNegativesNotCurrentlyAllowed())
+        )
+      case (Era.Alonzo, "OutputTooBigUTxO") =>
+        val outs = nel(
+          items(at(ledger, 1, 1, 1, 1)).map { t =>
+            (uint(at(t, 0)).toInt, uint(at(t, 1)).toInt, eraOut[Alonzo](at(t, 2)))
+          }
+        )
+        encode(
+          LedgerMempoolEra.SAlonzo,
+          ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+            AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+              ShelleyUtxowPredFailure.UtxoFailure(AlonzoUtxoPredFailure.OutputTooBigUTxO(outs))
+            )
+          )
+        )
       case other => fail(s"${r.label}: no rebuilding for $other")
 
   test("the recorded reasons are Shelley to Alonzo, one per kind of refusal of the e2e load") {
@@ -125,13 +198,6 @@ class PreConwayFailureReferenceSuite extends FunSuite:
   records.foreach { r =>
     test(s"${r.era} ${r.mustReject} (${r.label}): the bytes are the reference's") {
       val reason = Cbor.decode(r.reason).fold(e => fail(s"$e"), identity)
-      val failure = failureOf(r, reason)
-      assertEquals(
-        PreConwayFailureCbor
-          .applyTxError(r.era, Vector(failure))
-          .fold(error => fail(error.message), identity)
-          .map(_.hex),
-        Some(r.reason.hex)
-      )
+      assertEquals(encodedOf(r, reason).hex, r.reason.hex)
     }
   }

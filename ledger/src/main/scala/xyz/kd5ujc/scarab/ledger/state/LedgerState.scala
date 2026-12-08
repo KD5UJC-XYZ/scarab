@@ -116,8 +116,27 @@ object LedgerState:
     * witness: the one path that does not depend on the era being known.
     */
   def pState[E <: EraTag](using era: ShelleyBasedEra[E]): Lens[LedgerState[E], PState] =
-    Lens[LedgerState[E], PState](l => era.cert.on(l.cert)(_.pState, _.pState))(p =>
-      l => l.copy[E](cert = era.cert.update(l.cert)(_.copy(pState = p), _.copy(pState = p)))
+    import ShelleyBasedEra.*
+    Lens[LedgerState[E], PState](l =>
+      era match
+        case SShelley  => l.cert.pState
+        case SAllegra  => l.cert.pState
+        case SMary     => l.cert.pState
+        case SAlonzo   => l.cert.pState
+        case SBabbage  => l.cert.pState
+        case SConway   => l.cert.pState
+        case SDijkstra => l.cert.pState
+    )(p =>
+      l =>
+        val next: CertState[E] = era match
+          case SShelley  => l.cert.copy(pState = p)
+          case SAllegra  => l.cert.copy(pState = p)
+          case SMary     => l.cert.copy(pState = p)
+          case SAlonzo   => l.cert.copy(pState = p)
+          case SBabbage  => l.cert.copy(pState = p)
+          case SConway   => l.cert.copy(pState = p)
+          case SDijkstra => l.cert.copy(pState = p)
+        l.copy[E](cert = next)
     )
 
 /** Paths into a Conway ledger state, composed from the one lens of each record (`andThen`): a path

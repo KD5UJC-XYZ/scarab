@@ -356,7 +356,12 @@ final class NodeHeaderRules[S](
             Prepared.Check(() =>
               HeaderRules.outcome(
                 ByronRules
-                  .validateHeader(header, previous.pbft, ticked.delegation, cfg)
+                  .validateHeader(
+                    PBftHeader.fromByron(header),
+                    previous.pbft,
+                    ticked.delegation,
+                    cfg
+                  )
                   .leftMap[HeaderError | ProviderDefect] {
                     case defect: ProviderDefect => defect
                     case error: ByronChainError => HeaderError.Byron(error)

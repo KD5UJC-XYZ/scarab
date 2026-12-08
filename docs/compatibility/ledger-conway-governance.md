@@ -17,6 +17,8 @@ it stands, as `runProposalsAddAction` adds with `OMap.||>` (cardano-ledger f649f
 it was appended a second time before (#970). `RatifySuite` pins the replacement and its position. Valid
 transactions cannot reach it: a proposal's id is its transaction's id and an index.
 
+`UpstreamGovernanceFunctionalSuite` checks the lawful Conway GOV judgments, the standalone RATIFY capture cases, and a two-boundary `ConwayEpoch.sts` run seeded from the pinned `ratify-native-positive` RATIFY capture (epochs 902–903), independently verifying enacted proposal removal, `PrevIds` roots against `expected.enact.prevIds`, governance fields (`committee`, `constitution`, `curPParams`) against `expected.enact`, the `582,000,000`-lovelace deposit pot after refund, and the return-account/treasury refund.
+
 ## Explicitly unchecked or unconfirmed
 
 the `Proposing` script purpose (guardrails script) is not driven; an unregistered pool reward account is covered by unit tests only (all three devnet pools are registered); committee thresholds other than 1/2 and several simultaneous members expiring are not driven; the mempool refusal of unelected voters before protocol 11 is a unit test only; when a proposal replaces a stored one of the same id, the reference also resets the replaced action's children in its proposal graph (`Proposals.hs:320-333`), which Scarab, deriving children from the previous actions its proposals name, does not model (unreachable through valid transactions)

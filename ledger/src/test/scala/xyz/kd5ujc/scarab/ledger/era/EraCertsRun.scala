@@ -30,6 +30,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   EntitiesRuleFailure,
   GOVCERT,
   GovCertPredFailure,
+  InjectPool,
   POOL,
   PoolDefect,
   PoolEnv,
@@ -43,7 +44,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   SubEntitiesRuleFailure
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Judgment, RuleT, contramap, focus}
-import xyz.kd5ujc.scarab.ledger.state.{CertState, Conway, Dijkstra, PState}
+import xyz.kd5ujc.scarab.ledger.state.{CertState, Conway, Dijkstra, EraTag, PState}
 
 /** Conway's certificate rules on the era types (`CERTS.conwayCertsTransition`, and CERT, DELEG,
   * POOL and GOVCERT alone) run in one judgment, for the suites that judge them
@@ -167,6 +168,25 @@ object EraCertsRun:
     import poolRun.given
     import RuleT.given
     poolRun.run(globals, state, 0)(POOL.poolTransition[Conway, poolRun.F](env, cert))
+
+  /** POOL of era `E` on `cert` from `state`, at the root, every failure accumulated: the eras
+    * before Conway run Shelley's POOL too (`Shelley/Rules/Pool.hs`, cardano-ledger f649f975).
+    */
+  def poolIn[E <: EraTag](
+      globals: Globals,
+      env: PoolEnv[E],
+      state: PState,
+      cert: PoolCert
+  )(using
+      EraPParams[E],
+      InjectPool[E]
+  ): Either[LedgerDefect, Either[NonEmptyChain[
+    PoolPredFailure[E]
+  ], (PState, Chain[PoolRuleEvent[E]])]] =
+    val run = Run[PoolPredFailure[E], PoolRuleEvent[E], PState, LedgerDefect]
+    import run.given
+    import RuleT.given
+    run.run(globals, state, 0)(POOL.poolTransition[E, run.F](env, cert))
 
   /** CERT on `cert` from `state`, at the root. */
   def cert(

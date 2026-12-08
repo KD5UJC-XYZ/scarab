@@ -7,7 +7,13 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Address, Ptr, TestLedger, TxChecks, TxIn, TxOut, Utxo as NodeUtxo}
+import cats.{Functor, Monad}
+import cats.data.Chain
+import cats.mtl.{Stateful, Tell}
+import xyz.kd5ujc.scarab.ledger.{Address, Ptr, TestLedger, TxIn, TxOut, Utxo as NodeUtxo}
+import xyz.kd5ujc.scarab.ledger.era.{PParams, ShelleyGovStateRecord}
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+import xyz.kd5ujc.scarab.ledger.era.rules.{AlonzoUtxoEvent, BabbageUtxo, UtxoStateDefect}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.given
 
@@ -17,8 +23,9 @@ import xyz.kd5ujc.scarab.ledger.state.given
   * added, then the consumed outputs deleted) at cardano-ledger f649f975,
   * `Shelley/State/Stake.hs:108-145` and `Shelley/Rules/Utxo.hs:613-624`. Each case is replayed
   * twice: through `ShelleyInstantStakeOps.update` with both sides in `TxIn` map order, and through
-  * `ShelleyUtxo.update` with the body listing its inputs in the signed order of the fixture, so
-  * that the production deletion order is the measured one.
+  * Babbage's `updateUTxOState` (`Babbage/Rules/Utxo.hs:449-487`, which runs
+  * `updateUTxOAndInstantStake`) on a body listing its inputs in the order of the fixture, so that
+  * the era rule's deletion order is the measured one.
   */
 class ShelleyInstantStakeReferenceSuite extends FunSuite:
   private val document: Json =
@@ -87,25 +94,43 @@ class ShelleyInstantStakeReferenceSuite extends FunSuite:
       )
     }
 
-    test(s"native $name: production UTXO with inputs in signed order") {
+    test(s"native $name: Babbage's updateUTxOState with the inputs in the fixture's order") {
       val utxo = NodeUtxo.fromMap(consumed.toMap)
       val state = Empty
-        .ledgerState[Babbage](TestLedger.params(10))
+        .ledgerState[Babbage](TestLedger.params(8))
         .utxo
         .copy[Babbage](utxo = UtxoTables(utxo), instantStake = held)
-      val body = TestLedger.body(s"reference-$name", consumed.map(_._1), sorted(produced), 0)
-      val next = ShelleyUtxo
-        .update[Babbage](
-          state,
-          StAnnTx(TestLedger.tx(body, Vector.empty), utxo),
-          TxChecks.Collateral.none,
-          0,
-          0
-        )
-        .fold(e => fail(e.toString), identity)
-      assertEquals(next.instantStake, expected)
+      val tx = BabbageTestKit
+        .encode(BabbageTestKit.flatBody(consumed.map(_._1), sorted(produced), 0))
+        .tx
+      val pp = summon[ShelleyGovStateRecord[Babbage]]
+        .pparams(TestLedger.params(8))
+        .fold(e => fail(s"$e"), identity)
+      assertEquals(UpdateRun.run(pp, tx, state).instantStake, expected)
     }
   }
+
+  private type Events = Chain[AlonzoUtxoEvent[Babbage]]
+  private type H[A] = RuleT[Nothing, UtxoStateDefect, Events, A]
+
+  private object UpdateRun:
+    import RuleT.given
+    given Tell[H, Events] = new Tell[H, Events]:
+      val functor: Functor[H] = summon[Monad[H]]
+      def tell(l: Events): H[Unit] = summon[Stateful[H, Events]].modify(_ ++ l)
+
+    /** Babbage's `updateUTxOState` from `state`, the certificate state empty. */
+    def run(
+        pp: PParams[Babbage],
+        tx: xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx,
+        state: UTxOState[Babbage]
+    ): UTxOState[Babbage] =
+      Judgment.judge(
+        BabbageUtxo.updateUTxOState[H, Babbage](pp, Empty.certState[Babbage], tx, state),
+        RuleT.Policy.Accumulate
+      )(TestLedger.globals, Chain.empty) match
+        case Right(Right((_, next))) => next
+        case other                   => fail(s"the change of the state: $other")
 
   test("native toCompact bounds agree with the checked CompactCoin conversion") {
     val checks = array(field(document, "coinChecks"))

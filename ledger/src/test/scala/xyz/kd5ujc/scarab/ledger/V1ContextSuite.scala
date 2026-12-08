@@ -6,7 +6,6 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.rules.*
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
 
@@ -123,37 +122,7 @@ class V1ContextSuite extends FunSuite:
   }
 
   // ---- level 2: the transaction rule ---------------------------------------------------------------
-  /** The refusal the reference gave, as the rule of this node gives it. */
-  private def refusalOf(c: PlutusCase, r: Verdict, failure: LedgerFailure): Unit =
-    val id = c.tx.body.id
-    r.translation(c) match
-      case Some(error) =>
-        assertEquals(
-          failure,
-          LedgerFailure.Rejected(
-            id,
-            PredicateFailure.utxo(
-              UtxoFailure.Utxos(
-                UtxosFailure.CollectErrors(
-                  cats.data.NonEmptyVector.one(CollectError.BadTranslation(error))
-                )
-              )
-            )
-          )
-        )
-      case None =>
-        assert(r.mismatch, r.text)
-        failure match
-          case LedgerFailure.Rejected.Single(
-                `id`,
-                PredicateFailure.Utxow(
-                  UtxowFailure.Utxo(UtxoFailure.Utxos(UtxosFailure.ValidationTagMismatch(flag, _)))
-                )
-              ) =>
-            assertEquals(flag, c.tx.isValid)
-          case other => fail(s"not a validation tag mismatch: $other")
-
-  /** The refusal [[refusalOf]] reads, as Conway's era LEDGER gives it: its failures in the
+  /** The refusal the reference gave, as Conway's era LEDGER gives it: its failures in the
     * reference's order. A translation's failure is compared through the projection of the era's
     * collection error onto the translation error the fixture names (`EraLedgerRun.flatCollect`).
     */
@@ -195,30 +164,100 @@ class V1ContextSuite extends FunSuite:
             assertEquals(flag == era.IsPhase2Valid.Phase2Valid, c.tx.isValid)
           case other => fail(s"not a validation tag mismatch: $other")
 
-  private def verdictOf[A](
+  /** The refusal the reference gave, as the era LEDGER of Alonzo or Babbage gives it: UTXOS's
+    * failure alone, one level at a time at the era's types, then its collection's one translation
+    * error, projected onto the error the fixture names by the era's own projection
+    * (`AlonzoTestKit.flatContextError`, `BabbageTestKit.flatContextError`), or its tag mismatch.
+    */
+  private def preConwayRefusalOf(
       c: PlutusCase,
       r: Verdict,
-      result: Either[LedgerFailure, A]
+      utxos: Option[
+        Either[era.rules.AlonzoUtxosPredFailure[Alonzo], era.rules.AlonzoUtxosPredFailure[Babbage]]
+      ]
   ): Unit =
-    result match
-      case Right(_) => assert(r.accepted, s"the node accepts what the reference refused: ${r.text}")
-      case Left(failure) =>
-        assert(!r.accepted, s"the node refuses what the reference accepted: ${failure.toString}")
-        refusalOf(c, r, failure)
+    import era.rules.AlonzoUtxosPredFailure as S
+    r.translation(c) match
+      case Some(error) =>
+        val translated: Option[TranslationError] = utxos match
+          case Some(Left(S.CollectErrors(es))) if es.tail.isEmpty  => alonzoTranslation(es.head)
+          case Some(Right(S.CollectErrors(es))) if es.tail.isEmpty => babbageTranslation(es.head)
+          case _                                                   => None
+        assertEquals(translated, Some(error), s"not the reference's translation refusal: $utxos")
+      case None =>
+        assert(r.mismatch, r.text)
+        val flag = utxos match
+          case Some(Left(S.ValidationTagMismatch(f, _)))  => f
+          case Some(Right(S.ValidationTagMismatch(f, _))) => f
+          case other => fail(s"not a validation tag mismatch: $other")
+        assertEquals(flag == era.IsPhase2Valid.Phase2Valid, c.tx.isValid)
 
-  private val globals = TestLedger.globals
+  private def alonzoTranslation(e: era.CollectError[Alonzo]): Option[TranslationError] = e match
+    case era.CollectError.BadTranslation(cause) =>
+      Some(era.alonzo.AlonzoTestKit.flatContextError(cause))
+    case _ => None
 
-  private def eraTx[E <: EraTag](c: PlutusCase)(using
-      era: ShelleyBasedEra[E],
-      pre: PreConway[E]
-  ): Either[LedgerFailure, Counted[LedgerState[E]]] =
-    val nes = Build.funded(Build.nes[E](5, c.params), utxoOf(c))
-    JudgedSts(ShelleyLedger.sts[E])(LedgerFailure.Rejected(c.tx.body.id, _))(
-      globals,
-      ShelleyLedgerEnv(TestLedger.env, nes.es.chainAccount),
-      Build.counted(nes),
-      c.tx
-    )
+  private def babbageTranslation(e: era.CollectError[Babbage]): Option[TranslationError] = e match
+    case era.CollectError.BadTranslation(cause) =>
+      Some(era.babbage.BabbageTestKit.flatContextError(cause))
+    case _ => None
+
+  /** UTXOS's failure in Alonzo's refusal, if it is the refusal's one failure. */
+  private def alonzoUtxos(
+      failures: Vector[era.rules.ShelleyLedgerPredFailure[Alonzo]]
+  ): Option[era.rules.AlonzoUtxosPredFailure[Alonzo]] =
+    import era.rules.{AlonzoUtxoPredFailure as U, ShelleyLedgerPredFailure as L}
+    def utxow(w: era.rules.AlonzoUtxowPredFailure[Alonzo]) = w match
+      case era.rules.AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(f) => shelleyW(f)
+      case _                                                                   => None
+    def shelleyW(w: era.rules.ShelleyUtxowPredFailure[Alonzo]) = w match
+      case era.rules.ShelleyUtxowPredFailure.UtxoFailure(u) => utxo(u)
+      case _                                                => None
+    def utxo(u: U[Alonzo]) = u match
+      case U.UtxosFailure(f) => Some(f)
+      case _                 => None
+    failures match
+      case Vector(L.UtxowFailure(w)) => utxow(w)
+      case _                         => None
+
+  /** UTXOS's failure in Babbage's refusal, if it is the refusal's one failure. */
+  private def babbageUtxos(
+      failures: Vector[era.rules.ShelleyLedgerPredFailure[Babbage]]
+  ): Option[era.rules.AlonzoUtxosPredFailure[Babbage]] =
+    import era.rules.{
+      AlonzoUtxoPredFailure as A,
+      BabbageUtxoPredFailure as U,
+      ShelleyLedgerPredFailure as L
+    }
+    def utxow(w: era.rules.BabbageUtxowPredFailure[Babbage]) = w match
+      case era.rules.BabbageUtxowPredFailure.UtxoFailure(u) => utxo(u)
+      case _                                                => None
+    def utxo(u: U[Babbage]) = u match
+      case U.AlonzoInBabbageUtxoPredFailure(a) => alonzo(a)
+      case _                                   => None
+    def alonzo(a: A[Babbage]) = a match
+      case A.UtxosFailure(f) => Some(f)
+      case _                 => None
+    failures match
+      case Vector(L.UtxowFailure(w)) => utxow(w)
+      case _                         => None
+
+  /** The era LEDGER of Alonzo or Babbage on the case's transaction as the pool judges it
+    * ([[era.PreConwayPool.judge]]), read by the era's decoder from its original parts, from a
+    * ledger holding the outputs the case reads: its failures, or the state after it.
+    */
+  private def preConwayTx[E <: EraTag](c: PlutusCase)(using
+      ShelleyBasedEra[E],
+      era.PreConwayPool.Of[E]
+  ): Either[Vector[era.rules.ShelleyLedgerPredFailure[E]], LedgerState[E]] =
+    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
+    era.PreConwayPool
+      .judge[E](
+        Build.funded(Build.nes[E](5, c.params), utxoOf(c)),
+        c.params,
+        Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid)
+      )
+      .map(_._1)
 
   /** Conway's era LEDGER on the case's transaction, read by Conway's decoder from its original
     * parts.
@@ -241,10 +280,23 @@ class V1ContextSuite extends FunSuite:
             assert(!r.verdict.accepted, s"the node refuses what the reference accepted: $failures")
             eraRefusalOf(c, r.verdict, failures)
       else
-        val result =
-          if c.protocolMajor >= 7 then eraTx[Babbage](c)
-          else eraTx[Alonzo](c)
-        verdictOf(c, r.verdict, result)
+        val utxos: Either[Option[
+          Either[era.rules.AlonzoUtxosPredFailure[Alonzo], era.rules.AlonzoUtxosPredFailure[
+            Babbage
+          ]]
+        ], LedgerState[?]] =
+          if c.protocolMajor >= 7 then
+            preConwayTx[Babbage](c).left.map(fs => babbageUtxos(fs).map(u => Right(u)))
+          else preConwayTx[Alonzo](c).left.map(fs => alonzoUtxos(fs).map(u => Left(u)))
+        utxos match
+          case Right(_) =>
+            assert(
+              r.verdict.accepted,
+              s"the node accepts what the reference refused: ${r.verdict.text}"
+            )
+          case Left(failure) =>
+            assert(!r.verdict.accepted, s"the node refuses what the reference accepted: $failure")
+            preConwayRefusalOf(c, r.verdict, failure)
     }
   }
 

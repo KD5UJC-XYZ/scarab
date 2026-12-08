@@ -11,9 +11,9 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, EraLedgerState}
 import xyz.kd5ujc.scarab.ledger.Block
-import xyz.kd5ujc.scarab.ledger.era.GovStateRecord
+import xyz.kd5ujc.scarab.ledger.era.{ConwayGovState as EraConwayGovState, GovStateRecord}
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
-import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
+import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EraTag, GovState, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.models.runtime.DecodeError
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
@@ -269,16 +269,21 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
               given ShelleyBasedEra[e] = i.era
               val nes = i.state.nes
               val ls = nes.es.ls
-              val gov = i.era.gov.update(ls.utxo.gov)(
-                _ => fail("not Dijkstra's record"),
-                _ => fail("not Dijkstra's record"),
-                g =>
-                  g.copy(cgsCurPParams =
+              def bumpDijkstra[E <: EraTag](
+                  era: ShelleyBasedEra[E],
+                  g: GovState[E]
+              ): GovState[E] = era match
+                case ShelleyBasedEra.SDijkstra =>
+                  val dg: EraConwayGovState[Dijkstra] = g
+                  dg.copy(cgsCurPParams =
                     GovStateRecord.dijkstra
-                      .pparams(GovStateRecord.view(g.cgsCurPParams).copy(maxTxSize = 12345))
+                      .pparams(GovStateRecord.view(dg.cgsCurPParams).copy(maxTxSize = 12345))
                       .fold(e => fail(e.toString), identity)
                   )
-              )
+                case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+                    ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
+                  fail("not Dijkstra's record")
+              val gov = bumpDijkstra(i.era, ls.utxo.gov)
               val next =
                 nes.copy[e](es = nes.es.copy[e](ls = ls.copy[e](utxo = ls.utxo.copy[e](gov = gov))))
               m.copy(ext =

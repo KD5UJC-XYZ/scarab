@@ -5,18 +5,41 @@ import xyz.kd5ujc.scarab.codec.DomainError
 import cats.Monad
 import cats.syntax.all.*
 import scala.annotation.tailrec
-import scala.collection.immutable.SortedSet
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique, Value}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
   ByteStrings,
+  Constitution,
   Credential,
   DRep,
+  DRepState,
   DecoderVersion,
+  DetachedRecords,
   GovActionId,
-  TxIn
+  GovActionState,
+  PoolParams,
+  ProtocolParams,
+  RatifyState,
+  TxIn,
+  TxOut
 }
-import xyz.kd5ujc.scarab.ledger.DetachedRecords
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  Dijkstra,
+  EpochState,
+  EraTag,
+  GovState,
+  KeyHash,
+  Mary,
+  NewEpochState,
+  Shelley,
+  ShelleyBasedEra,
+  StakePool
+}
 import xyz.kd5ujc.scarab.protocol.{Era, LocalStateQuery, NtcVersion, StateLayout}
 
 /** The two native `LedgerPeersKind` cases of a peer snapshot query. */
@@ -29,61 +52,166 @@ enum LedgerPeerKind:
 enum PoolDelegators:
   case Included, Omitted
 
-/** A ledger (Shelley-based era) query as `Ouroboros.Consensus.Shelley.Ledger.Query` numbers them.
-  * `GetStakePoolState` and `GetLeiosCommittee` are the Leios build's only ([[QueryTable.Leios]]).
-  */
-enum LedgerQuery:
-  case GetLedgerTip
-  case GetEpochNo
-  case GetNonMyopicMemberRewards(credentials: Vector[Either[BigInt, Credential]])
-  case GetCurrentPParams
-  case GetProposedPParamsUpdates
-  case GetStakeDistribution
-  case GetUTxOByAddress(addresses: Set[Bytes])
-  case GetUTxOWhole
-  case DebugEpochState
-  case GetCBOR(inner: LedgerQuery)
-  case GetFilteredDelegationsAndRewardAccounts(credentials: Set[Credential])
-  case GetGenesisConfig
-  case DebugNewEpochState
-  case DebugChainDepState
-  case GetRewardProvenance
-  case GetUTxOByTxIn(inputs: Set[TxIn])
-  case GetStakePools
-  case GetStakePoolParams(pools: Set[Bytes])
-  case GetRewardInfoPools
-  case GetPoolState(pools: Option[Set[Bytes]])
-  case GetStakeSnapshots(pools: Option[Set[Bytes]])
-  case GetPoolDistr(pools: Option[Set[Bytes]])
-  case GetStakeDelegDeposits(credentials: Set[Credential])
-  case GetConstitution
-  case GetGovState
-  case GetDRepState(credentials: Set[Credential])
-  case GetDRepStakeDistr(dreps: Set[DRep])
-  case GetCommitteeMembersState(cold: Set[Credential], hot: Set[Credential], statuses: Set[Int])
-  case GetFilteredVoteDelegatees(credentials: Set[Credential])
-  case GetAccountState
-  case GetSPOStakeDistr(pools: Set[Bytes])
-  case GetProposals(ids: Set[GovActionId])
-  case GetRatifyState
-  case GetFuturePParams
-  case GetLedgerPeerSnapshotLegacy
-  case GetLedgerPeerSnapshot(kind: LedgerPeerKind)
-  case QueryStakePoolDefaultVote(pool: Bytes)
-  case GetPoolDistr2(pools: Option[Set[Bytes]])
-  case GetStakeDistribution2
-  case GetMaxMajorProtocolVersion
-  case GetDRepDelegations(dreps: Set[DRep])
-  case GetStakePoolState(pools: Option[Set[Bytes]], delegators: PoolDelegators)
-  case GetLeiosCommittee
+/** Serialised CBOR bytes of a [[BlockQuery]] result produced by `GetCBOR`. */
+opaque type SerialisedResult[A] = Bytes
 
-object LedgerQuery:
-  /** Peel the only recursive constructor without consuming the worker's call stack. */
-  def cborLayers(query: LedgerQuery): (Int, LedgerQuery) =
+object SerialisedResult:
+  def apply[A](bytes: Bytes): SerialisedResult[A] = bytes
+  extension [A](r: SerialisedResult[A]) def bytes: Bytes = r
+
+/** Type-level evidence that an era uses Conway governance (`ConwayEraGov`,
+  * `Shelley/Ledger/Query.hs` and `Shelley/Eras.hs:215`, ouroboros-consensus 82ecba32). Given only
+  * for [[Conway]] and [[Dijkstra]], so pre-Conway governance queries cannot even be constructed.
+  */
+enum ConwayEraGov[E <: EraTag]:
+  case ConwayGov extends ConwayEraGov[Conway]
+  case DijkstraGov extends ConwayEraGov[Dijkstra]
+
+  def era: ShelleyBasedEra[E] = this match
+    case ConwayGov   => ShelleyBasedEra.SConway
+    case DijkstraGov => ShelleyBasedEra.SDijkstra
+
+object ConwayEraGov:
+  given ConwayEraGov[Conway] = ConwayGov
+  given ConwayEraGov[Dijkstra] = DijkstraGov
+
+  def forEra[E <: EraTag](era: ShelleyBasedEra[E]): Option[ConwayEraGov[E]] = era match
+    case ShelleyBasedEra.SConway   => Some(ConwayGov)
+    case ShelleyBasedEra.SDijkstra => Some(DijkstraGov)
+    case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+        ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage =>
+      None
+
+/** `GetRatifyState` result type indexed by governance-capable era. */
+type RatifyStateResult[E <: EraTag] = E match
+  case Conway   => RatifyState
+  case Dijkstra => xyz.kd5ujc.scarab.ledger.era.RatifyState[Dijkstra]
+  case _        => Nothing
+
+/** `GetFuturePParams` result type indexed by governance-capable era. */
+type FuturePParamsResult[E <: EraTag] = E match
+  case Conway   => Option[ProtocolParams]
+  case Dijkstra => Option[xyz.kd5ujc.scarab.ledger.era.PParams[Dijkstra]]
+  case _        => Nothing
+
+/** Dijkstra pool parameters can carry a Leios voting key. */
+type QueryPoolParams[E <: EraTag] = E match
+  case Dijkstra => xyz.kd5ujc.scarab.ledger.state.StakePoolParams
+  case _        => PoolParams
+
+/** The Dijkstra distribution also retains the pool voting keys. */
+type QueryPoolShares[E <: EraTag] = E match
+  case Dijkstra => xyz.kd5ujc.scarab.ledger.state.PoolDistr
+  case _        => QueryAnswers.PoolShares
+
+/** Chain-dependent state of Dijkstra in `DebugChainDepState`: `PraosState` on release builds and
+  * `Praos2.State` on the Leios build.
+  */
+enum DijkstraChainDepState:
+  case Praos(state: xyz.kd5ujc.scarab.consensus.state.PraosState)
+  case Praos2(state: xyz.kd5ujc.scarab.consensus.Praos2.State)
+
+/** `DebugChainDepState` result type indexed by era (`ChainDepState (BlockProtocol blk)`,
+  * `Shelley/Ledger/Query.hs:210-213`, ouroboros-consensus 82ecba32).
+  */
+type ChainDepStateResult[E <: EraTag] = E match
+  case Shelley | Allegra | Mary | Alonzo => xyz.kd5ujc.scarab.consensus.state.TPraosState
+  case Babbage | Conway                  => xyz.kd5ujc.scarab.consensus.state.PraosState
+  case Dijkstra                          => DijkstraChainDepState
+
+/** Era-indexed ledger (Shelley-based era) query (`BlockQuery (ShelleyBlock proto era) fp result`,
+  * `Ouroboros.Consensus.Shelley.Ledger.Query.hs:150-350`, ouroboros-consensus 82ecba32;
+  * `GetStakePoolState` and `GetLeiosCommittee` are the Leios build's only in [[QueryTable.Leios]]).
+  * `E` is invariant so GADT refinement narrows era-dependent `Result` types with no casts.
+  */
+enum BlockQuery[E <: EraTag, Result]:
+  case GetLedgerTip[E0 <: EraTag]()
+      extends BlockQuery[E0, xyz.kd5ujc.scarab.protocol.ChainSync.Point]
+  case GetEpochNo[E0 <: EraTag]() extends BlockQuery[E0, BigInt]
+  case GetNonMyopicMemberRewards[E0 <: EraTag](credentials: Vector[Either[BigInt, Credential]])
+      extends BlockQuery[E0, RewardQueries.NonMyopicMemberRewardsResult]
+  case GetCurrentPParams[E0 <: EraTag]()
+      extends BlockQuery[E0, xyz.kd5ujc.scarab.ledger.era.PParams[E0]]
+  case GetProposedPParamsUpdates[E0 <: EraTag]()
+      extends BlockQuery[E0, xyz.kd5ujc.scarab.ledger.era.ProposedPPUpdates[E0]]
+  case GetStakeDistribution[E0 <: EraTag]()
+      extends BlockQuery[E0, QueryAnswers.LegacyPoolDistribution]
+  case GetUTxOByAddress[E0 <: EraTag](addresses: Set[Bytes])
+      extends BlockQuery[E0, Map[TxIn, TxOut]]
+  case GetUTxOWhole[E0 <: EraTag]() extends BlockQuery[E0, Map[TxIn, TxOut]]
+  case DebugEpochState[E0 <: EraTag]() extends BlockQuery[E0, EpochState[E0]]
+  case GetCBOR[E0 <: EraTag, A](inner: BlockQuery[E0, A])
+      extends BlockQuery[E0, SerialisedResult[A]]
+  case GetFilteredDelegationsAndRewardAccounts[E0 <: EraTag](credentials: Set[Credential])
+      extends BlockQuery[E0, CertStateAnswers.DelegationsAndRewards]
+  case GetGenesisConfig[E0 <: EraTag]() extends BlockQuery[E0, io.circe.Json]
+  case DebugNewEpochState[E0 <: EraTag]() extends BlockQuery[E0, NewEpochState[E0]]
+  case DebugChainDepState[E0 <: EraTag]() extends BlockQuery[E0, ChainDepStateResult[E0]]
+  case GetRewardProvenance[E0 <: EraTag]() extends BlockQuery[E0, RewardProvenance]
+  case GetUTxOByTxIn[E0 <: EraTag](inputs: Set[TxIn]) extends BlockQuery[E0, Map[TxIn, TxOut]]
+  case GetStakePools[E0 <: EraTag]() extends BlockQuery[E0, SortedSet[KeyHash[StakePool]]]
+  case GetStakePoolParams[E0 <: EraTag](pools: Set[Bytes])
+      extends BlockQuery[E0, Map[Bytes, QueryPoolParams[E0]]]
+  case GetRewardInfoPools[E0 <: EraTag]() extends BlockQuery[E0, RewardQueries.PoolInfoResult]
+  case GetPoolState[E0 <: EraTag](pools: Option[Set[Bytes]])
+      extends BlockQuery[E0, CertStateAnswers.PoolStateAnswer[QueryPoolParams[E0]]]
+  case GetStakeSnapshots[E0 <: EraTag](pools: Option[Set[Bytes]])
+      extends BlockQuery[E0, CertStateAnswers.StakeSnapshotsAnswer]
+  case GetPoolDistr[E0 <: EraTag](pools: Option[Set[Bytes]])
+      extends BlockQuery[E0, QueryAnswers.LegacyPoolDistribution]
+  case GetStakeDelegDeposits[E0 <: EraTag](credentials: Set[Credential])
+      extends BlockQuery[E0, Map[Credential, BigInt]]
+  case GetConstitution[E0 <: EraTag]()(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, Constitution]
+  case GetGovState[E0 <: EraTag]() extends BlockQuery[E0, GovState[E0]]
+  case GetDRepState[E0 <: EraTag](credentials: Set[Credential])(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, Map[Credential, DRepState]]
+  case GetDRepStakeDistr[E0 <: EraTag](dreps: Set[DRep])(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, Map[DRep, BigInt]]
+  case GetCommitteeMembersState[E0 <: EraTag](
+      cold: Set[Credential],
+      hot: Set[Credential],
+      statuses: Set[Int]
+  )(using val gov: ConwayEraGov[E0]) extends BlockQuery[E0, QueryAnswers.CommitteeAnswer]
+  case GetFilteredVoteDelegatees[E0 <: EraTag](credentials: Set[Credential])(using
+      val gov: ConwayEraGov[E0]
+  ) extends BlockQuery[E0, Map[Credential, DRep]]
+  case GetAccountState[E0 <: EraTag]() extends BlockQuery[E0, (BigInt, BigInt)]
+  case GetSPOStakeDistr[E0 <: EraTag](pools: Set[Bytes])(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, Map[Bytes, BigInt]]
+  case GetProposals[E0 <: EraTag](ids: Set[GovActionId])(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, Vector[GovActionState]]
+  case GetRatifyState[E0 <: EraTag]()(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, RatifyStateResult[E0]]
+  case GetFuturePParams[E0 <: EraTag]()(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, FuturePParamsResult[E0]]
+  case GetLedgerPeerSnapshotLegacy[E0 <: EraTag]()
+      extends BlockQuery[E0, PeerSnapshotQueries.LegacyPeerSnapshot]
+  case GetLedgerPeerSnapshot[E0 <: EraTag](kind: LedgerPeerKind)
+      extends BlockQuery[E0, PeerSnapshotQueries.LedgerPeerSnapshot]
+  case QueryStakePoolDefaultVote[E0 <: EraTag](pool: Bytes)(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, Int]
+  case GetPoolDistr2[E0 <: EraTag](pools: Option[Set[Bytes]])
+      extends BlockQuery[E0, QueryPoolShares[E0]]
+  case GetStakeDistribution2[E0 <: EraTag]() extends BlockQuery[E0, QueryPoolShares[E0]]
+  case GetMaxMajorProtocolVersion[E0 <: EraTag]() extends BlockQuery[E0, BigInt]
+  case GetDRepDelegations[E0 <: EraTag](dreps: Set[DRep])(using val gov: ConwayEraGov[E0])
+      extends BlockQuery[E0, Map[DRep, Set[Credential]]]
+  case GetStakePoolState[E0 <: EraTag](pools: Option[Set[Bytes]], delegators: PoolDelegators)
+      extends BlockQuery[E0, SortedMap[KeyHash[StakePool], StakePoolStateResult]]
+  case GetLeiosCommittee[E0 <: EraTag]() extends BlockQuery[E0, LeiosCommitteeResult]
+
+object BlockQuery:
+  /** A peeled `GetCBOR` wrapper stack: `depth` wrappers around a non-`GetCBOR` `leaf`. */
+  enum Layered[E <: EraTag]:
+    case Of[E <: EraTag, A](depth: Int, leaf: BlockQuery[E, A]) extends Layered[E]
+
+  /** Peel the only recursive constructor without consuming the worker's call stack (`STK-1`). */
+  def cborLayers[E <: EraTag](query: BlockQuery[E, ?]): Layered[E] =
     @tailrec
-    def loop(current: LedgerQuery, depth: Int): (Int, LedgerQuery) = current match
-      case LedgerQuery.GetCBOR(inner) => loop(inner, depth + 1)
-      case leaf                       => (depth, leaf)
+    def loop(current: BlockQuery[E, ?], depth: Int): Layered[E] = current match
+      case GetCBOR(inner) => loop(inner, depth + 1)
+      case leaf           => Layered.Of(depth, leaf)
     loop(query, 0)
 
 /** The hard-fork-combinator specific queries. */
@@ -121,6 +249,24 @@ object QueryEra:
     case Era.Conway   => Conway
     case Era.Dijkstra => Dijkstra
 
+  def ofShelley[E <: EraTag](era: ShelleyBasedEra[E]): QueryEra = era match
+    case ShelleyBasedEra.SShelley  => Shelley
+    case ShelleyBasedEra.SAllegra  => Allegra
+    case ShelleyBasedEra.SMary     => Mary
+    case ShelleyBasedEra.SAlonzo   => Alonzo
+    case ShelleyBasedEra.SBabbage  => Babbage
+    case ShelleyBasedEra.SConway   => Conway
+    case ShelleyBasedEra.SDijkstra => Dijkstra
+
+  def eraOf[E <: EraTag](era: ShelleyBasedEra[E]): Era = era match
+    case ShelleyBasedEra.SShelley  => Era.Shelley
+    case ShelleyBasedEra.SAllegra  => Era.Allegra
+    case ShelleyBasedEra.SMary     => Era.Mary
+    case ShelleyBasedEra.SAlonzo   => Era.Alonzo
+    case ShelleyBasedEra.SBabbage  => Era.Babbage
+    case ShelleyBasedEra.SConway   => Era.Conway
+    case ShelleyBasedEra.SDijkstra => Era.Dijkstra
+
   /** The era of an index, as `nsFromIndex` finds it; none past the last. */
   def fromIndex(index: Int): Option[QueryEra] = values.lift(index)
 
@@ -129,8 +275,8 @@ object QueryEra:
   * 2).
   */
 enum NtcQuery:
-  /** `QueryIfCurrent` of a Shelley-based era: the decoder never gives it [[QueryEra.Byron]]. */
-  case IfCurrent(era: QueryEra, query: LedgerQuery)
+  /** `QueryIfCurrent` of a Shelley-based era: the era witness binds `query` to its era. */
+  case IfCurrent[E <: EraTag, Result](era: ShelleyBasedEra[E], query: BlockQuery[E, Result])
 
   /** `QueryIfCurrent` of Byron's one query, `GetUpdateInterfaceState`. */
   case ByronUpdateInterfaceState
@@ -156,6 +302,18 @@ object QueryVersion:
     case NtcVersion.V20 | NtcVersion.V21 | NtcVersion.V22 | NtcVersion.V23 => QueryVersion3
 
 object NtcQuery:
+  /** Whether `era` supports Conway-family governance queries, matching [[ConwayEraGov]]. */
+  def supportsGovernance(era: QueryEra): Boolean =
+    era match
+      case QueryEra.Byron    => false
+      case QueryEra.Shelley  => ConwayEraGov.forEra(ShelleyBasedEra.SShelley).isDefined
+      case QueryEra.Allegra  => ConwayEraGov.forEra(ShelleyBasedEra.SAllegra).isDefined
+      case QueryEra.Mary     => ConwayEraGov.forEra(ShelleyBasedEra.SMary).isDefined
+      case QueryEra.Alonzo   => ConwayEraGov.forEra(ShelleyBasedEra.SAlonzo).isDefined
+      case QueryEra.Babbage  => ConwayEraGov.forEra(ShelleyBasedEra.SBabbage).isDefined
+      case QueryEra.Conway   => ConwayEraGov.forEra(ShelleyBasedEra.SConway).isDefined
+      case QueryEra.Dijkstra => ConwayEraGov.forEra(ShelleyBasedEra.SDijkstra).isDefined
+
   /** The query version a top-level query needs (`requireVersion`,
     * `Ouroboros/Consensus/Ledger/Query.hs:483-501`, ouroboros-consensus 82ecba32): a block query
     * and `GetSystemStart` the first, `GetChainBlockNo` and `GetChainPoint` the second,
@@ -171,9 +329,11 @@ object NtcQuery:
   /** Logging must not call the recursively derived `toString` before truncating it. */
   def describe(query: NtcQuery): String = query match
     case NtcQuery.IfCurrent(era, inner) =>
-      val (depth, leaf) = LedgerQuery.cborLayers(inner)
-      val shown = if depth == 0 then leaf.toString else s"GetCBOR[$depth]($leaf)"
-      s"IfCurrent(${era.index},$shown)".take(120)
+      BlockQuery.cborLayers(inner) match
+        case BlockQuery.Layered.Of(depth, leaf) =>
+          val leafShown = leaf.toString.stripSuffix("()")
+          val shown = if depth == 0 then leafShown else s"GetCBOR[$depth]($leafShown)"
+          s"IfCurrent(${QueryEra.ofShelley(era).index},$shown)".take(120)
     case other => other.toString.take(120)
 
   enum Error extends DomainError:
@@ -309,22 +469,13 @@ object NtcQuery:
     def strings: ByteStrings = ByteStrings.of(version)
 
   private[ntc] object Reading:
-    def of(era: Era): Reading =
-      Reading(DecoderVersion.of(era), Address.Mode.of(era), era.ordinal >= Era.Conway.ordinal)
-
-    val dijkstra: Reading = Reading(DecoderVersion.Dijkstra, Address.Mode.Strict, true)
-
-  /** The reading of a Shelley-based era's query; none for Byron, whose query is not a ledger one.
-    */
-  private def reading(era: QueryEra): Option[Reading] = era match
-    case QueryEra.Byron    => None
-    case QueryEra.Shelley  => Some(Reading.of(Era.Shelley))
-    case QueryEra.Allegra  => Some(Reading.of(Era.Allegra))
-    case QueryEra.Mary     => Some(Reading.of(Era.Mary))
-    case QueryEra.Alonzo   => Some(Reading.of(Era.Alonzo))
-    case QueryEra.Babbage  => Some(Reading.of(Era.Babbage))
-    case QueryEra.Conway   => Some(Reading.of(Era.Conway))
-    case QueryEra.Dijkstra => Some(Reading.dijkstra)
+    def of[E <: EraTag](using era: ShelleyBasedEra[E]): Reading =
+      val targetEra = QueryEra.eraOf(era)
+      Reading(
+        DecoderVersion.of(targetEra),
+        Address.Mode.of(targetEra),
+        ConwayEraGov.forEra(era).isDefined
+      )
 
   /** A query as the 11.1 build's decoder reads it, whatever the version ([[QueryTable.Node11_1]]).
     */
@@ -609,11 +760,8 @@ object NtcQuery:
           case 0 if xs.sizeIs == 2 =>
             // `decodeNS`: two items, the era index and the era's own query
             definite(xs(1), "query in era").flatMap {
-              case Vector(e, q) =>
-                eraIndex(e).flatMap { era =>
-                  reading(era).fold(byron(q))(r => shelley(q, r).map(NtcQuery.IfCurrent(era, _)))
-                }
-              case qs => Left(Error.Arity("query in era", 2, qs.size))
+              case Vector(e, q) => eraIndex(e).flatMap(decodeIfCurrent(_, q))
+              case qs           => Left(Error.Arity("query in era", 2, qs.size))
             }
           case 1 if xs.sizeIs == 3 =>
             // [1, <Some GetEraStart>, era index]: the query is `[0]` (GetEraStart)
@@ -662,10 +810,27 @@ object NtcQuery:
       case t => Left(Error.UnknownTag("byron query", t))
     }
 
+  private def decodeIfCurrent(era: QueryEra, q: Node)(using QueryTable): R[NtcQuery] =
+    def decodeIn[E <: EraTag](w: ShelleyBasedEra[E]): R[NtcQuery] =
+      shelley[E](q)(using w, summon[QueryTable]).map(NtcQuery.IfCurrent(w, _))
+    era match
+      case QueryEra.Byron    => byron(q)
+      case QueryEra.Shelley  => decodeIn(ShelleyBasedEra.SShelley)
+      case QueryEra.Allegra  => decodeIn(ShelleyBasedEra.SAllegra)
+      case QueryEra.Mary     => decodeIn(ShelleyBasedEra.SMary)
+      case QueryEra.Alonzo   => decodeIn(ShelleyBasedEra.SAlonzo)
+      case QueryEra.Babbage  => decodeIn(ShelleyBasedEra.SBabbage)
+      case QueryEra.Conway   => decodeIn(ShelleyBasedEra.SConway)
+      case QueryEra.Dijkstra => decodeIn(ShelleyBasedEra.SDijkstra)
+
   /** The Shelley block query, reading its byte strings under `policy`. Package-scoped: the caller
     * has already decoded the era, so this is not a query entry point of its own.
     */
-  private[ntc] def shelley(n: Node, read: Reading)(using QueryTable): R[LedgerQuery] =
+  private[ntc] def shelley[E <: EraTag](n: Node)(using
+      era: ShelleyBasedEra[E],
+      table: QueryTable
+  ): R[BlockQuery[E, ?]] =
+    val read = Reading.of(using era)
     given Reading = read
     given ByteStrings = read.strings
     given Address.Mode = read.addresses
@@ -675,8 +840,11 @@ object NtcQuery:
         case Vector(tag, inner) if tag.value == Value.UInt(9) =>
           Right(Left(Pending(inner, pending.depth + 1)))
         case _ =>
-          shelleyLeaf(pending.node).map { leaf =>
-            Right((0 until pending.depth).foldLeft(leaf)((q, _) => LedgerQuery.GetCBOR(q)))
+          shelleyLeaf[E](pending.node).map { leaf =>
+            @tailrec
+            def wrap(remaining: Int, acc: BlockQuery[E, ?]): BlockQuery[E, ?] =
+              if remaining <= 0 then acc else wrap(remaining - 1, BlockQuery.GetCBOR(acc))
+            Right(wrap(pending.depth, leaf))
           }
       }
     }
@@ -718,23 +886,28 @@ object NtcQuery:
     */
   private val removedInLeios: Set[Int] = Set(4, 5, 21)
 
-  private def shelleyLeaf(n: Node)(using
-      read: Reading
-  )(using
-      ByteStrings,
-      Address.Mode,
-      QueryTable
-  ): R[LedgerQuery] =
+  private def shelleyLeaf[E <: EraTag](n: Node)(using
+      read: Reading,
+      era: ShelleyBasedEra[E],
+      strings: ByteStrings,
+      mode: Address.Mode,
+      table: QueryTable
+  ): R[BlockQuery[E, ?]] =
     definite(n, "ledger query").flatMap { xs =>
       xs.headOption
         .toRight(Error.Empty("ledger query"))
         .flatMap(uint(_, "ledger query tag"))
         .flatMap { tag =>
-          if governanceQueries(tag) && !read.governance then Left(Error.ConwayOnly(tag))
+          if governanceQueries(tag) then
+            ConwayEraGov.forEra(era) match
+              case None => Left(Error.ConwayOnly(tag))
+              case Some(gov) =>
+                given ConwayEraGov[E] = gov
+                governance11_1[E](tag, xs)
           else
-            summon[QueryTable] match
-              case QueryTable.Node11_1 => ledger11_1(tag, xs)
-              case QueryTable.Leios    => leios(tag, xs)
+            table match
+              case QueryTable.Node11_1 => ledger11_1[E](tag, xs)
+              case QueryTable.Leios    => leios[E](tag, xs)
         }
     }
 
@@ -745,12 +918,12 @@ object NtcQuery:
     * and `GetLedgerPeerSnapshot` without its peer kind, refused (`:903-905, 922`). The others it
     * reads as 11.1's decoder does.
     */
-  private def leios(tag: Int, xs: Vector[Node])(using
+  private def leios[E <: EraTag](tag: Int, xs: Vector[Node])(using
       Reading,
       ByteStrings,
       Address.Mode
-  ): R[LedgerQuery] =
-    import LedgerQuery.*
+  ): R[BlockQuery[E, ?]] =
+    import BlockQuery.*
     tag match
       case 4 | 5 | 21           => Left(Error.UnknownTag("ledger query", tag))
       case 34 if xs.sizeIs == 1 => Left(Error.PeerKindRequired)
@@ -758,38 +931,72 @@ object NtcQuery:
         if xs.sizeIs != 3 then Left(Error.Arity("ledger query 40", 3, xs.size))
         else
           (maybeSet(xs(1), "pools")(keyHash), bool(xs(2), "delegators")).mapN((pools, report) =>
-            GetStakePoolState(
+            GetStakePoolState[E](
               pools,
               if report then PoolDelegators.Included else PoolDelegators.Omitted
             )
           )
       case 41 =>
-        if xs.sizeIs == 1 then Right(GetLeiosCommittee)
+        if xs.sizeIs == 1 then Right(GetLeiosCommittee[E]())
         else Left(Error.Arity("ledger query 41", 1, xs.size))
-      case _ => ledger11_1(tag, xs)
+      case _ => ledger11_1[E](tag, xs)
 
   /** A `Bool` as cardano-binary's `fromCBOR` reads it, `decodeBool`: `true` or `false` only. */
   private def bool(n: Node, what: String): R[Boolean] = n.value match
     case Value.Bool(b) => Right(b)
     case _             => Left(Error.ExpectedBool(what))
 
+  /** Conway governance leaves (`requireCG`), only callable with a [[ConwayEraGov]] witness. */
+  private def governance11_1[E <: EraTag](tag: Int, xs: Vector[Node])(using
+      read: Reading,
+      gov: ConwayEraGov[E]
+  )(using ByteStrings): R[BlockQuery[E, ?]] =
+    import BlockQuery.*
+    def arg1[A](f: Node => R[A]): R[A] =
+      if xs.sizeIs == 2 then f(xs(1)) else Left(Error.Arity(s"ledger query $tag", 2, xs.size))
+    def none(q: BlockQuery[E, ?]): R[BlockQuery[E, ?]] =
+      if xs.sizeIs == 1 then Right(q) else Left(Error.Arity(s"ledger query $tag", 1, xs.size))
+    tag match
+      case 23 => none(GetConstitution[E]())
+      case 25 =>
+        arg1(plainSet(_, "credentials")(credential)).map(s => GetDRepState[E](SortedSet.from(s)))
+      case 26 => arg1(set(_, "dreps")(drep)).map(GetDRepStakeDistr[E](_))
+      case 27 =>
+        if xs.sizeIs != 4 then Left(Error.Arity("committee members state", 4, xs.size))
+        else
+          (
+            plainSet(xs(1), "cold credentials")(credential).map(s => SortedSet.from(s)),
+            plainSet(xs(2), "hot credentials")(credential).map(s => SortedSet.from(s)),
+            set(xs(3), "statuses")(
+              uint(_, "member status").filterOrElse(_ <= 2, Error.MemberStatusRange)
+            )
+          ).mapN((c, h, s) => GetCommitteeMembersState[E](c, h, s))
+      case 28 => arg1(set(_, "credentials")(credential)).map(GetFilteredVoteDelegatees[E](_))
+      case 30 => arg1(set(_, "pools")(keyHash)).map(GetSPOStakeDistr[E](_))
+      case 31 => arg1(set(_, "ids")(govActionId)).map(GetProposals[E](_))
+      case 32 => none(GetRatifyState[E]())
+      case 33 => none(GetFuturePParams[E]())
+      case 35 => arg1(keyHash).map(QueryStakePoolDefaultVote[E](_))
+      case 39 => arg1(set(_, "dreps")(drep)).map(GetDRepDelegations[E](_))
+      case _  => Left(Error.UnknownTag("ledger query", tag))
+
   /** The leaves of the 11.1 build's `decodeShelleyQuery` (`Shelley/Ledger/Query.hs:944-998`,
     * ouroboros-consensus 82ecba32).
     */
-  private def ledger11_1(tag: Int, xs: Vector[Node])(using
+  private def ledger11_1[E <: EraTag](tag: Int, xs: Vector[Node])(using
       read: Reading
   )(using
       ByteStrings,
       Address.Mode
-  ): R[LedgerQuery] =
-    import LedgerQuery.*
+  ): R[BlockQuery[E, ?]] =
+    import BlockQuery.*
     def arg1[A](f: Node => R[A]): R[A] =
       if xs.sizeIs == 2 then f(xs(1)) else Left(Error.Arity(s"ledger query $tag", 2, xs.size))
-    def none(q: LedgerQuery): R[LedgerQuery] =
+    def none(q: BlockQuery[E, ?]): R[BlockQuery[E, ?]] =
       if xs.sizeIs == 1 then Right(q) else Left(Error.Arity(s"ledger query $tag", 1, xs.size))
     tag match
-      case 0 => none(GetLedgerTip)
-      case 1 => none(GetEpochNo)
+      case 0 => none(GetLedgerTip[E]())
+      case 1 => none(GetEpochNo[E]())
       case 2 =>
         arg1(
           plainSet(_, "non-myopic credentials")(c =>
@@ -806,65 +1013,43 @@ object NtcQuery:
               case _ => Left(Error.InvalidNonMyopicCredential)
             }
           )
-        ).map(GetNonMyopicMemberRewards(_))
-      case 3 => none(GetCurrentPParams)
-      case 4 => none(GetProposedPParamsUpdates)
-      case 5 => none(GetStakeDistribution)
-      case 6 => arg1(set(_, "addresses")(address)).map(GetUTxOByAddress(_))
-      case 7 => none(GetUTxOWhole)
-      case 8 => none(DebugEpochState)
+        ).map(GetNonMyopicMemberRewards[E](_))
+      case 3 => none(GetCurrentPParams[E]())
+      case 4 => none(GetProposedPParamsUpdates[E]())
+      case 5 => none(GetStakeDistribution[E]())
+      case 6 => arg1(set(_, "addresses")(address)).map(GetUTxOByAddress[E](_))
+      case 7 => none(GetUTxOWhole[E]())
+      case 8 => none(DebugEpochState[E]())
       case 9 => Left(Error.Arity("ledger query 9", 2, xs.size))
       case 10 =>
         arg1(set(_, "credentials")(credential))
-          .map(GetFilteredDelegationsAndRewardAccounts(_))
-      case 11 => none(GetGenesisConfig)
-      case 12 => none(DebugNewEpochState)
-      case 13 => none(DebugChainDepState)
-      case 14 => none(GetRewardProvenance)
-      case 15 => arg1(set(_, "inputs")(txIn)).map(GetUTxOByTxIn(_))
-      case 16 => none(GetStakePools)
+          .map(GetFilteredDelegationsAndRewardAccounts[E](_))
+      case 11 => none(GetGenesisConfig[E]())
+      case 12 => none(DebugNewEpochState[E]())
+      case 13 => none(DebugChainDepState[E]())
+      case 14 => none(GetRewardProvenance[E]())
+      case 15 => arg1(set(_, "inputs")(txIn)).map(GetUTxOByTxIn[E](_))
+      case 16 => none(GetStakePools[E]())
       case 17 =>
-        arg1(plainSet(_, "pools")(keyHash)).map(xs => GetStakePoolParams(SortedSet.from(xs)))
-      case 18 => none(GetRewardInfoPools)
-      case 19 => arg1(maybeSet(_, "pools")(keyHash)).map(GetPoolState(_))
-      case 20 => arg1(maybeSet(_, "pools")(keyHash)).map(GetStakeSnapshots(_))
-      case 21 => arg1(maybeSet(_, "pools")(keyHash)).map(GetPoolDistr(_))
+        arg1(plainSet(_, "pools")(keyHash)).map(s => GetStakePoolParams[E](SortedSet.from(s)))
+      case 18 => none(GetRewardInfoPools[E]())
+      case 19 => arg1(maybeSet(_, "pools")(keyHash)).map(GetPoolState[E](_))
+      case 20 => arg1(maybeSet(_, "pools")(keyHash)).map(GetStakeSnapshots[E](_))
+      case 21 => arg1(maybeSet(_, "pools")(keyHash)).map(GetPoolDistr[E](_))
       case 22 =>
         arg1(plainSet(_, "credentials")(credential))
-          .map(xs => GetStakeDelegDeposits(SortedSet.from(xs)))
-      case 23 => none(GetConstitution)
-      case 24 => none(GetGovState)
-      case 25 =>
-        arg1(plainSet(_, "credentials")(credential)).map(xs => GetDRepState(SortedSet.from(xs)))
-      case 26 => arg1(set(_, "dreps")(drep)).map(GetDRepStakeDistr(_))
-      case 27 =>
-        if xs.sizeIs != 4 then Left(Error.Arity("committee members state", 4, xs.size))
-        else
-          (
-            plainSet(xs(1), "cold credentials")(credential).map(xs => SortedSet.from(xs)),
-            plainSet(xs(2), "hot credentials")(credential).map(xs => SortedSet.from(xs)),
-            // `MemberStatus` is `decodeEnumBounded` of its three constructors
-            set(xs(3), "statuses")(
-              uint(_, "member status").filterOrElse(_ <= 2, Error.MemberStatusRange)
-            )
-          ).mapN(GetCommitteeMembersState(_, _, _))
-      case 28 => arg1(set(_, "credentials")(credential)).map(GetFilteredVoteDelegatees(_))
-      case 29 => none(GetAccountState)
-      case 30 => arg1(set(_, "pools")(keyHash)).map(GetSPOStakeDistr(_))
-      case 31 => arg1(set(_, "ids")(govActionId)).map(GetProposals(_))
-      case 32 => none(GetRatifyState)
-      case 33 => none(GetFuturePParams)
+          .map(s => GetStakeDelegDeposits[E](SortedSet.from(s)))
+      case 24 => none(GetGovState[E]())
+      case 29 => none(GetAccountState[E]())
       case 34 =>
-        if xs.sizeIs == 1 then Right(GetLedgerPeerSnapshotLegacy)
+        if xs.sizeIs == 1 then Right(GetLedgerPeerSnapshotLegacy[E]())
         else
           arg1(uint(_, "peer kind")).flatMap {
-            case n if n == 0 => Right(GetLedgerPeerSnapshot(LedgerPeerKind.All))
-            case n if n == 1 => Right(GetLedgerPeerSnapshot(LedgerPeerKind.Big))
+            case n if n == 0 => Right(GetLedgerPeerSnapshot[E](LedgerPeerKind.All))
+            case n if n == 1 => Right(GetLedgerPeerSnapshot[E](LedgerPeerKind.Big))
             case kind        => Left(Error.UnknownTag("ledger peer kind", kind))
           }
-      case 35    => arg1(keyHash).map(QueryStakePoolDefaultVote(_))
-      case 36    => arg1(maybeSet(_, "pools")(keyHash)).map(GetPoolDistr2(_))
-      case 37    => none(GetStakeDistribution2)
-      case 38    => none(GetMaxMajorProtocolVersion)
-      case 39    => arg1(set(_, "dreps")(drep)).map(GetDRepDelegations(_))
+      case 36    => arg1(maybeSet(_, "pools")(keyHash)).map(GetPoolDistr2[E](_))
+      case 37    => none(GetStakeDistribution2[E]())
+      case 38    => none(GetMaxMajorProtocolVersion[E]())
       case other => Left(Error.UnknownTag("ledger query", other))

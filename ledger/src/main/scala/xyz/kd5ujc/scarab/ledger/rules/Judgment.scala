@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.ledger.rules
 
 import cats.data.{Chain, NonEmptyChain}
 import scala.annotation.tailrec
-import xyz.kd5ujc.scarab.ledger.{LedgerDefect, LedgerFailure, PredicateFailure}
 
 /** How the failure a rule raises divides into a defect, which ends the judgment with no verdict,
   * and the predicate failures of a refusal. A rule of the transaction raises both today; once it
@@ -17,15 +16,6 @@ trait Refusal[Fail]:
 
 object Refusal:
   type Aux[Fail, D, P] = Refusal[Fail] { type Defect = D; type Predicate = P }
-
-  /** A refused transaction holds its predicate failures; the other cases are defects. */
-  given ledger: Aux[LedgerFailure, LedgerDefect, PredicateFailure] = new Refusal[LedgerFailure]:
-    type Defect = LedgerDefect
-    type Predicate = PredicateFailure
-    def split(failure: LedgerFailure): Either[LedgerDefect, NonEmptyChain[PredicateFailure]] =
-      failure match
-        case LedgerFailure.Rejected(_, failures) => Right(failures)
-        case defect: LedgerDefect                => Left(defect)
 
 /** `applySTS` (`Extended.hs:592-622`, cardano-ledger f649f975) over the judgment interpreter
   * [[RuleT]]: the predicate failures of a refusal in the order the reference reports them, or the

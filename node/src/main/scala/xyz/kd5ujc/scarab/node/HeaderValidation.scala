@@ -204,38 +204,60 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
             mainnet = glob.network == Network.Mainnet
           )
           .leftMap(HeaderError.Envelope(_))
-      val nonceWindow =
-        if h.era.ordinal >= Era.Conway.ordinal then geometry.randomnessStabilisationWindow.toBigInt
-        else geometry.stabilityWindow.toBigInt
       val delegations = ledger.genDelegsAt(h.slot)
       HeaderRules.Prepared.Check(() =>
         val checked: Either[HeaderError | ProviderDefect, ProtocolState] =
           genericEnvelope.flatMap(_ => envelope).flatMap { _ =>
-            if h.era.usesTPraos then
-              // TPraos runs through Alonzo, whose `ppDG` is the parameter at every version
-              // (`Alonzo/PParams.hs:338`, cardano-ledger f649f975); Babbage runs Praos.
-              val view = LedgerView(params.d, params.extraEntropy, delegations, pools)
-              TPraos
-                .update(Praos.tick(prev, h.era, epoch, params.extraEntropy), h, view, cfg)
-                .map(_.state)
-                .leftMap[HeaderError | ProviderDefect] {
-                  case defect: ProviderDefect => defect
-                  case error: TPraosError     => HeaderError.TPraos(error)
-                }
-            else
-              Praos
-                .validate(
-                  Praos.tick(prev, h.era, epoch),
-                  h,
-                  StakeView.Known(pools),
-                  cfg,
-                  nonceWindow
-                )
-                .map(_._1)
-                .leftMap[HeaderError | ProviderDefect] {
-                  case defect: ProviderDefect => defect
-                  case error: PraosError      => HeaderError.Praos(error)
-                }
+            ProtocolHeader
+              .fromHeader(h, glob.referenceBuild)
+              .leftMap(HeaderError.Structure(_))
+              .flatMap {
+                case ProtocolHeader.PBft(_) =>
+                  Left(
+                    HeaderError.Structure(
+                      HeaderStructureProblem.HeaderProtocolMismatch(h.era, HeaderProtocolKind.PBft)
+                    )
+                  )
+                case ProtocolHeader.TPraos(tpraosHeader) =>
+                  // TPraos runs through Alonzo, whose `ppDG` is the parameter at every version
+                  // (`Alonzo/PParams.hs:338`, cardano-ledger f649f975); Babbage runs Praos.
+                  val ticked = Praos.tick(prev, h.era, epoch, params.extraEntropy)
+                  ticked.dep match
+                    case ChainDepState.TPraos(tpraosState) =>
+                      val view = LedgerView(params.d, params.extraEntropy, delegations, pools)
+                      TPraos
+                        .update(tpraosState, tpraosHeader, view, cfg)
+                        .map(v => ProtocolState(ChainDepState.TPraos(v.state), ticked.extras))
+                        .leftMap[HeaderError | ProviderDefect] {
+                          case defect: ProviderDefect => defect
+                          case error: TPraosError     => HeaderError.TPraos(error)
+                        }
+                    case ChainDepState.PBft(_) | ChainDepState.Praos(_) | ChainDepState.Praos2(_) =>
+                      Left(HeaderError.TPraos(TPraosError.WrongState(h.era)))
+                case ProtocolHeader.Praos(praosHeader: PraosHeader[e]) =>
+                  given EraConsensusConfig[e] =
+                    EraConsensusConfig.forEra(using praosHeader.eraWitness, glob.referenceBuild)
+                  val ticked = Praos.tick(prev, h.era, epoch)
+                  ticked.dep match
+                    case ChainDepState.Praos(praosState) =>
+                      Praos
+                        .validate(
+                          praosState,
+                          praosHeader,
+                          StakeView.Known(pools),
+                          cfg
+                        )
+                        .map((next, _) => ProtocolState(ChainDepState.Praos(next), ticked.extras))
+                        .leftMap[HeaderError | ProviderDefect] {
+                          case defect: ProviderDefect => defect
+                          case error: PraosError      => HeaderError.Praos(error)
+                        }
+                    case ChainDepState.PBft(_) | ChainDepState.TPraos(_) |
+                        ChainDepState.Praos2(_) =>
+                      Left(HeaderError.Praos(PraosError.WrongState(h.era)))
+                case ProtocolHeader.Praos2(_) =>
+                  Left(HeaderError.Praos(PraosError.WrongState(h.era)))
+              }
           }
         HeaderRules.outcome(checked)
       )

@@ -63,6 +63,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   StakePool,
   Withdrawals
 }
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** An account's balance interval (`data AccountBalanceInterval era`,
   * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Scripts.hs:670-675`, cardano-ledger 9df9f98c):
@@ -250,7 +251,8 @@ object DijkstraTxBody:
   private def read(
       n: Node,
       level: DijkstraLevel,
-      subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]]
+      subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]],
+      build: ReferenceBuild
   ): Either[EraTxError, Read] =
     def d[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
       r.leftMap(EraTxError.Decode(_))
@@ -267,7 +269,7 @@ object DijkstraTxBody:
       outputs <- f.get(1).traverse(outputList)
       fee <- d(f.get(2).traverse(coin(DecodeField.Fee)))
       ttl <- d(f.get(3).traverse(coin(DecodeField.Ttl)))
-      certs <- f.get(4).traverse(certSet)
+      certs <- f.get(4).traverse(certSet(_, build))
       withdrawals <- d(
         f.get(5)
           .traverse(
@@ -309,11 +311,11 @@ object DijkstraTxBody:
       references <- d(f.get(18).traverse(FlatTxIn.nonEmptySet(_, DecodeField.ReferenceInputs)))
       votes <- d(
         f.get(19)
-          .traverse(v => nonEmpty(DecodeField.VotingProcedures)(FlatVoting.procedures(v)))
+          .traverse(v => nonEmpty(DecodeField.VotingProcedures)(FlatVoting.procedures(v, build)))
       )
       proposals <- d(
         f.get(20)
-          .traverse(p => nonEmpty(DecodeField.ProposalProcedures)(DijkstraProposal.set(p)))
+          .traverse(p => nonEmpty(DecodeField.ProposalProcedures)(DijkstraProposal.set(p, build)))
       ).flatMap(ps => ps.orEmpty.traverse(DijkstraProcedures.proposal))
       treasury <- d(f.get(21).traverse(coin(DecodeField.CurrentTreasuryValue)))
       donation <- d(f.get(22).traverse(DijkstraBodyReaders.positive))
@@ -388,10 +390,10 @@ object DijkstraTxBody:
     * not empty (`failOnNull`), as the build's decoder reads it; each certificate is then made in
     * the era's types from what it read and from its own item ([[DijkstraProcedures.cert]]).
     */
-  private def certSet(n: Node): Either[EraTxError, Vector[DijkstraTxCert]] =
+  private def certSet(n: Node, build: ReferenceBuild): Either[EraTxError, Vector[DijkstraTxCert]] =
     (for
       items <- V12.setItems(n, DecodeField.Certificates)
-      read <- items.traverse(DijkstraCert.decode)
+      read <- items.traverse(DijkstraCert.decode(_, build))
       _ <- V12.unique(read, DecodeField.Certificates)(identity)
       _ <- V12.nonEmpty(read, DecodeField.Certificates)
     yield read.zip(items))
@@ -439,9 +441,17 @@ object DijkstraTxBody:
   private[dijkstra] def readTop(
       n: Node,
       subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]]
+  )(using proof: DijkstraTx.FromBytes): Either[EraTxError, DijkstraTxBody[TxLevel.Top]] =
+    readTop(n, subTx, ReferenceBuild.Leios)
+
+  /** [[readTop]] for `build`. */
+  private[dijkstra] def readTop(
+      n: Node,
+      subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]],
+      build: ReferenceBuild
   )(using @unused proof: DijkstraTx.FromBytes): Either[EraTxError, DijkstraTxBody[TxLevel.Top]] =
     for
-      r <- read(n, DijkstraLevel.Top, subTx)
+      r <- read(n, DijkstraLevel.Top, subTx, build)
       // the decoder refused a sub-transaction id twice and kept the order read
       // (`decodeNonEmptySetLikeEnforceNoDuplicatesAnn (flip OMap.|>)`), which the ordered map
       // refuses again (`TxBody.hs:467-471`, cardano-ledger 9df9f98c)
@@ -467,10 +477,18 @@ object DijkstraTxBody:
   /** A sub-transaction's body read from its item ([[read]]), whose keys leave out the top level's.
     */
   private[dijkstra] def readSub(n: Node)(using
+      proof: DijkstraTx.FromBytes
+  ): Either[EraTxError, DijkstraTxBody[TxLevel.Sub]] =
+    readSub(n, ReferenceBuild.Leios)
+
+  /** [[readSub]] for `build`. */
+  private[dijkstra] def readSub(n: Node, build: ReferenceBuild)(using
       @unused proof: DijkstraTx.FromBytes
   ): Either[EraTxError, DijkstraTxBody[TxLevel.Sub]] =
     // a sub-transaction's body has no key 23, so it reads no sub-transaction
-    read(n, DijkstraLevel.Sub, _ => Left(EraTxError.OtherLevel)).map(r => SubTxBody(r.fields))
+    read(n, DijkstraLevel.Sub, _ => Left(EraTxError.OtherLevel), build).map(r =>
+      SubTxBody(r.fields)
+    )
 
   /** `dijkstraRedeemerPointerInverse` (`TxBody.hs:1297-1316`, cardano-ledger 9df9f98c): the item at
     * the pointer's index among the policies minted (in their order), the inputs, the withdrawals'

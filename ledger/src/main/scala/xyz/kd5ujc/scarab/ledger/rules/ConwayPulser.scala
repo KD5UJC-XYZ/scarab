@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.ledger.state.*
 
 /** `setFreshDRepPulsingState` (`Conway/Governance.hs:458`, cardano-ledger f649f975): the DRep
   * pulser that starts at an epoch boundary, for the ratification that the next boundary applies. It
-  * is the same in every era with Conway's certificate state ([[ConwayShapes]]) and the node's flat
+  * is the same in every era with Conway's certificate state and instant stake and the node's flat
   * governance record, Conway; Dijkstra's, the same rule (cardano-ledger 9df9f98c
   * `Dijkstra/Rules/Epoch.hs:233`), is on the era's record (`era.DRepPulser`).
   *
@@ -27,11 +27,12 @@ object ConwayPulser:
     * the new `mark` snapshot's, with the deposits of the accounts that delegate to those pools.
     */
   def fresh[E <: EraTag](globals: Globals, es: EpochState[E], epoch: EpochNo)(using
-      shapes: ConwayShapes[E],
+      certEq: CertState[E] =:= ConwayCertState,
+      stakeEq: InstantStake[E] =:= ConwayInstantStake,
       gs: GovState[E] =:= ConwayGovState
   ): DRComplete =
     val ls = es.ls
-    val cert: ConwayCertState = shapes.cert(ls.cert)
+    val cert: ConwayCertState = certEq(ls.cert)
     val gov: ConwayGovState = gs(ls.utxo.gov)
     val accounts = cert.dState.accounts.states
     // Ratification reads an account for one thing, the DRep that a pool's reward account
@@ -51,7 +52,7 @@ object ConwayPulser:
         )
       )
     val deposits = gov.proposals.depositsByCredential
-    val instant = shapes.instantStake(ls.utxo.instantStake).credentialStake
+    val instant = stakeEq(ls.utxo.instantStake).credentialStake
     // the accounts in the order of the credential, and the instant stake walked beside them; the
     // sum for each DRep is built as `groupMapReduce` builds it
     val stakes = Sorted.Cursor(instant)

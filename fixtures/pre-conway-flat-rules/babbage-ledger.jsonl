@@ -1,0 +1,931 @@
+{"case":"account-drained-unregistered|drain and unregister 11.1 All#0","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister 11.1 All#1","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister 11.1 NonStatic#0","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister 11.1 NonStatic#1","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister 11.2 All#0","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister 11.2 All#1","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister 11.2 NonStatic#0","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister 11.2 NonStatic#1","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister LEDGERS of 1 11.1 All#0","r":"A:a32eea97a1a38a8f:83b4e59077aed4db:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister LEDGERS of 1 11.1 NonStatic#0","r":"A:a32eea97a1a38a8f:83b4e59077aed4db:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister LEDGERS of 1 11.2 All#0","r":"A:a32eea97a1a38a8f:83b4e59077aed4db:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister LEDGERS of 1 11.2 NonStatic#0","r":"A:a32eea97a1a38a8f:83b4e59077aed4db:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister LEDGERS of 1 leios-rc-2026w47 All#0","r":"A:a32eea97a1a38a8f:83b4e59077aed4db:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:a32eea97a1a38a8f:83b4e59077aed4db:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister leios-rc-2026w47 All#0","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister leios-rc-2026w47 All#1","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister leios-rc-2026w47 NonStatic#0","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"account-drained-unregistered|drain and unregister leios-rc-2026w47 NonStatic#1","r":"A:a32eea97a1a38a8f:dc7133095b717796:c60d4658b9221326"}
+{"case":"certificate-withdrawal-utxow|babbage-pv7-v1-plain-invalid-tag with a certificate (Some(true)) 11.1 All#0","r":"R:eb292dc2c7fe0b1c:B:60fce424f5d186d6:d89474d88bde9a4f"}
+{"case":"certificate-withdrawal-utxow|babbage-pv7-v1-plain-invalid-tag with a certificate (Some(true)) 11.1 NonStatic#0","r":"R:d124e56e21ea6c3f:B:3de589d9efece1b9:d89474d88bde9a4f"}
+{"case":"certificate-withdrawal-utxow|babbage-pv7-v1-plain-invalid-tag with a certificate (Some(true)) 11.2 All#0","r":"R:eb292dc2c7fe0b1c:B:60fce424f5d186d6:d89474d88bde9a4f"}
+{"case":"certificate-withdrawal-utxow|babbage-pv7-v1-plain-invalid-tag with a certificate (Some(true)) 11.2 NonStatic#0","r":"R:d124e56e21ea6c3f:B:3de589d9efece1b9:d89474d88bde9a4f"}
+{"case":"certificate-withdrawal-utxow|babbage-pv7-v1-plain-invalid-tag with a certificate (Some(true)) leios-rc-2026w47 All#0","r":"R:eb292dc2c7fe0b1c:B:60fce424f5d186d6:d89474d88bde9a4f"}
+{"case":"certificate-withdrawal-utxow|babbage-pv7-v1-plain-invalid-tag with a certificate (Some(true)) leios-rc-2026w47 NonStatic#0","r":"R:d124e56e21ea6c3f:B:3de589d9efece1b9:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage 11.1 All#0","r":"A:d98b33754e6ae850:d4f7f27f63f3d47f:01d30f84b315618b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage 11.1 NonStatic#0","r":"A:d98b33754e6ae850:a185e547fac50d58:c60d4658b9221326"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage 11.2 All#0","r":"A:d98b33754e6ae850:d4f7f27f63f3d47f:01d30f84b315618b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage 11.2 NonStatic#0","r":"A:d98b33754e6ae850:a185e547fac50d58:c60d4658b9221326"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage LEDGERS of 1 11.1 All#0","r":"A:d98b33754e6ae850:4f4fd69a077e8fbd:01d30f84b315618b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage LEDGERS of 1 11.1 NonStatic#0","r":"A:d98b33754e6ae850:36b6ad007750cb93:c60d4658b9221326"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage LEDGERS of 1 11.2 All#0","r":"A:d98b33754e6ae850:4f4fd69a077e8fbd:01d30f84b315618b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage LEDGERS of 1 11.2 NonStatic#0","r":"A:d98b33754e6ae850:36b6ad007750cb93:c60d4658b9221326"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage LEDGERS of 1 leios-rc-2026w47 All#0","r":"A:d98b33754e6ae850:4f4fd69a077e8fbd:01d30f84b315618b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:d98b33754e6ae850:36b6ad007750cb93:c60d4658b9221326"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage leios-rc-2026w47 All#0","r":"A:d98b33754e6ae850:d4f7f27f63f3d47f:01d30f84b315618b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-inside-horizon-babbage leios-rc-2026w47 NonStatic#0","r":"A:d98b33754e6ae850:a185e547fac50d58:c60d4658b9221326"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage 11.1 All#0","r":"R:8748718371050c64:B:63094606b931b080:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage 11.1 NonStatic#0","r":"R:8748718371050c64:B:63094606b931b080:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage 11.2 All#0","r":"R:8748718371050c64:B:63094606b931b080:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage 11.2 NonStatic#0","r":"R:8748718371050c64:B:63094606b931b080:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 11.1 All#0","r":"R:23f58aecd9bff55b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 11.1 NonStatic#0","r":"R:23f58aecd9bff55b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 11.2 All#0","r":"R:23f58aecd9bff55b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 11.2 NonStatic#0","r":"R:23f58aecd9bff55b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:23f58aecd9bff55b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:23f58aecd9bff55b"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage leios-rc-2026w47 All#0","r":"R:8748718371050c64:B:63094606b931b080:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-horizon/plutus-upper-bound-past-horizon-babbage leios-rc-2026w47 NonStatic#0","r":"R:8748718371050c64:B:63094606b931b080:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage 11.1 All#0","r":"R:e858a1a2a8dbbf41:B:ddbdffa8e6972079:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage 11.1 NonStatic#0","r":"R:e858a1a2a8dbbf41:B:ddbdffa8e6972079:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage 11.2 All#0","r":"R:e858a1a2a8dbbf41:B:ddbdffa8e6972079:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage 11.2 NonStatic#0","r":"R:e858a1a2a8dbbf41:B:ddbdffa8e6972079:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 11.1 All#0","r":"R:201df34c1583a926"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 11.1 NonStatic#0","r":"R:201df34c1583a926"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 11.2 All#0","r":"R:201df34c1583a926"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 11.2 NonStatic#0","r":"R:201df34c1583a926"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:201df34c1583a926"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:201df34c1583a926"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage leios-rc-2026w47 All#0","r":"R:e858a1a2a8dbbf41:B:ddbdffa8e6972079:d89474d88bde9a4f"}
+{"case":"forecast-horizon-corpora|babbage-known-horizon/plutus-upper-bound-past-horizon-babbage leios-rc-2026w47 NonStatic#0","r":"R:e858a1a2a8dbbf41:B:ddbdffa8e6972079:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral 11.1 All#0","r":"R:e9a72a12bbf619c1:B:214faabb0b710977:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral 11.1 NonStatic#0","r":"R:b38b327d309b6a89:B:499222ab8569bf13:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral 11.2 All#0","r":"R:dc031b0e6f884a21:B:6eefd80ead416e8c:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral 11.2 NonStatic#0","r":"R:b38b327d309b6a89:B:499222ab8569bf13:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral leios-rc-2026w47 All#0","r":"R:dc031b0e6f884a21:B:6eefd80ead416e8c:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-attributes-before-networks-before-collateral leios-rc-2026w47 NonStatic#0","r":"R:b38b327d309b6a89:B:499222ab8569bf13:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral3 11.1 All#0","r":"R:bca11c7c24fe50ed:B:14e1c06a959e03c9:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral3 11.1 NonStatic#0","r":"R:bca11c7c24fe50ed:B:14e1c06a959e03c9:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral3 11.2 All#0","r":"R:bca11c7c24fe50ed:B:14e1c06a959e03c9:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral3 11.2 NonStatic#0","r":"R:bca11c7c24fe50ed:B:14e1c06a959e03c9:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral3 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral3 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral3 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral3 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral3 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral3 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral3 leios-rc-2026w47 All#0","r":"R:bca11c7c24fe50ed:B:14e1c06a959e03c9:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral3 leios-rc-2026w47 NonStatic#0","r":"R:bca11c7c24fe50ed:B:14e1c06a959e03c9:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral4 11.1 All#0","r":"R:0db2a0fdf4c76f95:B:1ec72ccacb55157d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral4 11.1 NonStatic#0","r":"R:0db2a0fdf4c76f95:B:1ec72ccacb55157d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral4 11.2 All#0","r":"R:0db2a0fdf4c76f95:B:1ec72ccacb55157d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral4 11.2 NonStatic#0","r":"R:0db2a0fdf4c76f95:B:1ec72ccacb55157d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral4 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral4 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral4 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral4 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral4 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral4 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-collateral4 leios-rc-2026w47 All#0","r":"R:0db2a0fdf4c76f95:B:1ec72ccacb55157d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-collateral4 leios-rc-2026w47 NonStatic#0","r":"R:0db2a0fdf4c76f95:B:1ec72ccacb55157d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined64 11.1 All#0","r":"R:d36484e733b404db:B:7018c34e0ab01ba8:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined64 11.1 NonStatic#0","r":"R:d36484e733b404db:B:7018c34e0ab01ba8:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined64 11.2 All#0","r":"R:d36484e733b404db:B:7018c34e0ab01ba8:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined64 11.2 NonStatic#0","r":"R:d36484e733b404db:B:7018c34e0ab01ba8:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined64 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined64 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined64 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined64 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined64 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined64 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined64 leios-rc-2026w47 All#0","r":"R:d36484e733b404db:B:7018c34e0ab01ba8:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined64 leios-rc-2026w47 NonStatic#0","r":"R:d36484e733b404db:B:7018c34e0ab01ba8:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined65 11.1 All#0","r":"R:c3bf65a21880581a:B:6d2d7b2d2aaf48fb:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined65 11.1 NonStatic#0","r":"R:0de26f08d89f405c:B:3f0b4de1a6fbcdab:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined65 11.2 All#0","r":"R:3acd8688032994bc:B:606a3db4e81493eb:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined65 11.2 NonStatic#0","r":"R:0de26f08d89f405c:B:3f0b4de1a6fbcdab:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined65 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined65 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined65 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined65 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined65 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined65 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-combined65 leios-rc-2026w47 All#0","r":"R:3acd8688032994bc:B:606a3db4e81493eb:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-combined65 leios-rc-2026w47 NonStatic#0","r":"R:0de26f08d89f405c:B:3f0b4de1a6fbcdab:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation64 11.1 All#0","r":"R:48328006e632d82d:B:a9a430659cdd1010:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation64 11.1 NonStatic#0","r":"R:48328006e632d82d:B:a9a430659cdd1010:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation64 11.2 All#0","r":"R:48328006e632d82d:B:a9a430659cdd1010:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation64 11.2 NonStatic#0","r":"R:48328006e632d82d:B:a9a430659cdd1010:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation64 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation64 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation64 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation64 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation64 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation64 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation64 leios-rc-2026w47 All#0","r":"R:48328006e632d82d:B:a9a430659cdd1010:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation64 leios-rc-2026w47 NonStatic#0","r":"R:48328006e632d82d:B:a9a430659cdd1010:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation65 11.1 All#0","r":"R:5b8b10e3ce4e5d23:B:47d07386fc82b7ea:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation65 11.1 NonStatic#0","r":"R:7a65dbfe31cb6b01:B:dcd2bd0ec0acfd72:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation65 11.2 All#0","r":"R:31bb46da43242c6d:B:c10072bf9c042831:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation65 11.2 NonStatic#0","r":"R:7a65dbfe31cb6b01:B:dcd2bd0ec0acfd72:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation65 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation65 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation65 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation65 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation65 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation65 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-derivation65 leios-rc-2026w47 All#0","r":"R:31bb46da43242c6d:B:c10072bf9c042831:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-derivation65 leios-rc-2026w47 NonStatic#0","r":"R:7a65dbfe31cb6b01:B:dcd2bd0ec0acfd72:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-mainnet 11.1 All#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-mainnet 11.1 NonStatic#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-mainnet 11.2 All#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-mainnet 11.2 NonStatic#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-mainnet LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-mainnet LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-mainnet LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-mainnet LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-mainnet LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-mainnet LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-mainnet leios-rc-2026w47 All#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-mainnet leios-rc-2026w47 NonStatic#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return-mainnet 11.1 All#0","r":"R:e2c3a8bab2c0d1e7:B:520ef568d88b5bc1:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return-mainnet 11.1 NonStatic#0","r":"R:9eb925ec5726a03c:B:634d12e7b04fbc6e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return-mainnet 11.2 All#0","r":"R:e2c3a8bab2c0d1e7:B:520ef568d88b5bc1:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return-mainnet 11.2 NonStatic#0","r":"R:9eb925ec5726a03c:B:634d12e7b04fbc6e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return-mainnet LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return-mainnet LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return-mainnet LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return-mainnet LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return-mainnet LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return-mainnet LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return-mainnet leios-rc-2026w47 All#0","r":"R:e2c3a8bab2c0d1e7:B:520ef568d88b5bc1:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return-mainnet leios-rc-2026w47 NonStatic#0","r":"R:9eb925ec5726a03c:B:634d12e7b04fbc6e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return65 11.1 All#0","r":"R:dd85ca5423c1bede:B:df39e9eb68a099eb:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return65 11.1 NonStatic#0","r":"R:dce4bde4d9c8f7ce:B:3717e165b644b016:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return65 11.2 All#0","r":"R:bfe224c0f8c7950f:B:d6d6569a05b55c66:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return65 11.2 NonStatic#0","r":"R:dce4bde4d9c8f7ce:B:3717e165b644b016:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return65 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return65 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return65 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return65 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return65 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return65 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-return65 leios-rc-2026w47 All#0","r":"R:bfe224c0f8c7950f:B:d6d6569a05b55c66:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-return65 leios-rc-2026w47 NonStatic#0","r":"R:dce4bde4d9c8f7ce:B:3717e165b644b016:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral 11.1 All#0","r":"R:97680f558952bef7:B:3b92dad45bceca5a:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral 11.1 NonStatic#0","r":"R:97680f558952bef7:B:3b92dad45bceca5a:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral 11.2 All#0","r":"R:97680f558952bef7:B:3b92dad45bceca5a:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral 11.2 NonStatic#0","r":"R:97680f558952bef7:B:3b92dad45bceca5a:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral leios-rc-2026w47 All#0","r":"R:97680f558952bef7:B:3b92dad45bceca5a:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-semantic-duplicate-collateral leios-rc-2026w47 NonStatic#0","r":"R:97680f558952bef7:B:3b92dad45bceca5a:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic1 11.1 All#0","r":"R:d960783b67c41b2b:B:b71ebd577ebd68a7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic1 11.1 NonStatic#0","r":"R:d960783b67c41b2b:B:b71ebd577ebd68a7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic1 11.2 All#0","r":"R:d960783b67c41b2b:B:b71ebd577ebd68a7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic1 11.2 NonStatic#0","r":"R:d960783b67c41b2b:B:b71ebd577ebd68a7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic1 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic1 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic1 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic1 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic1 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic1 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic1 leios-rc-2026w47 All#0","r":"R:d960783b67c41b2b:B:b71ebd577ebd68a7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic1 leios-rc-2026w47 NonStatic#0","r":"R:d960783b67c41b2b:B:b71ebd577ebd68a7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic42 11.1 All#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic42 11.1 NonStatic#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic42 11.2 All#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic42 11.2 NonStatic#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic42 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic42 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic42 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic42 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic42 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic42 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-testnet-magic42 leios-rc-2026w47 All#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-testnet-magic42 leios-rc-2026w47 NonStatic#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown64 11.1 All#0","r":"R:26d08d0202be6ebe:B:a342dcb32089b33f:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown64 11.1 NonStatic#0","r":"R:26d08d0202be6ebe:B:a342dcb32089b33f:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown64 11.2 All#0","r":"R:26d08d0202be6ebe:B:a342dcb32089b33f:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown64 11.2 NonStatic#0","r":"R:26d08d0202be6ebe:B:a342dcb32089b33f:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown64 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown64 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown64 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown64 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown64 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown64 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown64 leios-rc-2026w47 All#0","r":"R:26d08d0202be6ebe:B:a342dcb32089b33f:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown64 leios-rc-2026w47 NonStatic#0","r":"R:26d08d0202be6ebe:B:a342dcb32089b33f:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown65 11.1 All#0","r":"R:07e46c61fda3a92b:B:0384515edb9a61fa:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown65 11.1 NonStatic#0","r":"R:47396de46f0fba27:B:57eb2f96011f8d00:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown65 11.2 All#0","r":"R:d1e6b76efbcea159:B:6462a2779c391b3e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown65 11.2 NonStatic#0","r":"R:47396de46f0fba27:B:57eb2f96011f8d00:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown65 LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown65 LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown65 LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown65 LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown65 LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown65 LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-unknown65 leios-rc-2026w47 All#0","r":"R:d1e6b76efbcea159:B:6462a2779c391b3e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-unknown65 leios-rc-2026w47 NonStatic#0","r":"R:47396de46f0fba27:B:57eb2f96011f8d00:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-mainnet 11.1 All#0","r":"R:33b909873d0d5ccb:B:e0ac61ec56a91f94:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-mainnet 11.1 NonStatic#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-mainnet 11.2 All#0","r":"R:33b909873d0d5ccb:B:e0ac61ec56a91f94:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-mainnet 11.2 NonStatic#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-mainnet LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-mainnet LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-mainnet LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-mainnet LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-mainnet LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-mainnet LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-mainnet leios-rc-2026w47 All#0","r":"R:33b909873d0d5ccb:B:e0ac61ec56a91f94:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-mainnet leios-rc-2026w47 NonStatic#0","r":"R:7cd131b1588416bb:B:1662aa1bf2c8aad7:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-testnet 11.1 All#0","r":"R:06cf352487db6c16:B:4ab0eb38df18581d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-testnet 11.1 NonStatic#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-testnet 11.2 All#0","r":"R:06cf352487db6c16:B:4ab0eb38df18581d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-testnet 11.2 NonStatic#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-testnet LEDGERS of 1 11.1 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-testnet LEDGERS of 1 11.1 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-testnet LEDGERS of 1 11.2 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-testnet LEDGERS of 1 11.2 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-testnet LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-testnet LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:fe25afb258247166"}
+{"case":"pre-conway-utxo|7-wrong-testnet leios-rc-2026w47 All#0","r":"R:06cf352487db6c16:B:4ab0eb38df18581d:d89474d88bde9a4f"}
+{"case":"pre-conway-utxo|7-wrong-testnet leios-rc-2026w47 NonStatic#0","r":"R:d95f447f3b70f71a:B:befc0cba5905754e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 All#0","r":"R:8dd303ad57743939:B:56a7b0a2cc972871:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.1 NonStatic#0","r":"A:14e6fb0ca6881ec4:45b7bccb2a129b36:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 All#0","r":"R:162cac2743338b8a:B:57da8ed6cbe9a372:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big 11.2 NonStatic#0","r":"A:14e6fb0ca6881ec4:45b7bccb2a129b36:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big LEDGERS of 1 11.1 All#0","r":"R:6f0665ce9f254dda"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big LEDGERS of 1 11.1 NonStatic#0","r":"A:14e6fb0ca6881ec4:29bcdeaf5dc589d9:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big LEDGERS of 1 11.2 All#0","r":"R:4d174ab195aa34e3"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big LEDGERS of 1 11.2 NonStatic#0","r":"A:14e6fb0ca6881ec4:29bcdeaf5dc589d9:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:4d174ab195aa34e3"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:14e6fb0ca6881ec4:29bcdeaf5dc589d9:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 All#0","r":"R:162cac2743338b8a:B:57da8ed6cbe9a372:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-bootstrap-attributes/utxo-bootstrap-attributes-too-big leios-rc-2026w47 NonStatic#0","r":"A:14e6fb0ca6881ec4:45b7bccb2a129b36:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing 11.1 All#0","r":"R:740024a795c1b30b:B:71b34e3e9e03e6e3:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing 11.1 NonStatic#0","r":"R:740024a795c1b30b:B:71b34e3e9e03e6e3:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing 11.2 All#0","r":"R:740024a795c1b30b:B:71b34e3e9e03e6e3:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing 11.2 NonStatic#0","r":"R:740024a795c1b30b:B:71b34e3e9e03e6e3:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing LEDGERS of 1 11.1 All#0","r":"R:e6299dfaac57bf29"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing LEDGERS of 1 11.1 NonStatic#0","r":"R:e6299dfaac57bf29"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing LEDGERS of 1 11.2 All#0","r":"R:e6299dfaac57bf29"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing LEDGERS of 1 11.2 NonStatic#0","r":"R:e6299dfaac57bf29"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e6299dfaac57bf29"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e6299dfaac57bf29"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing leios-rc-2026w47 All#0","r":"R:740024a795c1b30b:B:71b34e3e9e03e6e3:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/certs-three-failing leios-rc-2026w47 NonStatic#0","r":"R:740024a795c1b30b:B:71b34e3e9e03e6e3:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves 11.1 All#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves 11.1 NonStatic#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves 11.2 All#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves 11.2 NonStatic#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves LEDGERS of 1 11.1 All#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves LEDGERS of 1 11.1 NonStatic#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves LEDGERS of 1 11.2 All#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves LEDGERS of 1 11.2 NonStatic#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves leios-rc-2026w47 All#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-reserves leios-rc-2026w47 NonStatic#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury 11.1 All#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury 11.1 NonStatic#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury 11.2 All#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury 11.2 NonStatic#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury LEDGERS of 1 11.1 All#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury LEDGERS of 1 11.1 NonStatic#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury LEDGERS of 1 11.2 All#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury LEDGERS of 1 11.2 NonStatic#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:112052f819a69936"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury leios-rc-2026w47 All#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-certificate-order/mir-signed-intermediate-treasury leios-rc-2026w47 NonStatic#0","r":"R:f510a6e556c6549d:B:9fdcc30a6a3db396:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong 11.1 All#0","r":"R:8f5bb2dfa72c493c:B:253d578e7c4b88b7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong 11.1 NonStatic#0","r":"A:3950063b168ba0ea:577ccc69f4e461bf:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong 11.2 All#0","r":"R:8f5bb2dfa72c493c:B:253d578e7c4b88b7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong 11.2 NonStatic#0","r":"A:3950063b168ba0ea:577ccc69f4e461bf:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong LEDGERS of 1 11.1 All#0","r":"R:b9240246856d2183"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong LEDGERS of 1 11.1 NonStatic#0","r":"A:3950063b168ba0ea:ce18031482823d46:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong LEDGERS of 1 11.2 All#0","r":"R:b9240246856d2183"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong LEDGERS of 1 11.2 NonStatic#0","r":"A:3950063b168ba0ea:ce18031482823d46:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:b9240246856d2183"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:3950063b168ba0ea:ce18031482823d46:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong leios-rc-2026w47 All#0","r":"R:8f5bb2dfa72c493c:B:253d578e7c4b88b7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-body-network-id-wrong leios-rc-2026w47 NonStatic#0","r":"A:3950063b168ba0ea:577ccc69f4e461bf:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada 11.1 All#0","r":"R:e71edb4ed88669d3:B:b5c258b062a6434b:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada 11.1 NonStatic#0","r":"R:e71edb4ed88669d3:B:b5c258b062a6434b:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada 11.2 All#0","r":"R:e71edb4ed88669d3:B:b5c258b062a6434b:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada 11.2 NonStatic#0","r":"R:e71edb4ed88669d3:B:b5c258b062a6434b:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada LEDGERS of 1 11.1 All#0","r":"R:3409909102ec9543"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada LEDGERS of 1 11.1 NonStatic#0","r":"R:3409909102ec9543"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada LEDGERS of 1 11.2 All#0","r":"R:3409909102ec9543"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada LEDGERS of 1 11.2 NonStatic#0","r":"R:3409909102ec9543"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:3409909102ec9543"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:3409909102ec9543"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada leios-rc-2026w47 All#0","r":"R:e71edb4ed88669d3:B:b5c258b062a6434b:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-non-ada leios-rc-2026w47 NonStatic#0","r":"R:e71edb4ed88669d3:B:b5c258b062a6434b:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked 11.1 All#0","r":"R:cf5e85bc620020a0:B:0eacc9b523035ea7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked 11.1 NonStatic#0","r":"R:cf5e85bc620020a0:B:0eacc9b523035ea7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked 11.2 All#0","r":"R:cf5e85bc620020a0:B:0eacc9b523035ea7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked 11.2 NonStatic#0","r":"R:cf5e85bc620020a0:B:0eacc9b523035ea7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked LEDGERS of 1 11.1 All#0","r":"R:f744c731a3ac1569"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked LEDGERS of 1 11.1 NonStatic#0","r":"R:f744c731a3ac1569"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked LEDGERS of 1 11.2 All#0","r":"R:f744c731a3ac1569"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked LEDGERS of 1 11.2 NonStatic#0","r":"R:f744c731a3ac1569"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:f744c731a3ac1569"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:f744c731a3ac1569"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked leios-rc-2026w47 All#0","r":"R:cf5e85bc620020a0:B:0eacc9b523035ea7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-collateral/utxo-collateral-script-locked leios-rc-2026w47 NonStatic#0","r":"R:cf5e85bc620020a0:B:0eacc9b523035ea7:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing 11.1 All#0","r":"R:5a4a1ec528edeba8:B:80eec179db0b0c5e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing 11.1 NonStatic#0","r":"R:5a4a1ec528edeba8:B:80eec179db0b0c5e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing 11.2 All#0","r":"R:5a4a1ec528edeba8:B:80eec179db0b0c5e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing 11.2 NonStatic#0","r":"R:5a4a1ec528edeba8:B:80eec179db0b0c5e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing LEDGERS of 1 11.1 All#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing LEDGERS of 1 11.1 NonStatic#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing LEDGERS of 1 11.2 All#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing LEDGERS of 1 11.2 NonStatic#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing leios-rc-2026w47 All#0","r":"R:5a4a1ec528edeba8:B:80eec179db0b0c5e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/certs-two-failing leios-rc-2026w47 NonStatic#0","r":"R:5a4a1ec528edeba8:B:80eec179db0b0c5e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered 11.1 All#0","r":"R:413599882d678b3e:B:27ece58dcb77b0da:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered 11.1 NonStatic#0","r":"R:413599882d678b3e:B:27ece58dcb77b0da:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered 11.2 All#0","r":"R:413599882d678b3e:B:27ece58dcb77b0da:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered 11.2 NonStatic#0","r":"R:413599882d678b3e:B:27ece58dcb77b0da:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered LEDGERS of 1 11.1 All#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered LEDGERS of 1 11.1 NonStatic#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered LEDGERS of 1 11.2 All#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered LEDGERS of 1 11.2 NonStatic#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:504e1bfe946eaac7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered leios-rc-2026w47 All#0","r":"R:413599882d678b3e:B:27ece58dcb77b0da:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-stake-key-registered leios-rc-2026w47 NonStatic#0","r":"R:413599882d678b3e:B:27ece58dcb77b0da:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation 11.1 All#0","r":"R:718780b8e54fe7ef:B:67079bccc12277a5:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation 11.1 NonStatic#0","r":"R:718780b8e54fe7ef:B:67079bccc12277a5:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation 11.2 All#0","r":"R:718780b8e54fe7ef:B:67079bccc12277a5:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation 11.2 NonStatic#0","r":"R:718780b8e54fe7ef:B:67079bccc12277a5:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation LEDGERS of 1 11.1 All#0","r":"R:1fc57d9fde91a68b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation LEDGERS of 1 11.1 NonStatic#0","r":"R:1fc57d9fde91a68b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation LEDGERS of 1 11.2 All#0","r":"R:1fc57d9fde91a68b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation LEDGERS of 1 11.2 NonStatic#0","r":"R:1fc57d9fde91a68b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:1fc57d9fde91a68b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:1fc57d9fde91a68b"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation leios-rc-2026w47 All#0","r":"R:718780b8e54fe7ef:B:67079bccc12277a5:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/deleg-unregistered-delegation leios-rc-2026w47 NonStatic#0","r":"R:718780b8e54fe7ef:B:67079bccc12277a5:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool 11.1 All#0","r":"R:acf0eb2284f0aba4:B:721c83c5211e3ccb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool 11.1 NonStatic#0","r":"R:acf0eb2284f0aba4:B:721c83c5211e3ccb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool 11.2 All#0","r":"R:acf0eb2284f0aba4:B:721c83c5211e3ccb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool 11.2 NonStatic#0","r":"R:acf0eb2284f0aba4:B:721c83c5211e3ccb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool LEDGERS of 1 11.1 All#0","r":"R:7fdc8aaf56a4bc48"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool LEDGERS of 1 11.1 NonStatic#0","r":"R:7fdc8aaf56a4bc48"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool LEDGERS of 1 11.2 All#0","r":"R:7fdc8aaf56a4bc48"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool LEDGERS of 1 11.2 NonStatic#0","r":"R:7fdc8aaf56a4bc48"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:7fdc8aaf56a4bc48"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:7fdc8aaf56a4bc48"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool leios-rc-2026w47 All#0","r":"R:acf0eb2284f0aba4:B:721c83c5211e3ccb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/delegs-unknown-pool leios-rc-2026w47 NonStatic#0","r":"R:acf0eb2284f0aba4:B:721c83c5211e3ccb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired 11.1 All#0","r":"R:904fbb35f3834b8d:B:62c2cbfc61a82c6d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired 11.1 NonStatic#0","r":"R:904fbb35f3834b8d:B:62c2cbfc61a82c6d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired 11.2 All#0","r":"R:904fbb35f3834b8d:B:62c2cbfc61a82c6d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired 11.2 NonStatic#0","r":"R:904fbb35f3834b8d:B:62c2cbfc61a82c6d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired LEDGERS of 1 11.1 All#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired LEDGERS of 1 11.1 NonStatic#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired LEDGERS of 1 11.2 All#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired LEDGERS of 1 11.2 NonStatic#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired leios-rc-2026w47 All#0","r":"R:904fbb35f3834b8d:B:62c2cbfc61a82c6d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/expired leios-rc-2026w47 NonStatic#0","r":"R:904fbb35f3834b8d:B:62c2cbfc61a82c6d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small 11.1 All#0","r":"R:3f57710a334febe4:B:196c55a89736b872:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small 11.1 NonStatic#0","r":"R:3f57710a334febe4:B:196c55a89736b872:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small 11.2 All#0","r":"R:3f57710a334febe4:B:196c55a89736b872:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small 11.2 NonStatic#0","r":"R:3f57710a334febe4:B:196c55a89736b872:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small LEDGERS of 1 11.1 All#0","r":"R:e37fab94ac0ae58d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small LEDGERS of 1 11.1 NonStatic#0","r":"R:e37fab94ac0ae58d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small LEDGERS of 1 11.2 All#0","r":"R:e37fab94ac0ae58d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small LEDGERS of 1 11.2 NonStatic#0","r":"R:e37fab94ac0ae58d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e37fab94ac0ae58d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e37fab94ac0ae58d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small leios-rc-2026w47 All#0","r":"R:3f57710a334febe4:B:196c55a89736b872:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/fee-too-small leios-rc-2026w47 NonStatic#0","r":"R:3f57710a334febe4:B:196c55a89736b872:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness 11.1 All#0","r":"R:d25180ad01becdb7:B:692ec93ee9d9afcc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness 11.1 NonStatic#0","r":"R:d25180ad01becdb7:B:692ec93ee9d9afcc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness 11.2 All#0","r":"R:d25180ad01becdb7:B:692ec93ee9d9afcc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness 11.2 NonStatic#0","r":"R:d25180ad01becdb7:B:692ec93ee9d9afcc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness LEDGERS of 1 11.1 All#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness LEDGERS of 1 11.1 NonStatic#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness LEDGERS of 1 11.2 All#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness LEDGERS of 1 11.2 NonStatic#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness leios-rc-2026w47 All#0","r":"R:d25180ad01becdb7:B:692ec93ee9d9afcc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/missing-witness leios-rc-2026w47 NonStatic#0","r":"R:d25180ad01becdb7:B:692ec93ee9d9afcc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small 11.1 All#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small 11.1 NonStatic#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small 11.2 All#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small 11.2 NonStatic#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small LEDGERS of 1 11.1 All#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small LEDGERS of 1 11.1 NonStatic#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small LEDGERS of 1 11.2 All#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small LEDGERS of 1 11.2 NonStatic#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small leios-rc-2026w47 All#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/output-too-small leios-rc-2026w47 NonStatic#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered 11.1 All#0","r":"R:0294e98b6a47405e:B:984a4fc93fa0afe0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered 11.1 NonStatic#0","r":"R:0294e98b6a47405e:B:984a4fc93fa0afe0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered 11.2 All#0","r":"R:0294e98b6a47405e:B:984a4fc93fa0afe0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered 11.2 NonStatic#0","r":"R:0294e98b6a47405e:B:984a4fc93fa0afe0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered LEDGERS of 1 11.1 All#0","r":"R:9cfc4701236cff5d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered LEDGERS of 1 11.1 NonStatic#0","r":"R:9cfc4701236cff5d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered LEDGERS of 1 11.2 All#0","r":"R:9cfc4701236cff5d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered LEDGERS of 1 11.2 NonStatic#0","r":"R:9cfc4701236cff5d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:9cfc4701236cff5d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:9cfc4701236cff5d"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered leios-rc-2026w47 All#0","r":"R:0294e98b6a47405e:B:984a4fc93fa0afe0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retire-unregistered leios-rc-2026w47 NonStatic#0","r":"R:0294e98b6a47405e:B:984a4fc93fa0afe0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch 11.1 All#0","r":"R:4f6577715916cdab:B:aad62c757e8f2f70:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch 11.1 NonStatic#0","r":"R:4f6577715916cdab:B:aad62c757e8f2f70:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch 11.2 All#0","r":"R:4f6577715916cdab:B:aad62c757e8f2f70:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch 11.2 NonStatic#0","r":"R:4f6577715916cdab:B:aad62c757e8f2f70:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch LEDGERS of 1 11.1 All#0","r":"R:6906d557c8631d0a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch LEDGERS of 1 11.1 NonStatic#0","r":"R:6906d557c8631d0a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch LEDGERS of 1 11.2 All#0","r":"R:6906d557c8631d0a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch LEDGERS of 1 11.2 NonStatic#0","r":"R:6906d557c8631d0a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:6906d557c8631d0a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:6906d557c8631d0a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch leios-rc-2026w47 All#0","r":"R:4f6577715916cdab:B:aad62c757e8f2f70:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/pool-retirement-wrong-epoch leios-rc-2026w47 NonStatic#0","r":"R:4f6577715916cdab:B:aad62c757e8f2f70:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness 11.1 All#0","r":"R:aed2e1d49aaee1e5:B:50fd9c13a792f512:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness 11.1 NonStatic#0","r":"R:aed2e1d49aaee1e5:B:50fd9c13a792f512:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness 11.2 All#0","r":"R:aed2e1d49aaee1e5:B:50fd9c13a792f512:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness 11.2 NonStatic#0","r":"R:aed2e1d49aaee1e5:B:50fd9c13a792f512:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness LEDGERS of 1 11.1 All#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness LEDGERS of 1 11.1 NonStatic#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness LEDGERS of 1 11.2 All#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness LEDGERS of 1 11.2 NonStatic#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:5bce591b7b94d0a7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness leios-rc-2026w47 All#0","r":"R:aed2e1d49aaee1e5:B:50fd9c13a792f512:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-bad-input-missing-witness leios-rc-2026w47 NonStatic#0","r":"R:aed2e1d49aaee1e5:B:50fd9c13a792f512:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance 11.1 All#0","r":"R:1c3ef3ff32915e24:B:0fa65f60d91550ab:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance 11.1 NonStatic#0","r":"R:1c3ef3ff32915e24:B:0fa65f60d91550ab:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance 11.2 All#0","r":"R:1c3ef3ff32915e24:B:0fa65f60d91550ab:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance 11.2 NonStatic#0","r":"R:1c3ef3ff32915e24:B:0fa65f60d91550ab:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance LEDGERS of 1 11.1 All#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance LEDGERS of 1 11.1 NonStatic#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance LEDGERS of 1 11.2 All#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance LEDGERS of 1 11.2 NonStatic#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e5408c2854ad43e6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance leios-rc-2026w47 All#0","r":"R:1c3ef3ff32915e24:B:0fa65f60d91550ab:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-fee-interval-balance leios-rc-2026w47 NonStatic#0","r":"R:1c3ef3ff32915e24:B:0fa65f60d91550ab:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral 11.1 All#0","r":"R:c3693cb1f1bd1e7c:B:06d27ae53c4522b8:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral 11.1 NonStatic#0","r":"R:c3693cb1f1bd1e7c:B:06d27ae53c4522b8:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral 11.2 All#0","r":"R:c3693cb1f1bd1e7c:B:06d27ae53c4522b8:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral 11.2 NonStatic#0","r":"R:c3693cb1f1bd1e7c:B:06d27ae53c4522b8:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral LEDGERS of 1 11.1 All#0","r":"R:52d87e40b4ce69b6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral LEDGERS of 1 11.1 NonStatic#0","r":"R:52d87e40b4ce69b6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral LEDGERS of 1 11.2 All#0","r":"R:52d87e40b4ce69b6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral LEDGERS of 1 11.2 NonStatic#0","r":"R:52d87e40b4ce69b6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:52d87e40b4ce69b6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:52d87e40b4ce69b6"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral leios-rc-2026w47 All#0","r":"R:c3693cb1f1bd1e7c:B:06d27ae53c4522b8:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-mint-no-collateral leios-rc-2026w47 NonStatic#0","r":"R:c3693cb1f1bd1e7c:B:06d27ae53c4522b8:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs 11.1 All#0","r":"R:0503027932a90d5d:B:848be15bf0091534:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs 11.1 NonStatic#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs 11.2 All#0","r":"R:0503027932a90d5d:B:848be15bf0091534:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs 11.2 NonStatic#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs LEDGERS of 1 11.1 All#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs LEDGERS of 1 11.1 NonStatic#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs LEDGERS of 1 11.2 All#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs LEDGERS of 1 11.2 NonStatic#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:703e07dfa0feb234"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs leios-rc-2026w47 All#0","r":"R:0503027932a90d5d:B:848be15bf0091534:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-small-and-wrong-network-outputs leios-rc-2026w47 NonStatic#0","r":"R:1ccb05fe6c33fd7b:B:b15644d91153a15a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong 11.1 All#0","r":"R:6cd8001f0fd8676e:B:24ed06a50ee96420:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong 11.1 NonStatic#0","r":"R:6cd8001f0fd8676e:B:24ed06a50ee96420:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong 11.2 All#0","r":"R:6cd8001f0fd8676e:B:24ed06a50ee96420:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong 11.2 NonStatic#0","r":"R:6cd8001f0fd8676e:B:24ed06a50ee96420:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong LEDGERS of 1 11.1 All#0","r":"R:d82d8f2fce433c2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong LEDGERS of 1 11.1 NonStatic#0","r":"R:d82d8f2fce433c2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong LEDGERS of 1 11.2 All#0","r":"R:d82d8f2fce433c2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong LEDGERS of 1 11.2 NonStatic#0","r":"R:d82d8f2fce433c2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:d82d8f2fce433c2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:d82d8f2fce433c2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong leios-rc-2026w47 All#0","r":"R:6cd8001f0fd8676e:B:24ed06a50ee96420:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxo-total-collateral-wrong leios-rc-2026w47 NonStatic#0","r":"R:6cd8001f0fd8676e:B:24ed06a50ee96420:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true 11.1 All#0","r":"R:a3d75e9898537e1f:B:0c476ac2545b5ec0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true 11.1 NonStatic#0","r":"A:3417fc03143c886c:eb9980ec6b268cee:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true 11.2 All#0","r":"R:a3d75e9898537e1f:B:0c476ac2545b5ec0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true 11.2 NonStatic#0","r":"A:3417fc03143c886c:eb9980ec6b268cee:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true LEDGERS of 1 11.1 All#0","r":"R:bcdc63f972f4c588"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true LEDGERS of 1 11.1 NonStatic#0","r":"A:3417fc03143c886c:a2ed2bda5cd5bbf7:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true LEDGERS of 1 11.2 All#0","r":"R:bcdc63f972f4c588"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true LEDGERS of 1 11.2 NonStatic#0","r":"A:3417fc03143c886c:a2ed2bda5cd5bbf7:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:bcdc63f972f4c588"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:3417fc03143c886c:a2ed2bda5cd5bbf7:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true leios-rc-2026w47 All#0","r":"R:a3d75e9898537e1f:B:0c476ac2545b5ec0:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-fails-flag-true leios-rc-2026w47 NonStatic#0","r":"A:3417fc03143c886c:eb9980ec6b268cee:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false 11.1 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false 11.1 NonStatic#0","r":"A:0dbd9cef8e7a5779:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false 11.2 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false 11.2 NonStatic#0","r":"A:0dbd9cef8e7a5779:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false LEDGERS of 1 11.1 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false LEDGERS of 1 11.1 NonStatic#0","r":"A:0dbd9cef8e7a5779:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false LEDGERS of 1 11.2 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false LEDGERS of 1 11.2 NonStatic#0","r":"A:0dbd9cef8e7a5779:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:0dbd9cef8e7a5779:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false leios-rc-2026w47 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxos-script-passes-flag-false leios-rc-2026w47 NonStatic#0","r":"A:0dbd9cef8e7a5779:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script 11.1 All#0","r":"R:11b70da18253b9fd:B:c78f168e29a18ef4:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script 11.1 NonStatic#0","r":"R:9db07d5b6f4ed663:B:7a3045e5cdeb9efb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script 11.2 All#0","r":"R:11b70da18253b9fd:B:c78f168e29a18ef4:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script 11.2 NonStatic#0","r":"R:9db07d5b6f4ed663:B:7a3045e5cdeb9efb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script LEDGERS of 1 11.1 All#0","r":"R:28c8762d7d93c0e7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script LEDGERS of 1 11.1 NonStatic#0","r":"R:28c8762d7d93c0e7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script LEDGERS of 1 11.2 All#0","r":"R:28c8762d7d93c0e7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script LEDGERS of 1 11.2 NonStatic#0","r":"R:28c8762d7d93c0e7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:28c8762d7d93c0e7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:28c8762d7d93c0e7"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script leios-rc-2026w47 All#0","r":"R:11b70da18253b9fd:B:c78f168e29a18ef4:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-malformed-witness-and-reference-script leios-rc-2026w47 NonStatic#0","r":"R:9db07d5b6f4ed663:B:7a3045e5cdeb9efb:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash 11.1 All#0","r":"R:08921510a8b3a1a8:B:8beba96b0d50349d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash 11.1 NonStatic#0","r":"R:08921510a8b3a1a8:B:8beba96b0d50349d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash 11.2 All#0","r":"R:08921510a8b3a1a8:B:8beba96b0d50349d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash 11.2 NonStatic#0","r":"R:08921510a8b3a1a8:B:8beba96b0d50349d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash LEDGERS of 1 11.1 All#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash LEDGERS of 1 11.1 NonStatic#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash LEDGERS of 1 11.2 All#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash LEDGERS of 1 11.2 NonStatic#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash leios-rc-2026w47 All#0","r":"R:08921510a8b3a1a8:B:8beba96b0d50349d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-redeemer-without-datum-wrong-hash leios-rc-2026w47 NonStatic#0","r":"R:08921510a8b3a1a8:B:8beba96b0d50349d:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer 11.1 All#0","r":"R:fe2832398d12d107:B:848430467c36cb28:f0b07ebd4f129a18"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer 11.1 NonStatic#0","r":"R:fe2832398d12d107:B:848430467c36cb28:f0b07ebd4f129a18"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer 11.2 All#0","r":"R:fe2832398d12d107:B:848430467c36cb28:f0b07ebd4f129a18"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer 11.2 NonStatic#0","r":"R:fe2832398d12d107:B:848430467c36cb28:f0b07ebd4f129a18"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer LEDGERS of 1 11.1 All#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer LEDGERS of 1 11.1 NonStatic#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer LEDGERS of 1 11.2 All#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer LEDGERS of 1 11.2 NonStatic#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:7c4b6640e45cfeac"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer leios-rc-2026w47 All#0","r":"R:fe2832398d12d107:B:848430467c36cb28:f0b07ebd4f129a18"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-datum-or-redeemer leios-rc-2026w47 NonStatic#0","r":"R:fe2832398d12d107:B:848430467c36cb28:f0b07ebd4f129a18"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum 11.1 All#0","r":"R:454afc68477dee7f:B:bffe442b925dd29c:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum 11.1 NonStatic#0","r":"R:454afc68477dee7f:B:bffe442b925dd29c:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum 11.2 All#0","r":"R:454afc68477dee7f:B:bffe442b925dd29c:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum 11.2 NonStatic#0","r":"R:454afc68477dee7f:B:bffe442b925dd29c:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum LEDGERS of 1 11.1 All#0","r":"R:e73044fa4701bf2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum LEDGERS of 1 11.1 NonStatic#0","r":"R:e73044fa4701bf2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum LEDGERS of 1 11.2 All#0","r":"R:e73044fa4701bf2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum LEDGERS of 1 11.2 NonStatic#0","r":"R:e73044fa4701bf2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e73044fa4701bf2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e73044fa4701bf2a"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum leios-rc-2026w47 All#0","r":"R:454afc68477dee7f:B:bffe442b925dd29c:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/utxow-spend-without-script-with-extra-datum leios-rc-2026w47 NonStatic#0","r":"R:454afc68477dee7f:B:bffe442b925dd29c:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved 11.1 All#0","r":"R:ad5a81616774161a:B:742f5299f5b1e764:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved 11.1 NonStatic#0","r":"R:ad5a81616774161a:B:742f5299f5b1e764:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved 11.2 All#0","r":"R:ad5a81616774161a:B:742f5299f5b1e764:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved 11.2 NonStatic#0","r":"R:ad5a81616774161a:B:742f5299f5b1e764:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved LEDGERS of 1 11.1 All#0","r":"R:9c804985b56b86af"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved LEDGERS of 1 11.1 NonStatic#0","r":"R:9c804985b56b86af"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved LEDGERS of 1 11.2 All#0","r":"R:9c804985b56b86af"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved LEDGERS of 1 11.2 NonStatic#0","r":"R:9c804985b56b86af"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:9c804985b56b86af"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:9c804985b56b86af"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved leios-rc-2026w47 All#0","r":"R:ad5a81616774161a:B:742f5299f5b1e764:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/value-not-conserved leios-rc-2026w47 NonStatic#0","r":"R:ad5a81616774161a:B:742f5299f5b1e764:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance 11.1 All#0","r":"R:e76470f338673a17:B:ab551266fccd7adc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance 11.1 NonStatic#0","r":"R:e76470f338673a17:B:ab551266fccd7adc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance 11.2 All#0","r":"R:e76470f338673a17:B:ab551266fccd7adc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance 11.2 NonStatic#0","r":"R:e76470f338673a17:B:ab551266fccd7adc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance LEDGERS of 1 11.1 All#0","r":"R:3978e15721975406"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance LEDGERS of 1 11.1 NonStatic#0","r":"R:3978e15721975406"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance LEDGERS of 1 11.2 All#0","r":"R:3978e15721975406"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance LEDGERS of 1 11.2 NonStatic#0","r":"R:3978e15721975406"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:3978e15721975406"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:3978e15721975406"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance leios-rc-2026w47 All#0","r":"R:e76470f338673a17:B:ab551266fccd7adc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-more-than-balance leios-rc-2026w47 NonStatic#0","r":"R:e76470f338673a17:B:ab551266fccd7adc:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account 11.1 All#0","r":"R:4b9ecb35215e0dcc:B:b05d8037f56b951a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account 11.1 NonStatic#0","r":"R:4b9ecb35215e0dcc:B:b05d8037f56b951a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account 11.2 All#0","r":"R:4b9ecb35215e0dcc:B:b05d8037f56b951a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account 11.2 NonStatic#0","r":"R:4b9ecb35215e0dcc:B:b05d8037f56b951a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account LEDGERS of 1 11.1 All#0","r":"R:d0e48bee1e0adc1e"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account LEDGERS of 1 11.1 NonStatic#0","r":"R:d0e48bee1e0adc1e"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account LEDGERS of 1 11.2 All#0","r":"R:d0e48bee1e0adc1e"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account LEDGERS of 1 11.2 NonStatic#0","r":"R:d0e48bee1e0adc1e"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:d0e48bee1e0adc1e"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:d0e48bee1e0adc1e"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account leios-rc-2026w47 All#0","r":"R:4b9ecb35215e0dcc:B:b05d8037f56b951a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-devnet/withdrawal-unregistered-account leios-rc-2026w47 NonStatic#0","r":"R:4b9ecb35215e0dcc:B:b05d8037f56b951a:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer 11.1 All#0","r":"R:48c144966df15b54:B:0e9b31e3d821ad7e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer 11.1 NonStatic#0","r":"R:48c144966df15b54:B:0e9b31e3d821ad7e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer 11.2 All#0","r":"R:48c144966df15b54:B:0e9b31e3d821ad7e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer 11.2 NonStatic#0","r":"R:48c144966df15b54:B:0e9b31e3d821ad7e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer LEDGERS of 1 11.1 All#0","r":"R:78f7743785cd722b"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer LEDGERS of 1 11.1 NonStatic#0","r":"R:78f7743785cd722b"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer LEDGERS of 1 11.2 All#0","r":"R:78f7743785cd722b"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer LEDGERS of 1 11.2 NonStatic#0","r":"R:78f7743785cd722b"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:78f7743785cd722b"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:78f7743785cd722b"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer leios-rc-2026w47 All#0","r":"R:48c144966df15b54:B:0e9b31e3d821ad7e:d89474d88bde9a4f"}
+{"case":"refusal-corpora-babbage|babbage-ppup/ppup-non-genesis-proposer leios-rc-2026w47 NonStatic#0","r":"R:48c144966df15b54:B:0e9b31e3d821ad7e:d89474d88bde9a4f"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 11.1 All#0","r":"A:db88d89175009bd2:4e8fff94301eeba2:c60d4658b9221326"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 11.1 All#1","r":"R:3d2bc0277e63f056"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 11.1 NonStatic#0","r":"A:db88d89175009bd2:4e8fff94301eeba2:c60d4658b9221326"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 11.1 NonStatic#1","r":"R:3d2bc0277e63f056"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 11.2 All#0","r":"A:db88d89175009bd2:4e8fff94301eeba2:c60d4658b9221326"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 11.2 All#1","r":"R:3d2bc0277e63f056"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 11.2 NonStatic#0","r":"A:db88d89175009bd2:4e8fff94301eeba2:c60d4658b9221326"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 11.2 NonStatic#1","r":"R:3d2bc0277e63f056"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 leios-rc-2026w47 All#0","r":"A:db88d89175009bd2:4e8fff94301eeba2:c60d4658b9221326"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 leios-rc-2026w47 All#1","r":"R:3d2bc0277e63f056"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 leios-rc-2026w47 NonStatic#0","r":"A:db88d89175009bd2:4e8fff94301eeba2:c60d4658b9221326"}
+{"case":"sequence-second-transaction|register second LEDGERS of 2 leios-rc-2026w47 NonStatic#1","r":"R:3d2bc0277e63f056"}
+{"case":"transaction-whose-scripts|babbage-pv7-v1-plain-invalid-tag with a certificate (None) 11.1 All#0","r":"R:69f8e840b90c446b:B:14cd94f941c07c73:d89474d88bde9a4f"}
+{"case":"transaction-whose-scripts|babbage-pv7-v1-plain-invalid-tag with a certificate (None) 11.1 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"transaction-whose-scripts|babbage-pv7-v1-plain-invalid-tag with a certificate (None) 11.1 NonStatic#1","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"transaction-whose-scripts|babbage-pv7-v1-plain-invalid-tag with a certificate (None) 11.2 All#0","r":"R:69f8e840b90c446b:B:14cd94f941c07c73:d89474d88bde9a4f"}
+{"case":"transaction-whose-scripts|babbage-pv7-v1-plain-invalid-tag with a certificate (None) 11.2 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"transaction-whose-scripts|babbage-pv7-v1-plain-invalid-tag with a certificate (None) leios-rc-2026w47 All#0","r":"R:69f8e840b90c446b:B:14cd94f941c07c73:d89474d88bde9a4f"}
+{"case":"transaction-whose-scripts|babbage-pv7-v1-plain-invalid-tag with a certificate (None) leios-rc-2026w47 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum 11.1 All#0","r":"R:7782d66143b4a69b:B:29486335082ea3d2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum 11.1 NonStatic#0","r":"R:7782d66143b4a69b:B:29486335082ea3d2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum 11.2 All#0","r":"R:7782d66143b4a69b:B:29486335082ea3d2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum 11.2 NonStatic#0","r":"R:7782d66143b4a69b:B:29486335082ea3d2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum LEDGERS of 1 11.1 All#0","r":"R:89fb4a5517ae18ed"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum LEDGERS of 1 11.1 NonStatic#0","r":"R:89fb4a5517ae18ed"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum LEDGERS of 1 11.2 All#0","r":"R:89fb4a5517ae18ed"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum LEDGERS of 1 11.2 NonStatic#0","r":"R:89fb4a5517ae18ed"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:89fb4a5517ae18ed"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:89fb4a5517ae18ed"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum leios-rc-2026w47 All#0","r":"R:7782d66143b4a69b:B:29486335082ea3d2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-inline-datum leios-rc-2026w47 NonStatic#0","r":"R:7782d66143b4a69b:B:29486335082ea3d2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript 11.1 All#0","r":"R:4868e17bdca06831:B:2ffa98136e87a353:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript 11.1 NonStatic#0","r":"R:4868e17bdca06831:B:2ffa98136e87a353:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript 11.2 All#0","r":"R:4868e17bdca06831:B:2ffa98136e87a353:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript 11.2 NonStatic#0","r":"R:4868e17bdca06831:B:2ffa98136e87a353:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript LEDGERS of 1 11.1 All#0","r":"R:498f72b424e4b345"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript LEDGERS of 1 11.1 NonStatic#0","r":"R:498f72b424e4b345"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript LEDGERS of 1 11.2 All#0","r":"R:498f72b424e4b345"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript LEDGERS of 1 11.2 NonStatic#0","r":"R:498f72b424e4b345"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:498f72b424e4b345"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:498f72b424e4b345"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript leios-rc-2026w47 All#0","r":"R:4868e17bdca06831:B:2ffa98136e87a353:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-input-refscript leios-rc-2026w47 NonStatic#0","r":"R:4868e17bdca06831:B:2ffa98136e87a353:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron 11.1 All#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron 11.1 NonStatic#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron 11.2 All#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron 11.2 NonStatic#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron LEDGERS of 1 11.1 All#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron LEDGERS of 1 11.1 NonStatic#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron LEDGERS of 1 11.2 All#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron LEDGERS of 1 11.2 NonStatic#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron leios-rc-2026w47 All#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-byron leios-rc-2026w47 NonStatic#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum 11.1 All#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum 11.1 NonStatic#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum 11.2 All#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum 11.2 NonStatic#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum LEDGERS of 1 11.1 All#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum LEDGERS of 1 11.1 NonStatic#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum LEDGERS of 1 11.2 All#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum LEDGERS of 1 11.2 NonStatic#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum leios-rc-2026w47 All#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-inline-datum leios-rc-2026w47 NonStatic#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript 11.1 All#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript 11.1 NonStatic#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript 11.2 All#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript 11.2 NonStatic#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript LEDGERS of 1 11.1 All#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript LEDGERS of 1 11.1 NonStatic#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript LEDGERS of 1 11.2 All#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript LEDGERS of 1 11.2 NonStatic#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript leios-rc-2026w47 All#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-output-refscript leios-rc-2026w47 NonStatic#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain 11.1 All#0","r":"A:9a3906aaef982d32:e75aba5a9d157f86:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain 11.1 NonStatic#0","r":"A:9a3906aaef982d32:1b256ea2a978016d:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain 11.2 All#0","r":"A:9a3906aaef982d32:e75aba5a9d157f86:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain 11.2 NonStatic#0","r":"A:9a3906aaef982d32:1b256ea2a978016d:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain LEDGERS of 1 11.1 All#0","r":"A:9a3906aaef982d32:481a7720d9ee6c83:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain LEDGERS of 1 11.1 NonStatic#0","r":"A:9a3906aaef982d32:b2723ca5eb03e330:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain LEDGERS of 1 11.2 All#0","r":"A:9a3906aaef982d32:481a7720d9ee6c83:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain LEDGERS of 1 11.2 NonStatic#0","r":"A:9a3906aaef982d32:b2723ca5eb03e330:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain LEDGERS of 1 leios-rc-2026w47 All#0","r":"A:9a3906aaef982d32:481a7720d9ee6c83:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:9a3906aaef982d32:b2723ca5eb03e330:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain leios-rc-2026w47 All#0","r":"A:9a3906aaef982d32:e75aba5a9d157f86:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain leios-rc-2026w47 NonStatic#0","r":"A:9a3906aaef982d32:1b256ea2a978016d:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag 11.1 All#0","r":"R:6d09fd616055ef22:B:2258527728dfaceb:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag 11.1 NonStatic#0","r":"A:06f5add1602afcd6:0c6c5c6fea926b9a:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag 11.2 All#0","r":"R:6d09fd616055ef22:B:2258527728dfaceb:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag 11.2 NonStatic#0","r":"A:06f5add1602afcd6:0c6c5c6fea926b9a:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag LEDGERS of 1 11.1 All#0","r":"R:4c38056d452322ba"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag LEDGERS of 1 11.1 NonStatic#0","r":"A:06f5add1602afcd6:695da7ec77376942:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag LEDGERS of 1 11.2 All#0","r":"R:4c38056d452322ba"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag LEDGERS of 1 11.2 NonStatic#0","r":"A:06f5add1602afcd6:695da7ec77376942:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:4c38056d452322ba"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:06f5add1602afcd6:695da7ec77376942:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag leios-rc-2026w47 All#0","r":"R:6d09fd616055ef22:B:2258527728dfaceb:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-fail-valid-tag leios-rc-2026w47 NonStatic#0","r":"A:06f5add1602afcd6:0c6c5c6fea926b9a:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag 11.1 All#0","r":"A:e1cb31dcf0e7b0bb:1484233f0f06ec7d:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag 11.1 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag 11.2 All#0","r":"A:e1cb31dcf0e7b0bb:1484233f0f06ec7d:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag 11.2 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag LEDGERS of 1 11.1 All#0","r":"A:e1cb31dcf0e7b0bb:410b4f208307bb22:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag LEDGERS of 1 11.1 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag LEDGERS of 1 11.2 All#0","r":"A:e1cb31dcf0e7b0bb:410b4f208307bb22:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag LEDGERS of 1 11.2 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag LEDGERS of 1 leios-rc-2026w47 All#0","r":"A:e1cb31dcf0e7b0bb:410b4f208307bb22:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag leios-rc-2026w47 All#0","r":"A:e1cb31dcf0e7b0bb:1484233f0f06ec7d:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-invalid-tag leios-rc-2026w47 NonStatic#0","r":"A:e1cb31dcf0e7b0bb:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag 11.1 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag 11.1 NonStatic#0","r":"A:68b7bd069c5f9730:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag 11.2 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag 11.2 NonStatic#0","r":"A:68b7bd069c5f9730:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag LEDGERS of 1 11.1 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag LEDGERS of 1 11.1 NonStatic#0","r":"A:68b7bd069c5f9730:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag LEDGERS of 1 11.2 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag LEDGERS of 1 11.2 NonStatic#0","r":"A:68b7bd069c5f9730:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:68b7bd069c5f9730:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag leios-rc-2026w47 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-plain-pass-invalid-tag leios-rc-2026w47 NonStatic#0","r":"A:68b7bd069c5f9730:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain 11.1 All#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain 11.1 NonStatic#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain 11.2 All#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain 11.2 NonStatic#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain LEDGERS of 1 11.1 All#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain LEDGERS of 1 11.1 NonStatic#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain LEDGERS of 1 11.2 All#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain LEDGERS of 1 11.2 NonStatic#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain leios-rc-2026w47 All#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain leios-rc-2026w47 NonStatic#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag 11.1 All#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag 11.1 NonStatic#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag 11.2 All#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag 11.2 NonStatic#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag LEDGERS of 1 11.1 All#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag LEDGERS of 1 11.1 NonStatic#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag LEDGERS of 1 11.2 All#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag LEDGERS of 1 11.2 NonStatic#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:b740b14be2ab70a4"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag leios-rc-2026w47 All#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv7-v1-refinput-plain-invalid-tag leios-rc-2026w47 NonStatic#0","r":"R:f70bcfa7b4ef8dcf:B:9a04524dfa397d9c:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum 11.1 All#0","r":"R:97fc15393957e5cd:B:5db601fcccfaac05:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum 11.1 NonStatic#0","r":"R:97fc15393957e5cd:B:5db601fcccfaac05:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum 11.2 All#0","r":"R:97fc15393957e5cd:B:5db601fcccfaac05:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum 11.2 NonStatic#0","r":"R:97fc15393957e5cd:B:5db601fcccfaac05:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum LEDGERS of 1 11.1 All#0","r":"R:4687f222612dab4d"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum LEDGERS of 1 11.1 NonStatic#0","r":"R:4687f222612dab4d"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum LEDGERS of 1 11.2 All#0","r":"R:4687f222612dab4d"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum LEDGERS of 1 11.2 NonStatic#0","r":"R:4687f222612dab4d"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:4687f222612dab4d"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:4687f222612dab4d"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum leios-rc-2026w47 All#0","r":"R:97fc15393957e5cd:B:5db601fcccfaac05:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-inline-datum leios-rc-2026w47 NonStatic#0","r":"R:97fc15393957e5cd:B:5db601fcccfaac05:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript 11.1 All#0","r":"R:865acc7f5a552447:B:5b7610704ff07e32:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript 11.1 NonStatic#0","r":"R:865acc7f5a552447:B:5b7610704ff07e32:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript 11.2 All#0","r":"R:865acc7f5a552447:B:5b7610704ff07e32:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript 11.2 NonStatic#0","r":"R:865acc7f5a552447:B:5b7610704ff07e32:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript LEDGERS of 1 11.1 All#0","r":"R:62ba3013a1f33df3"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript LEDGERS of 1 11.1 NonStatic#0","r":"R:62ba3013a1f33df3"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript LEDGERS of 1 11.2 All#0","r":"R:62ba3013a1f33df3"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript LEDGERS of 1 11.2 NonStatic#0","r":"R:62ba3013a1f33df3"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:62ba3013a1f33df3"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:62ba3013a1f33df3"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript leios-rc-2026w47 All#0","r":"R:865acc7f5a552447:B:5b7610704ff07e32:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-input-refscript leios-rc-2026w47 NonStatic#0","r":"R:865acc7f5a552447:B:5b7610704ff07e32:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron 11.1 All#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron 11.1 NonStatic#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron 11.2 All#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron 11.2 NonStatic#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron LEDGERS of 1 11.1 All#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron LEDGERS of 1 11.1 NonStatic#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron LEDGERS of 1 11.2 All#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron LEDGERS of 1 11.2 NonStatic#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:1daff77fbd18de91"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron leios-rc-2026w47 All#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-byron leios-rc-2026w47 NonStatic#0","r":"R:425b6a3b163ccae5:B:2fbb4c1236688b38:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum 11.1 All#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum 11.1 NonStatic#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum 11.2 All#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum 11.2 NonStatic#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum LEDGERS of 1 11.1 All#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum LEDGERS of 1 11.1 NonStatic#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum LEDGERS of 1 11.2 All#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum LEDGERS of 1 11.2 NonStatic#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:4ea872ebdb2c33c2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum leios-rc-2026w47 All#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-inline-datum leios-rc-2026w47 NonStatic#0","r":"R:a746a6f7b4ce5a46:B:77a79c11b411c65e:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript 11.1 All#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript 11.1 NonStatic#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript 11.2 All#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript 11.2 NonStatic#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript LEDGERS of 1 11.1 All#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript LEDGERS of 1 11.1 NonStatic#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript LEDGERS of 1 11.2 All#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript LEDGERS of 1 11.2 NonStatic#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e21ce5a000533823"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript leios-rc-2026w47 All#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-output-refscript leios-rc-2026w47 NonStatic#0","r":"R:174c6be34a03386d:B:f9384721bdf51bcd:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain 11.1 All#0","r":"A:65a949762c48fdec:58277e392022ff09:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain 11.1 NonStatic#0","r":"A:65a949762c48fdec:930d1632289e5694:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain 11.2 All#0","r":"A:65a949762c48fdec:58277e392022ff09:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain 11.2 NonStatic#0","r":"A:65a949762c48fdec:930d1632289e5694:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain LEDGERS of 1 11.1 All#0","r":"A:65a949762c48fdec:a021bd7da768adc5:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain LEDGERS of 1 11.1 NonStatic#0","r":"A:65a949762c48fdec:b87fe8a2f7e07eee:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain LEDGERS of 1 11.2 All#0","r":"A:65a949762c48fdec:a021bd7da768adc5:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain LEDGERS of 1 11.2 NonStatic#0","r":"A:65a949762c48fdec:b87fe8a2f7e07eee:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain LEDGERS of 1 leios-rc-2026w47 All#0","r":"A:65a949762c48fdec:a021bd7da768adc5:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:65a949762c48fdec:b87fe8a2f7e07eee:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain leios-rc-2026w47 All#0","r":"A:65a949762c48fdec:58277e392022ff09:01d30f84b315618b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain leios-rc-2026w47 NonStatic#0","r":"A:65a949762c48fdec:930d1632289e5694:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag 11.1 All#0","r":"R:6a04b25f8c9551cd:B:95ec6aa3fe4af57a:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag 11.1 NonStatic#0","r":"A:099ba34fde09f456:5950029baf5b2afb:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag 11.2 All#0","r":"R:6a04b25f8c9551cd:B:95ec6aa3fe4af57a:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag 11.2 NonStatic#0","r":"A:099ba34fde09f456:5950029baf5b2afb:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag LEDGERS of 1 11.1 All#0","r":"R:4b79bcb1328395e2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag LEDGERS of 1 11.1 NonStatic#0","r":"A:099ba34fde09f456:0eaa46861227845d:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag LEDGERS of 1 11.2 All#0","r":"R:4b79bcb1328395e2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag LEDGERS of 1 11.2 NonStatic#0","r":"A:099ba34fde09f456:0eaa46861227845d:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:4b79bcb1328395e2"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:099ba34fde09f456:0eaa46861227845d:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag leios-rc-2026w47 All#0","r":"R:6a04b25f8c9551cd:B:95ec6aa3fe4af57a:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-fail-valid-tag leios-rc-2026w47 NonStatic#0","r":"A:099ba34fde09f456:5950029baf5b2afb:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag 11.1 All#0","r":"A:47e72738d744bef9:f9b7647c561c6b8b:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag 11.1 NonStatic#0","r":"A:47e72738d744bef9:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag 11.2 All#0","r":"A:47e72738d744bef9:f9b7647c561c6b8b:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag 11.2 NonStatic#0","r":"A:47e72738d744bef9:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag LEDGERS of 1 11.1 All#0","r":"A:47e72738d744bef9:10eb20e50a1cb750:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag LEDGERS of 1 11.1 NonStatic#0","r":"A:47e72738d744bef9:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag LEDGERS of 1 11.2 All#0","r":"A:47e72738d744bef9:10eb20e50a1cb750:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag LEDGERS of 1 11.2 NonStatic#0","r":"A:47e72738d744bef9:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag LEDGERS of 1 leios-rc-2026w47 All#0","r":"A:47e72738d744bef9:10eb20e50a1cb750:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:47e72738d744bef9:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag leios-rc-2026w47 All#0","r":"A:47e72738d744bef9:f9b7647c561c6b8b:1294703418d795b0"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-invalid-tag leios-rc-2026w47 NonStatic#0","r":"A:47e72738d744bef9:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag 11.1 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag 11.1 NonStatic#0","r":"A:636faafecdf44c93:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag 11.2 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag 11.2 NonStatic#0","r":"A:636faafecdf44c93:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag LEDGERS of 1 11.1 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag LEDGERS of 1 11.1 NonStatic#0","r":"A:636faafecdf44c93:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag LEDGERS of 1 11.2 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag LEDGERS of 1 11.2 NonStatic#0","r":"A:636faafecdf44c93:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:0573a97a291fe1c8"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"A:636faafecdf44c93:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag leios-rc-2026w47 All#0","r":"R:8dce296c02dba86a:B:d7ec078dc58e5cc2:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-plain-pass-invalid-tag leios-rc-2026w47 NonStatic#0","r":"A:636faafecdf44c93:d89474d88bde9a4f:c60d4658b9221326"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain 11.1 All#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain 11.1 NonStatic#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain 11.2 All#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain 11.2 NonStatic#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain LEDGERS of 1 11.1 All#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain LEDGERS of 1 11.1 NonStatic#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain LEDGERS of 1 11.2 All#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain LEDGERS of 1 11.2 NonStatic#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain leios-rc-2026w47 All#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain leios-rc-2026w47 NonStatic#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag 11.1 All#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag 11.1 NonStatic#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag 11.2 All#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag 11.2 NonStatic#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag LEDGERS of 1 11.1 All#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag LEDGERS of 1 11.1 NonStatic#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag LEDGERS of 1 11.2 All#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag LEDGERS of 1 11.2 NonStatic#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag LEDGERS of 1 leios-rc-2026w47 All#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag LEDGERS of 1 leios-rc-2026w47 NonStatic#0","r":"R:e4199f2c6d633f3b"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag leios-rc-2026w47 All#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}
+{"case":"v1-context-submissions|babbage-pv8-v1-refinput-plain-invalid-tag leios-rc-2026w47 NonStatic#0","r":"R:7860ffdb7db75daf:B:da03c4b77d4db910:d89474d88bde9a4f"}

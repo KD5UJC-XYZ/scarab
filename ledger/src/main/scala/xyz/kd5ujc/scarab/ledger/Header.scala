@@ -4,7 +4,14 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, NtNHeader, ProtocolError}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  Era,
+  NtNHeader,
+  ProtocolError,
+  ReferenceBuild,
+  StateLayout
+}
 import xyz.kd5ujc.scarab.ledger.byron.{ByronTransport, ByronVersion}
 
 /** VRF certificate: the output, 64 bytes in any certificate that verifies, and the 80-byte proof.
@@ -212,7 +219,10 @@ object Header:
       case HeaderVrf.Praos(r) => Some(r)
       case _                  => None
 
-  /** Decode a ChainSync node-to-node header envelope `[era, payload]`. */
+  /** Decode a ChainSync node-to-node header envelope `[era, payload]`, defaulting each era to its
+    * historical build ([[ReferenceBuild.Leios]] for Dijkstra, [[ReferenceBuild.Release11_1]] for
+    * earlier eras).
+    */
   def fromEnvelope(
       envelope: Bytes,
       byronEpochSlots: BigInt
@@ -222,9 +232,27 @@ object Header:
       .leftMap(e => fail(LedgerDecodeError.Protocol(e)))
       .flatMap(fromNtN(_, byronEpochSlots))
 
+  /** Decode a ChainSync node-to-node header envelope `[era, payload]` for `build`. */
+  def fromEnvelope(
+      envelope: Bytes,
+      byronEpochSlots: BigInt,
+      build: ReferenceBuild
+  ): Either[ChainError, Header] =
+    NtNHeader.codec
+      .decode(envelope)
+      .leftMap(e => fail(LedgerDecodeError.Protocol(e)))
+      .flatMap(fromNtN(_, byronEpochSlots, build))
+
   def fromNtN(
       h: NtNHeader,
       byronEpochSlots: BigInt
+  ): Either[ChainError, Header] =
+    fromNtN(h, byronEpochSlots, defaultBuildFor(h.era))
+
+  def fromNtN(
+      h: NtNHeader,
+      byronEpochSlots: BigInt,
+      build: ReferenceBuild
   ): Either[ChainError, Header] =
     h.byron match
       case Some(info) =>
@@ -232,7 +260,7 @@ object Header:
           hint <- byronSizeHint(info.sizeHint)
           header <- byronFromRaw(h.raw, info.boundary, byronEpochSlots)
         yield header.withSizeHint(hint)
-      case None => fromRaw(h.era, h.raw)
+      case None => fromRaw(h.era, h.raw, DecoderVersion.of(h.era), build)
 
   /** The native SizeInBytes is a Word32; keep an invalid outer wrapper out of a sized header. */
   private[ledger] def byronSizeHint(
@@ -265,26 +293,59 @@ object Header:
   def fromRaw(era: Era, raw: Bytes): Either[ChainError, Header.Shelley] =
     fromRaw(era, raw, DecoderVersion.of(era))
 
+  private[scarab] def defaultBuildFor(era: Era): ReferenceBuild =
+    if era == Era.Dijkstra then ReferenceBuild.Leios else ReferenceBuild.Release11_1
+
+  private[ledger] def buildFor(layout: StateLayout): ReferenceBuild = layout match
+    case StateLayout.Node11_1 => ReferenceBuild.Release11_1
+    case StateLayout.Leios    => ReferenceBuild.Leios
+
   /** [[fromRaw]] at `version`, read as given, as `decodeFull'` reads a type at any `Version`. */
   def fromRaw(era: Era, raw: Bytes, version: DecoderVersion): Either[ChainError, Header.Shelley] =
+    fromRaw(era, raw, version, defaultBuildFor(era))
+
+  /** [[fromRaw]] at `version` for `build`: Dijkstra uses the 12-field Leios header under
+    * [[ReferenceBuild.Leios]] (`Praos2`) and the 10-field Praos header under release builds
+    * (`Cardano/Node.hs:824-837`, ouroboros-consensus 82ecba329). All Praos eras (`Babbage`,
+    * `Conway`, `Dijkstra`) use `RecD` in release 11.1 (`f649f975` `:203-229`) and
+    * `decodeRecordNamed` in release 11.2 and Leios (`29a7d656` / `9df9f98c` `:204-226`).
+    */
+  def fromRaw(
+      era: Era,
+      raw: Bytes,
+      version: DecoderVersion,
+      build: ReferenceBuild
+  ): Either[ChainError, Header.Shelley] =
     era match
       case Era.Byron => Left(fail(LedgerDecodeError.ByronLayout))
-      // the twelve-field Leios header of Praos2, signed over its body's original bytes
-      case Era.Dijkstra => LeiosHeader.decode(raw).map(_.dijkstraView)
+      case Era.Dijkstra =>
+        build match
+          case ReferenceBuild.Leios => LeiosHeader.decode(raw).map(_.dijkstraView)
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+            DetachedRecords.read(
+              raw,
+              headerLimits,
+              DetachedRecords.Shapes.header(era, build)
+            )(e => fail(LedgerDecodeError.Syntax(e)))(read(era, version, raw, _, build))
       case _ =>
-        DetachedRecords.read(raw, headerLimits, DetachedRecords.Shapes.header(era, version))(e =>
+        DetachedRecords.read(raw, headerLimits, DetachedRecords.Shapes.header(era, build))(e =>
           fail(LedgerDecodeError.Syntax(e))
-        )(read(era, version, raw, _))
+        )(read(era, version, raw, _, build))
 
   private def read(
       era: Era,
       version: DecoderVersion,
       raw: Bytes,
-      root: Node
+      root: Node,
+      build: ReferenceBuild
   ): Either[ChainError, Header.Shelley] =
     val strings = ByteStrings.of(version)
     val list: (Node, Int) => Either[ChainError, Vector[Node]] =
-      if era.usesTPraos then array else record
+      if era.usesTPraos then array
+      else
+        build match
+          case ReferenceBuild.Release11_1                        => record
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => array
     for
       outer <- list(root, 2)
       kes <- bytes(outer(1), 448, strings)
@@ -294,7 +355,9 @@ object Header:
       prev <- optHash(body(2), strings)
       issuer <- bytes(body(3), 32, strings)
       vrfVkey <- bytes(body(4), 32, strings)
-      layout <- if era.usesTPraos then tpraosTail(body, strings) else praosTail(body, strings)
+      layout <-
+        if era.usesTPraos then tpraosTail(body, strings, version, build)
+        else praosTail(body, strings, version, build)
       (vrf, bodySize, bodyHash, opCert, pv) = layout
       fields = HeaderBodyEncoding.Fields(
         blockNo,
@@ -331,10 +394,15 @@ object Header:
   /** TPraos tail: nonce_vrf, leader_vrf, size, hash, hot_vkey, seq, kes_period, sigma, major,
     * minor.
     */
-  private def tpraosTail(body: Vector[Node], strings: ByteStrings): Either[ChainError, Tail] =
+  private def tpraosTail(
+      body: Vector[Node],
+      strings: ByteStrings,
+      version: DecoderVersion,
+      build: ReferenceBuild
+  ): Either[ChainError, Tail] =
     for
-      nonce <- vrfCert(body(5), strings)
-      leader <- vrfCert(body(6), strings)
+      nonce <- vrfCert(body(5), strings, version, build)
+      leader <- vrfCert(body(6), strings, version, build)
       size <- word32(body(7), DecodeField.BlockBodySize)
       hash <- bytes(body(8), 32, strings)
       hot <- bytes(body(9), 32, strings)
@@ -351,9 +419,14 @@ object Header:
     )
 
   /** Praos tail: vrf_result, size, hash, operational_cert, protocol_version. */
-  private def praosTail(body: Vector[Node], strings: ByteStrings): Either[ChainError, Tail] =
+  private def praosTail(
+      body: Vector[Node],
+      strings: ByteStrings,
+      version: DecoderVersion,
+      build: ReferenceBuild
+  ): Either[ChainError, Tail] =
     for
-      vrf <- vrfCert(body(5), strings)
+      vrf <- vrfCert(body(5), strings, version, build)
       size <- word32(body(6), DecodeField.BlockBodySize)
       hash <- bytes(body(7), 32, strings)
       oc <- array(body(8), 4)
@@ -392,17 +465,29 @@ object Header:
   private[ledger] def vrfCert(n: Node): Either[ChainError, VrfCert] =
     vrfCert(n, ByteStrings.Chunked)
 
-  /** `DecCBOR (CertifiedVRF v a)` (`Decoding/DecCBOR.hs:568-573`): `enforceSize`, a definite list
-    * of two (`decodeListLen`, `Decoding/Decoder.hs:1403-1404`), of the output and the proof. The
-    * output is `OutputVRF <$> decCBOR` (`:564-565`), a byte string of any length; the proof is
-    * `decodeFixedSized`, 80 bytes. An output of another length than the proof's hash is refused by
-    * the VRF check (`verifyCertified` compares the two, cardano-crypto-class 2.5.1.0
-    * `Cardano/Crypto/VRF/Class.hs:359-369`), as a proof that does not verify is (#712).
-    */
   private[ledger] def vrfCert(n: Node, strings: ByteStrings): Either[ChainError, VrfCert] =
+    vrfCert(n, strings, DecoderVersion.of(Era.Conway), ReferenceBuild.Release11_1)
+
+  /** `DecCBOR (CertifiedVRF v a)`: below version 12 (or under release 11.1 `f649f975`
+    * `Decoding/DecCBOR.hs:564-573`), `enforceSize` requires a definite 2-element list and accepts
+    * an output byte string of any length; from version 12 under release 11.2 / Leios (`29a7d656` /
+    * `9df9f98c` `Decoding/DecCBOR.hs:627-652`), `decodeRecordNamed` accepts definite or populated
+    * indefinite pairs and requires a 64-byte `OutputVRF`.
+    */
+  private[ledger] def vrfCert(
+      n: Node,
+      strings: ByteStrings,
+      version: DecoderVersion,
+      build: ReferenceBuild
+  ): Either[ChainError, VrfCert] =
+    val useVersion12Record = version.atLeast(12) && build != ReferenceBuild.Release11_1
     for
-      xs <- CborRead.enforceSize(n, 2, DecodeField.Header).leftMap(fail)
-      out <- CborRead.bytes(xs(0), DecodeField.Header)(using strings).leftMap(fail)
+      xs <-
+        if useVersion12Record then array(n, 2)
+        else CborRead.enforceSize(n, 2, DecodeField.Header).leftMap(fail)
+      out <-
+        if useVersion12Record then bytes(xs(0), 64, strings)
+        else CborRead.bytes(xs(0), DecodeField.Header)(using strings).leftMap(fail)
       proof <- bytes(xs(1), 80, strings)
     yield VrfCert(out, proof)
 

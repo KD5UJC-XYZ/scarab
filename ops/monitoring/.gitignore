@@ -7,3 +7,6 @@ server/prometheus/scrape.d/
 data/
 server/grafana/dashboards/imported/
 .docker/
+
+# locally assembled from the pinned Musashi operator dashboards
+server/grafana/dashboards/scarab-leios.json

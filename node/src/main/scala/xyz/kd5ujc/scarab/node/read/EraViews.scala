@@ -23,42 +23,90 @@ object EraViews:
       drep: Option[DRep]
   )
 
-  def pState[E <: EraTag](c: CertState[E])(using era: ShelleyBasedEra[E]): PState =
-    era.cert.on(c)(_.pState, _.pState)
+  import ShelleyBasedEra.*
+
+  def pState[E <: EraTag](c: CertState[E])(using era: ShelleyBasedEra[E]): PState = era match
+    case SShelley  => c.pState
+    case SAllegra  => c.pState
+    case SMary     => c.pState
+    case SAlonzo   => c.pState
+    case SBabbage  => c.pState
+    case SConway   => c.pState
+    case SDijkstra => c.pState
 
   def genDelegs[E <: EraTag](c: CertState[E])(using
       era: ShelleyBasedEra[E]
-  ): SortedMap[KeyHash[Genesis], flat.GenDelegPair] =
-    era.cert.on(c)(_.dState.genDelegs, _.dState.genDelegs)
+  ): SortedMap[KeyHash[Genesis], flat.GenDelegPair] = era match
+    case SShelley  => c.dState.genDelegs
+    case SAllegra  => c.dState.genDelegs
+    case SMary     => c.dState.genDelegs
+    case SAlonzo   => c.dState.genDelegs
+    case SBabbage  => c.dState.genDelegs
+    case SConway   => c.dState.genDelegs
+    case SDijkstra => c.dState.genDelegs
 
   def futureGenDelegs[E <: EraTag](c: CertState[E])(using
       era: ShelleyBasedEra[E]
-  ): SortedMap[FutureGenDeleg, flat.GenDelegPair] =
-    era.cert.on(c)(_.dState.futureGenDelegs, _.dState.futureGenDelegs)
+  ): SortedMap[FutureGenDeleg, flat.GenDelegPair] = era match
+    case SShelley  => c.dState.futureGenDelegs
+    case SAllegra  => c.dState.futureGenDelegs
+    case SMary     => c.dState.futureGenDelegs
+    case SAlonzo   => c.dState.futureGenDelegs
+    case SBabbage  => c.dState.futureGenDelegs
+    case SConway   => c.dState.futureGenDelegs
+    case SDijkstra => c.dState.futureGenDelegs
 
   def iRewards[E <: EraTag](c: CertState[E])(using era: ShelleyBasedEra[E]): InstantaneousRewards =
-    era.cert.on(c)(_.dState.iRewards, _.dState.iRewards)
+    era match
+      case SShelley  => c.dState.iRewards
+      case SAllegra  => c.dState.iRewards
+      case SMary     => c.dState.iRewards
+      case SAlonzo   => c.dState.iRewards
+      case SBabbage  => c.dState.iRewards
+      case SConway   => c.dState.iRewards
+      case SDijkstra => c.dState.iRewards
 
   def accounts[E <: EraTag](c: CertState[E])(using
       era: ShelleyBasedEra[E]
-  ): Iterator[(Credential[Staking], Account)] = era.cert.on(c)(
-    _.dState.accounts.states.iterator
-      .map((k, a) => k -> Account(a.balance, a.deposit, a.pool, None)),
-    _.dState.accounts.states.iterator
-      .map((k, a) => k -> Account(a.balance, a.deposit, a.pool, a.drep))
-  )
+  ): Iterator[(Credential[Staking], Account)] =
+    def shelley(s: ShelleyCertState) =
+      s.dState.accounts.states.iterator.map((k, a) =>
+        k -> Account(a.balance, a.deposit, a.pool, None)
+      )
+    def conway(s: ConwayCertState) =
+      s.dState.accounts.states.iterator
+        .map((k, a) => k -> Account(a.balance, a.deposit, a.pool, a.drep))
+    era match
+      case SShelley  => shelley(c)
+      case SAllegra  => shelley(c)
+      case SMary     => shelley(c)
+      case SAlonzo   => shelley(c)
+      case SBabbage  => shelley(c)
+      case SConway   => conway(c)
+      case SDijkstra => conway(c)
+
+  def account[E <: EraTag](c: CertState[E], cred: Credential[Staking])(using
+      era: ShelleyBasedEra[E]
+  ): Option[Account] =
+    def shelley(s: ShelleyCertState) =
+      s.dState.accounts.states.get(cred).map(a => Account(a.balance, a.deposit, a.pool, None))
+    def conway(s: ConwayCertState) =
+      s.dState.accounts.states.get(cred).map(a => Account(a.balance, a.deposit, a.pool, a.drep))
+    era match
+      case SShelley  => shelley(c)
+      case SAllegra  => shelley(c)
+      case SMary     => shelley(c)
+      case SAlonzo   => shelley(c)
+      case SBabbage  => shelley(c)
+      case SConway   => conway(c)
+      case SDijkstra => conway(c)
 
   /** The voting state, from Conway. */
   def vState[E <: EraTag](c: CertState[E])(using era: ShelleyBasedEra[E]): Option[VState] =
-    era.cert.on(c)(_ => None, conway => Some(conway.vState))
-
-  /** The governance state of Conway, the node's flat record, in Conway; none before it, nor in
-    * Dijkstra, whose record is the era's.
-    */
-  def conwayGov[E <: EraTag](g: GovState[E])(using
-      era: ShelleyBasedEra[E]
-  ): Option[ConwayGovState] =
-    era.gov.on(g)(_ => None, Some(_), _ => None)
+    era match
+      case SShelley | SAllegra | SMary | SAlonzo | SBabbage => None
+      case SConway                                          => Some(c.vState)
+      case SDijkstra                                        => Some(c.vState)
 
   /** The DRep as the node writes it. */
   def drep(d: DRep): flat.DRep = d match

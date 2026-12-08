@@ -107,7 +107,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.read.MirrorEraRead
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.storage.UtxoStore
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosStoreError
 import xyz.kd5ujc.scarab.consensus.leios.TipCommittee
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
@@ -882,7 +882,7 @@ object MirrorRules:
           prepared.collect { case Prepared.Conway(read) => read },
           ahead.conway
         )
-      case Era.Byron | Era.Dijkstra => notApplied(announced, raw)
+      case Era.Byron | Era.Dijkstra => notApplied(announced, raw, globals.referenceBuild)
 
   /** What the checks before a block's body read, and the state they lead to. */
   private final case class Front(
@@ -947,14 +947,14 @@ object MirrorRules:
     * the block decoder refuses are refused for its cause. Refused before the checks of the header,
     * as the block decoder's refusal is.
     */
-  private def notApplied(announced: Header.Shelley, raw: Bytes): Ready =
+  private def notApplied(announced: Header.Shelley, raw: Bytes, build: ReferenceBuild): Ready =
     Ready.refused(
       Block
-        .decodeShelley(raw)
+        .decodeShelley(raw, build)
         .fold(
           BlockFailure.Decode(_),
           {
-            case _: Block.Dijkstra if announced.era == Era.Dijkstra =>
+            case b if b.era == Era.Dijkstra && announced.era == Era.Dijkstra =>
               BlockFailure.NotYet(DijkstraNotYet.Rules)
             case b => BlockFailure.EraAnnounced(b.era, announced.era)
           }
@@ -1594,8 +1594,7 @@ object MirrorRules:
         Left(ChainError.StateOutOfRange(slot, error))
       // refused, as the flat rules refuse the block for them
       case refused @ (_: LedgerFailure.Vocab | _: LedgerFailure.Undecodable |
-          _: LedgerFailure.LayoutNotYet | _: LedgerFailure.PoolParamsLayout |
-          _: LedgerFailure.NativeScriptUnread) =>
+          _: LedgerFailure.LayoutNotYet | _: LedgerFailure.PoolParamsLayout) =>
         Right(BlockFailure.Tx(refused))
 
   /** The node's bookkeeping after `announced` 's block, whose leadership `leader` established: the

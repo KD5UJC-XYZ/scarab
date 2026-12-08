@@ -377,7 +377,7 @@ object AlonzoBlock:
       raw: Bytes,
       layout: StateLayout
   ): Either[ChainError, Either[FlatBlock, Read[TPraosBlockHeader, Alonzo]]] =
-    DecodedBlock.decode(raw).map(_.flatMap(alonzoOf(_, layout)))
+    DecodedBlock.decode(raw, Header.buildFor(layout)).map(_.flatMap(alonzoOf(_, layout)))
 
   /** A Babbage block's bytes read by the block decoder (`Block.decodeShelley`, whose failure is the
     * `Left`) and then as [[babbageOf]] reads them.
@@ -386,7 +386,7 @@ object AlonzoBlock:
       raw: Bytes,
       layout: StateLayout
   ): Either[ChainError, Either[FlatBlock, Read[PraosBlockHeader, Babbage]]] =
-    DecodedBlock.decode(raw).map(_.flatMap(babbageOf(_, layout)))
+    DecodedBlock.decode(raw, Header.buildFor(layout)).map(_.flatMap(babbageOf(_, layout)))
 
   private def decoded[H, E <: EraTag](
       read: Either[ChainError, Either[FlatBlock, Read[H, E]]]

@@ -1,10 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
+import cats.Order
+import cats.data.NonEmptySet
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.*
+import xyz.kd5ujc.scarab.ledger.era.PreConwayPool
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AlonzoUtxowPredFailure,
+  BabbageUtxowPredFailure,
+  ShelleyLedgerPredFailure as L,
+  ShelleyUtxowPredFailure
+}
 import xyz.kd5ujc.scarab.ledger.state.*
 
 /** Each era's UTXOW runs its own checks whatever the protocol version (cardano-ledger f649f975):
@@ -21,7 +30,8 @@ import xyz.kd5ujc.scarab.ledger.state.*
 class EraNotVersionUtxowSuite extends FunSuite:
   private val alice = TestLedger.key()
   private val funds = BigInt(1000000000000L)
-  private val fee = BigInt(200)
+  // a fee above the minimum of the encoded transaction (`TestLedger.params`: 1 per byte and 100)
+  private val fee = BigInt(1000)
   private val input = TestLedger.txIn(0)
   private val referenced = TestLedger.txIn(1)
 
@@ -67,20 +77,25 @@ class EraNotVersionUtxowSuite extends FunSuite:
       Witnesses.empty.copy(datums = Vector(datum), datumsRaw = Some(datums))
     )
 
-  /** The verdict of the era's LEDGER at protocol version `major` on `tx`, with `held` the UTxO set
-    * beside the input.
+  /** The verdict of the era's LEDGER at protocol version `major` on `tx` signed by alice, as the
+    * pool judges a submitted transaction ([[PreConwayPool]]), with `held` the UTxO set beside the
+    * input.
     */
   private def ledger[E <: EraTag](
       major: Int,
       tx: Tx,
       held: Vector[(TxIn, TxOut)] = Vector.empty
-  )(using ShelleyBasedEra[E]): Either[LedgerFailure, Unit] =
-    NativeRules
-      .txIn[E](NativeRules.stateIn[E](major, (input -> out(funds)) +: held), tx, TestLedger.env)
+  )(using ShelleyBasedEra[E], PreConwayPool.Of[E]): Either[Vector[L[E]], Unit] =
+    val pp = TestLedger.params(major)
+    PreConwayPool
+      .judge[E](
+        Build.funded(Build.nes[E](5, pp), ((input -> out(funds)) +: held).toMap),
+        pp,
+        PreConwayPool.partsOf[E](tx, Vector(alice))
+      )
       .map(_ => ())
 
-  private def utxow(tx: Tx, f: UtxowFailure): Either[LedgerFailure, Unit] =
-    Left(LedgerFailure.Rejected(tx.body.id, PredicateFailure.utxow(f)))
+  private def one(hash: Bytes): NonEmptySet[Bytes] = NonEmptySet.one(hash)(using Order.fromOrdering)
 
   /** An output that carries the datum's hash: the datum is a supplemental one in every era. */
   private val locked = out(funds - fee).copy(datum = Datum.Hash(datumHash))
@@ -92,9 +107,14 @@ class EraNotVersionUtxowSuite extends FunSuite:
     val wrong = withDatum(Vector(locked), fromConway)
     assertEquals(
       ledger[Alonzo](4, wrong),
-      utxow(
-        wrong,
-        UtxowFailure.PPViewHashesDontMatch(Mismatch(Some(fromConway), Some(beforeConway)))
+      Left(
+        Vector(
+          L.UtxowFailure[Alonzo](
+            AlonzoUtxowPredFailure.PPViewHashesDontMatch(
+              era.Mismatch(Some(fromConway), Some(beforeConway))
+            )
+          )
+        )
       )
     )
   }
@@ -145,9 +165,24 @@ class EraNotVersionUtxowSuite extends FunSuite:
       Vector(alice),
       Witnesses.empty.copy(scripts = Vector(unneeded))
     )
+    // the second failure: the script not being needed, an extraneous witness
+    // (`validateMissingScripts`, `Alonzo/Rules/Utxow.hs:331-336`, cardano-ledger f649f975)
     assertEquals(
       ledger[Alonzo](7, tx),
-      utxow(tx, UtxowFailure.ScriptWitnessNotValidating(Set(unneeded.hash)))
+      Left(
+        Vector(
+          L.UtxowFailure[Alonzo](
+            AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+              ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(one(unneeded.hash))
+            )
+          ),
+          L.UtxowFailure[Alonzo](
+            AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+              ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(one(unneeded.hash))
+            )
+          )
+        )
+      )
     )
   }
 
@@ -164,7 +199,13 @@ class EraNotVersionUtxowSuite extends FunSuite:
     )
     assertEquals(
       ledger[Babbage](6, tx),
-      utxow(tx, UtxowFailure.MalformedReferenceScripts(Set(script.hash)))
+      Left(
+        Vector(
+          L.UtxowFailure[Babbage](
+            BabbageUtxowPredFailure.MalformedReferenceScripts(one(script.hash))
+          )
+        )
+      )
     )
   }
 

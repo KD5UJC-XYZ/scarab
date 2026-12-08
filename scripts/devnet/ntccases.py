@@ -86,9 +86,9 @@ FAILS = {"type": "PlutusScriptV3", "description": "",
 
 
 def script_tx(b, w, collateral, script, account="testnet", invalid=False, fee=1500000, skew_cost_model=False,
-               withdraw=True):
+               withdraw=True, withdrawal_key=f"{ENV}/stake-delegators/delegator1/staking"):
     """A transaction that mints one token under the Plutus policy `script`, with a withdrawal of nothing
-    from the reward account of the delegator `delegator1` on the network `account` ("testnet" or
+    from the reward account of `withdrawal_key` on the network `account` ("testnet" or
     "mainnet"); `collateral` (a wallet other than `w`) pays the collateral. `invalid` sets the validity
     flag of the transaction. `skew_cost_model` builds the transaction against parameters whose Plutus V3 cost
     model differs by one in its first value, so that its script data hash is not the ledger's. Returns the
@@ -96,9 +96,8 @@ def script_tx(b, w, collateral, script, account="testnet", invalid=False, fee=15
     breaks no rule but the one `skew_cost_model` provokes."""
     b.n += 1
     n = b.n
-    d1 = f"{ENV}/stake-delegators/delegator1"
     network = f"--testnet-magic {MAGIC}" if account == "testnet" else "--mainnet"
-    stake = b.sh(f"{CLI} stake-address build --stake-verification-key-file {d1}/staking.vkey {network}")
+    stake = b.sh(f"{CLI} stake-address build --stake-verification-key-file {withdrawal_key}.vkey {network}")
     b.sh(f"echo '{json.dumps(script)}' > /work/script{n}.plutus")
     policy = b.sh(f"{CLI} transaction policyid --script-file /work/script{n}.plutus")
     token = f"1 {policy}.746f6b656e"
@@ -118,7 +117,7 @@ def script_tx(b, w, collateral, script, account="testnet", invalid=False, fee=15
          f"--tx-total-collateral {held} --tx-out-return-collateral {collateral['addr']}+{kept} "
          f"{f'--withdrawal {stake}+0 ' if withdraw else ''}--protocol-params-file /work/pp{n}.json "
          f"{'--script-invalid' if invalid else ''} --out-file {base}.body")
-    signers = (w["skey"], collateral["skey"], f"{d1}/staking.skey") if withdraw else (w["skey"], collateral["skey"])
+    signers = (w["skey"], collateral["skey"], f"{withdrawal_key}.skey") if withdraw else (w["skey"], collateral["skey"])
     keys = " ".join(f"--signing-key-file {k}" for k in signers)
     b.sh(f"{CLI} transaction sign --tx-body-file {base}.body {keys} --out-file {base}.signed")
     return bytes.fromhex(json.loads(b.sh(f"cat {base}.signed"))["cborHex"]), collateral["txin"]

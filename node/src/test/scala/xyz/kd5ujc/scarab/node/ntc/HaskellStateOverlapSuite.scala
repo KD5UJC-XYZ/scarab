@@ -68,14 +68,17 @@ class HaskellStateOverlapSuite extends FunSuite:
 
   private type Subject = (String, MirrorState, Point, Option[BigInt])
 
-  private def ask(subject: Subject, query: LedgerQuery): Bytes =
+  private def ask(
+      subject: Subject,
+      query: BlockQuery[xyz.kd5ujc.scarab.ledger.state.Conway, ?]
+  ): Bytes =
     val (_, state, point, blockNo) = subject
     QueryAnswers
       .answer(
         NtcGolden.queryEnv,
         QueryView(point, blockNo, state),
         Map.empty,
-        NtcQuery.IfCurrent(QueryEra.Conway, query)
+        NtcQuery.IfCurrent(ShelleyBasedEra.SConway, query)
       )
       .map(result)
       .getOrElse(fail(s"$query is not answered"))
@@ -98,13 +101,13 @@ class HaskellStateOverlapSuite extends FunSuite:
       NtcGolden.subjects.foreach(piece)
     }
 
-  import LedgerQuery.*
+  import BlockQuery.*
 
   overConway("GetCurrentPParams is the current parameters") { subject =>
     val nes = mirrored(subject)
     assertEquals(
       Params.conwayCodec.encodeUnchecked(nes.es.ls.utxo.gov.curPParams).hex,
-      ask(subject, GetCurrentPParams).hex
+      ask(subject, GetCurrentPParams()).hex
     )
   }
 
@@ -112,7 +115,7 @@ class HaskellStateOverlapSuite extends FunSuite:
     val nes = mirrored(subject)
     assertEquals(
       conwayGovState.encodeUnchecked(nes.es.ls.utxo.gov).hex,
-      ask(subject, GetGovState).hex,
+      ask(subject, GetGovState()).hex,
       subject._1
     )
   }
@@ -121,11 +124,11 @@ class HaskellStateOverlapSuite extends FunSuite:
     val gov = mirrored(subject).es.ls.utxo.gov
     assertEquals(
       constitution.encodeUnchecked(gov.constitution).hex,
-      ask(subject, GetConstitution).hex
+      ask(subject, GetConstitution()).hex
     )
     assertEquals(
       ratifyState.encodeUnchecked(gov.drepPulsing.ratify).hex,
-      ask(subject, GetRatifyState).hex,
+      ask(subject, GetRatifyState()).hex,
       subject._1
     )
     assertEquals(
@@ -143,7 +146,7 @@ class HaskellStateOverlapSuite extends FunSuite:
     val nes = mirrored(subject)
     assertEquals(
       chainAccountState.encodeUnchecked(nes.es.chainAccount).hex,
-      ask(subject, GetAccountState).hex
+      ask(subject, GetAccountState()).hex
     )
   }
 

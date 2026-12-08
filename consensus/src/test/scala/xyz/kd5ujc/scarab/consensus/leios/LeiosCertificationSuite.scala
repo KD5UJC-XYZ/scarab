@@ -296,10 +296,7 @@ class LeiosCertificationSuite extends ScalaCheckSuite:
         .map(_.map(t => (t.committee.seats, t.threshold))),
       Right(Some((tip.committee.seats, tip.threshold)))
     )
-    val conway = NewEpochState.empty[Conway](epoch, params)(using
-      ShelleyBasedEra.SConway,
-      xyz.kd5ujc.scarab.ledger.state.FlatGov.conway
-    )
+    val conway = NewEpochState.empty[Conway](epoch, params)
     assertEquals(
       LeiosCertification.leiosCommitteeOfTip(conway)(using ShelleyBasedEra.SConway).map(_.isEmpty),
       Right(true)

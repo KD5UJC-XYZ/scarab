@@ -9,13 +9,21 @@ import xyz.kd5ujc.scarab.ledger.{
   PoolDistribution,
   StakeView
 }
-import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, SlotNo, VocabError, Word64, WithOrigin}
-import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, PraosState, ProtocolState}
+import xyz.kd5ujc.scarab.ledger.state.{
+  BlockIssuer,
+  EraTag,
+  KeyHash,
+  SlotNo,
+  VocabError,
+  Word64,
+  WithOrigin
+}
+import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, PraosState, ProtocolState, TPraosState}
 import xyz.kd5ujc.scarab.protocol.Era
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{EpochGeometry, Header, HeaderVrf, ProviderDefect}
+import xyz.kd5ujc.scarab.ledger.{EpochGeometry, PraosHeader, ProviderDefect}
 import xyz.kd5ujc.scarab.ledger.OCertRules.refusedAs
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 
@@ -52,72 +60,67 @@ object Praos:
       s.dep match
         case ChainDepState.Praos(p) =>
           ProtocolState(
-            ChainDepState.Praos(
-              p.copy(
-                epochNonce = p.candidateNonce.combine(p.lastEpochBlockNonce).combine(extraEntropy),
-                lastEpochBlockNonce = p.labNonce,
-                previousEpochNonce = p.epochNonce
-              )
-            ),
+            ChainDepState.Praos(tickPraos(p)),
             extras
           )
         case ChainDepState.TPraos(t) =>
-          val dep = t.chainDep
+          val previous = t.chainDep.tickn.epochNonce
           ProtocolState(
-            ChainDepState.TPraos(
-              t.copy(chainDep =
-                dep.copy(tickn =
-                  dep.tickn.copy(
-                    epochNonce = dep.protocol.candidateNonce
-                      .combine(dep.tickn.prevHashNonce)
-                      .combine(extraEntropy),
-                    prevHashNonce = dep.labNonce
-                  )
-                )
-              )
-            ),
-            extras.copy(previousEpochNonce = dep.tickn.epochNonce)
+            ChainDepState.TPraos(tickTPraos(t, extraEntropy)),
+            extras.copy(previousEpochNonce = previous)
           )
         case ChainDepState.Praos2(p) =>
           ProtocolState(ChainDepState.Praos2(Praos2.State.newEpoch(p)), extras)
         case ChainDepState.PBft(_) => s
 
-  /** Validate `header` (already ticked to its epoch) and return the updated state. */
-  def update(
-      state: ProtocolState,
-      header: Header,
+  /** Advance a typed [[PraosState]] across an epoch boundary (`tickChainDepState`,
+    * `Protocol/Praos.hs:451-463`, ouroboros-consensus 82ecba32).
+    */
+  def tickPraos(state: PraosState): PraosState =
+    state.copy(
+      epochNonce = state.candidateNonce.combine(state.lastEpochBlockNonce),
+      lastEpochBlockNonce = state.labNonce,
+      previousEpochNonce = state.epochNonce
+    )
+
+  /** Advance a typed [[TPraosState]] across an epoch boundary. */
+  def tickTPraos(state: TPraosState, extraEntropy: Nonce = Nonce.Neutral): TPraosState =
+    val dep = state.chainDep
+    state.copy(chainDep =
+      dep.copy(tickn =
+        dep.tickn.copy(
+          epochNonce =
+            dep.protocol.candidateNonce.combine(dep.tickn.prevHashNonce).combine(extraEntropy),
+          prevHashNonce = dep.labNonce
+        )
+      )
+    )
+
+  /** Validate `header` against typed `state` (already ticked to its epoch) and return the updated
+    * [[PraosState]]. `header` and `eraConfig` share the same era parameter `E`.
+    */
+  def update[E <: EraTag](
+      state: PraosState,
+      header: PraosHeader[E],
       pools: PoolDistribution,
       config: PraosConfig
-  ): Either[PraosError | ProviderDefect, ProtocolState] =
+  )(using eraConfig: EraConsensusConfig[E]): Either[PraosError | ProviderDefect, PraosState] =
     validate(state, header, StakeView.Known(pools), config).map(_._1)
 
   /** As [[update]], also reporting how leadership was established. With an unknown stake view every
     * cryptographic check runs but the leader threshold is reported as unchecked. A crypto provider
     * that fails is a [[ProviderDefect]] beside the refusals, never a [[PraosError]].
     */
-  def validate(
-      state: ProtocolState,
-      header: Header,
+  def validate[E <: EraTag](
+      state: PraosState,
+      header: PraosHeader[E],
       stake: StakeView,
-      config: PraosConfig,
-      nonceWindow: BigInt = BigInt(-1)
-  ): Either[PraosError | ProviderDefect, (ProtocolState, LeaderCheck)] =
-    val window =
-      if nonceWindow >= 0 then nonceWindow
-      else config.geometry.randomnessStabilisationWindow.toBigInt
-    header match
-      case h: Header.Shelley =>
-        h.vrf match
-          case HeaderVrf.Praos(cert) =>
-            state.dep match
-              case ChainDepState.Praos(p) =>
-                updatePraos(p, h, cert, stake, config, window).map { (next, leader) =>
-                  ProtocolState(ChainDepState.Praos(next), state.extras) -> leader
-                }
-              case ChainDepState.PBft(_) | ChainDepState.TPraos(_) | ChainDepState.Praos2(_) =>
-                Left(PraosError.WrongState(h.era))
-          case _: HeaderVrf.TPraos => Left(PraosError.TPraosHeader(h.era))
-      case h => Left(PraosError.NotPraos(h.era))
+      config: PraosConfig
+  )(using
+      eraConfig: EraConsensusConfig[E]
+  ): Either[PraosError | ProviderDefect, (PraosState, LeaderCheck)] =
+    val window = eraConfig.candidateNonceWindow(config.geometry)
+    updatePraos(state, header, stake, config, window.windowValue.toBigInt)
 
   /** The issuer of a header, as the key of the operational certificate counters. */
   private[consensus] def issuerKey(vkey: Bytes): Either[VocabError, KeyHash[BlockIssuer]] =
@@ -131,10 +134,9 @@ object Praos:
   private[consensus] def counterOf(sequence: BigInt): Either[VocabError, Word64] =
     Word64.fromBigInt(VocabError.Kind.OcertCounter, sequence)
 
-  private def updatePraos(
+  private def updatePraos[E <: EraTag](
       state: PraosState,
-      header: Header.Shelley,
-      vrf: xyz.kd5ujc.scarab.ledger.VrfCert,
+      header: PraosHeader[E],
       stakeView: StakeView,
       config: PraosConfig,
       window: BigInt
@@ -151,7 +153,7 @@ object Praos:
       // reference (ouroboros-consensus 82ecba32 `Protocol/Praos.hs` 481–486): a header that fails
       // both is refused for its certificate, and the VRF verifier is not asked about it.
       _ <- config.verdicts
-        .opCert(header, config.slotsPerKesPeriod, config.maxKesEvolutions)
+        .opCert(header.header, config.slotsPerKesPeriod, config.maxKesEvolutions)
         .refusedAs(PraosError.OCert(_))
       _ <- OCertRules
         // an issuer without a counter may start at 0 if its pool is in the stake distribution
@@ -164,7 +166,7 @@ object Praos:
           bounded = true
         )
         .leftMap(PraosError.OCert(_))
-      verified <- verifyVrf(header, vrf, stakeView, state.epochNonce, config)
+      verified <- verifyVrf(header, stakeView, state.epochNonce, config)
       (output, leader) = verified
     yield
       val evolving = state.evolvingNonce.combine(nonceValue(output))
@@ -182,9 +184,8 @@ object Praos:
   /** Shared VRF checks, after the protocol's certificate checks. Praos2 delegates the same rules
     * (`PolyPraos.hs:811-840`, consensus 2416493b), with its own ticked epoch nonce and ledger view.
     */
-  private[consensus] def verifyVrf(
-      header: Header.Shelley,
-      vrf: xyz.kd5ujc.scarab.ledger.VrfCert,
+  private[consensus] def verifyVrf[E <: EraTag](
+      header: PraosHeader[E],
       stakeView: StakeView,
       epochNonce: Nonce,
       config: PraosConfig
@@ -218,7 +219,6 @@ object Praos:
           yield None
       result <- verifyVrfWithStake(
         header,
-        vrf,
         epochNonce,
         config,
         registered.map { (stake, total) => Leader.Fraction.checked(stake, total) }
@@ -228,13 +228,13 @@ object Praos:
   /** Proof and threshold checks after registration. A fraction-conversion error is landed only
     * after proof verification, preserving the existing Praos refusal order.
     */
-  private[consensus] def verifyVrfWithStake(
-      header: Header.Shelley,
-      vrf: xyz.kd5ujc.scarab.ledger.VrfCert,
+  private[consensus] def verifyVrfWithStake[E <: EraTag](
+      header: PraosHeader[E],
       epochNonce: Nonce,
       config: PraosConfig,
       stake: Option[Either[Leader.Error, Leader.Fraction]]
   ): Either[PraosError | ProviderDefect, (Bytes, LeaderCheck)] =
+    val vrf = header.vrfCert
     for
       input <- ProviderDefect.vrfInput(vrfInput(epochNonce, header.slot))(
         PraosError.VrfInput(_)

@@ -41,17 +41,24 @@ class WalletQuerySuite extends FunSuite:
         None,
         WalletQueryCases.mirror(nes)
       )
-      def asked(q: LedgerQuery): xyz.kd5ujc.scarab.codec.Bytes =
+      def asked(
+          q: BlockQuery[xyz.kd5ujc.scarab.ledger.state.Conway, ?]
+      ): xyz.kd5ujc.scarab.codec.Bytes =
         QueryAnswers
-          .answerOrWhy(NtcGolden.queryEnv, view, Map.empty, NtcQuery.IfCurrent(QueryEra.Conway, q))
+          .answerOrWhy(
+            NtcGolden.queryEnv,
+            view,
+            Map.empty,
+            NtcQuery.IfCurrent(xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway, q)
+          )
           .fold(e => fail(e.toString), identity)
-      assertEquals(asked(LedgerQuery.GetRewardInfoPools), CborOut.build(_.array(1).raw(info)))
+      assertEquals(asked(BlockQuery.GetRewardInfoPools()), CborOut.build(_.array(1).raw(info)))
       assertEquals(
-        asked(LedgerQuery.GetNonMyopicMemberRewards(WalletQueryCases.credentials)),
+        asked(BlockQuery.GetNonMyopicMemberRewards(WalletQueryCases.credentials)),
         CborOut.build(_.array(1).raw(members))
       )
       assertEquals(
-        asked(LedgerQuery.GetCBOR(LedgerQuery.GetRewardInfoPools)),
+        asked(BlockQuery.GetCBOR(BlockQuery.GetRewardInfoPools())),
         CborOut.build(_.array(1).tag(24).bytes(info))
       )
       val widePot = xyz.kd5ujc.scarab.ledger.state.Coin(BigInt(1) << 80)
@@ -116,11 +123,11 @@ class WalletQuerySuite extends FunSuite:
           ConwayLedgerState.gov.modify(g => g.copy(curPParams = f(g.curPParams)))(base.es.ls)
         )
       )
-    val queries = Vector(
-      LedgerQuery.GetRewardInfoPools,
-      LedgerQuery.GetNonMyopicMemberRewards(Vector(Left(BigInt(100000000))))
+    val queries = Vector[BlockQuery[Conway, ?]](
+      BlockQuery.GetRewardInfoPools(),
+      BlockQuery.GetNonMyopicMemberRewards(Vector(Left(BigInt(100000000))))
     )
-    def ask(nes: NewEpochState[Conway], env: QueryEnv, query: LedgerQuery) =
+    def ask(nes: NewEpochState[Conway], env: QueryEnv, query: BlockQuery[Conway, ?]) =
       QueryAnswers.answerOrWhy(
         env,
         QueryView(
@@ -129,7 +136,7 @@ class WalletQuerySuite extends FunSuite:
           WalletQueryCases.mirror(nes)
         ),
         Map.empty,
-        NtcQuery.IfCurrent(QueryEra.Conway, query)
+        NtcQuery.IfCurrent(xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway, query)
       )
     val invalid = Vector(
       changed(_.copy(nOpt = -1)),
@@ -166,7 +173,7 @@ class WalletQuerySuite extends FunSuite:
     )
     Vector(BigInt(-1), BigInt(1) << 64).foreach(amount =>
       assertEquals(
-        ask(base, NtcGolden.queryEnv, LedgerQuery.GetNonMyopicMemberRewards(Vector(Left(amount)))),
+        ask(base, NtcGolden.queryEnv, BlockQuery.GetNonMyopicMemberRewards(Vector(Left(amount)))),
         Left(Unanswered.Unwritable)
       )
     )

@@ -21,6 +21,7 @@ import xyz.kd5ujc.scarab.ledger.rules.{Globals, Translate}
 import xyz.kd5ujc.scarab.ledger.state.{
   Conway,
   Dijkstra,
+  EraTag,
   NewEpochState,
   PoolBlsKey,
   ShelleyBasedEra,
@@ -127,7 +128,9 @@ class DijkstraPoolSessionSuite extends FunSuite:
   )
   private val eleven = NtcGolden.queryEnv.copy(reference = ReferenceLayout.Release11_1)
 
-  private def asked(env: QueryEnv, state: Native, era: QueryEra, q: LedgerQuery, v: NtcVersion) =
+  private def asked[E <: EraTag](
+      env: QueryEnv, state: Native, era: ShelleyBasedEra[E], q: BlockQuery[E, ?], v: NtcVersion
+  ) =
     QueryAnswers.answerOrWhy(
       env,
       QueryView(Point.Origin, None, state),
@@ -141,16 +144,19 @@ class DijkstraPoolSessionSuite extends FunSuite:
   private lazy val owner: Credential =
     EraRead.credential(dijkstra.es.ls.cert.pState.stakePools.head._2.accountId)
 
-  private lazy val answered: Vector[LedgerQuery] = Vector(
-    LedgerQuery.GetFilteredDelegationsAndRewardAccounts(Set(owner)),
-    LedgerQuery.GetStakePools,
-    LedgerQuery.GetStakePoolParams(pools),
-    LedgerQuery.GetPoolState(None),
-    LedgerQuery.GetStakeSnapshots(None),
-    LedgerQuery.GetStakeDelegDeposits(Set.empty),
-    LedgerQuery.GetFilteredVoteDelegatees(Set(owner)),
-    LedgerQuery.GetPoolDistr2(None),
-    LedgerQuery.GetStakeDistribution2
+  private def poolQueries[E <: EraTag]: Vector[BlockQuery[E, ?]] = Vector(
+    BlockQuery.GetStakePools[E](),
+    BlockQuery.GetStakePoolParams[E](pools),
+    BlockQuery.GetPoolState[E](None),
+    BlockQuery.GetStakeSnapshots[E](None),
+    BlockQuery.GetFilteredDelegationsAndRewardAccounts[E](Set(owner))
+  )
+
+  private lazy val answered: Vector[BlockQuery[Dijkstra, ?]] = poolQueries[Dijkstra] ++ Vector(
+    BlockQuery.GetStakeDelegDeposits[Dijkstra](Set.empty),
+    BlockQuery.GetFilteredVoteDelegatees[Dijkstra](Set(owner)),
+    BlockQuery.GetPoolDistr2[Dijkstra](None),
+    BlockQuery.GetStakeDistribution2[Dijkstra]()
   )
 
   test("the devnet's state crosses with its pools, none with a voting key") {
@@ -166,9 +172,9 @@ class DijkstraPoolSessionSuite extends FunSuite:
 
   test("a session of the Leios build at version 23 gets each in Dijkstra") {
     answered.foreach { q =>
-      assert(asked(leios, inDijkstra, QueryEra.Dijkstra, q, NtcVersion.V23).isRight, q.toString)
+      assert(asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, q, NtcVersion.V23).isRight, q.toString)
       assert(
-        asked(leios, inDijkstra, QueryEra.Dijkstra, LedgerQuery.GetCBOR(q), NtcVersion.V23).isRight,
+        asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, BlockQuery.GetCBOR(q), NtcVersion.V23).isRight,
         q.toString
       )
     }
@@ -183,42 +189,41 @@ class DijkstraPoolSessionSuite extends FunSuite:
     do
       if v != NtcVersion.V23 then
         assertEquals(
-          asked(leios, inDijkstra, QueryEra.Dijkstra, q, v),
+          asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, q, v),
           Left(Unanswered.Unsupported),
           s"$q $v"
         )
+        assertEquals(
+          asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, BlockQuery.GetCBOR(q), v),
+          Left(Unanswered.Unsupported),
+          s"GetCBOR($q) $v"
+        )
       assertEquals(
-        asked(eleven, inDijkstra, QueryEra.Dijkstra, q, v),
+        asked(eleven, inDijkstra, ShelleyBasedEra.SDijkstra, q, v),
         Left(Unanswered.Unsupported),
         s"$q $v"
       )
   }
 
   test("keyless pools, their ids and their snapshots are Conway's answers of the state before") {
-    Vector(
-      LedgerQuery.GetStakePools,
-      LedgerQuery.GetStakePoolParams(pools),
-      LedgerQuery.GetPoolState(None),
-      LedgerQuery.GetStakeSnapshots(None),
-      LedgerQuery.GetFilteredDelegationsAndRewardAccounts(Set(owner))
-    ).foreach { q =>
+    poolQueries[Dijkstra].zip(poolQueries[Conway]).foreach { (dijkstraQuery, conwayQuery) =>
       assertEquals(
-        asked(leios, inDijkstra, QueryEra.Dijkstra, q, NtcVersion.V23),
-        asked(leios, inConway, QueryEra.Conway, q, NtcVersion.V23),
-        q.toString
+        asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, dijkstraQuery, NtcVersion.V23),
+        asked(leios, inConway, ShelleyBasedEra.SConway, conwayQuery, NtcVersion.V23),
+        dijkstraQuery.toString
       )
     }
   }
 
   test("the wallet queries and the ledger peer snapshots stay unanswered in Dijkstra") {
-    Vector(
-      LedgerQuery.GetRewardInfoPools,
-      LedgerQuery.GetNonMyopicMemberRewards(Vector(Left(BigInt(100)))),
-      LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All),
-      LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.Big)
+    Vector[BlockQuery[Dijkstra, ?]](
+      BlockQuery.GetRewardInfoPools[Dijkstra](),
+      BlockQuery.GetNonMyopicMemberRewards[Dijkstra](Vector(Left(BigInt(100)))),
+      BlockQuery.GetLedgerPeerSnapshot[Dijkstra](LedgerPeerKind.All),
+      BlockQuery.GetLedgerPeerSnapshot[Dijkstra](LedgerPeerKind.Big)
     ).foreach { q =>
       assertEquals(
-        asked(leios, inDijkstra, QueryEra.Dijkstra, q, NtcVersion.V23),
+        asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, q, NtcVersion.V23),
         Left(Unanswered.Unsupported),
         q.toString
       )

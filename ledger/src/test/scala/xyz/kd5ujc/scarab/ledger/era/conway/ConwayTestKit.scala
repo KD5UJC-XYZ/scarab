@@ -398,7 +398,7 @@ object ConwayTestKit extends munit.Assertions:
   // ---- the rules --------------------------------------------------------------------------------
 
   /** One era from the start at the rules' geometry, without an end, as `fixedEpochInfo` is. */
-  private def epochInfo(globals: xyz.kd5ujc.scarab.ledger.rules.Globals): Horizon =
+  def epochInfo(globals: xyz.kd5ujc.scarab.ledger.rules.Globals): Horizon =
     val g = globals.geometry
     val window = g.stabilityWindow.toBigInt
     Horizon(

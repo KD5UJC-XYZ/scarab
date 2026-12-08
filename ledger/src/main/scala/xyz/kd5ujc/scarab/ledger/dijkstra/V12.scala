@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Unique, Value}
 import xyz.kd5ujc.scarab.ledger.{ByteStrings, CborRead, DecodeSite, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.LedgerDecodeError.Shape
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The readers of cardano-ledger-binary at decoder version 12, Dijkstra's `eraProtVerLow`, over a
   * decoded item, as the build of the public Leios testnet has them (cardano-ledger 9df9f98c,
@@ -85,9 +86,19 @@ private[ledger] object V12:
     case Value.Text(v) => Right(v)
     case other         => Left(LedgerDecodeError.Expected(what, Shape.Text, other))
 
+  /** [[text]] for `build`: release 11.1 requires definite CBOR text (`048b78d2`
+    * `Decoder.hs:1614-1616`), while release 11.2 and Leios accept chunked text at version 12.
+    */
+  def text(n: Node, what: DecodeSite, build: ReferenceBuild): Result[String] =
+    if build == ReferenceBuild.Release11_1 then CborRead.text(n, what) else text(n, what)
+
   /** `textSizeN limit` (`BaseTypes.hs:644-661`): a text of at most `limit` bytes of UTF-8. */
   def textMax(n: Node, what: DecodeSite, limit: Int): Result[String] =
-    text(n, what).flatMap { s =>
+    textMax(n, what, limit, ReferenceBuild.Leios)
+
+  /** [[textMax]] for `build`. */
+  def textMax(n: Node, what: DecodeSite, limit: Int, build: ReferenceBuild): Result[String] =
+    text(n, what, build).flatMap { s =>
       val size = s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
       Either.cond(size <= limit, s, LedgerDecodeError.TextTooLong(what, limit, size))
     }
@@ -107,6 +118,10 @@ private[ledger] object V12:
     */
   def record(n: Node, size: Int, what: DecodeSite): Result[Vector[Node]] =
     CborRead.arrayN(n, size, what)
+
+  /** A definite list of `size` items (`decodeListLenOf size`, `048b78d2` `DecCBOR.hs:238-245`). */
+  def definiteRecord(n: Node, size: Int, what: DecodeSite): Result[Vector[Node]] =
+    CborRead.definite(n, what) *> record(n, size, what)
 
   /** `decodeRecordSum`: a list whose first item is the tag, read by `decodeWord`, and whose length
     * is the one the tag's decoder gives (`Decoder.hs:661-666`). `branch` gives, for a tag, the

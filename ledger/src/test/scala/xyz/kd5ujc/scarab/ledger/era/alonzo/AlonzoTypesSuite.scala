@@ -49,7 +49,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * corpora's output items read as the flat decoder reads them, and its verdicts on an output's form
   * are the era decoder's.
   */
-class AlonzoTypesSuite extends FunSuite:
+class AlonzoTypesSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "alonzo-types.jsonl"
   private def right[E, A](what: String)(e: Either[E, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
 
@@ -471,7 +472,10 @@ class AlonzoTypesSuite extends FunSuite:
     assertEquals((shapes.size, shapes.count(_._2)), (9, 4))
   }
 
-  test("every recorded and crafted Alonzo output's least coin is the flat path's") {
+  recordedTest(
+    "least-coin",
+    "every recorded and crafted Alonzo output's least coin is the flat path's, recorded"
+  ) {
     val p = xyz.kd5ujc.scarab.ledger.TestLedger.params(6)
     val pp = xyz.kd5ujc.scarab.ledger.era.PParams[xyz.kd5ujc.scarab.ledger.state.Alonzo](
       right("parameters")(AlonzoPParams.fromStored(p))
@@ -482,16 +486,10 @@ class AlonzoTypesSuite extends FunSuite:
       corpusItems.flatMap((_, _, n) =>
         FlatTxOut.decode(n, mode, forms, ScriptKind.newest(Era.Alonzo), values).toOption.map(n -> _)
       )
-    val sizes = read.map { (n, f) =>
+    val sizes = read.map { (n, _) =>
       val era = right(n.original.hex)(AlonzoTxOut.read(n, mode, values))
-      assertEquals(
-        AlonzoTxOuts.getMinCoinTxOut[xyz.kd5ujc.scarab.ledger.state.Alonzo](pp, era).value,
-        xyz.kd5ujc.scarab.ledger.TxChecks
-          .minUTxO[xyz.kd5ujc.scarab.ledger.state.Alonzo](p, f)(using
-            xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SAlonzo
-          ),
-        n.original.hex
-      )
+      val least = AlonzoTxOuts.getMinCoinTxOut[xyz.kd5ujc.scarab.ledger.state.Alonzo](pp, era)
+      recordedAs(n.original.hex, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(least)))
       AlonzoTxOuts.utxoEntrySize[xyz.kd5ujc.scarab.ledger.state.Alonzo](era)
     }
     // the outputs, and the entry sizes among them

@@ -9,7 +9,6 @@ import xyz.kd5ujc.scarab.protocol.{
 }
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission.message
 import cats.Show
-import cats.data.NonEmptyChain
 import cats.syntax.all.*
 import io.circe.{Decoder, KeyDecoder, parser}
 import java.nio.file.{Files, Path}
@@ -17,16 +16,8 @@ import java.security.MessageDigest
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
-import xyz.kd5ujc.scarab.ledger.{
-  ConfigError,
-  LedgerDecodeError,
-  LedgerDefect,
-  PredicateFailure,
-  TxIn,
-  TxOut,
-  Utxo
-}
-import xyz.kd5ujc.scarab.ledger.rules.{EraNes, PreConway, Sts, Tick, TickFailure}
+import xyz.kd5ujc.scarab.ledger.{ConfigError, LedgerDecodeError, LedgerDefect, TxIn, TxOut, Utxo}
+import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Sts, Tick, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
@@ -243,9 +234,8 @@ class ReferenceRefusalSuite extends FunSuite:
     * types), `MempoolState.add`, and `LocalSubmission.reasonItem` in the era's encoding.
     */
   private def replayPreConway[E <: EraTag](c: Corpus, rc: RefusalCase, rules: ReferenceBuild)(using
-      pre: PreConway[E]
+      era: ShelleyBasedEra[E]
   ): Either[ReplayProblem, Judgement] =
-    given ShelleyBasedEra[E] = pre.era
     for
       at <- recorded[E](c, rc, rules)
       env = at.env
@@ -253,7 +243,7 @@ class ReferenceRefusalSuite extends FunSuite:
         .fromBigInt(rc.tipSlot + 1)
         .leftMap(e => ReplayProblem.Tick(TickFailure.Vocab(e)))
       ticked <- Sts(Tick.sts[E])(env.rules, (), at.nes, slot).leftMap(ReplayProblem.Tick(_))
-      of <- PoolLedger.of(EraNes.InEra(pre.era, ticked), rules).leftMap(ReplayProblem.Pool(_))
+      of <- PoolLedger.of(EraNes.InEra(era, ticked), rules).leftMap(ReplayProblem.Pool(_))
       ledger <- of.leftMap(ReplayProblem.NoLedger(_))
       pool <- admitted(MempoolState.empty(Right(ledger), rc.tipSlot, None), rc, env, rc.era.wire)
     yield submitted(pool, rc, env, rc.era.wire)
@@ -350,9 +340,10 @@ object ReferenceRefusalSuite:
     ).map(BuildSensitive("conway-devnet", _, ReferenceBuild.Leios))
 
   /** The bootstrap-attribute case (#832), refused as `OutputBootAddrAttrsTooBig` by the Leios build
-    * and as `OutputTooBigUTxO` by 11.1 from Allegra on (`UtxoTests.injectedBootAddrAttrsTooBig`):
-    * each corpus that holds it, against the other build. The Leios build's own corpus of it was
-    * recorded under a former name ([[Retired]]) and is refused until it is recorded again (#1573).
+    * and as `OutputTooBigUTxO` by 11.1 from Allegra on (the injection each era's LEDGER selects by
+    * the build, `LedgerMempoolEra.injectShelley`): each corpus that holds it, against the other
+    * build. The Leios corpus was recorded under a former name ([[Retired]]) and is refused
+    * until it is recorded again (#1573).
     */
   val buildSensitive: Vector[BuildSensitive] =
     val label = "utxo-bootstrap-attributes-too-big"
@@ -484,7 +475,6 @@ object ReferenceRefusalSuite:
     case Refused(reason: Bytes)
     case Accepted
     case Unavailable(failure: xyz.kd5ujc.scarab.node.mempool.LocalSubmission.NoReply)
-    case Unencodable(failures: NonEmptyChain[PredicateFailure])
     case NotRefused(defect: LedgerDefect)
 
   object Judgement:
@@ -492,9 +482,7 @@ object ReferenceRefusalSuite:
       case Refused(r)     => s"refused it with ${r.hex}"
       case Accepted       => "accepted it"
       case Unavailable(f) => s"could not judge it: ${f.message}"
-      case Unencodable(fs) =>
-        s"refused it with ${fs.iterator.map(_.detail).mkString("; ")}, which the era's encoding has no form for"
-      case NotRefused(f) => s"did not judge it: ${f.message}"
+      case NotRefused(f)  => s"did not judge it: ${f.message}"
     }
 
   enum ReplayProblem:

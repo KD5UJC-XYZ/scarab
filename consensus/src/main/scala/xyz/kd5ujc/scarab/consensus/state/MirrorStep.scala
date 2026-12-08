@@ -10,20 +10,22 @@ import xyz.kd5ujc.scarab.consensus.{
   HardForkConfig
 }
 import xyz.kd5ujc.scarab.ledger.{Block, EpochGeometry, Header, PlutusStats, Utxo}
-import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes}
+import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.{
   BlockNo,
+  ConwayGovState,
   Hash32,
   MirrorError,
   EpochState,
   LedgerState,
   NewEpochState,
   EraTag,
-  FlatGov,
   FuturePParams,
   Gap,
+  GovState,
   NodeExtras,
   ShelleyBasedEra,
+  ShelleyGovState,
   SlotNo,
   UTxOState,
   UtxoTables,
@@ -430,38 +432,47 @@ object MirrorStep:
     m.ext.ledgerState.state match
       case EraLedgerState.ByronCurrent(_) => m
       case i: EraLedgerState.InShelleyEra[e] =>
-        i.era.gov.flat match
-          case Some(flat) => widened(m, i, params, prev)(using i.era, flat)
-          case None =>
-            i.era.gov.on(i.state.nes.es.ls.utxo.gov)(
-              _ => m,
-              _ => m,
-              gov => m.copy(restored = RestoredParams.of(gov, params, prev))
-            )
+        withParamsIn(m, i, params, prev)(using i.era)
 
-  private def widened[E <: EraTag](
+  private def withParamsIn[E <: EraTag](
       m: MirrorState,
       i: EraLedgerState.InShelleyEra[E],
       params: xyz.kd5ujc.scarab.ledger.ProtocolParams,
       prev: Option[xyz.kd5ujc.scarab.ledger.ProtocolParams]
-  )(using ShelleyBasedEra[E], FlatGov[E]): MirrorState =
+  )(using era: ShelleyBasedEra[E]): MirrorState =
     val ls = i.state.nes.es.ls
     val gov = ls.utxo.gov
-    val read = EraLedger.curPParams(gov)
-    val widened = EraLedger.withPParams(
-      gov,
-      params,
-      prev.getOrElse(EraLedger.prevPParams(gov)),
-      FuturePParams.map(EraLedger.futurePParams(gov))(
-        xyz.kd5ujc.scarab.ledger.ProtocolParams.overlay(params, read, _)
+    def replace(widened: GovState[E]): MirrorState =
+      val nes = i.state.nes
+      val state = i.state.copy(nes =
+        nes.copy(es = nes.es.copy(ls = ls.copy[E](utxo = ls.utxo.copy[E](gov = widened))))
       )
-    )
-    val nes = i.state.nes
-    val state = i.state.copy(nes =
-      nes.copy(es = nes.es.copy(ls = ls.copy[E](utxo = ls.utxo.copy(gov = widened))))
-    )
-    m.copy(ext =
-      m.ext.copy(ledgerState =
-        m.ext.ledgerState.withState(EraLedgerState.InShelleyEra(i.era, state))
+      m.copy(ext =
+        m.ext.copy(ledgerState =
+          m.ext.ledgerState.withState(EraLedgerState.InShelleyEra(era, state))
+        )
       )
-    )
+    def widenShelley(g: ShelleyGovState): ShelleyGovState =
+      g.copy(
+        curPParams = params,
+        prevPParams = prev.getOrElse(g.prevPParams),
+        futurePParams = FuturePParams.map(g.futurePParams)(
+          xyz.kd5ujc.scarab.ledger.ProtocolParams.overlay(params, g.curPParams, _)
+        )
+      )
+    def widenConway(g: ConwayGovState): ConwayGovState =
+      g.copy(
+        curPParams = params,
+        prevPParams = prev.getOrElse(g.prevPParams),
+        futurePParams = FuturePParams.map(g.futurePParams)(
+          xyz.kd5ujc.scarab.ledger.ProtocolParams.overlay(params, g.curPParams, _)
+        )
+      )
+    era match
+      case ShelleyBasedEra.SShelley  => replace(widenShelley(gov))
+      case ShelleyBasedEra.SAllegra  => replace(widenShelley(gov))
+      case ShelleyBasedEra.SMary     => replace(widenShelley(gov))
+      case ShelleyBasedEra.SAlonzo   => replace(widenShelley(gov))
+      case ShelleyBasedEra.SBabbage  => replace(widenShelley(gov))
+      case ShelleyBasedEra.SConway   => replace(widenConway(gov))
+      case ShelleyBasedEra.SDijkstra => m.copy(restored = RestoredParams.of(gov, params, prev))

@@ -32,7 +32,7 @@ worker (worker-a, worker-b, ...)                 server (monitor-host)
 
 ## Dashboards
 
-All five Scarab dashboards link to one another and carry the time range. Links between the single-node views also retain their node selection. Fleet navigation to a single-node view resets its selectors, so a fleet-wide All selection cannot produce an empty view; click a value in Overview for a drill-down that retains that specific node.
+The five general Scarab dashboards link to one another and carry the time range. Links between the single-node views also retain their node selection. Fleet navigation to a single-node view resets its selectors, so a fleet-wide All selection cannot produce an empty view; click a value in Overview for a drill-down that retains that specific node.
 The new views refresh once a minute. Deeper diagnostic rows are collapsed so their queries run
 when opened. The existing Node Exporter Full dashboard remains available for machine resources.
 
@@ -43,6 +43,7 @@ when opened. The existing Node Exporter Full dashboard remains available for mac
 | **Scarab chain tip and ledger** | `scarab-chain-tip` | One node's tip, applications and validation timings with sample counts, density, headers/ChainSync, rollbacks, epoch/ledger population, local mempool and restart/snapshot evidence. |
 | **Scarab pool** | `scarab-pool` | Our producer's forging/adoption/loss, leadership, KES and certificate, rotation driver, alerts, sync and total peer temperatures; collapsed details show our forged body sizes, slot-start-to-adoption timing and public identity. Node, host-only rotation and global missing-metrics alert scopes are shown separately. |
 | **Scarab runs** | `scarab-runs` | Live metric-based sync summary, retained sampled synchronization history, raw node logs and host/container resource charts. Its log-based block panels sample one in 1,000 extensions; use the new metric-based views at the tip. |
+| **[Leios](leios/README.md)** | `scarab-leios` | Select one or more nodes for the Musashi operator panels and Intersect node metrics. |
 
 The **Network** and **Chain tip** views select one host and dependent node, keeping networks
 separate; **Overview** can compare several nodes without combining their tips or populations.

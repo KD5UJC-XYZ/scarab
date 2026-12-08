@@ -25,8 +25,11 @@ import xyz.kd5ujc.scarab.ledger.{FileKind, FormatVersion, ProtocolParams, Storag
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{
   EpochState,
+  EraTag,
+  GovState,
   LedgerState,
   NewEpochState,
+  ShelleyBasedEra,
   UTxOState,
   UtxoTables
 }
@@ -111,15 +114,19 @@ object SnapshotV5:
             Bytes.empty
         )
       case (shelley: MirrorExtras.InShelley, i: EraLedgerState.InShelleyEra[e]) =>
-        given xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra[e] = i.era
-        val gov = i.state.nes.es.ls.utxo.gov
         // a Dijkstra state's records are its parameters over those of the sidecar it was restored
         // from ([[RestoredParams]])
-        val (params, prevParams) = i.era.gov.on(gov)(
-          _ => (EraLedger.curPParams(gov), Some(EraLedger.prevPParams(gov))),
-          _ => (EraLedger.curPParams(gov), Some(EraLedger.prevPParams(gov))),
-          era => RestoredParams.written(era, m.restored)
-        )
+        def sidecarParams[E <: EraTag](
+            era: ShelleyBasedEra[E],
+            gov: GovState[E]
+        ): (ProtocolParams, Option[ProtocolParams]) =
+          given ShelleyBasedEra[E] = era
+          era match
+            case ShelleyBasedEra.SDijkstra => RestoredParams.written(gov, m.restored)
+            case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+                ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
+              (EraLedger.curPParams(gov), Some(EraLedger.prevPParams(gov)))
+        val (params, prevParams) = sidecarParams(i.era, i.state.nes.es.ls.utxo.gov)
         for
           file <- HaskellLedgerFile
             .of(m.ext)

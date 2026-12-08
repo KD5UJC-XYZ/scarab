@@ -1,8 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.ProtocolParams
+import xyz.kd5ujc.scarab.ledger.era.PParams
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraPParams
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyPParams
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Conway,
+  EraTag,
+  GovState,
+  Mary,
+  Shelley,
+  ShelleyBasedEra
+}
 import xyz.kd5ujc.scarab.node.read.EraRead
 import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{
@@ -46,12 +64,40 @@ object GovStateAnswers:
       layout: StateLayout,
       version: NtcVersion
   ): Either[Unanswered, Bytes] =
+    evaluateCurrentPParams(EraFacts.ofEra(l.era, l), layout)
+      .flatMap(encodeCurrentPParams(l.era, _, layout, version))
+
+  private def supported[E <: EraTag](era: ShelleyBasedEra[E], layout: StateLayout): Boolean =
+    (era, layout) match
+      case (
+            ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+            ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway,
+            StateLayout.Node11_1 | StateLayout.Leios
+          ) =>
+        true
+      case (ShelleyBasedEra.SDijkstra, StateLayout.Leios)    => true
+      case (ShelleyBasedEra.SDijkstra, StateLayout.Node11_1) => false
+
+  def evaluateCurrentPParams[E <: EraTag](
+      fx: EraFacts[E],
+      layout: StateLayout
+  ): Either[Unanswered, PParams[E]] =
+    if !supported(fx.l.era, layout) then Left(Unanswered.Unsupported)
+    else fx.govState.left.map(Unanswered.Refused(_)).flatMap(fromGovState(fx.l.era, _))
+
+  def encodeCurrentPParams[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      params: PParams[E],
+      layout: StateLayout,
+      version: NtcVersion
+  ): Either[Unanswered, Bytes] =
+    val stored = toStoredParams(era, params)
     def written(in: StateLayout): Either[Unanswered, Bytes] =
-      Params.codecIn(in, l.era).write(l.params).left.map(_ => Unanswered.Unwritable)
+      Params.codecIn(in, era).write(stored).left.map(_ => Unanswered.Unwritable)
     def legacy(protocolVersionAt: Int): Either[Unanswered, Bytes] =
       if version.number >= NtcVersion.V21.number then written(StateLayout.Node11_1)
       else written(StateLayout.Node11_1).flatMap(splitPair(_, protocolVersionAt))
-    l.era match
+    era match
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo =>
         legacy(14)
@@ -74,12 +120,76 @@ object GovStateAnswers:
     * (`Conway/Governance.hs:363-376`), at version 12, Dijkstra's parameters in it.
     */
   def govState[E <: EraTag](l: EraRead[E], layout: StateLayout): Either[Unanswered, Bytes] =
+    evaluateGovState(EraFacts.ofEra(l.era, l), layout).flatMap(encodeGovState(l.era, _, layout))
+
+  def evaluateGovState[E <: EraTag](
+      fx: EraFacts[E],
+      layout: StateLayout
+  ): Either[Unanswered, GovState[E]] =
+    if !supported(fx.l.era, layout) then Left(Unanswered.Unsupported)
+    else fx.govState.left.map(Unanswered.Refused(_))
+
+  private def fromGovState[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      gov: GovState[E]
+  ): Either[Unanswered, PParams[E]] = era match
+    case ShelleyBasedEra.SShelley =>
+      ShelleyPParams
+        .fromStored(gov.curPParams)
+        .leftMap(Unanswered.InvalidPParams(_))
+        .map(PParams[Shelley](_))
+    case ShelleyBasedEra.SAllegra =>
+      ShelleyPParams
+        .fromStored(gov.curPParams)
+        .leftMap(Unanswered.InvalidPParams(_))
+        .map(PParams[Allegra](_))
+    case ShelleyBasedEra.SMary =>
+      ShelleyPParams
+        .fromStored(gov.curPParams)
+        .leftMap(Unanswered.InvalidPParams(_))
+        .map(PParams[Mary](_))
+    case ShelleyBasedEra.SAlonzo =>
+      AlonzoPParams
+        .fromStored(gov.curPParams)
+        .leftMap(Unanswered.InvalidPParams(_))
+        .map(PParams[Alonzo](_))
+    case ShelleyBasedEra.SBabbage =>
+      BabbagePParams
+        .fromStored(gov.curPParams)
+        .leftMap(Unanswered.InvalidPParams(_))
+        .map(PParams[Babbage](_))
+    case ShelleyBasedEra.SConway =>
+      ConwayPParams
+        .fromStored(gov.curPParams)
+        .leftMap(Unanswered.InvalidPParams(_))
+        .map(PParams[Conway](_))
+    case ShelleyBasedEra.SDijkstra => Right(gov.cgsCurPParams)
+
+  private def toStoredParams[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      params: PParams[E]
+  ): ProtocolParams = era match
+    case ShelleyBasedEra.SShelley =>
+      ShelleyPParams.toStored(params.hkd, ProtocolParams.empty)
+    case ShelleyBasedEra.SAllegra =>
+      ShelleyPParams.toStored(params.hkd, ProtocolParams.empty)
+    case ShelleyBasedEra.SMary =>
+      ShelleyPParams.toStored(params.hkd, ProtocolParams.empty)
+    case ShelleyBasedEra.SAlonzo  => AlonzoPParams.toStored(params.hkd, ProtocolParams.empty)
+    case ShelleyBasedEra.SBabbage => BabbagePParams.toStored(params.hkd, ProtocolParams.empty)
+    case ShelleyBasedEra.SConway  => ConwayPParams.toStored(params.hkd, ProtocolParams.empty)
+    case ShelleyBasedEra.SDijkstra =>
+      DijkstraPParams.toStored(params.hkd, ProtocolParams.empty)
+
+  def encodeGovState[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      gov: GovState[E],
+      layout: StateLayout
+  ): Either[Unanswered, Bytes] =
     def written(codecs: LedgerFileCodecs): Either[Unanswered, Bytes] =
-      val codec = codecs.govState[E](using l.era, Versions.eraLow(l.era))
-      l.gov.left
-        .map(Unanswered.Refused(_))
-        .flatMap(codec.write(_).left.map(_ => Unanswered.Unwritable))
-    l.era match
+      val codec = codecs.govState[E](using era, Versions.eraLow(era))
+      codec.write(gov).left.map(_ => Unanswered.Unwritable)
+    era match
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         written(HaskellStateCodecs)

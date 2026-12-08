@@ -132,7 +132,7 @@
   },
   "def ledger.era.AlonzoBlock.readAlonzo": {
    "class": "Mirror",
-   "digest": "431018e65c9b3ba1",
+   "digest": "e57235ff54226318",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"
@@ -154,7 +154,7 @@
   },
   "def ledger.era.AlonzoBlock.readBabbage": {
    "class": "Mirror",
-   "digest": "e0dc6553e9766cd6",
+   "digest": "fdbd2edae6081113",
    "evidence": [
     "AlonzoBbodySuite",
     "BabbageBbodySuite"

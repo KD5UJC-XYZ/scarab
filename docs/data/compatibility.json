@@ -1409,7 +1409,8 @@
           "VotingProceduresSuite",
           "RatifySuite",
           "UpstreamRatifyConformanceSuite",
-          "UpstreamEnactConformanceSuite"
+          "UpstreamEnactConformanceSuite",
+          "UpstreamGovernanceFunctionalSuite"
         ]
       },
       "page": "docs/compatibility/ledger-conway-governance.md"

@@ -126,10 +126,11 @@ final case class Certificate(signers: Signers, signature: Signature):
             Wire.node(Value.ByteString(signers.bytes)),
             Wire.node(Value.ByteString(signature.bytes))
           )
-        )
+        ),
+        Cbor.Limits.Unbounded
       )
       .toOption
-      .getOrElse(Bytes.empty) // unreachable: bounded shape
+      .getOrElse(Bytes.empty) // unreachable: unbounded encoding of valid byte strings
 
 object Certificate:
   /** Aggregate the votes (one signature per seat, all over the same hash). Every seat must be in
@@ -244,10 +245,23 @@ object Certificate:
     * 9df9f98c), the signature as [[Signature.decoded]] reads it, so the identity decodes, as there.
     */
   def fromFields(signerBytes: Bytes, sigBytes: Bytes): Either[BlsError, Certificate] =
+    fromFields(signerBytes, sigBytes, enforceSignerLimit = true)
+
+  /** [[fromFields]], optionally enforcing the 8192-byte signer limit (`enforceSignerLimit = true`
+    * for release 11.2 / Leios, `false` for release 11.1 `048b78d2` `DecCBOR.hs:627-635`).
+    */
+  def fromFields(
+      signerBytes: Bytes,
+      sigBytes: Bytes,
+      enforceSignerLimit: Boolean
+  ): Either[BlsError, Certificate] =
     for
-      signers <- Signers
-        .fromBytes(signerBytes)
-        .toRight(BlsError.MalformedCbor(CborFault.SignersTooLong(signerBytes.size)))
+      signers <-
+        if enforceSignerLimit then
+          Signers
+            .fromBytes(signerBytes)
+            .toRight(BlsError.MalformedCbor(CborFault.SignersTooLong(signerBytes.size)))
+        else Right(Signers.fromBytesUnbounded(signerBytes))
       sig <- Signature.decoded(sigBytes)
     yield Certificate(signers, sig)
 

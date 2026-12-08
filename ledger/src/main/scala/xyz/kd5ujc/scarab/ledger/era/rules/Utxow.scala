@@ -66,7 +66,7 @@ object ShelleyUtxow:
     * holds in the reference's set order (`Ord BootstrapWitness`, by address root, one per root:
     * [[xyz.kd5ujc.scarab.ledger.BootstrapWitness.set]]). The node's signature checks are
     * `verdicts`; one that gives no verdict is a defect of the provider, not a failure of the
-    * transaction (`LedgerFailure.Unverifiable`), as in the flat check.
+    * transaction (`LedgerFailure.Unverifiable`), as in the removed flat check.
     */
   def validateVerifiedWits[E <: EraTag, L <: TxLevel](tx: Tx[L, E], verdicts: Verdicts)(using
       t: EraTx[E],
@@ -203,11 +203,11 @@ object ShelleyUtxow:
     * (`ConflictingMetadataHash`) and the data well formed at the parameters' protocol version
     * (`InvalidMetadata`, `validateTxAuxData` with the annotated transaction's cache), both
     * reported. A script the decoder gives no verdict for is a defect of this implementation
-    * ([[UnavailableScript]]), the first in the order the scripts arrived, as in the flat check. The
-    * scripts are read only where the data and its hash are both present, the reference's order; the
-    * flat check reads them first, which differs only where the decoder gives no verdict: there,
-    * data without its hash is this predicate's `MissingTxBodyMetadataHash` and the flat check's
-    * defect.
+    * ([[UnavailableScript]]), the first in the order the scripts arrived, as in the removed flat
+    * check. The scripts are read only where the data and its hash are both present, the reference's
+    * order; the removed flat check read them first, which differed only where the decoder gives no
+    * verdict: there, data without its hash is this predicate's `MissingTxBodyMetadataHash` and was
+    * the flat check's defect.
     */
   def validateMetadata[E <: EraTag, L <: TxLevel](
       decoder: ScriptDecoder[Id],
@@ -739,8 +739,8 @@ object BabbageUtxow:
     * checked by `isValidScript`. The first script the decoder gives no verdict for is returned, in
     * the order the scripts are visited: the witnesses' in the map's order
     * ([[validateScriptsWellFormed]] gives the order they arrived), then the outputs' in the
-    * outputs' order, the collateral return's last, as the flat check visits them; the reference's
-    * decoding always gives a verdict, so it has no such choice.
+    * outputs' order, the collateral return's last, as the removed flat check visited them; the
+    * reference's decoding always gives a verdict, so it has no such choice.
     */
   def validateScriptsWellFormedTxOuts[E <: EraTag](
       decoder: ScriptDecoder[Id],

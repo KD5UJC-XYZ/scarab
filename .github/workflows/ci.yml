@@ -6,6 +6,10 @@ on:
     branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod]
   push:
     branches: [main]
+  # A pull request in the merge queue: the queue's commit of it on top of the target and the pull requests ahead of
+  # it is checked as the pull request was (CONTRIBUTING.md, "Landing in parallel").
+  merge_group:
+    types: [checks_requested]
   # A run started by hand runs the jobs below, among them the frozen release identity controls, which for now run
   # only so.
   workflow_dispatch:
@@ -461,7 +465,8 @@ jobs:
 
   dependency-review:
     name: dependency review
-    if: github.event_name == 'pull_request'
+    # The action compares the base and head of a pull request, or of a merge group (its base_sha and head_sha).
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

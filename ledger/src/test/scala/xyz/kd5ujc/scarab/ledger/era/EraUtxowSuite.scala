@@ -5,13 +5,10 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
   Block,
-  PredicateFailure,
   ProtocolParams,
   ScriptKind,
   TestLedger,
   Tx as FlatTx,
-  TxChecks,
-  UtxowFailure,
   Verdicts,
   ScriptIntegrity as FlatScriptIntegrity
 }
@@ -34,7 +31,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * blocks have no UTxO set, so the scripts a transaction needs are not known here;
   * `ConwayUtxowChecksSuite` (node) compares the verdicts on the refusal corpus, with its UTxO sets.
   */
-class EraUtxowSuite extends munit.FunSuite:
+class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "era-utxow.jsonl"
   private given ShelleyBasedEra[Conway] = ShelleyBasedEra.SConway
 
   private val tx = EraTx.conway
@@ -138,22 +136,19 @@ class EraUtxowSuite extends munit.FunSuite:
     assert(flats.exists(_.witnesses.datums.nonEmpty))
   }
 
-  test("validateVerifiedWits gives the flat check's verdict on every recorded Conway transaction") {
+  recordedTest(
+    "verified-wits",
+    "validateVerifiedWits gives the flat check's recorded verdict on every recorded Conway transaction"
+  ) {
     transactions.foreach { t =>
       val (flat, c) = both(t)
-      // the flat check, which the eras before Conway run, by the keys it reports
+      val judged =
+        ShelleyUtxow.validateVerifiedWits[Conway, TxLevel.Top](c, Verdicts.Direct)(using tx, top)
+      recordedAs(flat.body.id.hex, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged)))
+      // every recorded transaction's signatures verify
       assertEquals(
-        ShelleyUtxow
-          .validateVerifiedWits[Conway, TxLevel.Top](c, Verdicts.Direct)(using tx, top)
-          .map(test => invalidKeys(failuresOf(test)(EraUtxoRun.shelleyW))),
-        TxChecks
-          .verifiedWits(flat, Verdicts.Direct)
-          .map(test =>
-            Test.failures(test).toVector.flatMap(_.toNonEmptyVector.toVector).flatMap {
-              case PredicateFailure.Utxow(UtxowFailure.InvalidWitnesses(keys)) => keys
-              case other => fail(s"not a witness failure: $other")
-            }
-          ),
+        judged.map(test => invalidKeys(failuresOf(test)(EraUtxoRun.shelleyW))),
+        Right(Vector.empty),
         flat.body.id.hex
       )
     }
@@ -188,20 +183,22 @@ class EraUtxowSuite extends munit.FunSuite:
           top
         )
       )(EraUtxoRun.alonzoW)
-      if FlatScriptIntegrity.hash[Conway](flat, flatPp, kindsOf) == flat.body.scriptDataHash then
-        assertEquals(ours, Vector.empty, what)
+      val expectedHash = FlatScriptIntegrity.hash[Conway](flat, flatPp, kindsOf)
+      if expectedHash == flat.body.scriptDataHash then assertEquals(ours, Vector.empty, what)
+      else if major < 11 then
+        ours match
+          case Vector(ConwayUtxowPredFailure.PPViewHashesDontMatch(m)) =>
+            assertEquals((m.supplied, m.expected), (flat.body.scriptDataHash, expectedHash), what)
+          case other => fail(s"$what: $other")
       else
-        (ours, FlatScriptIntegrity.mismatch[Conway](flat, flatPp, kindsOf)) match
-          case (
-                Vector(ConwayUtxowPredFailure.PPViewHashesDontMatch(m)),
-                UtxowFailure.PPViewHashesDontMatch(f)
-              ) =>
-            assertEquals((m.supplied, m.expected), (f.supplied, f.expected), what)
-          case (
-                Vector(ConwayUtxowPredFailure.ScriptIntegrityHashMismatch(m, bytes)),
-                UtxowFailure.ScriptIntegrityHashMismatch(f, flatBytes)
-              ) =>
-            assertEquals((m.supplied, m.expected, bytes), (f.supplied, f.expected, flatBytes), what)
+        val flatBytes = FlatScriptIntegrity.preimage[Conway](flat, flatPp, kindsOf)
+        ours match
+          case Vector(ConwayUtxowPredFailure.ScriptIntegrityHashMismatch(m, bytes)) =>
+            assertEquals(
+              (m.supplied, m.expected, bytes),
+              (flat.body.scriptDataHash, expectedHash, flatBytes),
+              what
+            )
           case other => fail(s"$what: $other")
   }
 

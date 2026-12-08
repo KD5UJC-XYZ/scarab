@@ -5,7 +5,6 @@ import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{ParamUpdate, TestLedger, TxIn}
-import xyz.kd5ujc.scarab.ledger.rules.PreConway
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.storage.haskell.state.UtxoCodecs
 
@@ -18,7 +17,6 @@ import xyz.kd5ujc.scarab.storage.haskell.state.UtxoCodecs
   * an equal state has an equal digest.
   */
 class FlatBlockRecordingsSuite extends munit.FunSuite:
-  private val pre = summon[PreConway[Babbage]]
   private val in = TxIn(Bytes(Vector.fill(32)(1.toByte)), 0)
   private val out = TestLedger.out(TestLedger.key(0x11.toByte).address(), 5000000)
   private val ls: LedgerState[Babbage] =
@@ -48,13 +46,15 @@ class FlatBlockRecordingsSuite extends munit.FunSuite:
     val k =
       KeyHash.fromBytes[Genesis](Bytes(Vector.fill(28)(3.toByte))).fold(e => fail(s"$e"), identity)
     def proposing(h: String) = ls.copy[Babbage](utxo =
-      pre.gov.modify(g =>
-        g.copy(curProposals =
-          g.curProposals + (k -> ParamUpdate(
-            Map(17 -> Bytes.fromHex(h).fold(e => fail(e.message), identity))
-          ))
-        )
-      )(ls.utxo)
+      ShelleyStateLenses
+        .gov[Babbage]
+        .modify(g =>
+          g.copy(curProposals =
+            g.curProposals + (k -> ParamUpdate(
+              Map(17 -> Bytes.fromHex(h).fold(e => fail(e.message), identity))
+            ))
+          )
+        )(ls.utxo)
     )
     told("proposal")(proposing("6161"), proposing("6162"))
   }
@@ -66,9 +66,9 @@ class FlatBlockRecordingsSuite extends munit.FunSuite:
     val id = KeyHash
       .fromBytes[StakePool](Bytes(Vector.fill(28)(9.toByte)))
       .fold(e => fail(s"$e"), identity)
-    def holding(key: PoolBlsKey) = pre.pState.modify(p =>
-      p.copy(stakePools = p.stakePools.updated(id, pool.copy(blsKey = key)))
-    )(ls)
+    def holding(key: PoolBlsKey) = ShelleyStateLenses
+      .pState[Babbage]
+      .modify(p => p.copy(stakePools = p.stakePools.updated(id, pool.copy(blsKey = key))))(ls)
     told("BLS key")(holding(PoolBlsKey.Node11_1), holding(PoolBlsKey.Leios(None)))
     // two keys in the Leios layout, each held
     def key(n: Int) = BlsKey(Bytes(Vector.fill(96)(n.toByte)), Bytes(Vector.fill(48)(n.toByte)))
@@ -81,7 +81,9 @@ class FlatBlockRecordingsSuite extends munit.FunSuite:
 
   test("a stored parameter out of the era: minUTxOValue at Babbage") {
     def minimum(v: BigInt) = ls.copy[Babbage](utxo =
-      pre.gov.modify(g => g.copy(curPParams = g.curPParams.copy(minUTxOValue = v)))(ls.utxo)
+      ShelleyStateLenses
+        .gov[Babbage]
+        .modify(g => g.copy(curPParams = g.curPParams.copy(minUTxOValue = v)))(ls.utxo)
     )
     told("minUTxOValue")(minimum(1), minimum(2))
   }
@@ -130,11 +132,11 @@ class FlatBlockRecordingsSuite extends munit.FunSuite:
       val nes = Build.funded[Babbage](Build.nes[Babbage](5, TestLedger.params(7)), Map(in -> out))
       val l = nes.es.ls
       l.copy[Babbage](utxo =
-        pre.gov.modify(g =>
-          g.copy(curProposals = g.curProposals + (k -> ParamUpdate(fields.toMap)))
-        )(
-          l.utxo
-        )
+        ShelleyStateLenses
+          .gov[Babbage]
+          .modify(g => g.copy(curProposals = g.curProposals + (k -> ParamUpdate(fields.toMap))))(
+            l.utxo
+          )
       )
     val a = Bytes(Vector(1.toByte))
     val b = Bytes(Vector(2.toByte))

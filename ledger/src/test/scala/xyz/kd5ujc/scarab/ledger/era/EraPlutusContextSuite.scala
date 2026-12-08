@@ -10,7 +10,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   PlutusCase,
   Phase2,
-  PredicateFailure,
   ScriptContexts,
   TestLedger,
   TranslationError,
@@ -59,7 +58,8 @@ import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
   * The same holds of Plutus V1 and V2: their `TxInfo` s, through the era's memoised result
   * (`EraPlutusContext`), and their arguments, argument for argument.
   */
-class EraPlutusContextSuite extends munit.FunSuite:
+class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "era-plutus-context.jsonl"
   private val RecordedBlockCount = 62
   private val t = EraTx.conway
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
@@ -1712,28 +1712,32 @@ class EraPlutusContextSuite extends munit.FunSuite:
     val flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(s"$name: $e"), identity)
     c.copy(name = name, parts = parts, flat = flat)
 
-  private def sameMetadata(
-      c: Case
-  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[PredicateFailure]] =
-    val (era, flat) = metadataBoth(c, decoder)
-    assertEquals(era, flat, c.name)
-    era
+  /** How a recorded judgment's key names the decoder `scripts`: the suite's, or another. */
+  private def decoderLabel(scripts: ScriptDecoder[Id]): String =
+    if scripts eq decoder then "" else " under another decoder"
 
-  /** The era's `validateMetadata` and the flat check of `c` with `scripts` as the decoder. */
-  private def metadataBoth(c: Case, scripts: ScriptDecoder[Id]) =
+  /** The era's `validateMetadata` of `c` with `scripts` as the decoder, recorded: the flat check
+    * gave the same (`fixtures/flat-tx-checks`).
+    */
+  private def metadataOf(
+      c: Case,
+      scripts: ScriptDecoder[Id] = decoder
+  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[rules.ConwayUtxowPredFailure[Conway]]] =
     val (_, _, st) = annotated(c)
-    val era =
+    val judged =
       rules.ShelleyUtxow
         .validateMetadata[Conway, TxLevel.Top](scripts, eraParams(c), st)(using t, top)
-        .map(test => checked(test)(EraUtxoRun.shelleyW))
-    val flat = xyz.kd5ujc.scarab.ledger.TxChecks
-      .auxiliaryChecks[Conway](flatParams(c), c.flat, TestLedger.env.copy(decoder = scripts))(using
-        ShelleyBasedEra.SConway
-      )
-    (era, flat)
+    recordedAs(
+      s"metadata ${c.name}${decoderLabel(scripts)}",
+      Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged))
+    )
+    judged.map(test => checked(test)(EraUtxoRun.shelleyW))
 
-  test("validateMetadata gives the flat check's verdict, on every Conway case and each failure") {
-    val corpus = (cases ++ recordedBlocks).map(sameMetadata)
+  recordedTest(
+    "metadata",
+    "validateMetadata gives the flat check's recorded verdict, on every Conway case and each failure"
+  ) {
+    val corpus = (cases ++ recordedBlocks).map(c => metadataOf(c))
     assert(corpus.forall(_.isRight))
     val c = collectedV3
     // metadata `{0: "x"}`, then the same with a Plutus V1 script that is not one (`h'00'`), in
@@ -1760,71 +1764,68 @@ class EraPlutusContextSuite extends munit.FunSuite:
         .hash(Cbor.encode(v).fold(e => fail(e.toString), identity))
     val wrong = Bytes(Vector.fill(32)(9.toByte))
     def failures(name: String, aux: Option[CborValue], hash: Option[Bytes]) =
-      sameMetadata(withAuxiliary(c, name, aux, hash))
+      metadataOf(withAuxiliary(c, name, aux, hash))
         .fold(e => fail(s"$name: $e"), RuleTest.failures)
         .map(_.toChain.toVector)
         .getOrElse(Vector.empty)
-    import xyz.kd5ujc.scarab.ledger.UtxowFailure as F
-    def u(f: F) = PredicateFailure.utxow(f)
+    import rules.ConwayUtxowPredFailure as F
     assertEquals(failures("well formed", Some(plain), Some(hashOf(plain))), Vector.empty)
     assertEquals(failures("none", None, None), Vector.empty)
     assertEquals(
       failures("no hash", Some(plain), None),
-      Vector(u(F.MissingTxBodyMetadataHash(hashOf(plain))))
+      Vector(F.MissingTxBodyMetadataHash[Conway](hashOf(plain)))
     )
-    assertEquals(failures("no data", None, Some(wrong)), Vector(u(F.MissingTxMetadata(wrong))))
+    assertEquals(failures("no data", None, Some(wrong)), Vector(F.MissingTxMetadata[Conway](wrong)))
     assertEquals(
       failures("another hash", Some(plain), Some(wrong)),
-      Vector(u(F.ConflictingMetadataHash(xyz.kd5ujc.scarab.ledger.Mismatch(wrong, hashOf(plain)))))
+      Vector(
+        F.ConflictingMetadataHash[Conway](Mismatch[Relation.RelEQ, Bytes](wrong, hashOf(plain)))
+      )
     )
     assertEquals(
       failures("a malformed script", Some(malformed), Some(hashOf(malformed))),
-      Vector(u(F.InvalidMetadata))
+      Vector(F.InvalidMetadata[Conway]())
     )
     assertEquals(
       failures("both", Some(malformed), Some(wrong)),
       Vector(
-        u(F.ConflictingMetadataHash(xyz.kd5ujc.scarab.ledger.Mismatch(wrong, hashOf(malformed)))),
-        u(F.InvalidMetadata)
+        F.ConflictingMetadataHash[Conway](
+          Mismatch[Relation.RelEQ, Bytes](wrong, hashOf(malformed))
+        ),
+        F.InvalidMetadata[Conway]()
       )
     )
   }
 
-  private def sameWellFormed(
+  /** The era's `validateScriptsWellFormed` of `c` with `scripts` as the decoder, at `major` (the
+    * case's if none), the annotated transaction's cache `cache` added, recorded: the flat check
+    * gave the same (`fixtures/flat-tx-checks`).
+    */
+  private def wellFormedOf(
       c: Case,
       scripts: ScriptDecoder[Id] = decoder,
       major: Int = -1,
       cache: Map[Bytes, SupportedPlutusRunnable[Conway]] = Map.empty
-  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[PredicateFailure]] =
-    val (era, flat) = wellFormedBoth(c, scripts, major, cache)
-    assertEquals(era, flat, c.name)
-    era
-
-  /** The era's `validateScriptsWellFormed` and the flat check of `c` with `scripts` as the decoder,
-    * at `major` (the case's if none), the annotated transaction's cache `cache` added.
-    */
-  private def wellFormedBoth(
-      c: Case,
-      scripts: ScriptDecoder[Id],
-      major: Int,
-      cache: Map[Bytes, SupportedPlutusRunnable[Conway]]
-  ) =
+  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDefect, RuleTest[rules.ConwayUtxowPredFailure[Conway]]] =
     val at = if major < 0 then c.major else major
     val flatPp = TestLedger.params(at).copy(costModels = c.costModels)
     val pp =
       PParams[Conway](ConwayPParams.fromStored(flatPp).fold(e => fail(s"${c.name}: $e"), identity))
     val (_, _, st) = annotated(c, cache)
-    val era = rules.BabbageUtxow
-      .validateScriptsWellFormed[Conway](scripts, pp, st)
-      .map(test => checked(test)(EraUtxoRun.babbageW))
-    val flat = xyz.kd5ujc.scarab.ledger.TxChecks
-      .scriptsWellFormed[Conway](flatPp, c.flat, TestLedger.env.copy(decoder = scripts))(using
-        ShelleyBasedEra.SConway
-      )
-    (era, flat)
+    val judged = rules.BabbageUtxow.validateScriptsWellFormed[Conway](scripts, pp, st)
+    recordedAs(
+      s"well-formed ${c.name} at $at${decoderLabel(scripts)}${
+          if cache.isEmpty then "" else " cached"
+        }",
+      Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged))
+    )
+    judged.map(test => checked(test)(EraUtxoRun.babbageW))
 
-  test("validateScriptsWellFormed gives the flat check's verdict, on every Conway case") {
-    val corpus = (cases ++ recordedBlocks).map(c => sameWellFormed(c))
+  recordedTest(
+    "well-formed",
+    "validateScriptsWellFormed gives the flat check's recorded verdict, on every Conway case"
+  ) {
+    val corpus = (cases ++ recordedBlocks).map(c => wellFormedOf(c))
     assert(corpus.forall(_.exists(_.isValid)))
     // a Plutus V1 witness script that is not one (`h'00'`)
     val c = collectedV3
@@ -1833,13 +1834,11 @@ class EraPlutusContextSuite extends munit.FunSuite:
     val bad = c.copy(name = "a malformed witness script", parts = parts, flat = flat)
     val hash = xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(Bytes(Vector(1.toByte, 0.toByte)))
     assertEquals(
-      sameWellFormed(bad).map(RuleTest.failures).map(_.map(_.toChain.toVector)),
+      wellFormedOf(bad).map(RuleTest.failures).map(_.map(_.toChain.toVector)),
       Right(
         Some(
           Vector(
-            PredicateFailure.utxow(
-              xyz.kd5ujc.scarab.ledger.UtxowFailure.MalformedScriptWitnesses(Set(hash))
-            )
+            rules.ConwayUtxowPredFailure.MalformedScriptWitnesses[Conway](nonEmptyHashes(Set(hash)))
           )
         )
       )
@@ -1868,36 +1867,21 @@ class EraPlutusContextSuite extends munit.FunSuite:
       )
     )
 
-  /** A failure of the era's metadata and well-formedness checks in the vocabulary of the flat
-    * checks the eras before Conway run (`TxChecks.auxiliaryChecks`, `scriptsWellFormed`), field by
-    * field: the constructors those checks report.
-    */
-  private def asFlatCheck(f: rules.ConwayUtxowPredFailure[Conway]): PredicateFailure =
-    import rules.ConwayUtxowPredFailure.*
-    import xyz.kd5ujc.scarab.ledger.UtxowFailure as Flat
-    f match
-      case MissingTxBodyMetadataHash(h) => utxow(Flat.MissingTxBodyMetadataHash(h))
-      case MissingTxMetadata(h)         => utxow(Flat.MissingTxMetadata(h))
-      case ConflictingMetadataHash(m)   => utxow(Flat.ConflictingMetadataHash(m.stored))
-      case InvalidMetadata()            => utxow(Flat.InvalidMetadata)
-      case MalformedScriptWitnesses(hs) =>
-        utxow(Flat.MalformedScriptWitnesses(hs.toSortedSet.toSet))
-      case MalformedReferenceScripts(hs) =>
-        utxow(Flat.MalformedReferenceScripts(hs.toSortedSet.toSet))
-      case other => fail(s"not a failure of the metadata or the scripts' form: $other")
-
-  /** An era check's verdict, its failures injected into Conway's by `inject`, in the flat checks'
-    * vocabulary ([[asFlatCheck]]).
-    */
+  /** An era check's verdict, its failures injected into Conway's by `inject`. */
   private def checked[A](test: RuleTest[A])(
       inject: A => rules.ConwayUtxowPredFailure[Conway]
-  ): RuleTest[PredicateFailure] =
-    test.leftMap(_.map(a => asFlatCheck(inject(a))))
+  ): RuleTest[rules.ConwayUtxowPredFailure[Conway]] =
+    test.leftMap(_.map(inject))
 
-  private def failuresOf(test: RuleTest[PredicateFailure]): Vector[PredicateFailure] =
+  private def failuresOf(
+      test: RuleTest[rules.ConwayUtxowPredFailure[Conway]]
+  ): Vector[rules.ConwayUtxowPredFailure[Conway]] =
     RuleTest.failures(test).map(_.toChain.toVector).getOrElse(Vector.empty)
 
-  private def utxow(f: xyz.kd5ujc.scarab.ledger.UtxowFailure) = PredicateFailure.utxow(f)
+  private def nonEmptyHashes(hs: Set[Bytes]): cats.data.NonEmptySet[Bytes] =
+    cats.data.NonEmptySet
+      .fromSet(scala.collection.immutable.SortedSet.from(hs))
+      .getOrElse(fail("empty script hash set"))
 
   /** Alonzo's auxiliary data (tag 259) with metadata `{0: "x"}` and `scripts`, each language's list
     * under its key (2 to 4), in the order given.
@@ -1919,30 +1903,27 @@ class EraPlutusContextSuite extends munit.FunSuite:
 
   private def encoded(v: CborValue): Bytes = Cbor.encode(v).fold(e => fail(e.toString), identity)
 
-  test(
+  recordedTest(
+    "metadata-no-hash",
     "validateMetadata: data without its hash fails so before a script is read, as the reference"
   ) {
-    // the flat check reads the auxiliary scripts first, so where the decoder gives no verdict for
-    // one it has the defect; the reference's order gives the predicate's failure
+    // the reference's order: data without its hash is the predicate's failure, though the decoder
+    // gives no verdict for its script
     val c = collectedV3
     val script = Bytes(Vector(0x41.toByte, 0.toByte))
     val aux = alonzoAux(Vector(PlutusLanguage.V1 -> Vector(script)))
     val noHash = withAuxiliary(c, "no hash", Some(aux), None)
     val hash = plutusHash(PlutusLanguage.V1, script)
-    val (era, flat) = metadataBoth(noHash, unavailableFor(Set(hash)))
     assertEquals(
-      era.map(failuresOf),
+      metadataOf(noHash, unavailableFor(Set(hash))).map(failuresOf),
       Right(
         Vector(
-          utxow(
-            xyz.kd5ujc.scarab.ledger.UtxowFailure.MissingTxBodyMetadataHash(
-              xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(encoded(aux))
-            )
+          rules.ConwayUtxowPredFailure.MissingTxBodyMetadataHash[Conway](
+            xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(encoded(aux))
           )
         )
       )
     )
-    assertEquals(flat, unavailableAt(noHash, hash))
   }
 
   /** A binary of `first` and one of `second` (two-byte programs that are not valid ones), the
@@ -1956,7 +1937,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
       if a != b && plutusHash(first, a).compareTo(plutusHash(second, b)) > 0
     yield (a, b)).headOption.getOrElse(fail("no pair"))
 
-  test("the first script the decoder gives no verdict for is the flat check's, in arrival order") {
+  recordedTest(
+    "first-unavailable",
+    "the first script the decoder gives no verdict for is the one that arrived first"
+  ) {
     val c = collectedV3
     // auxiliary data whose Plutus V2 field is encoded before its Plutus V1 field: the V2 script
     // arrives first, though the languages' order and the hashes' order both pick the V1 one
@@ -1971,10 +1955,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
       Some(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(encoded(aux)))
     )
     val firstAux = plutusHash(PlutusLanguage.V2, auxV2)
-    val (eraAux, flatAux) =
-      metadataBoth(withAux, unavailableFor(Set(firstAux, plutusHash(PlutusLanguage.V1, auxV1))))
-    assertEquals(eraAux, flatAux)
-    assertEquals(eraAux, unavailableAt(withAux, firstAux))
+    assertEquals(
+      metadataOf(withAux, unavailableFor(Set(firstAux, plutusHash(PlutusLanguage.V1, auxV1)))),
+      unavailableAt(withAux, firstAux)
+    )
     // a witness set whose Plutus V2 scripts are encoded before its Plutus V1 scripts: both
     // decoders read the languages in their fixed order, V1 first, though the encoding and the
     // hashes' order both pick the V2 one
@@ -1991,7 +1975,7 @@ class EraPlutusContextSuite extends munit.FunSuite:
     )
     val firstWit = plutusHash(PlutusLanguage.V1, witV1)
     assertEquals(
-      sameWellFormed(withWits, unavailableFor(Set(firstWit, plutusHash(PlutusLanguage.V2, witV2)))),
+      wellFormedOf(withWits, unavailableFor(Set(firstWit, plutusHash(PlutusLanguage.V2, witV2)))),
       unavailableAt(withWits, firstWit)
     )
     // an ordinary output's reference script and the collateral return's: the output's first,
@@ -2004,7 +1988,7 @@ class EraPlutusContextSuite extends munit.FunSuite:
     )
     val firstRef = plutusHash(PlutusLanguage.V2, output)
     assertEquals(
-      sameWellFormed(
+      wellFormedOf(
         withBoth,
         unavailableFor(Set(firstRef, plutusHash(PlutusLanguage.V2, collateral)))
       ),
@@ -2012,7 +1996,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test("within one list, and among the outputs, the first script to arrive is the one named") {
+  recordedTest(
+    "first-arrived",
+    "within one list, and among the outputs, the first script to arrive is the one named"
+  ) {
     val c = collectedV3
     // two auxiliary scripts of one language, the first of the larger hash
     val (aux1, aux2) = largerFirst(PlutusLanguage.V1, PlutusLanguage.V1)
@@ -2024,10 +2011,10 @@ class EraPlutusContextSuite extends munit.FunSuite:
       Some(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(encoded(aux)))
     )
     val auxFirst = plutusHash(PlutusLanguage.V1, aux1)
-    val (eraAux, flatAux) =
-      metadataBoth(withAux, unavailableFor(Set(auxFirst, plutusHash(PlutusLanguage.V1, aux2))))
-    assertEquals(eraAux, flatAux)
-    assertEquals(eraAux, unavailableAt(withAux, auxFirst))
+    assertEquals(
+      metadataOf(withAux, unavailableFor(Set(auxFirst, plutusHash(PlutusLanguage.V1, aux2)))),
+      unavailableAt(withAux, auxFirst)
+    )
     // two witness scripts of one language
     val (wit1, wit2) = largerFirst(PlutusLanguage.V2, PlutusLanguage.V2)
     val parts =
@@ -2039,7 +2026,7 @@ class EraPlutusContextSuite extends munit.FunSuite:
     )
     val witFirst = plutusHash(PlutusLanguage.V2, wit1)
     assertEquals(
-      sameWellFormed(withWits, unavailableFor(Set(witFirst, plutusHash(PlutusLanguage.V2, wit2)))),
+      wellFormedOf(withWits, unavailableFor(Set(witFirst, plutusHash(PlutusLanguage.V2, wit2)))),
       unavailableAt(withWits, witFirst)
     )
     // two ordinary outputs with reference scripts
@@ -2051,7 +2038,7 @@ class EraPlutusContextSuite extends munit.FunSuite:
     )
     val outFirst = plutusHash(PlutusLanguage.V2, out1)
     assertEquals(
-      sameWellFormed(withOuts, unavailableFor(Set(outFirst, plutusHash(PlutusLanguage.V2, out2)))),
+      wellFormedOf(withOuts, unavailableFor(Set(outFirst, plutusHash(PlutusLanguage.V2, out2)))),
       unavailableAt(withOuts, outFirst)
     )
   }
@@ -2087,25 +2074,26 @@ class EraPlutusContextSuite extends munit.FunSuite:
   private def withOutputs(c: Case, name: String, extra: Vector[CborValue]): Case =
     withBody(c, name, 1 -> CborValue.Arr(bodyOutputs(c) ++ extra.map(node)))
 
-  test(
+  recordedTest(
+    "malformed-references",
     "validateScriptsWellFormed: malformed reference scripts, alone, on the collateral return, with a witness"
   ) {
     val c = collectedV3
     val bad = Bytes(Vector(0.toByte))
     val badV2 = plutusHash(PlutusLanguage.V2, bad)
     val badV1 = plutusHash(PlutusLanguage.V1, bad)
-    import xyz.kd5ujc.scarab.ledger.UtxowFailure as F
+    import rules.ConwayUtxowPredFailure as F
     def failures(x: Case) =
-      sameWellFormed(x).fold(e => fail(s"${x.name}: $e"), failuresOf)
+      wellFormedOf(x).fold(e => fail(s"${x.name}: $e"), failuresOf)
     // on an ordinary output
     assertEquals(
       failures(withOutputs(c, "an output's", Vector(outputWithScript(c, 2, bad)))),
-      Vector(utxow(F.MalformedReferenceScripts(Set(badV2))))
+      Vector(F.MalformedReferenceScripts[Conway](nonEmptyHashes(Set(badV2))))
     )
     // on the collateral return
     assertEquals(
       failures(withBody(c, "the collateral return's", 16 -> outputWithScript(c, 2, bad))),
-      Vector(utxow(F.MalformedReferenceScripts(Set(badV2))))
+      Vector(F.MalformedReferenceScripts[Conway](nonEmptyHashes(Set(badV2))))
     )
     // with a malformed witness script: the witnesses' failure, then the reference scripts'
     val both = withOutputs(c, "both", Vector(outputWithScript(c, 2, bad)))
@@ -2117,8 +2105,8 @@ class EraPlutusContextSuite extends munit.FunSuite:
     assertEquals(
       failures(withBoth),
       Vector(
-        utxow(F.MalformedScriptWitnesses(Set(badV1))),
-        utxow(F.MalformedReferenceScripts(Set(badV2)))
+        F.MalformedScriptWitnesses[Conway](nonEmptyHashes(Set(badV1))),
+        F.MalformedReferenceScripts[Conway](nonEmptyHashes(Set(badV2)))
       )
     )
   }
@@ -2141,20 +2129,24 @@ class EraPlutusContextSuite extends munit.FunSuite:
       .find(_._2.nonEmpty)
       .getOrElse(fail("no case has a Plutus V3 witness script"))
 
-  test(
-    "a Plutus V3 script is malformed at protocol 8 and well formed from 9, as the flat check says"
+  recordedTest(
+    "v3-at-8",
+    "a Plutus V3 script is malformed at protocol 8 and well formed from 9, as the flat check said"
   ) {
     val (c, v3) = v3Witnesses
     // the annotation built at the major it is validated at, as the reference's cache assumes
-    val at8 = sameWellFormed(c.copy(major = 8)).fold(e => fail(e.toString), failuresOf)
+    val at8 = wellFormedOf(c.copy(major = 8)).fold(e => fail(e.toString), failuresOf)
     assertEquals(
       at8,
-      Vector(utxow(xyz.kd5ujc.scarab.ledger.UtxowFailure.MalformedScriptWitnesses(v3)))
+      Vector(rules.ConwayUtxowPredFailure.MalformedScriptWitnesses[Conway](nonEmptyHashes(v3)))
     )
-    assertEquals(sameWellFormed(c.copy(major = 9)).map(failuresOf), Right(Vector.empty))
+    assertEquals(wellFormedOf(c.copy(major = 9)).map(failuresOf), Right(Vector.empty))
   }
 
-  test("a cache hit is validated by the cached runnable's binary") {
+  recordedTest(
+    "cache-hit",
+    "a cache hit is validated by the cached runnable's binary"
+  ) {
     val (c, v3) = v3Witnesses
     val hash = v3.head
     val other = Bytes(Vector(0x42.toByte, 7.toByte))
@@ -2167,13 +2159,14 @@ class EraPlutusContextSuite extends munit.FunSuite:
       EraPlutusTxInfo.conwayPlutusV3,
       PlutusRunnable[Language.PlutusV3](Plutus(other), hash)
     )
-    val (era, _) = wellFormedBoth(c, scripts, -1, Map(hash -> cached))
-    assertEquals(era, unavailableAt(c, hash))
-    val (uncached, _) = wellFormedBoth(c, scripts, -1, Map.empty)
-    assertEquals(uncached.map(failuresOf), Right(Vector.empty))
+    assertEquals(wellFormedOf(c, scripts, -1, Map(hash -> cached)), unavailableAt(c, hash))
+    assertEquals(wellFormedOf(c, scripts, -1, Map.empty).map(failuresOf), Right(Vector.empty))
   }
 
-  test("the reference's recorded verdict: a malformed witness and reference script, both refused") {
+  recordedTest(
+    "reference-malformed",
+    "the reference's recorded verdict: a malformed witness and reference script, both refused"
+  ) {
     val line = Files
       .readAllLines(Path.of("fixtures/reference/refusals/conway-devnet/cases/cases.jsonl"))
       .toArray
@@ -2237,13 +2230,17 @@ class EraPlutusContextSuite extends munit.FunSuite:
           case other => fail(s"not an error: $other")
       case other => fail(s"not a reason: $other")
     val byTag = recorded.toMap
-    import xyz.kd5ujc.scarab.ledger.UtxowFailure as F
+    import rules.ConwayUtxowPredFailure as F
     assertEquals(
-      sameWellFormed(c).map(failuresOf),
+      wellFormedOf(c).map(failuresOf),
       Right(
         Vector(
-          utxow(F.MalformedScriptWitnesses(byTag.getOrElse(uint(16), fail("no 16")))),
-          utxow(F.MalformedReferenceScripts(byTag.getOrElse(uint(17), fail("no 17"))))
+          F.MalformedScriptWitnesses[Conway](
+            nonEmptyHashes(byTag.getOrElse(uint(16), fail("no 16")))
+          ),
+          F.MalformedReferenceScripts[Conway](
+            nonEmptyHashes(byTag.getOrElse(uint(17), fail("no 17")))
+          )
         )
       )
     )
@@ -2300,7 +2297,7 @@ class EraPlutusContextSuite extends munit.FunSuite:
             .map(test => failuresOf(checked(test)(EraUtxoRun.shelleyW))),
           Right(
             if valid then Vector.empty
-            else Vector(utxow(xyz.kd5ujc.scarab.ledger.UtxowFailure.InvalidMetadata))
+            else Vector(rules.ConwayUtxowPredFailure.InvalidMetadata[Conway]())
           ),
           name
         )

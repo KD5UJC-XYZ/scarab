@@ -220,7 +220,14 @@ the whole diff (`scope=full`) whose `from=` is the pull request's merge base; an
 GitHub review counts only for the commit it names. A commit after the last reviewed head leaves the head uncovered
 until a review of the commits since that head (`scripts/codex_review.py --base <that head>`) is posted, which holds
 while that head is still an ancestor of the new one and the merge base is unchanged; otherwise (an amended or
-force-pushed commit, a rebase, the target merged into the branch, a retarget) the whole diff is reviewed again. The check cannot see which base a person's review saw: after a retarget, ask for that review again. Every
+force-pushed commit, a rebase, the target merged into the branch, a retarget) the whole diff is reviewed again. One
+exception: a rebase past changes of the target that touch none of the pull request's files carries the review of the
+earlier head over. The check compares the commits from the new merge base to the head with those from the reviewed
+chain's merge base to the reviewed head, in order, by what each changes: every touched path with its mode and blob
+before and after (`scripts/patch_series.py`). So each commit must turn the same files into the same files; a rebase
+onto a target that changed one of those files, even far from the pull request's hunks, a changed hunk, a resolved
+conflict, a commit added, dropped or reordered, or a merge commit needs a review again, of the commits since the
+reviewed head or of the whole diff. The check cannot see which base a person's review saw: after a retarget, ask for that review again. Every
 stamp of the chain names a model the script accepts
 (`MODELS`, the pinned one first, so that a change of the pin does not refuse the stamps already posted) at an effort no
 lower than the floor for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a
@@ -323,9 +330,32 @@ affect them. Recheck factual claims against the new base. Apply the rule for the
   ready without pushing a rebase. A target advance calls for fresh integration evidence.
   For a PR workflow that checks out the GitHub test merge, verify its parents from the passing run
   against the current head and base. A check attached only to the source commit cannot establish that pair.
+  Where the merge queue is on for the target, its run on the queue's commit is that evidence
+  (below).
 - **Promotion.** After cutover, the [controller](docs/promotion-cutover.md) also requires the approved
   head and base for `dev` to `main`. Refresh the promotion if either moves. Until cutover, PRs into
   `main` use the same integration rule above. For other targets use the ordinary change-level gates.
+
+<a id="merge-queue"></a>
+**The merge queue.** Turning GitHub's merge queue on for a branch is a repository setting, the owner's; this
+section says how a pull request lands where it is on. A pull request whose required checks passed on its head and
+whose review covers that head is added to the queue (its merge button, or `gh pr merge`) instead of being merged.
+The queue builds a commit of it on top of the target and of the pull requests ahead of it and runs the required
+checks there (the `merge_group` event); it merges only when they pass, so two pull requests that pass apart but fail
+together do not both land. One whose group fails leaves the queue: fix or rebase it, and add it again. Every
+workflow that reports a required check (`CHECKS` in `scripts/promotion_rules.py`) runs on `merge_group`, compares
+a group with its `base_sha` where it reads a diff, and always reports; `scripts/tests/test_required_checks.py`
+refuses a required name that no job reports, or that a merge group leaves out. On a merge group, the PR policy check
+(`scripts/merge_group_policy.py`) finds the pull requests the group's commit holds from the queue's entries (their
+order must be the chain of the queue's commits), checks that each entry's commit holds its pull request's head as it
+stands, squashed, and runs the policy again on each of them as it stands. The check binds the merged content, not
+the head's name: a head reworded with the same content passes, one whose content changed after queuing fails. A
+review deleted before the check reads it fails the group too, and so does anything it cannot read.
+The queue needs two settings for that: the squash merge method, one commit for each pull request (the policy binds
+each entry to its head through it, and the scripts job, which may not read the event, compares the commit with its
+first parent); and "Only merge non-failing pull requests", so that every entry of a group passes its own checks: with
+the other setting, a group merges when its last entry passes, and a later entry that changes only documentation can
+pass where an earlier one fails the checks its own change selects.
 
 Only the owner can waive an outstanding local gate, by explicitly confirming the particular case in
 the chat doing the work. A waiver ends with its stated scope and cannot waive a required GitHub check,
@@ -388,6 +418,9 @@ A claim of compatibility needs evidence a reader can check:
 
 ## Commits and pull requests
 
+- Give the PR a conventional title such as `docs(readme): shorten the navigation labels`. The scope in
+  parentheses is optional. Use `!` before the colon for a breaking change. Open the Actions run summary to see which PR policy rule failed.
+  If the workflow fails while fetching inputs, open the failed step’s log.
 - Small, logical commits. The subject says what changed in the imperative or as a statement, and
   names the evidence when the change was driven by data (for example "... (Preview slot 65493476)").
 - Describe the why in the body when it is not obvious; reference roadmap IDs.

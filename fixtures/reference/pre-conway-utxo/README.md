@@ -16,10 +16,12 @@ coin model with redeemers and verifies one fee credit and one stake/UTxO removal
 claiming complete phase-2 admission. Each case also calls the same actual collateral predicate on
 a basic Conway-era body populated with that decoded set. This is API parity, not a claim that
 Conway accepts the original pre-Conway duplicate wire encodings. Babbage adds collateral-return checks.
-`PreConwayUtxoPredicatesSuite` decodes these same bodies, compares production UTXO validation's
-typed first failure in the source-defined order, and checks that the original bytes remain intact.
-Its additional cases cover both validity flags; `ShelleyLedgerSuite` exercises the collateral
-check through the complete era-indexed LEDGER rule with genuine test signatures.
+`PreConwayUtxoPredicatesSuite` decodes these same bodies with each era's decoder, which must keep
+their original bytes, and judges each by the era's LEDGER as the pool judges a submitted
+transaction: of the recorded predicates, the LEDGER must report the failures of those its era runs
+(Alonzo's UTXO does not count the collateral inputs, Babbage's does), every one, in the
+reference's order. The fixture holds the outcomes of the isolated predicates, not 32 Haskell LEDGER
+judgments. Its additional cases cover both validity flags.
 
 The measured APIs are the actual `validateOutputBootAddrAttrsTooBig`, `validateWrongNetwork`
 and `validateTooManyCollateralInputs`, not copies of their predicates. Their released source files
@@ -28,8 +30,8 @@ match pinned cardano-ledger `f649f9751074d2ab3de033fc3912f29c9862c1f5` byte for 
 `Shelley/Rules/Utxo.hs:544-558`, and `Cardano/Ledger/Address.hs:175-180,334-340`.
 
 Scope: independent predicate execution, not complete Haskell UTXO/LEDGER admission, phase-2
-evaluation, or failure accumulation. The Scala validator retains its first-failure interface;
-the reference returns every predicate failure. Bootstrap address roots are deterministic public
+evaluation, or failure accumulation. The era rules, like the reference, return every predicate
+failure. Bootstrap address roots are deterministic public
 test data; no signing keys are retained. Before Shelley, Byron's output rule has a different
 attribute limit. [F7/#141](https://github.com/KD5UJC-XYZ/scarab/issues/141) completes the
 Shelley/Allegra/Mary predicates with the separate

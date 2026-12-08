@@ -346,7 +346,7 @@ class ConwayLedgerChecksSuite extends FunSuite:
     assertEquals(
       seen
         .filter(s =>
-          xyz.kd5ujc.scarab.node.mempool.Capacity.phase1(s.flat, s.ledger.params).isLeft ||
+          xyz.kd5ujc.scarab.node.mempool.ConwayPools.measured(s.bytes, s.ledger.params).isLeft ||
             s.families.contains(Family.MEMPOOL)
         )
         .map(_.label)

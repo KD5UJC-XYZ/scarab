@@ -17,7 +17,7 @@
  "entries": {
   "def consensus.HardForkConfig#check": {
    "class": "Gap",
-   "digest": "ebaab53d9a99ed4c",
+   "digest": "d22972cd66e770e6",
    "note": "HeaderProtVerTooHigh is checked with the envelope here; the reference checks it in Conway's BBODY rule",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/935",
    "structure": "differs",

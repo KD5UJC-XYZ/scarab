@@ -11,63 +11,44 @@ import scala.collection.immutable.{SortedMap, TreeMap}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
   Block,
-  CollectError as FlatCollectError,
   GenDelegPair,
   LedgerDefect,
   PlutusCase,
-  PlutusStats,
   PosixClock,
-  PpupFailure,
-  PredicateFailure,
   ProtocolParams,
   TestLedger,
   TranslationError,
   Tx as FlatTx,
-  TxChecks,
   TxEnv,
   TxIn,
   TxOut as FlatTxOut,
   Update as StoredUpdate,
-  UtxoFailure,
-  UtxosFailure,
-  UtxowFailure,
-  ParamUpdate,
-  Utxo
+  ParamUpdate
 }
 import xyz.kd5ujc.scarab.ledger.era.AlonzoRecorded.Verdict
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTestKit, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AlonzoUtxo,
   AlonzoUtxoEvent,
+  AlonzoUtxoPredFailure,
+  AlonzoUtxos,
   AlonzoUtxosEvent,
   AlonzoUtxosPredFailure,
-  AlonzoUtxo,
-  AlonzoUtxos,
+  AlonzoUtxowPredFailure,
   FailureDescription,
+  LedgerMempoolEra,
   PpupEnv,
+  ShelleyLedgerPredFailure,
   ShelleyPpup,
   ShelleyPpupEvent,
   ShelleyPpupPredFailure,
+  ShelleyUtxowPredFailure,
   TagMismatchDescription,
   TranslationOrigin,
   UtxoStateDefect,
   UtxosEnv
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  Counted,
-  Globals,
-  Judge,
-  Judgment,
-  PpupEnv as FlatPpupEnv,
-  RuleT,
-  ShelleyDeposits,
-  ShelleyPpup as FlatPpup,
-  ShelleyUtxo as FlatUtxo,
-  ShelleyUtxos as FlatUtxos,
-  StAnnTx as FlatStAnnTx,
-  UtxoEnv as FlatUtxoEnv,
-  contramap,
-  focus
-}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Judgment, RuleT, contramap, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   EpochNo,
@@ -84,7 +65,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.consensus.state.MirrorStep
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.{SlotNo, UtxoTables}
-import xyz.kd5ujc.scarab.node.mempool.Rejection
+import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.node.read.ErasStates
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, ScarabEvaluator, ScriptEvaluator}
@@ -93,7 +74,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, StateLayout}
 /** Alonzo's PPUP and UTXOS on the era types (`era/rules/Ppup.scala`, `AlonzoUtxos.utxosTransition`;
   * cardano-ledger f649f975 `Shelley/Rules/Ppup.hs`, `Alonzo/Rules/Utxos.hs`), with the change of
   * the UTxO state that follows them in UTXO (`AlonzoUtxo.updateUTxOState`,
-  * `Alonzo/Rules/Utxo.hs:751-784`), against the flat rules (`ShelleyPpup`, `ShelleyUtxos`,
+  * `Alonzo/Rules/Utxo.hs:751-784`), against the recorded judgments
+  * (`fixtures/pre-conway-flat-rules`) of the flat rules (`ShelleyPpup`, `ShelleyUtxos`,
   * `ShelleyUtxo.update`) and the reference's recorded verdicts:
   *
   *   - the 10 Alonzo submissions of `fixtures/reference/v1-context` (protocol 5 and 6), each with
@@ -109,8 +91,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, StateLayout}
   *     runs PPUP after the scripts, does not record a collection's translation failures, and takes
   *     a collateral with no return; a deregistration's refund.
   */
-class AlonzoUtxosSuite extends FunSuite:
-  private given era: ShelleyBasedEra[Alonzo] = ShelleyBasedEra.SAlonzo
+class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "alonzo-utxos.jsonl"
   private val t = EraTx.alonzo
 
   // the counts the corpora give, asserted so that a loader that loses a case fails
@@ -126,6 +108,19 @@ class AlonzoUtxosSuite extends FunSuite:
     e.fold(x => fail(s"$what: $x"), identity)
 
   private def slotNo(n: BigInt): SlotNo = right(s"slot $n")(SlotNo.fromBigInt(n))
+  private def epochNo(n: BigInt): EpochNo = right(s"epoch $n")(EpochNo.fromBigInt(n))
+  private def protVerOf(major: Int, minor: Long): ProtVer =
+    ProtVer(
+      Version.mkVersion(major).getOrElse(fail(s"version $major")),
+      xyz.kd5ujc.scarab.ledger.Unsigned
+        .wrapping[xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32](BigInt(minor))
+    )
+  private def asLedger(f: URec): ShelleyLedgerPredFailure[Alonzo] =
+    ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+      AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+        ShelleyUtxowPredFailure.UtxoFailure(AlonzoUtxoPredFailure.UtxosFailure(f))
+      )
+    )
 
   // ---- the era rules, run in one judgment
 
@@ -243,24 +238,14 @@ class AlonzoUtxosSuite extends FunSuite:
     case NoCostModel(language: xyz.kd5ujc.scarab.plutus.PlutusLanguage)
     case BadTranslation(error: TranslationError)
 
-  /** A failure of PPUP or UTXOS: PPUP's as the flat failure (whose projection it is), the scripts'
-    * by their verdict, each failing script by its cause and request.
+  /** A failure of PPUP or UTXOS: PPUP's as the era failure, the scripts' by their verdict, each
+    * failing script by its cause and request.
     */
   private enum Seen:
-    case Ppup(failure: PpupFailure)
+    case Ppup(failure: ShelleyPpupPredFailure[Alonzo])
     case Collected(errors: List[Collect])
     case PassedUnexpectedly(flag: Boolean)
     case FailedUnexpectedly(flag: Boolean, failures: List[(EraUtxoRun.Cause, Option[EvalRequest])])
-
-  private def flatPpupOf(f: ShelleyPpupPredFailure[Alonzo]): PpupFailure = f match
-    case ShelleyPpupPredFailure.NonGenesisUpdatePPUP(m) =>
-      PpupFailure.NonGenesisUpdate(
-        xyz.kd5ujc.scarab.ledger.Mismatch(m.supplied.map(_.bytes), m.expected.map(_.bytes))
-      )
-    case ShelleyPpupPredFailure.PPUpdateWrongEpoch(c, e, vp) =>
-      PpupFailure.PPUpdateWrongEpoch(c.toBigInt, e.toBigInt, vp)
-    case ShelleyPpupPredFailure.PVCannotFollowPPUP(pv) =>
-      PpupFailure.PVCannotFollow(BigInt(pv.pvMajor.value), pv.pvMinor.value)
 
   /** A purpose's tag and index, of the scripts the body needs (`getScriptsNeeded`) whose item it
     * names, as `AlonzoPlutusContextRefusalsSuite` reads them.
@@ -284,7 +269,7 @@ class AlonzoUtxosSuite extends FunSuite:
 
   private def seenOf(needed: Vector[AlonzoPlutusPurpose[AsIxItem, Alonzo]])(f: URec): Seen =
     f match
-      case AlonzoUtxosPredFailure.UpdateFailure(p) => Seen.Ppup(flatPpupOf(p))
+      case AlonzoUtxosPredFailure.UpdateFailure(p) => Seen.Ppup(p)
       case AlonzoUtxosPredFailure.CollectErrors(es) =>
         Seen.Collected(es.toList.map {
           case CollectError.NoRedeemer(purpose) => purposeIx(needed, purpose)
@@ -309,22 +294,6 @@ class AlonzoUtxosSuite extends FunSuite:
           }
         )
 
-  private def flatSeenOf(f: PredicateFailure): Seen = f match
-    case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.Update(p))) => Seen.Ppup(p)
-    case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.Utxos(u))) =>
-      u match
-        case UtxosFailure.CollectErrors(es) =>
-          Seen.Collected(es.toVector.toList.map {
-            case FlatCollectError.NoRedeemer(p)     => Collect.NoRedeemer(p.tag, BigInt(p.index))
-            case FlatCollectError.NoWitness(h)      => Collect.NoWitness(h)
-            case FlatCollectError.NoCostModel(l)    => Collect.NoCostModel(l)
-            case FlatCollectError.BadTranslation(e) => Collect.BadTranslation(e)
-          })
-        case UtxosFailure.ValidationTagMismatch(flag, None) => Seen.PassedUnexpectedly(flag)
-        case UtxosFailure.ValidationTagMismatch(flag, Some(fs)) =>
-          Seen.FailedUnexpectedly(flag, fs.toList.map(p => EraUtxoRun.cause(p.cause) -> p.request))
-    case other => fail(s"not a failure of UTXOS or PPUP: $other")
-
   /** The counters the flat UTXOS keeps (`PlutusStats`), as UTXOS's events give them. */
   private def counters(valid: Boolean, events: UEvents): (Long, Long, Long) =
     val passed = events.toList.collect { case AlonzoUtxosEvent.SuccessfulPlutusScriptsEvent(ps) =>
@@ -340,7 +309,7 @@ class AlonzoUtxosSuite extends FunSuite:
       (passed ++ failed).sum.toLong
     )
 
-  // ---- one judgment of UTXOS, then the change of the state, both ways
+  // ---- one judgment of UTXOS, then the change of the state
 
   /** A transaction both ways, with the state and parameters it is judged on. */
   private final case class Judged(
@@ -375,28 +344,6 @@ class AlonzoUtxosSuite extends FunSuite:
   private enum Outcome:
     case Refused(failures: List[Seen])
     case Accepted(state: UTxOState[Alonzo], counters: (Long, Long, Long))
-
-  private def flatOutcome(j: Judged, validation: TxEnv.Validation): Outcome =
-    val ctx = j.ctx.copy(validation = validation)
-    val ann = FlatStAnnTx(j.flat, Utxo(j.known))
-    Judgment.run(FlatUtxos.sts[Alonzo], RuleT.Policy.Accumulate)(
-      j.globals,
-      FlatUtxoEnv(ctx, j.pp, j.cert),
-      Counted(j.state, PlutusStats.zero),
-      ann
-    ) match
-      case Left(defect)          => fail(s"${j.name}: flat defect $defect")
-      case Right(Left(failures)) => Outcome.Refused(failures.toList.map(flatSeenOf))
-      case Right(Right(after)) =>
-        val (deposits, refunds) = ShelleyDeposits.of(j.pp, j.cert, j.flat.body)
-        val collateral = TxChecks.collateral[Alonzo](ann.utxo, j.flat)
-        val next = right(s"${j.name} flat update")(
-          FlatUtxo.update[Alonzo](after.state, ann, collateral, deposits, refunds)
-        )
-        Outcome.Accepted(
-          next,
-          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
-        )
 
   /** The era rule's UTXOS on `j`: the parameters and UTxO set it read, and its judgment. */
   private def typedRun(
@@ -435,30 +382,6 @@ class AlonzoUtxosSuite extends FunSuite:
       case Right(Left(failures)) => failures
       case other                 => fail(s"${j.name}: not refused: $other")
 
-  /** An era failure of UTXOS or PPUP as the flat failure the node's refusal encoder writes, as the
-    * era encoder of Conway's failures projects a script's failure (`ConwayFailureCbor`): its cause
-    * and its request.
-    */
-  private def flatOf(f: URec): PredicateFailure = f match
-    case AlonzoUtxosPredFailure.UpdateFailure(p) =>
-      PredicateFailure.utxo(UtxoFailure.Update(flatPpupOf(p)))
-    case AlonzoUtxosPredFailure.ValidationTagMismatch(flag, description) =>
-      PredicateFailure.utxo(
-        UtxoFailure.Utxos(
-          UtxosFailure.ValidationTagMismatch(
-            flag == IsPhase2Valid.Phase2Valid,
-            description match
-              case TagMismatchDescription.PassedUnexpectedly => None
-              case TagMismatchDescription.FailedUnexpectedly(fs) =>
-                Some(fs.toList.toVector.map { case FailureDescription.PlutusFailure(cause, pwc) =>
-                  xyz.kd5ujc.scarab.ledger
-                    .PlutusFailure(cause, Bytes.empty, Some(PlutusWithContext.evalRequest(pwc)))
-                })
-          )
-        )
-      )
-    case AlonzoUtxosPredFailure.CollectErrors(es) => fail(s"not encoded here: $es")
-
   private def typedOutcome(
       j: Judged,
       validation: TxEnv.Validation,
@@ -493,26 +416,18 @@ class AlonzoUtxosSuite extends FunSuite:
     * field.
     */
   private def same(j: Judged, validation: TxEnv.Validation = TxEnv.Validation.All): Outcome =
-    val flat = flatOutcome(j, validation)
     val typed = typedOutcome(j, validation)
-    (flat, typed) match
-      case (Outcome.Accepted(f, fc), Outcome.Accepted(e, ec)) =>
-        // the UTxO set's entries and the totals it keeps of them, then the record whole
-        val (eu, fu) = (e.utxo.utxo, f.utxo.utxo)
-        assertEquals(eu.toMap, fu.toMap, s"${j.name}: UTxO")
-        assertEquals(
-          (eu.coin, eu.count, eu.stake, eu.ptrStake),
-          (fu.coin, fu.count, fu.stake, fu.ptrStake),
-          s"${j.name}: UTxO totals"
-        )
-        assertEquals(eu, fu, s"${j.name}: UTxO record")
-        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
-        assertEquals(e.fees, f.fees, s"${j.name}: fees")
-        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
-        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
-        assertEquals(e.donation, f.donation, s"${j.name}: donation")
-        assertEquals(ec, fc, s"${j.name}: counters")
-      case _ => assertEquals(typed, flat, j.name)
+    recordedAs(
+      s"${j.name} $validation",
+      Vector(typedRun(j, validation, ScarabEvaluator.default)._3 match
+        case Right(Left(failures)) => FlatRuleCells.refused(failures.toList)
+        case Right(Right((_, events))) =>
+          typed match
+            case Outcome.Accepted(state, counted) =>
+              FlatRuleCells.admittedValue(state, events.toList, counted)
+            case refused => fail(s"${j.name}: $refused")
+        case Left(defect) => fail(s"${j.name}: era defect $defect"))
+    )
     typed
 
   // ---- the recorded V1-context submissions
@@ -551,8 +466,9 @@ class AlonzoUtxosSuite extends FunSuite:
         assertEquals(flag, c.tx.isValid, c.name)
       case other => fail(s"${c.name}: not the recorded validation tag mismatch: $other")
 
-  test(
-    "the V1-context submissions: the flat rules' judgment and state, and the reference's verdict"
+  recordedTest(
+    "v1-context-submissions",
+    "the V1-context submissions: the recorded flat rules' judgment and state, and the reference's verdict"
   ) {
     val outcomes = v1.map { (c, v) =>
       val outcome = same(v1Judged(c))
@@ -579,7 +495,8 @@ class AlonzoUtxosSuite extends FunSuite:
     )
   }
 
-  test(
+  recordedTest(
+    "v1-context-submissions-2",
     "the V1-context submissions applied again (NonStatic) collect their scripts and evaluate none"
   ) {
     val compared = v1.map((c, _) => same(v1Judged(c), TxEnv.Validation.NonStatic))
@@ -629,30 +546,7 @@ class AlonzoUtxosSuite extends FunSuite:
   )
 
   /** PPUP's outcome: its failures, or the governance state after as the node stores it. */
-  private type PpupOutcome = Either[List[PpupFailure], StoredGov]
-
-  private def flatPpup(c: PpupCase): PpupOutcome =
-    val epoch = c.globals.epochOf(c.slot)
-    val ctx = TestLedger.env.copy(
-      slot = c.slot,
-      epoch = epoch,
-      firstSlotNextEpoch = c.globals.firstSlot(epoch + 1),
-      stabilityWindow = c.globals.stabilityWindow,
-      updateQuorum = c.globals.quorum
-    )
-    Judgment.run(FlatPpup.sts[Alonzo], RuleT.Policy.Accumulate)(
-      c.globals,
-      FlatPpupEnv(ctx, Bytes.empty, c.pp, c.genDelegs),
-      c.gov,
-      Some(c.u)
-    ) match
-      case Left(defect) => fail(s"${c.name}: flat defect $defect")
-      case Right(Left(failures)) =>
-        Left(failures.toList.map {
-          case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.Update(p))) => p
-          case other => fail(s"${c.name}: not PPUP's: $other")
-        })
-      case Right(Right(after)) => Right(after)
+  private type PpupOutcome = Either[List[ShelleyPpupPredFailure[Alonzo]], StoredGov]
 
   private def typedPpup(c: PpupCase): PpupOutcome =
     // the proposal as a body's decoder read it, or as read from its stored form
@@ -661,7 +555,7 @@ class AlonzoUtxosSuite extends FunSuite:
     val pp = PParams[Alonzo](right(s"${c.name} parameters")(AlonzoPParams.fromStored(c.pp)))
     PpupRun.run(c.globals, PpupEnv(slotNo(c.slot), pp, c.genDelegs), Some(kept), gov) match
       case Left(defect)                  => fail(s"${c.name}: era defect $defect")
-      case Right(Left(failures))         => Left(failures.toList.map(flatPpupOf))
+      case Right(Left(failures))         => Left(failures.toList)
       case Right(Right((after, events))) =>
         // `tellEvent $ PpupNewEpoch nextEpochNo`, once
         assertEquals(
@@ -681,10 +575,31 @@ class AlonzoUtxosSuite extends FunSuite:
   /** Both sides on `c`, which must agree: the era rule's outcome. */
   private def ppupBoth(c: PpupCase): PpupOutcome =
     val typed = typedPpup(c)
-    assertEquals(typed, flatPpup(c), c.name)
+    val kept = c.kept.getOrElse(right(s"${c.name} update")(KeptUpdate.fromStored[Alonzo](c.u)))
+    val gov = right(s"${c.name} governance")(ShelleyGovStateRecord.fromStored[Alonzo](c.gov))
+    val pp = PParams[Alonzo](right(s"${c.name} parameters")(AlonzoPParams.fromStored(c.pp)))
+    // the stored governance state the era rule's leaves once written back (each proposal's stored
+    // bytes among it), as the flat rule's was compared, then the events
+    recordedAs(
+      c.name,
+      Vector(
+        PpupRun.run(c.globals, PpupEnv(slotNo(c.slot), pp, c.genDelegs), Some(kept), gov) match
+          case Right(Left(failures)) => FlatRuleCells.refused(failures.toList)
+          case Right(Right((after, events))) =>
+            FlatRuleCells.admittedValue(
+              ShelleyGovStateRecord.toStored[Alonzo](
+                after,
+                c.gov,
+                xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(5L)
+              ),
+              events.toList
+            )
+          case Left(defect) => fail(s"${c.name}: era defect $defect")
+      )
+    )
     typed
 
-  private def ok[A](a: A): Either[List[PpupFailure], A] = Right(a)
+  private def ok[A](a: A): Either[List[ShelleyPpupPredFailure[Alonzo]], A] = Right(a)
 
   private val g = TestLedger.globals
   // epochs of 100 slots, a stability window of 3k/f = 12: in epoch 5 (slots 500 to 599) the point of
@@ -712,7 +627,10 @@ class AlonzoUtxosSuite extends FunSuite:
   ): PpupCase =
     PpupCase(name, g, slot, pp, delegs(1, 2, 3, 4, 5, 6, 7), gov, u)
 
-  test("PPUP: an update for this epoch before the point of no return, and for the next from it") {
+  recordedTest(
+    "ppup-update-for",
+    "PPUP: an update for this epoch before the point of no return, and for the next from it"
+  ) {
     val p = proposal(maxTx)
     val before = ppupBoth(crafted("this epoch", tooLate5 - 1, update(5, 1 -> p)))
     val at = ppupBoth(crafted("the next epoch", tooLate5, update(6, 1 -> p)))
@@ -725,23 +643,33 @@ class AlonzoUtxosSuite extends FunSuite:
     assertEquals(at.map(_.futurePParams), ok(StoredFuturePParams.NoPParamsUpdate))
   }
 
-  test("PPUP: an update for the wrong epoch, on either side of the point of no return") {
+  recordedTest(
+    "ppup-update-for-2",
+    "PPUP: an update for the wrong epoch, on either side of the point of no return"
+  ) {
     val p = proposal(maxTx)
     import xyz.kd5ujc.scarab.ledger.VotingPeriod.*
     assertEquals(
       ppupBoth(crafted("next before", tooLate5 - 1, update(6, 1 -> p))),
-      Left(List(PpupFailure.PPUpdateWrongEpoch(5, 6, VoteForThisEpoch)))
+      Left(
+        List(ShelleyPpupPredFailure.PPUpdateWrongEpoch(epochNo(5), epochNo(6), VoteForThisEpoch))
+      )
     )
     assertEquals(
       ppupBoth(crafted("this at", tooLate5, update(5, 1 -> p))),
-      Left(List(PpupFailure.PPUpdateWrongEpoch(5, 5, VoteForNextEpoch)))
+      Left(
+        List(ShelleyPpupPredFailure.PPUpdateWrongEpoch(epochNo(5), epochNo(5), VoteForNextEpoch))
+      )
     )
     // the first slot of the epoch and its last
     assertEquals(ppupBoth(crafted("first slot", 500, update(5, 1 -> p))).isRight, true)
     assertEquals(ppupBoth(crafted("last slot", 599, update(6, 1 -> p))).isRight, true)
   }
 
-  test("PPUP: two stability windows longer than an epoch put the point of no return at slot 0") {
+  recordedTest(
+    "ppup-two-stability",
+    "PPUP: two stability windows longer than an epoch put the point of no return at slot 0"
+  ) {
     // k = 40, f = 1/2: a window of 240 slots, so `firstSlotNextEpoch *- 480` stops at 0
     val geometry = right("geometry")(
       xyz.kd5ujc.scarab.ledger.EpochGeometry.checked(
@@ -761,24 +689,24 @@ class AlonzoUtxosSuite extends FunSuite:
     assert(at(0, 0).isLeft)
   }
 
-  test("PPUP: a proposer that is not a genesis key") {
+  recordedTest("ppup-proposer-that", "PPUP: a proposer that is not a genesis key") {
     val u = update(5, 1 -> proposal(maxTx), 9 -> proposal(maxTx))
     assertEquals(
       ppupBoth(crafted("non-genesis", 510, u).copy(genDelegs = delegs(1, 2, 3))),
       Left(
         List(
-          PpupFailure.NonGenesisUpdate(
-            xyz.kd5ujc.scarab.ledger.Mismatch(
-              Set(genesis(1).bytes, genesis(9).bytes),
-              Set(1, 2, 3).map(genesis(_).bytes)
-            )
+          ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Alonzo](
+            Mismatch(Set(genesis(1), genesis(9)), Set(1, 2, 3).map(genesis))
           )
         )
       )
     )
   }
 
-  test("PPUP: the versions that follow the one in force, and the first that cannot, by key hash") {
+  recordedTest(
+    "ppup-versions-that",
+    "PPUP: the versions that follow the one in force, and the first that cannot, by key hash"
+  ) {
     // the parameters' version is (6, 0)
     val follows = Vector(protVer(7, 0), protVer(6, 1))
     follows.foreach(v =>
@@ -790,7 +718,7 @@ class AlonzoUtxosSuite extends FunSuite:
         ppupBoth(
           crafted(s"cannot ($major, $minor)", 510, update(5, 1 -> proposal(protVer(major, minor))))
         ),
-        Left(List(PpupFailure.PVCannotFollow(major, minor)))
+        Left(List(ShelleyPpupPredFailure.PVCannotFollowPPUP[Alonzo](protVerOf(major, minor))))
       )
     }
     // six delegates, two of them with versions that cannot follow: the first by key hash is named,
@@ -806,11 +734,11 @@ class AlonzoUtxosSuite extends FunSuite:
     )
     assertEquals(
       ppupBoth(crafted("two that cannot follow", 510, mixed)),
-      Left(List(PpupFailure.PVCannotFollow(6, 2)))
+      Left(List(ShelleyPpupPredFailure.PVCannotFollowPPUP[Alonzo](protVerOf(6, 2))))
     )
   }
 
-  test("PPUP: every failure at once, in the reference's order") {
+  recordedTest("ppup-failure-once", "PPUP: every failure at once, in the reference's order") {
     import xyz.kd5ujc.scarab.ledger.VotingPeriod.*
     val u = update(7, 9 -> proposal(protVer(7, 1)))
     // run here as the root, whose failures the reference lists in the reverse of their recording
@@ -820,17 +748,22 @@ class AlonzoUtxosSuite extends FunSuite:
       ppupBoth(crafted("all three", 510, u).copy(genDelegs = delegs(1))).leftMap(_.reverse),
       Left(
         List(
-          PpupFailure.NonGenesisUpdate(
-            xyz.kd5ujc.scarab.ledger.Mismatch(Set(genesis(9).bytes), Set(genesis(1).bytes))
+          ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Alonzo](
+            Mismatch(Set(genesis(9)), Set(genesis(1)))
           ),
-          PpupFailure.PVCannotFollow(7, 1),
-          PpupFailure.PPUpdateWrongEpoch(5, 7, VoteForThisEpoch)
+          ShelleyPpupPredFailure.PVCannotFollowPPUP[Alonzo](protVerOf(7, 1)),
+          ShelleyPpupPredFailure.PPUpdateWrongEpoch[Alonzo](
+            epochNo(5),
+            epochNo(7),
+            VoteForThisEpoch
+          )
         )
       )
     )
   }
 
-  test(
+  recordedTest(
+    "ppup-minor-version",
     "PPUP: a minor version that wraps at Word32, which the reference's pvCanFollow follows (#1514)"
   ) {
     // the parameters at (6, 2^32 - 1): the reference's `curMinor + 1` is a `Word32` sum
@@ -844,7 +777,10 @@ class AlonzoUtxosSuite extends FunSuite:
     assert(ppupBoth(c.copy(u = update(5, 1 -> proposal(protVer(7, 0))))).isRight)
   }
 
-  test("PPUP: the votes of a quorum, however each value is written, and their stored bytes") {
+  recordedTest(
+    "ppup-votes-quorum",
+    "PPUP: the votes of a quorum, however each value is written, and their stored bytes"
+  ) {
     // two delegates propose 16384, one in the shortest form and one in a four-byte head: one
     // update by value, which has the quorum of two
     val two =
@@ -901,7 +837,10 @@ class AlonzoUtxosSuite extends FunSuite:
     assertEquals(split.map(_.futurePParams), ok(StoredFuturePParams.PotentialPParamsUpdate(None)))
   }
 
-  test("PPUP: the voted parameters need transaction and header sizes below the block body's") {
+  recordedTest(
+    "ppup-voted-parameters",
+    "PPUP: the voted parameters need transaction and header sizes below the block body's"
+  ) {
     // maxBlockBodySize 65536 and the header size 1100: a transaction size of 64435 is the largest
     // the guard lets through
     val header = pp6.maxBlockHeaderSize
@@ -916,7 +855,10 @@ class AlonzoUtxosSuite extends FunSuite:
     assertEquals(voted(largest + 1), ok(StoredFuturePParams.PotentialPParamsUpdate(None)))
   }
 
-  test("PPUP: a delegate's new proposal replaces its earlier one, and the others' stay") {
+  recordedTest(
+    "ppup-delegate-new",
+    "PPUP: a delegate's new proposal replaces its earlier one, and the others' stay"
+  ) {
     val earlier =
       ppupBoth(crafted("earlier", 510, update(5, 1 -> proposal(maxTx), 2 -> proposal(maxTx))))
     val later = ppupBoth(
@@ -959,8 +901,9 @@ class AlonzoUtxosSuite extends FunSuite:
   private lazy val refusals: Vector[Refused] =
     AlonzoRecorded.refusals.map(r => Refused(local(r.judged), r.reason, r.families))
 
-  test(
-    "the refusal corpora's Alonzo cases: the flat rules' judgment and state, deposits among it"
+  recordedTest(
+    "refusal-corpora-alonzo",
+    "the refusal corpora's Alonzo cases: the recorded flat rules' judgment and state, deposits among it"
   ) {
     val outcomes = refusals.map(r => r -> same(r.judged))
     assertEquals(outcomes.size, 13)
@@ -980,14 +923,9 @@ class AlonzoUtxosSuite extends FunSuite:
     val alone = refusals.filter(_.families.forall(f => f == Family.UTXOS || f == Family.PPUP))
     assertEquals(alone.map(_.judged.name.split('/').last), refused.map(_._1.split('/').last))
     alone.foreach { r =>
-      val failures = typedFailures(r.judged).map(flatOf)
+      val failures = typedFailures(r.judged).map(asLedger)
       assertEquals(
-        xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-          Rejection.Ledger(
-            xyz.kd5ujc.scarab.ledger.LedgerFailure.Rejected(r.judged.flat.body.id, failures)
-          ),
-          Some(ProtocolEra.Alonzo)
-        ),
+        LedgerFailureCbor.applyTxError(LedgerMempoolEra.SAlonzo, failures),
         Right(r.reason),
         r.judged.name
       )
@@ -1013,16 +951,13 @@ class AlonzoUtxosSuite extends FunSuite:
       case Outcome.Refused(List(Seen.Ppup(f))) => f
       case other                               => fail(s"not one failure of PPUP: $other")
     failure match
-      case PpupFailure.NonGenesisUpdate(m) =>
+      case ShelleyPpupPredFailure.NonGenesisUpdatePPUP(m) =>
         assertEquals(m.supplied.size, 1)
-        assertEquals(m.expected, r.judged.cert.dState.genDelegs.keySet.map(_.bytes))
+        assertEquals(m.expected, r.judged.cert.dState.genDelegs.keySet)
       case other => fail(s"not NonGenesisUpdatePPUP: $other")
-    val encoded = xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(
-        xyz.kd5ujc.scarab.ledger.LedgerFailure
-          .Rejected(r.judged.flat.body.id, PredicateFailure.utxo(UtxoFailure.Update(failure)))
-      ),
-      Some(ProtocolEra.Alonzo)
+    val encoded = LedgerFailureCbor.applyTxError(
+      LedgerMempoolEra.SAlonzo,
+      NonEmptyChain.one(asLedger(AlonzoUtxosPredFailure.UpdateFailure(failure)))
     )
     assertEquals(encoded, Right(r.reason))
   }
@@ -1046,7 +981,8 @@ class AlonzoUtxosSuite extends FunSuite:
     val gov = nes.es.ls.utxo.gov
     PpupCase(name, walkGlobals, slot, gov.curPParams, nes.es.ls.cert.dState.genDelegs, gov, u)
 
-  test(
+  recordedTest(
+    "ppup-alonzo-state",
     "PPUP on every Alonzo state of the capture that holds proposals: proposed again on either side of the point of no return"
   ) {
     val globals = walkGlobals
@@ -1054,40 +990,43 @@ class AlonzoUtxosSuite extends FunSuite:
     assertEquals(walk.size, 192)
     assertEquals(walk.count(_._2.es.ls.utxo.gov.curProposals.isEmpty), 5)
     val judged: Vector[(String, PpupOutcome)] = walk.flatMap { (s, nes) =>
-      val gov = nes.es.ls.utxo.gov
-      val epoch = globals.epochOf(s.anchor.slot)
-      val tooLate = xyz.kd5ujc.scarab.ledger.EpochGeometry
-        .slotOfNoReturn(globals.firstSlot(epoch + 1), globals.stabilityWindow)
-      def proposed(ps: SortedMap[KeyHash[Genesis], ParamUpdate], target: BigInt) =
-        StoredUpdate(TreeMap.from(ps.map((k, p) => k.bytes -> p)), target)
-      val current = Option.when(gov.curProposals.nonEmpty && tooLate > s.anchor.slot)(
-        ppupBoth(
-          onState(s"${s.anchor} this epoch", nes, tooLate - 1, proposed(gov.curProposals, epoch))
-        )
-      )
-      val next = Option.when(gov.curProposals.nonEmpty)(
-        ppupBoth(
-          onState(
-            s"${s.anchor} next epoch",
-            nes,
-            tooLate.max(s.anchor.slot),
-            proposed(gov.curProposals, epoch + 1)
+      recordedGroup(s"${s.anchor}") {
+        val gov = nes.es.ls.utxo.gov
+        val epoch = globals.epochOf(s.anchor.slot)
+        val tooLate = xyz.kd5ujc.scarab.ledger.EpochGeometry
+          .slotOfNoReturn(globals.firstSlot(epoch + 1), globals.stabilityWindow)
+        def proposed(ps: SortedMap[KeyHash[Genesis], ParamUpdate], target: BigInt) =
+          StoredUpdate(TreeMap.from(ps.map((k, p) => k.bytes -> p)), target)
+        val current = Option.when(gov.curProposals.nonEmpty && tooLate > s.anchor.slot)(
+          ppupBoth(
+            onState(s"${s.anchor} this epoch", nes, tooLate - 1, proposed(gov.curProposals, epoch))
           )
         )
-      )
-      val wrong = Option.when(gov.curProposals.nonEmpty)(
-        ppupBoth(
-          onState(
-            s"${s.anchor} wrong epoch",
-            nes,
-            tooLate.max(s.anchor.slot),
-            proposed(gov.curProposals, epoch)
+        val next = Option.when(gov.curProposals.nonEmpty)(
+          ppupBoth(
+            onState(
+              s"${s.anchor} next epoch",
+              nes,
+              tooLate.max(s.anchor.slot),
+              proposed(gov.curProposals, epoch + 1)
+            )
           )
         )
-      )
-      current.toVector.map("current" -> _) ++ next.toVector.map("next" -> _) ++ wrong.toVector.map(
-        "wrong" -> _
-      )
+        val wrong = Option.when(gov.curProposals.nonEmpty)(
+          ppupBoth(
+            onState(
+              s"${s.anchor} wrong epoch",
+              nes,
+              tooLate.max(s.anchor.slot),
+              proposed(gov.curProposals, epoch)
+            )
+          )
+        )
+        current.toVector.map("current" -> _) ++ next.toVector.map("next" -> _) ++ wrong.toVector
+          .map(
+            "wrong" -> _
+          )
+      }
     }
     val tally = judged.groupMapReduce { case (kind, o) => (kind, o.isRight) }(_ => 1)(_ + _)
     assertEquals(tally, WalkTally)
@@ -1103,7 +1042,10 @@ class AlonzoUtxosSuite extends FunSuite:
     )
   }
 
-  test("PPUP on the capture's Alonzo transactions that propose an update, on the state before") {
+  recordedTest(
+    "ppup-capture-alonzo",
+    "PPUP on the capture's Alonzo transactions that propose an update, on the state before"
+  ) {
     val pairs = walk.zip(walk.drop(1))
     val judged = pairs.flatMap { case ((_, before), (after, _)) =>
       after.block match
@@ -1168,12 +1110,13 @@ class AlonzoUtxosSuite extends FunSuite:
       case Right(judged) => judged
 
   private val nonGenesis = Seen.Ppup(
-    PpupFailure.NonGenesisUpdate(
-      xyz.kd5ujc.scarab.ledger.Mismatch(Set(genesis(1).bytes), Set.empty)
+    ShelleyPpupPredFailure.NonGenesisUpdatePPUP[Alonzo](
+      Mismatch(Set(genesis(1)), Set.empty)
     )
   )
 
-  test(
+  recordedTest(
+    "utxos-scripts-run",
     "UTXOS: the scripts run before PPUP, which runs whatever they gave, its failure and event after theirs"
   ) {
     // the slot 1000 is in epoch 10, before its point of no return (1076)
@@ -1201,9 +1144,9 @@ class AlonzoUtxosSuite extends FunSuite:
       Outcome.Refused(
         List(
           Seen.Ppup(
-            PpupFailure.PPUpdateWrongEpoch(
-              10,
-              11,
+            ShelleyPpupPredFailure.PPUpdateWrongEpoch[Alonzo](
+              epochNo(10),
+              epochNo(11),
               xyz.kd5ujc.scarab.ledger.VotingPeriod.VoteForThisEpoch
             )
           )
@@ -1227,7 +1170,10 @@ class AlonzoUtxosSuite extends FunSuite:
       case other => fail(s"not accepted: $other")
   }
 
-  test("UTXOS: an update whose value is written wide is recorded as written, also applied again") {
+  recordedTest(
+    "utxos-update-whose",
+    "UTXOS: an update whose value is written wide is recorded as written, also applied again"
+  ) {
     val c = caseNamed("alonzo-pv6-v1-plain")
     val wide = withGenesis(withUpdate(c, 10, valid = true, maxTxSize = "1a00004000"))
     Vector(TxEnv.Validation.All, TxEnv.Validation.NonStatic).foreach { policy =>
@@ -1250,7 +1196,10 @@ class AlonzoUtxosSuite extends FunSuite:
     * `OutsideForecast`, so no transaction the reference accepts reaches this. A failure of the
     * collection that is not a translation's (a missing cost model) is recorded on both.
     */
-  test("UTXOS: a translation failure of the collection is not recorded, the other failures are") {
+  recordedTest(
+    "utxos-translation-failure",
+    "UTXOS: a translation failure of the collection is not recorded, the other failures are"
+  ) {
     val c = caseNamed("alonzo-pv6-v1-plain")
     val base = v1Judged(c)
     val spent = c.spent.keySet
@@ -1281,15 +1230,6 @@ class AlonzoUtxosSuite extends FunSuite:
         assertEquals(events, Chain.empty)
         assertEquals(after, right("gov")(ShelleyGovStateRecord.fromStored[Alonzo](base.state.gov)))
       case other => fail(s"not passed: $other")
-    // the flat UTXOS records the translation's failure (the Gap of the flat path)
-    assertEquals(
-      flatOutcome(missing, TxEnv.Validation.All),
-      Outcome.Refused(
-        List(
-          Seen.Collected(List(Collect.BadTranslation(TranslationError.UnresolvedInput(spent.head))))
-        )
-      )
-    )
     // with a PPUP failure beside it, PPUP's alone
     typedJudgment(withUpdate(c, 10, valid = true).copy(known = base.known -- spent), never) match
       case Left(failures) =>
@@ -1313,7 +1253,10 @@ class AlonzoUtxosSuite extends FunSuite:
     * translate it, is refused with the clock's failure among the collection's and no script is
     * evaluated, on the era rule as on the flat one.
     */
-  test("UTXOS: a translation failure only the node gives, a missing clock, is recorded (#1534)") {
+  recordedTest(
+    "utxos-translation-failure-2",
+    "UTXOS: a translation failure only the node gives, a missing clock, is recorded (#1534)"
+  ) {
     val c = caseNamed("alonzo-pv6-v1-plain")
     val ttl = withTtl(c)
     // with the clock, its script runs and passes
@@ -1444,7 +1387,8 @@ class AlonzoUtxosSuite extends FunSuite:
     }
   }
 
-  test(
+  recordedTest(
+    "utxos-transaction-flagged",
     "UTXOS: a transaction flagged invalid runs no PPUP, and its collateral pays the fees with no return"
   ) {
     val c = caseNamed("alonzo-pv6-v1-plain-invalid-tag")
@@ -1463,7 +1407,10 @@ class AlonzoUtxosSuite extends FunSuite:
       case other => fail(s"not accepted with its script failed: $other")
   }
 
-  test("UTXOS and the change of the state: a deregistration's refund, from the account's deposit") {
+  recordedTest(
+    "utxos-change-state",
+    "UTXOS and the change of the state: a deregistration's refund, from the account's deposit"
+  ) {
     // a recorded case with no certificate, its body given a deregistration of a registered account
     // whose credential is a key's (`[1, [0, keyhash]]`, key 4)
     val (r, credential) = refusals.iterator

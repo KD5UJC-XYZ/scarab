@@ -17,7 +17,10 @@ import xyz.kd5ujc.scarab.node.forge.BlockBuilder
   * recorded `raw-dst` boundary cases (a script that passes or fails, each claimed valid or invalid;
   * `fixtures/reference/plutus-boundaries`) over a Conway ledger that holds their inputs.
   */
-class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
+class MempoolInterventionSuite
+    extends xyz.kd5ujc.scarab.network.FailsOnUncaught
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "mempool-intervention.jsonl"
   private given Assertions[IO] = Assertions.noop[IO]
   private given cats.mtl.Raise[IO, StorageError] with
     def functor = cats.Functor[IO]
@@ -123,17 +126,6 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       case _                         => false
 
   private def tagMismatch(flag: Boolean): PartialFunction[Any, Boolean] =
-    case Left(
-          Rejection.Ledger(
-            LedgerFailure.Rejected.Single(
-              _,
-              PredicateFailure.Utxow(
-                UtxowFailure.Utxo(UtxoFailure.Utxos(UtxosFailure.ValidationTagMismatch(`flag`, _)))
-              )
-            )
-          )
-        ) =>
-      true
     case Left(Rejection.EarlierRefused(_, refusal)) if refusal.failures.length == 1 =>
       earlierTagMismatch(refusal, flag)
     case Left(Rejection.ConwayRefused(_, failures)) if failures.length == 1 =>
@@ -343,7 +335,8 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     val witnesses = hex(j, "witnesses").getOrElse(fail("no witnesses"))
     plutus -> Block.Transaction(body, witnesses, hex(j, "auxiliary"), plutus.tx.isValid)
 
-  test(
+  recordedTest(
+    "max-ex-units",
     "Babbage: a transaction over the maximum execution units is refused by the era's measure, nested as the reference nests it"
   ) {
     val (plutus, parts) = babbage
@@ -392,25 +385,10 @@ class MempoolInterventionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     // `ExUnitsTooBigUTxO BabbageEra` (`Shelley/Ledger/Mempool.hs`, ouroboros-consensus 82ecba32):
     // LEDGER's UTXOW 0, Babbage's UTXOW's Alonzo's 1, Alonzo's UTXOW's Shelley's 0, Shelley's UTXOW's
     // UTXO 4, Babbage's UTXO's Alonzo's 1, Alonzo's UTXO 15; the flat pool wrote it under Babbage's
-    // UTXOW's own UTXO failure, 2, the mismatch the same
+    // UTXOW's own UTXO failure, 2, the mismatch the same, which the recording holds
     val era = "8182058182008201820082048201820f"
-    val flat = "81820581820082028201820f"
     assert(reply.startsWith(era), reply)
-    val flatReply = FlatPool.admit[xyz.kd5ujc.scarab.ledger.state.Babbage](
-      raw,
-      xyz.kd5ujc.scarab.protocol.Era.Babbage,
-      mempoolEnv,
-      ledger,
-      ledger.account,
-      ledger.ls,
-      plutus.slot - 1
-    ) match
-      case Left(Left(failures)) =>
-        xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
-          .applyTxError(xyz.kd5ujc.scarab.protocol.Era.Babbage, failures.toChain.toVector)
-          .fold(e => fail(e.message), _.map(_.hex).getOrElse(fail("no flat bytes")))
-      case other => fail(s"the flat pool did not refuse it: $other")
-    assertEquals(flatReply, flat + reply.stripPrefix(era))
+    recordedAs("babbage", Vector("B:" + xyz.kd5ujc.scarab.ledger.FlatRecording.digest(reply)))
   }
 
   test(

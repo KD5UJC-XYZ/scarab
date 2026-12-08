@@ -14,16 +14,8 @@ import java.time.Instant
 import munit.DisciplineSuite
 import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
-import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.ledger.{
-  EpochGeometry,
-  LedgerFailure,
-  LedgerGlobals,
-  MempoolProblem,
-  PredicateFailure,
-  PreprodDeepTx
-}
-import xyz.kd5ujc.scarab.ledger.state.VocabError
+import xyz.kd5ujc.scarab.codec.Rational
+import xyz.kd5ujc.scarab.ledger.{EpochGeometry, LedgerGlobals, PreprodDeepTx}
 
 import RuleT.{Outcome, Policy}
 
@@ -318,17 +310,16 @@ class JudgmentSuite extends DisciplineSuite:
   test(
     "a rule that raises its refusal reports it as the predicate failures, a defect as a defect"
   ) {
-    val spent = PredicateFailure.Mempool(MempoolProblem.AllInputsSpent)
-    val vocab = LedgerFailure.Vocab(VocabError.Zero(VocabError.Kind.Coin))
+    val spent = 7
     Policy.values.foreach { policy =>
-      def run(raised: Option[LedgerFailure]) =
+      def run(raised: Option[Failure]) =
         Judgment.run(Raising, policy)(globals, (), 4, raised)
       assertEquals(run(None), Right(Right(5)))
       assertEquals(
-        run(Some(LedgerFailure.Rejected(Bytes.empty, spent))),
+        run(Some(Failure.Refused(NonEmptyChain.one(spent)))),
         Right(Left(NonEmptyChain.one(spent)))
       )
-      assertEquals(run(Some(vocab)), Left(vocab))
+      assertEquals(run(Some(Failure.Halted(Defect.Big))), Left(Defect.Big))
     }
   }
 
@@ -342,17 +333,16 @@ class JudgmentSuite extends DisciplineSuite:
       Right(Left(NonEmptyChain.one(first)))
     )
     // a defect after recorded failures leaves no verdict
-    val vocab = LedgerFailure.Vocab(VocabError.Zero(VocabError.Kind.Coin))
     assertEquals(
-      Judgment.run(Recording, Policy.Accumulate)(globals, (), 4, Some(vocab)),
-      Left(vocab)
+      Judgment.run(Recording, Policy.Accumulate)(globals, (), 4, Some(Failure.Halted(Defect.Big))),
+      Left(Defect.Big)
     )
   }
 
   test("JudgedSts.apply runs a rule to its first failure, raised") {
     assertEquals(
-      JudgedSts(Recording)(LedgerFailure.Rejected(Bytes.empty, _))(globals, (), 4, None),
-      Left(LedgerFailure.Rejected(Bytes.empty, first))
+      JudgedSts(Recording)(f => Failure.Refused(NonEmptyChain.one(f)))(globals, (), 4, None),
+      Left(Failure.Refused(NonEmptyChain.one(first)))
     )
   }
 
@@ -377,51 +367,63 @@ class JudgmentSuite extends DisciplineSuite:
   }
 
 object JudgmentSuite:
+  /** A failure type splitting into predicate failures (`Int`) or defects (`Defect`). */
+  enum Failure:
+    case Refused(failures: NonEmptyChain[Int])
+    case Halted(defect: Defect)
+
+  object Failure:
+    given Refusal.Aux[Failure, Defect, Int] = new Refusal[Failure]:
+      type Defect = JudgmentSuite.Defect
+      type Predicate = Int
+      def split(failure: Failure): Either[JudgmentSuite.Defect, NonEmptyChain[Int]] =
+        failure match
+          case Refused(fs) => Right(fs)
+          case Halted(d)   => Left(d)
+
   /** Adds one to its state, then raises the failure of its signal, if any. */
-  object Raising
-      extends JudgedSts[Unit, Int, Option[LedgerFailure], PredicateFailure, LedgerFailure]:
-    def transition[F[_]: Monad](env: Unit, signal: Option[LedgerFailure])(using
+  object Raising extends JudgedSts[Unit, Int, Option[Failure], Int, Failure]:
+    def transition[F[_]: Monad](env: Unit, signal: Option[Failure])(using
         Ask[F, Globals],
         Stateful[F, Int],
-        Raise[F, LedgerFailure],
-        Judge[F, PredicateFailure]
+        Raise[F, Failure],
+        Judge[F, Int]
     ): F[Unit] =
       Stateful[F, Int].modify(_ + 1) *> signal.fold(Monad[F].unit)(_.raise[F, Unit])
 
   /** Failures the judged rules below record. */
-  val first: PredicateFailure = PredicateFailure.Mempool(MempoolProblem.AllInputsSpent)
-  val inner: PredicateFailure =
-    PredicateFailure.TreasuryValueMismatch(xyz.kd5ujc.scarab.ledger.Mismatch(BigInt(1), BigInt(2)))
-  val after: PredicateFailure =
-    PredicateFailure.TreasuryValueMismatch(xyz.kd5ujc.scarab.ledger.Mismatch(BigInt(5), BigInt(6)))
+  val first: Int = 1
+  val inner: Int = 2
+  val after: Int = 3
 
   /** A rule that records `first`, runs a sub-rule that records `inner` and changes the state, and
     * then records `after` if the judgment is failing.
     */
-  object Recording
-      extends JudgedSts[Unit, Int, Option[LedgerFailure], PredicateFailure, LedgerFailure]:
-    def transition[F[_]: Monad](env: Unit, signal: Option[LedgerFailure])(using
+  object Recording extends JudgedSts[Unit, Int, Option[Failure], Int, Failure]:
+    def transition[F[_]: Monad](env: Unit, signal: Option[Failure])(using
         Ask[F, Globals],
         Stateful[F, Int],
-        Raise[F, LedgerFailure],
-        Judge[F, PredicateFailure]
+        Raise[F, Failure],
+        Judge[F, Int]
     ): F[Unit] =
-      val judge = Judge[F, PredicateFailure]
+      val judge = Judge[F, Int]
       judge.fail(first) *>
-        JudgedSts.trans[F, Unit, Int, Int, Option[
-          LedgerFailure
-        ], PredicateFailure, LedgerFailure, LedgerFailure](Inner, env, signal) *>
+        JudgedSts.trans[F, Unit, Int, Int, Option[Failure], Int, Failure, Failure](
+          Inner,
+          env,
+          signal
+        ) *>
         judge.failing.flatMap(failing => if failing then judge.fail(after) else Monad[F].unit)
 
   /** The sub-rule of [[Recording]]: records `inner`, changes the state, raises the signal. */
-  object Inner extends JudgedSts[Unit, Int, Option[LedgerFailure], PredicateFailure, LedgerFailure]:
-    def transition[F[_]: Monad](env: Unit, signal: Option[LedgerFailure])(using
+  object Inner extends JudgedSts[Unit, Int, Option[Failure], Int, Failure]:
+    def transition[F[_]: Monad](env: Unit, signal: Option[Failure])(using
         Ask[F, Globals],
         Stateful[F, Int],
-        Raise[F, LedgerFailure],
-        Judge[F, PredicateFailure]
+        Raise[F, Failure],
+        Judge[F, Int]
     ): F[Unit] =
-      Judge[F, PredicateFailure].fail(inner) *> Stateful[F, Int].modify(_ + 1) *>
+      Judge[F, Int].fail(inner) *> Stateful[F, Int].modify(_ + 1) *>
         signal.fold(Monad[F].unit)(_.raise[F, Unit])
 
   /** The defect the programs raise. */

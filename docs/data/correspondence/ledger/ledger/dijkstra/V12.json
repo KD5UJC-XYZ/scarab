@@ -38,5 +38,13 @@
   "val ledger.dijkstra.V12.Word8Max": null,
   "val ledger.dijkstra.V12.nestedLimits": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.dijkstra.V12.definiteRecord"
+   ],
+   "reason": "definite list arity check shared with CborRead.definite and V12.record matching decodeListLenOf (048b78d2 DecCBOR.hs:238-245) for release 11.1 redeemer value tuple decoding (#85)"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/dijkstra/V12.scala"
 }

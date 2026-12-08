@@ -64,8 +64,8 @@ and the Shelley witness set does not.
 
 `BootstrapDuplicatesReferenceSuite` (ledger) requires the same of Scarab's decoders on every line read
 at its era's version (`Witnesses.decode`, `Tx.fromEnvelope`): the same bootstrap witnesses in the same
-order with the same address roots, the same vkey witnesses, and from `TxChecks.verifiedWits` the
-reference's verdict and invalid keys. Versions no era of Scarab reads its witness sets at are the
+order with the same address roots, the same vkey witnesses, and from the era's `validateVerifiedWits` (each
+transaction line read by its era's decoder) the reference's verdict and invalid keys. Versions no era of Scarab reads its witness sets at are the
 reference's alone. `BootstrapDuplicateSubmissionSuite` (node) requires the mempool, through local and
 remote submission, to admit a payment of the synthetic ledger carrying an invalid bootstrap witness
 followed by a valid one of its root, and to refuse it with `InvalidWitnesses` the other way round.

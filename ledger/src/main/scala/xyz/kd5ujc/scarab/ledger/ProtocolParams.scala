@@ -508,8 +508,12 @@ object ProtocolParams:
       field(16)(uint(DecodeField.MinPoolCost)((p, v) => p.copy(minPoolCost = v))),
       field(17)(
         uint(DecodeField.CoinsPerUTxO)((acc, v) =>
-          if era.atLeast(ShelleyBasedEra.SBabbage) then acc.copy(coinsPerUTxOByte = v)
-          else acc.copy(coinsPerUTxOWord = v)
+          era match
+            case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+                ShelleyBasedEra.SAlonzo =>
+              acc.copy(coinsPerUTxOWord = v)
+            case ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway | ShelleyBasedEra.SDijkstra =>
+              acc.copy(coinsPerUTxOByte = v)
         )
       ),
       field(18)((p, n) =>

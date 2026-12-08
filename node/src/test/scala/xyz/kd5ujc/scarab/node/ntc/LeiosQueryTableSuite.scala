@@ -3,6 +3,8 @@ package xyz.kd5ujc.scarab.node.ntc
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.state.SomeEra
+import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EraTag, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
 import xyz.kd5ujc.scarab.protocol.LocalStateQuery.QueryPrefix
 
@@ -15,7 +17,17 @@ import NtcQueryPrefix.{Level, Refusal}
   * every version, 11.1's (ouroboros-consensus 82ecba32), as before.
   */
 class LeiosQueryTableSuite extends FunSuite:
-  import LedgerQuery.*
+  import BlockQuery.*
+
+  private def eraWitness(era: QueryEra): Option[SomeEra] = era match
+    case QueryEra.Byron    => None
+    case QueryEra.Shelley  => Some(SomeEra.Of(ShelleyBasedEra.SShelley))
+    case QueryEra.Allegra  => Some(SomeEra.Of(ShelleyBasedEra.SAllegra))
+    case QueryEra.Mary     => Some(SomeEra.Of(ShelleyBasedEra.SMary))
+    case QueryEra.Alonzo   => Some(SomeEra.Of(ShelleyBasedEra.SAlonzo))
+    case QueryEra.Babbage  => Some(SomeEra.Of(ShelleyBasedEra.SBabbage))
+    case QueryEra.Conway   => Some(SomeEra.Of(ShelleyBasedEra.SConway))
+    case QueryEra.Dijkstra => Some(SomeEra.Of(ShelleyBasedEra.SDijkstra))
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
@@ -51,21 +63,28 @@ class LeiosQueryTableSuite extends FunSuite:
     assertEquals(leios(inEra(QueryEra.Dijkstra, "811822")), Left(NtcQuery.Error.PeerKindRequired))
     assertEquals(
       leios(inEra(QueryEra.Dijkstra, "82182201")),
-      Right(NtcQuery.IfCurrent(QueryEra.Dijkstra, GetLedgerPeerSnapshot(LedgerPeerKind.Big)))
+      Right(
+        NtcQuery.IfCurrent(
+          ShelleyBasedEra.SDijkstra,
+          GetLedgerPeerSnapshot[Dijkstra](LedgerPeerKind.Big)
+        )
+      )
     )
   }
 
   test("at version 23 of the Leios build, GetStakePoolState reads its pools and its Bool") {
-    val cases = Vector(
-      "83182880f5" -> GetStakePoolState(None, PoolDelegators.Included),
-      "83182880f4" -> GetStakePoolState(None, PoolDelegators.Omitted),
-      ("831828" + justPools + "f4") ->
-        GetStakePoolState(Some(Set(hex(pool), hex(other))), PoolDelegators.Omitted)
-    )
-    QueryEra.values.filter(_ != QueryEra.Byron).foreach { era =>
+    def check[E <: EraTag](era: QueryEra, w: ShelleyBasedEra[E]): Unit =
+      val cases = Vector(
+        "83182880f5" -> GetStakePoolState[E](None, PoolDelegators.Included),
+        "83182880f4" -> GetStakePoolState[E](None, PoolDelegators.Omitted),
+        ("831828" + justPools + "f4") ->
+          GetStakePoolState[E](Some(Set(hex(pool), hex(other))), PoolDelegators.Omitted)
+      )
       cases.foreach { (q, expected) =>
-        assertEquals(leios(inEra(era, q)), Right(NtcQuery.IfCurrent(era, expected)), q)
+        assertEquals(leios(inEra(era, q)), Right(NtcQuery.IfCurrent(w, expected)), q)
       }
+    QueryEra.values.foreach { era =>
+      eraWitness(era).foreach { case SomeEra.Of(w) => check(era, w) }
     }
   }
 
@@ -88,8 +107,10 @@ class LeiosQueryTableSuite extends FunSuite:
   }
 
   test("at version 23 of the Leios build, GetLeiosCommittee is read, and only without arguments") {
-    QueryEra.values.filter(_ != QueryEra.Byron).foreach { era =>
-      assertEquals(leios(inEra(era, "811829")), Right(NtcQuery.IfCurrent(era, GetLeiosCommittee)))
+    QueryEra.values.foreach { era =>
+      eraWitness(era).foreach { case SomeEra.Of(w) =>
+        assertEquals(leios(inEra(era, "811829")), Right(NtcQuery.IfCurrent(w, GetLeiosCommittee())))
+      }
     }
     assertEquals(
       leios(inEra(QueryEra.Dijkstra, "82182900")),
@@ -100,7 +121,12 @@ class LeiosQueryTableSuite extends FunSuite:
   test("inside GetCBOR the Leios build's table holds too") {
     assertEquals(
       leios(inEra(QueryEra.Dijkstra, "8209" + "8209" + "811829")),
-      Right(NtcQuery.IfCurrent(QueryEra.Dijkstra, GetCBOR(GetCBOR(GetLeiosCommittee))))
+      Right(
+        NtcQuery.IfCurrent(
+          ShelleyBasedEra.SDijkstra,
+          GetCBOR(GetCBOR(GetLeiosCommittee[Dijkstra]()))
+        )
+      )
     )
     assertEquals(
       leios(inEra(QueryEra.Dijkstra, "8209" + "8104")),

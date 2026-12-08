@@ -140,12 +140,6 @@
   {
    "kind": "missing-path",
    "path": "docs/architecture/ledger.md",
-   "key": "ledger/TxChecks.scala",
-   "count": 1
-  },
-  {
-   "kind": "missing-path",
-   "path": "docs/architecture/ledger.md",
    "key": "ledger/UpdateChecks.scala",
    "count": 1
   },
@@ -171,12 +165,6 @@
    "kind": "missing-path",
    "path": "docs/architecture/ledger.md",
    "key": "ledger/rules/EraBlock.scala",
-   "count": 1
-  },
-  {
-   "kind": "missing-path",
-   "path": "docs/architecture/ledger.md",
-   "key": "ledger/rules/ShelleyUtxo.scala",
    "count": 1
   },
   {
@@ -855,12 +843,6 @@
    "kind": "missing-symbol",
    "path": "docs/design/ledger-mirror-step2.md",
    "key": "SnapshotV4.mirrorFormat",
-   "count": 1
-  },
-  {
-   "kind": "missing-symbol",
-   "path": "docs/design/ledger-mirror-step2.md",
-   "key": "SomeEra.next",
    "count": 1
   },
   {

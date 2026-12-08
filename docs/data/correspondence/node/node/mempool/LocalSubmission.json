@@ -1,8 +1,6 @@
 {
  "baseline": {
-  "class node.mempool.LocalSubmission.NoEncoding": null,
   "def node.mempool.LocalSubmission.DijkstraNoEncoding#message": null,
-  "def node.mempool.LocalSubmission.NoEncoding#message": null,
   "def node.mempool.LocalSubmission.handler": null,
   "def node.mempool.LocalSubmission.message": null,
   "def node.mempool.LocalSubmission.reasonItem": null,

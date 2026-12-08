@@ -14,7 +14,7 @@ import json
 import subprocess
 import time
 
-from .ntccases import CLI, Builder
+from .ntccases import CLI
 from .util import ENV, MAGIC, docker, in_ref, ref
 
 SCALA_CLI = "/opt/reference/bin/cardano-cli"
@@ -44,7 +44,7 @@ def on_reference(args, text, timeout=90):
 
 def put(container, path, text):
     subprocess.run(["docker", "exec", "-i", container, "/bin/sh", "-c", f"cat > {path}"], input=text, text=True,
-                   check=True)
+                   check=True, timeout=90)
 
 
 def read(container, path):
@@ -75,12 +75,10 @@ def queries(args, addr, txin):
     return results
 
 
-def build_and_submit(args):
+def build_and_submit(args, payer, payee_address):
     """`transaction build` against both sockets from one input (equal bodies), the body signed with the wallet's key
     in the reference container, then `transaction submit` through the Scala socket; it must reach a block."""
-    builder = Builder(args.name, REFERENCE_SOCKET)
-    payer, payee = builder.wallet(2), builder.wallet(1)
-    arguments = (f"transaction build --tx-in {payer['txin']} --tx-out {payee['addr']}+5000000 "
+    arguments = (f"transaction build --tx-in {payer['txin']} --tx-out {payee_address}+5000000 "
                  f"--change-address {payer['addr']} --out-file /tmp/ncli.body")
     result = {"input": payer["txin"]}
     ref_code, ref_out, ref_err = on_reference(args, arguments.replace("/tmp/", "/work/"))

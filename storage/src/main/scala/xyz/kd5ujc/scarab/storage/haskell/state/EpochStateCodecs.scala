@@ -88,24 +88,52 @@ trait EpochStateCodecs extends RewardCodecs:
     * before it.
     */
   def certState[E <: EraTag](using era: ShelleyBasedEra[E], v: ProtVer): Codec[CertState[E]] =
-    era.cert.instance(shelleyCertState, conwayCertState)
+    era match
+      case ShelleyBasedEra.SShelley  => shelleyCertState
+      case ShelleyBasedEra.SAllegra  => shelleyCertState
+      case ShelleyBasedEra.SMary     => shelleyCertState
+      case ShelleyBasedEra.SAlonzo   => shelleyCertState
+      case ShelleyBasedEra.SBabbage  => shelleyCertState
+      case ShelleyBasedEra.SConway   => conwayCertState
+      case ShelleyBasedEra.SDijkstra => conwayCertState
 
   /** The governance state of the era, the parameters those of the era as this layout writes them
     * ([[Params.codecIn]]); Dijkstra's on the era's types ([[dijkstraGovState]]).
     */
   def govState[E <: EraTag](using era: ShelleyBasedEra[E], v: ProtVer): Codec[GovState[E]] =
     def params = Params.codecIn(stateLayout, era)
-    era.gov.instance(shelleyGovState(params), conwayGovStateWith(params), dijkstraGovState)
+    era match
+      case ShelleyBasedEra.SShelley  => shelleyGovState(params)
+      case ShelleyBasedEra.SAllegra  => shelleyGovState(params)
+      case ShelleyBasedEra.SMary     => shelleyGovState(params)
+      case ShelleyBasedEra.SAlonzo   => shelleyGovState(params)
+      case ShelleyBasedEra.SBabbage  => shelleyGovState(params)
+      case ShelleyBasedEra.SConway   => conwayGovStateWith(params)
+      case ShelleyBasedEra.SDijkstra => dijkstraGovState
 
   def instantStake[E <: EraTag](using era: ShelleyBasedEra[E], v: ProtVer): Codec[InstantStake[E]] =
-    era.instantStake.instance(shelleyInstantStake, conwayInstantStake)
+    era match
+      case ShelleyBasedEra.SShelley  => shelleyInstantStake
+      case ShelleyBasedEra.SAllegra  => shelleyInstantStake
+      case ShelleyBasedEra.SMary     => shelleyInstantStake
+      case ShelleyBasedEra.SAlonzo   => shelleyInstantStake
+      case ShelleyBasedEra.SBabbage  => shelleyInstantStake
+      case ShelleyBasedEra.SConway   => conwayInstantStake
+      case ShelleyBasedEra.SDijkstra => conwayInstantStake
 
   /** `StashedAVVMAddresses` (`Types.hs:357-359`, cardano-ledger f649f975): the UTxO in Shelley,
     * `()` (a `null`) after. Shelley's is written whole ([[stashedUtxo]]), not as the ledger state's
     * own UTxO ([[utxoTables]]), whose entries are in the `tables` file.
     */
   def stashedAvvm[E <: EraTag](using era: ShelleyBasedEra[E]): Codec[StashedAVVM[E]] =
-    era.stashedAvvm.instance(stashedUtxo, unit)
+    era match
+      case ShelleyBasedEra.SShelley  => stashedUtxo
+      case ShelleyBasedEra.SAllegra  => unit
+      case ShelleyBasedEra.SMary     => unit
+      case ShelleyBasedEra.SAlonzo   => unit
+      case ShelleyBasedEra.SBabbage  => unit
+      case ShelleyBasedEra.SConway   => unit
+      case ShelleyBasedEra.SDijkstra => unit
 
   /** The Byron redeem (AVVM) outputs the Shelley state stashes for the translation into Allegra, as
     * `EncCBOR (NewEpochState era)` writes its last field (`Types.hs:388-405`, cardano-ledger

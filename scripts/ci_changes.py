@@ -3,8 +3,11 @@
 """Classify complete Git diffs conservatively for CI; unknown inputs run all checks.
 
 PR merge checkouts compare against their first parent. Pushes compare against the
-before SHA, including every commit in a multi-commit push. Manual/nightly runs
-always run checks. Both sides of a rename are examined by disabling rename detection.
+before SHA, including every commit in a multi-commit push. A merge group (the merge
+queue's commit of a pull request on top of the target and the pull requests ahead
+of it) compares against the group's base_sha: the commit it was built on, or the
+target's tip below the pull requests ahead, so the diff holds at least the pull
+request's own change, never less. Manual/nightly runs always run checks. Both sides of a rename are examined by disabling rename detection.
 
 Two outputs: `run` (anything but documentation changed) and `nix` (a Nix file, the
 flake's lock or directories, the launcher its apps run or this workflow changed;
@@ -46,9 +49,10 @@ def changed(event_name, event, run=subprocess.run):
     """The paths the change touches, or None when they cannot be known, and then every check runs."""
     if event_name == "pull_request":
         base = "HEAD^1"
-    elif event_name == "push":
-        base = event.get("before", "")
-        if len(base) != 40 or any(c not in "0123456789abcdef" for c in base) or set(base) == {"0"}:
+    elif event_name in ("push", "merge_group"):
+        base = event.get("before", "") if event_name == "push" else (event.get("merge_group") or {}).get("base_sha", "")
+        if (not isinstance(base, str) or len(base) != 40 or any(c not in "0123456789abcdef" for c in base)
+                or set(base) == {"0"}):
             return None
     else:
         return None

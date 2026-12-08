@@ -4,26 +4,29 @@ package xyz.kd5ujc.scarab.ledger.rules
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{
-  LedgerFailure,
-  Mismatch,
-  PlutusStats,
-  PredicateFailure,
-  Ptr,
-  RewardAccount,
-  TestLedger,
-  Tx,
-  TxBody,
-  TxIn,
-  Utxo,
-  UtxoFailure,
-  Value
+import xyz.kd5ujc.scarab.ledger.{Block, Ptr, RewardAccount, TxBody, TxIn, Utxo}
+import xyz.kd5ujc.scarab.ledger.era.{AdaValue, Mismatch, MultiAssetValue, PreConwayPool}
+import xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AllegraUtxoPredFailure,
+  AlonzoUtxoPredFailure,
+  AlonzoUtxowPredFailure,
+  BabbageUtxoPredFailure,
+  BabbageUtxowPredFailure,
+  ShelleyLedgerPredFailure as L,
+  ShelleyLedgerPredFailure,
+  ShelleyUtxoPredFailure,
+  ShelleyUtxowPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.TestLedger.*
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.Era
 
-/** Repeated withdrawals against native LEDGER state, without a flat-state conversion. */
+/** Repeated withdrawals in a body's map, through each era's LEDGER from Shelley to Babbage as the
+  * pool judges a submitted transaction: the decoder keeps the last amount of a repeated account
+  * (`decodeMapByKey`, `Map.fromList` below version 9), so the account is drained once.
+  */
 class DuplicateWithdrawalsLedgerSuite extends FunSuite:
   private val alice = key()
   private val bob = key()
@@ -31,18 +34,19 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
   private val funds = BigInt(100000000)
   private val reward = BigInt(7000000)
   private val deposit = BigInt(2000000)
-  private val fee = BigInt(200)
+  // a fee above the minimum of the encoded transaction (`TestLedger.params`: 1 per byte and 100)
+  private val fee = BigInt(1000)
   private val account = RewardAccount(0, bob.credential)
   private val stake =
     Convert.credential[Staking](bob.credential).fold(e => fail(e.toString), identity)
 
   private def state[E <: EraTag](major: Int)(using
       era: ShelleyBasedEra[E],
-      pre: PreConway[E]
+      cert: CertState[E] =:= ShelleyCertState
   ): LedgerState[E] =
     val empty = xyz.kd5ujc.scarab.ledger.state.Build.ledgerState[E](params(major))
     val registered = ShelleyCertOps.register(
-      pre.cert.get(empty),
+      cert(empty.cert),
       stake,
       Ptr(0, 0, 0),
       CompactCoin.fromUnsigned(deposit.toLong)
@@ -50,12 +54,11 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
     val rewarded = ShelleyCertLens.states.modify(
       _.updatedWith(stake)(_.map(_.copy(balance = CompactCoin.fromUnsigned(reward.toLong))))
     )(registered)
-    pre.cert.replace(rewarded)(
-      empty.copy[E](utxo =
-        empty.utxo.copy[E](
-          utxo = UtxoTables(Utxo.empty ++ Vector(input -> out(alice.address(), funds))),
-          deposited = Coin(deposit)
-        )
+    empty.copy[E](
+      cert = cert.flip(rewarded),
+      utxo = empty.utxo.copy[E](
+        utxo = UtxoTables(Utxo.empty ++ Vector(input -> out(alice.address(), funds))),
+        deposited = Coin(deposit)
       )
     )
 
@@ -94,18 +97,30 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
     assertEquals(body.id, Blake2b.hash256.hash(bytes))
     body
 
-  private def cases[E <: EraTag](name: String, major: Int, wire: Era)(using
+  /** The era LEDGER as the pool judges a submitted transaction ([[PreConwayPool.judgeIn]]) on the
+    * body `body` signed by alice and bob, from [[state]]; `notConserved` is the era's refusal of a
+    * consumed and a produced lovelace that differ.
+    */
+  private def cases[E <: EraTag](
+      name: String,
+      major: Int,
+      wire: Era,
+      notConserved: (BigInt, BigInt) => ShelleyLedgerPredFailure[E]
+  )(using
       era: ShelleyBasedEra[E],
-      pre: PreConway[E]
+      cert: CertState[E] =:= ShelleyCertState,
+      pool: PreConwayPool.Of[E]
   ): Unit =
-    def run(body: TxBody): Either[LedgerFailure, Counted[LedgerState[E]]] =
-      val transaction: Tx = tx(body, Vector(alice, bob))
-      JudgedSts(ShelleyLedger.sts[E])(LedgerFailure.Rejected(transaction.body.id, _))(
-        TestLedger.globals,
-        ShelleyLedgerEnv(TestLedger.env, ChainAccountState(Coin.zero, Coin.zero)),
-        Counted(state[E](major), PlutusStats.zero),
-        transaction
-      )
+    def run(body: TxBody): Either[Vector[ShelleyLedgerPredFailure[E]], LedgerState[E]] =
+      val wits = BabbageTestKit.witnessSet(Vector(alice, bob).map(_.witness(body.id)))
+      PreConwayPool
+        .judgeIn[E](
+          state[E](major),
+          ChainAccountState(Coin.zero, Coin.zero),
+          params(major),
+          Block.Transaction(body.raw, wits, None, isValid = true)
+        )
+        .map(_._1)
 
     test(s"$name: paying a repeated account's full balance twice is not conserved") {
       // `decodeMapByKey` uses Map.fromList below version 9, so consumed value counts the
@@ -113,46 +128,16 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
       val body = decoded(wire, reward, 2 * reward)
       assertEquals(
         run(body),
-        Left(
-          LedgerFailure.Rejected(
-            body.id,
-            PredicateFailure.utxo(
-              UtxoFailure.ValueNotConserved(
-                Mismatch(Value.coin(funds + reward), Value.coin(funds + 2 * reward))
-              )
-            )
-          )
-        )
-      )
-    }
-
-    test(s"$name: native transaction construction cannot count a withdrawal account twice") {
-      val decodedBody = decoded(wire, reward, 2 * reward)
-      val body =
-        decodedBody.copy(withdrawals = Map(account -> Coin(reward), account -> Coin(reward)))
-      assertEquals(body.raw, decodedBody.raw)
-      assertEquals(body.id, decodedBody.id)
-      assertEquals(
-        run(body),
-        Left(
-          LedgerFailure.Rejected(
-            body.id,
-            PredicateFailure.utxo(
-              UtxoFailure.ValueNotConserved(
-                Mismatch(Value.coin(funds + reward), Value.coin(funds + 2 * reward))
-              )
-            )
-          )
-        )
+        Left(Vector(notConserved(funds + reward, funds + 2 * reward)))
       )
     }
 
     test(s"$name: the last amount drains the account once and preserves value") {
       val body = decoded(wire, reward + 1, reward)
-      val after = run(body).fold(e => fail(e.toString), identity).state
+      val after = run(body).fold(e => fail(e.toString), identity)
       assertEquals(body.withdrawals, Map(account -> Coin(reward)))
       assertEquals(
-        ShelleyCertLens.states.get(pre.cert.get(after)).get(stake).map(_.balance.toBigInt),
+        ShelleyCertLens.states.get(cert(after.cert)).get(stake).map(_.balance.toBigInt),
         Some(BigInt(0))
       )
       assertEquals(after.utxo.deposited.value, deposit)
@@ -162,8 +147,63 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
       assertEquals(after.utxo.utxo.utxo.get(TxIn(body.id, 0)), body.outputs.headOption)
     }
 
-  cases[Shelley]("Shelley", 2, Era.Shelley)
-  cases[Allegra]("Allegra", 3, Era.Allegra)
-  cases[Mary]("Mary", 4, Era.Mary)
-  cases[Alonzo]("Alonzo", 5, Era.Alonzo)
-  cases[Babbage]("Babbage", 7, Era.Babbage)
+  private def ada(c: BigInt, p: BigInt): Mismatch[RelEQ, AdaValue] =
+    Mismatch(AdaValue(c), AdaValue(p))
+  private def multi(c: BigInt, p: BigInt): Mismatch[RelEQ, MultiAssetValue] =
+    Mismatch(MultiAssetValue.ofAda(c), MultiAssetValue.ofAda(p))
+
+  cases[Shelley](
+    "Shelley",
+    2,
+    Era.Shelley,
+    (c, p) =>
+      L.UtxowFailure(
+        ShelleyUtxowPredFailure.UtxoFailure(ShelleyUtxoPredFailure.ValueNotConservedUTxO(ada(c, p)))
+      )
+  )
+  cases[Allegra](
+    "Allegra",
+    3,
+    Era.Allegra,
+    (c, p) =>
+      L.UtxowFailure(
+        ShelleyUtxowPredFailure.UtxoFailure(AllegraUtxoPredFailure.ValueNotConservedUTxO(ada(c, p)))
+      )
+  )
+  cases[Mary](
+    "Mary",
+    4,
+    Era.Mary,
+    (c, p) =>
+      L.UtxowFailure(
+        ShelleyUtxowPredFailure.UtxoFailure(
+          AllegraUtxoPredFailure.ValueNotConservedUTxO(multi(c, p))
+        )
+      )
+  )
+  cases[Alonzo](
+    "Alonzo",
+    5,
+    Era.Alonzo,
+    (c, p) =>
+      L.UtxowFailure(
+        AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+          ShelleyUtxowPredFailure.UtxoFailure(
+            AlonzoUtxoPredFailure.ValueNotConservedUTxO(multi(c, p))
+          )
+        )
+      )
+  )
+  cases[Babbage](
+    "Babbage",
+    7,
+    Era.Babbage,
+    (c, p) =>
+      L.UtxowFailure(
+        BabbageUtxowPredFailure.UtxoFailure(
+          BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+            AlonzoUtxoPredFailure.ValueNotConservedUTxO(multi(c, p))
+          )
+        )
+      )
+  )

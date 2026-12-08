@@ -48,9 +48,9 @@ class NtcQueryRecordsSuite extends FailsOnUncaught:
   private def message(query: Bytes): Bytes = hex("8203") ++ query
 
   private def ids(query: NtcQuery): Option[Set[String]] = query match
-    case NtcQuery.IfCurrent(_, LedgerQuery.GetProposals(set)) =>
+    case NtcQuery.IfCurrent(_, BlockQuery.GetProposals(set)) =>
       Some(set.map(id => s"${id.txId.hex}#${id.index}"))
-    case NtcQuery.IfCurrent(_, LedgerQuery.GetCBOR(LedgerQuery.GetProposals(set))) =>
+    case NtcQuery.IfCurrent(_, BlockQuery.GetCBOR(BlockQuery.GetProposals(set))) =>
       Some(set.map(id => s"${id.txId.hex}#${id.index}"))
     case _ => None
 

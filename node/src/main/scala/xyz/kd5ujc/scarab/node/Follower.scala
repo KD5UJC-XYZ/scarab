@@ -1184,7 +1184,7 @@ object Follower:
             )
           case P.PreviousHash(_, _) | P.UnexpectedBoundarySlot(_, _) | P.Transition(_) |
               P.MissingByronLedger | P.LedgerRead(_) | P.EpochPrecedes(_, _) |
-              P.LeiosHeaderUnread(_) =>
+              P.LeiosHeaderUnread(_) | P.HeaderProtocolMismatch(_, _) =>
             None
       case ChainError.StateAcquire(_) | ChainError.Decode(_, _) |
           ChainError.RollbackBeyondAnchor(_, _) | ChainError.NoIntersection |

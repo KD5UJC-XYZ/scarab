@@ -13,9 +13,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   Horizon,
   PlutusCase,
-  PlutusFailure,
   PosixClock,
-  PredicateFailure,
   ProtocolParams,
   RewardAccount,
   TestLedger,
@@ -23,10 +21,7 @@ import xyz.kd5ujc.scarab.ledger.{
   TxEnv,
   TxIn,
   TxOut as FlatTxOut,
-  Utxo,
-  UtxoFailure,
-  UtxosFailure,
-  UtxowFailure
+  Utxo
 }
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTestKit, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -35,11 +30,9 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxosPredFailure,
   AlonzoUtxowPredFailure,
   FailureDescription,
-  ShelleyPpupPredFailure,
   ShelleyUtxowPredFailure,
   TagMismatchDescription,
-  UtxoContext,
-  UtxoPredFailure
+  UtxoContext
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Sts, Tick}
 import xyz.kd5ujc.scarab.ledger.state.{
@@ -210,92 +203,19 @@ object AlonzoRecorded extends munit.Assertions:
 
   // ---- UTXO's failures, compared as one type (`AlonzoUtxoSuite`, `AlonzoUtxowSuite`)
 
-  /** A failure of UTXO: one with no script in it as the flat failure, whose projection it is;
-    * UTXOS's collection and tag mismatches by their contents, each failing script by its cause and
-    * request.
+  /** A failure of UTXO: one with no script in it as the era failure; UTXOS's collection and tag
+    * mismatches by their contents, each failing script by its cause and request.
     */
   enum Seen:
-    case Utxo(failure: UtxoFailure)
+    case Utxo(failure: AlonzoUtxoPredFailure[Alonzo])
     case Collected(errors: List[BabbageRecorded.Collect])
     case PassedUnexpectedly(flag: Boolean)
     case FailedUnexpectedly(flag: Boolean, failures: List[(EraUtxoRun.Cause, Option[EvalRequest])])
 
   val stored: StoredTxOut[Alonzo] = StoredTxOut.alonzo
 
-  def mismatch[A, B](m: Mismatch[?, A])(f: A => B): xyz.kd5ujc.scarab.ledger.Mismatch[B] =
-    xyz.kd5ujc.scarab.ledger.Mismatch(f(m.supplied), f(m.expected))
-
   def rewardAccount(a: xyz.kd5ujc.scarab.ledger.state.AccountAddress): RewardAccount =
     RewardAccount(a.networkId.wire, FlatView.credBack(a.id.credential))
-
-  /** PPUP's failure as the flat failure, whose projection it is. */
-  def flatPpupOf(f: ShelleyPpupPredFailure[Alonzo]): xyz.kd5ujc.scarab.ledger.PpupFailure =
-    f match
-      case ShelleyPpupPredFailure.NonGenesisUpdatePPUP(m) =>
-        xyz.kd5ujc.scarab.ledger.PpupFailure.NonGenesisUpdate(
-          xyz.kd5ujc.scarab.ledger.Mismatch(m.supplied.map(_.bytes), m.expected.map(_.bytes))
-        )
-      case ShelleyPpupPredFailure.PPUpdateWrongEpoch(c, e, vp) =>
-        xyz.kd5ujc.scarab.ledger.PpupFailure.PPUpdateWrongEpoch(c.toBigInt, e.toBigInt, vp)
-      case ShelleyPpupPredFailure.PVCannotFollowPPUP(pv) =>
-        xyz.kd5ujc.scarab.ledger.PpupFailure
-          .PVCannotFollow(BigInt(pv.pvMajor.value), pv.pvMinor.value)
-
-  /** UTXOS's failure as UTXO's, matched on its own: a pattern nested inside `UtxosFailure` infers
-    * an era of its own, at which PPUP's failure (a match type) does not reduce.
-    */
-  def flatUtxoOfUtxos(
-      u: AlonzoUtxosPredFailure[Alonzo]
-  ): Either[AlonzoUtxosPredFailure[Alonzo], UtxoFailure] = u match
-    case AlonzoUtxosPredFailure.UpdateFailure(p) => Right(UtxoFailure.Update(flatPpupOf(p)))
-    case other                                   => Left(other)
-
-  /** An era failure of UTXO as the flat failure it projects to, or the failure of UTXOS with a
-    * script in it, which [[seenOf]] compares by its contents. Every constructor is named.
-    */
-  def flatUtxoOf(
-      f: AlonzoUtxoPredFailure[Alonzo]
-  ): Either[AlonzoUtxosPredFailure[Alonzo], UtxoFailure] = f match
-    case AlonzoUtxoPredFailure.UtxosFailure(u) => flatUtxoOfUtxos(u)
-    case other =>
-      Right(other match
-        case AlonzoUtxoPredFailure.BadInputsUTxO(ins) =>
-          UtxoFailure.BadInputs(ins.toSortedSet.unsorted)
-        case AlonzoUtxoPredFailure.OutsideValidityIntervalUTxO(vi, slot) =>
-          UtxoFailure.OutsideValidityInterval(vi.invalidBefore, vi.invalidHereafter, slot)
-        case AlonzoUtxoPredFailure.MaxTxSizeUTxO(m) => UtxoFailure.MaxTxSize(mismatch(m)(identity))
-        case AlonzoUtxoPredFailure.InputSetEmptyUTxO() => UtxoFailure.InputSetEmpty
-        case AlonzoUtxoPredFailure.FeeTooSmallUTxO(m) =>
-          UtxoFailure.FeeTooSmall(mismatch(m)(_.value))
-        case AlonzoUtxoPredFailure.ValueNotConservedUTxO(m) =>
-          UtxoFailure.ValueNotConserved(mismatch(m)(stored.storedValue))
-        case AlonzoUtxoPredFailure.WrongNetwork(n, as) =>
-          UtxoFailure.WrongNetwork(n.wire, as.toSortedSet.unsorted.map(_.raw))
-        case AlonzoUtxoPredFailure.WrongNetworkWithdrawal(n, as) =>
-          UtxoFailure.WrongNetworkWithdrawal(n.wire, as.toSortedSet.unsorted.map(rewardAccount))
-        case AlonzoUtxoPredFailure.OutputTooSmallUTxO(outs) =>
-          UtxoFailure.OutputTooSmall(outs.toList.toVector.map(stored.toStored))
-        case AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig(outs) =>
-          UtxoFailure.OutputBootAddrAttrsTooBig(outs.toList.toVector.map(stored.toStored))
-        case AlonzoUtxoPredFailure.OutputTooBigUTxO(outs) =>
-          UtxoFailure.OutputTooBig(
-            outs.toList.toVector.map((a, b, o) => (a, b, stored.toStored(o)))
-          )
-        case AlonzoUtxoPredFailure.InsufficientCollateral(balance, required) =>
-          UtxoFailure.InsufficientCollateral(balance.value, required.value)
-        case AlonzoUtxoPredFailure.ScriptsNotPaidUTxO(outs) =>
-          UtxoFailure.ScriptsNotPaid(outs.toSortedMap.toMap.view.mapValues(stored.toStored).toMap)
-        case AlonzoUtxoPredFailure.ExUnitsTooBigUTxO(m) =>
-          UtxoFailure.ExUnitsTooBig(mismatch(m)(identity))
-        case AlonzoUtxoPredFailure.CollateralContainsNonADA(v) =>
-          UtxoFailure.CollateralContainsNonAda(stored.storedValue(v))
-        case AlonzoUtxoPredFailure.WrongNetworkInTxBody(m) =>
-          UtxoFailure.WrongNetworkInTxBody(mismatch(m)(_.wire))
-        case AlonzoUtxoPredFailure.OutsideForecast(slot) => UtxoFailure.OutsideForecast(slot)
-        case AlonzoUtxoPredFailure.TooManyCollateralInputs(m) =>
-          UtxoFailure.TooManyCollateralInputs(mismatch(m)(_.value.toInt))
-        case AlonzoUtxoPredFailure.NoCollateralInputs() => UtxoFailure.NoCollateralInputs
-        case AlonzoUtxoPredFailure.UtxosFailure(u) => fail(s"UTXOS's failure, matched above: $u"))
 
   /** A purpose's tag and index, of the scripts the body needs (`getScriptsNeeded`) whose item it
     * names.
@@ -353,71 +273,20 @@ object AlonzoRecorded extends munit.Assertions:
           EraUtxoRun.cause(cause) -> Some(PlutusWithContext.evalRequest(pwc))
         }
       )
-    case AlonzoUtxosPredFailure.UpdateFailure(p) => Seen.Utxo(UtxoFailure.Update(flatPpupOf(p)))
+    case u @ AlonzoUtxosPredFailure.UpdateFailure(_) =>
+      Seen.Utxo(AlonzoUtxoPredFailure.UtxosFailure(u))
 
   def seenOf(needed: Vector[AlonzoPlutusPurpose[AsIxItem, Alonzo]])(
       f: AlonzoUtxoPredFailure[Alonzo]
-  ): Seen =
-    flatUtxoOf(f).fold(utxosSeenOf(needed), Seen.Utxo(_))
-
-  def flatSeenOf(f: PredicateFailure): Seen = f match
-    case PredicateFailure.Utxow(UtxowFailure.Utxo(UtxoFailure.Utxos(u))) =>
-      u match
-        case UtxosFailure.CollectErrors(es) =>
-          Seen.Collected(es.toVector.toList.map(BabbageRecorded.flatCollectOf))
-        case UtxosFailure.ValidationTagMismatch(flag, None) => Seen.PassedUnexpectedly(flag)
-        case UtxosFailure.ValidationTagMismatch(flag, Some(fs)) =>
-          Seen.FailedUnexpectedly(flag, fs.toList.map(p => EraUtxoRun.cause(p.cause) -> p.request))
-    case PredicateFailure.Utxow(UtxowFailure.Utxo(other)) => Seen.Utxo(other)
-    case other                                            => fail(s"not a failure of UTXO: $other")
-
-  /** An era failure of UTXO as the flat failure the node's refusal encoder writes, a script's
-    * failure by its cause and request. A failure to collect is not encoded here.
-    */
-  def flatOf(f: AlonzoUtxoPredFailure[Alonzo]): PredicateFailure =
-    flatOfWith(None)(f)
-
-  /** [[flatOf]], with a failure to collect encoded where `purpose` gives a missing redeemer's
-    * purpose its flat form.
-    */
-  def flatOfWith(
-      purpose: Option[AlonzoPlutusPurpose[AsItem, Alonzo] => xyz.kd5ujc.scarab.ledger.Purpose]
-  )(f: AlonzoUtxoPredFailure[Alonzo]): PredicateFailure =
-    PredicateFailure.utxo(
-      flatUtxoOf(f).fold(u => UtxoFailure.Utxos(flatUtxosOf(u, purpose)), identity)
-    )
-
-  def flatUtxosOf(
-      u: AlonzoUtxosPredFailure[Alonzo],
-      purpose: Option[AlonzoPlutusPurpose[AsItem, Alonzo] => xyz.kd5ujc.scarab.ledger.Purpose]
-  ): UtxosFailure = u match
-    case AlonzoUtxosPredFailure.ValidationTagMismatch(flag, description) =>
-      UtxosFailure.ValidationTagMismatch(
-        flag == IsPhase2Valid.Phase2Valid,
-        description match
-          case TagMismatchDescription.PassedUnexpectedly => None
-          case TagMismatchDescription.FailedUnexpectedly(fs) =>
-            Some(fs.toList.toVector.map { case FailureDescription.PlutusFailure(cause, pwc) =>
-              PlutusFailure(cause, Bytes.empty, Some(PlutusWithContext.evalRequest(pwc)))
-            })
-      )
-    case AlonzoUtxosPredFailure.CollectErrors(es) =>
-      val toFlat = purpose.getOrElse(fail(s"not encoded here: $es"))
-      UtxosFailure.CollectErrors(es.toNev.map {
-        case CollectError.BadTranslation(e) =>
-          xyz.kd5ujc.scarab.ledger.CollectError.BadTranslation(AlonzoTestKit.flatContextError(e))
-        case CollectError.NoWitness(h)   => xyz.kd5ujc.scarab.ledger.CollectError.NoWitness(h)
-        case CollectError.NoCostModel(l) => xyz.kd5ujc.scarab.ledger.CollectError.NoCostModel(l)
-        case CollectError.NoRedeemer(p) =>
-          xyz.kd5ujc.scarab.ledger.CollectError.NoRedeemer(toFlat(p))
-      })
-    case AlonzoUtxosPredFailure.UpdateFailure(p) => fail(s"UTXO's own failure, not UTXOS's: $p")
+  ): Seen = f match
+    case AlonzoUtxoPredFailure.UtxosFailure(u) => utxosSeenOf(needed)(u)
+    case other                                 => Seen.Utxo(other)
 
   // ---- UTXOW's failures, compared as one type (`AlonzoUtxowSuite`, `AlonzoLedgerSuite`)
 
-  /** A failure of UTXOW: UTXOW's own as the flat failure, UTXO's as `AlonzoUtxoSuite` sees it. */
+  /** A failure of UTXOW: UTXOW's own as the era failure, UTXO's as `AlonzoUtxoSuite` sees it. */
   enum WSeen:
-    case Own(failure: UtxowFailure)
+    case Own(failure: AlonzoUtxowPredFailure[Alonzo])
     case Utxo(seen: Seen)
 
   /** The flat purpose of a missing redeemer's in `j`, of the needed purpose whose item it is
@@ -434,73 +303,19 @@ object AlonzoRecorded extends munit.Assertions:
       .flatMap(AlonzoPlutusPurpose.toStored(_, eraUtxo(j))(using stored))
       .getOrElse(fail(s"${j.name}: $p is not a needed purpose with a flat form"))
 
-  /** Shelley's failures of UTXOW as the flat failure, UTXO's apart. */
-  def shelleyOf(
-      f: ShelleyUtxowPredFailure[Alonzo]
-  ): Either[UtxoPredFailure[Alonzo], UtxowFailure] = f match
-    case ShelleyUtxowPredFailure.UtxoFailure(u) => Left(u)
-    case other =>
-      Right(other match
-        case ShelleyUtxowPredFailure.InvalidWitnessesUTXOW(ks) =>
-          UtxowFailure.InvalidWitnesses(ks.toList.toVector)
-        case ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW(hs) =>
-          UtxowFailure.MissingVKeyWitnesses(hs.toSortedSet.unsorted)
-        case ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW(hs) =>
-          UtxowFailure.MissingScriptWitnesses(hs.toSortedSet.unsorted)
-        case ShelleyUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(hs) =>
-          UtxowFailure.ScriptWitnessNotValidating(hs.toSortedSet.unsorted)
-        case ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW(signers) =>
-          UtxowFailure.MIRInsufficientGenesisSigs(signers)
-        case ShelleyUtxowPredFailure.MissingTxBodyMetadataHash(h) =>
-          UtxowFailure.MissingTxBodyMetadataHash(h)
-        case ShelleyUtxowPredFailure.MissingTxMetadata(h) => UtxowFailure.MissingTxMetadata(h)
-        case ShelleyUtxowPredFailure.ConflictingMetadataHash(m) =>
-          UtxowFailure.ConflictingMetadataHash(mismatch(m)(identity))
-        case ShelleyUtxowPredFailure.InvalidMetadata() => UtxowFailure.InvalidMetadata
-        case ShelleyUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(hs) =>
-          UtxowFailure.ExtraneousScriptWitnesses(hs.toSortedSet.unsorted)
-        case ShelleyUtxowPredFailure.UtxoFailure(u) => fail(s"UTXO's failure, matched above: $u"))
-
-  def alonzoOf(j: Judged)(
-      f: AlonzoUtxowPredFailure[Alonzo]
-  ): Either[UtxoPredFailure[Alonzo], UtxowFailure] = f match
-    case AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(s) => shelleyOf(s)
-    case AlonzoUtxowPredFailure.MissingRedeemers(ps) =>
-      Right(
-        UtxowFailure.MissingRedeemers(ps.toList.toVector.map((p, h) => (storedPurpose(j)(p), h)))
-      )
-    case AlonzoUtxowPredFailure.MissingRequiredDatums(missing, received) =>
-      Right(UtxowFailure.MissingRequiredDatums(missing.toSortedSet.unsorted, received))
-    case AlonzoUtxowPredFailure.NotAllowedSupplementalDatums(unallowed, acceptable) =>
-      Right(UtxowFailure.NotAllowedSupplementalDatums(unallowed.toSortedSet.unsorted, acceptable))
-    case AlonzoUtxowPredFailure.PPViewHashesDontMatch(m) =>
-      Right(UtxowFailure.PPViewHashesDontMatch(mismatch(m)(identity)))
-    case AlonzoUtxowPredFailure.UnspendableUTxONoDatumHash(ins) =>
-      Right(UtxowFailure.UnspendableUTxONoDatumHash(ins.toSortedSet.unsorted))
-    case AlonzoUtxowPredFailure.ExtraRedeemers(ps) =>
-      Right(UtxowFailure.ExtraRedeemers(ps.toList.toVector.map(p => (p.tag, p.ix.value))))
-    case AlonzoUtxowPredFailure.ScriptIntegrityHashMismatch(m, expected) =>
-      Right(UtxowFailure.ScriptIntegrityHashMismatch(mismatch(m)(identity), expected))
-
-  /** An era failure of UTXOW as the flat failure of UTXOW's own it projects to, or UTXO's. Every
-    * constructor is named, each family matched on a value typed at Alonzo.
-    */
-  def flatUtxowOf(j: Judged)(
-      f: AlonzoUtxowPredFailure[Alonzo]
-  ): Either[UtxoPredFailure[Alonzo], UtxowFailure] =
-    alonzoOf(j)(f)
+  /** The UTXO failure wrapped inside an Alonzo UTXOW failure, if any. */
+  def utxoOfUtxow(f: AlonzoUtxowPredFailure[Alonzo]): Option[AlonzoUtxoPredFailure[Alonzo]] =
+    f match
+      case AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(s) =>
+        s match
+          case ShelleyUtxowPredFailure.UtxoFailure(u) => Some(u)
+          case _                                      => None
+      case _ => None
 
   def wseenOf(j: Judged)(f: AlonzoUtxowPredFailure[Alonzo]): WSeen =
-    flatUtxowOf(j)(f).fold(u => WSeen.Utxo(seenOf(needed(j, eraUtxo(j)))(u)), WSeen.Own(_))
-
-  def flatWSeenOf(f: PredicateFailure): WSeen = f match
-    case PredicateFailure.Utxow(UtxowFailure.Utxo(_)) => WSeen.Utxo(flatSeenOf(f))
-    case PredicateFailure.Utxow(own)                  => WSeen.Own(own)
-    case other                                        => fail(s"not a failure of UTXOW: $other")
-
-  /** An era failure of UTXOW as the flat failure the node's refusal encoder writes. */
-  def flatWOf(j: Judged)(f: AlonzoUtxowPredFailure[Alonzo]): PredicateFailure =
-    flatUtxowOf(j)(f).fold(flatOfWith(Some(storedPurpose(j))), PredicateFailure.utxow)
+    utxoOfUtxow(f) match
+      case Some(u) => WSeen.Utxo(seenOf(needed(j, eraUtxo(j)))(u))
+      case None    => WSeen.Own(f)
 
   // ---- the judgments' inputs and the crafted cases' builders (`AlonzoUtxoSuite`, `AlonzoUtxowSuite`)
 

@@ -22,6 +22,40 @@
   "val ledger.Block.Transaction#id": null,
   "val ledger.Block.Transaction#size": null
  },
+ "entries": {
+  "def ledger.Block.dijkstraReleaseWith": {
+   "class": "Mirror",
+   "digest": "1e765d53c70d5b6e",
+   "evidence": [
+    "LeiosBlockSuite",
+    "FetchedBlockIntegritySuite"
+   ],
+   "note": "decodes a release 11.1 four-field or 11.2 three-field Dijkstra block body over an injected per-transaction reader, retaining deferred OutsideEra and Unread causes on Block.Shelley and checking out-of-range invalid-tx indices in ascending IntSet order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs",
+     "lines": [
+      210,
+      238
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DijkstraBlockBodyRaw"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs",
+     "lines": [
+      198,
+      207
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "DijkstraBlockBodyRaw"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
@@ -51,6 +85,12 @@
     "def ledger.Block.decodeByEra"
    ],
    "reason": "a block's bytes parsed once and read by the era its envelope names: a Shelley, Allegra or Mary block up to its segments for the era readers (as decodeSegments), any other as decodeShelley reads it, so that the node reads a block's bytes once whichever era's reader takes it (Prepared.decode, #85 stage 5's switch); the reference's block decoder reads the era's tag, then that era's block (decodeDiskHfcBlock, ouroboros-consensus 2416493b Ouroboros/Consensus/Cardano/Node.hs:174-196), which the readers' entries map"
+  },
+  {
+   "definitions": [
+    "def ledger.Block.Shelley#firstUnheld"
+   ],
+   "reason": "release Dijkstra block transaction decoding retaining indexed LeiosBlock.Unread and LeiosBlock.OutsideEra causes on Block.Shelley, matching LeiosBlock#firstUnheld (#85)"
   },
   {
    "definitions": [

@@ -3,32 +3,31 @@ package xyz.kd5ujc.scarab.ledger.rules
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{
-  Mismatch,
-  PredicateFailure,
-  TestLedger,
-  TxOut,
-  Utxo as NodeUtxo,
-  UtxoFailure,
-  UtxowFailure,
-  Value
-}
+import xyz.kd5ujc.scarab.ledger.{Mismatch, TestLedger, TxOut, Utxo as NodeUtxo, Value}
 import xyz.kd5ujc.scarab.ledger.TestLedger.*
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraCertState,
+  EraUTxO,
+  Mismatch as EraMismatch,
+  MultiAssetValue,
+  PreConwayPool,
+  StoredTxOut,
+  TxLevel,
+  UTxOs
+}
+import xyz.kd5ujc.scarab.ledger.era.rules.{ShelleyUtxo, ShelleyUtxoPredFailure}
 import xyz.kd5ujc.scarab.ledger.state.*
 
 /** The value consumed and produced of the UTXO rule with a mint field, in Conway (on the era types,
-  * `conwayUtxoTransition`) and in Mary, Alonzo and Babbage ([[UtxoChecks]]): the minted assets
-  * consumed and the burned produced (`getConsumedMaryValue` and `burnedMultiAssets`, cardano-ledger
-  * f649f975 `Mary/UTxO.hs:72-97`), not the signed field on one side.
+  * `conwayUtxoTransition`) and in Mary, Alonzo and Babbage (Shelley's
+  * `validateValueNotConservedUTxO` on the era types): the minted assets consumed and the burned
+  * produced (`getConsumedMaryValue` and `burnedMultiAssets`, cardano-ledger f649f975
+  * `Mary/UTxO.hs:72-97`), not the signed field on one side.
   */
 class ValueConservationSuite extends FunSuite:
   private val policy = Bytes.fromArray(Array.fill(28)(5.toByte))
   private val name = Bytes.fromArray(Array(1.toByte))
   private val owner = TestLedger.key()
-
-  private def valueFailure(fs: Vector[PredicateFailure]) = fs.collect {
-    case PredicateFailure.Utxow(UtxowFailure.Utxo(f @ UtxoFailure.ValueNotConserved(_))) => f
-  }
 
   test("burning two tokens of one held reports one consumed and two produced, in Conway") {
     import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
@@ -58,9 +57,7 @@ class ValueConservationSuite extends FunSuite:
     assertEquals(
       failures.collect {
         case xyz.kd5ujc.scarab.ledger.era.rules.ConwayUtxoPredFailure.ValueNotConservedUTxO(m) =>
-          UtxoFailure.ValueNotConserved(
-            m.storedBy(xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.storedValue)
-          )
+          m.storedBy(xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.storedValue)
       },
       oneConsumedTwoProduced
     )
@@ -80,31 +77,54 @@ class ValueConservationSuite extends FunSuite:
   )
 
   private val oneConsumedTwoProduced = Vector(
-    UtxoFailure.ValueNotConserved(
-      Mismatch(
-        Value(10, Map(policy -> Map(name -> BigInt(1)))),
-        Value(10, Map(policy -> Map(name -> BigInt(2))))
-      )
+    Mismatch(
+      Value(10, Map(policy -> Map(name -> BigInt(1)))),
+      Value(10, Map(policy -> Map(name -> BigInt(2))))
     )
   )
 
-  private def preConway[E <: EraTag](using ShelleyBasedEra[E], PreConway[E]) =
-    val pp = params(10)
-    val cert = PreConway[E].cert.get(
-      xyz.kd5ujc.scarab.ledger.state.Build.nesAt[E](EpochNo.fromUnsigned(5), pp).es.ls
+  /** Shelley's `validateValueNotConservedUTxO`, which Mary, Alonzo and Babbage run, on the burn
+    * read by the era's decoder, from an empty certificate state: its failures.
+    */
+  private def preConway[E <: EraTag](using
+      era: ShelleyBasedEra[E],
+      o: PreConwayPool.Of[E],
+      u: EraUTxO[E],
+      c: EraCertState[E],
+      s: StoredTxOut[E]
+  ): List[ShelleyUtxoPredFailure[E]] =
+    val pp = o.params(params(10)).fold(e => fail(s"$e"), identity)
+    val tx =
+      o.decode(PreConwayPool.partsOf[E](burnTwo, Vector(owner))).fold(e => fail(s"$e"), identity)
+    val utxo = UTxOs.fromStored[E](Map(txIn(1) -> held)).fold(e => fail(s"$e"), identity)
+    Test
+      .failures(
+        ShelleyUtxo.validateValueNotConservedUTxO[E](
+          pp,
+          utxo,
+          Empty.certState[E],
+          u.txOf.body[TxLevel.Top](tx)(using u.txOf.bodyOf.top)
+        )
+      )
+      .fold(List.empty)(_.toNonEmptyList.toList)
+
+  /** [[oneConsumedTwoProduced]] in the era's value. */
+  private def eraOneConsumedTwoProduced[E <: EraTag](using
+      v: MultiAssetValue =:= xyz.kd5ujc.scarab.ledger.era.Value[E]
+  ): List[ShelleyUtxoPredFailure[E]] =
+    List(
+      ShelleyUtxoPredFailure.ValueNotConservedUTxO[E](
+        EraMismatch(
+          v(MultiAssetValue.of(Value(10, Map(policy -> Map(name -> BigInt(1)))))),
+          v(MultiAssetValue.of(Value(10, Map(policy -> Map(name -> BigInt(2))))))
+        )
+      )
     )
-    val checks = UtxoChecks.of[E](
-      UtxoEnv(TestLedger.env, pp, cert),
-      StAnnTx(burnTwo, NodeUtxo(Map(txIn(1) -> held))),
-      0,
-      0
-    )
-    valueFailure(Test.failures(checks.beforePpup).fold(Vector.empty)(_.toChain.toVector))
 
   test("Mary, Alonzo and Babbage also report one consumed and two produced for that burn") {
-    assertEquals(preConway[Mary], oneConsumedTwoProduced, "Mary")
-    assertEquals(preConway[Alonzo], oneConsumedTwoProduced, "Alonzo")
-    assertEquals(preConway[Babbage], oneConsumedTwoProduced, "Babbage")
+    assertEquals(preConway[Mary], eraOneConsumedTwoProduced[Mary], "Mary")
+    assertEquals(preConway[Alonzo], eraOneConsumedTwoProduced[Alonzo], "Alonzo")
+    assertEquals(preConway[Babbage], eraOneConsumedTwoProduced[Babbage], "Babbage")
   }
 
   test("the minted assets are the positive quantities, the burned the negative ones negated") {

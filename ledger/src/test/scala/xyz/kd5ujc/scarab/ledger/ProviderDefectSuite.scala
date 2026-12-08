@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.crypto.kes.Sum6Kes
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosVrfCertificate as Vrf, StrictDraft03}
 import xyz.kd5ujc.scarab.crypto.witness.{VerificationError, VerificationResult, WitnessInputError}
-import xyz.kd5ujc.scarab.ledger.rules.Test
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** A provider defect is never a predicate failure (issue 393): an injected failing provider makes
   * the rule return the [[ProviderDefect]] beside its refusals, and an invalid signature, proof or
@@ -47,12 +47,21 @@ class ProviderDefectSuite extends FunSuite:
       export Verdicts.Direct.{keyHash, opCert, praosVrf, takePrepared, tpraosVrf}
       def witness(vkey: Bytes, signature: Bytes, message: Bytes): Either[ProviderDefect, Boolean] =
         Left(ProviderDefect.Ed25519(failing))
-    def check(rules: Verdicts) = TxChecks.verifiedWits(tx, rules)
+    // the era's UTXOW's `validateVerifiedWits` on the transaction Shelley's decoder reads, the body
+    // encoded and signed by `signer`
+    // a time to live, which Shelley's body must have
+    val parts = era.PreConwayPool.parts(
+      tx.copy(body = body.copy(ttl = Some(BigInt(100)))),
+      Vector(signer),
+      legacyOutputs = true
+    )
+    def check(rules: Verdicts) =
+      era.EraTxChecks.invalidWitnesses(Era.Shelley, era.EraTxChecks.Read.Parts(parts), rules)
     assertEquals(
       check(verdicts),
-      Left(LedgerFailure.Unverifiable(body.id, ProviderDefect.Ed25519(failing)))
+      Left(LedgerFailure.Unverifiable(parts.id, ProviderDefect.Ed25519(failing)))
     )
-    assertEquals(check(Verdicts.Direct), Right(Test.pass))
+    assertEquals(check(Verdicts.Direct), Right(Vector.empty))
   }
 
   test("a rejected or malformed witness is false, never a defect") {

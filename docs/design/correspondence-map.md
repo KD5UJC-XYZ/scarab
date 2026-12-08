@@ -11,8 +11,8 @@ keeps it complete and current. The rule it enforces is [REF-6](../design-rules.m
   a `_comment` that says what the area holds.
 - `docs/data/correspondence/<area>/<path>.json`, one map file per Scala source of the area that holds a definition.
   `<path>` is the source's path under its root, without the package prefix `xyz/kd5ujc/scarab/` and with `.json`
-  for `.scala`: `ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/Utxo.scala` has
-  `docs/data/correspondence/ledger/ledger/rules/Utxo.json`. Each map file has:
+  for `.scala`: `ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/Utxo.scala` has
+  `docs/data/correspondence/ledger/ledger/era/rules/Utxo.json`. Each map file has:
   - `source`, the source's path in the repository;
   - `entries`, each mapped definition of the source and its counterpart;
   - `glue`, the source's Scarab-only definitions, in groups that share a reason;

@@ -62,7 +62,7 @@ trait AlonzoEraTxAuxData[E <: EraTag] extends AllegraEraTxAuxData[E]:
 
   /** The scripts of [[plutusScripts]] with their languages in the order they arrived: the node's
     * own, which no rule's verdict reads, only the choice of the first script a decoder gives no
-    * verdict for (the reference's decoding always gives one), as the flat checks choose it.
+    * verdict for (the reference's decoding always gives one), as the removed flat checks chose it.
     */
   def plutusScriptsArrival(aux: TxAuxData[E]): Vector[(PlutusLanguage, Bytes)]
 
@@ -130,7 +130,7 @@ object AlonzoTxAuxData:
     * `:192-207`) is checked with its hash, the reference's script of that language made from its
     * binary (`mkBinaryPlutusScript`) taken here as the binary and its language. The scripts are
     * visited in the order they arrived ([[AlonzoEraTxAuxData.plutusScriptsArrival]]), so the first
-    * a decoder gives no verdict for is the one the flat check names.
+    * a decoder gives no verdict for is the one the removed flat check named.
     */
   def validateAlonzoTxAuxData[E <: EraTag](
       decoder: ScriptDecoder[Id],

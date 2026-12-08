@@ -70,7 +70,7 @@ object Prepared:
     * its era's reader refuses: the rules then read them and give their verdict.
     */
   def decode(raw: Bytes, layout: StateLayout): Option[Prepared] =
-    DecodedBlock.decodeByEra(raw).toOption.flatMap {
+    DecodedBlock.decodeByEra(raw, Header.buildFor(layout)).toOption.flatMap {
       case Right(segments) =>
         segments.era match
           case Era.Shelley => ShelleyEraBlock.shelleyOf(segments, layout).toOption.map(Shelley(_))

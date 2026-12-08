@@ -1,6 +1,5 @@
 {
  "baseline": {
-  "class ledger.LedgerFailure.Rejected": null,
   "class ledger.LedgerFailure.StateOutOfRange": null,
   "class ledger.LedgerFailure.Unavailable": null,
   "class ledger.LedgerFailure.Undecodable": null,
@@ -8,30 +7,17 @@
   "class ledger.LedgerFailure.Vocab": null,
   "class ledger.TxEnv": null,
   "def ledger.LedgerFailure#message": null,
-  "def ledger.LedgerFailure.Rejected.Single.unapply": null,
-  "def ledger.LedgerFailure.Rejected.apply": null,
   "def ledger.TxDefect#message": null,
-  "def ledger.TxEnv#static": null,
-  "def ledger.TxEnv#staticOrDefect": null,
   "enum ledger.ScriptLocation": null,
   "enum ledger.TxDefect": null,
   "enum ledger.TxEnv.Validation": null,
   "object ledger.LedgerFailure": null,
-  "object ledger.LedgerFailure.Rejected": null,
-  "object ledger.LedgerFailure.Rejected.Single": null,
   "object ledger.TxEnv": null,
   "trait ledger.LedgerDefect": null,
   "trait ledger.LedgerFailure": null,
-  "type ledger.TxEnv.Result": null,
-  "val ledger.TxEnv#preparation": null
+  "type ledger.TxEnv.Result": null
  },
  "glue": [
-  {
-   "definitions": [
-    "class ledger.LedgerFailure.NativeScriptUnread"
-   ],
-   "reason": "a flat native script with no time-lock tree to evaluate (a Dijkstra script with a guard, which only Dijkstra's era UTXOW evaluates) is a defect of the flat UTXOW, never a pass (#1126). The reference holds every script in its era's own form and has no counterpart"
-  },
   {
    "definitions": [
     "class ledger.LedgerFailure.PoolParamsLayout"

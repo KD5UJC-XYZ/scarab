@@ -15,6 +15,27 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Wire}
   * operations remain exact until the reference's explicit conversion for estimated performance.
   */
 private[ntc] object RewardQueries:
+  final case class PoolInfoEntry(
+      stake: BigInt,
+      pledge: BigInt,
+      selfDelegatedOwnersStake: BigInt,
+      cost: BigInt,
+      margin: Rational,
+      performance: Double
+  )
+
+  final case class PoolInfoResult(
+      nOpt: BigInt,
+      a0: Rational,
+      rewardPot: BigInt,
+      total: BigInt,
+      entries: Vector[(Bytes, PoolInfoEntry)]
+  )
+
+  final case class NonMyopicMemberRewardsResult(
+      entries: Vector[(Either[BigInt, Credential], Vector[(Bytes, BigInt)])]
+  )
+
   private final case class Facts(
       params: ProtocolParams,
       total: BigInt,
@@ -40,23 +61,63 @@ private[ntc] object RewardQueries:
     Either.cond(encodable && finiteHistory, (), Unanswered.Unwritable)
 
   private def facts[E <: EraTag](env: QueryEnv, f: EraFacts[E]): Either[Unanswered, Facts] =
-    (f.currentStake, f.scalars, f.l.nes).tupled.leftMap(Unanswered.Refused(_)).flatMap {
+    (f.currentStake, f.scalars, f.nes).tupled.leftMap(Unanswered.Refused(_)).flatMap {
       (snap, scalars, nes) =>
         val total = env.maxSupply - scalars.chainAccount.reserves.value
         validate(f.l.params, total, snap, nes.es.nonMyopic)
           .as(Facts(f.l.params, total, snap, nes.es.nonMyopic))
     }
 
+  private def buildPoolInfo(
+      params: ProtocolParams,
+      total: BigInt,
+      snap: SnapShot,
+      history: NonMyopic
+  ): PoolInfoResult =
+    val entries = snap.pools.iterator.map { (id, p) =>
+      id.bytes -> PoolInfoEntry(
+        stake = p.stake.toBigInt,
+        pledge = p.pledge.value,
+        selfDelegatedOwnersStake = p.selfDelegatedOwnersStake.value,
+        cost = p.cost.value,
+        margin = p.margin,
+        performance = performance(history.likelihoods.get(id))
+      )
+    }.toVector
+    PoolInfoResult(params.nOpt, params.a0, history.rewardPot.value, total, entries)
+
   /** Validate stored values before entering the native numeric/encoding calculation. */
-  def poolInfo[E <: EraTag](env: QueryEnv, f: EraFacts[E]): Either[Unanswered, Bytes] =
-    facts(env, f).map(s => info(s.params, s.total, s.snapshot, s.history))
+  def poolInfo[E <: EraTag](env: QueryEnv, f: EraFacts[E]): Either[Unanswered, PoolInfoResult] =
+    facts(env, f).map(s => buildPoolInfo(s.params, s.total, s.snapshot, s.history))
+
+  def encodePoolInfo(result: PoolInfoResult): Bytes =
+    CborOut.build { w =>
+      w.array(2).array(4).uint(result.nOpt)
+      fraction(w, result.a0)
+        .integer(result.rewardPot)
+        .integer(result.total)
+      w.map(result.entries.size)
+      result.entries.foreach { (id, entry) =>
+        w.bytes(id)
+          .array(6)
+          .integer(entry.stake)
+          .integer(entry.pledge)
+          .integer(entry.selfDelegatedOwnersStake)
+          .integer(entry.cost)
+          .tag(30)
+          .array(2)
+          .integer(entry.margin.numerator)
+          .integer(entry.margin.denominator)
+          .double(entry.performance)
+      }
+    }
 
   def queryMembers[E <: EraTag](
       env: QueryEnv,
       f: EraFacts[E],
       requested: Vector[Either[BigInt, Credential]]
-  ): Either[Unanswered, Bytes] =
-    facts(env, f).flatMap(s => members(s.params, s.total, s.snapshot, s.history, requested))
+  ): Either[Unanswered, NonMyopicMemberRewardsResult] =
+    facts(env, f).flatMap(s => evaluateMembers(s.params, s.total, s.snapshot, s.history, requested))
 
   private val positions = Vector.tabulate(100)(i => (i.toDouble + 0.5) / 100.0)
 
@@ -108,26 +169,7 @@ private[ntc] object RewardQueries:
     w.tag(30).array(2).integer(r.numerator).integer(r.denominator)
 
   def info(params: ProtocolParams, total: BigInt, snap: SnapShot, history: NonMyopic): Bytes =
-    CborOut.build { w =>
-      w.array(2).array(4).uint(params.nOpt)
-      fraction(w, params.a0)
-        .integer(history.rewardPot.value)
-        .integer(total)
-      w.map(snap.pools.size)
-      snap.pools.foreach { (id, p) =>
-        w.bytes(id.bytes)
-          .array(6)
-          .integer(p.stake.toBigInt)
-          .integer(p.pledge.value)
-          .integer(p.selfDelegatedOwnersStake.value)
-          .integer(p.cost.value)
-          .tag(30)
-          .array(2)
-          .integer(p.margin.numerator)
-          .integer(p.margin.denominator)
-          .double(performance(history.likelihoods.get(id)))
-      }
-    }
+    encodePoolInfo(buildPoolInfo(params, total, snap, history))
 
   private def desirability(
       params: ProtocolParams,
@@ -150,6 +192,15 @@ private[ntc] object RewardQueries:
       history: NonMyopic,
       requested: Vector[Either[BigInt, Credential]]
   ): Either[Unanswered, Bytes] =
+    evaluateMembers(params, total, snap, history, requested).map(encodeMemberRewards)
+
+  private def evaluateMembers(
+      params: ProtocolParams,
+      total: BigInt,
+      snap: SnapShot,
+      history: NonMyopic,
+      requested: Vector[Either[BigInt, Credential]]
+  ): Either[Unanswered, NonMyopicMemberRewardsResult] =
     val inputsValid = requested.forall {
       case Left(amount) => amount >= 0 && amount.bitLength <= 64
       case Right(c)     => HaskellStateCodecs.nodeCredential.check(c).isEmpty
@@ -166,7 +217,7 @@ private[ntc] object RewardQueries:
       snap: SnapShot,
       history: NonMyopic,
       requested: Vector[Either[BigInt, Credential]]
-  ): Either[Unanswered, Bytes] =
+  ): Either[Unanswered, NonMyopicMemberRewardsResult] =
     val prepared = snap.pools.iterator.map { (id, p) =>
       (id, p, performance(history.likelihoods.get(id)))
     }.toVector
@@ -224,19 +275,20 @@ private[ntc] object RewardQueries:
           }
           .map(key -> _)
       }
-      .map { entries =>
-        CborOut.build { w =>
-          w.map(entries.size)
-          entries.foreach { (key, rewards) =>
-            key match
-              case Left(amount) => w.array(2).uint(0).integer(amount)
-              case Right(c) =>
-                val tag = c match
-                  case Credential.Key(_)    => 0
-                  case Credential.Script(_) => 1
-                w.array(2).uint(1).array(2).uint(tag).bytes(c.hash)
-            w.map(rewards.size)
-            rewards.foreach((id, reward) => w.bytes(id).integer(reward))
-          }
-        }
+      .map(entries => NonMyopicMemberRewardsResult(entries))
+
+  def encodeMemberRewards(result: NonMyopicMemberRewardsResult): Bytes =
+    CborOut.build { w =>
+      w.map(result.entries.size)
+      result.entries.foreach { (key, rewards) =>
+        key match
+          case Left(amount) => w.array(2).uint(0).integer(amount)
+          case Right(c) =>
+            val tag = c match
+              case Credential.Key(_)    => 0
+              case Credential.Script(_) => 1
+            w.array(2).uint(1).array(2).uint(tag).bytes(c.hash)
+        w.map(rewards.size)
+        rewards.foreach((id, reward) => w.bytes(id).integer(reward))
       }
+    }

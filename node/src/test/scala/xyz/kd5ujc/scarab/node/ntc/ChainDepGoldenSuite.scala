@@ -7,7 +7,7 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.state.MirrorState
+import xyz.kd5ujc.scarab.consensus.state.{MirrorState, SomeEra}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.node.read.ChainRead
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
@@ -128,12 +128,14 @@ class ChainDepGoldenSuite extends FunSuite:
         Some(block.header.blockNo),
         state
       )
+      val query = SomeEra.of(g.era).getOrElse(fail(s"unexpected Byron era ${g.era}")) match
+        case SomeEra.Of(w) => NtcQuery.IfCurrent(w, BlockQuery.DebugChainDepState())
       val answered = QueryAnswers
         .answer(
           queryEnv,
           view,
           Map.empty,
-          NtcQuery.IfCurrent(QueryEra.of(g.era), LedgerQuery.DebugChainDepState)
+          query
         )
         .getOrElse(fail(s"${label(g)}: no answer"))
       assertEquals(answered.hex, g.answer, label(g))

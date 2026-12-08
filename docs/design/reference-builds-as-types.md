@@ -19,10 +19,11 @@ its symbols, not its lines.
 `Release11_2` (`11.2`, whose layout is not read or written yet) and `Leios` (`leios-rc-2026w49`). Its value
 reaches the code in four ways.
 
-- **Two rules match on the build.** `UtxoTests.injectedBootAddrAttrsTooBig` refuses an oversized bootstrap
+- **Two rules match on the build.** Each era's injection of Shelley's UTXO failures
+  (`AllegraUtxo.injectShelleyFailure` and its like in `era/rules/Utxo.scala`) refuses an oversized bootstrap
   address attribute as `OutputTooBig` under `11.1` and as `OutputBootAddrAttrsTooBig` under the Leios build
-  (#832). The Shelley-based UTXO paths only pass the build through to it: `UtxoTests.shelleyAfterPpup`, and
-  `TxEnv.referenceBuild` for the later eras. `HardFork.populateVRFKeyHashes`, which Conway's EPOCH reaches
+  (#832). The era UTXO paths only pass the build through to it: the rules' context (`UtxoContext`) takes the
+  injection of the judgment's build, and `TxEnv.referenceBuild` carries the build for the later eras. `HardFork.populateVRFKeyHashes`, which Conway's EPOCH reaches
   through `LedgerGlobals.referenceBuild` at a change of protocol version whose major is 11, adds to the map
   of VRF key hashes it has under `11.1` (`HardFork.hs:107-125`) and recomputes it from nothing under `11.2`
   and the Leios build (`State/CertState.hs`). The admission of a ledger state that a snapshot or an import
@@ -168,7 +169,7 @@ set per era (stage 2 of #85), is given per era and takes the build's instance fo
        `LeiosCommitteeReferenceSuite`, `LeiosTestnetBlockReferenceSuite`). No run applies blocks under
        that build while `follow` refuses it.
      - Each member also gets a mutation that swaps the two builds' instances.
-   - The UTXO paths' build parameter (`UtxoTests.shelleyAfterPpup`, `TxEnv.referenceBuild`) changes only
+   - The UTXO paths' build parameter (`UtxoContext`'s injection, `TxEnv.referenceBuild`) changes only
      in agreement with the era-types work, whose Conway rules rewrite the same paths.
 2. **Layouts as types.**
    - One state record at a time, `SnapShots` and `PoolBlsKey` first, being the smallest with Leios fields.

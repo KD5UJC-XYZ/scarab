@@ -7,30 +7,13 @@ import xyz.kd5ujc.scarab.plutus.ExUnits
 import java.security.{KeyPair, KeyPairGenerator, Signature}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.rules.{Globals, Test}
+import xyz.kd5ujc.scarab.ledger.rules.Globals
 import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
 
 /** Builders for ledger rule tests: parameters per era, funded states, keys that really sign, and
   * transactions assembled as values (no CBOR).
   */
 object TestLedger:
-  /** A pure check's verdict as the node reports it: the refusal of the transaction `id` with every
-    * failure of the test, or nothing.
-    */
-  def verdict(id: Bytes, test: Test[PredicateFailure]): Either[LedgerFailure, Unit] =
-    Test.failures(test).fold(Right(()))(failures => Left(LedgerFailure.Rejected(id, failures)))
-
-  /** The verdict of checks that may each end in a defect, as the rule records them in order. */
-  def verdict(
-      id: Bytes,
-      checks: Vector[Either[LedgerFailure, Test[PredicateFailure]]]
-  ): Either[LedgerFailure, Unit] =
-    checks
-      .foldLeft[Either[LedgerFailure, Test[PredicateFailure]]](Right(Test.pass)) { (done, next) =>
-        done.flatMap(t => next.map(Test.all(t, _)))
-      }
-      .flatMap(verdict(id, _))
-
   final case class Key(pair: KeyPair):
     val vkey: Bytes = Bytes.fromArray(pair.getPublic.getEncoded.takeRight(32))
     val hash: Bytes = Blake2b.hash224.hash(vkey)
@@ -213,6 +196,26 @@ object TestLedger:
             ExUnits(1, 1),
             Vector.empty
           )
+
+  /** An evaluator that runs `underlying` and counts the scripts it is asked to run, by outcome:
+    * what a test asserts of the scripts a rule evaluated, which the evaluator's interface returns
+    * one result at a time.
+    */
+  final class Counting(underlying: xyz.kd5ujc.scarab.plutus.ScriptEvaluator[cats.Id])
+      extends xyz.kd5ujc.scarab.plutus.ScriptEvaluator[cats.Id]:
+    private val succeeded = java.util.concurrent.atomic.AtomicLong(0)
+    private val failed = java.util.concurrent.atomic.AtomicLong(0)
+    def evaluate(
+        request: xyz.kd5ujc.scarab.plutus.EvalRequest
+    ): xyz.kd5ujc.scarab.plutus.EvalResult =
+      val result = underlying.evaluate(request)
+      val _ = result match
+        case xyz.kd5ujc.scarab.plutus.EvalResult.Success(_, _)    => succeeded.incrementAndGet()
+        case xyz.kd5ujc.scarab.plutus.EvalResult.Failure(_, _, _) => failed.incrementAndGet()
+      result
+
+    /** The scripts run so far that succeeded, and those that failed. */
+    def counts: (Long, Long) = (succeeded.get, failed.get)
 
   def body(
       id: String,

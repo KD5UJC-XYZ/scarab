@@ -15,6 +15,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A pull request in the merge queue: the queue's commit of it on top of the target and the pull requests ahead of
+  # it is checked as the pull request was (CONTRIBUTING.md, "Landing in parallel").
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read

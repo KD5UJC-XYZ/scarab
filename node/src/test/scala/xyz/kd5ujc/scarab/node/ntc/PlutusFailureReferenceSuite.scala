@@ -1,16 +1,56 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
-import xyz.kd5ujc.scarab.ledger.testByteStrings
-import cats.data.NonEmptyVector
+import cats.data.{NonEmptyChain, NonEmptyList, NonEmptySet}
 import io.circe.parser.parse
+import java.nio.file.{Files, Path}
 import munit.FunSuite
+import scala.collection.immutable.SortedSet
+import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.protocol.Era
-import java.nio.file.{Files, Path}
-import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.{TxIn, TxOutSource, Unsigned}
+import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoContextError,
+  AlonzoPlutusPurpose,
+  AsItem,
+  AsIx,
+  BabbageContextError,
+  CollectError as EraCollect,
+  EraTx,
+  EraTxBody,
+  Mismatch as EraMismatch,
+  TxLevel
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoTx, AlonzoTxCert}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageTx, BabbageTxCert}
+import xyz.kd5ujc.scarab.ledger.era.conway.{
+  ConwayContextError,
+  ConwayPlutusPurpose,
+  ConwayTx,
+  ConwayTxCert
+}
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AlonzoUtxoPredFailure,
+  AlonzoUtxosPredFailure,
+  AlonzoUtxowPredFailure,
+  BabbageUtxoPredFailure,
+  BabbageUtxowPredFailure,
+  ConwayLedgerPredFailure,
+  ConwayUtxoPredFailure,
+  ConwayUtxowPredFailure,
+  LedgerMempoolEra,
+  ShelleyLedgerPredFailure,
+  ShelleyUtxowPredFailure
+}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Alonzo as AlonzoEra,
+  Babbage as BabbageEra,
+  Coin,
+  Conway as ConwayEra
+}
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** The failures of the Plutus and witness rules in Alonzo, Babbage and Conway against what the
   * reference node (11.1.3) answered.
@@ -21,13 +61,12 @@ import scala.jdk.CollectionConverters.*
   * the provenance of the run (commit, command, image, protocol version). The file is assembled from
   * the run directory by `devnet.py refused-fixture --raw-plutus`, line for line.
   *
-  * Each expected failure list is built from the recorded transaction (the certificate, the inputs,
-  * the script integrity hash it carries) and from the `cardano-cli` rendering for what only the
-  * ledger computes (the hash it expected, the minimum of a small output, the key that did not
-  * sign); never from the recorded reason bytes. [[PreConwayFailureCbor]] must write exactly the
-  * recorded bytes of Alonzo and Babbage, in the recorded order. Conway's are built in its era's
-  * types, from the transaction as Conway's decoder reads it, and [[ConwayFailureCbor]] must write
-  * exactly the recorded bytes, in the recorded order.
+  * Each expected failure list is built in its era's types from the recorded transaction (the
+  * certificate, the inputs, the script integrity hash it carries) and from the `cardano-cli`
+  * rendering for what only the ledger computes (the hash it expected, the minimum of a small
+  * output, the key that did not sign); never from the recorded reason bytes. [[LedgerFailureCbor]]
+  * (Alonzo and Babbage) and [[ConwayFailureCbor]] (Conway) must write exactly the recorded bytes,
+  * in the recorded order.
   */
 class PlutusFailureReferenceSuite extends FunSuite:
   private final case class Record(label: String, era: Era, tx: Node, reason: Bytes, cli: String):
@@ -79,45 +118,8 @@ class PlutusFailureReferenceSuite extends FunSuite:
   private def inputs(r: Record): Vector[TxIn] =
     items(field(body(r), 0).getOrElse(fail("no inputs"))).map(txIn)
 
-  /** The first output of the transaction: the one the cases make too small. */
-  private def firstOutput(r: Record): TxOut =
-    TxOut
-      .decode(
-        items(field(body(r), 1).getOrElse(fail("no outputs")))(0),
-        Address.Mode.Rigorous,
-        TxOut.Forms.Stored,
-        ScriptKind.newestKnown
-      )
-      .fold(e => fail(e.message), identity)
-
   /** The script integrity hash the transaction carries. */
   private def suppliedHash(r: Record): Option[Bytes] = field(body(r), 11).map(byteString)
-
-  private def credential(n: Node): Credential = items(n) match
-    case Vector(kind, hash) if uint(kind) == 1 => Credential.Script(byteString(hash))
-    case other                                 => fail(s"not a script credential: $other")
-
-  /** The one certificate of the transaction, as the ledger's domain value. */
-  private def certificate(r: Record): Certificate =
-    items(field(body(r), 4).getOrElse(fail("no certificates"))) match
-      case Vector(cert) =>
-        items(cert) match
-          case Vector(tag, c, pool) if uint(tag) == 2 =>
-            Certificate.Delegate(credential(c), Some(byteString(pool)), None, None)
-          case Vector(tag, c) if uint(tag) == 1 => Certificate.Unregister(credential(c), None)
-          case Vector(tag, c, refund) if uint(tag) == 8 =>
-            Certificate.Unregister(credential(c), Some(uint(refund)))
-          case other => fail(s"${r.label}: certificate $other")
-      case other => fail(s"${r.label}: certificates $other")
-
-  private def certified(r: Record): Credential = certificate(r) match
-    case Certificate.Delegate(c, _, _, _) => c
-    case Certificate.Unregister(c, _)     => c
-    case other                            => fail(s"certificate $other")
-
-  private def scriptHashOf(c: Credential): Bytes = c match
-    case Credential.Script(hash) => hash
-    case other                   => fail(s"not a script: $other")
 
   // ---- reading what only the ledger computes, from the cardano-cli rendering
 
@@ -134,33 +136,6 @@ class PlutusFailureReferenceSuite extends FunSuite:
 
   private def missingKey(r: Record): Bytes = bytes(captured(r, "unKeyHash = \"([0-9a-f]{56})\""))
 
-  // ---- the failures
-
-  private val anyAddress = TestLedger.key().address()
-  private def dummy = TestLedger.out(anyAddress, 0)
-
-  private def collect(error: CollectError*): PredicateFailure =
-    PredicateFailure.utxo(
-      UtxoFailure.Utxos(UtxosFailure.CollectErrors(NonEmptyVector.fromVectorUnsafe(error.toVector)))
-    )
-
-  private def integrity(r: Record): Vector[PredicateFailure] =
-    Vector(
-      PredicateFailure.utxow(
-        UtxowFailure.PPViewHashesDontMatch(Mismatch(suppliedHash(r), Some(expectedHash(r))))
-      )
-    )
-
-  /** A purpose with no redeemer, and the script that needs it: `MissingRedeemers` and the
-    * collection error of UTXOS, with the integrity mismatch when the transaction's hash is not the
-    * ledger's.
-    */
-  private def noRedeemer(r: Record, purpose: Purpose, script: Bytes, withHash: Boolean) =
-    val missing = PredicateFailure.utxow(UtxowFailure.MissingRedeemers(Vector(purpose -> script)))
-    val collected = collect(CollectError.NoRedeemer(purpose))
-    val mismatch = if withHash then integrity(r) else Vector.empty
-    Vector(missing) ++ mismatch :+ collected
-
   /** The input of the setup transaction that holds the script: output 0. */
   private def scriptInput(r: Record): TxIn =
     inputs(r).find(_.index == 0).getOrElse(fail(s"${r.label}: no script input"))
@@ -175,117 +150,311 @@ class PlutusFailureReferenceSuite extends FunSuite:
 
   private val datumHash = Blake2b.hash256.hash(bytes("182a"))
 
-  /** The failures of Alonzo's and Babbage's lists, in the order their rules run. */
-  private def expected(r: Record): Vector[PredicateFailure] =
-    val variant = r.kind.substring(r.kind.lastIndexOf('-') + 1)
-    r.kind match
-      case k if k.startsWith("missing-redeemer-") =>
-        val cert = certificate(r)
-        assertEquals(
-          scriptHashOf(certified(r)),
-          scriptHash,
-          s"${r.label}: the certificate names the script"
+  private val zeroIx: Unsigned[W32] = Unsigned.from[W32](0).getOrElse(fail("index 0"))
+
+  private given cats.Order[Bytes] = cats.Order.fromOrdering
+  private given cats.Order[TxIn] = cats.Order.fromOrdering
+
+  private def set[A: cats.Order](as: A*): NonEmptySet[A] =
+    NonEmptySet.fromSetUnsafe(SortedSet.from(as)(using cats.Order[A].toOrdering))
+
+  // ---- Alonzo's failures, in its era's types
+
+  private object Alonzo:
+    type Failure = ShelleyLedgerPredFailure[AlonzoEra]
+
+    private def utxow(f: AlonzoUtxowPredFailure[AlonzoEra]): Failure =
+      ShelleyLedgerPredFailure.UtxowFailure[AlonzoEra](f)
+    private def shelleyUtxow(f: ShelleyUtxowPredFailure[AlonzoEra]): Failure =
+      utxow(AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(f))
+    private def utxo(f: AlonzoUtxoPredFailure[AlonzoEra]): Failure =
+      shelleyUtxow(ShelleyUtxowPredFailure.UtxoFailure(f))
+    private def collect(es: EraCollect[AlonzoEra]*): Failure =
+      utxo(
+        AlonzoUtxoPredFailure.UtxosFailure(
+          AlonzoUtxosPredFailure.CollectErrors(NonEmptyList.fromListUnsafe(es.toList))
         )
-        noRedeemer(r, Purpose.Certifying(0, cert), scriptHashOf(certified(r)), variant != "hash")
-      case k if k.startsWith("no-redeemer-spend-") =>
-        noRedeemer(r, Purpose.Spending(0, scriptInput(r), dummy), scriptHash, variant != "hash")
-      case "no-witness-spend-language" | "no-witness-spend-plain" =>
-        val missing = PredicateFailure.utxow(UtxowFailure.MissingScriptWitnesses(Set(scriptHash)))
-        val datums =
-          PredicateFailure.utxow(
-            UtxowFailure.NotAllowedSupplementalDatums(Set(datumHash), Set.empty)
+      )
+
+    private def tx(r: Record): AlonzoTx =
+      AlonzoTx.fromEnvelope(r.tx.original, StateLayout.Node11_1).fold(e => fail(s"$e"), identity)
+
+    private def body(r: Record) =
+      val t = EraTx.alonzo
+      t.body[TxLevel.Top](tx(r))(using t.bodyOf.top)
+
+    private def certificate(r: Record): AlonzoTxCert =
+      val b = EraTxBody.alonzo
+      b.certs[TxLevel.Top](body(r))(using b.top) match
+        case Vector(c) => c
+        case other     => fail(s"${r.label}: certificates $other")
+
+    private def integrity(r: Record): Failure =
+      utxow(
+        AlonzoUtxowPredFailure.PPViewHashesDontMatch[AlonzoEra](
+          EraMismatch(suppliedHash(r), Some(expectedHash(r)))
+        )
+      )
+
+    private def noRedeemer(
+        r: Record,
+        purpose: AlonzoPlutusPurpose[AsItem, AlonzoEra],
+        script: Bytes,
+        withHash: Boolean
+    ): Vector[Failure] =
+      val missing = utxow(
+        AlonzoUtxowPredFailure.MissingRedeemers[AlonzoEra](NonEmptyList.one(purpose -> script))
+      )
+      val collected = collect(EraCollect.NoRedeemer[AlonzoEra](purpose))
+      Vector(missing) ++ Option.when(withHash)(integrity(r)) :+ collected
+
+    def expected(r: Record): Vector[Failure] =
+      val variant = r.kind.substring(r.kind.lastIndexOf('-') + 1)
+      r.kind match
+        case k if k.startsWith("missing-redeemer-") =>
+          val cert = certificate(r)
+          assertEquals(
+            xyz.kd5ujc.scarab.ledger.era.EraTxCert.alonzo.getScriptWitnessTxCert(cert),
+            Some(scriptHash),
+            s"${r.label}: the certificate names the script"
           )
-        val extra = PredicateFailure.utxow(UtxowFailure.ExtraRedeemers(Vector((0, BigInt(0)))))
-        val mismatch = if variant == "language" then integrity(r) else Vector.empty
-        Vector(missing, datums, extra) ++ mismatch
-      case "bad-translation-missing-input" =>
-        val fake =
-          inputs(r).find(_.id == bytes("ab" * 32)).getOrElse(fail(s"${r.label}: no fake input"))
-        val badInputs = PredicateFailure.utxo(UtxoFailure.BadInputs(Set(fake)))
-        val unresolved = collect(
-          CollectError.BadTranslation(TranslationError.UnresolvedInput(fake))
-        )
-        r.era match
-          case Era.Alonzo => Vector(badInputs) // the translation is not reached
-          case _          => Vector(unresolved, badInputs)
-      case "bad-translation-inline-datum" =>
-        Vector(
-          collect(
-            CollectError.BadTranslation(
-              TranslationError.InlineDatumsNotSupported(TxOutSource.TxOutFromInput(inputAt(r, 4)))
+          noRedeemer(
+            r,
+            AlonzoPlutusPurpose.AlonzoCertifying[AsItem, AlonzoEra](AsItem(cert)),
+            scriptHash,
+            variant != "hash"
+          )
+        case k if k.startsWith("no-redeemer-spend-") =>
+          noRedeemer(
+            r,
+            AlonzoPlutusPurpose.AlonzoSpending[AsItem, AlonzoEra](AsItem(scriptInput(r))),
+            scriptHash,
+            variant != "hash"
+          )
+        case "no-witness-spend-language" | "no-witness-spend-plain" =>
+          val missing = shelleyUtxow(
+            ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW[AlonzoEra](set(scriptHash))
+          )
+          val datums = utxow(
+            AlonzoUtxowPredFailure.NotAllowedSupplementalDatums[AlonzoEra](
+              set(datumHash),
+              Set.empty
             )
           )
+          val extra = utxow(
+            AlonzoUtxowPredFailure.ExtraRedeemers[AlonzoEra](
+              NonEmptyList.one(AlonzoPlutusPurpose.AlonzoSpending[AsIx, AlonzoEra](AsIx(zeroIx)))
+            )
+          )
+          Vector(missing, datums, extra) ++ Option.when(variant == "language")(integrity(r))
+        case "bad-translation-missing-input" =>
+          val fake =
+            inputs(r).find(_.id == bytes("ab" * 32)).getOrElse(fail(s"${r.label}: no fake input"))
+          Vector(utxo(AlonzoUtxoPredFailure.BadInputsUTxO[AlonzoEra](set(fake))))
+        case "missing-vkey-witness" =>
+          Vector(
+            shelleyUtxow(
+              ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW[AlonzoEra](set(missingKey(r)))
+            )
+          )
+        case "output-too-small" =>
+          val b = EraTxBody.alonzo
+          val first = b
+            .outputs[TxLevel.Top](body(r))(using b.top)
+            .headOption
+            .getOrElse(fail(s"${r.label}: no outputs"))
+          Vector(utxo(AlonzoUtxoPredFailure.OutputTooSmallUTxO[AlonzoEra](NonEmptyList.one(first))))
+        case other => fail(s"${r.label}: no failures built for $other")
+
+    def refusal(r: Record): Bytes =
+      NonEmptyChain
+        .fromSeq(expected(r))
+        .fold(fail(s"${r.label}: no failures"))(fs =>
+          LedgerFailureCbor
+            .applyTxError(LedgerMempoolEra.SAlonzo, fs)
+            .fold(e => fail(s"${r.label}: $e"), identity)
         )
-      case "bad-translation-reference-script" =>
-        Vector(
-          collect(
-            CollectError.BadTranslation(
-              TranslationError.ReferenceScriptsNotSupported(
+
+  // ---- Babbage's failures, in its era's types
+
+  private object Babbage:
+    type Failure = ShelleyLedgerPredFailure[BabbageEra]
+
+    private def utxow(f: BabbageUtxowPredFailure[BabbageEra]): Failure =
+      ShelleyLedgerPredFailure.UtxowFailure[BabbageEra](f)
+    private def alonzoUtxow(f: AlonzoUtxowPredFailure[BabbageEra]): Failure =
+      utxow(BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(f))
+    private def shelleyUtxow(f: ShelleyUtxowPredFailure[BabbageEra]): Failure =
+      alonzoUtxow(AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(f))
+    private def utxo(f: BabbageUtxoPredFailure[BabbageEra]): Failure =
+      utxow(BabbageUtxowPredFailure.UtxoFailure(f))
+    private def alonzoUtxo(f: AlonzoUtxoPredFailure[BabbageEra]): Failure =
+      utxo(BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(f))
+    private def collect(es: EraCollect[BabbageEra]*): Failure =
+      alonzoUtxo(
+        AlonzoUtxoPredFailure.UtxosFailure(
+          AlonzoUtxosPredFailure.CollectErrors(NonEmptyList.fromListUnsafe(es.toList))
+        )
+      )
+    private def translation(e: BabbageContextError[BabbageEra]): Failure =
+      collect(EraCollect.BadTranslation[BabbageEra](e))
+
+    private def tx(r: Record): BabbageTx =
+      BabbageTx.fromEnvelope(r.tx.original, StateLayout.Node11_1).fold(e => fail(s"$e"), identity)
+
+    private def body(r: Record) =
+      val t = EraTx.babbage
+      t.body[TxLevel.Top](tx(r))(using t.bodyOf.top)
+
+    private def certificate(r: Record): BabbageTxCert =
+      val b = EraTxBody.babbage
+      b.certs[TxLevel.Top](body(r))(using b.top) match
+        case Vector(c) => c
+        case other     => fail(s"${r.label}: certificates $other")
+
+    private def integrity(r: Record): Failure =
+      alonzoUtxow(
+        AlonzoUtxowPredFailure.PPViewHashesDontMatch[BabbageEra](
+          EraMismatch(suppliedHash(r), Some(expectedHash(r)))
+        )
+      )
+
+    private def noRedeemer(
+        r: Record,
+        purpose: AlonzoPlutusPurpose[AsItem, BabbageEra],
+        script: Bytes,
+        withHash: Boolean
+    ): Vector[Failure] =
+      val missing = alonzoUtxow(
+        AlonzoUtxowPredFailure.MissingRedeemers[BabbageEra](NonEmptyList.one(purpose -> script))
+      )
+      val collected = collect(EraCollect.NoRedeemer[BabbageEra](purpose))
+      Vector(missing) ++ Option.when(withHash)(integrity(r)) :+ collected
+
+    def expected(r: Record): Vector[Failure] =
+      val variant = r.kind.substring(r.kind.lastIndexOf('-') + 1)
+      r.kind match
+        case k if k.startsWith("missing-redeemer-") =>
+          val cert = certificate(r)
+          assertEquals(
+            xyz.kd5ujc.scarab.ledger.era.EraTxCert.babbage.getScriptWitnessTxCert(cert),
+            Some(scriptHash),
+            s"${r.label}: the certificate names the script"
+          )
+          noRedeemer(
+            r,
+            AlonzoPlutusPurpose.AlonzoCertifying[AsItem, BabbageEra](AsItem(cert)),
+            scriptHash,
+            variant != "hash"
+          )
+        case k if k.startsWith("no-redeemer-spend-") =>
+          noRedeemer(
+            r,
+            AlonzoPlutusPurpose.AlonzoSpending[AsItem, BabbageEra](AsItem(scriptInput(r))),
+            scriptHash,
+            variant != "hash"
+          )
+        case "no-witness-spend-language" | "no-witness-spend-plain" =>
+          val missing = shelleyUtxow(
+            ShelleyUtxowPredFailure.MissingScriptWitnessesUTXOW[BabbageEra](set(scriptHash))
+          )
+          val datums = alonzoUtxow(
+            AlonzoUtxowPredFailure.NotAllowedSupplementalDatums[BabbageEra](
+              set(datumHash),
+              Set.empty
+            )
+          )
+          val extra = alonzoUtxow(
+            AlonzoUtxowPredFailure.ExtraRedeemers[BabbageEra](
+              NonEmptyList.one(AlonzoPlutusPurpose.AlonzoSpending[AsIx, BabbageEra](AsIx(zeroIx)))
+            )
+          )
+          Vector(missing, datums, extra) ++ Option.when(variant == "language")(integrity(r))
+        case "bad-translation-missing-input" =>
+          val fake =
+            inputs(r).find(_.id == bytes("ab" * 32)).getOrElse(fail(s"${r.label}: no fake input"))
+          Vector(
+            translation(
+              BabbageContextError.AlonzoContextError[BabbageEra](
+                AlonzoContextError.TranslationLogicMissingInput[BabbageEra](fake)
+              )
+            ),
+            alonzoUtxo(AlonzoUtxoPredFailure.BadInputsUTxO[BabbageEra](set(fake)))
+          )
+        case "bad-translation-inline-datum" =>
+          Vector(
+            translation(
+              BabbageContextError.InlineDatumsNotSupported[BabbageEra](
+                TxOutSource.TxOutFromInput(inputAt(r, 4))
+              )
+            )
+          )
+        case "bad-translation-reference-script" =>
+          Vector(
+            translation(
+              BabbageContextError.ReferenceScriptsNotSupported[BabbageEra](
                 TxOutSource.TxOutFromInput(inputAt(r, 5))
               )
             )
           )
-        )
-      case "bad-translation-reference-input" =>
-        val refs = items(field(body(r), 18).getOrElse(fail("no reference inputs"))).map(txIn)
-        Vector(
-          collect(
-            CollectError.BadTranslation(TranslationError.ReferenceInputsNotSupported(refs.toSet))
+        case "bad-translation-reference-input" =>
+          val refs = items(
+            field(PlutusFailureReferenceSuite.this.body(r), 18)
+              .getOrElse(fail("no reference inputs"))
+          ).map(txIn)
+          Vector(
+            translation(
+              BabbageContextError.ReferenceInputsNotSupported[BabbageEra](refs.toSet)
+            )
           )
-        )
-      case "missing-vkey-witness" =>
-        Vector(PredicateFailure.utxow(UtxowFailure.MissingVKeyWitnesses(Set(missingKey(r)))))
-      case "output-too-small" if r.era == Era.Alonzo =>
-        Vector(PredicateFailure.utxo(UtxoFailure.OutputTooSmall(Vector(firstOutput(r)))))
-      case "output-too-small" =>
-        Vector(
-          PredicateFailure.utxo(
-            UtxoFailure.BabbageOutputTooSmall(Vector(firstOutput(r) -> minimum(r)))
+        case "missing-vkey-witness" =>
+          Vector(
+            shelleyUtxow(
+              ShelleyUtxowPredFailure.MissingVKeyWitnessesUTXOW[BabbageEra](set(missingKey(r)))
+            )
           )
+        case "output-too-small" =>
+          val b = EraTxBody.babbage
+          val first = b
+            .outputs[TxLevel.Top](body(r))(using b.top)
+            .headOption
+            .getOrElse(fail(s"${r.label}: no outputs"))
+          Vector(
+            utxo(
+              BabbageUtxoPredFailure.BabbageOutputTooSmallUTxO[BabbageEra](
+                NonEmptyList.one(first -> Coin(minimum(r)))
+              )
+            )
+          )
+        case other => fail(s"${r.label}: no failures built for $other")
+
+    def refusal(r: Record): Bytes =
+      NonEmptyChain
+        .fromSeq(expected(r))
+        .fold(fail(s"${r.label}: no failures"))(fs =>
+          LedgerFailureCbor
+            .applyTxError(LedgerMempoolEra.SBabbage, fs)
+            .fold(e => fail(s"${r.label}: $e"), identity)
         )
-      case other => fail(s"${r.label}: no failures built for $other")
 
   // ---- Conway's failures, in its era's types
 
   private object Conway:
-    import xyz.kd5ujc.scarab.ledger.era.{
-      AlonzoContextError,
-      AsItem,
-      AsIx,
-      BabbageContextError,
-      CollectError as EraCollect,
-      EraTx,
-      EraTxBody,
-      Mismatch as EraMismatch,
-      TxLevel
-    }
-    import xyz.kd5ujc.scarab.ledger.era.conway.{
-      ConwayContextError,
-      ConwayPlutusPurpose,
-      ConwayTx,
-      ConwayTxCert
-    }
-    import xyz.kd5ujc.scarab.ledger.era.rules.{
-      ConwayLedgerPredFailure as L,
-      ConwayUtxoPredFailure as U,
-      ConwayUtxosPredFailure as S,
-      ConwayUtxowPredFailure as W
-    }
-    import xyz.kd5ujc.scarab.ledger.state.{Coin, Conway as C}
-    import xyz.kd5ujc.scarab.protocol.StateLayout
-    import cats.data.{NonEmptyList, NonEmptySet}
-    import scala.collection.immutable.SortedSet
+    import ConwayLedgerPredFailure as L
+    import ConwayUtxoPredFailure as U
+    import xyz.kd5ujc.scarab.ledger.era.rules.ConwayUtxosPredFailure as S
+    import ConwayUtxowPredFailure as W
 
-    type Failure = L[C]
-    private given cats.Order[Bytes] = cats.Order.fromOrdering
-    private given cats.Order[TxIn] = cats.Order.fromOrdering
+    type Failure = L[ConwayEra]
 
-    private def utxow(f: W[C]): Failure = L.ConwayUtxowFailure[C](f)
-    private def utxo(f: U[C]): Failure = utxow(W.UtxoFailure[C](f))
-    private def collect(es: EraCollect[C]*): Failure =
-      utxo(U.UtxosFailure[C](S.CollectErrors[C](NonEmptyList.fromListUnsafe(es.toList))))
-    private def set[A: cats.Order](as: A*): NonEmptySet[A] =
-      NonEmptySet.fromSetUnsafe(SortedSet.from(as)(using cats.Order[A].toOrdering))
+    private def utxow(f: W[ConwayEra]): Failure = L.ConwayUtxowFailure[ConwayEra](f)
+    private def utxo(f: U[ConwayEra]): Failure = utxow(W.UtxoFailure[ConwayEra](f))
+    private def collect(es: EraCollect[ConwayEra]*): Failure =
+      utxo(
+        U.UtxosFailure[ConwayEra](
+          S.CollectErrors[ConwayEra](NonEmptyList.fromListUnsafe(es.toList))
+        )
+      )
 
     /** The transaction as Conway's decoder reads it. */
     private def tx(r: Record): ConwayTx =
@@ -303,7 +472,7 @@ class PlutusFailureReferenceSuite extends FunSuite:
         case other     => fail(s"${r.label}: certificates $other")
 
     private def integrity(r: Record): Failure =
-      utxow(W.PPViewHashesDontMatch[C](EraMismatch(suppliedHash(r), Some(expectedHash(r)))))
+      utxow(W.PPViewHashesDontMatch[ConwayEra](EraMismatch(suppliedHash(r), Some(expectedHash(r)))))
 
     /** `MissingRedeemers` and the collection's `NoRedeemer` of a purpose, with the integrity
       * mismatch when the transaction's hash is not the ledger's, in the order Conway's rules run
@@ -315,25 +484,28 @@ class PlutusFailureReferenceSuite extends FunSuite:
         script: Bytes,
         withHash: Boolean
     ): Vector[Failure] =
-      val missing = utxow(W.MissingRedeemers[C](NonEmptyList.one(purpose -> script)))
-      val collected = collect(EraCollect.NoRedeemer[C](purpose))
+      val missing = utxow(W.MissingRedeemers[ConwayEra](NonEmptyList.one(purpose -> script)))
+      val collected = collect(EraCollect.NoRedeemer[ConwayEra](purpose))
       Vector(collected) ++ Option.when(withHash)(integrity(r)) :+ missing
 
-    private def translation(e: BabbageContextError[C]): Failure =
-      collect(EraCollect.BadTranslation[C](ConwayContextError.BabbageContextError[C](e)))
+    private def translation(e: BabbageContextError[ConwayEra]): Failure =
+      collect(
+        EraCollect.BadTranslation[ConwayEra](ConwayContextError.BabbageContextError[ConwayEra](e))
+      )
 
     def expected(r: Record): Vector[Failure] =
       val variant = r.kind.substring(r.kind.lastIndexOf('-') + 1)
       r.kind match
         case k if k.startsWith("missing-redeemer-") =>
+          val cert = certificate(r)
           assertEquals(
-            scriptHashOf(certified(r)),
-            scriptHash,
+            xyz.kd5ujc.scarab.ledger.era.EraTxCert.conway.getScriptWitnessTxCert(cert),
+            Some(scriptHash),
             s"${r.label}: the certificate names the script"
           )
           noRedeemer(
             r,
-            ConwayPlutusPurpose.ConwayCertifying[AsItem](AsItem(certificate(r))),
+            ConwayPlutusPurpose.ConwayCertifying[AsItem](AsItem(cert)),
             scriptHash,
             variant != "hash"
           )
@@ -345,14 +517,11 @@ class PlutusFailureReferenceSuite extends FunSuite:
             variant != "hash"
           )
         case "no-witness-spend-language" | "no-witness-spend-plain" =>
-          val missing = utxow(W.MissingScriptWitnessesUTXOW[C](set(scriptHash)))
-          val datums = utxow(W.NotAllowedSupplementalDatums[C](set(datumHash), Set.empty))
-          val zero = xyz.kd5ujc.scarab.ledger.Unsigned
-            .from[xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32](0)
-            .getOrElse(fail("index 0"))
+          val missing = utxow(W.MissingScriptWitnessesUTXOW[ConwayEra](set(scriptHash)))
+          val datums = utxow(W.NotAllowedSupplementalDatums[ConwayEra](set(datumHash), Set.empty))
           val extra = utxow(
-            W.ExtraRedeemers[C](
-              NonEmptyList.one(ConwayPlutusPurpose.ConwaySpending[AsIx](AsIx(zero)))
+            W.ExtraRedeemers[ConwayEra](
+              NonEmptyList.one(ConwayPlutusPurpose.ConwaySpending[AsIx](AsIx(zeroIx)))
             )
           )
           Option.when(variant == "language")(integrity(r)).toVector ++ Vector(
@@ -364,23 +533,23 @@ class PlutusFailureReferenceSuite extends FunSuite:
           val fake =
             inputs(r).find(_.id == bytes("ab" * 32)).getOrElse(fail(s"${r.label}: no fake input"))
           Vector(
-            utxo(U.BadInputsUTxO[C](set(fake))),
+            utxo(U.BadInputsUTxO[ConwayEra](set(fake))),
             translation(
-              BabbageContextError.AlonzoContextError[C](
-                AlonzoContextError.TranslationLogicMissingInput[C](fake)
+              BabbageContextError.AlonzoContextError[ConwayEra](
+                AlonzoContextError.TranslationLogicMissingInput[ConwayEra](fake)
               )
             )
           )
         case "bad-translation-inline-datum" =>
           Vector(
             translation(
-              BabbageContextError.InlineDatumsNotSupported[C](
+              BabbageContextError.InlineDatumsNotSupported[ConwayEra](
                 TxOutSource.TxOutFromInput(inputAt(r, 4))
               )
             )
           )
         case "missing-vkey-witness" =>
-          Vector(utxow(W.MissingVKeyWitnessesUTXOW[C](set(missingKey(r)))))
+          Vector(utxow(W.MissingVKeyWitnessesUTXOW[ConwayEra](set(missingKey(r)))))
         case "output-too-small" =>
           val b = EraTxBody.conway
           val first = b
@@ -388,7 +557,9 @@ class PlutusFailureReferenceSuite extends FunSuite:
             .headOption
             .getOrElse(fail(s"${r.label}: no outputs"))
           Vector(
-            utxo(U.BabbageOutputTooSmallUTxO[C](NonEmptyList.one(first -> Coin(minimum(r)))))
+            utxo(
+              U.BabbageOutputTooSmallUTxO[ConwayEra](NonEmptyList.one(first -> Coin(minimum(r))))
+            )
           )
         case other => fail(s"${r.label}: no failures built for $other")
 
@@ -419,9 +590,10 @@ class PlutusFailureReferenceSuite extends FunSuite:
   records.foreach { r =>
     test(s"${r.era} ${r.kind}: the bytes are the reference's") {
       val encoded = r.era match
-        case Era.Conway => Some(Conway.refusal(r))
-        case era =>
-          FlatRefusal.applyTxError(era, expected(r)).fold(error => fail(error.message), identity)
-      assertEquals(encoded.map(_.hex), Some(r.reason.hex))
+        case Era.Alonzo  => Alonzo.refusal(r)
+        case Era.Babbage => Babbage.refusal(r)
+        case Era.Conway  => Conway.refusal(r)
+        case other       => fail(s"unexpected era $other")
+      assertEquals(encoded.hex, r.reason.hex)
     }
   }

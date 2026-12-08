@@ -137,8 +137,8 @@ class UpstreamPoolGoldenSuite extends FunSuite:
         QueryView(ChainSync.Point.Origin, None, state(parameters)),
         Map.empty,
         NtcQuery.IfCurrent(
-          QueryEra.Conway,
-          LedgerQuery.GetStakePoolParams(parameters.map(_.operator).toSet)
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetStakePoolParams(parameters.map(_.operator).toSet)
         )
       )
       .getOrElse(fail("supported GetStakePoolParams was not answered"))

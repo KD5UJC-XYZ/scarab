@@ -9,7 +9,7 @@
   "asked_at": "2026-12-03T16:36:53Z",
   "decision": "Approved, with the option offered as \"Re-pin Leios to the w49 release with a new state layout; w47 snapshots stop being read. Its own PR, with the one-off path exception.\"",
   "decided_at": "2026-12-03T16:49:30Z",
-  "surface_sha256": "6422176541e3a0c44c9ec750081489275026dac383cbe2c34ebe70263cfd4746"
+  "surface_sha256": "6f9cc8bf063594fca43248223a4c21eb28b371537afffb0234685dfef2769f76"
  },
  "surface": {
   "fixtures": {
@@ -218,7 +218,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotMigration.scala": "25e4606de501019a542cf49c3905897b5dd30185bfb0f0d79ecafe064ee62d90",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotSidecar.scala": "f614e2b6951b2b0bf372a4d4b4d82656b31dc7c31a225b0ffba718193d1021d8",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV10.scala": "a6d998e8c00862175932fd5ccc73f1a6f89dfac6992a361cabce52b5cea487b4",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV5.scala": "9ac6c24476d8a52f52f3f601c642018de19a0494c7baad054543c223e205f1d1",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV5.scala": "56443ef5789bd89eabb26d03a79b36cf094cb810a0bf2622b10c1d47e626e97d",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV7.scala": "1db1c2781205f65ae9decbc835e34a1118a821bfc53be1128f48eb48224d1add",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV8.scala": "c56ee0253fd57be19c42d7d9f11e517b9a8130d0d79349a3e81db4230ccc2402",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV9.scala": "c137fed393e4dd5f96c9815d4e858fa1929e21bfce75ea9aaa90eb30608668f5",
@@ -226,7 +226,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConsensusCodecs.scala": "a22f84d0b4c8f5c25d79523aa301e17a1db2ebf19e9df8a8e4c2a634477d73c8",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayCodecs.scala": "050040f1e442e00fb448ef2a7c8296ff229413a41f46e7c79ad91e5d516aaa0e",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Envelope.scala": "e538ab5c49e0ee9f41cadff7029cdc514a790a753a8b7e547fe32654d6ca2f92",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/EpochStateCodecs.scala": "54dfda71d24651fe32b946f2dec2fdb538161071b9d655dd07bbd54230f1887b",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/EpochStateCodecs.scala": "9b8d28302c2c5253655f5703c748f0c996b89c6123005d10fefbdaf6dcfe7da4",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/GovStateCodecs.scala": "b5786dd7c6a4097a345fb1bc7371d06fcd9d8d4c6344ef0734291ab1af36b9d7",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellLedgerFile.scala": "44ce725f39bc7e9060334fc98614c7ac435c25ce9a66c16629e0b50e2c8c4562",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellState.scala": "f45c212166c972c81d61da11bbaa5ee4da3250c67411e886ba3c401640c76772",

@@ -5,7 +5,7 @@ name: Fuzz gate
 # request that touches a decoder, its corpus or the fuzz project. The nightly `fuzz.yml` keeps its rotating seeds;
 # this gate uses the fixed seeds 1 to 4 so that a failure on a pull request repeats with the printed command.
 #
-# The workflow runs on every pull request and its last job, `decoder fuzz gate`, always reports, so the check name
+# The workflow runs on every pull request and merge group, and its last job, `decoder fuzz gate`, always reports, so the check name
 # exists whether or not a required check is configured. The first job decides whether the gate runs; a change outside
 # the list below skips the seeds' jobs, and the gate succeeds in seconds (a skipped gate is a pass). The four seeds run
 # as jobs of their own, at once (#1656): seed k runs `fuzz 100000 k 1`, the cases seed k checks in `fuzz 100000 1 4`,
@@ -14,6 +14,10 @@ name: Fuzz gate
 on:
   pull_request:
     branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod]
+  # A pull request in the merge queue: the queue's commit of it on top of the target and the pull requests ahead of
+  # it is checked as the pull request was (CONTRIBUTING.md, "Landing in parallel").
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
@@ -35,10 +39,11 @@ jobs:
         shell: bash
     steps:
       # The pull request's merge commit: its first parent is the current base, so the diff against it is the change.
+      # A merge group's commit is compared with the group's base_sha instead, which the whole history holds.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Classify documentation-only changes
         id: docs
@@ -55,6 +60,7 @@ jobs:
         id: detect
         env:
           EVENT: ${{ github.event_name }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           if [ "${{ steps.docs.outputs.run }}" = false ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -73,7 +79,14 @@ jobs:
             echo "dispatched by hand: running the gate"
             exit 0
           fi
-          changed=$(git diff --name-only HEAD^1 HEAD -- "${paths[@]}")
+          # A merge group is compared with its base_sha: the commit it was built on, or the target's tip below the pull
+          # requests ahead of it; either way the diff holds at least the pull request's own change.
+          base=HEAD^1
+          if [ "$EVENT" = "merge_group" ]; then
+            [[ "$GROUP_BASE" =~ ^[0-9a-f]{40}$ ]]
+            base=$GROUP_BASE
+          fi
+          changed=$(git diff --name-only "$base" HEAD -- "${paths[@]}")
           if [ -n "$changed" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "decoder or fuzz inputs changed, running the gate:"

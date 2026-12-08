@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import xyz.kd5ujc.scarab.ledger.state.Network
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.ledger.era.PreConwayPool
 import xyz.kd5ujc.scarab.ledger.rules.{Convert, EraLedger, EraNes, Hfc, NativeRules, Translate}
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
@@ -38,6 +39,7 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
       kes = xyz.kd5ujc.scarab.ledger.KesParameters.Mainnet
     )
   )
+  private val fee = BigInt(5000)
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
   private def proposed(enterMajor: Int): NewEpochState[Alonzo] =
@@ -53,40 +55,39 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
     })
     val start = funded.copy(es = funded.es.copy(ls = EraLedger.withGenDelegs(ls, gs, Sorted.empty)))
     val epoch = start.epoch.toBigInt
-    val context = env.copy(
-      epoch = epoch,
-      slot = constants.firstSlot(epoch) + 1,
-      firstSlotNextEpoch = constants.firstSlot(epoch + 1),
-      stabilityWindow = constants.stabilityWindow
-    )
+    // the era's LEDGER as the pool judges a transaction, under the chain's constants, at `slot`
+    def judged(s: NewEpochState[Alonzo], b: TxBody, slot: BigInt) =
+      PreConwayPool
+        .ledger[Alonzo](
+          s,
+          b,
+          Vector(alice) ++ delegates,
+          ctx = env.copy(slot = slot),
+          globals = Some(constants)
+        )
+        .fold(e => fail(s"refused: $e"), identity)
     def update(fields: Map[Int, Bytes], target: BigInt): Update =
       Update(genesis.map(_.hash -> ParamUpdate(fields)).toMap, target)
     val fields = Map(17 -> hex("199c43")) ++
       Option.when(enterMajor == 7)(14 -> hex("820700"))
+    // a fee above the minimum of the encoded transaction (1 per byte and 100)
     val early = body(
       "early",
       Vector(input),
-      Vector(out(alice.address(), 99999800)),
-      200,
+      Vector(out(alice.address(), 100000000 - fee)),
+      fee,
       update = Some(update(fields, epoch))
     )
-    val afterEarly = NativeRules
-      .txIn(start, tx(early, Vector(alice) ++ delegates), context)
-      .fold(e => fail(e.message), _.state)
+    val afterEarly = judged(start, early, constants.firstSlot(epoch) + 1)
     val late = body(
       "late",
-      Vector(TxIn(early.id, 0)),
-      Vector(out(alice.address(), 99999600)),
-      200,
+      Vector(TxIn(PreConwayPool.idOf[Alonzo](early), 0)),
+      Vector(out(alice.address(), 100000000 - 2 * fee)),
+      fee,
       update = Some(update(Map(17 -> hex("19bb83")), epoch + 1))
     )
-    val afterLate = NativeRules
-      .txIn(
-        afterEarly,
-        tx(late, Vector(alice) ++ delegates),
-        context.copy(slot = context.firstSlotNextEpoch - 1)
-      )
-      .fold(e => fail(e.message), _.state)
+    // the last slot of the epoch, past its point of no return: a proposal for the next
+    val afterLate = judged(afterEarly, late, constants.firstSlot(epoch + 1) - 1)
     assert(afterLate.es.ls.utxo.gov.curProposals.nonEmpty)
     assert(afterLate.es.ls.utxo.gov.futureProposals.nonEmpty)
     afterLate

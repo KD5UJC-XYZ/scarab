@@ -7,7 +7,6 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.rules.Test
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** Bootstrap witnesses that share an address root. The Shelley and Alonzo witness sets read their
@@ -89,21 +88,24 @@ class BootstrapDuplicatesReferenceSuite extends FunSuite:
           assertEquals(refused, LedgerDecodeError.DuplicateElement(DecodeField.BootstrapWitnesses))
         case Right(read) =>
           assert(row.accepted, s"the reference refuses it (${row.failure}); Scarab read it")
-          read.tx.foreach { tx =>
-            val invalid = TxChecks
-              .verifiedWits(tx, Verdicts.Direct)
-              .map(Test.failures(_).toVector.flatMap(_.toChain.toVector))
+          read.tx.foreach { _ =>
+            // the era's UTXOW's `validateVerifiedWits` on the transaction its decoder reads
+            val invalid = era.EraTxChecks
+              .invalidWitnesses(row.era, era.EraTxChecks.Read.Envelope(row.raw), Verdicts.Direct)
               .fold(e => fail(s"no verdict: $e"), identity)
-              .flatMap {
-                case PredicateFailure.Utxow(UtxowFailure.InvalidWitnesses(keys)) => keys
-                case other => fail(s"not a signature failure: $other")
-              }
-            assertEquals(invalid.isEmpty, row.verified.contains(true), "the verdict")
-            assertEquals(
-              invalid.sorted,
-              row.invalidKeys.sorted,
-              "the keys of the invalid witnesses"
-            )
+            if row.verified.contains(true) then
+              assertEquals(invalid, Vector.empty, "the verdict")
+              assertEquals(row.invalidKeys, Vector.empty, "the keys of the invalid witnesses")
+            else
+              invalid match
+                case Vector(keys) =>
+                  assertEquals(
+                    keys.sorted,
+                    row.invalidKeys.sorted,
+                    "the keys of the invalid witnesses"
+                  )
+                case other =>
+                  fail(s"expected one InvalidWitnessesUTXOW failure, got: $other")
           }
           assertEquals(
             read.witnesses.bootstrap.map(encoded),

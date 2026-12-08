@@ -184,6 +184,8 @@ object StateQuerySource:
                             Right(Left(Refusal.Unwritable(shown, error)))
                           case Right(Left(Unanswered.UnreadablePoolMetadata(error))) =>
                             Right(Left(Refusal.Unwritable(shown, error)))
+                          case Right(Left(Unanswered.InvalidPParams(error))) =>
+                            Right(Left(Refusal.Unwritable(shown, error)))
                           case Right(Left(Unanswered.Unwritable)) =>
                             Right(Left(Refusal.OutOfRange(shown)))
                         }

@@ -89,23 +89,31 @@ object NativeRewardFixture extends Assertions:
       nes: NewEpochState[E],
       entries: Iterable[(Credential[Staking], EraLedger.AccountView)]
   )(using era: ShelleyBasedEra[E]): NewEpochState[E] =
-    val cert: CertState[E] = era.cert.update(nes.es.ls.cert)(
-      c =>
-        c.copy(dState =
-          c.dState.copy(accounts =
-            ShelleyAccounts(
-              Sorted.map(entries.map { (k, a) =>
-                k -> ShelleyAccountState(Ptr(0, 0, 0), a.balance, a.deposit, a.pool)
-              }),
-              Sorted.empty
-            )
+    import ShelleyBasedEra.*
+    def shelley(c: ShelleyCertState): ShelleyCertState =
+      c.copy(dState =
+        c.dState.copy(accounts =
+          ShelleyAccounts(
+            Sorted.map(entries.map { (k, a) =>
+              k -> ShelleyAccountState(Ptr(0, 0, 0), a.balance, a.deposit, a.pool)
+            }),
+            Sorted.empty
           )
-        ),
-      c =>
-        c.copy(dState = c.dState.copy(accounts = ConwayAccounts(Sorted.map(entries.map { (k, a) =>
-          k -> ConwayAccountState(a.balance, a.deposit, a.pool, None)
-        }))))
-    )
+        )
+      )
+    def conway(c: ConwayCertState): ConwayCertState =
+      c.copy(dState = c.dState.copy(accounts = ConwayAccounts(Sorted.map(entries.map { (k, a) =>
+        k -> ConwayAccountState(a.balance, a.deposit, a.pool, None)
+      }))))
+    val cert0 = nes.es.ls.cert
+    val cert: CertState[E] = era match
+      case SShelley  => shelley(cert0)
+      case SAllegra  => shelley(cert0)
+      case SMary     => shelley(cert0)
+      case SAlonzo   => shelley(cert0)
+      case SBabbage  => shelley(cert0)
+      case SConway   => conway(cert0)
+      case SDijkstra => conway(cert0)
     nes.copy(es = nes.es.copy(ls = nes.es.ls.copy[E](cert = cert)))
 
   def registered[E <: EraTag](nes: NewEpochState[E], cs: Iterable[Credential[Staking]])(using

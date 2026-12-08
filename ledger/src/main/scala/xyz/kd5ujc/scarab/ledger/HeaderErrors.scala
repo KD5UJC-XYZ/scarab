@@ -88,8 +88,6 @@ enum EnvelopeError:
 
 /** Praos rule failures, preserving the crypto, vocabulary and certificate causes. */
 enum PraosError:
-  case NotPraos(era: Era)
-  case TPraosHeader(era: Era)
   case WrongState(era: Era)
   case Vocabulary(cause: VocabError)
   case IssuerWithoutStake(pool: Bytes)
@@ -102,8 +100,6 @@ enum PraosError:
   case OCert(cause: OCertError)
 
   def message: String = this match
-    case NotPraos(e)     => s"$e headers are not Praos headers"
-    case TPraosHeader(e) => s"$e headers use TPraos, not Praos"
     case WrongState(e) =>
       s"$e headers use Praos, but the chain-dependent state is not Praos's"
     case Vocabulary(e)           => e.toString
@@ -118,8 +114,6 @@ enum PraosError:
 
 /** Why a TPraos (Shelley..Alonzo) header is rejected. Closed: every rule has its own case. */
 enum TPraosError:
-  case NotTPraos(era: Era)
-  case PraosHeader(era: Era)
   case WrongState(era: Era)
   case Vocabulary(cause: VocabError)
   case LeaderThreshold(cause: Leader.Error)
@@ -135,8 +129,6 @@ enum TPraosError:
   case OCert(error: OCertError)
 
   def message: String = this match
-    case NotTPraos(e)   => s"$e headers are not TPraos headers"
-    case PraosHeader(e) => s"$e (Praos) headers are not TPraos headers"
     case WrongState(e) =>
       s"$e (the chain-dependent state is not TPraos's) headers are not TPraos headers"
     case Vocabulary(e)           => e.toString
@@ -276,6 +268,13 @@ enum HeaderDefect:
     case Praos2(d)       => s"Praos2 reached no verdict: $d"
     case DijkstraView(c) => s"no Dijkstra ledger view: $c"
 
+/** Consensus protocol family expected when unpacking a wire header at the validation boundary. */
+enum HeaderProtocolKind:
+  case PBft
+  case TPraos
+  case Praos
+  case Praos2
+
 /** Structural header failures with their original ledger-read cause. */
 enum HeaderStructureProblem:
   case BlockNumber(actual: BigInt, expected: BigInt)
@@ -291,3 +290,7 @@ enum HeaderStructureProblem:
     * for Dijkstra ([[LeiosHeader.decode]]).
     */
   case LeiosHeaderUnread(cause: ChainError)
+
+  /** A wire header whose era and VRF / payload family disagree when unpacking its protocol header.
+    */
+  case HeaderProtocolMismatch(era: Era, expected: HeaderProtocolKind)

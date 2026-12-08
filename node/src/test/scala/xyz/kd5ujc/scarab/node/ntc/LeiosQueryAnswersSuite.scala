@@ -140,30 +140,35 @@ class LeiosQueryAnswersSuite extends FunSuite:
       nes.copy(es = nes.es.copy(ls = EraLedger.withPState(ls, held)))
     }
 
-  private final case class Case(
+  private final case class Case[E <: EraTag](
       label: String,
-      query: LedgerQuery,
+      query: BlockQuery[E, ?],
       result: Bytes,
       derived: Boolean
   )
-  private final case class Captured(name: String, era: QueryEra, state: Native, cases: Vector[Case])
+  private final case class Captured[E <: EraTag](
+      name: String,
+      era: ShelleyBasedEra[E],
+      state: Native,
+      cases: Vector[Case[E]]
+  )
 
   private def str(c: ACursor, field: String): String =
     c.get[String](field).fold(e => fail(s"$field: ${e.message}"), identity)
 
-  private def query(c: ACursor): LedgerQuery =
+  private def query[E <: EraTag](c: ACursor): BlockQuery[E, ?] =
     c.get[Int]("tag").toOption match
       case Some(40) =>
         val pools = c.get[Option[Vector[String]]]("poolIds").fold(e => fail(e.message), identity)
         val delegators = c.get[Boolean]("includeDelegators").fold(e => fail(e.message), identity)
-        LedgerQuery.GetStakePoolState(
+        BlockQuery.GetStakePoolState[E](
           pools.map(_.map(hex).toSet),
           if delegators then PoolDelegators.Included else PoolDelegators.Omitted
         )
-      case Some(41) => LedgerQuery.GetLeiosCommittee
+      case Some(41) => BlockQuery.GetLeiosCommittee[E]()
       case other    => fail(s"unknown case tag $other")
 
-  private val captured: Vector[Captured] =
+  private val captured: Vector[Captured[?]] =
     Files
       .readAllLines(Path.of("fixtures/reference/leios-ntc-queries/cases.jsonl"))
       .toArray(Array.empty[String])
@@ -174,31 +179,44 @@ class LeiosQueryAnswersSuite extends FunSuite:
         val name = str(c, "name")
         val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state/$name/state")))
         assertEquals(sha256(raw), str(c, "stateSha256"), s"$name: the input is the oracle's")
-        val (era, state) = str(c, "era") match
-          case "conway" => (QueryEra.Conway, native(raw, ShelleyBasedEra.SConway, Era.Conway))
+        def buildCaptured[E <: EraTag](
+            era: ShelleyBasedEra[E],
+            state: Native
+        ): Captured[E] =
+          val cases = c
+            .downField("reference")
+            .downField("cases")
+            .values
+            .getOrElse(fail(s"$name: no cases"))
+            .toVector
+            .zipWithIndex
+            .map { (j: Json, i: Int) =>
+              val k = j.hcursor
+              Case[E](
+                s"$name #$i ${str(k, "query")}",
+                query[E](k),
+                hex(str(k, "result")),
+                k.get[String]("derived").isRight
+              )
+            }
+          Captured(name, era, state, cases)
+        str(c, "era") match
+          case "conway" =>
+            buildCaptured(ShelleyBasedEra.SConway, native(raw, ShelleyBasedEra.SConway, Era.Conway))
           case "dijkstra" =>
-            (QueryEra.Dijkstra, native(raw, ShelleyBasedEra.SDijkstra, Era.Dijkstra))
-          case other => fail(s"$name: era $other")
-        val cases = c
-          .downField("reference")
-          .downField("cases")
-          .values
-          .getOrElse(fail(s"$name: no cases"))
-          .toVector
-          .zipWithIndex
-          .map { (j: Json, i: Int) =>
-            val k = j.hcursor
-            Case(
-              s"$name #$i ${str(k, "query")}",
-              query(k),
-              hex(str(k, "result")),
-              k.get[String]("derived").isRight
+            buildCaptured(
+              ShelleyBasedEra.SDijkstra,
+              native(raw, ShelleyBasedEra.SDijkstra, Era.Dijkstra)
             )
-          }
-        Captured(name, era, state, cases)
+          case other => fail(s"$name: era $other")
       }
 
-  private def asked(c: Captured, k: Case, q: LedgerQuery, v: NtcVersion) =
+  private def asked[E <: EraTag](
+      c: Captured[E],
+      k: Case[E],
+      q: BlockQuery[E, ?],
+      v: NtcVersion
+  ) =
     val state =
       if k.derived then c.state.derived.getOrElse(fail(s"${k.label}: no derived state"))
       else c.state
@@ -217,26 +235,27 @@ class LeiosQueryAnswersSuite extends FunSuite:
     captured.foreach { c =>
       assertEquals(c.cases.size, 8, c.name)
       assertEquals(c.cases.count(_.derived), 2, c.name)
-      assert(c.cases.exists(_.query == LedgerQuery.GetLeiosCommittee), c.name)
+      assert(c.cases.exists(_.query == BlockQuery.GetLeiosCommittee()), c.name)
     }
     assertEquals(captured.map(_.state.derived.isDefined), Vector(true, true, true))
   }
 
   /** The cases compared: all of them. */
-  private def compared(c: Captured): Vector[Case] = c.cases
+  private def compared[E <: EraTag](c: Captured[E]): Vector[Case[E]] = c.cases
 
   test("the Leios build at version 23 answers each with the bytes of the build's ledger code") {
-    val checked =
-      for
-        c <- captured
-        k <- compared(c)
-      yield
-        assertEquals(
-          asked(c, k, k.query, NtcVersion.V23).map(_.hex),
-          Right(result(k.result).hex),
-          k.label
-        )
-        k
+    val checked = captured.flatMap { c =>
+      def check[E <: EraTag](cap: Captured[E]): Vector[Case[E]] =
+        compared(cap).map { k =>
+          assertEquals(
+            asked(cap, k, k.query, NtcVersion.V23).map(_.hex),
+            Right(result(k.result).hex),
+            k.label
+          )
+          k
+        }
+      check(c)
+    }
     assertEquals(checked.size, 24)
   }
 
@@ -248,7 +267,7 @@ class LeiosQueryAnswersSuite extends FunSuite:
     val root = Cbor.decode(raw, HaskellState.limits).fold(e => fail(e.toString), identity)
     at(at(root, 1, 0, tag.ordinal, 1, 1, 1), path*).original
 
-  private def debugState(c: Captured, q: LedgerQuery, env: QueryEnv) =
+  private def debugState[E <: EraTag](c: Captured[E], q: BlockQuery[E, ?], env: QueryEnv) =
     QueryAnswers.answerOrWhy(
       env,
       QueryView(Point.Origin, None, c.state),
@@ -262,13 +281,13 @@ class LeiosQueryAnswersSuite extends FunSuite:
   ) {
     captured.foreach { c =>
       assertEquals(
-        debugState(c, LedgerQuery.DebugNewEpochState, leios).map(_.hex),
+        debugState(c, BlockQuery.DebugNewEpochState(), leios).map(_.hex),
         Right(result(stateItem(c.name, c.state.era)).hex),
         c.name
       )
       // the epoch state, `nesEs`, the fourth of the layout's six fields
       assertEquals(
-        debugState(c, LedgerQuery.DebugEpochState, leios).map(_.hex),
+        debugState(c, BlockQuery.DebugEpochState(), leios).map(_.hex),
         Right(result(stateItem(c.name, c.state.era, 3)).hex),
         c.name
       )
@@ -283,9 +302,9 @@ class LeiosQueryAnswersSuite extends FunSuite:
         )
       )
     )
-    captured.filter(_.era == QueryEra.Dijkstra).foreach { c =>
+    captured.filter(_.era == ShelleyBasedEra.SDijkstra).foreach { c =>
       assertEquals(
-        debugState(c, LedgerQuery.DebugNewEpochState, NtcGolden.queryEnv),
+        debugState(c, BlockQuery.DebugNewEpochState(), NtcGolden.queryEnv),
         refusal,
         c.name
       )
@@ -293,25 +312,30 @@ class LeiosQueryAnswersSuite extends FunSuite:
   }
 
   test("inside GetCBOR each answer is the same bytes under tag 24") {
-    for
-      c <- captured
-      k <- compared(c)
-    do
-      assertEquals(
-        asked(c, k, LedgerQuery.GetCBOR(k.query), NtcVersion.V23),
-        Right(CborOut.build(_.array(1).tag(24).bytes(k.result))),
-        k.label
-      )
+    captured.foreach { c =>
+      def check[E <: EraTag](cap: Captured[E]): Unit =
+        compared(cap).foreach { k =>
+          assertEquals(
+            asked(cap, k, BlockQuery.GetCBOR(k.query), NtcVersion.V23),
+            Right(CborOut.build(_.array(1).tag(24).bytes(k.result))),
+            k.label
+          )
+        }
+      check(c)
+    }
   }
 
   test("a query of another era is answered with the era mismatch") {
     captured.foreach { c =>
-      val other = if c.era == QueryEra.Conway then QueryEra.Dijkstra else QueryEra.Conway
+      val other =
+        if c.era == ShelleyBasedEra.SConway then
+          NtcQuery.IfCurrent(ShelleyBasedEra.SDijkstra, BlockQuery.GetLeiosCommittee())
+        else NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetLeiosCommittee())
       val answer = QueryAnswers.answerOrWhy(
         leios,
         QueryView(Point.Origin, None, c.state),
         Map.empty,
-        NtcQuery.IfCurrent(other, LedgerQuery.GetLeiosCommittee),
+        other,
         NtcVersion.V23
       )
       assert(
@@ -330,7 +354,7 @@ class LeiosQueryAnswersSuite extends FunSuite:
         experimental,
         QueryView(Point.Origin, None, c.state),
         Map.empty,
-        NtcQuery.IfCurrent(c.era, LedgerQuery.GetMaxMajorProtocolVersion),
+        NtcQuery.IfCurrent(c.era, BlockQuery.GetMaxMajorProtocolVersion()),
         v
       )
     assertEquals(asked(NtcVersion.V23).map(_.hex), Right(result(Bytes(Vector(0x0c.toByte))).hex))

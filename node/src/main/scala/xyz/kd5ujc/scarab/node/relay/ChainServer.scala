@@ -9,7 +9,7 @@ import cats.syntax.all.*
 import fs2.Stream
 import fs2.concurrent.SignallingRef
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NetworkError, NtNHeader}
+import xyz.kd5ujc.scarab.protocol.{Era, NetworkError, NtNHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch.RawNtNBlock
 import xyz.kd5ujc.scarab.protocol.ChainSync.{Point, Tip}
 import xyz.kd5ujc.scarab.network.{BlockFetchServer, ChainSyncServer}
@@ -383,12 +383,16 @@ object ChainServer:
     * Byron the size hint is the block's byte size.
     */
   def headerOfBlock(byronEpochSlots: BigInt): HeaderOf =
-    raw =>
-      Block.decodeHeader(raw, byronEpochSlots).map {
-        case h: Header.Byron =>
-          NtNHeader(Era.Byron, h.raw, Some(NtNHeader.ByronInfo(h.boundary, h.blockSizeHint.value)))
-        case h => NtNHeader(h.era, h.raw, None)
-      }
+    raw => Block.decodeHeader(raw, byronEpochSlots).map(toNtNHeader)
+
+  /** [[headerOfBlock]] for `build`. */
+  def headerOfBlock(byronEpochSlots: BigInt, build: ReferenceBuild): HeaderOf =
+    raw => Block.decodeHeader(raw, byronEpochSlots, build).map(toNtNHeader)
+
+  private def toNtNHeader(header: Header): NtNHeader = header match
+    case h: Header.Byron =>
+      NtNHeader(Era.Byron, h.raw, Some(NtNHeader.ByronInfo(h.boundary, h.blockSizeHint.value)))
+    case h => NtNHeader(h.era, h.raw, None)
 
   def open[F[_]: Async](
       store: Option[ImmutableStore[F]],

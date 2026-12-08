@@ -93,3 +93,37 @@ adopted design. The code reaches it in stages, and until a stage lands the const
 The work lands on one feature branch and reaches `main` stage by stage. The accumulation of predicate
 failures in the reference's order ([#412](https://github.com/KD5UJC-XYZ/scarab/issues/412)) is done after
 the rule rewrite, in a change of its own.
+
+## Amendment (2026-12-06): `PreConway[E]` removed
+
+`PreConway[E]`, the evidence that grouped Shelley to Babbage behind one implementation (item 2 of the
+amendment of 2026-11-14), is removed with the flat transaction rules that used it (`rules.ShelleyLedger`,
+`ShelleyUtxo`, `ShelleyCerts`, `Utxo` and `UtxoTests`; [#85](https://github.com/KD5UJC-XYZ/scarab/issues/85),
+stage 5 slice 13b). Each era from Shelley to Babbage is judged by its own rules on its own types
+(`ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/`: `ShelleyUtxo`, `AllegraUtxo`, `AlonzoUtxo`, `BabbageUtxo` and the rest, each generic in
+its era over the reference's classes). A test that needs the state of one of those eras as Shelley's asks
+for the state family's equality at a concrete era (`CertState[E] =:= ShelleyCertState`,
+`GovState[E] =:= ShelleyGovState`, `InstantStake[E] =:= ShelleyInstantStake`), which reduces there. The
+instant-stake updaters and the Shelley certificate-state changes the genesis registers its staking keys with
+stay, unchanged (`rules/InstantStake.scala`, `rules/ShelleyCertOps.scala`).
+
+## Amendment (2026-12-07): `ShelleyBasedEra.atLeast` removed
+
+`ShelleyBasedEra.atLeast`, the run-time era-order comparison prohibited by item 2 of the amendment of
+2026-11-14, is removed ([#85](https://github.com/KD5UJC-XYZ/scarab/issues/85), stage 5 slice 13c).
+Its last caller, `ProtocolParams.update` (key 17: `coinsPerUTxOWord` in Alonzo and legacy stored
+updates in Shelley to Mary — wire decoders reject key 17 before Alonzo — and `coinsPerUTxOByte` from
+Babbage onward), now matches exhaustively on `ShelleyBasedEra[E]`, so adding an era forces the compiler
+to check that site as well. Decoder-version checks (`DecoderVersion.atLeast`, mirroring
+`ifDecoderVersionAtLeast`) are unchanged.
+
+## Amendment (2026-12-07): grouped shape witnesses removed
+
+The grouped shape witnesses (`ShelleyShapes`, `ConwayShapes`, `EraShape`, `GovShape`, `FlatGov`, and
+`ShelleyBasedEra.{shapes, cert, accounts, instantStake, gov, stashedAvvm}`), superseded by item 2 of the
+amendment of 2026-11-14 and [ADR 0026](0026-scala-3-9.md#amendment-2026-11-14-the-shape-proofs-are-superseded),
+are removed ([#85](https://github.com/KD5UJC-XYZ/scarab/issues/85), stage 5 slice 13d, following the separate
+byte-identical storage-format pull request [#1714](https://github.com/KD5UJC-XYZ/scarab/pull/1714)). Every
+era-generic caller now matches exhaustively on `ShelleyBasedEra[E]` (one branch per era where match-type
+reduction is required), takes concrete family equalities (`CertState[E] =:= ConwayCertState`), or uses the
+per-era `EmptyGov[E]` type class (defined for Shelley through Conway).

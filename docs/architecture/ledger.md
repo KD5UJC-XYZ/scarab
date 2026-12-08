@@ -82,7 +82,7 @@ follower (no Docker); `EpochGeometrySuite` has the era-history properties.
 ## Ledger: Shelley to Babbage
 
 `MirrorRules` applies the full ledger to every Shelley-based block, on the Haskell-shaped, era-indexed state (`ledger/rules/`; the flat rules and state of the first versions were removed in J2.9). The rule of each
-era is chosen by the era witness (`PreConway[E]`, `ShelleyBasedEra[E]`), and UTXO's and UTXOW's checks follow the era whatever the
+era is chosen by the era witness (`ShelleyBasedEra[E]`, and each era's own rules in `ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/`), and UTXO's and UTXOW's checks follow the era whatever the
 protocol version, as the reference's rule of each era does (#867, #880): a chain that starts an era by `Test<Era>HardForkAtEpoch`
 keeps the version of the era before it. UTXOS and BBODY follow the era too (#881, #882), Conway's LEDGER tests the
 bootstrap phase as the reference does (#885), and the script contexts and the protocol-parameter updates follow the era
@@ -103,7 +103,7 @@ tests of the version.
   cardano-ledger f649f975 no decoder branches at a version above an era's lowest and within its
   range (6, 8, 10 or 11), so every version of an era gives the verdict and the value its lowest
   gives (a refusal of an auxiliary Plutus script names the version it was read at).
-- **Rules** (`ledger/rules/ShelleyUtxo.scala`, `ShelleyLedger.scala`, `ShelleyCerts.scala`, `PreConway.scala`, with the checks shared with Conway in `ledger/TxChecks.scala`): UTXO (fee including the Alonzo execution-unit price,
+- **Rules** (each era's own in `ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/`: `Utxo.scala`, `Utxow.scala`, `Utxos.scala`, `Delegs.scala`, `Ledger.scala`): UTXO (fee including the Alonzo execution-unit price,
   min-UTxO per era, validity interval, sizes, network ids, collateral), UTXOW (vkey and Byron
   bootstrap witnesses, native scripts, required signers, redeemers and datums, auxiliary data hash),
   DELEGS (registration, delegation, pools, genesis delegation, MIR), PPUP (`ledger/UpdateChecks.scala`). The fee size
@@ -243,7 +243,7 @@ forger.
   script may use in each (language, protocol major), transcribed from plutus-ledger-api
   (`Common/Versions.hs`). `ScarabEvaluator` rejects a script that uses another builtin as a decode
   failure; `ScriptDecoder[F]` (same interpreter, shared cache) is the pure check the phase-1 rule
-  `TxChecks.scriptsWellFormed` uses from Babbage on for witness-set and output scripts.
+  `BabbageUtxow.validateScriptsWellFormed` uses from Babbage on for witness-set and output scripts.
 - **Cost models**: per language from the protocol parameters in force. The genesis cost model is a
   map of named integers whose canonical order is the sorted name order, not the file order; the Conway
   genesis adds PlutusV3. A redeemer's declared units are its budget, the transaction total is bounded by

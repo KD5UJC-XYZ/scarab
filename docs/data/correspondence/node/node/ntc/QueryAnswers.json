@@ -35,5 +35,30 @@
   "val node.ntc.QueryView#ledger": null,
   "val node.ntc.QueryView#read": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.ntc.QueryAnswers.LegacyPoolDistribution",
+    "class node.ntc.QueryAnswers.LegacyPoolShare",
+    "class node.ntc.QueryAnswers.MemberRow",
+    "class node.ntc.QueryAnswers.PoolShare",
+    "def node.ntc.EraFacts.ofEra",
+    "enum node.ntc.InEraFacts",
+    "enum node.ntc.QueryAnswers.MemberStatus",
+    "enum node.ntc.QueryAnswers.NextChange",
+    "type node.ntc.QueryAnswers.CommitteeAnswer",
+    "type node.ntc.QueryAnswers.PoolShares",
+    "val node.ntc.EraFacts#cert",
+    "val node.ntc.EraFacts#certPools",
+    "val node.ntc.EraFacts#govState",
+    "val node.ntc.EraFacts#ledgerPeers",
+    "val node.ntc.EraFacts#nes",
+    "val node.ntc.EraFacts#pState",
+    "val node.ntc.EraFacts#pd",
+    "val node.ntc.EraFacts#snapshots"
+   ],
+   "reason": "Typed result ADTs and era-witnessed cached EraFacts bridge for evaluating and CBOR-encoding BlockQuery[E, A] answers (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/QueryAnswers.scala"
 }

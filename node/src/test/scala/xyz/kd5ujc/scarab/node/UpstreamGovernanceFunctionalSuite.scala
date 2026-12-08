@@ -4,10 +4,12 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.ledger.testByteStrings
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
+import java.time.Instant
 import cats.data.NonEmptyList
 import io.circe.Json
 import io.circe.parser.parse
 import munit.FunSuite
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node as CborNode, Rational, Value}
 import xyz.kd5ujc.scarab.node.ntc.ConwayFailureCbor
 import xyz.kd5ujc.scarab.protocol.Era
@@ -15,8 +17,14 @@ import xyz.kd5ujc.scarab.ledger.{
   Committee,
   CommitteeAuth,
   Certificate,
+  EpochGeometry,
+  KesParameters,
+  LedgerGlobals,
   Proposal,
   Proposals,
+  SystemStart,
+  TestGeometry,
+  TestLedger,
   VotingProcedure,
   VotingProcedures,
   Voter,
@@ -29,6 +37,7 @@ import xyz.kd5ujc.scarab.ledger.{
   RatifyState,
   state as S
 }
+import xyz.kd5ujc.scarab.ledger.rules.{ConwayEpoch, Convert, Globals, Sts}
 import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError, Node}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Wire}
 import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
@@ -459,6 +468,152 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
         assertEquals(expected.enacted.size, before.enacted.size + 1)
         assertEquals(expected.enacted.lastOption, actions.headOption)
     }
+  }
+
+  test("ConwayEpoch.sts ratifies a pinned proposal at one boundary and enacts it at the next") {
+    val id = "ratify-native-positive"
+    val fields = node(id, "environment").value match
+      case Value.Arr(xs) if xs.size == 8 => xs
+      case other => fail(s"expected all eight native RATIFY environment fields, got $other")
+    def ok[A](e: Either[S.VocabError, A]): A = e.fold(err => fail(s"vocab: $err"), identity)
+    val instant = read(fields(0), summon[Codec[S.ConwayInstantStake]])
+    val rawDRepStates =
+      read(fields(3), Wire.sortedMapOf(summon[Codec[Credential]], summon[Codec[DRepState]]))
+    val epoch0 = read(fields(4), summon[Codec[S.EpochNo]])
+    val committeeState = read(fields(5), summon[Codec[S.CommitteeState]])
+    val accounts = read(fields(6), summon[Codec[S.ConwayAccounts]])
+    val stakePools = read(
+      fields(7),
+      Wire.mapOf(summon[Codec[S.KeyHash[S.StakePool]]], summon[Codec[S.StakePoolState]])
+    )
+    val before = state(id, "state")
+    val expected = state(id, "implementation-state")
+    val actions = signal(id)
+    val proposals = Proposals
+      .rebuild(before.enact.prevIds, actions)
+      .fold(e => fail(s"proposals rebuild: $e"), identity)
+    val dreps: SortedMap[S.Credential[S.DRepRole], S.DRepState] = S.Sorted.map(
+      rawDRepStates.iterator.map { case (c, d) =>
+        val cred = ok(Convert.credential[S.DRepRole](c))
+        val expiry = ok(S.EpochNo.fromBigInt(d.expiry))
+        val deposit = ok(S.CompactCoin.fromBigInt(d.deposit))
+        val delegators =
+          S.Sorted.set(d.delegs.toVector.map(s => ok(Convert.credential[S.Staking](s))))
+        cred -> S.DRepState(expiry, d.anchor, deposit, delegators)
+      }
+    )
+    val cert = S.ConwayCertState(
+      S.VState(dreps, committeeState, S.EpochNo.fromUnsigned(0L)),
+      S.Empty.pState.copy(stakePools = S.Sorted.map(stakePools)),
+      S.DState(
+        accounts,
+        S.Sorted.empty,
+        S.Sorted.empty,
+        S.InstantaneousRewards(S.Sorted.empty, S.Sorted.empty, S.DeltaCoin(0), S.DeltaCoin(0))
+      )
+    )
+    val gov0 = S.ConwayGovState(
+      proposals = proposals,
+      committee = before.enact.committee,
+      constitution = before.enact.constitution,
+      curPParams = before.enact.params,
+      prevPParams = before.enact.prevParams,
+      futurePParams = S.FuturePParams.NoPParamsUpdate,
+      drepPulsing = S.DRComplete(
+        xyz.kd5ujc.scarab.ledger.PulsingSnapshot.empty,
+        RatifyState(before.enact, Vector.empty, Set.empty, delayed = false)
+      )
+    )
+    val stakeDeposits = accounts.states.valuesIterator.map(_.deposit.toBigInt).sum
+    val poolDeposits = stakePools.valuesIterator.map(_.deposit.toBigInt).sum
+    val drepDeposits = dreps.valuesIterator.map(_.deposit.toBigInt).sum
+    assertEquals(stakeDeposits, BigInt(12_000_000L))
+    assertEquals(poolDeposits, BigInt(500_000_000L))
+    assertEquals(drepDeposits, BigInt(70_000_000L))
+    assertEquals(proposals.totalDeposits, BigInt(123L))
+    val ls0 = S.LedgerState[Conway](
+      cert,
+      S.UTxOState[Conway](
+        S.UtxoTables(xyz.kd5ujc.scarab.ledger.Utxo.empty),
+        S.Coin(BigInt(582_000_123L)),
+        S.Coin.zero,
+        gov0,
+        instant,
+        S.Coin.zero
+      ),
+      lastEbAnnouncement = None
+    )
+    val es0 = S.EpochState[Conway](
+      S.ChainAccountState(S.Coin(before.enact.treasury), S.Coin.zero),
+      ls0,
+      S.SnapShots.empty,
+      S.NonMyopic.empty
+    )
+    val globals = Globals(
+      LedgerGlobals(
+        BigInt("45000000000000000"),
+        BigInt(100),
+        Rational(9, 10),
+        network = S.Network.Testnet,
+        systemStart = SystemStart(Instant.EPOCH),
+        alonzo = TestLedger.alonzoUpgrade,
+        kes = KesParameters.Mainnet
+      ),
+      EpochGeometry(
+        Instant.EPOCH,
+        1000L,
+        TestGeometry.slots(100L),
+        TestGeometry.k(10),
+        TestGeometry.f("0.9")
+      )
+    )
+    assertEquals(epoch0.toBigInt, BigInt(900L))
+    // The standalone RATIFY capture sits at epoch 900 with action proposedIn 901; advance boundaries 902 and 903.
+    val boundary1 = S.EpochNo.fromUnsigned(902L)
+    val boundary2 = S.EpochNo.fromUnsigned(903L)
+    val es1 = Sts(ConwayEpoch.sts)(globals, (), es0, boundary1)
+      .fold(e => fail(s"boundary 1 failed: $e"), identity)
+    val ratified = es1.ls.utxo.gov.drepPulsing.ratify
+    assertEquals(ratified.enacted, expected.enacted)
+    assertEquals(
+      (es1.ls.utxo.gov.committee, ratified.enact.committee),
+      (before.enact.committee, expected.enact.committee)
+    )
+    assertEquals(es1.ls.utxo.gov.constitution, before.enact.constitution)
+    assertEquals(es1.ls.utxo.gov.curPParams, before.enact.params)
+    assertEquals(es1.ls.utxo.gov.proposals.roots, before.enact.prevIds)
+    assertEquals(es1.ls.utxo.deposited.value, BigInt(582_000_123L))
+    val enactedAction = ratified.enacted.headOption.getOrElse(fail("expected enacted proposal"))
+    val returnCred =
+      ok(Convert.credential[S.Staking](enactedAction.proposal.returnAccount.credential))
+    val balances1 = es1.ls.cert.dState.accounts.states.view.mapValues(_.balance.toBigInt).toMap
+    assertEquals(
+      (
+        balances1.get(returnCred),
+        es1.chainAccount.treasury.value
+      ),
+      (Some(BigInt(0L)), BigInt(0L))
+    )
+    val es2 = Sts(ConwayEpoch.sts)(globals, (), es1, boundary2)
+      .fold(e => fail(s"boundary 2 failed: $e"), identity)
+    // Enacted proposal is removed, its lineage root becomes expected.enact.prevIds,
+    // the deposit pot drops by 123 to 582,000,000, and the deposit is refunded solely to returnCred.
+    assert(!es2.ls.utxo.gov.proposals.actions.exists(_.id == enactedAction.id))
+    assert(es2.ls.utxo.gov.proposals.actions.size < actions.size)
+    assertEquals(es2.ls.utxo.gov.proposals.roots, expected.enact.prevIds)
+    assertEquals(es2.ls.utxo.deposited.value, BigInt(582_000_000L))
+    assertEquals(es2.ls.utxo.gov.committee, expected.enact.committee)
+    assertEquals(es2.ls.utxo.gov.constitution, expected.enact.constitution)
+    assertEquals(es2.ls.utxo.gov.curPParams, expected.enact.params)
+    val balances2 = es2.ls.cert.dState.accounts.states.view.mapValues(_.balance.toBigInt).toMap
+    assertEquals(
+      (
+        balances2.get(returnCred),
+        es2.chainAccount.treasury.value
+      ),
+      (Some(BigInt(123L)), BigInt(0L))
+    )
+    assertEquals(balances2, balances1.updated(returnCred, BigInt(123L)))
   }
 
   test("competing actions expose native supplied-order behavior") {
