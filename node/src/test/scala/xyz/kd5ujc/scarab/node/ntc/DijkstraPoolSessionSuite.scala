@@ -129,7 +129,11 @@ class DijkstraPoolSessionSuite extends FunSuite:
   private val eleven = NtcGolden.queryEnv.copy(reference = ReferenceLayout.Release11_1)
 
   private def asked[E <: EraTag](
-      env: QueryEnv, state: Native, era: ShelleyBasedEra[E], q: BlockQuery[E, ?], v: NtcVersion
+      env: QueryEnv,
+      state: Native,
+      era: ShelleyBasedEra[E],
+      q: BlockQuery[E, ?],
+      v: NtcVersion
   ) =
     QueryAnswers.answerOrWhy(
       env,
@@ -172,9 +176,18 @@ class DijkstraPoolSessionSuite extends FunSuite:
 
   test("a session of the Leios build at version 23 gets each in Dijkstra") {
     answered.foreach { q =>
-      assert(asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, q, NtcVersion.V23).isRight, q.toString)
       assert(
-        asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, BlockQuery.GetCBOR(q), NtcVersion.V23).isRight,
+        asked(leios, inDijkstra, ShelleyBasedEra.SDijkstra, q, NtcVersion.V23).isRight,
+        q.toString
+      )
+      assert(
+        asked(
+          leios,
+          inDijkstra,
+          ShelleyBasedEra.SDijkstra,
+          BlockQuery.GetCBOR(q),
+          NtcVersion.V23
+        ).isRight,
         q.toString
       )
     }

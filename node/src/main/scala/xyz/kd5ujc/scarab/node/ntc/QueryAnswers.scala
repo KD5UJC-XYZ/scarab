@@ -412,15 +412,16 @@ object QueryAnswers:
     * state, which the reference answers there as in Conway (`GetRatifyState`, `GetFuturePParams`:
     * `answerPureBlockQuery` and `encodeShelleyResult`, `Shelley/Ledger/Query.hs:431-434, 961-962`,
     * ouroboros-consensus 2416493b). A Leios session can also read the DRep delegatees from
-    * Dijkstra's accounts (`queryDRepDelegatees`, `Api/State/Query/Account.hs:46-51`,
-    * cardano-ledger 2db03976).
+    * Dijkstra's accounts (`queryDRepDelegatees`, `Api/State/Query/Account.hs:46-51`, cardano-ledger
+    * 2db03976).
     */
   private def ofDijkstraGovernance[E <: EraTag](q: BlockQuery[E, ?]): Boolean =
     BlockQuery.cborLayers(q) match
       case BlockQuery.Layered.Of(_, leaf) =>
         leaf match
           case BlockQuery.GetRatifyState() | BlockQuery.GetFuturePParams() |
-              BlockQuery.GetFilteredVoteDelegatees(_) => true
+              BlockQuery.GetFilteredVoteDelegatees(_) =>
+            true
           case BlockQuery.GetLedgerTip() | BlockQuery.GetEpochNo() |
               BlockQuery.GetNonMyopicMemberRewards(_) | BlockQuery.GetCurrentPParams() |
               BlockQuery.GetProposedPParamsUpdates() | BlockQuery.GetStakeDistribution() |
@@ -434,13 +435,13 @@ object QueryAnswers:
               BlockQuery.GetPoolDistr(_) | BlockQuery.GetStakeDelegDeposits(_) |
               BlockQuery.GetConstitution() | BlockQuery.GetGovState() | BlockQuery.GetDRepState(_) |
               BlockQuery.GetDRepStakeDistr(_) | BlockQuery.GetCommitteeMembersState(_, _, _) |
-              BlockQuery.GetAccountState() |
-              BlockQuery.GetSPOStakeDistr(_) | BlockQuery.GetProposals(_) |
-              BlockQuery.GetLedgerPeerSnapshotLegacy() | BlockQuery.GetLedgerPeerSnapshot(_) |
-              BlockQuery.QueryStakePoolDefaultVote(_) | BlockQuery.GetPoolDistr2(_) |
-              BlockQuery.GetStakeDistribution2() | BlockQuery.GetMaxMajorProtocolVersion() |
-              BlockQuery.GetDRepDelegations(_) | BlockQuery.GetStakePoolState(_, _) |
-              BlockQuery.GetLeiosCommittee() | BlockQuery.GetCBOR(_) =>
+              BlockQuery.GetAccountState() | BlockQuery.GetSPOStakeDistr(_) |
+              BlockQuery.GetProposals(_) | BlockQuery.GetLedgerPeerSnapshotLegacy() |
+              BlockQuery.GetLedgerPeerSnapshot(_) | BlockQuery.QueryStakePoolDefaultVote(_) |
+              BlockQuery.GetPoolDistr2(_) | BlockQuery.GetStakeDistribution2() |
+              BlockQuery.GetMaxMajorProtocolVersion() | BlockQuery.GetDRepDelegations(_) |
+              BlockQuery.GetStakePoolState(_, _) | BlockQuery.GetLeiosCommittee() |
+              BlockQuery.GetCBOR(_) =>
             false
 
   /** The queries answered in every Shelley-based era (the others are Conway's): the ledger state as
@@ -580,7 +581,9 @@ object QueryAnswers:
       case Earlier => poolDistribution
       case Leios   => leios
 
-  private def distributionForm[E <: EraTag](era: ShelleyBasedEra[E]): DistributionForm[QueryPoolShares[E]] =
+  private def distributionForm[E <: EraTag](
+      era: ShelleyBasedEra[E]
+  ): DistributionForm[QueryPoolShares[E]] =
     era match
       case ShelleyBasedEra.SShelley  => DistributionForm.Earlier
       case ShelleyBasedEra.SAllegra  => DistributionForm.Earlier
@@ -726,19 +729,20 @@ object QueryAnswers:
         // GetCBOR intentionally assumes the latest result encoding, independent of the connection
         // (`answerPureBlockQuery`, Shelley/Ledger/Query.hs:427-433 at the pinned consensus).
         val encodingVersion = if depth == 0 then version else NtcVersion.LatestReleased
-        answerLeaf(env, view, utxo, era, leaf, encodingVersion, QueryTable.of(env.layout, version)).map { answer =>
-          // Build inside out, then emit outside in once: repeatedly copying the encoded inner
-          // result would make a legal deeply nested query quadratic in time and allocation.
-          val (_, headers) = (0 until depth).foldLeft((answer.size, List.empty[Bytes])) {
-            case ((size, done), _) =>
-              val header = CborOut.build(_.tag(24).head(2, size))
-              (size + header.size, header :: done)
+        answerLeaf(env, view, utxo, era, leaf, encodingVersion, QueryTable.of(env.layout, version))
+          .map { answer =>
+            // Build inside out, then emit outside in once: repeatedly copying the encoded inner
+            // result would make a legal deeply nested query quadratic in time and allocation.
+            val (_, headers) = (0 until depth).foldLeft((answer.size, List.empty[Bytes])) {
+              case ((size, done), _) =>
+                val header = CborOut.build(_.tag(24).head(2, size))
+                (size + header.size, header :: done)
+            }
+            CborOut.build { w =>
+              headers.foreach(w.raw)
+              w.raw(answer)
+            }
           }
-          CborOut.build { w =>
-            headers.foreach(w.raw)
-            w.raw(answer)
-          }
-        }
 
   private def answerLeaf[S, E <: EraTag, A](
       env: QueryEnv,
@@ -917,7 +921,8 @@ object QueryAnswers:
                   fx.cert.leftMap(Unanswered.Refused(_)).map { cert =>
                     cert.dState.accounts.states.iterator.flatMap { (key, account) =>
                       val cred = EraRead.credential(key)
-                      account.drep.filter(_ => credentials.isEmpty || credentials(cred))
+                      account.drep
+                        .filter(_ => credentials.isEmpty || credentials(cred))
                         .map(d => cred -> EraViews.drep(d))
                     }.toMap
                   }

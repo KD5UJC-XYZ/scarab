@@ -54,7 +54,8 @@ class LeiosAdaptiveEndorsementsSuite extends FailsOnUncaught:
     val second = BlockRef(120, hash(2), 2)
     val one = origin.copy(blocks = Vector(first -> announcing.state))
     val two = one.copy(blocks = one.blocks :+ (second -> None))
-    val anchored = two.copy(anchor = Anchor(Some(first), announcing.state), blocks = two.blocks.tail)
+    val anchored =
+      two.copy(anchor = Anchor(Some(first), announcing.state), blocks = two.blocks.tail)
     assertEquals(Tip.of(origin), None)
     assertEquals(Tip.of(one), Some(announcing))
     assertEquals(Tip.of(two), Some(tip(2, 120, Some(1), None)))

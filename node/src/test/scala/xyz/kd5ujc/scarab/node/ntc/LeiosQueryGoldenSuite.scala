@@ -18,8 +18,8 @@ import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
   * version reaches, while its `decodeShelleyQuery` reads them still (`:901-905`); their reading is
   * [[LeiosQueryTableSuite]]'s. W49a removes that version guard for both queries
   * (ouroboros-consensus 9a86feebb6e95625f5f0acf8d60a82a989ead3a4,
-  * `Shelley/Ledger/Query.hs:514-515`). This comparison is from source. The fixtures below come
-  * from w48 and a W49a client session would verify interoperability.
+  * `Shelley/Ledger/Query.hs:514-515`). This comparison is from source. The fixtures below come from
+  * w48 and a W49a client session would verify interoperability.
   */
 class LeiosQueryGoldenSuite extends FunSuite:
   import BlockQuery.*
@@ -37,8 +37,16 @@ class LeiosQueryGoldenSuite extends FunSuite:
     ("DebugEpochState", "820082078108", DebugEpochState[Dijkstra]()),
     ("DebugNewEpochState", "82008207810c", DebugNewEpochState[Dijkstra]()),
     ("GetAccountState", "8200820781181d", GetAccountState[Dijkstra]()),
-    ("GetAllLedgerPeerSnapshot", "8200820782182200", GetLedgerPeerSnapshot[Dijkstra](LedgerPeerKind.All)),
-    ("GetBigLedgerPeerSnapshot", "8200820782182201", GetLedgerPeerSnapshot[Dijkstra](LedgerPeerKind.Big)),
+    (
+      "GetAllLedgerPeerSnapshot",
+      "8200820782182200",
+      GetLedgerPeerSnapshot[Dijkstra](LedgerPeerKind.All)
+    ),
+    (
+      "GetBigLedgerPeerSnapshot",
+      "8200820782182201",
+      GetLedgerPeerSnapshot[Dijkstra](LedgerPeerKind.Big)
+    ),
     ("GetCBOR", "8200820782098100", GetCBOR(GetLedgerTip[Dijkstra]())),
     (
       "GetCommitteeMembersState",
@@ -56,7 +64,11 @@ class LeiosQueryGoldenSuite extends FunSuite:
       "82008207820ad9010280",
       GetFilteredDelegationsAndRewardAccounts[Dijkstra](Set.empty)
     ),
-    ("GetFilteredVoteDelegatees", "8200820782181cd9010280", GetFilteredVoteDelegatees[Dijkstra](Set.empty)),
+    (
+      "GetFilteredVoteDelegatees",
+      "8200820782181cd9010280",
+      GetFilteredVoteDelegatees[Dijkstra](Set.empty)
+    ),
     ("GetFuturePParams", "82008207811821", GetFuturePParams[Dijkstra]()),
     ("GetGenesisConfig", "82008207810b", GetGenesisConfig[Dijkstra]()),
     ("GetGovState", "82008207811818", GetGovState[Dijkstra]()),

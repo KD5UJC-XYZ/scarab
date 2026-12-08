@@ -342,8 +342,8 @@ object ReferenceRefusalSuite:
   /** The bootstrap-attribute case (#832), refused as `OutputBootAddrAttrsTooBig` by the Leios build
     * and as `OutputTooBigUTxO` by 11.1 from Allegra on (the injection each era's LEDGER selects by
     * the build, `LedgerMempoolEra.injectShelley`): each corpus that holds it, against the other
-    * build. The Leios corpus was recorded under a former name ([[Retired]]) and is refused
-    * until it is recorded again (#1573).
+    * build. The Leios corpus was recorded under a former name ([[Retired]]) and is refused until it
+    * is recorded again (#1573).
     */
   val buildSensitive: Vector[BuildSensitive] =
     val label = "utxo-bootstrap-attributes-too-big"

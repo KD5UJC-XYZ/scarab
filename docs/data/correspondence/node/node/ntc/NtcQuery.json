@@ -45,12 +45,12 @@
  "entries": {
   "enum node.ntc.BlockQuery": {
    "class": "Mirror",
-   "digest": "e4e363d6958d5b75",
+   "digest": "50dda6beacff3939",
    "evidence": [
     "QueryGoldenSuite",
     "LeiosQueryAnswersSuite"
    ],
-   "note": "Mirrors Haskell BlockQuery constructors, wire tags, arguments, and typed semantic results; omits Haskell's fp table-footprint type parameter (handled externally by QueryAnswers.utxoNeeds) and uses typed ProposedPPUpdates[E0] and default RewardProvenance (#85 Stage 6b)",
+   "note": "Mirrors Haskell BlockQuery constructors, wire tags, arguments, and typed semantic results; omits Haskell's fp table-footprint type parameter (handled externally by QueryAnswers.utxoNeeds) and uses typed ProposedPPUpdates[E0] and default RewardProvenance (#85 Stage 6b) W49 pool parameter and distribution queries retain their era-indexed result types, with Dijkstra voting keys.",
    "structure": "differs",
    "upstream": [
     {
@@ -71,6 +71,16 @@
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "BlockQuery"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs",
+     "lines": [
+      108,
+      328
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "BlockQuery"
     }
    ]
@@ -97,6 +107,8 @@
     "object node.ntc.SerialisedResult",
     "type node.ntc.ChainDepStateResult",
     "type node.ntc.FuturePParamsResult",
+    "type node.ntc.QueryPoolParams",
+    "type node.ntc.QueryPoolShares",
     "type node.ntc.RatifyStateResult",
     "type node.ntc.SerialisedResult",
     "val node.ntc.BlockQuery#gov"
