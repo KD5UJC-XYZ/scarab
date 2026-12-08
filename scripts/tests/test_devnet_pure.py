@@ -2293,6 +2293,19 @@ class NtcLocalTest(unittest.TestCase):
         self.assertEqual(ntclocal.compare_snapshots(a, b), (True, [("measures", b"2", b"3")]))
 
 
+class FlaggedSubmissionTest(unittest.TestCase):
+    def test_both_ledgers_must_show_this_transactions_collateral_return(self):
+        applied = {"spend", "return"}
+        for other in ({"spend", "collateral"}, {"spend"}, {"spend", "collateral", "return"}):
+            for h, s in ((applied, other), (other, applied)):
+                self.assertEqual(ntc.collateral_effects({"h": h, "s": s}, "spend", "collateral", "return"),
+                                 {"collateralTaken": False, "spendKept": True})
+        self.assertEqual(ntc.collateral_effects({"h": applied, "s": applied}, "spend", "collateral", "return"),
+                         {"collateralTaken": True, "spendKept": True})
+        self.assertEqual(ntc.collateral_effects({"h": applied, "s": {"return"}}, "spend", "collateral", "return"),
+                         {"collateralTaken": True, "spendKept": False})
+
+
 class UserCliVerdictTest(unittest.TestCase):
     """What `ntccli` makes of the results of `cardano-cli latest` against the Scala node."""
 

@@ -46,13 +46,14 @@ from ..ntclocal import (Session, backlog_follow, compare_follow, first_instructi
                         await_wakes, tx_id, has_tx_ids, submission_prefixes, submission_answers,
                         byron_submissions)
 from ..eraload import names_constructor
-from ..cluster import database_mounts, freeze_classes, scala_container, up
+from ..cluster import database_mounts, freeze_classes, log_copy_script, scala_container, up
 from ..ntccases import CLI, Builder, corpus
 from ..ntcqueries import compare_round
 from ..ntcversions import compare_versions
 from ..util import ENTRY, ENV, MAGIC, QUERY_PORT, REFERENCE_IMAGE, USER, data_root, docker, in_ref, query, read_log, ref
 import threading
 
+WITHDRAWAL_KEY = "/work/ntc-withdrawal"
 SCALA_CLI = "/opt/reference/bin/cardano-cli"
 # Further LocalTxMonitor bursts allowed when no burst snapshot was bracketed with a non-empty mempool (#517).
 MONITOR_EXTRA_BURSTS = 6
@@ -260,16 +261,12 @@ def cli_comparison(args, root, subjects, attempts=20):
     return out
 
 
-def submit_scala_cli(args, tx):
-    """`cardano-cli transaction submit` of the bytes through the Scala socket, and the same through the reference."""
+def submit_cli(args, which, tx):
+    """Submit the same signed bytes that a local cardano-cli user would submit on this socket."""
+    container = ref(args.name) if which == "h" else f"{args.name}-cli"
     text = json.dumps({"type": "Tx ConwayEra", "description": "", "cborHex": tx.hex()})
-    out = {}
-    for which, container in (("h", ref(args.name)), ("s", f"{args.name}-cli")):
-        subprocess.run(["docker", "exec", "-i", container, "/bin/sh", "-c", "cat > /tmp/tx.json"], input=text,
-                       text=True, check=True)
-    out["h"] = cli(args, "h", "transaction submit --tx-file /tmp/tx.json")
-    out["s"] = cli(args, "s", "transaction submit --tx-file /tmp/tx.json")
-    return out
+    ntccli.put(container, "/tmp/tx.json", text)
+    return cli(args, which, "transaction submit --tx-file /tmp/tx.json")
 
 
 def rendered(text):
@@ -367,7 +364,7 @@ def submissions(args, root, attempts=20):
         for _ in range(attempts):
             before = (point_of(args, "h", root), point_of(args, "s", root))
             got = reasons(args, root, case.tx)
-            printed = submit_scala_cli(args, case.tx)
+            printed = {w: submit_cli(args, w, case.tx) for w in ("h", "s")}
             after = (point_of(args, "h", root), point_of(args, "s", root))
             if bracketed(before, after):
                 raw, text = got, {w: printed[w][1] for w in ("h", "s")}
@@ -418,8 +415,8 @@ def valid_submission(args, root):
         w = b.wallet(number)
         tx = b.tx(w, outs=[(target, 12345678), (w["addr"], w["lovelace"] - 200000 - 12345678)])
         txid = in_ref(args.name, f"{CLI} transaction txid --tx-file /work/case{b.n}.signed --output-text").stdout.strip()
-        text = submit_scala_cli(args, tx)
-        accepted = text["s"][0] == 0
+        code, output = submit_cli(args, "s", tx)
+        accepted = code == 0
         included = False
         deadline = time.monotonic() + 60
         while accepted and time.monotonic() < deadline:
@@ -430,7 +427,7 @@ def valid_submission(args, root):
                 break
             time.sleep(1)
         result = {"txid": txid, "wallet": number, "acceptedByScala": accepted, "reachedABlock": included,
-                  "output": text["s"][1][:300]}
+                  "output": output[:300]}
         if accepted:
             break
         result["referenceHolds"] = cli(args, "h", f"query utxo --tx-in {w['txin']} --output-json")[1][:200]
@@ -440,35 +437,89 @@ def valid_submission(args, root):
     return result
 
 
-def flagged_submission(args):
-    """A transaction with the validity flag false and a withdrawal on the ledger's own network, through
-    the Scala socket: it must be accepted and reach a block of the reference node (which validates it),
-    where its collateral is taken and the input it spends stays; the Scala node must hold the same."""
-    from ..ntccases import FAILS, Builder, script_tx
-    b = Builder(args.name, f"{ENV}/socket/node1/sock")
-    result = {}
-    # the wallets the load uses may have transactions in flight: a refusal for spent inputs tries the next
-    for spend, pay in ((3, 2), (2, 3), (1, 3)):
-        w, c = b.wallet(spend), b.wallet(pay)
-        tx, collateral = script_tx(b, w, c, FAILS, invalid=True)
-        text = submit_scala_cli(args, tx)
-        accepted = text["s"][0] == 0
-        result = {"spend": w["txin"], "collateral": collateral, "acceptedByScala": accepted,
-                  "output": text["s"][1][:300], "collateralTaken": False, "spendKept": False}
-        deadline = time.monotonic() + 90
-        while accepted and time.monotonic() < deadline:
-            held = {which: json.loads(cli(args, which, f"query utxo --tx-in {collateral} --output-json")[1] or "{}")
-                    for which in ("h", "s")}
-            if not held["h"] and not held["s"]:
-                result["collateralTaken"] = True
-                break
-            time.sleep(1)
-        if result["collateralTaken"]:
-            kept = {which: cli(args, which, f"query utxo --tx-in {w['txin']} --output-json")[1] for which in ("h", "s")}
-            result["spendKept"] = all(w["txin"] in text for text in kept.values())
-        if accepted:
-            break
-        print(json.dumps({"flaggedSubmissionRetry": result}), flush=True)
+def fund_submission_inputs(args):
+    """Fund three private outputs before the load starts. The load and the monitor never select these addresses."""
+    b = Builder(args.name, ntccli.REFERENCE_SOCKET)
+    source = b.wallet(1)
+    amount = 20_000_000
+    wallets = {}
+    for role in ("spend", "collateral", "payer"):
+        key = f"/work/ntc-{role}"
+        b.sh(f"{CLI} address key-gen --verification-key-file {key}.vkey --signing-key-file {key}.skey")
+        addr = b.sh(f"{CLI} address build --payment-verification-key-file {key}.vkey --testnet-magic {MAGIC}")
+        wallets[role] = {"addr": addr, "skey": f"{key}.skey", "lovelace": amount}
+    # A peer first applies the transaction with its flag true. A zero withdrawal must therefore be the full
+    # reward balance, and its account vote-delegated. This account has no stake delegation and earns no rewards.
+    b.sh(f"{CLI} stake-address key-gen --verification-key-file {WITHDRAWAL_KEY}.vkey "
+         f"--signing-key-file {WITHDRAWAL_KEY}.skey")
+    deposit = query(args.name, "protocol-parameters")["stakeAddressDeposit"]
+    cert = b.cert(f"stake-address registration-and-vote-delegation-certificate "
+                  f"--stake-verification-key-file {WITHDRAWAL_KEY}.vkey --always-abstain --key-reg-deposit-amt {deposit}")
+    fee = 200_000
+    outputs = [(wallet["addr"], amount) for wallet in wallets.values()]
+    outputs.append((source["addr"], source["lovelace"] - deposit - fee - amount * len(wallets)))
+    tx = b.tx(source, fee=fee, outs=outputs, extra=cert, sign=[source["skey"], f"{WITHDRAWAL_KEY}.skey"])
+    txid = tx_id_of(tx)
+    code, output = submit_cli(args, "h", tx)
+    if code:
+        raise SystemExit(f"could not fund the ntc submission inputs: {output}")
+    for index, wallet in enumerate(wallets.values()):
+        wallet["txin"] = f"{txid}#{index}"
+    inputs = {wallet["txin"] for wallet in wallets.values()}
+    query_inputs = " ".join(f"--tx-in {txin}" for txin in sorted(inputs))
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if inputs == query(args.name, f"utxo {query_inputs} --output-json").keys():
+            return wallets
+        time.sleep(1)
+    raise SystemExit(f"the reference chain did not confirm the ntc funding transaction {txid}")
+
+
+def collateral_effects(held, spend, collateral, returned):
+    """The invalid transaction took its collateral and retained its ordinary input on both ledgers."""
+    snapshots = (held["h"], held["s"])
+    return {"collateralTaken": all(collateral not in ins and returned in ins for ins in snapshots),
+            "spendKept": all(spend in ins for ins in snapshots)}
+
+
+def flagged_submission(args, spend, collateral):
+    """Submit only through Scarab. Both ledgers must show this transaction took collateral and kept its spend."""
+    from ..ntccases import FAILS, script_tx
+    b = Builder(args.name, ntccli.REFERENCE_SOCKET)
+    tx, collateral_in = script_tx(b, spend, collateral, FAILS, invalid=True, withdrawal_key=WITHDRAWAL_KEY)
+    txid = tx_id_of(tx)
+    # script_tx has two regular outputs; only an included invalid transaction creates the collateral return at #2.
+    returned = f"{txid}#2"
+    code, output = submit_cli(args, "s", tx)
+    result = {"txid": txid, "spend": spend["txin"], "collateral": collateral_in, "collateralReturn": returned,
+              "acceptedByScala": code == 0, "output": output, "collateralTaken": False, "spendKept": False}
+    deadline = time.monotonic() + 90
+    command = f"query utxo --tx-in {collateral_in} --tx-in {returned} --tx-in {spend['txin']} --output-json"
+    while code == 0 and time.monotonic() < deadline:
+        held = {}
+        for which in ("h", "s"):
+            status, text = cli(args, which, command)
+            if status:
+                raise SystemExit(f"{which} {command} failed: {text}")
+            held[which] = sorted(json.loads(text))
+        result["observedInputs"] = held
+        result.update(collateral_effects(held, spend["txin"], collateral_in, returned))
+        if result["collateralTaken"] and result["spendKept"]:
+            return result
+        time.sleep(1)
+    # The reference producer logs to a file inside the cardano-testnet container, not to Docker stdout.
+    try:
+        log = in_ref(args.name, log_copy_script(f"{ENV}/logs/node1/stdout.log"), check=False)
+        if log.returncode == 0:
+            (data_root(args.name) / "reference-node1.log").write_text(log.stdout)
+        else:
+            result["referenceLogError"] = log.stderr.strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        result["referenceLogError"] = str(error)
+    # The forwarding verdict is final. A direct submission now distinguishes a refusal at the reference tip
+    # from a transaction it could accept, without helping a successful run reach its block.
+    ref_code, ref_output = submit_cli(args, "h", tx)
+    result["referenceAfterFailure"] = {"exit": ref_code, "output": ref_output}
     return result
 
 
@@ -650,6 +701,7 @@ def ntc(args):
         scala = start_scala(args, root)
         start_cli_container(args, root)
         wait_following(args, root, scala)
+        submission_inputs = fund_submission_inputs(args)
         for command in (["load", "--seed", str(args.seed), "--interval", "0.2"], ["govload"]):
             log = root / f"{command[0]}.log"
             loaders.append(subprocess.Popen([sys.executable, str(ENTRY), "--name", args.name, *command],
@@ -690,12 +742,12 @@ def ntc(args):
         sub_results = submissions(args, root)
         valid = valid_submission(args, root)
         print(json.dumps({"validSubmission": valid}), flush=True)
-        flagged = flagged_submission(args)
+        flagged = flagged_submission(args, submission_inputs["spend"], submission_inputs["collateral"])
         print(json.dumps({"flaggedSubmission": flagged}), flush=True)
         # what a user runs against the Scala socket: queries, then build, sign and submit
         mark = len(read_log(root / "follower.jsonl")[0])
         user_queries = ntccli.queries(args, info["addr"], info["txin"])
-        user_build = ntccli.build_and_submit(args)
+        user_build = ntccli.build_and_submit(args, submission_inputs["payer"], submission_inputs["spend"]["addr"])
         user_closes = ntccli.unexpected_closes(read_log(root / "follower.jsonl")[0][mark:])
         print(json.dumps({"userCli": {"build": user_build, "closes": len(user_closes)}}), flush=True)
         failures.extend(ntccli.failures(user_queries, user_build, user_closes))
