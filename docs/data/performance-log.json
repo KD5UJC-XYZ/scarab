@@ -7315,6 +7315,48 @@
        "603/694"
       ]
      ]
+    },
+    {
+     "id": "perf-80.t3",
+     "header": [
+      "Matched EBs",
+      "Pairs",
+      "Native median difference (ms)",
+      "Start-to-success median difference (ms)"
+     ],
+     "separator": "|---|---:|---:|---:|",
+     "rows": [
+      [
+       "1–255 transactions",
+       "184",
+       "−1.2",
+       "+0.4"
+      ],
+      [
+       "256–1,499 transactions",
+       "184",
+       "+20.4",
+       "+21.5"
+      ],
+      [
+       "1,500+ transactions",
+       "638",
+       "+63.6",
+       "+66.2"
+      ],
+      [
+       "Dec 8, 16:00–18:00 UTC",
+       "104",
+       "+63.3",
+       "+65.5"
+      ],
+      [
+       "Dec 8, 18:10–18:43 UTC",
+       "66",
+       "−9.2",
+       "−7.7"
+      ]
+     ]
     }
    ],
    "listings": []

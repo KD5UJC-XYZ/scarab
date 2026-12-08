@@ -22,6 +22,8 @@ The primary sample pairs one successful validation on each node by EB slot and f
 
 ![Six elapsed-time histograms. The top row compares closure sizes. The bottom row shows a December 8 near-overlap, a sustained Scarab lead and a reference-pool lead.](../assets/musashi-eb-validation-w49.png)
 
+All six histograms use the successful event’s native monotonic duration. The [comparison using the same trace events](#timing-between-the-same-trace-events) checks how sensitive the result is to where each node starts that timer.
+
 The [six-panel data](../data/musashi-eb-validation-w49-panels.csv) give the counts in every 5 ms bin, including empty bins, and the UTC coverage of each panel. Each curve sums to 100% within its panel. The top row uses the 1,426 primary pairs. The [1 ms counts by closure size](../data/musashi-eb-validation-w49.csv) also include the earlier supplementary sample, labelled separately. In that file omitted bins have zero observations on both nodes. All bins include their lower bound and exclude their upper bound.
 
 In 356 of the 363 small closures, both nodes reported reapplying every transaction. In this subset the medians were 26.8 ms on Scarab and 24.1 ms on the reference pool. The traces distinguish a full application from a reapplication. They do not identify which earlier check warmed a cache, which transactions used scripts, or how much CPU work each node did before its timer started. The size bands describe the workload seen here. They are not implementation thresholds.
@@ -43,6 +45,32 @@ For the traffic comparison, the reference relay retained bodies for 116, 173 and
 Both pools ran on the same host. The measured builds were Scarab `5f1d7d1cb` and `cardano-node-testnet:rc-2026w49` (cardano-node `2d43d1c5`, ouroboros-consensus `d6856cd1`). The running containers each had a six-CPU quota and a 16 GiB memory limit. These are observations from a live shared host.
 
 Scarab starts its monotonic timer before calling the voter's validation function, which checks the announcing tip and obtains the data for validation. The reference looks up the body, closure and ledger state first, then starts its monotonic timer around `validateEndorserBlock`. Both emit the timed event when validation succeeds, before waiting for the voting window. Attempts that stop or fail before emitting the event are excluded. A successful validation counts even if the round later becomes stale or the pool never casts a vote. The measurements alone cannot establish a cause for the timing differences or show whether a vote reached the network by its deadline. [Scarab timer](https://github.com/KD5UJC-XYZ/scarab/blob/5f1d7d1cb03590d1500a7fe8f2413157639579e5/node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotingRun.scala#L396-L406) · [Reference timer](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs#L423-L447)
+
+### Timing between the same trace events
+
+Both W49 voters answer the same protocol question: does this EB’s ordered transaction closure validate against the ledger state of its announcing block? Each emits a validation-start event before looking up the body and a success event after accepting the closure, before waiting to vote. These events give operators comparable start and end points even though the native timers start at different stages. [Scarab voting path](https://github.com/KD5UJC-XYZ/scarab/blob/5f1d7d1cb03590d1500a7fe8f2413157639579e5/node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotingRun.scala#L396-L410) · [Reference voting path](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs#L391-L406)
+
+To repeat the comparison on another pool:
+
+1. Group Scarab’s `leiosEbValidating` and `leiosEbValidated`, or the reference voter’s `Leios.Voting.EbValidating` and `Leios.Voting.EbValidated`, by EB slot and full hash. Keep keys with exactly one start and one success per node in the retained traces. Exclude missing or repeated events instead of guessing which attempt a success belongs to.
+2. On **each node separately**, subtract the start record’s `at` timestamp from the success record’s `at` timestamp and express the interval in milliseconds. Keep the success record’s monotonic `duration` (seconds × 1,000) alongside it. The timestamp interval includes trace and scheduling overhead and can be affected by a local wall-clock adjustment. Computing within each node avoids a dependency on clock synchronization between machines.
+3. Match the nodes by slot and full hash, checking that both report the same closure transaction count. For each EB and either timing method, subtract Scarab’s interval from the reference interval. Take the median **of those paired differences**. A positive value means Scarab recorded the shorter interval.
+
+The [per-EB durations for both timing methods](../data/musashi-eb-validation-w49-boundaries.csv) cover the 1,006 previously measured EBs for which both start and success events were recovered on both nodes from the December 6–7 archives and December 8 journal. Both columns below use exactly the same EBs in each row. The size bands partition the 1,006 pairs. The traffic windows revisit some of those pairs.
+
+<!-- register:table perf-80.t3 -->
+| Matched EBs | Pairs | Native median difference (ms) | Start-to-success median difference (ms) |
+|---|---:|---:|---:|
+| 1–255 transactions | 184 | −1.2 | +0.4 |
+| 256–1,499 transactions | 184 | +20.4 | +21.5 |
+| 1,500+ transactions | 638 | +63.6 | +66.2 |
+| Dec 8, 16:00–18:00 UTC | 104 | +63.3 | +65.5 |
+| Dec 8, 18:10–18:43 UTC | 66 | −9.2 | −7.7 |
+<!-- /register -->
+
+The large-closure result holds across both timing definitions. The small-closure median changes direction and stays within 1.2 ms of zero. For the 16:00–18:00 UTC claim, the native timer favored Scarab on 350 of 350 EBs. Both start events were recovered for 104 of those EBs, and Scarab recorded a shorter interval on all 104 under either definition. All 66 late-window EBs had complete events. The reference recorded a shorter interval on 55 using the native timers and on 50 using event timestamps. The 14:27–16:00 window had no pairs with all four events in this extraction.
+
+**What this establishes.** Aligning the events compares elapsed time for the same successful voter operation. It does not show identical work inside the interval, acceptance or rejection on other inputs, or which pool was ready first in wall-clock time. To test functional equivalence directly, replay identical EB bytes against the same announcing block and ledger state, first with empty validation caches and then with the same individual transactions marked as validated. Compare acceptance and resulting ledger effects on valid closures, and the first failing transaction and rule on invalid ones, before comparing timings. This live study did not run that controlled replay.
 
 ### Source coverage and reproduction
 
