@@ -31,7 +31,9 @@ throwaway keys of the run, as `leios-traffic --follow --follow-forge` runs it, a
   (`stepAdaptiveEb`, `defaultLeiosAdaptiveEbConfig`, a65b396b
   `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:75-91, 152-172`),
   so EBs announced while no quorum is possible step every reference node's capacity down. The run checks the setting
-  in the configuration the nodes read and reports the reference nodes' `LeiosAdaptiveEb` samples.
+  in the configuration the nodes read. Scarab follows reference node 1 as a trusted local root, so its GSM can enter
+  CaughtUp and its controller can sample. With the controller enabled, a complete run has a numeric capacity scale
+  from each producer in the quorate window. With no EB announced, a no-quorum window can have no samples.
 - **Sustained load.** Shortly after the chain enters Dijkstra, once the early registrations and the load's funding
   are in blocks, waves of padded transactions keep reference node 1's mempool at `--overflow` (1.75) RBs, under the
   two RBs it holds while no quorum is possible, so the RBs overflow: a forger has more than an RB can take. The
@@ -346,8 +348,7 @@ def reference_log(text):
             announced.append({"slot": data["ebSlot"], "ebHash": data.get("ebHash"), "rbHash": data.get("rbHash"),
                               "line": line})
         elif kind == REFERENCE_ADAPTIVE:
-            scale = next((v for k, v in data.items() if "scale" in k.lower() and isinstance(v, (int, float))), None)
-            adaptive.append({"slot": _slot(data, "ebSlot", "slot"), "scale": scale, "line": line})
+            adaptive.append({"slot": _slot(data, "ebSlot", "slot"), "scale": data.get("ebCapacityScale"), "line": line})
     for f in forged:
         f["mode"], f["mempoolBytes"] = modes.get(f["slot"]), selected.get(f["slot"])
     for a in announced:
@@ -584,7 +585,7 @@ def adaptive_summary(producers, regimes, epoch_length):
             window = "unplaced" if row is None else "quorate" if row["quorumPossible"] else "noQuorum"
             entry = out.setdefault(name, {}).setdefault(window, {"samples": 0, "leastScale": None, "examples": []})
             entry["samples"] += 1
-            if isinstance(sample["scale"], (int, float)):
+            if type(sample["scale"]) in (int, float) and 0 <= sample["scale"] <= 1:
                 least = entry["leastScale"]
                 entry["leastScale"] = sample["scale"] if least is None else min(least, sample["scale"])
             if len(entry["examples"]) < EXAMPLES:
@@ -640,7 +641,7 @@ def read_producers(root, nodes):
     return producers
 
 
-def judge_run(root, waves, cluster, chain, observed=()):
+def judge_run(root, waves, cluster, chain, observed=(), *, adaptive_enabled=False):
     """The verdict on the logs a finished run left in `root`, with the epoch regimes from `waves` ({label: {pools,
     txid, slot, epoch}}, the epochs of the registrations' blocks) and `cluster` (the run's `cluster` summary), and
     `chain` the blocks of node 1's immutable chain that announce an EB ([{slot, announces}], None when the run kept
@@ -659,9 +660,16 @@ def judge_run(root, waves, cluster, chain, observed=()):
     if missing or "late" not in waves:
         verdict["problems"].append(f"registrations not on node 1's immutable chain: {missing or 'the late wave'}")
     verdict["problems"] += list(observed)
+    adaptive = adaptive_summary(producers, regimes, cluster["epochLength"])
+    if adaptive_enabled:
+        for name in sorted(producers):
+            if adaptive.get(name, {}).get("quorate", {}).get("leastScale") is None:
+                verdict["incomplete"].append(f"{name} has no measured adaptive EB capacity scale in the quorate window")
     if verdict["problems"]:
         verdict["verdict"] = "failed"
-    return verdict, regimes, adaptive_summary(producers, regimes, cluster["epochLength"])
+    elif verdict["incomplete"]:
+        verdict["verdict"] = "incomplete"
+    return verdict, regimes, adaptive
 
 
 def observed_failures(summary):
@@ -684,8 +692,10 @@ def rejudge(args):
         raise SystemExit(f"INCOMPLETE: leios-regimes: the run's regimes.json cannot be read: {error!r}")
     chain = (summary.get("chain") or {}).get("announcing")
     observed = observed_failures(summary)
-    verdict, regimes, adaptive = judge_run(root, summary["waves"], summary["cluster"], chain, observed)
-    print(json.dumps({"verdict": verdict, "regimes": regimes, "adaptiveSamples": adaptive,
+    setting = summary.get("adaptiveEndorsements")
+    verdict, regimes, adaptive = judge_run(root, summary["waves"], summary["cluster"], chain, observed,
+                                          adaptive_enabled=isinstance(setting, dict) and setting.get("Enabled") is True)
+    print(json.dumps({"verdict": verdict, "regimes": regimes, "adaptiveEndorsements": setting, "adaptiveSamples": adaptive,
                       "chainWitness": chain is not None, "observedFailures": observed}), flush=True)
     _exit_on(verdict)
 
@@ -825,7 +835,7 @@ def _drive(args, root, started, early, late):
 
     first = wait_for("node 1's first answer", lambda t: t, poll=0.5)
     follower_args = SimpleNamespace(name=args.name, follow_node=1, scala_cpus=args.scala_cpus)
-    follower = leios_follow.start(follower_args, (f"127.0.0.1:{lt.VOTER_PORT}", keys), forges=True)
+    follower = leios_follow.start(follower_args, (f"127.0.0.1:{lt.VOTER_PORT}", keys), forges=True, trust_node=True)
     log({"scarabStarted": {"pool": args.forger, "follows": 1, "referenceTip": first}})
     entered = wait_for("Dijkstra", lambda t: t if t.get("era", "").lower() == "dijkstra" else None)
     log({"dijkstra": entered})
@@ -962,7 +972,7 @@ def _drive(args, root, started, early, late):
                "rbCapacityBytes": capacity, "loadTxBytes": tx_bytes, "mempoolTargetBytes": target}
     observed = ([f"Scarab failed: {failure}"] if failure else []) + (
         [f"Scarab ended with {status}"] if status not in (0, 143) else [])
-    verdict, regimes, adaptive_samples = judge_run(root, waves, cluster, chain, observed)
+    verdict, regimes, adaptive_samples = judge_run(root, waves, cluster, chain, observed, adaptive_enabled=adaptive)
     try:
         other = read_final_log(SINGLE_FOLLOWER.log(root))[1] if SINGLE_FOLLOWER.log(root).exists() else []
     except OSError:

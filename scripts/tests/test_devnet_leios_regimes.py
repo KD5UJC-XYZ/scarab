@@ -367,6 +367,27 @@ class SelectionTimeTest(unittest.TestCase):
 
 
 class RejudgeTest(unittest.TestCase):
+    def test_the_enabled_controller_needs_a_quorate_scale_from_every_producer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            setting = {"adaptiveEndorsements": {"Enabled": True}}
+            reference = [ref_line("LeiosAdaptiveEb", ebSlot=3400, ebCapacityScale=1.0)]
+            def sample(slot, scale):
+                return {"event": "leiosAdaptiveEb", "ebSlot": slot, "ebCapacityScale": scale}
+            write_run(root, setting, scarab_extra=[sample(1700, 0.8), sample(3400, True)], reference_extra=reference)
+            _, verdict = rejudged(root)
+            self.assertEqual(verdict["verdict"], "incomplete", verdict)
+            self.assertEqual(verdict["incomplete"], [
+                "scarab has no measured adaptive EB capacity scale in the quorate window"])
+            write_run(root, setting, scarab_extra=[sample(3400, 1.0)], reference_extra=reference)
+            self.assertEqual(rejudged(root)[1]["verdict"], "passed")
+
+    def test_a_run_with_the_controller_disabled_needs_no_adaptive_samples(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            write_run(root, {"adaptiveEndorsements": {"Enabled": False}})
+            self.assertEqual(rejudged(root)[1]["verdict"], "passed")
+
     def test_a_finished_runs_files_are_judged_again(self):
         cluster = {"pools": 3, "forger": 2, "epochLength": EPOCH, "dijkstraEpoch": 1, "threshold": "3/4",
                    "rbCapacityBytes": CAPACITY}
@@ -397,15 +418,15 @@ RUN_WAVES = {"early": {"pools": [2], "txid": "e", "slot": 830, "epoch": 1},
              "late": {"pools": [1, 3], "txid": "l", "slot": 1650, "epoch": 2}}
 
 
-def write_run(root, summary=None, scarab_extra=()):
+def write_run(root, summary=None, scarab_extra=(), reference_extra=()):
     """A finished run's files in `root` that pass: reference nodes 1 and 3, Scarab as pool 2, `summary` added to its
-    `regimes.json`, `scarab_extra` events added to Scarab's log."""
+    `regimes.json`, `scarab_extra` and `reference_extra` events added to the respective logs."""
     (root / "regimes.json").write_text(json.dumps({"waves": RUN_WAVES, "cluster": RUN_CLUSTER,
                                                    "chain": {"announcing": SCARAB_ON_CHAIN}, **(summary or {})}))
     for n in (1, 3):
         (root / f"node{n}.log").write_text(ref_text(reference_forge(1700 + n, 150_000)
                                                     + reference_forge(3300 + n, 150_000, eb=f"r{n}")
-                                                    + took_in("s4", "s3400")))
+                                                    + took_in("s4", "s3400") + list(reference_extra)))
     (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab_events(
         scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000, eb="s4") + list(scarab_extra))))
 

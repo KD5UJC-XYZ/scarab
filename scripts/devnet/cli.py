@@ -385,6 +385,8 @@ def main():
     f = sub.add_parser("follow", parents=[scala_options], help="run the Scala follower against a reference node (logs to the run dir)")
     f.add_argument("--seconds", type=int, help="stop after this long (default: until killed)")
     f.add_argument("--node", type=int, default=1, help="reference node the follower connects to")
+    f.add_argument("--trust-node", action="store_true",
+                   help="use the selected reference node as a trusted local root in this private devnet")
     f.add_argument("--dump-state", action="store_true",
                    help="write a ledger-state digest at every epoch boundary to <run dir>/dump (for `oracle`)")
     f.add_argument("--local-socket", action="store_true",

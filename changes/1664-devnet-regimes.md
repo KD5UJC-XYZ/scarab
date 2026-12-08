@@ -8,3 +8,5 @@
   overflowed there and every producer's log can be read whole, and requires the Scala node and the reference
   producers to announce endorser blocks once the committee is quorate. `--rejudge RUN_DIR` judges a finished run's
   logs again.
+  The Scala producer trusts its selected private reference peer. With adaptive endorsements enabled,
+  a completed comparison requires a measured capacity scale from each producer during the quorate window.

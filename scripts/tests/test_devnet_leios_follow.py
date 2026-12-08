@@ -417,6 +417,9 @@ class CliTest(unittest.TestCase):
         command = lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter"), forges=True)
         self.assertEqual(command[-5:], ["--listen", "127.0.0.1:3101", "--voter-keys", "/run/voter", "--voter-forges"])
         self.assertNotIn("--voter-forges", lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter")))
+        self.assertNotIn("--trust-node", command)
+        trusted = lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter"), forges=True, trust_node=True)
+        self.assertEqual(trusted, command + ["--trust-node"])
 
 
 if __name__ == "__main__":
