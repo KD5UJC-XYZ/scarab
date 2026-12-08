@@ -930,3 +930,102 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         Right((Right(()), Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 2500006))))
       )
     }
+
+  test("MuxChannel.recv drains queued SDUs before decoding past 131,070 bytes"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      ProtocolError,
+      TxSubmission2,
+      TxSubmission2Fixtures
+    }
+    val id =
+      Bytes.fromHex("d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c").toOption.get
+    val conwayEntry = Bytes.fromHex("82065820" + id.hex).toOption.get
+    val badEntry = Bytes.fromHex("82085820" + id.hex).toOption.get
+    val queuedPast131070 =
+      Bytes.fromHex("82029f").toOption.get ++ Vector.fill(3641)(conwayEntry).reduce(_ ++ _) ++
+        badEntry ++ Bytes.fromHex("ff").toOption.get
+    assert(queuedPast131070.size > 2 * 65535)
+    val decoder = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .muxIncremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
+    typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId, 2),
+        client = Mux.Config(sduSize = 40000),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 40000)
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          c2 <- client.channel(2)
+          s2 <- server.channel(2)
+          _ <- c.send(queuedPast131070)
+          _ <- c2.send(payload(1))
+          _ <- s2.recvPrefix(1)(exactly(1))
+          got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+        yield got
+      }
+    }.map(got =>
+      assertEquals(
+        got,
+        Left(
+          NetworkError.Decode(
+            TxSubmission2.MiniProtocolId,
+            ProtocolError.ExpectedShelleyBasedTransactionID
+          )
+        )
+      )
+    )
+
+  test("MuxChannel.recv preserves BlockFetch MessageByteLimitExceeded when BatchDone is coalesced"):
+    import xyz.kd5ujc.scarab.protocol.{
+      BlockFetch,
+      BlockFetchEngine,
+      CardanoBlockFetch,
+      ProtocolError
+    }
+    val rawPayload = CardanoBlockFetch.payloadCodec(CardanoBlockFetch.RawLimits(maxRawBytes = 10))
+    val rawBlock = CardanoBlockFetch.RawNtNBlock.from(payload(6), maxRawBytes = 10).toOption.get
+    val blockWire = BlockFetch
+      .encode(
+        BlockFetch.State.Streaming,
+        BlockFetch.Role.Server,
+        BlockFetch.Message.Block(rawBlock),
+        rawPayload
+      )
+      .toOption
+      .get
+    val doneWire = BlockFetch
+      .encode(
+        BlockFetch.State.Streaming,
+        BlockFetch.Role.Server,
+        BlockFetch.Message.BatchDone,
+        rawPayload
+      )
+      .toOption
+      .get
+    assertEquals(blockWire.size, 11)
+    assertEquals(doneWire.size, 2)
+    val bfDecoder = BlockFetchEngine.incremental(
+      BlockFetchEngine.State.Streaming,
+      BlockFetchEngine.Role.Server,
+      CardanoBlockFetch.pointCodec,
+      rawPayload,
+      BlockFetchEngine.Limits(streamingMessageBytes = 10)
+    )
+    typed {
+      linked(protocols = Set(BlockFetch.MiniProtocolId)).use { (client, server) =>
+        for
+          c <- client.channel(BlockFetch.MiniProtocolId)
+          s <- server.channel(BlockFetch.MiniProtocolId)
+          _ <- c.send(blockWire ++ doneWire)
+          got <- s.recv(10)(bfDecoder)
+        yield got
+      }
+    }.map(got =>
+      assertEquals(
+        got,
+        Left(NetworkError.Decode(BlockFetch.MiniProtocolId, ProtocolError.MessageByteLimitExceeded))
+      )
+    )

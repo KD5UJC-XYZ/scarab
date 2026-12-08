@@ -23,6 +23,12 @@ trait IncrementalDecoder[A]:
   def resume(cursor: Cursor, input: Bytes): (Cursor, DecodeResult[A])
   final def decodePrefix(input: Bytes): DecodeResult[A] = resume(initial, input)._2
 
+  /** Whether a decoder failure with [[ProtocolError.MessageByteLimitExceeded]] on an input
+    * exceeding `maxBytes` should be reported by the multiplexer as an ingress byte-limit overrun
+    * rather than a protocol decode error.
+    */
+  private[scarab] def incompleteOverrunAsLimit: Boolean = false
+
   /** This decoder with each of its verdicts on an input passed through `judge`, with the same
     * cursor.
     */
@@ -32,6 +38,8 @@ trait IncrementalDecoder[A]:
     val self = this
     new IncrementalDecoder[B]:
       type Cursor = self.Cursor
+      override private[scarab] def incompleteOverrunAsLimit: Boolean =
+        self.incompleteOverrunAsLimit
       def initial: Cursor = self.initial
       def resume(cursor: Cursor, input: Bytes): (Cursor, DecodeResult[B]) =
         val (next, result) = self.resume(cursor, input)

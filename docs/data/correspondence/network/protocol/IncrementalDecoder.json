@@ -9,6 +9,7 @@
  "glue": [
   {
    "definitions": [
+    "def protocol.IncrementalDecoder#incompleteOverrunAsLimit",
     "def protocol.IncrementalDecoder#map",
     "def protocol.IncrementalDecoder#mapResult"
    ],

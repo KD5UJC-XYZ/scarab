@@ -853,9 +853,13 @@ object Mux:
     def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
         Raise[F, NetworkError]
     ): F[A] =
-      receive(maxBytes, decoder.initial)(decoder.resume)
+      receive(maxBytes, decoder.initial, decoder.incompleteOverrunAsLimit)(decoder.resume)
 
-    private def receive[S, A](maxBytes: Int, initial: S)(
+    private def receive[S, A](
+        maxBytes: Int,
+        initial: S,
+        incompleteOverrunAsLimit: Boolean
+    )(
         decode: (S, Bytes) => (S, DecodeResult[A])
     )(using
         Raise[F, NetworkError]
@@ -875,43 +879,37 @@ object Mux:
                       .traverse_(input => F.delay(buffer.clear()) *> input.complete)
                       .as(value)
               case Right((_, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)))
-                  if held.size > maxBytes =>
+                  if incompleteOverrunAsLimit && held.size > maxBytes =>
                 NetworkError.IngressLimit(id, held.size).raise[F, A]
               case Right((_, DecodeResult.Failed(reason))) =>
                 NetworkError.Decode(id, reason).raise[F, A]
               case Right((next, DecodeResult.NeedMore)) =>
                 if held.size > maxBytes then NetworkError.IngressLimit(id, held.size).raise[F, A]
-                else handshakeInput.traverse_(_.continue) *> await(next, held.size)
+                else handshakeInput.traverse_(_.continue) *> await(next)
           }
 
-        // Wait for an SDU, then take all that are already queued before decoding again, unless
-        // the buffer has doubled since the last attempt. The decoder resumes from its cursor, so
-        // an attempt reads only what arrived since the last; the batching saves the attempts of
-        // SDUs that are already queued.
-        def await(cursor: S, attempted: Int): F[A] =
+        // Wait for an SDU, then drain all already-queued SDUs before decoding again
+        // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5).
+        def await(cursor: S): F[A] =
           pending.getAndSet(None).flatMap {
-            case Some(payload) => append(payload) *> more(cursor, attempted)
-            case None          => nextPayload.flatMap(append(_) *> more(cursor, attempted))
+            case Some(payload) => append(payload) *> more(cursor)
+            case None          => nextPayload.flatMap(append(_) *> more(cursor))
           }
 
-        def more(cursor: S, attempted: Int): F[A] =
-          F.delay(buffer.size).flatMap { held =>
-            // The handshake mux decodes after every SDU: it must not read ahead into SDUs that
-            // belong to the application protocols.
-            if handshakeInput.isDefined || held > maxBytes || held >= 2L * attempted then
-              decodeNow(cursor)
-            else
-              permitted *> ingress.tryTake.flatMap {
-                case None       => decodeNow(cursor)
-                case Some(next) =>
-                  // Batching is an optimisation: an SDU that would overflow the buffer waits until
-                  // the complete message already held has been decoded.
-                  F.delay(buffer.append(next)).flatMap { fits =>
-                    if fits then more(cursor, attempted)
-                    else pending.set(Some(next)) *> decodeNow(cursor)
-                  }
-              }
-          }
+        def more(cursor: S): F[A] =
+          // The handshake mux decodes after every SDU: it must not read ahead into SDUs that
+          // belong to the application protocols.
+          if handshakeInput.isDefined then decodeNow(cursor)
+          else
+            permitted *> ingress.tryTake.flatMap {
+              case None       => decodeNow(cursor)
+              case Some(next) =>
+                // Batching drains queued SDUs unless the next SDU would overflow the buffer.
+                F.delay(buffer.append(next)).flatMap { fits =>
+                  if fits then more(cursor)
+                  else pending.set(Some(next)) *> decodeNow(cursor)
+                }
+            }
 
         def append(payload: Bytes): F[Unit] =
           F.delay(buffer.append(payload)).flatMap { fits =>

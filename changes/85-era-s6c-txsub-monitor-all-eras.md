@@ -15,3 +15,11 @@
 - Multi-era tests in `TxSubmission2Suite`, `ServerSuite`, `ResponderLifetimeSuite`, `TxSubmissionLimitsSuite`,
   `LocalTxMonitorServerSuite`, `LocalMonitorSuite`, and `EraMempoolSuite` cover `TxSubmission2`,
   `LocalTxMonitor`, and mempool relay across all seven Shelley-based eras and era transitions.
+
+### Gaps (era types, #85)
+
+- Standalone `TxSubmission2Engine.{decodePrefix,incremental}` bounds buffered input to `maxMessageBytes + 65,535`
+  (`MaxFinalSduBytes`) so direct prefix calls cannot scan unbounded buffers, whereas live `Mux` drains all
+  already-queued SDUs from the ingress buffer before decoding (`Network/Mux.hs:712-723`), so malformed elements past
+  `maxMessageBytes + 65,535` within one queued mux receive report their decode error on the live wire while standalone
+  `decodePrefix`/`incremental` report `MessageByteLimitExceeded` (#934).

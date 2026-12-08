@@ -240,22 +240,37 @@ private[scarab] object TxSubmission2Engine:
       sender: Role,
       profile: Profile[I, B]
   ): IncrementalDecoder[Message[I, B]] =
-    incrementalDecoder(state, sender, profile, enforceCompletedLimit = true)
+    incrementalDecoder(
+      state,
+      sender,
+      profile,
+      enforceCompletedLimit = true,
+      reportIncompleteOverrunAsLimit = false
+    )
 
   private[scarab] def muxIncremental[I, B](
       state: State,
       sender: Role,
       profile: Profile[I, B]
   ): IncrementalDecoder[Message[I, B]] =
-    incrementalDecoder(state, sender, profile, enforceCompletedLimit = false)
+    incrementalDecoder(
+      state,
+      sender,
+      profile,
+      enforceCompletedLimit = false,
+      reportIncompleteOverrunAsLimit = true
+    )
 
   private def incrementalDecoder[I, B](
       state: State,
       sender: Role,
       profile: Profile[I, B],
-      enforceCompletedLimit: Boolean
+      enforceCompletedLimit: Boolean,
+      reportIncompleteOverrunAsLimit: Boolean
   ): IncrementalDecoder[Message[I, B]] = new IncrementalDecoder[Message[I, B]]:
     type Cursor = (Option[Kept[I, B]], ProtocolWire.Progress)
+    override private[scarab] def incompleteOverrunAsLimit: Boolean =
+      reportIncompleteOverrunAsLimit
     val initial: Cursor = (None, ProtocolWire.Progress.none)
     def resume(cursor: Cursor, input: Bytes): (Cursor, DecodeResult[Message[I, B]]) =
       attempted(state, sender, input, profile, cursor._1, cursor._2, enforceCompletedLimit) match
