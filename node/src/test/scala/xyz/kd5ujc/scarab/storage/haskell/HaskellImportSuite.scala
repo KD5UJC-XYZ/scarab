@@ -521,37 +521,71 @@ class HaskellImportSuite extends CatsEffectSuite:
   }
 
   test("a Dijkstra block is refused before it is stored under a release build") {
-    val row = JFiles
-      .readAllLines(JPath.of("fixtures/dijkstra-devnet/blocks.tsv"))
+    import xyz.kd5ujc.scarab.codec.{Cbor, Value}
+    import xyz.kd5ujc.scarab.crypto.Blake2b
+    import xyz.kd5ujc.scarab.ledger.{DecoderVersion, Header}
+    import xyz.kd5ujc.scarab.protocol.Era
+
+    def encoded(v: Value): Bytes =
+      Cbor.encode(v).fold(e => fail(e.message), identity)
+    val conwayHex = JFiles
+      .readAllLines(JPath.of("fixtures/preview/conway.hex"))
       .asScala
-      .drop(1)
-      .map(_.split('\t'))
-      .find(_(0) == "8")
-      .getOrElse(fail("the devnet fixture holds a Dijkstra block"))
-    val raw = Bytes.fromHex(row(4)).fold(e => fail(e.message), identity)
-    val h = Block
-      .decode(raw, erasSetup.geometry.byron.epochSlots)
-      .fold(e => fail(e.message), identity)
-      .header
-    val item = Item(
-      BlockPosition.Regular(h.slot.toLong),
-      raw.toArray,
-      h.hash,
-      raw.toArray.indexOfSlice(h.raw.toArray),
-      h.raw.size
-    )
-    tempDir.use { dir =>
-      val haskell = dir.toNioPath.resolve("haskell")
-      write(haskell, erasSetup.identity.magic, erasChunk, Vector(item))
-      val db = dir.toNioPath.resolve("scala-db")
-      attempt(importing(config(haskell, db, erasSetup, erasChunk), _ => IO.unit))
-        .flatMap { r =>
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val root = Cbor.decode(conwayRaw, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity)
+    val conwayHeader = root.value match
+      case Value.Arr(xs) =>
+        xs(1).value match
+          case Value.Arr(ps) => ps(0)
+          case other         => fail(s"expected block array, got $other")
+      case other => fail(s"expected envelope array, got $other")
+    val headerParts = conwayHeader.value match
+      case Value.Arr(ps) => ps
+      case other         => fail(s"expected header array, got $other")
+    val bodyNodes = headerParts(0).value match
+      case Value.Arr(ns) => ns
+      case other         => fail(s"expected header body array, got $other")
+
+    Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).traverse_ { build =>
+      val bodyBytes =
+        if build == ReferenceBuild.Release11_1 then Bytes.fromHex("84f680f6f6").toOption.get
+        else Bytes.fromHex("8380f6f6").toOption.get
+      val slotNode = encoded(Value.UInt(10))
+      val sizeNode = encoded(Value.UInt(bodyBytes.size))
+      val hashNode = encoded(Value.ByteString(Blake2b.hash256.hash(bodyBytes)))
+      val hBytes = Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++
+        (Vector(bodyNodes(0).original, slotNode) ++ bodyNodes.slice(2, 6).map(_.original) ++
+          Vector(sizeNode, hashNode) ++ bodyNodes.drop(8).map(_.original))
+          .foldLeft(Bytes.empty)(_ ++ _) ++
+        headerParts(1).original
+      val h = Header
+        .fromRaw(Era.Dijkstra, hBytes, DecoderVersion.of(Era.Dijkstra), build)
+        .fold(e => fail(e.message), identity)
+      val raw = Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++ hBytes ++ bodyBytes
+      val item = Item(
+        BlockPosition.Regular(h.slot.toLong),
+        raw.toArray,
+        h.hash,
+        raw.toArray.indexOfSlice(h.raw.toArray),
+        h.raw.size
+      )
+      tempDir.use { dir =>
+        val haskell = dir.toNioPath.resolve("haskell")
+        write(haskell, erasSetup.identity.magic, erasChunk, Vector(item))
+        val db = dir.toNioPath.resolve("scala-db")
+        attempt(
+          importing(config(haskell, db, erasSetup, erasChunk).copy(build = build), _ => IO.unit)
+        ).flatMap { r =>
           assertEquals(
             r.map(_ => ()),
-            Left(HaskellImportError.EraNotYet(h.slot.toLong, DijkstraNotYet.Rules))
+            Left(HaskellImportError.EraNotYet(h.slot.toLong, DijkstraNotYet.Rules)),
+            build.name
           )
           stored(db).map(blocks => assertEquals(blocks, Vector.empty))
         }
+      }
     }
   }
 
@@ -628,5 +662,86 @@ class HaskellImportSuite extends CatsEffectSuite:
         case Left(HaskellImportError.BlockNumberJump(_, _, _)) => ()
         case other => fail(s"expected a broken link, got $other")
       }
+    }
+  }
+
+  test("importing a Leios indefinite Conway block uses config.build") {
+    import xyz.kd5ujc.scarab.codec.{Cbor, Value}
+    import xyz.kd5ujc.scarab.ledger.{ChainError, DecodeField, LedgerDecodeError}
+    val conwayHex = JFiles
+      .readAllLines(JPath.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val root = Cbor.decode(conwayRaw, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity)
+    val headerNode = root.value match
+      case Value.Arr(xs) =>
+        xs(1).value match
+          case Value.Arr(ps) => ps(0)
+          case other         => fail(s"expected block array, got $other")
+      case other => fail(s"expected envelope array, got $other")
+    val headerParts = headerNode.value match
+      case Value.Arr(ps) => ps
+      case other         => fail(s"expected header array, got $other")
+    val bodyNodes = headerParts(0).value match
+      case Value.Arr(ns) => ns
+      case other         => fail(s"expected header body array, got $other")
+    val indefStart = Bytes.wrap(Array(0x9f.toByte))
+    val indefBreak = Bytes.wrap(Array(0xff.toByte))
+    val slot10 = Cbor.encode(Value.UInt(10)).fold(e => fail(e.message), identity)
+    val indefHeader = indefStart ++ indefStart ++
+      (Vector(bodyNodes(0).original, slot10) ++ bodyNodes.drop(2).map(_.original))
+        .foldLeft(Bytes.empty)(_ ++ _) ++ indefBreak ++
+      headerParts(1).original ++ indefBreak
+    val slice = conwayRaw.toArray
+    val headerBytes = headerNode.original.toArray
+    val headerStart = slice.indexOfSlice(headerBytes)
+    assert(headerStart >= 0)
+    val conwayIndef = Bytes.wrap(slice.take(headerStart)) ++ indefHeader ++
+      Bytes.wrap(slice.drop(headerStart + headerBytes.length))
+    val block = Block
+      .decode(conwayIndef, previewSetup.geometry.byron.epochSlots, ReferenceBuild.Leios)
+      .fold(e => fail(e.message), identity)
+    val h = block.header
+    val item = Item(
+      BlockPosition.Regular(h.slot.toLong),
+      conwayIndef.toArray,
+      h.hash,
+      conwayIndef.toArray.indexOfSlice(h.raw.toArray),
+      h.raw.size
+    )
+    tempDir.use { dir =>
+      val haskell = dir.toNioPath.resolve("haskell")
+      write(haskell, previewSetup.identity.magic, previewChunk, Vector(item))
+      val base = config(haskell, dir.toNioPath.resolve("db-leios"), previewSetup, previewChunk)
+        .copy(identity = previewSetup.identity.copy(byronGenesis = h.prevHash))
+      for
+        okRes <- attempt(importing(base.copy(build = ReferenceBuild.Leios), _ => IO.unit))
+        report = okRes.fold(e => fail(e.message), identity)
+        _ = assertEquals(report.appended, 1L)
+        out <- stored(dir.toNioPath.resolve("db-leios"))
+        _ = assertEquals(out.map(_.raw), Vector(conwayIndef))
+        badRes <- attempt(
+          importing(
+            base.copy(
+              db = fsPath(dir.toNioPath.resolve("db-rel")),
+              build = ReferenceBuild.Release11_1
+            ),
+            _ => IO.unit
+          )
+        )
+      yield assertEquals(
+        badRes,
+        Left(
+          HaskellImportError.Undecodable(
+            h.slot.toLong,
+            ChainError.Decode(
+              DecodeField.Header,
+              LedgerDecodeError.IndefiniteLength(DecodeField.Header)
+            )
+          )
+        )
+      )
     }
   }

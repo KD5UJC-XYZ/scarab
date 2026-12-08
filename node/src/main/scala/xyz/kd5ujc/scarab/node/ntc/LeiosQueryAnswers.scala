@@ -6,7 +6,6 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.Codec
-import xyz.kd5ujc.scarab.node.read.{EraRead, EraViews}
 import xyz.kd5ujc.scarab.storage.haskell.state.{LeiosStateCodecs, Record, Versions, Wire}
 
 /** `QueryResultStakePoolState` (cardano-ledger 9df9f98c `Api/State/Query.hs:551-566`): what
@@ -51,41 +50,50 @@ object LeiosQueryAnswers:
     * its state, the number of its delegators, the delegators themselves only when asked for, its
     * retirement and its future parameters.
     */
-  def stakePoolState[E <: EraTag](
-      l: EraRead[E],
+  def evaluateStakePoolState[E <: EraTag](
+      fx: EraFacts[E],
       pools: Option[Set[Bytes]],
       delegators: PoolDelegators
-  ): Either[Unanswered, Bytes] =
-    given ProtVer = Versions.eraLow(l.era)
-    l.cert.leftMap(Unanswered.Refused(_)).flatMap { cert =>
-      val p = EraViews.pState(cert)(using l.era)
+  ): Either[Unanswered, SortedMap[KeyHash[StakePool], StakePoolStateResult]] =
+    fx.pState.leftMap(Unanswered.Refused(_)).flatMap { p =>
       val asked = pools.fold(p.stakePools)(keep => p.stakePools.filter((id, _) => keep(id.bytes)))
       asked.toVector
         .traverse((id, s) =>
           result(s, p.retiring.get(id), p.future.get(id), delegators).map(id -> _)
         )
-        .flatMap(rs => stakePoolStates.write(Sorted.map(rs)).leftMap(_ => Unanswered.Unwritable))
+        .map(Sorted.map)
     }
+
+  def encodeStakePoolState[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      result: SortedMap[KeyHash[StakePool], StakePoolStateResult]
+  ): Either[Unanswered, Bytes] =
+    given ProtVer = Versions.eraLow(era)
+    stakePoolStates.write(result).leftMap(_ => Unanswered.Unwritable)
 
   /** `queryLeiosCommittee` (`Api/State/Query.hs:1019-1026`, cardano-ledger 9df9f98c): the committee
     * of the set snapshot, which votes this epoch, and the one the mark snapshot selects for the
     * next ([[LeiosCommitteeSelection.ofMark]]; `mkMarkSnapShot`, `State/SnapShots.hs:444-467`).
     */
-  def leiosCommittee[E <: EraTag](l: EraRead[E]): Either[Unanswered, Bytes] =
-    given ProtVer = Versions.eraLow(l.era)
-    l.snapshots.leftMap(Unanswered.Refused(_)).flatMap { s =>
+  def evaluateLeiosCommittee[E <: EraTag](
+      fx: EraFacts[E]
+  ): Either[Unanswered, LeiosCommitteeResult] =
+    fx.snapshots.leftMap(Unanswered.Refused(_)).flatMap { s =>
       s.layout match
         case leios @ SnapShots.Layout.Leios(_, _, _, current) =>
           LeiosCommitteeSelection
             .ofMark(s.mark, leios)
             .leftMap(Unanswered.UnselectableCommittee(_))
-            .flatMap(next =>
-              committees
-                .write(LeiosCommitteeResult(current, Some(next)))
-                .leftMap(_ => Unanswered.Unwritable)
-            )
+            .map(next => LeiosCommitteeResult(current, Some(next)))
         case SnapShots.Layout.Node11_1 => Left(Unanswered.Unsupported)
     }
+
+  def encodeLeiosCommittee[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      result: LeiosCommitteeResult
+  ): Either[Unanswered, Bytes] =
+    given ProtVer = Versions.eraLow(era)
+    committees.write(result).leftMap(_ => Unanswered.Unwritable)
 
   /** `toQueryResultStakePoolState` (`Api/State/Query.hs:642-660`, cardano-ledger 9df9f98c): the
     * voting key of the Leios layout's state; a pool's state of the 11.1 layout has none to report.

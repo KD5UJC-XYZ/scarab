@@ -68,6 +68,12 @@
  "glue": [
   {
    "definitions": [
+    "enum ledger.HeaderProtocolKind"
+   ],
+   "reason": "Closed ADT classifying consensus header protocol families for boundary unpacking mismatches, replacing free-text/ad-hoc protocol-mismatch cases (#85 Stage 6b)"
+  },
+  {
+   "definitions": [
     "def ledger.HeaderDefect#message",
     "enum ledger.HeaderDefect",
     "enum ledger.Praos2Defect"

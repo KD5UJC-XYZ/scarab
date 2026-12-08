@@ -3,7 +3,14 @@ package xyz.kd5ujc.scarab.consensus
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, ByronChainError, ByronGenesis, Header, ProviderDefect}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  ByronChainError,
+  ByronGenesis,
+  Header,
+  PBftHeader,
+  ProviderDefect
+}
 import xyz.kd5ujc.scarab.ledger.Header.ByronSignature
 import xyz.kd5ujc.scarab.ledger.byron.*
 import xyz.kd5ujc.scarab.ledger.byron.ByronLedger.refusedAs
@@ -161,7 +168,7 @@ object ByronRules:
     val ticked = ByronLedger.tick(config.ledger, state.ledger, header.slot)
     for
       main <- header.main.toRight(ByronChainError.MissingConsensusData)
-      pbft <- validateHeader(header, state.pbft, ticked.delegation, config)
+      pbft <- validateHeader(PBftHeader.fromByron(header), state.pbft, ticked.delegation, config)
       body <- ByronBody.decode(block.body).leftMap(ByronChainError.Body(_))
       ledger <- ByronLedger
         .applyMain(config.ledger, ticked, header, block.size, body)
@@ -175,7 +182,7 @@ object ByronRules:
     * Consensus 82ecba329, Byron/Ledger/PBFT.hs and Protocol/PBFT.hs.
     */
   def validateHeader(
-      header: Header.Byron,
+      header: PBftHeader,
       previous: PBftState,
       delegation: DelegationState,
       config: Config

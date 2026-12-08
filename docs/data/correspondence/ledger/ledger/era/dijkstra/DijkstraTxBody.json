@@ -660,7 +660,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTxBody.readSub": {
    "class": "Mirror",
-   "digest": "8fbcc9f15a46a22b",
+   "digest": "6388588e47ebbf8f",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite"
@@ -682,7 +682,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTxBody.readTop": {
    "class": "Mirror",
-   "digest": "c99c7eb1e6a031af",
+   "digest": "e86ce7ac0018d008",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite"

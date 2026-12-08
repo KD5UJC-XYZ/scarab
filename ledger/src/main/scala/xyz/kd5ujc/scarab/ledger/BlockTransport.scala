@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.ledger.byron.{ByronBodyProof, ByronError, ByronTransport}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild}
 
 /** Transport failures precede ChainDB admission and are never tentative-block forgiveness cases. */
 enum BlockTransportError extends DomainError:
@@ -41,9 +41,25 @@ enum BlockTransportError extends DomainError:
   */
 object BlockTransport:
   def check(announced: Header, raw: Bytes): Either[BlockTransportError, Block] =
-    (announced match
-      case byron: Header.Byron => Block.decode(raw, byron.epochSlots)
-      case _                   => Block.decodeShelley(raw)
+    checkWith(announced, raw, None)
+
+  def check(
+      announced: Header,
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[BlockTransportError, Block] =
+    checkWith(announced, raw, Some(build))
+
+  private[scarab] def checkWith(
+      announced: Header,
+      raw: Bytes,
+      build: Option[ReferenceBuild]
+  ): Either[BlockTransportError, Block] =
+    ((announced, build) match
+      case (byron: Header.Byron, None)    => Block.decode(raw, byron.epochSlots)
+      case (byron: Header.Byron, Some(b)) => Block.decode(raw, byron.epochSlots, b)
+      case (_, None)                      => Block.decodeShelley(raw)
+      case (_, Some(b))                   => Block.decodeShelley(raw, b)
     ).leftMap(BlockTransportError.Decode(_)).flatMap(matches(announced, _))
 
   /** The checks of a decoded block against the header announced. A Dijkstra block's transactions
@@ -65,9 +81,12 @@ object BlockTransport:
       _ <- (announced, block) match
         case (header: Header.Shelley, body: Block.Shelley) =>
           // Native TxSeq decoding constructs transaction bodies, witnesses and auxiliary data
-          // before blockMatchesHeader. A malformed transaction is not a ledger-invalid trap.
-          body.transactions.traverse_(tx =>
-            Tx.fromBlock(tx, body.era).leftMap(BlockTransportError.TransactionDecode(tx.id, _))
+          // before blockMatchesHeader; Dijkstra release blocks already decoded DijkstraTx in Block.
+          (if body.era == Era.Dijkstra then Right(())
+           else
+             body.transactions.traverse_(tx =>
+               Tx.fromBlock(tx, body.era).leftMap(BlockTransportError.TransactionDecode(tx.id, _))
+             )
           ) *> Either.cond(
             body.bodyHash == header.bodyHash,
             (),

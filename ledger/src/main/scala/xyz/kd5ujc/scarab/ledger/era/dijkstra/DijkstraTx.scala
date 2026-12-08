@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 import xyz.kd5ujc.scarab.ledger.state.{Coin, Dijkstra}
 import xyz.kd5ujc.scarab.plutus.ExUnits
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** A Dijkstra transaction of level `L`: `Tx l DijkstraEra` (`data DijkstraTx l era`,
   * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:97-110`, cardano-ledger 9df9f98c): its
@@ -140,6 +141,25 @@ object DijkstraTx:
         ).mapN((body, wits, aux, valid) => TopTx(body, wits, IsPhase2Valid.of(valid), aux))
       )
 
+  /** `decodeDijkstraTopTx @era False` (`Tx.hs:138-158`, cardano-ledger f649f975): release 11.1
+    * block-body transaction without inline `is_valid` flag (validity comes from `invalid_txs`).
+    */
+  private[ledger] def inRelease11_1Block(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+    V12
+      .record(n, 3, DecodeField.Transaction)
+      .leftMap(EraTxError.Decode(_))
+      .flatMap(xs =>
+        (
+          DijkstraTxBody.readTop(
+            xs(0),
+            subTxFor(ReferenceBuild.Release11_1),
+            ReferenceBuild.Release11_1
+          ),
+          DijkstraTxWits.read(xs(1), ReferenceBuild.Release11_1),
+          nullable(xs(2))
+        ).mapN((body, wits, aux) => TopTx(body, wits, IsPhase2Valid.Phase2Valid, aux))
+      )
+
   /** `decodeDijkstraTopTx` (`Tx.hs:152-169`, cardano-ledger 9df9f98c): a transaction as a client or
     * a peer submits it, valid.
     */
@@ -191,11 +211,16 @@ object DijkstraTx:
     * witness set and auxiliary data or null, read from the item into Dijkstra's types.
     */
   private def subTx(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Sub]] =
+    subTxFor(ReferenceBuild.Leios)(n)
+
+  private def subTxFor(
+      build: ReferenceBuild
+  )(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Sub]] =
     V12
       .record(n, 3, DecodeField.SubTransaction)
       .leftMap(EraTxError.Decode(_))
       .flatMap(xs =>
-        (DijkstraTxBody.readSub(xs(0)), DijkstraTxWits.read(xs(1)), nullable(xs(2)))
+        (DijkstraTxBody.readSub(xs(0), build), DijkstraTxWits.read(xs(1), build), nullable(xs(2)))
           .mapN(SubTx(_, _, _))
       )
 

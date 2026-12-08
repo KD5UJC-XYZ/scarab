@@ -96,8 +96,8 @@ class NtcQueryArgumentsSuite extends FunSuite:
   /** The values the node read for a row's argument, as the corpus writes them; `None` for a `Maybe`
     * that is nothing.
     */
-  private def valuesOf(row: Row, q: LedgerQuery): Option[Vector[String]] =
-    import LedgerQuery.*
+  private def valuesOf(row: Row, q: BlockQuery[?, ?]): Option[Vector[String]] =
+    import BlockQuery.*
     (row.decoder, q) match
       case ("plain-pools", GetStakePoolParams(s))            => Some(s.toVector.map(_.hex))
       case ("plain-maybe-pools", GetPoolState(s))            => s.map(_.toVector.map(_.hex))
@@ -170,7 +170,12 @@ class NtcQueryArgumentsSuite extends FunSuite:
     }
     assertEquals(
       NtcQuery.decode(hex("8200820082068101")),
-      Right(NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetEpochNo))
+      Right(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetEpochNo()
+        )
+      )
     )
   }
 
@@ -180,7 +185,12 @@ class NtcQueryArgumentsSuite extends FunSuite:
     assertEquals(NtcQuery.decode(queryIn(5, 23)), Left(NtcQuery.Error.ConwayOnly(23)))
     assertEquals(
       NtcQuery.decode(queryIn(6, 23)),
-      Right(NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetConstitution))
+      Right(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetConstitution()
+        )
+      )
     )
     // GetGovState [24] is not guarded
     assert(NtcQuery.decode(queryIn(5, 24)).isRight)

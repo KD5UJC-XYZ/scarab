@@ -46,7 +46,7 @@
   },
   "def storage.ChainStorage.fieldsOf": {
    "class": "Mirror",
-   "digest": "39931868b075801c",
+   "digest": "4fd68baa8f098977",
    "evidence": [
     "ReceivedBlocksSuite",
     "ChainServerSuite",

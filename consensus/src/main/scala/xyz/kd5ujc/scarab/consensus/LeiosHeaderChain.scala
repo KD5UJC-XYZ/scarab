@@ -3,17 +3,20 @@ package xyz.kd5ujc.scarab.consensus
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.state.ProtocolState
+import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, PraosState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
-  Header,
+  HeaderProtocolKind,
   LeaderCheck,
+  Nonce,
   PoolDistribution,
   PraosError,
+  PraosHeader,
   ProviderDefect,
   StakeView
 }
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.state.EraTag
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Header-only validation of a chain of the Leios testnet's headers, each read by its era as the
   * testnet's build reads it ([[xyz.kd5ujc.scarab.ledger.LeiosHeader.byEra]]: a Leios header for
@@ -49,6 +52,12 @@ object LeiosHeaderChain:
     */
   final case class StakePolicy(genesis: PoolDistribution, genesisEpochs: BigInt)
 
+  /** Protocol state tracked by [[LeiosHeaderChain]]: typed Praos chain-dependent state and the
+    * current epoch.
+    */
+  final case class Protocol(praos: PraosState, epoch: BigInt):
+    def epochNonce: Nonce = praos.epochNonce
+
   /** `registry` maps each issuer to the VRF key hashes it has used. After the genesis epochs the
     * registration of a pool is a certificate in a transaction this validator does not see, so the
     * key a header carries is taken on trust (the VRF proof is still verified against it): whether
@@ -56,17 +65,22 @@ object LeiosHeaderChain:
     */
   final case class State(
       tip: Option[Tip],
-      protocol: ProtocolState,
+      protocol: Protocol,
       leadership: Leadership,
       registry: Map[Bytes, Set[Bytes]] = Map.empty
   ):
     def length: Long = leadership.threshold + leadership.unchecked
+
+  /** Why an initial protocol state cannot start [[LeiosHeaderChain]]. */
+  enum InitialError:
+    case UnsupportedProtocol(actual: HeaderProtocolKind)
 
   /** A header that breaks a rule, retaining the Praos rule failure. */
   enum Fault:
     case PrevHashDiffers(expected: Option[Bytes], actual: Option[Bytes])
     case BlockNumberNotSuccessor(expected: BigInt, actual: BigInt)
     case SlotNotAfterTip(tipSlot: BigInt, slot: BigInt)
+    case UnsupportedEra(era: Era)
     case Praos(error: PraosError)
 
     /** A crypto provider failed on the header: no verdict on it ([[ProviderDefect]]). */
@@ -78,23 +92,33 @@ object LeiosHeaderChain:
     */
   val GenesisEpochs: BigInt = 2
 
+  /** The state before the first header, starting from a typed Praos chain-dependent state. */
+  def initial(praos: PraosState, epoch: BigInt): State =
+    State(None, Protocol(praos, epoch), Leadership(0, 0))
+
   /** The state before the first header: the protocol state of a chain that has applied no block
-    * (`ProtocolState.initial` in the protocol of Conway, whose rules the Leios headers follow). A
-    * chain that starts in Dijkstra holds Praos2's state, which carries Praos's (Praos2.State's
-    * `praos`); these rules run over that.
+    * (`ProtocolState.initial` in Conway/Dijkstra, or translated from TPraos). PBFT cannot start a
+    * Praos header chain without an explicit Shelley handover state.
     */
-  def initial(protocol: ProtocolState): State =
-    val praos = protocol.dep match
-      case state.ChainDepState.Praos2(s) => protocol.copy(dep = state.ChainDepState.Praos(s.praos))
-      case state.ChainDepState.PBft(_) | state.ChainDepState.TPraos(_) |
-          state.ChainDepState.Praos(_) =>
-        protocol
-    State(None, praos, Leadership(0, 0))
+  def initial(protocol: ProtocolState): Either[InitialError, State] =
+    protocol.dep match
+      case ChainDepState.Praos2(s) => Right(initial(s.praos, protocol.epoch))
+      case ChainDepState.Praos(p)  => Right(initial(p, protocol.epoch))
+      case ChainDepState.TPraos(_) =>
+        protocol.in(Era.Conway).dep match
+          case ChainDepState.Praos(p)  => Right(initial(p, protocol.epoch))
+          case ChainDepState.Praos2(s) => Right(initial(s.praos, protocol.epoch))
+          case ChainDepState.TPraos(_) =>
+            Left(InitialError.UnsupportedProtocol(HeaderProtocolKind.TPraos))
+          case ChainDepState.PBft(_) =>
+            Left(InitialError.UnsupportedProtocol(HeaderProtocolKind.PBft))
+      case ChainDepState.PBft(_) =>
+        Left(InitialError.UnsupportedProtocol(HeaderProtocolKind.PBft))
 
   /** Accept `header` on top of `state`. */
-  def step(config: PraosConfig, stake: StakePolicy)(
+  def step[E <: EraTag](config: PraosConfig, stake: StakePolicy)(
       state: State,
-      header: Header.Shelley
+      header: PraosHeader[E]
   ): Either[Fault, State] =
     val epoch = config.geometry.epochOf(header.slot)
     val pool = Blake2b.hash224.hash(header.issuerVkey)
@@ -103,6 +127,12 @@ object LeiosHeaderChain:
     val view =
       if epoch < stake.genesisEpochs then StakeView.Known(stake.genesis)
       else StakeView.Unknown(registry)
+    val ticked =
+      if epoch <= state.protocol.epoch then state.protocol.praos
+      else Praos.tickPraos(state.protocol.praos)
+    val nextEpoch = if epoch <= state.protocol.epoch then state.protocol.epoch else epoch
+    given EraConsensusConfig[E] =
+      EraConsensusConfig.forEra(using header.eraWitness, ReferenceBuild.Leios)
     for
       _ <- Either.cond(
         header.prevHash == state.tip.map(_.hash),
@@ -120,7 +150,7 @@ object LeiosHeaderChain:
       )
       validated <- Praos
         .validate(
-          Praos.tick(state.protocol, Era.Conway, epoch),
+          ticked,
           header,
           view,
           config
@@ -129,10 +159,10 @@ object LeiosHeaderChain:
           case defect: ProviderDefect => Fault.Unverifiable(defect)
           case error: PraosError      => Fault.Praos(error)
         }
-      (protocol, leader) = validated
+      (praosNext, leader) = validated
     yield State(
       Some(Tip(header.hash, header.blockNo, header.slot)),
-      protocol,
+      Protocol(praosNext, nextEpoch),
       leader match
         case LeaderCheck.Threshold =>
           state.leadership.copy(threshold = state.leadership.threshold + 1)

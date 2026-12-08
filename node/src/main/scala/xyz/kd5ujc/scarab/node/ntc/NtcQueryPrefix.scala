@@ -172,7 +172,7 @@ object NtcQueryPrefix:
             ) =>
           // Conway's governance from Conway on (`getConwayEraGovDict`, `Shelley/Eras.hs:215`,
           // ouroboros-consensus 82ecba32)
-          Right(ledger(tokens, next, e.index >= QueryEra.Conway.index))
+          Right(ledger(tokens, next, NtcQuery.supportsGovernance(e)))
       }
 
   /** `decodeShelleyQuery` 's size and tag, through any number of `GetCBOR` (`(2, 9)`): the verdict,

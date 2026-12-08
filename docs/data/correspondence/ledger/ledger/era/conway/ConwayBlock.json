@@ -83,7 +83,7 @@
   },
   "def ledger.era.conway.ConwayBlock.read": {
    "class": "Mirror",
-   "digest": "f899dd69313e2245",
+   "digest": "0bfc2e19f88b353e",
    "evidence": [
     "ConwayBbodySuite"
    ],

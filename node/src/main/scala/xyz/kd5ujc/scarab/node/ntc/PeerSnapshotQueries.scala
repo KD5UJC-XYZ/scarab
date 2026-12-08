@@ -14,28 +14,66 @@ import xyz.kd5ujc.scarab.protocol.ChainSync.Point
   * decision before V22, after accumulating the big-pool quota.
   */
 private[ntc] object PeerSnapshotQueries:
+  final case class LegacyPeerSnapshot(
+      pools: Vector[LedgerPool[LedgerRelay]],
+      at: Point,
+      magic: Long,
+      supportsSrv: Boolean
+  )
+
+  final case class LedgerPeerSnapshot(
+      pools: Vector[LedgerPool[LedgerRelay]],
+      at: Point,
+      magic: Long,
+      kind: LedgerPeerKind
+  )
+
   /** A stored relay decoding failure invalidates the answer; omitting that pool would change stake
     * weights and the native 90% cutoff. Unusable but well-formed relays remain filtered by the
     * normal ledger-peer projection.
     */
-  def answer[E <: EraTag](
+  def evaluateLegacy[E <: EraTag](
       env: QueryEnv,
       facts: EraFacts[E],
       at: Point,
-      kind: Option[LedgerPeerKind],
       supportsSrv: Boolean
-  ): Either[Unanswered, Bytes] =
+  ): Either[Unanswered, LegacyPeerSnapshot] =
+    supplyPools(env, facts, checkMagic = false).map(
+      LegacyPeerSnapshot(_, at, env.networkMagic, supportsSrv)
+    )
+
+  def evaluateSnapshot[E <: EraTag](
+      env: QueryEnv,
+      facts: EraFacts[E],
+      at: Point,
+      kind: LedgerPeerKind
+  ): Either[Unanswered, LedgerPeerSnapshot] =
+    supplyPools(env, facts, checkMagic = true).map(
+      LedgerPeerSnapshot(_, at, env.networkMagic, kind)
+    )
+
+  def encodeLegacy(result: LegacyPeerSnapshot): Bytes =
+    encode(result.pools, result.at, result.magic, None, result.supportsSrv)
+
+  def encodeSnapshot(result: LedgerPeerSnapshot): Bytes =
+    encode(result.pools, result.at, result.magic, Some(result.kind), supportsSrv = true)
+
+  private def supplyPools[E <: EraTag](
+      env: QueryEnv,
+      facts: EraFacts[E],
+      checkMagic: Boolean
+  ): Either[Unanswered, Vector[LedgerPool[LedgerRelay]]] =
     for
-      supply <- xyz.kd5ujc.scarab.node.LedgerPeersSource.of(facts.l).leftMap(Unanswered.Refused(_))
+      supply <- facts.ledgerPeers.leftMap(Unanswered.Refused(_))
       _ <- NonEmptyVector.fromVector(supply.skipped) match
         case None        => Right(())
         case Some(pools) => Left(Unanswered.StoredRelays(pools))
       _ <- Either.cond(
-        kind.isEmpty || (env.networkMagic >= 0 && env.networkMagic <= 0xffffffffL),
+        !checkMagic || (env.networkMagic >= 0 && env.networkMagic <= 0xffffffffL),
         (),
         Unanswered.Unwritable
       )
-    yield encode(supply.pools, at, env.networkMagic, kind, supportsSrv)
+    yield supply.pools
 
   private def fraction(w: CborOut, r: Rational): Unit =
     w.array(2).integer(r.numerator).integer(r.denominator)

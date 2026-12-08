@@ -46,7 +46,71 @@
    }
   ]
  },
+ "entries": {
+  "val ledger.EpochGeometry#praosRandomnessWindow": {
+   "class": "Mirror",
+   "digest": "6ba3d75e168808a1",
+   "evidence": [
+    "EraConsensusConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/StabilityWindow.hs",
+     "lines": [
+      28,
+      35
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "computeRandomnessStabilisationWindow"
+    }
+   ]
+  },
+  "val ledger.EpochGeometry#tpraosStabilityWindow": {
+   "class": "Mirror",
+   "digest": "1afb7ae45e598aaf",
+   "evidence": [
+    "EraConsensusConfigSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/StabilityWindow.hs",
+     "lines": [
+      14,
+      21
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "computeStabilityWindow"
+    }
+   ]
+  }
+ },
  "glue": [
+  {
+   "definitions": [
+    "def ledger.EpochGeometry.RandomnessWindow.toBigInt",
+    "def ledger.EpochGeometry.RandomnessWindow.value",
+    "def ledger.EpochGeometry.StabilityWindow.toBigInt",
+    "def ledger.EpochGeometry.StabilityWindow.value",
+    "def ledger.EpochGeometry.windowSlots",
+    "def ledger.EpochGeometry.windowValue",
+    "given ledger.EpochGeometry.RandomnessWindow.given_CanEqual_RandomnessWindow_RandomnessWindow",
+    "given ledger.EpochGeometry.RandomnessWindow.given_Eq_RandomnessWindow",
+    "given ledger.EpochGeometry.RandomnessWindow.given_Show_RandomnessWindow",
+    "given ledger.EpochGeometry.StabilityWindow.given_CanEqual_StabilityWindow_StabilityWindow",
+    "given ledger.EpochGeometry.StabilityWindow.given_Eq_StabilityWindow",
+    "given ledger.EpochGeometry.StabilityWindow.given_Show_StabilityWindow",
+    "object ledger.EpochGeometry.RandomnessWindow",
+    "object ledger.EpochGeometry.StabilityWindow",
+    "type ledger.EpochGeometry.CandidateNonceWindow",
+    "type ledger.EpochGeometry.RandomnessWindow",
+    "type ledger.EpochGeometry.StabilityWindow"
+   ],
+   "reason": "Distinct opaque types for 3k/f StabilityWindow and 4k/f RandomnessWindow constructed only by EpochGeometry, enforcing TYP-3 window separation at compile time (#85 Stage 6b)"
+  },
   {
    "definitions": [
     "def ledger.EpochGeometry#epochSize"

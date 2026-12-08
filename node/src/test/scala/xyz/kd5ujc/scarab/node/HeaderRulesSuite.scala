@@ -19,16 +19,15 @@ import xyz.kd5ujc.scarab.ledger.{
   StakeView,
   ValidationError
 }
-import xyz.kd5ujc.scarab.consensus.{HeaderCheckpoints, Praos, PraosConfig}
+import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, HeaderCheckpoints, Praos, PraosConfig}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
-import xyz.kd5ujc.scarab.ledger.state.VocabError
-import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, EraLedgerState, MirrorState, ProtocolState}
-import xyz.kd5ujc.scarab.ledger.state.EpochNo
-import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.ledger.state.Word64
+import xyz.kd5ujc.scarab.ledger.PraosHeader
+import xyz.kd5ujc.scarab.ledger.state.{Conway, EpochNo, ShelleyBasedEra, VocabError, Word64}
+import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, EraLedgerState, MirrorState, PraosState}
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.node.forge.{ForgedChain, ForgedChainSetup}
+import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.ErasStates
 import xyz.kd5ujc.scarab.protocol.Era
 import munit.ScalaCheckSuite
@@ -566,7 +565,17 @@ class HeaderRulesSuite extends ScalaCheckSuite:
 
   test("Praos preserves threshold, registration, vocabulary and certificate causes") {
     val h = forged.headers.head
-    val state = before(0).state
+    val state: PraosState = before(0).state.dep match
+      case ChainDepState.Praos(p) => p
+      case other                  => fail(s"expected PraosState, got $other")
+    val secondState: PraosState = before(1).state.dep match
+      case ChainDepState.Praos(p) => p
+      case other                  => fail(s"expected PraosState, got $other")
+    given EraConsensusConfig[Conway] = EraConsensusConfig.conway
+    def asPraos(sh: Header.Shelley): PraosHeader[Conway] =
+      PraosHeader
+        .fromShelley(sh, ShelleyBasedEra.SConway)
+        .getOrElse(fail(s"not Conway Praos header: ${sh.era}"))
     val pool = Blake2b.hash224.hash(h.issuerVkey)
     val vrf = Blake2b.hash256.hash(h.vrfVkey)
     val known = PoolDistribution(Map(pool -> BigInt(1)), Map(pool -> vrf))
@@ -575,16 +584,18 @@ class HeaderRulesSuite extends ScalaCheckSuite:
         pools: PoolDistribution = known,
         config: xyz.kd5ujc.scarab.consensus.PraosConfig = ForgedChain.config
     ) =
-      Praos.update(state, header, pools, config)
-    assertEquals(
-      Praos.update(
-        ProtocolState.initial(xyz.kd5ujc.scarab.protocol.Era.Shelley, Bytes.empty),
-        h,
-        known,
-        ForgedChain.config
-      ),
-      Left(PraosError.WrongState(h.era))
+      Praos.update(state, asPraos(header), pools, config)
+    val wrongStateCompile = compileErrors(
+      """
+      def check(
+          t: xyz.kd5ujc.scarab.consensus.state.TPraosState,
+          ph: PraosHeader[Conway],
+          pools: PoolDistribution,
+          cfg: PraosConfig
+      )(using EraConsensusConfig[Conway]) = Praos.update(t, ph, pools, cfg)
+      """
     )
+    assert(wrongStateCompile.contains("Found:"), wrongStateCompile)
     // the counter comes before the VRF checks (`Protocol/Praos.hs` 481–486): an issuer with no
     // counter whose pool is not in the stake distribution has no counter to start
     assertEquals(
@@ -594,8 +605,8 @@ class HeaderRulesSuite extends ScalaCheckSuite:
     // with the counter of its first block, the issuer's stake is looked up next
     assertEquals(
       Praos.update(
-        before(1).state,
-        forged.headers(1),
+        secondState,
+        asPraos(forged.headers(1)),
         known.copy(stake = Map.empty),
         ForgedChain.config
       ),
@@ -611,20 +622,30 @@ class HeaderRulesSuite extends ScalaCheckSuite:
       Left(PraosError.VrfKeyMismatch(pool, vrf, Set(wrong)))
     )
     assertEquals(
-      Praos.validate(state, h, StakeView.Unknown(Map.empty), ForgedChain.config),
+      Praos.validate(
+        state,
+        asPraos(h),
+        StakeView.Unknown(Map.empty),
+        ForgedChain.config
+      ),
       Left(PraosError.OCert(OCertError.NoCounter(pool)))
     )
     assertEquals(
       Praos.validate(
-        before(1).state,
-        forged.headers(1),
+        secondState,
+        asPraos(forged.headers(1)),
         StakeView.Unknown(Map.empty),
         ForgedChain.config
       ),
       Left(PraosError.UnregisteredPool(pool))
     )
     assertEquals(
-      Praos.validate(state, h, StakeView.Unknown(Map(pool -> Set(wrong))), ForgedChain.config),
+      Praos.validate(
+        state,
+        asPraos(h),
+        StakeView.Unknown(Map(pool -> Set(wrong))),
+        ForgedChain.config
+      ),
       Left(PraosError.VrfKeyMismatch(pool, vrf, Set(wrong)))
     )
     assertEquals(

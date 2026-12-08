@@ -296,7 +296,10 @@ class WalletPeerReferenceSuite extends FunSuite:
     val nes = fixture.state.nes.copy(es = fixture.state.nes.es.copy(ls = changed))
     val view = fixture.view.copy(state = fixture.state.copy(nes = nes))
     val query =
-      NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All))
+      NtcQuery.IfCurrent(
+        ShelleyBasedEra.SConway,
+        BlockQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All)
+      )
     assertEquals(
       QueryAnswers.answerOrWhy(fixture.env, view, Map.empty, query),
       Left(
@@ -314,10 +317,13 @@ class WalletPeerReferenceSuite extends FunSuite:
   private def coin(value: BigInt): xyz.kd5ujc.scarab.ledger.state.Coin =
     xyz.kd5ujc.scarab.ledger.state.Coin(value)
 
-  private def result(nes: NewEpochState[Conway], query: LedgerQuery): Either[Unanswered, Bytes] =
+  private def result(
+      nes: NewEpochState[Conway],
+      query: BlockQuery[Conway, ?]
+  ): Either[Unanswered, Bytes] =
     val view = rich.view.copy(state = rich.state.copy(nes = nes))
     QueryAnswers
-      .answerOrWhy(rich.env, view, Map.empty, NtcQuery.IfCurrent(QueryEra.Conway, query))
+      .answerOrWhy(rich.env, view, Map.empty, NtcQuery.IfCurrent(ShelleyBasedEra.SConway, query))
       .map { encoded =>
         Cbor
           .decode(encoded, Cbor.Limits(allowFloats = true))
@@ -331,7 +337,7 @@ class WalletPeerReferenceSuite extends FunSuite:
       nes: NewEpochState[Conway],
       input: Either[BigInt, xyz.kd5ujc.scarab.ledger.Credential]
   ): Map[Bytes, BigInt] =
-    val encoded = result(nes, LedgerQuery.GetNonMyopicMemberRewards(Vector(input)))
+    val encoded = result(nes, BlockQuery.GetNonMyopicMemberRewards(Vector(input)))
       .fold(e => fail(e.toString), identity)
     Cbor.decode(encoded).fold(e => fail(e.toString), identity).value match
       case Value.Map(Vector((_, pools))) =>
@@ -427,7 +433,7 @@ class WalletPeerReferenceSuite extends FunSuite:
       rich.state.nes.es
         .copy(ls = ls, nonMyopic = rich.state.nes.es.nonMyopic.copy(rewardPot = coin(large)))
     )
-    val encoded = result(nes, LedgerQuery.GetRewardInfoPools).fold(e => fail(e.toString), identity)
+    val encoded = result(nes, BlockQuery.GetRewardInfoPools()).fold(e => fail(e.toString), identity)
     val decoded =
       Cbor.decode(encoded, Cbor.Limits(allowFloats = true)).fold(e => fail(e.toString), identity)
     val expected = CborOut.build(_.integer(large))
@@ -450,14 +456,14 @@ class WalletPeerReferenceSuite extends FunSuite:
   test("unit control: invalid bounded-ratio components return an unwritable answer") {
     import xyz.kd5ujc.scarab.codec.Rational
     val badA0 = params(rich.state.nes, _.copy(a0 = Rational(1, BigInt(1) << 64)))
-    assertEquals(result(badA0, LedgerQuery.GetRewardInfoPools), Left(Unanswered.Unwritable))
+    assertEquals(result(badA0, BlockQuery.GetRewardInfoPools()), Left(Unanswered.Unwritable))
     val ls = ConwayLedgerState.pools.modify(
       _.transform((_, pool) => pool.copy(margin = Rational(2)))
     )(rich.state.nes.es.ls)
     val badMargin = rich.state.nes.copy(es = rich.state.nes.es.copy(ls = ls))
-    assertEquals(result(badMargin, LedgerQuery.GetRewardInfoPools), Left(Unanswered.Unwritable))
+    assertEquals(result(badMargin, BlockQuery.GetRewardInfoPools()), Left(Unanswered.Unwritable))
     assertEquals(
-      result(badMargin, LedgerQuery.GetNonMyopicMemberRewards(Vector(Left(BigInt(1000000000))))),
+      result(badMargin, BlockQuery.GetNonMyopicMemberRewards(Vector(Left(BigInt(1000000000))))),
       Left(Unanswered.Unwritable)
     )
   }

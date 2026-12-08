@@ -11,7 +11,7 @@ import fs2.io.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{Block, ChainError, NetworkIdentity, StorageError}
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{
   DatabaseOwnership,
   ChainStorage,
@@ -190,9 +190,9 @@ object HaskellImport:
       }
 
     def decode(b: HaskellBlock): F[(Block, BlockRef)] =
-      Block.decode(b.bytes, config.byronEpochSlots) match
+      Block.decode(b.bytes, config.byronEpochSlots, config.build) match
         case Left(e) => fail(HaskellImportError.Undecodable(b.slot, e))
-        case Right(_: Block.Dijkstra) if !storesDijkstra(config.build) =>
+        case Right(block) if block.era == Era.Dijkstra && !storesDijkstra(config.build) =>
           fail(HaskellImportError.EraNotYet(b.slot, DijkstraNotYet.Rules))
         // a Dijkstra block's header is checked as every other's (`LeiosHeader.dijkstraView`)
         case Right(block) =>

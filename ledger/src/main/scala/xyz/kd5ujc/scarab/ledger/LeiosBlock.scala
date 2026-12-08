@@ -4,11 +4,11 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.crypto.bls.Certificate
+import xyz.kd5ujc.scarab.crypto.bls.{BlsError, CborFault, Certificate, Signature, Signers}
 import xyz.kd5ujc.scarab.ledger.era.{EraField, EraTxError, PParamsError, Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx as EraDijkstraTx
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, VocabError}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, Era, HfcHeader}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, Era, HfcHeader, ReferenceBuild}
 
 import Header.{array, bytes, fail, headerLimits, optHash, uint}
 
@@ -86,6 +86,10 @@ final case class LeiosHeader(
     * rules do not read. Not a claim that the block is a Conway block.
     */
   def praosView: Header.Shelley = viewAs(Era.Conway)
+
+  /** [[dijkstraView]] typed as a [[PraosHeader]] for the shared Praos election and VRF rules. */
+  def asPraosHeader: PraosHeader[xyz.kd5ujc.scarab.ledger.state.Dijkstra] =
+    PraosHeader.fromValidatedView(this)
 
   /** The header as the node's readers of a Dijkstra block or ChainSync header hold it
     * ([[Header.fromRaw]], [[Block.Dijkstra]]): the [[praosView]] tagged with its own era, so that
@@ -392,6 +396,29 @@ object LeiosBlock:
     case Kept(unread: Unread)
     case Outside(outside: OutsideEra)
 
+  /** Classify a transaction-level `EraTxError` at `index`: a CBOR decode failure stops the block
+    * (`Left`), while an outside-era field or node projection defect is retained at `index`.
+    */
+  private[ledger] def classifyTxError(
+      index: Int,
+      err: EraTxError,
+      onDecode: LedgerDecodeError => ChainError = fail
+  ): Either[ChainError, Either[OutsideEra, Unread]] = err match
+    case EraTxError.Decode(e)       => Left(onDecode(e))
+    case EraTxError.NotInEra(field) => Right(Left(OutsideEra(index, field)))
+    case EraTxError.Vocab(c)        => Right(Right(Unread(index, Defect.Vocab(c))))
+    case EraTxError.PParams(c)      => Right(Right(Unread(index, Defect.PParams(c))))
+    case EraTxError.NoDelegatee     => Right(Right(Unread(index, Defect.NoDelegatee)))
+    case EraTxError.ScriptsReadAgain =>
+      Right(Right(Unread(index, Defect.ScriptsReadAgain)))
+    case EraTxError.WitnessDataReadAgain =>
+      Right(Right(Unread(index, Defect.WitnessDataReadAgain)))
+    case EraTxError.OtherLevel => Right(Right(Unread(index, Defect.OtherLevel)))
+    case EraTxError.StoredOutputDiffers =>
+      Right(Right(Unread(index, Defect.StoredOutputDiffers)))
+    case EraTxError.TranslationReadBack(c) =>
+      Right(Right(Unread(index, Defect.TranslationReadBack(c))))
+
   /** The reading of the item at `index`: the transaction, or what is kept apart; the decoder's
     * refusal is the block's (`Left`), which stops the block's reading.
     */
@@ -399,21 +426,12 @@ object LeiosBlock:
       index: Int,
       r: Either[EraTxError, EraDijkstraTx[TxLevel.Top]]
   ): Either[ChainError, Reading] = r match
-    case Right(t)                         => Right(Reading.Read(t))
-    case Left(EraTxError.Decode(e))       => Left(fail(e))
-    case Left(EraTxError.NotInEra(field)) => Right(Reading.Outside(OutsideEra(index, field)))
-    case Left(EraTxError.Vocab(c))        => Right(Reading.Kept(Unread(index, Defect.Vocab(c))))
-    case Left(EraTxError.PParams(c))      => Right(Reading.Kept(Unread(index, Defect.PParams(c))))
-    case Left(EraTxError.NoDelegatee)     => Right(Reading.Kept(Unread(index, Defect.NoDelegatee)))
-    case Left(EraTxError.ScriptsReadAgain) =>
-      Right(Reading.Kept(Unread(index, Defect.ScriptsReadAgain)))
-    case Left(EraTxError.WitnessDataReadAgain) =>
-      Right(Reading.Kept(Unread(index, Defect.WitnessDataReadAgain)))
-    case Left(EraTxError.OtherLevel) => Right(Reading.Kept(Unread(index, Defect.OtherLevel)))
-    case Left(EraTxError.StoredOutputDiffers) =>
-      Right(Reading.Kept(Unread(index, Defect.StoredOutputDiffers)))
-    case Left(EraTxError.TranslationReadBack(c)) =>
-      Right(Reading.Kept(Unread(index, Defect.TranslationReadBack(c))))
+    case Right(t) => Right(Reading.Read(t))
+    case Left(err) =>
+      classifyTxError(index, err).map {
+        case Left(outside) => Reading.Outside(outside)
+        case Right(unread) => Reading.Kept(unread)
+      }
 
   /** The certificate of a block body, decoded, with the bytes it arrived as. */
   final case class CertificateBytes(certificate: Certificate, raw: Bytes)
@@ -531,16 +549,29 @@ object LeiosBlock:
     * definite or chunked (`decodeByteArray`, `decodeBytes`,
     * `Decoding/Decoder.hs:359-364, 1388-1394`).
     */
-  private def certificate(n: Node): Either[ChainError, CertificateBytes] =
+  private[ledger] def certificate(n: Node): Either[ChainError, CertificateBytes] =
+    certificate(n, ReferenceBuild.Leios)
+
+  private[ledger] def certificate(
+      n: Node,
+      build: ReferenceBuild
+  ): Either[ChainError, CertificateBytes] =
     given ByteStrings = ByteStrings.Chunked
     for
       xs <- array(n, 2)
-      signers <- CborRead.bytes(xs(0), DecodeField.LeiosCertificate).leftMap(fail)
-      signature <- CborRead.bytes(xs(1), DecodeField.LeiosCertificate).leftMap(fail)
-      cert <- Certificate
-        .fromFields(signers, signature)
+      signerBytes <- CborRead.bytes(xs(0), DecodeField.LeiosCertificate).leftMap(fail)
+      signers <- (
+        if build != ReferenceBuild.Release11_1 then
+          Signers
+            .fromBytes(signerBytes)
+            .toRight(BlsError.MalformedCbor(CborFault.SignersTooLong(signerBytes.size)))
+        else Right(Signers.fromBytesUnbounded(signerBytes))
+      ).leftMap(e => fail(LedgerDecodeError.LeiosCertificate(e)))
+      signatureBytes <- CborRead.bytes(xs(1), DecodeField.LeiosCertificate).leftMap(fail)
+      signature <- Signature
+        .decoded(signatureBytes)
         .leftMap(e => fail(LedgerDecodeError.LeiosCertificate(e)))
-    yield CertificateBytes(cert, n.original)
+    yield CertificateBytes(Certificate(signers, signature), n.original)
 
   private def nullable[A](n: Node)(
       f: Node => Either[ChainError, A]

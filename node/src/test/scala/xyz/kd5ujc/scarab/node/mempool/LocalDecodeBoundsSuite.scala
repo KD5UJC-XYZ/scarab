@@ -7,7 +7,7 @@ import cats.effect.IO
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.PreprodDeepTx.onSmallStack
-import xyz.kd5ujc.scarab.node.ntc.{CborOut, LedgerQuery, NtcQuery}
+import xyz.kd5ujc.scarab.node.ntc.{BlockQuery, CborOut, NtcQuery}
 import xyz.kd5ujc.scarab.protocol.ChainSync.{DecodeResult, Role}
 import xyz.kd5ujc.scarab.protocol.LocalTxSubmission
 
@@ -103,7 +103,7 @@ class LocalDecodeBoundsSuite extends CatsEffectSuite:
     }
     assert(query.size > 2000000)
     NtcQuery.decode(query) match
-      case Right(NtcQuery.IfCurrent(_, LedgerQuery.GetUTxOByTxIn(inputs))) =>
+      case Right(NtcQuery.IfCurrent(_, BlockQuery.GetUTxOByTxIn(inputs))) =>
         assertEquals(inputs.size, count)
       case other => fail(s"not read as GetUTxOByTxIn: ${other.left.map(_.message)}")
   }

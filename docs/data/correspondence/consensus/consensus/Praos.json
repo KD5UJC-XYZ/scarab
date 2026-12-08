@@ -13,5 +13,43 @@
   "def consensus.Praos.vrfInput": null,
   "object consensus.Praos": null
  },
+ "entries": {
+  "def consensus.Praos.tickPraos": {
+   "class": "Mirror",
+   "digest": "5bf8b126e64b8785",
+   "note": "tickChainDepState for Praos: evolves the epoch nonce across an epoch boundary without extraEntropy (Praos removed decentralised extra entropy)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/Praos.hs",
+     "lines": [
+      436,
+      463
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "tickChainDepState"
+    }
+   ]
+  },
+  "def consensus.Praos.tickTPraos": {
+   "class": "Mirror",
+   "digest": "7c469113fc0e3097",
+   "note": "tickTransition for TICKN: evolves the epoch nonce across an epoch boundary with optional extraEntropy",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol-tpraos/src/Cardano/Protocol/TPraos/Rules/Tickn.hs",
+     "lines": [
+      71,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "tickTransition"
+    }
+   ]
+  }
+ },
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/Praos.scala"
 }

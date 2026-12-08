@@ -5,7 +5,7 @@ import cats.effect.{Deferred, ExitCode, IO, IOApp}
 import cats.mtl.{Handle, Raise}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.ledger.{ByronSpan, ChainError, ChainSyncInternalProblem, Header, NodeError}
 import xyz.kd5ujc.scarab.node.{Peer, SyncEvent}
 
@@ -23,9 +23,22 @@ object CaptureMain extends IOApp:
   private val Depth = 10
   private val All = -1
 
-  def run(args: List[String]): IO[ExitCode] =
+  private[node] final case class Options(
+      peer: com.comcast.ip4s.SocketAddress[com.comcast.ip4s.Host],
+      magic: Long,
+      blocks: Int,
+      out: Path,
+      from: ChainSync.Point,
+      fromBlockNo: Option[ChainSync.UInt64],
+      epochSlots: BigInt,
+      referenceBuild: Option[ReferenceBuild]
+  ):
+    def peerSettings: Peer.Settings =
+      Peer.Settings(peer, magic, byronEpochSlots = epochSlots, referenceBuild = referenceBuild)
+
+  private[node] def parseOptions(args: List[String]): Option[Options] =
     val flags = args.drop(1).grouped(2).collect { case List(k, v) => k.drop(2) -> v }.toMap
-    val parsed = for
+    for
       peerText <- flags.get("peer")
       peer <- Peer.parseAddress(peerText).toOption
       magic <- flags.get("magic").flatMap(_.toLongOption)
@@ -44,13 +57,19 @@ object CaptureMain extends IOApp:
         .get("byron-epoch-slots")
         .flatMap(_.toLongOption)
         .fold(ByronSpan.Absent.epochSlots)(BigInt(_))
-    yield (peer, magic, blocks, out, from, fromBlockNo, epochSlots)
-    parsed match
+      referenceBuild <- flags.get("reference-build") match
+        case None    => Some(None)
+        case Some(v) => ReferenceBuild.parse(v).toOption.map(Some(_))
+    yield Options(peer, magic, blocks, out, from, fromBlockNo, epochSlots, referenceBuild)
+
+  def run(args: List[String]): IO[ExitCode] =
+    parseOptions(args) match
       case None =>
         IO.println(
-          "usage: capture --peer <host>:<port> --magic M --blocks N|all --out <file> [--from <slot>.<hash> --from-block-no N] [--byron-epoch-slots N]"
+          "usage: capture --peer <host>:<port> --magic M --blocks N|all --out <file> [--from <slot>.<hash> --from-block-no N] [--byron-epoch-slots N] [--reference-build <build>]"
         ).as(ExitCode(2))
-      case Some((peer, magic, n, out, from, fromBlockNo, epochSlots)) =>
+      case Some(opts) =>
+        import opts.{blocks => n, from, fromBlockNo, out}
         Handle
           .allow[NodeError] {
             Deferred[IO, ChainSyncInternalProblem]
@@ -67,7 +86,7 @@ object CaptureMain extends IOApp:
                     failures.complete(cause) *> IO.never[A]
                 Peer
                   .nodeToNode[IO](
-                    Peer.Settings(peer, magic, byronEpochSlots = epochSlots),
+                    opts.peerSettings,
                     heights
                   )
                   .use(peer =>

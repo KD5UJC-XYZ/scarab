@@ -3,17 +3,63 @@ package xyz.kd5ujc.scarab.node
 
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
-import munit.FunSuite
+import cats.effect.{IO, Ref}
+import cats.mtl.{Ask, Handle, Raise}
+import fs2.io.file.Files as Fs2Files
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Block, BlockTransport, BlockTransportError, Header}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  BlockTransport,
+  BlockTransportError,
+  ChainError,
+  DecodeField,
+  Header,
+  LedgerDecodeError,
+  NodeError,
+  PeerError,
+  Prepared,
+  StorageError,
+  ValidationError
+}
 import xyz.kd5ujc.scarab.ledger.byron.ByronError
-import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.consensus.{BlockRef, LeiosBlockInfo, LeiosCert}
-import xyz.kd5ujc.scarab.ledger.{ChainError, StorageError}
-import xyz.kd5ujc.scarab.ledger.DecodeField
-import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlock
+import xyz.kd5ujc.scarab.node.mempool.{MempoolEnv, MempoolState}
+import xyz.kd5ujc.scarab.node.relay.ChainServer
+import xyz.kd5ujc.scarab.node.tools.CaptureMain
+import xyz.kd5ujc.scarab.node.read.ConwayView
+import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
+import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.consensus.{
+  AcquiredLeiosEbs,
+  Anchor,
+  BlockRef,
+  BlockRules,
+  LeiosBlockInfo,
+  LeiosCert,
+  Scheduling,
+  VolatileChain
+}
+import xyz.kd5ujc.scarab.consensus.state.MirrorState
+import xyz.kd5ujc.scarab.storage.{
+  ChainStorage,
+  CheckpointBinding,
+  FileImmutableStore,
+  LeiosBackground,
+  LeiosStoreLocks,
+  LeiosStoreSuite,
+  RocksLeiosStore,
+  SnapshotFormat,
+  SnapshotPolicy,
+  SnapshotRefusal,
+  StateBacking,
+  StateSnapshot,
+  StorageEvent,
+  StorageEvents,
+  VolatileStore
+}
 
-class FetchedBlockIntegritySuite extends FunSuite:
+class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private val epochSlots = BigInt(50)
   private lazy val originals = Files
     .readString(Path.of("fixtures/eras/blocks.hex"))
@@ -318,4 +364,1238 @@ class FetchedBlockIntegritySuite extends FunSuite:
         true
       case _ => false
     })
+  }
+
+  test(
+    "ChainSync and BlockFetch agree on detached and indefinite Praos headers by ReferenceBuild"
+  ) {
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture line"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val blockParts = parts(conwayRaw)
+    val headerNode = blockParts(0)
+    val headerOuter = array(headerNode)
+    val bodyItems = array(headerOuter(0)).map(_.original).foldLeft(Bytes.empty)(_ ++ _)
+    val kesBytes = headerOuter(1).original
+    val detachedHeader =
+      Bytes.wrap(Array(0x9f.toByte, 0xff.toByte, 0x9f.toByte, 0xff.toByte)) ++ bodyItems ++ kesBytes
+    val indefStart = Bytes.wrap(Array(0x9f.toByte))
+    val indefBreak = Bytes.wrap(Array(0xff.toByte))
+    val indefHeader =
+      indefStart ++ indefStart ++ bodyItems ++ indefBreak ++ kesBytes ++ indefBreak
+
+    val conwayDetachedBlock = replace(conwayRaw, headerNode, detachedHeader)
+    val conwayIndefBlock = replace(conwayRaw, headerNode, indefHeader)
+    val outerTagNode = array(Cbor.decode(conwayRaw).fold(e => fail(e.message), identity))(0)
+    val babbageDetachedBlock = replace(conwayDetachedBlock, outerTagNode, encoded(Value.UInt(6)))
+    val babbageIndefBlock = replace(conwayIndefBlock, outerTagNode, encoded(Value.UInt(6)))
+
+    List(
+      (Era.Babbage, babbageDetachedBlock, babbageIndefBlock),
+      (Era.Conway, conwayDetachedBlock, conwayIndefBlock)
+    ).foreach { case (era, detachedBlock, indefBlock) =>
+      val detachedNtn = Header
+        .fromNtN(NtNHeader(era, detachedHeader, None), BigInt(21600), ReferenceBuild.Release11_1)
+        .fold(e => fail(e.message), identity)
+      val indefNtn = Header
+        .fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), ReferenceBuild.Release11_2)
+        .fold(e => fail(e.message), identity)
+      assert(
+        FetchedBlockIntegrity.check(detachedNtn, detachedBlock, ReferenceBuild.Release11_1).isRight,
+        s"Release11_1 rejected matching detached $era block"
+      )
+      assert(
+        FetchedBlockIntegrity.check(indefNtn, indefBlock, ReferenceBuild.Release11_1) match
+          case Left(
+                PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))
+              ) =>
+            true
+          case _ => false
+        ,
+        s"Release11_1 did not fail decode on matching indefinite-list $era block"
+      )
+
+      List(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
+        val indefForBuild = Header
+          .fromNtN(NtNHeader(era, indefHeader, None), BigInt(21600), build)
+          .fold(e => fail(e.message), identity)
+        assert(
+          FetchedBlockIntegrity.check(indefForBuild, indefBlock, build).isRight,
+          s"$build rejected matching indefinite-list $era block"
+        )
+        assert(
+          FetchedBlockIntegrity.check(detachedNtn, detachedBlock, build) match
+            case Left(
+                  PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))
+                ) =>
+              true
+            case _ => false
+          ,
+          s"$build did not fail decode on matching detached 9f ff $era block"
+        )
+      }
+    }
+  }
+
+  test("Release 11.1 and 11.2 decode matching 2-element [header, DijkstraBlockBody] blocks") {
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture line"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val baseHeader = Block.decodeShelley(conwayRaw).fold(e => fail(e.message), _.header.raw)
+    val headerOuter = array(Cbor.decode(baseHeader).fold(e => fail(e.message), identity))
+    val bodyNodes = array(headerOuter(0))
+    val kesBytes = headerOuter(1).original
+
+    // Release 11.1 DijkstraBlockBodyRaw: [null, [], null, null] (4 elements)
+    val body11_1 =
+      Bytes.wrap(Array(0x84.toByte, 0xf6.toByte, 0x80.toByte, 0xf6.toByte, 0xf6.toByte))
+    // Release 11.2 DijkstraBlockBodyRaw: [[], null, null] (3 elements)
+    val body11_2 = Bytes.wrap(Array(0x83.toByte, 0x80.toByte, 0xf6.toByte, 0xf6.toByte))
+
+    def headerBodyItems(bodyBytes: Bytes): Bytes =
+      val sizeNode = encoded(Value.UInt(bodyBytes.size))
+      val hashNode = encoded(Value.ByteString(Blake2b.hash256.hash(bodyBytes)))
+      (bodyNodes.take(6).map(_.original) ++ Vector(sizeNode, hashNode) ++ bodyNodes
+        .drop(8)
+        .map(_.original)).foldLeft(Bytes.empty)(_ ++ _)
+
+    def definiteHeader(items: Bytes): Bytes =
+      Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++ items ++ kesBytes
+    def detachedHeader(items: Bytes): Bytes =
+      Bytes.wrap(Array(0x9f.toByte, 0xff.toByte, 0x9f.toByte, 0xff.toByte)) ++ items ++ kesBytes
+    def indefHeader(items: Bytes): Bytes =
+      val start = Bytes.wrap(Array(0x9f.toByte))
+      val brk = Bytes.wrap(Array(0xff.toByte))
+      start ++ start ++ items ++ brk ++ kesBytes ++ brk
+    def dijkstraEnvelope(headerBytes: Bytes, bodyBytes: Bytes): Bytes =
+      Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++ headerBytes ++ bodyBytes
+
+    val items11_1 = headerBodyItems(body11_1)
+    val items11_2 = headerBodyItems(body11_2)
+
+    List(definiteHeader(items11_1), detachedHeader(items11_1)).foreach { hBytes =>
+      val ntnHeader = Header
+        .fromNtN(NtNHeader(Era.Dijkstra, hBytes, None), BigInt(21600), ReferenceBuild.Release11_1)
+        .fold(e => fail(e.message), identity)
+      val rawBlock = dijkstraEnvelope(hBytes, body11_1)
+      val checked = FetchedBlockIntegrity
+        .check(ntnHeader, rawBlock, ReferenceBuild.Release11_1)
+        .fold(e => fail(e.message), identity)
+      assertEquals(checked.era, Era.Dijkstra)
+      assertEquals(
+        Block.decodeHeader(rawBlock, BigInt(21600), ReferenceBuild.Release11_1),
+        Right(ntnHeader)
+      )
+    }
+    val mismatch11_1Header = Header
+      .fromNtN(
+        NtNHeader(Era.Dijkstra, definiteHeader(items11_2), None),
+        BigInt(21600),
+        ReferenceBuild.Release11_1
+      )
+      .fold(e => fail(e.message), identity)
+    assert(
+      FetchedBlockIntegrity.check(
+        mismatch11_1Header,
+        dijkstraEnvelope(definiteHeader(items11_2), body11_2),
+        ReferenceBuild.Release11_1
+      ) match
+        case Left(PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))) =>
+          true
+        case _ => false
+      ,
+      "Release11_1 accepted 3-element DijkstraBlockBodyRaw"
+    )
+
+    List(definiteHeader(items11_2), indefHeader(items11_2)).foreach { hBytes =>
+      val ntnHeader = Header
+        .fromNtN(NtNHeader(Era.Dijkstra, hBytes, None), BigInt(21600), ReferenceBuild.Release11_2)
+        .fold(e => fail(e.message), identity)
+      val rawBlock = dijkstraEnvelope(hBytes, body11_2)
+      val checked = FetchedBlockIntegrity
+        .check(ntnHeader, rawBlock, ReferenceBuild.Release11_2)
+        .fold(e => fail(e.message), identity)
+      assertEquals(checked.era, Era.Dijkstra)
+      assertEquals(
+        Block.decodeHeader(rawBlock, BigInt(21600), ReferenceBuild.Release11_2),
+        Right(ntnHeader)
+      )
+    }
+    val mismatch11_2Header = Header
+      .fromNtN(
+        NtNHeader(Era.Dijkstra, definiteHeader(items11_1), None),
+        BigInt(21600),
+        ReferenceBuild.Release11_2
+      )
+      .fold(e => fail(e.message), identity)
+    assert(
+      FetchedBlockIntegrity.check(
+        mismatch11_2Header,
+        dijkstraEnvelope(definiteHeader(items11_1), body11_1),
+        ReferenceBuild.Release11_2
+      ) match
+        case Left(PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))) =>
+          true
+        case _ => false
+      ,
+      "Release11_2 accepted 4-element DijkstraBlockBodyRaw"
+    )
+    val detached11_2Header = Header
+      .fromNtN(
+        NtNHeader(Era.Dijkstra, detachedHeader(items11_2), None),
+        BigInt(21600),
+        ReferenceBuild.Release11_1
+      )
+      .fold(e => fail(e.message), identity)
+    assert(
+      FetchedBlockIntegrity.check(
+        detached11_2Header,
+        dijkstraEnvelope(detachedHeader(items11_2), body11_2),
+        ReferenceBuild.Release11_2
+      ) match
+        case Left(PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))) =>
+          true
+        case _ => false
+      ,
+      "Release11_2 accepted RecD detached header in Dijkstra block"
+    )
+  }
+
+  test(
+    "Leios indefinite-outer-list Conway block survives fetch, preparation, ledger read, relay, and reopen recovery"
+  ) {
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture line"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val blockParts = parts(conwayRaw)
+    val headerNode = blockParts(0)
+    val headerOuter = array(headerNode)
+    val bodyItems = array(headerOuter(0)).map(_.original).foldLeft(Bytes.empty)(_ ++ _)
+    val kesBytes = headerOuter(1).original
+    val indefStart = Bytes.wrap(Array(0x9f.toByte))
+    val indefBreak = Bytes.wrap(Array(0xff.toByte))
+    val indefHeader =
+      indefStart ++ indefStart ++ bodyItems ++ indefBreak ++ kesBytes ++ indefBreak
+    val conwayIndefBlock = replace(conwayRaw, headerNode, indefHeader)
+
+    val announced = Header
+      .fromNtN(NtNHeader(Era.Conway, indefHeader, None), BigInt(21600), ReferenceBuild.Leios)
+      .fold(e => fail(e.message), identity)
+    val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
+
+    // 1. BlockFetch transport check
+    assert(FetchedBlockIntegrity.check(announced, conwayIndefBlock, ReferenceBuild.Leios).isRight)
+
+    // 2. Ledger preparation (`Prepared.decode`)
+    val prepared = Prepared.decode(conwayIndefBlock, StateLayout.Leios)
+    assertEquals(prepared.map(_.envelope.header.hash), Some(announced.hash))
+
+    // 3. Fallback ledger block read (`ConwayBlock.read`)
+    val conwayRead = ConwayBlock.read(conwayIndefBlock, StateLayout.Leios)
+    assert(conwayRead.exists(_.exists(_.envelope.header.hash == announced.hash)))
+
+    // 4. ChainServer relay header
+    assertEquals(
+      ChainServer.headerOfBlock(BigInt(21600), ReferenceBuild.Leios)(conwayIndefBlock),
+      Right(NtNHeader(Era.Conway, indefHeader, None))
+    )
+
+    // 5. Reopen recovery (`ReceivedBlockRecovery`)
+    assertEquals(
+      ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Leios)(ref, conwayIndefBlock),
+      Right(())
+    )
+    assert(
+      ReceivedBlockRecovery
+        .checked(ref, conwayIndefBlock, BigInt(21600), ReferenceBuild.Leios)
+        .isRight
+    )
+    assert(
+      ReceivedBlockRecovery.seeded(conwayIndefBlock, BigInt(21600), ReferenceBuild.Leios).isRight
+    )
+
+    // And under Release11_1 / Node11_1, the populated indefinite Conway header is rejected consistently
+    assert(ConwayBlock.read(conwayIndefBlock, StateLayout.Node11_1).isLeft)
+    assert(
+      ReceivedBlockRecovery
+        .checked(ref, conwayIndefBlock, BigInt(21600), ReferenceBuild.Release11_1)
+        .isLeft
+    )
+  }
+
+  test(
+    "CaptureMain defaults to unconfigured Peer.Settings so historical Dijkstra capture stays active"
+  ) {
+    val unconfigured = CaptureMain
+      .parseOptions(
+        List(
+          "capture",
+          "--peer",
+          "127.0.0.1:3001",
+          "--magic",
+          "2",
+          "--blocks",
+          "1",
+          "--out",
+          "out.hex"
+        )
+      )
+      .getOrElse(fail("failed to parse capture flags"))
+    assertEquals(unconfigured.peerSettings.referenceBuild, None)
+
+    val configured = CaptureMain
+      .parseOptions(
+        List(
+          "capture",
+          "--peer",
+          "127.0.0.1:3001",
+          "--magic",
+          "2",
+          "--blocks",
+          "1",
+          "--out",
+          "out.hex",
+          "--reference-build",
+          "11.1"
+        )
+      )
+      .getOrElse(fail("failed to parse capture flags with --reference-build"))
+    assertEquals(configured.peerSettings.referenceBuild, Some(ReferenceBuild.Release11_1))
+  }
+
+  test(
+    "Release 11.1 Dijkstra transactions reject Leios-only pool voting-key field while 11.2 accepts it"
+  ) {
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture line"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val baseHeader = Block.decodeShelley(conwayRaw).fold(e => fail(e.message), _.header.raw)
+    val headerOuter = array(Cbor.decode(baseHeader).fold(e => fail(e.message), identity))
+    val bodyNodes = array(headerOuter(0))
+    val kesBytes = headerOuter(1).original
+
+    val opBytes = encoded(Value.ByteString(Bytes(Vector.fill(28)(0x11.toByte))))
+    val vrfBytes = encoded(Value.ByteString(Bytes(Vector.fill(32)(0x22.toByte))))
+    val pledgeBytes = encoded(Value.UInt(1000000L))
+    val costBytes = encoded(Value.UInt(340000000L))
+    val marginBytes = encoded(
+      Value.Tag(
+        30,
+        Node(
+          Value.Arr(Vector(Node(Value.UInt(1), Bytes.empty), Node(Value.UInt(2), Bytes.empty))),
+          Bytes.empty
+        )
+      )
+    )
+    val rewardBytes =
+      encoded(Value.ByteString(Bytes(Vector(0xe0.toByte) ++ Vector.fill(28)(0x33.toByte))))
+    val ownersBytes = encoded(
+      Value.Arr(Vector(Node(Value.ByteString(Bytes(Vector.fill(28)(0x44.toByte))), Bytes.empty)))
+    )
+    val relaysBytes = encoded(Value.Arr(Vector.empty))
+    val nullBytes = encoded(Value.Null)
+
+    // Release 11.1 StakePoolParams: 9 pool fields after tag 3 (`f649f975` StakePool.hs:578-589).
+    val cert9 = Bytes.wrap(Array(0x8a.toByte, 0x03.toByte)) ++
+      opBytes ++ vrfBytes ++ pledgeBytes ++ costBytes ++ marginBytes ++ rewardBytes ++ ownersBytes ++ relaysBytes ++ nullBytes
+    // 11.2 / Leios StakePoolParams: optional voting-key null (`29a7d656` StakePool.hs:746-772).
+    val cert10 = Bytes.wrap(Array(0x8b.toByte, 0x03.toByte)) ++
+      opBytes ++ vrfBytes ++ nullBytes ++ pledgeBytes ++ costBytes ++ marginBytes ++ rewardBytes ++ ownersBytes ++ relaysBytes ++ nullBytes
+
+    def txBodyForCert(certBytes: Bytes): Bytes =
+      val inputs = encoded(
+        Value.Arr(
+          Vector(
+            Node(
+              Value.Arr(
+                Vector(
+                  Node(Value.ByteString(Bytes(Vector.fill(32)(0x01.toByte))), Bytes.empty),
+                  Node(Value.UInt(0), Bytes.empty)
+                )
+              ),
+              Bytes.empty
+            )
+          )
+        )
+      )
+      val addr = Bytes(Vector(0x60.toByte) ++ Vector.fill(28)(0x05.toByte))
+      val outputs = encoded(
+        Value.Arr(
+          Vector(
+            Node(
+              Value.Arr(
+                Vector(
+                  Node(Value.ByteString(addr), Bytes.empty),
+                  Node(Value.UInt(1000000L), Bytes.empty)
+                )
+              ),
+              Bytes.empty
+            )
+          )
+        )
+      )
+      val fee = encoded(Value.UInt(200000L))
+      Bytes.wrap(Array(0xa4.toByte, 0x00.toByte)) ++ inputs ++
+        Bytes.wrap(Array(0x01.toByte)) ++ outputs ++
+        Bytes.wrap(Array(0x02.toByte)) ++ fee ++
+        Bytes.wrap(Array(0x04.toByte, 0x81.toByte)) ++ certBytes
+
+    val emptyWits = encoded(Value.Map(Vector.empty))
+    val tx9 = Bytes.wrap(Array(0x83.toByte)) ++ txBodyForCert(cert9) ++ emptyWits ++ nullBytes
+    val tx10_11_1 =
+      Bytes.wrap(Array(0x83.toByte)) ++ txBodyForCert(cert10) ++ emptyWits ++ nullBytes
+    val tx10_11_2 =
+      Bytes.wrap(Array(0x84.toByte)) ++ txBodyForCert(cert10) ++ emptyWits ++ nullBytes ++ encoded(
+        Value.Bool(true)
+      )
+
+    val body11_1_valid =
+      Bytes.wrap(Array(0x84.toByte, 0xf6.toByte, 0x81.toByte)) ++ tx9 ++ nullBytes ++ nullBytes
+    val body11_1_leiosSlot = Bytes.wrap(
+      Array(0x84.toByte, 0xf6.toByte, 0x81.toByte)
+    ) ++ tx10_11_1 ++ nullBytes ++ nullBytes
+    val body11_2_leiosSlot =
+      Bytes.wrap(Array(0x83.toByte, 0x81.toByte)) ++ tx10_11_2 ++ nullBytes ++ nullBytes
+
+    def headerAndBlock(bodyBytes: Bytes): (Bytes, Bytes) =
+      val sizeNode = encoded(Value.UInt(bodyBytes.size))
+      val hashNode = encoded(Value.ByteString(Blake2b.hash256.hash(bodyBytes)))
+      val items = (bodyNodes.take(6).map(_.original) ++ Vector(sizeNode, hashNode) ++ bodyNodes
+        .drop(8)
+        .map(_.original)).foldLeft(Bytes.empty)(_ ++ _)
+      val h = Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++ items ++ kesBytes
+      val b = Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++ h ++ bodyBytes
+      (h, b)
+
+    val (h11_1_ok, b11_1_ok) = headerAndBlock(body11_1_valid)
+    val ntn11_1_ok = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, h11_1_ok, None), BigInt(21600), ReferenceBuild.Release11_1)
+      .fold(e => fail(e.message), identity)
+    assert(FetchedBlockIntegrity.check(ntn11_1_ok, b11_1_ok, ReferenceBuild.Release11_1).isRight)
+
+    val (h11_1_bad, b11_1_bad) = headerAndBlock(body11_1_leiosSlot)
+    val ntn11_1_bad = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, h11_1_bad, None), BigInt(21600), ReferenceBuild.Release11_1)
+      .fold(e => fail(e.message), identity)
+    assert(
+      FetchedBlockIntegrity.check(ntn11_1_bad, b11_1_bad, ReferenceBuild.Release11_1) match
+        case Left(PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))) =>
+          true
+        case _ => false
+      ,
+      "Release11_1 accepted Leios-only nullable voting-key slot in StakePoolParams"
+    )
+
+    val (h11_2_ok, b11_2_ok) = headerAndBlock(body11_2_leiosSlot)
+    val ntn11_2_ok = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, h11_2_ok, None), BigInt(21600), ReferenceBuild.Release11_2)
+      .fold(e => fail(e.message), identity)
+    assert(
+      FetchedBlockIntegrity.check(ntn11_2_ok, b11_2_ok, ReferenceBuild.Release11_2).isRight
+    )
+  }
+
+  test("Release 11.1 Dijkstra governance proposals reject key 43 while 11.2 accepts it") {
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture line"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val conwayHeader = parts(conwayRaw)(0)
+    val headerParts = array(conwayHeader)
+    val bodyNodes = array(headerParts(0))
+    val kesBytes = headerParts(1).original
+
+    def encoded(v: Value): Bytes =
+      Cbor.encode(v).fold(e => fail(e.message), identity)
+
+    val inputs = encoded(
+      Value.Arr(
+        Vector(
+          Node(
+            Value.Arr(
+              Vector(
+                Node(Value.ByteString(Bytes(Vector.fill(32)(0x01.toByte))), Bytes.empty),
+                Node(Value.UInt(0), Bytes.empty)
+              )
+            ),
+            Bytes.empty
+          )
+        )
+      )
+    )
+    val addr = Bytes(Vector(0x60.toByte) ++ Vector.fill(28)(0x05.toByte))
+    val outputs = encoded(
+      Value.Arr(
+        Vector(
+          Node(
+            Value.Arr(
+              Vector(
+                Node(Value.ByteString(addr), Bytes.empty),
+                Node(Value.UInt(1000000L), Bytes.empty)
+              )
+            ),
+            Bytes.empty
+          )
+        )
+      )
+    )
+    val fee = encoded(Value.UInt(200000L))
+    val nullBytes = encoded(Value.Null)
+    val rewardAccount = Bytes(Vector(0xe0.toByte) ++ Vector.fill(28)(0x11.toByte))
+    val anchor = Node(
+      Value.Arr(
+        Vector(
+          Node(Value.Text("https://example.com"), Bytes.empty),
+          Node(Value.ByteString(Bytes(Vector.fill(32)(0x22.toByte))), Bytes.empty)
+        )
+      ),
+      Bytes.empty
+    )
+    val paramUpdate43 = Node(
+      Value.Map(
+        Vector(Node(Value.UInt(43), Bytes.empty) -> Node(Value.UInt(100), Bytes.empty))
+      ),
+      Bytes.empty
+    )
+    val govAction = Node(
+      Value.Arr(
+        Vector(
+          Node(Value.UInt(0), Bytes.empty),
+          Node(Value.Null, Bytes.empty),
+          paramUpdate43,
+          Node(Value.Null, Bytes.empty)
+        )
+      ),
+      Bytes.empty
+    )
+    val proposal = encoded(
+      Value.Arr(
+        Vector(
+          Node(Value.UInt(1000000L), Bytes.empty),
+          Node(Value.ByteString(rewardAccount), Bytes.empty),
+          govAction,
+          anchor
+        )
+      )
+    )
+    val txBody =
+      Bytes.wrap(Array(0xa4.toByte, 0x00.toByte)) ++ inputs ++
+        Bytes.wrap(Array(0x01.toByte)) ++ outputs ++
+        Bytes.wrap(Array(0x02.toByte)) ++ fee ++
+        Bytes.wrap(Array(0x14.toByte, 0x81.toByte)) ++ proposal
+    val emptyWits = encoded(Value.Map(Vector.empty))
+    val tx11_1 = Bytes.wrap(Array(0x83.toByte)) ++ txBody ++ emptyWits ++ nullBytes
+    val tx11_2 =
+      Bytes.wrap(Array(0x84.toByte)) ++ txBody ++ emptyWits ++ nullBytes ++ encoded(
+        Value.Bool(true)
+      )
+    val body11_1 =
+      Bytes.wrap(Array(0x84.toByte, 0xf6.toByte, 0x81.toByte)) ++ tx11_1 ++ nullBytes ++ nullBytes
+    val body11_2 =
+      Bytes.wrap(Array(0x83.toByte, 0x81.toByte)) ++ tx11_2 ++ nullBytes ++ nullBytes
+
+    def headerAndBlock(bodyBytes: Bytes): (Bytes, Bytes) =
+      val sizeNode = encoded(Value.UInt(bodyBytes.size))
+      val hashNode = encoded(Value.ByteString(Blake2b.hash256.hash(bodyBytes)))
+      val items = (bodyNodes.take(6).map(_.original) ++ Vector(sizeNode, hashNode) ++ bodyNodes
+        .drop(8)
+        .map(_.original)).foldLeft(Bytes.empty)(_ ++ _)
+      val h = Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++ items ++ kesBytes
+      val b = Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++ h ++ bodyBytes
+      (h, b)
+
+    val (h11_1, b11_1) = headerAndBlock(body11_1)
+    val ntn11_1 = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, h11_1, None), BigInt(21600), ReferenceBuild.Release11_1)
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      FetchedBlockIntegrity.check(ntn11_1, b11_1, ReferenceBuild.Release11_1),
+      Left(
+        PeerError.ProtocolProblem.FetchedBlockIntegrity(
+          BlockTransportError.Decode(
+            ChainError.Decode(
+              DecodeField.Transaction,
+              LedgerDecodeError.UnknownKey(DecodeField.ParameterUpdate, 43)
+            )
+          )
+        )
+      )
+    )
+
+    val (h11_2, b11_2) = headerAndBlock(body11_2)
+    val ntn11_2 = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, h11_2, None), BigInt(21600), ReferenceBuild.Release11_2)
+      .fold(e => fail(e.message), identity)
+    assert(FetchedBlockIntegrity.check(ntn11_2, b11_2, ReferenceBuild.Release11_2).isRight)
+
+    // Paired check: chunked proposal anchor URL (`048b78d2` `Decoder.hs:1614-1616`) fails 11.1 and passes 11.2.
+    val chunkedUrl =
+      Bytes.fromHex("7f656874747073673a2f2f612e636fff").getOrElse(fail("chunked url hex"))
+    val chunkedAnchor =
+      Bytes.wrap(Array(0x82.toByte)) ++ chunkedUrl ++ encoded(
+        Value.ByteString(Bytes(Vector.fill(32)(0x22.toByte)))
+      )
+    val infoProposal = Bytes.wrap(Array(0x84.toByte)) ++
+      encoded(Value.UInt(1000000L)) ++
+      encoded(Value.ByteString(rewardAccount)) ++
+      encoded(Value.Arr(Vector(Node(Value.UInt(6), Bytes.empty)))) ++
+      chunkedAnchor
+    val chunkedTxBody =
+      Bytes.wrap(Array(0xa4.toByte, 0x00.toByte)) ++ inputs ++
+        Bytes.wrap(Array(0x01.toByte)) ++ outputs ++
+        Bytes.wrap(Array(0x02.toByte)) ++ fee ++
+        Bytes.wrap(Array(0x14.toByte, 0x81.toByte)) ++ infoProposal
+    val chunkedTx11_1 = Bytes.wrap(Array(0x83.toByte)) ++ chunkedTxBody ++ emptyWits ++ nullBytes
+    val chunkedTx11_2 =
+      Bytes.wrap(Array(0x84.toByte)) ++ chunkedTxBody ++ emptyWits ++ nullBytes ++ encoded(
+        Value.Bool(true)
+      )
+    val chunkedBody11_1 =
+      Bytes.wrap(Array(0x84.toByte, 0xf6.toByte, 0x81.toByte)) ++
+        chunkedTx11_1 ++ nullBytes ++ nullBytes
+    val chunkedBody11_2 =
+      Bytes.wrap(Array(0x83.toByte, 0x81.toByte)) ++ chunkedTx11_2 ++ nullBytes ++ nullBytes
+    val (ch11_1, cb11_1) = headerAndBlock(chunkedBody11_1)
+    val cntn11_1 = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, ch11_1, None), BigInt(21600), ReferenceBuild.Release11_1)
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      FetchedBlockIntegrity.check(cntn11_1, cb11_1, ReferenceBuild.Release11_1),
+      Left(
+        PeerError.ProtocolProblem.FetchedBlockIntegrity(
+          BlockTransportError.Decode(
+            ChainError.Decode(
+              DecodeField.Transaction,
+              LedgerDecodeError.IndefiniteLength(DecodeField.AnchorUrl)
+            )
+          )
+        )
+      )
+    )
+    val (ch11_2, cb11_2) = headerAndBlock(chunkedBody11_2)
+    val cntn11_2 = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, ch11_2, None), BigInt(21600), ReferenceBuild.Release11_2)
+      .fold(e => fail(e.message), identity)
+    assert(FetchedBlockIntegrity.check(cntn11_2, cb11_2, ReferenceBuild.Release11_2).isRight)
+
+    // P2 #1: Release 11.1 witness sets end at key 7 (reject key 8 Plutus V4), while 11.2 accepts key 8.
+    val minimalTxBody =
+      Bytes.wrap(Array(0xa3.toByte, 0x00.toByte)) ++ inputs ++
+        Bytes.wrap(Array(0x01.toByte)) ++ outputs ++
+        Bytes.wrap(Array(0x02.toByte)) ++ fee
+    val v4Wits = Bytes.fromHex("a10881424e00").getOrElse(fail("v4 wits hex"))
+    val v4Tx11_1 = Bytes.wrap(Array(0x83.toByte)) ++ minimalTxBody ++ v4Wits ++ nullBytes
+    val v4Tx11_2 =
+      Bytes.wrap(Array(0x84.toByte)) ++ minimalTxBody ++ v4Wits ++ nullBytes ++ encoded(
+        Value.Bool(true)
+      )
+    val v4Body11_1 =
+      Bytes.wrap(Array(0x84.toByte, 0xf6.toByte, 0x81.toByte)) ++ v4Tx11_1 ++ nullBytes ++ nullBytes
+    val v4Body11_2 =
+      Bytes.wrap(Array(0x83.toByte, 0x81.toByte)) ++ v4Tx11_2 ++ nullBytes ++ nullBytes
+    val (v4h11_1, v4b11_1) = headerAndBlock(v4Body11_1)
+    val v4Ntn11_1 = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, v4h11_1, None), BigInt(21600), ReferenceBuild.Release11_1)
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      FetchedBlockIntegrity.check(v4Ntn11_1, v4b11_1, ReferenceBuild.Release11_1),
+      Left(
+        PeerError.ProtocolProblem.FetchedBlockIntegrity(
+          BlockTransportError.Decode(
+            ChainError.Decode(
+              DecodeField.Transaction,
+              LedgerDecodeError.UnknownKey(DecodeField.WitnessSet, 8)
+            )
+          )
+        )
+      )
+    )
+    val (v4h11_2, v4b11_2) = headerAndBlock(v4Body11_2)
+    val v4Ntn11_2 = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, v4h11_2, None), BigInt(21600), ReferenceBuild.Release11_2)
+      .fold(e => fail(e.message), identity)
+    assert(FetchedBlockIntegrity.check(v4Ntn11_2, v4b11_2, ReferenceBuild.Release11_2).isRight)
+
+    // P2 #2: Release 11.1 key-5 redeemer value `[data, exUnits]` rejects indefinite lists while 11.2 accepts them.
+    val indefRedeemersWits =
+      Bytes.fromHex("a105a18200009f0082186418c8ff").getOrElse(fail("indef redeemer hex"))
+    val rdTx11_1 =
+      Bytes.wrap(Array(0x83.toByte)) ++ minimalTxBody ++ indefRedeemersWits ++ nullBytes
+    val rdTx11_2 =
+      Bytes.wrap(Array(0x84.toByte)) ++ minimalTxBody ++ indefRedeemersWits ++ nullBytes ++ encoded(
+        Value.Bool(true)
+      )
+    val rdBody11_1 =
+      Bytes.wrap(Array(0x84.toByte, 0xf6.toByte, 0x81.toByte)) ++ rdTx11_1 ++ nullBytes ++ nullBytes
+    val rdBody11_2 =
+      Bytes.wrap(Array(0x83.toByte, 0x81.toByte)) ++ rdTx11_2 ++ nullBytes ++ nullBytes
+    val (rdh11_1, rdb11_1) = headerAndBlock(rdBody11_1)
+    val rdNtn11_1 = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, rdh11_1, None), BigInt(21600), ReferenceBuild.Release11_1)
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      FetchedBlockIntegrity.check(rdNtn11_1, rdb11_1, ReferenceBuild.Release11_1),
+      Left(
+        PeerError.ProtocolProblem.FetchedBlockIntegrity(
+          BlockTransportError.Decode(
+            ChainError.Decode(
+              DecodeField.Transaction,
+              LedgerDecodeError.IndefiniteLength(DecodeField.RedeemerValue)
+            )
+          )
+        )
+      )
+    )
+    val (rdh11_2, rdb11_2) = headerAndBlock(rdBody11_2)
+    val rdNtn11_2 = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, rdh11_2, None), BigInt(21600), ReferenceBuild.Release11_2)
+      .fold(e => fail(e.message), identity)
+    assert(FetchedBlockIntegrity.check(rdNtn11_2, rdb11_2, ReferenceBuild.Release11_2).isRight)
+  }
+
+  test(
+    "Release 11.1 accepts 8193-byte LeiosCert signers while 11.2 and Leios enforce the 8192-byte cap"
+  ) {
+    val testnet = Files
+      .readAllLines(Path.of("fixtures/leios/testnet/blocks-rc-2026w44.tsv"))
+      .asScala
+      .drop(1)
+      .map { line =>
+        val cols = line.split('\t')
+        cols(0) -> Bytes.fromHex(cols(5)).fold(e => fail(e.message), identity)
+      }
+      .toMap
+    val certifyingRaw = testnet("certifying")
+    val certifyingRoot = array(Cbor.decode(certifyingRaw).fold(e => fail(e.message), identity))
+    val certifyingBlockParts = array(certifyingRoot(1))
+    val certifyingHeaderRaw = certifyingBlockParts(0).original
+    val certifyingBodyParts = array(certifyingBlockParts(1))
+    val validSigNode = array(certifyingBodyParts(1))(1)
+    val validSigBytes = validSigNode.original
+
+    val signers8192 = encoded(Value.ByteString(Bytes(Vector.fill(8192)(0x00.toByte))))
+    val signers8193 = encoded(Value.ByteString(Bytes(Vector.fill(8193)(0x00.toByte))))
+    val cert8192 = Bytes.wrap(Array(0x82.toByte)) ++ signers8192 ++ validSigBytes
+    val cert8193 = Bytes.wrap(Array(0x82.toByte)) ++ signers8193 ++ validSigBytes
+
+    // Check release 11.1 and 11.2 on 10-field Praos header + DijkstraBlockBody
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture line"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val baseHeader = Block.decodeShelley(conwayRaw).fold(e => fail(e.message), _.header.raw)
+    val headerOuter = array(Cbor.decode(baseHeader).fold(e => fail(e.message), identity))
+    val bodyNodes = array(headerOuter(0))
+    val kesBytes = headerOuter(1).original
+
+    def releaseHeaderAndBlock(bodyBytes: Bytes): (Bytes, Bytes) =
+      val sizeNode = encoded(Value.UInt(bodyBytes.size))
+      val hashNode = encoded(Value.ByteString(Blake2b.hash256.hash(bodyBytes)))
+      val items = (bodyNodes.take(6).map(_.original) ++ Vector(sizeNode, hashNode) ++ bodyNodes
+        .drop(8)
+        .map(_.original)).foldLeft(Bytes.empty)(_ ++ _)
+      val h = Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++ items ++ kesBytes
+      val b = Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++ h ++ bodyBytes
+      (h, b)
+
+    val rel11_1_8192 =
+      Bytes.wrap(Array(0x84.toByte, 0xf6.toByte, 0x80.toByte)) ++ cert8192 ++ Bytes.wrap(
+        Array(0xf6.toByte)
+      )
+    val rel11_1_8193 =
+      Bytes.wrap(Array(0x84.toByte, 0xf6.toByte, 0x80.toByte)) ++ cert8193 ++ Bytes.wrap(
+        Array(0xf6.toByte)
+      )
+    List(rel11_1_8192, rel11_1_8193).foreach { bodyBytes =>
+      val (h, b) = releaseHeaderAndBlock(bodyBytes)
+      val announced = Header
+        .fromNtN(NtNHeader(Era.Dijkstra, h, None), BigInt(21600), ReferenceBuild.Release11_1)
+        .fold(e => fail(e.message), identity)
+      assert(FetchedBlockIntegrity.check(announced, b, ReferenceBuild.Release11_1).isRight)
+    }
+
+    val rel11_2_8192 =
+      Bytes.wrap(Array(0x83.toByte, 0x80.toByte)) ++ cert8192 ++ Bytes.wrap(Array(0xf6.toByte))
+    val rel11_2_8193 =
+      Bytes.wrap(Array(0x83.toByte, 0x80.toByte)) ++ cert8193 ++ Bytes.wrap(Array(0xf6.toByte))
+    val (h11_2_ok, b11_2_ok) = releaseHeaderAndBlock(rel11_2_8192)
+    val ntn11_2_ok = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, h11_2_ok, None), BigInt(21600), ReferenceBuild.Release11_2)
+      .fold(e => fail(e.message), identity)
+    assert(FetchedBlockIntegrity.check(ntn11_2_ok, b11_2_ok, ReferenceBuild.Release11_2).isRight)
+
+    val (h11_2_over, b11_2_over) = releaseHeaderAndBlock(rel11_2_8193)
+    val ntn11_2_over = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, h11_2_over, None), BigInt(21600), ReferenceBuild.Release11_2)
+      .fold(e => fail(e.message), identity)
+    assert(
+      FetchedBlockIntegrity.check(ntn11_2_over, b11_2_over, ReferenceBuild.Release11_2) match
+        case Left(PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))) =>
+          true
+        case _ => false
+    )
+
+    // And under Leios (`LeiosBlock`): 8192 accepted, 8193 refused.
+    val leiosOuter = array(Cbor.decode(certifyingHeaderRaw).fold(e => fail(e.message), identity))
+    val leiosBodyNodes = array(leiosOuter(0))
+    def leiosHeaderAndBlock(bodyBytes: Bytes): (Bytes, Bytes) =
+      val sizeNode = encoded(Value.UInt(bodyBytes.size))
+      val hashNode = encoded(Value.ByteString(Blake2b.hash256.hash(bodyBytes)))
+      val items =
+        (leiosBodyNodes.take(6).map(_.original) ++ Vector(sizeNode, hashNode) ++ leiosBodyNodes
+          .drop(8)
+          .map(_.original)).foldLeft(Bytes.empty)(_ ++ _)
+      val h = Bytes.wrap(Array(0x82.toByte, 0x8c.toByte)) ++ items ++ leiosOuter(1).original
+      val b = Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++ h ++ bodyBytes
+      (h, b)
+
+    val (lhOk, lbOk) = leiosHeaderAndBlock(rel11_2_8192)
+    val lAnnouncedOk = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, lhOk, None), BigInt(21600), ReferenceBuild.Leios)
+      .fold(e => fail(e.message), identity)
+    assert(FetchedBlockIntegrity.check(lAnnouncedOk, lbOk, ReferenceBuild.Leios).isRight)
+
+    val (lhOver, lbOver) = leiosHeaderAndBlock(rel11_2_8193)
+    val lAnnouncedOver = Header
+      .fromNtN(NtNHeader(Era.Dijkstra, lhOver, None), BigInt(21600), ReferenceBuild.Leios)
+      .fold(e => fail(e.message), identity)
+    assert(
+      FetchedBlockIntegrity.check(lAnnouncedOver, lbOver, ReferenceBuild.Leios) match
+        case Left(PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.Decode(_))) =>
+          true
+        case _ => false
+    )
+  }
+
+  test(
+    "Leios indefinite-outer-list Conway block survives MempoolSync target, volatile resume, and immutable replay"
+  ) {
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture line"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val blockParts = parts(conwayRaw)
+    val headerNode = blockParts(0)
+    val headerOuter = array(headerNode)
+    val bodyItems = array(headerOuter(0)).map(_.original).foldLeft(Bytes.empty)(_ ++ _)
+    val kesBytes = headerOuter(1).original
+    val indefStart = Bytes.wrap(Array(0x9f.toByte))
+    val indefBreak = Bytes.wrap(Array(0xff.toByte))
+    val indefHeader =
+      indefStart ++ indefStart ++ bodyItems ++ indefBreak ++ kesBytes ++ indefBreak
+    val conwayIndefBlock = replace(conwayRaw, headerNode, indefHeader)
+
+    val announced = Header
+      .fromNtN(NtNHeader(Era.Conway, indefHeader, None), BigInt(21600), ReferenceBuild.Leios)
+      .fold(e => fail(e.message), identity)
+    val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
+
+    val setup = NodeSetup
+      .fromDirectory(ReferenceBuild.Release11_1)(Path.of("fixtures/eras/genesis"))
+      .fold(e => fail(e.message), identity)
+    val transition = setup.praos.forks.transition(setup.geometry.k)
+
+    given SnapshotFormat[IO, Unit] = new SnapshotFormat[IO, Unit]:
+      def encode(s: StateSnapshot[Unit]): IO[Either[SnapshotRefusal, Array[Byte]]] =
+        IO.pure(Right(Array.emptyByteArray))
+      def decode(bytes: Array[Byte]): IO[Either[StorageError, StateSnapshot[Unit]]] =
+        IO.pure(Right(StateSnapshot(None, (), CheckpointBinding.Unbacked)))
+
+    def recordingRules(seen: Ref[IO, Vector[Bytes]]): BlockRules[IO, Unit] =
+      new BlockRules[IO, Unit]:
+        def apply(state: Unit, header: Header, raw: Bytes)(using
+            Raise[IO, ValidationError],
+            Raise[IO, StorageError],
+            Raise[IO, ChainError]
+        ): IO[Unit] = seen.update(_ :+ header.hash)
+
+    val noEvents: StorageEvents[IO] = _ => IO.unit
+    val leiosConfig = ChainStorage.Config(
+      snapshotPolicy = SnapshotPolicy.EverySlots(100000),
+      byronEpochSlots = BigInt(21600),
+      referenceBuild = Some(ReferenceBuild.Leios)
+    )
+    val rel11_1Config = leiosConfig.copy(referenceBuild = Some(ReferenceBuild.Release11_1))
+
+    for
+      // 1. MempoolSync target (`Main.mempoolTarget`) decodes with `environment.globals.referenceBuild`.
+      scheduling <- Scheduling.inline[IO]
+      synced <- Ref.of[IO, Vector[Option[Bytes]]](Vector(None))
+      chain = VolatileChain[MirrorState](
+        10,
+        Anchor(None, setup.mirrorStart),
+        Vector(ref -> setup.mirrorStart),
+        setup.origin
+      )
+      poolState = MempoolState.empty(Left(ConwayView.Unavailable.InByron), BigInt(-1), None)
+      leiosEnv = MempoolEnv(
+        setup.globals.copy(referenceBuild = ReferenceBuild.Leios),
+        setup.geometry,
+        ScarabEvaluator.default,
+        ScarabEvaluator.defaultDecoder
+      )
+      rel11_1Env = leiosEnv.copy(globals =
+        setup.globals.copy(referenceBuild = ReferenceBuild.Release11_1)
+      )
+      leiosTarget = Main.mempoolTarget(
+        scheduling,
+        BigInt(21600),
+        transition,
+        h => IO.pure(Option.when(h == ref.hash)(conwayIndefBlock)),
+        synced
+      )(using Ask.const[IO, MempoolEnv](leiosEnv))
+      leiosResult <- Handle
+        .allow[NodeError](leiosTarget(poolState, chain).map(Right(_)))
+        .rescue(e => IO.pure(Left(e)))
+      _ <- IO(assert(leiosResult match
+        case Right(Some(t)) => t.tipHash.contains(ref.hash)
+        case other          => fail(s"MempoolTarget under Leios failed: $other")))
+
+      syncedRel <- Ref.of[IO, Vector[Option[Bytes]]](Vector(None))
+      relTarget = Main.mempoolTarget(
+        scheduling,
+        BigInt(21600),
+        transition,
+        h => IO.pure(Option.when(h == ref.hash)(conwayIndefBlock)),
+        syncedRel
+      )(using Ask.const[IO, MempoolEnv](rel11_1Env))
+      relResult <- Handle
+        .allow[NodeError](relTarget(poolState, chain).map(Right(_)))
+        .rescue(e => IO.pure(Left(e)))
+      _ <- IO(
+        assertEquals(
+          relResult,
+          Left(
+            ChainError.Decode(
+              DecodeField.Header,
+              LedgerDecodeError.IndefiniteLength(DecodeField.Header)
+            )
+          )
+        )
+      )
+
+      // 2. Volatile resume (`ChainStorage.open` + `ChainStorage.resume`) preserves the block without rollback.
+      _ <- Fs2Files.forAsync[IO].tempDirectory.use { dir =>
+        for
+          _ <- Handle
+            .allow[NodeError](
+              VolatileStore
+                .open[IO](dir / "volatile", leiosConfig.volatileFileBlocks)
+                .use(_._1.append(ref, conwayIndefBlock))
+            )
+            .rescue(e => IO(fail(e.message)))
+          replayedVol <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+          reopenedRes <- Handle
+            .allow[NodeError](
+              ChainStorage
+                .open[IO, Unit](
+                  dir,
+                  leiosConfig,
+                  recordingRules(replayedVol),
+                  (),
+                  noEvents,
+                  StateBacking.none[IO, Unit],
+                  _ => IO.unit
+                )(ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Leios))
+                .use { recovered =>
+                  for
+                    _ <- recovered.received.put(ref, conwayIndefBlock)
+                    resumedLeios <- ChainStorage.resume[IO, Unit](
+                      recovered,
+                      10,
+                      announced.prevHash,
+                      recordingRules(replayedVol),
+                      BigInt(21600),
+                      noEvents,
+                      _ => IO.unit,
+                      AcquiredLeiosEbs.empty,
+                      referenceBuild = Some(ReferenceBuild.Leios)
+                    )
+                    resumed11_1 <- ChainStorage.resume[IO, Unit](
+                      recovered,
+                      10,
+                      announced.prevHash,
+                      recordingRules(replayedVol),
+                      BigInt(21600),
+                      noEvents,
+                      _ => IO.unit,
+                      AcquiredLeiosEbs.empty,
+                      referenceBuild = Some(ReferenceBuild.Release11_1)
+                    )
+                  yield (resumedLeios.map(_.ref), resumed11_1.map(_.ref))
+                }
+                .map(Right(_))
+            )
+            .rescue(e => IO.pure(Left(e)))
+          _ <- IO(reopenedRes match
+            case Right((leiosRefs, relRefs)) =>
+              assertEquals(leiosRefs, Vector(ref))
+              assertEquals(relRefs, Vector.empty)
+            case Left(err) => fail(s"volatile resume failed: ${err.message}"))
+        yield ()
+      }
+
+      // 3. Immutable replay (`ChainStorage.open` replaying from `ImmutableStore`) succeeds under Leios and fails under Release11_1.
+      _ <- Fs2Files.forAsync[IO].tempDirectory.use { dir =>
+        for
+          _ <- Handle
+            .allow[NodeError](
+              FileImmutableStore
+                .open[IO](dir / "immutable", leiosConfig.chunkSlots)
+                .use(_._1.append(ref, conwayIndefBlock))
+            )
+            .rescue(e => IO(fail(e.message)))
+          replayedLeios <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+          okRes <- Handle
+            .allow[NodeError](
+              ChainStorage
+                .open[IO, Unit](
+                  dir,
+                  leiosConfig,
+                  recordingRules(replayedLeios),
+                  (),
+                  noEvents,
+                  StateBacking.none[IO, Unit],
+                  _ => IO.unit
+                )(ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Leios))
+                .use(r => replayedLeios.get.map(hs => Right((r.anchor, hs))))
+            )
+            .rescue(e => IO.pure(Left(e)))
+          _ <- IO(okRes match
+            case Right((anchor, hs)) =>
+              assertEquals(anchor, Some(ref))
+              assertEquals(hs, Vector(ref.hash))
+            case Left(err) => fail(s"immutable replay under Leios failed: ${err.message}"))
+          replayedRel <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+          _ <- Fs2Files.forAsync[IO].deleteRecursively(dir / "snapshots")
+          badRes <- Handle
+            .allow[NodeError](
+              ChainStorage
+                .open[IO, Unit](
+                  dir,
+                  rel11_1Config,
+                  recordingRules(replayedRel),
+                  (),
+                  noEvents,
+                  StateBacking.none[IO, Unit],
+                  _ => IO.unit
+                )(ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Release11_1))
+                .use(_ => IO.pure(Right(())))
+            )
+            .rescue(e => IO.pure(Left(e)))
+          _ <- IO(
+            assertEquals(
+              badRes,
+              Left(
+                ChainError.Decode(
+                  DecodeField.Header,
+                  LedgerDecodeError.IndefiniteLength(DecodeField.Header)
+                )
+              )
+            )
+          )
+        yield ()
+      }
+    yield ()
+  }
+
+  test(
+    "LeiosBackground reconciled and promoted preserve active ReferenceBuild across ChainStorage"
+  ) {
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture line"))
+    val conwayRaw = Bytes.fromHex(conwayHex).fold(e => fail(e.message), identity)
+    val blockParts = parts(conwayRaw)
+    val headerNode = blockParts(0)
+    val headerOuter = array(headerNode)
+    val bodyItems = array(headerOuter(0)).map(_.original).foldLeft(Bytes.empty)(_ ++ _)
+    val kesBytes = headerOuter(1).original
+    val indefStart = Bytes.wrap(Array(0x9f.toByte))
+    val indefBreak = Bytes.wrap(Array(0xff.toByte))
+    val indefHeader =
+      indefStart ++ indefStart ++ bodyItems ++ indefBreak ++ kesBytes ++ indefBreak
+    val conwayIndefBlock = replace(conwayRaw, headerNode, indefHeader)
+    val announced = Header
+      .fromNtN(NtNHeader(Era.Conway, indefHeader, None), BigInt(21600), ReferenceBuild.Leios)
+      .fold(e => fail(e.message), identity)
+    val ref = BlockRef(announced.slot, announced.hash, announced.blockNo, announced.isBoundary)
+
+    assertEquals(
+      LeiosBackground.Info
+        .of(BigInt(21600), Some(ReferenceBuild.Leios))(conwayIndefBlock)
+        .map(_.hash),
+      Right(ref.hash)
+    )
+    assertEquals(
+      LeiosBackground.Info.of(BigInt(21600), Some(ReferenceBuild.Release11_1))(conwayIndefBlock),
+      Left(
+        ChainError.Decode(
+          DecodeField.Header,
+          LedgerDecodeError.IndefiniteLength(DecodeField.Header)
+        )
+      )
+    )
+
+    given SnapshotFormat[IO, Unit] = new SnapshotFormat[IO, Unit]:
+      def encode(s: StateSnapshot[Unit]): IO[Either[SnapshotRefusal, Array[Byte]]] =
+        IO.pure(Right(Array.emptyByteArray))
+      def decode(bytes: Array[Byte]): IO[Either[StorageError, StateSnapshot[Unit]]] =
+        IO.pure(Right(StateSnapshot(None, (), CheckpointBinding.Unbacked)))
+
+    val rules: BlockRules[IO, Unit] = new BlockRules[IO, Unit]:
+      def apply(state: Unit, header: Header, raw: Bytes)(using
+          Raise[IO, ValidationError],
+          Raise[IO, StorageError],
+          Raise[IO, ChainError]
+      ): IO[Unit] = IO.unit
+
+    val noEvents: StorageEvents[IO] = _ => IO.unit
+    val leiosConfig = ChainStorage.Config(
+      snapshotPolicy = SnapshotPolicy.EverySlots(100000),
+      byronEpochSlots = BigInt(21600),
+      referenceBuild = Some(ReferenceBuild.Leios)
+    )
+    val relConfig = leiosConfig.copy(referenceBuild = Some(ReferenceBuild.Release11_1))
+
+    Fs2Files.forAsync[IO].tempDirectory.use { dir =>
+      for
+        eventsPromoted <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
+        // 1. Copy promotion (`promoted`) and reopen reconciliation (`reconciled`) succeed under Leios.
+        promoted <- LeiosStoreLocks
+          .resource[IO]
+          .flatMap(locks =>
+            LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+          )
+          .use { leios =>
+            Handle
+              .allow[NodeError](
+                ChainStorage
+                  .open[IO, Unit](
+                    dir,
+                    leiosConfig,
+                    rules,
+                    (),
+                    e => eventsPromoted.update(_ :+ e),
+                    StateBacking.none[IO, Unit],
+                    _ => IO.unit,
+                    leios = Some(leios)
+                  )(ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Leios))
+                  .use { recovered =>
+                    for
+                      _ <- VolatileStore
+                        .open[IO](dir / "volatile", leiosConfig.volatileFileBlocks)
+                        .use(_._1.append(ref, conwayIndefBlock))
+                      _ <- recovered.persistence
+                        .extended(ref, conwayIndefBlock, Vector(ref), Anchor(Some(ref), ()))
+                      _ <- recovered.persistence.published
+                      _ <- recovered.copied
+                    yield ()
+                  }
+                  .map(Right(_))
+              )
+              .rescue(e => IO.pure(Left(e)))
+          }
+        _ <- IO(assertEquals(promoted, Right(())))
+        promotedEvents <- eventsPromoted.get
+        _ <- IO(
+          assert(
+            promotedEvents.exists {
+              case StorageEvent.ScheduledGC(slot, _) => slot == ref.slot
+              case _                                 => false
+            },
+            s"expected ScheduledGC(${ref.slot}) proving promotion returned, got $promotedEvents"
+          )
+        )
+        _ <- Fs2Files.forAsync[IO].deleteRecursively(dir / "snapshots")
+        reconciledLeios <- LeiosStoreLocks
+          .resource[IO]
+          .flatMap(locks =>
+            LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+          )
+          .use { leios =>
+            Handle
+              .allow[NodeError](
+                ChainStorage
+                  .open[IO, Unit](
+                    dir,
+                    leiosConfig,
+                    rules,
+                    (),
+                    noEvents,
+                    StateBacking.none[IO, Unit],
+                    _ => IO.unit,
+                    leios = Some(leios)
+                  )(ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Leios))
+                  .use(r => IO.pure(Right(r.anchor)))
+              )
+              .rescue(e => IO.pure(Left(e)))
+          }
+        _ <- IO(assertEquals(reconciledLeios, Right(Some(ref))))
+        _ <- Fs2Files.forAsync[IO].deleteRecursively(dir / "snapshots")
+        eventsRel <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
+        // 2. Reopen reconciliation under Release11_1 fails with the block-decoding error rather than succeeding.
+        reconciledRel <- LeiosStoreLocks
+          .resource[IO]
+          .flatMap(locks =>
+            LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+          )
+          .use { leios =>
+            Handle
+              .allow[NodeError](
+                ChainStorage
+                  .open[IO, Unit](
+                    dir,
+                    relConfig,
+                    rules,
+                    (),
+                    e => eventsRel.update(_ :+ e),
+                    StateBacking.none[IO, Unit],
+                    _ => IO.unit,
+                    leios = Some(leios)
+                  )(ReceivedBlockRecovery.startUp(BigInt(21600), ReferenceBuild.Release11_1))
+                  .use(_ => IO.pure(Right(())))
+              )
+              .rescue(e => IO.pure(Left(e)))
+          }
+        relEvents <- eventsRel.get
+        _ <- IO(
+          assert(
+            !relEvents.exists(_.isInstanceOf[StorageEvent.ReplayStarted]),
+            s"expected reconciliation to fail before ReplayStarted, got $relEvents"
+          )
+        )
+        _ <- IO(
+          assertEquals(
+            reconciledRel,
+            Left(
+              ChainError.Decode(
+                DecodeField.Header,
+                LedgerDecodeError.IndefiniteLength(DecodeField.Header)
+              )
+            )
+          )
+        )
+      yield ()
+    }
   }

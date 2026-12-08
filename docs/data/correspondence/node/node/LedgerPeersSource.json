@@ -19,5 +19,13 @@
   "trait node.LedgerPeersSource": null,
   "val node.LedgerPools.empty": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.LedgerPeersSource.fromParts"
+   ],
+   "reason": "Shared ledger-peer pool projection helper built from cached PoolDistr and PState reads in EraFacts (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LedgerPeersSource.scala"
 }

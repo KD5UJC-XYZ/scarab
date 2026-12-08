@@ -25,5 +25,16 @@
   ],
   "object node.ntc.GovStateAnswers": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.GovStateAnswers.encodeCurrentPParams",
+    "def node.ntc.GovStateAnswers.encodeGovState",
+    "def node.ntc.GovStateAnswers.evaluateCurrentPParams",
+    "def node.ntc.GovStateAnswers.evaluateGovState"
+   ],
+   "reason": "Typed evaluate/encode split for era-indexed BlockQuery governance-state and PParams results (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/GovStateAnswers.scala"
 }

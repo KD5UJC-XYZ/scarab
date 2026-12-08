@@ -2,31 +2,60 @@
  "baseline": {
   "class node.ntc.LeiosCommitteeResult": null,
   "class node.ntc.StakePoolStateResult": null,
-  "def node.ntc.LeiosQueryAnswers.leiosCommittee": [
-   {
-    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
-    "lines": [
-     1019,
-     1026
-    ],
-    "repository": "IntersectMBO/cardano-ledger",
-    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-    "symbol": "queryLeiosCommittee"
-   }
-  ],
-  "def node.ntc.LeiosQueryAnswers.stakePoolState": [
-   {
-    "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
-    "lines": [
-     630,
-     660
-    ],
-    "repository": "IntersectMBO/cardano-ledger",
-    "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-    "symbol": "queryStakePoolState"
-   }
-  ],
   "object node.ntc.LeiosQueryAnswers": null
  },
+ "entries": {
+  "def node.ntc.LeiosQueryAnswers.evaluateLeiosCommittee": {
+   "class": "Mirror",
+   "digest": "690b8734ed37fc5a",
+   "evidence": [
+    "LeiosQueryAnswersSuite"
+   ],
+   "note": "Mirrors queryLeiosCommittee over cached EraFacts snapshots into semantic LeiosCommitteeResult (#85 Stage 6b)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      1019,
+      1026
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "queryLeiosCommittee"
+    }
+   ]
+  },
+  "def node.ntc.LeiosQueryAnswers.evaluateStakePoolState": {
+   "class": "Mirror",
+   "digest": "0ab58bc0793e93a3",
+   "evidence": [
+    "LeiosQueryAnswersSuite"
+   ],
+   "note": "Mirrors queryStakePoolState over cached EraFacts pState into typed SortedMap[KeyHash[StakePool], StakePoolStateResult] (#85 Stage 6b)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      630,
+      660
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "queryStakePoolState"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.LeiosQueryAnswers.encodeLeiosCommittee",
+    "def node.ntc.LeiosQueryAnswers.encodeStakePoolState"
+   ],
+   "reason": "CBOR answer encoders separated from typed semantic evaluators for BlockQuery (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/LeiosQueryAnswers.scala"
 }

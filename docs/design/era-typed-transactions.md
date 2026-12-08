@@ -339,6 +339,30 @@ How this is typed:
 Before the era comparison in `HeaderValidation` is deleted, a test checks that every era's given window
 equals what the comparison gives today. A wrong window splits the chain.
 
+**As built (Stage 6b):**
+
+- **Candidate-nonce windows & per-era consensus configuration:** `EpochGeometry` exposes distinct opaque types
+  `EpochGeometry.StabilityWindow` (`⌈3k/f⌉`) and `EpochGeometry.RandomnessWindow` (`⌈4k/f⌉`), plus
+  `CandidateNonceWindow = StabilityWindow | RandomnessWindow`. `EraConsensusConfig[E <: EraTag]` (with `given`
+  instances per Shelley-based era matching `Cardano/Node.hs:700-845` and `ConsensusParams[W]`) selects
+  `StabilityWindow` for `Shelley..Babbage` and `RandomnessWindow` for `Conway..Dijkstra`, dispatching Dijkstra's
+  protocol family by `ReferenceBuild` (`Praos` for `Release11_1`/`Release11_2` per `82ecba329`, `Praos2` for `Leios`
+  per `2416493b`). `EraConsensusConfigSuite` verifies equivalence with the legacy
+  `era.ordinal >= Era.Conway.ordinal` rule across `mainnet`, `preprod`, `preview`, and property-tested `(k, f)`
+  before removing the ordinal comparisons from `HeaderValidation`, `NodeRules.headerChecks`, `Praos2.reupdate`,
+  and the default `-1` window on `Praos.validate`.
+- **Protocol-typed consensus headers:** `Header.Byron` and `Header.Shelley` remain intact as wire/envelope ADTs,
+  while `PBftHeader`, `TPraosHeader`, `PraosHeader`, and `Praos2Header` (`LeiosHeader`) are unpacked at the
+  validation boundary (`ProtocolHeader.fromHeader(h, build)` and `ShelleyProtocolHeader` in `HeaderValidation`,
+  `NodeRules`, `NodeHeaderRules`, and `LeiosCheckMain`, with Dijkstra dispatched by `ReferenceBuild`: `Praos` on
+  `Release11_1`/`Release11_2`, `Praos2` on `Leios`) and consumed directly by `ByronRules`, `TPraos`, `Praos`,
+  `Praos2`, and `LeiosHeaderChain`. Mismatched protocol headers or states fail to compile
+  (`ProtocolHeaderTypesSuite`, `TPraosSuite`, `HeaderRulesSuite`, `EraDecodingSuite`).
+- **Typed `BlockQuery[E <: EraTag, Result]`:** `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc` replaces untyped `LedgerQuery` with invariant
+  era-indexed `BlockQuery[E, Result]`, `ConwayEraGov[E]` (`Conway` and `Dijkstra` only), `SerialisedResult[A]` for
+  stack-safe `GetCBOR`, and exhaustive `ShelleyBasedEra[E]` dispatch across `NtcQuery`, `QueryAnswers`,
+  `CertStateAnswers`, `GovStateAnswers`, and `MirrorAnswers`.
+
 ## 6. Results
 
 Stage 1 and Conway's types, the first part of stage 2, are on `feat/era-types`
