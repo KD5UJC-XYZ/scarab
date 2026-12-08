@@ -178,14 +178,20 @@ object TxSubmission2:
         writer.head(4, 2); writer.head(0, value.era.index); writer.head(6, 24)
         writer.head(2, value.original.size); writer.raw(value.original)
       def readBody(in: ProtocolWire.Reader)(using ProtocolWire.Scope): EraTx =
+        get(readBodyResult(in))
+      override private[protocol] def readBodyResult(in: ProtocolWire.Reader)(using
+          ProtocolWire.Scope
+      ): Either[ProtocolError, EraTx] =
         if in.arrayArityBuffered() != BigInt(2) then bad(ProtocolError.ExpectedShelleyBasedGenTx)
         val era =
           shelleyBased(in.uintBuffered().value)
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedGenTx))
         if in.tagBuffered() != 24 then bad(ProtocolError.ExpectedShelleyBasedGenTx)
         val value = in.bytesBuffered(MaxOriginalBytes)
-        get(
-          reader.read(value, era).left.map {
+        reader
+          .read(value, era)
+          .left
+          .map {
             case cause if cause.incomplete => ProtocolError.UndecodableTransaction(cause)
             case cause @ ProtocolError.Codec(
                   Cbor.Error.UnexpectedEnd | Cbor.Error.TruncatedString
@@ -193,9 +199,7 @@ object TxSubmission2:
               ProtocolError.UndecodableTransaction(cause)
             case other => other
           }
-        )
-        get(advertisedSize(value.size))
-        EraTx(era, value)
+          .flatMap(_ => advertisedSize(value.size).map(_ => EraTx(era, value)))
 
   /** The transaction id of `tx` in its Shelley-based era: the hash of its body as `reader` reads it
     * (`txIdTx`, `Shelley/Ledger/Mempool.hs:204-206`, ouroboros-consensus 82ecba32), within the size

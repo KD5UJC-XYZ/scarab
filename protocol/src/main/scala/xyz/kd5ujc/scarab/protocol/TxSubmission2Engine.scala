@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.protocol
 
 import xyz.kd5ujc.scarab.codec.Bytes
+import scala.util.boundary
 
 import ProtocolWire.{attempt, bad, get}
 import ChainSync.{DecodeResult, Role}
@@ -39,6 +40,9 @@ private[scarab] object TxSubmission2Engine:
         ProtocolWire.Scope
     ): Unit
     def readBody(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): B
+    private[protocol] def readBodyResult(reader: ProtocolWire.Reader)(using
+        ProtocolWire.Scope
+    ): Either[ProtocolError, B] = Right(readBody(reader))
 
   trait Codec[I, B]:
     def maxOriginalBytes: Int
@@ -240,42 +244,48 @@ private[scarab] object TxSubmission2Engine:
       sender: Role,
       profile: Profile[I, B]
   ): IncrementalDecoder[Message[I, B]] =
-    incrementalDecoder(
-      state,
-      sender,
-      profile,
-      enforceCompletedLimit = true,
-      reportIncompleteOverrunAsLimit = false
-    )
+    incrementalDecoder(state, sender, profile, enforceCompletedLimit = true)
 
   private[scarab] def muxIncremental[I, B](
       state: State,
       sender: Role,
       profile: Profile[I, B]
   ): IncrementalDecoder[Message[I, B]] =
-    incrementalDecoder(
-      state,
-      sender,
-      profile,
-      enforceCompletedLimit = false,
-      reportIncompleteOverrunAsLimit = true
-    )
+    incrementalDecoder(state, sender, profile, enforceCompletedLimit = false)
+
+  private enum AttemptOutcome[+I, +B]:
+    case Protocol(attempt: ProtocolWire.Attempt[Kept[I, B], Message[I, B]])
+    case Embedded(error: ProtocolError)
 
   private def incrementalDecoder[I, B](
       state: State,
       sender: Role,
       profile: Profile[I, B],
-      enforceCompletedLimit: Boolean,
-      reportIncompleteOverrunAsLimit: Boolean
+      enforceCompletedLimit: Boolean
   ): IncrementalDecoder[Message[I, B]] = new IncrementalDecoder[Message[I, B]]:
     type Cursor = (Option[Kept[I, B]], ProtocolWire.Progress)
-    override private[scarab] def incompleteOverrunAsLimit: Boolean =
-      reportIncompleteOverrunAsLimit
     val initial: Cursor = (None, ProtocolWire.Progress.none)
     def resume(cursor: Cursor, input: Bytes): (Cursor, DecodeResult[Message[I, B]]) =
       attempted(state, sender, input, profile, cursor._1, cursor._2, enforceCompletedLimit) match
-        case ProtocolWire.Attempt.Short(kept, progress) => ((kept, progress), DecodeResult.NeedMore)
-        case ProtocolWire.Attempt.Done(result)          => (initial, result)
+        case AttemptOutcome.Embedded(err) => (initial, DecodeResult.Failed(err))
+        case AttemptOutcome.Protocol(ProtocolWire.Attempt.Short(kept, progress)) =>
+          ((kept, progress), DecodeResult.NeedMore)
+        case AttemptOutcome.Protocol(ProtocolWire.Attempt.Done(result)) => (initial, result)
+
+    override private[scarab] def resumeForMux(
+        cursor: Cursor,
+        input: Bytes
+    ): (Cursor, Either[Unit, DecodeResult[Message[I, B]]]) =
+      attempted(state, sender, input, profile, cursor._1, cursor._2, enforceCompletedLimit) match
+        case AttemptOutcome.Embedded(err) => (initial, Right(DecodeResult.Failed(err)))
+        case AttemptOutcome.Protocol(ProtocolWire.Attempt.Short(kept, progress)) =>
+          ((kept, progress), Right(DecodeResult.NeedMore))
+        case AttemptOutcome.Protocol(
+              ProtocolWire.Attempt.Done(DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
+            ) if !enforceCompletedLimit =>
+          (initial, Left(()))
+        case AttemptOutcome.Protocol(ProtocolWire.Attempt.Done(result)) =>
+          (initial, Right(result))
 
   private def attempted[I, B](
       state: State,
@@ -285,7 +295,7 @@ private[scarab] object TxSubmission2Engine:
       kept: Option[Kept[I, B]],
       from: ProtocolWire.Progress,
       enforceCompletedLimit: Boolean
-  ): ProtocolWire.Attempt[Kept[I, B], Message[I, B]] =
+  ): AttemptOutcome[I, B] =
     val limit = profile.maxMessageBytes(state)
     // Standalone decoding sees at most the state's byte budget plus one final 16-bit Ouroboros Mux
     // SDU payload (`65,535` bytes), preserving final-SDU diagnostics and short prefix messages
@@ -307,75 +317,85 @@ private[scarab] object TxSubmission2Engine:
       )
       ProtocolWire.Reader(view, limits, from)
     }.fold(
-      error => ProtocolWire.Attempt.Done(DecodeResult.Failed(error)),
+      error => AttemptOutcome.Protocol(ProtocolWire.Attempt.Done(DecodeResult.Failed(error))),
       r =>
-        ProtocolWire.resumed[Kept[I, B], Message[I, B]](r) {
-          // a list is read to its break whatever its length: the reference's codec bounds it by
-          // nothing but the state's byte limit (`decodeSequenceLenIndef`,
-          // `TxSubmission2/Codec.hs:407-436`, ouroboros-network c45735a5 and 4646039f)
-          def list[A](listed: Option[ProtocolWire.Listing[A]])(
-              wrap: ProtocolWire.Listing[A] => Kept[I, B]
-          )(f: ProtocolWire.Scope ?=> A): Vector[A] =
-            if r.read() != 0x9f then bad(ProtocolError.ExpectedIndefiniteProtocolList)
-            val start = r.mark
-            val resumed = listed.filter(_.start == start)
-            resumed.foreach(l => r.resumeAt(l.at))
-            @scala.annotation.tailrec
-            def loop(collected: Vector[A]): Vector[A] =
-              val at = r.mark
-              def short: Nothing =
-                ProtocolWire.keep(wrap(ProtocolWire.Listing(start, at, collected, -1L)), r)
-              view.lift(r.position) match
-                case None =>
-                  if view.size > limit then bad(ProtocolError.MessageByteLimitExceeded)
-                  else short
-                case Some(b) if b == 0xff.toByte =>
-                  r.readBuffered(); collected
-                case Some(_) =>
-                  ProtocolWire.short(f) match
-                    case Some(value) =>
-                      r.settleChunked()
-                      loop(collected :+ value)
-                    case None => short
-            loop(resumed.fold(Vector.empty[A])(_.collected))
-          def uint16(): Int =
-            val n = r.uint().value
-            if n > 65535 then bad(ProtocolError.CountOutsideUint16(n))
-            n.toInt
-          val arity = r.arrayLength()
-          val tag = r.uint().value
-          val message: Message[I, B] = (state, arity, tag.toInt) match
-            case (State.Init, 1, 6) if tag == 6 => Message.Init
-            case (State.Idle, 4, 0) if tag == 0 =>
-              val blockingByte = r.read()
-              if blockingByte != 0xf4 && blockingByte != 0xf5 then
-                bad(ProtocolError.ExpectedBlockingBoolean)
-              val blocking = blockingByte == 0xf5
-              Message.RequestIds(blocking, uint16(), uint16())
-            case (State.Ids(_), 2, 1) if tag == 1 =>
-              Message.ReplyIds(list(kept.collect { case Kept.Offers(l) => l })(Kept.Offers(_)) {
-                if profile.readOfferArity(r) != BigInt(2) then bad(ProtocolError.OfferArity)
-                val id = profile.readId(r)
-                val size = profile.readOfferSize(r)
-                if size <= 0 || size > 0xffffffffL then bad(ProtocolError.SizeOutsideUint32)
-                val offer = Offer(id, size.toLong)
-                profile.validateOffer(offer)
-                offer
-              })
-            case (State.Idle, 2, 2) if tag == 2 =>
-              Message.RequestTxs(
-                list(kept.collect { case Kept.Ids(l) => l })(Kept.Ids(_))(profile.readId(r))
-              )
-            case (State.Txs, 2, 3) if tag == 3 =>
-              Message.ReplyTxs(
-                list(kept.collect { case Kept.Bodies(l) => l })(Kept.Bodies(_))(profile.readBody(r))
-              )
-            case (State.Ids(true), 1, 4) if tag == 4 => Message.Done
-            case _ => bad(ProtocolError.UnknownTxSubmission2TagStateArity)
-          get(transition(state, sender, message))
-          if enforceCompletedLimit && r.position > limit then
-            bad(ProtocolError.MessageByteLimitExceeded)
-          DecodeResult.Decoded(message, r.position)
+        boundary[AttemptOutcome[I, B]] {
+          val embedded = summon[boundary.Label[AttemptOutcome[I, B]]]
+          AttemptOutcome.Protocol(
+            ProtocolWire.resumed[Kept[I, B], Message[I, B]](r) {
+              // a list is read to its break whatever its length: the reference's codec bounds it by
+              // nothing but the state's byte limit (`decodeSequenceLenIndef`,
+              // `TxSubmission2/Codec.hs:407-436`, ouroboros-network c45735a5 and 4646039f)
+              def list[A](listed: Option[ProtocolWire.Listing[A]])(
+                  wrap: ProtocolWire.Listing[A] => Kept[I, B]
+              )(f: ProtocolWire.Scope ?=> A): Vector[A] =
+                if r.read() != 0x9f then bad(ProtocolError.ExpectedIndefiniteProtocolList)
+                val start = r.mark
+                val resumed = listed.filter(_.start == start)
+                resumed.foreach(l => r.resumeAt(l.at))
+                @scala.annotation.tailrec
+                def loop(collected: Vector[A]): Vector[A] =
+                  val at = r.mark
+                  def short: Nothing =
+                    ProtocolWire.keep(wrap(ProtocolWire.Listing(start, at, collected, -1L)), r)
+                  view.lift(r.position) match
+                    case None =>
+                      if view.size > limit then bad(ProtocolError.MessageByteLimitExceeded)
+                      else short
+                    case Some(b) if b == 0xff.toByte =>
+                      r.readBuffered(); collected
+                    case Some(_) =>
+                      ProtocolWire.short(f) match
+                        case Some(value) =>
+                          r.settleChunked()
+                          loop(collected :+ value)
+                        case None => short
+                loop(resumed.fold(Vector.empty[A])(_.collected))
+              def uint16(): Int =
+                val n = r.uint().value
+                if n > 65535 then bad(ProtocolError.CountOutsideUint16(n))
+                n.toInt
+              val arity = r.arrayLength()
+              val tag = r.uint().value
+              val message: Message[I, B] = (state, arity, tag.toInt) match
+                case (State.Init, 1, 6) if tag == 6 => Message.Init
+                case (State.Idle, 4, 0) if tag == 0 =>
+                  val blockingByte = r.read()
+                  if blockingByte != 0xf4 && blockingByte != 0xf5 then
+                    bad(ProtocolError.ExpectedBlockingBoolean)
+                  val blocking = blockingByte == 0xf5
+                  Message.RequestIds(blocking, uint16(), uint16())
+                case (State.Ids(_), 2, 1) if tag == 1 =>
+                  Message.ReplyIds(list(kept.collect { case Kept.Offers(l) => l })(Kept.Offers(_)) {
+                    if profile.readOfferArity(r) != BigInt(2) then bad(ProtocolError.OfferArity)
+                    val id = profile.readId(r)
+                    val size = profile.readOfferSize(r)
+                    if size <= 0 || size > 0xffffffffL then bad(ProtocolError.SizeOutsideUint32)
+                    val offer = Offer(id, size.toLong)
+                    profile.validateOffer(offer)
+                    offer
+                  })
+                case (State.Idle, 2, 2) if tag == 2 =>
+                  Message.RequestTxs(
+                    list(kept.collect { case Kept.Ids(l) => l })(Kept.Ids(_))(profile.readId(r))
+                  )
+                case (State.Txs, 2, 3) if tag == 3 =>
+                  Message.ReplyTxs(
+                    list(kept.collect { case Kept.Bodies(l) => l })(Kept.Bodies(_)) {
+                      profile.readBodyResult(r) match
+                        case Right(body) => body
+                        case Left(err) =>
+                          boundary.break(AttemptOutcome.Embedded(err))(using embedded)
+                    }
+                  )
+                case (State.Ids(true), 1, 4) if tag == 4 => Message.Done
+                case _ => bad(ProtocolError.UnknownTxSubmission2TagStateArity)
+              get(transition(state, sender, message))
+              if enforceCompletedLimit && r.position > limit then
+                bad(ProtocolError.MessageByteLimitExceeded)
+              DecodeResult.Decoded(message, r.position)
+            }
+          )
         }
     )
 

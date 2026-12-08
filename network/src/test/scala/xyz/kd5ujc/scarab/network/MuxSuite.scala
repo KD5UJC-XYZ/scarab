@@ -961,6 +961,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           c2 <- client.channel(2)
           s2 <- server.channel(2)
           _ <- c.send(queuedPast131070)
+          _ <- c.flush
           _ <- c2.send(payload(1))
           _ <- s2.recvPrefix(1)(exactly(1))
           got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
@@ -1027,5 +1028,56 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       assertEquals(
         got,
         Left(NetworkError.Decode(BlockFetch.MiniProtocolId, ProtocolError.MessageByteLimitExceeded))
+      )
+    )
+
+  test("MuxChannel.recv preserves TransactionReader MessageByteLimitExceeded over IngressLimit"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      Era,
+      ProtocolError,
+      TxSubmission2,
+      TxSubmission2Engine,
+      TxSubmission2Fixtures
+    }
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val tx = hex("84a0a0f5f6")
+    val bodyMsg =
+      TxSubmission2Engine.Message.ReplyTxs(Vector(TxSubmission2.EraTx(Era.Conway, tx)))
+    val failingReader = new TxSubmission2.TransactionReader:
+      def body(original: Bytes): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.body(original, Era.Conway)
+      def read(original: Bytes): Either[ProtocolError, Bytes] =
+        Left(ProtocolError.MessageByteLimitExceeded)
+      override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.body(original, era)
+      override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        Left(ProtocolError.MessageByteLimitExceeded)
+    val wire = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .encode(TxSubmission2.State.Txs, ChainSync.Role.Client, bodyMsg)
+      .toOption
+      .get
+    val maxBytes = 100
+    val trailing = Bytes(Vector.fill(maxBytes)(0.toByte))
+    assert(wire.size <= maxBytes && (wire ++ trailing).size > maxBytes)
+    val muxDecoder = TxSubmission2
+      .eraCodec(failingReader)
+      .muxIncremental(TxSubmission2.State.Txs, ChainSync.Role.Client)
+    typed {
+      linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          _ <- c.send(wire ++ trailing)
+          got <- s.recv(maxBytes)(muxDecoder)
+        yield got
+      }
+    }.map(got =>
+      assertEquals(
+        got,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
+        )
       )
     )

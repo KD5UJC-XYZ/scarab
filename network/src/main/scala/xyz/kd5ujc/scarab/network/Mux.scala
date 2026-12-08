@@ -216,7 +216,15 @@ object Mux:
     private def taken(value: (BigInt, Bytes)): F[Bytes] =
       queued.update(_ - value._2.size) *> consumed.set(value._1) *> read.as(value._2)
 
+    private def takeBatch(batch: List[(BigInt, Bytes)]): F[Vector[Bytes]] =
+      if batch.isEmpty then Async[F].pure(Vector.empty)
+      else
+        val total = batch.foldLeft(0L)(_ + _._2.size)
+        queued.update(_ - total) *> batch.lastOption.traverse_((seq, _) => consumed.set(seq)) *>
+          batch.traverse_(_ => read).as(batch.iterator.map(_._2).toVector)
+
     def tryTake: F[Option[Bytes]] = queue.tryTake.flatMap(_.traverse(taken))
+    def tryTakeBatch: F[Vector[Bytes]] = queue.tryTakeN(None).flatMap(takeBatch)
     def pendingFrames: F[Boolean] = (received.get, consumed.get).mapN(_ > _)
 
     /** Wait until bytes are queued that the channel has not taken. */
@@ -673,9 +681,9 @@ object Mux:
               for
                 buffer <- Async[F].delay(new ReceiveBuffer(config.receiveBufferLimit))
                 lock <- Mutex[F]
-                // an SDU that did not fit beside the buffered bytes while batching: held for the
-                // next round, after the buffered message has been decoded and consumed
-                pending <- Ref[F].of(Option.empty[Bytes])
+                // SDUs from a captured batch that did not fit beside buffered bytes: held in FIFO
+                // order for the next round after the buffered message has been consumed
+                pending <- Ref[F].of(Vector.empty[Bytes])
               yield key -> (
                 channel(
                   protocol,
@@ -706,7 +714,7 @@ object Mux:
             case (ingress, (_, buffer, pending)) =>
               // the bytes a finished conversation left in the channel come first: the reference
               // returns them to the ingress queue, where they start the next responder
-              val unread = (F.delay(buffer.size > 0), pending.get.map(_.isDefined)).mapN(_ || _)
+              val unread = (F.delay(buffer.size > 0), pending.get.map(_.nonEmpty)).mapN(_ || _)
               done.tryGet.flatMap {
                 case Some(reason) => reason.raise[F, Unit]
                 case None =>
@@ -802,7 +810,7 @@ object Mux:
       closed: Deferred[F, NetworkError],
       buffer: ReceiveBuffer,
       lock: Mutex[F],
-      pending: Ref[F, Option[Bytes]],
+      pending: Ref[F, Vector[Bytes]],
       config: Config,
       dispatch: Dispatch[F],
       handshakeInput: Option[HandshakeInput[F]]
@@ -853,14 +861,10 @@ object Mux:
     def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
         Raise[F, NetworkError]
     ): F[A] =
-      receive(maxBytes, decoder.initial, decoder.incompleteOverrunAsLimit)(decoder.resume)
+      receive(maxBytes, decoder.initial)(decoder.resumeForMux)
 
-    private def receive[S, A](
-        maxBytes: Int,
-        initial: S,
-        incompleteOverrunAsLimit: Boolean
-    )(
-        decode: (S, Bytes) => (S, DecodeResult[A])
+    private def receive[S, A](maxBytes: Int, initial: S)(
+        decode: (S, Bytes) => (S, Either[Unit, DecodeResult[A]])
     )(using
         Raise[F, NetworkError]
     ): F[A] =
@@ -871,45 +875,47 @@ object Mux:
             // (network RethrowPolicy.hs: ShutdownPeer), never one of the node.
             Either.catchNonFatal(decode(cursor, held)) match
               case Left(cause) => NetworkError.DecoderDefect(id, cause).raise[F, A]
-              case Right((_, DecodeResult.Decoded(value, consumed))) =>
+              case Right((_, Left(()))) =>
+                if held.size > maxBytes then NetworkError.IngressLimit(id, held.size).raise[F, A]
+                else NetworkError.Decode(id, ProtocolError.MessageByteLimitExceeded).raise[F, A]
+              case Right((_, Right(DecodeResult.Decoded(value, consumed)))) =>
                 if consumed > maxBytes then NetworkError.IngressLimit(id, consumed).raise[F, A]
                 else
                   F.delay(buffer.consume(consumed)) *>
                     handshakeInput
                       .traverse_(input => F.delay(buffer.clear()) *> input.complete)
                       .as(value)
-              case Right((_, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)))
-                  if incompleteOverrunAsLimit && held.size > maxBytes =>
-                NetworkError.IngressLimit(id, held.size).raise[F, A]
-              case Right((_, DecodeResult.Failed(reason))) =>
+              case Right((_, Right(DecodeResult.Failed(reason)))) =>
                 NetworkError.Decode(id, reason).raise[F, A]
-              case Right((next, DecodeResult.NeedMore)) =>
+              case Right((next, Right(DecodeResult.NeedMore))) =>
                 if held.size > maxBytes then NetworkError.IngressLimit(id, held.size).raise[F, A]
                 else handshakeInput.traverse_(_.continue) *> await(next)
           }
 
-        // Wait for an SDU, then drain all already-queued SDUs before decoding again
-        // (`Network/Mux.hs:712-723`, ouroboros-network c45735a5).
+        // Wait for an SDU, or take a finite snapshot of already-queued SDUs once before decoding
+        // again (`Network/Mux.hs:712-723`, ouroboros-network c45735a5).
+        def drain(batch: Vector[Bytes], cursor: S): F[A] =
+          def appendAll(i: Int): F[A] =
+            if i >= batch.size then decodeNow(cursor)
+            else
+              val next = batch(i)
+              F.delay(buffer.append(next)).flatMap { fits =>
+                if fits then appendAll(i + 1)
+                else pending.update(batch.drop(i) ++ _) *> decodeNow(cursor)
+              }
+          appendAll(0)
+
         def await(cursor: S): F[A] =
-          pending.getAndSet(None).flatMap {
-            case Some(payload) => append(payload) *> more(cursor)
-            case None          => nextPayload.flatMap(append(_) *> more(cursor))
+          pending.getAndSet(Vector.empty).flatMap {
+            case first +: tail => append(first) *> drain(tail, cursor)
+            case _             => nextPayload.flatMap(append(_) *> more(cursor))
           }
 
         def more(cursor: S): F[A] =
           // The handshake mux decodes after every SDU: it must not read ahead into SDUs that
           // belong to the application protocols.
           if handshakeInput.isDefined then decodeNow(cursor)
-          else
-            permitted *> ingress.tryTake.flatMap {
-              case None       => decodeNow(cursor)
-              case Some(next) =>
-                // Batching drains queued SDUs unless the next SDU would overflow the buffer.
-                F.delay(buffer.append(next)).flatMap { fits =>
-                  if fits then more(cursor)
-                  else pending.set(Some(next)) *> decodeNow(cursor)
-                }
-            }
+          else permitted *> ingress.tryTakeBatch.flatMap(drain(_, cursor))
 
         def append(payload: Bytes): F[Unit] =
           F.delay(buffer.append(payload)).flatMap { fits =>
