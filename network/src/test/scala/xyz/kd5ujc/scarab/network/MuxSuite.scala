@@ -1174,4 +1174,41 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       }
     }
       .timeout(5.seconds)
-      .map(got => assertEquals(got, Left(NetworkError.IngressLimit(2, Int.MaxValue))))
+      .map(got => assertEquals(got, Left(NetworkError.IngressLimit(2, 5L))))
+
+  test("MuxChannel.recv reports exact consumed bytes for fromCodecs RequestTxs overrun"):
+    import xyz.kd5ujc.scarab.protocol.{ChainSync, TxSubmission2, TxSubmission2Engine}
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val smallLimit = 5
+    val codec = TxSubmission2Engine
+      .fromCodecs[Bytes, Bytes](
+        maxOriginalBytes = 65536,
+        maxAdvertisedSize = 65552L,
+        maxMessageBytes = _ => smallLimit,
+        encodeId = id => Right(id),
+        decodeId = id => Right(id),
+        encodeBody = b => Right(b),
+        decodeBody = b => Right(b),
+        checkOffer = _ => Right(()),
+        advertisedSize = n => Right(n.toLong),
+        bodyId = b => Right(b)
+      )
+      .toOption
+      .get
+    val overWire = hex("82029f42abcdff")
+    assertEquals(overWire.size, 7)
+    val muxDecoder = codec.muxIncremental(TxSubmission2Engine.State.Idle, ChainSync.Role.Server)
+    Vector(overWire, overWire ++ hex("00")).traverse_ { payloadBytes =>
+      typed {
+        linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            _ <- c.send(payloadBytes)
+            got <- s.recv(smallLimit)(muxDecoder)
+          yield got
+        }
+      }.map(got =>
+        assertEquals(got, Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 7L)))
+      )
+    }

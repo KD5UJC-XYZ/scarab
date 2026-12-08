@@ -205,6 +205,26 @@ class NegotiatedDispatchSuite extends FailsOnUncaught:
       assertEquals(canceled, Option(true))
   }
 
+  test("a receive racing with application installation excluding its protocol never hangs") {
+    (1 to 32).toList.traverse_ { n =>
+      val seed = java.util.Base64.getEncoder.encodeToString(n.toString.getBytes)
+      Settled
+        .seeded(seed) { _ =>
+          typed {
+            duplex.use { (ours, _) =>
+              for
+                channel <- ours.channel(Protocols.PeerSharing, Mux.Role.Responder)
+                waiting <- typed(channel.recvPrefix(10)(exactly(1))).start
+                _ <- ours.installApplication(noSharing, noSharing)
+                result <- waiting.joinWithNever
+              yield assertEquals(result, Left(unknown(Protocols.PeerSharing)), s"seed $seed")
+            }
+          }
+        }
+        .map(result => assertEquals(result, Right(())))
+    }
+  }
+
   test("responder activity survives cancellation and idempotent installation") {
     TestControl
       .executeEmbed(typed {

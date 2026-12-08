@@ -187,6 +187,21 @@ object Mux:
       maxMessageBytes = xyz.kd5ujc.scarab.protocol.LocalStateQuery.MaxResultBytes
     )
 
+  private enum PendingFrame:
+    case Whole(payload: Bytes)
+    case Remainder(payload: Bytes)
+    def bytes: Bytes = this match
+      case Whole(p)     => p
+      case Remainder(p) => p
+
+  private enum WaitChoice:
+    case Configured, Unconfigured
+    case Denied(error: NetworkError)
+
+  private enum DrainStep:
+    case Continue, Decode
+    case Overrun(bytes: Long)
+
   private final case class IngressState(
       frames: Queue[(BigInt, Bytes)],
       bytes: Long,
@@ -222,7 +237,7 @@ object Mux:
           else (st.copy(received = sequence), Some(grown))
       }
 
-    def takeBatch(single: Boolean): F[List[Bytes]] =
+    def takeBatch(single: Boolean): F[List[PendingFrame]] =
       state
         .modify { st =>
           if st.frames.isEmpty then (st, Nil)
@@ -232,10 +247,10 @@ object Mux:
               case Some(((seq, payload), rest)) =>
                 (
                   st.copy(frames = rest, bytes = st.bytes - payload.size, consumed = seq),
-                  List(payload)
+                  List(PendingFrame.Whole(payload))
                 )
           else
-            val drained = st.frames.iterator.map(_._2).toList
+            val drained = st.frames.iterator.map((_, payload) => PendingFrame.Whole(payload)).toList
             val lastSeq = st.frames.lastOption.fold(st.consumed)(_._1)
             (st.copy(frames = Queue.empty, bytes = 0L, consumed = lastSeq), drained)
         }
@@ -299,7 +314,15 @@ object Mux:
       }
     def check(key: Key): F[Option[NetworkError]] =
       state.get.map(_.application.flatMap(denied(_, key)))
-    def configured: F[Boolean] = state.get.map(_.application.isDefined)
+    def waitChoice(key: Key): F[WaitChoice] =
+      state.get.map { st =>
+        st.application match
+          case None => WaitChoice.Unconfigured
+          case Some(allowed) =>
+            denied(allowed, key) match
+              case Some(err) => WaitChoice.Denied(err)
+              case None      => WaitChoice.Configured
+      }
     def route(key: Key, payload: Bytes)(enqueue: F[Option[Long]]): F[Option[NetworkError]] =
       lock.lock.surround(
         F.uncancelable(_ =>
@@ -691,7 +714,7 @@ object Mux:
                 lock <- Mutex[F]
                 // SDUs from a captured batch that did not fit beside buffered bytes: held in FIFO
                 // order for the next round after the buffered message has been consumed
-                pending <- Ref[F].of(List.empty[Bytes])
+                pending <- Ref[F].of(List.empty[PendingFrame])
               yield key -> (
                 channel(
                   protocol,
@@ -821,7 +844,7 @@ object Mux:
       closed: Deferred[F, NetworkError],
       buffer: ReceiveBuffer,
       lock: Mutex[F],
-      pending: Ref[F, List[Bytes]],
+      pending: Ref[F, List[PendingFrame]],
       config: Config,
       dispatch: Dispatch[F],
       handshakeInput: Option[HandshakeInput[F]]
@@ -878,7 +901,14 @@ object Mux:
                 else
                   F.delay(buffer.consume(consumed)) *>
                     handshakeInput
-                      .traverse_(input => F.delay(buffer.clear()) *> input.complete)
+                      .traverse_(input =>
+                        F.delay(buffer.clear()) *>
+                          pending.update {
+                            case PendingFrame.Remainder(_) :: tail => tail
+                            case other                             => other
+                          } *>
+                          input.complete
+                      )
                       .as(value)
               case Right((_, Right(DecodeResult.Failed(reason)))) =>
                 NetworkError.Decode(id, reason).raise[F, A]
@@ -912,37 +942,40 @@ object Mux:
               .flatMap {
                 case true => F.unit
                 case false =>
-                  val queued = dispatch.configured.flatMap {
-                    case true  => ingress.awaitBytes
-                    case false => F.race(dispatch.installed.get, ingress.awaitBytes).void
+                  dispatch.waitChoice((id, role)).flatMap {
+                    case WaitChoice.Denied(err) => err.raise[F, Unit]
+                    case WaitChoice.Configured =>
+                      F.race(closed.get, ingress.awaitBytes) *> F.cede *> takeOrWait
+                    case WaitChoice.Unconfigured =>
+                      F.race(closed.get, F.race(dispatch.installed.get, ingress.awaitBytes)) *>
+                        F.cede *> takeOrWait
                   }
-                  F.race(closed.get, queued) *> F.cede *> takeOrWait
               }
 
           def drainPending(progressed: Boolean): F[A] =
             F.uncancelable { _ =>
               pending.get.flatMap {
-                case Nil => F.pure(Right(()): Either[Boolean, Unit])
+                case Nil => F.pure(DrainStep.Decode)
                 case h :: t =>
                   F.delay {
                     val wasEmpty = buffer.size == 0
-                    (wasEmpty, buffer.appendPrefix(h))
+                    val attempted = buffer.size.toLong + h.bytes.size.toLong
+                    (wasEmpty, attempted, buffer.appendPrefix(h.bytes))
                   }.flatMap {
-                    case (_, (true, rest)) if rest.isEmpty =>
-                      pending.set(t).as(Left(true))
-                    case (_, (true, rest)) =>
-                      pending.set(rest :: t).as(Right(()))
-                    case (true, (false, _)) =>
-                      F.pure(Left(false))
-                    case (false, (false, _)) =>
-                      if progressed then F.pure(Right(()))
-                      else F.pure(Left(false))
+                    case (_, _, (true, rest)) if rest.isEmpty =>
+                      pending.set(t).as(DrainStep.Continue)
+                    case (_, _, (true, rest)) =>
+                      pending.set(PendingFrame.Remainder(rest) :: t).as(DrainStep.Decode)
+                    case (true, attempted, (false, _)) =>
+                      F.pure(DrainStep.Overrun(attempted))
+                    case (false, attempted, (false, _)) =>
+                      F.pure(if progressed then DrainStep.Decode else DrainStep.Overrun(attempted))
                   }
               }
             }.flatMap {
-              case Left(true)  => drainPending(true)
-              case Left(false) => NetworkError.IngressLimit(id, Int.MaxValue).raise[F, A]
-              case Right(())   => decodeNow(cursor)
+              case DrainStep.Continue       => drainPending(true)
+              case DrainStep.Overrun(bytes) => NetworkError.IngressLimit(id, bytes).raise[F, A]
+              case DrainStep.Decode         => decodeNow(cursor)
             }
 
           takeOrWait *> drainPending(progressed = false)

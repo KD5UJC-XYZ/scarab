@@ -114,6 +114,7 @@
     "def protocol.ProtocolWire.Reader#bytesBuffered",
     "def protocol.ProtocolWire.Reader#listing",
     "def protocol.ProtocolWire.Reader#mark",
+    "def protocol.ProtocolWire.Reader#muxItem",
     "def protocol.ProtocolWire.Reader#progress",
     "def protocol.ProtocolWire.Reader#readBuffered",
     "def protocol.ProtocolWire.Reader#resumeAt",

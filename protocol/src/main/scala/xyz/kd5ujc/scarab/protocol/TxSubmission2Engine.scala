@@ -155,7 +155,7 @@ private[scarab] object TxSubmission2Engine:
         override private[protocol] def readIdResult(reader: ProtocolWire.Reader)(using
             ProtocolWire.Scope
         ): Either[ProtocolError, I] =
-          decodeId(reader.item())
+          decodeId(reader.muxItem())
         def readId(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): I =
           get(readIdResult(reader))
         override private[protocol] def validateOfferResult(offer: Offer[I])(using
@@ -171,7 +171,7 @@ private[scarab] object TxSubmission2Engine:
         override private[protocol] def readBodyResult(reader: ProtocolWire.Reader)(using
             ProtocolWire.Scope
         ): Either[ProtocolError, B] =
-          decodeBody(reader.item())
+          decodeBody(reader.muxItem())
         def readBody(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): B =
           get(readBodyResult(reader))
       Right(codec(profile, advertisedSize, bodyId))
@@ -332,7 +332,7 @@ private[scarab] object TxSubmission2Engine:
         ProtocolWire.MaxItems,
         ProtocolWire.MaxItems
       )
-      ProtocolWire.Reader(view, limits, from)
+      ProtocolWire.Reader(view, limits, from, allowBufferedItems = !enforceCompletedLimit)
     }.fold(
       error => AttemptOutcome.Protocol(ProtocolWire.Attempt.Done(DecodeResult.Failed(error))),
       r =>

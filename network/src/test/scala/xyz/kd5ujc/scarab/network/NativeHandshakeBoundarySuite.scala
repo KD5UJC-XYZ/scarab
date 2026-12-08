@@ -54,6 +54,54 @@ class NativeHandshakeBoundarySuite extends FailsOnUncaught:
       .map(result => assertEquals(result, Right(())))
   }
 
+  test(
+    "raw handshake drops final-SDU remainder when receiveBufferLimit lies below padded SDU length"
+  ) {
+    def boundedPair(limit: Long)(using Net): Resource[IO, (Mux[IO], Bearer[IO])] =
+      Resource.eval(Bearer.inMemory[IO]()).flatMap { (a, b) =>
+        Mux
+          .handshakeResource(
+            a,
+            NodeToNodeServer.Protocol,
+            Mux.Config(duplex = true, receiveBufferLimit = limit)
+          )
+          .map(_ -> b)
+      }
+    TestControl
+      .executeEmbed(typed {
+        for
+          reply <- accepted
+          limit = reply.size.toLong + 100L
+          _ <- boundedPair(limit).use { (mux, raw) =>
+            for
+              wire <- frame(reply ++ Bytes(Vector.fill(6000)(99.toByte)), Protocols.BlockFetch)
+              _ <- raw.write(Chunk.array(wire.toArray))
+              _ <- negotiate(mux)
+              _ <- install(mux)
+              closed <- mux.closed.map(Some(_)).timeoutTo(1.second, IO.pure(None))
+            yield assertEquals(closed, None)
+          }
+          _ <- boundedPair(limit).use { (mux, raw) =>
+            for
+              first <- frame(reply)
+              extra <- frame(Bytes(Vector(1.toByte)))
+              _ <- raw.write(Chunk.array((first ++ extra).toArray))
+              _ <- negotiate(mux)
+              _ <- install(mux)
+              ended <- mux.closed
+            yield assertEquals(
+              ended,
+              NetworkError.IllegalTransition(
+                Protocols.Handshake,
+                NetworkError.RuntimeViolation.UnexpectedProtocol(Protocols.Handshake)
+              )
+            )
+          }
+        yield ()
+      })
+      .map(result => assertEquals(result, Right(())))
+  }
+
   test("a following separate Handshake SDU is rejected by the negotiated application") {
     TestControl
       .executeEmbed(typed {

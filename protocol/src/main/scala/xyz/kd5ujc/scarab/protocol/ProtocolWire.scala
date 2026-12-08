@@ -226,7 +226,12 @@ private[protocol] object ProtocolWire:
       "org.wartremover.warts.While"
     )
   )
-  final class Reader private (input: Bytes, limits: Limits, from: Progress):
+  final class Reader private (
+      input: Bytes,
+      limits: Limits,
+      from: Progress,
+      allowBufferedItems: Boolean
+  ):
     private var pos = 0
     private var items = 0
     private var resumeSkip = from.skipping
@@ -294,17 +299,28 @@ private[protocol] object ProtocolWire:
         )
       )
 
-    private def need(n: Int)(using Scope): Unit =
-      if n < 0 || n > limits.maxMessageBytes - pos then bad(ProtocolError.MessageByteLimitExceeded)
-      if n > input.size - pos then bad(ProtocolError.TruncatedCbor)
-    def read()(using Scope): Int =
-      val b = peek
+    private def need(n: Int)(using Scope): Unit = need(n, buffered = false)
+    private def need(n: Int, buffered: Boolean)(using Scope): Unit =
+      if buffered then
+        if n < 0 || n > input.size - pos then
+          if n < 0 || n > limits.maxMessageBytes - pos then
+            bad(ProtocolError.MessageByteLimitExceeded)
+          else bad(ProtocolError.TruncatedCbor)
+      else
+        if n < 0 || n > limits.maxMessageBytes - pos then
+          bad(ProtocolError.MessageByteLimitExceeded)
+        if n > input.size - pos then bad(ProtocolError.TruncatedCbor)
+    def read()(using Scope): Int = read(buffered = false)
+    private def read(buffered: Boolean)(using Scope): Int =
+      val b = peek(buffered)
       pos += 1
       b
-    private def peek(using Scope): Int =
-      need(1)
+    private def peek(using Scope): Int = peek(buffered = false)
+    private def peek(buffered: Boolean)(using Scope): Int =
+      need(1, buffered)
       input.byteOr(pos)(bad(ProtocolError.TruncatedCbor))(_ & 255)
-    private def argument(ai: Int)(using Scope): BigInt =
+    private def argument(ai: Int)(using Scope): BigInt = argument(ai, buffered = false)
+    private def argument(ai: Int, buffered: Boolean)(using Scope): BigInt =
       if ai < 24 then BigInt(ai)
       else
         val n = ai match
@@ -313,11 +329,11 @@ private[protocol] object ProtocolWire:
           case 26 => 4
           case 27 => 8
           case _  => bad(ProtocolError.ReservedOrIndefiniteArgument)
-        need(n)
+        need(n, buffered)
         var value = BigInt(0)
         var i = 0
         while i < n do
-          value = (value << 8) | read()
+          value = (value << 8) | read(buffered)
           i += 1
         value
     private def bounded(value: BigInt, max: Int, what: ProtocolError)(using Scope): Int =
@@ -634,9 +650,14 @@ private[protocol] object ProtocolWire:
     private def count()(using Scope): Unit =
       if items >= limits.maxItems then bad(ProtocolError.CBORItemLimitExceeded)
       items += 1
-    private def stringChunk(major: Int, ai: Int, remaining: Int)(using Scope): Int =
-      val n = bounded(argument(ai), remaining, ProtocolError.StringLimitExceeded)
-      need(n)
+    private def stringChunk(
+        major: Int,
+        ai: Int,
+        remaining: Int,
+        buffered: Boolean
+    )(using Scope): Int =
+      val n = bounded(argument(ai, buffered), remaining, ProtocolError.StringLimitExceeded)
+      need(n, buffered)
       if major == 3 then
         Either
           .catchNonFatal(
@@ -660,7 +681,9 @@ private[protocol] object ProtocolWire:
       * Each step records where it began ([[progress]]), and a skip that begins where a reader of a
       * shorter prefix stopped in one goes on from there: the heads before it were read then.
       */
-    def skip(depth: Int)(using Scope): Unit =
+    def skip(depth: Int)(using Scope): Unit = skipBody(depth, buffered = false)
+
+    private def skipBody(depth: Int, buffered: Boolean)(using Scope): Unit =
       val start = mark
       resumeSkip match
         case Some(kept) if kept.start == start && kept.depth == depth =>
@@ -685,14 +708,14 @@ private[protocol] object ProtocolWire:
         headItems = items
         headRemaining = remaining
         if chunks != NoChunks then
-          if peek == 255 then
-            read()
+          if peek(buffered) == 255 then
+            read(buffered)
             chunks = NoChunks
           else
             count()
-            val chunk = read()
+            val chunk = read(buffered)
             if chunk / 32 != chunks || (chunk & 31) == 31 then bad(ProtocolError.InvalidStringChunk)
-            total += stringChunk(chunks, chunk & 31, limits.maxStringBytes - total)
+            total += stringChunk(chunks, chunk & 31, limits.maxStringBytes - total, buffered)
         else if remaining == 0 then
           pending match
             case Levels.Within(count, outer) =>
@@ -700,14 +723,16 @@ private[protocol] object ProtocolWire:
               pending = outer
             case Levels.Outermost => ()
           open -= 1
-        else if (remaining == IndefiniteArray || remaining == IndefiniteKey) && peek == 255 then
-          read(); remaining = 0
+        else if (remaining == IndefiniteArray || remaining == IndefiniteKey) &&
+          peek(buffered) == 255
+        then
+          read(buffered); remaining = 0
         else
           if remaining > 0 then remaining -= 1
           else if remaining == IndefiniteKey then remaining = IndefiniteValue
           else if remaining == IndefiniteValue then remaining = IndefiniteKey
           if depth + open > limits.maxDepth then bad(ProtocolError.CBORDepthLimitExceeded)
-          opened() match
+          opened(buffered) match
             case Opened.Scalar => ()
             case Opened.Chunks(major) =>
               chunks = major
@@ -727,16 +752,16 @@ private[protocol] object ProtocolWire:
     /** Read one item's head and its scalar payload; a container, a tag or an indefinite string is
       * left open.
       */
-    private def opened()(using Scope): Opened =
+    private def opened(buffered: Boolean)(using Scope): Opened =
       count()
-      val h = read()
+      val h = read(buffered)
       val major = h / 32
       val ai = h & 31
       major match
-        case 0 | 1 => argument(ai); Opened.Scalar
+        case 0 | 1 => argument(ai, buffered); Opened.Scalar
         case 2 | 3 =>
           if ai != 31 then
-            stringChunk(major, ai, limits.maxStringBytes)
+            stringChunk(major, ai, limits.maxStringBytes, buffered)
             Opened.Scalar
           else Opened.Chunks(major)
         case 4 | 5 =>
@@ -744,22 +769,27 @@ private[protocol] object ProtocolWire:
           if ai == 31 then Opened.Container(if major == 5 then IndefiniteKey else IndefiniteArray)
           else
             val n = bounded(
-              argument(ai),
+              argument(ai, buffered),
               (limits.maxItems - items) / multiplier,
               ProtocolError.ItemLimitExceeded
             )
             Opened.Container(n * multiplier)
-        case 6 => argument(ai); Opened.Container(1)
+        case 6 => argument(ai, buffered); Opened.Container(1)
         case _ =>
           ai match
             case 31 | 28 | 29 | 30 => bad(ProtocolError.UnexpectedBreakOrReservedSimpleValue)
-            case 24           => if read() < 32 then bad(ProtocolError.InvalidExtendedSimpleValue)
-            case 25 | 26 | 27 => argument(ai); ()
+            case 24 =>
+              if read(buffered) < 32 then bad(ProtocolError.InvalidExtendedSimpleValue)
+            case 25 | 26 | 27 => argument(ai, buffered); ()
             case _            => ()
           Opened.Scalar
     def item()(using Scope): Bytes =
       val start = pos
       skip(0)
+      input.slice(start, pos).compact
+    private[protocol] def muxItem()(using Scope): Bytes =
+      val start = pos
+      skipBody(0, allowBufferedItems)
       input.slice(start, pos).compact
 
     /** The next `size` bytes, read as whole items one after another with the checks of [[item]]:
@@ -797,11 +827,16 @@ private[protocol] object ProtocolWire:
     /** A reader of `input` from its start, resumed from `from` ([[Reader.progress]] of a reader of
       * a shorter prefix of it).
       */
-    def apply(input: Bytes, limits: Limits, from: Progress = Progress.none)(using
+    def apply(
+        input: Bytes,
+        limits: Limits,
+        from: Progress = Progress.none,
+        allowBufferedItems: Boolean = false
+    )(using
         Scope
     ): Reader =
       if !limits.valid then bad(ProtocolError.InvalidLocalLimits)
-      new Reader(input, limits, from)
+      new Reader(input, limits, from, allowBufferedItems)
 
   class Writer(limits: Limits)(using Scope):
     if !limits.valid then bad(ProtocolError.InvalidLocalLimits)
