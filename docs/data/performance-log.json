@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "environment": "Setup (all runs): multi-core host, Docker, JDK 21 Temurin, Preview via\n`preview-node.play.dev.cardano.org:3001`. The node container had `--cpus 4` unless stated;\n`-Xmx6g` before and `-Xmx3g` after the changes below. Profiles are JFR (`settings=profile`) taken\nfrom the running node and aggregated over `jdk.ExecutionSample`; JFR samples a few threads per\ninterval, so shares below are shares of samples.",
+ "environment": "Default setup for the Preview sync runs: multi-core host, Docker, JDK 21 Temurin, Preview via\n`preview-node.play.dev.cardano.org:3001`. The node container had `--cpus 4` unless stated;\n`-Xmx6g` before and `-Xmx3g` after the changes below. Profiles are JFR (`settings=profile`) taken\nfrom the running node and aggregated over `jdk.ExecutionSample`; JFR samples a few threads per\ninterval, so shares below are shares of samples.",
  "pages": [
   {
    "file": "docs/performance/sync-and-scheduling.md",
@@ -61,6 +61,11 @@
    "file": "docs/performance/logging-and-the-router.md",
    "title": "Logging and the router",
    "prefix": "logging-and-the-router"
+  },
+  {
+   "file": "docs/performance/leios-voting.md",
+   "title": "Leios voting on Musashi Dojo",
+   "prefix": "leios-voting"
   }
  ],
  "entries": [
@@ -7187,6 +7192,127 @@
        "Bytes written to storage while syncing",
        "not measured (#1615)",
        "955 GB (the process's `write_bytes`); 0.1 GB read"
+      ]
+     ]
+    }
+   ],
+   "listings": []
+  },
+  {
+   "id": "perf-80",
+   "section": "74",
+   "heading": "74. Vote-time endorser block validation on Musashi Dojo W49",
+   "subject": "Vote-time endorser block validation on Musashi Dojo W49",
+   "date": "2026-12-08",
+   "dateSource": "text",
+   "issues": [
+    "#79"
+   ],
+   "commits": [
+    "5f1d7d1cb"
+   ],
+   "links": [],
+   "page": "leios-voting",
+   "results": [
+    {
+     "id": "perf-80.t1",
+     "header": [
+      "Closure transactions",
+      "EBs",
+      "Scarab p50 (ms)",
+      "Reference p50 (ms)",
+      "Scarab p95 (ms)",
+      "Reference p95 (ms)",
+      "Scarab shorter"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "1–255",
+       "363",
+       "26.5",
+       "23.1",
+       "72.3",
+       "64.8",
+       "99/363"
+      ],
+      [
+       "256–1,499",
+       "206",
+       "58.9",
+       "79.7",
+       "95.5",
+       "147.2",
+       "201/206"
+      ],
+      [
+       "1,500+",
+       "857",
+       "80.7",
+       "147.5",
+       "109.6",
+       "192.4",
+       "857/857"
+      ],
+      [
+       "All sizes",
+       "1,426",
+       "71.9",
+       "130.7",
+       "105.9",
+       "186.0",
+       "1,157/1,426"
+      ]
+     ]
+    },
+    {
+     "id": "perf-80.t2",
+     "header": [
+      "Closure transactions",
+      "EBs",
+      "Scarab p50 (ms)",
+      "Reference p50 (ms)",
+      "Scarab p95 (ms)",
+      "Reference p95 (ms)",
+      "Scarab shorter"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "1–255",
+       "129",
+       "14.0",
+       "13.1",
+       "36.2",
+       "38.8",
+       "40/129"
+      ],
+      [
+       "256–1,499",
+       "46",
+       "62.1",
+       "100.1",
+       "87.0",
+       "145.9",
+       "44/46"
+      ],
+      [
+       "1,500+",
+       "519",
+       "80.6",
+       "148.2",
+       "106.9",
+       "191.7",
+       "519/519"
+      ],
+      [
+       "All sizes",
+       "694",
+       "76.8",
+       "141.1",
+       "104.4",
+       "186.5",
+       "603/694"
       ]
      ]
     }
