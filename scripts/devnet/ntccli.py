@@ -44,7 +44,7 @@ def on_reference(args, text, timeout=90):
 
 def put(container, path, text):
     subprocess.run(["docker", "exec", "-i", container, "/bin/sh", "-c", f"cat > {path}"], input=text, text=True,
-                   check=True)
+                   check=True, timeout=90)
 
 
 def read(container, path):

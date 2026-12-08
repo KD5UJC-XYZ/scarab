@@ -497,11 +497,18 @@ def flagged_submission(args, spend, collateral):
     command = f"query utxo --tx-in {collateral_in} --tx-in {returned} --tx-in {spend['txin']} --output-json"
     while code == 0 and time.monotonic() < deadline:
         held = {}
-        for which in ("h", "s"):
-            status, text = cli(args, which, command)
-            if status:
-                raise SystemExit(f"{which} {command} failed: {text}")
-            held[which] = sorted(json.loads(text))
+        try:
+            for which in ("h", "s"):
+                status, text = cli(args, which, command)
+                if status:
+                    raise ValueError(f"exit {status}: {text}")
+                utxo = json.loads(text)
+                if not isinstance(utxo, dict):
+                    raise ValueError("expected a UTxO JSON object")
+                held[which] = sorted(utxo)
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            result["queryError"] = {"node": which, "error": str(error)}
+            break
         result["observedInputs"] = held
         result.update(collateral_effects(held, spend["txin"], collateral_in, returned))
         if result["collateralTaken"] and result["spendKept"]:
@@ -518,8 +525,11 @@ def flagged_submission(args, spend, collateral):
         result["referenceLogError"] = str(error)
     # The forwarding verdict is final. A direct submission now distinguishes a refusal at the reference tip
     # from a transaction it could accept, without helping a successful run reach its block.
-    ref_code, ref_output = submit_cli(args, "h", tx)
-    result["referenceAfterFailure"] = {"exit": ref_code, "output": ref_output}
+    try:
+        ref_code, ref_output = submit_cli(args, "h", tx)
+        result["referenceAfterFailure"] = {"exit": ref_code, "output": ref_output}
+    except (OSError, subprocess.SubprocessError) as error:
+        result["referenceAfterFailure"] = {"error": str(error)}
     return result
 
 
