@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences
-import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosFetch, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
 /** An endorser block's body: the hash and the size of each transaction it lists, in order, with the
@@ -59,6 +59,9 @@ final class LeiosEb private (
 object LeiosEb:
   /** Why bytes are not an endorser block body, or transactions cannot make one. */
   enum Error extends DomainError:
+    /** The serialized body exceeds the W49 EB limit before its references are read. */
+    case TooLarge(size: Int)
+
     /** The bytes are not the references of an endorser block, as the ledger decodes them. */
     case Undecodable(cause: LedgerDecodeError)
 
@@ -109,20 +112,20 @@ object LeiosEb:
     else if n < 0x10000L then 3
     else 5
 
-  /** The body these bytes are, kept as they are: `deserialiseEndorserBlock` (`Types.hs:441-460` at
-    * e22007791), the ledger's `DecCBOR` of the references at Dijkstra's version
-    * ([[EbReferences.decode]]: a definite or indefinite map, no hash twice, at least one), for a
-    * body received, stored or read from the reference's store alike. A size the ledger reads as a
-    * `Word32` is one.
+  /** `deserialiseEndorserBlock` (ouroboros-consensus d6856cd1, `Leios/Types.hs:438-455`): check the
+    * serialized size, then decode the references at Dijkstra's version and keep the original bytes.
+    * The limit also applies to bodies read directly from storage.
     */
   def decode(bytes: Bytes): Either[Error, LeiosEb] =
-    EbReferences
-      .decode(bytes)
-      .bimap(
-        Error.Undecodable(_),
-        refs =>
-          new LeiosEb(refs.txRefs.map((h, size) => h -> Word32.wrap(size.value.toLong)), bytes)
-      )
+    if bytes.size > LeiosFetch.MaxEbBytes then Left(Error.TooLarge(bytes.size))
+    else
+      EbReferences
+        .decode(bytes)
+        .bimap(
+          Error.Undecodable(_),
+          refs =>
+            new LeiosEb(refs.txRefs.map((h, size) => h -> Word32.wrap(size.value.toLong)), bytes)
+        )
 
   /** The encoding of a body that lists these transactions, whatever their number and the lengths of
     * their hashes (`encodeLeiosEb`, `Types.hs:247-252` at 2416493b): a definite map of each hash, a

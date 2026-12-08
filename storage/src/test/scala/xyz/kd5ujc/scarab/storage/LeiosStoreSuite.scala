@@ -101,6 +101,25 @@ class LeiosStoreSuite extends CatsEffectSuite:
       }
   }
 
+  test("the W49 EB decoder accepts exactly 600,000 bytes and refuses one more") {
+    // ouroboros-consensus d6856cd1, Test/Consensus/Leios/LeiosFetch/Codec.hs:242-255:
+    // three bytes for the map header, 35 for each reference, one more per size encoded as 100.
+    def bodyOfSize(size: Int): Bytes =
+      val bodyBytes = size - 3
+      val wideSizes = bodyBytes % 35
+      val refs = Vector.tabulate(bodyBytes / 35)(i =>
+        LeiosTxHash.fromBytes(wide(i).bytes) -> word32(if i < wideSizes then 100L else 1L)
+      )
+      LeiosEb.encode(refs)
+
+    val at = bodyOfSize(600000)
+    val over = bodyOfSize(600001)
+    assertEquals(at.size, 600000)
+    assertEquals(over.size, 600001)
+    assertEquals(LeiosEb.decode(at).map(_.encoded), Right(at))
+    assertEquals(LeiosEb.decode(over), Left(LeiosEb.Error.TooLarge(600001)))
+  }
+
   test("a body the ledger's decoder refuses is not one: a hash twice, none, a hash of 31 bytes") {
     val one = body(1).encoded
     val twice = Bytes(Vector(0xa2.toByte)) ++ one.drop(1) ++ one.drop(1)

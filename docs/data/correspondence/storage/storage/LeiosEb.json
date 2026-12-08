@@ -122,21 +122,23 @@
   },
   "def storage.LeiosEb.decode": {
    "class": "Mirror",
-   "digest": "2f423f0c123d627e",
+   "digest": "fd6ad0e807e73a28",
    "evidence": [
-    "LeiosStoreSuite"
+    "LeiosStoreSuite",
+    "LeiosFetchArrivalSuite"
    ],
+   "note": "Check the serialized byte count before ledger decoding. Keep the original accepted bytes for storage and hashing.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      186,
-      198
+      438,
+      455
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "decodeStoredTxHashes"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "deserialiseEndorserBlock"
     }
    ]
   },

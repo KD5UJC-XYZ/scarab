@@ -546,9 +546,11 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     }
     assertEquals(distinct.map(_.bytes.hashCode).distinct.size, 1)
     val listed = (distinct :+ distinct(n / 2)).map(_ -> Word32.wrap(1L))
-    assert(LeiosEb.decode(LeiosEb.encode(listed)).left.exists {
-      case LeiosEb.Error.Undecodable(_) => true
-      case _                            => false
+    val encoded = LeiosEb.encode(listed)
+    assertEquals(LeiosEb.decode(encoded), Left(LeiosEb.Error.TooLarge(encoded.size)))
+    assert(xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences.decode(encoded).left.exists {
+      case _: xyz.kd5ujc.scarab.ledger.LedgerDecodeError.DuplicateKey => true
+      case _                                                          => false
     })
     assert(LeiosEb.decode(LeiosEb.encode(listed.dropRight(1))).isRight)
   }
