@@ -9,8 +9,8 @@ import scodec.codecs.{int32, uint16, uint32, vector}
 import xyz.kd5ujc.scarab.storage.{Binary, FileNumber}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{ChainError, LeiosHeader}
-import xyz.kd5ujc.scarab.protocol.HfcHeader
+import xyz.kd5ujc.scarab.ledger.{ChainError, DecoderVersion, Header}
+import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader, ReferenceBuild}
 
 /** A chunk number of the Haskell ImmutableDB (`NNNNN.chunk`, five digits). */
 opaque type ChunkNo = Int
@@ -335,7 +335,8 @@ object ChunkValidator:
       primary: PrimaryIndex,
       secondary: Vector[SecondaryEntry],
       data: Array[Byte],
-      mostRecent: Boolean
+      mostRecent: Boolean,
+      build: ReferenceBuild = ReferenceBuild.Leios
   ): Either[ChunkFault, Validated] =
     val filled = primary.filled
     val listed = math.min(filled.size, secondary.size)
@@ -379,7 +380,7 @@ object ChunkValidator:
           )
           actual = crc(data, start.toInt, size)
           _ <- Either.cond(actual == e.crc, (), ChunkFault.CrcMismatch(i, e.crc, actual))
-          hash <- headerHash(i, data, start.toInt, size, e)
+          hash <- headerHash(i, data, start.toInt, size, e, build)
           _ <- Either.cond(hash.forall(_ == e.headerHash), (), ChunkFault.HeaderHashMismatch(i))
           expectedSlot = pos match
             case BlockPosition.Ebb(epoch) => epoch
@@ -433,21 +434,22 @@ object ChunkValidator:
     size >= 2 && a(from) == 0x82.toByte && (a(from + 1) & 0xff) >= 2 && (a(from + 1) & 0xff) < 24
 
   /** The header hash of the Shelley-based block of entry `i` at `from`, none for a Byron block: a
-    * Dijkstra block's as [[LeiosHeader.hash]], which is not the digest of the header's bytes
-    * ([[LeiosHeader.hashedBytes]]), an earlier era's the Blake2b-256 of its header's bytes.
+    * Dijkstra block uses the selected build's header format and hash (Praos on releases, Praos2 on
+    * the Leios testnet). Earlier Shelley eras hash their original header bytes.
     */
   private def headerHash(
       i: Int,
       a: Array[Byte],
       from: Int,
       size: Int,
-      e: SecondaryEntry
+      e: SecondaryEntry,
+      build: ReferenceBuild
   ): Either[ChunkFault, Option[Bytes]] =
     val header = Bytes.wrap(a, from + e.headerOffset, e.headerSize)
     if !shelleyBased(a, from, size) then Right(None)
     else if (a(from + 1) & 0xff) == HfcHeader.DijkstraBlockTag then
-      LeiosHeader
-        .decode(header)
+      Header
+        .fromRaw(Era.Dijkstra, header, DecoderVersion.of(Era.Dijkstra), build)
         .fold(c => Left(ChunkFault.HeaderUndecodable(i, c)), h => Right(Some(h.hash)))
     else Right(Some(Blake2b.hash256.hash(header)))
 

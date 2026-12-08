@@ -251,7 +251,11 @@ object HaskellImport:
         // the Leios database staged first, then the blocks, then the staged store published: a
         // source the target's chain is not in, or a block it refuses, leaves the target's store
         leios <- importLeios
-        reader = HaskellImmutableReader[F](config.haskellDb / "immutable", config.chunkSlots)
+        reader = HaskellImmutableReader[F](
+          config.haskellDb / "immutable",
+          config.chunkSlots,
+          config.build
+        )
         truncation <- cats.effect.Ref.of[F, Option[(ChunkNo, Truncation)]](None)
         chunkCount <- cats.effect.Ref.of[F, Int](0)
         beyond <- cats.effect.Ref.of[F, Boolean](false)
