@@ -1,0 +1,5145 @@
+{
+ "cases": [
+  {
+   "derivation": "none",
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 21498,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-boundaries-400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 400,
+     "stateSha256": "76e36630d380647a9f8466e4afe48e72db9468602b3a3d78adf2190e1ee4f6d5",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 21467,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 3,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 3,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-boundaries-600.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 600,
+     "stateSha256": "efd2ec806408b6703c69f38c3099a6f598582278be062d4d929680794f4e776a",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": "none",
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 25909,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 1,
+      "fees": 0,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 1,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 0
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-rewards-301.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 301,
+     "stateSha256": "a52f920990b1797494c4cd9d329bd9d4b693406fe39533124dbf8795e790ba87",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 21574,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 6043816944,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199876359005236,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 108597177820,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-rewards-400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 400,
+     "stateSha256": "8ff27bf808980f7edc97ba6b4a892d0ac70905cf0a5c363608e36a448b4e818d",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 25417,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 6043816944,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199876359005236,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 108597177820,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-rewards-501.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 501,
+     "stateSha256": "9a8ad9fa0164c7ae9ff8562cf13154b7d4f0b54276a18a2dafd65e0675ae07a8",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 21639,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 6058100679,
+      "deposited": 1506000000,
+      "epoch": 3,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 3,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199873176358598,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 111765540723,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-rewards-600.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 600,
+     "stateSha256": "661b277f84b892c64f68e87345e4720ce8112aa7206b3ab9d262ccc58f5b0659",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21600,
+    "changes": [
+     {
+      "change": "retire",
+      "epoch": 2,
+      "pool": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1"
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 1,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-retire.cbor",
+    "name": "retire",
+    "pools": {
+     "P": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1"
+    },
+    "stateSha256": "2231f4c2424bba16789c4ca5856e66912b8e342ff524a1c429ccd4e4b48b8338",
+    "vrfCounts": {
+     "P": {
+      "count": 1,
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     }
+    }
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 21050,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1006000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 2,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 500000000,
+      "vrfKeyHashes": 2
+     },
+     "file": "dijkstra-207-retire-boundaries-400.cbor",
+     "poolsRetired": 1,
+     "rewardUpdateApplied": false,
+     "slot": 400,
+     "stateSha256": "a392548d271d864c5af3208d25acbdc058196558aaa45af6f42f6cc47e737cf3",
+     "vrfCounts": {
+      "P": {
+       "count": 0,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      }
+     }
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21600,
+    "changes": [
+     {
+      "change": "retire",
+      "epoch": 2,
+      "pool": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1"
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 1,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-retire.cbor",
+    "name": "retire",
+    "pools": {
+     "P": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1"
+    },
+    "stateSha256": "2231f4c2424bba16789c4ca5856e66912b8e342ff524a1c429ccd4e4b48b8338",
+    "vrfCounts": {
+     "P": {
+      "count": 1,
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     }
+    }
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 25940,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 1,
+      "fees": 0,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 1,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 1,
+      "reserves": 199991000000000,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 0
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-retire-rewards-301.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 301,
+     "stateSha256": "9b75469d1cca63174ab37b5b5dfd89545834c1e88a15a57b96bcf6284f0bb2ff",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      }
+     }
+    },
+    {
+     "bytes": 21106,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 6043816944,
+      "deposited": 1006000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 2,
+      "poolsRetiring": 0,
+      "reserves": 199876359005236,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 109097177820,
+      "vrfKeyHashes": 2
+     },
+     "file": "dijkstra-207-retire-rewards-400.cbor",
+     "poolsRetired": 1,
+     "rewardUpdateApplied": true,
+     "slot": 400,
+     "stateSha256": "6739e91d71fc4bbb1a210579e7f39c99bacca6efafe917f3826035b15dad3aba",
+     "vrfCounts": {
+      "P": {
+       "count": 0,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      }
+     }
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21708,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5",
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 0,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-reregister-new-vrf.cbor",
+    "name": "reregister-new-vrf",
+    "pools": {
+     "P": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+     "Q": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5"
+    },
+    "stateSha256": "48d4e4e7f8f52ebb9f0f6cca14b14059879e406091b1c744dc6ca14022a5412a",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 21498,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-reregister-new-vrf-boundaries-400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 400,
+     "stateSha256": "8cbeef4c592714752138efea7429d1227bf750af12cbeec096c95e677302afe2",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21708,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5",
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 0,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-reregister-new-vrf.cbor",
+    "name": "reregister-new-vrf",
+    "pools": {
+     "P": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+     "Q": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5"
+    },
+    "stateSha256": "48d4e4e7f8f52ebb9f0f6cca14b14059879e406091b1c744dc6ca14022a5412a",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 26048,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 1,
+      "fees": 0,
+      "futurePParams": "none",
+      "futurePools": 1,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 1,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 0
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-reregister-new-vrf-rewards-301.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 301,
+     "stateSha256": "3a5f9ddc9132e8716fc3bd3ac4a7f8159775209af16b4e90b0432461af6b41af",
+     "vrfCounts": {
+      "P": {
+       "count": 2,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    },
+    {
+     "bytes": 21574,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 6043816944,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199876359005236,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 108597177820,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-reregister-new-vrf-rewards-400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 400,
+     "stateSha256": "4ca1cbdee32047671f6bf3b1fe8c0a655b6ed1461e087d40e114efda7f0086ef",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21739,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5",
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     },
+     {
+      "change": "retire",
+      "epoch": 2,
+      "pool": "fa8c47965651f5a2287e73e63c13ae5e74c4ad61f034350589f275c5"
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 1,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-both.cbor",
+    "name": "both",
+    "pools": {
+     "P": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+     "Q": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5",
+     "R": "fa8c47965651f5a2287e73e63c13ae5e74c4ad61f034350589f275c5"
+    },
+    "stateSha256": "6890c811119eeab56b363bf56bdd719f4173c094b92a8a6402aea14e3a322a23",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+     },
+     "R": {
+      "count": 1,
+      "vrf": "b8371da14a1d9ad3b8d50d6b6bd730cbd0ca07db3be720d08061eaab665928f4"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 21050,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1006000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 2,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 500000000,
+      "vrfKeyHashes": 2
+     },
+     "file": "dijkstra-207-both-boundaries-400.cbor",
+     "poolsRetired": 1,
+     "rewardUpdateApplied": false,
+     "slot": 400,
+     "stateSha256": "e0221dde2de8010e99f622c4476721dd106759456915353c03ee5874cb567e10",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "R": {
+       "count": 0,
+       "vrf": "b8371da14a1d9ad3b8d50d6b6bd730cbd0ca07db3be720d08061eaab665928f4"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21739,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5",
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     },
+     {
+      "change": "retire",
+      "epoch": 2,
+      "pool": "fa8c47965651f5a2287e73e63c13ae5e74c4ad61f034350589f275c5"
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 1,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-both.cbor",
+    "name": "both",
+    "pools": {
+     "P": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+     "Q": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5",
+     "R": "fa8c47965651f5a2287e73e63c13ae5e74c4ad61f034350589f275c5"
+    },
+    "stateSha256": "6890c811119eeab56b363bf56bdd719f4173c094b92a8a6402aea14e3a322a23",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+     },
+     "R": {
+      "count": 1,
+      "vrf": "b8371da14a1d9ad3b8d50d6b6bd730cbd0ca07db3be720d08061eaab665928f4"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 26079,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 1,
+      "fees": 0,
+      "futurePParams": "none",
+      "futurePools": 1,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 1,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 1,
+      "reserves": 199991000000000,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 0
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-both-rewards-301.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 301,
+     "stateSha256": "7a1e2be7f50b22494e3799217f595f89d9f8618eb63331e59a92815aa272cac1",
+     "vrfCounts": {
+      "P": {
+       "count": 2,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "R": {
+       "count": 1,
+       "vrf": "b8371da14a1d9ad3b8d50d6b6bd730cbd0ca07db3be720d08061eaab665928f4"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    },
+    {
+     "bytes": 21106,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 6043816944,
+      "deposited": 1006000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 2,
+      "poolsRetiring": 0,
+      "reserves": 199876359005236,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 109097177820,
+      "vrfKeyHashes": 2
+     },
+     "file": "dijkstra-207-both-rewards-400.cbor",
+     "poolsRetired": 1,
+     "rewardUpdateApplied": true,
+     "slot": 400,
+     "stateSha256": "fc2e30ca8607872926251424b240c56d181d41e7db9312917fcf0651bdfa4ae2",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "R": {
+       "count": 0,
+       "vrf": "b8371da14a1d9ad3b8d50d6b6bd730cbd0ca07db3be720d08061eaab665928f4"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21739,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5",
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     },
+     {
+      "change": "retire",
+      "epoch": 2,
+      "pool": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5"
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 1,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-both-sharer.cbor",
+    "name": "both-sharer",
+    "pools": {
+     "P": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+     "Q": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5"
+    },
+    "stateSha256": "c68168ba45cab3faf70d96488a9ee7a338aa68b375fc21720cefc2fc735c0268",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 21050,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1006000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 2,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 500000000,
+      "vrfKeyHashes": 2
+     },
+     "file": "dijkstra-207-both-sharer-boundaries-400.cbor",
+     "poolsRetired": 1,
+     "rewardUpdateApplied": false,
+     "slot": 400,
+     "stateSha256": "3c9e1cdc7420a4b9df22fd9f284541894affbab95abe869772a950ff9dc9151b",
+     "vrfCounts": {
+      "P": {
+       "count": 0,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21739,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5",
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     },
+     {
+      "change": "retire",
+      "epoch": 2,
+      "pool": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5"
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 1,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-both-sharer.cbor",
+    "name": "both-sharer",
+    "pools": {
+     "P": "1f329d9dafe52116cb85a6870b5427e0c0de7ac98c5336abd06ec5c1",
+     "Q": "a2ca34c7aa85e2c39931f57bcbb7a47efb8fdfde97dd638bea819ab5"
+    },
+    "stateSha256": "c68168ba45cab3faf70d96488a9ee7a338aa68b375fc21720cefc2fc735c0268",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 26079,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 1,
+      "fees": 0,
+      "futurePParams": "none",
+      "futurePools": 1,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 1,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 1,
+      "reserves": 199991000000000,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 0
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-both-sharer-rewards-301.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 301,
+     "stateSha256": "987a45309131a9d3cb97d909410762533a18712e75fc6851288ba9b96be2e830",
+     "vrfCounts": {
+      "P": {
+       "count": 2,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    },
+    {
+     "bytes": 21106,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 6043816944,
+      "deposited": 1006000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 2,
+      "poolsRetiring": 0,
+      "reserves": 199876359005236,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 109097177820,
+      "vrfKeyHashes": 2
+     },
+     "file": "dijkstra-207-both-sharer-rewards-400.cbor",
+     "poolsRetired": 1,
+     "rewardUpdateApplied": true,
+     "slot": 400,
+     "stateSha256": "1d2c3a2e9cfb56abb3f927de10605b955344c713880b3bcc15c689c859b78a64",
+     "vrfCounts": {
+      "P": {
+       "count": 0,
+       "vrf": "da349034bf0cb13ce8fd6d51c53b04894080e01ab1e6bee22ba11c99764668e6"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "3872f4e98c3ced1dd4ac6355cf45f5e6026b5c300ae3ddf1f859faf8813cd087"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21577,
+    "changes": [
+     {
+      "change": "setMaxPledgeLeverage",
+      "denominator": 1,
+      "numerator": 1
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": [
+      1,
+      1
+     ],
+     "pools": 3,
+     "poolsRetiring": 0,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-pledge-cap.cbor",
+    "name": "pledge-cap",
+    "pools": {},
+    "stateSha256": "0890d219610bfd4ac14232007979a9f49e15e160817a156bfd19aec6dd4ea96b",
+    "vrfCounts": {}
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 21514,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": [
+       1,
+       1
+      ],
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-pledge-cap-boundaries-400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 400,
+     "stateSha256": "024749a706a39741df4132604a8f85f14300c242e544e1259d0f27626bfdab0d",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 21577,
+    "changes": [
+     {
+      "change": "setMaxPledgeLeverage",
+      "denominator": 1,
+      "numerator": 1
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "potential",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": [
+      1,
+      1
+     ],
+     "pools": 3,
+     "poolsRetiring": 0,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-pledge-cap.cbor",
+    "name": "pledge-cap",
+    "pools": {},
+    "stateSha256": "0890d219610bfd4ac14232007979a9f49e15e160817a156bfd19aec6dd4ea96b",
+    "vrfCounts": {}
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 25881,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 1,
+      "fees": 0,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 1,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": [
+       1,
+       1
+      ],
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 0
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-pledge-cap-rewards-301.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 301,
+     "stateSha256": "267e1b2350f85e7f7b3f455860d2249177b23ae6da2ed4c6a1761c1add7d9a37",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 21530,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": [
+       1,
+       1
+      ],
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199883004860000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 107995140000,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-pledge-cap-rewards-400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 400,
+     "stateSha256": "776003864ab2dda221eff4d21716915e2472b7d31d27cf7f463c0998d6372407",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 25662,
+    "changes": [
+     {
+      "change": "setFutureLeiosCommitteeSize",
+      "leiosCommitteeSize": 2
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "definite",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 0,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-committee-size.cbor",
+    "name": "committee-size",
+    "pools": {},
+    "stateSha256": "f968a0df415da792823f20b4e6a3bb92c343b735806d935b2f51b4929d6595d6",
+    "vrfCounts": {}
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 21492,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 2,
+      "mark": {
+       "committeeSize": 2,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-committee-size-boundaries-400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 400,
+     "stateSha256": "f50ad2f15fe80aff5b978a44bae31f2e2734ce777e3d8147476c04a3effe4d80",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 25662,
+    "changes": [
+     {
+      "change": "setFutureLeiosCommitteeSize",
+      "leiosCommitteeSize": 2
+     }
+    ],
+    "facts": {
+     "accountBalances": 0,
+     "deposited": 1506000000,
+     "epoch": 1,
+     "fees": 0,
+     "futurePParams": "definite",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 1,
+      "keyedSeats": 0,
+      "maxKeyAge": 40178,
+      "seats": 3
+     },
+     "maxPledgeLeverage": null,
+     "pools": 3,
+     "poolsRetiring": 0,
+     "reserves": 199991000000000,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 0,
+      "seats": 0
+     },
+     "treasury": 0,
+     "vrfKeyHashes": 3
+    },
+    "file": "dijkstra-207-committee-size.cbor",
+    "name": "committee-size",
+    "pools": {},
+    "stateSha256": "f968a0df415da792823f20b4e6a3bb92c343b735806d935b2f51b4929d6595d6",
+    "vrfCounts": {}
+   },
+   "epoch": 1,
+   "genesis": "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 600,
+    "epochFirstSlot": 200,
+    "epochSize": 200,
+    "maxKESEvo": 62,
+    "maxKeyAge": 40178,
+    "nextEpochFirstSlot": 400,
+    "randomnessStabilisationWindow": 100,
+    "securityParameter": 5,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 75
+   },
+   "inputFacts": {
+    "accountBalances": 0,
+    "deposited": 1506000000,
+    "epoch": 1,
+    "fees": 0,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 1,
+     "keyedSeats": 0,
+     "maxKeyAge": 40178,
+     "seats": 3
+    },
+    "maxPledgeLeverage": null,
+    "pools": 3,
+    "poolsRetiring": 0,
+    "reserves": 199991000000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 0
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 3
+   },
+   "name": "dijkstra-207",
+   "newEpochStateSha256": "2ef3972de205eb6cb5d9427c3a1963baca3474b55778999699ea64e951d6adff",
+   "newEpochStateSpan": [
+    146,
+    21715
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+   "ticks": [
+    {
+     "bytes": 30003,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 0,
+      "deposited": 1506000000,
+      "epoch": 1,
+      "fees": 0,
+      "futurePParams": "definite",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 1,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 3
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199991000000000,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 0
+      },
+      "treasury": 0,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-committee-size-rewards-301.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 301,
+     "stateSha256": "cc3ec47590348f7413fc0983ab43db1fe63fc50efd0de8ecfba18fd9048b2097",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 21568,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 6043816944,
+      "deposited": 1506000000,
+      "epoch": 2,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 2,
+      "mark": {
+       "committeeSize": 2,
+       "epoch": 2,
+       "keyedSeats": 0,
+       "maxKeyAge": 40178,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 3,
+      "poolsRetiring": 0,
+      "reserves": 199876359005236,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 0,
+       "seats": 3
+      },
+      "treasury": 108597177820,
+      "vrfKeyHashes": 3
+     },
+     "file": "dijkstra-207-committee-size-rewards-400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 400,
+     "stateSha256": "c866dde537978f5bdca41e66611f7cdaa17744153394c08b3c564b401ea60d68",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 207,
+   "version": 12
+  },
+  {
+   "derivation": "none",
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 492739,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": "testnet-505431-boundaries-518400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 518400,
+     "stateSha256": "88248618b2468d3f7282cd162a762ae566bf2058699ad4f5877bfbc5b393e6c0",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 489449,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 25,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 25,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": "testnet-505431-boundaries-540000.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 540000,
+     "stateSha256": "34cbcf95171fa5bd47b5762dfc89a2d0fde4a395c05d9341cb7c40e997f855ce",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": "none",
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 745328,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 23,
+      "fees": 544296943812,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 23,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 505441,
+     "stateSha256": "84ebfbafba6c7caf722eea706195853a3b8956f1c8ebd0814a285736d68cfcd2",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 493223,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2198830452823,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 140
+     },
+     "file": "testnet-505431-rewards-518400.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 518400,
+     "stateSha256": "c8dec46d945f12c94154a882aa5105ab052259025a0b2c118a1fd4e3e58a1432",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 739556,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2198830452823,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 527041,
+     "stateSha256": "5ca061fd7e86ab0aa40f212ec9a0c078cb47f88f15446d69d160b3b061b2f6c1",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 491541,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2257705406554,
+      "deposited": 71836000000,
+      "epoch": 25,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 25,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14802279126070183,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 199769688911981,
+      "vrfKeyHashes": 140
+     },
+     "file": "testnet-505431-rewards-540000.cbor",
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 540000,
+     "stateSha256": "ddd47c4bb3cf4d59452a6f9a1ba283baa8701cb9b587ac2e02fcef9a3e912f0b",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 494854,
+    "changes": [
+     {
+      "change": "retire",
+      "epoch": 24,
+      "pool": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93"
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 1,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "retire",
+    "pools": {
+     "P": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93"
+    },
+    "stateSha256": "5d65b39e71b41ab44131be9b428160f209e7a7bcb1d144b2a7e7b262a3e7b33d",
+    "vrfCounts": {
+     "P": {
+      "count": 1,
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     }
+    }
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 491506,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2050169159828,
+      "deposited": 71336000000,
+      "epoch": 24,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 139,
+       "maxKeyAge": 374,
+       "seats": 139
+      },
+      "maxPledgeLeverage": null,
+      "pools": 139,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 139
+     },
+     "file": null,
+     "poolsRetired": 1,
+     "rewardUpdateApplied": false,
+     "slot": 518400,
+     "stateSha256": "cedb30f288c0a27ae1959988a6026480c82d12f223e06be7d06e0732c9fe8453",
+     "vrfCounts": {
+      "P": {
+       "count": 0,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      }
+     }
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 494854,
+    "changes": [
+     {
+      "change": "retire",
+      "epoch": 24,
+      "pool": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93"
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 1,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "retire",
+    "pools": {
+     "P": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93"
+    },
+    "stateSha256": "5d65b39e71b41ab44131be9b428160f209e7a7bcb1d144b2a7e7b262a3e7b33d",
+    "vrfCounts": {
+     "P": {
+      "count": 1,
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     }
+    }
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 745360,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 23,
+      "fees": 544296943812,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 23,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 1,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 505441,
+     "stateSha256": "471eaea5bfc59cb553f88c143d9d87d2f67a15e23b573d139f959ba0bc26ea6c",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      }
+     }
+    },
+    {
+     "bytes": 492074,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2199330452823,
+      "deposited": 71336000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 139,
+       "maxKeyAge": 374,
+       "seats": 139
+      },
+      "maxPledgeLeverage": null,
+      "pools": 139,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 139
+     },
+     "file": null,
+     "poolsRetired": 1,
+     "rewardUpdateApplied": true,
+     "slot": 518400,
+     "stateSha256": "8fae5c979e6c81419193c1f87427ccbc12a6a40429f2c3156ba842376fbb1d9d",
+     "vrfCounts": {
+      "P": {
+       "count": 0,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      }
+     }
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 495107,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a",
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 0,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "reregister-new-vrf",
+    "pools": {
+     "P": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+     "Q": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a"
+    },
+    "stateSha256": "5c0b254821e62b862a814f23ed6fb88038c94d56d1b746088fa10f6ec769f267",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 492509,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 518400,
+     "stateSha256": "24f33a21f4e2d4ca7bc9e9d2b243d96693ac5b1e72407a1c4430697edbde2f85",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 495107,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a",
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 0,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "reregister-new-vrf",
+    "pools": {
+     "P": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+     "Q": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a"
+    },
+    "stateSha256": "5c0b254821e62b862a814f23ed6fb88038c94d56d1b746088fa10f6ec769f267",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 745613,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 23,
+      "fees": 544296943812,
+      "futurePParams": "none",
+      "futurePools": 1,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 23,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 505441,
+     "stateSha256": "228ec912a908faca3d3f34de281d3e56cbebfe36cd586617a26b5374038f4a70",
+     "vrfCounts": {
+      "P": {
+       "count": 2,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    },
+    {
+     "bytes": 492993,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2198830452823,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 518400,
+     "stateSha256": "02f0a2b03cc37a1b5e33b2ec5d0df0152ca790544218562e111c8a62864c2847",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 495139,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a",
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     },
+     {
+      "change": "retire",
+      "epoch": 24,
+      "pool": "032e7fc334df5770ffd95fd580e05207507264bf0c379bec387394e2"
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 1,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "both",
+    "pools": {
+     "P": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+     "Q": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a",
+     "R": "032e7fc334df5770ffd95fd580e05207507264bf0c379bec387394e2"
+    },
+    "stateSha256": "dc348f187e21ae5c2adb764ced82367c82f1812fba7b7d7ae921daeda664485d",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+     },
+     "R": {
+      "count": 1,
+      "vrf": "ae19082ff1ac81964283177b73d1db5c20c8354bb8cf18ded8f80331034268af"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 491362,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2050169159828,
+      "deposited": 71336000000,
+      "epoch": 24,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 139,
+       "maxKeyAge": 374,
+       "seats": 139
+      },
+      "maxPledgeLeverage": null,
+      "pools": 139,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 139
+     },
+     "file": null,
+     "poolsRetired": 1,
+     "rewardUpdateApplied": false,
+     "slot": 518400,
+     "stateSha256": "0ccb0ed934ae2e838b101387e738527a52abc6e8f36826c301c170c0674af476",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "R": {
+       "count": 0,
+       "vrf": "ae19082ff1ac81964283177b73d1db5c20c8354bb8cf18ded8f80331034268af"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 495139,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a",
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     },
+     {
+      "change": "retire",
+      "epoch": 24,
+      "pool": "032e7fc334df5770ffd95fd580e05207507264bf0c379bec387394e2"
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 1,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "both",
+    "pools": {
+     "P": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+     "Q": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a",
+     "R": "032e7fc334df5770ffd95fd580e05207507264bf0c379bec387394e2"
+    },
+    "stateSha256": "dc348f187e21ae5c2adb764ced82367c82f1812fba7b7d7ae921daeda664485d",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+     },
+     "R": {
+      "count": 1,
+      "vrf": "ae19082ff1ac81964283177b73d1db5c20c8354bb8cf18ded8f80331034268af"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 745645,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 23,
+      "fees": 544296943812,
+      "futurePParams": "none",
+      "futurePools": 1,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 23,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 1,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 505441,
+     "stateSha256": "b6e05d5cd1c4c2384f7acc819ed2cd600406f40860c78f1ffcaef87f6b225039",
+     "vrfCounts": {
+      "P": {
+       "count": 2,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "R": {
+       "count": 1,
+       "vrf": "ae19082ff1ac81964283177b73d1db5c20c8354bb8cf18ded8f80331034268af"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    },
+    {
+     "bytes": 491854,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2199330452823,
+      "deposited": 71336000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 139,
+       "maxKeyAge": 374,
+       "seats": 139
+      },
+      "maxPledgeLeverage": null,
+      "pools": 139,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 139
+     },
+     "file": null,
+     "poolsRetired": 1,
+     "rewardUpdateApplied": true,
+     "slot": 518400,
+     "stateSha256": "19f5e97c914a3131d31bb7fc6584748cf2d5fdad0313d4fb3b085788bc05029d",
+     "vrfCounts": {
+      "P": {
+       "count": 1,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "R": {
+       "count": 0,
+       "vrf": "ae19082ff1ac81964283177b73d1db5c20c8354bb8cf18ded8f80331034268af"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 495139,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a",
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     },
+     {
+      "change": "retire",
+      "epoch": 24,
+      "pool": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a"
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 1,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "both-sharer",
+    "pools": {
+     "P": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+     "Q": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a"
+    },
+    "stateSha256": "a21378a0cf168001f75cb2057031aefd677de6921ad480319e163a0b337f4b43",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 491303,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2050169159828,
+      "deposited": 71336000000,
+      "epoch": 24,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 139,
+       "maxKeyAge": 374,
+       "seats": 139
+      },
+      "maxPledgeLeverage": null,
+      "pools": 139,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 139
+     },
+     "file": null,
+     "poolsRetired": 1,
+     "rewardUpdateApplied": false,
+     "slot": 518400,
+     "stateSha256": "086a954ee163358884694dc6bdc518ecbb5dfdd9a23ea25c0bae9885dd599094",
+     "vrfCounts": {
+      "P": {
+       "count": 0,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 495139,
+    "changes": [
+     {
+      "change": "setActiveVrf",
+      "pool": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a",
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     {
+      "change": "setFutureParams",
+      "network": "Testnet",
+      "pool": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     },
+     {
+      "change": "populateVRFKeyHashes"
+     },
+     {
+      "change": "retire",
+      "epoch": 24,
+      "pool": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a"
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 1,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 1,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "both-sharer",
+    "pools": {
+     "P": "006d4ac49b5cf2868582a1e421a61010e17ddddd7483c358ebae2d93",
+     "Q": "00ed161c10e082ed8e27da68088aa3dc0db417c5bfccf276f7caa59a"
+    },
+    "stateSha256": "a21378a0cf168001f75cb2057031aefd677de6921ad480319e163a0b337f4b43",
+    "vrfCounts": {
+     "P": {
+      "count": 2,
+      "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+     },
+     "Q": {
+      "count": 0,
+      "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+     },
+     "new": {
+      "count": 1,
+      "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     }
+    }
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 745645,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 23,
+      "fees": 544296943812,
+      "futurePParams": "none",
+      "futurePools": 1,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 23,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 1,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 505441,
+     "stateSha256": "082c06c3ecf9534911e930d38eec022d2c6ece3e604e844f2aac02b48426c658",
+     "vrfCounts": {
+      "P": {
+       "count": 2,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    },
+    {
+     "bytes": 491863,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2199330452823,
+      "deposited": 71336000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 139,
+       "maxKeyAge": 374,
+       "seats": 139
+      },
+      "maxPledgeLeverage": null,
+      "pools": 139,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 139
+     },
+     "file": null,
+     "poolsRetired": 1,
+     "rewardUpdateApplied": true,
+     "slot": 518400,
+     "stateSha256": "34caee7757af908c3c81f9a7376210c8bca2ad59803a5d5012b154ccef116d72",
+     "vrfCounts": {
+      "P": {
+       "count": 0,
+       "vrf": "77cc85d763b5544afea33f903b05f10fa5a0b1033bde99d0d878826a13fea0ef"
+      },
+      "Q": {
+       "count": 0,
+       "vrf": "b0fff7bac4b563523372f94019609138eb02f12a2c2a3faf3ab29248117ea981"
+      },
+      "new": {
+       "count": 1,
+       "vrf": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      }
+     }
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 494830,
+    "changes": [
+     {
+      "change": "setMaxPledgeLeverage",
+      "denominator": 1,
+      "numerator": 1
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": [
+      1,
+      1
+     ],
+     "pools": 140,
+     "poolsRetiring": 0,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "pledge-cap",
+    "pools": {},
+    "stateSha256": "12928d1ee863e7e604ca911fcb5b78f0f2e9a3d1848232db51c18fa14273c3ea",
+    "vrfCounts": {}
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 492755,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": [
+       1,
+       1
+      ],
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 518400,
+     "stateSha256": "0385724e8770dfa8828b78516119255ea7482be11371ad805613e1945d3e1ffc",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 494830,
+    "changes": [
+     {
+      "change": "setMaxPledgeLeverage",
+      "denominator": 1,
+      "numerator": 1
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "potential",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": [
+      1,
+      1
+     ],
+     "pools": 140,
+     "poolsRetiring": 0,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "pledge-cap",
+    "pools": {},
+    "stateSha256": "12928d1ee863e7e604ca911fcb5b78f0f2e9a3d1848232db51c18fa14273c3ea",
+    "vrfCounts": {}
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 744922,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 23,
+      "fees": 544296943812,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 23,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": [
+       1,
+       1
+      ],
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 505441,
+     "stateSha256": "d44e87e9302811f8b99ca64d3c1f2911d5af80f4ba197c8e7dfcbf2f8478031d",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 493295,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2076915191884,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": [
+       1,
+       1
+      ],
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14805794026678671,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 518400,
+     "stateSha256": "83c527486bd75a68826770cfca91569d2029ce0d2f2f3300defb94ce997479bc",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 498917,
+    "changes": [
+     {
+      "change": "setFutureLeiosCommitteeSize",
+      "leiosCommitteeSize": 2
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "definite",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 0,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "committee-size",
+    "pools": {},
+    "stateSha256": "536109e8b71dbe26300d9ecf9c0c2aa6c2943a9dae5b0c47ffe2858951529a9c",
+    "vrfCounts": {}
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "boundaries",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 492733,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 2,
+      "mark": {
+       "committeeSize": 2,
+       "epoch": 24,
+       "keyedSeats": 2,
+       "maxKeyAge": 374,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 518400,
+     "stateSha256": "03885bbea678cabd0293fb4e3daa61d7f913534b9d4c3a6d08ed6a1522a0bba4",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  },
+  {
+   "derivation": {
+    "bytes": 498917,
+    "changes": [
+     {
+      "change": "setFutureLeiosCommitteeSize",
+      "leiosCommitteeSize": 2
+     }
+    ],
+    "facts": {
+     "accountBalances": 2049669159828,
+     "deposited": 71836000000,
+     "epoch": 23,
+     "fees": 544296943812,
+     "futurePParams": "definite",
+     "futurePools": 0,
+     "leiosCommitteeSize": 900,
+     "mark": {
+      "committeeSize": 900,
+      "epoch": 23,
+      "keyedSeats": 140,
+      "maxKeyAge": 374,
+      "seats": 140
+     },
+     "maxPledgeLeverage": null,
+     "pools": 140,
+     "poolsRetiring": 0,
+     "reserves": 14814010881491123,
+     "rewardUpdate": "absent",
+     "set": {
+      "keyedSeats": 140,
+      "seats": 140
+     },
+     "treasury": 187633243487683,
+     "vrfKeyHashes": 140
+    },
+    "file": null,
+    "name": "committee-size",
+    "pools": {},
+    "stateSha256": "536109e8b71dbe26300d9ecf9c0c2aa6c2943a9dae5b0c47ffe2858951529a9c",
+    "vrfCounts": {}
+   },
+   "epoch": 23,
+   "genesis": "fixtures/leios/testnet-w49/config/shelley-genesis.json",
+   "globals": {
+    "epochAfterFirstSlot": 540000,
+    "epochFirstSlot": 496800,
+    "epochSize": 21600,
+    "maxKESEvo": 62,
+    "maxKeyAge": 374,
+    "nextEpochFirstSlot": 518400,
+    "randomnessStabilisationWindow": 8640,
+    "securityParameter": 108,
+    "slotsPerKESPeriod": 129600,
+    "stabilityWindow": 6480
+   },
+   "inputFacts": {
+    "accountBalances": 2049669159828,
+    "deposited": 71836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "name": "testnet-505431",
+   "newEpochStateSha256": "a0908c9611735d7adaf190d8b492e5e6632ac440522255c4b14a49a865578288",
+   "newEpochStateSpan": [
+    156,
+    494978
+   ],
+   "path": "rewards",
+   "roundTrip": true,
+   "stateSha256": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+   "ticks": [
+    {
+     "bytes": 749424,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 71836000000,
+      "epoch": 23,
+      "fees": 544296943812,
+      "futurePParams": "definite",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 23,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": false,
+     "slot": 505441,
+     "stateSha256": "a9227d63c4eb86ca9fad1f69743101b03576640931d5a6a017324f8e43e12ab2",
+     "vrfCounts": {}
+    },
+    {
+     "bytes": 493217,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2198830452823,
+      "deposited": 71836000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 2,
+      "mark": {
+       "committeeSize": 2,
+       "epoch": 24,
+       "keyedSeats": 2,
+       "maxKeyAge": 374,
+       "seats": 2
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "poolsRetired": 0,
+     "rewardUpdateApplied": true,
+     "slot": 518400,
+     "stateSha256": "ea5a6e50837ca252c97c95dd522b440439d6257f4e88deb0863be741339b158e",
+     "vrfCounts": {}
+    }
+   ],
+   "tipSlot": 505431,
+   "version": 12
+  }
+ ],
+ "genesis": {
+  "byronUtxo": "empty",
+  "createInitialState": {
+   "bytes": 8347,
+   "facts": {
+    "accountBalances": 0,
+    "deposited": 0,
+    "epoch": 0,
+    "fees": 0,
+    "futurePParams": "none",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 0,
+     "keyedSeats": 0,
+     "maxKeyAge": 374,
+     "seats": 1
+    },
+    "maxPledgeLeverage": null,
+    "pools": 1,
+    "poolsRetiring": 0,
+    "reserves": 14999999100000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 1
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 1
+   },
+   "file": "genesis-image-default-create-initial-state.cbor",
+   "stateSha256": "25066897f2627e18c01d33c82a4f3be8e29898d46295f380ca1402e9bd5bd422",
+   "utxo": "a282582028b1571a56a87be2a35689da84e650cdb4f67d4a5785008517f535123f171f800082581d60f405259e3b805556a2d27f88e3c2a0b4f345fe3db26f0ea5c13bc25b1b006a94d74f430000825820431b72256f17e542fc1b141e44905f4bacf0f3343d64ccfa295f24dc3c9d4fd800825839001c82bd289a68eadfcb0e6cb181aa84ea8eff7ab9155a2c4193f3906c229c1ef7ee70091be326d0ffc140d054a028864bd4a860aafd3a1b251a35a4e900"
+  },
+  "equal": false,
+  "fromByron": {
+   "bytes": 13361,
+   "facts": {
+    "accountBalances": 0,
+    "deposited": 0,
+    "epoch": 0,
+    "fees": 0,
+    "futurePParams": "none",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 0,
+     "keyedSeats": 0,
+     "maxKeyAge": 374,
+     "seats": 1
+    },
+    "maxPledgeLeverage": null,
+    "pools": 1,
+    "poolsRetiring": 0,
+    "reserves": 14999999100000000,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 0,
+     "seats": 1
+    },
+    "treasury": 0,
+    "vrfKeyHashes": 1
+   },
+   "file": "genesis-image-default.cbor",
+   "stateSha256": "0c8031486dd2a06d41192f92ce551ff2db8d9cb339eac93d912387d7f659e55a",
+   "utxo": "a282582028b1571a56a87be2a35689da84e650cdb4f67d4a5785008517f535123f171f800082581d60f405259e3b805556a2d27f88e3c2a0b4f345fe3db26f0ea5c13bc25b1b006a94d74f430000825820431b72256f17e542fc1b141e44905f4bacf0f3343d64ccfa295f24dc3c9d4fd800825839001c82bd289a68eadfcb0e6cb181aa84ea8eff7ab9155a2c4193f3906c229c1ef7ee70091be326d0ffc140d054a028864bd4a860aafd3a1b251a35a4e900"
+  },
+  "genesis": [
+   "fixtures/reference/dijkstra-epoch-w49/image-genesis/shelley-genesis.json",
+   "fixtures/reference/dijkstra-epoch-w49/image-genesis/alonzo-genesis.json",
+   "fixtures/reference/dijkstra-epoch-w49/image-genesis/conway-genesis.json",
+   "fixtures/reference/dijkstra-epoch-w49/image-genesis/dijkstra-genesis.json"
+  ],
+  "name": "image-default",
+  "translated": {
+   "bytes": 10897,
+   "file": "genesis-image-default-translated.cbor",
+   "stateSha256": "39d5d38d480e369a86d21d07609dd19994043e8790267fd23512ad65a33ec663"
+  },
+  "version": 12
+ }
+}

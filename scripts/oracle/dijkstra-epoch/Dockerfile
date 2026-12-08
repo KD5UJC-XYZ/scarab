@@ -5,7 +5,8 @@
 # --offline, as the Leios node-to-client query oracle's is not (scripts/oracle/leios-ntc-queries/Dockerfile).
 # run.py measures the image it runs (the build files, the pinned checkouts, cabal's verdict and the
 # executable) and does not trust this tag.
-FROM scarab-leios-testnet:local
+ARG LEIOS_BASE=scarab-leios-testnet:local
+FROM ${LEIOS_BASE}
 WORKDIR /oracle/leios-testnet
 COPY scripts/oracle/dijkstra-epoch/scarab-dijkstra-epoch.cabal dijkstra-epoch/
 COPY scripts/oracle/dijkstra-epoch/Main.hs dijkstra-epoch/

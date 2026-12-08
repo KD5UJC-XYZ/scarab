@@ -188,3 +188,18 @@ and the executable's and the build files' digests, and `--replay` and `--record`
 whose build differs from them; `--record --accept-build` accepts an image reviewed anew. The
 [fixture](../../../fixtures/reference/dijkstra-epoch/README.md) records the states, the pins and the scope. No
 public-network connection, node or key is needed.
+
+## Final W49 release
+
+The [W49 corpus](../../../fixtures/reference/dijkstra-epoch-w49/README.md) uses the final W49
+ledger build and authentic private and public snapshots. The historical corpus remains verifiable
+with the default commands. For W49 build and verify with
+
+```sh
+docker build --build-arg LEIOS_BASE=scarab-leios-testnet-w49:local -f scripts/oracle/dijkstra-epoch/Dockerfile -t scarab-dijkstra-epoch-w49:local .
+python3 scripts/oracle/dijkstra-epoch/run.py --w49
+python3 scripts/oracle/dijkstra-epoch/run.py --w49 --replay
+```
+
+The public snapshot uses the Musashi respin's Shelley genesis. The direct-Dijkstra genesis
+case uses the released image defaults. The W49 command verifies each input's own identity.

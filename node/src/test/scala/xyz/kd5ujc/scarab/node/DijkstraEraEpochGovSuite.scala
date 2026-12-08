@@ -32,8 +32,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs}
   * [[EraDijkstraTick]], the governance state changed between ticks, each state read and written by
   * the node's codec ([[DijkstraGovStateBytes]]).
   *
-  *   - The Leios build's `ratify` case (`fixtures/reference/dijkstra-epoch/ratification.json`,
-  *     oracle `scripts/oracle/dijkstra-epoch`): the testnet's state at epoch 100 with a change of
+  *   - The Leios build's `ratify` case (`fixtures/reference/dijkstra-epoch-w49/ratification.json`,
+  *     oracle `scripts/oracle/dijkstra-epoch`): the testnet's state at epoch 23 with a change of
   *     keys 47 and 48 proposed and voted yes by every committee member, DRep and pool, ticked along
   *     both paths. Every state reached equals the build's, its SHA-256: the fresh pulser of the
   *     first boundary ratifies the change, and the second boundary enacts it, the parameters
@@ -69,21 +69,10 @@ class DijkstraEraEpochGovSuite extends FunSuite with ExternalInputs:
   private def sha256(bytes: Bytes): String =
     Bytes.fromArray(java.security.MessageDigest.getInstance("SHA-256").digest(bytes.toArray)).hex
 
-  private val config = Path.of("fixtures/leios/testnet/config")
+  private val config = Path.of("fixtures/leios/testnet-w49/config")
 
   private val globals: Globals =
-    val node = right("config")(
-      NodeConfig
-        .parse(ReferenceBuild.Leios)(
-          Files.readString(config.resolve("config.json")),
-          true
-        )
-        .left
-        .map(_.message)
-    )
-    val setup = right("setup")(
-      RecordedLeiosSetup.assemble(node, config)
-    )
+    val setup = right("setup")(NodeSetup.fromDirectory(ReferenceBuild.Leios)(config))
     Globals(setup.globals, setup.geometry)
 
   private def file(path: Path): Bytes = Bytes.wrap(Files.readAllBytes(path))
@@ -100,11 +89,11 @@ class DijkstraEraEpochGovSuite extends FunSuite with ExternalInputs:
   /** The DRep pulser's item of a `NewEpochState`'s bytes (`gov[6]`). */
   private def pulserBytes(nes: Bytes): Bytes =
     val root = right("CBOR")(Cbor.decode(nes, HaskellState.limits))
-    Vector(3, 1, 1, 3, 6).foldLeft(root)((n, i) => items(n)(i)).original
+    Vector(4, 1, 1, 3, 6).foldLeft(root)((n, i) => items(n)(i)).original
 
   // the ratification case of the Leios build
 
-  private val fixture = Path.of("fixtures/reference/dijkstra-epoch")
+  private val fixture = Path.of("fixtures/reference/dijkstra-epoch-w49")
   private val record: HCursor =
     right("ratification.json")(
       parser.parse(Files.readString(fixture.resolve("ratification.json")))
@@ -118,7 +107,7 @@ class DijkstraEraEpochGovSuite extends FunSuite with ExternalInputs:
     case _             => fail(s"not an action id: $s")
 
   test("the ratify case's derived state is the testnet's with the change proposed") {
-    val input = stateOf(Path.of("fixtures/leios/state/testnet-2168639/state"))
+    val input = stateOf(Path.of("fixtures/leios/state-w49/testnet-505431/state"))
     val derivation = record.downField("derivation")
     val derivedBytes = file(fixture.resolve(text(derivation, "file")))
     assertEquals(sha256(derivedBytes), text(derivation, "stateSha256"))
@@ -252,7 +241,7 @@ class DijkstraEraEpochGovSuite extends FunSuite with ExternalInputs:
     val delegated = record.downField("delegated")
     Watched(FlatDRep.Registered(credential(delegated.downField("drep"))), hash(delegated, "pool"))
 
-  private lazy val testnet = stateOf(Path.of("fixtures/leios/state/testnet-2168639/state"))
+  private lazy val testnet = stateOf(Path.of("fixtures/leios/state-w49/testnet-505431/state"))
 
   /** The votes of every hot committee credential, DRep and pool: those of the ratify case's action.
     */

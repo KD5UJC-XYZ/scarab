@@ -11,12 +11,12 @@ import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.{LeiosStateCodecs, UtxoCodecs}
 
-/** The public Leios testnet's chain starts in Dijkstra, as the build starts it: its configuration
+/** The W49 release image's default configuration starts directly in Dijkstra: its configuration
   * sets `ExperimentalHardForksEnabled` and `TestDijkstraHardForkAtEpoch: 0`, and under the Leios
   * build the node's maximum major protocol version is its own protocol version, 12
   * (`Cardano/Node.hs:548-549`, ouroboros-consensus 2416493b; owner decision on #54, 2026-11-19).
   * The genesis state the node starts from equals the build's own
-  * (`fixtures/reference/dijkstra-epoch` `cases.json` `genesis.fromByron`, oracle
+  * (`fixtures/reference/dijkstra-epoch-w49` `cases.json` `genesis.fromByron`, oracle
   * `scripts/oracle/dijkstra-epoch`): Byron's genesis UTxO translated era by era up to Dijkstra
   * (`mkInitExtLedgerStateCardano`, `Cardano/Node.hs:846-892`) and Dijkstra's injection
   * (`Dijkstra/Transition.hs:59-101`). The state is compared without its UTxO, which the build keeps
@@ -27,23 +27,17 @@ class DijkstraGenesisStartSuite extends FunSuite:
 
   private def right[E, A](e: Either[E, A]): A = e.fold(x => fail(x.toString), identity)
 
-  private val dir = Path.of("fixtures/leios/testnet/config")
+  private val fixture = Path.of("fixtures/reference/dijkstra-epoch-w49")
+  private val dir = fixture.resolve("image-genesis")
   private val setup: NodeSetup =
-    val config = right(
-      NodeConfig
-        .parse(ReferenceBuild.Leios)(Files.readString(dir.resolve("config.json")), true)
-    )
-    right(
-      RecordedLeiosSetup.assemble(config, dir)
-    )
+    right(NodeSetup.fromDirectory(ReferenceBuild.Leios)(dir))
 
-  private val fixture = Path.of("fixtures/reference/dijkstra-epoch")
   private val genesis =
     right(parser.parse(Files.readString(fixture.resolve("cases.json")))).hcursor
       .downField("genesis")
       .downField("fromByron")
 
-  test("the testnet's chain starts in Dijkstra under the Leios build") {
+  test("the W49 image's default configuration starts directly in Dijkstra") {
     assertEquals(setup.mirrorStart.era, Era.Dijkstra)
   }
 
