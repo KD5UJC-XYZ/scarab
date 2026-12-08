@@ -31,7 +31,8 @@ object TxSubmission2Fixtures:
     ): Either[ProtocolError, Bytes] = attempt {
       val allowFlagged = flagPolicy != FlagPolicy.OmittedOnly
       val r = ProtocolWire.Reader(original, wire)
-      val indefinite = original.headOption.contains(0x9f.toByte)
+      // Pre-Alonzo `RecD` envelopes reject non-empty indefinite lists (`tx-envelope/README.md`).
+      val indefinite = allowFlagged && original.headOption.contains(0x9f.toByte)
       val declared = if indefinite then { r.read(); None }
       else Some(r.arrayLength())
       if declared.exists(n => n != 3 && !(allowFlagged && n == 4)) then

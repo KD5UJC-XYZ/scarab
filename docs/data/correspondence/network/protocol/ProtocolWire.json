@@ -43,8 +43,8 @@
  "entries": {
   "def protocol.ProtocolWire.Reader#bytesOrChunked": {
    "class": "Gap",
-   "digest": "fd69e3fc31526f7c",
-   "note": "reads definite or indefinite/chunked byte strings within message byte limits and preserves chunk-level progress across incremental receives (ChunkedBytes): unlike ledger decodeBytes which allocates all chunk bytes before packByteString checks fixed length, bytesOrChunked retains at most retain payload bytes while still consuming all chunks through 0xff before returning (kept, totalLength) so callers report hash length at the same wire boundary without quadratic rescans or unbounded allocation",
+   "digest": "310e58ca89c00dda",
+   "note": "reads definite or indefinite/chunked byte strings within message byte limits and preserves chunk-level progress across incremental receives (ChunkedBytes): unlike ledger decodeBytes which allocates all chunk bytes before packByteString checks fixed length, bytesOrChunked retains at most retain payload bytes while still consuming all chunks through 0xff before returning (kept, totalLength) so callers report hash length at the same wire boundary without quadratic rescans or unbounded allocation. Also checks each definite or chunk length declaration eagerly against limits.maxMessageBytes - pos (returning MessageByteLimitExceeded on a header-only over-budget prefix such as 65,536 bytes in StIdle), whereas Ouroboros.Network.Driver.Limits.runDecoderWithLimit (Limits.hs:315-331) counts bytes actually received and still waits at that prefix.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
    "structure": "differs",
    "upstream": [
@@ -57,13 +57,23 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "decodeBytes"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs",
+     "lines": [
+      281,
+      331
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "runDecoderWithLimit"
     }
    ]
   },
   "def protocol.ProtocolWire.Reader#definiteBytesBounded": {
    "class": "Gap",
-   "digest": "1358ad3875836c8c",
-   "note": "reads a definite-only byte string within the remaining message budget for pre-Dijkstra GenTxId decoders: retains at most retain payload bytes while consuming the whole definite payload before returning (kept, totalLength) so callers report hash length at the same wire boundary as ledger decodeBytes/packByteString",
+   "digest": "5e071c7c3dac2afb",
+   "note": "reads a definite-only byte string within the remaining message budget for pre-Dijkstra GenTxId decoders: retains at most retain payload bytes while consuming the whole definite payload before returning (kept, totalLength) so callers report hash length at the same wire boundary as ledger decodeBytes/packByteString. Also checks the declared length eagerly against limits.maxMessageBytes - pos (returning MessageByteLimitExceeded on a header-only over-budget prefix such as 65,536 bytes in StIdle), whereas Ouroboros.Network.Driver.Limits.runDecoderWithLimit (Limits.hs:315-331) counts bytes actually received and still waits at that prefix.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
    "structure": "differs",
    "upstream": [
@@ -76,6 +86,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "decodeBytes"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs",
+     "lines": [
+      281,
+      331
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "runDecoderWithLimit"
     }
    ]
   }

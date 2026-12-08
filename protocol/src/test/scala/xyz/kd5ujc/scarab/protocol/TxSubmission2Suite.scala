@@ -732,6 +732,120 @@ class TxSubmission2Suite extends munit.FunSuite:
       )
     }
 
+    // Fragmented wrong-type CBOR headers (e.g. `0x19` = uint16) wait for argument bytes before
+    // failing, while 1-byte `0x5f` (pre-Dijkstra) and `0xff` / arg-0 headers refuse immediately.
+    val outerSplitRoles = Vector(
+      (TxSubmission2.State.Idle, Role.Server, "82029f82"),
+      (TxSubmission2.State.Ids(false), Role.Client, "82019f8282")
+    )
+    outerSplitRoles.foreach { case (st, role, prefix) =>
+      shelleyBased.foreach { era =>
+        val idx = f"${era.index}%02x"
+        assertEquals(codec.decodePrefix(st, role, hex(prefix + idx + "19")), DecodeResult.NeedMore)
+        assertEquals(
+          codec.decodePrefix(st, role, hex(prefix + idx + "1900")),
+          DecodeResult.NeedMore
+        )
+        assertEquals(
+          codec.decodePrefix(st, role, hex(prefix + idx + "190001")),
+          DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+        )
+        assertEquals(
+          codec.decodePrefix(st, role, hex(prefix + idx + "00")),
+          DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+        )
+        assertEquals(
+          codec.decodePrefix(st, role, hex(prefix + idx + "ff")),
+          DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+        )
+        if era != Era.Dijkstra then
+          assertEquals(
+            codec.decodePrefix(st, role, hex(prefix + idx + "5f")),
+            DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+          )
+      }
+    }
+    Vector("82029f82075f", "82029f82075f4401020304").foreach { chunkPrefix =>
+      val fullBadChunk = hex(chunkPrefix + "190001")
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex(chunkPrefix + "19")),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex(chunkPrefix + "1900")),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, fullBadChunk),
+        DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+      )
+      val incChunk = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+      val (c1, r1) = incChunk.resume(incChunk.initial, hex(chunkPrefix + "19"))
+      assertEquals(r1, DecodeResult.NeedMore)
+      val (c2, r2) = incChunk.resume(c1, hex(chunkPrefix + "1900"))
+      assertEquals(r2, DecodeResult.NeedMore)
+      val (_, r3) = incChunk.resume(c2, fullBadChunk)
+      assertEquals(r3, DecodeResult.Failed(ProtocolError.InvalidStringChunk))
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex(chunkPrefix + "5f")),
+        DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex(chunkPrefix + "00")),
+        DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+      )
+    }
+
+    // Header-only over-budget declarations fail immediately with MessageByteLimitExceeded in both
+    // definite and chunked GenTxId paths (distinct from reference Limits.hs byte counting).
+    Vector(Era.Conway, Era.Dijkstra).foreach { era =>
+      val idx = f"${era.index}%02x"
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          hex("82029f82" + idx + "5a00010000")
+        ),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+    }
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        hex("82029f82075f5a00010000")
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        hex("82019f8282075f5a002625a0")
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+
+    // Pre-Alonzo Shelley..Mary fixture reader accepts definite 3-member envelopes and refuses
+    // non-empty indefinite (`0x9f`) 3-member envelopes.
+    val preAlonzoDefinite =
+      Bytes(Vector(0x83.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte))
+    val preAlonzoIndefinite = Bytes(
+      Vector(0x9f.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte, 0xff.toByte)
+    )
+    Vector(Era.Shelley, Era.Allegra, Era.Mary).foreach { preAlonzo =>
+      assertEquals(
+        TxSubmission2Fixtures.structural.body(preAlonzoDefinite, preAlonzo),
+        Right(bodyMap(1)),
+        s"$preAlonzo definite 3-member envelope accepted"
+      )
+      assertEquals(
+        TxSubmission2Fixtures.structural.body(preAlonzoIndefinite, preAlonzo),
+        Left(ProtocolError.ExpectedDefiniteArray),
+        s"$preAlonzo non-empty indefinite 3-member envelope rejected"
+      )
+    }
+
     // Dijkstra fixture reader accepts omitted flag and explicit `true`, and rejects `false`.
     val dijkstraOmitted =
       Bytes(Vector(0x83.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte))
