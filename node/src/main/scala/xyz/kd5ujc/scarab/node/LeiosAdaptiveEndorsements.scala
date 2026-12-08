@@ -65,13 +65,14 @@ object LeiosAdaptiveEndorsements:
   final case class Tip[S](hash: Bytes, slot: BigInt, previous: Option[Bytes], state: S)
 
   object Tip:
-    /** The tip of `chain`, none at its origin; its predecessor is the block before it in the
-      * selection, the anchor for the first block.
+    /** `newHead` and `headerPrevHash` (ouroboros-consensus d6856cd1
+      * `Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:131-151`): an empty fragment supplies no
+      * header, even at a block anchor. The first retained header extends the anchor.
       */
     def of[S](chain: VolatileChain[S]): Option[Tip[S]] =
-      chain.tipRef.map { tip =>
-        val before = chain.anchor.block.toVector ++ chain.blocks.map(_._1)
-        Tip(tip.hash, tip.slot, before.dropRight(1).lastOption.map(_.hash), chain.state)
+      chain.blocks.lastOption.map { (tip, state) =>
+        val previous = chain.blocks.lift(chain.length - 2).map(_._1).orElse(chain.anchor.block)
+        Tip(tip.hash, tip.slot, previous.map(_.hash), state)
       }
 
   /** What the controller reads, of the node and of a state: whether the node is caught up; what a

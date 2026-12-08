@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{IO, Ref}
 import fs2.Stream
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, VolatileChain}
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.LeiosAdaptiveEndorsements.{Config, Env, Sample, Tip}
@@ -46,6 +47,45 @@ class LeiosAdaptiveEndorsementsSuite extends FailsOnUncaught:
     yield (s, traced)
 
   private val announcing = tip(1, 100, None, Some(point(100, 9)))
+
+  test("only a retained header supplies a tip, with its own state and direct predecessor") {
+    val origin = VolatileChain.genesis[Option[EbPoint]](2, None)
+    val first = BlockRef(100, hash(1), 1)
+    val second = BlockRef(120, hash(2), 2)
+    val one = origin.copy(blocks = Vector(first -> announcing.state))
+    val two = one.copy(blocks = one.blocks :+ (second -> None))
+    val anchored = two.copy(anchor = Anchor(Some(first), announcing.state), blocks = two.blocks.tail)
+    assertEquals(Tip.of(origin), None)
+    assertEquals(Tip.of(one), Some(announcing))
+    assertEquals(Tip.of(two), Some(tip(2, 120, Some(1), None)))
+    assertEquals(Tip.of(anchored), Tip.of(two))
+  }
+
+  test("rolling back to an anchor leaves the last observed header for the next selection") {
+    val anchor = BlockRef(100, hash(1), 1)
+    val first = BlockRef(120, hash(2), 2)
+    val next = BlockRef(140, hash(3), 3)
+    val sibling = BlockRef(150, hash(4), 2)
+    val firstPoint = point(120, 8)
+    val selected = VolatileChain[Option[EbPoint]](
+      2,
+      Anchor(Some(anchor), announcing.state),
+      Vector(first -> Some(firstPoint))
+    )
+    val rolled = selected.rollback(anchor.point).fold(e => fail(e.toString), identity)
+    assertEquals(Tip.of(rolled), None)
+    val extended = selected.copy(blocks = selected.blocks :+ (next -> None))
+    val switched = rolled.copy(blocks = Vector(sibling -> Option.empty[EbPoint]))
+    val env = Fake(true, Set.empty, 110)
+    // Across an anchor-only observation, the next header may extend the last observed one, or
+    // appear on another branch. Only the former samples that header's announcement.
+    for
+      resumed <- run(env, List(selected, rolled, extended).map(Tip.of))
+      forked <- run(env, List(selected, rolled, switched).map(Tip.of))
+    yield
+      assertEquals(resumed._2, Vector(Sample(firstPoint, true, false, 0.8)))
+      assertEquals(forked, (EbCapacityScale.full, Vector.empty[Sample]))
+  }
 
   test("a missed quorum the next block could have certified cuts the share") {
     run(Fake(true, Set.empty, 110), List(Some(announcing), Some(tip(2, 120, Some(1), None)))).map {
