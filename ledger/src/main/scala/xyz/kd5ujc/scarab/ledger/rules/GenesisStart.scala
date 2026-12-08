@@ -420,7 +420,10 @@ object GenesisStart:
       pooled: NewEpochState[E],
       drepsSource: InjectionData[(Credential[DRepRole], DRepState)],
       delegsSource: InjectionData[(Credential[Staking], Delegatee)]
-  )(using ShelleyBasedEra[E], ConwayShapes[E]): Either[GenesisStartError, NewEpochState[E]] =
+  )(using
+      ShelleyBasedEra[E],
+      CertState[E] =:= ConwayCertState
+  ): Either[GenesisStartError, NewEpochState[E]] =
     for
       registered <- conwayStakeCredentials(stake, pooled)
       dreps <- embedded("initialDReps", drepsSource)
@@ -505,48 +508,41 @@ object GenesisStart:
   def alonzoInjectCostModels[E <: EraTag](injections: GenesisInjections, nes: NewEpochState[E])(
       using era: ShelleyBasedEra[E]
   ): Either[GenesisStartError, NewEpochState[E]] =
-    val alonzoOnwards = era match
-      case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary  => false
-      case ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway => true
-      // `instance AlonzoEraTransition DijkstraEra` (9df9f98c `Dijkstra/Transition.hs:70`)
-      case ShelleyBasedEra.SDijkstra => true
-    if !alonzoOnwards || injections.costModels.isEmpty then Right(nes)
+    if injections.costModels.isEmpty then Right(nes)
     else
       val ls = nes.es.ls
       val gov = ls.utxo.gov
       def withGov(next: GovState[E]): NewEpochState[E] =
         withLedger(nes, ls.copy[E](utxo = ls.utxo.copy[E](gov = next)))
-      era.gov.flat match
-        case Some(flat) =>
-          given FlatGov[E] = flat
-          val cur = EraLedger.curPParams(gov)
+      def updateShelley(g: ShelleyGovState): ShelleyGovState =
+        g.copy(curPParams =
+          g.curPParams.copy(costModels = g.curPParams.costModels ++ injections.costModels)
+        )
+      era match
+        case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary =>
+          Right(nes)
+        case ShelleyBasedEra.SAlonzo  => Right(withGov(updateShelley(gov)))
+        case ShelleyBasedEra.SBabbage => Right(withGov(updateShelley(gov)))
+        case ShelleyBasedEra.SConway =>
           Right(
             withGov(
-              EraLedger.withPParams(
-                gov,
-                cur.copy(costModels = cur.costModels ++ injections.costModels),
-                EraLedger.prevPParams(gov),
-                EraLedger.futurePParams(gov)
+              gov.copy(curPParams =
+                gov.curPParams.copy(costModels = gov.curPParams.costModels ++ injections.costModels)
               )
             )
           )
-        case None =>
-          era.gov match
-            case GovShape.Era(ev) =>
-              // Dijkstra's record: its own cost models, `updateCostModels` over them
-              val d = ev(gov)
-              val pp = d.cgsCurPParams.hkd
-              CostModels
-                .from(pp.costModels.unTHKD.models ++ injections.costModels)
-                .leftMap(GenesisStartError.Parameters(_))
-                .map(models =>
-                  withGov(
-                    ev.flip(
-                      d.copy(cgsCurPParams = PParams[Dijkstra](pp.copy(costModels = THKD(models))))
-                    )
-                  )
-                )
-            case GovShape.Proposed(_) | GovShape.Flat(_) => Right(nes)
+        // `instance AlonzoEraTransition DijkstraEra` (9df9f98c `Dijkstra/Transition.hs:70`)
+        case ShelleyBasedEra.SDijkstra =>
+          // Dijkstra's record: its own cost models, `updateCostModels` over them
+          val pp = gov.cgsCurPParams.hkd
+          CostModels
+            .from(pp.costModels.unTHKD.models ++ injections.costModels)
+            .leftMap(GenesisStartError.Parameters(_))
+            .map(models =>
+              withGov(
+                gov.copy(cgsCurPParams = PParams[Dijkstra](pp.copy(costModels = THKD(models))))
+              )
+            )
 
   private def withLedger[E <: EraTag](nes: NewEpochState[E], ls: LedgerState[E]): NewEpochState[E] =
     nes.copy(es = nes.es.copy(ls = ls))
@@ -558,6 +554,18 @@ object GenesisStart:
       injections: GenesisInjections,
       nes: NewEpochState[E]
   )(using era: ShelleyBasedEra[E]): Either[GenesisStartError, NewEpochState[E]] =
+    def withStake[A <: EraTag](
+        nesA: NewEpochState[A],
+        next: node.Utxo,
+        reserves: Coin,
+        stake: InstantStake[A]
+    ): NewEpochState[A] =
+      val lsA = nesA.es.ls
+      val utxoState = lsA.utxo.copy[A](utxo = UtxoTables(next), instantStake = stake)
+      val updated = withLedger(nesA, lsA.copy[A](utxo = utxoState))
+      updated.copy(es =
+        updated.es.copy(chainAccount = updated.es.chainAccount.copy(reserves = reserves))
+      )
     val ls = nes.es.ls
     val utxo = ls.utxo.utxo.utxo
     for
@@ -579,18 +587,37 @@ object GenesisStart:
       next = utxo ++ funds
       reserves = Coin(nes.es.chainAccount.reserves.value - total.value)
       outputs = next.valuesIterator.toVector
-      stake <- era.instantStake
-        .fold(
-          ev => ShelleyInstantStakeOps.update(ev(Empty.instantStake[E]), outputs, Nil).map(ev.flip),
-          ev => InstantStakeOps.update(ev(Empty.instantStake[E]), outputs, Nil).map(ev.flip)
-        )
-        .leftMap(GenesisStartError.Vocab(_))
-    yield
-      val utxoState = ls.utxo.copy[E](utxo = UtxoTables(next), instantStake = stake)
-      val updated = withLedger(nes, ls.copy[E](utxo = utxoState))
-      updated.copy(es =
-        updated.es.copy(chainAccount = updated.es.chainAccount.copy(reserves = reserves))
-      )
+      updated <- (era match
+        case ShelleyBasedEra.SShelley =>
+          ShelleyInstantStakeOps
+            .update(Empty.instantStake[Shelley], outputs, Nil)
+            .map(withStake(nes, next, reserves, _))
+        case ShelleyBasedEra.SAllegra =>
+          ShelleyInstantStakeOps
+            .update(Empty.instantStake[Allegra], outputs, Nil)
+            .map(withStake(nes, next, reserves, _))
+        case ShelleyBasedEra.SMary =>
+          ShelleyInstantStakeOps
+            .update(Empty.instantStake[Mary], outputs, Nil)
+            .map(withStake(nes, next, reserves, _))
+        case ShelleyBasedEra.SAlonzo =>
+          ShelleyInstantStakeOps
+            .update(Empty.instantStake[Alonzo], outputs, Nil)
+            .map(withStake(nes, next, reserves, _))
+        case ShelleyBasedEra.SBabbage =>
+          ShelleyInstantStakeOps
+            .update(Empty.instantStake[Babbage], outputs, Nil)
+            .map(withStake(nes, next, reserves, _))
+        case ShelleyBasedEra.SConway =>
+          InstantStakeOps
+            .update(Empty.instantStake[Conway], outputs, Nil)
+            .map(withStake(nes, next, reserves, _))
+        case ShelleyBasedEra.SDijkstra =>
+          InstantStakeOps
+            .update(Empty.instantStake[Dijkstra], outputs, Nil)
+            .map(withStake(nes, next, reserves, _))
+      ).leftMap(GenesisStartError.Vocab(_))
+    yield updated
 
   /** `injectStakePools` (`Shelley/Transition.hs:526-543`): the pools of the genesis, each with the
     * pool deposit of the parameters and no delegator (`mkStakePoolState deposit mempty`), in place
@@ -664,11 +691,18 @@ object GenesisStart:
           }
       }
     keyDeposit(nes).flatMap(deposit =>
-      era.cert.fold(
-        ev =>
-          register(ev(ls.cert), deposit).map(c => withLedger(nes, ls.copy[E](cert = ev.flip(c)))),
-        _ => Right(nes)
-      )
+      era match
+        case ShelleyBasedEra.SShelley =>
+          register(ls.cert, deposit).map(c => withLedger(nes, ls.copy[Shelley](cert = c)))
+        case ShelleyBasedEra.SAllegra =>
+          register(ls.cert, deposit).map(c => withLedger(nes, ls.copy[Allegra](cert = c)))
+        case ShelleyBasedEra.SMary =>
+          register(ls.cert, deposit).map(c => withLedger(nes, ls.copy[Mary](cert = c)))
+        case ShelleyBasedEra.SAlonzo =>
+          register(ls.cert, deposit).map(c => withLedger(nes, ls.copy[Alonzo](cert = c)))
+        case ShelleyBasedEra.SBabbage =>
+          register(ls.cert, deposit).map(c => withLedger(nes, ls.copy[Babbage](cert = c)))
+        case ShelleyBasedEra.SConway | ShelleyBasedEra.SDijkstra => Right(nes)
     )
 
   /** `injectStakeCredentials` of Conway (`Conway/Transition.hs:200-223`): each staking key is
@@ -678,9 +712,12 @@ object GenesisStart:
   private def conwayStakeCredentials[E <: EraTag](
       stake: Vector[(KeyHash[Staking], KeyHash[StakePool])],
       nes: NewEpochState[E]
-  )(using ShelleyBasedEra[E], ConwayShapes[E]): Either[GenesisStartError, NewEpochState[E]] =
-    val shapes = summon[ConwayShapes[E]]
-    val cert0 = shapes.cert(nes.es.ls.cert)
+  )(using
+      ShelleyBasedEra[E],
+      CertState[E] =:= ConwayCertState
+  ): Either[GenesisStartError, NewEpochState[E]] =
+    val certEq = summon[CertState[E] =:= ConwayCertState]
+    val cert0 = certEq(nes.es.ls.cert)
     val pools = CertLens.pools.get(cert0)
     keyDeposit(nes).flatMap { deposit =>
       stake
@@ -697,7 +734,7 @@ object GenesisStart:
               )
             }
         }
-        .map(c => withLedger(nes, nes.es.ls.copy[E](cert = shapes.cert.flip(c))))
+        .map(c => withLedger(nes, nes.es.ls.copy[E](cert = certEq.flip(c))))
     }
 
   /** `injectDRepsThenDelegs` (`Conway/Transition.hs:95-119`): the DReps of the genesis in place of
@@ -709,8 +746,8 @@ object GenesisStart:
       dreps: Vector[(Credential[DRepRole], DRepState)],
       delegs: Vector[(Credential[Staking], Delegatee)],
       nes: NewEpochState[E]
-  )(using shapes: ConwayShapes[E]): NewEpochState[E] =
-    val withDReps = CertLens.dreps.replace(Sorted.map(dreps))(shapes.cert(nes.es.ls.cert))
+  )(using certEq: CertState[E] =:= ConwayCertState): NewEpochState[E] =
+    val withDReps = CertLens.dreps.replace(Sorted.map(dreps))(certEq(nes.es.ls.cert))
     val delegated = delegs.foldLeft(withDReps) { case (cs, (credential, delegatee)) =>
       CertOps.delegate(
         cs,
@@ -720,7 +757,7 @@ object GenesisStart:
         preserveIncorrect = false
       )
     }
-    withLedger(nes, nes.es.ls.copy[E](cert = shapes.cert.flip(delegated)))
+    withLedger(nes, nes.es.ls.copy[E](cert = certEq.flip(delegated)))
 
   /** `resetStakeDistribution`: the snapshot of the instant stake and the registrations
     * (`snapShotFromInstantStake`) seeds the stake distribution, so that the injected pools lead

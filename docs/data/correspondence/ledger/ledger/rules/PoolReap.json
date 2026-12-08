@@ -75,15 +75,15 @@
  "glue": [
   {
    "definitions": [
-    "type ledger.rules.PoolReap.Adopt"
+    "type ledger.rules.PoolReap.Release"
    ],
-   "reason": "the companion of BlsKeyState, and the type of POOLREAP's voting key on adoption, which the reference passes to mkStakePoolState as an argument; neither has a counterpart"
+   "reason": "Function type parameterising PoolReap.step over how superseded and retired pools' VRF key hashes are released from psVRFKeyHashes ((counts, superseded, retired) => counts), separating the Shelley-through-Conway rule (shelleyRelease) from Dijkstra's rule; the reference shares Shelley's POOLREAP transition through Conway (cardano-ledger 9df9f98c Conway/Era.hs:245) and defines Dijkstra's own transition (Dijkstra/Era.hs:286), with no function-type seam"
   },
   {
    "definitions": [
-    "type ledger.rules.PoolReap.Release"
+    "type ledger.rules.PoolReap.Adopt"
    ],
-   "reason": "the proof that an era from Conway holds Conway's certificate and governance records ([[ConwayShapes]]), given for Conway and Dijkstra, through which Conway's EPOCH helpers serve both eras; the reference shares them through its era classes and has no counterpart"
+   "reason": "the companion of BlsKeyState, and the type of POOLREAP's voting key on adoption, which the reference passes to mkStakePoolState as an argument; neither has a counterpart"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/PoolReap.scala"

@@ -104,17 +104,16 @@ object HardFork:
 
   /** `hardforkTransition` (`HardFork.hs:68-80`, cardano-ledger f649f975; 65-77 at 29a7d656 and
     * 9df9f98c), with the rule of `build` where the builds differ, for every era with Conway's
-    * governance and certificate state ([[ConwayShapes]]): Dijkstra's HARDFORK is Conway's (`type
-    * instance EraRule "HARDFORK" DijkstraEra = Conway.HARDFORK DijkstraEra`, cardano-ledger
-    * 9df9f98c `Dijkstra/Era.hs:288`).
+    * certificate state: Dijkstra's HARDFORK is Conway's (`type instance EraRule "HARDFORK"
+    * DijkstraEra = Conway.HARDFORK DijkstraEra`, cardano-ledger 9df9f98c `Dijkstra/Era.hs:288`).
     */
   def apply[E <: EraTag](build: ReferenceBuild, es: EpochState[E], newVersion: Int)(using
-      shapes: ConwayShapes[E]
+      certEq: CertState[E] =:= ConwayCertState
   ): Either[VocabError, EpochState[E]] =
     def onCert(
         f: ConwayCertState => Either[VocabError, ConwayCertState]
     ): Either[VocabError, EpochState[E]] =
-      f(shapes.cert(es.ls.cert)).map(c => es.copy(ls = es.ls.copy[E](cert = shapes.cert.flip(c))))
+      f(certEq(es.ls.cert)).map(c => es.copy(ls = es.ls.copy[E](cert = certEq.flip(c))))
     if newVersion == 10 then onCert(c => Right(updateDRepDelegations(c)))
     else if newVersion == 11 then
       onCert(c => Right(c.copy(pState = populateVRFKeyHashes(build, c.pState))))
@@ -171,10 +170,10 @@ object ConwayEpoch:
     */
   def totalObligation[E <: EraTag](ls: LedgerState[E])(using
       era: ShelleyBasedEra[E],
-      shapes: ConwayShapes[E],
+      certEq: CertState[E] =:= ConwayCertState,
       gs: GovState[E] =:= ConwayGovState
   ): BigInt =
-    val cert = shapes.cert(ls.cert)
+    val cert = certEq(ls.cert)
     EraLedger.keyDeposits(ls) +
       CompactCoin.sum(cert.pState.stakePools.valuesIterator.map(_.deposit)).toBigInt +
       CompactCoin.sum(cert.vState.dreps.valuesIterator.map(_.deposit)).toBigInt +
@@ -183,9 +182,9 @@ object ConwayEpoch:
   /** The enactment of the ratification the DRep pulser reached, once POOLREAP has run, and the hard
     * fork rule if the protocol version changed: `es0` is the state the rule began with (its pulser,
     * governance state and donations), `es1` the one after the sub-rules. The same in every era with
-    * Conway's certificate state ([[ConwayShapes]]) and the node's flat governance record, Conway;
-    * Dijkstra's EPOCH, which applies it as Conway's does (cardano-ledger 9df9f98c
-    * `Dijkstra/Rules/Epoch.hs:153-224`), is on the era's record (`era.rules.DijkstraEpoch`).
+    * Conway's certificate state and the node's flat governance record, Conway; Dijkstra's EPOCH,
+    * which applies it as Conway's does (cardano-ledger 9df9f98c `Dijkstra/Rules/Epoch.hs:153-224`),
+    * is on the era's record (`era.rules.DijkstraEpoch`).
     */
   private[rules] def enact[E <: EraTag](
       build: ReferenceBuild,
@@ -194,7 +193,7 @@ object ConwayEpoch:
       es1: EpochState[E]
   )(using
       era: ShelleyBasedEra[E],
-      shapes: ConwayShapes[E],
+      certEq: CertState[E] =:= ConwayCertState,
       gs: GovState[E] =:= ConwayGovState
   ): Either[VocabError, EpochState[E]] =
     val gov0 = gs(es0.ls.utxo.gov)
@@ -237,7 +236,7 @@ object ConwayEpoch:
         afterWithdrawals,
         compactRefunds.groupMapReduce(_._1)(_._2)((a, b) => a.add(b))
       )
-      refundedCert = shapes.cert(refunded.cert)
+      refundedCert = certEq(refunded.cert)
       unclaimed = unclaimedRefunds.foldLeft(BigInt(0))(_ + _._2.value)
       dormant <- {
         val active = proposals.actions.exists(epoch.toBigInt <= _.expiresAfter)
@@ -256,7 +255,7 @@ object ConwayEpoch:
           numDormantEpochs = dormant
         )
       )
-      ls2 = LedgerState[E](shapes.cert.flip(cert2), ls1.utxo.copy(gov = gs.flip(gov1)))
+      ls2 = LedgerState[E](certEq.flip(cert2), ls1.utxo.copy(gov = gs.flip(gov1)))
       deposited = Coin(totalObligation(ls2))
       ls3 = ls2.copy[E](utxo = ls2.utxo.copy(deposited = deposited, donation = Coin.zero))
       es2 = es1.copy(chainAccount = es1.chainAccount.copy(treasury = treasury), ls = ls3)
@@ -277,7 +276,8 @@ object ConwayEpoch:
       es: EpochState[E],
       epoch: EpochNo
   )(using
-      shapes: ConwayShapes[E],
+      certEq: CertState[E] =:= ConwayCertState,
+      stakeEq: InstantStake[E] =:= ConwayInstantStake,
       gs: GovState[E] =:= ConwayGovState
   ): EpochState[E] =
     val pulser = ConwayPulser.fresh(globals, es, epoch)

@@ -11,12 +11,13 @@
  "entries": {
   "def ledger.rules.ConwayEpoch.enact": {
    "class": "Mirror",
-   "digest": "8657a352c5105405",
+   "digest": "99d9ec3098a63bcc",
    "evidence": [
-    "DijkstraEpochReferenceSuite",
-    "LeiosEpochReferenceSuite"
+    "LeiosEpochReferenceSuite",
+    "UpstreamGovernanceFunctionalSuite"
    ],
-   "structure": "same",
+   "note": "Covers the enactment work between SNAP/POOLREAP and installing the fresh pulser, whereas upstream epochTransition runs SNAP, POOLREAP, enactment, and pulser setup together. LeiosEpochReferenceSuite verifies proposal-free full-state SHA-256 across ticks; UpstreamGovernanceFunctionalSuite seeds the pinned ratify-native-positive RATIFY capture across boundaries 902-903 and independently verifies enacted proposal removal, PrevIds roots against expected.enact.prevIds, governance fields (committee, constitution, curPParams) against expected.enact, deposit pot 582,000,000 after refund, and return-account/treasury refund",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Epoch.hs",
@@ -32,12 +33,13 @@
   },
   "def ledger.rules.ConwayEpoch.withFreshPulser": {
    "class": "Mirror",
-   "digest": "f0552f8e1060c18b",
+   "digest": "ebbb92c83d069ec6",
    "evidence": [
-    "DijkstraEpochReferenceSuite",
-    "LeiosEpochReferenceSuite"
+    "LeiosEpochReferenceSuite",
+    "UpstreamGovernanceFunctionalSuite"
    ],
-   "structure": "same",
+   "note": "Immediately runs ratification and installs DRComplete, whereas upstream setFreshDRepPulsingState installs DRPulsing. LeiosEpochReferenceSuite verifies proposal-free full-state SHA-256 across ticks; UpstreamGovernanceFunctionalSuite ticks the pinned ratify-native-positive RATIFY capture across boundaries 902-903 and checks the resulting ratified enacted set against expected.enacted plus subsequent boundary enactment",
+   "structure": "differs",
    "upstream": [
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs",

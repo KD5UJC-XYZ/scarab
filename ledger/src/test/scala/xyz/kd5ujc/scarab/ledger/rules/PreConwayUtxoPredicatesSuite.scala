@@ -458,7 +458,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       t: era.EraTx[E],
       b: era.AlonzoEraTxBody[E],
       stake: InstantStake[E] =:= ShelleyInstantStake,
-      gov: FlatGov[E]
+      gov: EmptyGov[E]
   ): Unit =
     test(s"${f.name}: semantic collateral inputs count and pay once, preserving original bytes") {
       val major = f.major

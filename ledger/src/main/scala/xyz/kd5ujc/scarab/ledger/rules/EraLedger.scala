@@ -39,24 +39,60 @@ object EraLedger:
   private def foldCert[E <: EraTag, A](c: CertState[E])(
       shelley: ShelleyCertState => A,
       conway: ConwayCertState => A
-  )(using era: ShelleyBasedEra[E]): A = era.cert.on(c)(shelley, conway)
+  )(using era: ShelleyBasedEra[E]): A =
+    import ShelleyBasedEra.*
+    era match
+      case SShelley  => shelley(c)
+      case SAllegra  => shelley(c)
+      case SMary     => shelley(c)
+      case SAlonzo   => shelley(c)
+      case SBabbage  => shelley(c)
+      case SConway   => conway(c)
+      case SDijkstra => conway(c)
 
   private def mapCert[E <: EraTag](c: CertState[E])(
       shelley: ShelleyCertState => ShelleyCertState,
       conway: ConwayCertState => ConwayCertState
-  )(using era: ShelleyBasedEra[E]): CertState[E] = era.cert.update(c)(shelley, conway)
+  )(using era: ShelleyBasedEra[E]): CertState[E] =
+    import ShelleyBasedEra.*
+    era match
+      case SShelley  => shelley(c)
+      case SAllegra  => shelley(c)
+      case SMary     => shelley(c)
+      case SAlonzo   => shelley(c)
+      case SBabbage  => shelley(c)
+      case SConway   => conway(c)
+      case SDijkstra => conway(c)
 
   private def foldGov[E <: EraTag, A](g: GovState[E])(
       shelley: ShelleyGovState => A,
       conway: ConwayGovState => A,
       dijkstra: EraConwayGovState[Dijkstra] => A
-  )(using era: ShelleyBasedEra[E]): A = era.gov.on(g)(shelley, conway, dijkstra)
+  )(using era: ShelleyBasedEra[E]): A =
+    import ShelleyBasedEra.*
+    era match
+      case SShelley  => shelley(g)
+      case SAllegra  => shelley(g)
+      case SMary     => shelley(g)
+      case SAlonzo   => shelley(g)
+      case SBabbage  => shelley(g)
+      case SConway   => conway(g)
+      case SDijkstra => dijkstra(g)
 
   private def mapGov[E <: EraTag](g: GovState[E])(
       shelley: ShelleyGovState => ShelleyGovState,
       conway: ConwayGovState => ConwayGovState,
       dijkstra: EraConwayGovState[Dijkstra] => EraConwayGovState[Dijkstra]
-  )(using era: ShelleyBasedEra[E]): GovState[E] = era.gov.update(g)(shelley, conway, dijkstra)
+  )(using era: ShelleyBasedEra[E]): GovState[E] =
+    import ShelleyBasedEra.*
+    era match
+      case SShelley  => shelley(g)
+      case SAllegra  => shelley(g)
+      case SMary     => shelley(g)
+      case SAlonzo   => shelley(g)
+      case SBabbage  => shelley(g)
+      case SConway   => conway(g)
+      case SDijkstra => dijkstra(g)
 
   private def onCert[E <: EraTag](ls: LedgerState[E])(
       shelley: ShelleyCertState => ShelleyCertState,
@@ -278,24 +314,30 @@ object EraLedger:
     */
   def activeStake[E <: EraTag](ls: LedgerState[E])(using
       era: ShelleyBasedEra[E]
-  ): ActiveStake = era.shapes.fold(
-    shelley =>
-      val stake = shelley.instantStake(ls.utxo.instantStake)
+  ): ActiveStake =
+    import ShelleyBasedEra.*
+    def shelley(stake: ShelleyInstantStake, cert: ShelleyCertState): ActiveStake =
       StakeDistribution.resolve(
         stake.credentialStake,
         accounts(ls),
-        shelley.cert(ls.cert).dState.accounts.ptrs,
+        cert.dState.accounts.ptrs,
         stake.ptrStake
       )
-    ,
-    conway =>
+    def conway(stake: ConwayInstantStake): ActiveStake =
       StakeDistribution.resolve(
-        conway.instantStake(ls.utxo.instantStake).credentialStake,
+        stake.credentialStake,
         accounts(ls),
         Sorted.empty[Ptr, Credential[Staking]],
         Sorted.empty[Ptr, CompactCoin]
       )
-  )
+    era match
+      case SShelley  => shelley(ls.utxo.instantStake, ls.cert)
+      case SAllegra  => shelley(ls.utxo.instantStake, ls.cert)
+      case SMary     => shelley(ls.utxo.instantStake, ls.cert)
+      case SAlonzo   => shelley(ls.utxo.instantStake, ls.cert)
+      case SBabbage  => shelley(ls.utxo.instantStake, ls.cert)
+      case SConway   => conway(ls.utxo.instantStake)
+      case SDijkstra => conway(ls.utxo.instantStake)
 
   // ---- the governance state (`EraGov`, `State/Governance.hs`)
 
@@ -357,20 +399,6 @@ object EraLedger:
     ShelleyGovState
   ] =
     Lens[GovState[E], ShelleyGovState](ev(_))(v => _ => ev.flip(v))
-
-  /** `g` with the parameters in force, the previous and the future ones replaced: of an era whose
-    * governance state is one of the node's flat records ([[FlatGov]]).
-    */
-  def withPParams[E <: EraTag](
-      g: GovState[E],
-      cur: ProtocolParams,
-      prev: ProtocolParams,
-      future: FuturePParams
-  )(using flat: FlatGov[E]): GovState[E] =
-    flat.record.fold(
-      ev => ev.flip(ev(g).copy(curPParams = cur, prevPParams = prev, futurePParams = future)),
-      ev => ev.flip(ev(g).copy(curPParams = cur, prevPParams = prev, futurePParams = future))
-    )
 
   /** `solidifyFuturePParams` (`State/Governance.hs:135`, cardano-ledger f649f975). */
   def solidify(f: FuturePParams): FuturePParams = f match
