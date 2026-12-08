@@ -230,6 +230,8 @@ private[scarab] object TxSubmission2Engine:
       profile: Profile[I, B]
   ): DecodeResult[Message[I, B]] = incremental(state, sender, profile).decodePrefix(bytes)
 
+  private val MaxFinalSduBytes = 65535
+
   /** The decoder of one message, resumed on each longer prefix of it: the elements of its list read
     * whole are kept, and a longer prefix reads on from the first one that was not.
     */
@@ -269,17 +271,26 @@ private[scarab] object TxSubmission2Engine:
       from: ProtocolWire.Progress,
       enforceCompletedLimit: Boolean
   ): ProtocolWire.Attempt[Kept[I, B], Message[I, B]] =
+    val limit = profile.maxMessageBytes(state)
+    // Standalone decoding sees at most the state's byte budget plus one final 16-bit Ouroboros Mux
+    // SDU payload (`65,535` bytes), preserving final-SDU diagnostics and short prefix messages
+    // while bounding work independently of trailing list or buffer size.
+    val viewCapLong = limit.toLong + MaxFinalSduBytes.toLong
+    val view =
+      if enforceCompletedLimit && bytes.size.toLong > viewCapLong then
+        bytes.take(viewCapLong.min(Int.MaxValue.toLong).toInt)
+      else bytes
     attempt {
       if state == State.Done || (state == State.Idle) != (sender == Role.Server) then
         bad(ProtocolError.WrongTxSubmission2Agency)
       val limits = ProtocolWire.Limits(
-        profile.maxMessageBytes(state),
+        limit,
         profile.maxOriginalBytes,
         32,
         ProtocolWire.MaxItems,
         ProtocolWire.MaxItems
       )
-      ProtocolWire.Reader(bytes, limits, from)
+      ProtocolWire.Reader(view, limits, from)
     }.fold(
       error => ProtocolWire.Attempt.Done(DecodeResult.Failed(error)),
       r =>
@@ -296,13 +307,14 @@ private[scarab] object TxSubmission2Engine:
             resumed.foreach(l => r.resumeAt(l.at))
             @scala.annotation.tailrec
             def loop(collected: Vector[A]): Vector[A] =
+              if enforceCompletedLimit && r.position > limit then
+                bad(ProtocolError.MessageByteLimitExceeded)
               val at = r.mark
               def short: Nothing =
                 ProtocolWire.keep(wrap(ProtocolWire.Listing(start, at, collected, -1L)), r)
-              bytes.lift(r.position) match
+              view.lift(r.position) match
                 case None =>
-                  if bytes.size > profile.maxMessageBytes(state) then
-                    bad(ProtocolError.MessageByteLimitExceeded)
+                  if view.size > limit then bad(ProtocolError.MessageByteLimitExceeded)
                   else short
                 case Some(b) if b == 0xff.toByte =>
                   r.readBuffered(); collected
@@ -348,7 +360,7 @@ private[scarab] object TxSubmission2Engine:
             case (State.Ids(true), 1, 4) if tag == 4 => Message.Done
             case _ => bad(ProtocolError.UnknownTxSubmission2TagStateArity)
           get(transition(state, sender, message))
-          if enforceCompletedLimit && r.position > profile.maxMessageBytes(state) then
+          if enforceCompletedLimit && r.position > limit then
             bad(ProtocolError.MessageByteLimitExceeded)
           DecodeResult.Decoded(message, r.position)
         }

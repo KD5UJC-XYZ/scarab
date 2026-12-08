@@ -1539,3 +1539,132 @@ class TxSubmission2Suite extends munit.FunSuite:
       )
     )
   }
+
+  test("standalone decoding bounds list and chunk work past limit while preserving prefixes") {
+    val visitedIds = new java.util.concurrent.atomic.AtomicInteger(0)
+    val countingProfile = new TxSubmission2Engine.Profile[TxSubmission2.EraTxId, Bytes]:
+      def maxOriginalBytes: Int = TxSubmission2.MaxOriginalBytes
+      def maxAdvertisedSize: Long = TxSubmission2.MaxOriginalBytes.toLong + 16L
+      def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
+      def writeId(value: TxSubmission2.EraTxId, state: State, writer: ProtocolWire.Writer)(using
+          ProtocolWire.Scope
+      ): Unit =
+        writer.head(4, 2); writer.head(0, value.era.index)
+        writer.head(2, 32); writer.raw(value.id)
+      def readId(in: ProtocolWire.Reader)(using ProtocolWire.Scope): TxSubmission2.EraTxId =
+        visitedIds.incrementAndGet()
+        if in.arrayArityBuffered() != BigInt(2) then
+          ProtocolWire.bad(ProtocolError.ExpectedShelleyBasedTransactionID)
+        val era = Era
+          .fromIndex(in.uintBuffered().value)
+          .filter(_ != Era.Byron)
+          .getOrElse(ProtocolWire.bad(ProtocolError.ExpectedShelleyBasedTransactionID))
+        val (bytes, total) = in.bytesOrChunked(32)
+        if total != 32L then
+          ProtocolWire.bad(ProtocolError.TransactionIDMustBe32Bytes(total.min(Int.MaxValue).toInt))
+        TxSubmission2.EraTxId(era, bytes)
+      def validateOffer(offer: TxSubmission2Engine.Offer[TxSubmission2.EraTxId])(using
+          ProtocolWire.Scope
+      ): Unit = ()
+      def writeBody(value: Bytes, state: State, writer: ProtocolWire.Writer)(using
+          ProtocolWire.Scope
+      ): Unit =
+        writer.head(2, value.size); writer.raw(value)
+      def readBody(in: ProtocolWire.Reader)(using ProtocolWire.Scope): Bytes =
+        in.bytesBuffered(TxSubmission2.MaxOriginalBytes)
+    val countingCodec = TxSubmission2Engine.codec(
+      countingProfile,
+      n => Right(n.toLong),
+      _ => Right(TxSubmission2.EraTxId(Era.Conway, id))
+    )
+    val conwayEntry = "82065820" + id.hex
+    // 6,000 entries = 216,004 bytes (> 3x 65,535 StIdle limit). Only 1,821 elements are visited
+    // (1,820 fitting in 65,535 + 1 crossing element), never scanning the remaining ~4,179 entries.
+    val totalEntries = 6000
+    val hugeRequestTxs = hex("82029f" + (conwayEntry * totalEntries) + "ff")
+    assert(hugeRequestTxs.size > 3 * 65535)
+    visitedIds.set(0)
+    assertEquals(
+      countingCodec.decodePrefix(State.Idle, Role.Server, hugeRequestTxs),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(visitedIds.get(), 1821)
+
+    visitedIds.set(0)
+    val incHuge = countingCodec.incremental(State.Idle, Role.Server)
+    val (ih1, ir1) = incHuge.resume(incHuge.initial, hugeRequestTxs.take(65523))
+    assertEquals(ir1, DecodeResult.NeedMore)
+    assertEquals(visitedIds.get(), 1820)
+    assertEquals(
+      incHuge.resume(ih1, hugeRequestTxs)._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(visitedIds.get(), 1821)
+
+    // Declaring an unbuffered definite 32-byte ID at byte 65,527 (`65,527 + 32 > 65,535`) eagerly
+    // refuses with MessageByteLimitExceeded (`visitedIds == 1821`).
+    visitedIds.set(0)
+    assertEquals(
+      countingCodec.decodePrefix(State.Idle, Role.Server, hugeRequestTxs.take(65527)),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(visitedIds.get(), 1821)
+
+    // A short valid message followed by huge trailing bytes still succeeds cleanly.
+    val shortRequestTxs = hex("82029f" + conwayEntry + "ff")
+    val hugeTrailing = Bytes(Vector.fill(200000)(0.toByte))
+    visitedIds.set(0)
+    assertEquals(
+      countingCodec.decodePrefix(State.Idle, Role.Server, shortRequestTxs ++ hugeTrailing),
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.RequestTxs(Vector(TxSubmission2.EraTxId(Era.Conway, id))),
+        shortRequestTxs.size
+      )
+    )
+    assertEquals(visitedIds.get(), 1)
+
+    // Production eraCodec bounds oversized ReplyTxs work identically.
+    val tx65536 = hex("84a1005a0000fff5") ++ Bytes(Vector.fill(65525)(0.toByte)) ++ hex("a0f5f6")
+    val wrapped65545 = hex("8206d8185a00010000") ++ tx65536
+    val bodyReads = new java.util.concurrent.atomic.AtomicInteger(0)
+    val countingReader = new TxSubmission2.TransactionReader:
+      def body(original: Bytes): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.body(original, Era.Conway)
+      def read(original: Bytes): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.read(original, Era.Conway)
+      override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.body(original, era)
+      override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        bodyReads.incrementAndGet()
+        TxSubmission2Fixtures.structural.read(original, era)
+    val prodCounting = TxSubmission2.eraCodec(countingReader)
+    val oversizedReplyTxs =
+      hex("82039f") ++ Vector.fill(80)(wrapped65545).reduce(_ ++ _) ++ hex("ff")
+    bodyReads.set(0)
+    assertEquals(
+      prodCounting.decodePrefix(State.Txs, Role.Client, oversizedReplyTxs),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(bodyReads.get(), 39)
+
+    // Short ReplyTxs followed by huge trailing bytes still succeeds with 1 body read.
+    val shortReplyTxs = hex("82039f") ++ wrapped65545 ++ hex("ff")
+    bodyReads.set(0)
+    assertEquals(
+      prodCounting.decodePrefix(State.Txs, Role.Client, shortReplyTxs ++ hugeTrailing),
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.ReplyTxs(Vector(TxSubmission2.EraTx(Era.Conway, tx65536))),
+        shortReplyTxs.size
+      )
+    )
+    assertEquals(bodyReads.get(), 1)
+
+    // Huge adversarial chunk stream past StIdle limit aborts after the first over-limit chunk.
+    val dijkstraPad45 = "82075f" + ("40" * 7) + "5820" + id.hex + "ff"
+    val exactLimitOpen = hex("82029f" + (conwayEntry * 1819) + dijkstraPad45 + "82075f")
+    val hugeChunks = exactLimitOpen ++ Bytes(Vector.fill(100000)(0x40.toByte)) ++ hex("ff")
+    assertEquals(
+      prodCounting.decodePrefix(State.Idle, Role.Server, hugeChunks),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+  }

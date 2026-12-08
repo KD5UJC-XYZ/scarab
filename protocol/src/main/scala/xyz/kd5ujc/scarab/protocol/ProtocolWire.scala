@@ -500,7 +500,10 @@ private[protocol] object ProtocolWire:
           chunking = true
           while
             chunkAt = mark
-            peekBuffered() != 255
+            val next = peekBuffered()
+            if next != 255 && pos > limits.maxMessageBytes then
+              bad(ProtocolError.MessageByteLimitExceeded)
+            next != 255
           do
             val chunk = readBuffered()
             needHeaderArgs(headerArgSize(chunk & 31))

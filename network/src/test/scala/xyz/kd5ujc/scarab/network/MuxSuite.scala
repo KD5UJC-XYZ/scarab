@@ -709,7 +709,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
     assertEquals(overSignedChunkId.size, 65544)
     val decoder = TxSubmission2
       .eraCodec(TxSubmission2Fixtures.structural)
-      .incremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
+      .muxIncremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
     val eagerHeader10 = Bytes.fromHex("82029f82075a00010000").toOption.get
     for
       over <- typed {
@@ -807,9 +807,15 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
 
-  test("MuxChannel.recv reports exact consumed bytes for completed ReplyTxs overrun"):
-    import xyz.kd5ujc.scarab.protocol.{ChainSync, TxSubmission2, TxSubmission2Fixtures}
+  test("TxSubmission2Runtime.server reports exact consumed bytes for completed ReplyTxs overrun"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      ProtocolError,
+      TxSubmission2,
+      TxSubmission2Fixtures
+    }
     def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val id = hex("d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c")
     val tx65536 = hex("84a1005a0000fff5") ++ Bytes(Vector.fill(65525)(0.toByte)) ++ hex("a0f5f6")
     val wrapped65545 = hex("8206d8185a00010000") ++ tx65536
     val tx9275 = hex("84a100592432") ++ Bytes(Vector.fill(9266)(0.toByte)) ++ hex("a0f5f6")
@@ -819,9 +825,13 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         "8206d8184584a0a0f5f6ff00"
       )
     assertEquals(replyTxsCrossWithTrailing.size, 2500007)
-    val muxDecoder = TxSubmission2
-      .eraCodec(TxSubmission2Fixtures.structural)
-      .muxIncremental(TxSubmission2.State.Txs, ChainSync.Role.Client)
+    val eraCodec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    val sink = new TxSubmission2Runtime.Sink[IO, TxSubmission2.EraTxId, TxSubmission2.EraTx]:
+      def known(tid: TxSubmission2.EraTxId): IO[Boolean] = IO.pure(false)
+      def submit(originals: Vector[TxSubmission2.EraTx])(using
+          cats.mtl.Raise[IO, NetworkError]
+      ): IO[Unit] = IO.unit
+    val clientIdleDec = eraCodec.muxIncremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
     typed {
       linked(
         protocols = Set(TxSubmission2.MiniProtocolId),
@@ -835,10 +845,42 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         for
           c <- client.channel(TxSubmission2.MiniProtocolId)
           s <- server.channel(TxSubmission2.MiniProtocolId)
-          _ <- c.send(replyTxsCrossWithTrailing)
-          got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Txs))(muxDecoder)
-        yield got
+          res <- Resource
+            .make(
+              typed(
+                TxSubmission2Runtime.server(
+                  s,
+                  sink,
+                  eraCodec,
+                  TxSubmission2Runtime.eraRules,
+                  TxSubmission2Runtime.ServerSettings(),
+                  _ => ProtocolError.UnknownTxSubmission2TagStateArity
+                )
+              ).start
+            )(_.cancel)
+            .use { serverFiber =>
+              for
+                clientResult <- typed {
+                  for
+                    _ <- c.send(hex("8106"))
+                    _ <- c.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(
+                      clientIdleDec
+                    )
+                    _ <- c.send(hex("82019f8282065820" + id.hex + "0aff"))
+                    _ <- c.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(
+                      clientIdleDec
+                    )
+                    _ <- c.send(replyTxsCrossWithTrailing)
+                  yield ()
+                }
+                serverResult <- serverFiber.joinWithNever
+              yield (clientResult, serverResult)
+            }
+        yield res
       }
-    }.map(got =>
-      assertEquals(got, Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 2500006)))
-    )
+    }.map { result =>
+      assertEquals(
+        result,
+        Right((Right(()), Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 2500006))))
+      )
+    }
