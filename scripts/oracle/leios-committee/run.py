@@ -49,9 +49,9 @@ KEYS = [line.split("\t") for line in (ROOT / "fixtures/leios/bls/devnet-pools-w4
         if line and not line.startswith("#")]
 
 
-def key(i, proof_of=None):
-    """The devnet pool i's verification key with its own proof, or with pool proof_of's proof."""
-    return array(bstr(bytes.fromhex(KEYS[i][1])), bstr(bytes.fromhex(KEYS[i if proof_of is None else proof_of][2])))
+def key(i):
+    """A registered W49 pool snapshot carries the verification key alone."""
+    return bstr(bytes.fromhex(KEYS[i][1]))
 
 
 def pool_id(first, fill=1):
@@ -107,8 +107,8 @@ def cases():
     add("zero-stake-and-no-delegators",
         snapshots([(a, pool(0, bls=key(0), delegators=0)), (b, pool(9, bls=key(1), delegators=0)), (c, pool(0))]))
     add("absent-key", snapshots([(a, pool(300)), (b, pool(200, bls=key(1)))]))
-    add("proof-of-another-key", snapshots([(a, pool(300, bls=key(0, proof_of=1))), (b, pool(200, bls=key(1)))]))
-    add("key-without-valid-encoding", snapshots([(a, pool(300, bls=array(bstr(bytes(192)), bstr(bytes(96)))))]))
+    add("pre-w49-key-and-proof-pair", snapshots([(a, pool(300, bls=array(key(0), bstr(bytes.fromhex(KEYS[1][2]))))), (b, pool(200, bls=key(1)))]))
+    add("key-without-valid-encoding", snapshots([(a, pool(300, bls=bstr(bytes(192))))]))
     # The committee governs mark epoch + 1; a key is honoured while that epoch < registered + age.
     add("key-age-last-honoured", snapshots([(a, pool(300, bls=key(0), registered=5))], epoch=13, age=10))
     add("key-age-first-aged-out", snapshots([(a, pool(300, bls=key(0), registered=5))], epoch=14, age=10))

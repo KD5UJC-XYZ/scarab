@@ -14,7 +14,7 @@ class PoolDistributionReferenceSuite extends FunSuite:
     Bytes.fromHex(value).fold(e => fail(e.toString), identity)
 
   private val rows = Files
-    .readString(Path.of("fixtures/reference/pool-distribution/cases.jsonl"))
+    .readString(Path.of("fixtures/reference/pool-distribution-w49/cases.jsonl"))
     .linesIterator
     .filter(_.nonEmpty)
     .map(line => parse(line).fold(e => fail(e.toString), identity).hcursor)

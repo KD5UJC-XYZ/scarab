@@ -7,14 +7,14 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{ConwayParam, DecodeField, GovAction, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError, Writer}
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, StateLayout}
+import xyz.kd5ujc.scarab.protocol.DijkstraNotYet
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 
 import DecodeError.{Arity, Kind}
 
 /** Dijkstra's `NewEpochState` in the `state` layout of the Leios build (#826): the state of the
-  * first Dijkstra epoch the build wrote (`fixtures/leios/state/dijkstra-203`) and the public
-  * testnet's at epoch 100 (`fixtures/leios/state/testnet-2168639`) read and written byte for byte
+  * first Dijkstra epoch the build wrote (`fixtures/leios/state-w49/dijkstra-207`) and the public
+  * testnet's at epoch 23 (`fixtures/leios/state-w49/testnet-505431`) read and written byte for byte
   * at version 12, and the 11.1 line's Dijkstra state still refused. Neither holds a proposal or
   * future pool parameters, and only the testnet's pools hold keys, so the switches of the
   * reference's decoders at version 12 (cardano-ledger 9df9f98c) are tested on hand-built items: the
@@ -30,24 +30,25 @@ class DijkstraEpochStateSuite extends FunSuite:
   private def at(n: Node, path: Int*): Node = path.foldLeft(n)((m, i) => items(m)(i))
 
   private val root =
-    val bytes = Files.readAllBytes(Path.of("fixtures/leios/state/dijkstra-203/state"))
+    val bytes = Files.readAllBytes(Path.of("fixtures/leios/state-w49/dijkstra-207/state"))
     Cbor.decode(Bytes.wrap(bytes), HaskellState.limits).fold(e => fail(e.toString), identity)
 
-  /** The `NewEpochState` of the Leios layout: `[1, [ledger, header, Peras]]`, the ledger's
-    * telescope at its eighth era, Dijkstra, the current state's `[version, [tip, state]]`.
+  /** The `NewEpochState` of the Leios layout: `[2, [ledger, header, Peras]]`, the ledger's
+    * telescope at its eighth era, Dijkstra, the current state's tip, NewEpochState and cumulative
+    * byte count.
     */
-  private val nes = at(root, 1, 0, 7, 1, 1, 1)
+  private val nes = at(root, 1, 0, 7, 1, 1)
 
   private def read[A](c: Codec[A], n: Node): A = c.decode(n).fold(e => fail(e.render), identity)
 
   private def failure[A](c: Codec[A], bytes: Bytes): DecodeError =
     c.decodeBytes(bytes, HaskellState.limits).fold(identity, a => fail(s"decoded $a"))
 
-  test("slot 203's NewEpochState: six fields, read and written byte for byte at version 12") {
+  test("slot 207's NewEpochState: seven fields, read and written byte for byte at version 12") {
     val codec = LeiosStateCodecs.newEpochState[Dijkstra]
-    assertEquals(items(nes).size, 6)
+    assertEquals(items(nes).size, 7)
     val state = read(codec, nes)
-    assertEquals(state.layout, NewEpochState.Layout.empty(StateLayout.Leios))
+    assertEquals(state.layout, NewEpochState.Layout.Leios(SlotNo.fromUnsigned(207)))
     assertEquals(codec.write(state), Right(nes.original))
     // the three pools of the devnet, each with no voting key yet
     val pools = LedgerState.pState[Dijkstra].get(state.es.ls).stakePools
@@ -55,22 +56,22 @@ class DijkstraEpochStateSuite extends FunSuite:
     assert(pools.values.forall(_.blsKey == PoolBlsKey.Leios(None)))
   }
 
-  /** The public Leios testnet's state at slot 2,168,639 (epoch 100), which a following node of the
-    * testnet's release wrote (`fixtures/leios/state/testnet-2168639`): far into Dijkstra, with 154
-    * pools that each hold a voting key and the indefinite maps the reference writes.
+  /** The public Leios testnet's state at slot 505,431 (epoch 23), which a following node of the
+    * testnet's release wrote (`fixtures/leios/state-w49/testnet-505431`): far into Dijkstra, with
+    * 140 pools that each hold a voting key and the indefinite maps the reference writes.
     */
   test(
-    "the testnet's NewEpochState at slot 2,168,639: read and written byte for byte, every pool keyed"
+    "the testnet's NewEpochState at slot 505,431: read and written byte for byte, every pool keyed"
   ) {
-    val bytes = Files.readAllBytes(Path.of("fixtures/leios/state/testnet-2168639/state"))
+    val bytes = Files.readAllBytes(Path.of("fixtures/leios/state-w49/testnet-505431/state"))
     val testnet =
       Cbor.decode(Bytes.wrap(bytes), HaskellState.limits).fold(e => fail(e.toString), identity)
     val codec = LeiosStateCodecs.newEpochState[Dijkstra]
-    val state = read(codec, at(testnet, 1, 0, 7, 1, 1, 1))
-    assertEquals(state.epoch.toBigInt, BigInt(100))
-    assertEquals(codec.write(state), Right(at(testnet, 1, 0, 7, 1, 1, 1).original))
+    val state = read(codec, at(testnet, 1, 0, 7, 1, 1))
+    assertEquals(state.epoch.toBigInt, BigInt(23))
+    assertEquals(codec.write(state), Right(at(testnet, 1, 0, 7, 1, 1).original))
     val pools = LedgerState.pState[Dijkstra].get(state.es.ls).stakePools
-    assertEquals(pools.size, 154)
+    assertEquals(pools.size, 140)
     assert(pools.values.forall(_.blsKey match
       case PoolBlsKey.Leios(key) => key.isDefined
       case PoolBlsKey.Node11_1   => false))

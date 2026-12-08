@@ -51,7 +51,8 @@ def cases(build):
     key_file = "devnet-pools-w49.tsv" if leios else "devnet-pools.tsv"
     keys = [line.split("\t")[-2:] for line in (ROOT / "fixtures/leios/bls" / key_file).read_text().splitlines()
             if line and not line.startswith("#")]
-    key = array(bstr(bytes.fromhex(keys[0][0])), bstr(bytes.fromhex(keys[0][1])))
+    verification = bstr(bytes.fromhex(keys[0][0]))
+    key = verification if leios else array(verification, bstr(bytes.fromhex(keys[0][1])))
     other_proof = array(bstr(bytes.fromhex(keys[0][0])), bstr(bytes.fromhex(keys[1][1])))
     rows = []
 
@@ -62,7 +63,7 @@ def cases(build):
     variants = [("no-key", None, 1, 0), ("no-delegators", None, 0, 0), ("stored-ratio", None, 1, 0)]
     if leios:
         variants += [("key", key, 1, 0), ("old-key", key, 1, 123456),
-                     ("key-without-delegators", key, 0, 0), ("unverified-proof", other_proof, 1, 0)]
+                     ("key-without-delegators", key, 0, 0), ("pre-w49-key-and-proof-pair", other_proof, 1, 0)]
     for name, bls, count, epoch in variants:
         stored_ratio = b"\xd8\x1e" + array(b"\x01", b"\x02") if name == "stored-ratio" else ratio
         fields = [head(0, 70), stored_ratio, b"\xd9\x01\x02\x80", b"\x00", vrf]

@@ -2284,9 +2284,9 @@ object Targets:
       Target(
         "leios-state",
         () =>
-          val seeds = Vector(fixture("fixtures/leios/state", "conway-195")) ++
+          val seeds = Vector(fixture("fixtures/leios/state-w49", "conway-197")) ++
             Vector("shelley-1000", "conway-4593").map(fixture("fixtures/haskell-state", _))
-          val dijkstra = fixture("fixtures/leios/state", "dijkstra-203")
+          val dijkstra = fixture("fixtures/leios/state-w49", "dijkstra-207")
           req(
             Vector(seeds.head, dijkstra)
               .forall(s => HaskellLedgerFile.decode(Bytes.fromArray(s), StateLayout.Leios).isRight),
@@ -2326,7 +2326,9 @@ object Targets:
         "leios-pool-distribution",
         () =>
           val seeds = java.nio.file.Files
-            .readString(java.nio.file.Path.of("fixtures/reference/pool-distribution/cases.jsonl"))
+            .readString(
+              java.nio.file.Path.of("fixtures/reference/pool-distribution-w49/cases.jsonl")
+            )
             .linesIterator
             .filter(_.nonEmpty)
             .map(line =>

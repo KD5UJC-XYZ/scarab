@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.storage.haskell.state.CapturedNewEpochState
 import cats.syntax.all.*
 import io.circe.Json
 import io.circe.parser.parse
@@ -86,7 +87,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   * treasury, no withdrawals and the proposals' roots), over the snapshot's actions in priority
   * order, it reaches the stored ratification, which is the reference's own result; and, of a Conway
   * state, which holds the flat record, the flat `Ratify` reaches the stored flat record from the
-  * same inputs. For `conway-195`, of the Leios devnet's epoch 0, the start's current parameters are
+  * same inputs. For `conway-197`, of the Leios devnet's epoch 0, the start's current parameters are
   * the translation's, before consensus injected the genesis' cost models into the state's current
   * ones (its own test).
   *
@@ -114,11 +115,6 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
   private def at(n: Node, path: Int*): Node = path.foldLeft(n)((m, i) => items(m)(i))
 
   private def decode(bytes: Bytes): Node = right("CBOR")(Cbor.decode(bytes, HaskellState.limits))
-
-  private def current(root: Node): (Int, Node) =
-    val telescope = items(at(root, 1, 0))
-    val index = telescope.size - 1
-    (index, at(root, 1, 0, index, 1, 1, 1))
 
   private def stateFile(path: Path): Node = decode(Bytes.wrap(Files.readAllBytes(path)))
 
@@ -290,19 +286,19 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
     r.actions
 
   private def leios(path: String): Node =
-    val (index, nes) = current(stateFile(Path.of(path)))
+    val (index, nes) = CapturedNewEpochState.current(stateFile(Path.of(path)))
     assertEquals(index, 6, path)
     nes
 
   test("RATIFY over conway-4593's snapshot reaches its stored ratification") {
     val path = "fixtures/haskell-state/conway-4593/state"
-    val (index, nes) = current(stateFile(Path.of(path)))
+    val (index, nes) = CapturedNewEpochState.current(stateFile(Path.of(path)))
     assertEquals(index, 6, path)
     assertEquals(replay[Conway](path, HaskellStateCodecs.newEpochState[Conway], nes), 0, path)
   }
 
   private def genesis(name: String): Json =
-    parse(Files.readString(Path.of(s"fixtures/leios/state/genesis/$name")))
+    parse(Files.readString(Path.of(s"fixtures/dijkstra-devnet-w49/genesis/$name")))
       .fold(e => fail(s"$name: ${e.message}"), identity)
 
   /** The positions at which two parameter records, as lists, hold different bytes. */
@@ -312,7 +308,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
     xs.indices.toVector.filter(i => xs(i).original != ys(i).original)
 
   test(
-    "RATIFY over conway-195's snapshot, from the translation's parameters, reaches its ratification"
+    "RATIFY over conway-197's snapshot, from the translation's parameters, reaches its ratification"
   ) {
     // The Leios devnet's last Conway state, of its epoch 0, where the chain starts in Conway: its
     // pulser is the one the Babbage to Conway translation completed, over `mkEnactState` of the
@@ -324,7 +320,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
     // `Conway/Transition.hs:161-169`, `Alonzo/Transition.hs:63-82`). So the pulser's enact state
     // holds the translation's parameters, which differ from the state's current ones in their cost
     // models only.
-    val path = "fixtures/leios/state/conway-195/state"
+    val path = "fixtures/leios/state-w49/conway-197/state"
     val alonzo = genesis("alonzo-genesis.json")
     val translated = right("the translation's parameters")(
       ProtocolParams.translatedFromGenesis(
@@ -360,7 +356,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
     )
     // in the state's bytes, the current parameters differ from the enact state's in field 15 (the
     // cost models) only, of 31, and the previous parameters from the enact state's in none
-    val gov = at(nes, 3, 1, 1, 3)
+    val gov = at(nes, 4, 1, 1, 3)
     val enact = at(gov, 6, 1, 0)
     assertEquals(items(at(gov, 3)).size, 31)
     assertEquals(differing(at(gov, 3), at(enact, 2)), Vector(15))
@@ -380,7 +376,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
         val content = right(path)(FileLedgerSnapshots.verified(Files.readAllBytes(Path.of(path))))
         val (_, _, _, haskell) =
           right(path)(SnapshotV10.sections(content, ReferenceLayout.Release11_1))
-        val (index, nes) = current(decode(haskell))
+        val (index, nes) = CapturedNewEpochState.current(decode(haskell))
         assertEquals(index, 6, path)
         replay[Conway](path, NativeStateCodecs.newEpochState[Conway], nes)
     }
@@ -388,9 +384,9 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
   }
 
   test("RATIFY over the recorded Dijkstra states' snapshots reaches their stored ratification") {
-    val read = Vector("dijkstra-203", "testnet-2168639").map { name =>
-      val path = s"fixtures/leios/state/$name/state"
-      val (index, nes) = current(stateFile(Path.of(path)))
+    val read = Vector("dijkstra-207", "testnet-505431").map { name =>
+      val path = s"fixtures/leios/state-w49/$name/state"
+      val (index, nes) = CapturedNewEpochState.current(stateFile(Path.of(path)))
       assertEquals(index, 7, path)
       replay[Dijkstra](path, LeiosStateCodecs.newEpochState[Dijkstra], nes)
     }
@@ -411,7 +407,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
         s"RATIFY over the testnet's private state $name is incomplete: it holds the proposal of keys 47 and 48"
       ) {
         withInput(LeiosReferenceStates.input(capture)) { root =>
-          val (_, nes) = current(stateFile(capture.state(root)))
+          val (_, nes) = CapturedNewEpochState.current(stateFile(capture.state(root)))
           val state = right(name)(LeiosStateCodecs.newEpochState[Dijkstra].decode(nes))
           val keys = Proposals
             .proposalsActions(state.es.ls.utxo.gov.cgsProposals)
@@ -423,7 +419,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
     else
       test(s"RATIFY over the testnet's private state $name's snapshot reaches its ratification") {
         withInput(LeiosReferenceStates.input(capture)) { root =>
-          val (index, nes) = current(stateFile(capture.state(root)))
+          val (index, nes) = CapturedNewEpochState.current(stateFile(capture.state(root)))
           assertEquals(index, 7, name)
           assertEquals(
             replay[Dijkstra](name, LeiosStateCodecs.newEpochState[Dijkstra], nes),
@@ -446,7 +442,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
     val name = capture.name
     withInput(LeiosReferenceStates.input(capture)) { root =>
       val path = capture.state(root)
-      val (index, nes) = current(stateFile(path))
+      val (index, nes) = CapturedNewEpochState.current(stateFile(path))
       assertEquals(index, 7, name)
       val gov = at(nes, 3, 1, 1, 3)
       val pulser = at(gov, 6)
@@ -527,7 +523,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
     val (_, r) = replayed[Conway](
       path,
       HaskellStateCodecs.newEpochState[Conway],
-      current(stateFile(Path.of(path)))._2,
+      CapturedNewEpochState.current(stateFile(Path.of(path)))._2,
       None
     )
     assertEquals(

@@ -18,18 +18,14 @@ import xyz.kd5ujc.scarab.models.runtime.DecodeError
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
 
-import DecodeError.{Arity, Kind}
+import DecodeError.Kind
 
-/** Reference snapshots of the Leios build (#826), of a Leios devnet (`fixtures/leios/state`):
-  * imported under `--reference-build leios-rc-2026w49` with their bytes recorded as they are,
-  * exported with the same bytes, and refused under `11.1`, whose layout does not read them. The
-  * last Conway state, `conway-195`, with the block of its point; the first Dijkstra state,
-  * `dijkstra-203`, whose block was not kept, with its header's tip moved to the point of a Dijkstra
-  * block that is (`fixtures/dijkstra-devnet`, another run of the same build).
+/** Import and export the adjacent Conway and Dijkstra states of the W49 devnet. Both reference
+  * snapshots and their actual blocks are retained.
   */
 class LeiosLayoutImportSuite extends CatsEffectSuite:
   import StorageTestKit.{ok, tempDir}
-  private val fixture = JPath.of("fixtures/leios/state")
+  private val fixture = JPath.of("fixtures/leios/state-w49")
   private val setup = LeiosStateFixture.setup
   private given Ask[IO, ConsensusMirrorEnv] = Ask.const(setup.mirrorEnv())
   // the devnet starts in Conway: the parameters are its genesis state's, as the import command
@@ -42,9 +38,9 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
   private val leios = LeiosStateFixture.layout
 
   private def read(name: String): Bytes =
-    Bytes.wrap(JFiles.readAllBytes(fixture.resolve(s"conway-195/$name")))
+    Bytes.wrap(JFiles.readAllBytes(fixture.resolve(s"conway-197/$name")))
 
-  /** The block the state is the state after: slot 195 of the devnet's immutable chunks. */
+  /** The block the state is the state after: slot 197 of the devnet's immutable chunks. */
   private val rawBlock = read("block")
   private val anchor =
     val h = Block
@@ -75,23 +71,23 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
           .use((store, _) => store.append(point, block))
     }.as((ledger, db))
 
-  /** The reference's `ledger/195` directory, and a database that holds the network's identity and
+  /** The reference's `ledger/197` directory, and a database that holds the network's identity and
     * the block of the snapshot's point.
     */
   private def source(root: Path): IO[(Path, Path)] =
     sourceOf(
       root,
-      195,
+      197,
       Vector("state", "tables", "meta").map(name => name -> read(name)),
       anchor,
       rawBlock
     )
 
-  private def readDijkstra(name: String): Bytes = LeiosStateFixture.read("dijkstra-203", name)
+  private def readDijkstra(name: String): Bytes = LeiosStateFixture.read("dijkstra-207", name)
 
   private val dijkstraBlock = LeiosStateFixture.first.raw
   private val dijkstraPoint = LeiosStateFixture.first.point
-  private val movedState = LeiosStateFixture.movedState
+  private val dijkstraState = readDijkstra("state")
 
   private def config(ledger: Path, db: Path, layout: ReferenceLayout) =
     LedgerSnapshotImport.Config(
@@ -122,7 +118,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
       )
       .rescue(e => IO.pure(Left(e)))
 
-  test("slot 195 imports under leios-rc-2026w49 and exports its state byte for byte") {
+  test("slot 197 imports under leios-rc-2026w49 and exports its state byte for byte") {
     tempDir.use { root =>
       for
         input <- source(root)
@@ -174,7 +170,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
     }
   }
 
-  test("slot 195 is refused under 11.1 with the typed error, and nothing is published") {
+  test("slot 197 is refused under 11.1 with the typed error, and nothing is published") {
     tempDir.use { root =>
       for
         input <- source(root)
@@ -184,8 +180,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
           report match
             case Left(LedgerSnapshotImport.Error.State(build, e)) =>
               assertEquals(build, ReferenceBuild.Release11_1)
-              // `decodeListLenOf 2` of the 11.1 `ExtLedgerState` (82ecba32 `Extended.hs:268-280`)
-              assertEquals(e.kind, Kind.BadArity(Arity.Exactly(2), 3))
+              assertEquals(e.kind, Kind.LiteralMismatch("1", "2"))
             case other => fail(s"not refused as a state of another layout: $other")
           assert(!JFiles.exists((db / "snapshots").toNioPath))
         }
@@ -194,9 +189,9 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
   }
 
   test(
-    "slot 203, a Dijkstra state with its tip moved, imports under leios-rc-2026w49 and exports byte for byte"
+    "slot 207, the first Dijkstra state, imports under leios-rc-2026w49 and exports byte for byte"
   ) {
-    val files = LeiosStateFixture.movedFiles
+    val files = LeiosStateFixture.firstFiles
     tempDir.use { root =>
       for
         input <- sourceOf(root, dijkstraPoint.slot, files, dijkstraPoint, dijkstraBlock)
@@ -211,7 +206,7 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
             .readAllBytes((db / "snapshots" / FileLedgerSnapshots.nameOf(dijkstraPoint)).toNioPath)
             .dropRight(32)
           assertEquals(SnapshotV10.recordedOf(content), Right(ReferenceBuild.Leios.name))
-          assert(content.takeRight(movedState.size).sameElements(movedState.toArray))
+          assert(content.takeRight(dijkstraState.size).sameElements(dijkstraState.toArray))
         }
         out <- exported(LedgerSnapshotExport.Config(db, root / "out", layout = leios))
         _ <- IO {
@@ -234,8 +229,8 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
   // from the genesis (`Params.completeIn`; the devnet starts in Conway with d = 1): a restore keeps
   // them, so the snapshot written again at the same anchor is the imported one, byte for byte, its
   // Dijkstra parameters still the governance state's (#826)
-  test("slot 203 imported, restored and written again at its anchor is the same V10 file") {
-    val files = LeiosStateFixture.movedFiles
+  test("slot 207 imported, restored and written again at its anchor is the same V10 file") {
+    val files = LeiosStateFixture.firstFiles
     tempDir.use { root =>
       for
         input <- sourceOf(root, dijkstraPoint.slot, files, dijkstraPoint, dijkstraBlock)
@@ -305,12 +300,8 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
     }
   }
 
-  test(
-    "a snapshot recorded under the Leios build's former name restores in full under the current one"
-  ) {
-    // leios-b004fe0c was the Leios build's name until 2026-11-23 (#1365): the same layout, so its
-    // snapshots are read, not deleted as unknown
-    val files = LeiosStateFixture.movedFiles
+  test("a snapshot labelled with a pre-W49 Leios build is refused on W49") {
+    val files = LeiosStateFixture.firstFiles
     tempDir.use { root =>
       for
         input <- sourceOf(root, dijkstraPoint.slot, files, dijkstraPoint, dijkstraBlock)
@@ -326,31 +317,33 @@ class LeiosLayoutImportSuite extends CatsEffectSuite:
           val renamed = SnapshotV10.Magic ++ Array(former.length.toByte) ++ former ++
             content.drop(SnapshotV10.Magic.length + 1 + current.length)
           assertEquals(SnapshotV10.recordedOf(renamed), Right("leios-b004fe0c"))
-          val restored = SnapshotV10
-            .decode(setup.mirrorEnv(), leios, renamed)
-            .fold(e => fail(e.message), identity)
-          assertEquals(restored.anchor, Some(dijkstraPoint))
-          // written again, it records the current name, and is otherwise the same file
-          val again = SnapshotV10.encoded(restored, leios).fold(e => fail(e.toString), identity)
-          assertEquals(Bytes.wrap(again).hex, Bytes.wrap(content).hex)
+          assertEquals(
+            SnapshotV10.decode(setup.mirrorEnv(), leios, renamed).left.toOption,
+            Some(
+              xyz.kd5ujc.scarab.ledger.StorageError.UnknownReferenceBuild(
+                "snapshot",
+                "leios-b004fe0c",
+                ReferenceBuild.Leios
+              )
+            )
+          )
         }
       yield ()
     }
   }
 
-  test("slot 203 is refused under 11.1 with the typed error, and nothing is published") {
+  test("slot 207 is refused under 11.1 with the typed error, and nothing is published") {
     val files = Vector("state", "tables", "meta").map(name => name -> readDijkstra(name))
     tempDir.use { root =>
       for
-        input <- sourceOf(root, 203, files, dijkstraPoint, dijkstraBlock)
+        input <- sourceOf(root, 207, files, dijkstraPoint, dijkstraBlock)
         (ledger, db) = input
         report <- imported(config(ledger, db, ReferenceLayout.Release11_1))
         _ <- IO {
           report match
             case Left(LedgerSnapshotImport.Error.State(build, e)) =>
               assertEquals(build, ReferenceBuild.Release11_1)
-              // `decodeListLenOf 2` of the 11.1 `ExtLedgerState` (82ecba32 `Extended.hs:268-280`)
-              assertEquals(e.kind, Kind.BadArity(Arity.Exactly(2), 3))
+              assertEquals(e.kind, Kind.LiteralMismatch("1", "2"))
             case other => fail(s"not refused as a state of another layout: $other")
           assert(!JFiles.exists((db / "snapshots").toNioPath))
         }

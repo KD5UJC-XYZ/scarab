@@ -11,12 +11,12 @@ import xyz.kd5ujc.scarab.ledger.rules.{RewardPulserFixture, Translate}
 import xyz.kd5ujc.scarab.ledger.state.*
 
 /** The translation of a state into Dijkstra (#826) against the Leios build's: the Conway state of
-  * `fixtures/leios/state/conway-195`, translated by [[Translate.conwayToDijkstra]] with the
+  * `fixtures/leios/state-w49/conway-197`, translated by [[Translate.conwayToDijkstra]] with the
   * network's Dijkstra genesis and written at version 12, is the reference's `TranslateEra
-  * DijkstraEra NewEpochState` of it byte for byte (cardano-ledger 9df9f98c
-  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Translation.hs:70-80`), and each output of its
-  * UTxO table is the reference's `upgradeTxOut` of it in the table's MemPack form
-  * (`fixtures/reference/dijkstra-state-translation`). The consensus parts of the crossing (the
+  * DijkstraEra NewEpochState` of it byte for byte (cardano-ledger 7e72138b
+  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Translation.hs`), and each output of its UTxO
+  * table is the reference's `upgradeTxOut` of it in the table's MemPack form
+  * (`fixtures/reference/dijkstra-state-translation-w49`). The consensus parts of the crossing (the
   * header state, the transition counter, the telescope) are not compared; the fixture's README says
   * which. The state holds no proposal, no future parameters and no pool re-registration, so
   * agreement here says nothing of those paths.
@@ -27,7 +27,9 @@ class DijkstraStateTranslationSuite extends FunSuite:
   private val reference: Json =
     parser
       .parse(
-        Files.readString(Path.of("fixtures/reference/dijkstra-state-translation/cases.jsonl")).trim
+        Files
+          .readString(Path.of("fixtures/reference/dijkstra-state-translation-w49/cases.jsonl"))
+          .trim
       )
       .fold(e => fail(e.message), identity)
 
@@ -44,16 +46,18 @@ class DijkstraStateTranslationSuite extends FunSuite:
     case other         => fail(s"not an array: $other")
 
   private val conwayState: Node =
-    val bytes = Files.readAllBytes(Path.of("fixtures/leios/state/conway-195/state"))
+    val bytes = Files.readAllBytes(Path.of("fixtures/leios/state-w49/conway-197/state"))
     val root =
       Cbor.decode(Bytes.wrap(bytes), HaskellState.limits).fold(e => fail(e.toString), identity)
-    // `[1, [ledger, header, Peras]]`, the ledger's telescope at its seventh era, Conway, the current
-    // state's `[version, [tip, state]]`
-    List(1, 0, 6, 1, 1, 1).foldLeft(root)((m, i) => items(m)(i))
+    // `[2, [ledger, header, Peras]]`, the ledger's telescope at its seventh era, Conway, the current
+    // state's `[tip, NewEpochState, transition]`
+    List(1, 0, 6, 1, 1).foldLeft(root)((m, i) => items(m)(i))
 
   private val genesis: DijkstraGenesis =
     val json = parser
-      .parse(Files.readString(Path.of("fixtures/leios/state/genesis/dijkstra-genesis.json")))
+      .parse(
+        Files.readString(Path.of("fixtures/dijkstra-devnet-w49/genesis/dijkstra-genesis.json"))
+      )
       .fold(e => fail(e.message), identity)
     RecordedDijkstraGenesis.read(json).fold(e => fail(e.message), identity)
 
@@ -64,14 +68,14 @@ class DijkstraStateTranslationSuite extends FunSuite:
   test("the oracle read the same Conway NewEpochState") {
     val span = field("newEpochStateSpan").asArray.getOrElse(fail("no span")).flatMap(_.asNumber)
     val bytes = conwayState.original
-    assertEquals(span.flatMap(_.toInt), Vector(119, 119 + bytes.size))
+    assertEquals(span.flatMap(_.toInt), Vector(117, 117 + bytes.size))
     assertEquals(
       Bytes.wrap(java.security.MessageDigest.getInstance("SHA-256").digest(bytes.toArray)).hex,
       text(field("newEpochStateSha256"))
     )
   }
 
-  test("conway-195's NewEpochState translated into Dijkstra is the reference's byte for byte") {
+  test("conway-197's NewEpochState translated into Dijkstra is the reference's byte for byte") {
     val conway = LeiosStateCodecs.newEpochState[Conway]
     val dijkstra = LeiosStateCodecs.newEpochState[Dijkstra]
     val state = conway.decode(conwayState).fold(e => fail(e.render), identity)

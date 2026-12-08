@@ -17,7 +17,7 @@ class GuardSuite extends ScalaCheckSuite:
   private def leiosLikelihood(weight: String): Bytes =
     val original = Bytes.wrap(
       java.nio.file.Files.readAllBytes(
-        java.nio.file.Path.of("fixtures/leios/state/conway-195/state")
+        java.nio.file.Path.of("fixtures/leios/state-w49/conway-197/state")
       )
     )
     val sample = "fa40eba34c"

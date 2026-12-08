@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.storage.haskell.state.CapturedNewEpochState
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   Credential as FlatCredential,
@@ -82,22 +83,8 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
   private def right[E, A](what: String)(e: Either[E, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
 
-  private def items(n: Node): Vector[Node] = n.value match
-    case Value.Arr(xs) => xs
-    case other         => fail(s"not an array: $other")
-
-  private def at(n: Node, path: Int*): Node = path.foldLeft(n)((m, i) => items(m)(i))
-
   private def decode(bytes: Bytes): Node =
     right("CBOR")(Cbor.decode(bytes, HaskellState.limits))
-
-  /** The current era's index in the ledger's telescope (`[1, [telescope, ...]]`) and its
-    * `NewEpochState`.
-    */
-  private def current(root: Node): (Int, Node) =
-    val telescope = items(at(root, 1, 0))
-    val index = telescope.size - 1
-    (index, at(root, 1, 0, index, 1, 1, 1))
 
   /** A state's counts: its proposals, the votes on them, the actions the ratification enacts and
     * those of the pulser's snapshot.
@@ -268,9 +255,9 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
   test("the recorded Conway states' governance state reads into the era types and back") {
     val read = Vector(
       ("fixtures/haskell-state/conway-4593/state", HaskellStateCodecs.newEpochState[Conway]),
-      ("fixtures/leios/state/conway-195/state", LeiosStateCodecs.newEpochState[Conway])
+      ("fixtures/leios/state-w49/conway-197/state", LeiosStateCodecs.newEpochState[Conway])
     ).map { (path, codec) =>
-      val (index, nes) = current(stateFile(path))
+      val (index, nes) = CapturedNewEpochState.current(stateFile(path))
       assertEquals(index, 6, path)
       path -> roundTrip(path, codec, nes)
     }.toMap
@@ -278,7 +265,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
       read,
       Map(
         "fixtures/haskell-state/conway-4593/state" -> Counts(0, 0, 0, 0),
-        "fixtures/leios/state/conway-195/state" -> Counts(0, 0, 0, 0)
+        "fixtures/leios/state-w49/conway-197/state" -> Counts(0, 0, 0, 0)
       )
     )
   }
@@ -298,7 +285,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
         right(path)(FileLedgerSnapshots.verified(Files.readAllBytes(Path.of(path))))
       val (_, _, _, haskell) =
         right(path)(SnapshotV10.sections(content, ReferenceLayout.Release11_1))
-      val (index, nes) = current(decode(haskell))
+      val (index, nes) = CapturedNewEpochState.current(decode(haskell))
       Option.when(index == 6)(
         file -> roundTrip(path, NativeStateCodecs.newEpochState[Conway], nes)
       )
@@ -314,15 +301,15 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
   }
 
   test("the recorded Dijkstra states read into the era types and are written back byte for byte") {
-    val read = Vector("dijkstra-203", "testnet-2168639").map { name =>
-      val path = s"fixtures/leios/state/$name/state"
-      val (index, nes) = current(stateFile(path))
+    val read = Vector("dijkstra-207", "testnet-505431").map { name =>
+      val path = s"fixtures/leios/state-w49/$name/state"
+      val (index, nes) = CapturedNewEpochState.current(stateFile(path))
       assertEquals(index, 7, path)
       name -> dijkstraRoundTrip(path, LeiosStateCodecs.newEpochState[Dijkstra], nes)
     }.toMap
     assertEquals(
       read,
-      Map("dijkstra-203" -> Counts(0, 0, 0, 0), "testnet-2168639" -> Counts(0, 0, 0, 0))
+      Map("dijkstra-207" -> Counts(0, 0, 0, 0), "testnet-505431" -> Counts(0, 0, 0, 0))
     )
   }
 
@@ -347,7 +334,8 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
       withInput(LeiosReferenceStates.input(capture)) { root =>
         val path = capture.state(root)
         val codec = LeiosStateCodecs.newEpochState[Dijkstra]
-        val (index, nes) = current(decode(Bytes.wrap(Files.readAllBytes(path))))
+        val (index, nes) =
+          CapturedNewEpochState.current(decode(Bytes.wrap(Files.readAllBytes(path))))
         assertEquals(index, 7, name)
         val counts = dijkstraRoundTrip(name, codec, nes)
         if proposing then
@@ -443,7 +431,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     )
 
   private def nesOf[E <: EraTag](path: String, codec: Codec[NewEpochState[E]]): NewEpochState[E] =
-    right(path)(codec.decode(current(stateFile(path))._2))
+    right(path)(codec.decode(CapturedNewEpochState.current(stateFile(path))._2))
 
   test(
     "the Preview governance blocks' proposals, voted on, read into each era's governance state and back"
@@ -470,7 +458,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
       counts[Conway]("Conway", conwayFlat),
       Counts(store.actions.size, store.actions.size * 5, 2, actions.size)
     )
-    val dijkstraPath = "fixtures/leios/state/testnet-2168639/state"
+    val dijkstraPath = "fixtures/leios/state-w49/testnet-505431/state"
     val dijkstraCodec = LeiosStateCodecs.newEpochState[Dijkstra]
     val dijkstra = nesOf(dijkstraPath, dijkstraCodec)
     val dijkstraGov = dijkstra.es.ls.utxo.gov
@@ -617,7 +605,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     )
     restoredThrough("Conway", restored(conway.es.ls.utxo.gov))
     val dijkstra = nesOf(
-      "fixtures/leios/state/testnet-2168639/state",
+      "fixtures/leios/state-w49/testnet-505431/state",
       LeiosStateCodecs.newEpochState[Dijkstra]
     )
     val flat = restored(flatOf(dijkstra.es.ls.utxo.gov))

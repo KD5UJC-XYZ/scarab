@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.ledger.state.*
 
 /** The Leios committee a mark snapshot memoizes and its rotation into the set position, against the
   * native `mkMarkSnapShot` and `mkSetSnapShot` of the Leios testnet's build
-  * (`fixtures/reference/leios-committee`). Every acceptance verdict and every accepted byte is
+  * (`fixtures/reference/leios-committee-w49`). Every acceptance verdict and every accepted byte is
   * compared; no case is excluded.
   */
 class LeiosCommitteeReferenceSuite extends FunSuite:
@@ -19,7 +19,7 @@ class LeiosCommitteeReferenceSuite extends FunSuite:
     Bytes.fromHex(value).fold(e => fail(e.toString), identity)
 
   private val rows = Files
-    .readString(Path.of("fixtures/reference/leios-committee/cases.jsonl"))
+    .readString(Path.of("fixtures/reference/leios-committee-w49/cases.jsonl"))
     .linesIterator
     .filter(_.nonEmpty)
     .map(line => parse(line).fold(e => fail(e.toString), identity).hcursor)
