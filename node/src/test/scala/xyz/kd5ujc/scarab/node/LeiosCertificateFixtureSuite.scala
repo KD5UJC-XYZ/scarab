@@ -27,42 +27,33 @@ import xyz.kd5ujc.scarab.protocol.{EbPoint, NtNHeader, ReferenceBuild, StateLayo
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
-/** The Leios checks of block application (`Forker.applyBlock`, ouroboros-consensus 2416493b
-  * `Storage/LedgerDB/Forker.hs:631-666`, [[LeiosCertification.check]]) on a certifying block the
-  * reference adopted: block 97,276 of the public Leios testnet
-  * (`fixtures/leios/testnet/blocks-after-2168639.tsv`), whose parent 97,275 announced the endorser
-  * block it certifies.
-  *
-  *   - The parent's chain-dependent state is the one the node's header rules reach from the
-  *     testnet's state at slot 2,168,639 (`fixtures/leios/state/testnet-2168639`, block 97,273)
-  *     through the headers of 97,274 and 97,275 (`headers-after-2168639.tsv`).
-  *   - The committee is that state's: the three blocks are in epoch 100, as the state is, and a
-  *     block within an epoch changes neither the set snapshot nor the parameters, so the committee
-  *     of 97,275's state is the committee of 97,273's.
+/** Certifying block 24,193 was adopted by the W49 Musashi reference node. Replay three signed
+  * headers from the snapshot of block 24,189 to its parent. All five blocks are in epoch 23, so the
+  * parent's committee and threshold can be read from that snapshot.
   */
 class LeiosCertificateFixtureSuite extends munit.FunSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
   private val leios = Path.of("fixtures", "leios")
   private def rows(file: String): Vector[Array[String]] =
     Files
-      .readAllLines(leios.resolve("testnet").resolve(file))
+      .readAllLines(leios.resolve("testnet-w49").resolve(file))
       .asScala
       .toVector
       .filter(l => l.nonEmpty && !l.startsWith("#"))
       .map(_.split('\t'))
 
   private lazy val setup = RecordedLeiosSetup
-    .fromConfigFile(leios.resolve("testnet/config/config.json"))
+    .fromConfigFile(leios.resolve("testnet-w49/config/config.json"))
     .fold(e => fail(e.message), identity)
   private lazy val anchor: MirrorState =
-    val raw = Bytes.wrap(Files.readAllBytes(leios.resolve("state/testnet-2168639/state")))
+    val raw = Bytes.wrap(Files.readAllBytes(leios.resolve("state-w49/testnet-505431/state")))
     val file =
       HaskellLedgerFile.decode(raw, StateLayout.Leios).fold(e => fail(e.render), identity)
     setup.mirrorStart.copy(ext = file.ext.getOrElse(fail("no Shelley-based ledger")))
   private val anchorTip = BlockRef(
-    BigInt(2168639),
-    hex("aed73a1050263343a16d9a980b2f6dce1152c2e959b69987230a9e5f4844f619"),
-    BigInt(97273)
+    BigInt(505431),
+    hex("f84c073be19118a95d48bd7a9997e1f1b65fc68b144c7bf29eca510388cc5176"),
+    BigInt(24189)
   )
   private lazy val rules = NodeHeaderRules[MirrorState](
     setup.praos,
@@ -71,8 +62,8 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
     setup.handOver
   )
 
-  /** The headers of 97,274 and 97,275, read from their ChainSync envelopes. */
-  private lazy val toParent: Vector[Header] = rows("headers-after-2168639.tsv").take(2).map { r =>
+  /** The headers of 24,190 through 24,192, read from their ChainSync envelopes. */
+  private lazy val toParent: Vector[Header] = rows("headers-after-505431.tsv").take(3).map { r =>
     NtNHeader.codec
       .decode(hex(r(4)))
       .left
@@ -81,7 +72,7 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
       .fold(e => fail(e), identity)
   }
 
-  /** The chain-dependent state after 97,275: the parent of the certifying block. */
+  /** The chain-dependent state after 24,192: the parent of the certifying block. */
   private lazy val parent: Praos2.State =
     val start = rules.at(anchor) match
       case s: NodeHeaderState.Shelley => s.copy(previous = Some(anchorTip))
@@ -95,11 +86,10 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
       case Some(ChainDepState.Praos2(p)) => p
       case other                         => fail(s"not a Praos2 state: $other")
 
+  private lazy val certifyingBytes: Bytes =
+    rows("blocks.tsv").find(_(0) == "block-24193").map(r => hex(r(5))).getOrElse(fail("24193"))
   private lazy val certifying: LeiosBlock =
-    rows("blocks-after-2168639.tsv") match
-      case Vector(r) =>
-        LeiosBlock.decode(hex(r(5))).fold(e => fail(e.message), identity)
-      case other => fail(s"not one block: ${other.size}")
+    LeiosBlock.decode(certifyingBytes).fold(e => fail(e.message), identity)
   private lazy val cert: Certificate =
     certifying.leiosCertificate.map(_.certificate).getOrElse(fail("no certificate"))
 
@@ -130,28 +120,28 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
       case other => fail(s"not refused as an invalid certificate: $other")
 
   test("the block is the certifying child of the announcing block, in the state's epoch") {
-    assertEquals(certifying.header.blockNo, BigInt(97276))
-    assertEquals(certifying.header.slot, BigInt(2168714))
+    assertEquals(certifying.header.blockNo, BigInt(24193))
+    assertEquals(certifying.header.slot, BigInt(505483))
     assertEquals(
       certifying.header.hash,
-      hex("6668d781d704fa5b2155bad2678e3a56e5cf5cddf4ecca547423dd4049a371eb")
+      hex("bacd14836cab3006b2a525291661cedaf88a6cd19194256b92467fb4b6ec2059")
     )
     assert(certifying.header.leios.blockBodyContainsLeiosCert)
     assertEquals(certifying.transactions.size, 0)
-    assertEquals(certifying.header.prevHash, Some(toParent(1).hash))
-    assertEquals(parent.praos.lastSlot, WithOrigin.At(SlotNo.fromUnsigned(2168669L)))
-    // epochs of 21,600 slots: 2,168,639 to 2,168,714 are all of epoch 100
+    assertEquals(certifying.header.prevHash, Some(toParent.last.hash))
+    assertEquals(parent.praos.lastSlot, WithOrigin.At(SlotNo.fromUnsigned(505468L)))
+    // epochs of 21,600 slots: 505,431 to 505,483 are all of epoch 23
     assertEquals(
       Vector(anchorTip.slot, certifying.header.slot).map(_ / 21600),
-      Vector.fill(2)(BigInt(100))
+      Vector.fill(2)(BigInt(23))
     )
-    assertEquals(tip.committee.size, 154)
+    assertEquals(tip.committee.size, 140)
     assertEquals(tip.threshold, Weight(Rational(3, 4)))
   }
 
   test("the certificate the reference adopted passes, certifying the parent's announcement") {
     val announced = parent.announcement.getOrElse(fail("the parent announced nothing"))
-    val point = EbPoint(Word64.fromUnsigned(2168669L), announced.announcement.hash)
+    val point = EbPoint(Word64.fromUnsigned(505468L), announced.announcement.hash)
     check(cert) match
       case Right(Right(Certified(p, h, weight))) =>
         assertEquals(p, point)
@@ -162,8 +152,9 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
 
   test("tampered, the certificate is refused as verifyLeiosCert refuses it") {
     val members = cert.signers.members(tip.committee.size).getOrElse(fail("malformed signers"))
-    // one signer fewer: below the quorum, and with none required the signature no longer matches
-    val fewer = Signers.of(154, members.tail.toSet).fold(e => fail(e.toString), identity)
+    // a single signer: below the quorum, and with none required the signature no longer matches
+    val fewer =
+      Signers.of(tip.committee.size, Set(members.head)).fold(e => fail(e.toString), identity)
     assert(refusal(cert.copy(signers = fewer)) match
       case VerificationError.InsufficientWeight(_) => true
       case _                                       => false)
@@ -172,21 +163,23 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
       VerificationError.InvalidSignature
     )
     // the signature of another certificate
-    val other = rows("blocks-rc-2026w44.tsv").find(_(0) == "certifying").getOrElse(fail("64850"))
+    val other = rows("blocks.tsv").find(_(0) == "block-24194").getOrElse(fail("24194"))
     val foreign = LeiosBlock
       .decode(hex(other(5)))
       .toOption
       .flatMap(_.leiosCertificate)
-      .getOrElse(fail("no certificate in 64,850"))
+      .getOrElse(fail("no certificate in 24,194"))
       .certificate
     assertEquals(
       refusal(cert.copy(signature = foreign.signature)),
       VerificationError.InvalidSignature
     )
     // a bitfield one byte short
-    val short = Signers.fromBytes(cert.signers.bytes.take(19)).getOrElse(fail("signers"))
+    val short = Signers
+      .fromBytes(cert.signers.bytes.take(cert.signers.bytes.size - 1))
+      .getOrElse(fail("signers"))
     assertEquals(refusal(cert.copy(signers = short)), VerificationError.MalformedSigners)
-    // over another block's hash: the announcing block's own parent, 97,274
+    // over another block's hash: an earlier block, 24,190
     assertEquals(
       LeiosCertification.check(
         ChainDepState.Praos2(parent),
@@ -244,19 +237,18 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
     )
   }
   // the forger's decision on the parent and the block it assembles of it (`decideLeiosCertify`,
-  // `mkBody`, `mkHeader`: ouroboros-consensus 2416493b `NodeKernel/Forge.hs:324-396`,
-  // `Shelley/Ledger/Forge.hs:90-160`): what the fixtures hold of 97,276 is reproduced; its KES
+  // `mkBody`, `mkHeader`: ouroboros-consensus d6856cd1 `NodeKernel/Forge.hs`,
+  // `Shelley/Ledger/Forge.hs`): what the fixtures hold of 24,193 is reproduced; its KES
   // signature, the leader proof and the endorser block it announces (whose transactions the
   // fixtures do not hold) are the recorded ones, not made here
-  test("the forger's decision on the parent and its body reproduce block 97,276, byte for byte") {
+  test("the forger's decision on the parent and its body reproduce block 24,193, byte for byte") {
     type F[A] = Either[Fatal, A]
     given Raise[F, StorageError] = new Raise[F, StorageError]:
       def functor = cats.Functor[F]
       def raise[E <: StorageError, A](e: E): F[A] = Left(Fatal.Storage(e))
-    val raw =
-      rows("blocks-after-2168639.tsv").headOption.map(r => hex(r(5))).getOrElse(fail("no row"))
+    val raw = certifyingBytes
     val header = certifying.header
-    val parentRef = BlockRef(BigInt(2168669), toParent(1).hash, BigInt(97275))
+    val parentRef = BlockRef(BigInt(505468), toParent.last.hash, BigInt(24192))
     val nes: NewEpochState[Dijkstra] = anchor.ledger(None).toOption.flatten match
       case Some(i: InEra.Of[e]) =>
         i.era match
@@ -276,7 +268,7 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
           slot: BigInt
       )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
         Right(Right(p))
-    // the parent's ledger state is 97,273's within its epoch for what the decision reads of it:
+    // the parent's ledger state is 24,189's within its epoch for what the decision reads of it:
     // the parameters, and so the certification gap
     val parentOf = DijkstraParent(
       anchor,

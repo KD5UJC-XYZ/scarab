@@ -39,20 +39,20 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs, 
 
 /** The answers of the Leios build's two queries, `GetStakePoolState` (40) and `GetLeiosCommittee`
   * (41), asked under that build at node-to-client version 23 of the three states it wrote
-  * (`fixtures/leios/state`: Conway's last devnet state, Dijkstra's first, and the public testnet's
-  * at epoch 100), against the bytes the build's own ledger code writes for each
-  * (`fixtures/reference/leios-ntc-queries`, oracle `scripts/oracle/leios-ntc-queries`):
+  * (`fixtures/leios/state-w49`: Conway's last devnet state, Dijkstra's first, and the public
+  * testnet's at epoch 23), against the bytes the build's own ledger code writes for each
+  * (`fixtures/reference/leios-ntc-queries-w49`, oracle `scripts/oracle/leios-ntc-queries`):
   * `queryStakePoolState` and `queryLeiosCommittee` written with `toEraCBOR @era` (cardano-ledger
-  * 9df9f98c `Api/State/Query.hs:551-660, 989-1026`; ouroboros-consensus 2416493b
-  * `Shelley/Ledger/Query.hs:467-470, 969-970`). Each is inside `[result]`, the hard-fork
+  * 7e72138b `Api/State/Query.hs:551-660, 989-1026`; ouroboros-consensus d6856cd1
+  * `Shelley/Ledger/Query.hs:453-456, 953-954`). Each is inside `[result]`, the hard-fork
   * combinator's answer of the current era (`encodeEitherMismatch`,
   * `HardFork/Combinator/Serialisation/Common.hs:546-550`), which the oracle does not run.
   *
-  * No captured state holds a retirement or future parameters, so the oracle also derives a state
-  * from each: its smallest pool P retiring at the next epoch, with its current parameters as its
-  * future ones (`stakePoolStateToStakePoolParams Testnet`, the networks of the captures). Here the
-  * same state is built. On the testnet's state P holds a voting key, which its future parameters
-  * carry, ten items with the key third (`withStakePoolParamsFlatEncoding`, `StakePool.hs:716-736`).
+  * To exercise retirements and future parameters the oracle derives a state from each: its smallest
+  * pool P retiring at the next epoch, with its current parameters as its future ones
+  * (`stakePoolStateToStakePoolParams Testnet`, the networks of the captures). Here the same state
+  * is built. The future parameters omit the BLS key because the proof of possession cannot be
+  * reconstructed from the pool state.
   */
 class LeiosQueryAnswersSuite extends FunSuite:
   private val setup: NodeSetup = NtcGolden.setup
@@ -92,22 +92,21 @@ class LeiosQueryAnswersSuite extends FunSuite:
     MessageDigest.getInstance("SHA-256").digest(b.toArray).map(x => f"$x%02x").mkString
 
   /** A captured state, read in the Leios layout: the ledger's telescope at the era's index,
-    * `[start, [2, [tip, NewEpochState, transition, cumulative transaction bytes]]]`.
+    * `[start, [tip, NewEpochState, transition]]`.
     */
   private def native[E <: EraTag](raw: Bytes, era: ShelleyBasedEra[E], tag: Era): Native =
     val root = Cbor.decode(raw, HaskellState.limits).fold(e => fail(e.toString), identity)
     val nes: NewEpochState[E] = LeiosStateCodecs
       .newEpochState[E](using era)
-      .decode(at(root, 1, 0, tag.ordinal, 1, 1, 1))
+      .decode(at(root, 1, 0, tag.ordinal, 1, 1))
       .fold(e => fail(e.render), identity)
     def of(n: NewEpochState[E], derived: Option[Native]) =
       Native(tag, n.epoch.toBigInt, InEra.Of(era, new MirrorEraRead(n)(using era)), derived)
     of(nes, retiringWithFuture(nes, era).map(of(_, None)))
 
   /** The oracle's derived state: the smallest pool retiring at the next epoch, its parameters as
-    * read back from its state (`stakePoolStateToStakePoolParams`, `State/StakePool.hs:325-343`,
-    * cardano-ledger 9df9f98c) on the testnet (network 0) as its future ones, with the voting key it
-    * holds (`sppBlsKey = bksKey <$> spsBlsKey sps`).
+    * read back from its state (`stakePoolStateToStakePoolParams`, `State/StakePool.hs:357-373`,
+    * cardano-ledger 7e72138b) on the testnet (network 0) as its future ones.
     */
   private def retiringWithFuture[E <: EraTag](
       nes: NewEpochState[E],
@@ -128,7 +127,7 @@ class LeiosQueryAnswersSuite extends FunSuite:
         s.relays,
         s.metadata
       )
-      // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger cf400247), in the state's
+      // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger 7e72138b), in the state's
       // layout
       val blsKey = s.blsKey match
         case PoolBlsKey.Node11_1 => PoolParamsBlsKey.Node11_1
@@ -170,14 +169,14 @@ class LeiosQueryAnswersSuite extends FunSuite:
 
   private val captured: Vector[Captured[?]] =
     Files
-      .readAllLines(Path.of("fixtures/reference/leios-ntc-queries/cases.jsonl"))
+      .readAllLines(Path.of("fixtures/reference/leios-ntc-queries-w49/cases.jsonl"))
       .toArray(Array.empty[String])
       .toVector
       .map { line =>
         val json = parser.parse(line).fold(e => fail(e.message), identity)
         val c = json.hcursor
         val name = str(c, "name")
-        val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state/$name/state")))
+        val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state-w49/$name/state")))
         assertEquals(sha256(raw), str(c, "stateSha256"), s"$name: the input is the oracle's")
         def buildCaptured[E <: EraTag](
             era: ShelleyBasedEra[E],
@@ -231,7 +230,7 @@ class LeiosQueryAnswersSuite extends FunSuite:
   private def result(plain: Bytes): Bytes = CborOut.build(_.array(1).raw(plain))
 
   test("the fixture holds the three states the Leios build wrote, both queries of each") {
-    assertEquals(captured.map(_.name), Vector("conway-195", "dijkstra-203", "testnet-2168639"))
+    assertEquals(captured.map(_.name), Vector("conway-197", "dijkstra-207", "testnet-505431"))
     captured.foreach { c =>
       assertEquals(c.cases.size, 8, c.name)
       assertEquals(c.cases.count(_.derived), 2, c.name)
@@ -263,9 +262,9 @@ class LeiosQueryAnswersSuite extends FunSuite:
     * ledger's telescope that [[native]] reads.
     */
   private def stateItem(name: String, tag: Era, path: Int*): Bytes =
-    val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state/$name/state")))
+    val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state-w49/$name/state")))
     val root = Cbor.decode(raw, HaskellState.limits).fold(e => fail(e.toString), identity)
-    at(at(root, 1, 0, tag.ordinal, 1, 1, 1), path*).original
+    at(at(root, 1, 0, tag.ordinal, 1, 1), path*).original
 
   private def debugState[E <: EraTag](c: Captured[E], q: BlockQuery[E, ?], env: QueryEnv) =
     QueryAnswers.answerOrWhy(
@@ -285,10 +284,10 @@ class LeiosQueryAnswersSuite extends FunSuite:
         Right(result(stateItem(c.name, c.state.era)).hex),
         c.name
       )
-      // the epoch state, `nesEs`, the fourth of the layout's six fields
+      // the epoch state, `nesEs`, the fifth of the layout's seven fields
       assertEquals(
         debugState(c, BlockQuery.DebugEpochState(), leios).map(_.hex),
-        Right(result(stateItem(c.name, c.state.era, 3)).hex),
+        Right(result(stateItem(c.name, c.state.era, 4)).hex),
         c.name
       )
     }

@@ -45,8 +45,8 @@ import xyz.kd5ujc.scarab.ledger.ConfigProblem
 /** Dijkstra blocks applied by the node's block rules (`MirrorRules`, [[MirrorDijkstra]]) in the
   * Leios build, as `Forker.applyBlock` applies them (ouroboros-consensus 2416493b
   * `Storage/LedgerDB/Forker.hs:624-687`):
-  *   - the captured blocks with a reachable state, from it: the devnet chain from Origin (33 Conway
-  *     blocks, then the 8 Dijkstra blocks, one with a transaction) and the public testnet's first
+  *   - the captured blocks with a reachable state, from it: the devnet chain from Origin (36 Conway
+  *     blocks, then the 13 Dijkstra blocks, one with a transaction) and the public testnet's first
   *     two blocks from its genesis, each adopted as the reference adopted it;
   *   - a release build refuses a Dijkstra block as before ([[BlockFailure.NotYet]]);
   *   - a crafted certifying block on the devnet's states: a closure the store lacks stops the node
@@ -63,12 +63,14 @@ import xyz.kd5ujc.scarab.ledger.ConfigProblem
 class MirrorDijkstraSuite extends CatsEffectSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
-  private val devnet = Path.of("fixtures", "dijkstra-devnet")
+  private val devnet = Path.of("fixtures", "dijkstra-devnet-w49")
 
   private lazy val leiosSetup =
-    RecordedLeiosSetup.fromDirectory(devnet.resolve("genesis")).fold(e => fail(e.message), identity)
+    NodeSetup
+      .fromDirectory(ReferenceBuild.Leios)(devnet.resolve("genesis"))
+      .fold(e => fail(e.message), identity)
 
-  /** The devnet chain from Origin: 33 Conway blocks, then 8 Dijkstra blocks. */
+  /** The devnet chain from Origin: 36 Conway blocks, then 13 Dijkstra blocks. */
   private lazy val devnetChain: Vector[(Header, Bytes)] =
     Files
       .readAllLines(devnet.resolve("blocks.tsv"))
@@ -128,28 +130,28 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       applied <- applyAll(rules, leiosSetup.mirrorStart, devnetChain)
     yield
       val states = applied.fold((i, e) => fail(s"block $i: ${e.message}"), identity).tail
-      assertEquals(states.size, 41)
-      assertEquals(states.map(_.era).count(_ == Era.Dijkstra), 8)
+      assertEquals(states.size, 49)
+      assertEquals(states.map(_.era).count(_ == Era.Dijkstra), 13)
       assertEquals(states.last.era, Era.Dijkstra)
       assertEquals(
         StateMirror.anchorOf(states.last.ext.headerState.tip).map(_.blockNo),
-        Some(BigInt(40))
+        Some(BigInt(48))
       )
-      // block 33 takes the chain into Dijkstra, and only it
+      // block 36 takes the chain into Dijkstra, and only it
       val crossings = states.indices
         .drop(1)
         .filter(i => MirrorRules.DijkstraCrossing.of(states(i - 1), states(i)).isDefined)
-      assertEquals(crossings, IndexedSeq(33))
+      assertEquals(crossings, IndexedSeq(36))
   }
   test(
     "the testnet's first two blocks from its genesis are the node's chain under the Leios build"
   ) {
-    val testnet = Path.of("fixtures", "leios", "testnet")
+    val testnet = Path.of("fixtures", "leios", "testnet-w49")
     val setup = RecordedLeiosSetup
       .fromConfigFile(testnet.resolve("config/config.json"))
       .fold(e => fail(e.message), identity)
     val blocks = Files
-      .readAllLines(testnet.resolve("blocks-rc-2026w44.tsv"))
+      .readAllLines(testnet.resolve("blocks.tsv"))
       .asScala
       .toVector
       .filter(l => l.nonEmpty && !l.startsWith("#"))
@@ -176,7 +178,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     yield
       parallel.foreach((n, states) => assertEquals(states, applied, s"$n workers"))
       val states = applied.fold((i, e) => fail(s"block $i: ${e.message}"), identity).tail
-      assertEquals(states.map(_.era), Vector(Era.Dijkstra, Era.Dijkstra))
+      assertEquals(states.map(_.era), Vector(Era.Conway, Era.Conway))
       assertEquals(
         StateMirror.anchorOf(states.last.ext.headerState.tip).map(_.blockNo),
         Some(BigInt(1))
@@ -199,7 +201,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       }
     yield
       val expected = serial.fold((i, e) => fail(s"block $i: ${e.message}"), identity)
-      assertEquals(expected.map(_.era).count(_ == Era.Dijkstra), 8)
+      assertEquals(expected.map(_.era).count(_ == Era.Dijkstra), 13)
       parallel.foreach((n, states) => assertEquals(states, Right(expected), s"$n workers"))
   }
 
@@ -208,7 +210,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   test("the sidecar's records a restored Dijkstra state keeps survive the next block applied") {
     for
       rules <- rulesOf(leiosSetup, stored = false)
-      applied <- applyAll(rules, leiosSetup.mirrorStart, devnetChain.take(35))
+      applied <- applyAll(rules, leiosSetup.mirrorStart, devnetChain.take(38))
       states = applied.fold((i, e) => fail(s"block $i: ${e.message}"), identity)
       before = states.last
       _ = assertEquals(before.era, Era.Dijkstra)
@@ -218,7 +220,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           Some(ProtocolParams.empty.copy(d = Rational.one))
         )
       )
-      next <- applyAll(rules, before.copy(restored = kept), devnetChain.slice(35, 36))
+      next <- applyAll(rules, before.copy(restored = kept), devnetChain.slice(38, 39))
     yield
       val after = next.fold((i, e) => fail(s"block $i: ${e.message}"), identity).last
       assertEquals(after.era, Era.Dijkstra)
@@ -276,7 +278,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         val (relHeader, relRaw) = releaseBlock(build)
         assertEquals(
           MirrorRules.applyBlock(
-            states(33),
+            states(36),
             relHeader,
             relRaw,
             leiosSetup.praos,
@@ -290,12 +292,12 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           build.name
         )
       }
-      val (header, raw) = devnetChain(33)
+      val (header, raw) = devnetChain(36)
       // the same block and state under the Leios build: applied
       assert(
         MirrorRules
           .applyBlock(
-            states(33),
+            states(36),
             header,
             raw,
             leiosSetup.praos,
@@ -337,20 +339,20 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         .map(_.fold((i, e) => fail(s"block $i: ${e.message}"), identity))
     )
 
-  /** Block 40 of the devnet chain made the child of block 40 at `slot`, certifying with `cert`:
-    * number 41, previous hash block 40's, the certificate flag set, an empty transaction list, and
-    * the body its header commits to. Its KES signature is block 40's, so Praos2 refuses its header,
+  /** Block 48 of the devnet chain made the child of block 48 at `slot`, certifying with `cert`:
+    * number 49, previous hash block 48's, the certificate flag set, an empty transaction list, and
+    * the body its header commits to. Its KES signature is block 48's, so Praos2 refuses its header,
     * after the closure.
     */
   private def certifying(
       slot: BigInt,
       cert: Certificate,
-      parent: Int = 40,
+      parent: Int = devnetChain.size - 1,
       declaredSize: Option[BigInt] = None
   ): (Header.Shelley, Bytes) =
-    val (h40, _) = devnetChain(parent)
-    val (_, raw40) = devnetChain.last
-    val outer = items(node(raw40))
+    val (parentHeader, _) = devnetChain(parent)
+    val (_, lastBlock) = devnetChain.last
+    val outer = items(node(lastBlock))
     val inner = items(outer(1))
     val signed = items(inner(0))
     val body = array(
@@ -360,7 +362,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       .map(_.original)
       .updated(0, encoded(Value.UInt(BigInt(parent + 1))))
       .updated(1, encoded(Value.UInt(slot)))
-      .updated(2, encoded(Value.ByteString(h40.hash)))
+      .updated(2, encoded(Value.ByteString(parentHeader.hash)))
       .updated(6, encoded(Value.UInt(declaredSize.getOrElse(BigInt(body.size)))))
       .updated(7, encoded(Value.ByteString(Blake2b.hash256.hash(body))))
       .updated(10, encoded(Value.Bool(true)))
@@ -509,12 +511,12 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   test("a certified endorser block the store lacks stops the node, never applied as empty") {
     devnetStates.map { states =>
       val parent = announcing(states.last, devnetChain.last._1, Some(EbAnnouncement(eb, 100L)))
-      val block = certifying(BigInt(240), signedOver(devnetChain.last._1.hash))
+      val block = certifying(BigInt(272), signedOver(devnetChain.last._1.hash))
       assertEquals(
         applyCertifying(parent, block, _ => None),
         Left(
           ChainError.DijkstraBlock(
-            BigInt(240),
+            BigInt(272),
             DijkstraBlockDefect.Closure(LeiosClosureDefect.ReferencesMissing(eb))
           )
         )
@@ -536,7 +538,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   // the certificate is BBODY's alone (LEIOSCERT, cardano-ledger 2db03976 `Bbody.hs:464-488`)
   test("a certificate without an announcement, or an invalid one, is BBODY's refusal, not a stop") {
     devnetStates.map { states =>
-      val good = certifying(BigInt(240), signedOver(devnetChain.last._1.hash))
+      val good = certifying(BigInt(272), signedOver(devnetChain.last._1.hash))
       // no announcement in the parent's ledger: no endorser block applied, and none read
       val unannounced = announcing(states.last, devnetChain.last._1, None)
       assertEquals(readOf(unannounced, good, _ => None).certified, None)
@@ -553,7 +555,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       )
       val announced = announcementOf(referencesOf(closure))
       val parent = announcing(states.last, devnetChain.last._1, Some(announced))
-      val forged = certifying(BigInt(240), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
+      val forged = certifying(BigInt(272), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
       val failures =
         bbodyFailures(
           applyCertifying(parent, forged, h => Option.when(h == announced.hash)(closure))
@@ -589,7 +591,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val closure = Vector(held -> testnetProposal)
       val announced = announcementOf(referencesOf(closure))
       val parent = announcing(states.last, devnetChain.last._1, Some(announced))
-      val block = certifying(BigInt(240), signedOver(devnetChain.last._1.hash))
+      val block = certifying(BigInt(272), signedOver(devnetChain.last._1.hash))
       val pre = preOf(parent)
       val env = MirrorDijkstra.envOf(
         parent,
@@ -668,7 +670,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         .flatMap(MirrorDijkstra.inDijkstra)
         .getOrElse(fail("no Dijkstra"))
       val point = EbPoint(Word64.clamped(tip.slot), announced.hash)
-      val slot = BigInt(240)
+      val slot = BigInt(272)
       def certifier(stored: Option[Vector[(LeiosTxHash, Bytes)]]) = LeiosCertifier[IO](
         MirrorDijkstraSuite.Holding(stored.map(announced.hash -> _).toMap),
         _ => IO.pure(None),
@@ -787,10 +789,10 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val announced = announcementOf(referencesOf(closure))
       val parent = announcing(states.last, devnetChain.last._1, Some(announced))
       val cert = signedOver(devnetChain.last._1.hash)
-      val right = certifying(BigInt(240), cert)
+      val right = certifying(BigInt(272), cert)
       val actual = right._1.bodySize
       // the body hash is right, the declared size one more; its KES signature also fails Praos2
-      val wrong = certifying(BigInt(240), cert, declaredSize = Some(actual + 1))
+      val wrong = certifying(BigInt(272), cert, declaredSize = Some(actual + 1))
       val held = (h: EbHash) => Option.when(h == announced.hash)(closure)
       def wrongSize(
           f: xyz.kd5ujc.scarab.ledger.era.rules.DijkstraBbodyPredFailure[
@@ -823,7 +825,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   // (`applyHelper`, ouroboros-consensus 2416493b `Ledger/Extended.hs:297-311`)
   test("a Dijkstra block that misses a checkpoint is refused by Praos2's envelope, after BBODY") {
     devnetStates.flatMap { states =>
-      val (header, raw) = devnetChain(34)
+      val (header, raw) = devnetChain(37)
       val other = Bytes.fromArray(Array.fill(32)(5.toByte))
       val checkpointed = leiosSetup.praos.copy(checkpoints =
         xyz.kd5ujc.scarab.consensus.HeaderCheckpoints(Map(header.blockNo -> other))
@@ -839,7 +841,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           utxoStore = Some(store)
         )
         Handle
-          .allow[NodeError](rules(states(34), header, raw).map(_ => None))
+          .allow[NodeError](rules(states(37), header, raw).map(_ => None))
           .rescue(e => IO.pure(Some(e)))
           .map {
             case Some(
@@ -903,7 +905,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     devnetStates.flatMap { states =>
       val parent = announcing(states.last, devnetChain.last._1, Some(EbAnnouncement(eb, 100L)))
       // whatever its certificate: the endorser block is read before BBODY judges it
-      val block = certifying(BigInt(240), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
+      val block = certifying(BigInt(272), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
       def applied(state: MirrorState) =
         for
           asked <- cats.effect.Ref.of[IO, Vector[EbHash]](Vector.empty)
@@ -981,19 +983,19 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     "the closure is applied to the parent unticked: a block of the next epoch ticks after it"
   ) {
     devnetStates.map { states =>
-      // block 36's state; the closure is block 37's transaction; the certifying block is at slot
+      // block 39's state; the closure is block 40's transaction; the certifying block is at slot
       // 400, the first of epoch 2, while the parent is in epoch 1
-      val parent = states(37)
-      val (_, raw37) = devnetChain(37)
+      val parent = states(40)
+      val (_, raw40) = devnetChain(40)
       // the transaction's item, as the block holds it
-      val tx = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.blockItems(raw37) match
+      val tx = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.blockItems(raw40) match
         case Vector(t) => t
         case other     => fail(s"not one transaction: ${other.size}")
       val txHash = LeiosTxHash.fromBytes(Blake2b.hash256.hash(tx))
-      val block = certifying(BigInt(400), signedOver(devnetChain(36)._1.hash), parent = 36)
+      val block = certifying(BigInt(400), signedOver(devnetChain(39)._1.hash), parent = 39)
       val closure = Vector(txHash -> tx)
       val announced = announcementOf(referencesOf(closure))
-      val announcedParent = announcing(parent, devnetChain(36)._1, Some(announced))
+      val announcedParent = announcing(parent, devnetChain(39)._1, Some(announced))
       val pre = preOf(announcedParent)
       val stamped = EraNes.mapUtxo(pre.nes)(_.at(41L))
       val eraTx = DijkstraClosure.deserializeTxForLeios(tx).fold(e => fail(e.toString), identity)
@@ -1021,11 +1023,11 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           // unticked: the parent's epoch, not the block's
           assertEquals(closed.epoch, pre.nes.epoch)
           assertEquals(closed.epoch.toBigInt, BigInt(1))
-          // the transaction's inputs spent and its first output created, as block 37 left them
+          // the transaction's inputs spent and its first output created, as block 40 left them
           assert(spent.forall(i => !utxo(closed).contains(i)))
           assert(utxo(closed).contains(created))
-          val after37 = MirrorStep.utxoOf(states(38)).getOrElse(fail("no UTxO"))
-          assertEquals(utxo(closed).get(created), after37.get(created))
+          val after40 = MirrorStep.utxoOf(states(41)).getOrElse(fail("no UTxO"))
+          assertEquals(utxo(closed).get(created), after40.get(created))
         case other => fail(s"the closure not applied: $other")
     }
   }
@@ -1033,19 +1035,19 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     "the closure before the tick, not after: a ticked-parent mutant leaves another state"
   ) {
     devnetStates.map { states =>
-      // the parent is block 36's state, in epoch 1; the certifying block is at slot 400, the first of
+      // the parent is block 39's state, in epoch 1; the certifying block is at slot 400, the first of
       // epoch 2, so its tick crosses Dijkstra's epoch boundary
-      val parent = states(37)
+      val parent = states(40)
       val item =
-        xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.blockItems(devnetChain(37)._2) match
+        xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.blockItems(devnetChain(40)._2) match
           case Vector(t) => t
           case other     => fail(s"not one transaction: ${other.size}")
       val eraTx = DijkstraClosure.deserializeTxForLeios(item).fold(e => fail(e.toString), identity)
-      val cert = signedOver(devnetChain(36)._1.hash)
-      val block = certifying(BigInt(400), cert, parent = 36)
+      val cert = signedOver(devnetChain(39)._1.hash)
+      val block = certifying(BigInt(400), cert, parent = 39)
       val closure = Vector(LeiosTxHash.fromBytes(Blake2b.hash256.hash(item)) -> item)
       val announced = announcementOf(referencesOf(closure))
-      val announcedParent = announcing(parent, devnetChain(36)._1, Some(announced))
+      val announcedParent = announcing(parent, devnetChain(39)._1, Some(announced))
       val pre = preOf(announcedParent)
       val stamped = EraNes.mapUtxo(pre.nes)(_.at(37L))
       val checked =

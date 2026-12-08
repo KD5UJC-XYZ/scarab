@@ -290,7 +290,6 @@ class DijkstraEraPathSuite extends munit.FunSuite:
             maxEndorserBlockReferencesSize = BigInt(308000)
           )
       )
-      .fold(e => fail(e.toString), identity)
 
   private lazy val certificate: Certificate =
     DijkstraCorpus.testnetBlocks
@@ -305,9 +304,9 @@ class DijkstraEraPathSuite extends munit.FunSuite:
     // the Dijkstra blocks' 104 (the Leios corpus's 63, the testnet's 40, the devnet's one), the
     // closure's 323, the Leios corpus's 273 alone, the script-context fixtures' 233 (11 written by
     // hand, the chain's 200, the context refusals' 22), the reference's 12 distinct UTXOW and 13
-    // ENTITIES transactions, and the 150 submitted; less the Leios corpus's three and the submitted
+    // ENTITIES transactions, and the 150 submitted; less three historical ledger verdicts, the four historical compressed-key registrations, and the submitted
     // one the build's new pin refuses (`xyz.kd5ujc.scarab.ledger.LeiosPinChanges`)
-    assertEquals(corpus.size, 104 + 323 + (273 - 3) + 233 + 12 + 13 + (150 - 1))
+    assertEquals(corpus.size, 104 + 323 + (273 - 3 - 4) + 233 + 12 + 13 + (150 - 1))
     assertEquals(forms.size, 150 - 1)
     assert(corpus.exists(_.parts.aux.isDefined))
     assert(corpus.exists(_.parts.aux.isEmpty))

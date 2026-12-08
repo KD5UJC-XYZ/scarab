@@ -15,7 +15,7 @@ import xyz.kd5ujc.scarab.consensus.{
   SelectView,
   VolatileChain
 }
-import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, MirrorState}
+import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.{
   GenesisInternalProblem,
   Header,
@@ -32,11 +32,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 /** The canonical header gate ([[HeaderCheck.forNodeChain]], the gate every peer session of the node
   * runs) on the public Leios testnet's headers under `--reference-build leios-rc-2026w49`, built
   * from the testnet's configuration by [[NodeSetup]] with nothing overridden (its maximum major
-  * version is the configured 12, #54): from the chain's genesis, whose state is Dijkstra's with
-  * Praos2's chain-dependent state, its first headers
-  * (`fixtures/leios/testnet/headers-from-origin.tsv`), and from the testnet's ledger state at slot
-  * 2,168,639 (`fixtures/leios/state/testnet-2168639`) the eight headers that follow it on that
-  * chain (`fixtures/leios/testnet/headers-after-2168639.tsv`).
+  * version is the configured 12, #54): from the chain's genesis, in Conway, its first headers
+  * (`fixtures/leios/testnet-w49/headers-from-origin.tsv`), and from the testnet's ledger state at
+  * slot 505,431 (`fixtures/leios/state-w49/testnet-505431`) the eight headers that follow it on
+  * that chain (`fixtures/leios/testnet-w49/headers-after-505431.tsv`).
   */
 class DijkstraHeaderGateSuite extends FailsOnUncaught:
   private given Tell[IO, GenesisInternalProblem] with
@@ -47,26 +46,26 @@ class DijkstraHeaderGateSuite extends FailsOnUncaught:
   private val testnet = Path.of("fixtures", "leios")
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
   private lazy val setup = RecordedLeiosSetup
-    .fromConfigFile(testnet.resolve("testnet/config/config.json"))
+    .fromConfigFile(testnet.resolve("testnet-w49/config/config.json"))
     .fold(e => fail(e.message), identity)
   private lazy val praos: PraosConfig = setup.praos
   private lazy val anchor: MirrorState =
-    val raw = Bytes.wrap(Files.readAllBytes(testnet.resolve("state/testnet-2168639/state")))
+    val raw = Bytes.wrap(Files.readAllBytes(testnet.resolve("state-w49/testnet-505431/state")))
     val file =
       HaskellLedgerFile.decode(raw, StateLayout.Leios).fold(e => fail(e.render), identity)
     setup.mirrorStart.copy(ext = file.ext.getOrElse(fail("no Shelley-based ledger")))
   private val anchorTip = BlockRef(
-    BigInt(2168639),
-    hex("aed73a1050263343a16d9a980b2f6dce1152c2e959b69987230a9e5f4844f619"),
-    BigInt(97273)
+    BigInt(505431),
+    hex("f84c073be19118a95d48bd7a9997e1f1b65fc68b144c7bf29eca510388cc5176"),
+    BigInt(24189)
   )
-  private lazy val headers: Vector[Header] = read("headers-after-2168639.tsv")
+  private lazy val headers: Vector[Header] = read("headers-after-505431.tsv")
 
   /** The headers of a capture of `fixtures/leios/testnet`, each read from its ChainSync envelope.
     */
   private def read(file: String): Vector[Header] =
     Files
-      .readAllLines(testnet.resolve("testnet").resolve(file))
+      .readAllLines(testnet.resolve("testnet-w49").resolve(file))
       .asScala
       .toVector
       .filter(l => l.nonEmpty && !l.startsWith("#"))
@@ -112,12 +111,10 @@ class DijkstraHeaderGateSuite extends FailsOnUncaught:
       counts <- gate.counts
     yield (outcome, counts)
 
-  test("the node's own setup of the testnet runs Praos2 from a Dijkstra genesis") {
+  test("the W49 network starts in Conway and the captured ledger is in Dijkstra") {
     assertEquals(praos.forks.maxMajorProtVer, 12)
-    assertEquals(setup.mirrorStart.era, Era.Dijkstra)
-    setup.mirrorStart.protocol.dep match
-      case ChainDepState.Praos2(state) => assertEquals(state.announcement, None)
-      case other                       => fail(s"not Praos2's state: $other")
+    assertEquals(setup.mirrorStart.era, Era.Conway)
+    assertEquals(anchor.era, Era.Dijkstra)
   }
 
   test("the gate validates the testnet's first headers from its genesis") {
