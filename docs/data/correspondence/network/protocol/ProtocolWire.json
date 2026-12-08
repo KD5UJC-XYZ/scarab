@@ -43,7 +43,7 @@
  "entries": {
   "def protocol.ProtocolWire.Reader#bytesOrChunked": {
    "class": "Gap",
-   "digest": "14d1a1b6ba198123",
+   "digest": "6fb4da2b8222d458",
    "note": "reads definite or indefinite/chunked byte strings within message byte limits and preserves chunk-level progress across incremental receives (ChunkedBytes): unlike ledger decodeBytes which allocates all chunk bytes before packByteString checks fixed length, bytesOrChunked retains at most retain payload bytes while still consuming all chunks through 0xff before returning (kept, totalLength) so callers report hash length at the same wire boundary without quadratic rescans or unbounded allocation. Also checks each unbuffered definite or chunk length declaration eagerly against limits.maxMessageBytes - pos (returning MessageByteLimitExceeded on a header-only over-budget prefix such as 65,536 bytes in StIdle while still validating already-buffered chunks), whereas Ouroboros.Network.Driver.Limits.runDecoderWithLimit (Limits.hs:315-331) counts bytes actually received and still waits at that prefix.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
    "structure": "differs",

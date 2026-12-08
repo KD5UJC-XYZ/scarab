@@ -53,7 +53,7 @@ private[protocol] object ProtocolWire:
   private val IndefiniteArray = -1
   private val IndefiniteKey = -2
   private val IndefiniteValue = -3
-  private val MaxArrayArity = BigInt(Long.MaxValue)
+  private val MaxSignedLength = BigInt(Long.MaxValue)
 
   /** No indefinite string is open in [[Reader.skip]]. */
   private val NoChunks = -1
@@ -413,7 +413,7 @@ private[protocol] object ProtocolWire:
       needHeaderArgs(headerArgSize(ai))
       if h / 32 != 4 || ai > 27 then bad(ProtocolError.ExpectedDefiniteArray)
       val len = argumentBuffered(ai)
-      if len > MaxArrayArity then bad(ProtocolError.ExpectedDefiniteArray)
+      if len > MaxSignedLength then bad(ProtocolError.ExpectedDefiniteArray)
       len
 
     /** Read a CBOR tag waiting on buffered availability at an exact message-limit boundary
@@ -434,8 +434,10 @@ private[protocol] object ProtocolWire:
       val ai = h & 31
       needHeaderArgs(headerArgSize(ai))
       if h / 32 != 2 || ai > 27 then bad(ProtocolError.ExpectedDefiniteByteString)
+      val len = argumentBuffered(ai)
+      if len > MaxSignedLength then bad(ProtocolError.ExpectedDefiniteByteString)
       val n = bounded(
-        argumentBuffered(ai),
+        len,
         math.min(max, limits.maxStringBytes),
         ProtocolError.StringLimitExceeded
       )
@@ -448,6 +450,7 @@ private[protocol] object ProtocolWire:
 
     private def definiteWithinMessage(ai: Int, retain: Int)(using Scope): (Bytes, Long) =
       val len = argumentBuffered(ai)
+      if len > MaxSignedLength then bad(ProtocolError.ExpectedDefiniteByteString)
       val n =
         if len <= input.size - pos then len.toInt
         else
@@ -504,6 +507,7 @@ private[protocol] object ProtocolWire:
             val ai = chunk & 31
             if chunk / 32 != 2 || ai > 27 then bad(ProtocolError.InvalidStringChunk)
             val len = argumentBuffered(ai)
+            if len > MaxSignedLength then bad(ProtocolError.InvalidStringChunk)
             val n =
               if len <= input.size - pos then len.toInt
               else

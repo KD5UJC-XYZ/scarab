@@ -1366,6 +1366,109 @@ class TxSubmission2Suite extends munit.FunSuite:
       ),
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
+    // Signed Int64 boundary for byte strings (`cborg` 2^63-1 vs 2^63) across definite IDs,
+    // Dijkstra chunks, and wrapped bodies, both standalone and crossing exact message limits.
+    val maxSignedLen = "5b7fffffffffffffff"
+    val overSignedLen = "5b8000000000000000"
+    Vector(Era.Conway, Era.Dijkstra).foreach { era =>
+      val idx = f"${era.index}%02x"
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          hex("82029f82" + idx + maxSignedLen)
+        ),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          hex("82029f82" + idx + overSignedLen)
+        ),
+        DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+      )
+    }
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        exactEraBase ++ hex("8206" + maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        exactEraBase ++ hex("8206" + overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        hex("82029f82075f" + maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        hex("82029f82075f" + overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        exactLimitOpen ++ hex(maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        exactLimitOpen ++ hex(overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        hex("82039f8206d818" + maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.StringLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        hex("82039f8206d818" + overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        replyTxsTagAt2500000 ++ hex(maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.StringLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        replyTxsTagAt2500000 ++ hex(overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
 
     // Pre-Alonzo Shelley..Mary fixture reader accepts definite 3-member envelopes and refuses
     // non-empty indefinite (`0x9f`) 3-member envelopes.

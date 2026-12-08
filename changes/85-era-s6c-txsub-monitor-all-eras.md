@@ -8,7 +8,8 @@
   `AwaitAcquire`) are verified and documented across every Shelley-based era (`Shelley`, `Allegra`, `Mary`,
   `Alonzo`, `Babbage`, `Conway`, `Dijkstra`) and across hard-fork era crossings, while preserving
   `TxSubmission2.{codec, encode, decode, decodePrefix, bodyId}` and
-  `ProtocolError.ExpectedConway{GenTx,TransactionID,TransactionMembers}` as the Conway upstream-mock facade.
+  `ProtocolError.ExpectedConway{GenTx,TransactionID}` as the Conway upstream-mock facade
+  (`ProtocolError.ExpectedConwayTransactionMembers` can still be returned for pre-Alonzo envelopes in `Allegra` and `Mary`).
 - `Mempool.add(raw, source)` reports `Rejection.NoLedger` when the pool holds no ledger instead of defaulting
   to Conway's era index, and the unused `LocalSubmission.ConwayEra` constant is removed.
 - Multi-era tests in `TxSubmission2Suite`, `ServerSuite`, `ResponderLifetimeSuite`, `TxSubmissionLimitsSuite`,

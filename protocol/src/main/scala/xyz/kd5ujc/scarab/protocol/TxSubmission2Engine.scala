@@ -60,6 +60,10 @@ private[scarab] object TxSubmission2Engine:
       * ([[TxSubmission2Engine.incremental]]).
       */
     def incremental(state: State, sender: Role): IncrementalDecoder[Message[I, B]]
+    private[scarab] def muxIncremental(
+        state: State,
+        sender: Role
+    ): IncrementalDecoder[Message[I, B]] = incremental(state, sender)
 
   private[protocol] def codec[I, B](
       profile: Profile[I, B],
@@ -90,6 +94,8 @@ private[scarab] object TxSubmission2Engine:
       TxSubmission2Engine.decodePrefix(state, sender, bytes, profile)
     def incremental(state: State, sender: Role) =
       TxSubmission2Engine.incremental(state, sender, profile)
+    override def muxIncremental(state: State, sender: Role) =
+      TxSubmission2Engine.muxIncremental(state, sender, profile)
 
   /** Construct a typed profile from exact single-item codecs. The protocol engine owns the CBOR
     * envelope and enforces the current protocol state's byte bounds around each encoded item.
@@ -231,11 +237,26 @@ private[scarab] object TxSubmission2Engine:
       state: State,
       sender: Role,
       profile: Profile[I, B]
+  ): IncrementalDecoder[Message[I, B]] =
+    incrementalDecoder(state, sender, profile, enforceCompletedLimit = true)
+
+  private[scarab] def muxIncremental[I, B](
+      state: State,
+      sender: Role,
+      profile: Profile[I, B]
+  ): IncrementalDecoder[Message[I, B]] =
+    incrementalDecoder(state, sender, profile, enforceCompletedLimit = false)
+
+  private def incrementalDecoder[I, B](
+      state: State,
+      sender: Role,
+      profile: Profile[I, B],
+      enforceCompletedLimit: Boolean
   ): IncrementalDecoder[Message[I, B]] = new IncrementalDecoder[Message[I, B]]:
     type Cursor = (Option[Kept[I, B]], ProtocolWire.Progress)
     val initial: Cursor = (None, ProtocolWire.Progress.none)
     def resume(cursor: Cursor, input: Bytes): (Cursor, DecodeResult[Message[I, B]]) =
-      attempted(state, sender, input, profile, cursor._1, cursor._2) match
+      attempted(state, sender, input, profile, cursor._1, cursor._2, enforceCompletedLimit) match
         case ProtocolWire.Attempt.Short(kept, progress) => ((kept, progress), DecodeResult.NeedMore)
         case ProtocolWire.Attempt.Done(result)          => (initial, result)
 
@@ -245,7 +266,8 @@ private[scarab] object TxSubmission2Engine:
       bytes: Bytes,
       profile: Profile[I, B],
       kept: Option[Kept[I, B]],
-      from: ProtocolWire.Progress
+      from: ProtocolWire.Progress,
+      enforceCompletedLimit: Boolean
   ): ProtocolWire.Attempt[Kept[I, B], Message[I, B]] =
     attempt {
       if state == State.Done || (state == State.Idle) != (sender == Role.Server) then
@@ -326,7 +348,7 @@ private[scarab] object TxSubmission2Engine:
             case (State.Ids(true), 1, 4) if tag == 4 => Message.Done
             case _ => bad(ProtocolError.UnknownTxSubmission2TagStateArity)
           get(transition(state, sender, message))
-          if r.position > profile.maxMessageBytes(state) then
+          if enforceCompletedLimit && r.position > profile.maxMessageBytes(state) then
             bad(ProtocolError.MessageByteLimitExceeded)
           DecodeResult.Decoded(message, r.position)
         }

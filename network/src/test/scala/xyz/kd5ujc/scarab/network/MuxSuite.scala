@@ -691,10 +691,22 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         Bytes.fromHex("82075f" + ("40" * 11) + "5820" + id.hex + "ff").toOption.get
     assertEquals(overLimit65536.size, 65536)
     val dijkstraPad45 = "82075f" + ("40" * 7) + "5820" + id.hex + "ff"
-    val openChunkBadId =
+    val exactLimitOpen =
       Bytes.fromHex("82029f").toOption.get ++ Vector.fill(1819)(conwayEntry).reduce(_ ++ _) ++
-        Bytes.fromHex(dijkstraPad45 + "82075f40ff").toOption.get
+        Bytes.fromHex(dijkstraPad45 + "82075f").toOption.get
+    assertEquals(exactLimitOpen.size, 65535)
+    val openChunkBadId = exactLimitOpen ++ Bytes.fromHex("40ff").toOption.get
     assertEquals(openChunkBadId.size, 65537)
+    val dijkstraPad46 = "82075f" + ("40" * 8) + "5820" + id.hex + "ff"
+    val exactEraBase =
+      Bytes.fromHex("82029f").toOption.get ++ Vector.fill(1819)(conwayEntry).reduce(_ ++ _) ++
+        Bytes.fromHex(dijkstraPad46).toOption.get
+    assertEquals(exactEraBase.size, 65533)
+    val overSignedDefiniteId =
+      exactEraBase ++ Bytes.fromHex("82065b8000000000000000").toOption.get
+    assertEquals(overSignedDefiniteId.size, 65544)
+    val overSignedChunkId = exactLimitOpen ++ Bytes.fromHex("5b8000000000000000").toOption.get
+    assertEquals(overSignedChunkId.size, 65544)
     val decoder = TxSubmission2
       .eraCodec(TxSubmission2Fixtures.structural)
       .incremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
@@ -728,6 +740,34 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           yield got
         }
       }
+      badDefiniteLen <- typed {
+        linked(
+          protocols = Set(TxSubmission2.MiniProtocolId),
+          client = Mux.Config(sduSize = 65535),
+          server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
+        ).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            _ <- c.send(overSignedDefiniteId)
+            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+          yield got
+        }
+      }
+      badChunkLen <- typed {
+        linked(
+          protocols = Set(TxSubmission2.MiniProtocolId),
+          client = Mux.Config(sduSize = 65535),
+          server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
+        ).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            _ <- c.send(overSignedChunkId)
+            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+          yield got
+        }
+      }
       eager <- typed {
         linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
           for
@@ -748,8 +788,57 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
       assertEquals(
+        badDefiniteLen,
+        Left(
+          NetworkError
+            .Decode(TxSubmission2.MiniProtocolId, ProtocolError.ExpectedDefiniteByteString)
+        )
+      )
+      assertEquals(
+        badChunkLen,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.InvalidStringChunk)
+        )
+      )
+      assertEquals(
         eager,
         Left(
           NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
         )
       )
+
+  test("MuxChannel.recv reports exact consumed bytes for completed ReplyTxs overrun"):
+    import xyz.kd5ujc.scarab.protocol.{ChainSync, TxSubmission2, TxSubmission2Fixtures}
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val tx65536 = hex("84a1005a0000fff5") ++ Bytes(Vector.fill(65525)(0.toByte)) ++ hex("a0f5f6")
+    val wrapped65545 = hex("8206d8185a00010000") ++ tx65536
+    val tx9275 = hex("84a100592432") ++ Bytes(Vector.fill(9266)(0.toByte)) ++ hex("a0f5f6")
+    val wrapped9282 = hex("8206d81859243b") ++ tx9275
+    val replyTxsCrossWithTrailing =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9282 ++ hex(
+        "8206d8184584a0a0f5f6ff00"
+      )
+    assertEquals(replyTxsCrossWithTrailing.size, 2500007)
+    val muxDecoder = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .muxIncremental(TxSubmission2.State.Txs, ChainSync.Role.Client)
+    typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId),
+        client = Mux.Config(sduSize = 65535, maxMessageBytes = 3000000),
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 65535,
+          ingressLimit = _ => 3000000L
+        )
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          _ <- c.send(replyTxsCrossWithTrailing)
+          got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Txs))(muxDecoder)
+        yield got
+      }
+    }.map(got =>
+      assertEquals(got, Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 2500006)))
+    )

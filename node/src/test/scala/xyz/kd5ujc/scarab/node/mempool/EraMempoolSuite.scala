@@ -965,10 +965,14 @@ class EraMempoolSuite
       ChainSync.DecodeResult.Decoded(bodyMsg, bodyWire.size)
     )
     val releaseCodec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Release11_1))
-    val expectedIncomplete = ChainSync.DecodeResult.Failed(
-      ProtocolError.UndecodableTransaction(ProtocolError.Codec(Cbor.Error.UnexpectedEnd))
-    )
-    Vector("82039f8201d8184183ff", "82039f8201d81840ff").foreach { hex =>
+    Vector(
+      ("82039f8201d8184183ff", Cbor.Error.UnexpectedEnd),
+      ("82039f8201d81840ff", Cbor.Error.UnexpectedEnd),
+      ("82039f8201d8184141ff", Cbor.Error.TruncatedString)
+    ).foreach { case (hex, inner) =>
+      val expectedIncomplete = ChainSync.DecodeResult.Failed(
+        ProtocolError.UndecodableTransaction(ProtocolError.Codec(inner))
+      )
       val malformed = Bytes.fromHex(hex).toOption.get
       assertEquals(
         releaseCodec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, malformed),
