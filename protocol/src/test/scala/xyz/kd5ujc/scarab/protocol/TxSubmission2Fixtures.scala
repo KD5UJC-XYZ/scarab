@@ -19,11 +19,17 @@ object TxSubmission2Fixtures:
     ProtocolWire.MaxItems
   )
 
+  private enum FlagPolicy:
+    case OmittedOnly
+    case AnyBoolean
+    case TrueOnly
+
   given structural: TxSubmission2.TransactionReader with
     private def readEnvelope(
         original: Bytes,
-        allowFlagged: Boolean
+        flagPolicy: FlagPolicy
     ): Either[ProtocolError, Bytes] = attempt {
+      val allowFlagged = flagPolicy != FlagPolicy.OmittedOnly
       val r = ProtocolWire.Reader(original, wire)
       val indefinite = original.headOption.contains(0x9f.toByte)
       val declared = if indefinite then { r.read(); None }
@@ -37,8 +43,13 @@ object TxSubmission2Fixtures:
       val third = original.byteOr(r.position)(bad(ProtocolError.TruncatedCbor))(_ & 255)
       val flagged = third == 0xf4 || third == 0xf5
       if flagged then
-        if !allowFlagged then bad(ProtocolError.ExpectedConwayTransactionMembers)
-        r.read()
+        flagPolicy match
+          case FlagPolicy.OmittedOnly =>
+            bad(ProtocolError.ExpectedConwayTransactionMembers)
+          case FlagPolicy.TrueOnly if third == 0xf4 =>
+            bad(ProtocolError.ExpectedConwayTransactionMembers)
+          case FlagPolicy.AnyBoolean | FlagPolicy.TrueOnly =>
+            r.read()
       r.item()
       if declared.exists(_ != (if flagged then 4 else 3)) then
         bad(ProtocolError.ExpectedConwayTransactionMembers)
@@ -48,7 +59,7 @@ object TxSubmission2Fixtures:
     }
 
     def body(original: Bytes): Either[ProtocolError, Bytes] =
-      readEnvelope(original, allowFlagged = true)
+      readEnvelope(original, FlagPolicy.AnyBoolean)
 
     // no ledger here: a reply's transaction is read as its envelope
     def read(original: Bytes): Either[ProtocolError, Bytes] = body(original)
@@ -56,9 +67,12 @@ object TxSubmission2Fixtures:
     override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] = era match
       case Era.Byron => Left(ProtocolError.ExpectedShelleyBasedGenTx)
       case Era.Shelley | Era.Allegra | Era.Mary =>
-        readEnvelope(original, allowFlagged = false)
-      case Era.Alonzo | Era.Babbage | Era.Conway | Era.Dijkstra =>
-        readEnvelope(original, allowFlagged = true)
+        readEnvelope(original, FlagPolicy.OmittedOnly)
+      case Era.Alonzo | Era.Babbage | Era.Conway =>
+        readEnvelope(original, FlagPolicy.AnyBoolean)
+      case Era.Dijkstra =>
+        // `Dijkstra/Tx.hs:138-162`, cardano-ledger f649f975: omitted or explicit `true` only.
+        readEnvelope(original, FlagPolicy.TrueOnly)
 
     override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
       body(original, era)

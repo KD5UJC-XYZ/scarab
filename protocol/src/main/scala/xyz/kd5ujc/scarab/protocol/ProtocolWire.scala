@@ -353,6 +353,24 @@ private[protocol] object ProtocolWire:
       if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
       definiteBytes(h & 31, max)
 
+    private def definiteWithinMessage(ai: Int, retain: Int)(using Scope): (Bytes, Long) =
+      val len = argument(ai)
+      val n = bounded(len, limits.maxMessageBytes - pos, ProtocolError.MessageByteLimitExceeded)
+      need(n)
+      val take = math.min(n, retain)
+      val value = input.slice(pos, pos + take).compact
+      pos += n
+      (value, n.toLong)
+
+    /** Read a definite-only byte string within the remaining message budget, retaining at most
+      * `retain` payload bytes and returning `(retained, totalLength)` (`decodeBytes` / pre-v12
+      * definite rule, `Decoder.hs:355-373`, cardano-ledger f649f975).
+      */
+    def definiteBytesBounded(retain: Int)(using Scope): (Bytes, Long) =
+      val h = read()
+      if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
+      definiteWithinMessage(h & 31, retain)
+
     /** Read a definite or chunked (indefinite) byte string within the remaining message budget,
       * retaining at most `retain` payload bytes and returning `(retained, totalLength)`. Consumes
       * all payload bytes / chunks through the break before returning `totalLength` and preserves
@@ -363,14 +381,7 @@ private[protocol] object ProtocolWire:
     def bytesOrChunked(retain: Int)(using Scope): (Bytes, Long) =
       val h = read()
       if h / 32 != 2 then bad(ProtocolError.ExpectedDefiniteByteString)
-      else if (h & 31) != 31 then
-        val len = argument(h & 31)
-        val n = bounded(len, limits.maxMessageBytes - pos, ProtocolError.MessageByteLimitExceeded)
-        need(n)
-        val take = math.min(n, retain)
-        val value = input.slice(pos, pos + take).compact
-        pos += n
-        (value, n.toLong)
+      else if (h & 31) != 31 then definiteWithinMessage(h & 31, retain)
       else
         val start = mark
         def readChunks(): (Bytes, Long) =

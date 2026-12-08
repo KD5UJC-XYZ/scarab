@@ -652,6 +652,14 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.NeedMore
     )
     assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        largeChunkedReplyIds.take(largeChunkedReplyIds.size - 3)
+      ),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+    assertEquals(
       codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, largeChunkedReplyIds),
       DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
     )
@@ -666,8 +674,84 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.NeedMore
     )
     assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        largeDefiniteReplyIds.take(largeDefiniteReplyIds.size - 3)
+      ),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+    assertEquals(
       codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, largeDefiniteReplyIds),
       DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+
+    // Pre-Dijkstra Shelley-based eras reject chunked IDs immediately and check definite 33-byte
+    // and 65,537-byte IDs only once their full payload arrives.
+    val payload33 = Bytes(id.value :+ 0xaa.toByte)
+    shelleyBased.filter(_ != Era.Dijkstra).foreach { preDijkstra =>
+      val idx = f"${preDijkstra.index}%02x"
+      val definite33ReplyIds = hex("82019f8282" + idx + "5821") ++ payload33 ++ hex("1864ff")
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          definite33ReplyIds.take(definite33ReplyIds.size - 4)
+        ),
+        DecodeResult.NeedMore,
+        s"$preDijkstra 33-byte ID waits for full payload"
+      )
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          definite33ReplyIds.take(definite33ReplyIds.size - 3)
+        ),
+        DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(33)),
+        s"$preDijkstra 33-byte ID fails immediately at payload completion"
+      )
+      val largePreDijkstraReplyIds =
+        hex("82019f8282" + idx) ++ largeChunkHeader ++ largeChunkPayload ++ hex("1864ff")
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          largePreDijkstraReplyIds.take(largePreDijkstraReplyIds.size - 4)
+        ),
+        DecodeResult.NeedMore,
+        s"$preDijkstra 65,537-byte ID waits for full payload"
+      )
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          largePreDijkstraReplyIds.take(largePreDijkstraReplyIds.size - 3)
+        ),
+        DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537)),
+        s"$preDijkstra 65,537-byte ID fails immediately at payload completion"
+      )
+    }
+
+    // Dijkstra fixture reader accepts omitted flag and explicit `true`, and rejects `false`.
+    val dijkstraOmitted =
+      Bytes(Vector(0x83.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte))
+    val dijkstraTrue = Bytes(
+      Vector(0x84.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf5.toByte, 0xf6.toByte)
+    )
+    val dijkstraFalse = Bytes(
+      Vector(0x84.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf4.toByte, 0xf6.toByte)
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(dijkstraOmitted, Era.Dijkstra),
+      Right(bodyMap(1))
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(dijkstraTrue, Era.Dijkstra),
+      Right(bodyMap(1))
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(dijkstraFalse, Era.Dijkstra),
+      Left(ProtocolError.ExpectedConwayTransactionMembers)
     )
 
     // P3 #1: Poison consumed chunk bytes with Paced.Reserved: once consumed, neither subsequent
