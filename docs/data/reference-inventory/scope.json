@@ -54,6 +54,7 @@
    "tests": ["**/test/**", "**/testlib/**", "**/golden/**", "plutus-conformance/**"],
    "rules": [
     {"globs": ["**/bench/**", "plutus-core/docs/**", "plutus-core/executables/**", "plutus-ledger-api/exe/**", "plutus-ledger-api/executables/**", "plutus-conformance/agda/**", "plutus-conformance/agda-gen/**"], "reason": "tooling", "why": "benchmarks, documentation, executables and the Agda model's generator: programs beside the evaluator"},
+    {"globs": ["plutus-core/cost-model/budgeting-bench/**"], "reason": "tooling", "why": "plutus-core.cabal uses this source directory for the cost-model-budgeting-bench executable, which times builtins with Criterion to fit cost models offline. The node consumes the fitted models."},
     {"globs": ["plutus-core/plutus-ir/**"], "reason": "not-run", "why": "the Plutus IR compiler: the node only decodes and evaluates Untyped Plutus Core, never Plutus IR"}
    ]
   },
