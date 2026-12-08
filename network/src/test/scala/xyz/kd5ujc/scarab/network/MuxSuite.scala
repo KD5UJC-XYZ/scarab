@@ -690,6 +690,11 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       Bytes.fromHex("82029f").toOption.get ++ Vector.fill(1819)(conwayEntry).reduce(_ ++ _) ++
         Bytes.fromHex("82075f" + ("40" * 11) + "5820" + id.hex + "ff").toOption.get
     assertEquals(overLimit65536.size, 65536)
+    val dijkstraPad45 = "82075f" + ("40" * 7) + "5820" + id.hex + "ff"
+    val openChunkBadId =
+      Bytes.fromHex("82029f").toOption.get ++ Vector.fill(1819)(conwayEntry).reduce(_ ++ _) ++
+        Bytes.fromHex(dijkstraPad45 + "82075f40ff").toOption.get
+    assertEquals(openChunkBadId.size, 65537)
     val decoder = TxSubmission2
       .eraCodec(TxSubmission2Fixtures.structural)
       .incremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
@@ -709,6 +714,20 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           yield got
         }
       }
+      openBadId <- typed {
+        linked(
+          protocols = Set(TxSubmission2.MiniProtocolId),
+          client = Mux.Config(sduSize = 65535),
+          server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
+        ).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            _ <- c.send(openChunkBadId)
+            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+          yield got
+        }
+      }
       eager <- typed {
         linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
           for
@@ -721,6 +740,13 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       }
     yield
       assertEquals(over, Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 65536)))
+      assertEquals(
+        openBadId,
+        Left(
+          NetworkError
+            .Decode(TxSubmission2.MiniProtocolId, ProtocolError.TransactionIDMustBe32Bytes(0))
+        )
+      )
       assertEquals(
         eager,
         Left(

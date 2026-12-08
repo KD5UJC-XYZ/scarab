@@ -4623,12 +4623,13 @@ Conway's rules on the classes follow as the rest of stage 2.
   `node/.../mempool/LocalSubmission.scala`; ouroboros-consensus 82ecba32
   `HardFork/Combinator/Serialisation/SerialiseNodeToNode.hs:80-109,156-166`, `AcrossEras.hs:127-181`,
   `Shelley/Ledger/Mempool.hs:204-266`, `LocalTxMonitor/Server.hs:21-106`, `Mempool/Impl/Common.hs:549-586`):
-  - `TxSubmission2.eraCodec` and `TxSubmission2.TransactionReader.{body(Bytes, Era), read(Bytes, Era)}`
-    (constructed directly with `TxSubmission2.TransactionReader.of`, with `TxSubmission2.eraBodyId` hashing the
-    body in its era) carry `[era, id]` and `[era, #6.24(tx)]` across every Shelley-based era (`Shelley` to
-    `Dijkstra`, reading chunked 32-byte `GenTxId` at Dijkstra via `ProtocolWire.Reader.bytesOrChunked`), while
-    `TxSubmission2.codec` and `ProtocolError.ExpectedConway*` stay intact as the Conway-only upstream-mock facade
-    until flat-transaction callers migrate.
+  - `TxSubmission2.eraCodec` and `RelayedTransactions.of(build)` (together with `TxSubmission2.eraBodyId`
+    hashing the body in its era) carry `[era, id]` and `[era, #6.24(tx)]` across every Shelley-based
+    era (`Shelley` to `Dijkstra`, reading chunked 32-byte `GenTxId` at Dijkstra via
+    `ProtocolWire.Reader.bytesOrChunked`), while `TxSubmission2.codec`, `ProtocolError.ExpectedConwayGenTx`
+    and `ProtocolError.ExpectedConwayTransactionID` stay intact as the Conway-only upstream-mock facade
+    until flat-transaction callers migrate (`ProtocolError.ExpectedConwayTransactionMembers` can still be
+    returned for pre-Alonzo envelopes in `Allegra` and `Mary`).
   - `TxSubmission2Runtime.eraRules` matches received bodies against requested ids by hash across hard-fork era
     crossings (`OneEraGenTxId`), `TxSubmission2Runtime.client`/`TxSubmissionClient.Source`/`Mempool.source.bodies`
     resolve each `MsgReplyTxs` batch against one captured mempool snapshot keyed by `(id, ticket)` (`Outbound.hs:169-187`,

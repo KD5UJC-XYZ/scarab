@@ -19,7 +19,7 @@ import xyz.kd5ujc.scarab.protocol.{
   TxSubmission2Engine
 }
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{Block, TestLedger}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
@@ -964,6 +964,24 @@ class EraMempoolSuite
       leiosCodec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, bodyWire),
       ChainSync.DecodeResult.Decoded(bodyMsg, bodyWire.size)
     )
+    val releaseCodec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Release11_1))
+    val expectedIncomplete = ChainSync.DecodeResult.Failed(
+      ProtocolError.UndecodableTransaction(ProtocolError.Codec(Cbor.Error.UnexpectedEnd))
+    )
+    Vector("82039f8201d8184183ff", "82039f8201d81840ff").foreach { hex =>
+      val malformed = Bytes.fromHex(hex).toOption.get
+      assertEquals(
+        releaseCodec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, malformed),
+        expectedIncomplete
+      )
+      val incMalformed = releaseCodec.incremental(TxSubmission2.State.Txs, ChainSync.Role.Client)
+      val (mc1, mr1) = incMalformed.resume(incMalformed.initial, malformed.take(malformed.size - 2))
+      assertEquals(mr1, ChainSync.DecodeResult.NeedMore)
+      assertEquals(
+        incMalformed.resume(mc1, malformed)._2,
+        expectedIncomplete
+      )
+    }
   }
 
   test("end-to-end NtN TxSubmission2 relay admits transactions in every Shelley-based era") {

@@ -283,7 +283,7 @@ private[scarab] object TxSubmission2Engine:
                     bad(ProtocolError.MessageByteLimitExceeded)
                   else short
                 case Some(b) if b == 0xff.toByte =>
-                  r.read(); collected
+                  r.readBuffered(); collected
                 case Some(_) =>
                   ProtocolWire.short(f) match
                     case Some(value) =>

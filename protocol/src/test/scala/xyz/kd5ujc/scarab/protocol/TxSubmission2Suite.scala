@@ -890,6 +890,17 @@ class TxSubmission2Suite extends munit.FunSuite:
       val (_, er2) = incExact.resume(ec1, at65535 ++ hex("ff"))
       assertEquals(er2, DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(expectedLen)))
     }
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, exactLimitOpen ++ hex("40ff")),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(0))
+    )
+    val incExactChunk40 = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+    val (c40, r40) = incExactChunk40.resume(incExactChunk40.initial, exactLimitOpen)
+    assertEquals(r40, DecodeResult.NeedMore)
+    assertEquals(
+      incExactChunk40.resume(c40, exactLimitOpen ++ hex("40ff"))._2,
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(0))
+    )
 
     // StIdle request ending immediately after the era index at byte 65,535 waits (`NeedMore`)
     // in both fresh and resumed decoding for Conway (definite) and Dijkstra (chunked).
@@ -1160,6 +1171,10 @@ class TxSubmission2Suite extends munit.FunSuite:
       codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsCrossValid),
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsCrossValid ++ hex("ff")),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
     val incValidCross = codec.incremental(TxSubmission2.State.Txs, Role.Client)
     val (vcCross1, vrCross1) =
       incValidCross.resume(incValidCross.initial, replyTxsCrossValid.take(2500000))
@@ -1168,29 +1183,63 @@ class TxSubmission2Suite extends munit.FunSuite:
       incValidCross.resume(vcCross1, replyTxsCrossValid)._2,
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
+    assertEquals(
+      incValidCross.resume(vcCross1, replyTxsCrossValid ++ hex("ff"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
 
-    // Truncated embedded transaction bytes inside a complete ReplyTxs wrapper fail with
-    // UndecodableTransaction rather than leaking TruncatedCbor / NeedMore to the outer list.
-    val truncatedShelleyReplyTxs = hex("82039f8201d8184183ff")
+    val tx9279 = hex("84a100592436") ++ Bytes(Vector.fill(9270)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx9279.size, 9279)
+    val wrapped9286 = hex("8206d81859243f") ++ tx9279
+    assertEquals(wrapped9286.size, 9286)
+    val replyTxsExact2500000 =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9286 ++ hex("ff")
+    assertEquals(replyTxsExact2500000.size, 2500000)
+    val expectedExactReply = TxSubmission2Engine.Message.ReplyTxs(
+      Vector.fill(38)(EraTx(Era.Conway, tx65536)) :+ EraTx(Era.Conway, tx9279)
+    )
     assertEquals(
       codec.decodePrefix(
         TxSubmission2.State.Txs,
         Role.Client,
-        truncatedShelleyReplyTxs.take(truncatedShelleyReplyTxs.size - 1)
+        replyTxsExact2500000 ++ hex("00")
       ),
-      DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+      DecodeResult.Decoded(expectedExactReply, 2500000)
     )
+    val incExactTxs = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (et1, ert1) = incExactTxs.resume(incExactTxs.initial, replyTxsExact2500000.take(2499999))
+    assertEquals(ert1, DecodeResult.NeedMore)
     assertEquals(
-      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, truncatedShelleyReplyTxs),
-      DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+      incExactTxs.resume(et1, replyTxsExact2500000 ++ hex("00"))._2,
+      DecodeResult.Decoded(expectedExactReply, 2500000)
     )
-    val incTruncBody = codec.incremental(TxSubmission2.State.Txs, Role.Client)
-    val (tb1, tbr1) = incTruncBody.resume(incTruncBody.initial, hex("82039f8201d81841"))
-    assertEquals(tbr1, DecodeResult.NeedMore)
-    assertEquals(
-      incTruncBody.resume(tb1, truncatedShelleyReplyTxs)._2,
-      DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
-    )
+
+    // Truncated or empty embedded transaction bytes inside a complete ReplyTxs wrapper fail with
+    // UndecodableTransaction rather than leaking TruncatedCbor / NeedMore to the outer list.
+    Vector(hex("82039f8201d8184183ff"), hex("82039f8201d81840ff")).foreach { malformedReplyTxs =>
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Txs,
+          Role.Client,
+          malformedReplyTxs.take(malformedReplyTxs.size - 1)
+        ),
+        DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, malformedReplyTxs),
+        DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+      )
+      val incTruncBody = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+      val (tb1, tbr1) = incTruncBody.resume(
+        incTruncBody.initial,
+        malformedReplyTxs.take(malformedReplyTxs.size - 2)
+      )
+      assertEquals(tbr1, DecodeResult.NeedMore)
+      assertEquals(
+        incTruncBody.resume(tb1, malformedReplyTxs)._2,
+        DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+      )
+    }
 
     // Reserved ai > 27 (`1c`, `9c`, `dc`) and oversized array arity (`9a00010000` = 65,536) in
     // buffered readers retain field-specific diagnostics matching upstream `decodeListLenOf 2`.
@@ -1222,6 +1271,30 @@ class TxSubmission2Suite extends munit.FunSuite:
       codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, hex("82039f9a00010000")),
       DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedGenTx)
     )
+    Vector("9a00010000", "9b7fffffffffffffff").foreach { maxArity =>
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, hex("82019f" + maxArity)),
+        DecodeResult.Failed(ProtocolError.OfferArity)
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex("82029f" + maxArity)),
+        DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, hex("82039f" + maxArity)),
+        DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedGenTx)
+      )
+    }
+    Vector(
+      (TxSubmission2.State.Ids(false), Role.Client, "82019f"),
+      (TxSubmission2.State.Idle, Role.Server, "82029f"),
+      (TxSubmission2.State.Txs, Role.Client, "82039f")
+    ).foreach { case (st, role, prefix) =>
+      assertEquals(
+        codec.decodePrefix(st, role, hex(prefix + "9b8000000000000000")),
+        DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
+      )
+    }
 
     // Conway facade rejects `0x59` in offer-size position immediately with ExpectedUint64;
     // multi-era `eraCodec` waits for the 2 header argument bytes before reporting ExpectedUint64.

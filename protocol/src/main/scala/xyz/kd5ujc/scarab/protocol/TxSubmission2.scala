@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.protocol
 
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 
 import ChainSync.Role
 import ProtocolWire.{attempt, bad, get}
@@ -184,14 +184,17 @@ object TxSubmission2:
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedGenTx))
         if in.tagBuffered() != 24 then bad(ProtocolError.ExpectedShelleyBasedGenTx)
         val value = in.bytesBuffered(MaxOriginalBytes)
-        original(
-          value,
-          raw =>
-            reader.read(raw, era).left.map {
-              case cause if cause.incomplete => ProtocolError.UndecodableTransaction(cause)
-              case other                     => other
-            }
+        get(
+          reader.read(value, era).left.map {
+            case cause if cause.incomplete => ProtocolError.UndecodableTransaction(cause)
+            case cause @ ProtocolError.Codec(
+                  Cbor.Error.UnexpectedEnd | Cbor.Error.TruncatedString
+                ) =>
+              ProtocolError.UndecodableTransaction(cause)
+            case other => other
+          }
         )
+        get(advertisedSize(value.size))
         EraTx(era, value)
 
   /** The transaction id of `tx` in its Shelley-based era: the hash of its body as `reader` reads it
