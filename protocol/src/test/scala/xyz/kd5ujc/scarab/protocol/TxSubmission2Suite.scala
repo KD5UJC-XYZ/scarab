@@ -1071,18 +1071,73 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
 
-    // Both Conway facade and eraCodec reject `0x59` in offer-size position with ExpectedUint64.
-    val badOfferSizeWire = hex("82019f8282065820" + id.hex + "59")
+    // ReplyTxs `d818` tag(24) ending at exact 2,500,000 before body bytes header waits (`NeedMore`).
+    val tx9276 = hex("84a100592433") ++ Bytes(Vector.fill(9267)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx9276.size, 9276)
+    val wrapped9283 = hex("8206d81859243c") ++ tx9276
+    assertEquals(wrapped9283.size, 9283)
+    val replyTxsTagAt2500000 =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9283 ++ hex(
+        "8206d818"
+      )
+    assertEquals(replyTxsTagAt2500000.size, 2500000)
     assertEquals(
-      TxSubmission2.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, badOfferSizeWire),
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsTagAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incReplyTag = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (rtag1, rrtag1) =
+      incReplyTag.resume(incReplyTag.initial, replyTxsTagAt2500000.take(2500000 - 2))
+    assertEquals(rrtag1, DecodeResult.NeedMore)
+    val (rtag2, rrtag2) = incReplyTag.resume(rtag1, replyTxsTagAt2500000)
+    assertEquals(rrtag2, DecodeResult.NeedMore)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsTagAt2500000 ++ hex("00")),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+    assertEquals(
+      incReplyTag.resume(rtag2, replyTxsTagAt2500000 ++ hex("41"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+
+    // Conway facade rejects `0x59` in offer-size position immediately with ExpectedUint64;
+    // multi-era `eraCodec` waits for the 2 header argument bytes before reporting ExpectedUint64.
+    val badOfferSizePrefix = hex("82019f8282065820" + id.hex + "59")
+    assertEquals(
+      TxSubmission2.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, badOfferSizePrefix),
       DecodeResult.Failed(ProtocolError.ExpectedUint64)
     )
     assertEquals(
-      TxSubmission2.decode(TxSubmission2.State.Ids(false), Role.Client, badOfferSizeWire),
+      TxSubmission2.decode(TxSubmission2.State.Ids(false), Role.Client, badOfferSizePrefix),
       Left(ProtocolError.ExpectedUint64)
     )
     assertEquals(
-      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, badOfferSizeWire),
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, badOfferSizePrefix),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        badOfferSizePrefix ++ hex("00")
+      ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        badOfferSizePrefix ++ hex("0001")
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    val incBadSize = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
+    val (bs1, bsr1) = incBadSize.resume(incBadSize.initial, badOfferSizePrefix)
+    assertEquals(bsr1, DecodeResult.NeedMore)
+    val (bs2, bsr2) = incBadSize.resume(bs1, badOfferSizePrefix ++ hex("00"))
+    assertEquals(bsr2, DecodeResult.NeedMore)
+    assertEquals(
+      incBadSize.resume(bs2, badOfferSizePrefix ++ hex("0001"))._2,
       DecodeResult.Failed(ProtocolError.ExpectedUint64)
     )
 

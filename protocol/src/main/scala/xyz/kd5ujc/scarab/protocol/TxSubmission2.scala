@@ -182,7 +182,7 @@ object TxSubmission2:
           shelleyBased(in.uintBuffered().value)
             .getOrElse(bad(ProtocolError.ExpectedShelleyBasedGenTx))
         if in.tagBuffered() != 24 then bad(ProtocolError.ExpectedShelleyBasedGenTx)
-        val value = in.bytes(MaxOriginalBytes); original(value, reader.read(_, era))
+        val value = in.bytesBuffered(MaxOriginalBytes); original(value, reader.read(_, era))
         EraTx(era, value)
 
   /** The transaction id of `tx` in its Shelley-based era: the hash of its body as `reader` reads it
