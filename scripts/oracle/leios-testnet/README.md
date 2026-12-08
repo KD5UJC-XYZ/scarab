@@ -3,7 +3,16 @@
 **Status: Current** — optional offline reference oracle for
 [#711](https://github.com/KD5UJC-XYZ/scarab/issues/711).
 
-The Leios reference is the build the public Leios testnet runs (decided 2026-11-03 on #711): the
+The W49 committee, pool-distribution, epoch, query and translation harnesses use the final
+W49 dependency pins from cardano-node `2d43d1c5`. Build their shared parent image with:
+
+```sh
+docker build --build-arg CABAL_PROJECT=cabal.project.w49 -f scripts/oracle/leios-testnet/Dockerfile -t scarab-leios-testnet-w49:local .
+```
+
+## Historical W44 block and transaction measurements
+
+The historical W44 recording used the
 node of release `rc-2026w44` of `input-output-hk/ouroboros-leios`, whose `MinNodeVersion` the
 testnet's live `config.json` names (`11.2.0.164-rc-2026w44`). That release's `flake.lock` pins
 `cardano-node` `b004fe0c50913dcdaa827a98e68a43d0ccce152a` (branch `leios-prototype`), and the

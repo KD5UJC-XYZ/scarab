@@ -42,6 +42,30 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from cleanup import container_labels  # noqa: E402
 
 
+def options():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--record", action="store_true")
+    mode.add_argument("--replay", action="store_true")
+    parser.add_argument("--name", default="leios-ntc-queries",
+                        help="the container name and owner label of the oracle's runs")
+    parser.add_argument("--accept-build", action="store_true",
+                        help="with --record: accept the image's executable and build files anew")
+    parser.add_argument("--w49", action="store_true", help="use the final W49 build and its W49 snapshots")
+    args = parser.parse_args()
+    if args.accept_build and not args.record:
+        parser.error("--accept-build only with --record")
+    return args
+
+
+OPTIONS = options() if __name__ == "__main__" else None
+W49 = OPTIONS is not None and OPTIONS.w49
+TESTNET_ORACLE = ROOT / "scripts/oracle/leios-testnet"
+sys.path.insert(0, str(TESTNET_ORACLE))
+from project_pins import ledger_pin, pinned  # noqa: E402
+CABAL_PROJECT = TESTNET_ORACLE / ("cabal.project.w49" if W49 else "cabal.project")
+
+
 def _chain():
     spec = importlib.util.spec_from_file_location(
         "leios_chain_run", ROOT / "scripts/oracle/leios-testnet/chain/run.py")
@@ -54,21 +78,23 @@ def _chain():
 CHAIN = _chain()
 CBOR = CHAIN.CBOR
 
-FIXTURE = ROOT / "fixtures/reference/leios-ntc-queries"
+FIXTURE = ROOT / ("fixtures/reference/leios-ntc-queries-w49" if W49 else "fixtures/reference/leios-ntc-queries")
 CASES_FILE = FIXTURE / "cases.jsonl"
 PROVENANCE = FIXTURE / "provenance.json"
-INPUTS = "fixtures/leios/state"
+INPUTS = "fixtures/leios/state-w49" if W49 else "fixtures/leios/state"
 # Each state file, and the era the telescope's length says its tip is in: Conway is the seventh era, Dijkstra
 # the eighth (ouroboros-consensus 2416493b `Ouroboros/Consensus/Cardano/Block.hs:266-278`, `CardanoEras`).
-STATES = ("conway-195", "dijkstra-203", "testnet-2168639")
+STATES = ("conway-197", "dijkstra-207", "testnet-505431") if W49 else ("conway-195", "dijkstra-203", "testnet-2168639")
 # The Shelley genesis file of the network each state is of, whose `networkId` (Testnet) `Main.hs` gives the derived
 # state's future pool parameters.
-GENESIS = {"conway-195": f"{INPUTS}/genesis/shelley-genesis.json",
-           "dijkstra-203": f"{INPUTS}/genesis/shelley-genesis.json",
-           "testnet-2168639": "fixtures/leios/testnet/config/shelley-genesis.json"}
+PRIVATE_GENESIS = ("fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json" if W49
+                   else f"{INPUTS}/genesis/shelley-genesis.json")
+PUBLIC_GENESIS = ("fixtures/leios/testnet-w49/config/shelley-genesis.json" if W49
+                  else "fixtures/leios/testnet/config/shelley-genesis.json")
+GENESIS = {STATES[0]: PRIVATE_GENESIS, STATES[1]: PRIVATE_GENESIS, STATES[2]: PUBLIC_GENESIS}
 NETWORK = "Testnet"
 ERAS = {7: ("conway", 9), 8: ("dijkstra", 12)}
-IMAGE = "scarab-leios-ntc-queries-oracle:local"
+IMAGE = "scarab-leios-ntc-queries-w49:local" if W49 else "scarab-leios-ntc-queries-oracle:local"
 PROGRAM = "scripts/oracle/leios-ntc-queries/Main.hs"
 PACKAGE = "scarab-leios-ntc-queries"
 PROJECT = "/oracle/leios-testnet"
@@ -80,7 +106,7 @@ IMAGE_BUILD = (f"{PROJECT}/leios-ntc-queries/{PACKAGE}.cabal", f"{PROJECT}/cabal
 REPOSITORY_FILES = {
     IMAGE_HARNESS: (HERE / "Main.hs").read_bytes(),
     IMAGE_BUILD[0]: (HERE / f"{PACKAGE}.cabal").read_bytes(),
-    IMAGE_BUILD[1]: (ROOT / "scripts/oracle/leios-testnet/cabal.project").read_bytes(),
+    IMAGE_BUILD[1]: CABAL_PROJECT.read_bytes(),
     IMAGE_BUILD[2]: b"packages: leios-ntc-queries\n",
 }
 # Run in the image by bash, one key and value a line, as the chain oracle's measurement (its `MEASURE`): under
@@ -109,8 +135,8 @@ MEASURE = "\n".join([
     'echo "built ${line%% *}"',
     'echo "measured all"',
 ])
-LEDGER = "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
-CONSENSUS = "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b"
+LEDGER = "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f" if W49 else "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
+CONSENSUS = "d6856cd1ef9bf303cd73798f5aff6032f555c5d6" if W49 else "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b"
 
 # The ledger sources the answers depend on, with the SHA-256 of each file at LEDGER. Replay and record refuse an
 # image whose copies differ.
@@ -124,7 +150,19 @@ SOURCES = {
     "Binary/Encoding/Encoder.hs": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Encoding/Encoder.hs",
     "Shelley/LedgerState/Types.hs": "eras/shelley/impl/src/Cardano/Ledger/Shelley/LedgerState/Types.hs",
 }
+if W49:
+    del SOURCES["State/LeiosCommittee.hs"]
+    SOURCES["State/Leios.hs"] = "libs/cardano-ledger-core/src/Cardano/Ledger/State/Leios.hs"
 PINNED = {
+    "Api/State/Query.hs": "28c2e31284bbb784b923acb36446b4feecee90c724628841d4811c47a312890c",
+    "State/StakePool.hs": "3619faea79d05ac6f6180e0ce8e95366eca90468447497e1c931ad14cf89e415",
+    "State/CertState.hs": "cd825a1a0034d6e731ddad95480187bb9fac144737d98864f289927d8c586c4f",
+    "State/SnapShots.hs": "a5c3af5b6879691afe0ebdce3c5a5a42ad7fea4abdb1c0dee7051311a7e5d40a",
+    "Binary/Encoding/EncCBOR.hs": "eacadf4d40a91477d1d450e3a684b4e4c5e82d388491fa335c6e652b7bd2e34e",
+    "Binary/Encoding/Encoder.hs": "3c6f222efddd43995afa425a18a748d35ca8f629799d5d2a362629db4bd50b47",
+    "Shelley/LedgerState/Types.hs": "05ce41ac408eed95138371644f0e8f286609b285a686701c591c3dccd269ed52",
+    "State/Leios.hs": "90761a8248e8c8c25e5a13d3451a8a5cc594bd0bb78eabca079aced2764b73d1"
+} if W49 else {
     "Api/State/Query.hs": "41f79c623baa1eb72f7df965b5641b14a0c87ec235303cfea44a466a066df794",
     "State/StakePool.hs": "459d7de8a2c1bb070476cb0bebb0cd758efeea61ea7e450306af3654f1592e70",
     "State/CertState.hs": "d277d9ced2007b55a237a85133599a635ad571acf7fe7acd5e0082fa40023e86",
@@ -145,7 +183,7 @@ def single(path, buf, span, what):
     return buf[span[0]]
 
 
-def new_epoch_state(path, buf):
+def new_epoch_state(path, buf, version=1):
     """The era and the span of the ledger's `NewEpochState` in a `state` file of the Leios build.
 
     The file is the versioned extended state `[1, [ledger, header, Peras state]]`; the ledger is the hard-fork
@@ -153,8 +191,8 @@ def new_epoch_state(path, buf):
     era's state is `encodeShelleyLedgerState` (ouroboros-consensus 2416493b `Shelley/Ledger/Ledger.hs:885-903`):
     `[2, [tip, NewEpochState, transition, cumulative transaction bytes]]`."""
     outer = CBOR.items(buf, 0)
-    if len(outer) != 2 or single(path, buf, outer[0], "the version") != 1 or outer[1][1] != len(buf):
-        raise SystemExit(f"{path}: the extended state of version 1 expected")
+    if len(outer) != 2 or single(path, buf, outer[0], "the version") != version or outer[1][1] != len(buf):
+        raise SystemExit(f"{path}: the extended state of version {version} expected")
     extended = CBOR.items(buf, outer[1][0])
     if len(extended) != 3:
         raise SystemExit(f"{path}: the extended state's three parts expected")
@@ -162,7 +200,14 @@ def new_epoch_state(path, buf):
     if len(telescope) not in ERAS:
         raise SystemExit(f"{path}: a telescope of {len(telescope)} eras, not Conway's or Dijkstra's")
     current = CBOR.items(buf, telescope[-1][0])
-    versioned = CBOR.items(buf, current[1][0]) if len(current) == 2 else []
+    if len(current) != 2:
+        raise SystemExit(f"{path}: expected the current era's bound and ledger state")
+    versioned = CBOR.items(buf, current[1][0])
+    if version == 2:
+        # At d6856cd1 the Shelley ledger state is directly [tip, NewEpochState, transition].
+        if len(versioned) != 3:
+            raise SystemExit(f"{path}: expected the W49 Shelley ledger state's three fields")
+        return ERAS[len(telescope)][0], versioned[1]
     if len(versioned) != 2 or single(path, buf, versioned[0], "the format version") != 2:
         raise SystemExit(f"{path}: the Shelley ledger state of format version 2 expected")
     shelley = CBOR.items(buf, versioned[1][0])
@@ -198,9 +243,9 @@ def inputs():
     found = []
     for name in STATES:
         state = (ROOT / state_path(name)).read_bytes()
-        era, (start, end) = new_epoch_state(state_path(name), state)
+        era, (start, end) = new_epoch_state(state_path(name), state, 2 if W49 else 1)
         nes = state[start:end]
-        epoch = CBOR.value(nes, CBOR.items(nes, 0)[0][0])
+        epoch = CBOR.value(nes, CBOR.items(nes, 0)[1 if W49 else 0][0])
         if not isinstance(epoch, int):
             raise SystemExit(f"{state_path(name)}: the NewEpochState's epoch is not a number")
         found.append(({"name": name, "era": era, "epoch": epoch, "stateSha256": sha256(state),
@@ -232,8 +277,8 @@ def measure(image_id, name):
 def image_binding(image_id, name):
     """The image runs the build of the repository's oracle against the pinned, unchanged checkouts: the digests of
     its harness, build files and executable, and the checkouts' commits."""
-    if CHAIN.ledger_pin() != LEDGER:
-        raise SystemExit(f"the cabal project pins cardano-ledger {CHAIN.ledger_pin()}, not {LEDGER}")
+    if ledger_pin(CABAL_PROJECT) != LEDGER:
+        raise SystemExit(f"the cabal project pins cardano-ledger {ledger_pin(CABAL_PROJECT)}, not {LEDGER}")
     if CHAIN.entrypoint(image_id) != [IMAGE_BINARY]:
         raise SystemExit(f"{image_id} does not run {IMAGE_BINARY}")
     measured = measure(image_id, name)
@@ -249,7 +294,7 @@ def image_binding(image_id, name):
          "stale oracle: the image's Main.hs is not the repository's"),
         (all(files.get(path) == sha256(content) for path, content in REPOSITORY_FILES.items()),
          "the image's package or cabal project is not the repository's"),
-        (sorted(sources) == CHAIN.pinned(),
+        (sorted(sources) == pinned(CABAL_PROJECT),
          f"the image's checkouts are not those the cabal project pins: {sorted(sources)}"),
         (all(values == ["unchanged"] for values in sources.values()), "a pinned checkout differs from its commit"),
         (measured.get("build") == ["current"], "stale executable: cabal would rebuild it from the image's sources"),
@@ -405,7 +450,7 @@ PROVENANCE_FIELDS = {"cases", "casesSha256", "consensusSourceCommit", "image", "
                      "sourceSha256"}
 ORACLE_FIELDS = {"imageFilesSha256", "network", "oracleBinarySha256", "pinnedSources"}
 LEDGER_RECORD = {"repository": "IntersectMBO/cardano-ledger", "revision": LEDGER,
-                 "packages": ["cardano-ledger-api 1.16.0.0", "cardano-ledger-core 1.23.0.0"]}
+                 "packages": ["cardano-ledger-api 1.16.0.0", "cardano-ledger-core 1.24.0.0" if W49 else "cardano-ledger-core 1.23.0.0"]}
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -432,7 +477,7 @@ def validate(provenance, rows, cases_sha256, cases):
     require(provenance["image"] == IMAGE, f"the image is not {IMAGE}")
     require(isinstance(provenance["imageId"], str) and CHAIN.IMAGE_ID.fullmatch(provenance["imageId"]) is not None,
             "imageId is not an immutable image ID")
-    require(LEDGER == CHAIN.ledger_pin(), f"the cabal project does not pin cardano-ledger {LEDGER}")
+    require(LEDGER == ledger_pin(CABAL_PROJECT), f"the cabal project does not pin cardano-ledger {LEDGER}")
     require(provenance["ledger"] == LEDGER_RECORD, f"the ledger is not cardano-ledger {LEDGER}")
     require(provenance["consensusSourceCommit"] == CONSENSUS, f"the consensus revision is not {CONSENSUS}")
     require(provenance["sourceSha256"] == PINNED, "the ledger sources are not the pinned ones")
@@ -461,7 +506,7 @@ def validate(provenance, rows, cases_sha256, cases):
     for path, content in REPOSITORY_FILES.items():
         require(files[path] == sha256(content), f"the accepted build's {path} is not the repository's")
     require(oracle["oracleBinarySha256"] == files[IMAGE_BINARY], "the executable's digest is not the accepted build's")
-    require(oracle["pinnedSources"] == {commit: "unchanged" for commit in CHAIN.pinned()},
+    require(oracle["pinnedSources"] == {commit: "unchanged" for commit in pinned(CABAL_PROJECT)},
             "the accepted build's checkouts are not the cabal project's pins, unchanged")
     for row in rows:
         if not problems and isinstance(row.get("reference"), dict):
@@ -477,18 +522,7 @@ def offline(cases):
     return validate(json.loads(PROVENANCE.read_text()), recorded(), file_sha256(CASES_FILE.relative_to(ROOT)), cases)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--record", action="store_true")
-    mode.add_argument("--replay", action="store_true")
-    parser.add_argument("--name", default="leios-ntc-queries",
-                        help="the container name and owner label of the oracle's runs")
-    parser.add_argument("--accept-build", action="store_true",
-                        help="with --record: accept the image's executable and build files anew")
-    args = parser.parse_args()
-    if args.accept_build and not args.record:
-        parser.error("--accept-build only with --record")
+def main(args):
     states = inputs()
     cases = [case for case, _ in states]
     if args.record:
@@ -502,7 +536,7 @@ def main():
             "scope": "The unchanged queryStakePoolState and queryLeiosCommittee of the Leios testnet build, which "
                      "ouroboros-consensus answers GetStakePoolState (tag 40) and GetLeiosCommittee (tag 41) with, "
                      "on the NewEpochState of three Leios-build state files (a devnet's last Conway state and first "
-                     "Dijkstra state, and the public Leios testnet at epoch 100), and GetStakePoolState for the "
+                     f"Dijkstra state, and the public Leios testnet at epoch {cases[2]['epoch']}), and GetStakePoolState for the "
                      "smallest pool on each state derived with the ledger's own lenses so that pool retires at the "
                      "next epoch and has future parameters (stakePoolStateToStakePoolParams, network Testnet); each "
                      "answer written with encCBOR at "
@@ -545,4 +579,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(OPTIONS))

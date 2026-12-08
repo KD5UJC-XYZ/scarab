@@ -3,5 +3,6 @@
 !scripts/oracle/
 !scripts/oracle/leios-testnet/
 !scripts/oracle/leios-testnet/cabal.project
+!scripts/oracle/leios-testnet/cabal.project.w49
 !scripts/oracle/leios-testnet/Main.hs
 !scripts/oracle/leios-testnet/scarab-leios-testnet-oracle.cabal
