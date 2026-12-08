@@ -30,6 +30,10 @@ private[scarab] object TxSubmission2Engine:
     def maxMessageBytes(state: State): Int
     def writeId(value: I, state: State, writer: ProtocolWire.Writer)(using ProtocolWire.Scope): Unit
     def readId(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): I
+    def readOfferArity(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): Int =
+      reader.arrayLength()
+    def readOfferSize(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): BigInt =
+      reader.uint().value
     def validateOffer(offer: Offer[I])(using ProtocolWire.Scope): Unit
     def writeBody(value: B, state: State, writer: ProtocolWire.Writer)(using
         ProtocolWire.Scope
@@ -274,7 +278,10 @@ private[scarab] object TxSubmission2Engine:
               def short: Nothing =
                 ProtocolWire.keep(wrap(ProtocolWire.Listing(start, at, collected, -1L)), r)
               bytes.lift(r.position) match
-                case None => short
+                case None =>
+                  if bytes.size > profile.maxMessageBytes(state) then
+                    bad(ProtocolError.MessageByteLimitExceeded)
+                  else short
                 case Some(b) if b == 0xff.toByte =>
                   r.read(); collected
                 case Some(_) =>
@@ -300,9 +307,9 @@ private[scarab] object TxSubmission2Engine:
               Message.RequestIds(blocking, uint16(), uint16())
             case (State.Ids(_), 2, 1) if tag == 1 =>
               Message.ReplyIds(list(kept.collect { case Kept.Offers(l) => l })(Kept.Offers(_)) {
-                if r.arrayLength() != 2 then bad(ProtocolError.OfferArity)
+                if profile.readOfferArity(r) != 2 then bad(ProtocolError.OfferArity)
                 val id = profile.readId(r)
-                val size = r.uintBuffered().value
+                val size = profile.readOfferSize(r)
                 if size <= 0 || size > 0xffffffffL then bad(ProtocolError.SizeOutsideUint32)
                 val offer = Offer(id, size.toLong)
                 profile.validateOffer(offer)

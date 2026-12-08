@@ -376,31 +376,51 @@ private[protocol] object ProtocolWire:
         if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
         else bad(ProtocolError.TruncatedCbor)
 
+    private def argumentBuffered(ai: Int)(using Scope): BigInt =
+      if ai < 24 then BigInt(ai)
+      else
+        val n = ai match
+          case 24 => 1
+          case 25 => 2
+          case 26 => 4
+          case 27 => 8
+          case _  => bad(ProtocolError.ReservedOrIndefiniteArgument)
+        var value = BigInt(0)
+        var i = 0
+        while i < n do
+          value = (value << 8) | readBuffered()
+          i += 1
+        value
+
     /** Read a CBOR unsigned integer waiting on buffered availability at an exact message-limit
       * boundary (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
       */
     def uintBuffered()(using Scope): UInt64 =
       val h = readBuffered()
       val ai = h & 31
-      needHeaderArgs(headerArgSize(ai))
       if h / 32 != 0 then bad(ProtocolError.ExpectedUint64)
-      val value =
-        if ai < 24 then BigInt(ai)
-        else
-          val n = ai match
-            case 24 => 1
-            case 25 => 2
-            case 26 => 4
-            case 27 => 8
-            case _  => bad(ProtocolError.ReservedOrIndefiniteArgument)
-          var acc = BigInt(0)
-          var i = 0
-          while i < n do
-            acc = (acc << 8) | readBuffered()
-            i += 1
-          acc
-      if pos > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
-      get(UInt64.from(value))
+      needHeaderArgs(headerArgSize(ai))
+      get(UInt64.from(argumentBuffered(ai)))
+
+    /** Read a definite CBOR array length waiting on buffered availability at an exact message-limit
+      * boundary (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
+      */
+    def arrayLengthBuffered()(using Scope): Int =
+      val h = readBuffered()
+      val ai = h & 31
+      if h / 32 != 4 || ai == 31 then bad(ProtocolError.ExpectedDefiniteArray)
+      needHeaderArgs(headerArgSize(ai))
+      bounded(argumentBuffered(ai), limits.maxItems, ProtocolError.ArrayLimitExceeded)
+
+    /** Read a CBOR tag waiting on buffered availability at an exact message-limit boundary
+      * (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
+      */
+    def tagBuffered()(using Scope): BigInt =
+      val h = readBuffered()
+      val ai = h & 31
+      if h / 32 != 6 then bad(ProtocolError.ExpectedTag)
+      needHeaderArgs(headerArgSize(ai))
+      argumentBuffered(ai)
 
     private def definiteWithinMessage(ai: Int, retain: Int)(using Scope): (Bytes, Long) =
       val len = argument(ai)

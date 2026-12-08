@@ -954,9 +954,33 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
     assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, beforeEra65535 ++ hex("08")),
+      DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+    )
+    assertEquals(
       codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, beforeEra65535 ++ hex("20")),
       DecodeResult.Failed(ProtocolError.ExpectedUint64)
     )
+
+    // Valid 32-byte Dijkstra chunked ID whose `0xff` break lands at byte 65,536 fails with
+    // MessageByteLimitExceeded when the outer list break is missing after the limit.
+    val validChunkedEndsAt65535 =
+      hex("82029f" + (conwayEntry * 1819) + "82075f" + ("40" * 11) + "5820" + id.hex)
+    assertEquals(validChunkedEndsAt65535.size, 65535)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, validChunkedEndsAt65535),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec
+        .decodePrefix(TxSubmission2.State.Idle, Role.Server, validChunkedEndsAt65535 ++ hex("ff")),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    val incValid32 = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+    val (vc1, vr1) = incValid32.resume(incValid32.initial, validChunkedEndsAt65535)
+    assertEquals(vr1, DecodeResult.NeedMore)
+    val (_, vr2) = incValid32.resume(vc1, validChunkedEndsAt65535 ++ hex("ff"))
+    assertEquals(vr2, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
 
     val replyIdsAt2500000 =
       hex("82019f8282075f") ++ Bytes(Vector.fill(2499958)(0x40.toByte)) ++ hex(
@@ -979,7 +1003,86 @@ class TxSubmission2Suite extends munit.FunSuite:
     )
     assertEquals(
       codec
+        .decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsAt2500000 ++ hex("00")),
+      DecodeResult.Failed(ProtocolError.SizeOutsideUint32)
+    )
+    assertEquals(
+      codec
         .decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsAt2500000 ++ hex("f6")),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+
+    // ReplyIds next offer `0x82` header landing at exact 2,500,000 waits (`NeedMore`).
+    val replyIdsOfferAt2500000 =
+      hex("82019f8282075f") ++ Bytes(Vector.fill(2499956)(0x40.toByte)) ++ hex(
+        "5820" + id.hex + "ff0a82"
+      )
+    assertEquals(replyIdsOfferAt2500000.size, 2500000)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsOfferAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incNextOffer = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
+    val (no1, nrOffer1) =
+      incNextOffer.resume(incNextOffer.initial, replyIdsOfferAt2500000.take(2500000 - 37))
+    assertEquals(nrOffer1, DecodeResult.NeedMore)
+    val (no2, nrOffer2) = incNextOffer.resume(no1, replyIdsOfferAt2500000)
+    assertEquals(nrOffer2, DecodeResult.NeedMore)
+    assertEquals(
+      incNextOffer.resume(no2, replyIdsOfferAt2500000 ++ hex("82"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        replyIdsOfferAt2500000 ++ hex("00")
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
+    )
+
+    // ReplyTxs `era` landing at exact 2,500,000 before `tag(24)` waits (`NeedMore`).
+    val tx65536 = hex("84a1005a0000fff5") ++ Bytes(Vector.fill(65525)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx65536.size, 65536)
+    val wrapped65545 = hex("8206d8185a00010000") ++ tx65536
+    assertEquals(wrapped65545.size, 65545)
+    val tx9278 = hex("84a100592435") ++ Bytes(Vector.fill(9269)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx9278.size, 9278)
+    val wrapped9285 = hex("8206d81859243e") ++ tx9278
+    assertEquals(wrapped9285.size, 9285)
+    val replyTxsAt2500000 =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9285 ++ hex("8206")
+    assertEquals(replyTxsAt2500000.size, 2500000)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incReplyTxs = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (rt1, rtx1) = incReplyTxs.resume(incReplyTxs.initial, replyTxsAt2500000.take(2500000 - 2))
+    assertEquals(rtx1, DecodeResult.NeedMore)
+    val (rt2, rtx2) = incReplyTxs.resume(rt1, replyTxsAt2500000)
+    assertEquals(rtx2, DecodeResult.NeedMore)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsAt2500000 ++ hex("00")),
+      DecodeResult.Failed(ProtocolError.ExpectedTag)
+    )
+    assertEquals(
+      incReplyTxs.resume(rt2, replyTxsAt2500000 ++ hex("d818"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+
+    // Both Conway facade and eraCodec reject `0x59` in offer-size position with ExpectedUint64.
+    val badOfferSizeWire = hex("82019f8282065820" + id.hex + "59")
+    assertEquals(
+      TxSubmission2.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, badOfferSizeWire),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      TxSubmission2.decode(TxSubmission2.State.Ids(false), Role.Client, badOfferSizeWire),
+      Left(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, badOfferSizeWire),
       DecodeResult.Failed(ProtocolError.ExpectedUint64)
     )
 
