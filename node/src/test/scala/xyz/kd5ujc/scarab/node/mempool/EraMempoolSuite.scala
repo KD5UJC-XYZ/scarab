@@ -907,6 +907,15 @@ class EraMempoolSuite
 
   test("Mempool.add with no ledger returns NoLedger rather than guessing Conway") {
     val (raw, _) = payment(Era.Shelley)
+    val emptyState = MempoolState.empty(Left(ConwayView.Unavailable.InByron), BigInt(-1), None)
+    assertEquals(
+      emptyState.add(raw, translating, Source.Local),
+      Left(Rejection.NoLedger(ConwayView.Unavailable.InByron))
+    )
+    assertEquals(
+      emptyState.add(Bytes.empty, translating, Source.Local),
+      Left(Rejection.NoLedger(ConwayView.Unavailable.InByron))
+    )
     for
       pool <- Mempool.create[IO](
         Left(ConwayView.Unavailable.InByron),

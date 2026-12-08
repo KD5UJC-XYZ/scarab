@@ -361,8 +361,7 @@ private[protocol] object ProtocolWire:
       case _  => 0
 
     private def needHeaderArgs(n: Int)(using Scope): Unit =
-      if n > input.size - pos then bad(ProtocolError.TruncatedCbor)
-      if n > limits.maxMessageBytes - pos then bad(ProtocolError.MessageByteLimitExceeded)
+      if n < 0 || n > input.size - pos then bad(ProtocolError.TruncatedCbor)
 
     private def definiteWithinMessage(ai: Int, retain: Int)(using Scope): (Bytes, Long) =
       val len = argument(ai)
@@ -404,6 +403,7 @@ private[protocol] object ProtocolWire:
           chunking = true
           while
             chunkAt = mark
+            if pos >= input.size then bad(ProtocolError.TruncatedCbor)
             peek != 255
           do
             val chunk = read()

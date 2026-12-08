@@ -401,13 +401,7 @@ object Mempool:
       def add(raw: Bytes, source: Source)(using Raise[F, StorageError]) =
         // a transaction of the pool's own era, whichever it is when its turn comes; without a
         // ledger there is no era to read in, so report NoLedger rather than guessing one
-        added(
-          s =>
-            s.base
-              .leftMap(Rejection.NoLedger(_))
-              .flatMap(l => MempoolState.read(Submission(l.era.index, raw), build)),
-          source
-        ).map(_.leftMap(_.rejection))
+        added(_.readOwn(raw, build), source).map(_.leftMap(_.rejection))
 
       def submit(submission: Submission, source: Source)(using Raise[F, StorageError]) =
         added(_ => MempoolState.read(submission, build), source)
