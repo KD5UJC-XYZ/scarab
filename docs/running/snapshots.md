@@ -174,8 +174,7 @@ java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -cp "$(cat node/
   [--reference-build <build>]
 ```
 
-Reads `<haskell db dir>/immutable` (a Haskell node's ImmutableDB; never written, so a running
-node's directory may be given, but copy it if you can) and appends its blocks to the immutable store
+Reads `<haskell db dir>/immutable` (a Haskell node's ImmutableDB) and appends its blocks to the immutable store
 of `--db`. A following `follow --db <dir>` replays them locally instead of downloading them, then
 intersects the peer at the imported tip. The command refuses a database whose `protocolMagicId` is not
 the configured network's, a first block that does not name the configured genesis, blocks that do
@@ -193,7 +192,8 @@ chunks. A release build refuses them before storing them (`EraNotYet`).
 When both `leios.vol.db` and `leios.imm.db` are present, the command imports the endorser blocks
 before the ranking blocks. It recognizes the older three-table and W49 one-table schemas. With
 neither file it imports ranking blocks only. A single missing partition is an error. Use a stopped
-source so the files describe one moment. W49 records transaction availability separately at each
+source or an atomic filesystem snapshot including its WALs. SQLite's immutable access mode
+requires the underlying files to remain unchanged for the entire import. W49 records transaction availability separately at each
 point. If two points with the same endorser-block hash have different closure contents, the native
 store cannot preserve both and the import fails before replacing the destination's endorser-block
 store. See [the persistence layout](../architecture/persistence.md) for the supported mapping.

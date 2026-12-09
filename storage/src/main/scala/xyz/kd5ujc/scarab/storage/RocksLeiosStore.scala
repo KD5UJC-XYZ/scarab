@@ -1301,10 +1301,13 @@ object RocksLeiosStore:
           io(syncParent(nio))
       )
     ) *> unlocked
+    val discard = cleared(stage) *> unlocked
     for
       _ <- cleared(stage)
-      filled <- verbatim[F](Path.fromNioPath(stage), locks).use(fill)
-    yield Staged(filled, publish, cleared(stage) *> unlocked)
+      filled <- F.guaranteeCase(verbatim[F](Path.fromNioPath(stage), locks).use(fill))(outcome =>
+        F.unlessA(outcome.isSuccess)(discard)
+      )
+    yield Staged(filled, publish, discard)
 
   /** [[resource]], attempting the first open's lock with `attemptLock`. */
   private[storage] def resourceWith[F[_]: Async](

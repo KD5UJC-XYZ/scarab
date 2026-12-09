@@ -149,6 +149,35 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
     }
   }
 
+  dirs.test("W49 SQLite dynamic storage classes are checked before JDBC coercion") { dir =>
+    val edits = Vector(
+      "ebSlot = 'wrong'",
+      "ebHashBytes = CAST(ebHashBytes AS TEXT)",
+      "txWritten = '1'",
+      "txBounds = CAST(txBounds AS TEXT)",
+      "body = CAST(body AS TEXT)",
+      "txs = CAST(txs AS TEXT)"
+    )
+    val eb = body(1)
+    edits.zipWithIndex.traverse_ { (edit, index) =>
+      val from = dir / index.toString
+      for
+        _ <- IO.blocking {
+          Using.resource(open(from / "leios.vol.db")) { c =>
+            w49Schema(c)
+            insertMarked(c, 3L, eb, Array[Byte](1), tx(0).toArray)
+            Using.resource(c.createStatement())(_.executeUpdate("UPDATE ebs SET " + edit))
+          }
+          Using.resource(open(from / "leios.imm.db"))(w49Schema)
+        }
+        result <- store(from / "result").use(attemptImport(from, _))
+      yield assertEquals(
+        result,
+        Left(LeiosReferenceDb.Error.BadStorageClasses(LeiosReferenceDb.Partition.Volatile, 1L))
+      )
+    }
+  }
+
   dirs.test("W49 stored references reject a repeated transaction key") { dir =>
     val from = dir / "ref"
     val ref = LeiosEb.hashTx(tx(0)) -> word32(tx(0).size.toLong)

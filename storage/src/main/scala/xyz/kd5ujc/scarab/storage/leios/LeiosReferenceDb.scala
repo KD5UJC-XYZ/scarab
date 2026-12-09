@@ -36,12 +36,10 @@ import xyz.kd5ujc.scarab.storage.{EbStatus, Held, LeiosEb, LeiosStoreError, Rock
   * beside them while neither has a write-ahead log with frames (see `Access`). Completion is what
   * the reference's `scanMissing` reads from the volatile closures
   * (`Impl/SQLite/Completion.hs:53-72`). Each file is read inside one read transaction
-  * ([[snapshot]]), so each partition is the file at one moment, a body never without its row, even
-  * from a running node. The two files are read one after the other, each at a moment of its own:
-  * from a running node, a copy or a sweep committed between the two reads is in one partition and
-  * not yet in the other, as the reference's own copier writes the immutable file before its mark in
-  * the volatile one. A stopped node's files are read as one state. The import fills a new store and
-  * replaces the previous one only once both files are read ([[RocksLeiosStore.replacing]]).
+  * ([[snapshot]]). Supply a stopped source or a frozen copy of the whole database. SQLite's
+  * immutable mode skips locking and change detection, and acquiring the two partitions is not a
+  * cross-file transaction. The import fills a new store and replaces the previous one only once
+  * both files are read ([[RocksLeiosStore.replacing]]).
   *
   * W49 stores one row per point, with a written-byte marker per transaction. The import preserves
   * those offsets and refuses different states for points that share a native hash key (#1690).
@@ -86,6 +84,8 @@ object LeiosReferenceDb:
 
     case MixedSchemas
     case MissingPointRow(partition: Partition, rowId: Long)
+    case BadStorageClasses(partition: Partition, rowId: Long)
+    case IncompleteImmutable(point: EbPoint, offset: Int)
     case BodyBytesChanged(point: EbPoint)
     case BodyHashMismatch(point: EbPoint)
     case MarkerCount(point: EbPoint, expected: Int, found: Int)
@@ -115,7 +115,11 @@ object LeiosReferenceDb:
         s"${p.file}: ${hash.bytes.hex} at slot $slot, outside a 64-bit word"
       case BadSize(p, hash, size) =>
         s"${p.file}: ${hash.bytes.hex} announced at $size bytes, outside a 32-bit word"
-      case BadStatus(hash, n)     => s"leios.vol.db: ${hash.bytes.hex} has status $n"
+      case BadStatus(hash, n) => s"leios.vol.db: ${hash.bytes.hex} has status $n"
+      case BadStorageClasses(p, id) =>
+        s"${p.file}: row $id must have an INTEGER slot and BLOB hash, markers, bounds, body and closure"
+      case IncompleteImmutable(p, offset) =>
+        s"leios.imm.db: ${p.hash.bytes.hex} at slot ${p.slot.toBigInt} is missing transaction $offset"
       case MissingPointRow(p, id) => s"${p.file}: point row $id is missing from its read snapshot"
       case MixedSchemas           => "the two Leios database partitions use different schemas"
       case BodyBytesChanged(p) =>
@@ -283,7 +287,11 @@ object LeiosReferenceDb:
       val byId = Resource.make(
         blocking(partition)(
           c.prepareStatement(
-            "SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs FROM ebs WHERE rowid = ?"
+            """SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs,
+              |       typeof(ebSlot) = 'integer' AND typeof(ebHashBytes) = 'blob'
+              |       AND typeof(txWritten) = 'blob' AND typeof(txBounds) = 'blob'
+              |       AND typeof(body) = 'blob' AND typeof(txs) = 'blob'
+              |FROM ebs WHERE rowid = ?""".stripMargin
           )
         )
       )(statement => Async[F].blocking(statement.close()))
@@ -293,19 +301,22 @@ object LeiosReferenceDb:
             blocking(partition) {
               statement.setLong(1, id)
               scala.util.Using.resource(statement.executeQuery()) { r =>
-                Option.when(r.next()) {
-                  MarkedRow(
-                    partition,
-                    r.getLong(1),
-                    Bytes.wrap(blob(r, 2)),
-                    Bytes.wrap(blob(r, 3)),
-                    Bytes.wrap(blob(r, 4)),
-                    Bytes.wrap(blob(r, 5)),
-                    Bytes.wrap(blob(r, 6))
+                if !r.next() then Left(Error.MissingPointRow(partition, id))
+                else if !r.getBoolean(7) then Left(Error.BadStorageClasses(partition, id))
+                else
+                  Right(
+                    MarkedRow(
+                      partition,
+                      r.getLong(1),
+                      Bytes.wrap(blob(r, 2)),
+                      Bytes.wrap(blob(r, 3)),
+                      Bytes.wrap(blob(r, 4)),
+                      Bytes.wrap(blob(r, 5)),
+                      Bytes.wrap(blob(r, 6))
+                    )
                   )
-                }
               }
-            }.flatMap(row => checked(row.toRight(Error.MissingPointRow(partition, id))))
+            }.flatMap(checked(_))
         }
       }
     given Order[MarkedRow] = Order.from((a, b) => a.hash.compareTo(b.hash))
@@ -377,14 +388,14 @@ object LeiosReferenceDb:
                 held.updated(offset, tx),
                 Error.TransactionHashMismatch(point, offset)
               )
+            else if row.partition == Partition.Immutable then
+              Left(Error.IncompleteImmutable(point, offset))
             else Either.cond(tx.toArray.forall(_ == 0), held, Error.UnmarkedData(point, offset))
         }
     yield (point, eb, txs)
 
-  /** `use` inside one read transaction of `c`, so that every scan it makes reads the file at one
-    * moment, as the reference reads inside one transaction (`dbWithTransaction`), whatever a
-    * running node writes meanwhile. A transaction spans one file: the two files are each read at a
-    * moment of their own.
+  /** Run all scans of one partition inside one read transaction (`dbWithTransaction`). An
+    * immutable-mode connection requires the source file to remain frozen throughout the run.
     */
   private[leios] def snapshot[F[_]: Async, A](c: Connection, partition: Partition)(use: F[A])(using
       Raise[F, Error]

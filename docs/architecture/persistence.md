@@ -299,8 +299,9 @@ them, into this store before it imports the blocks (`leiosPoints`, `leiosBodies`
 the previous one, under its lock, only once both files are read, so an import again never merges into
 what an earlier one left. The files are opened as immutable, so nothing is written beside them,
 unless a write-ahead log beside one holds frames, which are then read through SQLite's shared memory
-file. Each file is read in one read transaction, so each partition is that file at one moment; the
-snapshots are acquired separately, so stop the source for a consistent pair.
+file. Stop the source first or supply a filesystem snapshot taken atomically across the database
+and its WAL files. SQLite opens a file with no WAL frames in immutable mode, which disables locking
+and change detection. A running writer can invalidate even a single partition's read transaction.
 
 The W49 SQLite schema stores each point's body, bounds, closure and written-offset markers together
 (ouroboros-consensus d6856cd1, `Storage/LeiosDB/Impl/SQLite/Schema.hs:21-47`). Import assigns the

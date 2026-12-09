@@ -257,6 +257,52 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "an incomplete W49 immutable row preserves the destination and removes the failed import stage"
+  ) {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, hash, ok as leiosOk, point, tx, word32}
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.{open, w49Schema, insertMarked}
+    tempDir.use { dir =>
+      val source = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      val native = fsPath(db.resolve("leios"))
+      val stage = RocksLeiosStore.importStage(native.toNioPath)
+      copyDir(previewRoot, source)
+      val eb = body(1)
+      for
+        baseline <- attempt(importing(config(source, db, previewSetup, previewChunk), _ => IO.unit))
+        _ <- leiosStore(native).use(s =>
+          leiosOk(
+            s.writeEbPoint(point(7, 1), word32(1)) *> s.writeEbBody(
+              point(7, 1),
+              eb,
+              Vector.empty
+            ) *>
+              s.writeTxs(point(7, 1), Vector(0 -> tx(0)))
+          )
+        )
+        _ <- IO.blocking {
+          scala.util.Using.resource(open(fsPath(source.resolve("leios.vol.db"))))(w49Schema)
+          scala.util.Using.resource(open(fsPath(source.resolve("leios.imm.db")))) { c =>
+            w49Schema(c)
+            insertMarked(c, 3L, eb, Array[Byte](0), new Array[Byte](tx(0).size))
+          }
+        }
+        result <- attempt(importing(config(source, db, previewSetup, previewChunk), _ => IO.unit))
+        kept <- leiosStore(native).use(s => leiosOk(s.lookupEbClosure(hash(1))))
+      yield
+        assert(baseline.isRight)
+        result match
+          case Left(HaskellImportError.Leios(LeiosReferenceDb.Error.IncompleteImmutable(p, 0))) =>
+            assertEquals(p.slot.toBigInt, BigInt(3))
+          case other => fail(s"expected incomplete immutable row, got $other")
+        assertEquals(kept.map(_.map(_._2)), Some(Vector(tx(0))))
+        assert(!JFiles.exists(stage))
+        assert(!JFiles.exists(RocksLeiosStore.lockFile(stage)))
+    }
+  }
+
   test("a Leios node's endorser-block database is read into the Leios store beside the blocks") {
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
     import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, hash, ok as leiosOk, point, tx, word32}
