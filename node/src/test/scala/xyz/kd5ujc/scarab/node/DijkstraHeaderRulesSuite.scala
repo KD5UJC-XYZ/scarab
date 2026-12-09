@@ -40,7 +40,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64,
   WithOrigin
 }
-import xyz.kd5ujc.scarab.node.read.InEra
+import xyz.kd5ujc.scarab.node.read.{ErasStates, InEra}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader, NtNHeader, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
@@ -214,9 +214,7 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
   /** The node's setup for `fixtures/eras` (Byron epochs of 50 slots, k = 5, Shelley's stability
     * window 75), whose genesis state is Byron's.
     */
-  private lazy val erasSetup = NodeSetup
-    .fromDirectory(ReferenceBuild.Default)(Path.of("fixtures", "eras", "genesis"))
-    .fold(e => fail(e.message), identity)
+  private lazy val erasSetup = ErasStates.setup
 
   /** The Byron header state whose last header is the devnet's block 32 (put at `slot`), which the
     * first Dijkstra header extends: the envelope checks of every era hold, so the era match
@@ -258,21 +256,16 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
     )
 
   test("a Byron anchor forecasts the initial Shelley body cap across the hard fork") {
-    val geometry =
-      erasSetup.geometry.copy(byron = erasSetup.geometry.byron.copy(epochs = 4, derived = false))
-    val setup = erasSetup.copy(
-      genesis = erasSetup.genesis.copy(geometry = geometry),
-      praos = erasSetup.praos.copy(geometry = geometry),
-      globals = erasSetup.globals.copy(referenceBuild = ReferenceBuild.Leios),
-      byronConfig = erasSetup.byronRules.map(_.copy(configuredShelleyEpoch = Some(4)))
-    )
-    // This synthetic Byron anchor is independent of the slots drawn in the Conway devnet.
-    val firstShelleySlot = geometry.byron.slots
-    def limitAfter(slot: BigInt): BigInt =
-      W49FreshBytes.forecast(setup, setup.mirrorStart, Some(BlockRef(slot, hex("00" * 32), 0)))
+    val setup =
+      erasSetup.copy(globals = erasSetup.globals.copy(referenceBuild = ReferenceBuild.Leios))
+    val lastByron = ErasStates.samples.takeWhile(_.era == Era.Byron).takeRight(2)
+    assertEquals(lastByron.map(_.anchor.slot), Vector(BigInt(48), BigInt(49)))
     assertEquals(W49FreshBytes.forecast(setup, setup.mirrorStart, None), BigInt(90112))
-    assertEquals(limitAfter(firstShelleySlot - 2), BigInt(90112))
-    assertEquals(limitAfter(firstShelleySlot - 1), BigInt(65536))
+    val limits = lastByron.map { sample =>
+      assertEquals(sample.mirror.consensus.byron.tip.map(_.hash), Some(sample.anchor.hash))
+      W49FreshBytes.forecast(setup, sample.mirror, Some(sample.anchor))
+    }
+    assertEquals(limits, Vector(BigInt(90112), BigInt(65536)))
   }
 
   test("from a Byron anchor with no Shelley boundary yet, a Dijkstra header meets the Byron view") {
