@@ -5,17 +5,17 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "question": "Asked 2026-12-03T16:36:53Z: Storage format change (FMT-1), asked 2026-12-03 ~15:45Z: may I re-pin Scarab's single Leios build value from leios-rc-2026w47 to the w49 release (exact name once it is tagged Friday)? w48 changed the reference's ledger-state encoding (its endorser-block announcement record gains a 4th field, isApplied), so this would be a NEW state layout: snapshots recorded under w47 would no longer be read (the respin wipes that chain anyway). It lands as its own PR with the one-off path exception the playbook requires.",
-  "asked_at": "2026-12-03T16:36:53Z",
-  "decision": "Approved, with the option offered as \"Re-pin Leios to the w49 release with a new state layout; w47 snapshots stop being read. Its own PR, with the one-off path exception.\"",
-  "decided_at": "2026-12-03T16:49:30Z",
-  "surface_sha256": "6f9cc8bf063594fca43248223a4c21eb28b371537afffb0234685dfef2769f76"
+  "question": "May this dedicated W49 storage format change regenerate the two Leios native V10 goldens from the verified W49 states and update their builder and pinned hashes?",
+  "asked_at": "2026-12-08T23:25:20Z",
+  "decision": "The owner approved regenerating the two Leios V10 goldens and updating their builder and pins while preserving the stable 11.1 goldens.",
+  "decided_at": "2026-12-08T23:55:39Z",
+  "surface_sha256": "4a24963fe560e552447010839bf86c68a28cf1b3ff75f47853b3096f271d4280"
  },
  "surface": {
   "fixtures": {
    "fixtures/network-identity-v6/network-identity": "933037d584eefcb4357e1f1c3857c5854175b2e5636196d9152662dba89b9588",
-   "fixtures/snapshot-v10-bodies/leios-conway.cbor": "b6a1f78813252d89cc00f865f29b5d7e2009023aa62917fd75386bb87286b830",
-   "fixtures/snapshot-v10-bodies/leios-dijkstra-param-proposal.cbor": "cce40a1a688da8af8b817b32d0ea9f89f549646e5deb187794cb71810fb087f8",
+   "fixtures/snapshot-v10-bodies/leios-conway.cbor": "1037d61fdf603341fa44093ebe53802489b327858610d51b4bf11ec5c407cf20",
+   "fixtures/snapshot-v10-bodies/leios-dijkstra-param-proposal.cbor": "72c8c86a60c0eea9000d2598199c32453cc25ed7cfcc4afd34134dca72a5306e",
    "fixtures/snapshot-v10-bodies/node11_1-conway-indefinite-prices.cbor": "ba223ee1e04ee9b549b6adc2801799ca99df8ec00b86f4bcec622a40deb43bb9",
    "fixtures/snapshot-v10-bodies/node11_1-conway.cbor": "871ba419c08795a858c6879d58d641f6555260c5ada9c2d5ba0e24e1ffe0d224",
    "fixtures/snapshot-v10/SHA256SUMS": "e54e83261bb5bea3d01b40d67504d820c9026f6d2752c983fab4b8e3b4e352ca",
@@ -475,7 +475,7 @@
     ]
    },
    "storage/src/test/scala/xyz/kd5ujc/scarab/storage/V10BodyCases.scala": {
-    "code_sha256": "038e27faad274b17992cc5db65c5cdbe151dd80d583dd9ed51499339949150db",
+    "code_sha256": "09fe117370afcb210ea346cb8e5a1b92a1f2d617812b8156ff0d586a157b0792",
     "literals": [
      "",
      " ",
@@ -510,8 +510,8 @@
      "d81e82190241192710 d81e821902d11a00989680",
      "ff",
      "fixtures/haskell-state/conway-4593/state",
-     "fixtures/leios/state/conway-195/state",
-     "fixtures/leios/state/dijkstra-203/state",
+     "fixtures/leios/state-w49/conway-197/state",
+     "fixtures/leios/state-w49/dijkstra-207/state",
      "fixtures/snapshot-v10-bodies",
      "https://pools.example.org/",
      "leios-conway.cbor",
