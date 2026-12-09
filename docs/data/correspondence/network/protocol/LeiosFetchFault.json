@@ -1,43 +1,44 @@
 {
  "entries": {
   "enum protocol.LeiosFetchFault": {
-   "class": "Mirror",
-   "digest": "576f0fd2ff881034",
+   "class": "Gap",
+   "digest": "8569574cf83a2623",
    "evidence": [
     "LeiosFetchArrivalSuite"
    ],
-   "note": "invalidReply's errors a case each, beside ExnLeiosWellHashedBodyRejected's two; BodyNotStorable has no counterpart: unreachable, it keeps LeiosEb's construction total",
-   "structure": "same",
+   "note": "The common invalid replies cover hash, offered size, undecodable body, closure bytes, wrong transactions count and job mismatches. W49 additionally checks the serialized body size against the request’s ledger bound before decoding. Scarab’s request carries only the closure bound and its fault type cannot report ExnLeiosBlockTooBig. A wire limit is a separate check.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      849,
-      1172
+      171,
+      219
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "processLeiosBlock"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ExnLeiosFetchInvalidReply"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      1395,
-      1588
+      374,
+      386
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "processLeiosBlockTxs"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "checkedEb"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      1972,
-      1986
+      799,
+      835
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "ExnLeiosWellHashedBodyRejected"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "checkJobSize"
     }
    ]
   }

@@ -1,30 +1,231 @@
 {
  "baseline": {
-  "class node.LeiosTxCache": [
-   {
-    "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosTxCache.hs",
-    "lines": [
-     84,
-     123
-    ],
-    "repository": "IntersectMBO/ouroboros-consensus",
-    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-    "symbol": "newPureLeiosTxCache"
-   }
-  ],
   "def node.LeiosTxCache#announced": null,
   "def node.LeiosTxCache#evictOlderThan": null,
   "def node.LeiosTxCache#insertAnnouncement": null,
-  "def node.LeiosTxCache#insertApplied": null,
-  "def node.LeiosTxCache#insertAppliedCounted": null,
   "def node.LeiosTxCache#insertBody": null,
   "def node.LeiosTxCache#insertUnapplied": null,
-  "def node.LeiosTxCache#lookup": null,
   "def node.LeiosTxCache#snapshot": null,
   "def node.LeiosTxCache.create": null,
   "given node.LeiosTxCache.given_ReferencesTxsByHash_LeiosEb": null,
-  "object node.LeiosTxCache": null,
-  "type node.LeiosTxCache.Index": null
+  "object node.LeiosTxCache": null
+ },
+ "entries": {
+  "class node.LeiosTxCache": {
+   "class": "Gap",
+   "digest": "5254ba85b187c338",
+   "evidence": [
+    "LeiosTxCacheSuite",
+    "LeiosTxCacheIndexSuite"
+   ],
+   "note": "Scarab returns the applied major version for revalidation and counts newly applied entries. The W49 cache additionally records landing point, byte size and offsets, returns prior locations and holds a scoped lookup across the callback. Tests of Scarab’s version hint and eviction do not prove the W49 location/index API.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      125,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "insertLandedTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      143,
+      153
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "withLookupTx"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache.hs",
+     "lines": [
+      58,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "newPureLeiosTxCache"
+    }
+   ]
+  },
+  "def node.LeiosTxCache#insertApplied": {
+   "class": "Gap",
+   "digest": "571d311e9bc09948",
+   "evidence": [
+    "LeiosTxCacheSuite",
+    "LeiosTxCacheIndexSuite"
+   ],
+   "note": "Scarab returns the applied major version for revalidation and counts newly applied entries. The W49 cache additionally records landing point, byte size and offsets, returns prior locations and holds a scoped lookup across the callback. Tests of Scarab’s version hint and eviction do not prove the W49 location/index API.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      125,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "insertLandedTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      143,
+      153
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "withLookupTx"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache.hs",
+     "lines": [
+      58,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "newPureLeiosTxCache"
+    }
+   ]
+  },
+  "def node.LeiosTxCache#insertAppliedCounted": {
+   "class": "Gap",
+   "digest": "39fc727590959b0e",
+   "evidence": [
+    "LeiosTxCacheSuite",
+    "LeiosTxCacheIndexSuite"
+   ],
+   "note": "Scarab returns the applied major version for revalidation and counts newly applied entries. The W49 cache additionally records landing point, byte size and offsets, returns prior locations and holds a scoped lookup across the callback. Tests of Scarab’s version hint and eviction do not prove the W49 location/index API.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      125,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "insertLandedTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      143,
+      153
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "withLookupTx"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache.hs",
+     "lines": [
+      58,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "newPureLeiosTxCache"
+    }
+   ]
+  },
+  "def node.LeiosTxCache#lookup": {
+   "class": "Gap",
+   "digest": "323945a5ca9c2339",
+   "evidence": [
+    "LeiosTxCacheSuite",
+    "LeiosTxCacheIndexSuite"
+   ],
+   "note": "Scarab returns the applied major version for revalidation and counts newly applied entries. The W49 cache additionally records landing point, byte size and offsets, returns prior locations and holds a scoped lookup across the callback. Tests of Scarab’s version hint and eviction do not prove the W49 location/index API.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      125,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "insertLandedTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      143,
+      153
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "withLookupTx"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache.hs",
+     "lines": [
+      58,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "newPureLeiosTxCache"
+    }
+   ]
+  },
+  "type node.LeiosTxCache.Index": {
+   "class": "Gap",
+   "digest": "603ee0cd0064a2b6",
+   "evidence": [
+    "LeiosTxCacheSuite",
+    "LeiosTxCacheIndexSuite"
+   ],
+   "note": "Scarab returns the applied major version for revalidation and counts newly applied entries. The W49 cache additionally records landing point, byte size and offsets, returns prior locations and holds a scoped lookup across the callback. Tests of Scarab’s version hint and eviction do not prove the W49 location/index API.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      125,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "insertLandedTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache/API.hs",
+     "lines": [
+      143,
+      153
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "withLookupTx"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/TxCache.hs",
+     "lines": [
+      58,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "newPureLeiosTxCache"
+    }
+   ]
+  }
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosTxCache.scala"
 }

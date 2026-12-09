@@ -2,32 +2,42 @@
  "entries": {
   "enum protocol.LeiosFetchRefusal": {
    "class": "Mirror",
-   "digest": "888f51ec44fbf225",
+   "digest": "2238022e371197f6",
    "evidence": [
     "LeiosFetchProtocolSuite"
    ],
-   "note": "ExnLeiosInvalidRequest's two cases, and the throwLeiosDbException and LeiosDbException of the handler split by cause",
+   "note": "A missing EB body or missing requested offsets ends the server conversation. Held EB bytes are served directly. Local database failures are kept separate from unknown peer requests.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Server.hs",
      "lines": [
-      1950,
-      1956
+      58,
+      66
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "ExnLeiosInvalidRequest"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
      "lines": [
-      263,
-      282
+      114,
+      128
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "msgLeiosBlockRequest"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "serveEb"
+    },
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
+     "lines": [
+      130,
+      152
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "serveTxs"
     }
    ]
   }

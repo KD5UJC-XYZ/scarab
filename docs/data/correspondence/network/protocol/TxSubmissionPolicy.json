@@ -2,7 +2,6 @@
  "baseline": {
   "class protocol.TxSubmissionPolicy.Advertised": null,
   "def protocol.TxSubmissionPolicy.Violation#message": null,
-  "def protocol.TxSubmissionPolicy.acknowledge": null,
   "def protocol.TxSubmissionPolicy.bodies": null,
   "def protocol.TxSubmissionPolicy.offers": null,
   "def protocol.TxSubmissionPolicy.replyWithin": null,
@@ -23,6 +22,104 @@
   "val protocol.TxSubmissionPolicy.MaxUnacknowledged": null,
   "val protocol.TxSubmissionPolicy.ReplyByteLimit": null,
   "val protocol.TxSubmissionPolicy.ShortWait": null
+ },
+ "entries": {
+  "def protocol.TxSubmissionPolicy.acknowledge": {
+   "class": "Mirror",
+   "digest": "34d3ebe1b56ffca6",
+   "evidence": [
+    "TxOutboundVersionSuite",
+    "TxSubmission2Suite"
+   ],
+   "note": "Acknowledges the FIFO prefix and computes the request using the remaining advertised count; checks blocking/request style on the original request. W49 V2 clamps the requested count and V1 retains the prior refusal.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs",
+     "lines": [
+      126,
+      153
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "recvMsgRequestTxIds"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs",
+     "lines": [
+      178,
+      200
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "reqNo0"
+    }
+   ]
+  },
+  "def protocol.TxSubmissionPolicy.answered": {
+   "class": "Mirror",
+   "digest": "3e1d440775118153",
+   "evidence": [
+    "TxOutboundVersionSuite",
+    "TxSubmission2Suite"
+   ],
+   "note": "Acknowledges the FIFO prefix and computes the request using the remaining advertised count; checks blocking/request style on the original request. W49 V2 clamps the requested count and V1 retains the prior refusal.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs",
+     "lines": [
+      126,
+      153
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "recvMsgRequestTxIds"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs",
+     "lines": [
+      178,
+      200
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "reqNo0"
+    }
+   ]
+  },
+  "enum protocol.TxSubmissionPolicy.OutboundVersion": {
+   "class": "Mirror",
+   "digest": "3b4fb40f450dd098",
+   "evidence": [
+    "TxOutboundVersionSuite",
+    "LeiosVersionTableSuite"
+   ],
+   "note": "On W49 negotiated V16 and later select the outbound algorithm that clamps requests to the free window. Earlier versions and release-build sessions use the V1 rule.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
+     "lines": [
+      389,
+      391
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "txOutboundVersion"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs",
+     "lines": [
+      138,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "TxOutboundV_2"
+    }
+   ]
+  }
  },
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/TxSubmissionPolicy.scala"
 }

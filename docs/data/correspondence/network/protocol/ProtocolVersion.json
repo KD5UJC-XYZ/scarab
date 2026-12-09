@@ -1,7 +1,6 @@
 {
  "baseline": {
   "def protocol.NtcVersion.fromNumber": null,
-  "def protocol.NtnVersion#carriesPeras": null,
   "def protocol.NtnVersion.fromNumber": null,
   "def protocol.NtnVersion.maximum": null,
   "def protocol.NtnVersion.upTo": null,
@@ -16,6 +15,321 @@
   "val protocol.NtnVersion.All": null,
   "val protocol.NtnVersion.Latest": null,
   "val protocol.NtnVersion.LatestReleased": null
+ },
+ "entries": {
+  "def protocol.NtnVersion.known": {
+   "class": "Mirror",
+   "digest": "5a64240bc957ea3d",
+   "evidence": [
+    "LeiosVersionTableSuite",
+    "HandshakeNegotiationSuite"
+   ],
+   "note": "The Haskell W49 network names 14 through 17 and consensus enables all four. The stock reference builds stop at 16. The parsed version number is restricted to the selected table.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      115
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "nodeToNodeVersionCodec"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      328,
+      335
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "supportedNodeToNodeVersions"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      97,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167",
+     "symbol": "nodeToNodeVersionCodec"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      97,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "4646039f05eb809bd5252af17121644ec1dc0c2c",
+     "symbol": "nodeToNodeVersionCodec"
+    }
+   ]
+  },
+  "def protocol.NtnVersionTable#carriesPeras": {
+   "class": "Mirror",
+   "digest": "ac3108c3c29734af",
+   "evidence": [
+    "LeiosVersionTableSuite",
+    "HandshakeNegotiationSuite"
+   ],
+   "note": "The optional Peras flag begins at W49 V17 and stock V16. The test compares permitted version-data shapes and a real W49 handshake transcript.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      158,
+      167
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "minPerasVersion"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      153,
+      157
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167",
+     "symbol": "isValidNtnVersionDataForVersion"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      153,
+      157
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "4646039f05eb809bd5252af17121644ec1dc0c2c",
+     "symbol": "isValidNtnVersionDataForVersion"
+    }
+   ]
+  },
+  "def protocol.NtnVersionTable#fromNumber": {
+   "class": "Mirror",
+   "digest": "b565d01ced4c8471",
+   "evidence": [
+    "LeiosVersionTableSuite",
+    "HandshakeNegotiationSuite"
+   ],
+   "note": "The Haskell W49 network names 14 through 17 and consensus enables all four. The stock reference builds stop at 16. The parsed version number is restricted to the selected table.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      115
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "nodeToNodeVersionCodec"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      328,
+      335
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "supportedNodeToNodeVersions"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      97,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167",
+     "symbol": "nodeToNodeVersionCodec"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      97,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "4646039f05eb809bd5252af17121644ec1dc0c2c",
+     "symbol": "nodeToNodeVersionCodec"
+    }
+   ]
+  },
+  "def protocol.NtnVersionTable#maximum": {
+   "class": "Mirror",
+   "digest": "a90fe33dc3df4287",
+   "evidence": [
+    "LeiosVersionTableSuite"
+   ],
+   "note": "Without experimental versions W49 advertises through 15. An experimental offer uses the highest version in the selected build table.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      351,
+      358
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "latestReleasedNodeVersion"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      328,
+      335
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "supportedNodeToNodeVersions"
+    }
+   ]
+  },
+  "def protocol.NtnVersionTable#txOutbound": {
+   "class": "Mirror",
+   "digest": "eefb6bcf4d8b0ca0",
+   "evidence": [
+    "TxOutboundVersionSuite",
+    "LeiosVersionTableSuite"
+   ],
+   "note": "On W49 negotiated V16 and later select the outbound algorithm that clamps requests to the free window. Earlier versions and release-build sessions use the V1 rule.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/lib/Cardano/Network/NodeToNode.hs",
+     "lines": [
+      389,
+      391
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "txOutboundVersion"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs",
+     "lines": [
+      138,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "TxOutboundV_2"
+    }
+   ]
+  },
+  "def protocol.NtnVersionTable#versions": {
+   "class": "Mirror",
+   "digest": "183304f14c6da99a",
+   "evidence": [
+    "LeiosVersionTableSuite",
+    "HandshakeNegotiationSuite"
+   ],
+   "note": "The Haskell W49 network names 14 through 17 and consensus enables all four. The stock reference builds stop at 16. The parsed version number is restricted to the selected table.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      115
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "nodeToNodeVersionCodec"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      328,
+      335
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "supportedNodeToNodeVersions"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      97,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167",
+     "symbol": "nodeToNodeVersionCodec"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      97,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "4646039f05eb809bd5252af17121644ec1dc0c2c",
+     "symbol": "nodeToNodeVersionCodec"
+    }
+   ]
+  },
+  "enum protocol.NtnVersionTable": {
+   "class": "Mirror",
+   "digest": "da13534c78a211d1",
+   "evidence": [
+    "LeiosVersionTableSuite",
+    "HandshakeNegotiationSuite"
+   ],
+   "note": "The Haskell W49 network names 14 through 17 and consensus enables all four. The stock reference builds stop at 16. The parsed version number is restricted to the selected table.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      115
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "nodeToNodeVersionCodec"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      328,
+      335
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "supportedNodeToNodeVersions"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      97,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c5117705f6d5f8ea57ce3e772b6f9c35bfdb9167",
+     "symbol": "nodeToNodeVersionCodec"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      97,
+      112
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "4646039f05eb809bd5252af17121644ec1dc0c2c",
+     "symbol": "nodeToNodeVersionCodec"
+    }
+   ]
+  }
  },
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ProtocolVersion.scala"
 }

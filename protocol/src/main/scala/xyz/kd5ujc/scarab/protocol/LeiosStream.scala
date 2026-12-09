@@ -4,8 +4,6 @@ package xyz.kd5ujc.scarab.protocol
 import cats.Monad
 import cats.data.StateT
 import cats.syntax.all.*
-import java.nio.ByteBuffer
-import java.nio.charset.{CodingErrorAction, StandardCharsets}
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.codec.Bytes
 
@@ -187,22 +185,6 @@ private[protocol] object LeiosStream:
       if BigInt(count) >= n then pure(Right(acc.reverse.toVector))
       else entry(count).map(value => Left((count + 1, value :: acc)))
     }
-
-  /** Whether `bytes` are UTF-8, as a text's bytes must be for cborg's `decodeString`. */
-  private[protocol] def utf8(bytes: Bytes): Boolean =
-    Either
-      .catchNonFatal(
-        StandardCharsets.UTF_8
-          .newDecoder()
-          .onMalformedInput(CodingErrorAction.REPORT)
-          .onUnmappableCharacter(CodingErrorAction.REPORT)
-          .decode(ByteBuffer.wrap(bytes.toArray))
-      )
-      .isRight
-
-  /** The bytes of `parts`, one after another. */
-  private[protocol] def concatenated(parts: List[Bytes]): Bytes =
-    Bytes.wrap(Array.concat(parts.map(_.toArray)*))
 
   /** The position of the cursor. */
   private[protocol] val position: Decoder[Int] = StateT.inspect(_.position)

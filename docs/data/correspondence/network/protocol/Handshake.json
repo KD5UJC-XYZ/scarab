@@ -116,8 +116,8 @@
   },
   "object protocol.Handshake": {
    "class": "Gap",
-   "digest": "e6074156f996ce84",
-   "note": "its private parser reads a message as one generic term and checks it afterwards, where decodeMsg reads the list length and key and checks (key, length) before reading on, so a malformed message can be refused at another item and with other text (#796). As the reference since #1029: a refusal's reason is read as decodeRefuseReason reads it, its length read and ignored; generic terms and strings have no depth, count or size cap, only the message's 5760 bytes on receipt (runDecoderWithLimit); the encoder writes a message of any size, as encodeMsg does and the driver sends it (sendMessage, Driver/Limits.hs:109-117); a term keeps an indefinite string's chunks and writes them, an empty indefinite text and its simple values as cborg 0.2.10.0's encodeTerm writes them; and a simple value after 0xf8 is read whatever its value, as decodeTerm reads it. Still different, also #796: a float keeps its width and NaN payload when written, where cborg writes every NaN as f97e00 (Write.hs:580); and tags 2 and 3 are kept with any payload, where decodeTerm reads them as integers and refuses a payload that is not bytes; the parser reads a message that arrives in parts on from the head it stopped at, with the terms it has read (incremental), as decodeMsg runs from the stream through mkCodecCborLazyBS (Codec.hs:117)",
+   "digest": "ab47de744dc8efb1",
+   "note": "its private parser reads a message as one generic term and checks it afterwards, where decodeMsg reads the list length and key and checks (key, length) before reading on, so a malformed message can be refused at another item and with other text (#796). As the reference since #1029: a refusal's reason is read as decodeRefuseReason reads it, its length read and ignored; generic terms and strings have no depth, count or size cap, only the message's 5760 bytes on receipt (runDecoderWithLimit); the encoder writes a message of any size, as encodeMsg does and the driver sends it (sendMessage, Driver/Limits.hs:109-117); a term keeps an indefinite string's chunks and writes them, an empty indefinite text and its simple values as cborg 0.2.10.0's encodeTerm writes them; and a simple value after 0xf8 is read whatever its value, as decodeTerm reads it. Still different, also #796: a float keeps its width and NaN payload when written, where cborg writes every NaN as f97e00 (Write.hs:580); and tags 2 and 3 are kept with any payload, where decodeTerm reads them as integers and refuses a payload that is not bytes; the parser reads a message that arrives in parts on from the head it stopped at, with the terms it has read (incremental), as decodeMsg runs from the stream through mkCodecCborLazyBS (Codec.hs:117) W49 selects its own version-data table and V17 Peras boundary. The parser-order and CBOR term differences still require the issue’s comparison.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/796",
    "structure": "differs",
    "upstream": [
@@ -160,6 +160,16 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "c45735a56c567fa977969173d18943bac6bb3821",
      "symbol": "byteLimitsHandshake"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      115
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "nodeToNodeVersionCodec"
     }
    ]
   },
@@ -221,6 +231,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def protocol.Handshake.Suite#ntnVersions"
+   ],
+   "reason": "The build selector carries a version table into the common Cardano handshake. The reference binaries compile separate NodeToNodeVersion types. The wire table itself is mapped under NtnVersionTable."
+  },
   {
    "definitions": [
     "def protocol.Handshake.incremental"

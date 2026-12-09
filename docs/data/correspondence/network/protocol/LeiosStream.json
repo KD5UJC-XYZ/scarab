@@ -55,28 +55,32 @@
   },
   "def protocol.LeiosStream.record": {
    "class": "Mirror",
-   "digest": "9dc186937b237468",
-   "note": "a record of size fields in a definite or indefinite list, the fields read first, then matchSize or the break",
+   "digest": "bc174a6edfab8fa7",
+   "evidence": [
+    "LeiosFetchDecoderSuite",
+    "LeiosNotifyIncrementalSuite"
+   ],
+   "note": "Both W49 arities are checked after the record fields are consumed. A definite record compares its declared size and an indefinite record consumes the final break.",
    "structure": "same",
    "upstream": [
     {
      "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
      "lines": [
       100,
-      114
+      113
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
-     "symbol": "decodeRecordNamed"
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "decodeRecordNamedT"
     },
     {
      "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs",
      "lines": [
       125,
-      141
+      142
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "cf400247eedcc2d442e89bbdd48ac3e79c977f66",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "decodeListLikeT"
     }
    ]
