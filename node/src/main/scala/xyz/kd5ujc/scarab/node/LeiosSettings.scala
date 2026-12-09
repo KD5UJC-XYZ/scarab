@@ -34,36 +34,18 @@ object LeiosSettings:
       "LeiosAdaptiveEndorsements"
     )
 
-  /** The keys `build` 's node uses, which are not reported unused: `LeiosDbConfig` under the Leios
-    * build, where the node opens the store it keeps on disk, and `follow` refuses the in-memory one
-    * this build does not have ([[LeiosStorage]]).
+  /** Only the release parsers read the old backend selector. W49 opens its on-disk LeiosDB directly
+    * (ouroboros-consensus d6856cd1 `Node.hs:1315-1321`).
     */
-  private def used(build: ReferenceBuild): Set[NodeConfig.TopLevelKey] =
-    build match
-      case ReferenceBuild.Leios =>
-        Set[NodeConfig.TopLevelKey]("LeiosDbConfig", "LeiosAdaptiveEndorsements")
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Set.empty
-
   private[node] def parse(
       k: ConfigFields[NodeConfig.TopLevelKey],
       build: ReferenceBuild
   ): Either[ConfigError, LeiosSettings] =
     for
       egress <- k.realFloat("EgressBudgetMbps")
-      database <- k
-        .obj("LeiosDbConfig")
-        .flatMap(_.traverse { db =>
-          db.required[String]("Backend").flatMap {
-            case "InMemory" => Right(LeiosDbBackend.InMemory)
-            case "SQLite"   => Right(LeiosDbBackend.SQLite)
-            case other =>
-              Left(
-                ConfigError(
-                  ConfigProblem.Selection("LeiosDbConfig.Backend", other, Set("InMemory", "SQLite"))
-                )
-              )
-          }
-        })
+      database <- build match
+        case ReferenceBuild.Leios                                    => Right(None)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => readReleaseBackend(k)
       lead <- build match
         case ReferenceBuild.Leios => k.machineWord("PreparedForgingLeadSlots")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
@@ -72,14 +54,34 @@ object LeiosSettings:
         .flatMap(_.traverse(readAdaptive))
         .map(_.flatten)
     yield
-      val backend = database.getOrElse(LeiosDbBackend.SQLite)
+      val unused = build match
+        case ReferenceBuild.Leios => List[NodeConfig.TopLevelKey]("EgressBudgetMbps")
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => keys
       LeiosSettings(
         egress.getOrElse(250),
-        backend,
+        database.getOrElse(LeiosDbBackend.SQLite),
         adaptive,
-        keys.filter(key => k.value(key).nonEmpty && !used(build)(key)).toSet[String],
+        unused.filter(key => k.value(key).nonEmpty).toSet[String],
         lead.getOrElse(Word64.fromUnsigned(1L))
       )
+
+  private def readReleaseBackend(
+      k: ConfigFields[NodeConfig.TopLevelKey]
+  ): Either[ConfigError, Option[LeiosDbBackend]] =
+    k
+      .obj("LeiosDbConfig")
+      .flatMap(_.traverse { db =>
+        db.required[String]("Backend").flatMap {
+          case "InMemory" => Right(LeiosDbBackend.InMemory)
+          case "SQLite"   => Right(LeiosDbBackend.SQLite)
+          case other =>
+            Left(
+              ConfigError(
+                ConfigProblem.Selection("LeiosDbConfig.Backend", other, Set("InMemory", "SQLite"))
+              )
+            )
+        }
+      })
 
   /** `FromJSON LeiosAdaptiveEndorsements` (cardano-node 2d43d1c5
     * `cardano-node/src/Cardano/Node/Configuration/Leios.hs:30-38`): `Enabled` (true when absent),

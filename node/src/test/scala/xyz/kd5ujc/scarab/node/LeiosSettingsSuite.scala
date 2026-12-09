@@ -178,7 +178,7 @@ class LeiosSettingsSuite extends FunSuite:
         )
   }
 
-  test("Leios backend requires its selector; the offer lead is not read, whatever its value") {
+  test("the release backend parser requires its selector; the offer lead is ignored") {
     assertEquals(
       read("""{"LeiosDbConfig":{"Backend":"InMemory"},"LeiosMinOfferLead":0}""").leios.database,
       LeiosDbBackend.InMemory
@@ -460,17 +460,41 @@ class LeiosSettingsSuite extends FunSuite:
     )
   }
 
-  test(
-    "LeiosDbConfig is used under the Leios build, which opens or refuses its store, else unused"
-  ) {
-    def unsupported(build: ReferenceBuild, backend: String): List[String] =
-      NodeConfig
-        .parse(build)(s"""{"LeiosDbConfig":{"Backend":"$backend"}}""")
-        .fold(e => fail(e.message), _.settings.unsupported)
-    val unused = List("LeiosDbConfig: recognised but unused")
-    assertEquals(unsupported(ReferenceBuild.Leios, "SQLite"), Nil)
-    // `follow` refuses the in-memory backend at its start (`LeiosStorage.follows`)
-    assertEquals(unsupported(ReferenceBuild.Leios, "InMemory"), Nil)
-    assertEquals(unsupported(ReferenceBuild.Release11_1, "SQLite"), unused)
-    assertEquals(unsupported(ReferenceBuild.Release11_2, "SQLite"), unused)
+  test("W49 ignores the removed LeiosDbConfig, including malformed former selectors") {
+    // cardano-node 2d43d1c5, run with the W49 testnet config and a deliberately absent Byron
+    // genesis: omitted, null, false, [], {Backend:3}, InMemory and SQLite reached the genesis
+    // open. PreparedForgingLeadSlots:false instead failed in the config parser.
+    for value <- List(
+        "null",
+        "false",
+        "[]",
+        "{}",
+        "\"SQLite\"",
+        """{"Backend":3}""",
+        """{"Backend":"Other"}""",
+        """{"Backend":"InMemory"}""",
+        """{"Backend":"SQLite"}"""
+      )
+    do
+      val config = NodeConfig
+        .parse(ReferenceBuild.Leios)(s"""{"LeiosDbConfig":$value}""")
+        .fold(e => fail(e.message), identity)
+      assertEquals(config.settings.leios, LeiosSettings(), value)
+      assertEquals(config.settings.unsupported, Nil, value)
+      assertEquals(config.ignoredKeys, List("LeiosDbConfig"), value)
+  }
+
+  test("both releases retain their legacy backend validation and unused-setting diagnostic") {
+    for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
+      for backend <- LeiosDbBackend.values do
+        val config = NodeConfig
+          .parse(build)(s"""{"LeiosDbConfig":{"Backend":"$backend"}}""")
+          .fold(e => fail(e.message), identity)
+        assertEquals(config.settings.leios.database, backend)
+        assertEquals(config.settings.unsupported, List("LeiosDbConfig: recognised but unused"))
+        assertEquals(config.ignoredKeys, Nil)
+      assert(NodeConfig.parse(build)("""{"LeiosDbConfig":false}""") match {
+        case Left(ConfigError(ConfigProblem.ExpectedObject(_, _))) => true
+        case _                                                     => false
+      })
   }

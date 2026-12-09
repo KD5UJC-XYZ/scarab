@@ -637,7 +637,7 @@ object NodeConfig:
       config <- declared(build)(json, strict)
     yield
       val recognised = build match
-        case ReferenceBuild.Leios => TopLevelKeys
+        case ReferenceBuild.Leios => TopLevelKeys - "LeiosDbConfig"
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           TopLevelKeys - "PreparedForgingLeadSlots"
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)

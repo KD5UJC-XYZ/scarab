@@ -3215,9 +3215,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     node's own there (storage, the closure's read, a Dijkstra block's defect, an evaluator or provider that cannot
     judge a block an earlier run adopted) stops the start before the chain is adopted, and nothing is rolled back.
   - `follow` under the Leios build refuses at start a configuration with no endorser-block store to open
-    (`LeiosDbConfig.Backend: InMemory`, which this build has no store for, or no database directory, neither `--db` nor the configuration's
-    `DatabasePath`), which no certifying block
-    could pass (`LeiosStorage.follows`, `ConfigProblem.LeiosStoreRequired`); the in-memory store is #54's.
+    (neither `--db` nor `DatabasePath`) (`LeiosStorage.follows`,
+    `ConfigProblem.LeiosStoreRequired`). W49 opens the persistent store directly and ignores the legacy backend selector.
   - Evidence (`MirrorDijkstraSuite`, `SessionFailureSuite`): the devnet chain from Origin (33 Conway blocks, the
     crossing, 8 Dijkstra blocks, one with a transaction) and the public testnet's first two blocks from its genesis are
     adopted, the crossing at block 33 alone; the release builds refuse block 33 as before; on crafted certifying blocks

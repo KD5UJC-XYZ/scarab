@@ -1465,7 +1465,6 @@ object Main extends IOApp:
                   admitted(
                     LeiosStorage.follows(
                       options.referenceBuild,
-                      setup.config.settings.leios.database,
                       options.db.map(fs2.io.file.Path.fromNioPath)
                     )
                   ).flatMap(leiosStore =>

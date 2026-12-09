@@ -24,7 +24,6 @@ class LeiosStorageSuite extends CatsEffectSuite:
 
   private def opened(
       build: ReferenceBuild,
-      backend: LeiosDbBackend,
       db: Option[Path]
   ): Resource[IO, Option[LeiosStore[IO]]] =
     LeiosStoreLocks
@@ -32,7 +31,7 @@ class LeiosStorageSuite extends CatsEffectSuite:
       .flatMap(locks =>
         // a configuration `follow` refuses opens nothing
         LeiosStorage
-          .follows(build, backend, db)
+          .follows(build, db)
           .fold(
             _ => Resource.pure[IO, Option[LeiosStore[IO]]](None),
             plan =>
@@ -48,7 +47,7 @@ class LeiosStorageSuite extends CatsEffectSuite:
     "the Leios build opens the store at leios/ of the database, and closes it with the run"
   ) { db =>
     for
-      written <- opened(ReferenceBuild.Leios, LeiosDbBackend.SQLite, Some(db)).use {
+      written <- opened(ReferenceBuild.Leios, Some(db)).use {
         case None => IO.raiseError(new AssertionError("no store under the Leios build"))
         case Some(s) =>
           for
@@ -58,7 +57,7 @@ class LeiosStorageSuite extends CatsEffectSuite:
           yield (points, opened)
       }
       // released: the next run opens it again and finds what the last one wrote
-      again <- opened(ReferenceBuild.Leios, LeiosDbBackend.SQLite, Some(db)).use(
+      again <- opened(ReferenceBuild.Leios, Some(db)).use(
         _.traverse(s => ok(s.scanEbPoints))
       )
     yield
@@ -67,69 +66,39 @@ class LeiosStorageSuite extends CatsEffectSuite:
   }
 
   dirs.test("the store refuses calls once the run has released it") { db =>
-    opened(ReferenceBuild.Leios, LeiosDbBackend.SQLite, Some(db)).allocated.flatMap {
-      (store, release) =>
-        release *> store
-          .traverse(s => attempt(s.scanEbPoints))
-          .map(r => assertEquals(r, Some(Left(StorageError.LeiosStore(LeiosStoreError.Closed)))))
+    opened(ReferenceBuild.Leios, Some(db)).allocated.flatMap { (store, release) =>
+      release *> store
+        .traverse(s => attempt(s.scanEbPoints))
+        .map(r => assertEquals(r, Some(Left(StorageError.LeiosStore(LeiosStoreError.Closed)))))
     }
   }
 
   dirs.test("a release build's run opens no store and makes nothing of it") { db =>
     Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
-      .traverse(build =>
-        opened(build, LeiosDbBackend.SQLite, Some(db)).use(store => IO.pure(store.isEmpty))
-      )
+      .traverse(build => opened(build, Some(db)).use(store => IO.pure(store.isEmpty)))
       .flatMap(none =>
         (exists(db / "leios"), exists(db / "leios.lock")).tupled
           .map(made => assertEquals((none, made), (Vector(true, true), (false, false))))
       )
   }
 
-  dirs.test(
-    "an in-memory LeiosDbConfig, or a run without a database, is refused and opens nothing"
-  ) { db =>
-    (
-      opened(ReferenceBuild.Leios, LeiosDbBackend.InMemory, Some(db)).use(s => IO.pure(s.isEmpty)),
-      opened(ReferenceBuild.Leios, LeiosDbBackend.SQLite, None).use(s => IO.pure(s.isEmpty)),
-      exists(db / "leios")
-    ).tupled.map(r => assertEquals(r, (true, true, false)))
+  dirs.test("a Leios run without a database is refused and opens nothing") { db =>
+    (opened(ReferenceBuild.Leios, None).use(s => IO.pure(s.isEmpty)), exists(db / "leios")).tupled
+      .map(r => assertEquals(r, (true, false)))
   }
 
-  test("follow under the Leios build without a store to open is refused, naming the setting") {
-    import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem, LeiosStoreMissing}
-    val db = Some(Path("db"))
-    def refused(missing: LeiosStoreMissing) =
-      Left(ConfigError(ConfigProblem.LeiosStoreRequired(ReferenceBuild.Leios, missing)))
+  test("follow opens the W49 store on disk and names the missing directory on refusal") {
+    import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+    val dir = Path("db")
+    val missing = ConfigProblem.LeiosStoreRequired(ReferenceBuild.Leios)
     assertEquals(
-      LeiosStorage.follows(ReferenceBuild.Leios, LeiosDbBackend.SQLite, db),
-      Right(LeiosStorage.Plan.OnDisk(Path("db")))
+      LeiosStorage.follows(ReferenceBuild.Leios, Some(dir)),
+      Right(LeiosStorage.Plan.OnDisk(dir))
     )
-    assertEquals(
-      LeiosStorage.follows(ReferenceBuild.Leios, LeiosDbBackend.InMemory, db),
-      refused(LeiosStoreMissing.InMemoryBackend)
-    )
-    assertEquals(
-      LeiosStorage.follows(ReferenceBuild.Leios, LeiosDbBackend.SQLite, None),
-      refused(LeiosStoreMissing.NoDatabase)
-    )
-    assert(
-      ConfigProblem
-        .LeiosStoreRequired(ReferenceBuild.Leios, LeiosStoreMissing.InMemoryBackend)
-        .message
-        .startsWith("LeiosDbConfig.Backend InMemory:")
-    )
-    assert(
-      ConfigProblem
-        .LeiosStoreRequired(ReferenceBuild.Leios, LeiosStoreMissing.NoDatabase)
-        .message
-        .startsWith("--db:")
-    )
-    // a release build needs none
+    assertEquals(LeiosStorage.follows(ReferenceBuild.Leios, None), Left(ConfigError(missing)))
+    assert(missing.message.startsWith("--db:"))
     Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
-      Vector(LeiosDbBackend.SQLite, LeiosDbBackend.InMemory).foreach { backend =>
-        assertEquals(LeiosStorage.follows(build, backend, None), Right(LeiosStorage.Plan.NoStore))
-      }
+      assertEquals(LeiosStorage.follows(build, None), Right(LeiosStorage.Plan.NoStore))
     }
   }
 

@@ -72,7 +72,9 @@ class LeiosTestnetConfigSuite extends FunSuite:
     assertEquals(config.settings.maxNtnVersion(NtnVersionTable.Leios), NtnVersion.V17)
   }
 
-  test("the live configuration retains the Leios and LedgerDB settings, the store's used") {
+  test(
+    "the published configuration retains the supported settings and ignores its former selectors"
+  ) {
     val settings = config.settings
     assertEquals(settings.dijkstraHardForkEpoch, Some(BigInt(0)))
     assertEquals(settings.leios.egressBudgetMbps, 250.0)
@@ -96,9 +98,9 @@ class LeiosTestnetConfigSuite extends FunSuite:
     do assert(settings.unsupported.contains(s"$key: recognised but unused"))
     // the Leios build runs the adaptive endorsements its keys configure
     assert(!settings.unsupported.contains("LeiosAdaptiveEndorsements: recognised but unused"))
-    // its offer lead is no key of the node's, as rc-2026w49's reads none (cardano-node 78843ec2)
+    // Both selectors present in these older published configs were removed by 2d43d1c5.
     assert(config.ignoredKeys.contains("LeiosMinOfferLead"))
-    // its SQLite backend is where the Leios build's node opens the endorser-block store
+    assert(config.ignoredKeys.contains("LeiosDbConfig"))
     assert(!settings.unsupported.contains("LeiosDbConfig: recognised but unused"))
   }
 

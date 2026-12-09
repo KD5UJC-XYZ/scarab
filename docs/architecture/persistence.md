@@ -262,15 +262,12 @@ closure, as it does for an endorser block copied whole, evicted and fetched agai
 by offset; the point scans read the volatile partition alone. The forger's read of whether a closure is downloaded
 is the reference's: none while the volatile partition holds the body and not its whole closure.
 
-The node's start opens the store under `--reference-build leios-rc-2026w49` with a database directory
-and `LeiosDbConfig.Backend: SQLite` (the default): after the database's ownership and network identity
-are checked and before the other stores, and releases it after them (`LeiosStorage`), as cardano-node
-b004fe0c opens its LeiosDB once the database's marker is checked and closes it after the run
-(`Run.hs:372-402`); the run's consumers receive it, as consensus receives `rnLeiosDb`. A release
-build opens none. The backend `InMemory` (the reference's in-memory LeiosDB, which Scarab has no store
-for) and a run with no database directory (neither `--db` nor the configuration's `DatabasePath`) would open none, so `follow` refuses both at start under the Leios build,
-before any store opens (`LeiosStorage.follows`, `ConfigProblem.LeiosStoreRequired`): a certifying
-ranking block is applied from the closure the store holds. A failed open stops the start with `StorageError.LeiosStore`
+Under `--reference-build leios-rc-2026w49`, the node opens its persistent endorser-block store after
+checking database ownership and network identity and releases it after the run. The pinned reference
+opens its two SQLite files directly (`Ouroboros/Consensus/Node.hs:1315-1321`, ouroboros-consensus
+d6856cd1). The former `LeiosDbConfig` selector has no effect. A release build opens no endorser-block
+store. Scarab's `follow` requires a database directory from `--db` or `DatabasePath` on W49 so it
+can apply a certifying block from its stored closure (`LeiosStorage.follows`). A failed open stops the start with `StorageError.LeiosStore`
 and the store's typed cause.
 
 The chain database drives the open store as the reference's ChainDB background drives its LeiosDB

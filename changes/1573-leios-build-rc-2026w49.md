@@ -1,7 +1,7 @@
 ### Changed (the Leios reference build's re-pin to rc-2026w49, #1573)
 
 - The Leios testnet's reference build is `--reference-build leios-rc-2026w49`, pinned at the release the respun
-  testnet runs: cardano-node 78843ec2, cardano-ledger fa5547e6 and ouroboros-consensus 34a515b8. It replaces
+  testnet runs: cardano-node 2d43d1c5, cardano-ledger 7e72138b and ouroboros-consensus d6856cd1. It replaces
   `leios-rc-2026w47`, which is no longer a flag value. The start logs the new name and pins (`referenceBuild`).
 - The build's ledger state layout is rc-2026w49's: the snapshot's outer version 2; a Shelley ledger state of
   `[tip, state, transition]`, with no cumulative transaction bytes; Praos2's record of why nothing is certifiable;
@@ -14,3 +14,5 @@
   build instead (`import-haskell-db`, then `import-ledger-snapshot --reference-build leios-rc-2026w49`). The
   refusal corpus recorded under `leios-b004fe0c` is refused by that name until it is recorded again.
 - The devnet's Leios clusters run the rc-2026w49 image.
+- W49 ignores the old `LeiosDbConfig` selector. A run configured with `InMemory` now opens its persistent
+  endorser-block store under the database directory. Both release builds retain their previous parsing.
