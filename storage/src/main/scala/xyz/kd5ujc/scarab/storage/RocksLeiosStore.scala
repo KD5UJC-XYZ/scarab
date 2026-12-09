@@ -1288,6 +1288,8 @@ object RocksLeiosStore:
       io(if Files.exists(path) then RocksUtxoStore.deleteTree(path))
     // the stage's own lock file, once nothing holds it
     val unlocked = F.blocking(Files.deleteIfExists(lockFile(stage))).attempt.void
+    // Once the destination lock is ours, a failed rename after removing the old store leaves
+    // the stage as the remaining complete copy. Retain it and release only its lock file.
     def publish(onRelease: Ref[F, F[Unit]]) = F.uncancelable(poll =>
       firstOpen[F, Unit](
         dir,
@@ -1296,8 +1298,6 @@ object RocksLeiosStore:
         channel => F.blocking(Option(channel.tryLock())),
         poll
       )(
-        // The lock is ours. If the old store is removed and the rename fails, the stage is
-        // the remaining complete copy. Keep it for recovery and release only its lock file.
         onRelease.set(unlocked) *> cleared(nio) *>
           io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *> io(syncParent(nio))
       )
