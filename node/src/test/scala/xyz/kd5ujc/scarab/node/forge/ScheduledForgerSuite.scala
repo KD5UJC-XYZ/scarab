@@ -821,6 +821,95 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
+  test("W49 rechecks prepared leadership against the VRF key leased at signing") {
+    val slot = BigInt(5001)
+    val old = seedLeading(Vector(slot))
+    val replacement = seedLeading(Vector.empty, Vector(slot))
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      val p = pool(kesStart = 50, seed = old)
+      for
+        self <- Deferred[IO, Harness]
+        reload <- Ref.of[IO, HotKeySource.Read[IO]](found(p, old))
+        prepared <- Ref.of[IO, Boolean](false)
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios,
+          source = Some(keysFrom(reload)),
+          pause = Some {
+            case Forger.Point.Preparing(`slot`, _) => prepared.set(true)
+            case Forger.Point.Checking(`slot`) =>
+              reload.set(
+                HotKeySource.Read.Found(
+                  HotCredentials(kesOf(old), p.creds.opCert, p.creds.coldVkey),
+                  vrfOf(replacement),
+                  IO.unit
+                )
+              ) *> self.get.flatMap(_.forger.reload).map(r => assertEquals(r, Right(())))
+            case _ => IO.unit
+          }
+        )
+        _ <- self.complete(h)
+        worker <- h.forger.run.start
+        _ <- h.settled(slot).guarantee(worker.cancel)
+        used <- prepared.get
+        seen <- h.seen
+      yield
+        assert(used)
+        assert(seen.contains(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(slot))))
+        assert(!seen.exists { case f: ForgeEvent.Forged => f.slot == slot; case _ => false })
+    })
+  }
+
+  test("a W49 preparation that rolls back to an unsupported era releases the slot driver") {
+    import xyz.kd5ujc.scarab.consensus.VolatileChain
+    import xyz.kd5ujc.scarab.consensus.state.{ByronMirror, MirrorExtras}
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    val first = BigInt(5000)
+    val slot = first + 1
+    val p = pool(kesStart = 50, seed = seedLeading(Vector(first, slot)))
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        rollback <- Deferred[IO, IO[Unit]]
+        moved <- Ref.of[IO, Boolean](false)
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = ReferenceBuild.Leios,
+          pause = Some {
+            case Forger.Point.Preparing(`slot`, _) => rollback.get.flatten *> moved.set(true)
+            case _                                 => IO.unit
+          }
+        )
+        current <- h.chain
+        start = current.state
+        consensus = start.extras match
+          case MirrorExtras.InShelley(_, c) => c
+          case other                        => fail(s"expected Conway origin, got $other")
+        byron = ByronMirror
+          .of(
+            mirrorEnv,
+            None,
+            start.ext.headerState.chainDep.current.state,
+            consensus,
+            start.provenance
+          )
+          .fold(e => fail(e.toString), identity)
+        _ <- rollback.complete(h.ref.set(VolatileChain.genesis(geometry.k.toInt, byron)))
+        worker <- h.forger.run.start
+        _ <- h.settled(slot).guarantee(worker.cancel)
+        switched <- moved.get
+        chain <- h.chain
+      yield
+        assert(switched)
+        assert(chain.blocks.isEmpty)
+    })
+  }
+
   test("W49 starts preparation again on a replacement tip and signs on that predecessor") {
     import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
     val first = BigInt(5000)

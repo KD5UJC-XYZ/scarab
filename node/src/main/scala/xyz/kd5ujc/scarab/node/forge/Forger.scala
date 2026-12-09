@@ -405,7 +405,12 @@ final class Forger[F[_]: Async, S](
     import PreparedForging.{Boundary, Prepared, Selection}
     val slot = (currentSlot + leadSlots) & ((BigInt(1) << 64) - 1)
 
-    def prepareOn(base: VolatileChain[S], generation: Long, proof: VrfCert): F[Option[Prepared]] =
+    def prepareOn(
+        base: VolatileChain[S],
+        generation: Long,
+        inputs: EpochInputs,
+        proof: VrfCert
+    ): F[Option[Prepared]] =
       val tip = base.tip
       def atBoundary(
           nowSlot: Option[BigInt],
@@ -445,19 +450,22 @@ final class Forger[F[_]: Async, S](
             val txClock = clock.at(base.state, Era.Dijkstra, slot)
             for
               eb <- endorserLimit(ticked.params, nes)
-              decision <- DijkstraForge.decide(
+              decision <- DijkstraForge.decideUnprepared(
                 slot,
                 BigInt(geometry.slotLengthMillis),
                 parent,
                 certifying
               )
-              result <- decision match
-                case CertifyDecision.Certify(cert, point) =>
+              result <- {
+                def certified(
+                    cert: xyz.kd5ujc.scarab.crypto.bls.Certificate,
+                    point: xyz.kd5ujc.scarab.protocol.EbPoint
+                ) =
                   val empty = (
                     Selection(
                       BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
                       Map.empty,
-                      Some(decision)
+                      Some(CertifyDecision.CertifyWithoutClosure(cert, point))
                     ),
                     Option.empty[PreparedForging.Tickets]
                   )
@@ -473,51 +481,51 @@ final class Forger[F[_]: Async, S](
                               parent,
                               on,
                               txClock,
-                              decision,
+                              CertifyDecision.Certify(cert, point),
                               xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure.zero,
                               eb,
                               boundary,
                               changed
                             )
                     }
-                case CertifyDecision.CertifyWithoutClosure(cert, _) =>
-                  changed.map(b =>
-                    Option.when(b == Boundary.Slot)(
-                      (
-                        Selection(
-                          BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
-                          Map.empty,
-                          Some(decision)
-                        ),
-                        Option.empty[PreparedForging.Tickets]
-                      )
+                decision match
+                  case CertifyDecision.CertifyWithoutClosure(cert, point) => certified(cert, point)
+                  case CertifyDecision.Certify(cert, point)               => certified(cert, point)
+                  case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
+                      CertifyDecision.NoCertificate(_, _) =>
+                    preparation.dijkstra(
+                      slot,
+                      parent,
+                      nes,
+                      txClock,
+                      decision,
+                      Capacity.dijkstraBlockUnit(ticked.params),
+                      eb,
+                      boundary,
+                      changed
                     )
-                  )
-                case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-                    CertifyDecision.NoCertificate(_, _) =>
-                  preparation.dijkstra(
-                    slot,
-                    parent,
-                    nes,
-                    txClock,
-                    decision,
-                    Capacity.dijkstraBlockUnit(ticked.params),
-                    eb,
-                    boundary,
-                    changed
-                  )
+              }
             yield result
       yield result.map((selection, tickets) =>
-        Prepared(slot, tip, generation, proof, ticked, selection, tickets)
+        Prepared(slot, tip, generation, inputs, proof, ticked, selection, tickets)
       )
 
-    def onTip(generation: Long, proof: VrfCert): F[Option[Prepared]] =
-      (chain.get, hot.inForce.get).flatMapN { (current, installed) =>
-        if installed.generation != generation || forecast(current, slot).isLeft then F.pure(None)
-        else
-          prepareOn(current, generation, proof).flatMap {
-            case ready @ Some(_) => F.pure(ready)
-            case None            => F.defer(onTip(generation, proof))
+    def onTip(
+        base: VolatileChain[S],
+        generation: Long,
+        inputs: EpochInputs,
+        proof: VrfCert
+    ): F[Option[PreparedForging.LookedAhead]] =
+      prepareOn(base, generation, inputs, proof).flatMap {
+        case Some(ready) => F.pure(Some(ready))
+        case None =>
+          (chain.get, hot.inForce.get).flatMapN { (next, installed) =>
+            if installed.generation != generation || forecast(next, slot).isLeft then F.pure(None)
+            else
+              inputsAt(next, slot, inputs.vrf) match
+                case Right(now) if now == inputs => F.defer(onTip(next, generation, inputs, proof))
+                case Right(_)                    => F.defer(look)
+                case Left(_)                     => F.pure(None)
           }
       }
 
@@ -528,13 +536,14 @@ final class Forger[F[_]: Async, S](
           hot.keys
             .lent { (vrf, evaluations) =>
               inputsAt(current, slot, vrf)
-                .flatMap(inputs => Leadership.check(slot, inputs, evaluations))
+                .map(inputs => (inputs, Leadership.check(slot, inputs, evaluations)))
             }
             .flatMap {
-              case Some(Right(proof)) => onTip(installed.generation, proof).widen
-              case Some(Left(_: ForgeError.NotLeader)) =>
-                F.pure(Some(PreparedForging.NotLeading(slot, installed.generation)))
-              case Some(Left(_)) | None => F.pure(None)
+              case Some(Right((inputs, Right(proof)))) =>
+                onTip(current, installed.generation, inputs, proof)
+              case Some(Right((inputs, Left(_: ForgeError.NotLeader)))) =>
+                F.pure(Some(PreparedForging.NotLeading(slot, installed.generation, inputs)))
+              case _ => F.pure(None)
             }
       }
     if leadSlots == 0 || globals.referenceBuild != ReferenceBuild.Leios then F.unit
@@ -1112,7 +1121,11 @@ final class Forger[F[_]: Async, S](
                                   config.activeSlotsCoeff,
                                   vrf
                                 )
-                                found.get(slot).filter(_.generation == generation) match
+                                found
+                                  .get(slot)
+                                  .filter(p =>
+                                    p.generation == generation && p.inputs == inputs
+                                  ) match
                                   case Some(_: PreparedForging.NotLeading) =>
                                     Left(ForgeError.NotLeader(slot))
                                   case Some(p: PreparedForging.Prepared)
@@ -1680,7 +1693,7 @@ final class Forger[F[_]: Async, S](
           EitherT.left[KesInfo](hold.kes(slot, generation, Left(failure)).as(Why.Refused))
         case Right(Right(info)) => perform(hold.kes(slot, generation, Right(info)).as(info))
       _ <- perform(pause(Forger.Point.Checking(slot)))
-      looked <- perform(lookedAhead.get.map(_.get(slot).collect {
+      candidate <- perform(lookedAhead.get.map(_.get(slot).collect {
         case p: PreparedForging.Prepared if p.prev == context.prev && p.generation == generation =>
           p
       }))
@@ -1699,14 +1712,16 @@ final class Forger[F[_]: Async, S](
             config.activeSlotsCoeff,
             vrf
           )
+          val looked = candidate.filter(_.inputs == inputs)
           (
             vrf,
             inputs,
+            looked,
             looked.fold(decide(slot, inputs, evaluations, schedules))(p => Right(p.proof))
           )
         }
       ).flatMap(_.fold(disabled)(proceed))
-      (vrf, inputs, decision) = leased
+      (vrf, inputs, looked, decision) = leased
       cert <- decision match
         case Right(cert) => proceed(cert)
         case Left(_: ForgeError.NotLeader) =>
