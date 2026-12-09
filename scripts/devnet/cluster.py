@@ -23,18 +23,22 @@ OWN_NODE = "/opt/reference/bin/cardano-node"
 POOLS = (1, 2, 3)
 
 
-def start_reference(name, node_bin=None):
+def reference_args(name, node_bin=None):
     """The reference container. With `node_bin` (a directory of `install_node_images`), mounted read-only at NODE_BIN,
     `CARDANO_NODE` is its dispatcher, so the pools it names run another release's node; the tools are the image's."""
     mount = [] if node_bin is None else ["-v", f"{node_bin}:{NODE_BIN}:ro"]
     node = OWN_NODE if node_bin is None else f"{NODE_BIN}/cardano-node"
-    return docker("run", "-d", "--name", ref(name), "--pull=never", *container_labels("devnet", name),
+    return ["--name", ref(name), "--pull=never", *container_labels("devnet", name),
            "--cpus=3", "--memory=6g", "--user", USER,
            "--tmpfs", f"/work:rw,exec,size=2g,uid={os.getuid()},gid={os.getgid()}", *mount,
            "-e", "PATH=/opt/reference/bin:/usr/local/bin:/usr/bin:/bin",
            "-e", "CARDANO_CLI=/opt/reference/bin/cardano-cli",
            "-e", f"CARDANO_NODE={node}",
-           "--entrypoint", "/bin/sh", REFERENCE_IMAGE, "-c", "sleep infinity")
+           "--entrypoint", "/bin/sh", REFERENCE_IMAGE, "-c", "sleep infinity"]
+
+
+def start_reference(name, node_bin=None):
+    return docker("run", "-d", *reference_args(name, node_bin))
 
 
 def node_images(values, pools=POOLS):

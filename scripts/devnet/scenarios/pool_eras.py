@@ -6,9 +6,10 @@ import os
 import shutil
 import subprocess
 
+from cleanup import container_labels
 from .. import ntclocal
-from ..cluster import freeze_classes, start_reference, scala_container, start_nodes, up_eras
-from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, docker, in_ref, read_log, ref
+from ..cluster import freeze_classes, reference_args, scala_container, start_nodes, up_eras
+from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, docker, in_ref, read_log, ref, scheduling_summary
 from .pool import pool_topology
 from .relay import SCALA_PORT
 
@@ -36,8 +37,9 @@ def pool_eras(args):
                 shutil.rmtree(path)
         cleanup.callback(remove_root)
         (path / "genesis").mkdir()
-        ref_id = start_reference(name).stdout.strip()
+        ref_id = docker("create", *reference_args(name)).stdout.strip()
         cleanup.callback(docker, "rm", "-f", ref_id, check=False)
+        docker("start", ref_id)
 
     def reference_pools(name):
         ports = {n: int(in_ref(name, f"cat {ENV}/node-data/node{n}/port").stdout) for n in (1, 2)}
@@ -61,7 +63,7 @@ def pool_eras(args):
                                   mounts=[f"{root / 'genesis'}:/genesis:ro", f"{keys}:/keys"],
                                   name=SINGLE_FOLLOWER.container(args.name))
         # Docker assigns the ID before start. A name collision never enrolls the other container in cleanup.
-        cid = docker("create", *command[1:]).stdout.strip()
+        cid = docker("create", *container_labels("devnet", args.name), *command[1:]).stdout.strip()
         cleanup.callback(docker, "rm", "-f", cid, check=False)
         with log.open("w") as out:
             producer = subprocess.Popen(["docker", "start", "--attach", cid], stdout=out, stderr=subprocess.STDOUT)
@@ -86,7 +88,11 @@ def pool_eras(args):
                     raise RuntimeError(f"unexpected Scala-forged block tag {tag}")
                 adopted[ERAS[tag - 2]] += 1
         invalid = [e for e in events if e["event"] in ("forgedInvalidBlock", "forgeDefect")]
-        print(json.dumps({"scalaForged": len(forged), "adoptedByReference": adopted, "invalid": len(invalid)}), flush=True)
+        scheduling = scheduling_summary(events, log, args)
+        print(json.dumps({"scheduling": scheduling, "scalaForged": len(forged), "adoptedByReference": adopted, "invalid": len(invalid)}), flush=True)
+        limit = args.max_starvation_warnings
+        if limit is not None and scheduling["cpuStarvationWarnings"] > limit:
+            raise SystemExit(f"{scheduling['cpuStarvationWarnings']} cats-effect CPU-starvation warnings (allowed {limit})")
         if invalid or any(adopted[era] == 0 for era in required):
             failures = [e for e in events if e["event"] in ("forgeFailed", "nodeCannotForge", "forgedInvalidBlock", "forgeDefect")]
             for event in failures[-8:]:

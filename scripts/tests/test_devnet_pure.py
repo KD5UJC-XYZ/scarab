@@ -1344,7 +1344,7 @@ class PoolErasOwnershipTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name) / "same-name"
-        self.args = types.SimpleNamespace(name="same-name", byron_epochs=0, check_era=None)
+        self.args = types.SimpleNamespace(name="same-name", byron_epochs=0, check_era=None, max_starvation_warnings=None)
         patched = patch.object(pool_eras, "data_root", return_value=self.root)
         patched.start()
         self.addCleanup(patched.stop)
@@ -1356,7 +1356,7 @@ class PoolErasOwnershipTest(unittest.TestCase):
             acquire(args.name, self.root)
 
         with patch.object(pool_eras, "up_eras", side_effect=competing_run), \
-                patch.object(pool_eras, "start_reference") as start, self.assertRaises(FileExistsError):
+                patch.object(pool_eras, "docker") as start, self.assertRaises(FileExistsError):
             pool_eras.pool_eras(self.args)
         start.assert_not_called()
         self.assertEqual((self.root / "owner").read_text(), "another run")
@@ -1366,11 +1366,32 @@ class PoolErasOwnershipTest(unittest.TestCase):
             acquire(args.name, self.root)
 
         with patch.object(pool_eras, "up_eras", side_effect=up), \
-                patch.object(pool_eras, "start_reference", side_effect=SystemExit("name in use")), \
-                patch.object(pool_eras, "docker") as docker, self.assertRaisesRegex(SystemExit, "name in use"):
+                patch.object(pool_eras, "docker", side_effect=SystemExit("name in use")) as docker, self.assertRaisesRegex(SystemExit, "name in use"):
             pool_eras.pool_eras(self.args)
-        docker.assert_not_called()
+        self.assertEqual([call.args[0] for call in docker.call_args_list], ["create"])
         self.assertFalse(self.root.exists())
+
+    def test_reference_start_failure_releases_created_container(self):
+        def up(args, *, acquire, **callbacks):
+            acquire(args.name, self.root)
+
+        effects = [types.SimpleNamespace(stdout="created-id"), SystemExit("cannot start"), None]
+        with patch.object(pool_eras, "up_eras", side_effect=up), patch.object(pool_eras, "docker", side_effect=effects) as docker:
+            with self.assertRaisesRegex(SystemExit, "cannot start"):
+                pool_eras.pool_eras(self.args)
+        self.assertEqual([c.args for c in docker.call_args_list[1:]], [("start", "created-id"), ("rm", "-f", "created-id")])
+        self.assertFalse(self.root.exists())
+
+    def test_explicit_starvation_limit_uses_producer_log(self):
+        def up(args, **callbacks):
+            self.root.mkdir()
+            pool_eras.SINGLE_FOLLOWER.log(self.root).write_text("Your app's responsiveness to a new asynchronous event")
+
+        self.args.max_starvation_warnings = 0
+        with patch.object(pool_eras, "up_eras", side_effect=up), patch.object(pool_eras.ntclocal, "Session"), \
+                patch.object(pool_eras.ntclocal, "chain_from_origin", return_value=[]), \
+                self.assertRaisesRegex(SystemExit, "1 cats-effect CPU-starvation warnings"):
+            pool_eras.pool_eras(self.args)
 
     def test_producer_name_collision_releases_only_acquired_reference_id(self):
         def up(args, *, acquire, on_nodes_up, **callbacks):
@@ -1380,13 +1401,18 @@ class PoolErasOwnershipTest(unittest.TestCase):
 
         removed = []
         def docker(command, *args, **kwargs):
+            if command == "create" and "--entrypoint" in args:
+                return types.SimpleNamespace(stdout="new-ref-id")
+            if command == "start":
+                self.assertEqual(args, ("new-ref-id",))
+                return
             if command == "create":
+                self.assertEqual(list(args), pool_eras.container_labels("devnet", self.args.name))
                 raise SystemExit("producer name in use")
             self.assertEqual(command, "rm")
             removed.append(args)
 
         with patch.object(pool_eras, "up_eras", side_effect=up), \
-                patch.object(pool_eras, "start_reference", return_value=types.SimpleNamespace(stdout="new-ref-id\n")), \
                 patch.object(pool_eras, "freeze_classes"), patch.object(pool_eras, "scala_container", return_value=["run"]), \
                 patch.object(pool_eras.subprocess, "run"), patch.object(pool_eras, "docker", side_effect=docker), \
                 self.assertRaisesRegex(SystemExit, "producer name in use"):
