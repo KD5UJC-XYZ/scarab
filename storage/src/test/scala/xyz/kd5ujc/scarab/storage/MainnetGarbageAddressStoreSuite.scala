@@ -9,6 +9,9 @@ import java.nio.file.Files
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
+import xyz.kd5ujc.scarab.ledger.era.{StoredTxOut, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTx, MaryTxBody}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.UtxoCodecs
 
 /** The output of mainnet transaction 369826b2f60b443d (slot 39,249,764, Mary), whose address has 21
@@ -26,14 +29,22 @@ class MainnetGarbageAddressStoreSuite extends FunSuite:
       case Right(b: Block.Shelley) => b
       case other                   => fail(s"unexpected $other")
 
-  private val tx: Tx =
+  private val tx: MaryTx =
     block.transactions
-      .map(Tx.fromBlock(_, block.era).fold(e => fail(e.toString), identity))
-      .find(_.body.id.hex.startsWith("369826b2f60b443d"))
+      .map(MaryTx.decode(_, StateLayout.Node11_1).fold(e => fail(e.toString), identity))
+      .find(t =>
+        MaryTxBody.instance
+          .id[TxLevel.Top](t.body)(using MaryTxBody.instance.top)
+          .hex
+          .startsWith("369826b2f60b443d")
+      )
       .getOrElse(fail("transaction 369826b2f60b443d is not in the block"))
 
-  private val input = TxIn(tx.body.id, 0)
-  private val output = tx.body.outputs.head
+  private val input =
+    TxIn(MaryTxBody.instance.id[TxLevel.Top](tx.body)(using MaryTxBody.instance.top), 0)
+  private val output = StoredTxOut.mary.toStored(
+    MaryTxBody.instance.outputs[TxLevel.Top](tx.body)(using MaryTxBody.instance.top).head
+  )
 
   private def orFail[A](program: Handle[IO, StorageError] ?=> IO[A]): A =
     Handle

@@ -9,9 +9,18 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.ReferenceRequests.{integer, reference, sameRequest}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoPlutusEvaluate,
+  AsItem,
+  CollectError as EraCollectError,
+  PParams,
+  UTxOs
+}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayPlutusPurpose, ConwayTx}
+import xyz.kd5ujc.scarab.ledger.state.{Babbage, Conway, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, PlutusData, PlutusLanguage}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** The script contexts the node builds for the recorded Preview and preprod transactions, and for
   * Conway transactions with several voters, against the pinned Haskell collection
@@ -52,20 +61,29 @@ class RecordedScriptContextsSuite extends FunSuite:
     rows.filter(field[String](_, "name").startsWith(s"$group/"))
 
   /** What the node collects from. */
+  private enum DecodedCase:
+    case InBabbage(tx: BabbageTx)
+    case InConway(tx: ConwayTx)
+
   private final case class Input(
-      tx: Tx,
+      tx: DecodedCase,
       params: ProtocolParams,
-      spent: Map[TxIn, TxOut],
-      references: Map[TxIn, TxOut],
+      utxo: Map[TxIn, TxOut],
       posix: BigInt => Either[TranslationError, BigInt]
-  ):
-    def scripts: Map[Bytes, Script] =
-      (spent.values ++ references.values)
-        .flatMap(_.referenceScript)
-        .map(script => script.hash -> script)
-        .toMap ++ tx.witnesses.scriptsByHash
+  )
 
   private def provenance(row: Json): Json = field[Json](row, "provenance")
+
+  private def decodeForEra(parts: Block.Transaction, era: Era): DecodedCase = era match
+    case Era.Babbage =>
+      DecodedCase.InBabbage(
+        BabbageTx.decode(parts, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+      )
+    case Era.Conway =>
+      DecodedCase.InConway(
+        ConwayTx.decode(parts, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+      )
+    case other => fail(s"unexpected era: $other")
 
   /** A recorded case, from the file the fixture names and binds by its hash. */
   private def recorded(row: Json): Input =
@@ -73,24 +91,21 @@ class RecordedScriptContextsSuite extends FunSuite:
     assertEquals(sha256(path), field[String](provenance(row), "sourceFileSha256"), s"$path")
     val c = PlutusCase.load(path)
     assertEquals(c.protocolMajor, field[Int](row, "protocolMajor"))
-    Input(c.tx, c.params, c.spent, c.references, c.posix)
+    Input(decodeForEra(c.parts, era(row)._1), c.params, c.spent ++ c.references, c.posix)
 
   /** A derived transaction, retained whole in the fixture with the outputs it reads. */
-  private def derived(row: Json, era: Era): Input =
-    val tx = cbor(hex(field[String](row, "transaction"))).value match
+  private def derived(row: Json, targetEra: Era): Input =
+    val parts = cbor(hex(field[String](row, "transaction"))).value match
       case Value.Arr(Vector(body, witnesses, flag, auxiliary)) =>
         val valid = flag.value match
           case Value.Bool(value) => value
           case other             => fail(s"not a validity flag: $other")
-        Tx.fromBlock(
-          Block.Transaction(
-            body.original,
-            witnesses.original,
-            Option.unless(auxiliary.value == Value.Null)(auxiliary.original),
-            valid
-          ),
-          era
-        ).fold(e => fail(e.toString), identity)
+        Block.Transaction(
+          body.original,
+          witnesses.original,
+          Option.unless(auxiliary.value == Value.Null)(auxiliary.original),
+          valid
+        )
       case other => fail(s"not a complete transaction: $other")
     val known = field[Vector[Json]](row, "utxo").map { entry =>
       TxIn
@@ -103,10 +118,9 @@ class RecordedScriptContextsSuite extends FunSuite:
     val start = BigInt(field[Int](row, "systemStartSeconds")) * 1000
     val length = BigInt(field[Int](row, "slotLengthMilliseconds"))
     Input(
-      tx,
+      decodeForEra(parts, targetEra),
       TestLedger.params(field[Int](row, "protocolMajor")).copy(costModels = models),
-      known.filter((input, _) => tx.body.inputs.contains(input)),
-      known.filter((input, _) => tx.body.referenceInputs.contains(input)),
+      known,
       slot => Right(start + slot * length)
     )
 
@@ -122,17 +136,35 @@ class RecordedScriptContextsSuite extends FunSuite:
       case "api-only-derived-transaction" => derived(row, era(row)._1)
       case other                          => fail(s"unknown case kind $other")
 
-  private def collect(row: Json): Phase2.Collected[Vector[(Redeemer, EvalRequest)]] =
+  private def collect(row: Json): Either[NonEmptyVector[EraCollectError[?]], Vector[EvalRequest]] =
     val in = input(row)
-    Phase2.collect(in.tx, in.params, in.scripts, in.spent, in.references, in.posix)(using
-      era(row)._2
-    )
+    in.tx match
+      case DecodedCase.InBabbage(tx) =>
+        val pp = PParams[Babbage](
+          BabbagePParams.fromStored(in.params).fold(e => fail(e.toString), identity)
+        )
+        val utxo = UTxOs.fromStored[Babbage](in.utxo).fold(e => fail(s"$e"), identity)
+        AlonzoPlutusEvaluate
+          .collectPlutusScriptsWithContext[Babbage](in.posix, pp, tx, utxo)
+          .left
+          .map(nel => NonEmptyVector.fromVectorUnsafe(nel.toList.toVector))
+          .map(_.toVector.map(xyz.kd5ujc.scarab.ledger.era.PlutusWithContext.evalRequest))
+      case DecodedCase.InConway(tx) =>
+        val pp = PParams[Conway](
+          ConwayPParams.fromStored(in.params).fold(e => fail(e.toString), identity)
+        )
+        val utxo = UTxOs.fromStored[Conway](in.utxo).fold(e => fail(s"$e"), identity)
+        AlonzoPlutusEvaluate
+          .collectPlutusScriptsWithContext[Conway](in.posix, pp, tx, utxo)
+          .left
+          .map(nel => NonEmptyVector.fromVectorUnsafe(nel.toList.toVector))
+          .map(_.toVector.map(xyz.kd5ujc.scarab.ledger.era.PlutusWithContext.evalRequest))
 
-  private def kind(error: CollectError): String = error match
-    case CollectError.NoRedeemer(_)     => "NoRedeemer"
-    case CollectError.NoWitness(_)      => "NoWitness"
-    case CollectError.NoCostModel(_)    => "NoCostModel"
-    case CollectError.BadTranslation(_) => "BadTranslation"
+  private def kind(error: EraCollectError[?]): String = error match
+    case EraCollectError.NoRedeemer(_)     => "NoRedeemer"
+    case EraCollectError.NoWitness(_)      => "NoWitness"
+    case EraCollectError.NoCostModel(_)    => "NoCostModel"
+    case EraCollectError.BadTranslation(_) => "BadTranslation"
 
   /** A voter as the ledger encodes it, its kind and hash (`EncCBOR Voter`,
     * `eras/conway/impl/src/Cardano/Ledger/Conway/Governance/Procedures.hs:365-376`, f649f975).
@@ -147,13 +179,18 @@ class RecordedScriptContextsSuite extends FunSuite:
   /** The node's refusal against the reference's: the same kinds in the same order, and each missing
     * redeemer's purpose the reference's (`[0, purpose]`, a purpose `[tag, item]`).
     */
-  private def sameRefusal(errors: NonEmptyVector[CollectError], expected: Json): Unit =
+  private def sameRefusal(errors: NonEmptyVector[EraCollectError[?]], expected: Json): Unit =
     assertEquals(errors.toVector.map(kind), field[Vector[String]](expected, "failureKinds"))
     val reference = cbor(hex(field[String](expected, "collectErrorsCbor"))).value match
       case Value.Arr(items) => items
       case other            => fail(s"not a list of errors: $other")
     errors.toVector.zip(reference).foreach {
-      case (CollectError.NoRedeemer(Purpose.Voting(_, voter)), error) =>
+      case (
+            EraCollectError.NoRedeemer(
+              ConwayPlutusPurpose.ConwayVoting(AsItem(voter: xyz.kd5ujc.scarab.ledger.Voter))
+            ),
+            error
+          ) =>
         error.value match
           case Value.Arr(Vector(code, purpose)) =>
             assertEquals(integer(code), BigInt(0), "NoRedeemer")
@@ -194,15 +231,32 @@ class RecordedScriptContextsSuite extends FunSuite:
 
   test("the several-voter probe has script and key voters of each kind, out of Ord Voter order") {
     val row = rows.find(field[String](_, "name") == "voters/ord-indices").getOrElse(fail("missing"))
-    val voters = input(row).tx.body.votes.map(_._1)
-    assertEquals(voters.map(encoded(_)._1), Vector(4, 2, 3, 0, 1).map(BigInt(_)))
-    assertEquals(voters.sorted(using Voter.order.toOrdering), voters.reverse)
+    val wireVoterKinds = cbor(hex(field[String](row, "transaction"))).value match
+      case Value.Arr(body +: _) =>
+        body.value match
+          case Value.Map(kvs) =>
+            kvs
+              .collectFirst { case (k, v) if integer(k) == BigInt(19) => v }
+              .getOrElse(fail("missing voting procedures"))
+              .value match
+              case Value.Map(vp) =>
+                vp.map { case (vk, _) =>
+                  vk.value match
+                    case Value.Arr(kind +: _) => integer(kind)
+                    case other                => fail(s"not a voter: $other")
+                }
+              case other => fail(s"not a voting map: $other")
+          case other => fail(s"not a body map: $other")
+      case other => fail(s"not a tx array: $other")
+    val voters = input(row).tx match
+      case DecodedCase.InConway(tx) => tx.body.votingProcedures.unVotingProcedures.keys.toVector
+      case other                    => fail(s"unexpected: $other")
+    assertEquals(wireVoterKinds, Vector(4, 2, 3, 0, 1).map(BigInt(_)))
+    assertEquals(voters.sorted(using Voter.order.toOrdering), voters)
+    assertEquals(voters.map(encoded(_)._1), wireVoterKinds.reverse)
     collect(row) match
       case Right(requests) =>
-        assertEquals(
-          requests.map(_._1).filter(_.tag == 4).map(_.index).sorted,
-          Vector(BigInt(0), BigInt(2))
-        )
+        assertEquals(requests.size, 3)
       case Left(errors) => fail(errors.toString)
   }
 
@@ -214,11 +268,11 @@ class RecordedScriptContextsSuite extends FunSuite:
         case (Right(requests), true) =>
           val references = field[Vector[Json]](expected, "scripts")
           assertEquals(requests.size, references.size, "number of requests")
-          requests.zip(references).zipWithIndex.foreach { case (((redeemer, ours), theirs), i) =>
+          requests.zip(references).zipWithIndex.foreach { case ((ours, theirs), i) =>
             sameRequest(
               ours,
               reference(theirs),
-              s"request $i (redeemer ${redeemer.tag}.${redeemer.index})"
+              s"request $i"
             )
           }
         case (Left(errors), false) => sameRefusal(errors, expected)
@@ -254,20 +308,20 @@ class RecordedScriptContextsSuite extends FunSuite:
     "the recorded parameter changes as the era types show them are in the reference's contexts"
   ) {
     import xyz.kd5ujc.scarab.ledger.era.{PParamsUpdate, ToPlutusData}
-    import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
     import xyz.kd5ujc.scarab.ledger.state.Conway
     val seen = (named("preview") ++ named("preprod")).flatMap { row =>
       val name = field[String](row, "name")
-      val updates = input(row).tx.body.proposals.map(_.action).collect {
-        case GovAction.ParameterChange(_, update, _) => update
-      }
+      val updates = input(row).tx match
+        case DecodedCase.InConway(tx) =>
+          tx.body.proposalProcedures.toVector.map(_.pProcGovAction).collect {
+            case xyz.kd5ujc.scarab.ledger.era.GovAction.ParameterChange(_, update, _) => update
+          }
+        case DecodedCase.InBabbage(_) => Vector.empty
       val contexts = field[Vector[Json]](field[Json](row, "oracle"), "scripts")
         .flatMap(s => s.hcursor.downField("contextCbor").focus.flatMap(_.asString))
         .flatMap(h => v3Context(hex(h)))
       updates.map { u =>
-        val typed = ToPlutusData[PParamsUpdate[Conway]].toPlutusData(
-          PParamsUpdate[Conway](ConwayPParams.fromUpdate(u).fold(e => fail(s"$name: $e"), identity))
-        )
+        val typed = ToPlutusData[PParamsUpdate[Conway]].toPlutusData(u)
         assertNotEquals(typed, PlutusData.Map(Vector.empty), name)
         assert(contexts.nonEmpty, s"$name: no PlutusV3 context")
         contexts.foreach(c => assert(contains(c, typed), s"$name: $typed"))

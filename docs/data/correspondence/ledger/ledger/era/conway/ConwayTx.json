@@ -47,7 +47,7 @@
   },
   "def ledger.era.conway.ConwayTx.decode": {
    "class": "Mirror",
-   "digest": "51fd7e5f542dbdba",
+   "digest": "475b46df043d587f",
    "evidence": [
     "ConwayEraReferenceSuite",
     "ConwayOnePassSuite",
@@ -70,7 +70,7 @@
   },
   "def ledger.era.conway.ConwayTx.fromEnvelope": {
    "class": "Mirror",
-   "digest": "170226aecfd4c300",
+   "digest": "82c35480387a5dea",
    "evidence": [
     "ConwayEraReferenceSuite",
     "ConwayOnePassSuite",
@@ -154,10 +154,11 @@
  "glue": [
   {
    "definitions": [
-    "def ledger.era.conway.ConwayTx.decodeByFlat",
-    "def ledger.era.conway.ConwayTx.fromEnvelopeByFlat"
+    "def ledger.era.conway.ConwayTx.decodeAt",
+    "def ledger.era.conway.ConwayTx.fromEnvelopeAt",
+    "def ledger.era.conway.ConwayTx.fromEnvelopeNode"
    ],
-   "reason": "Conway's one-pass decoders (#85): the read of an item already parsed with no detached record (fromItem, which the mempool form's reading uses), the output the first phase read with the flat output beside it and its second phase (ConwayTxOut.Read, ConwayTxOut.checked); the two passes they replaced, kept for the differential and the bench until the flat decoder goes at stage 6a (decodeByFlat, fromEnvelopeByFlat); and three readers of the flat decoder made visible to them, unchanged (TxBody.known, TxBody.networkId, Witnesses.exUnits). Scala containers and helpers of the decoders, with no counterpart of their own"
+   "reason": "explicit-decoder-version and wire-order envelope-node entry points used by DecoderVersionSuite, MempoolState, and fuzz Targets (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayTx.scala"

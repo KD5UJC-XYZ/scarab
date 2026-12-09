@@ -2,13 +2,13 @@
 package xyz.kd5ujc.scarab.ledger.era.conway
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
-  CborRead,
-  DecodeField,
+  DecoderVersion,
   DetachedRecords,
   LedgerDecodeError,
+  TxEnvelope,
   Unsigned
 }
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -72,68 +72,69 @@ object ConwayTx:
     * block body's segments, `Alonzo/BlockBody/Internal.hs:212-256`).
     */
   def decode(t: Block.Transaction, layout: StateLayout): Either[EraTxError, ConwayTx] =
+    decodeAt(t, layout, DecoderVersion.of(Era.Conway))
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      t: Block.Transaction,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ConwayTx] =
     (
-      ConwayTxBody.decode(t.body, layout),
-      ConwayTxWits.decode(t.witnesses),
-      t.auxiliaryData.traverse(ConwayTxAuxData.decode)
+      ConwayTxBody.decodeAt(t.body, layout, version),
+      ConwayTxWits.decodeAt(t.witnesses, version),
+      t.auxiliaryData.traverse(ConwayTxAuxData.decodeAt(_, version))
     ).mapN((body, wits, aux) => ConwayTx(body, wits, IsPhase2Valid.of(t.isValid), aux))
 
   /** A whole Conway transaction as a client or a peer submits it (`decodeRecordNamed "AlonzoTx"`,
-    * `Alonzo/Tx.hs:536-554`, cardano-ledger f649f975), its parts split as the flat decoder splits
-    * them ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]) and each read by Conway's decoders, as
-    * [[xyz.kd5ujc.scarab.ledger.Tx.fromEnvelope]] reads them. Bytes that hold no empty indefinite
-    * list (`9f ff`) hold no detached record ([[DetachedRecords.mayHold]]), and each part is then
-    * read from its item in the transaction's tree, which is the tree its own bytes parse to;
-    * otherwise each part is parsed again from its bytes, with the records its own walk finds, as
-    * the flat decoder reads it.
+    * `Alonzo/Tx.hs:536-554`, cardano-ledger f649f975), decoded in wire field order via
+    * [[TxEnvelope.decodeRecordWithBodyId]]. Bytes that hold no empty indefinite list (`9f ff`) hold
+    * no detached record ([[DetachedRecords.mayHold]]), and each part is then read from its item in
+    * the transaction's tree, which is the tree its own bytes parse to; otherwise each part is
+    * parsed again from its bytes, with the records its own walk finds.
     */
   def fromEnvelope(bytes: Bytes, layout: StateLayout): Either[EraTxError, ConwayTx] =
-    if DetachedRecords.mayHold(bytes) then fromEnvelopeWith(bytes)(decode(_, layout))
+    fromEnvelopeAt(bytes, layout, DecoderVersion.of(Era.Conway))
+
+  /** [[fromEnvelope]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[ledger] def fromEnvelopeAt(
+      bytes: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ConwayTx] =
+    def syntax(e: Cbor.Error) = EraTxError.Decode(LedgerDecodeError.Syntax(e))
+    if DetachedRecords.mayHold(bytes) then
+      DetachedRecords
+        .read(
+          bytes,
+          Cbor.Limits.Unbounded,
+          DetachedRecords.Shapes.transaction(Era.Conway, version)
+        )(
+          syntax
+        )(n => fromEnvelopeNode(n, layout, version, detached = true).bimap(_._2, _._2))
     else
       Cbor
         .decode(bytes, Cbor.Limits.Unbounded)
-        .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
-        .flatMap(root => items(root).leftMap(EraTxError.Decode(_)))
-        .flatMap((body, wits, aux, valid) =>
-          (
-            ConwayTxBody.fromItem(body, layout),
-            ConwayTxWits.fromItem(wits),
-            aux.traverse(ConwayTxAuxData.fromItem)
-          ).mapN((b, w, a) => ConwayTx(b, w, IsPhase2Valid.of(valid), a))
-        )
+        .leftMap(syntax)
+        .flatMap(n => fromEnvelopeNode(n, layout, version, detached = false).bimap(_._2, _._2))
 
-  /** The parts of a whole transaction's item as the flat decoder splits them from Alonzo on
-    * ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]): a list of four with a boolean third, or of
-    * three whose third, the auxiliary data or null, is not a boolean, the transaction then valid.
+  /** `decodeRecordNamed "AlonzoTx"` of a whole transaction's item (`Alonzo/Tx.hs:538-553`,
+    * cardano-ledger f649f975), decoded in wire order via [[TxEnvelope.decodeRecordWithBodyId]].
     */
-  private def items(
-      node: Node
-  ): Either[LedgerDecodeError, (Node, Node, Option[Node], Boolean)] =
-    def aux(n: Node) = n.value match
-      case Value.Null => None
-      case _          => Some(n)
-    def length(expected: Int, actual: Int) =
-      Left(LedgerDecodeError.ArrayLength(DecodeField.Transaction, expected, actual))
-    CborRead.array(node, DecodeField.Transaction).flatMap {
-      case Vector(body, wits, flag, auxiliary) =>
-        CborRead.bool(flag, DecodeField.IsValid).map((body, wits, aux(auxiliary), _))
-      case Vector(body, wits, auxiliary) =>
-        auxiliary.value match
-          // read as the flag, the auxiliary data after it missing
-          case Value.Bool(_) => length(4, 3)
-          case _             => Right((body, wits, aux(auxiliary), true))
-      case xs => length(if xs.sizeIs < 3 then 3 else 4, xs.size)
-    }
-
-  private def fromEnvelopeWith(bytes: Bytes)(
-      read: Block.Transaction => Either[EraTxError, ConwayTx]
-  ): Either[EraTxError, ConwayTx] =
-    DetachedRecords
-      .read(bytes, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Conway))(
-        LedgerDecodeError.Syntax(_)
-      )(xyz.kd5ujc.scarab.ledger.Tx.envelopeParts(_, Era.Conway))
-      .leftMap(EraTxError.Decode(_))
-      .flatMap(read)
+  private[scarab] def fromEnvelopeNode(
+      node: Node,
+      layout: StateLayout,
+      version: DecoderVersion,
+      detached: Boolean
+  ): Either[(Option[Bytes], EraTxError), (Block.Transaction, ConwayTx)] =
+    TxEnvelope.decodeRecordWithBodyId(node, Era.Conway)(
+      if detached then n => ConwayTxBody.decodeAt(n.original, layout, version)
+      else ConwayTxBody.fromItemAt(_, layout, version),
+      if detached then n => ConwayTxWits.decodeAt(n.original, version)
+      else ConwayTxWits.fromItemAt(_, version),
+      if detached then n => ConwayTxAuxData.decodeAt(n.original, version)
+      else ConwayTxAuxData.fromItemAt(_, version)
+    )((parts, b, w, valid, a) => (parts, ConwayTx(b, w, IsPhase2Valid.of(valid), a)))
 
   /** `TranslateEra ConwayEra (Tx TopTx)` (`eras/conway/impl/src/Cardano/Ledger/Conway/
     * Translation.hs:89-103`, cardano-ledger f649f975): the body, the witness set and the auxiliary
@@ -165,22 +166,6 @@ object ConwayTx:
         throughCbor(ConwayTxPart.AuxData)(ConwayTxAuxData.decode(a.raw))
       )
     yield ConwayTx(body, wits, babbage.isValid, aux)
-
-  /** The two passes [[decode]] replaced (#85): each part read by the flat decoder at Conway, then
-    * projected into Conway's types ([[ConwayTxBody.decodeByFlat]], [[ConwayTxWits.decodeByFlat]],
-    * [[ConwayTxAuxData.decodeByFlat]]). Kept for the differential and the bench until the flat
-    * decoder goes (stage 6a of `docs/design/era-typed-transactions.md`).
-    */
-  def decodeByFlat(t: Block.Transaction, layout: StateLayout): Either[EraTxError, ConwayTx] =
-    (
-      ConwayTxBody.decodeByFlat(t.body, layout),
-      ConwayTxWits.decodeByFlat(t.witnesses),
-      t.auxiliaryData.traverse(ConwayTxAuxData.decodeByFlat)
-    ).mapN((body, wits, aux) => ConwayTx(body, wits, IsPhase2Valid.of(t.isValid), aux))
-
-  /** [[fromEnvelope]] in the two passes it replaced ([[decodeByFlat]]), kept with it. */
-  def fromEnvelopeByFlat(bytes: Bytes, layout: StateLayout): Either[EraTxError, ConwayTx] =
-    fromEnvelopeWith(bytes)(decodeByFlat(_, layout))
 
   val instance: AlonzoEraTx[Conway] { val bodyOf: EraTxBody.conway.type } =
     new AlonzoEraTx[Conway]:

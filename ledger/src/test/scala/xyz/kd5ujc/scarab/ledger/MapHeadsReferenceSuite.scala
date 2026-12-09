@@ -25,11 +25,12 @@ class MapHeadsReferenceSuite extends FunSuite:
     * transaction, its body's and its auxiliary data's.
     */
   private def scarab(row: Case): Either[LedgerDecodeError, Bytes] = row.kind match
-    case Kind.Body      => TxBody.decode(row.raw, row.era).map(_.raw)
-    case Kind.Witnesses => Witnesses.decode(row.raw, row.era).map(_.raw.getOrElse(Bytes.empty))
+    case Kind.Body      => EraDecodeRef.bodyRaw(row.raw, row.era)
+    case Kind.Witnesses => EraDecodeRef.witsRaw(row.raw, row.era)
     case Kind.Transaction =>
-      Tx.fromEnvelope(row.raw, row.era)
-        .map(tx => tx.body.raw ++ tx.auxiliary.getOrElse(Bytes.empty))
+      EraDecodeRef
+        .fromEnvelope(row.raw, row.era)
+        .map(tx => tx.bodyRaw ++ tx.auxRaw.getOrElse(Bytes.empty))
 
   /** What an accepted encoding keeps as it came: the whole item, or of a whole transaction the
     * original bytes of its first and last items.

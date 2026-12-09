@@ -204,11 +204,17 @@ class ConwayParamUpdateSuite extends FunSuite:
   }
 
   test("the Plutus data of an update is the typed values in key order") {
+    import xyz.kd5ujc.scarab.ledger.era.{PParamsUpdate, ToPlutusData}
+    import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+    import xyz.kd5ujc.scarab.ledger.state.Conway
     import xyz.kd5ujc.scarab.plutus.PlutusData
     import PlutusData.{I, List as PList, Map as PMap}
     val update = decoded("a2" + "09d81e820204" + "00182c")
+    val typed = PParamsUpdate[Conway](
+      ConwayPParams.fromUpdate(update).fold(e => fail(s"unexpected: $e"), identity)
+    )
     assertEquals(
-      ScriptContexts.changedParameters(update),
+      ToPlutusData[PParamsUpdate[Conway]].toPlutusData(typed),
       PMap(
         Vector(
           (I(0): PlutusData) -> I(44),

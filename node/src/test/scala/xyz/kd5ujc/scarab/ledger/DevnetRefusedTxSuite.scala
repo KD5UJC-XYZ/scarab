@@ -6,11 +6,11 @@ import io.circe.Json
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.node.mempool.MempoolState
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import cats.data.NonEmptyList
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTestKit, ConwayTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayCertPredFailure,
   ConwayCertsPredFailure,
@@ -39,9 +39,11 @@ class DevnetRefusedTxSuite extends FunSuite:
     def str(k: String): String = json.hcursor.get[String](k).fold(e => fail(e.message), identity)
     def opt(k: String): Option[String] = json.hcursor.get[String](k).toOption
     def int(k: String): Int = json.hcursor.get[Int](k).fold(e => fail(e.message), identity)
-    def tx: (Bytes, Tx) =
+    def tx: (Bytes, ConwayTx) =
       val raw = Bytes.fromHex(str("tx")).fold(e => fail(e.message), identity)
-      MempoolState.parse(raw).fold(r => fail(r.message), identity)
+      raw -> ConwayTx
+        .fromEnvelope(raw, StateLayout.Node11_1)
+        .fold(e => fail(e.toString), identity)
 
   private val entries: Vector[Entry] =
     Files
@@ -56,14 +58,22 @@ class DevnetRefusedTxSuite extends FunSuite:
   /** `base` with the inputs of `tx` added: the first holds whatever makes the transaction balance;
     * the reserves are what the outputs leave of the supply.
     */
-  private def funded(base: NewEpochState[Conway], tx: Tx): NewEpochState[Conway] =
+  private def funded(base: NewEpochState[Conway], tx: ConwayTx): NewEpochState[Conway] =
     val body = tx.body
-    val owner = xyz.kd5ujc.scarab.ledger.Verdicts.Direct.keyHash(tx.witnesses.vkeys.head._1)
+    val owner = xyz.kd5ujc.scarab.ledger.Verdicts.Direct.keyHash(tx.wits.vkeys.head.vkey)
     val address =
       Address.decode(Bytes(0x60.toByte +: owner.value)).fold(e => fail(e.message), identity)
-    val needed = body.outputs.map(_.value.coin).sum + body.fee
+    val needed =
+      body.outputs
+        .map(o =>
+          xyz.kd5ujc.scarab.ledger.era.EraTxOut.conway.valueOps
+            .coin(xyz.kd5ujc.scarab.ledger.era.EraTxOut.conway.value(o.value))
+            .value
+        )
+        .sum +
+        body.fee.value
     val spare = BigInt(3000000)
-    val inputs = body.inputs.distinct
+    val inputs = body.spendInputs.toVector
     val values = inputs.zipWithIndex.map { case (in, i) =>
       in -> out(address, if i == 0 then needed - spare * (inputs.size - 1) else spare)
     }
@@ -89,7 +99,7 @@ class DevnetRefusedTxSuite extends FunSuite:
     */
   private def run(
       s: NewEpochState[Conway],
-      tx: Tx
+      tx: ConwayTx
   ): Either[Vector[Failure], NewEpochState[Conway]] =
     ConwayTestKit.ledger(s, ConwayTestKit.built(tx), env, RuleT.Policy.FirstFailure)
 

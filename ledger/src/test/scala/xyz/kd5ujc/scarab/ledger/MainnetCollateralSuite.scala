@@ -17,9 +17,9 @@ import xyz.kd5ujc.scarab.ledger.state.{Babbage, Empty, UTxOState, UtxoTables}
   */
 class MainnetCollateralSuite extends FunSuite:
   test("the three transactions fail phase 2, and two of them have no collateral return") {
-    val txs = MainnetCollateral.cases.map(_.tx)
+    val txs = MainnetCollateral.cases.map(_.babbage)
     assertEquals(
-      txs.map(t => (t.isValid, t.body.collateralReturn.isDefined)),
+      txs.map(t => (t.isValid == era.IsPhase2Valid.Phase2Valid, t.body.collateralReturn.isDefined)),
       Vector(
         (false, false),
         (false, false),

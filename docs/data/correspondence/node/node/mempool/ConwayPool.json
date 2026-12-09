@@ -45,9 +45,10 @@
  "glue": [
   {
    "definitions": [
+    "def node.mempool.ConwayRead.fromNode",
     "def node.mempool.ConwayRead.translated"
    ],
-   "reason": "a Babbage transaction translated into Conway held with the parts it was read from, whose bytes the translation keeps: the reference's translated GenTx holds the transaction alone"
+   "reason": "wire-order envelope-node reader used by MempoolState.read (#85), and a Babbage transaction translated into Conway held with the parts it was read from, whose bytes the translation keeps: the reference's translated GenTx holds the transaction alone"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/ConwayPool.scala"

@@ -4,16 +4,7 @@ package xyz.kd5ujc.scarab.ledger.rules
 import cats.data.NonEmptyList
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{
-  Block,
-  ProtocolParams,
-  Redeemer,
-  TestLedger,
-  TxIn,
-  TxOut,
-  Value,
-  Witnesses
-}
+import xyz.kd5ujc.scarab.ledger.{Block, ProtocolParams, Redeemer, TestLedger, TxIn, TxOut, Value}
 import xyz.kd5ujc.scarab.ledger.era.{
   EraTx,
   EraTxBody,
@@ -94,7 +85,8 @@ class EraNotVersionUtxoSuite extends FunSuite:
       collateral = collateral,
       collateralReturn = returned
     )
-    val flat = TestLedger.tx(body, Vector.empty, Witnesses.empty.copy(redeemers = redeemers))
+    val flat =
+      TestLedger.tx(body, Vector.empty, TestLedger.Witnesses.empty.copy(redeemers = redeemers))
     PreConwayPool.partsOf[E](flat, Vector(alice))
 
   /** The transaction of [[parts]], read by the era's decoder. */

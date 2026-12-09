@@ -71,24 +71,6 @@ private[ledger] object IdentityOrder:
   given poolIdentity: Ordering[PoolIdentity] =
     Ordering.by(p => (p.fixed, p.relays, p.metadata))
 
-  given certificate: Ordering[Certificate] = (a, b) =>
-    import Certificate.*
-    (a, b) match
-      case (Register(c, d), Register(e, f))                     => by((c, d), (e, f))
-      case (Unregister(c, d), Unregister(e, f))                 => by((c, d), (e, f))
-      case (Delegate(c, p, d, x), Delegate(e, q, f, y))         => by((c, p, d, x), (e, q, f, y))
-      case (RegisterPool(p), RegisterPool(q))                   => by(p, q)
-      case (RetirePool(p, e), RetirePool(q, f))                 => by((p, e), (q, f))
-      case (GenesisDelegate(g, d, v), GenesisDelegate(h, e, w)) => by((g, d, v), (h, e, w))
-      case (MoveRewards(p, t), MoveRewards(q, u)) =>
-        by((p.ordinal, t), (q.ordinal, u))
-      case (RegisterDRep(c, d, x), RegisterDRep(e, f, y))       => by((c, d, x), (e, f, y))
-      case (UnregisterDRep(c, d), UnregisterDRep(e, f))         => by((c, d), (e, f))
-      case (UpdateDRep(c, x), UpdateDRep(e, y))                 => by((c, x), (e, y))
-      case (CommitteeAuthorize(c, h), CommitteeAuthorize(e, k)) => by((c, h), (e, k))
-      case (CommitteeResign(c, x), CommitteeResign(e, y))       => by((c, x), (e, y))
-      case _ => Integer.compare(a.ordinal, b.ordinal)
-
   /** A parameter by its key, then its value, read as the field's type. */
   given conwayParam: Ordering[ConwayParam] = (a, b) =>
     val keys = Integer.compare(a.key, b.key)

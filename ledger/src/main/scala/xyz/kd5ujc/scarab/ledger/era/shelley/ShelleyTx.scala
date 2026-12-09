@@ -2,8 +2,14 @@
 package xyz.kd5ujc.scarab.ledger.era.shelley
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Block, CborRead, DecodeField, DetachedRecords, LedgerDecodeError}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  DecoderVersion,
+  DetachedRecords,
+  LedgerDecodeError,
+  TxEnvelope
+}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.ledger.era.{
   EraTx,
@@ -65,10 +71,18 @@ object ShelleyTx:
     * ([[xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody]]).
     */
   def decode(t: Block.Transaction, layout: StateLayout): Either[EraTxError, ShelleyTx] =
+    decodeAt(t, layout, DecoderVersion.of(Era.Shelley))
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      t: Block.Transaction,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ShelleyTx] =
     for
-      body <- ShelleyTxBody.decode(t.body, layout)
-      wits <- ShelleyTxWits.decode(t.witnesses)
-      aux <- t.auxiliaryData.traverse(ShelleyTxAuxData.decode)
+      body <- ShelleyTxBody.decodeAt(t.body, layout, version)
+      wits <- ShelleyTxWits.decodeAt(t.witnesses, version)
+      aux <- t.auxiliaryData.traverse(ShelleyTxAuxData.decodeAt(_, version))
     yield ShelleyTx(body, wits, aux)
 
   /** The transaction of parts each its era's decoder read, as a block's body assembles them
@@ -83,54 +97,53 @@ object ShelleyTx:
   /** A whole Shelley transaction as a client or a peer submits it (`DecCBOR (Annotator (ShelleyTx l
     * era))`, the `RecD` record of the body, the witness set and the auxiliary data or null,
     * `Shelley/Tx.hs:175-194`, cardano-ledger f649f975), read as the reference reads it
-    * ([[record]]). Bytes that hold no empty indefinite list hold no detached record
-    * ([[DetachedRecords.mayHold]]), and each part is then read from its item in the transaction's
-    * tree; otherwise each part is parsed again from its bytes, with the records its own walk finds,
-    * as the flat decoder reads it ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]).
+    * ([[TxEnvelope.decodeRecordWithBodyId]]). Bytes that hold no empty indefinite list hold no
+    * detached record ([[DetachedRecords.mayHold]]), and each part is then read from its item in the
+    * transaction's tree; otherwise each part is parsed again from its bytes, with the records its
+    * own walk finds, as the flat decoder reads it ([[TxEnvelope.parts]]).
     */
   def fromEnvelope(bytes: Bytes, layout: StateLayout): Either[EraTxError, ShelleyTx] =
+    fromEnvelopeAt(bytes, layout, DecoderVersion.of(Era.Shelley))
+
+  /** [[fromEnvelope]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[ledger] def fromEnvelopeAt(
+      bytes: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ShelleyTx] =
     def syntax(e: Cbor.Error) = EraTxError.Decode(LedgerDecodeError.Syntax(e))
     if DetachedRecords.mayHold(bytes) then
       DetachedRecords
-        .read(bytes, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Shelley))(
-          syntax
+        .read(
+          bytes,
+          Cbor.Limits.Unbounded,
+          DetachedRecords.Shapes.transaction(Era.Shelley, version)
         )(
-          record(_)(
-            n => ShelleyTxBody.decode(n.original, layout),
-            n => ShelleyTxWits.decode(n.original),
-            n => ShelleyTxAuxData.decode(n.original)
-          )
-        )
+          syntax
+        )(n => fromEnvelopeNode(n, layout, version, detached = true).bimap(_._2, _._2))
     else
       Cbor
         .decode(bytes, Cbor.Limits.Unbounded)
         .leftMap(syntax)
-        .flatMap(
-          record(_)(
-            ShelleyTxBody.fromItem(_, layout),
-            ShelleyTxWits.fromItem,
-            ShelleyTxAuxData.fromItem
-          )
-        )
+        .flatMap(n => fromEnvelopeNode(n, layout, version, detached = false).bimap(_._2, _._2))
 
   /** `Ann (RecD ShelleyTx)` of a whole transaction's item (`Shelley/Tx.hs:184-191`, cardano-ledger
-    * f649f975): a record of three items, a definite list of three or the detached record of them
-    * ([[CborRead.record]], as the flat decoder reads it), and then the body, the witness set and
-    * the auxiliary data or null (`decodeNullStrictMaybe`) read in order.
+    * f649f975), decoded in wire order via [[TxEnvelope.decodeRecordWithBodyId]].
     */
-  private def record(node: Node)(
-      body: Node => Either[EraTxError, ShelleyTxBody],
-      wits: Node => Either[EraTxError, ShelleyTxWits],
-      aux: Node => Either[EraTxError, ShelleyTxAuxData]
-  ): Either[EraTxError, ShelleyTx] =
-    for
-      xs <- CborRead.record(node, 3, DecodeField.Transaction).leftMap(EraTxError.Decode(_))
-      b <- body(xs(0))
-      w <- wits(xs(1))
-      a <- xs(2).value match
-        case Value.Null => Right(None)
-        case _          => aux(xs(2)).map(Some(_))
-    yield ShelleyTx(b, w, a)
+  private[scarab] def fromEnvelopeNode(
+      node: Node,
+      layout: StateLayout,
+      version: DecoderVersion,
+      detached: Boolean
+  ): Either[(Option[Bytes], EraTxError), (Block.Transaction, ShelleyTx)] =
+    TxEnvelope.decodeRecordWithBodyId(node, Era.Shelley)(
+      if detached then n => ShelleyTxBody.decodeAt(n.original, layout, version)
+      else ShelleyTxBody.fromItemAt(_, layout, version),
+      if detached then n => ShelleyTxWits.decodeAt(n.original, version)
+      else ShelleyTxWits.fromItemAt(_, version),
+      if detached then n => ShelleyTxAuxData.decodeAt(n.original, version)
+      else ShelleyTxAuxData.fromItemAt(_, version)
+    )((parts, b, w, _, a) => (parts, ShelleyTx(b, w, a)))
 
   /** `EraTx ShelleyEra` (`Shelley/Tx.hs:199-229`, cardano-ledger f649f975): Shelley's transaction,
     * of the top level only, its annotated form the transaction itself with no cache.

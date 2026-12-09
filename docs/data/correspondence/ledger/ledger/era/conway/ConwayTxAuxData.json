@@ -7,13 +7,13 @@
  "entries": {
   "def ledger.era.conway.ConwayTxAuxData.decode": {
    "class": "Mirror",
-   "digest": "ceaa91bf4076c2b9",
+   "digest": "09ab87e5a0db5b58",
    "evidence": [
     "ConwayEraReferenceSuite",
     "ConwayOnePassSuite",
     "EraConwaySuite"
    ],
-   "note": "auxiliary data read in one pass at version 9 in the form its token chooses (decodeTxAuxDataByTokenType): a metadata map, the RecD record, or the map tagged 259, its keys read and refused when repeated before its values are read as written; key 5 is refused as an unknown key where the reference refuses PlutusV4 by guardPlutus, a difference of the diagnostic only. Held to the reference's verdicts, refusals, ids and relayed bytes on every Conway case of the recorded reference corpora (ConwayEraReferenceSuite), and to the two passes it replaced on every recorded transaction, on mutants and on written cases (ConwayOnePassSuite); the first refusal is the two passes', which reads the keys in the flat decoder's order where the reference reads them as written (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7162357644)",
+   "note": "auxiliary data read in one pass at version 9 in the form its token chooses (decodeTxAuxDataByTokenType): a metadata map, the RecD record, or the map tagged 259, its entries read in wire order and each key checked against earlier ones before its value is read, including key 5 refused by guardPlutus below version 12. Held to the reference's verdicts, refusals, ids and relayed bytes on every Conway case of the recorded reference corpora (ConwayEraReferenceSuite), and to the two passes it replaced on every recorded transaction, on mutants and on written cases (ConwayOnePassSuite); the remaining refusal-order difference is the two passes', which reads body/witness keys in the flat decoder's order where the reference reads them as written (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7162357644)",
    "structure": "differs",
    "upstream": [
     {
@@ -53,10 +53,16 @@
  "glue": [
   {
    "definitions": [
-    "def ledger.era.conway.ConwayTxAuxData.decodeByFlat",
     "def ledger.era.conway.ConwayTxAuxData.fromItem"
    ],
-   "reason": "Conway's one-pass decoders (#85): the read of an item already parsed with no detached record (fromItem, which the mempool form's reading uses), the output the first phase read with the flat output beside it and its second phase (ConwayTxOut.Read, ConwayTxOut.checked); the two passes they replaced, kept for the differential and the bench until the flat decoder goes at stage 6a (decodeByFlat, fromEnvelopeByFlat); and three readers of the flat decoder made visible to them, unchanged (TxBody.known, TxBody.networkId, Witnesses.exUnits). Scala containers and helpers of the decoders, with no counterpart of their own"
+   "reason": "Conway's one-pass auxiliary-data decoder helper (#85): reads an already-parsed item without detached records when ConwayTxEnvelope's two-pass mempool form supplies a parsed item directly"
+  },
+  {
+   "definitions": [
+    "def ledger.era.conway.ConwayTxAuxData.decodeAt",
+    "def ledger.era.conway.ConwayTxAuxData.fromItemAt"
+   ],
+   "reason": "explicit-decoder-version entry point used by DecoderVersionSuite and ConwayTx.fromEnvelopeAt (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayTxAuxData.scala"

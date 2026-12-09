@@ -63,7 +63,6 @@
   "def node.ScriptsAhead.Tip#hash": null,
   "def node.ScriptsAhead.Tip#outputs": null,
   "def node.ScriptsAhead.Tip#scripts": null,
-  "def node.ScriptsAhead.created": null,
   "def node.ScriptsAhead.evaluating": null,
   "def node.ScriptsAhead.idle": null,
   "def node.ScriptsAhead.parallelism": null,

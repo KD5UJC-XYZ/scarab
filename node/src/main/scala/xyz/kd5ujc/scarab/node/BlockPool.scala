@@ -6,14 +6,17 @@ import cats.effect.syntax.all.*
 import cats.Functor
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.{
+  Block,
   BlockPoolProblem,
+  BlockTransport,
   Header,
   PeerError,
   TentativeHeaderError,
   ValidationError
 }
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.consensus.genesis.DiffusionPunishment
 import xyz.kd5ujc.scarab.consensus.{ChainSelection, HeaderChain, LeiosBlockInfo}
 import xyz.kd5ujc.scarab.network.selection.{BlockFetchPolicy, Fetched, FetchMode}
@@ -906,7 +909,7 @@ object BlockPool:
         block: Bytes,
         predecessor: Predecessor = Predecessor.Unknown
     ): Either[PeerError.ProtocolProblem, Delivered] =
-      checkedWith(header, block, predecessor, None)
+      checkedWith(header, block, predecessor, None, BlockTransport.decodeEraTx)
 
     /** [[checked]] for `build`. */
     def checked(
@@ -915,16 +918,25 @@ object BlockPool:
         predecessor: Predecessor,
         build: ReferenceBuild
     ): Either[PeerError.ProtocolProblem, Delivered] =
-      checkedWith(header, block, predecessor, Some(build))
+      checkedWith(header, block, predecessor, Some(build), BlockTransport.decodeEraTx)
 
-    private def checkedWith(
+    private[node] def checkedWith(
+        header: Header,
+        block: Bytes,
+        readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit],
+        predecessor: Predecessor = Predecessor.Unknown
+    ): Either[PeerError.ProtocolProblem, Delivered] =
+      checkedWith(header, block, predecessor, None, readTx)
+
+    private[node] def checkedWith(
         header: Header,
         block: Bytes,
         predecessor: Predecessor,
-        build: Option[ReferenceBuild]
+        build: Option[ReferenceBuild],
+        readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
     ): Either[PeerError.ProtocolProblem, Delivered] =
       for
-        decoded <- FetchedBlockIntegrity.checkWith(header, block, build)
+        decoded <- FetchedBlockIntegrity.checkWith(header, block, build, readTx)
         view <- DiffusionPunishment
           .view(header)
           .leftMap(PeerError.ProtocolProblem.InvalidPunishmentHeader(_))

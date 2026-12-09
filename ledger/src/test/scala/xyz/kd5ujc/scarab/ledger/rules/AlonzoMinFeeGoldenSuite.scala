@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.rules
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.ledger.{Block, ProtocolParams, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, ProtocolParams}
 import xyz.kd5ujc.scarab.ledger.era.{EraUTxO, Mismatch, PParams, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{AlonzoUtxo, AlonzoUtxoPredFailure}
@@ -84,9 +84,6 @@ class AlonzoMinFeeGoldenSuite extends FunSuite:
         shelley.transactions.headOption.getOrElse(fail("no transaction"))
       case other => fail(s"not an Alonzo block: $other")
 
-  private lazy val firstTx: Tx =
-    Tx.fromBlock(first, Era.Alonzo).fold(e => fail(e.toString), identity)
-
   private lazy val firstAlonzo: AlonzoTx =
     AlonzoTx.decode(first, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
 
@@ -106,12 +103,23 @@ class AlonzoMinFeeGoldenSuite extends FunSuite:
 
   test("the transaction is the golden's: its id, fee, size and execution units") {
     assertEquals(
-      firstTx.body.id.hex,
+      xyz.kd5ujc.scarab.ledger.era.EraTxBody.alonzo
+        .id[TxLevel.Top](firstAlonzo.body)(using xyz.kd5ujc.scarab.ledger.era.EraTxBody.alonzo.top)
+        .hex,
       "5fde6536f622b0be2f911250d313d6b03d76c204c7ca7372a30f30b7b0795c97"
     )
-    assertEquals(firstTx.body.fee, BigInt(1001829))
-    assertEquals(firstTx.size, 5238L)
-    assertEquals(firstTx.witnesses.totalExUnits, ExUnits(7000000, 3000000000L))
+    assertEquals(firstAlonzo.body.fee.value, BigInt(1001829))
+    assertEquals(
+      xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo
+        .sizeTxF[TxLevel.Top](firstAlonzo)(using
+          xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo.bodyOf.top
+        ),
+      5238L
+    )
+    val totalUnits = firstAlonzo.wits.redeemers.entries.values
+      .map(_._2)
+      .foldLeft(ExUnits(0, 0))((a, b) => ExUnits(a.mem + b.mem, a.steps + b.steps))
+    assertEquals(totalUnits, ExUnits(7000000, 3000000000L))
   }
 
   test("the minimum fee is 1,006,053 lovelace, and the fee of 1,001,829 is refused (issue 4228)") {

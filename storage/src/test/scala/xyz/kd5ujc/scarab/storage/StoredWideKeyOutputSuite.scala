@@ -4,7 +4,10 @@ package xyz.kd5ujc.scarab.storage
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.era.EraTxError
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxBody
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxBody
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A block refuses a map key beyond 32 bits, as the reference does (`invalidField` reads a full
   * `Word`, cardano-ledger f649f975 `Binary/Coders.hs`), but the builds before #379 read such a key
@@ -40,9 +43,13 @@ class StoredWideKeyOutputSuite extends FunSuite:
 
   test("a Babbage or Conway body with the same output is refused for the key") {
     for era <- Vector(Era.Babbage, Era.Conway) do
+      val decoded = era match
+        case Era.Babbage => BabbageTxBody.decode(body(wide), StateLayout.Node11_1)
+        case Era.Conway  => ConwayTxBody.decode(body(wide), StateLayout.Node11_1)
+        case other       => fail(s"unexpected era $other")
       assertEquals(
-        TxBody.decode(body(wide), era).left.toOption,
-        Some(LedgerDecodeError.UnknownKey(DecodeField.Output, BigInt(1) << 32)),
+        decoded.left.toOption,
+        Some(EraTxError.Decode(LedgerDecodeError.UnknownKey(DecodeField.Output, BigInt(1) << 32))),
         era.toString
       )
   }

@@ -16,7 +16,6 @@ import xyz.kd5ujc.scarab.ledger.mempack.TxOutMemPack
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, InstantStakeOps}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{Codec, Node}
-import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.storage.haskell.state.{Params, Wire}
 
 /** Actual distinct STS judgments with original signed bytes. Accepted cases compare native state;
@@ -71,21 +70,6 @@ class UpstreamFreshLedgerConformanceSuite extends FunSuite:
     fingerprint.digest().map(b => f"${b & 255}%02x").mkString
 
   private def decode[A](n: Node, c: Codec[A]): A = c.decode(n).fold(e => fail(e.render), identity)
-  private def tx(n: Node): Tx =
-    val fs = array(n)
-    assertEquals(fs.size, 4)
-    val valid = fs(2).value match
-      case Value.Bool(v) => v
-      case other         => fail(s"expected validity flag, got $other")
-    val auxiliary = fs(3).value match
-      case Value.Null => None
-      case _          => Some(fs(3).original)
-    val result = Tx
-      .fromBlock(Block.Transaction(fs(0).original, fs(1).original, auxiliary, valid), Era.Conway)
-      .fold(e => fail(e.message), identity)
-    assertEquals(result.body.raw, fs(0).original)
-    assertEquals(result.witnesses.raw, Some(fs(1).original))
-    result
   private def sameUtxo(found: UTxOState[Conway], wanted: UTxOState[Conway]): Unit =
     def parts(s: UTxOState[Conway]) = s.utxo.utxo.toMap.toVector
       .traverse { (input, output) => TxOutMemPack.parts(output).map(input -> _) }
@@ -431,26 +415,42 @@ class UpstreamFreshLedgerConformanceSuite extends FunSuite:
     val cert = decode(fields(2), summon[Codec[ConwayCertState]])
     val before = decode(observed("state"), UpstreamNativeStates.nativeUtxoState)
     cacheInvariant(before, incoherent = false)
-    val original = tx(observed("original-signal"))
-    val transaction = tx(observed("signal"))
-    assertEquals(
-      transaction.body.copy(raw = original.body.raw, collateral = original.body.collateral),
-      original.body
-    )
-    assertEquals(transaction.witnesses, original.witnesses)
-    assertEquals(original.witnesses.redeemers, Vector.empty)
-    assertEquals(transaction.witnesses.redeemers, Vector.empty)
-    assertEquals(transaction.body.collateral.size, 1)
-    assert(transaction.body.collateral.forall(i => !before.utxo.utxo.contains(i)))
+    val original = UpstreamEraLedger
+      .transaction(observed("original-signal"))
+      .fold(e => fail(s"original era transaction: $e"), identity)
+    val eraTransaction = UpstreamEraLedger
+      .transaction(observed("signal"))
+      .fold(e => fail(s"era transaction: $e"), identity)
+    assert(eraTransaction.body.raw != original.body.raw)
+    assertEquals(eraTransaction.body.spendInputs, original.body.spendInputs)
+    assertEquals(eraTransaction.body.referenceInputs, original.body.referenceInputs)
+    assertEquals(eraTransaction.body.outputs, original.body.outputs)
+    assertEquals(eraTransaction.body.collateralReturn, original.body.collateralReturn)
+    assertEquals(eraTransaction.body.totalCollateral, original.body.totalCollateral)
+    assertEquals(eraTransaction.body.certs, original.body.certs)
+    assertEquals(eraTransaction.body.withdrawals, original.body.withdrawals)
+    assertEquals(eraTransaction.body.fee, original.body.fee)
+    assertEquals(eraTransaction.body.validity, original.body.validity)
+    assertEquals(eraTransaction.body.reqSignerHashes, original.body.reqSignerHashes)
+    assertEquals(eraTransaction.body.mint, original.body.mint)
+    assertEquals(eraTransaction.body.scriptIntegrityHash, original.body.scriptIntegrityHash)
+    assertEquals(eraTransaction.body.auxDataHash, original.body.auxDataHash)
+    assertEquals(eraTransaction.body.networkId, original.body.networkId)
+    assertEquals(eraTransaction.body.votingProcedures, original.body.votingProcedures)
+    assertEquals(eraTransaction.body.proposalProcedures, original.body.proposalProcedures)
+    assertEquals(eraTransaction.body.currentTreasuryValue, original.body.currentTreasuryValue)
+    assertEquals(eraTransaction.body.treasuryDonation, original.body.treasuryDonation)
+    assertEquals(eraTransaction.wits, original.wits)
+    assertEquals(original.wits.redeemers.entries.size, 0)
+    assertEquals(eraTransaction.wits.redeemers.entries.size, 0)
+    assertEquals(eraTransaction.body.collateralInputs.size, 1)
+    assert(eraTransaction.body.collateralInputs.forall(i => !before.utxo.utxo.contains(i)))
     assertEquals(observed("environment").original, node("utxo-274101", "environment").original)
     assertEquals(observed("state").original, node("utxo-274101", "state").original)
     assertEquals(observed("original-signal").original, node("utxo-274101", "signal").original)
     // the era-typed UTXO at the root, as the hook ran it: the collateral the state does not hold,
     // as UTXO's `BadInputsUTxO` (`Babbage/Rules/Utxo.hs:375`, the collateral among all the
     // inputs, cardano-ledger f649f975)
-    val eraTransaction = UpstreamEraLedger
-      .transaction(observed("signal"))
-      .fold(e => fail(s"era transaction: $e"), identity)
     val failures = UpstreamEraLedger
       .utxo(globals, slot, params, cert, before, eraTransaction)
       .fold(e => fail(s"era inputs: $e"), identity)
@@ -458,7 +458,7 @@ class UpstreamFreshLedgerConformanceSuite extends FunSuite:
       .fold(_.toChain.toVector, state => fail(s"admitted: $state"))
     failures match
       case Vector(xyz.kd5ujc.scarab.ledger.era.rules.ConwayUtxoPredFailure.BadInputsUTxO(inputs)) =>
-        assertEquals(inputs.toSortedSet.toSet, transaction.body.collateral.toSet)
+        assertEquals(inputs.toSortedSet.toSet, eraTransaction.body.collateralInputs.toSet)
       case other => fail(s"expected the collateral as bad inputs, got $other")
     val encoded = Cbor
       .decode(UpstreamEraLedger.refusal(UpstreamEraLedger.ofUtxo(failures)))

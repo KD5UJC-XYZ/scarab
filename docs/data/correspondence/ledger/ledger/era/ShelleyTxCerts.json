@@ -420,13 +420,14 @@
     }
    ]
   },
-  "def ledger.era.ShelleyTxCerts.fromFlat": {
+  "def ledger.era.ShelleyTxCerts.decode": {
    "class": "Mirror",
-   "digest": "989194a1ef807ab9",
+   "digest": "a7a9ccb8a51a7667",
    "evidence": [
+    "ShelleyTxDifferentialSuite",
     "AllegraMaryTxDifferentialSuite"
    ],
-   "note": "the certificate the flat certificate reader read, made the era's",
+   "note": "direct two-phase CBOR decode of a Shelley-to-Babbage certificate in a layout",
    "structure": "differs",
    "upstream": [
     {
@@ -440,14 +441,65 @@
      "symbol": "DecCBOR (ShelleyTxCert era)"
     }
    ]
+  },
+  "def ledger.era.ShelleyTxCerts.read": {
+   "class": "Mirror",
+   "digest": "c8f0a77bf80adfbe",
+   "evidence": [
+    "ShelleyTxDifferentialSuite",
+    "AllegraMaryTxDifferentialSuite",
+    "AlonzoTxDifferentialSuite",
+    "BabbageTxDifferentialSuite"
+   ],
+   "note": "phase-1 CBOR reader for Shelley-to-Babbage certificates (DecCBOR (ShelleyTxCert era)): two-phase decode split into CBOR reading (read -> Parsed) and state-layout conversion (build -> ShelleyTxCertRep), checked against the reference's certificate verdicts and refusals across Shelley, Allegra, Mary, Alonzo, and Babbage",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      473,
+      487
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (ShelleyTxCert era)"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyTxCerts.readPoolParams": {
+   "class": "Mirror",
+   "digest": "5da548e9de1b086d",
+   "evidence": [
+    "ShelleyTxDifferentialSuite",
+    "AllegraMaryTxDifferentialSuite",
+    "AlonzoTxDifferentialSuite",
+    "BabbageTxDifferentialSuite",
+    "ConwayEraReferenceSuite"
+   ],
+   "note": "phase-1 CBOR reader for pool registration parameters (decodeStakePoolParamsFlat): reads wire fields into PoolParams before state-layout conversion (PoolMetadata.read and Convert.stakePoolParams), shared by Shelley-to-Conway certificate decoding",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      578,
+      589
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "decodeStakePoolParamsFlat"
+    }
+   ]
   }
  },
  "glue": [
   {
    "definitions": [
+    "def ledger.era.ShelleyTxCerts.build",
+    "enum ledger.era.ShelleyTxCerts.Parsed",
     "object ledger.era.ShelleyTxCerts"
    ],
-   "reason": "Allegra's and Mary's transactions on the era types (#85): the companions holding their decoders, instances and CanEqual; Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the shared representations read only in each era's files (rep); and the readers each era gives the shared decoders, with the decoder version they read at (Readers); and the bytes auxiliary data arrived as (originalBytes, the superclass SafeToHash)"
+   "reason": "Allegra's, Mary's, Shelley's, Alonzo's and Babbage's transactions on the era types (#85): the companions holding their decoders, instances and CanEqual; Scala's equality, hash and rendering of each part, which the reference derives; the shared representations read only in each era's files (rep); and the two-phase CBOR certificate intermediate AST and projection (Parsed, build), which have no upstream counterpart because the reference decodes in one pass"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyTxCerts.scala"

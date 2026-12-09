@@ -134,12 +134,6 @@
   {
    "kind": "missing-path",
    "path": "docs/architecture/ledger.md",
-   "key": "ledger/Tx.scala",
-   "count": 1
-  },
-  {
-   "kind": "missing-path",
-   "path": "docs/architecture/ledger.md",
    "key": "ledger/UpdateChecks.scala",
    "count": 1
   },

@@ -71,7 +71,7 @@
   },
   "def ledger.era.babbage.BabbageTx.decode": {
    "class": "Mirror",
-   "digest": "c7769480657e0362",
+   "digest": "85c9032061f1a07d",
    "evidence": [
     "BabbageTxDifferentialSuite",
     "BabbageTxSuite"
@@ -103,7 +103,7 @@
   },
   "def ledger.era.babbage.BabbageTx.fromEnvelope": {
    "class": "Mirror",
-   "digest": "dc0100c3623c8261",
+   "digest": "7364766e1f9e123d",
    "evidence": [
     "BabbageTxDifferentialSuite",
     "BabbageTxSuite"
@@ -240,6 +240,14 @@
     "object ledger.era.babbage.BabbageTx"
    ],
    "reason": "Babbage's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives, and the index of a purpose; the read of an item already parsed with no detached record (fromItem, which the mempool form's reading uses); the certificate the flat certificate reader read made Babbage's (fromFlat), and the certificate's representation read only in Babbage's files. Scala containers and helpers with no counterpart of their own"
+  },
+  {
+   "definitions": [
+    "def ledger.era.babbage.BabbageTx.decodeAt",
+    "def ledger.era.babbage.BabbageTx.fromEnvelopeAt",
+    "def ledger.era.babbage.BabbageTx.fromEnvelopeNode"
+   ],
+   "reason": "explicit-decoder-version and wire-order envelope-node entry points used by DecoderVersionSuite, MempoolState, and fuzz Targets (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/babbage/BabbageTx.scala"

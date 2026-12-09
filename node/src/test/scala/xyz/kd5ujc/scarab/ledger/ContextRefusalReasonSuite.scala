@@ -87,10 +87,9 @@ class ContextRefusalReasonSuite extends FunSuite:
     import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayUtxo, LedgerEnv, UtxoContext}
     val env = TestLedger.env
     val nes = Build.funded(Build.nes[Conway](5, c.params), utxoOf(c))
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"$name: no witness bytes"))
     val tx = ConwayTx
       .decode(
-        Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid),
+        c.parts,
         xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
       )
       .fold(e => fail(s"$name: $e"), identity)

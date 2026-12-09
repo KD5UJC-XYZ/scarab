@@ -43,7 +43,7 @@ class UtxoInputExistenceSuite extends FunSuite:
   private def run(
       tx: ConwayTestKit.Built
   ): Either[List[ConwayUtxoPredFailure[Conway]], EraUtxoRun.S] =
-    assert(tx.flat.witnesses.redeemers.isEmpty)
+    assert(tx.typed.wits.redeemers.entries.isEmpty)
     EraUtxoRun.judge(tx.typed, pp, ledger.cert, initial) match
       case Left(defect)    => fail(s"a defect: $defect")
       case Right(Left(fs)) => Left(fs.toChain.toList)
@@ -100,7 +100,7 @@ class UtxoInputExistenceSuite extends FunSuite:
     rejected(tx) { case ConwayUtxoPredFailure.FeeTooSmallUTxO(m) =>
       assertEquals(
         (m.supplied.value, m.expected.value),
-        (BigInt(0), pp.minFeeA * tx.flat.size + pp.minFeeB)
+        (BigInt(0), pp.minFeeA * tx.typed.sizeTxForFeeCalculation + pp.minFeeB)
       )
     }
   }
@@ -114,7 +114,12 @@ class UtxoInputExistenceSuite extends FunSuite:
     assert(!utxo.contains(spent))
     assertEquals(utxo.get(collateral), Some(output))
     assertEquals(utxo.get(reference), Some(output))
-    assertEquals(utxo.get(TxIn(tx.id, 0)), tx.flat.body.outputs.headOption)
+    assertEquals(
+      utxo.get(TxIn(tx.id, 0)),
+      tx.typed.body.outputs.headOption.map(o =>
+        xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxOut.toStored(o.value)
+      )
+    )
     assertEquals(after.fees.value, fee)
     assertEquals(EraUtxoRun.counters(valid = true, events), Some((0L, 0L, 0L)))
   }

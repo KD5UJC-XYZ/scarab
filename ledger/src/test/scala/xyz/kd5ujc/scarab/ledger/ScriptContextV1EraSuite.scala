@@ -3,7 +3,22 @@ package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.plutus.{PlutusData, PlutusLanguage}
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraPlutusTxInfo,
+  LedgerLevelTxInfo,
+  LedgerTxInfo,
+  PV1,
+  ProtVer,
+  ToData,
+  TxLevel,
+  UTxOs,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTestKit
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayContextError, ConwayTestKit}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway}
+import xyz.kd5ujc.scarab.plutus.PlutusData
 
 /** What each era's Plutus V1 context translation (`transTxOutV1`, `transTxInInfoV1`, the V1
   * `toPlutusTxInfo`) does with reference inputs, reference scripts, inline datums and Byron
@@ -69,6 +84,39 @@ class ScriptContextV1EraSuite extends FunSuite:
   private val withScript = out(keyAddress, script = true)
   private val byron = out(byronAddress)
 
+  private def pvOf(major: Int): ProtVer =
+    ProtVer(
+      Version.mkVersion(BigInt(major)).getOrElse(fail(s"major $major")),
+      Unsigned.lit[Unsigned.Width.W32](0)
+    )
+
+  private def conwayAsFlat(e: ConwayContextError[Conway]): TranslationError = e match
+    case ConwayContextError.BabbageContextError(b) =>
+      b match
+        case era.BabbageContextError.AlonzoContextError(a) =>
+          a match
+            case era.AlonzoContextError.TranslationLogicMissingInput(in) =>
+              TranslationError.UnresolvedInput(in)
+            case era.AlonzoContextError.TimeTranslationPastHorizon(cause) => cause
+            case era.AlonzoContextError.Undecodable(site, _) => TranslationError.Undecodable(site)
+            case era.AlonzoContextError.CertificateNotSupported(_) |
+                era.AlonzoContextError.PlutusPurposeNotSupported(_) |
+                era.AlonzoContextError.ImpossibleContextError(_) =>
+              fail(s"no Babbage translation fails with $a")
+        case era.BabbageContextError.ByronTxOutInContext(source) =>
+          TranslationError.ByronTxOutInContext(source)
+        case era.BabbageContextError.RedeemerPointerPointsToNothing(ptr) =>
+          TranslationError.RedeemerPointerPointsToNothing(ptr.tag, ptr.ix.value)
+        case era.BabbageContextError.InlineDatumsNotSupported(source) =>
+          TranslationError.InlineDatumsNotSupported(source)
+        case era.BabbageContextError.ReferenceScriptsNotSupported(source) =>
+          TranslationError.ReferenceScriptsNotSupported(source)
+        case era.BabbageContextError.ReferenceInputsNotSupported(ins) =>
+          TranslationError.ReferenceInputsNotSupported(ins)
+    case ConwayContextError.ReferenceInputsNotDisjointFromInputs(common) =>
+      TranslationError.ReferenceInputsNotDisjointFromInputs(common)
+    case other => fail(s"unexpected ConwayContextError: $other")
+
   private def info(
       protocol: Int,
       spent: Vector[TxOut] = Vector(plain),
@@ -79,24 +127,70 @@ class ScriptContextV1EraSuite extends FunSuite:
   ): Either[TranslationError, PlutusData] =
     val inputs = spent.indices.map(i => in(i)).toVector
     val refs = references.indices.map(i => in(100 + i)).toVector
-    val body = TestLedger
-      .body(
-        "era",
-        inputs,
-        outputs,
-        1,
-        referenceInputs = refs,
-        validityStart = range._1,
-        ttl = range._2
-      )
-    val env = ScriptContexts.Environment(
-      TestLedger.usualEra(protocol),
-      protocol,
-      inputs.zip(spent).toMap,
-      refs.zip(references).toMap,
-      clock
+    val body = TestLedger.body(
+      "era",
+      inputs,
+      outputs,
+      1,
+      referenceInputs = refs,
+      validityStart = range._1,
+      ttl = range._2
     )
-    ScriptContexts.txInfo(PlutusLanguage.V1, Tx(body, Witnesses.empty, 0, true, None), env)
+    val storedUtxo = inputs.zip(spent).toMap ++ refs.zip(references).toMap
+    val pv = pvOf(protocol)
+    TestLedger.usualEra(protocol) match
+      case state.ShelleyBasedEra.SAlonzo =>
+        val tx = AlonzoTestKit.encode(body).tx
+        val utxo = UTxOs.fromStored[Alonzo](storedUtxo).fold(e => fail(s"$e"), identity)
+        val lti = LedgerTxInfo[TxLevel.Top, Alonzo](
+          pv,
+          clock,
+          utxo,
+          tx,
+          Nil,
+          LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+        )
+        EraPlutusTxInfo.alonzoPlutusV1
+          .toPlutusTxInfo(lti)
+          .unPlutusTxInfoResult
+          .left
+          .map(AlonzoTestKit.flatContextError)
+          .map(ToData[PV1.TxInfo].toBuiltinData)
+      case state.ShelleyBasedEra.SBabbage =>
+        val tx = BabbageTestKit.encode(body).tx
+        val utxo = UTxOs.fromStored[Babbage](storedUtxo).fold(e => fail(s"$e"), identity)
+        val lti = LedgerTxInfo[TxLevel.Top, Babbage](
+          pv,
+          clock,
+          utxo,
+          tx,
+          Nil,
+          LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+        )
+        EraPlutusTxInfo.babbagePlutusV1
+          .toPlutusTxInfo(lti)
+          .unPlutusTxInfoResult
+          .left
+          .map(BabbageTestKit.flatContextError)
+          .map(ToData[PV1.TxInfo].toBuiltinData)
+      case state.ShelleyBasedEra.SConway =>
+        val tx = ConwayTestKit.encode(TestLedger.tx(body, Vector.empty), Vector.empty).typed
+        val utxo = UTxOs.fromStored[Conway](storedUtxo).fold(e => fail(s"$e"), identity)
+        val lti = LedgerTxInfo[TxLevel.Top, Conway](
+          pv,
+          clock,
+          utxo,
+          tx,
+          Nil,
+          LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+        )
+        EraPlutusTxInfo.conwayPlutusV1
+          .toPlutusTxInfo(lti)
+          .unPlutusTxInfoResult
+          .left
+          .map(conwayAsFlat)
+          .map(ToData[PV1.TxInfo].toBuiltinData)
+      case other => fail(s"unexpected era: $other")
 
   /** The V1 `TxInfo` is a constructor of ten fields; the outputs are its second. */
   private def outputsOf(data: Either[TranslationError, PlutusData]): Vector[PlutusData] =
@@ -239,15 +333,22 @@ class ScriptContextV1EraSuite extends FunSuite:
   test("Conway: a reference input that is not among the resolved outputs is refused") {
     val body =
       TestLedger.body("missing", Vector(in(0)), Vector(plain), 1, referenceInputs = Vector(in(9)))
-    val env = ScriptContexts.Environment(
-      TestLedger.usualEra(10),
-      10,
-      Map(in(0) -> plain),
-      Map.empty,
-      s => Right(s)
+    val tx = ConwayTestKit.encode(TestLedger.tx(body, Vector.empty), Vector.empty).typed
+    val utxo = UTxOs.fromStored[Conway](Map(in(0) -> plain)).fold(e => fail(s"$e"), identity)
+    val lti = LedgerTxInfo[TxLevel.Top, Conway](
+      pvOf(10),
+      s => Right(s),
+      utxo,
+      tx,
+      Nil,
+      LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
     )
     assertEquals(
-      ScriptContexts.txInfo(PlutusLanguage.V1, Tx(body, Witnesses.empty, 0, true, None), env),
+      EraPlutusTxInfo.conwayPlutusV1
+        .toPlutusTxInfo(lti)
+        .unPlutusTxInfoResult
+        .left
+        .map(conwayAsFlat),
       Left(TranslationError.UnresolvedInput(in(9)))
     )
   }
@@ -277,26 +378,58 @@ class ScriptContextV1EraSuite extends FunSuite:
   test("the other languages translate reference inputs as they always did") {
     val body =
       TestLedger.body("v2", Vector(in(0)), Vector(plain), 1, referenceInputs = Vector(in(100)))
-    val tx = Tx(body, Witnesses.empty, 0, true, None)
-    for pv <- Vector(8, 10) do
-      val env = ScriptContexts.Environment(
-        TestLedger.usualEra(pv),
-        pv,
-        Map(in(0) -> plain),
-        Map(in(100) -> inline),
-        s => Right(s)
-      )
-      assert(ScriptContexts.txInfo(PlutusLanguage.V2, tx, env).isRight, s"V2, pv $pv")
-    val byronRef =
-      ScriptContexts.Environment(
-        TestLedger.usualEra(10),
-        10,
-        Map(in(0) -> plain),
-        Map(in(100) -> byron),
-        s => Right(s)
-      )
+    val babbageTx = BabbageTestKit.encode(body).tx
+    val babbageUtxo =
+      UTxOs
+        .fromStored[Babbage](Map(in(0) -> plain, in(100) -> inline))
+        .fold(e => fail(s"$e"), identity)
+    val babbageLti = LedgerTxInfo[TxLevel.Top, Babbage](
+      pvOf(8),
+      s => Right(s),
+      babbageUtxo,
+      babbageTx,
+      Nil,
+      LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+    )
+    assert(
+      EraPlutusTxInfo.babbagePlutusV2.toPlutusTxInfo(babbageLti).unPlutusTxInfoResult.isRight,
+      "V2, pv 8"
+    )
+    val conwayTx = ConwayTestKit.encode(TestLedger.tx(body, Vector.empty), Vector.empty).typed
+    val conwayUtxo =
+      UTxOs
+        .fromStored[Conway](Map(in(0) -> plain, in(100) -> inline))
+        .fold(e => fail(s"$e"), identity)
+    val conwayLti = LedgerTxInfo[TxLevel.Top, Conway](
+      pvOf(10),
+      s => Right(s),
+      conwayUtxo,
+      conwayTx,
+      Nil,
+      LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+    )
+    assert(
+      EraPlutusTxInfo.conwayPlutusV2.toPlutusTxInfo(conwayLti).unPlutusTxInfoResult.isRight,
+      "V2, pv 10"
+    )
+    val byronUtxo =
+      UTxOs
+        .fromStored[Conway](Map(in(0) -> plain, in(100) -> byron))
+        .fold(e => fail(s"$e"), identity)
+    val byronRef = LedgerTxInfo[TxLevel.Top, Conway](
+      pvOf(10),
+      s => Right(s),
+      byronUtxo,
+      conwayTx,
+      Nil,
+      LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+    )
     assertEquals(
-      ScriptContexts.txInfo(PlutusLanguage.V2, tx, byronRef),
+      EraPlutusTxInfo.conwayPlutusV2
+        .toPlutusTxInfo(byronRef)
+        .unPlutusTxInfoResult
+        .left
+        .map(conwayAsFlat),
       Left(TranslationError.ByronTxOutInContext(TxOutSource.TxOutFromInput(in(100))))
     )
   }

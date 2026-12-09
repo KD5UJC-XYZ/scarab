@@ -2,11 +2,9 @@
 package xyz.kd5ujc.scarab.ledger
 
 import cats.Id
-import cats.data.{EitherT, NonEmptyVector, State}
-import cats.mtl.Stateful
+import cats.data.NonEmptyVector
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.plutus.*
 
 /** Phase-2 validation: every redeemer is evaluated against its script with the script context the
@@ -17,19 +15,6 @@ import xyz.kd5ujc.scarab.plutus.*
   * function of the ledger state, the transaction and the era-history clock.
   */
 object Phase2:
-  /** Inputs and collected outcome of one transaction's phase-2 processing, handed to optional
-    * tooling such as the case recorder. The observer supplies no evaluation verdict.
-    */
-  final case class Observation(
-      tx: Tx,
-      params: ProtocolParams,
-      slot: BigInt,
-      spent: Map[TxIn, TxOut],
-      references: Map[TxIn, TxOut],
-      clock: Option[PosixClock],
-      outcome: Collected[Outcome]
-  )
-
   /** An immutable machine result, in collection order, including budgets and trace output. */
   final case class Evaluation(redeemer: Redeemer, request: EvalRequest, result: EvalResult)
 
@@ -55,8 +40,6 @@ object Phase2:
     def passed: Boolean = this match
       case Passed(_) => true
       case _         => false
-
-  type Collected[A] = Either[NonEmptyVector[CollectError], A]
 
   final case class Defect(cause: Throwable) extends DomainError
 
@@ -143,91 +126,6 @@ object Phase2:
     val result = Either.catchNonFatal(body(recorder)).leftMap(Defect(_))
     (result, jobs.result())
 
-  /** Every required, provided Plutus script in the reference's collection order, reversed on
-    * success. Missing redeemers keep accumulating after a setup failure, but later contexts are not
-    * built (`Alonzo/Plutus/Evaluate.hs:141-185`, cardano-ledger f649f975). This is deliberately not
-    * an accumulating traversal of every context error. The scripts needed and their contexts are
-    * those of the era `E` ([[TxChecks.scriptsNeeded]], [[ScriptContexts.Environment]]), whatever
-    * the protocol version; the evaluator is given the version.
-    */
-  def collect[E <: EraTag](
-      tx: Tx,
-      pp: ProtocolParams,
-      scripts: Map[Bytes, Script],
-      spent: Map[TxIn, TxOut],
-      references: Map[TxIn, TxOut],
-      posix: BigInt => Either[TranslationError, BigInt]
-  )(using era: ShelleyBasedEra[E]): Collected[Vector[(Redeemer, EvalRequest)]] =
-    val env = ScriptContexts.Environment(era, pp.protocolMajor.toInt, spent, references, posix)
-    lazy val referenceScripts: Map[Bytes, Bytes] =
-      (spent.valuesIterator ++ references.valuesIterator)
-        .flatMap(_.referenceScript)
-        .flatMap(s => s.plutus.map(s.hash -> _))
-        .toMap
-    val redeemers = tx.witnesses.redeemers.map(r => (r.tag, r.index) -> r).toMap
-    val needed = TxChecks
-      .redeemersNeeded(TxChecks.scriptsNeeded[E](tx.body, spent), scripts)
-      .flatMap((purpose, hash) => scripts.get(hash).map(purpose -> _))
-    type Infos = Map[PlutusLanguage, Either[TranslationError, PlutusData]]
-    type Prepared[A] = State[Infos, A]
-    type Setup[A] = EitherT[Prepared, CollectError, A]
-    val cache = Stateful[Prepared, Infos]
-    def lift[A](value: Either[CollectError, A]): Setup[A] = EitherT.fromEither[Prepared](value)
-    def translated[A](value: Either[TranslationError, A]): Setup[A] =
-      lift(value.leftMap(CollectError.BadTranslation(_)))
-    def info(language: PlutusLanguage): Setup[PlutusData] =
-      EitherT(
-        cache.get
-          .flatMap { infos =>
-            infos
-              .get(language)
-              .fold {
-                val result = ScriptContexts.txInfo(language, tx, env)
-                cache.modify(_.updated(language, result)).as(result)
-              }(_.pure[Prepared])
-          }
-          .map(_.leftMap(CollectError.BadTranslation(_)))
-      )
-
-    def prepare(purpose: Purpose, script: Script, r: Redeemer): Setup[(Redeemer, EvalRequest)] =
-      for
-        language <- translated(languageOf(script))
-        code <- translated(
-          script.plutus
-            .orElse(purpose.scriptHash.flatMap(referenceScripts.get))
-            .toRight(TranslationError.NoScriptBytes(script.hash))
-        )
-        model <- lift(costModel(pp, language))
-        txInfo <- info(language)
-        args <- translated(
-          ScriptContexts.arguments(language, txInfo, tx, r, purpose, pp.protocolMajor.toInt)
-        )
-      yield r -> EvalRequest(language, pp.protocolMajor.toInt, code, args, model, r.exUnits)
-
-    type Requests = List[(Redeemer, EvalRequest)]
-    needed
-      .foldLeftM[Prepared, Collected[Requests]](Right(Nil)) { case (collected, (purpose, script)) =>
-        redeemers.get((purpose.tag, BigInt(purpose.index))) match
-          case None =>
-            val missing = CollectError.NoRedeemer(purpose)
-            Left(
-              collected.fold(
-                errors => NonEmptyVector(missing, errors.toVector),
-                _ => NonEmptyVector.one(missing)
-              )
-            )
-              .pure[Prepared]
-          case Some(redeemer) =>
-            collected match
-              case Left(errors) => Left(errors).pure[Prepared]
-              case Right(requests) =>
-                prepare(purpose, script, redeemer).value
-                  .map(_.leftMap(NonEmptyVector.one).map(_ :: requests))
-      }
-      .runA(Map.empty)
-      .value
-      .map(_.toVector)
-
   /** A slot's start in POSIX milliseconds, as a collection asks its clock for it. */
   type Posix = BigInt => Either[TranslationError, BigInt]
 
@@ -249,20 +147,6 @@ object Phase2:
   /** Whether the clock `posix` answers every slot of `asked` as it was answered. */
   private[ledger] def answered(asked: Asked, posix: Posix): Boolean =
     asked.forall((slot, time) => posix(slot) == time)
-
-  /** `posix` converts a slot to POSIX milliseconds. All contexts are prepared before evaluation; a
-    * script failure cannot hide a later setup failure, whichever validity flag the tx carries.
-    */
-  def evaluate[E <: EraTag](
-      tx: Tx,
-      pp: ProtocolParams,
-      scripts: Map[Bytes, Script],
-      spent: Map[TxIn, TxOut],
-      references: Map[TxIn, TxOut],
-      posix: BigInt => Either[TranslationError, BigInt],
-      evaluator: ScriptEvaluator[Id]
-  )(using ShelleyBasedEra[E]): Collected[Outcome] =
-    collect[E](tx, pp, scripts, spent, references, posix).map(requests => run(requests, evaluator))
 
   /** Evaluate every script in reference order. A proven failure does not suppress later results;
     * backend unavailability and raw defects still supply no complete transaction verdict.
@@ -297,18 +181,3 @@ object Phase2:
       case ScriptKind.PlutusV3 => Right(PlutusLanguage.V3)
       case ScriptKind.PlutusV4 => Right(PlutusLanguage.V4)
       case ScriptKind.Native   => Left(TranslationError.NativeScriptRedeemer)
-
-  private def costModel(
-      pp: ProtocolParams,
-      language: PlutusLanguage
-  ): Either[CollectError, Vector[Long]] =
-    pp.costModels
-      .get(language.id)
-      .toRight(CollectError.NoCostModel(language))
-      .flatMap(m =>
-        Either.cond(
-          m.forall(_.isValidLong),
-          m.map(_.toLong),
-          CollectError.BadTranslation(TranslationError.CostModelParameterTooLarge)
-        )
-      )

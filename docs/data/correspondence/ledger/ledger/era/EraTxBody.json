@@ -620,6 +620,13 @@
     "given ledger.era.EraTxBody.dijkstra"
    ],
    "reason": "companion objects that only hold an era's instances, constructors or the Scala `Ordering` of a type whose order the reference derives"
+  },
+  {
+   "definitions": [
+    "def ledger.era.EraTxError.isProjection",
+    "object ledger.era.EraTxError"
+   ],
+   "reason": "exhaustive classification of local projection failures vs block-byte faults reused by block application and BlockTransport (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/EraTxBody.scala"

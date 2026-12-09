@@ -7,8 +7,8 @@ import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as C}
-import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTestKit, ConwayTx}
 import xyz.kd5ujc.scarab.ledger.state.{Build, Coin, Conway, ConwayNewEpochState, NewEpochState}
 
 import TestLedger.*
@@ -29,12 +29,12 @@ class PreprodNOfKSuite extends ScalaCheckSuite:
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
 
-  private val tx: Tx =
+  private val tx: ConwayTx =
     val root = Cbor.decode(hex(Files.readString(dir.resolve("tx-b1db2a41.hex")).trim)).toOption.get
     root.value match
       case C.Arr(xs) =>
         val block = Block.Transaction(xs(0).original, xs(1).original, None, true)
-        Tx.fromBlock(block, Era.Conway).fold(e => fail(e.toString), identity)
+        ConwayTx.decode(block, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
       case other => fail(s"not a transaction: $other")
 
   private val inputs: Map[TxIn, TxOut] =
@@ -71,12 +71,15 @@ class PreprodNOfKSuite extends ScalaCheckSuite:
   private val conwayEnv = env.copy(slot = 133902219, epoch = 313)
 
   test("the fixture is the recorded transaction: one native script, n = -1, no vkey witness") {
+    given era.EraTxBody.conway.Level[era.TxLevel.Top] = era.EraTxBody.conway.top
     assertEquals(
-      tx.body.id.hex,
+      era.EraTxBody.conway.id[era.TxLevel.Top](tx.body).hex,
       "b1db2a411cb651a413840d3c8b112895a5bda2519a8ba6a372b8dd1ffc7746c2"
     )
-    assert(tx.witnesses.vkeys.isEmpty)
-    val scripts = tx.witnesses.scripts.flatMap(_.native)
+    assert(tx.wits.vkeys.isEmpty)
+    val scripts = tx.wits.scripts.values
+      .flatMap(s => era.EraScript.conway.getNativeScript(s).map(_.rep.script))
+      .toVector
     assertEquals(scripts.size, 1)
     scripts.head match
       case NativeScript.NOfK(n, ss) =>

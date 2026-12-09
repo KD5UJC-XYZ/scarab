@@ -4,7 +4,14 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.ledger.byron.{ByronBodyProof, ByronError, ByronTransport}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.ledger.era.EraTxError
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild, StateLayout}
 
 /** Transport failures precede ChainDB admission and are never tentative-block forgiveness cases. */
 enum BlockTransportError extends DomainError:
@@ -13,6 +20,7 @@ enum BlockTransportError extends DomainError:
   case WrongHeader(expected: ChainSync.Point, actual: ChainSync.Point)
   case WrongBodyHash(expected: Bytes, actual: Bytes)
   case TransactionDecode(id: Bytes, cause: LedgerDecodeError)
+  case TransactionEraDecode(id: Bytes, cause: EraTxError)
   case ByronBodyDecode(cause: LedgerDecodeError)
   case ByronBodyProof(cause: ByronError)
 
@@ -29,6 +37,8 @@ enum BlockTransportError extends DomainError:
       s"fetched body hash ${actual.hex} differs from announced ${expected.hex}"
     case TransactionDecode(id, cause) =>
       s"fetched transaction ${id.hex} does not decode: ${cause.message}"
+    case TransactionEraDecode(id, cause) =>
+      s"fetched transaction ${id.hex} failed era decode: $cause"
     case ByronBodyDecode(cause) => s"fetched Byron body does not decode: ${cause.message}"
     case ByronBodyProof(cause)  => cause.message
     case LeiosBody(fault)       => s"fetched Dijkstra body does not match its header: $fault"
@@ -41,32 +51,54 @@ enum BlockTransportError extends DomainError:
   */
 object BlockTransport:
   def check(announced: Header, raw: Bytes): Either[BlockTransportError, Block] =
-    checkWith(announced, raw, None)
+    checkWith(announced, raw, None, decodeEraTx)
 
   def check(
       announced: Header,
       raw: Bytes,
       build: ReferenceBuild
   ): Either[BlockTransportError, Block] =
-    checkWith(announced, raw, Some(build))
+    checkWith(announced, raw, Some(build), decodeEraTx)
 
   private[scarab] def checkWith(
       announced: Header,
       raw: Bytes,
       build: Option[ReferenceBuild]
   ): Either[BlockTransportError, Block] =
+    checkWith(announced, raw, build, decodeEraTx)
+
+  private[scarab] def checkWith(
+      announced: Header,
+      raw: Bytes,
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+  ): Either[BlockTransportError, Block] =
+    checkWith(announced, raw, None, readTx)
+
+  private[scarab] def checkWith(
+      announced: Header,
+      raw: Bytes,
+      build: Option[ReferenceBuild],
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+  ): Either[BlockTransportError, Block] =
     ((announced, build) match
       case (byron: Header.Byron, None)    => Block.decode(raw, byron.epochSlots)
       case (byron: Header.Byron, Some(b)) => Block.decode(raw, byron.epochSlots, b)
       case (_, None)                      => Block.decodeShelley(raw)
       case (_, Some(b))                   => Block.decodeShelley(raw, b)
-    ).leftMap(BlockTransportError.Decode(_)).flatMap(matches(announced, _))
+    ).leftMap(BlockTransportError.Decode(_)).flatMap(matchesWith(announced, _, readTx))
 
   /** The checks of a decoded block against the header announced. A Dijkstra block's transactions
     * unread for a defect of the node's ([[LeiosBlock.unread]]) are none of them: such a block
     * passes here, and its application withholds it.
     */
   private[ledger] def matches(announced: Header, block: Block): Either[BlockTransportError, Block] =
+    matchesWith(announced, block, decodeEraTx)
+
+  private[ledger] def matchesWith(
+      announced: Header,
+      block: Block,
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+  ): Either[BlockTransportError, Block] =
     for
       _ <- Either.cond(
         block.era == announced.era,
@@ -82,16 +114,20 @@ object BlockTransport:
         case (header: Header.Shelley, body: Block.Shelley) =>
           // Native TxSeq decoding constructs transaction bodies, witnesses and auxiliary data
           // before blockMatchesHeader; Dijkstra release blocks already decoded DijkstraTx in Block.
+          // A malformed transaction is not a ledger-invalid trap.
+          // A transaction rejected only for a node-local projection defect
+          // (`EraTxError.isProjection`, as block application classifies it) passes transport
+          // without blinding the body-hash check, so fetch and recovery withhold judgment rather
+          // than punishing peers or dropping recovered blocks.
           (if body.era == Era.Dijkstra then Right(())
            else
-             body.transactions.traverse_(tx =>
-               Tx.fromBlock(tx, body.era).leftMap(BlockTransportError.TransactionDecode(tx.id, _))
-             )
-          ) *> Either.cond(
-            body.bodyHash == header.bodyHash,
-            (),
-            BlockTransportError.WrongBodyHash(header.bodyHash, body.bodyHash)
-          )
+             body.transactions.traverse_(tx => decodeBlockTx(tx, body.era, announced.era, readTx))
+          ) *>
+            Either.cond(
+              body.bodyHash == header.bodyHash,
+              (),
+              BlockTransportError.WrongBodyHash(header.bodyHash, body.bodyHash)
+            )
         // `blockMatchesHeader` of Praos2 (ouroboros-consensus 2416493b
         // `Shelley/Ledger/Block.hs:224-231`): the body hash, the certificate flag, and no
         // certificate with transactions; the body size is BBODY's. The transactions were decoded
@@ -119,3 +155,41 @@ object BlockTransport:
                  .leftMap(BlockTransportError.ByronBodyProof(_)))
         case _ => Right(())
     yield block
+
+  private def decodeBlockTx(
+      tx: Block.Transaction,
+      era: Era,
+      expected: Era,
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+  ): Either[BlockTransportError, Unit] =
+    val layout = StateLayout.Node11_1
+    era match
+      case Era.Byron | Era.Dijkstra => Left(BlockTransportError.WrongEra(expected, era))
+      case Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway =>
+        readTx(tx, era, layout) match
+          case Right(()) => Right(())
+          case Left(EraTxError.Decode(cause)) =>
+            Left(BlockTransportError.TransactionDecode(tx.id, cause))
+          case Left(cause @ EraTxError.NotInEra(_)) =>
+            Left(BlockTransportError.TransactionEraDecode(tx.id, cause))
+          case Left(
+                EraTxError.ScriptsReadAgain | EraTxError.WitnessDataReadAgain |
+                EraTxError.OtherLevel | EraTxError.NoDelegatee | EraTxError.Vocab(_) |
+                EraTxError.PParams(_) | EraTxError.StoredOutputDiffers |
+                EraTxError.TranslationReadBack(_)
+              ) =>
+            Right(())
+
+  private[scarab] def decodeEraTx(
+      tx: Block.Transaction,
+      era: Era,
+      layout: StateLayout
+  ): Either[EraTxError, Unit] =
+    era match
+      case Era.Shelley              => ShelleyTx.decode(tx, layout).void
+      case Era.Allegra              => AllegraTx.decode(tx, layout).void
+      case Era.Mary                 => MaryTx.decode(tx, layout).void
+      case Era.Alonzo               => AlonzoTx.decode(tx, layout).void
+      case Era.Babbage              => BabbageTx.decode(tx, layout).void
+      case Era.Conway               => ConwayTx.decode(tx, layout).void
+      case Era.Byron | Era.Dijkstra => Right(())

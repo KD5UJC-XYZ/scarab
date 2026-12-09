@@ -32,10 +32,10 @@ class DefiniteBytesReferenceSuite extends FunSuite:
 
   /** Scarab's verdict and, for an accepted encoding, the original bytes it kept. */
   private def scarab(row: Case): Either[LedgerDecodeError, Bytes] = row.kind match
-    case Kind.Body      => TxBody.decode(row.raw, row.era).map(_.raw)
-    case Kind.Witnesses => Witnesses.decode(row.raw, row.era).map(_.raw.getOrElse(Bytes.empty))
+    case Kind.Body      => EraDecodeRef.bodyRaw(row.raw, row.era)
+    case Kind.Witnesses => EraDecodeRef.witsRaw(row.raw, row.era)
     case Kind.Transaction =>
-      Tx.fromEnvelope(row.raw, row.era).map(_ => row.raw)
+      EraDecodeRef.fromEnvelope(row.raw, row.era).map(_ => row.raw)
 
   test("the corpus covers every era from Shelley to Conway, refused and accepted") {
     assertEquals(
@@ -73,14 +73,14 @@ class DefiniteBytesReferenceSuite extends FunSuite:
           assertEquals(retained, row.raw, "the original bytes are retained")
           if row.kind == Kind.Body then
             assertEquals(
-              TxBody.decode(row.raw, row.era).map(_.id),
+              EraDecodeRef.bodyId(row.raw, row.era),
               Right(Blake2b.hash256.hash(row.raw)),
               "the id hashes the original bytes"
             )
           row.withdrawals.foreach { recorded =>
             val expected =
               recorded.traverse((a, n) => RewardAccount.decode(a).tupleRight(state.Coin(n)))
-            val decoded = TxBody.decode(row.raw, row.era).map(_.withdrawals)
+            val decoded = EraDecodeRef.bodyWithdrawals(row.raw, row.era)
             assertEquals(decoded.map(_.size), expected.map(_.size), "one entry per account")
             assertEquals(
               decoded,
@@ -104,7 +104,7 @@ class DefiniteBytesReferenceSuite extends FunSuite:
     assertEquals(refused.map(_.era).toSet, Set(Era.Conway))
     for row <- refused do
       assertEquals(
-        TxBody.decode(row.raw, row.era).map(_ => ()),
+        EraDecodeRef.bodyRaw(row.raw, row.era).map(_ => ()),
         Left(LedgerDecodeError.DuplicateElement(DecodeField.Withdrawals)),
         row.name
       )
@@ -138,7 +138,7 @@ class DefiniteBytesReferenceSuite extends FunSuite:
     do
       val row = known(k)
       assert(
-        TxBody.decode(row.raw, row.era) match {
+        EraDecodeRef.bodyRaw(row.raw, row.era) match {
           case Left(LedgerDecodeError.IndefiniteLength(_)) => true
           case _                                           => false
         },
@@ -164,7 +164,7 @@ class DefiniteBytesReferenceSuite extends FunSuite:
 
   test("a refusal names the place of the chunked string") {
     assertEquals(
-      TxBody.decode(known(Known.ConwayChunkedInputId).raw, Era.Conway),
+      EraDecodeRef.bodyRaw(known(Known.ConwayChunkedInputId).raw, Era.Conway),
       Left(LedgerDecodeError.IndefiniteLength(DecodeField.InputId))
     )
   }
@@ -183,7 +183,7 @@ class DefiniteBytesReferenceSuite extends FunSuite:
     val body =
       rows.find(_.id == "shelley-body-update-extra-entropy-indefinite").getOrElse(fail("no case"))
     assertEquals(
-      TxBody.decode(body.raw, Era.Shelley).left.toOption,
+      EraDecodeRef.bodyRaw(body.raw, Era.Shelley).left.toOption,
       Some(LedgerDecodeError.IndefiniteLength(DecodeField.Nonce))
     )
   }
@@ -197,7 +197,7 @@ class DefiniteBytesReferenceSuite extends FunSuite:
     Bytes.fromHex(definite.raw.hex.replace(own, nonce)).fold(e => fail(e.toString), identity)
 
   private def ingress(nonce: String): Either[LedgerDecodeError, Unit] =
-    TxBody.decode(shelleyBodyWith(nonce), Era.Shelley).map(_ => ())
+    EraDecodeRef.bodyRaw(shelleyBodyWith(nonce), Era.Shelley).map(_ => ())
 
   test("a neutral nonce has exactly one field at ingress, as Summands checks") {
     val refused = Left(LedgerDecodeError.TaggedArity(DecodeField.Nonce, BigInt(0), 2))

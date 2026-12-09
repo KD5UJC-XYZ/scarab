@@ -36,8 +36,8 @@ object RedeemerIndexCases extends Assertions:
   val account = RewardAccount(0, credential)
   val poolId = Bytes(Vector.fill(28)(0x33.toByte))
   val otherPoolId = Bytes(Vector.fill(28)(0x44.toByte))
-  val delegation = Certificate.Delegate(credential, Some(poolId), None, None)
-  val otherDelegation = Certificate.Delegate(credential, Some(otherPoolId), None, None)
+  val delegation = TestLedger.Cert.Delegate(credential, Some(poolId), None, None)
+  val otherDelegation = TestLedger.Cert.Delegate(credential, Some(otherPoolId), None, None)
   val funding = TestLedger.txIn(1)
   val collateral = TestLedger.txIn(2)
   val locked = TestLedger.txIn(3)
@@ -122,11 +122,11 @@ object RedeemerIndexCases extends Assertions:
     */
   def transaction[E <: EraTag](
       pp: ProtocolParams,
-      body: Option[Bytes] => TxBody,
+      body: Option[Bytes] => TestLedger.Body,
       redeemers: Vector[Redeemer],
       withDatum: Boolean
-  )(using ShelleyBasedEra[E]): Tx =
-    val wits = Witnesses(
+  )(using sbe: ShelleyBasedEra[E]): TestLedger.BuiltTx =
+    val wits = TestLedger.Witnesses(
       Vector.empty,
       scripts = Vector(script),
       datums = if withDatum then Vector(datum) else Vector.empty,
@@ -134,8 +134,74 @@ object RedeemerIndexCases extends Assertions:
       redeemersRaw = Option.when(redeemers.nonEmpty)(listed(redeemers)),
       datumsRaw = Option.when(withDatum)(datums)
     )
-    val hash =
-      ScriptIntegrity.hash[E](TestLedger.tx(body(None), Vector(alice), wits), pp, Set(script.kind))
+    val zeroParts = PreConwayPool.parts(
+      TestLedger.tx(body(None), Vector(alice), wits),
+      Vector(alice),
+      legacyOutputs = sbe == ShelleyBasedEra.SAlonzo
+    )
+    val langs = Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1)
+    val hash = sbe match
+      case ShelleyBasedEra.SAlonzo =>
+        val tx = xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+          .decode(zeroParts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+          .fold(e => fail(e.toString), identity)
+        val ep = xyz.kd5ujc.scarab.ledger.era.PParams[xyz.kd5ujc.scarab.ledger.state.Alonzo](
+          xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
+            .fromStored(pp)
+            .fold(e => fail(e.toString), identity)
+        )
+        xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity
+          .mkScriptIntegrity[
+            xyz.kd5ujc.scarab.ledger.state.Alonzo,
+            xyz.kd5ujc.scarab.ledger.era.TxLevel.Top
+          ](ep, tx, langs)(using
+            xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo,
+            summon,
+            summon,
+            xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo.bodyOf.top
+          )
+          .map(xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity.hashScriptIntegrity(_))
+      case ShelleyBasedEra.SBabbage =>
+        val tx = xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+          .decode(zeroParts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+          .fold(e => fail(e.toString), identity)
+        val ep = xyz.kd5ujc.scarab.ledger.era.PParams[xyz.kd5ujc.scarab.ledger.state.Babbage](
+          xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
+            .fromStored(pp)
+            .fold(e => fail(e.toString), identity)
+        )
+        xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity
+          .mkScriptIntegrity[
+            xyz.kd5ujc.scarab.ledger.state.Babbage,
+            xyz.kd5ujc.scarab.ledger.era.TxLevel.Top
+          ](ep, tx, langs)(using
+            xyz.kd5ujc.scarab.ledger.era.EraTx.babbage,
+            summon,
+            summon,
+            xyz.kd5ujc.scarab.ledger.era.EraTx.babbage.bodyOf.top
+          )
+          .map(xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity.hashScriptIntegrity(_))
+      case ShelleyBasedEra.SConway =>
+        val tx = xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+          .decode(zeroParts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+          .fold(e => fail(e.toString), identity)
+        val ep = xyz.kd5ujc.scarab.ledger.era.PParams[xyz.kd5ujc.scarab.ledger.state.Conway](
+          xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+            .fromStored(pp)
+            .fold(e => fail(e.toString), identity)
+        )
+        xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity
+          .mkScriptIntegrity[
+            xyz.kd5ujc.scarab.ledger.state.Conway,
+            xyz.kd5ujc.scarab.ledger.era.TxLevel.Top
+          ](ep, tx, langs)(using
+            xyz.kd5ujc.scarab.ledger.era.EraTx.conway,
+            summon,
+            summon,
+            xyz.kd5ujc.scarab.ledger.era.EraTx.conway.bodyOf.top
+          )
+          .map(xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity.hashScriptIntegrity(_))
+      case other => fail(s"unexpected Plutus era: $other")
     TestLedger.tx(body(hash), Vector(alice), wits)
 
   def certifying(index: Int): Redeemer =
@@ -145,20 +211,20 @@ object RedeemerIndexCases extends Assertions:
     */
   def twice[E <: EraTag](pp: ProtocolParams, indices: Vector[Int])(using
       ShelleyBasedEra[E]
-  ): Tx = delegating[E](pp, Vector(delegation, delegation), indices)
+  ): TestLedger.BuiltTx = delegating[E](pp, Vector(delegation, delegation), indices)
 
   /** Two delegations of the script's credential to different pools, with a redeemer at each of
     * `indices`.
     */
   def distinct[E <: EraTag](pp: ProtocolParams, indices: Vector[Int])(using
       ShelleyBasedEra[E]
-  ): Tx = delegating[E](pp, Vector(delegation, otherDelegation), indices)
+  ): TestLedger.BuiltTx = delegating[E](pp, Vector(delegation, otherDelegation), indices)
 
   private def delegating[E <: EraTag](
       pp: ProtocolParams,
-      certificates: Vector[Certificate],
+      certificates: Vector[TestLedger.Cert],
       indices: Vector[Int]
-  )(using ShelleyBasedEra[E]): Tx =
+  )(using ShelleyBasedEra[E]): TestLedger.BuiltTx =
     transaction[E](
       pp,
       hash =>
@@ -179,7 +245,7 @@ object RedeemerIndexCases extends Assertions:
     * signed by alice, as the node's pool judges a submitted transaction ([[judged]]). The refusal,
     * or the number of scripts evaluated.
     */
-  def verdict[E <: EraTag](major: Int)(of: ProtocolParams => Tx)(using
+  def verdict[E <: EraTag](major: Int)(of: ProtocolParams => TestLedger.BuiltTx)(using
       ShelleyBasedEra[E],
       PreConwayPool.Of[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], Long] =
@@ -203,7 +269,7 @@ object RedeemerIndexCases extends Assertions:
   /** A transaction that spends the script-locked output, withdraws nothing from the script's
     * account, delegates it and mints with the script as the policy, with no redeemer.
     */
-  def unredeemed[E <: EraTag](pp: ProtocolParams)(using ShelleyBasedEra[E]): Tx =
+  def unredeemed[E <: EraTag](pp: ProtocolParams)(using ShelleyBasedEra[E]): TestLedger.BuiltTx =
     val token = Map(script.hash -> Map(Bytes(Vector(0x41.toByte)) -> BigInt(1)))
     transaction[E](
       pp,
@@ -222,10 +288,5 @@ object RedeemerIndexCases extends Assertions:
       withDatum = true
     )
 
-  /** The purposes of [[unredeemed]] in the order of the scripts needed. */
-  val purposes = Vector(
-    Purpose.Spending(Vector(funding, locked).sorted.indexOf(locked), locked, lockedOut),
-    Purpose.Rewarding(0, account),
-    Purpose.Certifying(0, delegation),
-    Purpose.Minting(0, script.hash)
-  )
+  /** The purpose tags of [[unredeemed]] in the order of the scripts needed. */
+  val purposeTags: Vector[Int] = Vector(0, 3, 2, 1)

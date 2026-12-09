@@ -4,16 +4,19 @@ package xyz.kd5ujc.scarab.ledger
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.ledger.era.{EraTxError, PParamsDecodeError}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxBody
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxBody
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody
 import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** The PPUP quorum counts proposals by their values: `votedFuturePParams` keys its count by
   * `PParamsUpdate era` (`Rules/Ppup.hs:214-220`, cardano-ledger f649f975), whose derived `Ord`
   * compares each field by its decoded value, so equal values written differently are one update.
-  * The era rules' vote is `UpdateChecks.voted`. Each update is read from a body
-  * ([[TxBody.decode]]), so every encoding here is one the body decoder accepts.
+  * The era rules' vote is `UpdateChecks.voted`. Each update is read from a body, so every encoding
+  * here is one the body decoder accepts.
   */
 class PpupVoteSuite extends FunSuite:
   private given ReferenceBuild = ReferenceBuild.Release11_1
@@ -32,17 +35,29 @@ class PpupVoteSuite extends FunSuite:
   private val quorum = GenesisSchema.updateQuorum(genesis.raw).fold(e => fail(e.message), identity)
 
   /** The body `{0: [], 1: [], 2: 0, 3: 0, 6: [{delegate: fields}, 0]}` of `era`, read. */
-  private def body(era: Era, fields: String): Either[LedgerDecodeError, TxBody] =
-    TxBody.decode(
-      hex(
-        "a5" + "0080" + "0180" + "0200" + "0300" + "0682a1581c" + delegates(0).hex + fields + "00"
-      ),
-      era
+  private def updateOf(era: Era, fields: String): Either[LedgerDecodeError, Option[Update]] =
+    val raw = hex(
+      "a5" + "0080" + "0180" + "0200" + "0300" + "0682a1581c" + delegates(0).hex + fields + "00"
     )
+    def unwrap[A](r: Either[EraTxError, A]): Either[LedgerDecodeError, A] = r match
+      case Right(a)                   => Right(a)
+      case Left(EraTxError.Decode(e)) => Left(e)
+      case Left(other)                => fail(s"unexpected era tx error: $other")
+    era match
+      case Era.Shelley =>
+        unwrap(ShelleyTxBody.decode(raw, StateLayout.Node11_1))
+          .map(_.update.map(_.stored))
+      case Era.Alonzo =>
+        unwrap(AlonzoTxBody.decode(raw, StateLayout.Node11_1))
+          .map(_.update.map(_.stored))
+      case Era.Babbage =>
+        unwrap(BabbageTxBody.decode(raw, StateLayout.Node11_1))
+          .map(_.update.map(_.stored))
+      case other => fail(s"unexpected era: $other")
 
   /** The update of one delegate in a body of `era`. */
   private def proposed(era: Era, fields: String): ParamUpdate =
-    body(era, fields).map(_.update) match
+    updateOf(era, fields) match
       case Right(Some(Update(updates, _))) =>
         updates.values.toVector match
           case Vector(u) => u
@@ -103,13 +118,17 @@ class PpupVoteSuite extends FunSuite:
     // Babbage has no `d` (key 12, `Babbage/PParams.hs:203-226`); Alonzo has
     // (`Alonzo/PParams.hs:344-369`, cardano-ledger f649f975)
     assertEquals(
-      body(Era.Babbage, "a10cd81e820001").map(_.update),
+      updateOf(Era.Babbage, "a10cd81e820001"),
       Left(LedgerDecodeError.UnknownKey(DecodeField.ParameterUpdate, 12))
     )
-    assert(body(Era.Alonzo, "a10cd81e820001").isRight)
+    assert(updateOf(Era.Alonzo, "a10cd81e820001").isRight)
     assertEquals(
-      body(Era.Alonzo, "a2" + "0cd81e820001" + "0cd81e820001").map(_.update),
-      Left(LedgerDecodeError.DuplicateKey(DecodeField.ParameterUpdate))
+      updateOf(Era.Alonzo, "a2" + "0cd81e820001" + "0cd81e820001"),
+      Left(
+        LedgerDecodeError.PParamsCodec(
+          PParamsDecodeError.DuplicateKey(DecodeField.ParameterUpdate, 12)
+        )
+      )
     )
   }
 

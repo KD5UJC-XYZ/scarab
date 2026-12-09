@@ -127,10 +127,6 @@ object UtxoStore:
         store.write(changes, math.max(newest, utxo.stamp))
     }
 
-  /** What a transaction can read from the UTxO set: inputs, reference inputs and collateral. */
-  def readSet(txs: Iterable[xyz.kd5ujc.scarab.ledger.Tx]): Vector[TxIn] =
-    txs.iterator.flatMap(t => t.body.inputs ++ t.body.referenceInputs ++ t.body.collateral).toVector
-
   /** `utxo` with the entries of `ins` it does not decide fetched from the store into its read set,
     * so the pure rules see them: the mempool and the forger read the ledger the way the block path
     * does. Without a store the set is already complete.

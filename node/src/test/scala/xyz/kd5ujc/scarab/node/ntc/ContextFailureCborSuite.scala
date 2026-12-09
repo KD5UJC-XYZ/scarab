@@ -6,7 +6,7 @@ import io.circe.Json
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoContextError,
@@ -14,9 +14,11 @@ import xyz.kd5ujc.scarab.ledger.era.{
   BabbageContextError,
   CollectError as EraCollect,
   EraTxBody,
+  GovAction as EraGovAction,
+  PoolCert,
   TxLevel
 }
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayContextError, ConwayPlutusPurpose}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayContextError, ConwayPlutusPurpose, ConwayTxCert}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayLedgerPredFailure,
   ConwayUtxoPredFailure,
@@ -140,23 +142,22 @@ class ContextFailureCborSuite extends FunSuite:
 
   test("diagnostic normalization preserves the noncanonical original pool and proposal bytes") {
     val pool = all.find(_.name == "api-pool-noncanonical-payload").getOrElse(fail("no pool oracle"))
-    val certificate = pool.tx.body.certificates.headOption.getOrElse(fail("no pool certificate"))
-    val originalPool = certificate match
-      case Certificate.RegisterPool(p) =>
-        assert(p.relays.hex.startsWith("9801"))
-        assert(p.metadata.exists(_.hex.startsWith("9802")))
-        (p.relays, p.metadata)
-      case _ => fail("not pool parameters")
-    // the era transaction the encoding is made from keeps the body as signed
-    val poolBody = pool.eraTx.body.raw
-    assertEquals(poolBody, signedBody(pool))
-    val poolId = eraId(pool)
     val b = EraTxBody.conway
     val t = xyz.kd5ujc.scarab.ledger.era.EraTx.conway
     val eraCertificate = b
       .certs[TxLevel.Top](t.body[TxLevel.Top](pool.eraTx)(using t.bodyOf.top))(using b.top)
       .headOption
       .getOrElse(fail("no era pool certificate"))
+    val originalPool = eraCertificate match
+      case ConwayTxCert.ConwayTxCertPool(PoolCert.RegPool(p)) =>
+        assert(p.relays.hex.startsWith("9801"))
+        assert(p.metadata.exists(_.bytes.hex.startsWith("9802")))
+        (p.relays, p.metadata.map(_.bytes))
+      case _ => fail("not pool parameters")
+    // the era transaction the encoding is made from keeps the body as signed
+    val poolBody = pool.eraTx.body.raw
+    assertEquals(poolBody, signedBody(pool))
+    val poolId = eraId(pool)
     assert(
       ConwayFailureCbor
         .utxos(
@@ -172,16 +173,33 @@ class ContextFailureCborSuite extends FunSuite:
     )
     assertEquals(pool.eraTx.body.raw, poolBody)
     assertEquals(eraId(pool), poolId)
-    certificate match
-      case Certificate.RegisterPool(p) => assertEquals((p.relays, p.metadata), originalPool)
-      case _                           => fail("not pool parameters")
+    eraCertificate match
+      case ConwayTxCert.ConwayTxCertPool(PoolCert.RegPool(p)) =>
+        assertEquals((p.relays, p.metadata.map(_.bytes)), originalPool)
+      case _ => fail("not pool parameters")
 
     val proposal = all
       .find(_.name == "api-proposal-noncanonical-params")
       .getOrElse(fail("no parameter oracle"))
-    val update = proposal.tx.body.proposals.headOption.map(_.action) match
-      case Some(GovAction.ParameterChange(_, update, _)) => update
-      case _                                             => fail("not a parameter change")
+    proposal.eraTx.body.proposalProcedures.toVector.headOption.map(_.pProcGovAction) match
+      case Some(EraGovAction.ParameterChange(_, _, _)) => ()
+      case _                                           => fail("not a parameter change")
+    val bodyNode = Cbor.decode(proposal.parts.body).fold(e => fail(e.message), identity)
+    val updateNode = bodyNode.value match
+      case Value.Map(fields) =>
+        val props = fields
+          .collectFirst { case (k, v) if k.value == Value.UInt(20) => v }
+          .getOrElse(fail("no proposals"))
+        val p0 = props.value match
+          case Value.Arr(xs)       => xs.head
+          case Value.Tag(_, inner) => inner.value.asInstanceOf[Value.Arr].value.head
+          case other               => fail(s"not proposals: $other")
+        val action = p0.value.asInstanceOf[Value.Arr].value(2)
+        action.value.asInstanceOf[Value.Arr].value(2)
+      case other => fail(s"not body map: $other")
+    val update = xyz.kd5ujc.scarab.storage.haskell.state.HaskellStateCodecs.conwayParamUpdate
+      .decode(updateNode)
+      .fold(e => fail(e.render), identity)
     assertEquals(update.encodings.toMap.apply(0).hex, "1801")
     assertEquals(update.encodings.toMap.apply(9).hex, "d81e820204")
     val body = proposal.eraTx.body.raw

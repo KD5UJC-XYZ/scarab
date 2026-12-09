@@ -674,11 +674,11 @@
       "entryPoints": [
         "Block",
         "Header",
-        "Tx",
+        "TxEnvelope",
         "GovAction",
         "ProtocolParams",
         "LedgerView",
-        "ScriptContexts",
+        "Phase2",
         "Prepared"
       ],
       "suites": [
@@ -1242,7 +1242,8 @@
         "LedgerSnapshotsSuite",
         "FormatMigrationSuite",
         "SnapshotV10Suite",
-        "LeiosStoreSuite"
+        "LeiosStoreSuite",
+        "ConwayCertificateCodecCompatSuite"
       ],
       "docs": [
         "docs/adr/0006-versioned-formats-migrate-on-open.md",

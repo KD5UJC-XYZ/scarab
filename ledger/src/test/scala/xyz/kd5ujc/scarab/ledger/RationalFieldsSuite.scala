@@ -168,13 +168,18 @@ class RationalFieldsSuite extends FunSuite:
     ConwayParamUpdate.fromEncoded(fields.toVector.map((k, v) => BigInt(k) -> hex(v)))
 
   private def translated(fields: (Int, String)*) =
-    conwayUpdate(fields*).map(ScriptContexts.changedParameters)
+    conwayUpdate(fields*).map { u =>
+      val typed = era.PParamsUpdate[state.Conway](
+        era.conway.ConwayPParams.fromUpdate(u).fold(e => fail(s"unexpected: $e"), identity)
+      )
+      era.ToPlutusData[era.PParamsUpdate[state.Conway]].toPlutusData(typed)
+    }
 
   private def outOfBounds(result: Either[LedgerDecodeError, PlutusData]): Boolean = result match
     case Left(LedgerDecodeError.RationalOutOfBounds(_, _)) => true
     case _                                                 => false
 
-  test("ScriptContexts.changedParameters translates a rational in its field's interval") {
+  test("Conway PParamsUpdate Plutus data translates a rational in its field's interval") {
     for form <- Seq(half, halfSigned, halfBig) do
       assertEquals(
         translated(10 -> form),

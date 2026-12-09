@@ -81,7 +81,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       coll: Vector[TxIn] = Vector.empty,
       returned: Option[TxOut] = None,
       isValid: Boolean = true
-  ): Tx =
+  ): TestLedger.BuiltTx =
     // with a time to live, which Shelley's body requires
     TestLedger.tx(
       TestLedger.body(
@@ -307,7 +307,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
     * the era's decoder read.
     */
   private def judge[E <: EraTag](
-      tx: Tx,
+      tx: TestLedger.BuiltTx,
       pp: ProtocolParams,
       network: Int = 0,
       build: ReferenceBuild = ReferenceBuild.Release11_1
@@ -492,10 +492,10 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       // the four encodings of one input are one element once decoded, as in the reference's Set
       val held = b.collateralInputs(body)
       assertEquals(held.size, read[Int]("collateralCount"))
-      val flatBody = TxBody
-        .decode(raw, if major == 5 then Era.Alonzo else Era.Babbage)
-        .fold(e => fail(e.toString), identity)
-      val out = flatBody.outputs.head.copy(address = alice.baseAddress(alice))
+      val outputs = EraDecodeRef
+        .bodyOutputs(raw, if major == 5 then Era.Alonzo else Era.Babbage)
+        .fold(e => fail(e.toString), _._3)
+      val out = outputs.head.copy(address = alice.baseAddress(alice))
       val inputs = Utxo.fromMap(held.toVector.map(_ -> out).toMap)
       val empty = Empty.ledgerState[E](pp).utxo
       val staked = ShelleyInstantStakeOps
@@ -688,13 +688,20 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
     assertEquals(row.hcursor.downField("conwayCollateral").get[Boolean]("accepted"), Right(true))
     val raw = Bytes.fromHex(read[String]("body")).fold(e => fail(e.toString), identity)
     // The reference Conway API takes the same decoded Set, not these pre-Conway wire bytes.
-    val body = TxBody.decode(raw, Era.Alonzo).fold(e => fail(e.toString), identity)
+    val body = era.alonzo.AlonzoTxBody
+      .decode(raw, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    val outputs = EraDecodeRef
+      .bodyOutputs(raw, Era.Alonzo)
+      .fold(e => fail(e.toString), _._3)
     val pp = TestLedger.params(9)
     val empty = Empty.ledgerState[Conway](pp)
-    val out = body.outputs.head.copy(address = alice.baseAddress(alice))
-    val coll = body.collateral.map(_ -> out).toMap
+    val out = outputs.head.copy(address = alice.baseAddress(alice))
+    val coll = body.collateralInputs.toVector.map(_ -> out).toMap
     val inputs = Utxo.fromMap(
-      coll + (body.inputs.head -> out.copy(value = Value.coin(out.value.coin + body.fee)))
+      coll + (body.spendInputs.head -> out.copy(value =
+        Value.coin(out.value.coin + body.fee.value)
+      ))
     )
     for valid <- Vector(true, false); redeemers <- Vector(false, true) do
       import ConwayTestKit.Cb.*
@@ -702,10 +709,10 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       // redeemer `[0, 0]` of no script, which only the collateral's checks read
       val tx = ConwayTestKit.tx(
         ConwayTestKit.Body(
-          body.inputs,
-          body.outputs.map(o => ConwayTestKit.out(o.address, o.value.coin)),
-          body.fee,
-          collateral = body.collateral.distinct
+          body.spendInputs.toVector,
+          outputs.map(o => ConwayTestKit.out(o.address, o.value.coin)),
+          body.fee.value,
+          collateral = body.collateralInputs.toVector.distinct
         ),
         Vector.empty,
         isValid = valid,
@@ -759,10 +766,34 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
         .fold(e => fail(e.message), identity)
       val major = read[Int]("protocolMajor")
       val raw = Bytes.fromHex(read[String]("body")).fold(e => fail(e.toString), identity)
-      val body = TxBody
-        .decode(raw, if major == 5 then Era.Alonzo else Era.Babbage)
-        .fold(e => fail(e.toString), identity)
-      val outputs = body.outputs ++ body.collateralReturn.toVector
+      val (bodyId, bodyIns, bodyOuts, bodyColl, bodyRet, bodyFee, bodyRaw) =
+        if major == 5 then
+          val b = era.alonzo.AlonzoTxBody
+            .decode(raw, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+            .fold(e => fail(e.toString), identity)
+          (
+            b.id,
+            b.spendInputs.toVector,
+            b.outputs.map(era.alonzo.AlonzoTxOut.toStored),
+            b.collateralInputs.toVector,
+            Option.empty[TxOut],
+            b.fee.value,
+            b.raw
+          )
+        else
+          val b = era.babbage.BabbageTxBody
+            .decode(raw, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+            .fold(e => fail(e.toString), identity)
+          (
+            b.id,
+            b.spendInputs.toVector,
+            b.outputs.map(o => era.babbage.BabbageTxOut.toStored(o.value)),
+            b.collateralInputs.toVector,
+            b.collateralReturn.map(o => era.babbage.BabbageTxOut.toStored(o.value)),
+            b.fee.value,
+            b.raw
+          )
+      val outputs = bodyOuts ++ bodyRet.toVector
       val bootstrap = outputs.map(out =>
         out.address.kind match
           case Address.Kind.Byron(_) =>
@@ -780,13 +811,13 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
             case _                                => byron.exists(_.network != network)
         )
         .map(_._1.address)
-      assertEquals(body.inputs.size, 1)
-      val spent = body.outputs.map(_.value.coin).sum + body.fee
-      val held = body.collateral.map(_ -> TestLedger.out(alice.address(), funds)).toMap +
-        (body.inputs.head -> TestLedger.out(alice.address(), spent))
+      assertEquals(bodyIns.size, 1)
+      val spent = bodyOuts.map(_.value.coin).sum + bodyFee
+      val held = bodyColl.map(_ -> TestLedger.out(alice.address(), funds)).toMap +
+        (bodyIns.head -> TestLedger.out(alice.address(), spent))
       val parts = Block.Transaction(
         raw,
-        era.babbage.BabbageTestKit.witnessSet(Vector(alice.witness(body.id))),
+        era.babbage.BabbageTestKit.witnessSet(Vector(alice.witness(bodyId))),
         None,
         isValid = true
       )
@@ -813,7 +844,7 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
             )
           ),
           Option.when(major >= 7 && !passed("collateral"))(
-            f.tooManyCollateral(body.collateral.toSet.size.toLong, 3)
+            f.tooManyCollateral(bodyColl.toSet.size.toLong, 3)
           )
         ).flatten.map(f.ledger).reverse
         val free = TestLedger.params(major).copy(minFeeA = 0, minFeeB = 0)
@@ -828,6 +859,6 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
         assertEquals(actual, expected, read[String]("name"))
       if major == 5 then check(alonzoFam, outs[Alonzo](_))
       else check(babbageFam, tx => outs[Babbage](tx) ++ collateralReturn(tx).toVector)
-      assertEquals(body.raw, raw)
+      assertEquals(bodyRaw, raw)
     }
   }

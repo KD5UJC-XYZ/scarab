@@ -3,15 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{
-  Block,
-  BlockFailure,
-  BlockRule,
-  LedgerDecodeError,
-  Tx,
-  TxBody,
-  Witnesses
-}
+import xyz.kd5ujc.scarab.ledger.{Block, BlockFailure, BlockRule, LedgerDecodeError}
 import xyz.kd5ujc.scarab.consensus.{ForkTrigger, HardForkConfig}
 import xyz.kd5ujc.scarab.ledger.EnvelopeError
 import xyz.kd5ujc.scarab.ledger.rules.Hfc
@@ -75,11 +67,6 @@ class DijkstraNotYetSuite extends FunSuite:
 
   test("a block of tag 8 decodes, and the rules refuse it") {
     assertEquals(BlockFailure.NotYet(DijkstraNotYet.Rules).rule, BlockRule.Ledger)
-    val empty = cbor(Value.Arr(Vector.empty))
-    val refused = Left(LedgerDecodeError.NotYet(DijkstraNotYet.Rules))
-    assertEquals(TxBody.decode(empty, Era.Dijkstra), refused)
-    assertEquals(Witnesses.decode(empty, Era.Dijkstra), refused)
-    assertEquals(Tx.fromEnvelope(empty, Era.Dijkstra), refused)
     // tag 8 is read as far as its header: a null where the header array belongs is the refusal
     Block.decodeShelley(cbor(Value.Arr(Vector(node(Value.UInt(8)), node(Value.Null))))) match
       case Left(

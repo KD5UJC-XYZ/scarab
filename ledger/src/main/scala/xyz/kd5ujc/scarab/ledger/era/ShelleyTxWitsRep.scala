@@ -66,9 +66,10 @@ object ShelleyTxWitsRep:
   final case class Readers[S](
       era: ProtocolEra,
       script: Node => ByteStrings ?=> Either[LedgerDecodeError, S],
-      hash: S => Bytes
+      hash: S => Bytes,
+      atVersion: Option[DecoderVersion] = None
   ):
-    val version: DecoderVersion = DecoderVersion.of(era)
+    val version: DecoderVersion = atVersion.getOrElse(DecoderVersion.of(era))
 
   /** A witness set from its bytes: `DecCBOR (Annotator (ShelleyTxWitsRaw era))` (`SparseKeyed
     * "ShelleyTxWitsRaw"` of `witField` with no required key,
@@ -78,13 +79,13 @@ object ShelleyTxWitsRep:
     * (`libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Coders.hs:545-597`): a key
     * read before is refused, then a key the witness set does not know, then its value. Each value
     * is a plain list (`decodeList`) read by the flat decoder's reader of its key at the era's
-    * version ([[xyz.kd5ujc.scarab.ledger.Witnesses.decode]]), so each refuses what that reader
-    * refuses, with its error: the key witnesses alike are one (`Set.fromList`), and so are the
-    * scripts with one hash (`Map.fromElems hashScript`), whose bytes are one, and of the bootstrap
-    * witnesses of one root the last is kept ([[BootstrapWitness.set]]). A script is read by the
-    * era's reader, each of its levels with its own bytes. The bytes are parsed once; an input that
-    * holds an empty indefinite list and that the plain parse refuses is parsed again with the
-    * detached records a walk finds ([[DetachedRecords.read]]).
+    * version ([[ShelleyTxWitsRep.decode]]), so each refuses what that reader refuses, with its
+    * error: the key witnesses alike are one (`Set.fromList`), and so are the scripts with one hash
+    * (`Map.fromElems hashScript`), whose bytes are one, and of the bootstrap witnesses of one root
+    * the last is kept ([[BootstrapWitness.set]]). A script is read by the era's reader, each of its
+    * levels with its own bytes. The bytes are parsed once; an input that holds an empty indefinite
+    * list and that the plain parse refuses is parsed again with the detached records a walk finds
+    * ([[DetachedRecords.read]]).
     */
   def decode[S](raw: Bytes, readers: Readers[S]): Either[EraTxError, ShelleyTxWitsRep[S]] =
     DetachedRecords

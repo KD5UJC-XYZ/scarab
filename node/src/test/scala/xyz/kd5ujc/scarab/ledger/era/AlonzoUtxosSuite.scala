@@ -18,7 +18,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ProtocolParams,
   TestLedger,
   TranslationError,
-  Tx as FlatTx,
   TxEnv,
   TxIn,
   TxOut as FlatTxOut,
@@ -314,7 +313,6 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
   /** A transaction both ways, with the state and parameters it is judged on. */
   private final case class Judged(
       name: String,
-      flat: FlatTx,
       typed: AlonzoTx,
       known: Map[TxIn, FlatTxOut],
       pp: ProtocolParams,
@@ -438,7 +436,6 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
   private def local(j: AlonzoRecorded.Judged): Judged =
     Judged(
       j.name,
-      j.flat,
       j.typed,
       j.known,
       j.pp,
@@ -461,9 +458,9 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     assertNotEquals(passed, v.text.contains("FailedUnexpectedly"), s"${c.name}: ${v.text}")
     failures match
       case List(Seen.PassedUnexpectedly(flag)) if passed =>
-        assertEquals(flag, c.tx.isValid, c.name)
+        assertEquals(flag, c.parts.isValid, c.name)
       case List(Seen.FailedUnexpectedly(flag, _)) if !passed =>
-        assertEquals(flag, c.tx.isValid, c.name)
+        assertEquals(flag, c.parts.isValid, c.name)
       case other => fail(s"${c.name}: not the recorded validation tag mismatch: $other")
 
   recordedTest(
@@ -478,7 +475,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
         case Outcome.Refused(failures) =>
           assert(!v.accepted, s"${c.name}: refused what the reference accepted: $failures")
           referenceCause(c, v, failures)
-      (c.tx.isValid, outcome)
+      (c.parts.isValid, outcome)
     }
     // 10 rows; the reference accepted six, two of them flagged invalid, which take their
     // collateral; none proposes an update or carries a certificate
@@ -490,7 +487,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       Map(true -> 4, false -> 2)
     )
     assertEquals(
-      v1.count((c, _) => c.tx.body.update.nonEmpty || c.tx.body.certificates.nonEmpty),
+      v1.count((c, _) => c.alonzoTx.body.update.nonEmpty || c.alonzoTx.body.certs.nonEmpty),
       0
     )
   }
@@ -937,8 +934,8 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       deposits.map((r, after) => (after.deposited.value - r.judged.state.deposited.value).signum),
       DepositSigns
     )
-    assertEquals(refusals.count(_.judged.flat.body.update.nonEmpty), 1)
-    assertEquals(refusals.count(_.judged.flat.body.certificates.nonEmpty), CertificateCases)
+    assertEquals(refusals.count(_.judged.typed.body.update.nonEmpty), 1)
+    assertEquals(refusals.count(_.judged.typed.body.certs.nonEmpty), CertificateCases)
   }
 
   test(
@@ -1051,22 +1048,16 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       after.block match
         case b: Block.Shelley =>
           b.transactions.flatMap { parts =>
-            val flat = right("flat")(FlatTx.fromBlock(parts, ProtocolEra.Alonzo))
             val typed = right("typed")(AlonzoTx.decode(parts, StateLayout.Node11_1))
-            assertEquals(
-              t.bodyOf.update(t.body[TxLevel.Top](typed)(using t.bodyOf.top)).isEmpty,
-              flat.body.update.isEmpty
-            )
-            // the era rule reads the proposal as Alonzo's body decoder kept it, the bytes the
-            // flat decoder stores
             val kept = t.bodyOf.keptUpdate(t.body[TxLevel.Top](typed)(using t.bodyOf.top))
-            assertEquals(kept.map(_.stored), flat.body.update)
-            flat.body.update.map(u =>
-              ppupBoth(
-                onState(s"${after.anchor} ${flat.body.id.hex}", before, after.anchor.slot, u)
-                  .copy(kept = kept)
+            kept
+              .map(_.stored)
+              .map(u =>
+                ppupBoth(
+                  onState(s"${after.anchor} ${typed.body.id.hex}", before, after.anchor.slot, u)
+                    .copy(kept = kept)
+                )
               )
-            )
           }
         case _ => Vector.empty
     }
@@ -1084,16 +1075,14 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       maxTxSize: String = "194000"
   ): Judged =
     val base = v1Judged(c)
-    val raw = c.tx.body.raw
+    val raw = c.parts.body
     val head = raw.value.head & 0xff
     assert(head >= 0xa0 && head < 0xb7, s"${c.name}: a body of fewer than 23 keys")
     val update = hex("82a1581c" + genesis(1).bytes.hex + "a103" + maxTxSize) ++ uint(epoch)
     val body = Bytes(((head + 1).toByte +: raw.value.tail) ++ (0x06.toByte +: update.value))
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val parts = Block.Transaction(body, witnesses, c.tx.auxiliary, valid)
+    val parts = Block.Transaction(body, c.parts.witnesses, c.parts.auxiliaryData, valid)
     base.copy(
       name = s"${c.name} with an update",
-      flat = right("flat")(FlatTx.fromBlock(parts, ProtocolEra.Alonzo)),
       typed = right("typed")(AlonzoTx.decode(parts, StateLayout.Node11_1))
     )
 
@@ -1305,15 +1294,13 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     */
   private def withTtl(c: PlutusCase): Judged =
     val base = v1Judged(c)
-    val raw = c.tx.body.raw
+    val raw = c.parts.body
     val head = raw.value.head & 0xff
     assert(head >= 0xa0 && head < 0xb7, s"${c.name}: a body of fewer than 23 keys")
     val body = Bytes(((head + 1).toByte +: raw.value.tail) ++ hex("031a000f4240").value)
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val parts = Block.Transaction(body, witnesses, c.tx.auxiliary, c.tx.isValid)
+    val parts = Block.Transaction(body, c.parts.witnesses, c.parts.auxiliaryData, c.parts.isValid)
     base.copy(
       name = s"${c.name} with a time to live",
-      flat = right("flat")(FlatTx.fromBlock(parts, ProtocolEra.Alonzo)),
       typed = right("typed")(AlonzoTx.decode(parts, StateLayout.Node11_1))
     )
 
@@ -1397,7 +1384,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       case Outcome.Accepted(after, (0, 1, 1)) =>
         assertEquals(after.gov, j.state.gov)
         // its collateral taken whole as fees, and nothing put back
-        val collateral = c.tx.body.collateral.toSet
+        val collateral = c.alonzoTx.body.collateralInputs.toSet
         assert(collateral.nonEmpty)
         assertEquals(
           after.fees.value - j.state.fees.value,
@@ -1414,7 +1401,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     // a recorded case with no certificate, its body given a deregistration of a registered account
     // whose credential is a key's (`[1, [0, keyhash]]`, key 4)
     val (r, credential) = refusals.iterator
-      .filter(_.judged.flat.body.certificates.isEmpty)
+      .filter(_.judged.typed.body.certs.isEmpty)
       .flatMap(r =>
         r.judged.cert.dState.accounts.states.keysIterator.collectFirst {
           case xyz.kd5ujc.scarab.ledger.state.Credential.KeyHashObj(h) => r -> h
@@ -1422,7 +1409,7 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
       )
       .nextOption()
       .getOrElse(fail("no case with a key's account"))
-    val raw = r.judged.flat.body.raw
+    val raw = r.judged.typed.body.raw
     val head = raw.value.head & 0xff
     assert(head >= 0xa0 && head < 0xb7, s"${r.judged.name}: a body of fewer than 23 keys")
     val cert = hex("818201820058" + "1c" + credential.bytes.hex)
@@ -1431,7 +1418,6 @@ class AlonzoUtxosSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     val parts = Block.Transaction(body, hex("a0"), None, isValid = true)
     val j = r.judged.copy(
       name = s"${r.judged.name} with a deregistration",
-      flat = right("flat")(FlatTx.fromBlock(parts, ProtocolEra.Alonzo)),
       typed = right("typed")(AlonzoTx.decode(parts, StateLayout.Node11_1))
     )
     val deposit = r.judged.cert.dState.accounts.states

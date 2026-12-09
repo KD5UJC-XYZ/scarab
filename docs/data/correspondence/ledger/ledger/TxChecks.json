@@ -1,44 +1,11 @@
 {
  "baseline": {
-  "def ledger.TxChecks.providedScripts": null,
   "object ledger.RefScripts": null,
   "object ledger.TxChecks": null,
   "val ledger.RefScripts.MaxRefScriptSizePerBlock": null,
   "val ledger.RefScripts.MaxRefScriptSizePerTx": null
  },
  "entries": {
-  "def ledger.TxChecks.redeemersNeeded": {
-   "class": "Mirror",
-   "digest": "4b08c7f9fafdac24",
-   "evidence": [
-    "ContextCollectionSuite",
-    "RecordedScriptContextsSuite"
-   ],
-   "note": "the redeemersNeeded comprehension of hasExactSetOfRedeemers (a provided script that is not native), which resolveNeededPlutusScriptsWithPurpose also applies to the scripts needed; one function for both, keeping the purposes' order",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Rules/Utxow.hs",
-     "lines": [
-      246,
-      252
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "hasExactSetOfRedeemers"
-    },
-    {
-     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/UTxO.hs",
-     "lines": [
-      442,
-      450
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "resolveNeededPlutusScriptsWithPurpose"
-    }
-   ]
-  },
   "def ledger.TxChecks.representationWords": {
    "class": "Mirror",
    "digest": "7c0c883566ed1039",
@@ -77,38 +44,6 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "representationSize"
-    }
-   ]
-  },
-  "def ledger.TxChecks.scriptsNeeded": {
-   "class": "Mirror",
-   "digest": "25081dee4fa1d5cc",
-   "evidence": [
-    "ContextCollectionSuite",
-    "RecordedScriptContextsSuite"
-   ],
-   "note": "the era chosen by its ShelleyBasedEra, as the reference chooses getScriptsNeeded by its EraUTxO instance; the purposes come from Purpose.collection, which indexes every purpose by position, keeps a repeated certificate at its first index before Conway and regroups them in the reference order, and those with no script credential are dropped here, where the reference builds one list per kind with only the purposes that need a script",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/UTxO.hs",
-     "lines": [
-      313,
-      361
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "getAlonzoScriptsNeeded"
-    },
-    {
-     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/UTxO.hs",
-     "lines": [
-      62,
-      105
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "getConwayScriptsNeeded"
     }
    ]
   },

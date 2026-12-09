@@ -1,0 +1,108 @@
+{
+ "entries": {
+  "def ledger.TxEnvelope.decodeRecordWithBodyId": {
+   "class": "Mirror",
+   "digest": "f9ab2040f7f2378d",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite",
+    "ConwayEraReferenceSuite",
+    "ConwayOnePassSuite"
+   ],
+   "note": "reads a whole transaction node: before Alonzo checks fixed arity 3 via CborRead.record before reading body, witnesses and auxiliary data (Shelley/Tx.hs:175-194); from Alonzo onward reads fields in wire order (body, witnesses, optional phase-two flag, auxiliary data or nil) before checking record arity per Alonzo/Tx.hs:538-553",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      175,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyTx l era))"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Tx.hs",
+     "lines": [
+      526,
+      554
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (AlonzoTx l era))"
+    }
+   ]
+  },
+  "def ledger.TxEnvelope.envelope": {
+   "class": "Mirror",
+   "digest": "c56d6a878413bf45",
+   "evidence": [
+    "TxEnvelopeReferenceSuite"
+   ],
+   "note": "writes a four-element definite CBOR array [body, witnesses, isValid, auxiliary / nil] directly from the retained part bytes rather than re-encoding decoded fields",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Tx.hs",
+     "lines": [
+      489,
+      503
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "toCBORForMempoolSubmission"
+    }
+   ]
+  },
+  "def ledger.TxEnvelope.parts": {
+   "class": "Mirror",
+   "digest": "f89d98634eb407c5",
+   "evidence": [
+    "AllegraMaryTxDifferentialSuite",
+    "DijkstraTxSuite"
+   ],
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs",
+     "lines": [
+      175,
+      194
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (ShelleyTx l era))"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Tx.hs",
+     "lines": [
+      526,
+      554
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (AlonzoTx l era))"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      152,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "decodeDijkstraTopTx"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.TxEnvelope"
+   ],
+   "reason": "wire-byte transaction envelope splitter and serializer extracted from Tx so callers do not depend on flat transaction AST types (#85)"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/TxEnvelope.scala"
+}

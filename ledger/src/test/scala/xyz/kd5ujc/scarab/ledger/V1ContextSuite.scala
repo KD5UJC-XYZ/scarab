@@ -5,7 +5,6 @@ import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
 
@@ -84,15 +83,8 @@ class V1ContextSuite extends FunSuite:
     val eras = recorded.map(_.plutus.protocolMajor).toSet
     assert(Set(7, 8, 9, 10).subsetOf(eras), s"protocol versions covered: $eras")
     assert(recorded.exists(_.verdict.accepted) && recorded.exists(!_.verdict.accepted))
-    assert(recorded.exists(r => !r.plutus.tx.isValid))
+    assert(recorded.exists(r => !r.plutus.parts.isValid))
   }
-
-  // ---- the scripts of a case ---------------------------------------------------------------
-  private def scriptsOf(c: PlutusCase): Map[Bytes, Script] =
-    (c.spent.values ++ c.references.values)
-      .flatMap(_.referenceScript)
-      .map(s => s.hash -> s)
-      .toMap ++ c.tx.witnesses.scriptsByHash
 
   private def utxoOf(c: PlutusCase): Map[TxIn, TxOut] = c.spent ++ c.references ++ c.collateral
 
@@ -100,24 +92,76 @@ class V1ContextSuite extends FunSuite:
   recorded.foreach { r =>
     val c = r.plutus
     test(s"${r.file}: ${c.name}: phase 2 does what the reference did") {
+      def runEra[E <: EraTag](
+          pp: era.PParams[E],
+          tx: era.Tx[era.TxLevel.Top, E],
+          asFlat: era.ContextError[E] => TranslationError
+      )(using
+          era.AlonzoEraPParams[E],
+          era.AlonzoEraTx[E],
+          era.AlonzoEraUTxO[E],
+          era.AlonzoEraScript[E],
+          era.EraPlutusContext[E],
+          era.ScriptsNeeded[E] =:= era.AlonzoScriptsNeeded[E],
+          era.StoredTxOut[E]
+      ): Either[cats.data.NonEmptyVector[TranslationError], Boolean] =
+        val utxo = era.UTxOs.fromStored[E](c.spent ++ c.references).fold(e => fail(s"$e"), identity)
+        era.AlonzoPlutusEvaluate
+          .collectPlutusScriptsWithContext[E](c.posix, pp, tx, utxo) match
+          case Left(es) =>
+            Left(
+              cats.data
+                .NonEmptyVector(
+                  es.head,
+                  es.tail.toVector
+                )
+                .map {
+                  case era.CollectError.BadTranslation(err) => asFlat(err)
+                  case other => fail(s"unexpected collect error: $other")
+                }
+            )
+          case Right(pwcs) =>
+            given xyz.kd5ujc.scarab.plutus.ScriptEvaluator[cats.Id] = ScarabEvaluator.default
+            given cats.mtl.Raise[cats.Id, era.ScriptVerdictUnavailable] =
+              new cats.mtl.Raise[cats.Id, era.ScriptVerdictUnavailable]:
+                def functor: cats.Functor[cats.Id] = cats.Functor[cats.Id]
+                def raise[E2 <: era.ScriptVerdictUnavailable, A](e: E2): cats.Id[A] =
+                  fail(s"unavailable: $e")
+            val passed = era.PlutusEvaluation.evalPlutusScripts[cats.Id](pwcs) match
+              case era.ScriptResult.Passes(_)   => true
+              case era.ScriptResult.Fails(_, _) => false
+            Right(passed)
       val outcome =
-        Phase2.evaluate(
-          c.tx,
-          c.params,
-          scriptsOf(c),
-          c.spent,
-          c.references,
-          c.posix,
-          ScarabEvaluator.default
-        )(using TestLedger.usualEra((c.params).protocolMajor.toInt))
+        if c.protocolMajor >= 9 then
+          val pp = era.PParams[Conway](
+            era.conway.ConwayPParams.fromStored(c.params).fold(e => fail(s"$e"), identity)
+          )
+          runEra[Conway](
+            pp,
+            c.conwayTx,
+            e =>
+              era.EraLedgerRun
+                .flatCollect(era.CollectError.BadTranslation(e))
+                .getOrElse(fail(s"unexpected error: $e"))
+          )
+        else if c.protocolMajor >= 7 then
+          val pp = era.PParams[Babbage](
+            era.babbage.BabbagePParams.fromStored(c.params).fold(e => fail(s"$e"), identity)
+          )
+          runEra[Babbage](pp, c.babbageTx, era.babbage.BabbageTestKit.flatContextError)
+        else
+          val pp = era.PParams[Alonzo](
+            era.alonzo.AlonzoPParams.fromStored(c.params).fold(e => fail(s"$e"), identity)
+          )
+          runEra[Alonzo](pp, c.alonzoTx, era.alonzo.AlonzoTestKit.flatContextError)
       r.verdict.translation(c) match
         case Some(error) =>
           assertEquals(
-            outcome.map(_.passed),
-            Left(cats.data.NonEmptyVector.one(CollectError.BadTranslation(error)))
+            outcome,
+            Left(cats.data.NonEmptyVector.one(error))
           )
         // the reference accepts a transaction whose flag agrees with the scripts' outcome
-        case None => assertEquals(outcome.map(_.passed), Right(r.verdict.accepted == c.tx.isValid))
+        case None => assertEquals(outcome, Right(r.verdict.accepted == c.parts.isValid))
     }
   }
 
@@ -149,8 +193,8 @@ class V1ContextSuite extends FunSuite:
           case Some(S.CollectErrors(es)) if es.tail.isEmpty =>
             val collected: era.CollectError[Conway] = es.head
             assertEquals(
-              era.EraLedgerRun.flatCollect(collected, _ => None),
-              Some(CollectError.BadTranslation(error))
+              era.EraLedgerRun.flatCollect(collected),
+              Some(error)
             )
           case _ => fail(s"not the reference's translation refusal: $failures")
       case None =>
@@ -161,7 +205,7 @@ class V1ContextSuite extends FunSuite:
                   W.UtxoFailure(U.UtxosFailure(S.ValidationTagMismatch(flag, _)))
                 )
               ) =>
-            assertEquals(flag == era.IsPhase2Valid.Phase2Valid, c.tx.isValid)
+            assertEquals(flag == era.IsPhase2Valid.Phase2Valid, c.parts.isValid)
           case other => fail(s"not a validation tag mismatch: $other")
 
   /** The refusal the reference gave, as the era LEDGER of Alonzo or Babbage gives it: UTXOS's
@@ -190,7 +234,7 @@ class V1ContextSuite extends FunSuite:
           case Some(Left(S.ValidationTagMismatch(f, _)))  => f
           case Some(Right(S.ValidationTagMismatch(f, _))) => f
           case other => fail(s"not a validation tag mismatch: $other")
-        assertEquals(flag == era.IsPhase2Valid.Phase2Valid, c.tx.isValid)
+        assertEquals(flag == era.IsPhase2Valid.Phase2Valid, c.parts.isValid)
 
   private def alonzoTranslation(e: era.CollectError[Alonzo]): Option[TranslationError] = e match
     case era.CollectError.BadTranslation(cause) =>
@@ -250,12 +294,11 @@ class V1ContextSuite extends FunSuite:
       ShelleyBasedEra[E],
       era.PreConwayPool.Of[E]
   ): Either[Vector[era.rules.ShelleyLedgerPredFailure[E]], LedgerState[E]] =
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
     era.PreConwayPool
       .judge[E](
         Build.funded(Build.nes[E](5, c.params), utxoOf(c)),
         c.params,
-        Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid)
+        c.parts
       )
       .map(_._1)
 
@@ -264,7 +307,7 @@ class V1ContextSuite extends FunSuite:
     */
   private def conwayTx(c: PlutusCase) =
     val nes = Build.funded(Build.nes[Conway](5, c.params), utxoOf(c))
-    era.conway.ConwayTestKit.eraVerdict(nes, era.conway.ConwayTestKit.typed(c.tx), TestLedger.env)
+    era.conway.ConwayTestKit.eraVerdict(nes, c.conwayTx, TestLedger.env)
 
   recorded.foreach { r =>
     val c = r.plutus
@@ -313,7 +356,7 @@ class V1ContextSuite extends FunSuite:
       // a block of the transaction on Conway's era run, as the node applies Conway blocks, its
       // refusal the reference's, as the era LEDGER gives it
       val nes = Build.funded(Build.nes[Conway](5, c.params), utxoOf(c))
-      era.conway.ConwayTestKit.eraBbody(nes, c.tx, TestLedger.env) match
+      era.conway.ConwayTestKit.eraBbody(nes, c.conwayTx, TestLedger.env) match
         case Right(_) => assert(r.verdict.accepted, "accepted a block the reference refused")
         case Left(failures) =>
           assert(!r.verdict.accepted, s"refused a block the reference accepted: $failures")

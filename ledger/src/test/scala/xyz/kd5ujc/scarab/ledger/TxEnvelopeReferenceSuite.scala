@@ -6,8 +6,15 @@ import io.circe.{Decoder, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
+import xyz.kd5ujc.scarab.ledger.era.{EraTx, EraTxBody, EraTxError, IsPhase2Valid}
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A whole transaction as a client or a peer submits it: before Alonzo the `RecD` record
   * `ShelleyTx` (`eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs:184-192`, cardano-ledger
@@ -18,8 +25,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   *
   * `fixtures/reference/tx-envelope/cases.jsonl` holds the forms of each era with the verdict of the
   * unchanged released decoders and, for an accepted one, the transaction id they hash and the bytes
-  * the node relays for it (its `encCBOR`). [[Tx.fromEnvelope]] must give the same verdict and id,
-  * and from Alonzo [[Tx.envelope]] of the parts it read must be the relayed bytes.
+  * the node relays for it (its `encCBOR`). Each era's `fromEnvelope` must give the same verdict and
+  * id, and from Alonzo [[TxEnvelope.envelope]] of the parts it read must be the relayed bytes.
   */
 class TxEnvelopeReferenceSuite extends FunSuite:
   import TxEnvelopeReferenceSuite.*
@@ -27,6 +34,96 @@ class TxEnvelopeReferenceSuite extends FunSuite:
   private val rows: Vector[Row] = load
 
   private def fromAlonzo(row: Row): Boolean = row.era.ordinal >= Era.Alonzo.ordinal
+
+  private def readEnvelope(raw: Bytes, era: Era): Either[LedgerDecodeError, (Bytes, Boolean)] =
+    def failDecode(
+        r: Either[EraTxError, (Bytes, Boolean)]
+    ): Either[LedgerDecodeError, (Bytes, Boolean)] =
+      r.leftMap {
+        case EraTxError.Decode(e) => e
+        case other                => fail(s"unexpected era tx error: $other")
+      }
+    era match
+      case Era.Shelley =>
+        failDecode(
+          ShelleyTx
+            .fromEnvelope(raw, StateLayout.Node11_1)
+            .map(t =>
+              (
+                EraTxBody.shelley.id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+                  EraTxBody.shelley.top
+                ),
+                true
+              )
+            )
+        )
+      case Era.Allegra =>
+        failDecode(
+          AllegraTx
+            .fromEnvelope(raw, StateLayout.Node11_1)
+            .map(t =>
+              (
+                EraTxBody.allegra.id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+                  EraTxBody.allegra.top
+                ),
+                true
+              )
+            )
+        )
+      case Era.Mary =>
+        failDecode(
+          MaryTx
+            .fromEnvelope(raw, StateLayout.Node11_1)
+            .map(t =>
+              (
+                EraTxBody.mary.id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+                  EraTxBody.mary.top
+                ),
+                true
+              )
+            )
+        )
+      case Era.Alonzo =>
+        failDecode(
+          AlonzoTx
+            .fromEnvelope(raw, StateLayout.Node11_1)
+            .map(t =>
+              (
+                EraTxBody.alonzo.id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+                  EraTxBody.alonzo.top
+                ),
+                EraTx.alonzo.isValid(t) == IsPhase2Valid.Phase2Valid
+              )
+            )
+        )
+      case Era.Babbage =>
+        failDecode(
+          BabbageTx
+            .fromEnvelope(raw, StateLayout.Node11_1)
+            .map(t =>
+              (
+                EraTxBody.babbage.id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+                  EraTxBody.babbage.top
+                ),
+                EraTx.babbage.isValid(t) == IsPhase2Valid.Phase2Valid
+              )
+            )
+        )
+      case Era.Conway =>
+        failDecode(
+          ConwayTx
+            .fromEnvelope(raw, StateLayout.Node11_1)
+            .map(t =>
+              (
+                EraTxBody.conway.id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+                  EraTxBody.conway.top
+                ),
+                EraTx.conway.isValid(t) == IsPhase2Valid.Phase2Valid
+              )
+            )
+        )
+      case Era.Byron | Era.Dijkstra =>
+        fail(s"unexpected era in tx-envelope corpus: $era")
 
   test("the corpus covers every era, refused and accepted, with and without the flag") {
     // Dijkstra has no corpus here: its transactions are not decoded yet (#54)
@@ -45,32 +142,96 @@ class TxEnvelopeReferenceSuite extends FunSuite:
 
   for row <- rows do
     test(row.name) {
-      Tx.fromEnvelope(row.raw, row.era) match
-        case Right(tx) =>
+      readEnvelope(row.raw, row.era) match
+        case Right((txId, isValid)) =>
           assert(row.accepted, s"the reference refuses this encoding: ${row.failure}")
-          row.txid.foreach(id => assertEquals(tx.body.id.hex, id, "the transaction id"))
+          row.txid.foreach(id => assertEquals(txId.hex, id, "the transaction id"))
           if fromAlonzo(row) then
             val parts = DetachedRecords
               .read(row.raw, Cbor.Limits(), DetachedRecords.Shapes.transaction(row.era))(
                 LedgerDecodeError.Syntax(_)
-              )(Tx.envelopeParts(_, row.era))
+              )(TxEnvelope.parts(_, row.era))
               .fold(e => fail(e.message), identity)
-            assertEquals(parts.isValid, tx.isValid)
-            row.wire.foreach(w => assertEquals(Tx.envelope(parts).hex, w, "the relayed bytes"))
+            assertEquals(parts.isValid, isValid)
+            row.wire.foreach(w =>
+              assertEquals(TxEnvelope.envelope(parts).hex, w, "the relayed bytes")
+            )
         case Left(e) => assert(!row.accepted, s"the reference accepts this encoding: $e")
     }
 
   test("a transaction without its flag is valid, and the flag it carries is kept") {
     val by = rows.map(r => r.name -> r).toMap
-    def read(name: String): Either[LedgerDecodeError, Tx] =
+    def read(name: String): Either[LedgerDecodeError, Boolean] =
       val row = by.getOrElse(name, fail(s"no case $name"))
-      Tx.fromEnvelope(row.raw, row.era)
-    assertEquals(read("conway transaction without its flag").map(_.isValid), Right(true))
-    assertEquals(read("conway transaction with its flag false").map(_.isValid), Right(false))
+      readEnvelope(row.raw, row.era).map(_._2)
+    assertEquals(read("conway transaction without its flag"), Right(true))
+    assertEquals(read("conway transaction with its flag false"), Right(false))
     assertEquals(
       read("shelley transaction indefinite"),
       Left(LedgerDecodeError.IndefiniteLength(DecodeField.Transaction))
     )
+    def splitError(name: String): Either[LedgerDecodeError, Block.Transaction] =
+      val row = by.getOrElse(name, fail(s"no case $name"))
+      Cbor
+        .decode(row.raw)
+        .leftMap(LedgerDecodeError.Syntax(_))
+        .flatMap(TxEnvelope.parts(_, row.era))
+    assertEquals(
+      splitError("conway transaction a flag and no auxiliary data"),
+      Left(LedgerDecodeError.Syntax(Cbor.Error.UnexpectedEnd))
+    )
+    assertEquals(
+      read("conway transaction a flag and no auxiliary data"),
+      Left(LedgerDecodeError.Syntax(Cbor.Error.UnexpectedEnd))
+    )
+    assertEquals(
+      splitError("conway transaction indefinite with a flag and no auxiliary data"),
+      Left(
+        LedgerDecodeError.Expected(
+          DecodeField.AuxiliaryData,
+          LedgerDecodeError.Shape.ArrayOrMap,
+          Value.Simple(31)
+        )
+      )
+    )
+    assertEquals(
+      read("conway transaction indefinite with a flag and no auxiliary data"),
+      Left(
+        LedgerDecodeError.Expected(
+          DecodeField.AuxiliaryData,
+          LedgerDecodeError.Shape.ArrayOrMap,
+          Value.Simple(31)
+        )
+      )
+    )
+    assertEquals(
+      splitError("conway transaction four items with null third"),
+      Left(LedgerDecodeError.ArrayLength(DecodeField.Transaction, 3, 4))
+    )
+    assertEquals(
+      read("conway transaction four items with null third"),
+      Left(LedgerDecodeError.ArrayLength(DecodeField.Transaction, 3, 4))
+    )
+    assertEquals(
+      splitError("conway transaction four items with auxiliary data third"),
+      Left(LedgerDecodeError.ArrayLength(DecodeField.Transaction, 3, 4))
+    )
+    assertEquals(
+      splitError("conway transaction indefinite four items with null third"),
+      Left(LedgerDecodeError.IndefiniteLength(DecodeField.Transaction))
+    )
+    val badBody = Bytes.fromHex("8100").fold(e => fail(e.toString), identity)
+    for era <- List(Era.Alonzo, Era.Babbage, Era.Conway) do
+      assertEquals(
+        readEnvelope(badBody, era),
+        Left(
+          LedgerDecodeError.Expected(
+            DecodeField.TransactionBody,
+            LedgerDecodeError.Shape.Map,
+            Value.UInt(0)
+          )
+        )
+      )
   }
 
 object TxEnvelopeReferenceSuite:
