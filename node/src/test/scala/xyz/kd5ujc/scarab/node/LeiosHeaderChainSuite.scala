@@ -8,11 +8,12 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.LeiosHeaderChain
 import xyz.kd5ujc.scarab.consensus.state.ProtocolState
 import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.ledger.{LeiosHeader, PraosHeader}
+import xyz.kd5ujc.scarab.ledger.{Block, Header, LeiosHeader, PraosHeader}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.protocol.HfcHeader
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate
 
 /** The header rules over the first 1,100 headers of the public Leios testnet as restarted on
@@ -22,7 +23,8 @@ import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate
   * all led by the one pool the genesis seats, whose stake is the whole of the distribution. Every
   * operational certificate, KES signature and VRF proof is verified, under epoch nonces evolved
   * from the hash of the Shelley genesis file, and every header's leader value is compared with the
-  * pool's threshold.
+  * pool's threshold. These historical headers use the hash of the whole original encoding. The W49
+  * case uses the signed Conway-to-Dijkstra devnet chain and its own genesis.
   */
 class LeiosHeaderChainSuite extends munit.CatsEffectSuite:
   private val dir = Path.of("fixtures", "leios", "testnet")
@@ -48,6 +50,15 @@ class LeiosHeaderChainSuite extends munit.CatsEffectSuite:
     .initial(setup.mirrorStart.protocol)
     .fold(e => fail(e.toString), identity)
 
+  /** The original testnet hashed the complete serialized header. Preserve its signed predecessor
+    * and KES bytes and derive this historical point from the original before using the unchanged
+    * Praos validation rules. W49's production decoder derives its own hash from the body and raw
+    * KES signature (cardano-ledger `7e72138b`, `Cardano/Protocol/Leios/BlockHeader.hs:237-252`).
+    */
+  private def historical(raw: Bytes): PraosHeader[Dijkstra] =
+    val h = LeiosHeader.decode(raw).fold(e => fail(e.message), identity)
+    h.copy(hash = Blake2b.hash256.hash(raw)).asPraosHeader
+
   private val headers: Vector[PraosHeader[Dijkstra]] =
     Files
       .readAllLines(dir.resolve("headers-from-origin.tsv"))
@@ -55,10 +66,13 @@ class LeiosHeaderChainSuite extends munit.CatsEffectSuite:
       .toVector
       .filterNot(l => l.startsWith("#") || l.isEmpty)
       .map { l =>
-        val envelope = Bytes.fromHex(l.split('\t')(4)).fold(e => fail(e.message), identity)
+        val row = l.split('\t')
+        val envelope = Bytes.fromHex(row(4)).fold(e => fail(e.message), identity)
         HfcHeader.decode(envelope) match
           case Right(dijkstra: HfcHeader.Dijkstra) =>
-            LeiosHeader.decode(dijkstra.raw).fold(e => fail(e.message), _.asPraosHeader)
+            val header = historical(dijkstra.raw)
+            assertEquals(header.hash.hex, row(3))
+            header
           case other => fail(other.toString)
       }
 
@@ -79,9 +93,7 @@ class LeiosHeaderChainSuite extends munit.CatsEffectSuite:
 
   private def corrupt(raw: Bytes, at: Int): PraosHeader[Dijkstra] =
     val bit = Bytes(Vector((raw.toArray(at) ^ 1).toByte))
-    LeiosHeader
-      .decode(raw.take(at) ++ bit ++ raw.drop(at + 1))
-      .fold(e => fail(e.message), _.asPraosHeader)
+    historical(raw.take(at) ++ bit ++ raw.drop(at + 1))
 
   test(
     "the node setup reads the genesis: Praos parameters, one seated pool, the hash of the file"
@@ -97,7 +109,7 @@ class LeiosHeaderChainSuite extends munit.CatsEffectSuite:
     ) // the ShelleyGenesisHash of the published config.json
   }
 
-  test("1,100 headers from the genesis are accepted, every leader threshold evaluated") {
+  test("all 1,100 historical headers from Origin validate with their original point hashes") {
     run(headers) match
       case Right(s) =>
         assertEquals(s.length, 1100L)
@@ -107,6 +119,48 @@ class LeiosHeaderChainSuite extends munit.CatsEffectSuite:
         assertEquals(s.protocol.epoch, BigInt(1))
         assertNotEquals(s.protocol.epochNonce, initial.protocol.epochNonce)
       case Left((i, f)) => fail(s"header $i: $f")
+  }
+
+  test("the W49 signed chain validates from its own Conway genesis through its Dijkstra boundary") {
+    val dir = Path.of("fixtures", "dijkstra-devnet-w49")
+    val setup = NodeSetup
+      .fromDirectory(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)(dir.resolve("genesis"))
+      .fold(e => fail(e.message), identity)
+    val from =
+      LeiosHeaderChain.initial(setup.mirrorStart.protocol).fold(e => fail(e.toString), identity)
+    val pools = setup.mirrorStart.ledger(None).toOption.flatten.fold(fail("no genesis ledger")) {
+      case InEra.Of(_, l) => l.leaderPools(nextEpoch = false)
+    }
+    val stake = LeiosHeaderChain.StakePolicy(pools, LeiosHeaderChain.GenesisEpochs)
+    val rows = Files.readAllLines(dir.resolve("blocks.tsv")).asScala.toVector.drop(1)
+    val chain = rows.map { line =>
+      val row = line.split('\t')
+      val block = Bytes.fromHex(row(4)).fold(e => fail(e.message), identity)
+      val h = Block
+        .decode(block, setup.praos.geometry.byron.epochSlots)
+        .fold(e => fail(e.message), _.header)
+      assertEquals(h.hash.hex, row(3))
+      h match
+        case s: Header.Shelley =>
+          PraosHeader.fromShelley(s).getOrElse(fail("expected Praos header"))
+        case _ => fail("expected Shelley-based block")
+    }
+    def step(s: LeiosHeaderChain.State, h: PraosHeader.InPraosEra) = h match
+      case PraosHeader.InPraosEra.Of(header) => LeiosHeaderChain.step(setup.praos, stake)(s, header)
+    val states = chain.scanLeft(from)((s, h) => step(s, h).fold(e => fail(e.toString), identity))
+    assertEquals(states.last.leadership, LeiosHeaderChain.Leadership(49, 0))
+    assertEquals(states.last.tip.map(_.blockNo), Some(BigInt(48)))
+    assertEquals(states(36).protocol.epoch, BigInt(0))
+    assertEquals(states(37).protocol.epoch, BigInt(1))
+    assertNotEquals(states(36).protocol.epochNonce, states(37).protocol.epochNonce)
+    assert(
+      step(states(36), chain(37)).left
+        .exists(_.isInstanceOf[LeiosHeaderChain.Fault.PrevHashDiffers])
+    )
+    assert(
+      step(states(37), chain(36)).left
+        .exists(_.isInstanceOf[LeiosHeaderChain.Fault.PrevHashDiffers])
+    )
   }
 
   test("a chain from another genesis hash fails at the first VRF proof") {

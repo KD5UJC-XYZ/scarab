@@ -20,7 +20,9 @@ Block 40, slot 228 contains the signed payment in [transaction.json](transaction
 last three Conway headers and all subsequent Dijkstra headers. Under this reference release the
 Conway point hashes the encoded header. The Dijkstra point hashes the original encoded header
 body followed by the raw KES signature. Each successor's signed previous-hash field checks the
-calculated point of its predecessor. See [the pinned ledger](https://github.com/IntersectMBO/cardano-ledger/blob/7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f/libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs#L237-L252).
+calculated point of its predecessor. `LeiosHeaderChainSuite` checks every recorded point and
+validates the 49 headers from this chain's genesis, including the leader thresholds and epoch
+nonce change at the hard fork. See [the pinned ledger](https://github.com/IntersectMBO/cardano-ledger/blob/7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f/libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs#L237-L252).
 
 To reproduce the chain shape from a fresh checkout, use a private run name and output directory.
 
