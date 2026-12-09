@@ -28,6 +28,11 @@ and a local ouroboros-consensus clone containing the W49 commit, replay from the
 python3 scripts/oracle/prepared-table-diffs/run.py "$CONSENSUS_CLONE" --image "$W49_LEDGER_IMAGE"
 ```
 
+The recorded run used GHC 9.10.3 in W49 ledger image
+`sha256:f39867263033e1c51f62facbce3ed5b850baa472a83b9977676a3cd27f6e7019`.
+Its Cabal plan selects cardano-ledger-alonzo 1.19.0.0, cardano-ledger-babbage 1.16.0.0,
+cardano-ledger-core 1.24.0.0 and small-steps 1.2.0.0 at the ledger revision above.
+
 The driver reads the pinned Diff module directly from Git, selects the image's installed ledger
 libraries by Cabal unit ID, runs the comparison offline in a temporary container, and checks the
 result.
