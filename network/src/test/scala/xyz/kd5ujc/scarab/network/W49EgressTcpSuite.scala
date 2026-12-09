@@ -83,7 +83,8 @@ class W49EgressTcpSuite extends FailsOnUncaught:
       peer.getOutputStream.write(7)
       assertEquals(channel.socket().getInputStream.read(), 7)
       val _ = channel.configureBlocking(false)
-      if total > 0 && count == total && !writable(channel) then count else round(count, attempts - 1)
+      if total > 0 && count == total && !writable(channel) then count
+      else round(count, attempts - 1)
     val count = round(0, 64)
     val _ = channel.configureBlocking(true)
     count

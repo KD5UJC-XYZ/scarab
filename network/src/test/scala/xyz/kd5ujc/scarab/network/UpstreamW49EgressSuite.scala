@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.effect.{IO, Ref}
-import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -96,7 +95,7 @@ class UpstreamW49EgressSuite extends FailsOnUncaught:
       val config = W49EgressBudget.Config(rate, cap, None, r(5).toDouble, r(6).toDouble / rate)
       val workers = r(7).split(";").toVector.map(worker)
       val expected = r(8).split(";").toVector
-      TestControl.executeEmbed {
+      W49ObservationTimes.replay(workers.map(_.start)) { at =>
         for
           origin <- IO.monotonic
           budget <- W49EgressBudget.create[IO](config)
@@ -115,7 +114,7 @@ class UpstreamW49EgressSuite extends FailsOnUncaught:
             .use { handles =>
               handles.head.afterWrite(EgressLane.Direct, debt) *>
                 handles.zip(workers).parTraverse_ { (handle, w) =>
-                  IO.sleep(w.start) *> w.sizes.traverse_ { size =>
+                  at(w.start) *> w.sizes.traverse_ { size =>
                     handle.beforeWrite(
                       w.lane,
                       size,

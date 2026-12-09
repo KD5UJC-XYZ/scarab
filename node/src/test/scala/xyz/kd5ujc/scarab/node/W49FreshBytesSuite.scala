@@ -2,13 +2,12 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.effect.{IO, Ref}
-import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import java.time.Instant
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, TestGeometry}
-import xyz.kd5ujc.scarab.network.FailsOnUncaught
+import xyz.kd5ujc.scarab.network.{FailsOnUncaught, W49ObservationTimes}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -25,7 +24,7 @@ class W49FreshBytesSuite extends FailsOnUncaught:
   )
 
   test("only newly adopted slots at most twenty seconds old add bytes across rolls and restarts") {
-    TestControl.executeEmbed {
+    W49ObservationTimes.replay(Vector(22.seconds, 47.seconds)) { at =>
       def header(n: Int) =
         FetchTesting.header(n).copy(blockSizeHint = FetchTesting.sizeHint(n * 10))
       for
@@ -33,7 +32,7 @@ class W49FreshBytesSuite extends FailsOnUncaught:
         enabled <- W49FreshBytes
           .create[IO](ReferenceBuild.Egress.W49, Some(1), Instant.EPOCH, cfg.get)
         meter = enabled.getOrElse(fail("missing W49 meter"))
-        _ <- IO.sleep(22.seconds)
+        _ <- at(22.seconds)
         _ <- meter.adopted(Vector(header(1), header(2), header(3)), geometry)
         atBoundary <- meter.read
         _ <- meter.adopted(
@@ -45,7 +44,7 @@ class W49FreshBytesSuite extends FailsOnUncaught:
         afterEmpty <- meter.read
         _ <- meter.adopted(Vector(header(2), header(3), header(4)), geometry)
         afterExtension <- meter.read
-        _ <- IO.sleep(25.seconds)
+        _ <- at(47.seconds)
         _ <- meter.adopted(Vector(header(6)), geometry)
         _ <- cfg.set(37)
         end <- meter.read
@@ -64,7 +63,7 @@ class W49FreshBytesSuite extends FailsOnUncaught:
   test(
     "an acquired body credits its closure once per point, including forge, onset, seed and pruning"
   ) {
-    TestControl.executeEmbed {
+    W49ObservationTimes.replay(Vector(22.seconds, 22.seconds + 1.millisecond)) { at =>
       val hash = EbHash.fromBytes(Bytes(Vector.fill(32)(7.toByte)))
       def p(n: Int) = EbPoint(Word64.clamped(n), hash)
       import W49FreshBytes.Source.*
@@ -75,11 +74,11 @@ class W49FreshBytesSuite extends FailsOnUncaught:
         _ <- meter.seeded(Vector(p(1)))
         _ <- meter.acquired(p(1), Forged, 1000)
         _ <- meter.announced(p(2), 2.seconds)
-        _ <- IO.sleep(22.seconds)
+        _ <- at(22.seconds)
         _ <- meter.acquired(p(2), Fetched, 33)
         _ <- meter.acquired(p(2), Forged, 33)
         _ <- meter.announced(p(3), 2.seconds)
-        _ <- IO.sleep(1.millisecond)
+        _ <- at(22.seconds + 1.millisecond)
         _ <- meter.acquired(p(3), Fetched, 5000)
         _ <- meter.acquired(p(4), Fetched, 5000)
         _ <- meter.announced(p(4), 4.seconds)
@@ -93,7 +92,7 @@ class W49FreshBytesSuite extends FailsOnUncaught:
   }
 
   test("each origin agrees with the native closure-credit vector including a future onset") {
-    TestControl.executeEmbed {
+    W49ObservationTimes.replay(Vector(22.seconds)) { at =>
       val hash = EbHash.fromBytes(Bytes(Vector.fill(32)(3.toByte)))
       val sources = Vector(
         (W49FreshBytes.Source.Forged, None),
@@ -103,7 +102,7 @@ class W49FreshBytesSuite extends FailsOnUncaught:
         (W49FreshBytes.Source.Fetched, Some(23.seconds))
       )
       for
-        _ <- IO.sleep(22.seconds)
+        _ <- at(22.seconds)
         readings <- sources.zipWithIndex.traverse { case ((source, onset), i) =>
           val point = EbPoint(Word64.clamped(i), hash)
           for
