@@ -25,9 +25,36 @@ The direction observer compiles the three `laneOf` clauses from Cardano diffusio
 to `Network.Mux.directionSplit`. It extracts the uncharged protocol list from the W49
 node's actual startup override and its protocol numbers from their definitions.
 The [preparer](../../../../../../scripts/oracle/network-mux/w49-egress/prepare.py) checks the
-source hashes before projecting those definitions. These observations cover node policy
-and bucket scheduling. Socket writability, TCP throughput, selection of live peer ranks
-and release-mode dispatch need separate integration tests.
+source hashes before projecting those definitions. The IOSim traces cover node policy and bucket scheduling.
+
+## Socket readiness and batching on Musashi
+
+The W49 node defaults to `EgressBudgetMbps = 250` and `EgressPollInterval = 0` seconds.
+The Musashi respin configuration (SHA-256 `b5ed14be3a7347a52c8e509bd9a75601c404826807e7537090d7b7bee5c31457`)
+explicitly sets the same budget and inherits the interval. A positive budget enables scheduling.
+For node-to-node connections, the reference clamps a configured interval to 0–200 ms. After a
+batch finishes with its lane queue empty, it waits out any remaining interval measured from the
+start of the batch attempt. The default therefore inserts zero idle time.
+[Node defaults](https://github.com/IntersectMBO/cardano-node/blob/2d43d1c55d653dcdea665f638d24bc5a5349391a/cardano-node/src/Cardano/Node/Configuration/POM.hs#L821-L823) ·
+[Diffusion defaults](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/ouroboros-network/lib/Ouroboros/Network/Diffusion/Configuration.hs#L119-L140) ·
+[Bearer selection](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/ouroboros-network/lib/Ouroboros/Network/Diffusion.hs#L1062-L1080) ·
+[Batch completion](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/network-mux/src/Network/Mux/Egress.hs#L404-L471)
+
+With scheduling enabled, W49 requests `TCP_NOTSENT_LOWAT = 131072` bytes (128 KiB) on each
+Linux and macOS TCP bearer. The option limits unsent data queued in the kernel and affects
+when a stalled socket reports writable. The reference continues on an OS refusal. A fresh Linux
+socket on the test host accepted the reference setting and returned 131072 on readback.
+[Reference socket implementation](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/network-mux/src/Network/Mux/Bearer.hs#L89-L125)
+
+**Open transport gap.** Scarab uses NIO `OP_WRITE` with the platform's send-queue threshold.
+On the repository's Linux Temurin 25.0.4.1+1 build, `SocketChannel.open(INET).supportedOptions()`
+omits `TCP_NOTSENT_LOWAT`. The channel exposes no public file descriptor that a foreign-function
+call could pass to `setsockopt`. A stalled peer may therefore consume more grants before its
+socket stops reporting writable. The loopback test observes a real non-writable socket receiving
+zero grants while a second peer receives a grant and transfers its frame. It then verifies
+that draining the first peer permits its frame through. The byte count at which the two
+implementations first report backpressure remains unverified.
+[Loopback suite](../../../scala/xyz/kd5ujc/scarab/network/W49EgressTcpSuite.scala)
 
 ## Reproduce
 
