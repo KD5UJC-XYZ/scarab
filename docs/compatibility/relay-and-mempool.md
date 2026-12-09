@@ -106,7 +106,7 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
   ticket selection. `DijkstraCertifySuite` exercises the certifying fallback with an available closure.
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab
-  pool and four Haskell pools (cardano-node `2d43d1c5`, image digest `40f490ff4620b437…`).
+  pool and four Haskell pools running cardano-node `2d43d1c5`. The [reference chain manifest](../../fixtures/dijkstra-devnet-w49/manifest.json) identifies the pinned image.
   The run submitted 997 padded transactions in 466 seconds with zero submission rejections.
   Before the scenario's quorum boundary (epochs 1–3), Scarab and the four reference pools forged
   15 and 71 overflowing ranking blocks respectively and neither announced an EB. In epochs 4–5
@@ -117,7 +117,7 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   All five producers recorded 15 adaptive samples with a minimum scale of one. Both the live
   judge and offline rejudge passed. The scenario derives its quorum windows from registration
   inclusion epochs; the first Scarab announcement in this run came in epoch 5. To reproduce,
-  export `node/runtimeClasspathFile` in the Docker build and run `scripts/devnet.py --name
+  run the sbt task `node / runtimeClasspathFile` in the Docker build and run `scripts/devnet.py --name
   <name> leios-regimes`. The frozen Scarab `Forger.class` SHA-256 was
   `768cc77db692bb912e39a4f4d2d2c467e6f39e38e642912c39d759a7f45902d6`.
 - **Cancellation:** a cancellation during the validation leaves the pool as it was; once a transaction is held, its
