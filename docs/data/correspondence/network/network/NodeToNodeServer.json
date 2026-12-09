@@ -36,7 +36,7 @@
     {
      "file": "ouroboros-network/framework/lib/Ouroboros/Network/ConnectionHandler.hs",
      "lines": [
-      316,
+      310,
       330
      ],
      "repository": "IntersectMBO/ouroboros-network",
