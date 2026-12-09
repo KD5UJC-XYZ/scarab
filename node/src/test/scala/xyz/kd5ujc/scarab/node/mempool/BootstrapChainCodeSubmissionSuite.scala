@@ -47,9 +47,18 @@ class BootstrapChainCodeSubmissionSuite extends FunSuite:
     test(row.name) {
       assert(row.accepted, s"the reference refuses it: ${row.failure}")
       val tx = MempoolState
-        .parseParts(row.raw)
-        .fold(r => fail(s"the reference reads it: ${r.message}"), _.tx)
-      assertEquals(tx.witnesses.bootstrap.map(_.chainCode), row.lengths.map(Corpus.chainCode))
+        .read(
+          Submission(Era.Conway.index, row.raw),
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+        )
+        .fold(
+          r => fail(s"the reference reads it: ${r.message}"),
+          {
+            case MempoolState.Read.Decoded(InEra.InConway(r)) => r.tx
+            case other                                        => fail(s"unexpected read: $other")
+          }
+        )
+      assertEquals(tx.wits.bootstrap.map(_.chainCode), row.lengths.map(Corpus.chainCode))
       // past the decoder the ledger rules judge it, and refuse it: its inputs are not unspent
       for (source, answer) <- admitted(row.raw) do
         answer match
@@ -70,8 +79,17 @@ class BootstrapChainCodeSubmissionSuite extends FunSuite:
         bootstraps = Vector((carol, code, attributes))
       )
       val decoded = MempoolState
-        .parseParts(raw)
-        .fold(r => fail(s"it decodes: ${r.message}"), _.tx)
-      assertEquals(decoded.witnesses.bootstrap.map(_.chainCode), Vector(code))
+        .read(
+          Submission(Era.Conway.index, raw),
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+        )
+        .fold(
+          r => fail(s"it decodes: ${r.message}"),
+          {
+            case MempoolState.Read.Decoded(InEra.InConway(r)) => r.tx
+            case other                                        => fail(s"unexpected read: $other")
+          }
+        )
+      assertEquals(decoded.wits.bootstrap.map(_.chainCode), Vector(code))
       for (source, answer) <- admitted(raw) do assertEquals(answer, Right((1, id)), s"$source")
     }

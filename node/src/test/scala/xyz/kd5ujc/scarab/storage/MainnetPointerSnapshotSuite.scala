@@ -11,7 +11,8 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{Block, Ptr, TxBody, TxIn}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.{Block, EraDecodeRef, Ptr, TxIn, TxOut}
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -31,16 +32,18 @@ class MainnetPointerSnapshotSuite extends CatsEffectSuite:
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
-  private val body: TxBody =
+  private val (bodyId: Bytes, pointerOut: TxOut) =
     val tx = Cbor
       .decode(hex(JFiles.readString(Path.of("fixtures/mainnet/mary-pointer-tx-9a47e091.hex")).trim))
       .fold(e => fail(e.message), identity)
     val parts = tx.value match
       case Value.Arr(xs) => xs
       case other         => fail(s"unexpected $other")
-    TxBody
-      .decode(parts.head.original, Era.Mary)
-      .fold(e => fail(e.message), identity)
+    val bodyBytes = parts.head.original
+    val out = EraDecodeRef
+      .bodyOutputs(bodyBytes, Era.Mary)
+      .fold(e => fail(e.message), _._3.headOption.getOrElse(fail("no output")))
+    (Blake2b.hash256.hash(bodyBytes), out)
 
   private val fixtures = Path.of("fixtures/eras")
   private val setup: NodeSetup =
@@ -83,14 +86,14 @@ class MainnetPointerSnapshotSuite extends CatsEffectSuite:
       CheckpointBinding.Unbacked
     )
 
-  private val input = TxIn(body.id, 0)
+  private val input = TxIn(bodyId, 0)
 
   private def utxoOf(m: MirrorState) =
     MirrorStep.utxoOf(m).getOrElse(fail("a Byron state has no UTxO handle"))
 
   /** The state with the output in its UTxO, counted as the rules count it. */
   private lazy val withOutput: StateSnapshot[MirrorState] =
-    shelley.copy(state = MirrorStep.mapUtxo(shelley.state)(_ ++ Map(input -> body.outputs.head)))
+    shelley.copy(state = MirrorStep.mapUtxo(shelley.state)(_ ++ Map(input -> pointerOut)))
 
   private lazy val written: IO[Array[Byte]] =
     format.encode(withOutput).flatMap(r => IO(r.fold(e => fail(s"refused: $e"), identity)))
@@ -105,7 +108,7 @@ class MainnetPointerSnapshotSuite extends CatsEffectSuite:
       format.decode(bytes).map { r =>
         val back = r.fold(e => fail(e.message), identity)
         assertEquals(back.anchor, withOutput.anchor)
-        assertEquals(utxoOf(back.state).get(input), Some(body.outputs.head))
+        assertEquals(utxoOf(back.state).get(input), Some(pointerOut))
         assertEquals(utxoOf(back.state).ptrStake.get(Ptr.zero), Some(BigInt(50000000)))
       }
     )

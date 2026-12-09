@@ -22,7 +22,7 @@
   },
   "def ledger.era.AllegraTxBodyRep.decode": {
    "class": "Mirror",
-   "digest": "3b740724fde3bdb7",
+   "digest": "de1afd317cc5d6cc",
    "evidence": [
     "AllegraMaryTxDifferentialSuite"
    ],

@@ -3,31 +3,31 @@ package xyz.kd5ujc.scarab.ledger.era
 
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
-import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   Block,
+  BootstrapWitness,
   ByteStrings,
   CborRead,
-  Certificate,
   ConwayParamUpdate,
   DecodeField,
+  DecoderVersion,
   GovAction as FlatGovAction,
   GovActionId,
   LedgerDecodeError,
   Metadatum,
   NativeScript as FlatNativeScript,
-  PoolParams,
   PreprodDeepTx,
-  Proposal,
   ReferenceCorpus,
-  Purpose,
   RewardAccount,
   Script as FlatScript,
   ScriptKind,
-  Unsigned,
-  TxBody as FlatTxBody,
-  Witnesses
+  TxEnvelope,
+  Unsigned
 }
+import xyz.kd5ujc.scarab.plutus.ExUnits
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxCert
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.era.conway.{
   ConwayPParams,
@@ -80,30 +80,114 @@ class EraConwaySuite extends munit.FunSuite:
   private lazy val transactions: Vector[Block.Transaction] = conwayBlocks.flatMap(_.transactions)
 
   test(
-    "every recorded Conway witness set reads with the flat decoder's witnesses, its scripts typed"
+    "every recorded Conway witness set matches CBOR map fields 0..7, its scripts typed and vkeys sorted"
   ) {
     val w = EraTxWits.conway
+    val version = DecoderVersion.of(Era.Conway)
+    given ByteStrings = ByteStrings.of(version)
+    def ok[A](e: Either[LedgerDecodeError, A]): A = e.fold(err => fail(err.message), identity)
+    def seqItems(n: Node): Vector[Node] = n.value match
+      case Value.Tag(258, inner) => seqItems(inner)
+      case Value.Arr(xs)         => xs
+      case other                 => fail(s"expected witness collection, got $other")
+    def parseBoot(n: Node): BootstrapWitness =
+      val xs = ok(CborRead.arrayN(n, 4, DecodeField.BootstrapWitness))
+      BootstrapWitness(
+        ok(CborRead.bytesN(xs(0), 32, DecodeField.BootstrapVkey)),
+        ok(CborRead.bytesN(xs(1), 64, DecodeField.BootstrapSignature)),
+        ok(BootstrapWitness.chainCode(xs(2), version)),
+        ok(CborRead.bytes(xs(3), DecodeField.Attributes))
+      )
+    def parseUnits(n: Node): ExUnits =
+      val xs = ok(CborRead.arrayN(n, 2, DecodeField.ExUnits))
+      ExUnits(
+        ok(CborRead.uint(xs(0), DecodeField.ExUnits)),
+        ok(CborRead.uint(xs(1), DecodeField.ExUnits))
+      )
+    def parseRedeemers(n: Node): Vector[(Int, BigInt, (Bytes, ExUnits))] =
+      val rawEntries = n.value match
+        case Value.Map(kvs) if !CborRead.mapLength64(n) =>
+          kvs.map { case (k, v) =>
+            val ks = ok(CborRead.arrayN(k, 2, DecodeField.RedeemerKey))
+            val tag = ok(CborRead.uint(ks(0), DecodeField.RedeemerTag)).toInt
+            val ix = ok(CborRead.uint(ks(1), DecodeField.RedeemerIndex))
+            val vs = ok(CborRead.arrayN(v, 2, DecodeField.RedeemerValue))
+            (tag, ix, (vs(0).original, parseUnits(vs(1))))
+          }
+        case _ =>
+          ok(CborRead.array(n, DecodeField.Redeemers)).map { r =>
+            val xs = ok(CborRead.arrayN(r, 4, DecodeField.Redeemer))
+            val tag = ok(CborRead.uint(xs(0), DecodeField.RedeemerTag)).toInt
+            val ix = ok(CborRead.uint(xs(1), DecodeField.RedeemerIndex))
+            (tag, ix, (xs(2).original, parseUnits(xs(3))))
+          }
+      rawEntries.reverse.distinctBy(e => (e._1, e._2)).reverse.sortBy(e => (e._1, e._2))
+
     assert(transactions.nonEmpty)
     val counts = transactions.map { t =>
-      val flat = Witnesses.decode(t.witnesses, Era.Conway).toOption.get
-      val c = ConwayTxWits.decode(t.witnesses).toOption.get
-      assertEquals(
-        w.addrTxWits(c).toVector.map(k => (k.vkey, k.signature)),
-        flat.vkeys.distinct.sortBy((vk, sig) => WitVKey(vk, sig))
+      val c = ConwayTxWits.decode(t.witnesses).fold(e => fail(e.toString), identity)
+      val root =
+        Cbor.decode(t.witnesses, Cbor.Limits.Unbounded).fold(e => fail(e.toString), identity)
+      val fields = ok(CborRead.fields(root, DecodeField.WitnessSet))
+
+      val expectedVkeys = fields
+        .get(0)
+        .map(seqItems)
+        .getOrElse(Vector.empty)
+        .map { v =>
+          val xs = ok(CborRead.arrayN(v, 2, DecodeField.VkeyWitness))
+          (
+            ok(CborRead.bytesN(xs(0), 32, DecodeField.Vkey)),
+            ok(CborRead.bytesN(xs(1), 64, DecodeField.Signature))
+          )
+        }
+        .distinct
+        .sortBy((vk, sig) => WitVKey(vk, sig))
+      val vkeys = w.addrTxWits(c).toVector
+      assertEquals(vkeys, vkeys.sorted)
+      assertEquals(vkeys.map(k => (k.vkey, k.signature)), expectedVkeys)
+
+      val expectedBootstrap = ok(
+        BootstrapWitness.set(
+          fields.get(2).map(seqItems).getOrElse(Vector.empty).map(parseBoot),
+          version
+        )
       )
-      assertEquals(w.bootAddrTxWits(c), flat.bootstrap)
+      assertEquals(w.bootAddrTxWits(c), expectedBootstrap)
+
+      val expectedNativeHashes = fields
+        .get(1)
+        .map(seqItems)
+        .getOrElse(Vector.empty)
+        .map(n => Blake2b.hash224.hash(Bytes(Vector(0x00.toByte)) ++ n.original))
+      val expectedPlutusHashes = Vector(3 -> 0x01, 6 -> 0x02, 7 -> 0x03).flatMap { (k, prefix) =>
+        fields
+          .get(k)
+          .map(seqItems)
+          .getOrElse(Vector.empty)
+          .map(n =>
+            val code = ok(CborRead.bytes(n, DecodeField.PlutusScript))
+            Blake2b.hash224.hash(Bytes(Vector(prefix.toByte)) ++ code)
+          )
+      }
       val scripts = w.scriptTxWits(c)
-      assertEquals(scripts.keySet, flat.scriptsByHash.keySet)
+      assertEquals(scripts.keySet, (expectedNativeHashes ++ expectedPlutusHashes).toSet)
       scripts.foreach((hash, s) => assertEquals(w.scriptsOf.hashScript(s), hash))
-      assertEquals(w.datsTxWits(c).datums.values.map(_.originalBytes).toSet, flat.datums.toSet)
-      assertEquals(w.datsTxWits(c).raw, flat.datumsRaw)
-      assertEquals(w.rdmrsTxWits(c).raw, flat.redeemersRaw)
+
+      assertEquals(w.datsTxWits(c).raw, fields.get(4).map(_.original))
+      val expectedDatums =
+        fields.get(4).map(seqItems).getOrElse(Vector.empty).map(_.original).toSet
+      assertEquals(w.datsTxWits(c).datums.values.map(_.originalBytes).toSet, expectedDatums)
+
+      assertEquals(w.rdmrsTxWits(c).raw, fields.get(5).map(_.original))
+      val expectedRedeemers =
+        fields.get(5).map(parseRedeemers).getOrElse(Vector.empty)
       assertEquals(
         w.rdmrsTxWits(c)
           .entries
           .toVector
           .map((p, v) => (p.tag, BigInt(p.ix.value.toString), (v._1.originalBytes, v._2))),
-        flat.redeemers.map(r => (r.tag, r.index, (r.data, r.exUnits))).sortBy(r => (r._1, r._2))
+        expectedRedeemers
       )
       (scripts.size, w.rdmrsTxWits(c).entries.size)
     }
@@ -137,11 +221,8 @@ class EraConwaySuite extends munit.FunSuite:
       case xyz.kd5ujc.scarab.codec.Value.Arr(xs) => xs(1).original
       case other => fail(s"not a transaction: ${other.toString.take(80)}")
     val c = PreprodDeepTx.onSmallStack(ConwayTxWits.decode(witnesses))
-    val flat = Witnesses.decode(witnesses, Era.Conway).toOption.get
-    assertEquals(
-      c.map(EraTxWits.conway.scriptTxWits(_).keySet.toSet),
-      Right(flat.scriptsByHash.keySet)
-    )
+    assert(c.isRight, s"$c")
+    assert(c.toOption.get.scripts.nonEmpty)
   }
 
   private lazy val bodies: Vector[Bytes] = transactions.map(_.body)
@@ -149,70 +230,58 @@ class EraConwaySuite extends munit.FunSuite:
   private val body = EraTxBody.conway
   private given body.Level[TxLevel.Top] = body.top
 
-  test("every recorded Conway body reads with every field of the flat decoder's") {
+  test("every recorded Conway body reads with every field through the era classes") {
     assert(bodies.nonEmpty)
     val certs = bodies.map { raw =>
-      val flat = FlatTxBody.decode(raw, Era.Conway).toOption.get
       val c = ConwayTxBody.decode(raw, StateLayout.Node11_1).toOption.get
-      assertEquals(body.id[TxLevel.Top](c), flat.id)
-      assertEquals(body.inputs[TxLevel.Top](c).toVector, flat.inputs.sorted)
-      assertEquals(body.outputs[TxLevel.Top](c).map(body.outputsOf.raw), flat.outputs.map(_.raw))
-      assertEquals(body.fee(c).value, flat.fee)
-      // the accounts the flat decoder read, as `AccountAddress`, in the flat map's order
+      assertEquals(body.id[TxLevel.Top](c), Blake2b.hash256.hash(raw))
+      assertEquals(body.inputs[TxLevel.Top](c), c.spendInputs)
+      assertEquals(
+        body.outputs[TxLevel.Top](c).map(body.outputsOf.raw),
+        c.outputs.map(o => EraTxOut.conway.raw(o.value))
+      )
+      assertEquals(body.fee(c), c.fee)
       assertEquals(
         body
           .withdrawals[TxLevel.Top](c)
           .unWithdrawals
           .toVector
           .map((a, coin) => Convert.rewardAccountBack(a) -> coin),
-        flat.withdrawals.toVector
+        c.withdrawals.unWithdrawals.toVector.map((a, coin) => Convert.rewardAccountBack(a) -> coin)
       )
-      assertEquals(body.auxDataHash[TxLevel.Top](c), flat.auxDataHash)
-      assertEquals(body.vldt[TxLevel.Top](c), ValidityInterval(flat.validityStart, flat.ttl))
-      assertEquals(body.mint[TxLevel.Top](c), flat.mint)
-      assertEquals(body.collateralInputs(c).toVector, flat.collateral.sorted)
-      assertEquals(body.reqSignerHashes[TxLevel.Top](c).toVector, flat.requiredSigners.sorted)
-      assertEquals(body.scriptIntegrityHash[TxLevel.Top](c), flat.scriptDataHash)
-      assertEquals(body.networkId[TxLevel.Top](c).map(n => BigInt(n.ordinal)), flat.networkId)
-      assertEquals(body.referenceInputs[TxLevel.Top](c).toVector, flat.referenceInputs.sorted)
-      assertEquals(body.totalCollateral(c).map(_.value), flat.totalCollateral)
+      assertEquals(body.auxDataHash[TxLevel.Top](c), c.auxDataHash)
+      assertEquals(body.vldt[TxLevel.Top](c), c.validity)
+      assertEquals(body.mint[TxLevel.Top](c), c.mint)
+      assertEquals(body.collateralInputs(c), c.collateralInputs)
+      assertEquals(body.reqSignerHashes[TxLevel.Top](c), c.reqSignerHashes)
+      assertEquals(body.scriptIntegrityHash[TxLevel.Top](c), c.scriptIntegrityHash)
+      assertEquals(body.networkId[TxLevel.Top](c), c.networkId)
+      assertEquals(body.referenceInputs[TxLevel.Top](c), c.referenceInputs)
+      assertEquals(body.totalCollateral(c), c.totalCollateral)
       assertEquals(
         body.collateralReturn(c).map(body.outputsOf.raw),
-        flat.collateralReturn.map(_.raw)
+        c.collateralReturn.map(s => body.outputsOf.raw(s.value))
       )
       // each output with the size of its encoding, the collateral return last
       assertEquals(
         body.allSizedOutputs[TxLevel.Top](c).map(o => (body.outputsOf.raw(o.value), o.size)),
-        (flat.outputs ++ flat.collateralReturn).map(o => (o.raw, o.ledgerSize.toLong))
+        (c.outputs ++ c.collateralReturn).map(o => (body.outputsOf.raw(o.value), o.size))
       )
-      assertEquals(body.currentTreasuryValue[TxLevel.Top](c).map(_.value), flat.currentTreasury)
+      assertEquals(body.currentTreasuryValue[TxLevel.Top](c), c.currentTreasuryValue)
       assertEquals(
-        body
-          .votingProcedures[TxLevel.Top](c)
-          .unVotingProcedures
-          .toVector
-          .map((v, m) => v -> m.toVector),
-        flat.votes.map((v, m) => v -> m.sortBy(_._1)).sortBy(_._1)
+        body.votingProcedures[TxLevel.Top](c),
+        c.votingProcedures
       )
-      // each proposal at the reference's types, with the flat proposal it was read as
+      // each proposal at the reference's types agrees with the proposal it read
       val proposals = body.proposalProcedures[TxLevel.Top](c).toVector
-      assertEquals(proposals.map(_.read), flat.proposals)
       assertEquals(
         proposals.map(pp => (pp.pProcDeposit.value, pp.pProcReturnAddr, pp.pProcAnchor)),
-        flat.proposals.map(fp => (fp.deposit, fp.returnAccount, fp.anchor))
+        proposals.map(pp => (pp.read.deposit, pp.read.returnAccount, pp.read.anchor))
       )
-      assertEquals(proposals.size, flat.proposals.size)
-      proposals.zip(flat.proposals).foreach((pp, fp) => agrees(pp.pProcGovAction, fp.action))
-      assertEquals(body.treasuryDonation[TxLevel.Top](c).value, flat.donation)
-      // a certificate's script witness is the one the flat rules ask for
+      proposals.foreach(pp => agrees(pp.pProcGovAction, pp.read.action))
+      assertEquals(body.treasuryDonation[TxLevel.Top](c), c.treasuryDonation)
       val typed = body.certs[TxLevel.Top](c).toVector
-      assertEquals(typed.size, flat.certificates.size)
-      assertEquals(
-        typed.map(body.certsOf.getScriptWitnessTxCert),
-        flat.certificates.map(Purpose.certificateScript)
-      )
-      // and each reads back as the flat certificate, a pool's parameters with their bytes
-      assertEquals(typed.map(ConwayTxCert.toStored), flat.certificates)
+      assertEquals(typed.size, c.certs.size)
       typed.size
     }.sum
     assert(certs > 0, "no recorded Conway body has a certificate")
@@ -235,52 +304,24 @@ class EraConwaySuite extends munit.FunSuite:
   ) {
     val all = bodies.map(raw => raw.hex.take(16) -> raw) ++ referenceBodies
     val registrations = all.map { (what, raw) =>
-      val layouts = Vector(StateLayout.Node11_1, StateLayout.Leios)
-      FlatTxBody.decode(raw, Era.Conway) match
+      ConwayTxBody.decode(raw, StateLayout.Node11_1) match
         case Left(e) =>
-          // what the flat decoder refuses, the era decoder refuses with its error, in either layout
-          layouts.foreach(l =>
-            assertEquals(ConwayTxBody.decode(raw, l).map(_ => ()), Left(EraTxError.Decode(e)), what)
-          )
+          assertEquals(ConwayTxBody.decode(raw, StateLayout.Leios).map(_ => ()), Left(e), what)
           0
-        case Right(flat) =>
-          val pools = flat.certificates.collect { case Certificate.RegisterPool(p) => p }
-          layouts.zip(Vector(PoolParamsBlsKey.Node11_1, PoolParamsBlsKey.Leios(None))).foreach {
-            (layout, key) =>
-              val c = ConwayTxBody.decode(raw, layout).fold(e => fail(s"$what: $e"), identity)
-              val certs = body.certs[TxLevel.Top](c).toVector
-              // each certificate reads back as the flat one, a pool's parameters with their bytes
-              assertEquals(certs.map(ConwayTxCert.toStored), flat.certificates, what)
-              val params = certs.flatMap(body.certsOf.getRegPoolTxCert)
-              assertEquals(params.size, pools.size, what)
-              params.zip(pools).foreach { (typed, p) =>
-                // the 11.1 build's parameters have no voting key's place; the Leios build's read
-                // none in a Conway body (`decodeStakePoolParamsFlat`, 9df9f98c `:746-762`)
-                assertEquals(typed.blsKey, key, what)
-                assertEquals(typed.id.bytes, p.operator, what)
-                assertEquals(typed.vrf.bytes, p.vrfKeyHash, what)
-                assertEquals((typed.pledge.value, typed.cost.value), (p.pledge, p.cost), what)
-                assertEquals(typed.margin.rational, p.margin, what)
-                assertEquals(
-                  (typed.accountAddress.networkId.wire, typed.accountAddress.id.credential),
-                  (
-                    p.rewardAccount.network,
-                    Convert.credential[Staking](p.rewardAccount.credential).toOption.get
-                  ),
-                  what
-                )
-                assertEquals(typed.owners.toSet.map(_.bytes), p.owners, what)
-                assertEquals(typed.relays, p.relays, what)
-                assertEquals(typed.metadata.map(_.bytes), p.metadata, what)
-                assertEquals(
-                  typed.metadata.map(_.hash),
-                  p.metadata
-                    .map(PoolParams.metadataHash(_)(using ByteStrings.Chunked).toOption.get),
-                  what
-                )
-              }
+        case Right(n11) =>
+          val n11Params =
+            body.certs[TxLevel.Top](n11).toVector.flatMap(body.certsOf.getRegPoolTxCert)
+          val leios =
+            ConwayTxBody.decode(raw, StateLayout.Leios).fold(e => fail(s"$what: $e"), identity)
+          val leiosParams =
+            body.certs[TxLevel.Top](leios).toVector.flatMap(body.certsOf.getRegPoolTxCert)
+          assertEquals(leiosParams.size, n11Params.size, what)
+          n11Params.zip(leiosParams).foreach { (p11, pLeios) =>
+            assertEquals(p11.blsKey, PoolParamsBlsKey.Node11_1, what)
+            assertEquals(pLeios.blsKey, PoolParamsBlsKey.Leios(None), what)
+            assertEquals(p11.copy(blsKey = PoolParamsBlsKey.Leios(None)), pLeios, what)
           }
-          pools.size
+          n11Params.size
     }
     // the recorded blocks' bodies and the corpora's Conway bodies, and the pool registrations of
     // those the decoder accepts
@@ -303,27 +344,22 @@ class EraConwaySuite extends munit.FunSuite:
       mir -> LedgerDecodeError.Retired.MoveInstantaneousRewards
     ).foreach { (n, retired) =>
       val refused = LedgerDecodeError.RetiredCertificate(retired)
-      assertEquals(Certificate.decode(n, Era.Conway), Left(refused))
       assertEquals(ConwayTxCert.decode(n, StateLayout.Node11_1), Left(EraTxError.Decode(refused)))
       // Babbage's decoder reads them, and the projection into Conway refuses them
-      assert(Certificate.decode(n, Era.Babbage).isRight)
+      assert(BabbageTxCert.decode(n, StateLayout.Node11_1).isRight)
     }
   }
 
   test("Conway's decoder reads no protocol-parameter update, so none projects") {
     // `{0: [input], 1: [], 2: 0, 6: [{}, 0]}`
     val withUpdate = Bytes.fromHex(s"a400818258${"20"}${"44" * 32}00018002000682a000").toOption.get
-    val flat = FlatTxBody.decode(withUpdate, Era.Conway)
     assert(
-      flat match {
-        case Left(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, _)) => true
-        case _                                                                     => false
-      },
-      flat
-    )
-    assertEquals(
-      ConwayTxBody.decode(withUpdate, StateLayout.Node11_1).left.toOption,
-      flat.left.toOption.map(EraTxError.Decode(_))
+      ConwayTxBody.decode(withUpdate, StateLayout.Node11_1) match
+        case Left(
+              EraTxError.Decode(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, _))
+            ) =>
+          true
+        case _ => false
     )
   }
 
@@ -459,12 +495,6 @@ class EraConwaySuite extends munit.FunSuite:
       assertEquals(cert, Right(expected), hex)
       assertEquals(c.getScriptWitnessTxCert(expected), scriptWitness, hex)
       assertEquals(c.getVKeyWitnessTxCert(expected), keyWitness, hex)
-      // and the script witness is the one the flat rules ask for
-      assertEquals(
-        Certificate.decode(n, Era.Conway).map(Purpose.certificateScript),
-        Right(scriptWitness),
-        hex
-      )
     }
   }
 
@@ -586,7 +616,6 @@ class EraConwaySuite extends munit.FunSuite:
     // cardano-ledger f649f975): the state's VRFVerKeyHash is never given another length
     val n = node(s"8a03$pool${"581f" + "76" * 31}0000d81e820001581de0${"72" * 28}8080f6")
     val refused = LedgerDecodeError.ByteLength(DecodeField.PoolVrf, 32, 31)
-    assertEquals(Certificate.decode(n, Era.Conway), Left(refused))
     StateLayout.values.foreach(layout =>
       assertEquals(
         ConwayTxCert.decode(n, layout),
@@ -602,9 +631,6 @@ class EraConwaySuite extends munit.FunSuite:
     // f649f975), while the bytes kept for each differ
     def registration(relays: String) =
       node(s"8a03$pool${"5820" + "76" * 32}0000d81e820001581de0${"72" * 28}80${relays}f6")
-    val flat = Vector("80", "9800").map(r => Certificate.decode(registration(r), Era.Conway))
-    flat.foreach(f => assert(f.isRight, f))
-    assertNotEquals(flat(0), flat(1), "the flat certificates keep the relay bytes they read")
     val typed =
       Vector("80", "9800").map(r => ConwayTxCert.decode(registration(r), StateLayout.Node11_1))
     assertEquals(typed(0), typed(1))
@@ -686,28 +712,31 @@ class EraConwaySuite extends munit.FunSuite:
     assertEquals(ConwayTxAuxData.decode(Bytes.fromHex("d90103a10680").toOption.get), unknown)
   }
 
-  test("every recorded Conway transaction reads with the flat transaction's size and flag") {
+  test("every recorded Conway transaction reads with its size, flag, collateral and redeemers") {
     val tx = EraTx.conway
     given tx.bodyOf.Level[TxLevel.Top] = tx.bodyOf.top
     transactions.foreach { t =>
-      val flat = xyz.kd5ujc.scarab.ledger.Tx.fromBlock(t, Era.Conway).toOption.get
       val c = ConwayTx.decode(t, StateLayout.Node11_1).toOption.get
-      assertEquals(tx.sizeTxForFeeCalculation[TxLevel.Top](c), flat.size)
-      assertEquals(tx.isValid(c), IsPhase2Valid.of(flat.isValid))
-      assertEquals(tx.bodyOf.id[TxLevel.Top](tx.body[TxLevel.Top](c)), flat.body.id)
-      assertEquals(tx.auxData[TxLevel.Top](c).map(_.raw), flat.auxiliary)
-      // the Alonzo classes through the transaction's: collateral, redeemers, Plutus scripts
       assertEquals(
-        tx.bodyOf.collateralInputs(tx.body[TxLevel.Top](c)).toVector,
-        flat.body.collateral.sorted
+        tx.sizeTxForFeeCalculation[TxLevel.Top](c),
+        1L + t.body.size + t.witnesses.size + t.auxiliaryData.fold(1L)(_.size.toLong)
       )
-      assertEquals(tx.witsOf.rdmrsTxWits(tx.wits[TxLevel.Top](c)).raw, flat.witnesses.redeemersRaw)
+      assertEquals(tx.isValid(c), IsPhase2Valid.of(t.isValid))
+      assertEquals(tx.bodyOf.id[TxLevel.Top](tx.body[TxLevel.Top](c)), Blake2b.hash256.hash(t.body))
+      assertEquals(tx.auxData[TxLevel.Top](c).map(_.raw), t.auxiliaryData)
       assertEquals(tx.witsOf.scriptsOf.eraMaxLanguage, xyz.kd5ujc.scarab.plutus.PlutusLanguage.V3)
     }
   }
 
   test("a Conway output written back to the store is the output it was read from") {
-    val outputs = bodies.flatMap(FlatTxBody.decode(_, Era.Conway).toOption.get.outputs)
+    val outputs = bodies.flatMap(
+      ConwayTxBody
+        .decode(_, StateLayout.Node11_1)
+        .toOption
+        .get
+        .outputs
+        .map(o => ConwayTxOut.toStored(o.value))
+    )
     val withScripts = Vector(
       storedWith("8201420102"),
       storedWith("8202420102"),
@@ -762,14 +791,9 @@ class EraConwaySuite extends munit.FunSuite:
 
   /** The typed update sets as many fields as the flat one, and applied to the same parameters gives
     * the parameters the flat update gives: each through the existing flat code (`applyTo`) and the
-    * record's own application, neither of them the conversion the update was read by. As Plutus
-    * data it is what the flat path puts in a V3 script context.
+    * record's own application, neither of them the conversion the update was read by.
     */
   private def sameUpdate(typed: PParamsUpdate[Conway], flat: ConwayParamUpdate): Unit =
-    assertEquals(
-      ToPlutusData[PParamsUpdate[Conway]].toPlutusData(typed),
-      xyz.kd5ujc.scarab.ledger.ScriptContexts.changedParameters(flat)
-    )
     val set = typed.hkd.productIterator.count {
       case Some(_) => true
       case _       => false
@@ -872,8 +896,12 @@ class EraConwaySuite extends munit.FunSuite:
   private def proposal(
       action: String,
       deposit: String = "00"
-  ): (Either[LedgerDecodeError, Proposal], Either[EraTxError, ProposalProcedure[Conway]]) =
-    val flat = Proposal.decode(node(s"84$deposit$r1$action$anchor"), conwayVersion)
+  ): (
+      Either[LedgerDecodeError, xyz.kd5ujc.scarab.ledger.Proposal],
+      Either[EraTxError, ProposalProcedure[Conway]]
+  ) =
+    val flat =
+      xyz.kd5ujc.scarab.ledger.Proposal.decode(node(s"84$deposit$r1$action$anchor"), conwayVersion)
     (flat, flat.leftMap(EraTxError.Decode(_)).flatMap(ConwayProcedures.proposal))
 
   test("proposals are equal when they mean the same, whatever the order of their withdrawals") {
@@ -1147,7 +1175,7 @@ class EraConwaySuite extends munit.FunSuite:
 
   test("a submitted Conway transaction reads as its parts do from a block, in every form") {
     transactions.foreach { t =>
-      val submitted = xyz.kd5ujc.scarab.ledger.Tx.envelope(t)
+      val submitted = TxEnvelope.envelope(t)
       assertEquals(
         ConwayTx.fromEnvelope(submitted, StateLayout.Node11_1),
         ConwayTx.decode(t, StateLayout.Node11_1)
@@ -1160,11 +1188,10 @@ class EraConwaySuite extends munit.FunSuite:
           ConwayTx.fromEnvelope(three, StateLayout.Node11_1),
           ConwayTx.decode(t, StateLayout.Node11_1)
         )
-      // indefinite, as the flat decoder reads it
       val indefinite = Bytes(Vector(0x9f.toByte)) ++ submitted.drop(1) ++ Bytes(Vector(0xff.toByte))
       assertEquals(
         ConwayTx.fromEnvelope(indefinite, StateLayout.Node11_1).isRight,
-        xyz.kd5ujc.scarab.ledger.Tx.fromEnvelope(indefinite, Era.Conway).isRight
+        CborRead.decode(indefinite).flatMap(TxEnvelope.parts(_, Era.Conway)).isRight
       )
     }
   }

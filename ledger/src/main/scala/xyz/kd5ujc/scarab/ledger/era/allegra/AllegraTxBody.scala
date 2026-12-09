@@ -58,16 +58,20 @@ object AllegraTxBody:
         )
       )
 
-  // Allegra's readers of its fields at its decoder version, a pool's parameters in `layout`
-  private def readers(layout: StateLayout): AllegraTxBodyRep.Readers[Allegra, Unit] =
+  // Allegra's readers of its fields at `version`, a pool's parameters in `layout`
+  private def readers(
+      layout: StateLayout,
+      version: DecoderVersion
+  ): AllegraTxBodyRep.Readers[Allegra, Unit] =
     given ByteStrings = ByteStrings.of(version)
     val mode = Address.Mode.at(version)
     AllegraTxBodyRep.Readers[Allegra, Unit](
       Era.Allegra,
       AllegraTxOut.read(_, mode),
-      AllegraTxCert.fromFlat(_, layout),
+      AllegraTxCert.build(_, layout, version),
       unit,
-      ()
+      (),
+      Some(version)
     )
 
   /** An Allegra body from its bytes (`DecCBOR (Annotator (TxBody l AllegraEra))`, `Mem` of the raw
@@ -75,11 +79,26 @@ object AllegraTxBody:
     * share ([[AllegraTxBodyRep.decode]]) at Allegra's decoder version.
     */
   def decode(raw: Bytes, layout: StateLayout): Either[EraTxError, AllegraTxBody] =
-    AllegraTxBodyRep.decode(raw, readers(layout))
+    decodeAt(raw, layout, version)
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      raw: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, AllegraTxBody] =
+    AllegraTxBodyRep.decode(raw, readers(layout, version))
 
   /** [[decode]] of a body's item, parsed already with no detached record in it. */
   private[era] def fromItem(n: Node, layout: StateLayout): Either[EraTxError, AllegraTxBody] =
-    AllegraTxBodyRep.fromItem(n, readers(layout))
+    fromItemAt(n, layout, version)
+
+  private[era] def fromItemAt(
+      n: Node,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, AllegraTxBody] =
+    AllegraTxBodyRep.fromItem(n, readers(layout, version))
 
   /** `EraTxBody AllegraEra`, `ShelleyEraTxBody AllegraEra` and `AllegraEraTxBodyEra AllegraEra`
     * (`Allegra/TxBody.hs:335-391`, cardano-ledger f649f975).

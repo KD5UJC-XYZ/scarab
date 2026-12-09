@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 import PreprodDeepTx.onSmallStack
 
@@ -125,11 +125,12 @@ class DecodeBoundsSuite extends FunSuite:
     // a Babbage body {0: [], 1: [], 2: 0, 6: [[[...]]]}
     val body = head(5, 4) ++ head(0, 0) ++ head(4, 0) ++ head(0, 1) ++ head(4, 0) ++ head(0, 2) ++
       head(0, 0) ++ head(0, 6) ++ nested
-    val read = onSmallStack(TxBody.decode(body, Era.Babbage))
+    val read = onSmallStack(era.babbage.BabbageTxBody.decode(body, StateLayout.Node11_1))
     assert(
       read match {
-        case Left(LedgerDecodeError.ArrayLength(DecodeField.Update, _, _)) => true
-        case _                                                             => false
+        case Left(era.EraTxError.Decode(LedgerDecodeError.ArrayLength(DecodeField.Update, _, _))) =>
+          true
+        case _ => false
       },
       s"read: $read"
     )

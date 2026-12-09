@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
   DijkstraTx as EraDijkstraTx,
   DijkstraTxBody as DijkstraTxBodyOf
 }
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era}
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** The block, header and transaction readers of the node on the Conway to Dijkstra chain of the
   * reference cluster (`fixtures/dijkstra-devnet`, provenance in its README), the build the Leios
@@ -195,7 +195,7 @@ class DijkstraCodecsSuite extends munit.FunSuite:
     assertEquals(EraDijkstraTx.isValid(t), IsPhase2Valid.Phase2Valid)
     // the mempool form's parts, as the generic envelope reader splits them
     assertEquals(
-      Tx.envelopeParts(node(submitted), Era.Dijkstra),
+      TxEnvelope.parts(node(submitted), Era.Dijkstra),
       Right(Block.Transaction(t.body.raw, t.wits.raw, None, true))
     )
   }
@@ -360,13 +360,6 @@ class DijkstraCodecsSuite extends munit.FunSuite:
       top(body(0 -> Some(Value.Arr(Vector(input, input))))),
       Left(LedgerDecodeError.DuplicateElement(DecodeField.Inputs))
     )
-  }
-
-  test("the Conway-shaped readers the rules consume refuse a Dijkstra transaction") {
-    val refused = Left(LedgerDecodeError.NotYet(DijkstraNotYet.Rules))
-    assertEquals(TxBody.decode(parts(0).original, Era.Dijkstra), refused)
-    assertEquals(Witnesses.decode(parts(1).original, Era.Dijkstra), refused)
-    assertEquals(Tx.fromEnvelope(submitted, Era.Dijkstra), refused)
   }
 
   test("a Dijkstra block holds no detached record, its era's shapes are single items") {

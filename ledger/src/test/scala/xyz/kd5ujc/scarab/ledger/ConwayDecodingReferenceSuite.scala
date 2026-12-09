@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 import ReferenceCorpus.{Case, Corpus, Kind, Refusal}
 
@@ -27,9 +27,9 @@ class ConwayDecodingReferenceSuite extends FunSuite:
     rows.find(_.id == k.id).getOrElse(fail(s"the corpus has no case $k"))
 
   private def scarab(row: Case): Either[LedgerDecodeError, Unit] = row.kind match
-    case Kind.Body        => TxBody.decode(row.raw, row.era).map(_ => ())
-    case Kind.Witnesses   => Witnesses.decode(row.raw, row.era).map(_ => ())
-    case Kind.Transaction => Tx.fromEnvelope(row.raw, row.era).map(_ => ())
+    case Kind.Body        => EraDecodeRef.bodyRaw(row.raw, row.era).map(_ => ())
+    case Kind.Witnesses   => EraDecodeRef.witsRaw(row.raw, row.era).map(_ => ())
+    case Kind.Transaction => EraDecodeRef.fromEnvelope(row.raw, row.era).map(_ => ())
 
   test("the corpus has refused and accepted cases for bodies, witness sets and transactions") {
     for kind <- Kind.values do
@@ -73,27 +73,31 @@ class ConwayDecodingReferenceSuite extends FunSuite:
     "the decoder version comes from the era: a repeated input is a refusal in Conway and one input in Babbage"
   ) {
     val repeated = known(Known.DuplicateInput)
-    assert(TxBody.decode(repeated.raw, Era.Conway) match {
+    assert(EraDecodeRef.bodyRaw(repeated.raw, Era.Conway) match {
       case Left(LedgerDecodeError.DuplicateElement(DecodeField.Inputs)) => true
       case _                                                            => false
     })
-    val babbage = TxBody.decode(repeated.raw, Era.Babbage).fold(e => fail(e.toString), identity)
-    assertEquals(babbage.inputs.size, 1)
+    val babbage = era.babbage.BabbageTxBody
+      .decode(repeated.raw, StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    assertEquals(babbage.spendInputs.size, 1)
   }
 
   test("an accepted body keeps its original bytes and the elements the reference keeps") {
     val twoInputs = known(Known.TaggedInputs)
-    val body = TxBody.decode(twoInputs.raw, Era.Conway).fold(e => fail(e.toString), identity)
+    val body = era.conway.ConwayTxBody
+      .decode(twoInputs.raw, StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
     assertEquals(body.raw, twoInputs.raw)
-    assertEquals(body.inputs.size, 2)
+    assertEquals(body.spendInputs.size, 2)
     val witnesses = known(Known.ToleratedVkey)
     assertEquals(
-      Witnesses.decode(witnesses.raw, Era.Conway).map(_.vkeys.size),
+      era.conway.ConwayTxWits.decode(witnesses.raw).map(_.vkeys.size),
       Right(1)
     )
     val sameBytes = known(Known.SameBytesTwoLanguages)
     assertEquals(
-      Witnesses.decode(sameBytes.raw, Era.Conway).map(_.scripts.size),
+      era.conway.ConwayTxWits.decode(sameBytes.raw).map(_.scripts.size),
       Right(2)
     )
   }

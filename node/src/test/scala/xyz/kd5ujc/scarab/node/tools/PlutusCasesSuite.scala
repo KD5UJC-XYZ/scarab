@@ -267,18 +267,21 @@ class PlutusCasesSuite extends munit.FunSuite:
       )
       // an earlier era's observation, from a recorded Preview case
       val recorded = xyz.kd5ujc.scarab.ledger.PlutusCase.all.head
-      cases.observe(
-        xyz.kd5ujc.scarab.ledger.Phase2.Observation(
-          recorded.tx,
-          recorded.params,
-          recorded.slot,
-          recorded.spent,
-          recorded.references,
-          None,
-          Left(
-            NonEmptyVector.one(xyz.kd5ujc.scarab.ledger.CollectError.NoWitness(recorded.tx.body.id))
+      cases.observeConway(
+        xyz.kd5ujc.scarab.ledger.era.rules.EraPhase2
+          .Observation[xyz.kd5ujc.scarab.ledger.state.Conway](
+            recorded.conwayTx,
+            recorded.params,
+            recorded.slot,
+            recorded.spent,
+            recorded.references,
+            None,
+            Left(
+              cats.data.NonEmptyList.one(
+                xyz.kd5ujc.scarab.ledger.era.CollectError.NoWitness(recorded.txId)
+              )
+            )
           )
-        )
       )
       cases.failed() match
         case Vector(PlutusCases.Failure.Write(dijkstra, _), PlutusCases.Failure.Write(flat, _)) =>

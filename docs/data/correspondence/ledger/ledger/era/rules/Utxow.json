@@ -641,6 +641,16 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.rules.hashes",
+    "object ledger.era.rules.AlonzoUtxow",
+    "object ledger.era.rules.BabbageUtxow",
+    "object ledger.era.rules.ConwayUtxow",
+    "object ledger.era.rules.ShelleyUtxow"
+   ],
+   "reason": "a non-empty set of hashes and its order, the bytes', as the reference's derived `Ord` of a hash; and the objects that stand for the reference's Rules/Utxow modules"
+  },
+  {
+   "definitions": [
     "def ledger.era.rules.unavailable"
    ],
    "reason": "the annotated transaction's and Alonzo's auxiliary data's companions, holding their functions, and the defect of a script the `plutus` module's decoder gives no verdict for, in the form the removed flat checks gave it"
@@ -663,16 +673,6 @@
     "trait ledger.era.rules.UtxowRule"
    ],
    "reason": "the era's UTXOW as a value LEDGER written once over the eras runs (trans @(EraRule \"UTXOW\" era), Alonzo/Rules/Ledger.hs:132-138, cardano-ledger f649f975): the reference selects it by the type family EraRule, here a value made where the capabilities only that era's UTXOW reads are, LEDGER giving it the state, the judgment and the events through its embedding at the call"
-  },
-  {
-   "definitions": [
-    "def ledger.era.rules.hashes",
-    "object ledger.era.rules.AlonzoUtxow",
-    "object ledger.era.rules.BabbageUtxow",
-    "object ledger.era.rules.ConwayUtxow",
-    "object ledger.era.rules.ShelleyUtxow"
-   ],
-   "reason": "the flat purposes and certificates the case files of --plutus-cases name (ConwayPlutusPurpose.toStored, ConwayTxCert.toStored, read by ConwayPhase2.storedPurposes and storedErrors); a non-empty set of hashes and its order, the bytes', as the reference's derived `Ord` of a hash; and the objects that stand for the reference's Rules/Utxow modules"
   },
   {
    "definitions": [

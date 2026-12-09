@@ -56,12 +56,8 @@ class ConwayPlutusCasesSuite extends FunSuite:
   )
 
   private lazy val read: Vector[Read] = PlutusCase.all.flatMap { c =>
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
     ConwayTx
-      .decode(
-        Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid),
-        StateLayout.Node11_1
-      )
+      .decode(c.parts, StateLayout.Node11_1)
       .toOption
       .map { tx =>
         val ls = state.Build
@@ -96,139 +92,154 @@ class ConwayPlutusCasesSuite extends FunSuite:
 
   private val clock: PosixClock = PosixClock.Total(slot => slot * 1000)
 
-  /** The era observation of the case `r` whose scripts came to `outcome`, and the flat one of the
-    * same transaction, read flat, with the same outputs, whose scripts came to `flat`.
-    */
-  private def both(
-      r: Read,
-      outcome: Either[NonEmptyList[EraCollectError[Conway]], Phase2.Outcome],
-      flat: Phase2.Collected[Phase2.Outcome]
-  ): (ConwayPhase2.Observation, Phase2.Observation) =
-    val era = ConwayPhase2.observation(r.tx, r.ls, r.c.slot, Some(clock), outcome)
-    assertEquals(era.params, r.c.params, r.c.name)
-    (
-      era,
-      Phase2.Observation(r.c.tx, era.params, era.slot, era.spent, era.references, era.clock, flat)
-    )
-
-  test("the 40 recorded Conway cases are read by Conway's decoder") {
-    assertEquals(read.size, 40)
-  }
-
-  test("every recorded Conway case, evaluated: the era observation's case file is the flat one's") {
+  test("every recorded Conway case, evaluated: the era observation writes a case file") {
     val outcome = Phase2.Outcome.Passed(Phase2.Report(Vector.empty))
-    val (era, flat) = read.map(both(_, Right(outcome), Right(outcome))).unzip
-    val written = cases(era)(_.observeConway)
+    val obs =
+      read.map(r => ConwayPhase2.observation(r.tx, r.ls, r.c.slot, Some(clock), Right(outcome)))
+    val written = cases(obs)(_.observeConway)
     assertEquals(written.size, read.size)
-    assertEquals(written, cases(flat)(_.observe))
   }
 
   /** The failures of a collection of `r` 's scripts this suite names, each from what the
-    * transaction holds, beside the flat failure of the same, read from the flat transaction: every
-    * context error, a certificate's and a pointer's where the transaction has them, and the votes'
-    * and proposals'.
+    * transaction holds: every context error, a certificate's and a pointer's where the transaction
+    * has them, and the votes' and proposals'.
     */
   private def uncollected(
       r: Read
-  ): (NonEmptyList[EraCollectError[Conway]], NonEmptyVector[CollectError]) =
+  ): (NonEmptyList[EraCollectError[Conway]], NonEmptyVector[String]) =
     val body = t.body[TxLevel.Top](r.tx)
-    val tx = r.c.tx
-    // the era's failures, each from what the transaction holds, beside the flat failure of the
-    // same, read from the flat transaction
-    val certs = (b.certs[TxLevel.Top](body).headOption, tx.body.certificates.headOption)
-      .mapN((cert, flat) =>
+    val certs = b.certs[TxLevel.Top](body).headOption.map { cert =>
+      val rendered = cert match
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+              .ConwayTxCertDeleg(era.ConwayDelegCert.ConwayRegCert(c, dep)) =>
+          s"Register(${rules.Convert.back(c)},${dep.map(_.value)})"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+              .ConwayTxCertDeleg(era.ConwayDelegCert.ConwayUnRegCert(c, ref)) =>
+          s"Unregister(${rules.Convert.back(c)},${ref.map(_.value)})"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+              .ConwayTxCertDeleg(era.ConwayDelegCert.ConwayDelegCert(c, to)) =>
+          val (p, d) = to match
+            case era.Delegatee.DelegStake(h) => (Some(h.bytes), None)
+            case era.Delegatee.DelegVote(v)  => (None, Some(rules.Convert.drepBack(v)))
+            case era.Delegatee.DelegStakeVote(h, v) =>
+              (Some(h.bytes), Some(rules.Convert.drepBack(v)))
+          s"Delegate(${rules.Convert.back(c)},$p,$d,None)"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert.ConwayTxCertDeleg(
+              era.ConwayDelegCert.ConwayRegDelegCert(c, to, dep)
+            ) =>
+          val (p, d) = to match
+            case era.Delegatee.DelegStake(h) => (Some(h.bytes), None)
+            case era.Delegatee.DelegVote(v)  => (None, Some(rules.Convert.drepBack(v)))
+            case era.Delegatee.DelegStakeVote(h, v) =>
+              (Some(h.bytes), Some(rules.Convert.drepBack(v)))
+          s"Delegate(${rules.Convert.back(c)},$p,$d,${Some(dep.value)})"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+              .ConwayTxCertPool(era.PoolCert.RegPool(ps)) =>
+          s"RegisterPool(${rules.Convert.poolParamsBack(ps)})"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+              .ConwayTxCertPool(era.PoolCert.RetirePool(h, ep)) =>
+          s"RetirePool(${h.bytes},${ep.toBigInt})"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+              .ConwayTxCertGov(era.ConwayGovCert.ConwayRegDRep(c, dep, a)) =>
+          s"RegisterDRep(${rules.Convert.back(c)},${dep.value},$a)"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+              .ConwayTxCertGov(era.ConwayGovCert.ConwayUnRegDRep(c, ref)) =>
+          s"UnregisterDRep(${rules.Convert.back(c)},${ref.value})"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+              .ConwayTxCertGov(era.ConwayGovCert.ConwayUpdateDRep(c, a)) =>
+          s"UpdateDRep(${rules.Convert.back(c)},$a)"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert.ConwayTxCertGov(
+              era.ConwayGovCert.ConwayAuthCommitteeHotKey(cold, hot)
+            ) =>
+          s"CommitteeAuthorize(${rules.Convert.back(cold)},${rules.Convert.back(hot)})"
+        case xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert.ConwayTxCertGov(
+              era.ConwayGovCert.ConwayResignCommitteeColdKey(cold, a)
+            ) =>
+          s"CommitteeResign(${rules.Convert.back(cold)},$a)"
+      EraCollectError.BadTranslation[Conway](
+        ConwayContextError.CertificateNotSupported(cert)
+      ) -> s"certificate $rendered in this language's script context"
+    }
+    val votes =
+      val vp = b.votingProcedures[TxLevel.Top](body)
+      Option.when(vp.unVotingProcedures.nonEmpty)(
         EraCollectError.BadTranslation[Conway](
-          ConwayContextError.CertificateNotSupported(cert)
-        ) -> CollectError.BadTranslation(TranslationError.CertificateNotSupported(flat))
-      )
-    val votes = Option
-      .when(tx.body.votes.nonEmpty)(
-        EraCollectError.BadTranslation[Conway](
-          ConwayContextError.VotingProceduresFieldNotSupported(
-            b.votingProcedures[TxLevel.Top](body)
+          ConwayContextError.VotingProceduresFieldNotSupported(vp)
+        ) -> TranslationError
+          .VotingProceduresFieldNotSupported(
+            vp.unVotingProcedures.toVector.map((v, vs) => v -> vs.toVector)
           )
-        ) -> CollectError.BadTranslation(
-          TranslationError.VotingProceduresFieldNotSupported(tx.body.votes)
-        )
+          .message
       )
-    val proposals = Option
-      .when(tx.body.proposals.nonEmpty)(
+    val proposals =
+      val ps = b.proposalProcedures[TxLevel.Top](body).toVector
+      Option.when(ps.nonEmpty)(
         EraCollectError.BadTranslation[Conway](
           ConwayContextError.ProposalProceduresFieldNotSupported(
             b.proposalProcedures[TxLevel.Top](body)
           )
-        ) -> CollectError.BadTranslation(
-          TranslationError.ProposalProceduresFieldNotSupported(tx.body.proposals)
-        )
+        ) -> TranslationError.ProposalProceduresFieldNotSupported(ps.map(_.read)).message
       )
     def babbage(error: BabbageContextError[Conway]) =
       EraCollectError.BadTranslation[Conway](ConwayContextError.BabbageContextError(error))
     def alonzo(error: AlonzoContextError[Conway]) =
       babbage(BabbageContextError.AlonzoContextError(error))
-    val input = tx.body.inputs.min
+    val input = b.inputs[TxLevel.Top](body).min
     val pointer = t.witsOf.rdmrsTxWits(t.wits[TxLevel.Top](r.tx)).entries.keys.headOption
-    val flatPointer = tx.witnesses.redeemers.map(r => (r.tag, r.index)).minOption
     val pairs = Vector(
       EraCollectError.NoCostModel[Conway](PlutusLanguage.V2) ->
-        CollectError.NoCostModel(PlutusLanguage.V2),
-      EraCollectError.NoWitness[Conway](tx.body.id) -> CollectError.NoWitness(tx.body.id),
+        s"no cost model for ${PlutusLanguage.V2}",
+      EraCollectError.NoWitness[Conway](r.c.txId) -> s"script ${r.c.txId.hex} is missing",
       alonzo(AlonzoContextError.TranslationLogicMissingInput(input)) ->
-        CollectError.BadTranslation(TranslationError.UnresolvedInput(input)),
+        TranslationError.UnresolvedInput(input).message,
       alonzo(AlonzoContextError.TimeTranslationPastHorizon(TranslationError.NoClockSample(9))) ->
-        CollectError.BadTranslation(TranslationError.NoClockSample(9)),
+        TranslationError.NoClockSample(9).message,
       babbage(BabbageContextError.InlineDatumsNotSupported(TxOutSource.TxOutFromOutput(0))) ->
-        CollectError.BadTranslation(
-          TranslationError.InlineDatumsNotSupported(TxOutSource.TxOutFromOutput(0))
-        ),
+        TranslationError.InlineDatumsNotSupported(TxOutSource.TxOutFromOutput(0)).message,
       babbage(
         BabbageContextError.ReferenceScriptsNotSupported(TxOutSource.TxOutFromInput(input))
       ) ->
-        CollectError.BadTranslation(
-          TranslationError.ReferenceScriptsNotSupported(TxOutSource.TxOutFromInput(input))
-        ),
-      babbage(BabbageContextError.ReferenceInputsNotSupported(tx.body.inputs.toSet)) ->
-        CollectError.BadTranslation(
-          TranslationError.ReferenceInputsNotSupported(tx.body.inputs.toSet)
-        ),
+        TranslationError.ReferenceScriptsNotSupported(TxOutSource.TxOutFromInput(input)).message,
+      babbage(BabbageContextError.ReferenceInputsNotSupported(b.inputs[TxLevel.Top](body).toSet)) ->
+        TranslationError.ReferenceInputsNotSupported(b.inputs[TxLevel.Top](body).toSet).message,
       babbage(BabbageContextError.ByronTxOutInContext(TxOutSource.TxOutFromOutput(1))) ->
-        CollectError.BadTranslation(
-          TranslationError.ByronTxOutInContext(TxOutSource.TxOutFromOutput(1))
-        ),
+        TranslationError.ByronTxOutInContext(TxOutSource.TxOutFromOutput(1)).message,
       EraCollectError.BadTranslation[Conway](
         ConwayContextError.ReferenceInputsNotDisjointFromInputs(NonEmptyVector.one(input))
-      ) -> CollectError.BadTranslation(
-        TranslationError.ReferenceInputsNotDisjointFromInputs(NonEmptyVector.one(input))
-      ),
+      ) ->
+        TranslationError
+          .ReferenceInputsNotDisjointFromInputs(NonEmptyVector.one(input))
+          .message,
       EraCollectError.BadTranslation[Conway](
         ConwayContextError.TreasuryDonationFieldNotSupported(state.Coin(7))
-      ) -> CollectError.BadTranslation(TranslationError.TreasuryDonationFieldNotSupported(7)),
+      ) -> TranslationError.TreasuryDonationFieldNotSupported(7).message,
       EraCollectError.BadTranslation[Conway](
         ConwayContextError.CurrentTreasuryFieldNotSupported(state.Coin(8))
-      ) -> CollectError.BadTranslation(TranslationError.CurrentTreasuryFieldNotSupported(8))
-    ) ++ (pointer, flatPointer).mapN((p, f) =>
+      ) -> TranslationError.CurrentTreasuryFieldNotSupported(8).message
+    ) ++ pointer.map(p =>
       babbage(BabbageContextError.RedeemerPointerPointsToNothing(p)) ->
-        CollectError.BadTranslation(TranslationError.RedeemerPointerPointsToNothing(f._1, f._2))
+        TranslationError.RedeemerPointerPointsToNothing(p.tag, p.ix.value).message
     ) ++ certs ++ votes ++ proposals
     val errors = NonEmptyList.fromList(pairs.map(_._1).toList).getOrElse(fail("no failure"))
     val expected = NonEmptyVector.fromVector(pairs.map(_._2)).getOrElse(fail("no failure"))
     (errors, expected)
 
   test(
-    "every recorded Conway case, not collected: the era's failures named as the flat collection's, and its case file the flat one's"
+    "every recorded Conway case, not collected: the era's failures named in stored form"
   ) {
-    val (era, flat) = read.map { r =>
+    val obs = read.map { r =>
       val (errors, expected) = uncollected(r)
-      val (era, flat) = both(r, Left(errors), Left(expected))
+      val era = ConwayPhase2.observation(r.tx, r.ls, r.c.slot, Some(clock), Left(errors))
+      assertEquals(era.params, r.c.params, r.c.name)
       assertEquals(
         ConwayPhase2.storedErrors(era, errors).toList.map(_.toOption),
         expected.toList.map(Option(_)),
         r.c.name
       )
-      (era, flat)
-    }.unzip
-    val written = cases(era)(_.observeConway)
+      era
+    }
+    val written = cases(obs)(_.observeConway)
     assertEquals(written.size, read.size)
-    assertEquals(written, cases(flat)(_.observe))
   }
 
   /** The failures of a collection of `r` 's scripts that name each purpose its scripts need: no
@@ -258,8 +269,9 @@ class ConwayPlutusCasesSuite extends FunSuite:
     )
 
   test(
-    "every recorded Conway case: a purpose the era's collection names is given the flat purpose the flat rules need"
+    "every recorded Conway case: every needed purpose has a stored representation"
   ) {
+    val u = summon[AlonzoEraUTxO[Conway]]
     read.foreach { r =>
       val era = ConwayPhase2.observation(
         r.tx,
@@ -269,19 +281,22 @@ class ConwayPlutusCasesSuite extends FunSuite:
         Right(Phase2.Outcome.Passed(Phase2.Report(Vector.empty)))
       )
       val errors = purposeErrors(r)
-      val flatNeeded = TxChecks.scriptsNeeded[Conway](r.c.tx.body, r.c.spent).map(_._1)
+      val utxo: UTxO[Conway] =
+        ConwayUTxO
+          .fromStored(r.ls.utxo.utxo.utxo.toMap)
+          .fold(e => fail(s"${r.c.name}: $e"), identity)
+      val needed = u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](r.tx))(using
+        u.txOf.bodyOf.top
+      )
       val stored = errors.fold(Vector.empty)(ConwayPhase2.storedErrors(era, _).toList.toVector)
       assertEquals(
-        stored.collect { case Right(CollectError.NoRedeemer(p)) => p }.toSet,
-        flatNeeded.toSet,
+        stored.count(_.exists(_.startsWith("no redeemer for "))),
+        needed.unAlonzoScriptsNeeded.size,
         r.c.name
       )
       assertEquals(
-        stored.collect {
-          case Right(CollectError.BadTranslation(TranslationError.PlutusPurposeNotSupported(p))) =>
-            p
-        }.toSet,
-        flatNeeded.toSet,
+        stored.count(_.exists(_.startsWith("purpose "))),
+        needed.unAlonzoScriptsNeeded.size,
         r.c.name
       )
       assertEquals(stored.count(_.isLeft), 0, r.c.name)

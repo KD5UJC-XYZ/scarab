@@ -39,7 +39,7 @@ class EraNotVersionUtxosSuite extends FunSuite:
   private def run(
       pv: Int,
       funds: Vector[(TxIn, TxOut)],
-      t: Tx,
+      t: TestLedger.BuiltTx,
       ctx: TxEnv
   ): Either[Vector[ShelleyLedgerPredFailure[Alonzo]], (LedgerState[Alonzo], Long)] =
     val pp = params(pv)
@@ -117,8 +117,28 @@ class EraNotVersionUtxosSuite extends FunSuite:
       collateral = Vector(collateralIn),
       scriptDataHash = hash
     )
-    def spending(isValid: Boolean): Tx =
-      val hash = ScriptIntegrity.hash[Alonzo](tx(b(None), Vector.empty, wits), pp, Set(plutus.kind))
+    def spending(isValid: Boolean): TestLedger.BuiltTx =
+      val parts = PreConwayPool.partsOf[Alonzo](tx(b(None), Vector.empty, wits), Vector(alice))
+      val decoded = xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+        .decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .fold(e => fail(e.toString), identity)
+      val ep = xyz.kd5ujc.scarab.ledger.era.PParams[Alonzo](
+        xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
+          .fromStored(pp)
+          .fold(e => fail(e.toString), identity)
+      )
+      val hash = xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity
+        .mkScriptIntegrity[Alonzo, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+          ep,
+          decoded,
+          Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1)
+        )(using
+          xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo,
+          summon,
+          summon,
+          xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo.bodyOf.top
+        )
+        .map(xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity.hashScriptIntegrity(_))
       tx(b(hash), Vector.empty, wits, isValid = isValid)
 
   test("Alonzo at version 4 evaluates the scripts against the is_valid flag") {

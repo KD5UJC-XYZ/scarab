@@ -30,25 +30,35 @@ class SupplementalDatumSuite extends FunSuite:
   private def datum(n: Int): Bytes = Bytes.fromArray(Array[Byte](n.toByte))
   private def hashOf(d: Bytes): Bytes = Blake2b.hash256.hash(d)
 
-  private val spent = base.tx.body.inputs.map(in => in -> base.spent(in)).toMap
-  private val template = base.tx.body.outputs.headOption.getOrElse(fail("no output"))
+  private val baseTx = base.conwayTx
+  private val spent = baseTx.body.spendInputs.toVector.map(in => in -> base.spent(in)).toMap
+  private val template =
+    EraDecodeRef
+      .bodyOutputs(base.parts.body, Era.Conway)
+      .fold(e => fail(e.toString), _._3)
+      .headOption
+      .getOrElse(fail("no output"))
 
   private def node(v: CborValue): Node = Node(v, Bytes.empty)
   private def decoded(bytes: Bytes): Node = Cbor.decode(bytes).fold(e => fail(e.toString), identity)
 
   /** The base transaction's parts, as Conway's decoder reads them. */
-  private val baseParts = Block.Transaction(
-    base.tx.body.raw,
-    base.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
-    base.tx.auxiliary,
-    base.tx.isValid
-  )
+  private val baseParts = base.parts
 
   /** `parts` with the base's witness datums and `extra` after them. */
   private def withWitnessDatums(parts: Block.Transaction, extra: Bytes*): Block.Transaction =
     era.EraTxChecks.withWitnesses(
       parts,
-      4 -> Some(CborValue.Arr((base.tx.witnesses.datums ++ extra).map(decoded)))
+      4 -> Some(
+        CborValue.Arr(
+          (era.EraTxWits.conway
+            .datsTxWits(baseTx.wits)
+            .datums
+            .values
+            .toVector
+            .map(_.originalBytes) ++ extra).map(decoded)
+        )
+      )
     )
 
   /** An output at the base's first output's address, of two ada, with the datum option `datum`
@@ -162,7 +172,14 @@ class SupplementalDatumSuite extends FunSuite:
 
   // ---- the reference's own refusals
 
-  private final case class Refused(label: String, era: Era, bytes: Bytes, tx: Tx, reason: Node)
+  private final case class Refused(
+      label: String,
+      era: Era,
+      bytes: Bytes,
+      inputs: Vector[TxIn],
+      datumHashes: Set[Bytes],
+      reason: Node
+  )
 
   private def hex(text: String): Bytes = Bytes.fromHex(text).fold(e => fail(e.message), identity)
 
@@ -180,15 +197,47 @@ class SupplementalDatumSuite extends FunSuite:
       .filter(_.get[String]("label").exists(_.contains("-no-witness-spend-")))
       .map { json =>
         def text(key: String) = json.get[String](key).fold(e => fail(e.message), identity)
-        val era = text("era") match
-          case "alonzo"  => Era.Alonzo
-          case "babbage" => Era.Babbage
-          case _         => Era.Conway
+        val raw = hex(text("tx"))
+        val (txEra, inputs, datumHashes) = text("era") match
+          case "alonzo" =>
+            val t = era.alonzo.AlonzoTx
+              .fromEnvelope(raw, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+              .fold(e => fail(e.toString), identity)
+            (
+              Era.Alonzo,
+              era.EraTxBody.alonzo
+                .inputs[era.TxLevel.Top](t.body)(using era.EraTxBody.alonzo.top)
+                .toVector,
+              t.wits.datums.datums.keySet
+            )
+          case "babbage" =>
+            val t = era.babbage.BabbageTx
+              .fromEnvelope(raw, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+              .fold(e => fail(e.toString), identity)
+            (
+              Era.Babbage,
+              era.EraTxBody.babbage
+                .inputs[era.TxLevel.Top](t.body)(using era.EraTxBody.babbage.top)
+                .toVector,
+              t.wits.datums.datums.keySet
+            )
+          case _ =>
+            val t = era.conway.ConwayTx
+              .fromEnvelope(raw, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+              .fold(e => fail(e.toString), identity)
+            (
+              Era.Conway,
+              era.EraTxBody.conway
+                .inputs[era.TxLevel.Top](t.body)(using era.EraTxBody.conway.top)
+                .toVector,
+              t.wits.datums.datums.keySet
+            )
         Refused(
           text("label"),
-          era,
-          hex(text("tx")),
-          Tx.fromEnvelope(hex(text("tx")), era).fold(e => fail(e.message), identity),
+          txEra,
+          raw,
+          inputs,
+          datumHashes,
           Cbor.decode(hex(text("reason"))).fold(e => fail(s"$e"), identity)
         )
       }
@@ -239,11 +288,11 @@ class SupplementalDatumSuite extends FunSuite:
       case Era.Babbage => 7
       case _           => 9
     test(s"${r.label}: the datum rules produce the reference's payload at protocol $pv") {
-      val datums = r.tx.witnesses.datumHashes
+      val datums = r.datumHashes
       assertEquals(datums.size, 1)
       // The setup output at index 0 is locked by the script and carries the datum hash; the
       // script itself is not among the witnesses.
-      val spent = r.tx.body.inputs.map { in =>
+      val spent = r.inputs.map { in =>
         val (header, hash) =
           if in.index == 0 then (0x70, recordedScript.value) else (0x60, Vector.fill(28)(1.toByte))
         val address =
@@ -260,7 +309,7 @@ class SupplementalDatumSuite extends FunSuite:
           era.EraTxChecks.datums(
             r.era,
             era.EraTxChecks.Read.Envelope(r.bytes),
-            r.tx.body.inputs.zip(spent).toMap
+            r.inputs.zip(spent).toMap
           )
         ),
         expected
@@ -275,7 +324,7 @@ class SupplementalDatumSuite extends FunSuite:
       .copy(datum = Datum.Hash(hashOf(extra)))
     // the base's first input alone, spending a key-locked output with the datum's hash, and the
     // datum as the only witness datum
-    val first = base.tx.body.inputs.headOption.getOrElse(fail("no input"))
+    val first = baseTx.body.spendInputs.headOption.getOrElse(fail("no input"))
     val parts = era.EraTxChecks.withWitnesses(
       era.EraTxChecks.withBody(
         baseParts,
@@ -312,7 +361,7 @@ class SupplementalDatumSuite extends FunSuite:
     val keyOut = TestLedger.out(TestLedger.key().address(), 5000000)
     val ref = keyOut.copy(datum = Datum.Hash(h))
     val body = era.babbage.BabbageTestKit.flatBody(Vector(in), Vector.empty, 0)
-    def babbage(b: TxBody, outputs: Map[TxIn, TxOut]) =
+    def babbage(b: TestLedger.Body, outputs: Map[TxIn, TxOut]) =
       era.EraTxChecks.datums(
         Era.Babbage,
         era.EraTxChecks.Read.Parts(

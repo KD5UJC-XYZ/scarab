@@ -14,8 +14,8 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
   ProtocolParams,
   TestLedger,
-  Tx as FlatTx,
   TxEnv,
+  TxEnvelope,
   TxIn,
   TxOut as FlatTxOut,
   Utxo
@@ -112,10 +112,13 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     record: ShelleyGovStateRecord[E],
     govOf: StateGovState[E] =:= StoredShelleyGovState,
     certOf: CertState[E] =:= ShelleyCertState,
-    minCoinOf: MinCoinTxOut[E]
+    minCoinOf: MinCoinTxOut[E],
+    eraTx: EraTx[E]
 ) extends FunSuite
     with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   import PreAlonzoUtxoSuite.*
+
+  private val txTop: eraTx.bodyOf.Level[TxLevel.Top] = eraTx.bodyOf.top
 
   protected def recordingName: String = s"pre-alonzo-utxo-${eraName.toLowerCase}.jsonl"
 
@@ -171,7 +174,6 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
   final case class Judged(
       name: String,
       parts: Block.Transaction,
-      flat: FlatTx,
       typed: Tx[TxLevel.Top, E],
       known: Map[TxIn, FlatTxOut],
       pp: ProtocolParams,
@@ -180,6 +182,13 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       globals: Globals,
       slot: BigInt
   ):
+    def body: TxBody[TxLevel.Top, E] = eraTx.body[TxLevel.Top](typed)(using txTop)
+    def bodyId: Bytes = eraTx.bodyOf.id[TxLevel.Top](body)(using txTop)
+    def inputs: Set[TxIn] = eraTx.bodyOf.inputs[TxLevel.Top](body)(using txTop).toSet
+    def outputCount: Int = eraTx.bodyOf.outputs[TxLevel.Top](body)(using txTop).size
+    def firstOutputAddress: Bytes =
+      eraTx.bodyOf.outputsOf.address(eraTx.bodyOf.outputs[TxLevel.Top](body)(using txTop).head).raw
+
     /** The flat rules' environment at `slot`, of the same geometry the era rules ask. */
     def ctx: TxEnv =
       val epoch = globals.epochOf(slot)
@@ -192,12 +201,11 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
         updateQuorum = globals.quorum
       )
 
-  /** `j` with its transaction's parts `parts`, read both ways. */
+  /** `j` with its transaction's parts `parts`. */
   protected def withParts(j: Judged, parts: Block.Transaction): Judged =
     j.copy(
       name = s"${j.name} edited",
       parts = parts,
-      flat = right(s"${j.name} flat")(FlatTx.fromBlock(parts, protocolEra)),
       typed = right(s"${j.name} typed")(decode(parts))
     )
 
@@ -307,17 +315,17 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
         val tells = events.toList.map(told)
         assertEquals(
           tells.collect { case Told.Deposits(id, c) => (id, c.value) },
-          List((j.flat.body.id, after.deposited.value - j.state.deposited.value)),
+          List((j.bodyId, after.deposited.value - j.state.deposited.value)),
           s"${j.name}: the deposits told"
         )
         tells.collect { case Told.Diff(consumed, created) => (consumed, created) } match
           case List((consumed, created)) =>
             assertEquals(
               consumed.toSet,
-              j.flat.body.inputs.filter(j.known.contains).toSet,
+              j.inputs.filter(j.known.contains),
               s"${j.name}: spent"
             )
-            assertEquals(created.size, j.flat.body.outputs.size, s"${j.name}: created")
+            assertEquals(created.size, j.outputCount, s"${j.name}: created")
           case other => fail(s"${j.name}: not one diff told: $other")
         Outcome.Accepted(
           after.copy[E](gov =
@@ -411,13 +419,12 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
         val ls = ticked.es.ls
         val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
         val parts = right(s"$what parts")(
-          FlatTx.envelopeParts(right(s"$what CBOR")(Cbor.decode(bytes)), protocolEra)
+          TxEnvelope.parts(right(s"$what CBOR")(Cbor.decode(bytes)), protocolEra)
         )
         Recorded(
           Judged(
             what,
             parts,
-            right(s"$what flat")(FlatTx.fromBlock(parts, protocolEra)),
             right(s"$what typed")(decode(parts)),
             known,
             govOf(ls.utxo.gov).curPParams,
@@ -505,7 +512,7 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     assertEquals(namesEveryBuild(withParams(base)(_.copy(maxTxSize = 1))), List(Kind.MaxTxSize))
     assertEquals(namesEveryBuild(onMainnet(base)), List(Kind.WrongNetwork))
     // an input the set does not hold: what it held is no longer consumed
-    val spent = base.flat.body.inputs.head
+    val spent = base.inputs.head
     assertEquals(
       namesEveryBuild(withKnown(base, base.known - spent)),
       List(Kind.BadInputs, Kind.ValueNotConserved).reverse
@@ -517,7 +524,7 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
     s"$eraName: every predicate at once, PPUP's place among them, in the reference's order"
   ) {
     val ppup = recordedNamed("ppup-non-genesis-proposer")
-    val spent = ppup.flat.body.inputs.head
+    val spent = ppup.inputs.head
     val j = onMainnet(
       withParams(withKnown(ppup, ppup.known - spent))(
         _.copy(minFeeA = BigInt(10).pow(9), minUTxOValue = BigInt(10).pow(15), maxTxSize = 1)
@@ -585,7 +592,7 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       assertEquals(unchecked.calls.get, 0, s"$build $validation unchecked")
       val checked = CountingMinCoin[E](minCoinOf)
       assert(eraJudgment(base, validation, build, minCoin = checked).isRight)
-      assertEquals(checked.calls.get, base.flat.body.outputs.size, s"$build $validation checked")
+      assertEquals(checked.calls.get, base.outputCount, s"$build $validation checked")
   }
 
   /** `j` with the update proposal `update` from each of `proposers` for `epoch`, judged at `slot`,
@@ -645,13 +652,13 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
           (ShelleyGovStateRecord.toStored[E](gov, before, g.quorum), events.toList.map(told))
         case Left(fs) => fail(s"${j.name}: refused: $fs")
     def tells(j: Judged): List[Told] =
-      val id = j.flat.body.id
+      val id = j.bodyId
       List(
         Told.Update(epoch + 1),
         Told.Deposits(id, Coin(0)),
         Told.Diff(
-          j.flat.body.inputs.toSet,
-          j.flat.body.outputs.indices.map(i => TxIn(id, BigInt(i))).toSet
+          j.inputs,
+          (0 until j.outputCount).map(i => TxIn(id, BigInt(i))).toSet
         )
       )
     // the last slot before the point of no return: a vote for this epoch
@@ -684,7 +691,7 @@ abstract class PreAlonzoUtxoSuite[E <: EraTag, Ev](
       withParams(_)(_.copy(minUTxOValue = BigInt(10).pow(15))),
       withParams(_)(_.copy(maxTxSize = 1)),
       onMainnet,
-      j => withKnown(j, j.known - j.flat.body.inputs.head)
+      j => withKnown(j, j.known - j.inputs.head)
     )
     val judged = for
       r <- recorded
@@ -897,7 +904,7 @@ class MaryEraUtxoSuite
     * one policy.
     */
   private def output(base: Judged, coin: BigInt, names: Vector[Bytes]): Node =
-    val address = leaf(CborValue.ByteString(base.flat.body.outputs.head.address.raw))
+    val address = leaf(CborValue.ByteString(base.firstOutputAddress))
     val value =
       if names.isEmpty then uint(coin)
       else
@@ -920,7 +927,7 @@ class MaryEraUtxoSuite
     * `quantity`.
     */
   private def outputOf(base: Judged, coin: BigInt, quantity: BigInt): Node =
-    val address = leaf(CborValue.ByteString(base.flat.body.outputs.head.address.raw))
+    val address = leaf(CborValue.ByteString(base.firstOutputAddress))
     val policy = leaf(CborValue.ByteString(Bytes(Vector.fill(28)(3.toByte))))
     val assets = leaf(
       CborValue.Map(Vector(leaf(CborValue.ByteString(Bytes(Vector(1.toByte)))) -> uint(quantity)))

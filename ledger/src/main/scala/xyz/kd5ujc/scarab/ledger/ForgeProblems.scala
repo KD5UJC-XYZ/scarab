@@ -53,7 +53,7 @@ object ForgeKeyProblem:
 enum ForgeAssemblyProblem:
   case Cbor(cause: BinaryCbor.Error)
 
-  /** A held transaction whose parts are not read again ([[Tx.envelopeParts]]). */
+  /** A held transaction whose parts are not read again. */
   case Envelope(id: Bytes, cause: LedgerDecodeError)
 
 /** A check of the block just built that only a bug of ours can fail. The slot ends without a block,

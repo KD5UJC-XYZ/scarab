@@ -87,5 +87,13 @@
   "val node.BlockPool.Delivered#predecessor": null,
   "val node.BlockPool.Retained": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.BlockPool.Delivered.checkedWith"
+   ],
+   "reason": "test injection seam for BlockTransport projection-failure handling (#85)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/BlockPool.scala"
 }

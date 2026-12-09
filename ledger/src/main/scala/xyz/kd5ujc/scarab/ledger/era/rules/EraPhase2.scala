@@ -6,7 +6,6 @@ import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
-  CollectError as FlatCollectError,
   LedgerFailure,
   Phase2,
   PlutusStats,
@@ -19,8 +18,13 @@ import xyz.kd5ujc.scarab.ledger.{
   TxOut as FlatTxOut
 }
 import xyz.kd5ujc.scarab.ledger.era.*
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayContextError, ConwayPlutusPurpose, ConwayTxCert}
-import xyz.kd5ujc.scarab.ledger.rules.TxDependencies
+import xyz.kd5ujc.scarab.ledger.era.conway.{
+  ConwayContextError,
+  ConwayPlutusPurpose,
+  ConwayTxCert,
+  ConwayTxOut
+}
+import xyz.kd5ujc.scarab.ledger.rules.{Convert, TxDependencies}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, EraTag, LedgerState}
 import xyz.kd5ujc.scarab.plutus.{EvalFailure, EvalResult}
 
@@ -391,35 +395,80 @@ object ConwayPhase2 extends EraPhase2[Conway](EraTx.conway):
   ): Vector[TxIn] =
     TxIn.collOuts(id, outputs, EraTxBody.conway.collateralReturn(body)).toVector.map(_._1)
 
-  /** The flat form of a missing redeemer's purpose, which the case files name it in
-    * ([[storedErrors]]): the needed purpose whose item it is, with its index, in its flat form
-    * (`ConwayPlutusPurpose.toStored`), its spent output read from `utxo`.
+  private def legacyCert(cert: ConwayTxCert): String =
+    def delegatee(to: Delegatee) = to match
+      case Delegatee.DelegStake(pool)           => (Some(pool.bytes), None)
+      case Delegatee.DelegVote(drep)            => (None, Some(Convert.drepBack(drep)))
+      case Delegatee.DelegStakeVote(pool, drep) => (Some(pool.bytes), Some(Convert.drepBack(drep)))
+    cert match
+      case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayRegCert(c, deposit)) =>
+        s"Register(${Convert.back(c)},${deposit.map(_.value)})"
+      case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayUnRegCert(c, refund)) =>
+        s"Unregister(${Convert.back(c)},${refund.map(_.value)})"
+      case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayDelegCert(c, to)) =>
+        val (pool, drep) = delegatee(to)
+        s"Delegate(${Convert.back(c)},$pool,$drep,None)"
+      case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayRegDelegCert(c, to, deposit)) =>
+        val (pool, drep) = delegatee(to)
+        s"Delegate(${Convert.back(c)},$pool,$drep,${Some(deposit.value)})"
+      case ConwayTxCert.ConwayTxCertPool(PoolCert.RegPool(params)) =>
+        s"RegisterPool(${Convert.poolParamsBack(params)})"
+      case ConwayTxCert.ConwayTxCertPool(PoolCert.RetirePool(pool, epoch)) =>
+        s"RetirePool(${pool.bytes},${epoch.toBigInt})"
+      case ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayRegDRep(c, deposit, anchor)) =>
+        s"RegisterDRep(${Convert.back(c)},${deposit.value},$anchor)"
+      case ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayUnRegDRep(c, refund)) =>
+        s"UnregisterDRep(${Convert.back(c)},${refund.value})"
+      case ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayUpdateDRep(c, anchor)) =>
+        s"UpdateDRep(${Convert.back(c)},$anchor)"
+      case ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayAuthCommitteeHotKey(cold, hot)) =>
+        s"CommitteeAuthorize(${Convert.back(cold)},${Convert.back(hot)})"
+      case ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayResignCommitteeColdKey(cold, anchor)) =>
+        s"CommitteeResign(${Convert.back(cold)},$anchor)"
+
+  /** The legacy purpose string of a missing redeemer's purpose, which the case files name it in
+    * ([[storedErrors]]): the needed purpose whose item it is, with its index, its spent output read
+    * from `utxo`.
     */
   private def storedPurposes(
       scriptsNeeded: AlonzoScriptsNeeded[Conway],
       utxo: UTxO[Conway]
-  ): ConwayPlutusPurpose[AsItem] => Option[xyz.kd5ujc.scarab.ledger.Purpose] =
+  ): ConwayPlutusPurpose[AsItem] => Option[String] =
     val toAsItem = ConwayPlutusPurpose.hoistPlutusPurpose[AsIxItem, AsItem](
       [ix, it] => (a: AsIxItem[ix, it]) => AsIxItem.toAsItem(a)
     )
     val byItem = scriptsNeeded.unAlonzoScriptsNeeded.map((sp, _) => toAsItem(sp) -> sp).toMap
-    p => byItem.get(p).flatMap(ConwayPlutusPurpose.toStored(_, utxo))
+    p =>
+      byItem.get(p).flatMap { sp =>
+        def index(
+            ix: xyz.kd5ujc.scarab.ledger.Unsigned[xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32]
+        ) =
+          Option.when(ix.value.isValidInt)(ix.value.toInt)
+        sp match
+          case ConwayPlutusPurpose.ConwaySpending(AsIxItem(ix, in)) =>
+            (index(ix), utxo.unUTxO.get(in))
+              .mapN((i, out) => s"Spending($i,$in,${ConwayTxOut.toStored(out)})")
+          case ConwayPlutusPurpose.ConwayMinting(AsIxItem(ix, policy)) =>
+            index(ix).map(i => s"Minting($i,$policy)")
+          case ConwayPlutusPurpose.ConwayCertifying(AsIxItem(ix, cert)) =>
+            index(ix).map(i => s"Certifying($i,${legacyCert(cert)})")
+          case ConwayPlutusPurpose.ConwayWithdrawing(AsIxItem(ix, account)) =>
+            index(ix).map(i => s"Rewarding($i,${Convert.rewardAccountBack(account)})")
+          case ConwayPlutusPurpose.ConwayVoting(AsIxItem(ix, voter)) =>
+            index(ix).map(i => s"Voting($i,$voter)")
+          case ConwayPlutusPurpose.ConwayProposing(AsIxItem(ix, proposal)) =>
+            index(ix).map(i => s"Proposing($i,${proposal.read})")
+      }
 
   /** The failures `errors` of the collection of the observed transaction's scripts
-    * ([[Observation]]) in the node's flat vocabulary (`ledger.CollectError`), which the node's case
-    * files (`--plutus-cases`) name them in, as they named the flat rules' collection's: glue until
-    * the case files name the era's failures, not a function of the reference. A missing redeemer's
-    * purpose, and one a context has no form for, are given their flat form by the purposes the
-    * transaction needs in the outputs it spends and reads ([[storedPurposes]]), a certificate by
-    * [[ConwayTxCert.toStored]], the votes and proposals by their own. A purpose not among them,
-    * which a failure of the collection names never, and an impossible context
-    * (`ImpossibleContextError`), which the flat vocabulary has no form of, are left as they are
-    * (`Left`).
+    * ([[Observation]]) rendered in the node's legacy case-file text (`--plutus-cases`). A purpose
+    * not among `scriptsNeeded` and an impossible context (`ImpossibleContextError`) are left as
+    * they are (`Left`).
     */
   def storedErrors(
       observation: Observation,
       errors: NonEmptyList[CollectError[Conway]]
-  ): NonEmptyList[Either[CollectError[Conway], FlatCollectError]] =
+  ): NonEmptyList[Either[CollectError[Conway], String]] =
     val t = EraTx.conway
     val u = summon[AlonzoEraUTxO[Conway]]
     given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
@@ -434,55 +483,60 @@ object ConwayPhase2 extends EraPhase2[Conway](EraTx.conway):
       ),
       utxo
     )
-    def context(error: ConwayContextError[Conway]): Option[TranslationError] = error match
+    def context(error: ConwayContextError[Conway]): Option[String] = error match
       case ConwayContextError.BabbageContextError(babbage) =>
         babbage match
           case BabbageContextError.AlonzoContextError(alonzo) =>
             alonzo match
               case AlonzoContextError.TranslationLogicMissingInput(in) =>
-                Some(TranslationError.UnresolvedInput(in))
-              case AlonzoContextError.TimeTranslationPastHorizon(cause) => Some(cause)
+                Some(TranslationError.UnresolvedInput(in).message)
+              case AlonzoContextError.TimeTranslationPastHorizon(cause) => Some(cause.message)
               case AlonzoContextError.CertificateNotSupported(cert) =>
-                Some(TranslationError.CertificateNotSupported(ConwayTxCert.toStored(cert)))
+                Some(s"certificate ${legacyCert(cert)} in this language's script context")
               case AlonzoContextError.PlutusPurposeNotSupported(p) =>
-                purpose(p).map(TranslationError.PlutusPurposeNotSupported(_))
+                purpose(p).map(s => s"purpose $s in this language's script context")
               case AlonzoContextError.Undecodable(site, _) =>
-                Some(TranslationError.Undecodable(site))
+                Some(TranslationError.Undecodable(site).message)
               case AlonzoContextError.ImpossibleContextError(_) => None
           case BabbageContextError.ByronTxOutInContext(source) =>
-            Some(TranslationError.ByronTxOutInContext(source))
+            Some(TranslationError.ByronTxOutInContext(source).message)
           case BabbageContextError.RedeemerPointerPointsToNothing(ptr) =>
-            Some(TranslationError.RedeemerPointerPointsToNothing(ptr.tag, ptr.ix.value))
+            Some(TranslationError.RedeemerPointerPointsToNothing(ptr.tag, ptr.ix.value).message)
           case BabbageContextError.InlineDatumsNotSupported(source) =>
-            Some(TranslationError.InlineDatumsNotSupported(source))
+            Some(TranslationError.InlineDatumsNotSupported(source).message)
           case BabbageContextError.ReferenceScriptsNotSupported(source) =>
-            Some(TranslationError.ReferenceScriptsNotSupported(source))
+            Some(TranslationError.ReferenceScriptsNotSupported(source).message)
           case BabbageContextError.ReferenceInputsNotSupported(ins) =>
-            Some(TranslationError.ReferenceInputsNotSupported(ins))
+            Some(TranslationError.ReferenceInputsNotSupported(ins).message)
       case ConwayContextError.CertificateNotSupported(cert) =>
-        Some(TranslationError.CertificateNotSupported(ConwayTxCert.toStored(cert)))
+        Some(s"certificate ${legacyCert(cert)} in this language's script context")
       case ConwayContextError.PlutusPurposeNotSupported(p) =>
-        purpose(p).map(TranslationError.PlutusPurposeNotSupported(_))
+        purpose(p).map(s => s"purpose $s in this language's script context")
       case ConwayContextError.CurrentTreasuryFieldNotSupported(coin) =>
-        Some(TranslationError.CurrentTreasuryFieldNotSupported(coin.value))
+        Some(TranslationError.CurrentTreasuryFieldNotSupported(coin.value).message)
       case ConwayContextError.VotingProceduresFieldNotSupported(votes) =>
         Some(
-          TranslationError.VotingProceduresFieldNotSupported(
-            votes.unVotingProcedures.toVector.map((voter, on) => voter -> on.toVector)
-          )
+          TranslationError
+            .VotingProceduresFieldNotSupported(
+              votes.unVotingProcedures.toVector.map((voter, on) => voter -> on.toVector)
+            )
+            .message
         )
       case ConwayContextError.ProposalProceduresFieldNotSupported(proposals) =>
-        Some(TranslationError.ProposalProceduresFieldNotSupported(proposals.toVector.map(_.read)))
+        Some(
+          TranslationError
+            .ProposalProceduresFieldNotSupported(proposals.toVector.map(_.read))
+            .message
+        )
       case ConwayContextError.TreasuryDonationFieldNotSupported(coin) =>
-        Some(TranslationError.TreasuryDonationFieldNotSupported(coin.value))
+        Some(TranslationError.TreasuryDonationFieldNotSupported(coin.value).message)
       case ConwayContextError.ReferenceInputsNotDisjointFromInputs(common) =>
-        Some(TranslationError.ReferenceInputsNotDisjointFromInputs(common))
+        Some(TranslationError.ReferenceInputsNotDisjointFromInputs(common).message)
     errors.map { error =>
-      val flat = error match
-        case CollectError.NoRedeemer(p)         => purpose(p).map(FlatCollectError.NoRedeemer(_))
-        case CollectError.NoWitness(hash)       => Some(FlatCollectError.NoWitness(hash))
-        case CollectError.NoCostModel(language) => Some(FlatCollectError.NoCostModel(language))
-        case CollectError.BadTranslation(failed) =>
-          context(failed).map(FlatCollectError.BadTranslation(_))
-      flat.toRight(error)
+      val rendered = error match
+        case CollectError.NoRedeemer(p)          => purpose(p).map(s => s"no redeemer for $s")
+        case CollectError.NoWitness(hash)        => Some(s"script ${hash.hex} is missing")
+        case CollectError.NoCostModel(language)  => Some(s"no cost model for $language")
+        case CollectError.BadTranslation(failed) => context(failed)
+      rendered.toRight(error)
     }

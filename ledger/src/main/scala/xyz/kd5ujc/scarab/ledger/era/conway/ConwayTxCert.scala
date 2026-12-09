@@ -3,15 +3,27 @@ package xyz.kd5ujc.scarab.ledger.era.conway
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
-import xyz.kd5ujc.scarab.ledger.{Anchor, Certificate, Credential as FlatCredential, DecoderVersion}
+import xyz.kd5ujc.scarab.ledger.{
+  Anchor,
+  ByteStrings,
+  CborRead,
+  Credential as FlatCredential,
+  DRep,
+  DecodeField,
+  DecoderVersion,
+  IdentityOrder,
+  LedgerDecodeError,
+  PoolIdentity,
+  PoolParams
+}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.era.{
   ConwayDelegCert,
   ConwayEraTxCert,
   ShelleyEraTxCert,
+  ShelleyTxCerts,
   ConwayGovCert,
   Delegatee,
-  EraField,
   EraTxError,
   PParams,
   PoolCert
@@ -47,31 +59,216 @@ enum ConwayTxCert:
 object ConwayTxCert:
   given CanEqual[ConwayTxCert, ConwayTxCert] = CanEqual.derived
 
-  /** A certificate as Conway's decoder reads it ([[Certificate.decode]] at Conway): its tags 5 and
-    * 6 are refused there, before their fields are read. A pool registration's parameters are in
-    * `layout`, the layout of the build that reads them ([[fromFlat]]).
-    */
-  def decode(n: Node, layout: StateLayout): Either[EraTxError, ConwayTxCert] =
-    Certificate.decode(n, Era.Conway).left.map(EraTxError.Decode(_)).flatMap(fromFlat(_, layout))
+  /** First-pass CBOR read of a Conway certificate (`ConwayTxCert`). */
+  private[ledger] enum Parsed:
+    case Reg(credential: FlatCredential, deposit: Option[BigInt])
+    case Unreg(credential: FlatCredential, refund: Option[BigInt])
+    case Deleg(
+        credential: FlatCredential,
+        pool: Option[Bytes],
+        drep: Option[DRep],
+        deposit: Option[BigInt]
+    )
+    case RegPool(params: PoolParams)
+    case RetirePool(pool: Bytes, epoch: BigInt)
+    case RegDRep(credential: FlatCredential, deposit: BigInt, anchor: Option[Anchor])
+    case UnregDRep(credential: FlatCredential, refund: BigInt)
+    case UpdateDRep(credential: FlatCredential, anchor: Option[Anchor])
+    case CommitteeAuthorize(cold: FlatCredential, hot: FlatCredential)
+    case CommitteeResign(cold: FlatCredential, anchor: Option[Anchor])
 
-  /** The Conway certificate of a flat one: refused if Conway has no such certificate, or if it
-    * delegates to neither a pool nor a DRep, which no decoder reads. A pool registration's
-    * parameters are the state's, in `layout`: the 11.1 build's `StakePoolParams` has no voting key,
-    * and the Leios build's reads none in a Conway body, which is read at version 9
-    * (`decodeStakePoolParamsFlat`, cardano-ledger 9df9f98c `State/StakePool.hs:746-762`;
-    * [[PoolParamsBlsKey.certified]]). Its metadata's hash is read with it.
+  private[ledger] object Parsed:
+    def identity(p: Parsed): Either[PoolIdentity, Parsed] = p match
+      case RegPool(params) => Left(PoolParams.identity(params))
+      case p @ (_: Reg | _: Unreg | _: Deleg | _: RetirePool | _: RegDRep | _: UnregDRep |
+          _: UpdateDRep | _: CommitteeAuthorize | _: CommitteeResign) =>
+        Right(p)
+
+    private def rank(p: Parsed): Int = p match
+      case _: Reg                => 0
+      case _: Unreg              => 1
+      case _: Deleg              => 2
+      case _: RegPool            => 3
+      case _: RetirePool         => 4
+      case _: RegDRep            => 5
+      case _: UnregDRep          => 6
+      case _: UpdateDRep         => 7
+      case _: CommitteeAuthorize => 8
+      case _: CommitteeResign    => 9
+
+    given Ordering[Parsed] = (a, b) =>
+      def by[A](x: A, y: A)(using o: Ordering[A]): Int = o.compare(x, y)
+      import IdentityOrder.given
+      val cmp = Integer.compare(rank(a), rank(b))
+      if cmp != 0 then cmp
+      else
+        a match
+          case Reg(c, d) =>
+            b match
+              case Reg(e, f) => by((c, d), (e, f))
+              case _: Unreg | _: Deleg | _: RegPool | _: RetirePool | _: RegDRep | _: UnregDRep |
+                  _: UpdateDRep | _: CommitteeAuthorize | _: CommitteeResign =>
+                cmp
+          case Unreg(c, d) =>
+            b match
+              case Unreg(e, f) => by((c, d), (e, f))
+              case _: Reg | _: Deleg | _: RegPool | _: RetirePool | _: RegDRep | _: UnregDRep |
+                  _: UpdateDRep | _: CommitteeAuthorize | _: CommitteeResign =>
+                cmp
+          case Deleg(c, p, d, x) =>
+            b match
+              case Deleg(e, q, f, y) => by((c, p, d, x), (e, q, f, y))
+              case _: Reg | _: Unreg | _: RegPool | _: RetirePool | _: RegDRep | _: UnregDRep |
+                  _: UpdateDRep | _: CommitteeAuthorize | _: CommitteeResign =>
+                cmp
+          case RegPool(p) =>
+            b match
+              case RegPool(q) => by(p, q)
+              case _: Reg | _: Unreg | _: Deleg | _: RetirePool | _: RegDRep | _: UnregDRep |
+                  _: UpdateDRep | _: CommitteeAuthorize | _: CommitteeResign =>
+                cmp
+          case RetirePool(p, e) =>
+            b match
+              case RetirePool(q, f) => by((p, e), (q, f))
+              case _: Reg | _: Unreg | _: Deleg | _: RegPool | _: RegDRep | _: UnregDRep |
+                  _: UpdateDRep | _: CommitteeAuthorize | _: CommitteeResign =>
+                cmp
+          case RegDRep(c, d, x) =>
+            b match
+              case RegDRep(e, f, y) => by((c, d, x), (e, f, y))
+              case _: Reg | _: Unreg | _: Deleg | _: RegPool | _: RetirePool | _: UnregDRep |
+                  _: UpdateDRep | _: CommitteeAuthorize | _: CommitteeResign =>
+                cmp
+          case UnregDRep(c, d) =>
+            b match
+              case UnregDRep(e, f) => by((c, d), (e, f))
+              case _: Reg | _: Unreg | _: Deleg | _: RegPool | _: RetirePool | _: RegDRep |
+                  _: UpdateDRep | _: CommitteeAuthorize | _: CommitteeResign =>
+                cmp
+          case UpdateDRep(c, x) =>
+            b match
+              case UpdateDRep(e, y) => by((c, x), (e, y))
+              case _: Reg | _: Unreg | _: Deleg | _: RegPool | _: RetirePool | _: RegDRep |
+                  _: UnregDRep | _: CommitteeAuthorize | _: CommitteeResign =>
+                cmp
+          case CommitteeAuthorize(c, h) =>
+            b match
+              case CommitteeAuthorize(e, k) => by((c, h), (e, k))
+              case _: Reg | _: Unreg | _: Deleg | _: RegPool | _: RetirePool | _: RegDRep |
+                  _: UnregDRep | _: UpdateDRep | _: CommitteeResign =>
+                cmp
+          case CommitteeResign(c, x) =>
+            b match
+              case CommitteeResign(e, y) => by((c, x), (e, y))
+              case _: Reg | _: Unreg | _: Deleg | _: RegPool | _: RetirePool | _: RegDRep |
+                  _: UnregDRep | _: UpdateDRep | _: CommitteeAuthorize =>
+                cmp
+
+    given identityOrder: Ordering[Either[PoolIdentity, Parsed]] =
+      IdentityOrder.either(using IdentityOrder.poolIdentity, summon[Ordering[Parsed]])
+
+  private val conwayArities: Map[Int, Int] = Map(
+    0 -> 2,
+    1 -> 2,
+    2 -> 3,
+    3 -> 10,
+    4 -> 3,
+    7 -> 3,
+    8 -> 3,
+    9 -> 3,
+    10 -> 4,
+    11 -> 4,
+    12 -> 4,
+    13 -> 5,
+    14 -> 3,
+    15 -> 3,
+    16 -> 4,
+    17 -> 3,
+    18 -> 3
+  )
+
+  /** Phase-1 CBOR reader for `ConwayTxCert` (`DecCBOR (ConwayTxCert era)`,
+    * `Conway/TxCert.hs:672-719`, cardano-ledger f649f975).
     */
-  private[era] def fromFlat(c: Certificate, layout: StateLayout): Either[EraTxError, ConwayTxCert] =
+  private[ledger] def read(
+      n: Node,
+      version: DecoderVersion = DecoderVersion.of(Era.Conway)
+  ): Either[LedgerDecodeError, Parsed] =
+    given ByteStrings = ByteStrings.of(version)
+    def cred(node: Node) = FlatCredential.decode(node, DecodeField.CertificateCredential)
+    def pool(node: Node) = CborRead.bytesN(node, 28, DecodeField.PoolId)
+    def coin(node: Node) = CborRead.uint(node, DecodeField.CertificateCoin)
+    def drep(node: Node) = DRep.decode(node)
+    CborRead.array(n, DecodeField.Certificate).flatMap { xs =>
+      for
+        tag <- xs.headOption
+          .toRight(LedgerDecodeError.Empty(DecodeField.Certificate))
+          .flatMap(CborRead.uint(_, DecodeField.CertificateTag))
+        _ <- CborRead
+          .small(tag)
+          .flatMap(t => LedgerDecodeError.Retired.values.find(_.tag == t))
+          .map(LedgerDecodeError.RetiredCertificate(_))
+          .toLeft(())
+        small <- CborRead
+          .small(tag)
+          .filter(t => conwayArities.get(t).contains(xs.size))
+          .toRight(LedgerDecodeError.TaggedArity(DecodeField.Certificate, tag, xs.size))
+        cert <- (small, xs) match
+          case (0, Vector(_, c)) => cred(c).map(Parsed.Reg(_, None))
+          case (1, Vector(_, c)) => cred(c).map(Parsed.Unreg(_, None))
+          case (2, Vector(_, c, p)) =>
+            (cred(c), pool(p)).mapN((c, p) => Parsed.Deleg(c, Some(p), None, None))
+          case (3, _ +: params) =>
+            ShelleyTxCerts.readPoolParams(params, version).map(Parsed.RegPool(_))
+          case (4, Vector(_, p, e)) =>
+            (pool(p), CborRead.uint(e, DecodeField.RetirementEpoch))
+              .mapN(Parsed.RetirePool(_, _))
+          case (7, Vector(_, c, d)) => (cred(c), coin(d)).mapN((c, d) => Parsed.Reg(c, Some(d)))
+          case (8, Vector(_, c, d)) => (cred(c), coin(d)).mapN((c, d) => Parsed.Unreg(c, Some(d)))
+          case (9, Vector(_, c, dr)) =>
+            (cred(c), drep(dr)).mapN((c, d) => Parsed.Deleg(c, None, Some(d), None))
+          case (10, Vector(_, c, p, dr)) =>
+            (cred(c), pool(p), drep(dr))
+              .mapN((c, p, d) => Parsed.Deleg(c, Some(p), Some(d), None))
+          case (11, Vector(_, c, p, d)) =>
+            (cred(c), pool(p), coin(d))
+              .mapN((c, p, d) => Parsed.Deleg(c, Some(p), None, Some(d)))
+          case (12, Vector(_, c, dr, d)) =>
+            (cred(c), drep(dr), coin(d))
+              .mapN((c, v, d) => Parsed.Deleg(c, None, Some(v), Some(d)))
+          case (13, Vector(_, c, p, dr, d)) =>
+            (cred(c), pool(p), drep(dr), coin(d))
+              .mapN((c, p, v, d) => Parsed.Deleg(c, Some(p), Some(v), Some(d)))
+          case (14, Vector(_, c, h)) => (cred(c), cred(h)).mapN(Parsed.CommitteeAuthorize(_, _))
+          case (15, Vector(_, c, a)) =>
+            (cred(c), Anchor.optional(a, version)).mapN(Parsed.CommitteeResign(_, _))
+          case (16, Vector(_, c, d, a)) =>
+            (cred(c), coin(d), Anchor.optional(a, version)).mapN(Parsed.RegDRep(_, _, _))
+          case (17, Vector(_, c, d)) => (cred(c), coin(d)).mapN(Parsed.UnregDRep(_, _))
+          case (18, Vector(_, c, a)) =>
+            (cred(c), Anchor.optional(a, version)).mapN(Parsed.UpdateDRep(_, _))
+          case (0 | 1 | 2 | 3 | 4 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18, _) =>
+            Left(LedgerDecodeError.TaggedArity(DecodeField.Certificate, tag, xs.size))
+          case (t, _) => Left(LedgerDecodeError.UnknownTag(DecodeField.Certificate, t))
+      yield cert
+    }
+
+  /** Second-pass projection of a parsed Conway certificate into `ConwayTxCert` in `layout`. */
+  private[ledger] def build(
+      c: Parsed,
+      version: DecoderVersion,
+      layout: StateLayout
+  ): Either[EraTxError, ConwayTxCert] =
     c match
-      case Certificate.Register(cred, deposit) =>
+      case Parsed.Reg(cred, deposit) =>
         credential[Staking](cred).map(c =>
           ConwayTxCertDeleg(ConwayDelegCert.ConwayRegCert(c, deposit.map(Coin(_))))
         )
-      case Certificate.Unregister(cred, refund) =>
+      case Parsed.Unreg(cred, refund) =>
         credential[Staking](cred).map(c =>
           ConwayTxCertDeleg(ConwayDelegCert.ConwayUnRegCert(c, refund.map(Coin(_))))
         )
-      case Certificate.Delegate(cred, pool, drep, deposit) =>
+      case Parsed.Deleg(cred, pool, drep, deposit) =>
         val delegatee =
           (
             pool.traverse(poolKey),
@@ -88,76 +285,52 @@ object ConwayTxCert:
             case Some(d) => ConwayTxCertDeleg(ConwayDelegCert.ConwayRegDelegCert(c, to, Coin(d)))
             case None    => ConwayTxCertDeleg(ConwayDelegCert.ConwayDelegCert(c, to))
         )
-      case Certificate.RegisterPool(params) =>
+      case Parsed.RegPool(params) =>
         for
           metadata <- params.metadata
-            .traverse(PoolMetadata.read(_, DecoderVersion.of(Era.Conway), layout))
+            .traverse(PoolMetadata.read(_, version, layout))
             .leftMap(EraTxError.Decode(_))
           p <- Convert
             .stakePoolParams(params, PoolParamsBlsKey.certified(layout), metadata)
             .leftMap(EraTxError.Vocab(_))
         yield ConwayTxCertPool(PoolCert.RegPool(p))
-      case Certificate.RetirePool(pool, epoch) =>
+      case Parsed.RetirePool(pool, epoch) =>
         (poolKey(pool), EpochNo.fromBigInt(epoch).leftMap(EraTxError.Vocab(_)))
           .mapN((p, e) => ConwayTxCertPool(PoolCert.RetirePool(p, e)))
-      case Certificate.RegisterDRep(cred, deposit, anchor) =>
+      case Parsed.RegDRep(cred, deposit, anchor) =>
         credential[DRepRole](cred).map(c =>
           ConwayTxCertGov(ConwayGovCert.ConwayRegDRep(c, Coin(deposit), anchor))
         )
-      case Certificate.UnregisterDRep(cred, refund) =>
+      case Parsed.UnregDRep(cred, refund) =>
         credential[DRepRole](cred).map(c =>
           ConwayTxCertGov(ConwayGovCert.ConwayUnRegDRep(c, Coin(refund)))
         )
-      case Certificate.UpdateDRep(cred, anchor) =>
+      case Parsed.UpdateDRep(cred, anchor) =>
         credential[DRepRole](cred).map(c =>
           ConwayTxCertGov(ConwayGovCert.ConwayUpdateDRep(c, anchor))
         )
-      case Certificate.CommitteeAuthorize(cold, hot) =>
+      case Parsed.CommitteeAuthorize(cold, hot) =>
         (credential[ColdCommittee](cold), credential[HotCommittee](hot)).mapN((c, h) =>
           ConwayTxCertGov(ConwayGovCert.ConwayAuthCommitteeHotKey(c, h))
         )
-      case Certificate.CommitteeResign(cold, anchor) =>
+      case Parsed.CommitteeResign(cold, anchor) =>
         credential[ColdCommittee](cold).map(c =>
           ConwayTxCertGov(ConwayGovCert.ConwayResignCommitteeColdKey(c, anchor))
         )
-      case Certificate.GenesisDelegate(_, _, _) =>
-        Left(EraTxError.NotInEra(EraField.GenesisDelegation))
-      case Certificate.MoveRewards(_, _) => Left(EraTxError.NotInEra(EraField.InstantaneousRewards))
 
-  /** The node's flat certificate of a Conway one, which the flat failures carry
-    * ([[xyz.kd5ujc.scarab.ledger.Purpose.Certifying]]): glue until each era's failures are its own
-    * types, not a function of the reference. It is [[fromFlat]]'s inverse.
+  /** A certificate as Conway's decoder reads it (`tags` 0–4 and 7–18; 5 and 6 are refused before
+    * their fields are read). A pool registration's parameters are in `layout`.
     */
-  private[ledger] def toStored(cert: ConwayTxCert): Certificate =
-    def delegatee(to: Delegatee) = to match
-      case Delegatee.DelegStake(pool)           => (Some(pool.bytes), None)
-      case Delegatee.DelegVote(drep)            => (None, Some(Convert.drepBack(drep)))
-      case Delegatee.DelegStakeVote(pool, drep) => (Some(pool.bytes), Some(Convert.drepBack(drep)))
-    cert match
-      case ConwayTxCertDeleg(ConwayDelegCert.ConwayRegCert(c, deposit)) =>
-        Certificate.Register(Convert.back(c), deposit.map(_.value))
-      case ConwayTxCertDeleg(ConwayDelegCert.ConwayUnRegCert(c, refund)) =>
-        Certificate.Unregister(Convert.back(c), refund.map(_.value))
-      case ConwayTxCertDeleg(ConwayDelegCert.ConwayDelegCert(c, to)) =>
-        val (pool, drep) = delegatee(to)
-        Certificate.Delegate(Convert.back(c), pool, drep, None)
-      case ConwayTxCertDeleg(ConwayDelegCert.ConwayRegDelegCert(c, to, deposit)) =>
-        val (pool, drep) = delegatee(to)
-        Certificate.Delegate(Convert.back(c), pool, drep, Some(deposit.value))
-      case ConwayTxCertPool(PoolCert.RegPool(params)) =>
-        Certificate.RegisterPool(Convert.poolParamsBack(params))
-      case ConwayTxCertPool(PoolCert.RetirePool(pool, epoch)) =>
-        Certificate.RetirePool(pool.bytes, epoch.toBigInt)
-      case ConwayTxCertGov(ConwayGovCert.ConwayRegDRep(c, deposit, anchor)) =>
-        Certificate.RegisterDRep(Convert.back(c), deposit.value, anchor)
-      case ConwayTxCertGov(ConwayGovCert.ConwayUnRegDRep(c, refund)) =>
-        Certificate.UnregisterDRep(Convert.back(c), refund.value)
-      case ConwayTxCertGov(ConwayGovCert.ConwayUpdateDRep(c, anchor)) =>
-        Certificate.UpdateDRep(Convert.back(c), anchor)
-      case ConwayTxCertGov(ConwayGovCert.ConwayAuthCommitteeHotKey(cold, hot)) =>
-        Certificate.CommitteeAuthorize(Convert.back(cold), Convert.back(hot))
-      case ConwayTxCertGov(ConwayGovCert.ConwayResignCommitteeColdKey(cold, anchor)) =>
-        Certificate.CommitteeResign(Convert.back(cold), anchor)
+  def decode(n: Node, layout: StateLayout): Either[EraTxError, ConwayTxCert] =
+    decodeAt(n, layout, DecoderVersion.of(Era.Conway))
+
+  /** [[decode]] at an explicit `version`. */
+  private[scarab] def decodeAt(
+      n: Node,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ConwayTxCert] =
+    read(n, version).leftMap(EraTxError.Decode(_)).flatMap(build(_, version, layout))
 
   // A credential of role `R`: the decoder read its hash as 28 bytes, so it is one.
   private def credential[R <: KeyRole](c: FlatCredential): Either[EraTxError, Credential[R]] =

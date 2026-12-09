@@ -6,8 +6,9 @@ import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import cats.data.NonEmptyList
-import xyz.kd5ujc.scarab.ledger.{Credential, GovActionId, ProtocolParams, Tx}
+import xyz.kd5ujc.scarab.ledger.{Credential, GovActionId, ProtocolParams}
 import xyz.kd5ujc.scarab.ledger.era.{
+  ConwayGovCert,
   EraGovRun,
   EraPParams,
   EraTx,
@@ -16,7 +17,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   PParams,
   TxLevel
 }
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayTxCert}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayEra,
   ConwayGov,
@@ -43,7 +44,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
-import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, HaskellState}
 
 /** Conway's GOV predicates and its whole transition on the era types, on every transaction of the
@@ -63,13 +63,12 @@ class ConwayGovChecksSuite extends FunSuite:
   private val top = body.top
   private given EraPParams[Conway] = EraPParams.conway
 
-  /** One Conway case as both decoders read it. */
+  /** One Conway case as Conway's decoder reads it. */
   private final case class Seen(
       label: String,
       bytes: Bytes,
       globals: Globals,
       epoch: BigInt,
-      flat: Tx,
       typed: ConwayTx,
       gov: ConwayGovState,
       cert: ConwayCertState,
@@ -102,7 +101,6 @@ class ConwayGovChecksSuite extends FunSuite:
           bytes,
           Globals(setup.globals, setup.geometry),
           nes.epoch.toBigInt,
-          right(s"$what flat")(Tx.fromEnvelope(bytes, Era.Conway)),
           right(s"$what typed")(ConwayTx.fromEnvelope(bytes, StateLayout.Node11_1)),
           gov,
           ConwayNewEpochState.ls.andThen(ConwayLedgerState.cert).get(nes),
@@ -314,8 +312,11 @@ class ConwayGovChecksSuite extends FunSuite:
     */
   private def kept(s: Seen, after: xyz.kd5ujc.scarab.ledger.Proposals): Vector[Kept] =
     val before = s.gov.proposals.byId
-    val tx = s.flat.body
-    val added = tx.proposals.zipWithIndex.map((p, i) => GovActionId(tx.id, BigInt(i)) -> p)
+    val tx = s.typed.body
+    val added =
+      tx.proposalProcedures.toVector.zipWithIndex.map((p, i) =>
+        GovActionId(tx.id, BigInt(i)) -> p.read
+      )
     val ids = after.actions.map(_.id).toSet
     val expected = before.keySet ++ added.map(_._1)
     val idsKept = Option.unless(ids == expected)(Kept.Ids(ids, expected)).toVector
@@ -435,7 +436,6 @@ class ConwayGovChecksSuite extends FunSuite:
           case other => fail(s"a body that is not a map: $other")
       case other => fail(s"an envelope that is not an array: $other")
     s.copy(
-      flat = right("edited flat")(Tx.fromEnvelope(again, Era.Conway)),
       typed = right("edited typed")(ConwayTx.fromEnvelope(again, StateLayout.Node11_1))
     )
 
@@ -609,9 +609,9 @@ class ConwayGovChecksSuite extends FunSuite:
             assertEquals(removedId, id, s.label)
             assertEquals(EraGovRun.toStored(proposals), after, s.label)
             assertEquals(
-              unregistered.toSet.map(xyz.kd5ujc.scarab.ledger.rules.Convert.back(_)),
-              s.flat.body.certificates.collect {
-                case xyz.kd5ujc.scarab.ledger.Certificate.UnregisterDRep(c, _) => c
+              unregistered.toSet,
+              s.typed.body.certs.toVector.collect {
+                case ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayUnRegDRep(c, _)) => c
               }.toSet,
               s.label
             )
@@ -685,7 +685,10 @@ class ConwayGovChecksSuite extends FunSuite:
     */
   test("crafted: votes on actions that do not exist, listed ascending whatever the body's order"):
     val s = seen.find(_.label.endsWith("/vote-on-unknown-action")).getOrElse(fail("no such case"))
-    val voter = s.flat.body.votes.headOption.map(_._1).getOrElse(fail("no voter"))
+    val voter =
+      s.typed.body.votingProcedures.unVotingProcedures.headOption
+        .map(_._1)
+        .getOrElse(fail("no voter"))
     def action(ix: Int) = "825820" + "ee" * 32 + f"$ix%02x"
     val vote = "8201f6"
     val crafted = edited(s, None, Some(s"a1${voterHex(voter)}a2${action(1)}$vote${action(0)}$vote"))

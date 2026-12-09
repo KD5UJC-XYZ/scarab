@@ -14,10 +14,6 @@ import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet, StateLa
   * the rules.
   */
 enum TxDefect:
-  /** A certificate of Conway (a DRep or committee certificate) in a transaction of an earlier era.
-    */
-  case ConwayCertificate(certificate: Certificate)
-
   /** Votes, proposals or a donation in a transaction before Conway. */
   case GovernanceFieldsBeforeConway
 
@@ -27,7 +23,6 @@ enum TxDefect:
   case PoolMetadata(cause: LedgerDecodeError)
 
   def message: String = this match
-    case ConwayCertificate(c)         => s"certificate $c before Conway"
     case GovernanceFieldsBeforeConway => "governance fields before Conway"
     case UnreadableProtocolVersion    => "an update with an unreadable protocol version"
     case PoolMetadata(cause)          => s"invalid pool metadata: ${cause.message}"
@@ -154,7 +149,6 @@ final case class TxEnv(
     clock: Option[PosixClock] = None,
     evaluator: ScriptEvaluator[Id],
     decoder: ScriptDecoder[Id],
-    observer: Option[Phase2.Observation => Unit] = None,
     verdicts: xyz.kd5ujc.scarab.ledger.Verdicts = xyz.kd5ujc.scarab.ledger.Verdicts.Direct,
     validation: TxEnv.Validation = TxEnv.Validation.All,
     referenceBuild: ReferenceBuild = ReferenceBuild.Default

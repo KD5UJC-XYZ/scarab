@@ -56,7 +56,7 @@ class ProtocolParamProposalTranslationGapSuite extends FunSuite:
     val start = funded.copy(es = funded.es.copy(ls = EraLedger.withGenDelegs(ls, gs, Sorted.empty)))
     val epoch = start.epoch.toBigInt
     // the era's LEDGER as the pool judges a transaction, under the chain's constants, at `slot`
-    def judged(s: NewEpochState[Alonzo], b: TxBody, slot: BigInt) =
+    def judged(s: NewEpochState[Alonzo], b: Body, slot: BigInt) =
       PreConwayPool
         .ledger[Alonzo](
           s,

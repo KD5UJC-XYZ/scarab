@@ -1,8 +1,8 @@
 {
  "entries": {
-  "def ledger.era.mary.MaryTxCert.fromFlat": {
+  "def ledger.era.mary.MaryTxCert.decode": {
    "class": "Mirror",
-   "digest": "ee36d85115689ef5",
+   "digest": "fce31d54c46a4dbe",
    "evidence": [
     "AllegraMaryTxDifferentialSuite"
    ],
@@ -84,6 +84,7 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.mary.MaryTxCert.build",
     "def ledger.era.mary.MaryTxCert.rep",
     "given ledger.era.mary.MaryTxCert.given_CanEqual_MaryTxCert_MaryTxCert",
     "object ledger.era.mary.MaryTxCert"

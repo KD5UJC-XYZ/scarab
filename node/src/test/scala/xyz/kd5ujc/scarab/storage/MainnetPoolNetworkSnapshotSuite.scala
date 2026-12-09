@@ -29,7 +29,10 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Staking,
   VocabError
 }
-import xyz.kd5ujc.scarab.ledger.{Block, Certificate, Credential, PoolParams, RewardAccount, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, Credential, PoolParams, RewardAccount}
+import xyz.kd5ujc.scarab.ledger.era.PoolCert
+import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyTx, ShelleyTxCert}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -62,9 +65,12 @@ class MainnetPoolNetworkSnapshotSuite extends CatsEffectSuite:
         case Right(b: Block.Shelley) => b
         case other                   => fail(s"unexpected $other")
     block.transactions
-      .map(Tx.fromBlock(_, block.era).fold(e => fail(e.message), identity))
+      .map(ShelleyTx.decode(_, StateLayout.Node11_1).fold(e => fail(e.toString), identity))
       .find(_.body.id.hex.startsWith("49be5965c31a60c3"))
-      .flatMap(_.body.certificates.collectFirst { case Certificate.RegisterPool(p) => p })
+      .flatMap(_.body.certs.collectFirst {
+        case xyz.kd5ujc.scarab.ledger.era.ShelleyTxCertRep.ShelleyTxCertPool(PoolCert.RegPool(p)) =>
+          Convert.poolParamsBack(p)
+      })
       .getOrElse(fail("no pool registration in transaction 49be5965c31a60c3"))
 
   private val fixtures = Path.of("fixtures/eras")

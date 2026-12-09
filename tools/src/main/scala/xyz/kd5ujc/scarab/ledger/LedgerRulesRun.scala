@@ -32,10 +32,10 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Credential as StateCredential,
   Staking
 }
-import xyz.kd5ujc.scarab.node.mempool.{ConwayRead, EraTx as Submitted, MempoolState, Rejection}
+import xyz.kd5ujc.scarab.node.mempool.{ConwayUnjudged, InEra, MempoolState, Rejection, Submission}
 import xyz.kd5ujc.scarab.node.ntc.{ConwayFailureCbor, RefusalPresentationError}
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Why Scarab gave a fixture no verdict. */
 enum NoVerdict extends DomainError:
@@ -223,7 +223,7 @@ object LedgerRulesCase:
     )
 
 /** One fixture judged by Scarab's production paths: the transaction decoded as the mempool decodes
-  * a submitted one ([[MempoolState.parseParts]]) and read into Conway's types as the pool reads it
+  * a submitted one ([[MempoolState.read]]) and read into Conway's types as the pool reads it
   * ([[ConwayRead.of]], in the layout of the 11.1 build, whose state the fixture's is), then applied
   * by Conway's MEMPOOL rule on the era types with every failure recorded
   * ([[ConwayMempoolRun.applyTx]], the reference's `applyTx` that the corpus's reference harness
@@ -237,9 +237,6 @@ object LedgerRulesCase:
   * failure recorded, as LEDGERS judges it in a block.
   */
 object LedgerRulesRun:
-  /** The layout the fixture's state is in: the 11.1 build's, the build the judgment follows. */
-  private val Layout = StateLayout.Node11_1
-
   def judge(
       file: String,
       text: String,
@@ -259,14 +256,21 @@ object LedgerRulesRun:
     val judged = for
       fixture <- LedgerRulesFixture.read(file, text, document).leftMap(NoVerdict.Fixture(_))
       context <- LedgerRulesState.build(fixture, backend).leftMap(NoVerdict.Fixture(_))
-    yield MempoolState.parseParts(fixture.transaction) match
-      case Left(Rejection.Malformed(cause))   => LedgerRulesVerdict.Malformed(cause)
-      case Left(Rejection.InputDefect(cause)) => LedgerRulesVerdict.Unjudged(NoVerdict.Threw(cause))
+    yield MempoolState.read(
+      Submission(Era.Conway.index, fixture.transaction),
+      ReferenceBuild.Release11_1
+    ) match
+      case Left(Rejection.Malformed(cause)) => LedgerRulesVerdict.Malformed(cause)
+      case Left(Rejection.InputDefect(cause)) =>
+        LedgerRulesVerdict.Unjudged(NoVerdict.Threw(cause))
+      case Left(Rejection.ConwayUnjudged(_, ConwayUnjudged.Projection(cause))) =>
+        LedgerRulesVerdict.Unjudged(NoVerdict.Projection(cause))
       case Left(other) => LedgerRulesVerdict.Unjudged(NoVerdict.Rejected(other))
-      case Right(parsed) =>
-        ConwayRead.of(Submitted(parsed.parts, parsed.tx), Layout) match
-          case Left(cause) => LedgerRulesVerdict.Unjudged(NoVerdict.Projection(cause))
-          case Right(read) => applied(read.tx, context)
+      case Right(MempoolState.Read.Decoded(InEra.InConway(read))) => applied(read.tx, context)
+      case Right(_) =>
+        LedgerRulesVerdict.Unjudged(
+          NoVerdict.Rejected(Rejection.WrongEra(Era.Conway.index, Era.Conway))
+        )
     judged.valueOr(LedgerRulesVerdict.Unjudged(_))
 
   private def applied(tx: EraTx[TxLevel.Top, Conway], c: LedgerRulesContext): LedgerRulesVerdict =

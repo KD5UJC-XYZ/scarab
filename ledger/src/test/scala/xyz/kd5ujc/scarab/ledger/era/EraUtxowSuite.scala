@@ -1,17 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
-import xyz.kd5ujc.scarab.protocol.StateLayout
-import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{
-  Block,
-  ProtocolParams,
-  ScriptKind,
-  TestLedger,
-  Tx as FlatTx,
-  Verdicts,
-  ScriptIntegrity as FlatScriptIntegrity
-}
+import java.security.MessageDigest
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.{Block, TestLedger, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxow,
@@ -20,9 +13,9 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyUtxow
 }
 import xyz.kd5ujc.scarab.ledger.rules.Test
-import xyz.kd5ujc.scarab.ledger.state.{Conway, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.Conway
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** The UTXOW predicates on the era types (`era/rules/Utxow.scala`) and the script integrity they
   * check (`era/ScriptIntegrity.scala`), against the flat checks the eras before Conway run, on
@@ -33,7 +26,6 @@ import xyz.kd5ujc.scarab.protocol.Era
   */
 class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
   protected def recordingName: String = "era-utxow.jsonl"
-  private given ShelleyBasedEra[Conway] = ShelleyBasedEra.SConway
 
   private val tx = EraTx.conway
   private val top: tx.bodyOf.Level[TxLevel.Top] = tx.bodyOf.top
@@ -47,21 +39,11 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
           "fixtures/preview/conway-governance.hex"
         )
       )
-      .filter(_.era == Era.Conway)
+      .filter(_.era == xyz.kd5ujc.scarab.protocol.Era.Conway)
       .flatMap(_.transactions)
 
-  private def both(t: Block.Transaction): (FlatTx, ConwayTx) =
-    (
-      FlatTx.fromBlock(t, Era.Conway).toOption.get,
-      ConwayTx.decode(t, StateLayout.Node11_1).toOption.get
-    )
-
-  /** A purpose's tag, index and script, as the flat path names it and as `getScriptsNeeded` does.
-    */
-  private def flatNeeded(f: FlatTx): Vector[(Int, BigInt, Bytes)] =
-    xyz.kd5ujc.scarab.ledger.Purpose
-      .collection(f.body, Map.empty, ShelleyBasedEra.SConway)
-      .flatMap(p => p.scriptHash.map(h => (p.tag, BigInt(p.index), h)))
+  private def decode(t: Block.Transaction): ConwayTx =
+    ConwayTx.decode(t, StateLayout.Node11_1).toOption.get
 
   private def typedNeeded(c: ConwayTx): Vector[(Int, BigInt, Bytes)] =
     val u = EraUTxO.conway
@@ -80,11 +62,113 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
         (tag, ix, hash)
       }
 
-  test("getScriptsNeeded is the flat path's on every recorded Conway transaction, inputs aside"):
+  private def wireNeeded(t: Block.Transaction): Vector[(Int, BigInt, Bytes)] =
+    def unwrapArr(n: Node): Vector[Node] = n.value match
+      case Value.Tag(tag, inner) if tag == 258 => unwrapArr(inner)
+      case Value.Arr(xs)                       => xs
+      case other                               => fail(s"expected array: $other")
+    def unwrapMap(n: Node): Vector[(Node, Node)] = n.value match
+      case Value.Map(kvs) => kvs
+      case other          => fail(s"expected map: $other")
+    def scriptCred(n: Node): Option[Bytes] = n.value match
+      case Value.Arr(Vector(tNode, hNode)) =>
+        (tNode.value, hNode.value) match
+          case (Value.UInt(t), Value.ByteString(h)) if t == 1 => Some(h)
+          case _                                              => None
+      case other => fail(s"expected credential: $other")
+    val fields = unwrapMap(Cbor.decode(t.body).fold(e => fail(s"body cbor: $e"), identity))
+    def field(k: Int): Option[Node] = fields.collectFirst {
+      case (kn, v) if kn.value == Value.UInt(k) => v
+    }
+    val withdrawing = field(5).toVector.flatMap { wn =>
+      val accts = unwrapMap(wn).map { (acctN, _) =>
+        acctN.value match
+          case Value.ByteString(bs) if bs.size == 29 =>
+            val hdr = bs.byteOr(0)(0)(_ & 0xff)
+            val net = hdr & 0x01
+            val isScript = (hdr & 0x10) != 0
+            val hash = bs.drop(1)
+            (net, isScript, hash)
+          case other => fail(s"expected reward account: $other")
+      }
+      val ord: Ordering[(Int, Boolean, Bytes)] = (a, b) =>
+        val n = Integer.compare(a._1, b._1)
+        if n != 0 then n
+        else if a._2 != b._2 then if a._2 then -1 else 1
+        else a._3.compareTo(b._3)
+      accts.sorted(using ord).zipWithIndex.collect { case ((_, true, h), ix) =>
+        (3, BigInt(ix), h)
+      }
+    }
+    val certifying = field(4).toVector.flatMap { cn =>
+      unwrapArr(cn).zipWithIndex.flatMap { (certN, ix) =>
+        unwrapArr(certN) match
+          case tagN +: credN +: _ =>
+            tagN.value match
+              case Value.UInt(tag) if tag == 1 || tag == 2 || (tag >= 7 && tag <= 18) =>
+                scriptCred(credN).map(h => (2, BigInt(ix), h))
+              case _ => None
+          case _ => None
+      }
+    }
+    val minting = field(9).toVector.flatMap { mn =>
+      val policies = unwrapMap(mn).map { (pn, _) =>
+        pn.value match
+          case Value.ByteString(p) => p
+          case other               => fail(s"expected policy id: $other")
+      }
+      policies.sorted.zipWithIndex.map { (p, ix) => (1, BigInt(ix), p) }
+    }
+    val voting = field(19).toVector.flatMap { vn =>
+      val voters = unwrapMap(vn).map { (voterN, _) =>
+        voterN.value match
+          case Value.Arr(Vector(tNode, hNode)) =>
+            (tNode.value, hNode.value) match
+              case (Value.UInt(tag), Value.ByteString(h)) =>
+                val (group, isScript) = tag.toInt match
+                  case 0 => (0, false)
+                  case 1 => (0, true)
+                  case 2 => (1, false)
+                  case 3 => (1, true)
+                  case 4 => (2, false)
+                  case o => fail(s"unknown voter tag: $o")
+                (group, isScript, h)
+              case other => fail(s"expected voter fields: $other")
+          case other => fail(s"expected voter: $other")
+      }
+      val ord: Ordering[(Int, Boolean, Bytes)] = (a, b) =>
+        val g = Integer.compare(a._1, b._1)
+        if g != 0 then g
+        else if a._2 != b._2 then if a._2 then -1 else 1
+        else a._3.compareTo(b._3)
+      voters.sorted(using ord).zipWithIndex.collect { case ((_, true, h), ix) =>
+        (4, BigInt(ix), h)
+      }
+    }
+    val proposing = field(20).toVector.flatMap { pn =>
+      unwrapArr(pn).zipWithIndex.flatMap { (propN, ix) =>
+        unwrapArr(propN) match
+          case Vector(_, _, actionN, _) =>
+            unwrapArr(actionN) match
+              case Vector(tNode, _, _, polN) if tNode.value == Value.UInt(0) =>
+                polN.value match
+                  case Value.ByteString(h) => Some((5, BigInt(ix), h))
+                  case _                   => None
+              case Vector(tNode, _, polN) if tNode.value == Value.UInt(2) =>
+                polN.value match
+                  case Value.ByteString(h) => Some((5, BigInt(ix), h))
+                  case _                   => None
+              case _ => None
+          case other => fail(s"expected proposal: $other")
+      }
+    }
+    withdrawing ++ certifying ++ minting ++ voting ++ proposing
+
+  test("getScriptsNeeded matches the transaction body on every recorded Conway transaction"):
     val needs = transactions.map { t =>
-      val (f, c) = both(t)
-      val typed = typedNeeded(c)
-      assertEquals(typed, flatNeeded(f))
+      val typed = typedNeeded(decode(t))
+      val txId = Blake2b.hash256.hash(t.body).hex
+      assertEquals(typed, wireNeeded(t), txId)
       typed
     }
     // the inputs, policies and certificates in an order a mistake would change are crafted
@@ -95,19 +179,12 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
     )
     assertEquals(patterns.collect { case (what, p) if !needs.exists(p) => what }, Vector.empty)
 
-  private def params(major: Int): (ProtocolParams, PParams[Conway]) =
-    val flat = TestLedger.params(major)
-    (flat, PParams[Conway](ConwayPParams.fromStored(flat).toOption.get))
-
-  private val kinds: Map[PlutusLanguage, ScriptKind] = Map(
-    PlutusLanguage.V1 -> ScriptKind.PlutusV1,
-    PlutusLanguage.V2 -> ScriptKind.PlutusV2,
-    PlutusLanguage.V3 -> ScriptKind.PlutusV3
-  )
+  private def params(major: Int): PParams[Conway] =
+    PParams[Conway](ConwayPParams.fromStored(TestLedger.params(major)).toOption.get)
 
   /** Every set of Conway's languages. */
   private val languageSets: Vector[Set[PlutusLanguage]] =
-    kinds.keySet.subsets().toVector
+    PlutusLanguage.values.toSet.subsets().toVector
 
   private def integrity(c: ConwayTx, pp: PParams[Conway], langs: Set[PlutusLanguage]) =
     ScriptIntegrity.mkScriptIntegrity[Conway, TxLevel.Top](pp, c, langs)(using
@@ -131,9 +208,9 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
     }
 
   test("the corpus has Conway transactions, some with redeemers and some with datums") {
-    val flats = transactions.map(both(_)._1)
-    assert(flats.exists(_.witnesses.redeemers.nonEmpty))
-    assert(flats.exists(_.witnesses.datums.nonEmpty))
+    val txs = transactions.map(decode)
+    assert(txs.exists(_.wits.redeemers.entries.nonEmpty))
+    assert(txs.exists(_.wits.datums.datums.nonEmpty))
   }
 
   recordedTest(
@@ -141,81 +218,124 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
     "validateVerifiedWits gives the flat check's recorded verdict on every recorded Conway transaction"
   ) {
     transactions.foreach { t =>
-      val (flat, c) = both(t)
+      val c = decode(t)
+      val txId = Blake2b.hash256.hash(t.body)
       val judged =
         ShelleyUtxow.validateVerifiedWits[Conway, TxLevel.Top](c, Verdicts.Direct)(using tx, top)
-      recordedAs(flat.body.id.hex, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged)))
+      recordedAs(txId.hex, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged)))
       // every recorded transaction's signatures verify
       assertEquals(
         judged.map(test => invalidKeys(failuresOf(test)(EraUtxoRun.shelleyW))),
         Right(Vector.empty),
-        flat.body.id.hex
+        txId.hex
       )
     }
   }
 
-  test("the script integrity is the flat one's, its bytes and hash, for every set of languages") {
-    for
-      t <- transactions
-      major <- Vector(9, 10, 11)
-      langs <- languageSets
-    do
-      val (flat, c) = both(t)
-      val (flatPp, pp) = params(major)
-      val kindsOf = langs.map(kinds)
-      val si = integrity(c, pp, langs)
-      assertEquals(
-        si.map(ScriptIntegrity.originalBytes(_)),
-        FlatScriptIntegrity.preimage[Conway](flat, flatPp, kindsOf)
-      )
-      assertEquals(
-        si.map(ScriptIntegrity.hashScriptIntegrity(_)),
-        FlatScriptIntegrity.hash[Conway](flat, flatPp, kindsOf)
-      )
-      // the verdict: the flat check's, which compares the same hash and reports the same
-      // mismatch, below version 11 the hashes and from 11 the bytes the computed one is over too
-      val what = s"${flat.body.id.hex} at $major with $langs"
-      val ours = failuresOf(
-        AlonzoUtxow.checkScriptIntegrityHash[Conway, TxLevel.Top](c, pp, si)(using
-          tx,
-          summon[EraPParams[Conway]],
-          summon[xyz.kd5ujc.scarab.ledger.era.Era[Conway]],
-          top
-        )
-      )(EraUtxoRun.alonzoW)
-      val expectedHash = FlatScriptIntegrity.hash[Conway](flat, flatPp, kindsOf)
-      if expectedHash == flat.body.scriptDataHash then assertEquals(ours, Vector.empty, what)
-      else if major < 11 then
-        ours match
-          case Vector(ConwayUtxowPredFailure.PPViewHashesDontMatch(m)) =>
-            assertEquals((m.supplied, m.expected), (flat.body.scriptDataHash, expectedHash), what)
-          case other => fail(s"$what: $other")
-      else
-        val flatBytes = FlatScriptIntegrity.preimage[Conway](flat, flatPp, kindsOf)
-        ours match
-          case Vector(ConwayUtxowPredFailure.ScriptIntegrityHashMismatch(m, bytes)) =>
-            assertEquals(
-              (m.supplied, m.expected, bytes),
-              (flat.body.scriptDataHash, expectedHash, flatBytes),
-              what
-            )
-          case other => fail(s"$what: $other")
+  private def expectedLangViews(
+      models: Map[Int, Vector[BigInt]],
+      langs: Set[PlutusLanguage]
+  ): Bytes =
+    def leaf(v: Value): Node = Node(v, Bytes.empty)
+    def enc(v: Value): Bytes =
+      Cbor.encode(v, Cbor.Limits.Unbounded).fold(e => fail(s"cbor encode: $e"), identity)
+    def encInt(n: BigInt): Bytes = enc(if n >= 0 then Value.UInt(n) else Value.NInt(n))
+    def viewOf(lang: PlutusLanguage): (Bytes, Bytes) =
+      val cm = models.get(lang.id) match
+        case None => Bytes(Vector(0xf6.toByte))
+        case Some(ps) =>
+          if lang == PlutusLanguage.V1 then
+            ps.foldLeft(Bytes(Vector(0x9f.toByte)))((acc, p) => acc ++ encInt(p)) ++
+              Bytes(Vector(0xff.toByte))
+          else enc(Value.Arr(ps.map(p => leaf(if p >= 0 then Value.UInt(p) else Value.NInt(p)))))
+      lang match
+        case PlutusLanguage.V1 => (enc(Value.ByteString(encInt(0))), enc(Value.ByteString(cm)))
+        case _                 => (encInt(lang.id), cm)
+    given Ordering[(Bytes, Bytes)] = (a, b) =>
+      val t = a._1.compareTo(b._1)
+      if t != 0 then t else a._2.compareTo(b._2)
+    val shortLex: Ordering[Bytes] =
+      (a, b) => if a.size != b.size then Integer.compare(a.size, b.size) else a.compareTo(b)
+    val sorted = langs.toVector.map(viewOf).sorted.sortBy(_._1)(using shortLex)
+    val header = Bytes(Vector((0xa0 | sorted.size).toByte))
+    sorted.foldLeft(header)((acc, kv) => acc ++ kv._1 ++ kv._2)
+
+  test("checkScriptIntegrityHash matches independent CBOR preimages for every set of languages") {
+    for t <- transactions do
+      val c = decode(t)
+      val txId = Blake2b.hash256.hash(t.body)
+      val witsFields = Cbor.decode(t.witnesses).fold(e => fail(s"wits cbor: $e"), _.value) match
+        case Value.Map(kvs) => kvs
+        case other          => fail(s"expected witness map: $other")
+      def witsField(k: Int): Option[Node] = witsFields.collectFirst {
+        case (kn, v) if kn.value == Value.UInt(k) => v
+      }
+      val rawRedeemers = witsField(5).map(_.original)
+      val rawDatums = witsField(4).flatMap { dn =>
+        val nonEmpty = dn.value match
+          case Value.Tag(tag, inner) if tag == 258 =>
+            inner.value match
+              case Value.Arr(xs) => xs.nonEmpty
+              case _             => false
+          case Value.Arr(xs) => xs.nonEmpty
+          case _             => false
+        Option.when(nonEmpty)(dn.original)
+      }
+      for
+        major <- Vector(9, 10, 11)
+        langs <- languageSets
+      do
+        val pp = params(major)
+        val si = integrity(c, pp, langs)
+        val hasIntegrity = rawRedeemers.nonEmpty || rawDatums.nonEmpty || langs.nonEmpty
+        val expectedBytes = Option.when(hasIntegrity) {
+          val r = rawRedeemers.getOrElse(Bytes(Vector(0xa0.toByte)))
+          val d = rawDatums.getOrElse(Bytes.empty)
+          r ++ d ++ expectedLangViews(TestLedger.params(major).costModels, langs)
+        }
+        val expectedHash = expectedBytes.map(Blake2b.hash256.hash)
+        val what = s"${txId.hex} at $major with $langs"
+        assertEquals(si.map(ScriptIntegrity.originalBytes(_)), expectedBytes, what)
+        assertEquals(si.map(ScriptIntegrity.hashScriptIntegrity(_)), expectedHash, what)
+        val ours = failuresOf(
+          AlonzoUtxow.checkScriptIntegrityHash[Conway, TxLevel.Top](c, pp, si)(using
+            tx,
+            summon[EraPParams[Conway]],
+            summon[xyz.kd5ujc.scarab.ledger.era.Era[Conway]],
+            top
+          )
+        )(EraUtxoRun.alonzoW)
+        if expectedHash == c.body.scriptIntegrityHash then assertEquals(ours, Vector.empty, what)
+        else if major < 11 then
+          ours match
+            case Vector(ConwayUtxowPredFailure.PPViewHashesDontMatch(m)) =>
+              assertEquals(
+                (m.supplied, m.expected),
+                (c.body.scriptIntegrityHash, expectedHash),
+                what
+              )
+            case other => fail(s"$what: $other")
+        else
+          ours match
+            case Vector(ConwayUtxowPredFailure.ScriptIntegrityHashMismatch(m, bytes)) =>
+              assertEquals(
+                (m.supplied, m.expected, bytes),
+                (c.body.scriptIntegrityHash, expectedHash, expectedBytes),
+                what
+              )
+            case other => fail(s"$what: $other")
   }
 
-  test("a language view is the flat one's, with and without a cost model") {
-    val (flatPp, pp) = params(9)
-    // the parameters have cost models for V1 and V2 only, so V3's view has `null`
-    languageSets.foreach { langs =>
-      assertEquals(
-        LangDepView.encodeLangViews(langs.map(LangDepView.getLanguageView(pp, _))),
-        Bytes(FlatScriptIntegrity.plutusLanguageViews(flatPp, langs)),
-        langs.toString
-      )
-    }
+  test("a language view matches independent CBOR encoding, with and without a cost model") {
+    val pp = params(9)
+    val all = Set(PlutusLanguage.V1, PlutusLanguage.V2, PlutusLanguage.V3)
+    val encodedAll = LangDepView.encodeLangViews(all.map(LangDepView.getLanguageView(pp, _)))
+    assertEquals(encodedAll, expectedLangViews(TestLedger.params(9).costModels, all))
+    assertEquals(LangDepView.encodeLangViews(Set.empty), hex("a0"))
   }
 
   test("PlutusV1's view keeps the double-bagged tag and the indefinite list") {
-    val (_, pp) = params(9)
+    val pp = params(9)
     val v1 = LangDepView.getLanguageView(pp, PlutusLanguage.V1)
     assertEquals(v1.tag, Bytes.fromHex("4100").toOption.get)
     // bytes(9f 01 02 03 ff): the model `[1, 2, 3]` as an indefinite list, wrapped as bytes
@@ -228,17 +348,17 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
   }
 
   test("a transaction with no redeemers, no datums and no language has no script integrity") {
-    val (_, pp) = params(9)
+    val pp = params(9)
     val plain = transactions
-      .map(both)
-      .find((flat, _) => flat.witnesses.redeemers.isEmpty && flat.witnesses.datums.isEmpty)
-    val (_, c) = plain.getOrElse(fail("no recorded transaction without redeemers and datums"))
+      .map(decode)
+      .find(c => c.wits.redeemers.entries.isEmpty && c.wits.datums.datums.isEmpty)
+    val c = plain.getOrElse(fail("no recorded transaction without redeemers and datums"))
     assertEquals(integrity(c, pp, Set.empty), None)
     assert(integrity(c, pp, Set(PlutusLanguage.V2)).nonEmpty)
   }
 
   test("babbageMissingScripts: the extraneous, then the missing, beside the reference scripts") {
-    val (_, pp) = params(9)
+    val pp = params(9)
     def h(b: Int) = Bytes(Vector.fill(28)(b.toByte))
     val result = failuresOf(
       BabbageUtxow.babbageMissingScripts[Conway](
@@ -273,17 +393,20 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
       DecoderVersion.Range(e.eraProtVerLow.value, e.eraProtVerHigh.value)
     assertEquals(
       versions[xyz.kd5ujc.scarab.ledger.state.Allegra],
-      DecoderVersion.range(Era.Allegra)
+      DecoderVersion.range(xyz.kd5ujc.scarab.protocol.Era.Allegra)
     )
-    assertEquals(versions[xyz.kd5ujc.scarab.ledger.state.Mary], DecoderVersion.range(Era.Mary))
+    assertEquals(
+      versions[xyz.kd5ujc.scarab.ledger.state.Mary],
+      DecoderVersion.range(xyz.kd5ujc.scarab.protocol.Era.Mary)
+    )
     assertEquals(
       versions[xyz.kd5ujc.scarab.ledger.state.Babbage],
-      DecoderVersion.range(Era.Babbage)
+      DecoderVersion.range(xyz.kd5ujc.scarab.protocol.Era.Babbage)
     )
-    assertEquals(versions[Conway], DecoderVersion.range(Era.Conway))
+    assertEquals(versions[Conway], DecoderVersion.range(xyz.kd5ujc.scarab.protocol.Era.Conway))
     assertEquals(
       versions[xyz.kd5ujc.scarab.ledger.state.Dijkstra],
-      DecoderVersion.range(Era.Dijkstra)
+      DecoderVersion.range(xyz.kd5ujc.scarab.protocol.Era.Dijkstra)
     )
   }
 
@@ -320,9 +443,7 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
     assertEquals(LangDepView.encodeLangViews(Set.empty), hex("a0"))
   }
 
-  test(
-    "a cost model's integers are encoded in their shortest heads, as the flat views encode them"
-  ) {
+  test("cost model integers encode in shortest heads for V1, V2, and V3") {
     // every width of head, each side of its bounds, positive and negative, to the ends of the
     // `Int64` a parameter is
     val bounds = Vector[BigInt](0, 23, 24, 255, 256, 65535, 65536, (BigInt(1) << 32) - 1)
@@ -330,14 +451,39 @@ class EraUtxowSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChe
       .appended(BigInt(Long.MaxValue))
     val model: Vector[BigInt] =
       bounds ++ bounds.map(-1 - _) ++ Vector.tabulate(300)(i => BigInt(i) * 997 - 4000)
-    val pp = withModels(Map(0 -> model, 1 -> model, 2 -> model))
-    val flatPp = TestLedger.params(9).copy(costModels = Map(0 -> model, 1 -> model, 2 -> model))
+    val models = Map(0 -> model, 1 -> model, 2 -> model)
+    val pp = withModels(models)
+    def sha256Prefix(bs: Bytes): String =
+      MessageDigest
+        .getInstance("SHA-256")
+        .digest(bs.toArray)
+        .take(8)
+        .map(b => f"${b & 0xff}%02x")
+        .mkString
+    val pinnedDigests: Map[Set[PlutusLanguage], String] = Map(
+      Set.empty[PlutusLanguage] -> "c19a797fa1fd590c",
+      Set(PlutusLanguage.V1) -> "3f20092c9a55ec72",
+      Set(PlutusLanguage.V2) -> "507c041dc4087304",
+      Set(PlutusLanguage.V3) -> "95cad6c9e15fa582",
+      Set(PlutusLanguage.V4) -> "28aca0b21c23dae4",
+      Set(PlutusLanguage.V1, PlutusLanguage.V2) -> "b4cce80d1d90dad9",
+      Set(PlutusLanguage.V1, PlutusLanguage.V3) -> "25650f798b9323b1",
+      Set(PlutusLanguage.V1, PlutusLanguage.V4) -> "82265af3e5357634",
+      Set(PlutusLanguage.V2, PlutusLanguage.V3) -> "445fdd7c8173b681",
+      Set(PlutusLanguage.V2, PlutusLanguage.V4) -> "bda589bb3e9ded4a",
+      Set(PlutusLanguage.V3, PlutusLanguage.V4) -> "e51a078cbc2f9a9f",
+      Set(PlutusLanguage.V1, PlutusLanguage.V2, PlutusLanguage.V3) -> "b52f2caad34fbb69",
+      Set(PlutusLanguage.V1, PlutusLanguage.V2, PlutusLanguage.V4) -> "f6469c78d59fe844",
+      Set(PlutusLanguage.V1, PlutusLanguage.V3, PlutusLanguage.V4) -> "1b246a64b2e63155",
+      Set(PlutusLanguage.V2, PlutusLanguage.V3, PlutusLanguage.V4) -> "2178de1901074725",
+      Set(PlutusLanguage.V1, PlutusLanguage.V2, PlutusLanguage.V3, PlutusLanguage.V4) ->
+        "64d9ea923a98faea"
+    )
+    assertEquals(languageSets.toSet, pinnedDigests.keySet)
     languageSets.foreach { langs =>
-      assertEquals(
-        LangDepView.encodeLangViews(langs.map(LangDepView.getLanguageView(pp, _))),
-        Bytes(FlatScriptIntegrity.plutusLanguageViews(flatPp, langs)),
-        langs.toString
-      )
+      val actual = LangDepView.encodeLangViews(langs.map(LangDepView.getLanguageView(pp, _)))
+      assertEquals(actual, expectedLangViews(models, langs), langs.toString)
+      assertEquals(sha256Prefix(actual), pinnedDigests(langs), langs.toString)
     }
   }
 

@@ -217,12 +217,83 @@ object TestLedger:
     /** The scripts run so far that succeeded, and those that failed. */
     def counts: (Long, Long) = (succeeded.get, failed.get)
 
+  enum Pot:
+    case Reserves, Treasury
+
+  enum Cert:
+    case Register(credential: Credential, deposit: Option[BigInt])
+    case Unregister(credential: Credential, refund: Option[BigInt])
+    case Delegate(
+        credential: Credential,
+        pool: Option[Bytes],
+        drep: Option[DRep],
+        deposit: Option[BigInt]
+    )
+    case RegisterPool(params: PoolParams)
+    case RetirePool(pool: Bytes, epoch: BigInt)
+    case GenesisDelegate(genesis: Bytes, delegate: Bytes, vrf: Bytes)
+    case MoveRewards(pot: Pot, transfer: Either[BigInt, Map[Credential, BigInt]])
+    case CommitteeAuthorize(cold: Credential, hot: Credential)
+    case CommitteeResign(cold: Credential, anchor: Option[Anchor])
+    case RegisterDRep(credential: Credential, deposit: BigInt, anchor: Option[Anchor])
+    case UnregisterDRep(credential: Credential, refund: BigInt)
+    case UpdateDRep(credential: Credential, anchor: Option[Anchor])
+
+  final case class Witnesses(
+      vkeys: Vector[(Bytes, Bytes)] = Vector.empty,
+      scripts: Vector[Script] = Vector.empty,
+      datums: Vector[Bytes] = Vector.empty,
+      redeemers: Vector[Redeemer] = Vector.empty,
+      raw: Option[Bytes] = None,
+      datumsRaw: Option[Bytes] = None,
+      redeemersRaw: Option[Bytes] = None,
+      bootstrap: Vector[BootstrapWitness] = Vector.empty
+  )
+
+  object Witnesses:
+    val empty: Witnesses = Witnesses()
+
+  final case class Body(
+      raw: Bytes,
+      inputs: Vector[TxIn],
+      outputs: Vector[TxOut],
+      fee: BigInt,
+      ttl: Option[BigInt] = None,
+      validityStart: Option[BigInt] = None,
+      certificates: Vector[Cert] = Vector.empty,
+      withdrawals: Map[RewardAccount, xyz.kd5ujc.scarab.ledger.state.Coin] = Map.empty,
+      mint: Map[Bytes, Map[Bytes, BigInt]] = Map.empty,
+      collateral: Vector[TxIn] = Vector.empty,
+      requiredSigners: Vector[Bytes] = Vector.empty,
+      networkId: Option[BigInt] = None,
+      referenceInputs: Vector[TxIn] = Vector.empty,
+      scriptDataHash: Option[Bytes] = None,
+      hasGovernance: Boolean = false,
+      donation: BigInt = 0,
+      update: Option[Update] = None,
+      votes: Vector[(Voter, Vector[(GovActionId, VotingProcedure)])] = Vector.empty,
+      proposals: Vector[Proposal] = Vector.empty,
+      currentTreasury: Option[BigInt] = None,
+      collateralReturn: Option[TxOut] = None,
+      totalCollateral: Option[BigInt] = None,
+      auxDataHash: Option[Bytes] = None
+  ):
+    val id: Bytes = Blake2b.hash256.hash(raw)
+
+  final case class BuiltTx(
+      body: Body,
+      witnesses: Witnesses,
+      size: Long,
+      isValid: Boolean,
+      auxiliary: Option[Bytes]
+  )
+
   def body(
       id: String,
       inputs: Vector[TxIn],
       outputs: Vector[TxOut],
       fee: BigInt,
-      certificates: Vector[Certificate] = Vector.empty,
+      certificates: Vector[Cert] = Vector.empty,
       withdrawals: Map[RewardAccount, BigInt] = Map.empty,
       mint: Map[Bytes, Map[Bytes, BigInt]] = Map.empty,
       ttl: Option[BigInt] = None,
@@ -237,8 +308,8 @@ object TestLedger:
       referenceInputs: Vector[TxIn] = Vector.empty,
       requiredSigners: Vector[Bytes] = Vector.empty,
       collateralReturn: Option[TxOut] = None
-  ): TxBody =
-    TxBody(
+  ): Body =
+    Body(
       raw = Bytes(id.getBytes.toVector),
       inputs = inputs,
       outputs = outputs,
@@ -266,12 +337,12 @@ object TestLedger:
 
   /** A transaction signed by `signers`; its size is fixed so fees are easy to state. */
   def tx(
-      b: TxBody,
+      b: Body,
       signers: Vector[Key],
-      witnesses: Witnesses = Witnesses.empty,
+      witnesses: TestLedger.Witnesses = TestLedger.Witnesses.empty,
       isValid: Boolean = true
-  ): Tx =
-    Tx(
+  ): BuiltTx =
+    BuiltTx(
       b,
       witnesses.copy(vkeys = signers.map(_.witness(b.id)) ++ witnesses.vkeys),
       size = 100,

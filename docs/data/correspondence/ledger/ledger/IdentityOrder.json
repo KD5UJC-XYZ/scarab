@@ -4,7 +4,6 @@
    "definitions": [
     "given ledger.IdentityOrder.actionIdentity",
     "given ledger.IdentityOrder.anchor",
-    "given ledger.IdentityOrder.certificate",
     "given ledger.IdentityOrder.conwayParam",
     "given ledger.IdentityOrder.conwayParamUpdate",
     "given ledger.IdentityOrder.either",

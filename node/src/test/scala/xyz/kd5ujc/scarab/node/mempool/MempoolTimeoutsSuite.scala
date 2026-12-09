@@ -548,7 +548,8 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
     (
       ledger,
-      Tx.envelope(Block.Transaction(hex("body"), hex("witnesses"), None, c.tx.isValid)),
+      xyz.kd5ujc.scarab.ledger.TxEnvelope
+        .envelope(Block.Transaction(hex("body"), hex("witnesses"), None, c.parts.isValid)),
       c.slot
     )
 
@@ -637,7 +638,18 @@ class MempoolTimeoutsSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       DiffTime.of(200.millis),
       DiffTime.of(5.seconds)
     )
-    val id = MempoolState.parse(plutusTx).fold(r => fail(r.message), _._1)
+    val id = MempoolState
+      .read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, plutusTx),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(r.message),
+        {
+          case MempoolState.Read.Decoded(t) => t.id
+          case other                        => fail(s"unexpected read: $other")
+        }
+      )
     for
       pool <- Mempool.create[IO](
         Right(plutusLedger),

@@ -345,9 +345,9 @@ class DijkstraTxOutSuite extends FunSuite:
       .flatMap(CborRead.array(_, xyz.kd5ujc.scarab.ledger.DecodeField.Transaction))
       .map(_.head.original)
       .fold(e => fail(e.toString), identity)
-    val mary = xyz.kd5ujc.scarab.ledger.TxBody
-      .decode(body, Era.Mary)
-      .fold(e => fail(e.toString), _.outputs.head)
+    val mary = xyz.kd5ujc.scarab.ledger.EraDecodeRef
+      .bodyOutputs(body, Era.Mary)
+      .fold(e => fail(e.toString), _._3.head)
     val conway = ConwayTxOut.fromStored(mary).fold(e => fail(e.toString), identity)
     val out = DijkstraTxOut.translate(conway).fold(e => fail(e.toString), _.rep)
     assertEquals(out.address, mary.address)

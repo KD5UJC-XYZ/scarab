@@ -12,13 +12,11 @@ import xyz.kd5ujc.scarab.ledger.{
   ConwayParamUpdate,
   DecodeField,
   DecoderVersion,
-  GovAction as FlatGovAction,
-  ProtocolParams,
-  Tx as FlatTx
+  ProtocolParams
 }
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
-import xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraPParams
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyPParams
 import xyz.kd5ujc.scarab.ledger.state.{
@@ -75,10 +73,6 @@ class EraPParamsStoredSuite extends FunSuite:
           )
       case other => fail(s"not a body: $other")
 
-  /** The flat updates of a body's parameter changes, in order. */
-  private def flatUpdates(tx: FlatTx): Vector[ConwayParamUpdate] =
-    tx.body.proposals.map(_.action).collect { case FlatGovAction.ParameterChange(_, u, _) => u }
-
   private def compare(what: String, raw: Node, u: ConwayParamUpdate): Unit =
     val typed = right(s"$what typed")(ConwayPParams.fromUpdate(u))
     Vector(9, 10, 11).foreach { major =>
@@ -98,11 +92,15 @@ class EraPParamsStoredSuite extends FunSuite:
       c.cases.flatMap { rc =>
         val what = s"${c.path}/${rc.label}"
         val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
-        val flat = right(s"$what flat")(FlatTx.fromEnvelope(bytes, Era.Conway))
+        val tx = right(s"$what typed")(ConwayTx.fromEnvelope(bytes, StateLayout.Node11_1))
         val raws = updatesOf(items(right(s"$what cbor")(Cbor.decode(bytes)))(0))
-        val us = flatUpdates(flat)
-        assertEquals(raws.size, us.size, what)
-        raws.zip(us).zipWithIndex.map { case ((r, u), i) =>
+        val txUpdates = tx.body.proposalProcedures.toVector.map(_.pProcGovAction).collect {
+          case GovAction.ParameterChange(_, update, _) => update
+        }
+        assertEquals(raws.size, txUpdates.size, what)
+        raws.zip(txUpdates).zipWithIndex.map { case ((r, tu), i) =>
+          val u = right(s"$what #$i state update")(HaskellStateCodecs.conwayParamUpdate.decode(r))
+          assertEquals(tu.hkd, right(s"$what #$i typed")(ConwayPParams.fromUpdate(u)), what)
           compare(s"$what #$i", r, u)
           what
         }
@@ -124,11 +122,18 @@ class EraPParamsStoredSuite extends FunSuite:
       case b: Block.Shelley =>
         b.transactions.flatMap { t =>
           val what = t.id.hex
-          val flat = right(s"$what flat")(FlatTx.fromBlock(t, b.era))
+          val tx = right(s"$what typed")(ConwayTx.decode(t, StateLayout.Node11_1))
           val raws = updatesOf(right(s"$what body")(Cbor.decode(t.body)))
-          val us = flatUpdates(flat)
-          assertEquals(raws.size, us.size, what)
-          raws.zip(us).map((r, u) => { compare(what, r, u); what })
+          val txUpdates = tx.body.proposalProcedures.toVector.map(_.pProcGovAction).collect {
+            case GovAction.ParameterChange(_, update, _) => update
+          }
+          assertEquals(raws.size, txUpdates.size, what)
+          raws.zip(txUpdates).map { (r, tu) =>
+            val u = right(s"$what state update")(HaskellStateCodecs.conwayParamUpdate.decode(r))
+            assertEquals(tu.hkd, right(s"$what typed")(ConwayPParams.fromUpdate(u)), what)
+            compare(what, r, u)
+            what
+          }
         }
       case other => fail(s"not a Shelley-based block: $other")
     }
@@ -269,7 +274,7 @@ class EraPParamsStoredSuite extends FunSuite:
       c.cases.flatMap { rc =>
         val what = s"${c.path}/${rc.label}"
         val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
-        val flat = right(s"$what flat")(FlatTx.fromEnvelope(bytes, Era.Babbage))
+        val babbage = right(s"$what typed")(BabbageTx.fromEnvelope(bytes, StateLayout.Node11_1))
         val body = items(right(s"$what cbor")(Cbor.decode(bytes)))(0)
         val key6 = body.value match
           case Value.Map(pairs) =>
@@ -277,7 +282,7 @@ class EraPParamsStoredSuite extends FunSuite:
           case other => fail(s"$what: not a body: $other")
         key6.map { n =>
           val kept = right(s"$what typed")(KeptUpdate.decode[Babbage](n))
-          assertEquals(Some(kept.stored), flat.body.update, what)
+          assertEquals(babbage.body.update, Some(kept), what)
           assertEquals(
             KeptUpdate.fromStored[Babbage](kept.stored).map(_.update),
             Right(kept.update)

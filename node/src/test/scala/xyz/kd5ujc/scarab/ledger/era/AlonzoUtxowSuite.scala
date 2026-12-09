@@ -194,7 +194,7 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     era
 
   /** The purposes of a `MissingRedeemers` failure in their stored form
-    * ([[AlonzoPlutusPurpose.toStored]]), each with its script hash; none of another failure.
+    * ([[AlonzoRecorded.storedPurpose]]), each with its script hash; none of another failure.
     */
   private def missingRedeemers(j: Judged)(f: Rec): List[Any] =
     f match
@@ -477,8 +477,8 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
   ) {
     // the case's spent key output locked instead by its Plutus policy's script, with no datum
     val base = v1Judged(caseNamed(plain))
-    val policy = base.flat.body.mint.keys.headOption.getOrElse(fail("no policy minted"))
-    val spent = base.flat.body.inputs.head
+    val policy = base.typed.body.mint.keys.headOption.getOrElse(fail("no policy minted"))
+    val spent = base.typed.body.spendInputs.head
     val locked = output(
       right("address")(
         xyz.kd5ujc.scarab.ledger.Address.decode(Bytes(Vector(0x70.toByte)) ++ policy)
@@ -567,13 +567,17 @@ class AlonzoUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     val j = withTx(plain)(identity, Some(_.filterNot(f => isKey(5)(f._1))))
     val o = everyWay(j)
     assert(own(o).contains("MissingRedeemers"), own(o).toString)
-    val policy = j.flat.body.mint.keys.headOption.getOrElse(fail("no policy minted"))
+    val policy = j.typed.body.mint.keys.headOption.getOrElse(fail("no policy minted"))
     val missing = eraFailures(j).toList.collect {
-      case AlonzoUtxowPredFailure.MissingRedeemers(ps) =>
-        ps.toList.toVector.map((p, h) => (storedPurpose(j)(p), h))
+      case AlonzoUtxowPredFailure.MissingRedeemers(ps) => ps.toList.toVector
     }
     assertEquals(
       missing,
-      List(Vector(xyz.kd5ujc.scarab.ledger.Purpose.Minting(0, policy) -> policy))
+      List(
+        Vector(
+          AlonzoPlutusPurpose
+            .AlonzoMinting[AsItem, Alonzo](AsItem(policy)) -> policy
+        )
+      )
     )
   }

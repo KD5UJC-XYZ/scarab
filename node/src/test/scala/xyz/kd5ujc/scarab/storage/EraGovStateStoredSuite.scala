@@ -19,9 +19,10 @@ import xyz.kd5ujc.scarab.ledger.{
   Proposals as FlatProposals,
   PulsingSnapshot as FlatPulsingSnapshot,
   RatifyState as FlatRatifyState,
-  Tx as FlatTx,
   Vote
 }
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.ledger.era.{
   ConwayEraGov,
   ConwayGovState as EraConwayGovState,
@@ -370,8 +371,13 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
       .flatMap {
         case b: Block.Shelley =>
           b.transactions.flatMap { t =>
-            val tx = right(t.id.hex)(FlatTx.fromBlock(t, b.era))
-            tx.body.proposals.zipWithIndex.map((p, i) => GovActionId(tx.body.id, BigInt(i)) -> p)
+            val tx = right(t.id.hex)(ConwayTx.decode(t, StateLayout.Node11_1).left.map(_.toString))
+            val id = xyz.kd5ujc.scarab.ledger.era.EraTxBody.conway
+              .id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](tx.body)(using
+                xyz.kd5ujc.scarab.ledger.era.EraTxBody.conway.top
+              )
+            tx.body.proposalProcedures.toVector.zipWithIndex
+              .map((p, i) => GovActionId(id, BigInt(i)) -> p.read)
           }
         case other => fail(s"not a Shelley-based block: $other")
       }

@@ -272,7 +272,7 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     }
     assertEquals(
       outcomes
-        .collect { case (c, _, Outcome.Accepted(_, _)) => c.tx.isValid }
+        .collect { case (c, _, Outcome.Accepted(_, _)) => c.parts.isValid }
         .groupMapReduce(identity)(_ => 1)(_ + _),
       Map(true -> 2, false -> 2)
     )
@@ -443,7 +443,7 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     "every predicate of the parameters and the UTxO set at once, in the reference's order"
   ) {
     val base = v1Judged(caseNamed(plain))
-    val spent = base.flat.body.inputs.head
+    val spent = base.typed.body.spendInputs.head
     val j = withParams(withKnown(base, base.known - spent))(
       _.copy(
         minFeeA = BigInt(10).pow(9),
@@ -492,9 +492,9 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
         // they failed; flagged invalid, they passed
         val c = caseNamed(name)
         same(v1Judged(c)) match
-          case Outcome.Refused(List(Seen.FailedUnexpectedly(true, failures))) if c.tx.isValid =>
+          case Outcome.Refused(List(Seen.FailedUnexpectedly(true, failures))) if c.parts.isValid =>
             assert(failures.nonEmpty, name)
-          case Outcome.Refused(List(Seen.PassedUnexpectedly(false))) if !c.tx.isValid => ()
+          case Outcome.Refused(List(Seen.PassedUnexpectedly(false))) if !c.parts.isValid => ()
           case other => fail(s"$name: not the tag mismatch its flag gives: $other")
     }
   }
@@ -504,7 +504,7 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     "the collateral: locked by a script, holding an asset, a declared total that differs, none"
   ) {
     val base = v1Judged(caseNamed(plain))
-    val collateral = base.flat.body.collateral.distinct
+    val collateral = base.typed.body.collateralInputs.toVector
     assert(collateral.nonEmpty)
     val in = collateral.head
     val coin = base.known(in).value.coin
@@ -650,8 +650,10 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     "ValidateNone reads no output for the predicates: an unreadable reference input is not reached"
   ) {
     val base = v1Judged(caseNamed("babbage-pv8-v1-refinput-plain"))
-    val ref = base.flat.body.referenceInputs.headOption.getOrElse(fail("no reference input"))
-    assert(!base.flat.body.inputs.contains(ref) && !base.flat.body.collateral.contains(ref))
+    val ref = base.typed.body.referenceInputs.headOption.getOrElse(fail("no reference input"))
+    assert(
+      !base.typed.body.spendInputs.contains(ref) && !base.typed.body.collateralInputs.contains(ref)
+    )
     // the stored form with a reference script its bytes do not hold, which the era reads from them
     val script = v1.iterator
       .flatMap((c, _) => (c.spent ++ c.references ++ c.collateral).valuesIterator)
@@ -667,7 +669,7 @@ class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesR
     EraRun.runUnchecked(j, context, _ => throw new Asked) match
       case Right(Right((after, _, _))) =>
         assert(after.utxo.utxo.get(ref).contains(bad), "the reference input is left as it was")
-        assert(base.flat.body.inputs.forall(in => after.utxo.utxo.get(in).isEmpty))
+        assert(base.typed.body.spendInputs.forall(in => after.utxo.utxo.get(in).isEmpty))
       case other => fail(s"not applied: $other")
     EraRun.run(j, context, j.ctx.evaluator) match
       case Left(Left(Right(UtxoStateDefect.StoredOutput(in, _)))) => assertEquals(in, ref)

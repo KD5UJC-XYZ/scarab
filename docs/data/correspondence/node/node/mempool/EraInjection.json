@@ -1,6 +1,5 @@
 {
  "baseline": {
-  "class node.mempool.EraTx": null,
   "def node.mempool.EraInjection#into": null,
   "def node.mempool.EraInjection#revalidation": null,
   "def node.mempool.EraInjection.Mismatch.of": null,

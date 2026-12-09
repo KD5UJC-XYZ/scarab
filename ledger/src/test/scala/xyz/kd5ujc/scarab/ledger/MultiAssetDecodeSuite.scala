@@ -323,17 +323,21 @@ class MultiAssetDecodeSuite extends FunSuite:
   test("the mint field of a body is read at the decoder version of its era") {
     val zero = body(assets(1 -> Seq("01" -> uint(0))))
     assertEquals(
-      TxBody.decode(bytes(zero), Era.Mary).map(_.mint),
+      era.mary.MaryTxBody
+        .decode(bytes(zero), xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .map(_.rep.mint),
       Right(Map.empty)
     )
     assertEquals(
-      TxBody.decode(bytes(zero), Era.Conway).map(_ => ()),
-      Left(LedgerDecodeError.ZeroQuantity(DecodeField.Mint))
+      era.conway.ConwayTxBody
+        .decode(bytes(zero), xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .map(_ => ()),
+      Left(era.EraTxError.Decode(LedgerDecodeError.ZeroQuantity(DecodeField.Mint)))
     )
     val big = body(assets(1 -> Seq("01" -> uint(TwoTo63))))
     Era.values.filter(_.ordinal >= Era.Mary.ordinal).foreach { era =>
       assert(
-        TxBody.decode(bytes(big), era) match {
+        EraDecodeRef.bodyMeta(bytes(big), era) match {
           case Left(LedgerDecodeError.NotYet(_)) |
               Left(LedgerDecodeError.NumberOutOfRange(_, _, _, _)) =>
             true
@@ -410,16 +414,20 @@ class MultiAssetDecodeSuite extends FunSuite:
     val adaOnly = withOutput("82" + enterprise + uint(2000000))
     coinOnly.foreach { era =>
       assertEquals(
-        TxBody.decode(bytes(multi), era).map(_ => ()),
+        EraDecodeRef.bodyOutputs(bytes(multi), era).map(_ => ()),
         Left(LedgerDecodeError.MultiAssetNotAllowed(DecodeField.OutputValue)),
         era.toString
       )
       assertEquals(
-        TxBody.decode(bytes(adaOnly), era).map(_.outputs.map(_.value)),
+        EraDecodeRef.bodyOutputs(bytes(adaOnly), era).map(_._3.map(_.value)),
         Right(Vector(Value.coin(2000000)))
       )
     }
-    assert(TxBody.decode(bytes(multi), Era.Mary).isRight)
+    assert(
+      era.mary.MaryTxBody
+        .decode(bytes(multi), xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .isRight
+    )
   }
 
   test("the compact bound is counted in 64 bits, so a count past 48,806,445 names does not wrap") {

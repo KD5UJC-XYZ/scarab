@@ -15,12 +15,11 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDecodeError,
   ProtocolParams,
   TestLedger,
-  Tx as FlatTx,
   TxEnv,
   TxOut as FlatTxOut,
   Utxo
 }
-import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoTx, AlonzoTxOut}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AllegraUtxoPredFailure,
   AlonzoUtxo,
@@ -47,7 +46,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, UTxOState, UtxoTables}
 import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
-import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** Alonzo's UTXO on the era types whole (`AlonzoUtxo.utxoTransition`, cardano-ledger f649f975
   * `Alonzo/Rules/Utxo.hs:486-576`): Alonzo's predicates in the reference's order, Alonzo's UTXOS as
@@ -324,15 +323,15 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
           fs match
             case List(Seen.PassedUnexpectedly(flag)) =>
               assert(v.text.contains("PassedUnexpectedly"), c.name)
-              assertEquals(flag, c.tx.isValid, c.name)
+              assertEquals(flag, c.parts.isValid, c.name)
             case List(Seen.FailedUnexpectedly(flag, _)) =>
               assert(v.text.contains("FailedUnexpectedly"), c.name)
-              assertEquals(flag, c.tx.isValid, c.name)
+              assertEquals(flag, c.parts.isValid, c.name)
             case other => fail(s"${c.name}: not the recorded tag mismatch: $other")
     }
     assertEquals(
       outcomes
-        .collect { case (c, _, Outcome.Accepted(_, _)) => c.tx.isValid }
+        .collect { case (c, _, Outcome.Accepted(_, _)) => c.parts.isValid }
         .groupMapReduce(identity)(_ => 1)(_ + _),
       Map(true -> 4 * builds.size, false -> 2 * builds.size)
     )
@@ -500,8 +499,10 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     "every predicate of the parameters and the UTxO set at once, in the reference's order"
   ) {
     val base = v1Judged(caseNamed(plain))
-    val collateral = base.flat.body.collateral.distinct
-    assert(collateral.nonEmpty && collateral.forall(in => !base.flat.body.inputs.contains(in)))
+    val collateral = base.typed.body.collateralInputs.toVector
+    assert(
+      collateral.nonEmpty && collateral.forall(in => !base.typed.body.spendInputs.contains(in))
+    )
     // the collateral input missing (the spent ones are held, so the scripts' context translates)
     val j = withParams(withKnown(base, base.known -- collateral))(
       _.copy(
@@ -553,7 +554,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     "the collateral: locked by a script, holding an asset, not enough beside an asset, none at all"
   ) {
     val base = v1Judged(caseNamed(plain))
-    val collateral = base.flat.body.collateral.distinct
+    val collateral = base.typed.body.collateralInputs.toVector
     assertEquals(collateral.size, 1)
     val in = collateral.head
     val coin = base.known(in).value.coin
@@ -606,7 +607,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     // cardano-ledger f649f975; #85): the failures whole as the flat UTXO gave them, less the
     // translation failure the flat UTXOS recorded
     val base = v1Judged(caseNamed(plain))
-    val spent = base.flat.body.inputs.head
+    val spent = base.typed.body.spendInputs.head
     val missing = withKnown(base, base.known - spent)
     val ev = missing.ctx.evaluator
     val era = eraOutcome(missing, TxEnv.Validation.All, ReferenceBuild.Release11_1, ev)
@@ -726,8 +727,8 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     val checked = EraRun.run(base, context, base.ctx.evaluator) match
       case Right(Right((after, _, _))) => after
       case other                       => fail(s"not applied: $other")
-    val in = base.flat.body.collateral.headOption.getOrElse(fail("no collateral input"))
-    assert(!base.flat.body.inputs.contains(in))
+    val in = base.typed.body.collateralInputs.headOption.getOrElse(fail("no collateral input"))
+    assert(!base.typed.body.spendInputs.contains(in))
     // the stored form with a reference script, which no Alonzo output holds
     val script = BabbageRecorded.v1.iterator
       .flatMap((c, _) => (c.spent ++ c.references ++ c.collateral).valuesIterator)
@@ -795,7 +796,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
     val outs = t.bodyOf.outputs(t.body[TxLevel.Top](j.typed)(using t.bodyOf.top))(using
       t.bodyOf.top
     )
-    val (byron, index) = outs.zipWithIndex
+    val (byron, _) = outs.zipWithIndex
       .find((out, _) =>
         o.address(out).kind match
           case Address.Kind.Byron(_) => true
@@ -809,7 +810,7 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       outs.forall(out => AlonzoTxOuts.utxoEntrySize[Alonzo](out)(using o) * perWord <= coinOf(out)),
       j.name
     )
-    (byron, j.flat.body.outputs(index), coinOf(byron), words, perWord)
+    (byron, AlonzoTxOut.toStored(byron), coinOf(byron), words, perWord)
 
   /** Babbage's least lovelace of an output by the bytes of its encoding (`babbageMinUTxOValue`,
     * `Babbage/TxOut.hs:665-688`, cardano-ledger f649f975) at the cost per byte the translation of
@@ -928,28 +929,21 @@ class AlonzoUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRe
       ""
     )
     val c = caseNamed(plain)
-    val anInput = right("body")(Cbor.decode(c.tx.body.raw)).value match
+    val anInput = right("body")(Cbor.decode(c.parts.body)).value match
       case CborValue.Map(fields) => field(fields, 0)
       case other                 => fail(s"a body that is not a map: $other")
     val returned = leaf(CborValue.Arr(Vector(bytesOf(keyAddress(1).raw), uint(2000000))))
     Vector(16 -> returned, 17 -> uint(1000000), 18 -> anInput).foreach { (k, v) =>
       val parts = editedParts(plain)(put(k, v))
-      // the same body is a Babbage body, both ways
-      assert(FlatTx.fromBlock(parts, ProtocolEra.Babbage).isRight, s"flat at Babbage, key $k")
       assert(
         xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx.decode(parts, StateLayout.Node11_1).isRight,
         s"era at Babbage, key $k"
       )
-      val flat = FlatTx.fromBlock(parts, ProtocolEra.Alonzo)
       // the field the Alonzo body decoder does not know, refused as unknown, as the reference's
-      flat match
-        case Left(LedgerDecodeError.UnknownFields(_, fields)) => assertEquals(fields, Set(k))
+      AlonzoTx.decode(parts, StateLayout.Node11_1) match
+        case Left(EraTxError.Decode(LedgerDecodeError.UnknownFields(_, fields))) =>
+          assertEquals(fields, Set(k), s"era, key $k")
         case other => fail(s"key $k: not refused as an unknown field: $other")
-      assertEquals(
-        AlonzoTx.decode(parts, StateLayout.Node11_1).left.toOption,
-        flat.left.toOption.map(EraTxError.Decode(_)),
-        s"era, key $k"
-      )
     }
   }
 

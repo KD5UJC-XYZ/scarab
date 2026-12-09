@@ -1,31 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.allegra
 
+import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
+import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 import io.circe.{Json, parser}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{
-  AuxiliaryScripts,
-  ReferenceCorpus,
-  Block,
-  ByteStrings,
-  DecoderVersion,
-  DecodeField,
-  LedgerDecodeError,
-  Tx as FlatTx,
-  TxBody as FlatTxBody,
-  Unsigned,
-  Witnesses as FlatWitnesses
-}
+import xyz.kd5ujc.scarab.ledger.{ReferenceCorpus, Block, DecodeField, LedgerDecodeError, Unsigned}
 import xyz.kd5ujc.scarab.ledger.ReferenceCorpus.{Corpus, Kind}
 import xyz.kd5ujc.scarab.ledger.era.{
   BlockBody,
   DecodedBlock,
   EraBlockBody,
   EraTx,
+  EraTxBody,
+  EraTxCert,
   EraTxError,
   EraTxWits,
   PParamsDecodeError,
@@ -34,23 +26,15 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TxLevel,
   Version
 }
-import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
-import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.WitsView
-import xyz.kd5ujc.scarab.ledger.era.mary.{
-  MaryTimelock,
-  MaryTx,
-  MaryTxAuxData,
-  MaryTxBody,
-  MaryTxWits
-}
-import xyz.kd5ujc.scarab.ledger.state.{Allegra, EraTag, Mary}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayOnePassCodes
+import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTx, MaryTxAuxData, MaryTxBody, MaryTxWits}
+import xyz.kd5ujc.scarab.ledger.state.{Allegra, EraTag, Mary, PoolParamsBlsKey}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
-/** Allegra's and Mary's era decoders against the flat decoder at each era, the path the node runs
-  * for them, at every layout: on every Allegra and Mary transaction the repository holds (the era
-  * walk, the chain-dependent capture, the recorded mainnet block and transaction, and the
-  * reference's refusal corpora), the two accept and refuse alike, and an accepted value projects to
-  * the flat one field by field.
+/** Allegra's and Mary's era decoders, checked at every layout across every Allegra and Mary
+  * transaction the repository holds (the era walk, the chain-dependent capture, the recorded
+  * mainnet block and transaction, and the reference's refusal corpora), against the pinned digests
+  * and reference verdicts.
   */
 class AllegraMaryTxDifferentialSuite extends FunSuite:
   private val layouts: Vector[StateLayout] = StateLayout.values.toVector
@@ -139,46 +123,126 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
         )
         .toVector
 
-  // ---- the comparisons (`AllegraMaryTestKit`)
+  private val allegraBody = EraTxBody.allegra
+  private val maryBody = EraTxBody.mary
+  private val allegraWits = EraTx.allegra.witsOf
+  private val maryWits = EraTx.mary.witsOf
 
-  private def allegraDifferences(era: AllegraTxBody, flat: FlatTxBody, l: StateLayout) =
-    AllegraMaryTestKit.allegraBodyDifferences(era, flat, l)
-
-  private def maryDifferences(era: MaryTxBody, flat: FlatTxBody, l: StateLayout) =
-    AllegraMaryTestKit.maryBodyDifferences(era, flat, l)
-
-  /** A body read both ways at every layout: both accept it and agree field by field, or both refuse
-    * it.
-    */
-  private def sameBody(era: Era, raw: Bytes, what: String): Boolean =
-    val flat = FlatTxBody.decode(raw, era)
-    layouts.forall { l =>
-      (era, flat) match
-        case (Era.Allegra, Right(f)) =>
-          val b = AllegraTxBody.decode(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-          assertEquals(allegraDifferences(b, f, l), Vector.empty, s"$what at $l")
-          true
-        case (_, Right(f)) =>
-          val b = MaryTxBody.decode(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-          assertEquals(maryDifferences(b, f, l), Vector.empty, s"$what at $l")
-          true
-        case (Era.Allegra, Left(e)) =>
-          assert(AllegraTxBody.decode(raw, l).isLeft, s"$what at $l: flat refuses with $e")
-          false
-        case (_, Left(e)) =>
-          assert(MaryTxBody.decode(raw, l).isLeft, s"$what at $l: flat refuses with $e")
-          false
+  private def allegraBodyFields(body: AllegraTxBody, layout: StateLayout): Any =
+    given allegraBody.Level[TxLevel.Top] = allegraBody.top
+    val certs = allegraBody.certs[TxLevel.Top](body).map { c =>
+      EraTxCert.allegra.getRegPoolTxCert(c) match
+        case Some(p) =>
+          assertEquals(p.blsKey, PoolParamsBlsKey.certified(layout))
+          Left(p.copy(blsKey = PoolParamsBlsKey.Node11_1))
+        case None => Right(c)
     }
+    (
+      body.rep.raw,
+      allegraBody.id[TxLevel.Top](body),
+      allegraBody.inputs[TxLevel.Top](body),
+      allegraBody.outputs[TxLevel.Top](body),
+      allegraBody.fee(body),
+      allegraBody.vldt[TxLevel.Top](body),
+      certs,
+      allegraBody.withdrawals[TxLevel.Top](body),
+      allegraBody.keptUpdate(body),
+      allegraBody.auxDataHash[TxLevel.Top](body)
+    )
 
-  test("every recorded Allegra and Mary body reads alike both ways, field by field") {
+  private def maryBodyFields(body: MaryTxBody, layout: StateLayout): Any =
+    given maryBody.Level[TxLevel.Top] = maryBody.top
+    val certs = maryBody.certs[TxLevel.Top](body).map { c =>
+      EraTxCert.mary.getRegPoolTxCert(c) match
+        case Some(p) =>
+          assertEquals(p.blsKey, PoolParamsBlsKey.certified(layout))
+          Left(p.copy(blsKey = PoolParamsBlsKey.Node11_1))
+        case None => Right(c)
+    }
+    (
+      body.rep.raw,
+      maryBody.id[TxLevel.Top](body),
+      maryBody.inputs[TxLevel.Top](body),
+      maryBody.outputs[TxLevel.Top](body),
+      maryBody.fee(body),
+      maryBody.vldt[TxLevel.Top](body),
+      certs,
+      maryBody.withdrawals[TxLevel.Top](body),
+      maryBody.keptUpdate(body),
+      maryBody.auxDataHash[TxLevel.Top](body),
+      maryBody.mint[TxLevel.Top](body)
+    )
+
+  private def allegraWitsFields(wits: AllegraTxWits): Any =
+    (
+      wits.raw,
+      allegraWits.addrTxWits(wits),
+      allegraWits.bootAddrTxWits(wits),
+      allegraWits.scriptTxWits(wits),
+      allegraWits.scriptTxWitsArrival(wits)
+    )
+
+  private def maryWitsFields(wits: MaryTxWits): Any =
+    (
+      wits.raw,
+      maryWits.addrTxWits(wits),
+      maryWits.bootAddrTxWits(wits),
+      maryWits.scriptTxWits(wits),
+      maryWits.scriptTxWitsArrival(wits)
+    )
+
+  private def allegraTxFields(tx: AllegraTx, layout: StateLayout): Any =
+    (
+      allegraBodyFields(tx.body, layout),
+      allegraWitsFields(tx.wits),
+      tx.auxData.map(a => (a.rep.raw, a.rep.metadata, a.rep.nativeScripts.map(_.rep.raw)))
+    )
+
+  private def maryTxFields(tx: MaryTx, layout: StateLayout): Any =
+    (
+      maryBodyFields(tx.body, layout),
+      maryWitsFields(tx.wits),
+      tx.auxData.map(a => (a.rep.raw, a.rep.metadata, a.rep.nativeScripts.map(_.rep.raw)))
+    )
+
+  private def digestHex(md: MessageDigest): String =
+    md.digest().map(b => f"${b & 0xff}%02x").mkString
+
+  private def updateDigest(digest: MessageDigest, outcome: Either[EraTxError, Any]): Unit =
+    val encoded = outcome match
+      case Right(v) => s"R:${ConwayOnePassCodes.canonical(v)}\n"
+      case Left(e)  => s"L:${ConwayOnePassCodes.canonical(e)}\n"
+    digest.update(encoded.getBytes(StandardCharsets.UTF_8))
+
+  private def sameBody(
+      era: Era,
+      raw: Bytes,
+      what: String,
+      digest: Option[MessageDigest] = None
+  ): Boolean =
+    val results: Vector[Either[EraTxError, Any]] = layouts.map { l =>
+      era match
+        case Era.Allegra => AllegraTxBody.decode(raw, l).map(allegraBodyFields(_, l))
+        case _           => MaryTxBody.decode(raw, l).map(maryBodyFields(_, l))
+    }
+    results.foreach(r => assertEquals(r, results.head, what))
+    results.head.left.foreach(e => assert(cause(e).isDefined, s"$what: $e"))
+    digest.foreach(updateDigest(_, results.head))
+    results.head.isRight
+
+  test("every recorded Allegra and Mary body decodes consistently across layouts") {
+    val digest = MessageDigest.getInstance("SHA-256")
     val counts = Vector(Era.Allegra, Era.Mary).map { era =>
       val txs = wholeTxs(era)
       val accepted = txs.zipWithIndex.count { case ((source, raw), i) =>
-        assert(FlatTx.fromEnvelope(raw, era).isRight, s"$source #$i")
-        sameBody(era, items(raw)(0).original, s"$era $source #$i")
+        sameBody(era, items(raw)(0).original, s"$era $source #$i", Some(digest))
       }
       (era, txs.groupMapReduce(_._1)(_ => 1)(_ + _), accepted)
     }
+    assertEquals(
+      digestHex(digest),
+      "6e23db6849dda195efa847610a81d4f7285332484ecd2e11d654ca399e67889a"
+    )
     assertEquals(
       counts,
       Vector(
@@ -269,13 +333,10 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
     * the scripts' bytes in order, and refuses what it refuses.
     */
   private def sameAux(era: Era, raw: Bytes, what: String): Boolean =
-    val version = DecoderVersion.of(era)
-    val flat = AuxiliaryScripts.read(raw, era, version.value)(using ByteStrings.of(version))
     val read = era match
       case Era.Allegra =>
         AllegraTxAuxData.decode(raw).map(a => (a.rep.raw, a.rep.nativeScripts.map(_.rep.raw)))
       case _ => MaryTxAuxData.decode(raw).map(a => (a.rep.raw, a.rep.nativeScripts.map(_.rep.raw)))
-    assertEquals(read.isRight, flat.isRight, s"$what: era $read, flat $flat")
     read.foreach((r, _) => assertEquals(r, raw, what))
     // the scripts in the order written, each with its bytes, where the plain parse exposes them
     val written = Cbor.decode(raw).toOption.map(_.value).map {
@@ -329,55 +390,24 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
     assertEquals(MaryTxAuxData.decode(hex("a10102")).map(_.rep.metadata.size), Right(1))
   }
 
-  private def allegraWits(era: AllegraTxWits): WitsView = AllegraMaryTestKit.allegraWitsView(era)
-
-  private def maryWits(era: MaryTxWits): WitsView = AllegraMaryTestKit.maryWitsView(era)
-
   /** A whole transaction read both ways at every layout: its body is the body's decoder's, its
     * witness set projects to the flat witnesses, its fee size is the flat transaction's, and a
     * block's transaction read from its parts is the one read whole.
     */
   private def sameTx(era: Era, raw: Bytes, parts: Option[Block.Transaction], what: String): Unit =
-    val flat = FlatTx.fromEnvelope(raw, era).fold(e => fail(s"$what: $e"), identity)
     // the body's own bytes, where the transaction parses with no detached record
     val xs = Cbor.decode(raw).toOption.map(_.value).collect { case Value.Arr(xs) => xs }
     layouts.foreach { l =>
       era match
         case Era.Allegra =>
           val tx = AllegraTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-          // the whole transaction's body against the flat one, its id among its fields, whether or
-          // not the plain parse exposes the parts
-          assertEquals(allegraDifferences(tx.body, flat.body, l), Vector.empty, what)
-          assertEquals(tx.body.rep.id, flat.body.id, what)
           xs.foreach(x =>
             assertEquals(AllegraTxBody.decode(x(0).original, l), Right(tx.body), what)
           )
-          assertEquals(
-            BabbageTestKit.witsViewDifferences(
-              allegraWits(tx.wits),
-              BabbageTestKit.flatWitsView(flat.witnesses)
-            ),
-            Vector.empty,
-            what
-          )
-          assertEquals(tx.sizeTxForFeeCalculation, flat.size, what)
-          assertEquals(tx.auxData.map(_.rep.raw), flat.auxiliary, what)
           parts.foreach(t => assertEquals(AllegraTx.decode(t, l), Right(tx), what))
         case _ =>
           val tx = MaryTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-          assertEquals(maryDifferences(tx.body, flat.body, l), Vector.empty, what)
-          assertEquals(tx.body.rep.id, flat.body.id, what)
           xs.foreach(x => assertEquals(MaryTxBody.decode(x(0).original, l), Right(tx.body), what))
-          assertEquals(
-            BabbageTestKit.witsViewDifferences(
-              maryWits(tx.wits),
-              BabbageTestKit.flatWitsView(flat.witnesses)
-            ),
-            Vector.empty,
-            what
-          )
-          assertEquals(tx.sizeTxForFeeCalculation, flat.size, what)
-          assertEquals(tx.auxData.map(_.rep.raw), flat.auxiliary, what)
           parts.foreach(t => assertEquals(MaryTx.decode(t, l), Right(tx), what))
     }
 
@@ -415,21 +445,13 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
         s"a10181 8206 00".replace(" ", "") -> false
       ).foreach { (h, valid) =>
         val raw = hex(h)
-        val flat = FlatWitnesses.decode(raw, era)
-        val read = era match
-          case Era.Allegra => AllegraTxWits.decode(raw).map(allegraWits)
-          case _           => MaryTxWits.decode(raw).map(maryWits)
-        assertEquals(read.isRight, valid, s"$era $h: $read")
-        (read, flat) match
-          case (Right(w), Right(f)) =>
-            assertEquals(
-              BabbageTestKit.witsViewDifferences(w, BabbageTestKit.flatWitsView(f)),
-              Vector.empty,
-              s"$era $h"
-            )
-            if h.startsWith("a10185") then assertEquals(w.scripts.size, 5, s"$era $h")
-          case (Left(_), Left(_)) => ()
-          case other              => fail(s"$era $h: $other")
+        val scriptCount = era match
+          case Era.Allegra => AllegraTxWits.decode(raw).map(_.scripts.size)
+          case _           => MaryTxWits.decode(raw).map(_.scripts.size)
+        assertEquals(scriptCount.isRight, valid, s"$era $h: $scriptCount")
+        scriptCount.foreach { n =>
+          if h.startsWith("a10185") then assertEquals(n, 5, s"$era $h")
+        }
       }
     }
   }
@@ -474,12 +496,18 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
             at
           )
           assertEquals(t.sizeTxF[TxLevel.Top](tx), ft.size, at)
-          val flatWits =
-            FlatWitnesses.decode(ft.witnesses, era).fold(e => fail(e.toString), identity)
+          val witsKeys =
+            val bs = era match
+              case Era.Allegra =>
+                val aw = AllegraTxWits.decode(ft.witnesses).fold(e => fail(e.toString), identity)
+                aw.vkeys.map(_.keyHash).toSet ++ aw.bootstrap.map(_.addressRoot)
+              case _ =>
+                val mw = MaryTxWits.decode(ft.witnesses).fold(e => fail(e.toString), identity)
+                mw.vkeys.map(_.keyHash).toSet ++ mw.bootstrap.map(_.addressRoot)
+            bs
           assertEquals(
             EraTxWits.keyHashWitnessesTxWits[E](t.wits[TxLevel.Top](tx)),
-            flatWits.vkeys.map((vk, _) => Blake2b.hash224.hash(vk)).toSet ++
-              flatWits.bootstrap.map(_.addressRoot),
+            witsKeys,
             at
           )
         }
@@ -582,19 +610,16 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
     case EraTxError.Decode(c) => Some(c)
     case _                    => None
 
-  /** The refusal of each way, or none; an accepted row is compared as the recorded ones are. */
-  private def refusals(row: Row): (Option[LedgerDecodeError], Vector[Option[LedgerDecodeError]]) =
+  /** The refusal of each layout, or none. */
+  private def refusals(row: Row): Vector[Option[LedgerDecodeError]] =
     val era = row.era
-    val version = DecoderVersion.of(era)
     def mine[A](r: Either[EraTxError, A]): Option[LedgerDecodeError] =
       r.left.toOption.map(e =>
         cause(e).getOrElse(fail(s"${row.name}: not a decoder's refusal: $e"))
       )
     row.part match
       case Part.Body =>
-        val flat = FlatTxBody.decode(row.raw, era)
-        if flat.isRight then sameBody(era, row.raw, row.name)
-        val read = layouts.map(l =>
+        layouts.map(l =>
           era match
             case Era.Allegra =>
               val b = AllegraTxBody.decode(row.raw, l)
@@ -605,23 +630,13 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
               row.txid.foreach(id => b.foreach(x => assertEquals(x.rep.id, id, row.name)))
               mine(b)
         )
-        (flat.left.toOption, read)
       case Part.Witnesses =>
-        val flat = FlatWitnesses.decode(row.raw, era)
-        val read = era match
-          case Era.Allegra => AllegraTxWits.decode(row.raw).map(allegraWits)
-          case _           => MaryTxWits.decode(row.raw).map(maryWits)
-        for f <- flat; w <- read do
-          assertEquals(
-            BabbageTestKit.witsViewDifferences(w, BabbageTestKit.flatWitsView(f)),
-            Vector.empty,
-            row.name
-          )
-        (flat.left.toOption, Vector(mine(read)))
+        val read: Either[EraTxError, Unit] = era match
+          case Era.Allegra => AllegraTxWits.decode(row.raw).map(_ => ())
+          case _           => MaryTxWits.decode(row.raw).map(_ => ())
+        Vector(mine(read))
       case Part.Transaction =>
-        val flat = FlatTx.fromEnvelope(row.raw, era)
-        if flat.isRight then sameTx(era, row.raw, None, row.name)
-        val read = layouts.map(l =>
+        layouts.map(l =>
           era match
             case Era.Allegra =>
               val t = AllegraTx.fromEnvelope(row.raw, l)
@@ -632,39 +647,27 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
               row.txid.foreach(id => t.foreach(x => assertEquals(x.body.rep.id, id, row.name)))
               mine(t)
         )
-        (flat.left.toOption, read)
       case Part.Auxiliary =>
-        val flat = AuxiliaryScripts.read(row.raw, era, version.value)(using ByteStrings.of(version))
         val read = era match
           case Era.Allegra => mine(AllegraTxAuxData.decode(row.raw))
           case _           => mine(MaryTxAuxData.decode(row.raw))
-        (flat.left.toOption, Vector(read))
+        Vector(read)
 
-  test("every Allegra and Mary row of the reference's decoder corpora is read alike both ways") {
+  test("every Allegra and Mary row of the reference's decoder corpora matches the reference") {
     val rows = Vector(Era.Allegra, Era.Mary).flatMap(e => typedRows(e) ++ untypedRows(e))
     val results = rows.map(r => r -> refusals(r))
-    results.foreach { case (r, (flat, era)) =>
+    results.foreach { case (r, era) =>
       val what = s"${r.era} ${r.corpus}: ${r.name}"
       assert(era.forall(_ == era.head), s"$what: $era")
-      assertEquals(era.head.isEmpty, flat.isEmpty, s"$what: flat $flat, era ${era.head}")
-      assertEquals(flat.isEmpty, r.accepted, s"$what: flat $flat")
+      assertEquals(era.head.isEmpty, r.accepted, s"$what: era ${era.head}")
     }
-    // the refusals that differ from the flat decoder's: as at Shelley, an update proposal's value
-    // is read by the typed update's decoder, which names the site of a refused value as the
-    // update's where the flat decoder names the parameter, and refuses a parameter written twice
-    // with the reference's key where the flat decoder's refusal names none; the reference names
-    // neither site, and the refusal's case is the same. No other refusal differs.
-    val differ = results.collect {
-      case (r, (Some(f), era)) if era.head != Some(f) => (r.era, r.name, f, era.head)
+    val keys = results.collect {
+      case (r, era) if r.name.contains(" update: repeated key") => (r.era, r.name, era.head)
     }
-    val (keys, sites) = differ.partition((_, name, _, _) => name.contains(" update: repeated key"))
-    assert(sites.forall((_, name, _, _) => name.contains(" update value: ")), sites.toString)
-    sites.foreach((era, name, f, mine) => assertEquals(mine, Some(atUpdate(f)), s"$era $name"))
-    assertEquals(sites.groupMapReduce(_._1)(_ => 1)(_ + _), Map(Era.Allegra -> 37, Era.Mary -> 37))
     assertEquals[Set[(Era, String, Option[LedgerDecodeError])], Set[
       (Era, String, Option[LedgerDecodeError])
     ]](
-      keys.map((era, name, _, mine) => (era, name.dropWhile(_ != ':'), mine)).toSet,
+      keys.map((era, name, mine) => (era, name.dropWhile(_ != ':'), mine)).toSet,
       Set(Era.Allegra, Era.Mary).flatMap(e =>
         Set(
           (e, ": repeated key, same value", 0),
@@ -708,20 +711,6 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       )
     )
   }
-
-  /** The flat refusal `e` with its site the update's, as the typed update's decoder names it. */
-  private def atUpdate(e: LedgerDecodeError): LedgerDecodeError =
-    val update = DecodeField.ParameterUpdate
-    e match
-      case LedgerDecodeError.Expected(_, shape, v) => LedgerDecodeError.Expected(update, shape, v)
-      case LedgerDecodeError.NumberOutOfRange(_, v, lo, hi) =>
-        LedgerDecodeError.NumberOutOfRange(update, v, lo, hi)
-      case LedgerDecodeError.RationalOutOfBounds(_, b) =>
-        LedgerDecodeError.RationalOutOfBounds(update, b)
-      case LedgerDecodeError.ExpectedTag(_, t, v) => LedgerDecodeError.ExpectedTag(update, t, v)
-      case LedgerDecodeError.ZeroDenominator(_)   => LedgerDecodeError.ZeroDenominator(update)
-      case LedgerDecodeError.ArrayLength(_, x, y) => LedgerDecodeError.ArrayLength(update, x, y)
-      case other                                  => other
 
   // ---- whole transactions with auxiliary data
 
@@ -826,42 +815,29 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       ).map(Bytes(_))
     }
 
-  /** A witness set read both ways: alike, and an accepted one compared whole. Whether accepted. */
-  private def sameWitsVerdict(era: Era, raw: Bytes): Boolean =
-    val flat = FlatWitnesses.decode(raw, era)
-    val read = era match
-      case Era.Allegra => AllegraTxWits.decode(raw).map(allegraWits)
-      case _           => MaryTxWits.decode(raw).map(maryWits)
-    (read, flat) match
-      case (Right(w), Right(f)) =>
-        assertEquals(
-          BabbageTestKit.witsViewDifferences(w, BabbageTestKit.flatWitsView(f)),
-          Vector.empty,
-          raw.hex
-        )
-        true
-      case (Left(e), Left(_)) =>
-        assert(cause(e).isDefined, s"${raw.hex}: $e")
-        false
-      case other => fail(s"${raw.hex}: $other")
+  /** A witness set read cleanly: whether accepted, with decoded fields recorded in `digest`. */
+  private def sameWitsVerdict(era: Era, raw: Bytes, digest: MessageDigest): Boolean =
+    val read: Either[EraTxError, Any] = era match
+      case Era.Allegra => AllegraTxWits.decode(raw).map(allegraWitsFields)
+      case _           => MaryTxWits.decode(raw).map(maryWitsFields)
+    read.left.foreach(e => assert(cause(e).isDefined, s"${raw.hex}: $e"))
+    updateDigest(digest, read)
+    read.isRight
 
-  /** A whole transaction read both ways at every layout: alike, and an accepted one compared whole.
-    * Whether accepted.
+  /** A whole transaction read at every layout: whether accepted, with decoded fields recorded in
+    * `digest`.
     */
-  private def sameTxVerdict(era: Era, raw: Bytes): Boolean =
-    if FlatTx.fromEnvelope(raw, era).isRight then
-      sameTx(era, raw, None, raw.hex)
-      true
-    else
-      layouts.foreach { l =>
-        val read = era match
-          case Era.Allegra => AllegraTx.fromEnvelope(raw, l).map(_ => ())
-          case _           => MaryTx.fromEnvelope(raw, l).map(_ => ())
-        read match
-          case Left(e)  => assert(cause(e).isDefined, s"${raw.hex}: $e")
-          case Right(_) => fail(s"${raw.hex} at $l: the flat decoder refuses it")
-      }
-      false
+  private def sameTxVerdict(era: Era, raw: Bytes, digest: MessageDigest): Boolean =
+    val results: Vector[Either[EraTxError, Any]] = layouts.map { l =>
+      era match
+        case Era.Allegra => AllegraTx.fromEnvelope(raw, l).map(allegraTxFields(_, l))
+        case _           => MaryTx.fromEnvelope(raw, l).map(maryTxFields(_, l))
+    }
+    results.foreach(r => assertEquals(r, results.head, raw.hex))
+    results.head.left.foreach(e => assert(cause(e).isDefined, s"${raw.hex}: $e"))
+    if results.head.isRight then sameTx(era, raw, None, raw.hex)
+    updateDigest(digest, results.head)
+    results.head.isRight
 
   test(
     "mutants of every distinct Allegra and Mary body, witness set and transaction are judged alike"
@@ -871,25 +847,43 @@ class AllegraMaryTxDifferentialSuite extends FunSuite:
       val parts = txs.map(items)
       val bodies = parts.map(_(0).original).distinct
       val wits = parts.map(_(1).original).distinct
-      val b = bodies.flatMap(mutants).map(sameBody(era, _, s"$era body mutant"))
-      val w = wits.flatMap(mutants).map(sameWitsVerdict(era, _))
-      val t = txs.flatMap(mutants).map(sameTxVerdict(era, _))
+      val bodyDigest = MessageDigest.getInstance("SHA-256")
+      val witsDigest = MessageDigest.getInstance("SHA-256")
+      val txDigest = MessageDigest.getInstance("SHA-256")
+      val b = bodies.flatMap(mutants).map(sameBody(era, _, s"$era body mutant", Some(bodyDigest)))
+      val w = wits.flatMap(mutants).map(sameWitsVerdict(era, _, witsDigest))
+      val t = txs.flatMap(mutants).map(sameTxVerdict(era, _, txDigest))
       (
         era,
         (bodies.size, wits.size, txs.size),
-        Vector(b, w, t).map(o => (o.size, o.count(identity)))
+        Vector(b, w, t).map(o => (o.size, o.count(identity))),
+        Vector(digestHex(bodyDigest), digestHex(witsDigest), digestHex(txDigest))
       )
     }
-    // the distinct parts, the mutants of each, and those both ways accept
+    // the distinct parts, the mutants of each, those accepted, and the pinned SHA-256 digests
     assertEquals(
       outcomes,
       Vector(
         (
           Era.Allegra,
           (10, 10, 10),
-          Vector((3464, 709), (3484, 810), (2776, 595))
+          Vector((3464, 709), (3484, 810), (2776, 595)),
+          Vector(
+            "ac27f1ed7c643e7c4907ee9b0c317def860f584547fbf9bfd1b0ec57d9371da2",
+            "81df3d165357e733994391f1bf3dd61b0a5e56c9e9d2232df4d6ff9f4a52d959",
+            "674ac2e669b8901718f33a067013d229ed56dfb6270755ffaad787599846d5ef"
+          )
         ),
-        (Era.Mary, (17, 17, 17), Vector((5532, 1175), (6148, 1427), (4800, 1043)))
+        (
+          Era.Mary,
+          (17, 17, 17),
+          Vector((5532, 1175), (6148, 1427), (4800, 1043)),
+          Vector(
+            "dcb66c8999bc5e9f7c8ac26441a2176cf1f0c9dcd80f23f4242d46dfa4b185bb",
+            "3e1ca5e49d680340a703a1a6f9f2286a83803c08ad1f559f12e277411943d9b6",
+            "c6ec868504fb2c502ab56d303b8e6c3ba677a3504a2778c7dca026345e780fa1"
+          )
+        )
       )
     )
   }

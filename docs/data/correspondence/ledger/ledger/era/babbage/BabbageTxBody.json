@@ -34,7 +34,7 @@
   },
   "def ledger.era.babbage.BabbageTxBody.decode": {
    "class": "Mirror",
-   "digest": "f121c82716c8d727",
+   "digest": "4c247626cb2de777",
    "evidence": [
     "BabbageTxDifferentialSuite",
     "BabbageTxSuite"
@@ -394,6 +394,13 @@
     "object ledger.era.babbage.BabbageTxBody"
    ],
    "reason": "Babbage's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives, and the index of a purpose; the read of an item already parsed with no detached record (fromItem, which the mempool form's reading uses); the certificate the flat certificate reader read made Babbage's (fromFlat), and the certificate's representation read only in Babbage's files. Scala containers and helpers with no counterpart of their own"
+  },
+  {
+   "definitions": [
+    "def ledger.era.babbage.BabbageTxBody.decodeAt",
+    "def ledger.era.babbage.BabbageTxBody.fromItemAt"
+   ],
+   "reason": "explicit-decoder-version entry point used by DecoderVersionSuite and fuzz Targets (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/babbage/BabbageTxBody.scala"

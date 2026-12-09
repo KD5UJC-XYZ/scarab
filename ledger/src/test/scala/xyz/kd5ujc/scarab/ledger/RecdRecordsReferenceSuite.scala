@@ -28,9 +28,9 @@ class RecdRecordsReferenceSuite extends FunSuite:
 
   /** Scarab's verdict and, for an accepted encoding, the original bytes it kept. */
   private def scarab(row: Case): Either[LedgerDecodeError, Bytes] = row.kind match
-    case Kind.Body        => TxBody.decode(row.raw, row.era).map(_.raw)
-    case Kind.Witnesses   => Witnesses.decode(row.raw, row.era).map(_.raw.getOrElse(Bytes.empty))
-    case Kind.Transaction => Tx.fromEnvelope(row.raw, row.era).map(_ => row.raw)
+    case Kind.Body        => EraDecodeRef.bodyRaw(row.raw, row.era)
+    case Kind.Witnesses   => EraDecodeRef.witsRaw(row.raw, row.era)
+    case Kind.Transaction => EraDecodeRef.fromEnvelope(row.raw, row.era).map(_ => row.raw)
 
   test("the corpus covers every era from Shelley to Conway, refused and accepted") {
     assertEquals(
@@ -136,13 +136,13 @@ class RecdRecordsReferenceSuite extends FunSuite:
           assertEquals(retained, row.raw, "the original bytes are retained")
           if row.kind == Kind.Body then
             assertEquals(
-              TxBody.decode(row.raw, row.era).map(_.id),
+              EraDecodeRef.bodyId(row.raw, row.era),
               Right(Blake2b.hash256.hash(row.raw)),
               "the id hashes the original bytes"
             )
           if row.kind == Kind.Transaction then
             assertEquals(
-              Tx.fromEnvelope(row.raw, row.era).map(_.auxiliary),
+              EraDecodeRef.fromEnvelope(row.raw, row.era).map(_.auxRaw),
               Right(auxiliary(row.raw)),
               "the auxiliary data keeps its original bytes"
             )

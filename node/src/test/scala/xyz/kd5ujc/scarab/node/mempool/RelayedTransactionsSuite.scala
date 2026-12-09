@@ -6,9 +6,14 @@ import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import cats.mtl.Raise
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{ConwayTransactionCases, DetachedRecordsReferenceSuite}
+import xyz.kd5ujc.scarab.ledger.{
+  ConwayTransactionCases,
+  DecodeField,
+  DetachedRecordsReferenceSuite,
+  LedgerDecodeError
+}
 import xyz.kd5ujc.scarab.network.*
 import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError, TxSubmission2, TxSubmission2Fixtures}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Role
@@ -66,7 +71,18 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
       assertEquals(TxSubmission2.decode(State.Txs, Role.Client, wire(row.raw)), Right(message))
       assertEquals(reply(row.raw), wire(row.raw))
       // the mempool reads it alike, so the id the peer offered is the one it holds
-      assertEquals(MempoolState.parseParts(row.raw).map(_.id.hex), Right(row.txid.getOrElse("")))
+      assertEquals(
+        MempoolState
+          .read(
+            Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, row.raw),
+            xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+          )
+          .map {
+            case MempoolState.Read.Decoded(t) => t.id.hex
+            case other                        => fail(s"unexpected read: $other")
+          },
+        Right(row.txid.getOrElse(""))
+      )
       // read as a tree of items, as the codec read it before, its body ends at the first record's
       // break: the transaction is refused, or its id is not the reference's
       val tree = TxSubmission2.bodyId(row.raw)(using TxSubmission2Fixtures.structural)
@@ -84,7 +100,10 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
         codec.toString
       )
       // and by the mempool, which reads it alike
-      val mempool = MempoolState.parseParts(row.raw)
+      val mempool = MempoolState.read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, row.raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
       assert(mempool.left.exists(_.isInstanceOf[Rejection.Malformed]), mempool.toString)
     }
 
@@ -306,6 +325,18 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
     assertEquals(
       RelayedTransactions.body(hex("83a0a0f5")),
       Left(ProtocolError.ExpectedConwayTransactionMembers)
+    )
+    assertEquals(
+      RelayedTransactions.read(hex("8100")),
+      Left(
+        ProtocolError.UndecodableTransaction(
+          LedgerDecodeError.Expected(
+            DecodeField.TransactionBody,
+            LedgerDecodeError.Shape.Map,
+            Value.UInt(0)
+          )
+        )
+      )
     )
   }
 
