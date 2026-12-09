@@ -210,8 +210,9 @@ immutable store and the UTxO store, and not part of the ledger snapshot: the sto
 LeiosDB (ouroboros-consensus 2416493b `Storage/LeiosDB`, `API.hs`), with its SQLite backend's
 behaviour. Its layout is a prototype format of the Leios testnet build, unstable as that build's other
 layouts are: a store of another magic or version is refused (`LeiosStoreError.UnknownFormat`), and
-nothing migrates it. It holds the two partitions of the earlier reference schema, rc-2026w47's, `leios.vol.db` and
-`leios.imm.db`, table for table (`Impl/SQLite/Schema.hs` at 2416493b), each in column families of its own:
+nothing migrates it. It holds the two partitions of the earlier reference schema, `leios.vol.db` and `leios.imm.db`,
+table for table (`Impl/SQLite/Schema.hs` at 2416493b, the same at rc-2026w47's d91b3557), each in column families
+of its own:
 
 | Family | Key | Value |
 |---|---|---|
@@ -254,8 +255,7 @@ volatile partition the store holds in memory, read when it opens. An open then r
 reference resumes when it starts, its copier's pass and its sweep pass: it copies each hash with a
 pinned row and a volatile closure, and sweeps each hash all of whose rows are marked, as a store read
 from a reference stopped between a pin and its copy, or a mark and its sweep, holds them. The import
-from and the export to the reference's database open the store without this, so that they exchange
-that state as it is; the next open resumes it. The reads take the volatile
+from the reference's database opens the store without this, and the next open resumes what it holds. The reads take the volatile
 partition first and the immutable one for what it does not hold: a body, a closure (the immutable
 partition's, if it holds it whole, while the volatile partition holds the body and not its whole
 closure, as it does for an endorser block copied whole, evicted and fetched again in part), the transactions
