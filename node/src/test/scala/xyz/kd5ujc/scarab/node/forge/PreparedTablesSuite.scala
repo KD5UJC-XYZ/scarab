@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.Id
-import cats.effect.{IO, Ref}
-import cats.mtl.Raise
+import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.mtl.{Handle, Raise}
 import io.circe.Decoder
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
@@ -12,13 +12,13 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational}
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageScriptBlocks
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Build}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Build, Shelley}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.*
 import xyz.kd5ujc.scarab.plutus.{EvalFailure, EvalResult, ExUnits, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
-import xyz.kd5ujc.scarab.storage.MemoryUtxoStore
+import xyz.kd5ujc.scarab.storage.{MemoryUtxoStore, UtxoPinnedReadView, UtxoStore}
 
 class PreparedTablesSuite extends FailsOnUncaught:
   private given Assertions[IO] = Assertions.noop[IO]
@@ -30,7 +30,7 @@ class PreparedTablesSuite extends FailsOnUncaught:
     TxKit.env.copy(globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios))
   private val clock = PosixClock.total(env.globals.systemStart, env.geometry)
 
-  // The release UTXO rules and consensus diff run on these exact signed bytes in
+  // The W49 ledger UTXO rules and consensus diff run on these exact signed bytes in
   // scripts/oracle/prepared-table-diffs/Main.hs. Each implementation is given the two phase-two
   // results; both execute the table updates. The native comparison isolates the next chunk's reads.
   private val reference = Path.of("scripts/oracle/prepared-table-diffs")
@@ -140,7 +140,22 @@ class PreparedTablesSuite extends FailsOnUncaught:
         },
         IO.never
       )
+      onset <- Ref.of[IO, Boolean](false)
+      together <- new EarlierSnapshots(pool, None, IO.pure(env.copy(evaluator = passScripts)))
+        .prepare(
+          babbage,
+          1002,
+          clock,
+          onset.getAndSet(true).map(done => Option.when(done)(PreparedTxs.Boundary.Slot)),
+          IO.never
+        )
     yield
+      assertEquals(together.get.transactions.map(_.id), Vector(parent.id))
+      assertEquals(together.get.lastTicket, 2L)
+      assertEquals(
+        together.get.transactions.exists(_.id == child.id),
+        verdict[Boolean]("childWithRematch")
+      )
       assert(target.utxo.diff.isEmpty && target.utxo.resident.isEmpty)
       assertEquals(
         selected.get.transactions.map(t => t.id -> t.isValid),
@@ -177,4 +192,133 @@ class PreparedTablesSuite extends FailsOnUncaught:
         carried.withResident(following).contains(key),
         verdict[Boolean]("childWithRejectedChunk")
       )
+  }
+
+  private def trackReads(
+      store: UtxoStore[IO],
+      reads: Ref[IO, Vector[Set[TxIn]]],
+      released: Ref[IO, Int],
+      failure: Option[StorageError] = None
+  ): UtxoStore[IO] = new UtxoStore[IO]:
+    export store.{
+      write,
+      flushed,
+      stamp,
+      read,
+      all,
+      select,
+      selectAddresses,
+      scan,
+      entries,
+      size,
+      checkpoint,
+      restore,
+      reset,
+      memory
+    }
+    def readView: Resource[IO, Either[StorageError, UtxoPinnedReadView[IO]]] =
+      store.readView
+        .map(_.map { pinned =>
+          new UtxoPinnedReadView[IO]:
+            export pinned.{stamp, all, select, selectAddresses}
+            def read(keys: Iterable[TxIn]): IO[Either[StorageError, Map[TxIn, TxOut]]] =
+              reads
+                .update(_ :+ keys.toSet) *> failure.fold(pinned.read(keys))(e => IO.pure(Left(e)))
+        })
+        .onFinalize(released.update(_ + 1))
+
+  private val spendKey = TestLedger.txIn(1)
+  private val funding = TestLedger.out(TxKit.alice.address(), 10 * TxKit.ada)
+  private val source = EarlierPools.ledger(
+    LedgerMempoolEra.SShelley,
+    xyz.kd5ujc.scarab.ledger.rules.NativeRules.stateIn[Shelley](2, Vector(spendKey -> funding))
+  )
+  private val target = source.withUtxo(source.utxo.settled(0, force = true))
+
+  private def payment(expiry: BigInt): Bytes =
+    val (raw, _) = TxKit.tx(
+      Vector(spendKey),
+      Vector(TxKit.bob.address() -> (9 * TxKit.ada)),
+      TxKit.ada,
+      Vector(TxKit.alice),
+      expires = Some(expiry)
+    )
+    val tx = TxEnvelope.parts(Cbor.decode(raw).toOption.get, Era.Conway).toOption.get
+    EraInjection.envelope(tx, Era.Shelley)
+
+  test(
+    "an entirely refused chunk releases the fetched row and the next ticket reads it again through the same pinned view"
+  ) {
+    for
+      backing <- MemoryUtxoStore[IO]
+      _ <- backing.write(Vector(spendKey -> Some(funding)), 0)
+      reads <- Ref.of[IO, Vector[Set[TxIn]]](Vector.empty)
+      released <- Ref.of[IO, Int](0)
+      pool <- Mempool.create[IO](Right(source), 1000, env, None, MempoolEvents.none)
+      old <- pool.add(payment(1001), Source.Local).map(_.fold(e => fail(e.message), identity))
+      turns <- Ref.of[IO, Int](0)
+      selected <- new EarlierSnapshots(
+        pool,
+        Some(trackReads(backing, reads, released)),
+        IO.pure(env)
+      ).prepare(
+        target,
+        1002,
+        clock,
+        turns.getAndUpdate(_ + 1).flatMap {
+          case 0 => IO.pure(None)
+          case 1 =>
+            pool.removeTxsEvenIfValid(Set(old)) *> pool
+              .add(payment(1005), Source.Local)
+              .map(r => { assert(r.isRight, r.toString); None })
+          case 2 => IO.pure(None)
+          case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
+        },
+        IO.never
+      )
+      requests <- reads.get
+      closed <- released.get
+    yield
+      assertEquals(selected.get.transactions.size, 1)
+      assertNotEquals(selected.get.transactions.head.id, old)
+      assertEquals(selected.get.lastTicket, 2L)
+      assertEquals(requests, Vector(Set(spendKey), Set(spendKey)))
+      assertEquals(closed, 1)
+  }
+
+  test(
+    "a typed read error and cancellation of an empty preparation each release the acquired backing view"
+  ) {
+    val error = StorageError.Io("UTxO read", new java.io.IOException("test read failure"))
+    for
+      backing <- MemoryUtxoStore[IO]
+      _ <- backing.write(Vector(spendKey -> Some(funding)), 0)
+      reads <- Ref.of[IO, Vector[Set[TxIn]]](Vector.empty)
+      releases <- Ref.of[IO, Int](0)
+      pool <- Mempool.create[IO](Right(source), 1000, env, None, MempoolEvents.none)
+      tx <- pool.add(payment(1005), Source.Local).map(_.fold(e => fail(e.message), identity))
+      snapshots = new EarlierSnapshots(
+        pool,
+        Some(trackReads(backing, reads, releases, Some(error))),
+        IO.pure(env)
+      )
+      result <- Handle
+        .allow[StorageError] {
+          snapshots
+            .prepare(target, 1002, clock, IO.pure(None), IO.never)
+            .map(_ => Option.empty[StorageError])
+        }
+        .rescue(e => IO.pure(Some(e)))
+      closedAfterError <- releases.get
+      _ <- pool.removeTxsEvenIfValid(Set(tx))
+      waiting <- Deferred[IO, Unit]
+      worker <- snapshots
+        .prepare(target, 1002, clock, IO.pure(None), waiting.complete(()) *> IO.never)
+        .start
+      _ <- waiting.get.guarantee(worker.cancel)
+      closedAfterCancel <- releases.get
+    yield
+      assertEquals(result, Some(error))
+      assertEquals(closedAfterError, 1)
+      assertEquals(closedAfterCancel, 2)
   }
