@@ -21,7 +21,7 @@ import xyz.kd5ujc.scarab.protocol.{
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, TestLedger}
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, DecodeSite, LedgerDecodeError, TestLedger}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.node.mempool.EarlierPools.{entry, readOf}
@@ -1159,7 +1159,36 @@ class EraMempoolSuite
     )
     ReferenceBuild.values.foreach { build =>
       val codec = TxSubmission2.eraCodec(RelayedTransactions.of(build))
-      cases.foreach { (raw, cause) =>
+      val first = "83a200800180" + duplicate + "f6"
+      def guarded(map: String) = "83a3008001801818" + map + "a0f6"
+      val single = "83a40080018002001781"
+      val pair = "83a40080018002001782"
+      val empty = refused(LedgerDecodeError.Empty(DecodeField.RequiredTopLevelGuards))
+      val repeatedGuard = refused(
+        LedgerDecodeError.DuplicateElement(
+          DecodeField.RequiredTopLevelGuards / DecodeSite.Qualifier.Key
+        )
+      )
+      val datum = refused(LedgerDecodeError.DuplicateElement(DecodeField.Datums))
+      val trailing = ProtocolError.Codec(Cbor.Error.TrailingBytes)
+      val credential = "8200581c" + "00" * 28 + "f6"
+      val guards = Vector(
+        (
+          pair + first + guarded("a0") + "a0f6",
+          if build == ReferenceBuild.Leios then datum else empty
+        ),
+        (single + guarded("a0") + "a0f6", empty),
+        (
+          single + guarded("a0") + "a0f600",
+          if build == ReferenceBuild.Leios then trailing else empty
+        ),
+        (single + guarded("a2" + credential * 2) + "a0f6", repeatedGuard),
+        (
+          single + guarded("a2" + credential * 2) + "a0f600",
+          if build == ReferenceBuild.Leios then trailing else repeatedGuard
+        )
+      )
+      (cases ++ guards).foreach { (raw, cause) =>
         val tx = hex(raw)
         val wire = hex("82039f8207d818") ++ Bytes(head(2, tx.size)) ++ tx ++ hex("ff")
         assertEquals(

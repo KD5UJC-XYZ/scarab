@@ -98,7 +98,7 @@
    "evidence": [
     "EraMempoolSuite"
    ],
-   "note": "Preserves the phase of the duplicate-hash refusal in the submitted GenTx; the native transaction readers exercise competing wire and annotation errors.",
+   "note": "Retains the native annotation phase for duplicate hashes and, on Leios, for empty or repeated required top-level guards. Wire tests cover competing decoder and annotation failures across all three builds.",
    "structure": "differs",
    "upstream": [
     {
@@ -110,6 +110,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
      "symbol": "decodeNonEmptySetLikeEnforceNoDuplicatesAnn"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Annotated.hs",
+     "lines": [
+      279,
+      291
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "decodeNonEmptyMapNoDuplicatesAnn"
     }
    ]
   },
@@ -119,7 +129,7 @@
    "evidence": [
     "EraMempoolSuite"
    ],
-   "note": "Preserves the phase of the duplicate-hash refusal in the submitted GenTx; the native transaction readers exercise competing wire and annotation errors.",
+   "note": "Retains the native annotation phase for duplicate hashes and, on Leios, for empty or repeated required top-level guards. Wire tests cover competing decoder and annotation failures across all three builds.",
    "structure": "differs",
    "upstream": [
     {
@@ -131,6 +141,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
      "symbol": "decodeNonEmptySetLikeEnforceNoDuplicatesAnn"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Annotated.hs",
+     "lines": [
+      279,
+      291
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "decodeNonEmptyMapNoDuplicatesAnn"
     }
    ]
   },
@@ -296,13 +316,13 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.submittedFrame": {
    "class": "Mirror",
-   "digest": "e54916066539e1e9",
+   "digest": "e2ef98d74fb52c0a",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",
     "EraMempoolSuite"
    ],
-   "note": "Separates field-decoder errors from duplicate hashes reported by the annotator, so the wire wrapper can check for leftover bytes before the latter. The native CLI and wire tests compare both phases.",
+   "note": "Distinguishes field-decoder failures from annotation failures so the wire wrapper can check leftover bytes before running the annotator. Tests compare duplicate hashes and the build-specific emptiness and uniqueness checks on required top-level guards against the native CLIs.",
    "structure": "differs",
    "upstream": [
     {
@@ -354,6 +374,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
      "symbol": "decodeNonEmptySetLikeEnforceNoDuplicatesAnn"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Annotated.hs",
+     "lines": [
+      279,
+      291
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "decodeNonEmptyMapNoDuplicatesAnn"
     }
    ]
   },

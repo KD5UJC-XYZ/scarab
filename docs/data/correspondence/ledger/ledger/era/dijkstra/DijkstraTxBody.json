@@ -660,12 +660,13 @@
   },
   "def ledger.era.dijkstra.DijkstraTxBody.readSub": {
    "class": "Mirror",
-   "digest": "6388588e47ebbf8f",
+   "digest": "b9f9634fc21e7f48",
    "evidence": [
     "DijkstraOnePassSuite",
-    "DijkstraTxSuite"
+    "DijkstraTxSuite",
+    "EraMempoolSuite"
    ],
-   "note": "a sub-transaction's body read from its item in one pass, as readTop reads a top-level one with the sub-transaction level's keys, which leave out the fee, the collateral, the sub-transactions and the starting balance intervals; its verdicts through DijkstraTx's decoders those the two passes it replaced gave, recorded (DijkstraOnePassExpected): on the recorded transactions, mutants and written cases (a fault at each key, competing refusals, every form of data)",
+   "note": "a sub-transaction's body read from its item in one pass, as readTop reads a top-level one with the sub-transaction level's keys, which leave out the fee, the collateral, the sub-transactions and the starting balance intervals; its verdicts through DijkstraTx's decoders those the two passes it replaced gave, recorded (DijkstraOnePassExpected): on the recorded transactions, mutants and written cases (a fault at each key, competing refusals, every form of data). For submitted subtransactions, the wire tests compare key 24's refusal phase across the three native builds.",
    "structure": "differs",
    "upstream": [
     {
@@ -677,6 +678,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "DecCBOR (Annotator (DijkstraTxBodyRaw l era))"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Annotated.hs",
+     "lines": [
+      279,
+      291
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "decodeNonEmptyMapNoDuplicatesAnn"
     }
    ]
   },
