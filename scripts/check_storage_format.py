@@ -82,8 +82,8 @@ surface must be the baseline this guard pins (`BASELINE_SURFACE_SHA256`), the su
 began, which records what existed and approves nothing.
 
 `FORMAT_CHANGE_PATHS` is the one list of the paths a storage format change may touch, beside the paths of a one-off
-exception the owner approved for one pull request (`ONE_OFF_PATHS`, by its number, read from the policy check's
-event). The policy check runs this guard as `main` holds it, so an exception lands first, as a storage format change
+exception the owner approved for one pull request (`ONE_OFF_PATHS`, restricted to its repository and refs by
+`ONE_OFF_REFS`). The policy check runs this guard as `main` holds it, so an exception lands first, as a storage format change
 of its own, and a follow-up pull request removes its entry once its pull request merges, as FMT-1's procedure
 says. `FREEZE_PATHS` holds the paths whose change makes a pull request a storage format change:
 `scripts/pr_policy.py` refuses such a pull request unless it follows FMT-1, and touches nothing outside the list,
@@ -99,6 +99,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 import argparse
 import hashlib
 import json
@@ -308,9 +309,18 @@ REQUIRED_BY_OTHER_GATES = (
     'docs/data/correspondence/**.json',
 )
 FORMAT_CHANGE_PATHS = OWNER_NAMED_PATHS + REQUIRED_BY_OTHER_GATES
-# Paths one storage format change may touch beyond FORMAT_CHANGE_PATHS, by the number of its pull request: an
-# exception the owner approved for that pull request only, which no other pull request gets. The number is read
-# from the event of the policy check (`GITHUB_EVENT_PATH`), which GitHub writes and the trusted policy reads.
+# A one-off path list is usable only when the numbered pull request has these exact refs and repository IDs.
+# Keep the number keys of ONE_OFF_PATHS literal: the trusted PR policy reads them without running this file.
+class PullRequestRefs(NamedTuple):
+    head_repo: int
+    head_ref: str
+    base_repo: int
+    base_ref: str
+
+
+ONE_OFF_REFS = {
+    1721: PullRequestRefs(1410796506, 'feat/1573-w49', 1410796506, 'main'),
+}
 ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
     1721: (
         '.gitleaks.toml',
@@ -1058,32 +1068,41 @@ def event_paths(argv=None, environ=None) -> list[str]:
     return [p for p in given if p]
 
 
-def policy_pull_request(argv=None, environ=None) -> int | None:
-    """The pull request the policy check is for: the one every event this process was given names; none when there
-    is no event, or the events disagree or name none, so an exception is never granted on a doubt."""
-    numbers = {event_pull_request(p) for p in event_paths(argv, environ)}
-    return numbers.pop() if len(numbers) == 1 else None
-
-
-def event_pull_request(path: str | None) -> int | None:
-    """The number of the pull request the event at `path` names; none when it is missing, unreadable or names no
-    pull request."""
-    if not path:
+def pull_request_identity(pull) -> tuple[int, PullRequestRefs] | None:
+    if not isinstance(pull, dict) or type(pull.get('number')) is not int or pull['number'] < 1:
         return None
+    sides = [pull.get(side) for side in ('head', 'base')]
+    for side in sides:
+        if not isinstance(side, dict) or not isinstance(side.get('repo'), dict):
+            return None
+        if type(side['repo'].get('id')) is not int or not isinstance(side.get('ref'), str):
+            return None
+    head, base = sides
+    return pull['number'], PullRequestRefs(head['repo']['id'], head['ref'], base['repo']['id'], base['ref'])
+
+
+def policy_pull_request(argv=None, environ=None) -> tuple[int, PullRequestRefs] | None:
+    """All supplied policy events must agree on the number, repository IDs and refs."""
+    identities = {event_pull_request(p) for p in event_paths(argv, environ)}
+    return identities.pop() if len(identities) == 1 else None
+
+
+def event_pull_request(path: str) -> tuple[int, PullRequestRefs] | None:
     try:
         event = json.loads(Path(path).read_text(encoding='utf-8'))
     except (OSError, ValueError, UnicodeDecodeError):
         return None
-    pull = event.get('pull_request') if isinstance(event, dict) else None
-    number = pull.get('number') if isinstance(pull, dict) else None
-    return number if isinstance(number, int) and not isinstance(number, bool) else None
+    return pull_request_identity(event.get('pull_request')) if isinstance(event, dict) else None
 
 
-def outside_format_change(files, pull_request: int | None = None) -> list[str]:
-    """The changed paths that a storage format change may not touch: those outside FORMAT_CHANGE_PATHS and outside
-    the one-off exception of its pull request (by default the one the policy check's events name)."""
-    number = pull_request if pull_request is not None else policy_pull_request()
-    once = ONE_OFF_PATHS.get(number, ()) if number is not None else ()
+def outside_format_change(files, pull_request=None) -> list[str]:
+    """Use the supplied constituent PR in a queue, or the agreed PR identity from ordinary policy events."""
+    identity = policy_pull_request() if pull_request is None else pull_request_identity(pull_request)
+    once = ()
+    if identity is not None:
+        number, refs = identity
+        if ONE_OFF_REFS.get(number) == refs:
+            once = ONE_OFF_PATHS.get(number, ())
     return sorted(f for f in files if not allowed(f) and f not in once)
 
 
