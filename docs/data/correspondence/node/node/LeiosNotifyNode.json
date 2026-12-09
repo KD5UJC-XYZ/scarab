@@ -129,7 +129,75 @@
      "symbol": "slotToWallclock"
     }
    ]
+  },
+  "def node.LeiosNotifyHandling.awaitWindow": {
+   "class": "Mirror",
+   "digest": "e77dde00c67265cc",
+   "note": "Delay until relay opens when an admissible vote arrives early.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      225,
+      245
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "addVote"
+    }
+   ]
+  },
+  "def node.LeiosNotifyHandling.invalidity": {
+   "class": "Mirror",
+   "digest": "d5f2bb1c2485fcf8",
+   "note": "Map unknown seat, seat without a key and failed verification to the peer’s refusal category; native diagnostic text is tracked on InvalidVoteReason.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      397,
+      404
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "InvalidVoteReason"
+    }
+   ]
+  },
+  "def node.LeiosNotifyView#election": {
+   "class": "Mirror",
+   "digest": "f9409a9e899ca92b",
+   "note": "The immutable ledger supplies the election view for a vote’s slot.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      498
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forecastFor"
+    }
+   ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.LeiosNotifyHandling.picos"
+   ],
+   "reason": "Exact Scala conversion between a wall-clock instant and the picosecond slot onset used by the reference."
+  },
+  {
+   "definitions": [
+    "object node.LeiosImmutableTip"
+   ],
+   "reason": "Scala factory for the immutable-tip view used by the LeiosNotify handler."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyNode.scala"
 }

@@ -12,5 +12,89 @@
   "object node.LeiosVoter": null,
   "type node.LeiosVoter.Env": null
  },
+ "entries": {
+  "def node.LeiosVoter.election": {
+   "class": "Mirror",
+   "digest": "e519236c2e99a8c9",
+   "note": "Forecast the election from the immutable ledger and determine the seats controlled by this node.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      531,
+      547
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forecastElectionView"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      549,
+      563
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "seatedElection"
+    }
+   ]
+  },
+  "def node.LeiosVoter.outcome": {
+   "class": "Mirror",
+   "digest": "6f1e40083cda8400",
+   "note": "Preserve unavailable body or closure, local validation failure, stopped validation and validated outcomes for the vote decision.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      420,
+      452
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "validateEndorserBlock"
+    }
+   ]
+  },
+  "def node.LeiosVoter.tipAnnouncement": {
+   "class": "Mirror",
+   "digest": "b1dbfe14b7610f74",
+   "note": "Read the announcement of the selected tip, if any.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      581,
+      595
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "tipAnnouncement"
+    }
+   ]
+  },
+  "type node.LeiosVoter.Invalid": {
+   "class": "Mirror",
+   "digest": "34ce6f00c9347488",
+   "note": "Report the validator’s typed invalid-EB cause for the voter.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      110,
+      120
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ValidateEndorserBlockError"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVoter.scala"
 }

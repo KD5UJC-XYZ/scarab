@@ -33,5 +33,33 @@
   "val node.LeiosMinOfferLead.Default": null,
   "val node.LeiosNotifyOutgoing.empty": null
  },
+ "entries": {
+  "def node.ShouldRelay.ofAge": {
+   "class": "Mirror",
+   "digest": "9b2fd749af3bbd95",
+   "note": "An announcement at the exact sending-age limit can still be relayed; expiry strictly before the cutoff is pruned.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      163,
+      174
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "pruneNotifyLog"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.ShouldRelay"
+   ],
+   "reason": "Scala namespace for the result of the announcement age check."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyRelay.scala"
 }

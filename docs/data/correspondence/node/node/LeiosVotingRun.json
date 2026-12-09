@@ -5,5 +5,151 @@
   "enum node.LeiosKernelEvent": null,
   "object node.LeiosVotingRun": null
  },
+ "entries": {
+  "def node.LeiosVoterEnv#addVote": {
+   "class": "Mirror",
+   "digest": "9aedf7f0249a7414",
+   "note": "Voting worker input for addVote in the pinned election or vote loop.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      476,
+      510
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "addVote"
+    }
+   ]
+  },
+  "def node.LeiosVoterEnv#announcements": {
+   "class": "Mirror",
+   "digest": "5d2f4da80eaedeec",
+   "note": "Voting worker input for announcements in the pinned election or vote loop.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      300,
+      320
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "acceptedAnnouncementAge"
+    }
+   ]
+  },
+  "def node.LeiosVoterEnv#election": {
+   "class": "Mirror",
+   "digest": "cb2fcefd1e729267",
+   "note": "Voting worker input for election in the pinned election or vote loop.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      549,
+      562
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "seatedElection"
+    }
+   ]
+  },
+  "def node.LeiosVoterEnv#now": {
+   "class": "Mirror",
+   "digest": "8d8034bd32e05f15",
+   "note": "Voting worker input for now in the pinned election or vote loop.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      365,
+      515
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "now"
+    }
+   ]
+  },
+  "def node.LeiosVoterEnv#tipAnnouncement": {
+   "class": "Mirror",
+   "digest": "297ac3162da18ca5",
+   "note": "Voting worker input for tipAnnouncement in the pinned election or vote loop.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      581,
+      595
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "tipAnnouncement"
+    }
+   ]
+  },
+  "def node.LeiosVoterEnv#tipChanges": {
+   "class": "Mirror",
+   "digest": "b5ec2c58c7d4de58",
+   "note": "Voting worker input for tipChanges in the pinned election or vote loop.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      233,
+      330
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "keepVoteRounds"
+    }
+   ]
+  },
+  "def node.LeiosVoterEnv#validate": {
+   "class": "Mirror",
+   "digest": "885c3b20839c9a5a",
+   "note": "Voting worker input for validate in the pinned election or vote loop.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      420,
+      452
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "validateEndorserBlock"
+    }
+   ]
+  },
+  "trait node.LeiosVoterEnv": {
+   "class": "Mirror",
+   "digest": "3583b5f488bb18f1",
+   "note": "Node-side inputs for choosing an election and checking and submitting a vote.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      137,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "VotingEnv"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotingRun.scala"
 }

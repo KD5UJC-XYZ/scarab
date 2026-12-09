@@ -31,6 +31,13 @@
  "glue": [
   {
    "definitions": [
+    "def node.log.Traced.notVotedReason",
+    "given node.log.Traced.given_Traced_LeiosKernelEvent_LeiosVoter_Invalid"
+   ],
+   "reason": "Scala selection and rendering of existing checked outcomes for local traces."
+  },
+  {
+   "definitions": [
     "def node.log.Traced.approvedDeviation"
    ],
    "reason": "Scarab-only: the field of the reconnecting line that names a loss which is the firing of an approved deviation (ADR 0008, amendment of 2026-11-14, AlreadyRequested), so that its firings can be counted; the reference does not make that refusal, so it has no such trace"

@@ -60,6 +60,42 @@
     }
    ]
   },
+  "def node.LeiosAdaptiveEndorsements.Env#caughtUp": {
+   "class": "Mirror",
+   "digest": "86ed6ab81691cbdb",
+   "note": "Sample the preceding announcement only while caught up, and decrease the EB share for a missed certificate only if that block could certify it.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs",
+     "lines": [
+      125,
+      145
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "caughtUp"
+    }
+   ]
+  },
+  "def node.LeiosAdaptiveEndorsements.Env#certifiable": {
+   "class": "Mirror",
+   "digest": "a592ce820aad3444",
+   "note": "Sample the preceding announcement only while caught up, and decrease the EB share for a missed certificate only if that block could certify it.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs",
+     "lines": [
+      153,
+      185
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "certifiable"
+    }
+   ]
+  },
   "def node.LeiosAdaptiveEndorsements.Env#reached": {
    "class": "Mirror",
    "digest": "2da7e987fba4fa25",
@@ -140,6 +176,24 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sample"
+    }
+   ]
+  },
+  "def node.LeiosAdaptiveEndorsements.run": {
+   "class": "Mirror",
+   "digest": "c5a7230c0c66e451",
+   "note": "Sample the preceding announcement only while caught up, and decrease the EB share for a missed certificate only if that block could certify it.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs",
+     "lines": [
+      110,
+      185
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "runAdaptiveEndorsements"
     }
    ]
   },
