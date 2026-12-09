@@ -62,9 +62,9 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * parameter update read from a wider head); refusals of values that cannot be written are checked;
   * and on the chain data the repository holds (`fixtures/eras`, a devnet of the reference node
   * 11.1.3, and `fixtures/preview`, blocks of the Preview network) decoding and writing again gives
-  * the chain's bytes for blocks, certificates, votes, proposals and vkey witnesses. A few cases are
-  * written by hand after samples of the cardano-cbor-dataset (r2rationality, `ed6c49a4`), which
-  * carries no licence, so none of its bytes is copied: each says so.
+  * the chain's bytes for blocks, votes, proposals and vkey witnesses. A few cases are written by
+  * hand after samples of the cardano-cbor-dataset (r2rationality, `ed6c49a4`), which carries no
+  * licence, so none of its bytes is copied: each says so.
   */
 class ConwayCodecsSuite extends ScalaCheckSuite:
   private given ProtVer = ProtVer(Word64.fromUnsigned(9), Word64.zero)

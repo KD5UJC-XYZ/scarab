@@ -4624,10 +4624,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     `MempoolState.parse{,In,Parts}`, the `Flat` case of `InEra`, `node.mempool.EraTx`, `UtxoStore.readSet`, and `FlatEntries`.
     Wire transaction splitting (`TxEnvelope.{parts,envelope}`), `CborRead.networkId`, `ExUnits.decode`,
     `TxChecks.{valueWords,representationWords}`, and `era.ScriptIntegrity.{languageViews,plutusLanguageViews}`
-    serve the era decoders and tests directly. Under FMT-1, `ConwayCodecs.scala`
-    keeps its frozen binary codecs intact until its separate storage-format PR (`Certificate` and `Pot` stay
-    in `Tx.scala` solely for `ConwayCodecs`, with zero callers left in rules, tools, fuzzers, or general
-    tests, exercised only by the frozen-codec compatibility suite `ConwayCertificateCodecCompatSuite`).
+    serve the era decoders and tests directly. Stage 6a leaves two flat types in `Tx.scala`.
+    The separate FMT-1 storage change covers their only consumers, the unused Conway certificate writers,
+    and their writer-specific compatibility suite. Snapshot state encoders use the shared pool-field writers.
     All rule, mempool, block, tool, fuzz, and test paths now read and judge transactions solely through the
     per-era types (`ShelleyTx`..`DijkstraTx`).
 

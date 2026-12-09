@@ -774,7 +774,7 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
     assertEquals(
       certOut.result,
       hex("8a03") ++ Bytes(expected.value.drop(1)),
-      "the state and transaction paths share the same pool field writers"
+      "poolFields writes the registered pool fields after the supplied certificate header"
     )
 
     val statePrefix = s"8a $vrf $common 8200581c$key28 $owners"
