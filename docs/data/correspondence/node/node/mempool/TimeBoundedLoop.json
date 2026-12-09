@@ -1,0 +1,96 @@
+{
+ "entries": {
+  "class node.mempool.TimeBoundedLoop.Result": {
+   "class": "Mirror",
+   "digest": "64b9c63284e1001a",
+   "evidence": [
+    "TimeBoundedLoopSuite"
+   ],
+   "note": "Names the fields of the result triple: final state, completed steps, and reason for stopping.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/TimeBoundedLoop.hs",
+     "lines": [
+      61,
+      75
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "StepCount"
+    }
+   ]
+  },
+  "def node.mempool.TimeBoundedLoop.foldOrTimeout": {
+   "class": "Mirror",
+   "digest": "032348f4ef69457d",
+   "evidence": [
+    "TimeBoundedLoopSuite"
+   ],
+   "note": "One element per step, retaining the unprocessed suffix and completed step count.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/TimeBoundedLoop.hs",
+     "lines": [
+      112,
+      134
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "foldOrTimeout"
+    }
+   ]
+  },
+  "def node.mempool.TimeBoundedLoop.iterateUntilOrTimeout": {
+   "class": "Mirror",
+   "digest": "3530575f42f16dd1",
+   "evidence": [
+    "TimeBoundedLoopSuite"
+   ],
+   "note": "Tests the end predicate before the elapsed monotonic time and completes a started step before the next check.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/TimeBoundedLoop.hs",
+     "lines": [
+      61,
+      85
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "iterateUntilOrTimeout"
+    }
+   ]
+  },
+  "enum node.mempool.TimeBoundedLoop.Done": {
+   "class": "Mirror",
+   "digest": "902faa2dba70dc9c",
+   "evidence": [
+    "TimeBoundedLoopSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/TimeBoundedLoop.hs",
+     "lines": [
+      33,
+      40
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "DoneType"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.mempool.TimeBoundedLoop"
+   ],
+   "reason": "Scala namespace for the result types and time-budgeted operations."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/TimeBoundedLoop.scala"
+}
