@@ -80,9 +80,29 @@
   "val node.mempool.Entry#raw": null
  },
  "entries": {
+  "def node.mempool.MempoolState#reapplyTickets": {
+   "class": "Mirror",
+   "digest": "c624ae81184e897e",
+   "evidence": [
+    "EarlierPreparedSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Mempool.hs",
+     "lines": [
+      137,
+      175
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "reapplyTxs"
+    }
+   ]
+  },
   "def node.mempool.MempoolState#snapshotAt": {
    "class": "Mirror",
-   "digest": "60e0c44ac5f355ef",
+   "digest": "dbaffc93d7d40a20",
    "evidence": [
     "EraMempoolSuite"
    ],

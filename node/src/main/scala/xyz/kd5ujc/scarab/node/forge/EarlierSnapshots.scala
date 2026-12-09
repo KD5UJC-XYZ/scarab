@@ -89,9 +89,10 @@ final class EarlierSnapshots[F[_]: Sync](
                   val (next, dropped) = hydrated
                     .fold(_ => state, state.withCurrent)
                     .reapplyTickets(entries, ledger, slot, poolEnv)
-                  (next -> (withheld ++ withholding(dropped))) -> next.entries.drop(
-                    state.entries.size
-                  )
+                  // W49 carries the admitted ticket's measure through an era rematch.
+                  val rejected = dropped.iterator.map(_._1.ticket).toSet
+                  (next -> (withheld ++ withholding(dropped))) -> entries
+                    .filterNot(e => rejected(e.ticket))
                 }
               }
         }

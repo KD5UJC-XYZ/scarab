@@ -911,6 +911,10 @@ left open, or differs from it, §8 lists the point under S2; it is not repeated 
   its slots, the epoch nonce, the pool's stake and the total, the active slot coefficient, and the VRF key by its
   public key. `Forger.inputsAt` derives it from a tip through `Forger.ledgerAt` and `Forger.leaderView`, the functions
   the slot driver's own check of an uncovered slot calls (Q3), so the two paths cannot be given different inputs.
+- **W49 earlier-era preparation (#1573).** The main-branch selector rechecks tickets on the selected
+  predecessor at the target slot from Shelley through Babbage. It also takes tickets admitted while the
+  predecessor remains selected. The W49 promotion connects this selector to the leader's slot driver.
+  [Block forging](../compatibility/block-forging.md) records the transaction and predecessor cases.
 - **Dijkstra (2026-11-25, #54).** When the Leios build began to forge Dijkstra ranking blocks (#1291), the slot's
   check read a Dijkstra tip through `Forger.ledgerAt`, but the scheduler still found the tip's epoch through
   `ConwayView`. On a Dijkstra ledger it therefore computed no schedule: every slot was decided at the slot, and the

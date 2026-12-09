@@ -29,6 +29,12 @@ to its signature, in memory, and written back to its file only for a slot that p
 
 ## Evidence
 
+`EarlierPreparedSuite` compares the W49 prepared selection on a Shelley, Allegra, Mary,
+Alonzo or Babbage predecessor with the ordinary snapshot of that slot. It supplies one
+ticket whose input exists only on the mempool branch and a later ticket that spends a
+preceding prepared output, and verifies that a predecessor replacement discards the
+selection. The W49 promotion connects this selector to the live forging driver.
+
 `EraBlockBuilderSuite` rebuilds the signed header and complete block bytes of the Haskell era walk.
 `TPraosLeadershipSuite` checks overlay delegation changes within an epoch and VRF key refusals.
 The `pool-eras` devnet starts in Shelley and checks the hashes of blocks forged by Scarab against
@@ -96,6 +102,9 @@ and 59 of 59 led slots forged and adopted, 15/15 and 10/10 comparisons); and, me
 never fire held across 60 KES periods and the key reached its end at slot 15,000, as the Haskell pools' did. Before the schedule: `ForgeSuite` rebuilds byte for byte the body of a Conway block with 24 transactions that the cardano-node 11.1.3 devnet cluster forged (`fixtures/devnet/burst-24-txs-block.hex`), and checks each part at 0, 1, 23, 24 and 300 entries; `ForgerFailureSuite` forge defect (no block, no fatal, no ordinary refusal); devnet `pool` on 2026-11-14 with these changes (Scala node as pool 1: 89 forged, 89 adopted, 86 on the final chain, Haskell blocks-made 86 against 82.8 expected, 156 transactions, 16/16 comparisons, no refusal or defect); IETF draft-03 vectors 16 and 17 reproduced exactly; `LeadershipSuite` (#1024: over 1,000 slots of a fixed key, nonce and stake, and over generated keys, nonces, slots and stakes, the decision and the certificate equal those of the full proof computed in the test; a lost slot builds no proof and a won slot exactly one; an output or proof failure stays `VrfProof`) and `Draft03ProverSuite` (the output alone equals the output the proof certifies, for generated keys and inputs and for vectors 16 and 17); KES verification key reproduced from `cardano-cli` key seed; `Sum6KesSigningSuite`, `KeyFilesSuite`, `KesRotationSuite` (exact error cases and payloads, caller bytes retained, operator refusal leaves the key unchanged, terminal failure prevents later signing); `ForgerFailureSuite` (real rule/store failures, deferred defects, missing-file classification, cancellation and queued signers); `KesRotationSuite` dynamic forging (each of the three files absent disables forging with no slot, block or write-back; files back enable it after the reload checks; a refusal while disabled keeps it disabled; start as non-producing; the start-up trace; the key lock while disabled; the reference's reading order and `doesFileExist` rule), `MainArgsSuite` and `ConfigSuite` (the flags, the key and their precedence); `ForgeSuite`; `SystemStartSuite` and the geometry properties (slot clock), `ForgeSuite` counters; devnet `kes-rotate` (key rotated four times while forging, H2a); devnet `dynamic-forging` (#906: files moved away and SIGHUP, no block and no slot started in the 13 leader slots scheduled while disabled, no key written back, forging again after the files were put back; and #919: a SIGHUP during start-up answered `NotEffective` with the node running on; and #918: `kes-rotate` and `dynamic-forging` with the write-back by atomic exchange; [evidence log](evidence-log-5.md)); devnet `pool` (Scala node as pool 1 of three: 86 forged, 85 adopted, Haskell blocks-made 85 against 83.2 expected, 151 transactions, 18 KES periods, 16/16 comparisons)
 
 ## Explicitly unchecked or unconfirmed
+
+The earlier-era ticket tests exercise deterministic changes of predecessor and mempool.
+They do not measure timing on a live network.
 
 The schedule (#1101): the Antithesis run of the base configuration (above) was made before the fixes of the review
 of the final diff; the devnet runs at `604c93439` and the Antithesis run with 250-slot KES periods at `e3d4692d0`
