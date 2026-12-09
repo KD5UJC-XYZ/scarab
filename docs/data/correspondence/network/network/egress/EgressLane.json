@@ -1,0 +1,73 @@
+{
+ "entries": {
+  "def network.egress.EgressGrants#afterWrite": {
+   "class": "Mirror",
+   "digest": "0aa7dacd5b0755fb",
+   "evidence": [
+    "UpstreamW49EgressSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      403,
+      409
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "completionHook"
+    }
+   ]
+  },
+  "def network.egress.EgressGrants#beforeWrite": {
+   "class": "Mirror",
+   "digest": "790baed42542a8dc",
+   "evidence": [
+    "UpstreamW49EgressSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      428,
+      457
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "awaitGrantCharged"
+    }
+   ]
+  },
+  "enum network.egress.EgressLane": {
+   "class": "Mirror",
+   "digest": "226a352bbe09ffa6",
+   "evidence": [
+    "UpstreamW49EgressSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      138,
+      144
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Lane"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "trait network.egress.EgressGrants"
+   ],
+   "reason": "One bearer’s capability for acquiring outbound credit before a write and charging credit-lane bytes after it."
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/EgressLane.scala"
+}

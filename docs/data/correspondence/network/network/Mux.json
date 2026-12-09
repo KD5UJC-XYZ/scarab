@@ -25,6 +25,26 @@
   "val network.Mux.Role": null
  },
  "entries": {
+  "class network.Mux.Scheduling": {
+   "class": "Mirror",
+   "digest": "e808d137628cab4b",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      169,
+      173
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "EgressPolicy"
+    }
+   ]
+  },
   "def network.Mux.Config#sendLimit": {
    "class": "Mirror",
    "digest": "43e19df212e76fc6",

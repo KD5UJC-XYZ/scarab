@@ -8,5 +8,159 @@
   "def network.MuxEgress.create": null,
   "object network.MuxEgress": null
  },
+ "entries": {
+  "class network.MuxEgress.Part": {
+   "class": "Mirror",
+   "digest": "deb157c90d4afb44",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "A part carries one SDU payload and the protocol and direction from its demand.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      484,
+      504
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "takeSingleWanton"
+    }
+   ]
+  },
+  "class network.MuxEgress.Scheduled": {
+   "class": "Mirror",
+   "digest": "3addd75ba8b99779",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      166,
+      174
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Lanes"
+    }
+   ]
+  },
+  "def network.MuxEgress.Outbox#runBatches": {
+   "class": "Mirror",
+   "digest": "020dfe83ad066777",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "The byte limit includes SDU headers and is tested after adding a part. Extraction frees buffered space. The writer retains the batch until the write succeeds.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      249,
+      337
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "withBatch"
+    }
+   ]
+  },
+  "def network.MuxEgress.Scheduled#flush": {
+   "class": "Gap",
+   "digest": "3c1890560375784d",
+   "evidence": [],
+   "note": "The exported Scarab flush places a global fence on its queues. Native protocol job draining can wait on the held state of an individual protocol. A per-channel flush differential remains open. MuxEgressSuite checks the Scala fence locally.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      815,
+      825
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "esHeld"
+    }
+   ]
+  },
+  "def network.MuxEgress.Scheduled#run": {
+   "class": "Mirror",
+   "digest": "cbad3477441c0291",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      445,
+      488
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "mkLanes"
+    }
+   ]
+  },
+  "def network.MuxEgress.Scheduled#send": {
+   "class": "Mirror",
+   "digest": "e79ce872102fdc02",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      523,
+      546
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "laneQueue"
+    }
+   ]
+  },
+  "def network.MuxEgress.scheduled": {
+   "class": "Mirror",
+   "digest": "d22648ad2f2ebc2e",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      455,
+      488
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "mkLanes"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def network.MuxEgress.Output#flush",
+    "def network.MuxEgress.Output#send",
+    "trait network.MuxEgress.Output"
+   ],
+   "reason": "Interface shared by the existing one-queue writer and the independently serviced W49 queues."
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/MuxEgress.scala"
 }

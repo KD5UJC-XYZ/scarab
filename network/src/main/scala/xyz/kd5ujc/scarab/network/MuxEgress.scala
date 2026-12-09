@@ -227,8 +227,9 @@ private[network] object MuxEgress:
         }
       }
 
-    /** W49's withBatch rotates one SDU at a time within a lane. The byte threshold includes headers
-      * and is tested after adding an SDU. A full batch never waits for more work.
+    /** W49's withBatch (ouroboros-network 7732e7ec, Network/Mux/Egress.hs:249–337) rotates one SDU
+      * at a time within a lane. The byte threshold includes headers and is tested after adding an
+      * SDU. A full batch never waits for more work.
       */
     def runBatches(
         batchBytes: Int,
