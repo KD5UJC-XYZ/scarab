@@ -21,6 +21,24 @@
     }
    ]
   },
+  "def node.mempool.TimeBoundedLoop.foldChunksOrTimeout": {
+   "class": "Mirror",
+   "digest": "b332a3e1653bc2c2",
+   "note": "Complete the current validation chunk before polling the time budget; return its completed prefix.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      137,
+      179
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "revalidateUntilTimeout"
+    }
+   ]
+  },
   "def node.mempool.TimeBoundedLoop.foldOrTimeout": {
    "class": "Mirror",
    "digest": "032348f4ef69457d",

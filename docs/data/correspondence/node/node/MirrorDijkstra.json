@@ -2,12 +2,9 @@
  "baseline": {
   "class node.MirrorDijkstra.Env": null,
   "class node.MirrorDijkstra.Read": null,
-  "class node.MirrorDijkstra.Verified": null,
   "def node.MirrorDijkstra.apply": null,
   "def node.MirrorDijkstra.assembled": null,
   "def node.MirrorDijkstra.blockInputs": null,
-  "def node.MirrorDijkstra.certified": null,
-  "def node.MirrorDijkstra.certify": null,
   "def node.MirrorDijkstra.closedForForging": null,
   "def node.MirrorDijkstra.closedThenTicked": null,
   "def node.MirrorDijkstra.committeeBasis": null,
@@ -22,9 +19,91 @@
   "object node.MirrorDijkstra": null,
   "object node.MirrorDijkstra.Read": null,
   "type node.MirrorDijkstra.Applied": null,
-  "type node.MirrorDijkstra.Certification": null,
   "type node.MirrorDijkstra.Step": null,
   "val node.MirrorDijkstra.Read.none": null
  },
+ "entries": {
+  "class node.MirrorDijkstra.Certified": {
+   "class": "Mirror",
+   "digest": "3793461149570364",
+   "note": "The point and acquired closure of the EB to apply to the parent state before the certifying RB.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "lines": [
+      535,
+      545
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "doResolveEb"
+    }
+   ]
+  },
+  "def node.MirrorDijkstra.announcedPoint": {
+   "class": "Mirror",
+   "digest": "1b98b595f1541a04",
+   "note": "Only a certifying block paired with its ledger predecessor’s announcement resolves an EB point.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "lines": [
+      535,
+      545
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ledgerAnnouncedLeiosPoint"
+    }
+   ]
+  },
+  "def node.MirrorDijkstra.applyEndorserBlockIfCertified": {
+   "class": "Gap",
+   "digest": "bf4319616328a31f",
+   "note": "Apply the acquired EB to the parent before the RB. The independent W49 oracle needed to compare a full acquired closure’s pre/post-state is tracked in the ledger EB mapping.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "lines": [
+      522,
+      549
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "applyEndorserBlockIfCertified"
+    }
+   ]
+  },
+  "def node.MirrorDijkstra.resolve": {
+   "class": "Mirror",
+   "digest": "cd62d35a58b2aeb5",
+   "note": "Resolve the parent’s announced EB body and its transactions from acquired data.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "lines": [
+      535,
+      545
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "doResolveEb"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "type node.MirrorDijkstra.Stored"
+   ],
+   "reason": "Node storage interface pairing an EB body with its ordered closure for ledger application."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/MirrorDijkstra.scala"
 }

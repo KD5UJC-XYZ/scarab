@@ -59,7 +59,6 @@
   "def node.mempool.DijkstraLedger.readSet": null,
   "def node.mempool.DijkstraState#admit": null,
   "def node.mempool.DijkstraState#applyFull": null,
-  "def node.mempool.DijkstraState#applyIntervening": null,
   "def node.mempool.DijkstraState#phase1": null,
   "def node.mempool.DijkstraState#phase2": null,
   "def node.mempool.DijkstraState#protocolMajor": null,
@@ -85,7 +84,6 @@
     "symbol": "defaultReapplyValidatedTx"
    }
   ],
-  "def node.mempool.DijkstraState#reapplyIntervening": null,
   "def node.mempool.DijkstraState#utxo": null,
   "def node.mempool.DijkstraState#withUtxo": null,
   "def node.mempool.DijkstraState.isIncorrectClaimedFlag": null,
@@ -166,6 +164,60 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
      "symbol": "txMeasureAlonzo"
+    }
+   ]
+  },
+  "def node.mempool.DijkstraState#batchRefScriptsSize": {
+   "class": "Mirror",
+   "digest": "90eea8df02e66d39",
+   "note": "Evaluate the top-level and sub-transaction reference-script sizes against their UTxO inputs.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
+     "lines": [
+      371,
+      384
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "batchNonDistinctRefScriptsSize"
+    }
+   ]
+  },
+  "def node.mempool.DijkstraState#rebuild": {
+   "class": "Mirror",
+   "digest": "20d9b8b1abd7e58f",
+   "note": "Run Dijkstra LEDGER for the endorsed transaction with full or non-static validation on the current state.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs",
+     "lines": [
+      272,
+      315
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "snocTxEbReBuilderDijkstra"
+    }
+   ]
+  },
+  "def node.mempool.DijkstraState#withAnnouncement": {
+   "class": "Mirror",
+   "digest": "a2516fa2f7c3637d",
+   "note": "Set the parent’s last EB announcement on the state used for rebuilding.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
+     "lines": [
+      467,
+      482
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "lsLastEbAnnouncementL"
     }
    ]
   },
@@ -303,6 +355,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.mempool.DijkstraState#parameters"
+   ],
+   "reason": "Typed access to the Dijkstra ledger state’s active protocol parameters."
+  },
   {
    "definitions": [
     "def node.mempool.EarlierPoolLedger#era",

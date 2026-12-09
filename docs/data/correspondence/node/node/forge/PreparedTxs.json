@@ -22,17 +22,18 @@
   },
   "def node.forge.PreparedTxs#extend": {
    "class": "Mirror",
-   "digest": "1b93ff47f8f5e9fb",
+   "digest": "61217a034825d83f",
    "evidence": [
     "ScheduledForgerSuite"
    ],
+   "note": "Take the fitting ticket prefix, apply only its transactions surviving validation, and advance past the last attempted ticket, preserving capacity for the next chunk.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/PreparedTxs.hs",
      "lines": [
-      101,
-      144
+      97,
+      145
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",

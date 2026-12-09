@@ -28,7 +28,6 @@
     "symbol": "partitionMempool"
    }
   ],
-  "def node.forge.DijkstraParent#parity": null,
   "object node.forge.DijkstraForge": null
  },
  "entries": {
@@ -69,6 +68,24 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "noTransactionsToForge"
+    }
+   ]
+  },
+  "def node.forge.DijkstraParent#protVer": {
+   "class": "Mirror",
+   "digest": "6c6b4c09be768f21",
+   "note": "The parent ledger’s major protocol version is used for caching validated EB transactions.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      218,
+      224
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "protocolVersion"
     }
    ]
   }
