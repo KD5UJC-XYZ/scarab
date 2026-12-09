@@ -1712,6 +1712,7 @@
       "evidence": {
         "suites": [
           "SnapshotV10MigrationSuite",
+          "HaskellStateCodecSuite",
           "SnapshotGoldenSuite",
           "CodecSuite",
           "ReferenceBuildSuite",

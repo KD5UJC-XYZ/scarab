@@ -175,39 +175,6 @@ object PoolParams:
       if p.rewardAccount.network == network then p
       else p.copy(rewardAccount = p.rewardAccount.copy(network = network))
 
-/** Kept temporarily under FMT-1 solely for `storage/haskell/state/ConwayCodecs.scala`
-  * (`certificate`/`certificates`) until the owner-approved follow-up `(storage)!` PR drops those
-  * codecs. Never use in rules, decoders, fuzz targets, tools, or tests.
-  */
-enum Certificate:
-  case Register(credential: Credential, deposit: Option[BigInt])
-  case Unregister(credential: Credential, refund: Option[BigInt])
-  case Delegate(
-      credential: Credential,
-      pool: Option[Bytes],
-      drep: Option[DRep],
-      deposit: Option[BigInt]
-  )
-  case RegisterPool(params: PoolParams)
-  case RetirePool(pool: Bytes, epoch: BigInt)
-
-  /** Pre-Conway genesis key delegation (tag 5). */
-  case GenesisDelegate(genesisKey: Bytes, delegate: Bytes, vrf: Bytes)
-
-  /** Pre-Conway move of instantaneous rewards (tag 6): either a coin amount moved to the other pot,
-    * or per-credential amounts (deltas from Alonzo) paid from `pot`.
-    */
-  case MoveRewards(pot: Pot, transfer: Either[BigInt, Map[Credential, BigInt]])
-  case RegisterDRep(credential: Credential, deposit: BigInt, anchor: Option[Anchor] = None)
-  case UnregisterDRep(credential: Credential, refund: BigInt)
-  case UpdateDRep(credential: Credential, anchor: Option[Anchor] = None)
-  case CommitteeAuthorize(cold: Credential, hot: Credential)
-  case CommitteeResign(cold: Credential, anchor: Option[Anchor] = None)
-
-enum Pot:
-  case Reserves
-  case Treasury
-
 /** A pre-Conway protocol-parameter update proposal: per genesis key hash the proposed fields, and
   * the epoch the proposal targets.
   */
