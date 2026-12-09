@@ -1650,6 +1650,23 @@
       "candidateRequired": false
     },
     {
+      "id": "dijkstra-submission-wire-by-build",
+      "classification": "native-parity",
+      "status": "bounded",
+      "scope": "The recorded Dijkstra devnet submission and its transaction ID, through each build's node-to-node ReplyTxs codec.",
+      "assertion": "Each codec decodes the submitted transaction and returns the ID recorded for block 37. Three-build native cases cover top and nested witness key 8, auxiliary data and competing body errors. The 11.1-only nested metadata cases check the original subtransaction-containing body and its ID.",
+      "rationale": "The reference devnet captured the transaction and ID. Native cardano-cli dijkstra transaction txid runs on 11.1.3, 11.2.1 and the Leios build supplied the IDs, key-8 witness split, auxiliary metadata verdicts and first errors for competing refusals.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Codec coverage for 11.1, 11.2 and Leios. The release relay scenario runs in Conway.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/EraMempoolSuite.scala",
+        "fixtures/dijkstra-devnet/transaction.json",
+        "fixtures/dijkstra-devnet/manifest.json"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "leios-testnet-decoding-verdicts",
       "classification": "native-parity",
       "status": "covered",

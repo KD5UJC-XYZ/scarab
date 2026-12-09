@@ -26,20 +26,27 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     def reader = TxSubmission2Fixtures.structural
     def after(ticket: Long, max: Int) = IO.pure(all.filter(_.ticket > ticket).take(max))
     def awaitAfter(ticket: Long) = IO.unit
-    def body(txId: Bytes) = IO.pure(None)
+    def bodies(requests: Vector[(Bytes, Long)]) =
+      TxSubmissionClient.immutableBodies[IO](_ => IO.pure(None))(requests)
 
-  /** A transaction the structural reader frames: `[{}, {}, true, null]`. */
+  /** Transactions the structural reader frames: 3-member `[{}, {}, null]` for Shelley..Mary and
+    * 4-member `[{}, {}, true, null]` for Alonzo..Dijkstra.
+    */
+  private val shelleyTransaction = Bytes(Vector(0x83, 0xa0, 0xa0, 0xf6).map(_.toByte))
   private val transaction = Bytes(Vector(0x84, 0xa0, 0xa0, 0xf5, 0xf6).map(_.toByte))
   private val holding: TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
     def reader = TxSubmission2Fixtures.structural
     def after(ticket: Long, max: Int) = IO.pure(all.filter(_.ticket > ticket).take(max))
     def awaitAfter(ticket: Long) = IO.unit
-    def body(txId: Bytes) = IO.pure(
-      Some(
-        xyz.kd5ujc.scarab.protocol.TxSubmission2
-          .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
-      )
-    )
+    def bodies(requests: Vector[(Bytes, Long)]) =
+      TxSubmissionClient.immutableBodies[IO](_ =>
+        IO.pure(
+          Some(
+            xyz.kd5ujc.scarab.protocol.TxSubmission2
+              .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
+          )
+        )
+      )(requests)
 
   private def send(channel: MuxChannel[IO], state: State, role: Role, message: Message)(using
       Net
@@ -392,9 +399,12 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         }
       def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
       def awaitAfter(ticket: Long) = IO.unit
-      def body(id: Bytes) = IO.pure(ids.indexOf(id) match
-        case -1 => None
-        case n  => Some(large(n)))
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        TxSubmission2Runtime.immutableBodies[IO, Bytes, Bytes](id =>
+          IO.pure(ids.indexOf(id) match
+            case -1 => None
+            case n  => Some(large(n)))
+        )(requests)
     def put(
         channel: MuxChannel[IO],
         state: State,
@@ -468,24 +478,31 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
   /** Offers `id(0)`, `id(1)`, then `id(0)` again under a later ticket, as a mempool that took the
     * transaction back after it left holds it.
     */
-  private val readmitting: TxSubmissionClient.Source[IO] = new TxSubmissionClient.Source[IO]:
-    private val held = Vector(0, 1, 0).zipWithIndex.map { (n, at) =>
-      TxSubmissionClient.Held(
-        id(n),
-        transaction.size,
-        at + 1L,
-        xyz.kd5ujc.scarab.protocol.Era.Conway
-      )
-    }
-    def reader = TxSubmission2Fixtures.structural
-    def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
-    def awaitAfter(ticket: Long) = IO.unit
-    def body(txId: Bytes) = IO.pure(
-      Some(
-        xyz.kd5ujc.scarab.protocol.TxSubmission2
-          .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
-      )
-    )
+  private def readmitting(
+      onBodies: Vector[(Bytes, Long)] => IO[Unit]
+  ): TxSubmissionClient.Source[IO] =
+    new TxSubmissionClient.Source[IO]:
+      private val held = Vector(0, 1, 0).zipWithIndex.map { (n, at) =>
+        TxSubmissionClient.Held(
+          id(n),
+          transaction.size,
+          at + 1L,
+          xyz.kd5ujc.scarab.protocol.Era.Conway
+        )
+      }
+      def reader = TxSubmission2Fixtures.structural
+      def after(ticket: Long, max: Int) = IO.pure(held.filter(_.ticket > ticket).take(max))
+      def awaitAfter(ticket: Long) = IO.unit
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        onBodies(requests) *>
+          TxSubmissionClient.immutableBodies[IO](_ =>
+            IO.pure(
+              Some(
+                xyz.kd5ujc.scarab.protocol.TxSubmission2
+                  .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, transaction)
+              )
+            )
+          )(requests)
 
   /** Sends `requests` to the offering side one at a time, each after the answer to the one before:
     * the answers, and how the side ended if it ended.
@@ -543,18 +560,23 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     // the order of the reference's default inbound side (`Inbound/V1.hs` 291-292, 365-375, 417-447):
     // the omitted or served first advertisement is acknowledged locally, the id offered again is
     // asked for before that acknowledgement is sent
-    converse(
-      readmitting,
-      List(
-        Message.RequestIds(true, 0, 2),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestIds(false, 0, 1),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestTxs(Vector(id(1))),
-        Message.RequestIds(false, 1, 0),
-        Message.RequestTxs(Vector(id(0)))
+    for
+      recorded <- IO.ref(Vector.empty[(Bytes, Long)])
+      result <- converse(
+        readmitting(reqs => recorded.update(_ ++ reqs)),
+        List(
+          Message.RequestIds(true, 0, 2),
+          Message.RequestTxs(Vector(id(0))),
+          Message.RequestIds(false, 0, 1),
+          Message.RequestTxs(Vector(id(0))),
+          Message.RequestTxs(Vector(id(1))),
+          Message.RequestIds(false, 1, 0),
+          Message.RequestTxs(Vector(id(0)))
+        )
       )
-    ).map(result =>
+      tickets <- recorded.get
+    yield
+      assertEquals(tickets, Vector((id(0), 1L), (id(0), 3L), (id(1), 2L)))
       assertEquals(
         result,
         Right(
@@ -571,20 +593,24 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           )
         )
       )
-    )
 
   test("acknowledgement drops the advertisements with their marks, and only those"):
-    converse(
-      readmitting,
-      List(
-        Message.RequestIds(true, 0, 1),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestIds(true, 1, 2),
-        Message.RequestTxs(Vector(id(0))),
-        Message.RequestIds(false, 1, 0),
-        Message.RequestTxs(Vector(id(0)))
+    for
+      recorded <- IO.ref(Vector.empty[(Bytes, Long)])
+      result <- converse(
+        readmitting(reqs => recorded.update(_ ++ reqs)),
+        List(
+          Message.RequestIds(true, 0, 1),
+          Message.RequestTxs(Vector(id(0))),
+          Message.RequestIds(true, 1, 2),
+          Message.RequestTxs(Vector(id(0))),
+          Message.RequestIds(false, 1, 0),
+          Message.RequestTxs(Vector(id(0)))
+        )
       )
-    ).map(result =>
+      tickets <- recorded.get
+    yield
+      assertEquals(tickets, Vector((id(0), 1L), (id(0), 3L)))
       assertEquals(
         result,
         Right(
@@ -600,7 +626,6 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           )
         )
       )
-    )
 
   for unexpected <- List(false, true) do
     test(s"uncaught local source ${if unexpected then "bug" else "IOException"} remains a defect"):
@@ -611,7 +636,8 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         def reader = TxSubmission2Fixtures.structural
         def after(ticket: Long, max: Int) = IO.pure(Vector.empty)
         def awaitAfter(ticket: Long) = IO.raiseError[Unit](cause)
-        def body(txId: Bytes) = IO.pure(None)
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          TxSubmissionClient.immutableBodies[IO](_ => IO.pure(None))(requests)
       TestControl
         .executeEmbed(typed {
           linked(protocols = Set(4)).use { (client, server) =>
@@ -656,16 +682,13 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         )
       )
 
-  test("server takes a transaction sent under another era than its id was offered under"):
+  test(
+    "server takes a transaction sent under another era than its id was offered under across all transitions"
+  ):
     import xyz.kd5ujc.scarab.protocol.{Era, TxSubmission2Engine}
     import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
-    // the structural reader, in every era
-    val anyEra = new TxSubmission2.TransactionReader:
-      def body(original: Bytes) = TxSubmission2Fixtures.structural.body(original)
-      def read(original: Bytes) = TxSubmission2Fixtures.structural.read(original)
-      override def body(original: Bytes, era: Era) = body(original)
-      override def read(original: Bytes, era: Era) = read(original)
-    val eras = TxSubmission2.eraCodec(anyEra)
+    val reader = TxSubmission2Fixtures.structural
+    val eras = TxSubmission2.eraCodec(reader)
     val id = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(Bytes(Vector(0xa0.toByte)))
     def put(
         channel: MuxChannel[IO],
@@ -674,52 +697,144 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     )(using
         Net
     ) = eras.encode(state, Role.Client, message).fold(e => fail(e.toString), channel.send)
-    TestControl
-      .executeEmbed(for
-        taken <- Ref.of[IO, Vector[EraTx]](Vector.empty)
-        sink = new TxSubmissionServer.Sink[IO]:
-          def reader = anyEra
-          def known(txId: Bytes) = IO.pure(false)
-          def submit(originals: Vector[EraTx])(using
-              cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-          ) = taken.update(_ ++ originals)
-        requested <- typed {
-          linked(protocols = Set(4)).use { (client, server) =>
-            for
-              c <- client.channel(4)
-              s <- server.channel(4)
-              running <- typed(TxSubmissionServer.run(s, sink)).start
-              _ <- send(c, State.Init, Role.Client, Message.Init)
-              _ <- receive(c, State.Idle, Role.Server)
-              _ <- put(
-                c,
-                State.Ids(true),
-                TxSubmission2Engine.Message.ReplyIds(
-                  Vector(TxSubmission2Engine.Offer(EraTxId(Era.Babbage, id), 10))
-                )
-              )
-              request <- c.recvPrefix(TxSubmission2.maxMessageBytes(State.Idle))(
-                eras.decodePrefix(State.Idle, Role.Server, _)
-              )
-              _ <- put(
-                c,
-                State.Txs,
-                TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Conway, transaction)))
-              )
-              // the server takes it and asks for more ids
-              _ <- receive(c, State.Idle, Role.Server)
-              _ <- running.cancel
-            yield request
+    val transitions = Vector(
+      Era.Shelley -> Era.Allegra,
+      Era.Allegra -> Era.Mary,
+      Era.Mary -> Era.Alonzo,
+      Era.Alonzo -> Era.Babbage,
+      Era.Babbage -> Era.Conway,
+      Era.Conway -> Era.Dijkstra
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(transaction, Era.Allegra),
+      Left(xyz.kd5ujc.scarab.protocol.ProtocolError.ExpectedConwayTransactionMembers)
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(transaction, Era.Mary),
+      Left(xyz.kd5ujc.scarab.protocol.ProtocolError.ExpectedConwayTransactionMembers)
+    )
+    transitions.traverse_ { (from, to) =>
+      val replyTx = to match
+        case Era.Shelley | Era.Allegra | Era.Mary => shelleyTransaction
+        case _                                    => transaction
+      TestControl
+        .executeEmbed(for
+          taken <- Ref.of[IO, Vector[EraTx]](Vector.empty)
+          sink = new TxSubmissionServer.Sink[IO]:
+            def reader = TxSubmission2Fixtures.structural
+            def known(txId: Bytes) = IO.pure(false)
+            def submit(originals: Vector[EraTx])(using
+                cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
+            ) = taken.update(_ ++ originals)
+          requested <- typed {
+            linked(protocols = Set(4)).use { (client, server) =>
+              for
+                c <- client.channel(4)
+                s <- server.channel(4)
+                request <- Resource
+                  .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                  .use { _ =>
+                    for
+                      _ <- send(c, State.Init, Role.Client, Message.Init)
+                      _ <- receive(c, State.Idle, Role.Server)
+                      _ <- put(
+                        c,
+                        State.Ids(true),
+                        TxSubmission2Engine.Message.ReplyIds(
+                          Vector(TxSubmission2Engine.Offer(EraTxId(from, id), 10))
+                        )
+                      )
+                      req <- c.recvPrefix(TxSubmission2.maxMessageBytes(State.Idle))(
+                        eras.decodePrefix(State.Idle, Role.Server, _)
+                      )
+                      _ <- put(
+                        c,
+                        State.Txs,
+                        TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(to, replyTx)))
+                      )
+                      // the server takes it and asks for more ids
+                      _ <- receive(c, State.Idle, Role.Server)
+                    yield req
+                  }
+              yield request
+            }
           }
+          got <- taken.get
+        yield (requested, got))
+        .map { (requested, got) =>
+          assertEquals(
+            requested,
+            Right(TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(from, id)))),
+            s"$from -> $to"
+          )
+          assertEquals(got, Vector(EraTx(to, replyTx)), s"$from -> $to")
         }
-        got <- taken.get
-      yield (requested, got))
-      .map { (requested, got) =>
-        assertEquals(
-          requested,
-          Right(TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(Era.Babbage, id))))
-        )
-        assertEquals(got, Vector(EraTx(Era.Conway, transaction)))
+    }
+
+  test("client offers and serves bodies tagged with every Shelley-based era within reply limits"):
+    import xyz.kd5ujc.scarab.protocol.{Era, TxSubmission2Engine}
+    import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
+    val shelleyBased = Vector(
+      Era.Shelley,
+      Era.Allegra,
+      Era.Mary,
+      Era.Alonzo,
+      Era.Babbage,
+      Era.Conway,
+      Era.Dijkstra
+    )
+    val eras = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    val items = shelleyBased.zipWithIndex.map { (era, i) =>
+      val tx = Bytes(Vector(0x83, 0xa1, i + 1, 0x01, 0xa0, 0xf6).map(_.toByte))
+      val tid = eras.bodyId(EraTx(era, tx)).fold(e => fail(e.message), identity)
+      (tid, EraTx(era, tx))
+    }
+    val heldAll = items.zipWithIndex.map { case ((tid, etx), i) =>
+      TxSubmissionClient.Held(tid.id, etx.original.size, i + 1L, tid.era)
+    }
+    val byId = items.map((tid, etx) => tid.id -> etx).toMap
+    val multiSource = new TxSubmissionClient.Source[IO]:
+      def reader = TxSubmission2Fixtures.structural
+      def after(ticket: Long, max: Int) = IO.pure(heldAll.filter(_.ticket > ticket).take(max))
+      def awaitAfter(ticket: Long) = IO.unit
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        TxSubmissionClient.immutableBodies[IO](txId => IO.pure(byId.get(txId)))(requests)
+    def put(
+        channel: MuxChannel[IO],
+        state: State,
+        message: TxSubmission2Engine.Message[EraTxId, EraTx]
+    )(using Net) =
+      eras.encode(state, Role.Server, message).fold(e => fail(e.toString), channel.send)
+    def take(channel: MuxChannel[IO], state: State)(using Net) =
+      channel.recvPrefix(eras.maxMessageBytes(state))(eras.decodePrefix(state, Role.Client, _))
+    TestControl
+      .executeEmbed(typed {
+        linked(protocols = Set(4)).use { (client, server) =>
+          for
+            c <- client.channel(4)
+            s <- server.channel(4)
+            out <- Resource
+              .make(typed(TxSubmissionClient.run(c, multiSource)).start)(_.cancel)
+              .use { _ =>
+                for
+                  _ <- take(s, State.Init)
+                  _ <- put(s, State.Idle, TxSubmission2Engine.Message.RequestIds(true, 0, 7))
+                  offered <- take(s, State.Ids(true))
+                  ids = offered match
+                    case TxSubmission2Engine.Message.ReplyIds(os) => os.map(_.transactionId)
+                    case other                                    => fail(s"unexpected $other")
+                  _ <- put(s, State.Idle, TxSubmission2Engine.Message.RequestTxs(ids))
+                  bodies <- take(s, State.Txs)
+                yield (ids, bodies)
+              }
+          yield out
+        }
+      })
+      .map {
+        case Right((ids, TxSubmission2Engine.Message.ReplyTxs(bodies))) =>
+          assertEquals(ids, items.map(_._1))
+          assertEquals(bodies, items.map(_._2))
+        case other => fail(s"unexpected $other")
       }
 
   test("server takes a body sent twice in one reply once, the last copy, and keeps the peer"):
@@ -728,12 +843,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     // the V1 inbound keys a reply by id (`Map.fromList`, `Inbound/V1.hs:263`, ouroboros-network
     // c45735a5 and 4646039f): one body an id, the last, and no refusal; ids compare by their hash
     // whatever their era (`OneEraGenTxId`)
-    val anyEra = new TxSubmission2.TransactionReader:
-      def body(original: Bytes) = TxSubmission2Fixtures.structural.body(original)
-      def read(original: Bytes) = TxSubmission2Fixtures.structural.read(original)
-      override def body(original: Bytes, era: Era) = body(original)
-      override def read(original: Bytes, era: Era) = read(original)
-    val eras = TxSubmission2.eraCodec(anyEra)
+    val eras = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
     val id = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(Bytes(Vector(0xa0.toByte)))
     def put(
         channel: MuxChannel[IO],
@@ -744,13 +854,14 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     ) = eras.encode(state, Role.Client, message).fold(e => fail(e.toString), channel.send)
     List(
       Vector(EraTx(Era.Conway, transaction), EraTx(Era.Conway, transaction)),
-      Vector(EraTx(Era.Conway, transaction), EraTx(Era.Babbage, transaction))
+      Vector(EraTx(Era.Conway, transaction), EraTx(Era.Babbage, transaction)),
+      Vector(EraTx(Era.Shelley, shelleyTransaction), EraTx(Era.Dijkstra, transaction))
     ).traverse { reply =>
       TestControl
         .executeEmbed(for
           taken <- Ref.of[IO, Vector[Vector[EraTx]]](Vector.empty)
           sink = new TxSubmissionServer.Sink[IO]:
-            def reader = anyEra
+            def reader = TxSubmission2Fixtures.structural
             def known(txId: Bytes) = IO.pure(false)
             def submit(originals: Vector[EraTx])(using
                 cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
@@ -760,21 +871,25 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
               for
                 c <- client.channel(4)
                 s <- server.channel(4)
-                running <- typed(TxSubmissionServer.run(s, sink)).start
-                _ <- send(c, State.Init, Role.Client, Message.Init)
-                _ <- receive(c, State.Idle, Role.Server)
-                _ <- put(
-                  c,
-                  State.Ids(true),
-                  TxSubmission2Engine.Message.ReplyIds(
-                    Vector(TxSubmission2Engine.Offer(EraTxId(Era.Conway, id), 10))
-                  )
-                )
-                _ <- receive(c, State.Idle, Role.Server)
-                _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
-                // the server took the reply and asks for more ids, acknowledging the one
-                next <- receive(c, State.Idle, Role.Server)
-                _ <- running.cancel
+                next <- Resource
+                  .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                  .use { _ =>
+                    for
+                      _ <- send(c, State.Init, Role.Client, Message.Init)
+                      _ <- receive(c, State.Idle, Role.Server)
+                      _ <- put(
+                        c,
+                        State.Ids(true),
+                        TxSubmission2Engine.Message.ReplyIds(
+                          Vector(TxSubmission2Engine.Offer(EraTxId(Era.Conway, id), 10))
+                        )
+                      )
+                      _ <- receive(c, State.Idle, Role.Server)
+                      _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
+                      // the server took the reply and asks for more ids, acknowledging the one
+                      n <- receive(c, State.Idle, Role.Server)
+                    yield n
+                  }
               yield next
             }
           }
@@ -794,12 +909,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     // a parent advertised before its child is submitted first whatever the order of the reply: the reference
     // submits the acknowledged ids' bodies in the order of the unacknowledged ids (`txsReady`,
     // `Inbound/V1.hs:291-296`, ouroboros-network 2f1c154f), the last body of an id from the reply's map
-    val anyEra = new TxSubmission2.TransactionReader:
-      def body(original: Bytes) = TxSubmission2Fixtures.structural.body(original)
-      def read(original: Bytes) = TxSubmission2Fixtures.structural.read(original)
-      override def body(original: Bytes, era: Era) = body(original)
-      override def read(original: Bytes, era: Era) = read(original)
-    val eras = TxSubmission2.eraCodec(anyEra)
+    val eras = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
     val parent = EraTx(Era.Conway, transaction)
     val child =
       EraTx(Era.Conway, Bytes(Vector(0x84, 0xa1, 0x00, 0x00, 0xa0, 0xf5, 0xf6).map(_.toByte)))
@@ -818,7 +928,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
           .executeEmbed(for
             taken <- Ref.of[IO, Vector[Vector[EraTx]]](Vector.empty)
             sink = new TxSubmissionServer.Sink[IO]:
-              def reader = anyEra
+              def reader = TxSubmission2Fixtures.structural
               def known(txId: Bytes) = IO.pure(false)
               def submit(originals: Vector[EraTx])(using
                   cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
@@ -828,23 +938,27 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
                 for
                   c <- client.channel(4)
                   s <- server.channel(4)
-                  running <- typed(TxSubmissionServer.run(s, sink)).start
-                  _ <- send(c, State.Init, Role.Client, Message.Init)
-                  _ <- receive(c, State.Idle, Role.Server)
-                  _ <- put(
-                    c,
-                    State.Ids(true),
-                    TxSubmission2Engine.Message.ReplyIds(
-                      Vector(
-                        TxSubmission2Engine.Offer(idOf(parent), 10),
-                        TxSubmission2Engine.Offer(idOf(child), 10)
-                      )
-                    )
-                  )
-                  _ <- receive(c, State.Idle, Role.Server)
-                  _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
-                  next <- receive(c, State.Idle, Role.Server)
-                  _ <- running.cancel
+                  next <- Resource
+                    .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                    .use { _ =>
+                      for
+                        _ <- send(c, State.Init, Role.Client, Message.Init)
+                        _ <- receive(c, State.Idle, Role.Server)
+                        _ <- put(
+                          c,
+                          State.Ids(true),
+                          TxSubmission2Engine.Message.ReplyIds(
+                            Vector(
+                              TxSubmission2Engine.Offer(idOf(parent), 10),
+                              TxSubmission2Engine.Offer(idOf(child), 10)
+                            )
+                          )
+                        )
+                        _ <- receive(c, State.Idle, Role.Server)
+                        _ <- put(c, State.Txs, TxSubmission2Engine.Message.ReplyTxs(reply))
+                        n <- receive(c, State.Idle, Role.Server)
+                      yield n
+                    }
                 yield next
               }
             }
@@ -871,14 +985,19 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
               for
                 c <- client.channel(4)
                 s <- server.channel(4)
-                running <- typed(TxSubmissionServer.run(s, sink)).start
-                _ <- send(c, State.Init, Role.Client, Message.Init)
-                _ <- receive(c, State.Idle, Role.Server)
-                offers = Vector.tabulate(if duplicate then 2 else 4)(n =>
-                  RelayOffer(id(if duplicate then 0 else n), 10)
-                )
-                _ <- send(c, State.Ids(true), Role.Client, Message.ReplyIds(offers))
-                ended <- running.joinWithNever
+                ended <- Resource
+                  .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                  .use { running =>
+                    for
+                      _ <- send(c, State.Init, Role.Client, Message.Init)
+                      _ <- receive(c, State.Idle, Role.Server)
+                      offers = Vector.tabulate(if duplicate then 2 else 4)(n =>
+                        RelayOffer(id(if duplicate then 0 else n), 10)
+                      )
+                      _ <- send(c, State.Ids(true), Role.Client, Message.ReplyIds(offers))
+                      end <- running.joinWithNever
+                    yield end
+                  }
               yield ended
             }
           }

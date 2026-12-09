@@ -40,20 +40,90 @@
   "type protocol.ProtocolWire.Scope": null,
   "val protocol.ProtocolWire.MaxItems": null
  },
+ "entries": {
+  "def protocol.ProtocolWire.Reader#bytesOrChunked": {
+   "class": "Gap",
+   "digest": "6fb4da2b8222d458",
+   "note": "reads definite or indefinite/chunked byte strings within message byte limits and preserves chunk-level progress across incremental receives (ChunkedBytes): unlike ledger decodeBytes which allocates all chunk bytes before packByteString checks fixed length, bytesOrChunked retains at most retain payload bytes while still consuming all chunks through 0xff before returning (kept, totalLength) so callers report hash length at the same wire boundary without quadratic rescans or unbounded allocation. Also checks each unbuffered definite or chunk length declaration eagerly against limits.maxMessageBytes - pos (returning MessageByteLimitExceeded on a header-only over-budget prefix such as 65,536 bytes in StIdle while still validating already-buffered chunks), whereas Ouroboros.Network.Driver.Limits.runDecoderWithLimit (Limits.hs:315-331) counts bytes actually received and still waits at that prefix.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      355,
+      373
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "decodeBytes"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs",
+     "lines": [
+      281,
+      331
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "runDecoderWithLimit"
+    }
+   ]
+  },
+  "def protocol.ProtocolWire.Reader#definiteBytesBounded": {
+   "class": "Gap",
+   "digest": "09b0cdca8a7bc9df",
+   "note": "reads a definite-only byte string within the remaining message budget for pre-Dijkstra GenTxId decoders: retains at most retain payload bytes while consuming the whole definite payload before returning (kept, totalLength) so callers report hash length at the same wire boundary as ledger decodeBytes/packByteString. Also checks an unbuffered declared length eagerly against limits.maxMessageBytes - pos (returning MessageByteLimitExceeded on a header-only over-budget prefix such as 65,536 bytes in StIdle while still validating already-buffered payloads), whereas Ouroboros.Network.Driver.Limits.runDecoderWithLimit (Limits.hs:315-331) counts bytes actually received and still waits at that prefix.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/934",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      355,
+      373
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "decodeBytes"
+    },
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs",
+     "lines": [
+      281,
+      331
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "runDecoderWithLimit"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
+    "class protocol.ProtocolWire.ChunkedBytes",
     "class protocol.ProtocolWire.Listing",
     "class protocol.ProtocolWire.Mark",
     "class protocol.ProtocolWire.Progress",
     "class protocol.ProtocolWire.Settled",
     "class protocol.ProtocolWire.Skipping",
     "class protocol.ProtocolWire.Spanning",
+    "def protocol.ProtocolWire.Reader#arrayArityBuffered",
+    "def protocol.ProtocolWire.Reader#bufferedItems",
+    "def protocol.ProtocolWire.Reader#bytesBuffered",
+    "def protocol.ProtocolWire.Reader#controlHead",
     "def protocol.ProtocolWire.Reader#listing",
     "def protocol.ProtocolWire.Reader#mark",
+    "def protocol.ProtocolWire.Reader#muxItem",
     "def protocol.ProtocolWire.Reader#progress",
+    "def protocol.ProtocolWire.Reader#readBuffered",
     "def protocol.ProtocolWire.Reader#resumeAt",
+    "def protocol.ProtocolWire.Reader#settleChunked",
     "def protocol.ProtocolWire.Reader#span",
+    "def protocol.ProtocolWire.Reader#tagBuffered",
+    "def protocol.ProtocolWire.Reader#uintBuffered",
     "def protocol.ProtocolWire.Reader.apply",
     "def protocol.ProtocolWire.incremental",
     "def protocol.ProtocolWire.keep",
@@ -66,7 +136,7 @@
     "type protocol.ProtocolWire.Keep",
     "val protocol.ProtocolWire.Progress.none"
    ],
-   "reason": "how a decoder keeps its progress on a message not all of which has arrived, so that a longer prefix is read on from where it stopped and nothing read whole is read again: the reference keeps that progress in its decoder's continuation (cborg 0.2.10.0 deserialiseIncremental, src/Codec/CBOR/Read.hs:169-172 and 1254-1260; typed-protocols 1.2.2.0 convertCborDecoderLBS, cborg/Network/TypedProtocol/Codec/CBOR.hs:136-164), fed a chunk at a time by runDecoderWithLimit (ouroboros-network framework/lib/Ouroboros/Network/Driver/Limits.hs:281-331 at c45735a5 and 4646039f); here a decoder's cursor holds it as a value. What each codec accepts and refuses, and where, is the codec's as before; each codec's incremental is its decodePrefix as the multiplexer takes it (decodePrefix is it started afresh), the reading itself in the codec's own definitions as before"
+   "reason": "how a decoder keeps its progress on a message not all of which has arrived, so that a longer prefix is read on from where it stopped and nothing read whole is read again: the reference keeps that progress in its decoder's continuation (cborg 0.2.10.0 deserialiseIncremental, src/Codec/CBOR/Read.hs:169-172 and 1254-1260; typed-protocols 1.2.2.0 convertCborDecoderLBS, cborg/Network/TypedProtocol/Codec/CBOR.hs:136-164), fed a chunk at a time by runDecoderWithLimit (ouroboros-network framework/lib/Ouroboros/Network/Driver/Limits.hs:281-331 at c45735a5 and 4646039f); here a decoder's cursor holds it as a value. For a production control token the complete header and argument must arrive before the decoder sees its type (cborg af8d40a7, Codec/CBOR/Read.hs:745-750). What each codec accepts and refuses, and where, remains in the codec's own definitions; decodePrefix is incremental started afresh, while TxSubmission2's overrun distinction between incremental and muxIncremental is recorded in TxSubmission2Engine.json"
   }
  ],
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ProtocolWire.scala"

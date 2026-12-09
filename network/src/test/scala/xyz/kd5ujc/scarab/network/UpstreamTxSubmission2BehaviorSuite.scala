@@ -183,7 +183,10 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
             .as(batch)
         def awaitAfter(ticket: Long): IO[Unit] =
           if all.exists(_.ticket > ticket) then IO.unit else IO.never
-        def body(id: Bytes): IO[Option[Bytes]] = IO.pure(byId.get(id))
+        def bodies(requests: Vector[(Bytes, Long)]): IO[Vector[Bytes]] =
+          TxSubmission2Runtime.immutableBodies[IO, Bytes, Bytes](id => IO.pure(byId.get(id)))(
+            requests
+          )
       sink = new TxSubmission2Runtime.Sink[IO, Bytes, Bytes]:
         def known(id: Bytes): IO[Boolean] = IO.pure(false)
         def submit(originals: Vector[Bytes])(using

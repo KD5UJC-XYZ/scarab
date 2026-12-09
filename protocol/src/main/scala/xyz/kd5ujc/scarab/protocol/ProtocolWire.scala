@@ -53,6 +53,7 @@ private[protocol] object ProtocolWire:
   private val IndefiniteArray = -1
   private val IndefiniteKey = -2
   private val IndefiniteValue = -3
+  private val MaxSignedLength = BigInt(Long.MaxValue)
 
   /** No indefinite string is open in [[Reader.skip]]. */
   private val NoChunks = -1
@@ -111,6 +112,22 @@ private[protocol] object ProtocolWire:
     */
   final case class Spanning(start: Mark, at: Mark)
 
+  /** An indefinite byte string [[Reader.bytesOrChunked]] had read when its input ran out: `start`
+    * is the mark right after its `0x5f` head, `at` is the mark before the next chunk header or
+    * break, `kept` holds up to `retain` payload bytes read so far, `total` is every payload byte
+    * consumed so far (including surplus discarded past `retain`), and `end` is `Some` mark right
+    * after its `0xff` break once the whole byte string completed before a later field ran out of
+    * input.
+    */
+  final case class ChunkedBytes(
+      start: Mark,
+      at: Mark,
+      kept: Bytes,
+      retain: Int,
+      total: Long,
+      end: Option[Mark] = None
+  )
+
   /** What a reader whose input ran out leaves for a longer prefix of the same input, so that no
     * head it read is read again: the reference's decoders keep their progress in a continuation
     * (`deserialiseIncremental` runs the saved decode action on each new chunk only, cborg 0.2.10.0
@@ -119,10 +136,14 @@ private[protocol] object ProtocolWire:
     * `ouroboros-network/framework/lib/Ouroboros/Network/Driver/Limits.hs:281-331` at c45735a5 and
     * 4646039f).
     */
-  final case class Progress(skipping: Option[Skipping], spanning: Option[Spanning])
+  final case class Progress(
+      skipping: Option[Skipping],
+      spanning: Option[Spanning],
+      chunkedBytes: Option[ChunkedBytes] = None
+  )
 
   object Progress:
-    val none: Progress = Progress(None, None)
+    val none: Progress = Progress(None, None, None)
 
   /** The elements a list reader had read whole when its input ran out: the list whose first element
     * began at `start`, its elements up to `at`, and how many more it declares (`-1` for an
@@ -205,11 +226,17 @@ private[protocol] object ProtocolWire:
       "org.wartremover.warts.While"
     )
   )
-  final class Reader private (input: Bytes, limits: Limits, from: Progress):
+  final class Reader private (
+      input: Bytes,
+      limits: Limits,
+      from: Progress,
+      allowBufferedItems: Boolean
+  ):
     private var pos = 0
     private var items = 0
     private var resumeSkip = from.skipping
     private var resumeSpan = from.spanning
+    private var resumeChunked = from.chunkedBytes
     // The skip in progress: where it began, and its state at the head it is reading.
     private var skipping = false
     private var skipStart = Mark(0, 0)
@@ -227,7 +254,21 @@ private[protocol] object ProtocolWire:
     private var spanned = false
     private var spanStart = Mark(0, 0)
     private var spanAt = Mark(0, 0)
+    // The indefinite byte string in progress, retaining at most `chunkRetain` bytes.
+    private var chunking = false
+    private var chunkStart = Mark(0, 0)
+    private var chunkAt = Mark(0, 0)
+    private var chunkKept = Bytes.empty
+    private var chunkRetain = 0
+    private var chunkTotal = 0L
+    private var chunkEnd: Option[Mark] = None
 
+    /** Forget a completed chunked byte string once its enclosing protocol element finishes. */
+    def settleChunked(): Unit =
+      chunking = false
+      chunkEnd = None
+
+    private[protocol] def bufferedItems: Boolean = allowBufferedItems
     def position: Int = pos
     def mark: Mark = Mark(pos, items)
 
@@ -253,20 +294,34 @@ private[protocol] object ProtocolWire:
             total
           )
         ),
-        Option.when(spanned)(Spanning(spanStart, spanAt))
+        Option.when(spanned)(Spanning(spanStart, spanAt)),
+        Option.when(chunking)(
+          ChunkedBytes(chunkStart, chunkAt, chunkKept, chunkRetain, chunkTotal, chunkEnd)
+        )
       )
 
-    private def need(n: Int)(using Scope): Unit =
-      if n < 0 || n > limits.maxMessageBytes - pos then bad(ProtocolError.MessageByteLimitExceeded)
-      if n > input.size - pos then bad(ProtocolError.TruncatedCbor)
-    def read()(using Scope): Int =
-      val b = peek
+    private def need(n: Int)(using Scope): Unit = need(n, buffered = false)
+    private def need(n: Int, buffered: Boolean)(using Scope): Unit =
+      if buffered then
+        if n < 0 || n > input.size - pos then
+          if n < 0 || n > limits.maxMessageBytes - pos then
+            bad(ProtocolError.MessageByteLimitExceeded)
+          else bad(ProtocolError.TruncatedCbor)
+      else
+        if n < 0 || n > limits.maxMessageBytes - pos then
+          bad(ProtocolError.MessageByteLimitExceeded)
+        if n > input.size - pos then bad(ProtocolError.TruncatedCbor)
+    def read()(using Scope): Int = read(buffered = false)
+    private def read(buffered: Boolean)(using Scope): Int =
+      val b = peek(buffered)
       pos += 1
       b
-    private def peek(using Scope): Int =
-      need(1)
+    private def peek(using Scope): Int = peek(buffered = false)
+    private def peek(buffered: Boolean)(using Scope): Int =
+      need(1, buffered)
       input.byteOr(pos)(bad(ProtocolError.TruncatedCbor))(_ & 255)
-    private def argument(ai: Int)(using Scope): BigInt =
+    private def argument(ai: Int)(using Scope): BigInt = argument(ai, buffered = false)
+    private def argument(ai: Int, buffered: Boolean)(using Scope): BigInt =
       if ai < 24 then BigInt(ai)
       else
         val n = ai match
@@ -275,11 +330,11 @@ private[protocol] object ProtocolWire:
           case 26 => 4
           case 27 => 8
           case _  => bad(ProtocolError.ReservedOrIndefiniteArgument)
-        need(n)
+        need(n, buffered)
         var value = BigInt(0)
         var i = 0
         while i < n do
-          value = (value << 8) | read()
+          value = (value << 8) | read(buffered)
           i += 1
         value
     private def bounded(value: BigInt, max: Int, what: ProtocolError)(using Scope): Int =
@@ -300,11 +355,9 @@ private[protocol] object ProtocolWire:
       val h = read()
       if h / 32 != 6 then bad(ProtocolError.ExpectedTag)
       argument(h & 31)
-    def bytes(max: Int)(using Scope): Bytes =
-      val h = read()
-      if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
+    private def definiteBytes(ai: Int, max: Int)(using Scope): Bytes =
       val n = bounded(
-        argument(h & 31),
+        argument(ai),
         math.min(max, limits.maxStringBytes),
         ProtocolError.StringLimitExceeded
       )
@@ -312,6 +365,221 @@ private[protocol] object ProtocolWire:
       val value = input.slice(pos, pos + n).compact
       pos += n
       value
+
+    def bytes(max: Int)(using Scope): Bytes =
+      val h = read()
+      if h / 32 != 2 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteByteString)
+      definiteBytes(h & 31, max)
+
+    private def headerArgSize(ai: Int): Int = ai match
+      case 24 => 1
+      case 25 => 2
+      case 26 => 4
+      case 27 => 8
+      case _  => 0
+
+    private def peekBuffered()(using Scope): Int =
+      if pos >= input.size then
+        if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
+        else bad(ProtocolError.TruncatedCbor)
+      input.byteOr(pos)(bad(ProtocolError.TruncatedCbor))(_ & 255)
+
+    private[protocol] def readBuffered()(using Scope): Int =
+      val b = peekBuffered()
+      pos += 1
+      b
+
+    /** The initial byte of a control token (the blocking Boolean, a list's opener), once the whole
+      * header, argument included, has arrived: cborg reads a token's header and argument before the
+      * decoder sees its type (`Codec/CBOR/Read.hs:745-750`, cborg af8d40a7), so a wrong type whose
+      * header carries a multi-byte argument is refused only once that argument is here.
+      */
+    private[protocol] def controlHead(buffered: Boolean)(using Scope): Int =
+      val h = if buffered then readBuffered() else read()
+      val args = headerArgSize(h & 31)
+      if buffered then needHeaderArgs(args) else need(args)
+      h
+
+    private def needHeaderArgs(n: Int)(using Scope): Unit =
+      if n < 0 || n > input.size - pos then
+        if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
+        else bad(ProtocolError.TruncatedCbor)
+
+    private def argumentBuffered(ai: Int)(using Scope): BigInt =
+      if ai < 24 then BigInt(ai)
+      else
+        val n = ai match
+          case 24 => 1
+          case 25 => 2
+          case 26 => 4
+          case 27 => 8
+          case _  => bad(ProtocolError.ReservedOrIndefiniteArgument)
+        var value = BigInt(0)
+        var i = 0
+        while i < n do
+          value = (value << 8) | readBuffered()
+          i += 1
+        value
+
+    /** Read a CBOR unsigned integer waiting on buffered availability at an exact message-limit
+      * boundary (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
+      */
+    def uintBuffered()(using Scope): UInt64 =
+      val h = readBuffered()
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 0 || ai > 27 then bad(ProtocolError.ExpectedUint64)
+      get(UInt64.from(argumentBuffered(ai)))
+
+    /** Read a definite CBOR array arity waiting on buffered availability without capping at
+      * `limits.maxItems`, so fixed-arity decoders reject oversized lengths with their own arity
+      * error (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
+      */
+    def arrayArityBuffered()(using Scope): BigInt =
+      val h = readBuffered()
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 4 || ai > 27 then bad(ProtocolError.ExpectedDefiniteArray)
+      val len = argumentBuffered(ai)
+      if len > MaxSignedLength then bad(ProtocolError.ExpectedDefiniteArray)
+      len
+
+    /** Read a CBOR tag waiting on buffered availability at an exact message-limit boundary
+      * (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
+      */
+    def tagBuffered()(using Scope): BigInt =
+      val h = readBuffered()
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 6 || ai > 27 then bad(ProtocolError.ExpectedTag)
+      argumentBuffered(ai)
+
+    /** Read a definite CBOR byte string waiting on buffered availability at an exact message-limit
+      * boundary (`Driver/Limits.hs:315-331`, ouroboros-network c45735a5).
+      */
+    def bytesBuffered(max: Int)(using Scope): Bytes =
+      val h = readBuffered()
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 2 || ai > 27 then bad(ProtocolError.ExpectedDefiniteByteString)
+      val len = argumentBuffered(ai)
+      if len > MaxSignedLength then bad(ProtocolError.ExpectedDefiniteByteString)
+      val n = bounded(
+        len,
+        math.min(max, limits.maxStringBytes),
+        ProtocolError.StringLimitExceeded
+      )
+      if n > input.size - pos then
+        if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
+        else bad(ProtocolError.TruncatedCbor)
+      val value = input.slice(pos, pos + n).compact
+      pos += n
+      value
+
+    private def definiteWithinMessage(ai: Int, retain: Int)(using Scope): (Bytes, Long) =
+      val len = argumentBuffered(ai)
+      if len > MaxSignedLength then bad(ProtocolError.ExpectedDefiniteByteString)
+      val n =
+        if len <= input.size - pos then len.toInt
+        else
+          bounded(
+            len,
+            limits.maxMessageBytes - pos,
+            ProtocolError.MessageByteLimitExceeded
+          )
+      if n > input.size - pos then
+        if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)
+        else bad(ProtocolError.TruncatedCbor)
+      val take = math.min(n, retain)
+      val value = input.slice(pos, pos + take).compact
+      pos += n
+      (value, n.toLong)
+
+    /** Read a definite-only byte string within the remaining message budget, retaining at most
+      * `retain` payload bytes and returning `(retained, totalLength)` (`decodeBytes` / pre-v12
+      * definite rule, `Decoder.hs:355-373`, cardano-ledger f649f975).
+      */
+    def definiteBytesBounded(retain: Int)(using Scope): (Bytes, Long) =
+      val h = readBuffered()
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 2 || ai > 27 then bad(ProtocolError.ExpectedDefiniteByteString)
+      definiteWithinMessage(ai, retain)
+
+    /** Read a definite or chunked (indefinite) byte string within the remaining message budget,
+      * retaining at most `retain` payload bytes and returning `(retained, totalLength)`. Consumes
+      * all payload bytes / chunks through the break before returning `totalLength` and preserves
+      * chunk-level progress (including a completed item whose enclosing element ran out of input in
+      * a later field) across incremental resumes (`decodeBytes` /
+      * `ifDecoderVersionAtLeast (natVersion @12)`, `Decoder.hs:355-373`, cardano-ledger f649f975).
+      */
+    def bytesOrChunked(retain: Int)(using Scope): (Bytes, Long) =
+      val h = readBuffered()
+      val ai = h & 31
+      needHeaderArgs(headerArgSize(ai))
+      if h / 32 != 2 || (ai > 27 && ai != 31) then bad(ProtocolError.ExpectedDefiniteByteString)
+      else if ai != 31 then definiteWithinMessage(ai, retain)
+      else
+        val start = mark
+        def readChunks(): (Bytes, Long) =
+          chunkStart = start
+          chunkRetain = retain
+          chunkEnd = None
+          chunking = true
+          while
+            chunkAt = mark
+            peekBuffered() != 255
+          do
+            val chunk = readBuffered()
+            needHeaderArgs(headerArgSize(chunk & 31))
+            val ai = chunk & 31
+            if chunk / 32 != 2 || ai > 27 then bad(ProtocolError.InvalidStringChunk)
+            val len = argumentBuffered(ai)
+            if len > MaxSignedLength then bad(ProtocolError.InvalidStringChunk)
+            val n =
+              if len <= input.size - pos then len.toInt
+              else
+                bounded(
+                  len,
+                  limits.maxMessageBytes - pos,
+                  ProtocolError.MessageByteLimitExceeded
+                )
+            if n > input.size - pos then
+              if input.size > limits.maxMessageBytes then
+                bad(ProtocolError.MessageByteLimitExceeded)
+              else bad(ProtocolError.TruncatedCbor)
+            if chunkKept.size < retain then
+              val take = math.min(n, retain - chunkKept.size)
+              chunkKept = chunkKept ++ input.slice(pos, pos + take).compact
+            pos += n
+            chunkTotal += n.toLong
+          pos += 1
+          chunkEnd = Some(mark)
+          (chunkKept, chunkTotal)
+
+        resumeChunked.filter(kept => kept.start == start && kept.retain == retain) match
+          case Some(kept) =>
+            resumeChunked = None
+            kept.end match
+              case Some(endMark) =>
+                resumeAt(endMark)
+                chunkStart = start
+                chunkAt = kept.at
+                chunkKept = kept.kept
+                chunkRetain = retain
+                chunkTotal = kept.total
+                chunkEnd = Some(endMark)
+                chunking = true
+                (kept.kept, kept.total)
+              case None =>
+                resumeAt(kept.at)
+                chunkKept = kept.kept
+                chunkTotal = kept.total
+                readChunks()
+          case None =>
+            chunkKept = Bytes.empty
+            chunkTotal = 0L
+            readChunks()
     def mapLength()(using Scope): Int =
       val h = read()
       if h / 32 != 5 || (h & 31) == 31 then bad(ProtocolError.ExpectedDefiniteMap)
@@ -394,9 +662,14 @@ private[protocol] object ProtocolWire:
     private def count()(using Scope): Unit =
       if items >= limits.maxItems then bad(ProtocolError.CBORItemLimitExceeded)
       items += 1
-    private def stringChunk(major: Int, ai: Int, remaining: Int)(using Scope): Int =
-      val n = bounded(argument(ai), remaining, ProtocolError.StringLimitExceeded)
-      need(n)
+    private def stringChunk(
+        major: Int,
+        ai: Int,
+        remaining: Int,
+        buffered: Boolean
+    )(using Scope): Int =
+      val n = bounded(argument(ai, buffered), remaining, ProtocolError.StringLimitExceeded)
+      need(n, buffered)
       if major == 3 then
         Either
           .catchNonFatal(
@@ -420,7 +693,9 @@ private[protocol] object ProtocolWire:
       * Each step records where it began ([[progress]]), and a skip that begins where a reader of a
       * shorter prefix stopped in one goes on from there: the heads before it were read then.
       */
-    def skip(depth: Int)(using Scope): Unit =
+    def skip(depth: Int)(using Scope): Unit = skipBody(depth, buffered = false)
+
+    private def skipBody(depth: Int, buffered: Boolean)(using Scope): Unit =
       val start = mark
       resumeSkip match
         case Some(kept) if kept.start == start && kept.depth == depth =>
@@ -445,14 +720,14 @@ private[protocol] object ProtocolWire:
         headItems = items
         headRemaining = remaining
         if chunks != NoChunks then
-          if peek == 255 then
-            read()
+          if peek(buffered) == 255 then
+            read(buffered)
             chunks = NoChunks
           else
             count()
-            val chunk = read()
+            val chunk = read(buffered)
             if chunk / 32 != chunks || (chunk & 31) == 31 then bad(ProtocolError.InvalidStringChunk)
-            total += stringChunk(chunks, chunk & 31, limits.maxStringBytes - total)
+            total += stringChunk(chunks, chunk & 31, limits.maxStringBytes - total, buffered)
         else if remaining == 0 then
           pending match
             case Levels.Within(count, outer) =>
@@ -460,14 +735,16 @@ private[protocol] object ProtocolWire:
               pending = outer
             case Levels.Outermost => ()
           open -= 1
-        else if (remaining == IndefiniteArray || remaining == IndefiniteKey) && peek == 255 then
-          read(); remaining = 0
+        else if (remaining == IndefiniteArray || remaining == IndefiniteKey) &&
+          peek(buffered) == 255
+        then
+          read(buffered); remaining = 0
         else
           if remaining > 0 then remaining -= 1
           else if remaining == IndefiniteKey then remaining = IndefiniteValue
           else if remaining == IndefiniteValue then remaining = IndefiniteKey
           if depth + open > limits.maxDepth then bad(ProtocolError.CBORDepthLimitExceeded)
-          opened() match
+          opened(buffered) match
             case Opened.Scalar => ()
             case Opened.Chunks(major) =>
               chunks = major
@@ -487,16 +764,16 @@ private[protocol] object ProtocolWire:
     /** Read one item's head and its scalar payload; a container, a tag or an indefinite string is
       * left open.
       */
-    private def opened()(using Scope): Opened =
+    private def opened(buffered: Boolean)(using Scope): Opened =
       count()
-      val h = read()
+      val h = read(buffered)
       val major = h / 32
       val ai = h & 31
       major match
-        case 0 | 1 => argument(ai); Opened.Scalar
+        case 0 | 1 => argument(ai, buffered); Opened.Scalar
         case 2 | 3 =>
           if ai != 31 then
-            stringChunk(major, ai, limits.maxStringBytes)
+            stringChunk(major, ai, limits.maxStringBytes, buffered)
             Opened.Scalar
           else Opened.Chunks(major)
         case 4 | 5 =>
@@ -504,22 +781,27 @@ private[protocol] object ProtocolWire:
           if ai == 31 then Opened.Container(if major == 5 then IndefiniteKey else IndefiniteArray)
           else
             val n = bounded(
-              argument(ai),
+              argument(ai, buffered),
               (limits.maxItems - items) / multiplier,
               ProtocolError.ItemLimitExceeded
             )
             Opened.Container(n * multiplier)
-        case 6 => argument(ai); Opened.Container(1)
+        case 6 => argument(ai, buffered); Opened.Container(1)
         case _ =>
           ai match
             case 31 | 28 | 29 | 30 => bad(ProtocolError.UnexpectedBreakOrReservedSimpleValue)
-            case 24           => if read() < 32 then bad(ProtocolError.InvalidExtendedSimpleValue)
-            case 25 | 26 | 27 => argument(ai); ()
+            case 24 =>
+              if read(buffered) < 32 then bad(ProtocolError.InvalidExtendedSimpleValue)
+            case 25 | 26 | 27 => argument(ai, buffered); ()
             case _            => ()
           Opened.Scalar
     def item()(using Scope): Bytes =
       val start = pos
       skip(0)
+      input.slice(start, pos).compact
+    private[protocol] def muxItem()(using Scope): Bytes =
+      val start = pos
+      skipBody(0, allowBufferedItems)
       input.slice(start, pos).compact
 
     /** The next `size` bytes, read as whole items one after another with the checks of [[item]]:
@@ -557,11 +839,16 @@ private[protocol] object ProtocolWire:
     /** A reader of `input` from its start, resumed from `from` ([[Reader.progress]] of a reader of
       * a shorter prefix of it).
       */
-    def apply(input: Bytes, limits: Limits, from: Progress = Progress.none)(using
+    def apply(
+        input: Bytes,
+        limits: Limits,
+        from: Progress = Progress.none,
+        allowBufferedItems: Boolean = false
+    )(using
         Scope
     ): Reader =
       if !limits.valid then bad(ProtocolError.InvalidLocalLimits)
-      new Reader(input, limits, from)
+      new Reader(input, limits, from, allowBufferedItems)
 
   class Writer(limits: Limits)(using Scope):
     if !limits.valid then bad(ProtocolError.InvalidLocalLimits)

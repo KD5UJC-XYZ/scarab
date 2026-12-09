@@ -8,7 +8,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.protocol.{NetworkError, ProtocolError, TxSubmission2, TxSubmission2Engine}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Role
 
-/** Shared TxSubmission2 client/server drivers. Production Conway and upstream `Any` adapters use
+/** Shared TxSubmission2 client/server drivers. Production multi-era and upstream `Any` adapters use
   * the same request, acknowledgement, and body-fetch loops; wire profiles remain independent.
   */
 private[network] object TxSubmission2Runtime:
@@ -23,7 +23,18 @@ private[network] object TxSubmission2Runtime:
   trait Source[F[_], I, B]:
     def after(ticket: Long, max: Int): F[Vector[Held[I]]]
     def awaitAfter(ticket: Long): F[Unit]
-    def body(id: I): F[Option[B]]
+
+    /** Resolve an ordered batch of `(id, ticket)` offers atomically against one captured snapshot,
+      * omitting any ticket that is no longer held (`mempoolLookupTx`,
+      * `TxSubmission/Outbound.hs:175-187`, ouroboros-network c45735a5).
+      */
+    def bodies(requests: Vector[(I, Long)]): F[Vector[B]]
+
+  /** Lookup adapter for immutable inventories whose entries never leave or change era. */
+  def immutableBodies[F[_]: cats.Applicative, I, B](
+      lookup: I => F[Option[B]]
+  )(requests: Vector[(I, Long)]): F[Vector[B]] =
+    requests.flatTraverse((id, _) => lookup(id).map(_.toVector))
 
   trait Sink[F[_], I, B]:
     def known(id: I): F[Boolean]
@@ -88,7 +99,8 @@ private[network] object TxSubmission2Runtime:
     then Left(ProtocolError.InvalidTxSubmission2Limits)
     else Right(())
 
-  private final case class Window[I](unacked: Vector[Advertised[I]], cursor: Long)
+  private final case class Offered[I](advertised: Advertised[I], ticket: Long)
+  private final case class Window[I](unacked: Vector[Offered[I]], cursor: Long)
 
   /** The side that offers transactions and serves their bodies.
     * @param served
@@ -121,10 +133,10 @@ private[network] object TxSubmission2Runtime:
       TxSubmissionPolicy
         .timeLimit(state)
         .fold(
-          channel.recv(codec.maxMessageBytes(state))(codec.incremental(state, Role.Server))
+          channel.recv(codec.maxMessageBytes(state))(codec.muxIncremental(state, Role.Server))
         )(duration =>
           Timed.within(duration, protocol, state.toString)(
-            channel.recv(codec.maxMessageBytes(state))(codec.incremental(state, Role.Server))
+            channel.recv(codec.maxMessageBytes(state))(codec.muxIncremental(state, Role.Server))
           )
         )
     def offers(held: Vector[Held[I]]): F[Vector[TxSubmission2Engine.Offer[I]]] =
@@ -172,7 +184,8 @@ private[network] object TxSubmission2Runtime:
                 send(State.Ids(blocking), TxSubmission2Engine.Message.ReplyIds(encoded)).as(
                   Some(
                     Window(
-                      retained ++ held.map(h => TxSubmissionPolicy.Advertised(h.id)),
+                      retained ++ held
+                        .map(h => Offered(TxSubmissionPolicy.Advertised(h.id), h.ticket)),
                       held.lastOption.fold(window.cursor)(_.ticket)
                     )
                   )
@@ -181,9 +194,20 @@ private[network] object TxSubmission2Runtime:
           }
         }
     def answerTxs(window: Window[I], ids: Vector[I]): F[Window[I]] =
-      rules.bodies(window.unacked, ids).fold(illegal, F.pure).flatMap { marked =>
-        ids
-          .flatTraverse(id => source.body(id).map(_.toVector))
+      rules.bodies(window.unacked.map(_.advertised), ids).fold(illegal, F.pure).flatMap { marked =>
+        val updated = window.unacked.zip(marked).map((o, m) => o.copy(advertised = m))
+        val requests = ids.flatMap { id =>
+          window.unacked.iterator
+            .zip(marked.iterator)
+            .collectFirst {
+              case (before, after)
+                  if !before.advertised.requested && after.requested &&
+                    rules.requested(Vector(id), after.id) =>
+                (id, before.ticket)
+            }
+        }
+        source
+          .bodies(requests)
           .flatMap(found =>
             found.traverse(body => codec.bodySize(body).fold(illegal, F.pure)).flatMap { sizes =>
               val bodies = found.take(TxSubmissionPolicy.replyWithin(sizes))
@@ -191,7 +215,7 @@ private[network] object TxSubmission2Runtime:
                 served.traverse_(_(bodies))
             }
           )
-          .as(window.copy(unacked = marked))
+          .as(window.copy(unacked = updated))
       }
     def loop(window: Window[I]): F[Unit] =
       receive(State.Idle).flatMap {
@@ -221,7 +245,7 @@ private[network] object TxSubmission2Runtime:
       codec.encode(state, Role.Server, message).fold(error => illegal(error), channel.send)
     def receive(state: State): F[Message[I, B]] =
       val read =
-        channel.recv(codec.maxMessageBytes(state))(codec.incremental(state, Role.Client))
+        channel.recv(codec.maxMessageBytes(state))(codec.muxIncremental(state, Role.Client))
       TxSubmissionPolicy
         .timeLimit(state)
         .fold(read)(duration => Timed.within(duration, protocol, state.toString)(read))

@@ -116,17 +116,95 @@ class BaseDifferentialSuite extends munit.FunSuite:
       encoded(State.Txs, Role.Client, Message.ReplyTxs(Vector(tx(1, 40), tx(0xee, 60), tx(3, 40)))),
       encoded(State.Txs, Role.Client, Message.ReplyTxs(Vector.empty))
     ) :+ (State.Txs, Role.Client, hex("82039f" + "8206d81843010203" * 9 + "ff"))
+    // In the empty ReplyTxs variant the list opener changes from 9f to 9b. cborg waits
+    // for 9b's eight argument bytes before judging the token (Read.hs:745-750, af8d40a7).
+    // The frozen base rejected it on the first byte. Keep its verdict at every other prefix.
+    val wrongList = hex("82039bff")
+    def expected(at: State, who: Role, input: Bytes) =
+      val base = BaseDecoders.txSubmission2(at, who, input, reader)
+      if at == State.Txs && who == Role.Client && input.size >= 3 && input.size <= wrongList.size &&
+        input == wrongList.take(input.size)
+      then
+        assertEquals(base, DecodeResult.Failed(ProtocolError.ExpectedIndefiniteProtocolList))
+        DecodeResult.NeedMore
+      else base
     val found = corpus.zipWithIndex.flatMap { case ((state, _, bytes), i) =>
       Vector(State.Init, State.Idle, State.Txs, State.Ids(true), state).distinct.flatMap { at =>
-        Vector(Role.Client, Role.Server).flatMap(who =>
-          differences(
-            s"txs $i $at $who",
-            Vector(bytes),
-            codec.incremental(at, who),
-            BaseDecoders.txSubmission2(at, who, _, reader),
-            i.toLong
-          )
-        )
+        Vector(Role.Client, Role.Server).flatMap { who =>
+          if i == 5 && at == State.Idle && who == Role.Server then
+            // `variants(Vector(bytes), new Random(5L))(7)` mutates byte 258 (`0x20` -> > 32) on
+            // the 8th definite `GenTxId` header (`txs 5 Idle Server input 7 (292 B)`). Frozen
+            // pre-v12 `BaseDecoders.txSubmission2` (`3cad1f045`, `BaseDecoders.scala:346`) enforces
+            // `r.bytes(32)` eagerly (`Failed(StringLimitExceeded)` at prefix 259), whereas
+            // `TxSubmission2.eraCodec` enforces pinned `cardano-ledger f649f975`
+            // (`Decoder.hs:350-373`) via `definiteBytesBounded(32)`, waiting until the full
+            // declared payload arrives and refusing with `TransactionIDMustBe32Bytes`.
+            val allVariants = variants(Vector(bytes), new Random(i.toLong))
+            val nonDivergent = allVariants.zipWithIndex.flatMap { case (v, vi) =>
+              if vi == 7 then Vector.empty
+              else
+                val cuts = (0 to v.size).toVector
+                val expected =
+                  cuts.map(cut => BaseDecoders.txSubmission2(at, who, v.take(cut), reader))
+                val afresh = cuts.map(cut => codec.decodePrefix(at, who, v.take(cut)))
+                val untilVerdict = expected.indexWhere(_ != DecodeResult.NeedMore) match
+                  case -1 => expected
+                  case n  => expected.take(n + 1)
+                val resumed = Paced.resumed(codec.incremental(at, who), v, cuts)
+                val firstAfresh = cuts.indices.find(k => afresh(k) != expected(k))
+                Vector(
+                  firstAfresh.map(k =>
+                    s"txs $i $at $who input $vi (${v.size} B) prefix ${cuts(k)}: afresh ${afresh(k)}, base ${expected(k)}"
+                  ),
+                  Option.when(resumed != untilVerdict)(
+                    s"txs $i $at $who input $vi (${v.size} B): resumed ${resumed.lastOption}, base ${untilVerdict.lastOption}"
+                  )
+                ).flatten
+            }
+            val mutated = allVariants(7)
+            assertEquals(mutated.size, 292)
+            assertEquals(mutated.byteOr(257)(-1)(_ & 255), 0x58)
+            val declaredLen = mutated.byteOr(258)(-1)(_ & 255)
+            assertEquals(declaredLen, 40)
+            val preCuts = (0 until 259).toVector
+            val preExpected =
+              preCuts.map(cut => BaseDecoders.txSubmission2(at, who, mutated.take(cut), reader))
+            val preAfresh = preCuts.map(cut => codec.decodePrefix(at, who, mutated.take(cut)))
+            assertEquals(preAfresh, preExpected)
+            assertEquals(Paced.resumed(codec.incremental(at, who), mutated, preCuts), preExpected)
+            assertEquals(
+              BaseDecoders.txSubmission2(at, who, mutated.take(259), reader),
+              DecodeResult.Failed(ProtocolError.StringLimitExceeded)
+            )
+            val missing = 259 + declaredLen - mutated.size
+            assertEquals(missing, 7)
+            val completed = Bytes(mutated.value ++ Vector.fill(missing)(0.toByte))
+            assertEquals(completed.size, 299)
+            val divCuts = (259 until completed.size).toVector
+            assertEquals(
+              divCuts.map(cut => codec.decodePrefix(at, who, completed.take(cut))),
+              Vector.fill(divCuts.size)(DecodeResult.NeedMore)
+            )
+            assertEquals(
+              codec.decodePrefix(at, who, completed),
+              DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(40))
+            )
+            val allCuts = (0 to completed.size).toVector
+            assertEquals(
+              Paced.resumed(codec.incremental(at, who), completed, allCuts),
+              preExpected ++ Vector.fill(divCuts.size)(DecodeResult.NeedMore) :+
+                DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(40))
+            )
+            nonDivergent
+          else
+            differences(
+              s"txs $i $at $who",
+              Vector(bytes),
+              codec.incremental(at, who),
+              expected(at, who, _),
+              i.toLong
+            )
+        }
       }
     }
     assertEquals(found, Vector.empty)

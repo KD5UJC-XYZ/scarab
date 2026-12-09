@@ -13,5 +13,13 @@
   "val network.ReceiveBuffer.MinCapacity": null,
   "val network.ReceiveBuffer.NoBytes": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def network.ReceiveBuffer#appendPrefix"
+   ],
+   "reason": "fills remaining ReceiveBuffer capacity from a pending SDU without exceeding limit so MuxChannel.recv never spins on NeedMore with a full buffer"
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/ReceiveBuffer.scala"
 }

@@ -675,3 +675,804 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         }
       }.map(result => assertEquals(result, Right(())))
     }
+
+  test("MuxChannel.recv turns actual byte-limit overruns into IngressLimit and keeps eager Decode"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      ProtocolError,
+      TxSubmission2,
+      TxSubmission2Fixtures
+    }
+    val id =
+      Bytes.fromHex("d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c").toOption.get
+    val conwayEntry = Bytes.fromHex("82065820" + id.hex).toOption.get
+    val overLimit65536 =
+      Bytes.fromHex("82029f").toOption.get ++ Vector.fill(1819)(conwayEntry).reduce(_ ++ _) ++
+        Bytes.fromHex("82075f" + ("40" * 11) + "5820" + id.hex + "ff").toOption.get
+    assertEquals(overLimit65536.size, 65536)
+    val dijkstraPad45 = "82075f" + ("40" * 7) + "5820" + id.hex + "ff"
+    val exactLimitOpen =
+      Bytes.fromHex("82029f").toOption.get ++ Vector.fill(1819)(conwayEntry).reduce(_ ++ _) ++
+        Bytes.fromHex(dijkstraPad45 + "82075f").toOption.get
+    assertEquals(exactLimitOpen.size, 65535)
+    val openChunkBadId = exactLimitOpen ++ Bytes.fromHex("40ff").toOption.get
+    assertEquals(openChunkBadId.size, 65537)
+    val dijkstraPad46 = "82075f" + ("40" * 8) + "5820" + id.hex + "ff"
+    val exactEraBase =
+      Bytes.fromHex("82029f").toOption.get ++ Vector.fill(1819)(conwayEntry).reduce(_ ++ _) ++
+        Bytes.fromHex(dijkstraPad46).toOption.get
+    assertEquals(exactEraBase.size, 65533)
+    val overSignedDefiniteId =
+      exactEraBase ++ Bytes.fromHex("82065b8000000000000000").toOption.get
+    assertEquals(overSignedDefiniteId.size, 65544)
+    val maxSignedDefiniteId =
+      exactEraBase ++ Bytes.fromHex("82065b7fffffffffffffff").toOption.get
+    assertEquals(maxSignedDefiniteId.size, 65544)
+    val overSignedChunkId = exactLimitOpen ++ Bytes.fromHex("5b8000000000000000").toOption.get
+    assertEquals(overSignedChunkId.size, 65544)
+    val maxSignedChunkId = exactLimitOpen ++ Bytes.fromHex("5b7fffffffffffffff").toOption.get
+    assertEquals(maxSignedChunkId.size, 65544)
+    val laterBadChunkId =
+      exactLimitOpen ++ Bytes.fromHex("41aa5b8000000000000000").toOption.get
+    assertEquals(laterBadChunkId.size, 65546)
+    val decoder = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .muxIncremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
+    val txsDecoder = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .muxIncremental(TxSubmission2.State.Txs, ChainSync.Role.Client)
+    val eagerHeader10 = Bytes.fromHex("82029f82075a00010000").toOption.get
+    def tx(n: Int): Bytes = Bytes(Vector.fill(n)(0.toByte))
+    val tx65536 =
+      Bytes.fromHex("84a1005a0000fff5").toOption.get ++ tx(65525) ++
+        Bytes.fromHex("a0f5f6").toOption.get
+    val wrapped65545 = Bytes.fromHex("8206d8185a00010000").toOption.get ++ tx65536
+    val tx9276 =
+      Bytes.fromHex("84a100592433").toOption.get ++ tx(9267) ++
+        Bytes.fromHex("a0f5f6").toOption.get
+    val wrapped9283 = Bytes.fromHex("8206d81859243c").toOption.get ++ tx9276
+    val replyTxsTagAt2500000 =
+      Bytes.fromHex("82039f").toOption.get ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++
+        wrapped9283 ++ Bytes.fromHex("8206d818").toOption.get
+    assertEquals(replyTxsTagAt2500000.size, 2500000)
+    val maxSignedBodyStandAlone =
+      Bytes.fromHex("82039f8206d8185b7fffffffffffffff").toOption.get
+    val overSignedBodyStandAlone =
+      Bytes.fromHex("82039f8206d8185b8000000000000000").toOption.get
+    val maxSignedBodyCross =
+      replyTxsTagAt2500000 ++ Bytes.fromHex("5b7fffffffffffffff").toOption.get
+    val overSignedBodyCross =
+      replyTxsTagAt2500000 ++ Bytes.fromHex("5b8000000000000000").toOption.get
+    def recvIdle(msg: Bytes): IO[Either[NetworkError, Any]] = typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId),
+        client = Mux.Config(sduSize = 65535),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 65535)
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          _ <- c.send(msg)
+          got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+        yield got
+      }
+    }
+    def recvTxs(msg: Bytes): IO[Either[NetworkError, Any]] = typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId),
+        client = Mux.Config(sduSize = 65535, maxMessageBytes = 3000000),
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 65535,
+          ingressLimit = _ => 3000000L
+        )
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          _ <- c.send(msg)
+          got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Txs))(txsDecoder)
+        yield got
+      }
+    }
+    for
+      over <- recvIdle(overLimit65536)
+      openBadId <- recvIdle(openChunkBadId)
+      badDefiniteLen <- recvIdle(overSignedDefiniteId)
+      maxDefiniteLen <- recvIdle(maxSignedDefiniteId)
+      badChunkLen <- recvIdle(overSignedChunkId)
+      maxChunkLen <- recvIdle(maxSignedChunkId)
+      laterBadChunk <- recvIdle(laterBadChunkId)
+      eager <- recvIdle(eagerHeader10)
+      maxBody <- recvTxs(maxSignedBodyStandAlone)
+      overBody <- recvTxs(overSignedBodyStandAlone)
+      maxBodyCross <- recvTxs(maxSignedBodyCross)
+      overBodyCross <- recvTxs(overSignedBodyCross)
+    yield
+      assertEquals(over, Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 65536)))
+      assertEquals(
+        openBadId,
+        Left(
+          NetworkError
+            .Decode(TxSubmission2.MiniProtocolId, ProtocolError.TransactionIDMustBe32Bytes(0))
+        )
+      )
+      assertEquals(
+        badDefiniteLen,
+        Left(
+          NetworkError
+            .Decode(TxSubmission2.MiniProtocolId, ProtocolError.ExpectedDefiniteByteString)
+        )
+      )
+      assertEquals(
+        maxDefiniteLen,
+        Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 65544))
+      )
+      assertEquals(
+        badChunkLen,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.InvalidStringChunk)
+        )
+      )
+      assertEquals(
+        maxChunkLen,
+        Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 65544))
+      )
+      assertEquals(
+        laterBadChunk,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.InvalidStringChunk)
+        )
+      )
+      assertEquals(
+        eager,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
+        )
+      )
+      assertEquals(
+        maxBody,
+        Left(NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.StringLimitExceeded))
+      )
+      assertEquals(
+        overBody,
+        Left(
+          NetworkError
+            .Decode(TxSubmission2.MiniProtocolId, ProtocolError.ExpectedDefiniteByteString)
+        )
+      )
+      assertEquals(
+        maxBodyCross,
+        Left(NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.StringLimitExceeded))
+      )
+      assertEquals(
+        overBodyCross,
+        Left(
+          NetworkError
+            .Decode(TxSubmission2.MiniProtocolId, ProtocolError.ExpectedDefiniteByteString)
+        )
+      )
+
+  test("TxSubmission2Runtime.server reports exact consumed bytes for completed ReplyTxs overrun"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      ProtocolError,
+      TxSubmission2,
+      TxSubmission2Fixtures
+    }
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val id = hex("d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c")
+    val tx65536 = hex("84a1005a0000fff5") ++ Bytes(Vector.fill(65525)(0.toByte)) ++ hex("a0f5f6")
+    val wrapped65545 = hex("8206d8185a00010000") ++ tx65536
+    val tx9275 = hex("84a100592432") ++ Bytes(Vector.fill(9266)(0.toByte)) ++ hex("a0f5f6")
+    val wrapped9282 = hex("8206d81859243b") ++ tx9275
+    val replyTxsCrossWithTrailing =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9282 ++ hex(
+        "8206d8184584a0a0f5f6ff00"
+      )
+    assertEquals(replyTxsCrossWithTrailing.size, 2500007)
+    val eraCodec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    val sink = new TxSubmission2Runtime.Sink[IO, TxSubmission2.EraTxId, TxSubmission2.EraTx]:
+      def known(tid: TxSubmission2.EraTxId): IO[Boolean] = IO.pure(false)
+      def submit(originals: Vector[TxSubmission2.EraTx])(using
+          cats.mtl.Raise[IO, NetworkError]
+      ): IO[Unit] = IO.unit
+    val clientIdleDec = eraCodec.muxIncremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
+    typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId),
+        client = Mux.Config(sduSize = 65535, maxMessageBytes = 3000000),
+        server = Mux.Config(
+          role = Mux.Role.Responder,
+          sduSize = 65535,
+          ingressLimit = _ => 3000000L
+        )
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          res <- Resource
+            .make(
+              typed(
+                TxSubmission2Runtime.server(
+                  s,
+                  sink,
+                  eraCodec,
+                  TxSubmission2Runtime.eraRules,
+                  TxSubmission2Runtime.ServerSettings(),
+                  _ => ProtocolError.UnknownTxSubmission2TagStateArity
+                )
+              ).start
+            )(_.cancel)
+            .use { serverFiber =>
+              for
+                clientResult <- typed {
+                  for
+                    _ <- c.send(hex("8106"))
+                    _ <- c.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(
+                      clientIdleDec
+                    )
+                    _ <- c.send(hex("82019f8282065820" + id.hex + "0aff"))
+                    _ <- c.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(
+                      clientIdleDec
+                    )
+                    _ <- c.send(replyTxsCrossWithTrailing)
+                  yield ()
+                }
+                serverResult <- serverFiber.joinWithNever
+              yield (clientResult, serverResult)
+            }
+        yield res
+      }
+    }.map { result =>
+      assertEquals(
+        result,
+        Right((Right(()), Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 2500006))))
+      )
+    }
+
+  test("MuxChannel.recv drains queued SDUs before decoding past 131,070 bytes"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      ProtocolError,
+      TxSubmission2,
+      TxSubmission2Fixtures
+    }
+    val id =
+      Bytes.fromHex("d36a2619a672494604e11bb447cbcf5231e9f2ba25c2169177edc941bd50ad6c").toOption.get
+    val conwayEntry = Bytes.fromHex("82065820" + id.hex).toOption.get
+    val badEntry = Bytes.fromHex("82085820" + id.hex).toOption.get
+    val queuedPast131070 =
+      Bytes.fromHex("82029f").toOption.get ++ Vector.fill(3641)(conwayEntry).reduce(_ ++ _) ++
+        badEntry ++ Bytes.fromHex("ff").toOption.get
+    assert(queuedPast131070.size > 2 * 65535)
+    val decoder = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .muxIncremental(TxSubmission2.State.Idle, ChainSync.Role.Server)
+    typed {
+      linked(
+        protocols = Set(TxSubmission2.MiniProtocolId, 2),
+        client = Mux.Config(sduSize = 40000),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 40000)
+      ).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          c2 <- client.channel(2)
+          s2 <- server.channel(2)
+          _ <- c.send(queuedPast131070)
+          _ <- c.flush
+          _ <- c2.send(payload(1))
+          _ <- s2.recvPrefix(1)(exactly(1))
+          got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(decoder)
+        yield got
+      }
+    }.map(got =>
+      assertEquals(
+        got,
+        Left(
+          NetworkError.Decode(
+            TxSubmission2.MiniProtocolId,
+            ProtocolError.ExpectedShelleyBasedTransactionID
+          )
+        )
+      )
+    ) *> {
+      import xyz.kd5ujc.scarab.protocol.TxSubmission2Engine
+      val decodedIds = new java.util.concurrent.atomic.AtomicInteger(0)
+      val countingCodec = TxSubmission2Engine
+        .fromCodecs[Bytes, Bytes](
+          maxOriginalBytes = TxSubmission2.MaxOriginalBytes,
+          maxAdvertisedSize = TxSubmission2.MaxOriginalBytes.toLong + 16L,
+          maxMessageBytes = TxSubmission2.maxMessageBytes,
+          encodeId = id => Right(id),
+          decodeId = bytes => {
+            val _ = decodedIds.incrementAndGet()
+            if bytes.byteOr(1)(-1)(_ & 255) == 8 then
+              Left(ProtocolError.ExpectedShelleyBasedTransactionID)
+            else Right(bytes)
+          },
+          encodeBody = b => Right(b),
+          decodeBody = b => Right(b),
+          checkOffer = _ => Right(()),
+          advertisedSize = n => Right(n.toLong),
+          bodyId = b => Right(b)
+        )
+        .toOption
+        .get
+      val countingDecoder =
+        countingCodec.muxIncremental(TxSubmission2Engine.State.Idle, ChainSync.Role.Server)
+      typed {
+        linked(
+          protocols = Set(TxSubmission2.MiniProtocolId, 2),
+          client = Mux.Config(sduSize = 40000),
+          server = Mux.Config(role = Mux.Role.Responder, sduSize = 40000)
+        ).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            c2 <- client.channel(2)
+            s2 <- server.channel(2)
+            _ <- c.send(queuedPast131070)
+            _ <- c.flush
+            _ <- c2.send(payload(1))
+            _ <- s2.recvPrefix(1)(exactly(1))
+            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(countingDecoder)
+          yield got
+        }
+      }.map { got =>
+        assertEquals(
+          got,
+          Left(
+            NetworkError.Decode(
+              TxSubmission2.MiniProtocolId,
+              ProtocolError.ExpectedShelleyBasedTransactionID
+            )
+          )
+        )
+        assertEquals(decodedIds.get(), 3642)
+      }
+    }
+
+  test("MuxChannel.recv preserves BlockFetch MessageByteLimitExceeded when BatchDone is coalesced"):
+    import xyz.kd5ujc.scarab.protocol.{
+      BlockFetch,
+      BlockFetchEngine,
+      CardanoBlockFetch,
+      ProtocolError
+    }
+    val rawPayload = CardanoBlockFetch.payloadCodec(CardanoBlockFetch.RawLimits(maxRawBytes = 10))
+    val rawBlock = CardanoBlockFetch.RawNtNBlock.from(payload(6), maxRawBytes = 10).toOption.get
+    val blockWire = BlockFetch
+      .encode(
+        BlockFetch.State.Streaming,
+        BlockFetch.Role.Server,
+        BlockFetch.Message.Block(rawBlock),
+        rawPayload
+      )
+      .toOption
+      .get
+    val doneWire = BlockFetch
+      .encode(
+        BlockFetch.State.Streaming,
+        BlockFetch.Role.Server,
+        BlockFetch.Message.BatchDone,
+        rawPayload
+      )
+      .toOption
+      .get
+    assertEquals(blockWire.size, 11)
+    assertEquals(doneWire.size, 2)
+    val bfDecoder = BlockFetchEngine.incremental(
+      BlockFetchEngine.State.Streaming,
+      BlockFetchEngine.Role.Server,
+      CardanoBlockFetch.pointCodec,
+      rawPayload,
+      BlockFetchEngine.Limits(streamingMessageBytes = 10)
+    )
+    typed {
+      linked(protocols = Set(BlockFetch.MiniProtocolId)).use { (client, server) =>
+        for
+          c <- client.channel(BlockFetch.MiniProtocolId)
+          s <- server.channel(BlockFetch.MiniProtocolId)
+          _ <- c.send(blockWire ++ doneWire)
+          got <- s.recv(10)(bfDecoder)
+        yield got
+      }
+    }.map(got =>
+      assertEquals(
+        got,
+        Left(NetworkError.Decode(BlockFetch.MiniProtocolId, ProtocolError.MessageByteLimitExceeded))
+      )
+    )
+
+  test("MuxChannel.recv preserves TransactionReader MessageByteLimitExceeded over IngressLimit"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      Era,
+      ProtocolError,
+      TxSubmission2,
+      TxSubmission2Engine,
+      TxSubmission2Fixtures
+    }
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val tx = hex("84a0a0f5f6")
+    val bodyMsg =
+      TxSubmission2Engine.Message.ReplyTxs(Vector(TxSubmission2.EraTx(Era.Conway, tx)))
+    val failingReader = new TxSubmission2.TransactionReader:
+      def body(original: Bytes): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.body(original, Era.Conway)
+      def read(original: Bytes): Either[ProtocolError, Bytes] =
+        Left(ProtocolError.MessageByteLimitExceeded)
+      override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.body(original, era)
+      override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        Left(ProtocolError.MessageByteLimitExceeded)
+    val wire = TxSubmission2
+      .eraCodec(TxSubmission2Fixtures.structural)
+      .encode(TxSubmission2.State.Txs, ChainSync.Role.Client, bodyMsg)
+      .toOption
+      .get
+    val maxBytes = 100
+    val trailing = Bytes(Vector.fill(maxBytes)(0.toByte))
+    assert(wire.size <= maxBytes && (wire ++ trailing).size > maxBytes)
+    val muxDecoder = TxSubmission2
+      .eraCodec(failingReader)
+      .muxIncremental(TxSubmission2.State.Txs, ChainSync.Role.Client)
+    typed {
+      linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
+        for
+          c <- client.channel(TxSubmission2.MiniProtocolId)
+          s <- server.channel(TxSubmission2.MiniProtocolId)
+          _ <- c.send(wire ++ trailing)
+          got <- s.recv(maxBytes)(muxDecoder)
+        yield got
+      }
+    }.map(got =>
+      assertEquals(
+        got,
+        Left(
+          NetworkError.Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
+        )
+      )
+    )
+
+  test("MuxChannel.recv preserves fromCodecs callback MessageByteLimitExceeded over IngressLimit"):
+    import xyz.kd5ujc.scarab.protocol.{ChainSync, ProtocolError, TxSubmission2, TxSubmission2Engine}
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val maxBytes = 100
+    val trailing = Bytes(Vector.fill(maxBytes)(0.toByte))
+    def mkCodec(
+        onId: Bytes => Either[ProtocolError, Bytes] = Right(_),
+        onOffer: TxSubmission2Engine.Offer[Bytes] => Either[ProtocolError, Unit] = _ => Right(()),
+        onBody: Bytes => Either[ProtocolError, Bytes] = Right(_)
+    ) = TxSubmission2Engine
+      .fromCodecs[Bytes, Bytes](
+        maxOriginalBytes = 65536,
+        maxAdvertisedSize = 65552L,
+        maxMessageBytes = _ => maxBytes,
+        encodeId = id => Right(id),
+        decodeId = onId,
+        encodeBody = b => Right(b),
+        decodeBody = onBody,
+        checkOffer = onOffer,
+        advertisedSize = n => Right(n.toLong),
+        bodyId = b => Right(b)
+      )
+      .toOption
+      .get
+    val cases = Vector(
+      (
+        "decodeBody",
+        TxSubmission2Engine.State.Txs,
+        ChainSync.Role.Client,
+        hex("82039f84a0a0f5f6ff"),
+        mkCodec(onBody = _ => Left(ProtocolError.MessageByteLimitExceeded))
+      ),
+      (
+        "decodeId",
+        TxSubmission2Engine.State.Idle,
+        ChainSync.Role.Server,
+        hex("82029f450102030405ff"),
+        mkCodec(onId = _ => Left(ProtocolError.MessageByteLimitExceeded))
+      ),
+      (
+        "checkOffer",
+        TxSubmission2Engine.State.Ids(false),
+        ChainSync.Role.Client,
+        hex("82019f824501020304050aff"),
+        mkCodec(onOffer = _ => Left(ProtocolError.MessageByteLimitExceeded))
+      )
+    )
+    cases.traverse_ { case (label, state, sender, wire, codec) =>
+      assert(wire.size <= maxBytes && (wire ++ trailing).size > maxBytes, label)
+      val muxDecoder = codec.muxIncremental(state, sender)
+      typed {
+        linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            _ <- c.send(wire ++ trailing)
+            got <- s.recv(maxBytes)(muxDecoder)
+          yield got
+        }
+      }.map(got =>
+        assertEquals(
+          got,
+          Left(
+            NetworkError
+              .Decode(TxSubmission2.MiniProtocolId, ProtocolError.MessageByteLimitExceeded)
+          ),
+          label
+        )
+      )
+    }
+
+  test("MuxChannel.recv fails immediately with IngressLimit when ReceiveBuffer is full"):
+    val first = Bytes.fromHex("01020304").toOption.get
+    val next = Bytes.fromHex("05").toOption.get
+    typed {
+      linked(
+        protocols = Set(2),
+        client = Mux.Config(sduSize = 4),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 4, receiveBufferLimit = 4)
+      ).use { (client, server) =>
+        for
+          c <- client.channel(2)
+          s <- server.channel(2)
+          _ <- c.send(first)
+          _ <- c.flush
+          _ <- c.send(next)
+          _ <- c.flush
+          got <- s.recvPrefix(65536)(exactly(5))
+        yield got
+      }
+    }
+      .timeout(5.seconds)
+      .map(got => assertEquals(got, Left(NetworkError.IngressLimit(2, 5L))))
+
+  test(
+    "MuxChannel.recv reports exact bytes for fromCodecs RequestIds, RequestTxs and ReplyIds"
+  ):
+    import xyz.kd5ujc.scarab.protocol.{ChainSync, TxSubmission2, TxSubmission2Engine}
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val smallLimit = 5
+    val codec = TxSubmission2Engine
+      .fromCodecs[Bytes, Bytes](
+        maxOriginalBytes = 65536,
+        maxAdvertisedSize = 65552L,
+        maxMessageBytes = _ => smallLimit,
+        encodeId = id => Right(id),
+        decodeId = id => Right(id),
+        encodeBody = b => Right(b),
+        decodeBody = b => Right(b),
+        checkOffer = _ => Right(()),
+        advertisedSize = n => Right(n.toLong),
+        bodyId = b => Right(b)
+      )
+      .toOption
+      .get
+    val cases = Vector(
+      (
+        TxSubmission2Engine.State.Init,
+        ChainSync.Role.Client,
+        hex("811a00000006"),
+        6L
+      ),
+      (
+        TxSubmission2Engine.State.Idle,
+        ChainSync.Role.Server,
+        hex("8400f5001818"),
+        6L
+      ),
+      (
+        TxSubmission2Engine.State.Idle,
+        ChainSync.Role.Server,
+        hex("82029f42abcdff"),
+        7L
+      ),
+      (
+        TxSubmission2Engine.State.Ids(false),
+        ChainSync.Role.Client,
+        hex("82019f820001ff"),
+        7L
+      )
+    )
+    cases.traverse_ { (state, role, overWire, expectedBytes) =>
+      assertEquals(overWire.size.toLong, expectedBytes)
+      val muxDecoder = codec.muxIncremental(state, role)
+      Vector(overWire, overWire ++ hex("00")).traverse_ { payloadBytes =>
+        typed {
+          linked(protocols = Set(TxSubmission2.MiniProtocolId)).use { (client, server) =>
+            for
+              c <- client.channel(TxSubmission2.MiniProtocolId)
+              s <- server.channel(TxSubmission2.MiniProtocolId)
+              _ <- c.send(payloadBytes)
+              got <- s.recv(smallLimit)(muxDecoder)
+            yield got
+          }
+        }.map(got =>
+          assertEquals(
+            got,
+            Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, expectedBytes))
+          )
+        )
+      }
+    }
+
+  test(
+    "Mux.awaitResponderInput restores unread suffix unconditionally and checks limit on offer"
+  ):
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    val drainRestoredPastLimit = typed {
+      linked(
+        protocols = Set(1, 2),
+        client = Mux.Config(sduSize = 10),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 10, ingressLimit = _ => 5L)
+      ).use { (client, server) =>
+        for
+          c1 <- client.channel(1)
+          c2 <- client.channel(2)
+          s1 <- server.channel(1)
+          s2 <- server.channel(2)
+          _ <- c1.send(hex("010203"))
+          m1 <- s1.recvPrefix(10)(exactly(1))
+          _ <- c1.send(hex("04050607"))
+          _ <- c2.send(hex("aa"))
+          _ <- s2.recvPrefix(10)(exactly(1))
+          _ <- server.awaitResponderInput(1)
+          m2 <- s1.recvPrefix(10)(exactly(6))
+        yield (m1, m2)
+      }
+    }.map(res => assertEquals(res, Right((hex("01"), hex("020304050607")))))
+
+    val nextOfferCrossesLimit = typed {
+      linked(
+        protocols = Set(1, 2),
+        client = Mux.Config(sduSize = 2),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 2, ingressLimit = _ => 5L)
+      ).use { (client, server) =>
+        for
+          c1 <- client.channel(1)
+          c2 <- client.channel(2)
+          s1 <- server.channel(1)
+          s2 <- server.channel(2)
+          _ <- c1.send(hex("010203"))
+          _ <- c2.send(hex("aa"))
+          _ <- s2.recvPrefix(10)(exactly(1))
+          m1 <- s1.recvPrefix(10)(exactly(1))
+          _ <- c1.send(hex("0405"))
+          _ <- c2.send(hex("bb"))
+          _ <- s2.recvPrefix(10)(exactly(1))
+          _ <- server.awaitResponderInput(1)
+          _ <- c1.send(hex("0607"))
+          ended <- server.closed
+        yield (m1, ended)
+      }
+    }.map(res => assertEquals(res, Right((hex("01"), NetworkError.IngressLimit(1, 6L)))))
+
+    drainRestoredPastLimit *> nextOfferCrossesLimit
+
+  test("a receive that captures the queued batch takes its ingress charge with it"):
+    // `recv` empties the ingress queue and resets its byte count in one step
+    // (`Network/Mux.hs:712-723`, `Network/Mux/Ingress.hs:120-132`, ouroboros-network c45735a5):
+    // the second message, captured but not yet read, no longer counts against the next SDU
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    typed {
+      linked(
+        protocols = Set(1, 2),
+        client = Mux.Config(sduSize = 2),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 2, ingressLimit = _ => 4L)
+      ).use { (client, server) =>
+        for
+          c1 <- client.channel(1)
+          c2 <- client.channel(2)
+          s1 <- server.channel(1)
+          s2 <- server.channel(2)
+          _ <- c1.send(hex("0102"))
+          _ <- c1.send(hex("0304"))
+          _ <- c1.flush
+          _ <- c2.send(hex("aa"))
+          _ <- s2.recvPrefix(10)(exactly(1))
+          m1 <- s1.recvPrefix(10)(exactly(2))
+          _ <- c1.send(hex("050607"))
+          _ <- c1.flush
+          _ <- c2.send(hex("bb"))
+          _ <- s2.recvPrefix(10)(exactly(1))
+          m2 <- s1.recvPrefix(10)(exactly(2))
+          m3 <- s1.recvPrefix(10)(exactly(3))
+          failure <- server.failure
+        yield (m1, m2, m3, failure)
+      }
+    }.map(res => assertEquals(res, Right((hex("0102"), hex("0304"), hex("050607"), None))))
+
+  test("a restarted responder receives the restored suffix and newly queued frames as one batch"):
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    Vector(2, 4).traverse_ { sdu =>
+      typed {
+        linked(
+          protocols = Set(1, 2),
+          client = Mux.Config(sduSize = sdu),
+          server = Mux.Config(role = Mux.Role.Responder, ingressLimit = _ => 4L)
+        ).use { (client, server) =>
+          for
+            c1 <- client.channel(1)
+            c2 <- client.channel(2)
+            s1 <- server.channel(1)
+            s2 <- server.channel(2)
+            sendAndObserve = (bytes: Bytes) =>
+              c1.send(bytes) *> c1.flush *> c2.send(hex("aa")) *>
+                s2.recvPrefix(10)(exactly(1))
+            _ <- sendAndObserve(hex("01020304"))
+            first <- s1.recvPrefix(10)(exactly(2))
+            _ <- server.finishResponder(1)
+            _ <- sendAndObserve(hex("0506"))
+            second <- s1.recvPrefix(10)(exactly(2))
+            _ <- sendAndObserve(hex("070809"))
+            third <- s1.recvPrefix(10)(exactly(2))
+            fourth <- s1.recvPrefix(10)(exactly(3))
+          yield Vector(first, second, third, fourth)
+        }
+      }.map(r =>
+        assertEquals(r, Right(Vector("0102", "0304", "0506", "070809").map(hex)), s"sdu=$sdu")
+      )
+    }
+
+  test("NodeToNodeServer with responders = None accounts unread suffix before restart arrival"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      ChainSyncFixtures,
+      TxSubmission2,
+      TxSubmission2Fixtures
+    }
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    typed {
+      (
+        Ref[IO].of(0),
+        Deferred[IO, Unit],
+        Deferred[IO, Unit]
+      ).tupled.toResource
+        .flatMap { (episodes, episode2Ready, episode2Hold) =>
+          val idleSource = new ChainSyncServer.Source[IO, Bytes]:
+            def intersect(points: Vector[ChainSync.Point]) =
+              IO.pure(Right(ChainSync.Point.Origin -> ChainSync.Tip.Origin))
+            def poll = IO.pure(None)
+            def await = IO.never
+          val handlers = ServerHandlers[IO, Bytes](
+            ChainSyncFixtures.rawItem,
+            Resource.eval(
+              episodes
+                .updateAndGet(_ + 1)
+                .flatMap(n => (episode2Ready.complete(()) *> episode2Hold.get).whenA(n == 2))
+                .as(idleSource)
+            ),
+            Peers.blocksOf((_, _) => IO.pure(Peers.answer(None))),
+            new TxSubmissionServer.Sink[IO]:
+              def reader = TxSubmission2Fixtures.structural
+              def known(id: Bytes) = IO.pure(false)
+              def submit(originals: Vector[TxSubmission2.EraTx])(using
+                  cats.mtl.Raise[IO, NetworkError]
+              ) = IO.unit
+          )
+          val installed = NodeToNodeServer.applicationProtocols(false)
+          val limitCfg = Mux.Config(
+            role = Mux.Role.Responder,
+            ingressLimit = p => if p == Protocols.ChainSync then 5L else 65536L
+          )
+          for
+            pair <- linked(protocols = NodeToNodeServer.Protocol, server = limitCfg)
+            (client, server) = pair
+            _ <- Resource.eval(client.installApplication(installed, Set.empty))
+            _ <- NodeToNodeServer.start(server, handlers, responders = None)
+          yield (client, server, episode2Ready)
+        }
+        .use { (client, server, episode2Ready) =>
+          for
+            c <- client.channel(Protocols.ChainSync, Mux.Role.Initiator)
+            _ <- c.send(hex("81070102"))
+            _ <- episode2Ready.get
+            _ <- c.send(hex("03040506"))
+            ended <- server.closed
+          yield ended
+        }
+    }.map(res => assertEquals(res, Right(NetworkError.IngressLimit(Protocols.ChainSync, 6L))))

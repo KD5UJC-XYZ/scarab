@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{IO, Resource}
+import cats.effect.{Deferred, IO, Outcome, Resource}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.Chunk
@@ -172,6 +172,59 @@ class NegotiatedDispatchSuite extends FailsOnUncaught:
       .map(result => assertEquals(result, Right(())))
   }
 
+  test("idle receive begun before installation cancels cleanly once an enabled protocol installs") {
+    for
+      doInstall <- Deferred[IO, Unit]
+      doCancel <- Deferred[IO, Unit]
+      canceledRef <- Deferred[IO, Boolean]
+      control <- TestControl.execute(typed {
+        duplex.use { (ours, _) =>
+          for
+            channel <- ours.channel(Protocols.ChainSync, Mux.Role.Responder)
+            waiting <- typed(channel.recvPrefix(10)(exactly(1))).start
+            _ <- doInstall.get
+            _ <- ours.installApplication(noSharing, noSharing)
+            _ <- doCancel.get
+            _ <- waiting.cancel
+            result <- waiting.join
+            _ <- canceledRef.complete(result.isCanceled)
+          yield ()
+        }
+      })
+      _ <- control.tickAll
+      _ <- doInstall.complete(())
+      _ <- control.tickAll
+      _ <- doCancel.complete(())
+      _ <- control.tickAll
+      res <- control.results
+      canceled <- canceledRef.tryGet
+    yield
+      res match
+        case Some(Outcome.Succeeded(Right(()))) => ()
+        case other                              => fail(s"unexpected outcome: $other")
+      assertEquals(canceled, Option(true))
+  }
+
+  test("a receive racing with application installation excluding its protocol never hangs") {
+    (1 to 32).toList.traverse_ { n =>
+      val seed = java.util.Base64.getEncoder.encodeToString(n.toString.getBytes)
+      Settled
+        .seeded(seed) { _ =>
+          typed {
+            duplex.use { (ours, _) =>
+              for
+                channel <- ours.channel(Protocols.PeerSharing, Mux.Role.Responder)
+                waiting <- typed(channel.recvPrefix(10)(exactly(1))).start
+                _ <- ours.installApplication(noSharing, noSharing)
+                result <- waiting.joinWithNever
+              yield assertEquals(result, Left(unknown(Protocols.PeerSharing)), s"seed $seed")
+            }
+          }
+        }
+        .map(result => assertEquals(result, Right(())))
+    }
+  }
+
   test("responder activity survives cancellation and idempotent installation") {
     TestControl
       .executeEmbed(typed {
@@ -283,3 +336,67 @@ class NegotiatedDispatchSuite extends FailsOnUncaught:
         })
         .map(result => assertEquals(result, Right(())))
     }
+
+  test("queued pending Handshake SDU past a bounded buffer rejects installation") {
+    TestControl
+      .executeEmbed(typed {
+        linked(
+          protocols = NodeToNodeServer.Protocol,
+          client = Mux.Config(duplex = true, sduSize = 1, receiveBufferLimit = 1),
+          server = Mux.Config(role = Mux.Role.Responder, duplex = true, sduSize = 1)
+        ).use { (ours, remote) =>
+          for
+            input <- ours.channel(Protocols.Handshake)
+            output <- remote.channel(Protocols.Handshake)
+            markerIn <- ours.channel(Protocols.ChainSync, Mux.Role.Responder)
+            markerOut <- remote.channel(Protocols.ChainSync, Mux.Role.Initiator)
+            _ <- output.send(Bytes(Vector(1.toByte, 2.toByte)))
+            _ <- output.flush
+            _ <- markerOut.send(rawByte)
+            _ <- markerOut.flush
+            _ <- markerIn.recvPrefix(10)(exactly(1))
+            got <- input.recvPrefix(10)(exactly(1))
+            configured <- typed(ours.installApplication(noSharing, noSharing))
+          yield
+            assertEquals(got, Bytes(Vector(1.toByte)))
+            assertEquals(configured, Left(unknown(Protocols.Handshake)))
+        }
+      })
+      .map(result => assertEquals(result, Right(())))
+  }
+
+  test("concurrent handshake receive never slips past installApplication") {
+    (1 to 48).toList.traverse_ { n =>
+      val seed = java.util.Base64.getEncoder.encodeToString(n.toString.getBytes)
+      Settled
+        .seeded(seed) { _ =>
+          typed {
+            duplex.use { (ours, remote) =>
+              for
+                input <- ours.channel(Protocols.Handshake)
+                output <- remote.channel(Protocols.Handshake)
+                markerIn <- ours.channel(Protocols.ChainSync, Mux.Role.Responder)
+                markerOut <- remote.channel(Protocols.ChainSync, Mux.Role.Initiator)
+                _ <- output.send(rawByte) *> output.flush
+                _ <- markerOut.send(rawByte) *> markerOut.flush *> markerIn.recvPrefix(10)(
+                  exactly(1)
+                )
+                waiting <- typed(input.recvPrefix(10)(exactly(1))).start
+                outcome <- waiting.cancel *> waiting.join
+                configured <- typed(ours.installApplication(noSharing, noSharing))
+                _ <- outcome match
+                  case Outcome.Succeeded(fa) =>
+                    fa.flatMap {
+                      case Right(_)  => IO(assertEquals(configured, Right(())))
+                      case Left(err) => IO(fail(err.message))
+                    }
+                  case Outcome.Canceled() =>
+                    IO(assertEquals(configured, Left(unknown(Protocols.Handshake))))
+                  case Outcome.Errored(err) => IO.raiseError(err)
+              yield ()
+            }
+          }
+        }
+        .map(result => assertEquals(result, Right(())))
+    }
+  }
