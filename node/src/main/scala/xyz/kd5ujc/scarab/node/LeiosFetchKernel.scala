@@ -36,10 +36,12 @@ object LeiosFetchKernel:
   def initialized[F[_]: Async, P: Order](
       store: LeiosStore[F],
       prng: StdGen,
-      immutableTip: Word64
+      immutableTip: Word64,
+      credit: Option[W49FreshBytes[F]] = None
   )(using Raise[F, LeiosStoreError]): F[LeiosOutstanding[P]] =
     store
       .scanCompleteEbClosuresNotOlderThanSlot(immutableTip)
+      .flatTap(points => credit.traverse_(m => m.pruned(immutableTip.toBigInt) *> m.seeded(points)))
       .map(LeiosOutstanding.initialized[P](prng, _, immutableTip))
 
   /** One decision, once woken (the body of `NodeKernel.leiosFetchLogic`): the live peers and their
@@ -100,7 +102,7 @@ object LeiosFetchKernel:
       immutableTip: Word64
   )(using F: Async[F]): F[Unit] =
     val tip = immutableTip.toBigInt
-    central.update(_.prunedToImmTip(immutableTip)) *>
+    shared.credit.traverse_(_.pruned(tip)) *> central.update(_.prunedToImmTip(immutableTip)) *>
       shared.outstanding.update(_.prunedToImmTip(immutableTip)._2) *>
       shared.peers.get.flatMap(
         _.values.toVector.traverse_(vars =>

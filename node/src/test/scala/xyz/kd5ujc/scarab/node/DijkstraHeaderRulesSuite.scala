@@ -148,6 +148,16 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       .filter(_(0) == "8")
       .map(r => received(devnetSetup, envelope(hex(r(4)))))
 
+  test("egress maximum follows the selected next-slot ledger through Conway and Dijkstra") {
+    val (early, anchor) = conway.head
+    assertEquals(W49FreshBytes.forecast(devnetSetup, anchor, Some(ref(early))), BigInt(90112))
+    assertEquals(
+      W49FreshBytes.forecast(devnetSetup, crossing, Some(ref(lastConway))),
+      BigInt(90112 + 40000 + 260000)
+    )
+    assertEquals(W49FreshBytes.forecast(devnetSetup, anchor, Some(ref(early))), BigInt(90112))
+  }
+
   test("a peer's Dijkstra headers read from ChainSync as Dijkstra headers") {
     assertEquals(dijkstraHeaders.map(_.era).distinct, Vector(Era.Dijkstra))
     assertEquals(dijkstraHeaders.map(_.blockNo), (33 to 40).map(BigInt(_)).toVector)
@@ -232,6 +242,22 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       erasSetup.byronRules.map(_.copy(configuredShelleyEpoch = shelley)),
       erasSetup.handOver
     )
+
+  test("a Byron anchor forecasts the initial Shelley body cap across the hard fork") {
+    val geometry =
+      erasSetup.geometry.copy(byron = erasSetup.geometry.byron.copy(epochs = 4, derived = false))
+    val setup = erasSetup.copy(
+      genesis = erasSetup.genesis.copy(geometry = geometry),
+      praos = erasSetup.praos.copy(geometry = geometry),
+      globals = erasSetup.globals.copy(referenceBuild = ReferenceBuild.Leios),
+      byronConfig = erasSetup.byronRules.map(_.copy(configuredShelleyEpoch = Some(4)))
+    )
+    assertEquals(W49FreshBytes.forecast(setup, setup.mirrorStart, None), BigInt(90112))
+    assertEquals(
+      W49FreshBytes.forecast(setup, setup.mirrorStart, Some(ref(lastConway))),
+      BigInt(65536)
+    )
+  }
 
   test("from a Byron anchor with no Shelley boundary yet, a Dijkstra header meets the Byron view") {
     assertEquals(erasSetup.mirrorStart.era, Era.Byron)

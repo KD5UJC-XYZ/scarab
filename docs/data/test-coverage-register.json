@@ -2087,6 +2087,22 @@
       "candidateRequired": false
     },
     {
+      "id": "w49-egress-fresh-bytes",
+      "classification": "native-parity",
+      "status": "bounded",
+      "scope": "The pinned adoptedBytes and closureCredit decisions at five selected fragments and five acquired-body origins.",
+      "assertion": "The production counter records the five native cumulative totals and the five native per-origin credits at the inclusive 20-second boundary.",
+      "rationale": "A SHA-verified projection of the original Haskell definitions compiled against the original slotting types supplies independent results. Local follower, fetch and forge integration cases exercise the producer boundaries.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+      "resolution": "Retain the native decisions on scheduler changes. The complete two-node fetch schedule for repeated EB hashes at distinct points remains outside the pure comparison.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/W49FreshBytesSuite.scala",
+        "scripts/oracle/network-mux/w49-egress/fresh.py"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "w49-mux-egress-grants",
       "classification": "native-parity",
       "status": "covered",

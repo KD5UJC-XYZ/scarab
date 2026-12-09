@@ -94,7 +94,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
 
   /** The node's fetch over a fresh store, its completions offered to chain selection's set. */
   private def rig(
-      dir: Path
+      dir: Path,
+      credit: Option[W49FreshBytes[IO]] = None
   ): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO], LeiosAcquired[IO])] =
     (
       LeiosStoreLocks
@@ -119,11 +120,36 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               IO.pure(None),
               LeiosMinOfferLead.Default,
               LeiosMempoolPull.none[IO],
-              txCache
+              txCache,
+              credit = credit
             )
           )
       ).map(node => (node, store, acquired))
     }
+
+  test("adopting the announcing testnet header also credits its advertised endorser block") {
+    val h = block.header
+    val advertised = h.leios.announcement.map(_.size).getOrElse(fail("missing EB announcement"))
+    for
+      now <- IO.realTimeInstant
+      geometry = xyz.kd5ujc.scarab.ledger.EpochGeometry(
+        now.minusSeconds(h.slot.toLong),
+        1000,
+        xyz.kd5ujc.scarab.ledger.TestGeometry.slots(100),
+        xyz.kd5ujc.scarab.ledger.TestGeometry.k(5),
+        xyz.kd5ujc.scarab.ledger.TestGeometry.f("0.5")
+      )
+      on <- W49FreshBytes.create[IO](
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Egress.W49,
+        None,
+        geometry.systemStart,
+        IO.pure(90112)
+      )
+      meter = on.getOrElse(fail("missing W49 meter"))
+      _ <- meter.adopted(Vector(h.dijkstraView), geometry)
+      reading <- meter.read
+    yield assertEquals(reading.fresh, h.bodySize + h.raw.size + 10 + advertised)
+  }
 
   dirs.test("the store holds a forged endorser block and its closure, and serves them by hash") {
     dir =>
@@ -186,6 +212,32 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         // check of the node's own endorser block then reapplies every one of them
         assertEquals(hashes.map(after), hashes.map(_ => Some(Right(forged.txsProtVerParity))))
     }
+  }
+
+  dirs.test("the forge credits the declared closure once after both durable writes") { dir =>
+    val bytes = forged.body.transactions.foldLeft(BigInt(0))(_ + _._2.toLong)
+    for
+      start <- IO.realTimeInstant
+      on <- W49FreshBytes.create[IO](
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Egress.W49,
+        None,
+        start,
+        IO.pure(90112)
+      )
+      meter = on.getOrElse(fail("missing W49 meter"))
+      _ <- rig(dir / "leios", on).use { (node, store, _) =>
+        for
+          _ <- ok(node.onForged.forged(announcing, forged))
+          closure <- ok(store.lookupEbClosure(forged.point.hash))
+          first <- meter.read
+          _ <- ok(node.onForged.forged(announcing, forged))
+          again <- meter.read
+        yield
+          assertEquals(closure, Some(forged.closure.toVector))
+          assertEquals(first.fresh, bytes)
+          assertEquals(again, first)
+      }
+    yield ()
   }
 
   dirs.test("the announcement's point is recorded at the size of the forged body") { dir =>

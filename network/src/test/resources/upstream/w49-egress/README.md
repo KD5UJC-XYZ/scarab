@@ -27,6 +27,37 @@ node's actual startup override and its protocol numbers from their definitions.
 The [preparer](../../../../../../scripts/oracle/network-mux/w49-egress/prepare.py) checks the
 source hashes before projecting those definitions. The IOSim traces cover node policy and bucket scheduling.
 
+## Fresh bytes
+
+The W49 scheduler refills pool allowances from two sources. A fresh adopted header credits the
+block-fetch size estimate plus the advertised EB size. A newly held EB body credits the sum of
+the transaction sizes it declares, even if its transactions have yet to arrive. Both stop
+contributing after 20 seconds from the slot onset. A local forge always qualifies and a
+certificate alone supplies no onset. Startup and same-slot forks add no historical block credit.
+[Reference definitions](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/FreshBytes.hs#L49-L147)
+
+The observer checks the complete source hashes of `FreshBytes.hs` and `Acquisitions.hs` and
+compiles their original decision functions with the pinned build's slotting and strict-container
+packages. With GHC 9.10.3 and those packages exposed, reproduce the two rows with
+
+```sh
+python3 scripts/oracle/network-mux/w49-egress/fresh.py "$CONSENSUS_SOURCE" > FreshObserver.hs
+runghc FreshObserver.hs
+```
+
+| Observation | Native bytes in test order |
+| --- | --- |
+| Adopt a fragment crossing the 20-second boundary, switch fork at the same slot, roll back, extend, then adopt stale work | 50, 50, 50, 90, 90 cumulative |
+| Forge, fetch without onset, fetch at exactly 20 seconds, fetch one nanosecond later, fetch with a future onset | 33, 0, 33, 0, 33 per acquisition |
+
+Scarab replays both rows. Local integration tests separately drive a selected chain, a durable
+fetched body awaiting transactions and a durable local forge. Both implementations identify
+a fresh-byte acquisition by EB point. Scarab's fetch planner still tracks jobs by EB hash,
+so a repeated announcement of the same body in another slot can suppress a new network fetch.
+The comparative timing of that workload has no end-to-end measurement.
+[Scala replay](../../../../../../node/src/test/scala/xyz/kd5ujc/scarab/node/W49FreshBytesSuite.scala) ·
+[Native fetch decisions](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs#L353-L435)
+
 ## Socket readiness and batching on Musashi
 
 The W49 node defaults to `EgressBudgetMbps = 250` and `EgressPollInterval = 0` seconds.
