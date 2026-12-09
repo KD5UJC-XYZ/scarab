@@ -27,6 +27,26 @@ node's actual startup override and its protocol numbers from their definitions.
 The [preparer](../../../../../../scripts/oracle/network-mux/w49-egress/prepare.py) checks the
 source hashes before projecting those definitions. The IOSim traces cover node policy and bucket scheduling.
 
+## Pool credit, eligibility and reindexing
+
+The [pool-rule observer](../../../../../../scripts/oracle/network-mux/w49-egress/PoolRule.hs) compiled
+the original W49 `PoolAllowances.hs` and `RelayAccessPoint.hs` alongside `network-mux`.
+The 16 native rows include all 18 combinations of standing, connection credit and pool credit,
+the 887-second connection lock, a reconnect, shared credit, and the free quota across KeepAlive
+and LeiosNotify. One pool initially earned 150 bytes of credit. After the free 200,000-byte
+burst and a second's 5,000-byte refill, the next mixed batch left the pool one byte of credit.
+A final one-byte write moved both of that pool's bearers from tier 2 to tier 4. Reordering
+the pools retained both credit buckets. [Native results](pool-rule.tsv) · [Input and build hashes](pool-rule.tsv.manifest.json)
+
+The final two cases run native `awaitGrantCharged` against a ten-byte batch and a bearer
+moving from pool A to pool B. Granting before the reindex exhausted A and left B at tier 2.
+Reindexing before the grant exhausted B and left A at tier 2. The Scala replay checks both
+serializations. A separate deterministic test suspends a Scala grant after reading the rank
+and checks that a concurrent reindex waits for the charge. The observer supplies standing
+and pool addresses as inputs. Producing those inputs from a live governor and DNS resolver
+has separate Scala tests and remains outside this native comparison.
+[Native rule](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs#L259-L356)
+
 ## Fresh bytes
 
 The W49 scheduler refills pool allowances from two sources. A fresh adopted header credits the
@@ -114,3 +134,16 @@ network interface after fetching missing tarballs and verifying their SHA-256 va
 against the secure Cabal plan. Two executions produced the same
 [fixture digest](cases.tsv.manifest.json). Build-plan and executable digests identify
 the recorded build and can vary with the local package store and source locations.
+
+
+To reproduce the pool-allowance rows, prepare a fresh directory with the same three sources.
+The additional flag copies the two complete modules after checking their SHA-256 digests.
+
+```sh
+python3 scripts/oracle/network-mux/w49-egress/prepare.py --pool-rule \
+  --network "$NETWORK_SOURCE" --node "$NODE_SOURCE" \
+  --consensus "$CONSENSUS_SOURCE" --output "$POOL_BUILD"
+(cd "$POOL_BUILD" && cabal build exe:pool-rule-oracle)
+(cd "$POOL_BUILD" && "$(cabal list-bin exe:pool-rule-oracle)") > pool-rule.tsv
+cmp pool-rule.tsv network/src/test/resources/upstream/w49-egress/pool-rule.tsv
+```

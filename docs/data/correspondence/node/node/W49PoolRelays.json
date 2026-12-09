@@ -20,7 +20,7 @@
   "class node.W49PoolRelays.Routes": {
    "class": "Gap",
    "digest": "e82a8bbf66969d4e",
-   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [
@@ -73,7 +73,7 @@
   "def node.W49PoolRelays.Routes#changes": {
    "class": "Gap",
    "digest": "db52af4e003e4b73",
-   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [
@@ -126,7 +126,7 @@
   "def node.W49PoolRelays.poll": {
    "class": "Gap",
    "digest": "d78ba1e0d5e45757",
-   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [
@@ -145,7 +145,7 @@
   "def node.W49PoolRelays.run": {
    "class": "Gap",
    "digest": "aec6200cc3320f47",
-   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [

@@ -72,10 +72,10 @@ big-ledger pool map and retains earlier answers on temporary lookup failures.
 [Node settings](https://github.com/IntersectMBO/cardano-node/blob/2d43d1c55d653dcdea665f638d24bc5a5349391a/cardano-node/src/Cardano/Node/Run.hs#L1034-L1045)
 and [pool allowances](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs#L259-L356).
 
-The native W49 oracle supplies grant order and timing for competing bearers and lane choice for
-each mini-protocol direction. Scarab's separate node tests exercise peer classification, pool
-credit, DNS bounds, and configuration parsing. A joint native replay of peer classification and
-DNS-driven pool reindexing remains open.
+The native W49 oracle supplies grant order and timing for competing bearers, lane choice for
+each mini-protocol direction, and pool eligibility and charging on both sides of a reindex.
+Scarab's node tests cover the DNS and governor inputs to these rules. A joint native replay
+that derives standing and indexes from the same governor events and DNS answers remains open.
 [Native fixtures](../../network/src/test/resources/upstream/w49-egress/README.md)
 and [interoperability tracking](https://github.com/KD5UJC-XYZ/scarab/issues/1573).
 

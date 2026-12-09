@@ -2120,6 +2120,23 @@
       "candidateRequired": false
     },
     {
+      "id": "w49-native-pool-allowance",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "W49 pool and personal credit eligibility, including all 18 standing/credit combinations, shared quotas, reordering, reconnect and the two possible sequential orders of a grant and an address reindex.",
+      "assertion": "UpstreamW49PoolRuleSuite compares all 16 rows produced by the original Haskell PoolAllowances, RelayAccessPoint and network-mux packages, including the selected native grant source and both pools' resulting tiers.",
+      "rationale": "A stale ownership lookup can charge a different pool even when both grants have the same tier and wire bytes.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+      "resolution": "Keep the pinned native rule comparison alongside the separate governor/DNS integration tests.",
+      "evidence": [
+        "network/src/test/scala/xyz/kd5ujc/scarab/network/egress/UpstreamW49PoolRuleSuite.scala",
+        "network/src/test/resources/upstream/w49-egress/pool-rule.tsv",
+        "scripts/oracle/network-mux/w49-egress/PoolRule.hs"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "w49-tcp-readiness-threshold",
       "classification": "known-divergence",
       "status": "bounded",

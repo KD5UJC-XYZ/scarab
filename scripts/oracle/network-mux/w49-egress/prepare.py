@@ -27,6 +27,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ["network", "node", "consensus", "output"]:
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--pool-rule", action="store_true", help="build the native pool allowance observer as well")
     args = parser.parse_args()
     net = args.network.resolve()
     # Fingerprint relative names and bytes of both complete local Cabal packages and their project.
@@ -67,6 +68,27 @@ import Network.Mux.Types (MiniProtocolNum (..), MiniProtocolDir (..))
     out.mkdir(parents=True, exist_ok=False)
     for f in ["Main.hs", "egress-oracle.cabal"]:
         shutil.copyfile(Path(__file__).with_name(f), out / f)
+    if args.pool_rule:
+        for source, sha in [
+            ("lib/Ouroboros/Network/Diffusion/PoolAllowances.hs", "e0ce70fb8014c87053e3f21957bf47d8273cbc7d2a647bccbf22f37efcaf2aa6"),
+            ("api/lib/Ouroboros/Network/PeerSelection/RelayAccessPoint.hs", "faa856efb4b2bc05e98ce1691b74203495baaad48d44c489cbfb7fad06e05403"),
+        ]:
+            path = net / "ouroboros-network" / source
+            checked(path, sha)
+            dest = out / source.split("lib/", 1)[1]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
+        shutil.copyfile(Path(__file__).with_name("PoolRule.hs"), out / "PoolRule.hs")
+        with (out / "egress-oracle.cabal").open("a") as cabal:
+            cabal.write("""
+executable pool-rule-oracle
+  main-is: PoolRule.hs
+  other-modules: Ouroboros.Network.Diffusion.PoolAllowances, Ouroboros.Network.PeerSelection.RelayAccessPoint
+  default-language: Haskell2010
+  default-extensions: ImportQualifiedPost
+  ghc-options: -Wall -Werror
+  build-depends: base, aeson, bytestring, cardano-binary, containers, deepseq, dns, io-classes:{io-classes, strict-stm, si-timers}, io-sim, iproute, network, network-mux, text
+""")
     (out / "PinnedPolicy.hs").write_text(module)
     # Take the original secure repository keys and index-states. Build only the observer's dependencies.
     # The two source trees must be visible at these same locations when running Cabal.
