@@ -146,26 +146,36 @@
   },
   "def node.W49PoolRelays.poll": {
    "class": "Gap",
-   "digest": "d78ba1e0d5e45757",
-   "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
+   "digest": "b60d0f5450a7c3bb",
+   "note": "The poll publishes the known index before acquiring a resolver for each DNS stage. A source-bound regression covers acquisition failure, retained addresses, retry and concurrent dual-stack lookups. The native grant corpus supplies resolved pools.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
      "lines": [
-      340,
+      309,
       419
      ],
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
      "symbol": "resolvePools"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      567,
+      577
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "addressLookupsWithTTL"
     }
    ]
   },
   "def node.W49PoolRelays.run": {
    "class": "Gap",
-   "digest": "aec6200cc3320f47",
+   "digest": "f2590abb1eddcb9b",
    "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",

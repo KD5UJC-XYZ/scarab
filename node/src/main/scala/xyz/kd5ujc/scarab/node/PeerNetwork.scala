@@ -905,15 +905,13 @@ object PeerNetwork:
 
       val governed = egressSetting
         .map { worker =>
-          dnsResource.use(poolDns =>
-            W49PoolRelays.run[F](
-              runtime.get,
-              worker.setting,
-              poolDns,
-              worker.local,
-              worker.allowances,
-              cause => workerTrace.tell(LedgerPeersTrace.PoolRelaysResolveFailed(cause))
-            )
+          W49PoolRelays.run[F](
+            runtime.get,
+            worker.setting,
+            dnsResource,
+            worker.local,
+            worker.allowances,
+            cause => workerTrace.tell(LedgerPeersTrace.PoolRelaysResolveFailed(cause))
           )
         }
         .fold(governor)(worker => F.race(governor, worker).map(_.merge))

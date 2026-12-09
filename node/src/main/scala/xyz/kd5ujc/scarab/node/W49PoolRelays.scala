@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{Async, Ref}
+import cats.effect.{Async, Ref, Resource}
 import cats.effect.implicits.*
 import cats.effect.std.Mutex
 import cats.syntax.all.*
@@ -149,7 +149,26 @@ private[node] object W49PoolRelays:
   private[node] def poll[F[_]: Async](
       pools: Pools,
       known: Ref[F, Known],
-      dns: PeerDns[F],
+      dns: Resource[F, PeerDns[F]],
+      own: NodeAddresses,
+      pa: W49PoolAllowances[F, IpAddress, LedgerRelay],
+      failed: Throwable => F[Unit]
+  ): F[FiniteDuration] =
+    for
+      previous <- known.get
+      _ <- pa.rebuild(
+        pools,
+        routesOf(entries(pools, previous.targets), previous.ips).index(indexLimit)
+      )
+      delay <- resolvePools(pools, known, dns, own, pa).handleErrorWith(e =>
+        failed(e) *> known.update(_.prune(pools)).as(61.seconds)
+      )
+    yield delay
+
+  private def resolvePools[F[_]: Async](
+      pools: Pools,
+      known: Ref[F, Known],
+      dns: Resource[F, PeerDns[F]],
       own: NodeAddresses,
       pa: W49PoolAllowances[F, IpAddress, LedgerRelay]
   ): F[FiniteDuration] =
@@ -159,30 +178,29 @@ private[node] object W49PoolRelays:
       .distinct
       .sortBy(_.value)
     for
-      previous <- known.get
-      _ <- pa.rebuild(
-        pools,
-        routesOf(entries(pools, previous.targets), previous.ips).index(indexLimit)
-      )
       answered <- Ref.of[F, Boolean](false)
-      _ <- names.parTraverseN(2) { name =>
-        dns.services(name).flatMap {
-          case Right(rs) =>
-            val targets = rs
-              .sortBy(_.priority)
-              .iterator
-              .map(_.target)
-              .filterNot(_ == DnsName.Root)
-              .take(relayLimit)
-              .toVector
-            known
-              .update(k => k.copy(targets = k.targets.updated(name, targets))) *> answered.set(true)
-          case Left(PeerDnsError.InvalidName(_, _)) =>
-            known.update(k => k.copy(targets = k.targets.removed(name))) *> answered.set(true)
-          case Left(PeerDnsError.Lookup(failures))
-              if failures.nonEmpty && failures.forall(definitive) =>
-            known.update(k => k.copy(targets = k.targets.removed(name))) *> answered.set(true)
-          case Left(PeerDnsError.Lookup(_)) => F.unit
+      _ <- dns.use { resolver =>
+        names.parTraverseN(2) { name =>
+          resolver.services(name).flatMap {
+            case Right(rs) =>
+              val targets = rs
+                .sortBy(_.priority)
+                .iterator
+                .map(_.target)
+                .filterNot(_ == DnsName.Root)
+                .take(relayLimit)
+                .toVector
+              known
+                .update(k => k.copy(targets = k.targets.updated(name, targets))) *> answered.set(
+                true
+              )
+            case Left(PeerDnsError.InvalidName(_, _)) =>
+              known.update(k => k.copy(targets = k.targets.removed(name))) *> answered.set(true)
+            case Left(PeerDnsError.Lookup(failures))
+                if failures.nonEmpty && failures.forall(definitive) =>
+              known.update(k => k.copy(targets = k.targets.removed(name))) *> answered.set(true)
+            case Left(PeerDnsError.Lookup(_)) => F.unit
+          }
         }
       }
       srv <- known.get
@@ -198,50 +216,52 @@ private[node] object W49PoolRelays:
       table <- Ref.of[F, Routes](initial)
       lock <- Mutex[F]
       fs = families(own)
-      _ <- refs.toVector
-        .sortBy((d, ps) => (ps.minOption.getOrElse(Int.MaxValue), d.value))
-        .parTraverseN(2) { (d, positions) =>
-          val related = positions.flatMap(p => es.lift(p).map(p -> _))
-          def affected(ips: Addrs) = related.flatMap((p, list) => routes(p, list, ips))
-          fs.traverse(f => dns.forFamily(d, f).tupleLeft(f)).flatMap { answers =>
-            lock.lock.surround {
-              for
-                before <- known.get
-                ips = answers.foldLeft(before.ips) { case (m, (f, result)) =>
-                  if result.failures.isEmpty then
-                    m.updated(
-                      d -> f,
-                      result.records.iterator
-                        .map(_.address)
-                        .toSet
-                        .toVector
-                        .sorted
-                        .take(addressLimit)
-                    )
-                  else if result.failures.forall(definitive) then m.removed(d -> f)
-                  else m
-                }
-                _ <- answered
-                  .set(true)
-                  .whenA(answers.exists((_, r) => r.failures.forall(definitive)))
-                _ <- F.whenA(ips != before.ips) {
-                  val gone = affected(before.ips)
-                  val added = affected(ips)
-                  val touched = (gone.iterator ++ added.iterator).map(_._1).toSet
-                  for
-                    old <- table.get
-                    next = old.removed(gone).added(added)
-                    _ <- pa.patchIndex(
-                      next.changes(old, touched, gone.size + added.size, indexLimit)
-                    )
-                    _ <- table.set(next)
-                    _ <- known.set(before.copy(ips = ips))
-                  yield ()
-                }
-              yield ()
+      _ <- dns.use { resolver =>
+        refs.toVector
+          .sortBy((d, ps) => (ps.minOption.getOrElse(Int.MaxValue), d.value))
+          .parTraverseN(2) { (d, positions) =>
+            val related = positions.flatMap(p => es.lift(p).map(p -> _))
+            def affected(ips: Addrs) = related.flatMap((p, list) => routes(p, list, ips))
+            fs.parTraverse(f => resolver.forFamily(d, f).tupleLeft(f)).flatMap { answers =>
+              lock.lock.surround {
+                for
+                  before <- known.get
+                  ips = answers.foldLeft(before.ips) { case (m, (f, result)) =>
+                    if result.failures.isEmpty then
+                      m.updated(
+                        d -> f,
+                        result.records.iterator
+                          .map(_.address)
+                          .toSet
+                          .toVector
+                          .sorted
+                          .take(addressLimit)
+                      )
+                    else if result.failures.forall(definitive) then m.removed(d -> f)
+                    else m
+                  }
+                  _ <- answered
+                    .set(true)
+                    .whenA(answers.exists((_, r) => r.failures.forall(definitive)))
+                  _ <- F.whenA(ips != before.ips) {
+                    val gone = affected(before.ips)
+                    val added = affected(ips)
+                    val touched = (gone.iterator ++ added.iterator).map(_._1).toSet
+                    for
+                      old <- table.get
+                      next = old.removed(gone).added(added)
+                      _ <- pa.patchIndex(
+                        next.changes(old, touched, gone.size + added.size, indexLimit)
+                      )
+                      _ <- table.set(next)
+                      _ <- known.set(before.copy(ips = ips))
+                    yield ()
+                  }
+                yield ()
+              }
             }
           }
-        }
+      }
       _ <- known.update(k =>
         Known(
           k.targets.view.filterKeys(names.toSet).toMap,
@@ -256,7 +276,7 @@ private[node] object W49PoolRelays:
   def run[F[_]: Async](
       runtime: F[PeerNetwork.Runtime[F]],
       setting: SignallingRef[F, UseLedgerPeers],
-      dns: PeerDns[F],
+      dns: Resource[F, PeerDns[F]],
       own: NodeAddresses,
       pa: W49PoolAllowances[F, IpAddress, LedgerRelay],
       failed: Throwable => F[Unit]
@@ -275,8 +295,7 @@ private[node] object W49PoolRelays:
             case UseLedgerPeers.Use(_) =>
               current.worker.egressPools(cache).flatMap { selected =>
                 val pools = selected.maps.big.entries.map(_._2.relays)
-                poll(pools, known, dns, own, pa)
-                  .handleErrorWith(e => known.update(_.prune(pools)) *> failed(e).as(61.seconds))
+                poll(pools, known, dns, own, pa, failed)
                   .map((selected, false, _))
               }
           next.flatMap { (selected, empty, delay) =>

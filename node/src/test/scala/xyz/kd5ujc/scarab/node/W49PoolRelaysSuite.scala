@@ -2,7 +2,8 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Ref}
+import cats.effect.{Deferred, IO, Ref, Resource}
+import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import com.comcast.ip4s.*
 import scala.concurrent.duration.*
@@ -115,15 +116,24 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
             )
           case None => DnsAddressAnswer(ipv4.reverse :+ ipv6, Vector.empty)
         }
-      first <- W49PoolRelays.poll(pools, known, dns, NodeAddresses.none, meter)
+      poll = (ps: Vector[NonEmptyVector[LedgerRelay]]) =>
+        W49PoolRelays.poll(
+          ps,
+          known,
+          Resource.pure[IO, PeerDns[IO]](dns),
+          NodeAddresses.none,
+          meter,
+          IO.raiseError[Unit]
+        )
+      first <- poll(pools)
       full <- known.get
       _ <- mode.set(Some(new java.util.concurrent.TimeoutException))
-      _ <- W49PoolRelays.poll(pools, known, dns, NodeAddresses.none, meter)
+      _ <- poll(pools)
       kept <- known.get
       _ <- mode.set(Some(new org.xbill.DNS.TextParseException("invalid name")))
-      _ <- W49PoolRelays.poll(pools, known, dns, NodeAddresses.none, meter)
+      _ <- poll(pools)
       cleared <- known.get
-      empty <- W49PoolRelays.poll(Vector.empty, known, dns, NodeAddresses.none, meter)
+      empty <- poll(Vector.empty)
     yield
       assertEquals(first, 4019.seconds)
       assertEquals(full.targets.get(srv), Some(Vector(other, named)))
@@ -132,4 +142,72 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
       assertEquals(kept, full)
       assertEquals(cleared.ips.size, 0)
       assertEquals(empty, 61.seconds)
+  }
+
+  test(
+    "a failed resolver acquisition retains known addresses and retries both families concurrently"
+  ) {
+    val name = DnsName.fullyQualified("relay.example")
+    val port = RelayPort.fromInt(3001).getOrElse(fail("port"))
+    val pools = Vector(NonEmptyVector.one[LedgerRelay](LedgerRelay.Domain("relay.example", port)))
+    val cached =
+      W49PoolRelays.Known(Map.empty, Map((name, SocketFamily.Inet) -> Vector(ip"192.0.2.1")))
+    val v4 = DnsAddressRecord(ip"192.0.2.2", 60.seconds)
+    val v6 = DnsAddressRecord(ip"2001:db8::1", 60.seconds)
+    val failure = new java.io.IOException("resolver unavailable")
+    TestControl.executeEmbed {
+      for
+        budget <- W49EgressBudget.create[IO](
+          W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+        )
+        rebuilds <- Ref.of[IO, Int](0)
+        meter <- W49PoolAllowances.create[IO, IpAddress, LedgerRelay](
+          budget,
+          rebuilds.update(_ + 1).as(W49PoolAllowances.Reading(0, 1000))
+        )
+        known <- Ref.of[IO, W49PoolRelays.Known](cached)
+        a <- Deferred[IO, Unit]
+        aaaa <- Deferred[IO, Unit]
+        dns = new PeerDns[IO]:
+          def services(d: DnsName) = IO.pure(Right(Vector.empty))
+          def addresses(d: DnsName) = IO.raiseError(new AssertionError("expected family lookup"))
+          override def forFamily(d: DnsName, family: SocketFamily)(using cats.Functor[IO]) =
+            family match
+              case SocketFamily.Inet =>
+                a.complete(()) *> aaaa.get.as(DnsAddressAnswer(Vector(v4), Vector.empty))
+              case SocketFamily.Inet6 =>
+                aaaa.complete(()) *> a.get.as(DnsAddressAnswer(Vector(v6), Vector.empty))
+        attempts <- Ref.of[IO, Int](0)
+        releases <- Ref.of[IO, Int](0)
+        errors <- Ref.of[IO, Vector[Throwable]](Vector.empty)
+        resource = Resource.make(attempts.getAndUpdate(_ + 1).flatMap {
+          case 0 => IO.raiseError[PeerDns[IO]](failure)
+          case _ => IO.pure[PeerDns[IO]](dns)
+        })(_ => releases.update(_ + 1))
+        poll = W49PoolRelays.poll(
+          pools,
+          known,
+          resource,
+          NodeAddresses.none,
+          meter,
+          e => errors.update(_ :+ e)
+        )
+        retry <- poll
+        retained <- known.get
+        published <- rebuilds.get
+        normal <- poll
+        fresh <- known.get
+        traced <- errors.get
+        tries <- attempts.get
+        closed <- releases.get
+      yield
+        assertEquals(retry, 61.seconds)
+        assertEquals(retained, cached)
+        assertEquals(published, 1)
+        assertEquals(traced, Vector[Throwable](failure))
+        assertEquals(normal, 4019.seconds)
+        assertEquals(fresh.ips.get(name -> SocketFamily.Inet), Some(Vector(v4.address)))
+        assertEquals(fresh.ips.get(name -> SocketFamily.Inet6), Some(Vector(v6.address)))
+        assertEquals((tries, closed), (3, 2))
+    }
   }
