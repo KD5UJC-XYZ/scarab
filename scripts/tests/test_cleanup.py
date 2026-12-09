@@ -301,6 +301,39 @@ class OwnerCleanupTest(WorktreeFixture):
                 assess.assert_not_called()
         self.assertTrue((self.repo / ".git" / "refs").is_dir())
 
+    def test_a_data_directory_that_resolves_into_a_checkout_is_refused(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        (self.tree / "runs").mkdir()
+        link = self.repo.parent / "linked-runs"
+        link.symlink_to(self.tree / "runs")
+        self.assertFalse(any((part / ".git").exists() for part in (link, *link.parents)), "only the target is inside")
+        with mock.patch.object(cleanup, "assess") as assess, redirect_stderr(StringIO()) as err:
+            with self.assertRaises(SystemExit) as refused:
+                cleanup.main(["--data-dir", str(link), "--owner", "x", "--apply"])
+        self.assertEqual(refused.exception.code, 2)
+        self.assertIn("inside a git checkout", err.getvalue())
+        assess.assert_not_called()
+
+    def test_a_directory_on_another_device_makes_the_scan_incomplete(self):
+        import os
+        run = self.repo.parent / "mounted"
+        (run / "volume" / "inner").mkdir(parents=True)
+        (run / "plain").mkdir()
+        real = os.lstat
+
+        def other_device(path, *args, **kwargs):
+            info = real(path, *args, **kwargs)
+            if os.path.basename(path) != "volume":
+                return info
+            fields = list(info[:10])
+            fields[2] = info.st_dev + 1
+            return os.stat_result(fields)
+
+        self.assertFalse(cleanup.scan(run)[3], "one device: the scan is complete")
+        with mock.patch.object(cleanup.os, "lstat", side_effect=other_device):
+            self.assertTrue(cleanup.scan(run)[3], "a directory on another device makes the scan incomplete")
+
     @unittest.skipIf(__import__("os").geteuid() == 0, "root reads a directory whatever its mode")
     def test_a_directory_whose_walk_cannot_read_a_part_is_incomplete(self):
         import os
@@ -313,6 +346,24 @@ class OwnerCleanupTest(WorktreeFixture):
         finally:
             os.chmod(run / "closed", 0o700)
         self.assertFalse(cleanup.scan(run)[3], "once readable, the scan is complete")
+
+    @unittest.skipIf(__import__("os").geteuid() == 0, "root reads a directory whatever its mode")
+    def test_owner_keeps_a_run_directory_whose_files_cannot_be_examined(self):
+        import os
+        from contextlib import redirect_stdout
+        from io import StringIO
+        data = self.repo.parent / "runs"
+        (data / "half").mkdir(parents=True)
+        (data / "half" / "file").write_text("x")
+        os.chmod(data / "half", 0o444)
+        try:
+            self.assertTrue(cleanup.scan(data / "half")[3], "a listed file that cannot be examined is unread")
+            with mock.patch.object(cleanup, "facts", return_value=(IDLE, [])), redirect_stdout(StringIO()) as out:
+                self.assertEqual(cleanup.main(["--data-dir", str(data), "--owner", "half", "--apply"]), 0)
+            self.assertIn("could not read all of it", out.getvalue())
+        finally:
+            os.chmod(data / "half", 0o700)
+        self.assertEqual((data / "half" / "file").read_text(), "x")
 
     def test_owner_cannot_be_combined_with_a_machine_wide_sweep(self):
         from contextlib import redirect_stderr

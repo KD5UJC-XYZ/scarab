@@ -26,10 +26,10 @@ them: they are removed only for an owner named with `--owner` (a devnet's name i
 `--stale-days`, when untouched for that long. Either way a run directory is kept while any tracked file cites it,
 a devnet container `<name>-ref` exists, a process works or holds a file in it, a container mounts it, something
 is mounted inside it, it holds another user's files, it is or holds a git checkout (a `.git` file or
-directory), or part of it could not be read. An entry that is neither a directory nor a symlink is not listed, and
-a data directory inside a git checkout is refused. A symlink is removed as a link; its target is kept.
-Unlabelled and running containers, images and volumes are never touched. Evidence that must outlive a run
-belongs in a dated `.workspace/data/` directory, not here.
+directory), part of it could not be read, or part of it is on another device. An entry that is neither a
+directory nor a symlink is not listed, and a data directory inside a git checkout is refused. A symlink is removed
+as a link; its target is kept. Unlabelled and running containers, images and volumes are never touched. Evidence
+that must outlive a run belongs in a dated `.workspace/data/` directory, not here.
 
 Every removal is checked again against fresh process, mount and container state immediately before it runs.
 Process use is read from `/proc` for the processes this user can inspect, so this runs on Linux only, and a
@@ -398,30 +398,32 @@ def facts() -> tuple[Facts, list[Container]]:
 
 def scan(path: Path) -> tuple[float, bool, bool, bool]:
     """The newest modification time under `path`, whether it holds anything owned by another user, whether it is
-    or holds a git checkout (a `.git` file or directory), and whether some directory in it could not be read. The
-    walk does not follow symlinks or cross into other file systems (a mount inside keeps it through `in_use`)."""
+    or holds a git checkout (a `.git` file or directory), and whether the walk is incomplete: some part of it could
+    not be read, or a directory in it is on another device (a mount or a subvolume, which `rmtree` would enter
+    though the walk does not). The walk does not follow symlinks; a part removed while it runs is not missed."""
     me = os.getuid()
     top = path.lstat()
-    newest, foreign, checkout = top.st_mtime, top.st_uid != me, False
+    newest, foreign, checkout, crossed = top.st_mtime, top.st_uid != me, False, False
     unread: list[OSError] = []
-    for base, dirs, files in os.walk(path, onerror=unread.append):
-        kept = []
-        for name in dirs:
-            try:
-                if os.lstat(os.path.join(base, name)).st_dev == top.st_dev:
-                    kept.append(name)
-            except OSError as error:
-                unread.append(error)
+
+    def note(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            unread.append(error)
+
+    for base, dirs, files in os.walk(path, onerror=note):
         checkout = checkout or ".git" in dirs or ".git" in files
-        dirs[:] = kept
+        seen: dict[str, os.stat_result] = {}
         for name in dirs + files:
             try:
-                info = os.lstat(os.path.join(base, name))
-            except OSError:
-                continue
+                seen[name] = os.lstat(os.path.join(base, name))
+            except OSError as error:
+                note(error)
+        crossed = crossed or any(seen[name].st_dev != top.st_dev for name in dirs if name in seen)
+        dirs[:] = [name for name in dirs if name in seen and seen[name].st_dev == top.st_dev]
+        for info in seen.values():
             newest = max(newest, info.st_mtime)
             foreign = foreign or info.st_uid != me
-    return newest, foreign, checkout, bool(unread)
+    return newest, foreign, checkout, crossed or bool(unread)
 
 
 def run_dirs(data: Path, only: Iterable[str] | None = None, owners: frozenset[str] = frozenset()) -> list[RunDir]:
@@ -506,8 +508,9 @@ def label(kind: str, resource: object) -> str:
 
 
 def inside_checkout(path: Path) -> bool:
-    """Whether `path`, as given or resolved, is a `.git` directory or lies in a directory that holds `.git`."""
-    return any(part.name == ".git" or os.path.lexists(part / ".git")
+    """Whether `path`, as given or resolved, or a directory above it holds `.git` (a `.git` directory itself lies in
+    the directory that holds it)."""
+    return any(os.path.lexists(part / ".git")
                for given in (path, Path(os.path.realpath(path))) for part in (given, *given.parents))
 
 
