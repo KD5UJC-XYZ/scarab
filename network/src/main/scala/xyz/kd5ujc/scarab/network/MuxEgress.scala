@@ -7,6 +7,7 @@ import cats.effect.syntax.all.*
 import cats.effect.std.Queue
 import cats.syntax.all.*
 import scala.collection.immutable.Queue as Fifo
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
 import xyz.kd5ujc.scarab.network.egress.EgressLane
@@ -230,8 +231,11 @@ private[network] object MuxEgress:
       * and is tested after adding an SDU. A full batch never waits for more work.
       */
     def runBatches(
-        batchBytes: Int
-    )(write: Vector[Part] => F[Either[NetworkError, Unit]]): F[NetworkError] =
+        batchBytes: Int,
+        pollInterval: FiniteDuration = Duration.Zero
+    )(write: Vector[Part] => F[Either[NetworkError, Unit]])(using
+        timer: Temporal[F]
+    ): F[NetworkError] =
       val empty = Schedule[F](Vector.empty, None)
       def build(
           ready: Schedule[F],
@@ -243,29 +247,50 @@ private[network] object MuxEgress:
           case Some((part, next)) =>
             val updated = parts :+ part
             val count = bytes + WireMux.HeaderBytes + part.bytes.size
-            if updated.sizeIs >= 100 || count >= batchBytes || next.fence.nonEmpty && next.active.isEmpty
-            then F.pure(updated -> next)
-            else
-              // Only the first SDU of a batch blocks on the queue.
-              if next.fence.nonEmpty then build(next, updated, count)
+            // takeIntoBatch removes the bytes from the Wanton while the writer holds the batch.
+            // Its flush fence runs on this writer only after the physical write succeeds.
+            release(part.lane, part.bytes.size) *> (
+              if updated.sizeIs >= 100 || count >= batchBytes || next.fence.nonEmpty && next.active.isEmpty
+              then F.pure(updated -> next)
               else
-                inbox.tryTake.flatMap {
-                  case Some(Command.Send(lane, data)) =>
-                    build(next.append(lane, data), updated, count)
-                  case Some(Command.Flush(ack)) =>
-                    build(next.copy(fence = Some(ack)), updated, count)
-                  case None => build(next, updated, count)
-                }
-      F.tailRecM(empty) { state =>
+                // Only the first SDU of a batch blocks on the queue.
+                if next.fence.nonEmpty then build(next, updated, count)
+                else
+                  inbox.tryTake.flatMap {
+                    case Some(Command.Send(lane, data)) =>
+                      build(next.append(lane, data), updated, count)
+                    case Some(Command.Flush(ack)) =>
+                      build(next.copy(fence = Some(ack)), updated, count)
+                    case None => build(next, updated, count)
+                  }
+            )
+      def oneBatch(
+          state: Schedule[F],
+          started: FiniteDuration
+      ): F[Either[Schedule[F], NetworkError]] =
         fill(state).flatMap(ready => build(ready, Vector.empty, 0L)).flatMap {
           case (batch, next) if batch.nonEmpty =>
             write(batch).flatMap {
               case Left(reason) => F.pure(Right(reason))
               case Right(_) =>
-                batch.traverse_(part => release(part.lane, part.bytes.size)).as(Left(next))
+                val pause =
+                  if pollInterval > Duration.Zero && next.active.isEmpty && next.fence.isEmpty then
+                    inbox.size.flatMap { queued =>
+                      if queued > 0 then F.unit
+                      else
+                        timer.monotonic.flatMap { end =>
+                          val remaining = pollInterval - (end - started)
+                          timer.sleep(remaining).whenA(remaining > Duration.Zero)
+                        }
+                    }
+                  else F.unit
+                pause.as(Left(next))
             }
           case (_, next) => next.fence.traverse_(_.complete(())).as(Left(empty))
         }
+      F.tailRecM(empty) { state =>
+        if pollInterval > Duration.Zero then timer.monotonic.flatMap(oneBatch(state, _))
+        else oneBatch(state, Duration.Zero)
       }
 
   /** A limit that is not positive is refused with an `IllegalArgumentException`: a kept site of
@@ -307,11 +332,11 @@ private[network] object MuxEgress:
       // Queue all fences before waiting for any one writer to clear its backlog.
       F.both(direct.flush, F.both(slice.traverse_(_.flush), scheduled.flush)).void
 
-    def run(batchBytes: Int)(
+    def run(batchBytes: Int, pollInterval: FiniteDuration = Duration.Zero)(
         write: (EgressLane, Vector[Part]) => F[Either[NetworkError, Unit]]
     ): F[NetworkError] =
       def writer(lane: EgressLane, outbox: Outbox[F]) =
-        outbox.runBatches(batchBytes)(write(lane, _))
+        outbox.runBatches(batchBytes, pollInterval)(write(lane, _))
       val ranked = writer(EgressLane.Scheduled, scheduled)
       val budgeted =
         slice.fold(ranked)(out => F.race(writer(EgressLane.Slice, out), ranked).map(_.merge))

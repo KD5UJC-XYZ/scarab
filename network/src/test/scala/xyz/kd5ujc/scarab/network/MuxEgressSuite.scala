@@ -16,6 +16,32 @@ class MuxEgressSuite extends FailsOnUncaught:
     case other                          => fail(s"controlled work did not succeed: $other")
   }
 
+  test("W49 admits another message while the extracted batch still holds its flush fence"):
+    for
+      out <- MuxEgress.create[IO](1, 1)
+      entered <- Deferred[IO, Unit]
+      complete <- Deferred[IO, Unit]
+      flushed <- Deferred[IO, Unit]
+      _ <- out.send(2, Mux.Role.Initiator, hex("01"), IO.never[Unit])
+      _ <- out
+        .runBatches(9)(_ => entered.complete(()) *> complete.get.as(Right(())))
+        .background
+        .use { _ =>
+          for
+            _ <- entered.get
+            _ <- out.send(2, Mux.Role.Initiator, hex("02"), IO.never[Unit])
+            _ <- (out.flush *> flushed.complete(())).background.use { _ =>
+              for
+                before <- flushed.tryGet
+                _ <- IO(assertEquals(before, None))
+                _ <- complete.complete(())
+                _ <- flushed.get
+              yield ()
+            }
+          yield ()
+        }
+    yield ()
+
   test("SDU turns preserve duplex FIFO and a global flush fence excludes later traffic"):
     for
       entered <- Deferred[IO, Unit]
