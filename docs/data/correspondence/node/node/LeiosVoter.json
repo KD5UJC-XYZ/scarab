@@ -77,7 +77,7 @@
   "def node.LeiosVoter.validate": {
    "class": "Mirror",
    "digest": "996193aa446dd57c",
-   "note": "Read the body (else BodyUnavailable), then the closure (else TxsUnavailable), then the announcing block's state (else NoLongerCurrent), and time only the check of the block on that state; the EbValidating trace is the caller's (LeiosVotingRun).",
+   "note": "Read the body (else BodyUnavailable), then the closure (else TxsUnavailable), each by the endorser block's hash where the reference reads by slot and hash (#1690), then the announcing block's state (else NoLongerCurrent), and time only the check of the block on that state; the EbValidating trace is the caller's (LeiosVotingRun). The state is the selection's while its tip is the announcing block; the reference's forker at that point (withForkerAt, :466-470) also finds it after a successor is selected, and its check then stops before the first transaction once the round is no longer current (an endorser block has at least one), so the outcome is the same but for a check the reference may still complete in the race before the round ends, which casts no vote.",
    "structure": "same",
    "upstream": [
     {

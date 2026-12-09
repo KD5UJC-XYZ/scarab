@@ -102,7 +102,8 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       Queue.unbounded[IO, LeiosEbNotification],
       SignallingRef[IO, Option[(EbPoint, RbHash)]](None),
       SignallingRef[IO, LeiosAnnounceState](LeiosAnnounceState.empty),
-      Ref.of[IO, ValidationOutcome[String]](ValidationOutcome.Valid(0, 0, Duration.Zero)),
+      // a valid closure, its check timed at 42 ms by `validate` itself
+      Ref.of[IO, ValidationOutcome[String]](ValidationOutcome.Valid(2, 3, 42.millis)),
       Ref.of[IO, Int](0),
       Queue.unbounded[IO, Unit]
     ).mapN(Run.apply)
@@ -202,9 +203,17 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       _ <- advance(control, 1.nano)
       voted <- run.voted
       voters <- run.votes.voters(announcing)
+      traced <- run.traces.get
     yield
       // validated as soon as the round is current, before the window opens
       assertEquals(validatedEarly, 1)
+      // `EbValidated` with the duration `validate` timed, not one the loop measures around it
+      // (`TraceLeiosEbValidated`, ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/
+      // Voting.hs:394-395`)
+      assertEquals(
+        traced.collect { case LeiosKernelEvent.EbValidated(p, r, a, took) => (p, r, a, took) },
+        Vector((point, 2, 3, 42.millis))
+      )
       assertEquals(early, Vector.empty)
       assertEquals(
         voted.map(v => (v.voter.index, v.announcingRbHash)),
