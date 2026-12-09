@@ -664,7 +664,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
     dijkstraSubmitted,
     dijkstraTip,
     dijkstraTxId,
-    firstDijkstra,
+    firstDijkstraPoolTip,
     paymentBlock
   }
 
@@ -1043,10 +1043,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
         babbageRaw
       )
       states <- dijkstraStates
-      // A final Conway tip can tick its successor slot into Dijkstra before a Dijkstra block.
-      crossing = (firstDijkstra - 1 to firstDijkstra)
-        .find(i => dijkstraLedgerAt(states(i + 1), dijkstraTip(i)).era == Era.Dijkstra)
-        .getOrElse(fail("no Dijkstra pool ledger at the captured fork"))
+      crossing = firstDijkstraPoolTip
       beforeTip = dijkstraTip(crossing - 1)
       crossingTip = dijkstraTip(crossing)
       conwayBeforeFork = dijkstraLedgerAt(states(crossing), beforeTip)

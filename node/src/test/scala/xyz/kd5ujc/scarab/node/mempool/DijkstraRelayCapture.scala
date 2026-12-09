@@ -55,6 +55,19 @@ private[mempool] object DijkstraRelayCapture extends munit.Assertions:
     }
     .toVector
 
+  // Both recorded chains start in Conway. The first pool snapshot in Dijkstra is for the
+  // successor of the first recorded tip at or after the last slot before the configured fork.
+  private val forkEpoch =
+    readJson("genesis/config.json")
+      .get[BigInt]("TestDijkstraHardForkAtEpoch")
+      .fold(e => fail(e.message), identity)
+  private val epochLength =
+    readJson("genesis/shelley-genesis.json")
+      .get[BigInt]("epochLength")
+      .fold(e => fail(e.message), identity)
+  val firstDijkstraPoolTip = dijkstraChain.indexWhere(_._1.slot + 1 >= forkEpoch * epochLength)
+  assert(firstDijkstraPoolTip > 0 && firstDijkstraPoolTip <= firstDijkstra)
+
   def dijkstraTip(i: Int): BlockRef =
     val h = dijkstraChain(i)._1
     BlockRef(h.slot, h.hash, h.blockNo)
