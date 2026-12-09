@@ -90,8 +90,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   * for Shelley, Allegra and Mary on the era types whole, each running the era's DELEGS and UTXOW,
   * held to what the flat LEDGER and LEDGERS gave before they were deleted
   * (`fixtures/pre-conway-flat-rules`, each judgment recorded once the two agreed: the failures
-  * whole, the state after and the events) and to the reference's recorded verdicts, under each
-  * reference build and both validation policies:
+  * whole, the state after and the events) and to the reference's recorded verdicts. Both validation
+  * policies run on each build for the refusal and crafted cases. Native states from block captures
+  * are compared under the build used to decode those captures:
   *
   *   - the era-walking captures (`fixtures/eras`, `fixtures/chain-dep`, the reference's blocks
   *     replayed from genesis by the node's rules, which are the oracle here: no ledger state of the
@@ -366,14 +367,19 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       case Right((ls, gov, events)) =>
         FlatRuleCells.admitted(written(j.state, ls, gov, j.globals), events.toList)
 
+  private def atBuild(globals: Globals, build: ReferenceBuild): Globals =
+    globals.copy(ledger = globals.ledger.copy(referenceBuild = build))
+
   /** LEDGER under every build and both policies; the outcome under each. */
   protected def everyOutcome(j: Judged): Vector[((ReferenceBuild, TxEnv.Validation), Outcome)] =
     val judged = for
       build <- builds
       validation <- policies
     yield
-      val era = eraOutcome(j, validation, build)
-      sameRun(j, validation, build)
+      val live = j.copy(globals = atBuild(j.globals, build))
+      val era = eraOutcome(live, validation, build)
+      sameRun(live, validation, build)
+      // The pre-W49 rows used the case's original globals for small-steps failure ordering.
       ((build, validation) -> era, eraCell(j, validation, build))
     recordedAs(j.name, judged.map(_._2))
     judged.map(_._1)
@@ -385,9 +391,8 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   private def sameRun(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
     val run = mempoolEra.run
     val context = contextOf(j.at, validation, build)
-    val globals = j.globals.copy(ledger = j.globals.ledger.copy(referenceBuild = build))
     val judging = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolRun.Judging(
-      globals,
+      j.globals,
       context.netId,
       context.systemStart,
       context.epochInfo,
@@ -470,22 +475,24 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   /** `LedgerPredFailure[E]` is Shelley's at the era. */
   protected def ledgerEvidence: xyz.kd5ujc.scarab.ledger.era.rules.LedgerPredFailure[E] =:= Rec
 
-  /** LEDGERS on `txs` from `j` 's state, under every build and both policies, the era's under
-    * `policy`; the outcome under each.
-    */
+  /** Check every historical LEDGERS row, then run both policies for each requested build. */
   protected def everySeq(
       j: At,
       txs: Vector[(FlatTx, Tx[TxLevel.Top, E])],
-      policy: RuleT.Policy
+      policy: RuleT.Policy,
+      runtimeBuilds: Vector[ReferenceBuild] = builds
   ): Vector[Outcome] =
-    val judged = for
+    val typed = txs.map(_._2)
+    // As for LEDGER, keep checking the original LEDGERS recording with its original globals.
+    val cells = for
       build <- builds
       validation <- policies
-    yield
-      val era = eraSeq(j, txs.map(_._2), validation, build, policy)
-      (era, eraSeqCell(j, txs.map(_._2), validation, build, policy))
-    recordedAs(s"${j.name} LEDGERS of ${txs.size} $policy", judged.map(_._2))
-    judged.map(_._1)
+    yield eraSeqCell(j, typed, validation, build, policy)
+    recordedAs(s"${j.name} LEDGERS of ${txs.size} $policy", cells)
+    for
+      build <- runtimeBuilds
+      validation <- policies
+    yield eraSeq(j.copy(globals = atBuild(j.globals, build)), typed, validation, build, policy)
 
   // ---- the recorded cases
 
@@ -639,10 +646,9 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   /** A recorded case UTXO accepts and UTXOW refuses for a missing key witness alone. */
   private def payment: Judged = recordedNamed("missing-witness")
 
-  /** LEDGER's three parts run in the reference's order, the withdrawals' test, DELEGS, UTXOW, and
-    * the root reports what they recorded last first (`Extended.hs:610-622, 708-722`, cardano-ledger
-    * f649f975, `Judgment.flatten`): UTXOW's failures, then DELEGS's, then LEDGER's own, the
-    * incomplete withdrawals before the missing accounts.
+  /** LEDGER runs the withdrawals' tests, DELEGS and UTXOW. The release root reports the last
+    * failures first (`Extended.hs:610-622, 708-722`, cardano-ledger f649f975); W49 reports the
+    * failures in emission order.
     */
   recordedTest(
     "order",
@@ -667,12 +673,20 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         )
       ).andThen(put(4, arr(deregistration)))
     )
-    val all = everyWay(withdrawn)
-    assertEquals(
-      afterUtxow(all),
-      List(Kind.Delegs, Kind.Incomplete, Kind.Missing),
-      all.toString
-    )
+    // Shelley/Rules/Ledger.hs:348-358,387-389 (7e72138b) emits missing, incomplete, DELEGS
+    // and UTXOW. Extended.hs:717-738 appends them on W49. The release pins prepend them.
+    everyOutcome(withdrawn).foreach { case ((build, validation), outcome) =>
+      val ks = kinds(outcome)
+      val withdrawalAndDelegs = List(Kind.Missing, Kind.Incomplete, Kind.Delegs)
+      val expected =
+        if build == ReferenceBuild.Leios then withdrawalAndDelegs else withdrawalAndDelegs.reverse
+      val (outer, inner) =
+        if build == ReferenceBuild.Leios then ks.splitAt(expected.size)
+        else ks.splitAt(ks.size - expected.size).swap
+      assertEquals(outer, expected, s"$build $validation: $ks")
+      assert(inner.forall(k => k == Kind.Utxow || k == Kind.Utxo), s"$build $validation: $ks")
+      if validation == TxEnv.Validation.All then assert(inner.contains(Kind.Utxow), ks.toString)
+    }
   }
 
   /** The payment with the key witnesses it lacks no longer needed: its spent outputs' addresses
@@ -936,7 +950,14 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         val j = At(s"$dir block ${c.block}", ls, ticked.es.chainAccount, globals, c.slot)
         // the state after each transaction: LEDGERS on each prefix, both ways
         val afterBlock = (0 to txs.size).map { n =>
-          everySeq(j.copy(name = s"${j.name} first $n"), txs.take(n), RuleT.Policy.Accumulate)
+          // The pool parameters and the before/after states belong to the captured build's
+          // native layout. 11.2 has no native state codec, and W49 has a pool voting key.
+          everySeq(
+            j.copy(name = s"${j.name} first $n"),
+            txs.take(n),
+            RuleT.Policy.Accumulate,
+            Vector(globals.ledger.referenceBuild)
+          )
             .map {
               case Outcome.Accepted(after) =>
                 if n == 0 then sameLedgerState(s"${j.name}: the empty block", after, ls)
