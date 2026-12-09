@@ -806,7 +806,7 @@ class EraMempoolSuite
       )
   }
 
-  private lazy val devnetDir = Path.of("fixtures/dijkstra-devnet")
+  private lazy val devnetDir = Path.of("fixtures/dijkstra-devnet-w49")
   private lazy val dijkstraSetup: NodeSetup =
     NodeSetup
       .fromDirectory(ReferenceBuild.Leios)(devnetDir.resolve("genesis"))
@@ -819,7 +819,7 @@ class EraMempoolSuite
       .drop(1)
       .filter(_.nonEmpty)
       .map(_.split('\t'))
-      .take(38)
+      .take(41)
       .map { r =>
         val raw = Bytes.fromHex(r(4)).fold(e => fail(e.message), identity)
         Block
@@ -846,7 +846,7 @@ class EraMempoolSuite
       json.flatMap(_.hcursor.get[String]("cborHex")).fold(e => fail(e.getMessage), identity)
     Bytes.fromHex(hexStr).fold(e => fail(e.message), identity)
   private lazy val dijkstraTxId: Bytes =
-    LeiosBlock.decode(dijkstraChain(37)._2).fold(e => fail(e.message), _.transactions.head.id)
+    LeiosBlock.decode(dijkstraChain(40)._2).fold(e => fail(e.message), _.transactions.head.id)
 
   private def relayOverWire(
       sender: Mempool[IO],
@@ -1236,24 +1236,24 @@ class EraMempoolSuite
           assertEquals(snap.entries.map(_.era), Vector(era), s"$era relayed era")
           assertEquals(snap.entries.map(_.id), Vector(parts.id), s"$era relayed id")
       }
-      val tip36 =
-        BlockRef(dijkstraChain(36)._1.slot, dijkstraChain(36)._1.hash, dijkstraChain(36)._1.blockNo)
+      val tip39 =
+        BlockRef(dijkstraChain(39)._1.slot, dijkstraChain(39)._1.hash, dijkstraChain(39)._1.blockNo)
       val tr = dijkstraSetup.praos.forks.transition(dijkstraSetup.praos.geometry.k)
       val dEnv = MempoolEnv(
         dijkstraSetup.globals,
         dijkstraSetup.praos.geometry,
         PlutusBackend.default.evaluator,
         PlutusBackend.default.decoder,
-        clock = Some(era => dijkstraSetup.txClock.at(states(37), era, tip36.slot + 1))
+        clock = Some(era => dijkstraSetup.txClock.at(states(40), era, tip39.slot + 1))
       )
-      val dLedger = PoolLedger.at(states(37), Some(tip36), dEnv, tr) match
+      val dLedger = PoolLedger.at(states(40), Some(tip39), dEnv, tr) match
         case Right(Right(l)) => l
         case other           => fail(s"unexpected Dijkstra ledger: $other")
       val dijkstraRelay = for
         sender <- Mempool
-          .create[IO](Right(dLedger), tip36.slot, dEnv, None, MempoolEvents.none[IO])
+          .create[IO](Right(dLedger), tip39.slot, dEnv, None, MempoolEvents.none[IO])
         receiver <- Mempool
-          .create[IO](Right(dLedger), tip36.slot, dEnv, None, MempoolEvents.none[IO])
+          .create[IO](Right(dLedger), tip39.slot, dEnv, None, MempoolEvents.none[IO])
         _ <- sender
           .add(dijkstraSubmitted, Source.Local)
           .map(r => assertEquals(r, Right(dijkstraTxId)))
@@ -1352,10 +1352,10 @@ class EraMempoolSuite
             case _                                 => None
         })
         .getOrElse(fail("no Conway ledger before Dijkstra crossing"))
-      val tip36 =
-        BlockRef(dijkstraChain(36)._1.slot, dijkstraChain(36)._1.hash, dijkstraChain(36)._1.blockNo)
-      val dEnv = envAt(37, tip36)
-      val dLedger = PoolLedger.at(states(37), Some(tip36), dEnv, tr) match
+      val tip39 =
+        BlockRef(dijkstraChain(39)._1.slot, dijkstraChain(39)._1.hash, dijkstraChain(39)._1.blockNo)
+      val dEnv = envAt(40, tip39)
+      val dLedger = PoolLedger.at(states(40), Some(tip39), dEnv, tr) match
         case Right(Right(l)) => l
         case other           => fail(s"unexpected Dijkstra ledger: $other")
       for
@@ -1368,7 +1368,7 @@ class EraMempoolSuite
         )
         receiver <- Mempool.create[IO](
           Right(dLedger),
-          tip36.slot,
+          tip39.slot,
           dEnv,
           None,
           MempoolEvents.none[IO]
