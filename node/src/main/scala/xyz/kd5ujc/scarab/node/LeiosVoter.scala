@@ -36,7 +36,6 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.UtxoReadView
-import scala.concurrent.duration.FiniteDuration
 
 /** A failure of the node's voting, never a verdict on an endorser block or a vote: each ends the
   * voting thread and stops the node, as an exception does the reference's, which the node kernel
@@ -89,23 +88,6 @@ object LeiosVoter:
 
   type Env[F[_]] = LeiosVoterEnv[F, Invalid]
 
-  /** `validate` 's outcome (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Voting.hs:
-    * 444-447`) of the closure check's verdict, the check having taken `took`: stopped as asked
-    * `NoLongerCurrent` (`:445`), a refusal `EbInvalid` (`:446`), and a valid closure `Valid`, with
-    * its summary and how long the check took (`:447`).
-    */
-  def outcome[I](
-      verdict: EbClosureVerdict[I, Nothing],
-      took: FiniteDuration
-  ): ValidationOutcome[I] =
-    verdict match
-      case EbClosureVerdict.Valid(reapplied, validated) =>
-        ValidationOutcome.Valid(reapplied, validated, took)
-      case EbClosureVerdict.Stopped => ValidationOutcome.NoLongerCurrent
-      case EbClosureVerdict.Invalid(cause) =>
-        ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(cause))
-      case EbClosureVerdict.Unreadable(cause) => cause
-
   /** `validate` (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Voting.hs:420-447`) of the
     * endorser block at `point`, which the block `announcing` announced: its body read by `body`,
     * else `BodyUnavailable`, then its closure by `closure`, else `TxsUnavailable` (`?>=`,
@@ -113,7 +95,10 @@ object LeiosVoter:
     * `NoLongerCurrent` (`withForkerAt`, `:429-432`); then the block, its body and closure as read
     * (`MkSerialisedEndorserBlock body txs`, `:441`), checked on that state by `check`, asking
     * `whetherContinue` before each transaction, timed by the monotonic clock from after the reads
-    * to its verdict (`getMonotonicTime`, `:433, 443`), as [[outcome]] takes it.
+    * to its verdict (`getMonotonicTime`, `:433, 443`): stopped as asked `NoLongerCurrent` (`:445`),
+    * a refusal `EbInvalid` (`:446`), and a valid closure `Valid`, with its summary and how long the
+    * check took (`:447`). The `EbValidating` trace before the reads (`:425`) is its caller's
+    * ([[LeiosVotingRun]]).
     */
   def validate[F[_]: Monad: Clock, T, I](
       body: EbHash => F[Option[Bytes]],
@@ -138,7 +123,14 @@ object LeiosVoter:
           .foldF(Monad[F].pure[ValidationOutcome[I]](ValidationOutcome.NoLongerCurrent))(tip =>
             Clock[F]
               .timed(check(point, endorsement, txs, tip, whetherContinue))
-              .map((took, verdict) => outcome(verdict, took))
+              .map {
+                case (took, EbClosureVerdict.Valid(reapplied, validated)) =>
+                  ValidationOutcome.Valid(reapplied, validated, took)
+                case (_, EbClosureVerdict.Stopped) => ValidationOutcome.NoLongerCurrent
+                case (_, EbClosureVerdict.Invalid(cause)) =>
+                  ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(cause))
+                case (_, EbClosureVerdict.Unreadable(cause)) => cause
+              }
           )
     )
 

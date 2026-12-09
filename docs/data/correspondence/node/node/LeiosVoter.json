@@ -38,24 +38,6 @@
     }
    ]
   },
-  "def node.LeiosVoter.outcome": {
-   "class": "Mirror",
-   "digest": "9e6ab72357dec65d",
-   "note": "The check's verdict and its duration as validate's outcome (its last case, :444-447): stopped is NoLongerCurrent, refused is NotValid (EbInvalid), valid is Valid with the counts and the duration.",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
-     "lines": [
-      423,
-      447
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "validate"
-    }
-   ]
-  },
   "def node.LeiosVoter.tipAnnouncement": {
    "class": "Mirror",
    "digest": "b1dbfe14b7610f74",
@@ -76,10 +58,10 @@
   },
   "def node.LeiosVoter.validate": {
    "class": "Gap",
-   "digest": "996193aa446dd57c",
-   "note": "Read the body (else BodyUnavailable), then the closure (else TxsUnavailable), each by the endorser block's hash where the reference reads by slot and hash (#1690), then the announcing block's state (else NoLongerCurrent), and time only the check of the block on that state; the EbValidating trace is the caller's (LeiosVotingRun). The state is the selection's while its tip is the announcing block, where the reference's forker at that point (withForkerAt, :466-470) also finds it after a successor is selected. In that race Scarab ends NoLongerCurrent at once; the reference may still refuse the block (EbInvalid, from its decoding or the re-builder's first checks, both before its first whetherContinue) or complete the check before the round ends, and in neither case votes.",
+   "digest": "2c4e7823eb73fbce",
+   "note": "Read the body (else BodyUnavailable), then the closure (else TxsUnavailable), each by the endorser block's hash where the reference reads by slot and hash (#1690), then the announcing block's state (else NoLongerCurrent), then time only the check of the block on that state and map its verdict: stopped NoLongerCurrent, refused NotValid (EbInvalid), valid Valid with the counts and the duration. It differs in structure in that the EbValidating trace the reference's validate writes first is its caller's (LeiosVotingRun). The state is the selection's while its tip is the announcing block, where the reference's forker at that point (withForkerAt, :466-470) also finds it after a successor is selected. In that race Scarab ends NoLongerCurrent at once; the reference may still refuse the block (EbInvalid, from its decoding or the re-builder's first checks, both before its first whetherContinue) or complete the check before the round ends, and in neither case votes.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1677#issuecomment-7563251388",
-   "structure": "same",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
