@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.leios
 
+import cats.data.NonEmptyVector
 import cats.effect.{IO, Resource}
 import cats.mtl.Handle
 import cats.syntax.all.*
@@ -10,6 +11,7 @@ import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.storage.{
   EbStatus,
   LeiosEb,
@@ -39,6 +41,151 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
   /** Everything the store holds, hash by hash. */
   private def contents(s: RocksLeiosStore[IO]): IO[Vector[StoredEb]] =
     ok(s.exporting((hashes, stored) => hashes.traverse(stored)))
+
+  dirs.test("W49 partitions preserve bodies, points and explicitly written offsets after reopen") {
+    dir =>
+      val volTxs = Vector(Bytes.wrap(Array[Byte](0, 7)), tx(1), tx(2))
+      val volEb = LeiosEb.of(NonEmptyVector.fromVectorUnsafe(volTxs))
+      val immTxs = Vector(tx(3))
+      val immEb = LeiosEb.of(NonEmptyVector.fromVectorUnsafe(immTxs))
+      val vHash = LeiosEb.hashOf(volEb.transactions.toVector)
+      val iHash = LeiosEb.hashOf(immEb.transactions.toVector)
+      val from = dir / "reference"
+      for
+        _ <- IO.blocking {
+          Using.resource(open(from / "leios.vol.db")) { c =>
+            w49Schema(c)
+            for s <- List(15L, 21L) do
+              insertMarked(
+                c,
+                s,
+                volEb,
+                Array[Byte](1, 0, 1),
+                volTxs(0).toArray ++ new Array[Byte](volTxs(1).size) ++ volTxs(2).toArray
+              )
+          }
+          Using.resource(open(from / "leios.imm.db")) { c =>
+            w49Schema(c)
+            insertMarked(c, 4L, immEb, Array[Byte](1), immTxs(0).toArray)
+          }
+        }
+        counts <- store(dir / "result").use(imported(from, _))
+        read <- store(dir / "result").use(contents)
+      yield
+        assertEquals(counts, LeiosReferenceDb.Counts(3, 3, 5))
+        val v = read.find(_.hash == vHash).getOrElse(fail("missing volatile body")).volatile
+        val i = read.find(_.hash == iHash).getOrElse(fail("missing immutable body")).immutable
+        assertEquals(
+          v.points,
+          Vector(slot(15), slot(21)).map((_, volEb.encodedSize, EbStatus.Volatile))
+        )
+        assertEquals(v.body, Some(volEb.encoded))
+        assertEquals(v.closure.map(_.toMap), Some(Map(0 -> volTxs(0), 2 -> volTxs(2))))
+        assertEquals(i.points, Vector(slot(4) -> immEb.encodedSize))
+        assertEquals(i.body, Some(immEb.encoded))
+        assertEquals(i.closure.map(_.toMap), Some(Map(0 -> immTxs(0))))
+  }
+
+  dirs.test("W49 refuses divergent point states sharing a hash, within and across partitions") {
+    dir =>
+      val txs = Vector(tx(0), tx(1))
+      val eb = LeiosEb.of(NonEmptyVector.fromVectorUnsafe(txs))
+      val hash = LeiosEb.hashOf(eb.transactions.toVector)
+      Vector(true, false).traverse_ { samePartition =>
+        val from = dir / samePartition.toString
+        val full = txs.flatMap(_.toArray).toArray
+        val partial = txs(0).toArray ++ new Array[Byte](txs(1).size)
+        for
+          _ <- IO.blocking {
+            Using.resource(open(from / "leios.vol.db")) { c =>
+              w49Schema(c)
+              insertMarked(c, 12L, eb, Array[Byte](1, 0), partial)
+              if samePartition then insertMarked(c, 18L, eb, Array[Byte](1, 1), full)
+            }
+            Using.resource(open(from / "leios.imm.db")) { c =>
+              w49Schema(c)
+              if !samePartition then insertMarked(c, 18L, eb, Array[Byte](1, 1), full)
+            }
+          }
+          result <- store(from / "result").use(attemptImport(from, _))
+        yield result match
+          case Left(LeiosReferenceDb.Error.DistinctPointStates(a, b)) =>
+            assertEquals(Set(a, b), Set(EbPoint(slot(12), hash), EbPoint(slot(18), hash)))
+          case other => fail(s"expected different point states, got $other")
+      }
+  }
+
+  dirs.test("W49 rejects inconsistent markers, bounds, body hashes and written payloads") { dir =>
+    import LeiosReferenceDb.{Error, Partition}
+    val txs = Vector(tx(0), tx(1))
+    val eb = LeiosEb.of(NonEmptyVector.fromVectorUnsafe(txs))
+    val hash = LeiosEb.hashOf(eb.transactions.toVector)
+    val point = EbPoint(slot(3), hash)
+    val closure = txs.flatMap(_.toArray).toArray
+    val cases = Vector(
+      ("txWritten = x'01'", Error.MarkerCount(point, 2, 1)),
+      ("txBounds = x'00'", Error.BoundsDisagree(Partition.Volatile, hash)),
+      ("txs = x'00'", Error.ClosureSize(Partition.Volatile, hash, closure.length.toLong, 1)),
+      ("txWritten = x'0001'", Error.UnmarkedData(point, 0)),
+      ("txs = zeroblob(length(txs))", Error.TransactionHashMismatch(point, 0)),
+      (
+        "ebHashBytes = zeroblob(32)",
+        Error.BodyHashMismatch(EbPoint(slot(3), EbHash.fromBytes(Bytes.wrap(new Array[Byte](32)))))
+      )
+    )
+    cases.zipWithIndex.traverse_ { case ((edit, expected), index) =>
+      val from = dir / index.toString
+      for
+        _ <- IO.blocking {
+          Using.resource(open(from / "leios.vol.db")) { c =>
+            w49Schema(c)
+            insertMarked(c, 3L, eb, Array[Byte](1, 1), closure)
+            Using.resource(c.createStatement())(_.executeUpdate("UPDATE ebs SET " + edit))
+          }
+          Using.resource(open(from / "leios.imm.db"))(w49Schema)
+        }
+        result <- store(from / "result").use(attemptImport(from, _))
+      yield assertEquals(result, Left(expected))
+    }
+  }
+
+  dirs.test("W49 stored references reject a repeated transaction key") { dir =>
+    val from = dir / "ref"
+    val ref = LeiosEb.hashTx(tx(0)) -> word32(tx(0).size.toLong)
+    val raw = LeiosEb.encode(Vector(ref, ref))
+    val hash = EbHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(raw))
+    for
+      _ <- IO.blocking {
+        Using.resource(open(from / "leios.vol.db")) { c =>
+          w49Schema(c)
+          update(c, "INSERT INTO ebs VALUES (?, ?, ?, ?, ?, ?)")(
+            1L,
+            hash.bytes.toArray,
+            Array[Byte](0, 0),
+            Array.emptyByteArray,
+            raw.toArray,
+            Array.emptyByteArray
+          )
+        }
+        Using.resource(open(from / "leios.imm.db"))(w49Schema)
+      }
+      result <- store(dir / "result").use(attemptImport(from, _))
+    yield result match
+      case Left(LeiosReferenceDb.Error.BadBody(LeiosReferenceDb.Partition.Volatile, found, _)) =>
+        assertEquals(found, hash)
+      case other => fail(s"expected invalid W49 body, got $other")
+  }
+
+  dirs.test("a W49 partition beside a legacy partition is refused") { dir =>
+    val from = dir / "ref"
+    for
+      _ <- IO.blocking {
+        Using.resource(open(from / "leios.vol.db"))(w49Schema)
+        Using.resource(open(from / "leios.imm.db"))(referenceSchema(_, volatile = false))
+      }
+      result <- store(dir / "result").use(attemptImport(from, _))
+    yield assertEquals(result, Left(LeiosReferenceDb.Error.MixedSchemas))
+  }
 
   dirs.test("a store exported and imported again is the same store") { dir =>
     val reference = dir / "reference"
@@ -565,6 +712,33 @@ object LeiosReferenceDbSuite:
       s.execute("pragma journal_mode = WAL;")
       ddl.mkString("\n").split(';').map(_.trim).filter(_.nonEmpty).foreach(s.executeUpdate)
     }
+
+  /** d6856cd1 SQLite/Schema.hs:36-47, shared by both partitions. */
+  def w49Schema(c: Connection): Unit =
+    Using.resource(c.createStatement())(
+      _.executeUpdate(
+        "CREATE TABLE IF NOT EXISTS ebs (ebSlot INTEGER NOT NULL, ebHashBytes BLOB NOT NULL, txWritten BLOB NOT NULL, txBounds BLOB NOT NULL, body BLOB NOT NULL, txs BLOB NOT NULL, PRIMARY KEY (ebSlot, ebHashBytes))"
+      )
+    )
+
+  def insertMarked(
+      c: Connection,
+      s: Long,
+      eb: LeiosEb,
+      markers: Array[Byte],
+      closure: Array[Byte]
+  ): Unit =
+    update(
+      c,
+      "INSERT INTO ebs (ebSlot,ebHashBytes,txWritten,txBounds,body,txs) VALUES (?,?,?,?,?,?)"
+    )(
+      s,
+      LeiosEb.hashOf(eb.transactions.toVector).bytes.toArray,
+      markers,
+      eb.txBounds.getOrElse(throw new AssertionError("test bounds exceed Word32")).toArray,
+      eb.encoded.toArray,
+      closure
+    )
 
   def update(c: Connection, sql: String)(values: Any*): Unit =
     Using.resource(c.prepareStatement(sql)) { s =>

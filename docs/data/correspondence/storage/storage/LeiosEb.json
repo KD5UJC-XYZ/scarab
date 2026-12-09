@@ -140,6 +140,26 @@
     }
    ]
   },
+  "def storage.LeiosEb.decodeReferences": {
+   "class": "Mirror",
+   "digest": "39d93a8bb2c77821",
+   "evidence": [
+    "LeiosReferenceDbSuite"
+   ],
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      432,
+      455
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "deserialiseEndorserBlock"
+    }
+   ]
+  },
   "def storage.LeiosEb.encode": {
    "class": "Mirror",
    "digest": "494d211e3fdda7ac",

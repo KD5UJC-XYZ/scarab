@@ -187,11 +187,16 @@ blocks and the number ignored is printed. `--stop-slot N` stops after the last b
 ledger snapshots are not read: the ledger state is rebuilt by the replay.
 
 `--reference-build` names the build that wrote the database (`11.1` without it; see [flags](flags.md)):
-the network setup is that build's. Under `leios-rc-2026w47` the chain's Dijkstra blocks are stored as
-they are, with the same checks as every other block, and the Leios node's `leios.vol.db` and
-`leios.imm.db` are read into the endorser-block store first; applying a Dijkstra block stays refused
-by the rules (`BlockFailure.NotYet`), as following that build does (#54). Under a release build a
-Dijkstra block is refused before it is stored (`EraNotYet`): those networks have none.
+the network setup is that build's. A Leios build can import Dijkstra ranking blocks from immutable
+chunks. A release build refuses them before storing them (`EraNotYet`).
+
+When both `leios.vol.db` and `leios.imm.db` are present, the command imports the endorser blocks
+before the ranking blocks. It recognizes the older three-table and W49 one-table schemas. With
+neither file it imports ranking blocks only. A single missing partition is an error. Use a stopped
+source so the files describe one moment. W49 records transaction availability separately at each
+point. If two points with the same endorser-block hash have different closure contents, the native
+store cannot preserve both and the import fails before replacing the destination's endorser-block
+store. See [the persistence layout](../architecture/persistence.md) for the supported mapping.
 
 Measured (2026-10-15, 3 CPUs, 200 Preview chunks copied from the Haskell node's database): 40,357
 blocks (slots 0 to 863,996, 46 MB) imported in 2 s; `follow` then replayed them in 42.7 s, connected

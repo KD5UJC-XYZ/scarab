@@ -210,7 +210,7 @@ immutable store and the UTxO store, and not part of the ledger snapshot: the sto
 LeiosDB (ouroboros-consensus 2416493b `Storage/LeiosDB`, `API.hs`), with its SQLite backend's
 behaviour. Its layout is a prototype format of the Leios testnet build, unstable as that build's other
 layouts are: a store of another magic or version is refused (`LeiosStoreError.UnknownFormat`), and
-nothing migrates it. It holds the reference's two partitions, `leios.vol.db` and `leios.imm.db`, table
+nothing migrates it. It holds the earlier reference schema's two partitions, `leios.vol.db` and `leios.imm.db`, table
 for table (`Impl/SQLite/Schema.hs`), each in column families of its own:
 
 | Family | Key | Value |
@@ -300,12 +300,21 @@ the previous one, under its lock, only once both files are read, so an import ag
 what an earlier one left. The files are opened as immutable, so nothing is written beside them,
 unless a write-ahead log beside one holds frames, which are then read through SQLite's shared memory
 file. Each file is read in one read transaction, so each partition is that file at one moment; the
-two are read one after the other, so of a running node a copy or sweep committed between them is in
-one and not the other, and a stopped node's files are read as one state. `LeiosReferenceDb.exportFrom` writes a store as new files with the reference's
-pragmas and schema, as the reference would hold it: each partition of the store in the file of that
+snapshots are acquired separately, so stop the source for a consistent pair.
+
+The W49 SQLite schema stores each point's body, bounds, closure and written-offset markers together
+(ouroboros-consensus d6856cd1, `Storage/LeiosDB/Impl/SQLite/Schema.hs:21-47`). Import assigns the
+stored body's byte length to the native point and the ordinary volatile status to volatile rows.
+It retains each marked transaction at its offset, including one that begins with a zero byte.
+The native store looks up bodies and closures by hash. If two points for one hash hold different
+closure states, the importer refuses the staged database, including differences between partitions.
+The remaining differences in live lookups, immutable promotion and crash recovery are tracked in
+[#1690](https://github.com/KD5UJC-XYZ/scarab/issues/1690).
+
+`LeiosReferenceDb.exportFrom` writes new files with the earlier reference's pragmas and schema, as the reference would hold it: each partition of the store in the file of that
 partition, its rows (with their status in `leios.vol.db`), bodies and allocated closures, a closure's
 unwritten transactions as zeroes. An import reads each file into the same partition, so an export
-imported again is the same store and an import exported again the same files, row for row. Both use
+imported again is the same store and a legacy import exported again the same files, row for row. Both use
 `sqlite-jdbc`, only offline: the node never opens SQLite.
 
 **Shutdown.** Releasing the storage resource (SIGTERM or SIGINT through the IOApp's cancellation,

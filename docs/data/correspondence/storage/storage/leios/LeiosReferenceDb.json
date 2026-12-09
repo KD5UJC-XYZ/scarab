@@ -42,7 +42,7 @@
   },
   "def storage.leios.LeiosReferenceDb.importInto": {
    "class": "Mirror",
-   "digest": "5d9bd88db4337927",
+   "digest": "d24349889ff9ed61",
    "evidence": [
     "LeiosReferenceDbSuite",
     "HaskellImportSuite"
@@ -68,6 +68,26 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "sqlLookupEbClosure"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Schema.hs",
+     "lines": [
+      35,
+      47
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ebsTable"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "lines": [
+      101,
+      114
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "isWritten"
     }
    ]
   },

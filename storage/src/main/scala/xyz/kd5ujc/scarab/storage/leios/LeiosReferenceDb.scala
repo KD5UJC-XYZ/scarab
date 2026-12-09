@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.leios
 
-import cats.Functor
+import cats.{Functor, Order}
 import cats.effect.{Async, Resource}
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
@@ -12,6 +12,7 @@ import java.sql.{Connection, PreparedStatement, ResultSet}
 import org.sqlite.SQLiteConfig
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{EbStatus, Held, LeiosEb, LeiosStoreError, RocksLeiosStore}
@@ -22,8 +23,8 @@ import xyz.kd5ujc.scarab.storage.{EbStatus, Held, LeiosEb, LeiosStoreError, Rock
   * the store can be checked against the reference. Offline only: the node itself never opens
   * SQLite.
   *
-  * The files have the reference's schema (`Storage/LeiosDB/Impl/SQLite/Schema.hs`): `ebs` holds the
-  * points, `ebBodies` each body with its `txBounds` (`encodeTxBounds`,
+  * The earlier files have the reference's schema (`Storage/LeiosDB/Impl/SQLite/Schema.hs`): `ebs`
+  * holds the points, `ebBodies` each body with its `txBounds` (`encodeTxBounds`,
   * `Impl/SQLite/Read.hs:264-271`), `ebClosures` each closure, its transactions' bytes concatenated
   * with zeroes for those not written (`Impl/SQLite/Insert.hs:337-343`). The volatile file's `ebs`
   * has the `status` column; the immutable file holds the endorser blocks the copier copied there,
@@ -42,11 +43,15 @@ import xyz.kd5ujc.scarab.storage.{EbStatus, Held, LeiosEb, LeiosStoreError, Rock
   * the volatile one. A stopped node's files are read as one state. The import fills a new store and
   * replaces the previous one only once both files are read ([[RocksLeiosStore.replacing]]).
   *
-  * Export writes two new files with the reference's pragmas and schema (`initialiseLeiosDbFiles`,
-  * `Impl/SQLite/Connection.hs:62-73`), each with the rows, bodies and closures of the store's same
-  * partition, a closure as the reference holds it, its transactions at their bounds and zeroes for
-  * those not written (`allocateClosure`, `Impl/SQLite/Insert.hs:337-343`). An export imported again
-  * is the same store, and an import exported again the same database.
+  * W49 stores one row per point, with a written-byte marker per transaction. The import preserves
+  * those offsets and refuses different states for points that share a native hash key (#1690).
+  *
+  * Export writes two new legacy files with the reference's pragmas and schema
+  * (`initialiseLeiosDbFiles`, `Impl/SQLite/Connection.hs:62-73`), each with the rows, bodies and
+  * closures of the store's same partition, a closure as the reference holds it, its transactions at
+  * their bounds and zeroes for those not written (`allocateClosure`,
+  * `Impl/SQLite/Insert.hs:337-343`). An export imported again is the same store, and a legacy
+  * import exported again the same database.
   */
 object LeiosReferenceDb:
   /** The two files of the reference's Leios database. */
@@ -79,6 +84,14 @@ object LeiosReferenceDb:
     /** A `status` the reference does not write. */
     case BadStatus(hash: EbHash, status: Long)
 
+    case MixedSchemas
+    case BodyBytesChanged(point: EbPoint)
+    case BodyHashMismatch(point: EbPoint)
+    case MarkerCount(point: EbPoint, expected: Int, found: Int)
+    case TransactionHashMismatch(point: EbPoint, offset: Int)
+    case UnmarkedData(point: EbPoint, offset: Int)
+    case DistinctPointStates(first: EbPoint, second: EbPoint)
+
     case BadBody(partition: Partition, hash: EbHash, cause: LeiosEb.Error)
 
     /** A body's `txBounds` that are not the bounds of its transactions' declared sizes. */
@@ -101,7 +114,20 @@ object LeiosReferenceDb:
         s"${p.file}: ${hash.bytes.hex} at slot $slot, outside a 64-bit word"
       case BadSize(p, hash, size) =>
         s"${p.file}: ${hash.bytes.hex} announced at $size bytes, outside a 32-bit word"
-      case BadStatus(hash, n)  => s"leios.vol.db: ${hash.bytes.hex} has status $n"
+      case BadStatus(hash, n) => s"leios.vol.db: ${hash.bytes.hex} has status $n"
+      case MixedSchemas       => "the two Leios database partitions use different schemas"
+      case BodyBytesChanged(p) =>
+        s"the native decoder cannot preserve the body bytes at ${p.slot.toBigInt}/${p.hash.bytes.hex}"
+      case BodyHashMismatch(p) =>
+        s"the body at ${p.slot.toBigInt} does not hash to ${p.hash.bytes.hex}"
+      case MarkerCount(p, expected, found) =>
+        s"the ${p.hash.bytes.hex} body lists $expected transactions but has $found written markers"
+      case TransactionHashMismatch(p, offset) =>
+        s"the written transaction at ${p.hash.bytes.hex} offset $offset has the wrong hash"
+      case UnmarkedData(p, offset) =>
+        s"the unmarked transaction at ${p.hash.bytes.hex} offset $offset contains data"
+      case DistinctPointStates(first, second) =>
+        s"the native store cannot preserve different closure states for ${first.hash.bytes.hex} at slots ${first.slot.toBigInt} and ${second.slot.toBigInt}"
       case BadBody(p, hash, e) => s"${p.file}: the body of ${hash.bytes.hex} does not decode: $e"
       case BoundsDisagree(p, hash) =>
         s"${p.file}: the txBounds of ${hash.bytes.hex} are not its transactions' declared sizes"
@@ -209,9 +235,134 @@ object LeiosReferenceDb:
           connection[F](dir / partition.file, partition, access)
             .use(c => snapshot(c, partition)(use(c)))
         )
-    Partition.values.toVector.foldLeftM(Counts.zero) { (counts, partition) =>
-      opened(partition)(importPartition(_, partition, store)).map(counts + _)
+    opened(Partition.Volatile) { vol =>
+      opened(Partition.Immutable) { imm =>
+        def marked(c: Connection, partition: Partition): F[Boolean] =
+          rows(c, partition, "SELECT 1 FROM pragma_table_info('ebs') WHERE name = 'txWritten'")(_ =>
+            ()
+          ).compile.last.map(_.isDefined)
+        (marked(vol, Partition.Volatile), marked(imm, Partition.Immutable)).tupled.flatMap {
+          case (true, true) => importMarked(vol, imm, store)
+          case (false, false) =>
+            (
+              importPartition(vol, Partition.Volatile, store),
+              importPartition(imm, Partition.Immutable, store)
+            ).mapN(_ + _)
+          case _ => Error.MixedSchemas.raise[F, Counts]
+        }
+      }
     }
+
+  private final case class MarkedRow(
+      partition: Partition,
+      slot: Long,
+      hash: Bytes,
+      written: Bytes,
+      bounds: Bytes,
+      body: Bytes,
+      txs: Bytes
+  )
+
+  /** W49 SQLite/Schema.hs:21-47 and Insert.hs:139-153,195-204 (d6856cd1). The sorted point streams
+    * let us compare one previous hash's state across both partitions. Different written sets at the
+    * same hash cannot share the native body's hash-only lookup (#1690).
+    */
+  private def importMarked[F[_]: Async](
+      vol: Connection,
+      imm: Connection,
+      store: RocksLeiosStore[F]
+  )(using
+      Raise[F, Error],
+      Raise[F, LeiosStoreError]
+  ): F[Counts] =
+    def scan(c: Connection, partition: Partition) =
+      rows(
+        c,
+        partition,
+        "SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs FROM ebs ORDER BY ebHashBytes"
+      ) { r =>
+        MarkedRow(
+          partition,
+          r.getLong(1),
+          Bytes.wrap(blob(r, 2)),
+          Bytes.wrap(blob(r, 3)),
+          Bytes.wrap(blob(r, 4)),
+          Bytes.wrap(blob(r, 5)),
+          Bytes.wrap(blob(r, 6))
+        )
+      }
+    given Order[MarkedRow] = Order.from((a, b) => a.hash.compareTo(b.hash))
+    scan(vol, Partition.Volatile)
+      .interleaveOrdered(scan(imm, Partition.Immutable))
+      .evalMapAccumulate(Option.empty[(EbPoint, Bytes, SortedMap[Int, Bytes])]) { (previous, row) =>
+        for
+          parsed <- checked(markedBody(row))
+          (point, eb, txs) = parsed
+          _ <- previous
+            .collect {
+              case (first, body, held)
+                  if first.hash == point.hash && (body != row.body || held != txs) =>
+                Error.DistinctPointStates(first, point)
+            }
+            .traverse_(_.raise[F, Unit])
+          _ <- row.partition match
+            case Partition.Volatile =>
+              store.importVolatile(Vector((point, eb.encodedSize, EbStatus.Volatile)))
+            case Partition.Immutable => store.importImmutable(Vector(point -> eb.encodedSize))
+          _ <- store.importBody(held(row.partition), point.hash, eb, Some(txs))
+        yield (Some((point, row.body, txs)), Counts(1L, 1L, txs.size.toLong))
+      }
+      .map(_._2)
+      .compile
+      .fold(Counts.zero)(_ + _)
+
+  /** Read.hs:100-114,293-303 at d6856cd1. The written markers are independent of the transaction
+    * bytes. Every unmarked slice is still the original zeroblob (Insert.hs:143-151).
+    */
+  private def markedBody(row: MarkedRow): Either[Error, (EbPoint, LeiosEb, SortedMap[Int, Bytes])] =
+    for
+      hash <- hashOf(row.partition, row.hash.toArray)
+      unsigned = BigInt(row.slot) & ((BigInt(1) << 64) - 1)
+      slot <- Word64.from(unsigned).leftMap(_ => Error.BadSlot(row.partition, hash, unsigned))
+      point = EbPoint(slot, hash)
+      eb <- LeiosEb.decodeReferences(row.body).leftMap(Error.BadBody(row.partition, hash, _))
+      _ <- Either.cond(eb.encoded == row.body, (), Error.BodyBytesChanged(point))
+      _ <- Either.cond(
+        Blake2b.hash256.hash(row.body) == row.hash,
+        (),
+        Error.BodyHashMismatch(point)
+      )
+      _ <- Either.cond(
+        eb.txBounds.contains(row.bounds),
+        (),
+        Error.BoundsDisagree(row.partition, hash)
+      )
+      _ <- Either.cond(
+        eb.size == row.written.size,
+        (),
+        Error.MarkerCount(point, eb.size, row.written.size)
+      )
+      total = eb.bounds.lastOption.getOrElse(0L)
+      _ <- Either.cond(
+        total == row.txs.size.toLong,
+        (),
+        Error.ClosureSize(row.partition, hash, total, row.txs.size)
+      )
+      txs <- eb.transactions.toVector
+        .zip(eb.bounds.zip(eb.bounds.drop(1)))
+        .zipWithIndex
+        .foldLeftM(SortedMap.empty[Int, Bytes]) {
+          case (held, (((txHash, _), (start, end)), offset)) =>
+            val tx = row.txs.slice(start.toInt, end.toInt)
+            if row.written.lift(offset).exists(_ != 0) then
+              Either.cond(
+                LeiosEb.hashTx(tx) == txHash,
+                held.updated(offset, tx),
+                Error.TransactionHashMismatch(point, offset)
+              )
+            else Either.cond(tx.toArray.forall(_ == 0), held, Error.UnmarkedData(point, offset))
+        }
+    yield (point, eb, txs)
 
   /** `use` inside one read transaction of `c`, so that every scan it makes reads the file at one
     * moment, as the reference reads inside one transaction (`dbWithTransaction`), whatever a
