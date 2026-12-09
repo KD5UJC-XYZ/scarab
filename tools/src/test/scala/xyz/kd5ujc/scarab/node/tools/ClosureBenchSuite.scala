@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.tools
 
+import cats.data.NonEmptyVector
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.storage.LeiosEb
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.node.mempool.RelayedTransactions
@@ -47,6 +50,24 @@ class ClosureBenchSuite extends munit.FunSuite:
     // the block form adds the validity flag; the body, and so the id, is the submitted one's
     assertNotEquals(inBlock, read.original)
     assertEquals(decoded.id, read.id)
+  }
+
+  test("a repeated input file supplies the transactions the measured EB actually references") {
+    val a = Bytes.fromArray(Array(1.toByte))
+    val b = Bytes.fromArray(Array(2.toByte))
+    val supplied = NonEmptyVector.of(a, a, b)
+    val distinct = NonEmptyVector.of(a, b)
+    val measured = LeiosEb.of(distinct)
+    assertEquals(ClosureBench.referenced(measured, supplied), Right(distinct))
+    val actual = LeiosEb.of(supplied)
+    assertEquals(
+      ClosureBench.referenced(actual, supplied).map(_.map(LeiosEb.hashTx)),
+      Right(actual.transactions.map(_._1))
+    )
+    assertEquals(
+      ClosureBench.referenced(measured, NonEmptyVector.one(a)),
+      Left(ClosureBench.Problem.MissingTransaction(LeiosEb.hashTx(b)))
+    )
   }
 
   test("the cached fraction seeds exactly that many, floored, spread evenly") {
