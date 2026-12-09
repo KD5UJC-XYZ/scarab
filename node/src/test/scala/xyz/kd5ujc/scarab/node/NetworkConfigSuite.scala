@@ -959,62 +959,96 @@ class NetworkConfigSuite extends FailsOnUncaught:
     xyz.kd5ujc.scarab.network.selection.UseLedgerPeers.Disabled
   )
 
-  test("egress uses the provider's replacement roots while the governor event is queued") {
-    import scala.concurrent.duration.*
-    import xyz.kd5ujc.scarab.network.egress.W49PoolAllowances
+  test("registered bearers reverse their W49 grant order while the governor root event is queued") {
+    import cats.mtl.Raise
+    import com.comcast.ip4s.IpAddress
+    import xyz.kd5ujc.scarab.network.{ConnectionError, Mux}
+    import xyz.kd5ujc.scarab.network.egress.{
+      EgressGrants,
+      EgressLane,
+      NegotiatedEgress,
+      W49PoolAllowances
+    }
     import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, RootConfig}
     import xyz.kd5ujc.scarab.protocol.ConnectionState
-    import W49PoolAllowances.Standing
 
-    val old = SocketAddress[Host](ipv4"192.0.2.11", port"3001")
-    val replacement = SocketAddress[Host](ipv4"192.0.2.12", port"3001")
+    val old = SocketAddress[IpAddress](ipv4"192.0.2.11", port"3001")
+    val replacement = SocketAddress[IpAddress](ipv4"192.0.2.12", port"3001")
     val config = RootConfig(
       false,
       DiffusionMode.InitiatorAndResponder,
       ConnectionState.Provenance.Outbound,
       false
     )
-    def roots(address: PeerNetwork.Addr) =
-      genesisRoots.copy(local = List(TestRoots.group(1, 1, List(address -> config))))
+    def endpoint(address: SocketAddress[IpAddress]): PeerNetwork.Addr =
+      SocketAddress[Host](address.host, address.port)
+    def roots(address: SocketAddress[IpAddress]) =
+      genesisRoots.copy(local = List(TestRoots.group(1, 1, List(endpoint(address) -> config))))
 
-    Settled { settle =>
-      W49NodeEgress
-        .create[IO](
+    def registered(
+        manager: ConnectionManager[IO],
+        schedule: W49NodeEgress[IO],
+        endpoint: SocketAddress[IpAddress]
+    )(using Raise[IO, ConnectionError]): Resource[IO, EgressGrants[IO]] =
+      for
+        connection <- manager.include(endpoint, None)
+        writer <- Resource.eval(NegotiatedEgress.prepare(schedule.connections(connection)))
+        _ <- writer.agreed(ConnectionState.DataFlow.Unidirectional, IO.pure(false))
+      yield writer.scheduling match
+        case Mux.Scheduling(grants, _, _, _) => grants
+        case _: Mux.Unscheduled[IO]          => fail("expected registered W49 grants")
+
+    def contested(first: EgressGrants[IO], second: EgressGrants[IO]) =
+      def granted(bearer: EgressGrants[IO]) =
+        bearer.beforeWrite(
+          EgressLane.Scheduled,
+          4096,
+          Map(3 -> 4096),
+          Duration.Zero,
+          Duration.Zero
+        ) *>
+          IO.monotonic
+      // Charge the full node bucket before each race so both requests queue until tokens return.
+      IO.monotonic.flatMap(first.afterWrite(EgressLane.Direct, 2 * 131072, _)) *>
+        (granted(first), granted(second)).parTupled
+
+    Settled.timed { settle =>
+      for
+        manager <- ConnectionManager.create[IO]()
+        budget <- W49NodeEgress.create[IO](
           ReferenceBuild.Egress.W49,
           LeiosSettings(),
           1L,
           1.hour,
           IO.pure(W49PoolAllowances.Reading(0, 1000))
         )
-        .flatMap { budget =>
-          val schedule = budget.getOrElse(fail("expected a W49 egress budget"))
-          def standing(address: PeerNetwork.Addr) =
-            schedule.standingOf(
-              address,
-              ConnectionState.DataFlow.Unidirectional,
-              IO.pure(false),
-              Duration.Zero
-            )
-          running(roots(old), _ => IO.unit, None, egress = Some(schedule)).use { net =>
-            for
-              initial <- standing(old)
-              // The governor starts in net.run. Leave it stopped so reload waits for its acknowledgment.
-              seen <- net.reloadRoots(roots(replacement)).background.use { _ =>
-                for
-                  _ <- settle
-                  governor <- net.state.get
-                  previous <- standing(old)
-                  current <- standing(replacement)
-                  // A resolver which finished an older provider generation last cannot put its root back.
-                  _ <- schedule.publishResolvedRoots(0, governor.configuredRoots)
-                  afterStale <- standing(replacement)
-                yield (governor.configuredRoots.contains(old), previous, current, afterStale)
-              }
-            yield
-              assertEquals(initial, Standing.LocalRoot)
-              assertEquals(seen, (true, Standing.Other, Standing.LocalRoot, Standing.LocalRoot))
+        schedule = budget.getOrElse(fail("expected a W49 egress budget"))
+        _ <- Handle
+          .allow[ConnectionError] {
+            (
+              running(roots(old), _ => IO.unit, None, egress = Some(schedule)),
+              registered(manager, schedule, old),
+              registered(manager, schedule, replacement)
+            ).tupled.use { (net, previous, current) =>
+              for
+                before <- contested(previous, current)
+                // Keep net.run stopped: the provider publishes, but the governor cannot acknowledge.
+                after <- net.reloadRoots(roots(replacement)).background.use { _ =>
+                  for
+                    _ <- settle
+                    governor <- net.state.get
+                    _ = assert(governor.configuredRoots.contains(endpoint(old)))
+                    _ <- schedule.publishResolvedRoots(0, governor.configuredRoots)
+                    grants <- contested(previous, current)
+                  yield grants
+                }
+              yield
+                assert(before._1 < before._2, s"old root before replacement: $before")
+                assert(after._2 < after._1, s"replacement before old root: $after")
+            }
           }
-        }
+          .rescue(error => IO(fail(error.toString)))
+      yield ()
     }
   }
 
