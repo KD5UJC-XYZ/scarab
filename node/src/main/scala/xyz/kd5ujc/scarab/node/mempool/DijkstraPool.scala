@@ -73,7 +73,11 @@ final case class DijkstraValidated(
   * was validated with (`Validated (GenTx (ShelleyBlock proto DijkstraEra))`, `ShelleyValidatedTx`,
   * ouroboros-consensus 2416493b `Shelley/Ledger/Mempool.hs:153-156`).
   */
-final case class DijkstraAdmitted(read: DijkstraRead, validated: DijkstraValidated, tableDiff: Held.TableDiff = Map.empty)
+final case class DijkstraAdmitted(
+    read: DijkstraRead,
+    validated: DijkstraValidated,
+    tableDiff: Held.TableDiff = Map.empty
+)
 
 /** Why the pool has no verdict on a Dijkstra transaction, none of them a refusal of it: the node's
   * own limits and defects, which no peer is charged for.

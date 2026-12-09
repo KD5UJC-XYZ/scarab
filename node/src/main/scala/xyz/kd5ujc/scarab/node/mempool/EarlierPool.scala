@@ -3,13 +3,7 @@ package xyz.kd5ujc.scarab.node.mempool
 
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Node}
-import xyz.kd5ujc.scarab.ledger.{
-  Block,
-  DecoderVersion,
-  PosixClock,
-  ProtocolParams,
-  TxIn
-}
+import xyz.kd5ujc.scarab.ledger.{Block, DecoderVersion, PosixClock, ProtocolParams, TxIn}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoEraPParams,

@@ -215,10 +215,15 @@ enum Held:
         held.read.inputs.iterator ++ outputs(held.read.id, held.read.tx.body.outputs.size)
       case InDijkstra(held) =>
         val body = DijkstraTxBody.topBody(held.read.tx.body)
-        DijkstraLedger.readSet(Vector(held.read)).iterator ++ outputs(held.read.id, body.outputs.size) ++
-          body.subTransactions.toVector.iterator.flatMap(sub => outputs(sub.id, sub.body.outputs.size))
+        DijkstraLedger.readSet(Vector(held.read)).iterator ++ outputs(
+          held.read.id,
+          body.outputs.size
+        ) ++
+          body.subTransactions.toVector.iterator.flatMap(sub =>
+            outputs(sub.id, sub.body.outputs.size)
+          )
     withTables(keys.flatMap { key =>
-      after.diff.get(key).filterNot(before.diff.get(key).contains).map(c => key -> c.out)
+      after.diff.get(key).filter(c => before.get(key) != c.out).map(c => key -> c.out)
     }.toMap)
 
 object Held:

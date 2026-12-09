@@ -121,7 +121,9 @@ final class EarlierSnapshots[F[_]: Sync](
                   val carried = for
                     previous <- state.current
                     applied <- next.current
-                  yield applied.withUtxo(EarlierSnapshots.carryTables(previous.utxo, applied.utxo, accepted))
+                  yield applied.withUtxo(
+                    EarlierSnapshots.carryTables(previous.utxo, applied.utxo, accepted)
+                  )
                   val kept = carried.fold(_ => next, next.withCurrent)
                   (kept -> (withheld ++ rejected)) -> accepted
                 }

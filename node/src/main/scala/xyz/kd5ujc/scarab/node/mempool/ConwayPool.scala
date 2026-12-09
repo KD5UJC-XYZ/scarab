@@ -97,7 +97,11 @@ object ConwayRead:
   * ouroboros-consensus 82ecba32 `Shelley/Ledger/Mempool.hs:138-141`; `ValidatedTx`,
   * [[ConwayMempoolRun.ValidatedTx]]).
   */
-final case class ConwayAdmitted(read: ConwayRead, validated: ConwayMempoolRun.ValidatedTx, tableDiff: Held.TableDiff = Map.empty)
+final case class ConwayAdmitted(
+    read: ConwayRead,
+    validated: ConwayMempoolRun.ValidatedTx,
+    tableDiff: Held.TableDiff = Map.empty
+)
 
 /** Why the pool has no verdict on a Conway transaction, none of them a refusal of it: the node's
   * own limits and defects, which no peer is charged for. Conway's rules raise the first five
