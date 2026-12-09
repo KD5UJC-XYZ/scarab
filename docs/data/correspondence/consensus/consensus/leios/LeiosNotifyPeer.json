@@ -77,7 +77,7 @@
   },
   "def consensus.leios.LeiosNotifyPeerState#blockOffer": {
    "class": "Mirror",
-   "digest": "52601c440ff83701",
+   "digest": "b0de41055264f06b",
    "evidence": [
     "LeiosNotifyPeerStateSuite"
    ],

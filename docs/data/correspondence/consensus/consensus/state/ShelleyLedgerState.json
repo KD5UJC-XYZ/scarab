@@ -5,7 +5,6 @@
   "class consensus.state.ShelleyTransition": null,
   "def consensus.state.PerasRoundNo.apply": null,
   "def consensus.state.PerasRoundNo.word": null,
-  "def consensus.state.ShelleyLedgerState.Layout#after": null,
   "def consensus.state.ShelleyLedgerState.Layout#stateLayout": null,
   "def consensus.state.ShelleyLedgerState.Layout.atOrigin": null,
   "def consensus.state.ShelleyLedgerState.layout": null,
@@ -39,34 +38,21 @@
   "val consensus.state.ShelleyTransition.afterVoting": null
  },
  "entries": {
-  "def consensus.state.ShelleyLedgerState.Layout#afterBytes": {
+  "def consensus.state.ShelleyLedgerState.Layout#afterBlock": {
    "class": "Mirror",
-   "digest": "cccc217e11d452ee",
-   "evidence": [
-    "MirrorDijkstraSuite"
-   ],
-   "note": "shelleyCumulativeTxBytes after a Dijkstra block: the closure's bytes, which applyLeiosClosure adds to the unticked state, and the block's, which applyHelper adds, given as one sum modulo 2^64",
-   "structure": "differs",
+   "digest": "70e7dda469b24862",
+   "note": "Applying a block changes the ledger and its tip. W49 carries no certificate-round layout field; the release 11.1 layout retains its no-Peras case.",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Ledger.hs",
      "lines": [
-      749,
-      756
+      695,
+      722
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "applyHelper"
-    },
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Leios.hs",
-     "lines": [
-      223,
-      230
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "applyLeiosClosure"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "shelleyLedgerState"
     }
    ]
   }

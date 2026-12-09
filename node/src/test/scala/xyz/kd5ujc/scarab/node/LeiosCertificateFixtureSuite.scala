@@ -33,7 +33,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
   */
 class LeiosCertificateFixtureSuite extends munit.FunSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
-  private val leios = Path.of("fixtures", "leios")
+  private val leios = Path.of("fixtures/leios")
   private def rows(file: String): Vector[Array[String]] =
     Files
       .readAllLines(leios.resolve("testnet-w49").resolve(file))
