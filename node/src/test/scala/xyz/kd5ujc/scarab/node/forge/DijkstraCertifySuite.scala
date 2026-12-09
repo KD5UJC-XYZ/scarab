@@ -256,15 +256,22 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def ledgerAt(state: MirrorState, tip: BlockRef, slot: BigInt): Forger.TipLedger =
     Forger.ledgerAt(state, Some(tip), epoch, slot, build).fold(e => fail(e.message), identity)
 
-  private def inputsOf(state: MirrorState, tip: BlockRef): EpochInputs =
-    val view = Forger.leaderView(
-      ledgerAt(state, tip, tip.slot + 1),
+  private def leaderView(
+      ledger: Forger.TipLedger,
+      state: MirrorState,
+      targetEpoch: BigInt
+  ): Forger.LeaderView =
+    Forger.leaderView(
+      ledger,
       state.protocol,
-      epoch,
+      targetEpoch,
       Globals(setup.globals, geometry),
       setup.praos.forks,
       Era.Dijkstra
     )
+
+  private def inputsOf(state: MirrorState, tip: BlockRef): EpochInputs =
+    val view = leaderView(ledgerAt(state, tip, tip.slot + 1), state, epoch)
     Forger.inputsOf(geometry, epoch, view, poolId, setup.praos.activeSlotsCoeff, vrf.publicKey)
 
   private def led(inputs: EpochInputs, slot: BigInt): Option[VrfCert] =
@@ -563,8 +570,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       ledger = Forger
         .ledgerAt(after, Some(tip), next, slot, build)
         .fold(e => fail(e.message), identity)
-      crossed = Forger.leaderView(ledger, after.protocol, next).protocol.dep
-      unticked = Forger.leaderView(ledger, after.protocol, geometry.epochOf(forged.slot))
+      crossed = leaderView(ledger, after, next).protocol.dep
+      unticked = leaderView(ledger, after, geometry.epochOf(forged.slot))
       parent = DijkstraParent(
         after,
         Some(tip),
