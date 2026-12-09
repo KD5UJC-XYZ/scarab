@@ -794,7 +794,7 @@ object Mux:
                               case Left(_) => F.unit
                               case Right(_) =>
                                 F.monotonic.flatMap(end =>
-                                  policy.grants.afterWrite(lane, bytes) *> previous
+                                  policy.grants.afterWrite(lane, bytes, end) *> previous
                                     .update(_.updated(lane, end - start))
                                 )
                             }

@@ -112,7 +112,7 @@ class UpstreamW49EgressSuite extends FailsOnUncaught:
               )
             }
             .use { handles =>
-              handles.head.afterWrite(EgressLane.Direct, debt) *>
+              IO.monotonic.flatMap(handles.head.afterWrite(EgressLane.Direct, debt, _)) *>
                 handles.zip(workers).parTraverse_ { (handle, w) =>
                   at(w.start) *> w.sizes.traverse_ { size =>
                     handle.beforeWrite(
@@ -122,7 +122,7 @@ class UpstreamW49EgressSuite extends FailsOnUncaught:
                       Duration.Zero,
                       Duration.Zero
                     ) *>
-                      handle.afterWrite(w.lane, size)
+                      IO.monotonic.flatMap(handle.afterWrite(w.lane, size, _))
                   }
                 }
             }

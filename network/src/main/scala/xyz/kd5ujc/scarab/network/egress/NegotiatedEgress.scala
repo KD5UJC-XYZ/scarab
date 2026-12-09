@@ -43,8 +43,8 @@ object NegotiatedEgress:
           handle.get.flatMap(
             _.beforeWrite(lane, wireBytes, bytesByProtocol, waitWritable, previousWrite)
           )
-        def afterWrite(lane: EgressLane, wireBytes: Int): F[Unit] =
-          handle.get.flatMap(_.afterWrite(lane, wireBytes))
+        def afterWrite(lane: EgressLane, wireBytes: Int, completed: FiniteDuration): F[Unit] =
+          handle.get.flatMap(_.afterWrite(lane, wireBytes, completed))
       def lane(num: Int, role: Mux.Role) = role match
         case Mux.Role.Initiator => W49EgressPolicy.lane(num, Direction.Initiator)
         case Mux.Role.Responder => W49EgressPolicy.lane(num, Direction.Responder)

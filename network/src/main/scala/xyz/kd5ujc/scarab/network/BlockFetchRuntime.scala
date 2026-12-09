@@ -409,7 +409,8 @@ object BlockFetchRuntime:
                     ended.get.flatMap {
                       case true => illegal(ProtocolError.BlockFetchIsTerminal)
                       case false =>
-                        send(Message.ClientDone) *> channel.drain(F.unit) *> ended.set(true)
+                        F.uncancelable(_ => send(Message.ClientDone) *> ended.set(true)) *>
+                          channel.drain(F.unit)
                     }
                 }
               }

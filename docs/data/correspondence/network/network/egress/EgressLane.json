@@ -2,12 +2,23 @@
  "entries": {
   "def network.egress.EgressGrants#afterWrite": {
    "class": "Mirror",
-   "digest": "0aa7dacd5b0755fb",
+   "digest": "5dc58e216c3a8fd4",
    "evidence": [
     "UpstreamW49EgressSuite"
    ],
+   "note": "The mux supplies the physical write completion time to the direct-credit hook.",
    "structure": "same",
    "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      272,
+      279
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "withBatch"
+    },
     {
      "file": "network-mux/src/Network/Mux/Egress.hs",
      "lines": [

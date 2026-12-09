@@ -33,7 +33,7 @@ class MuxEgressSuite extends FailsOnUncaught:
           waited: FiniteDuration,
           wrote: FiniteDuration
       ) = before(lane)
-      def afterWrite(lane: EgressLane, bytes: Int) = after(lane, bytes)
+      def afterWrite(lane: EgressLane, bytes: Int, completed: FiniteDuration) = after(lane, bytes)
     Mux.Scheduling(
       grants,
       (protocol, _) =>
@@ -108,6 +108,43 @@ class MuxEgressSuite extends FailsOnUncaught:
     yield
       assertEquals(result, Right(()))
       assertEquals(bytes, Some(9))
+  }
+
+  test("cancelling a BlockFetch terminal drain preserves the admitted Done") {
+    for
+      held <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      outcome <- Peers.typed {
+        Mux
+          .resource(
+            transport(_ => held.complete(()) *> release.get),
+            Set(Protocols.BlockFetch),
+            scheduling = Some(Mux.Unscheduled(Duration.Zero))
+          )
+          .use { mux =>
+            mux.channel(Protocols.BlockFetch).flatMap { ch =>
+              BlockFetchClient.resource(ch, mux.abort).use { client =>
+                for
+                  terminal <- Peers.typed(client.done).start
+                  _ <- held.get *> terminal.cancel
+                  rejected <- Peers.typed(client.requestRange(Peers.point(1), Peers.point(1)))
+                  _ <- release.complete(())
+                yield rejected
+              }
+            }
+          }
+      }
+    yield assertEquals(
+      outcome,
+      Right(
+        Left(
+          NetworkError.IllegalTransition(
+            Protocols.BlockFetch,
+            xyz.kd5ujc.scarab.protocol.ProtocolError.BlockFetchIsTerminal
+          )
+        )
+      )
+    )
   }
 
   test("W49 KeepAlive retires after its own Done while another protocol is held for credit") {

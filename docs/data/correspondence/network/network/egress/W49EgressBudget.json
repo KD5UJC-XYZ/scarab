@@ -41,7 +41,7 @@
   },
   "def network.egress.W49EgressBudget#registerRanked": {
    "class": "Mirror",
-   "digest": "a060e3f2dd5325e7",
+   "digest": "0d7e117fe95e635b",
    "evidence": [
     "UpstreamW49EgressSuite"
    ],

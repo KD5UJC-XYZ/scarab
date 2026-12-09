@@ -4,7 +4,9 @@ package xyz.kd5ujc.scarab.network.egress
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.testkit.TestControl
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.network.FailsOnUncaught
+import xyz.kd5ujc.scarab.network.{Bearer, FailsOnUncaught, Mux, Peers}
+import xyz.kd5ujc.scarab.codec.Bytes
+import fs2.{Chunk, Stream}
 
 class EgressBudgetSuite extends FailsOnUncaught:
   private val config = W49EgressBudget.Config(1000, 1000, None, 0d, 0d)
@@ -92,7 +94,7 @@ class EgressBudgetSuite extends FailsOnUncaught:
             for
               _ <- request(handle, EgressLane.Direct, 500)
               before <- budget.snapshot
-              _ <- handle.afterWrite(EgressLane.Direct, 500)
+              _ <- IO.monotonic.flatMap(handle.afterWrite(EgressLane.Direct, 500, _))
               after <- budget.snapshot
               _ <- request(handle, EgressLane.Slice, 1000)
               _ <- request(handle, EgressLane.Slice, 1000)
@@ -112,6 +114,63 @@ class EgressBudgetSuite extends FailsOnUncaught:
         )
         assertEquals(sink, Vector.empty)
     }
+
+  test(
+    "direct debt accrues from write completion while the budget mutex is held through retirement"
+  ) {
+    for
+      held <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      recorded <- Deferred[IO, Unit]
+      result <- Deferred[IO, Double]
+      clock <- TestControl.execute {
+        for
+          budget <- W49EgressBudget.create[IO](config)
+          _ <- budget.register(_ => IO.pure(1), (_, _, _) => IO.unit).use { h =>
+            val direct = new EgressGrants[IO]:
+              def beforeWrite(
+                  l: EgressLane,
+                  n: Int,
+                  ps: Map[Int, Int],
+                  w: FiniteDuration,
+                  p: FiniteDuration
+              ) = h.beforeWrite(l, n, ps, w, p)
+              def afterWrite(l: EgressLane, n: Int, end: FiniteDuration) =
+                recorded.complete(()) *> h.afterWrite(l, n, end)
+            val pipe = new Bearer[IO]:
+              def reads = Stream.never[IO]
+              def close = IO.unit
+              def write(bytes: Chunk[Byte]) = IO.unit
+            budget.updatePoolIndex(held.complete(()) *> release.get).background.use { _ =>
+              held.get *> Peers
+                .typed {
+                  Mux
+                    .resource(
+                      pipe,
+                      Set(2),
+                      scheduling = Some(Mux.Scheduling(direct, (_, _) => EgressLane.Direct, false))
+                    )
+                    .use { mux =>
+                      mux
+                        .channel(2)
+                        .flatMap(_.send(Bytes.fromArray(new Array[Byte](992)))) *> recorded.get
+                    }
+                }
+                .flatMap(r => IO(assertEquals(r, Right(()))))
+            }
+          }
+          snapshot <- budget.snapshot
+          _ <- result.complete(snapshot.tokens)
+        yield ()
+      }
+      _ <- clock.tick
+      started <- recorded.tryGet
+      pending <- result.tryGet
+      _ <- IO { assertEquals(started, Some(())); assertEquals(pending, None) }
+      _ <- clock.advanceAndTick(500.millis) *> release.complete(()) *> clock.tickAll
+      repaid <- result.get
+    yield assertEquals(repaid, 500d)
+  }
 
   test("cancelling a queued bearer releases its budget and floor tickets"):
     for

@@ -58,14 +58,15 @@ final class W49EgressBudget[F[_]] private (
                 Request(bearer, slice, wireBytes, bytesByProtocol, waitWritable, previousWrite)
               acquire(request, select, onGrant)
 
-          def afterWrite(lane: EgressLane, wireBytes: Int): F[Unit] = lane match
-            case EgressLane.Direct =>
-              lock.lock.surround(F.monotonic.flatMap { now =>
-                ref.update(s =>
-                  s.copy(budget = s.budget.charged(EgressBucket.picos(now), wireBytes))
+          def afterWrite(lane: EgressLane, wireBytes: Int, completed: FiniteDuration): F[Unit] =
+            lane match
+              case EgressLane.Direct =>
+                lock.lock.surround(
+                  ref.update(s =>
+                    s.copy(budget = s.budget.charged(EgressBucket.picos(completed), wireBytes))
+                  )
                 )
-              })
-            case _ => F.unit
+              case _ => F.unit
       }
 
   def setRate(rateBytesPerSecond: Double): F[Unit] = lock.lock.surround(F.uncancelable { _ =>

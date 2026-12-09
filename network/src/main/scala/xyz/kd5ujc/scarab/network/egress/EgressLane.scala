@@ -22,4 +22,4 @@ trait EgressGrants[F[_]]:
       previousWrite: FiniteDuration
   ): F[Unit]
 
-  def afterWrite(lane: EgressLane, wireBytes: Int): F[Unit]
+  def afterWrite(lane: EgressLane, wireBytes: Int, completed: FiniteDuration): F[Unit]
