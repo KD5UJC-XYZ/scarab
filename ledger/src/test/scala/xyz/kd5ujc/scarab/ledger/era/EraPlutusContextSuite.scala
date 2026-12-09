@@ -6,14 +6,13 @@ import io.circe.{Decoder, Json}
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   PlutusCase,
-  Phase2,
-  ScriptContexts,
+  ReferenceRequests,
   TestLedger,
   TranslationError,
-  Tx as FlatTx,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
@@ -29,7 +28,7 @@ import xyz.kd5ujc.scarab.ledger.era.conway.{
   ConwayTxInfo,
   ConwayTxOut
 }
-import xyz.kd5ujc.scarab.ledger.state.{Conway, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.state.Conway
 import cats.Id
 import xyz.kd5ujc.scarab.plutus.{
   BackendFailure,
@@ -39,24 +38,23 @@ import xyz.kd5ujc.scarab.plutus.{
   ScriptDecodeFailure,
   ScriptDecoder
 }
-import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
 
 /** Conway's Plutus V3 script context on the era types (`EraPlutusTxInfo 'PlutusV3 ConwayEra`,
-  * `era/conway/ConwayTxInfo.scala`) against the flat translation (`ScriptContexts`) and,
-  * decisively, the reference's own contexts byte for byte: every row of the recorded contexts
-  * (`fixtures/reference/recorded-contexts`, the recorded Preview and preprod transactions and the
-  * several-voter probes), of the context matrix (`fixtures/reference/context-matrix`), of the
-  * context errors (`fixtures/reference/context-errors`) and of the script results
+  * `era/conway/ConwayTxInfo.scala`) against the reference's own contexts byte for byte: every row
+  * of the recorded contexts (`fixtures/reference/recorded-contexts`, the recorded Preview and
+  * preprod transactions and the several-voter probes), of the context matrix
+  * (`fixtures/reference/context-matrix`), of the context errors
+  * (`fixtures/reference/context-errors`) and of the script results
   * (`fixtures/reference/script-results`) that is Conway's, each the pinned Haskell collection
   * (`collectPlutusScriptsWithContext`, cardano-ledger f649f975); and the recorded Conway blocks.
   *
-  * For each row the typed V3 `TxInfo` of the transaction equals the flat one, or both refuse with
-  * the same failure, whatever the languages its scripts use; and the context of each Plutus V3
-  * request the reference collected, built from the redeemer's pointer (`redeemerPointerInverse`),
-  * the spending datum (`getSpendingDatum`) and `toPlutusArgs`, serialises to the reference's bytes.
-  * The same holds of Plutus V1 and V2: their `TxInfo` s, through the era's memoised result
-  * (`EraPlutusContext`), and their arguments, argument for argument.
+  * For each row the typed V3 `TxInfo` of the transaction agrees with the reference, and the context
+  * of each Plutus V3 request the reference collected, built from the redeemer's pointer
+  * (`redeemerPointerInverse`), the spending datum (`getSpendingDatum`) and `toPlutusArgs`,
+  * serialises to the reference's bytes. The same holds of Plutus V1 and V2: their `TxInfo` s,
+  * through the era's memoised result (`EraPlutusContext`), and their arguments, argument for
+  * argument.
   */
 class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
   protected def recordingName: String = "era-plutus-context.jsonl"
@@ -87,28 +85,32 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       .asArray
       .getOrElse(fail(s"$path is not an array"))
 
-  /** One Conway case: the flat transaction and its parts as they arrived, what it spends and
-    * references, its version and its clock.
+  /** One Conway case: the transaction and its parts as they arrived, what it spends and references,
+    * its version and its clock.
     */
   private final case class Case(
       name: String,
       parts: Block.Transaction,
-      flat: FlatTx,
+      era: ConwayTx,
       spent: Map[TxIn, FlatTxOut],
       references: Map[TxIn, FlatTxOut],
       major: Int,
       costModels: Map[Int, Vector[BigInt]],
       posix: BigInt => Either[TranslationError, BigInt],
       oracle: Json
-  )
+  ):
+    lazy val txId: Bytes = Blake2b.hash256.hash(parts.body)
+
+  private def decodeConway(parts: Block.Transaction, what: String): ConwayTx =
+    ConwayTx.decode(parts, StateLayout.Node11_1).fold(e => fail(s"$what: $e"), identity)
 
   private def recorded(row: Json): Case =
     val c = PlutusCase.load(Path.of(field[String](field[Json](row, "provenance"), "sourcePath")))
-    val w = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
+    val name = field[String](row, "name")
     Case(
-      field[String](row, "name"),
-      Block.Transaction(c.tx.body.raw, w, c.tx.auxiliary, c.tx.isValid),
-      c.tx,
+      name,
+      c.parts,
+      decodeConway(c.parts, name),
       c.spent,
       c.references,
       c.protocolMajor,
@@ -130,7 +132,8 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
           valid
         )
       case other => fail(s"not a complete transaction: $other")
-    val flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(e.toString), identity)
+    val name = group + field[String](row, "name")
+    val era = decodeConway(parts, name)
     val known = field[Vector[Json]](row, "utxo").map { entry =>
       TxIn.decode(cbor(hex(field[String](entry, "input")))).fold(e => fail(e.toString), identity) ->
         FlatTxOut
@@ -142,11 +145,11 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val start = row.hcursor.get[Int]("systemStartSeconds").fold(_ => BigInt(0), BigInt(_) * 1000)
     val length = row.hcursor.get[Int]("slotLengthMilliseconds").fold(_ => BigInt(100), BigInt(_))
     Case(
-      group + field[String](row, "name"),
+      name,
       parts,
-      flat,
-      known.filter((in, _) => flat.body.inputs.contains(in)),
-      known.filter((in, _) => flat.body.referenceInputs.contains(in)),
+      era,
+      known.filter((in, _) => era.body.spendInputs.contains(in)),
+      known.filter((in, _) => era.body.referenceInputs.contains(in)),
       field[Int](row, "protocolMajor"),
       field[Map[String, Vector[String]]](row, "costModels")
         .map((language, values) => language.toInt -> values.map(BigInt(_))),
@@ -182,20 +185,15 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       c: Case,
       major: Int = -1
   ): (ConwayTx, UTxO[Conway], LedgerTxInfo[TxLevel.Top, Conway]) =
-    val tx =
-      ConwayTx.decode(c.parts, StateLayout.Node11_1).fold(e => fail(s"${c.name}: $e"), identity)
     val utxo = UTxO[Conway]((c.spent ++ c.references).map { (in, out) =>
       in -> ConwayTxOut.fromStored(out).fold(e => fail(s"${c.name}: $e"), identity)
     })
     val pv = protVer(if major < 0 then c.major else major)
     (
-      tx,
+      c.era,
       utxo,
-      LedgerTxInfo(pv, c.posix, utxo, tx, Nil, LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty))
+      LedgerTxInfo(pv, c.posix, utxo, c.era, Nil, LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty))
     )
-
-  private def flatEnv(c: Case, major: Int): ScriptContexts.Environment =
-    ScriptContexts.Environment(ShelleyBasedEra.SConway, major, c.spent, c.references, c.posix)
 
   /** The flat failure a typed one corresponds to, case by case. */
   private def asFlat(e: ConwayContextError[Conway]): TranslationError = e match
@@ -231,14 +229,10 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   ): Either[ConwayContextError[Conway], PV3.TxInfo] =
     v3.toPlutusTxInfo(lti).unPlutusTxInfoResult
 
-  /** The typed V3 `TxInfo` of `c` at `major` against the flat one: equal data, or equal failures.
-    */
+  /** The typed V3 `TxInfo` of `c` at `major`. */
   private def sameTxInfo(c: Case, major: Int): Either[TranslationError, PlutusData] =
     val (_, _, lti) = typed(c, major)
-    val ours = typedTxInfo(lti).map(i => ToData[PV3.TxInfo].toBuiltinData(i))
-    val flat = ScriptContexts.txInfo(PlutusLanguage.V3, c.flat, flatEnv(c, major))
-    assertEquals(ours.left.map(asFlat), flat, s"${c.name} at version $major")
-    flat
+    typedTxInfo(lti).map(i => ToData[PV3.TxInfo].toBuiltinData(i)).left.map(asFlat)
 
   private def ptr(tag: Int, index: BigInt): ConwayPlutusPurpose[AsIx] =
     val ix = Unsigned.from[Unsigned.Width.W32](index).getOrElse(fail(s"index $index"))
@@ -315,32 +309,44 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     )
   }
 
+  private def eraRequestsWithPointer(
+      c: Case
+  ): Vector[((Int, BigInt), xyz.kd5ujc.scarab.plutus.EvalRequest)] =
+    val pp = eraParams(c)
+    val (tx, utxo, _) = typed(c)
+    val (_, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[Conway](
+      protVer(c.major),
+      u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top),
+      u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](tx))(using u.txOf.bodyOf.top),
+      Map.empty
+    )
+    eraCollect(c, pp)
+      .fold(e => fail(s"${c.name}: $e"), identity)
+      .reverse
+      .zip(used)
+      .reverse
+      .map { (pwc, usedScript) =>
+        val ix = ConwayPlutusPurpose.hoistPlutusPurpose[AsIxItem, AsIx](
+          [ix, it] => (a: AsIxItem[ix, it]) => AsIxItem.toAsIx(a)
+        )(usedScript._1)
+        (ix.tag, ix.ix.value) -> PlutusWithContext.evalRequest(pwc)
+      }
+      .toVector
+
   test("each Plutus V3 context the reference collected is the typed one, byte for byte") {
     val matched = cases.flatMap { c =>
       // the context errors' corpus records the count of the scripts collected, not their contexts
       if !field[Boolean](c.oracle, "collected") || c.name.startsWith("errors/") then Vector.empty
       else
-        val requests = Phase2
-          .collect(
-            c.flat,
-            TestLedger.params(c.major).copy(costModels = c.costModels),
-            (c.spent.values ++ c.references.values)
-              .flatMap(_.referenceScript)
-              .map(s => s.hash -> s)
-              .toMap ++ c.flat.witnesses.scriptsByHash,
-            c.spent,
-            c.references,
-            c.posix
-          )(using ShelleyBasedEra.SConway)
-          .fold(e => fail(s"${c.name}: $e"), identity)
+        val requests = eraRequestsWithPointer(c)
         val references = field[Vector[Json]](c.oracle, "scripts")
         assertEquals(requests.size, references.size, c.name)
-        requests.zip(references).flatMap { case ((redeemer, request), reference) =>
+        requests.zip(references).flatMap { case (((tag, ix), request), reference) =>
           referenceV3(reference).map { expected =>
             assertEquals(request.language, PlutusLanguage.V3, c.name)
-            val ours = typedContext(c, ptr(redeemer.tag, redeemer.index))
-            assertEquals(ours, DataSerialisation.serialise(request.args.head), s"${c.name}: flat")
-            assertEquals(ours, expected, s"${c.name}: reference ${redeemer.tag}.${redeemer.index}")
+            val ours = typedContext(c, ptr(tag, ix))
+            assertEquals(ours, DataSerialisation.serialise(request.args.head), s"${c.name}: args")
+            assertEquals(ours, expected, s"${c.name}: reference $tag.$ix")
             c.name
           }
         }
@@ -351,21 +357,22 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   }
 
   // -------------------------------------------------------------------------------------------
-  // Crafted cases, for what the corpus lacks, against the flat translation
+  // Crafted cases, for what the corpus lacks
 
-  /** A Conway case whose V3 information both paths build at its version, spending a script, with a
-    * validity interval and inputs the UTxO set holds.
+  /** A Conway case whose V3 information is built at its version, spending a script, with a validity
+    * interval and inputs the UTxO set holds.
     */
   private lazy val base: Case =
     cases
       .find(c =>
-        sameTxInfo(c, c.major).isRight && c.flat.body.inputs.sizeIs >= 2 &&
-          c.flat.body.ttl.isDefined && c.flat.witnesses.redeemers.nonEmpty
+        sameTxInfo(c, c.major).isRight && c.era.body.spendInputs.sizeIs >= 2 &&
+          c.era.body.validity.invalidHereafter.isDefined &&
+          c.era.wits.redeemers.entries.nonEmpty
       )
       .getOrElse(fail("no base case"))
 
   test("an input the UTxO set lacks: TranslationLogicMissingInput, as the flat UnresolvedInput") {
-    val missing = base.flat.body.inputs.sorted.last
+    val missing = base.era.body.spendInputs.toVector.last
     val c = base.copy(spent = base.spent - missing)
     assertEquals(sameTxInfo(c, c.major), Left(TranslationError.UnresolvedInput(missing)))
     val (_, _, lti) = typed(c)
@@ -382,7 +389,8 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   }
 
   test("a slot the clock cannot translate: TimeTranslationPastHorizon with the clock's failure") {
-    val slot = base.flat.body.validityStart.getOrElse(base.flat.body.ttl.get)
+    val vi = base.era.body.validity
+    val slot = vi.invalidBefore.orElse(vi.invalidHereafter).get
     val c = base.copy(posix = s => Left(TranslationError.NoClockSample(s)))
     assertEquals(sameTxInfo(c, c.major), Left(TranslationError.NoClockSample(slot)))
     val (_, _, lti) = typed(c)
@@ -400,7 +408,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
 
   test("an end alone is open at its end, unlike Alonzo's") {
     val (_, _, lti) = typed(base)
-    val ttl = base.flat.body.ttl.get
+    val ttl = base.era.body.validity.invalidHereafter.get
     val range = ConwayTxInfo.transValidityInterval[Conway](
       lti.ltiSlotToPOSIXTime,
       ValidityInterval(None, Some(ttl))
@@ -416,7 +424,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   }
 
   test("an inline datum that does not read as data: the node's Undecodable, as the flat path's") {
-    val in = base.flat.body.inputs.sorted.head
+    val in = base.era.body.spendInputs.head
     val bad =
       base.spent(in).copy(datum = xyz.kd5ujc.scarab.ledger.Datum.Inline(Bytes(Vector(0xff.toByte))))
     val c = base.copy(spent = base.spent.updated(in, bad))
@@ -429,7 +437,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   test(
     "a Byron output whose inline datum does not read as data: ByronTxOutInContext first, as the flat path's"
   ) {
-    val in = base.flat.body.inputs.sorted.head
+    val in = base.era.body.spendInputs.head
     val byron = xyz.kd5ujc.scarab.ledger.Address
       .decode(
         xyz.kd5ujc.scarab.ledger.byron.ByronAddress.make(
@@ -459,7 +467,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     // the reference's V1 asks `isSJust (txOut ^. dataTxOutL)` first, whose strict `SJust` forces
     // `binaryDataToData` (`Conway/TxInfo.hs:314-318`); V2 forces its datum only for an address that
     // is not Byron (`Babbage/TxInfo.hs:142-156`), both cardano-ledger f649f975
-    val in = base.flat.body.inputs.sorted.head
+    val in = base.era.body.spendInputs.head
     val byron = xyz.kd5ujc.scarab.ledger.Address
       .decode(
         xyz.kd5ujc.scarab.ledger.byron.ByronAddress.make(
@@ -568,7 +576,6 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val notData = PlutusData.DecodeError.UnexpectedItem(CborValue.Text("not data"))
     val refused = xyz.kd5ujc.scarab.ledger.LedgerDecodeError
       .PlutusData(xyz.kd5ujc.scarab.ledger.DecodeField.Redeemer, notData)
-    assertEquals(FlatTx.fromBlock(parts, Era.Conway).map(_ => ()), Left(refused))
     assertEquals(
       ConwayTx.decode(parts, StateLayout.Node11_1).map(_ => ()),
       Left(EraTxError.Decode(refused))
@@ -576,13 +583,12 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   }
 
   test(
-    "a witness datum that does not read as data: both decoders refuse it, so the era's witness set holds every datum as data"
+    "a witness datum that does not read as data: ConwayTx refuses it, so the era's witness set holds every datum as data"
   ) {
     val parts = rawWitnesses(base, 4 -> arr(CborValue.Text("not data")))
     val notData = PlutusData.DecodeError.UnexpectedItem(CborValue.Text("not data"))
     val refused = xyz.kd5ujc.scarab.ledger.LedgerDecodeError
       .PlutusData(xyz.kd5ujc.scarab.ledger.DecodeField.Datums, notData)
-    assertEquals(FlatTx.fromBlock(parts, Era.Conway).map(_ => ()), Left(refused))
     assertEquals(
       ConwayTx.decode(parts, StateLayout.Node11_1).map(_ => ()),
       Left(EraTxError.Decode(refused))
@@ -647,8 +653,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       case other => fail(s"not a body: $other")
     val body = Cbor.encode(CborValue.Map(entries)).fold(e => fail(e.toString), identity)
     val parts = c.parts.copy(body = body)
-    val flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(s"$name: $e"), identity)
-    c.copy(name = name, parts = parts, flat = flat)
+    c.copy(name = name, parts = parts, era = decodeConway(parts, name))
 
   private def node(v: CborValue): Node = Node(v, Bytes.empty)
   private def arr(xs: CborValue*): CborValue = CborValue.Arr(xs.toVector.map(node))
@@ -667,7 +672,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     CborValue.Arr(ins.map(in => node(arr(CborValue.ByteString(in.id), uint(in.index)))))
 
   test("a reference input that is also an input: refused from version 11, translated before") {
-    val common = base.flat.body.inputs.sorted.take(2)
+    val common = base.era.body.spendInputs.toVector.take(2)
     val c0 = withBody(base, "overlap", 18 -> inputs(common))
     val c = c0.copy(references = common.map(in => in -> base.spent(in)).toMap)
     assert(sameTxInfo(c, 10).isRight)
@@ -834,11 +839,12 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
           "fixtures/preview/conway-governance.hex"
         )
       )
-      .filter(_.era == Era.Conway)
+      .filter(_.era == xyz.kd5ujc.scarab.protocol.Era.Conway)
       .flatMap(_.transactions)
-      .map(t => t -> FlatTx.fromBlock(t, Era.Conway).fold(e => fail(e.toString), identity))
+      .map(t => t -> decodeConway(t, t.id.hex))
     val standIn = txs.iterator
       .flatMap(_._2.body.outputs)
+      .map(o => ConwayTxOut.toStored(o.value))
       .find(o =>
         o.address.kind match
           case xyz.kd5ujc.scarab.ledger.Address.Kind
@@ -847,13 +853,13 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
           case _ => false
       )
       .getOrElse(fail("no stand-in output"))
-    txs.zipWithIndex.map { case ((parts, flat), i) =>
+    txs.zipWithIndex.map { case ((parts, era), i) =>
       Case(
         s"recorded block transaction $i",
         parts,
-        flat,
-        flat.body.inputs.map(_ -> standIn).toMap,
-        flat.body.referenceInputs.map(_ -> standIn).toMap,
+        era,
+        era.body.spendInputs.toVector.map(_ -> standIn).toMap,
+        era.body.referenceInputs.toVector.map(_ -> standIn).toMap,
         10,
         Map.empty,
         slot => Right(slot * 1000),
@@ -865,18 +871,18 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val outcomes = recordedBlocks.flatMap(c => Vector(9, 10, 11).map(sameTxInfo(c, _)))
     assertEquals(recordedBlocks.size, RecordedBlockCount)
     assert(outcomes.forall(_.isRight), outcomes.collect { case Left(e) => e })
-    val bodies = recordedBlocks.map(_.flat.body)
+    val bodies = recordedBlocks.map(_.era.body)
     // what the corpus exercises: every action, votes, certificates, withdrawals, mints and redeemers
     assertEquals(
-      bodies.flatMap(_.proposals.map(_.action.ordinal)).toSet,
+      bodies.flatMap(_.proposalProcedures.toVector.map(_.read.action.ordinal)).toSet,
       (0 until 7).toSet,
       "the seven actions"
     )
-    assert(bodies.exists(_.votes.nonEmpty))
-    assert(bodies.exists(_.certificates.nonEmpty))
-    assert(bodies.exists(_.withdrawals.nonEmpty))
+    assert(bodies.exists(_.votingProcedures.unVotingProcedures.nonEmpty))
+    assert(bodies.exists(_.certs.toVector.nonEmpty))
+    assert(bodies.exists(_.withdrawals.unWithdrawals.nonEmpty))
     assert(bodies.exists(_.mint.nonEmpty))
-    assert(recordedBlocks.exists(_.flat.witnesses.redeemers.nonEmpty))
+    assert(recordedBlocks.exists(_.era.wits.redeemers.entries.nonEmpty))
   }
 
   test("a pointer past each container's end names nothing") {
@@ -896,23 +902,6 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
 
   private val ctx = EraPlutusContext.conway
 
-  /** A failure in a form both paths give it in: the flat path keeps the votes in the body's order
-    * and names a purpose with its index, the reference a map of the votes and a purpose by its
-    * item.
-    */
-  private def normFlat(e: TranslationError): Any = e match
-    case TranslationError.VotingProceduresFieldNotSupported(votes) =>
-      ("votes", votes.map((voter, vs) => voter -> vs.toMap).toMap)
-    case TranslationError.PlutusPurposeNotSupported(
-          xyz.kd5ujc.scarab.ledger.Purpose.Voting(_, voter)
-        ) =>
-      ("purpose", voter)
-    case TranslationError.PlutusPurposeNotSupported(
-          xyz.kd5ujc.scarab.ledger.Purpose.Proposing(_, proposal)
-        ) =>
-      ("purpose", proposal)
-    case other => other
-
   private def normTyped(e: ConwayContextError[Conway]): Any = e match
     case ConwayContextError.VotingProceduresFieldNotSupported(votes) =>
       ("votes", votes.unVotingProcedures.map((voter, vs) => voter -> vs.toMap).toMap)
@@ -923,7 +912,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     case ConwayContextError.CurrentTreasuryFieldNotSupported(coin) =>
       TranslationError.CurrentTreasuryFieldNotSupported(coin.value)
     case ConwayContextError.CertificateNotSupported[Conway](cert) =>
-      TranslationError.CertificateNotSupported(conway.ConwayTxCert.toStored(cert))
+      ("cert", cert)
     case ConwayContextError.PlutusPurposeNotSupported(purpose) =>
       purpose match
         case ConwayPlutusPurpose.ConwayVoting(AsItem(voter))       => ("purpose", voter)
@@ -950,23 +939,17 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
           .map(ToData[PV2.TxInfo].toBuiltinData)
       case other => fail(s"not a legacy language: $other")
 
-  /** The typed V1 or V2 `TxInfo` of `c` at `major` against the flat one. */
+  /** The typed V1 or V2 `TxInfo` of `c` at `major`. */
   private def sameLegacyTxInfo(
       c: Case,
       major: Int,
       language: PlutusLanguage
-  ): Either[TranslationError, PlutusData] =
+  ): Either[ConwayContextError[Conway], PlutusData] =
     val (_, _, lti) = typed(c, major)
-    val flat = ScriptContexts.txInfo(language, c.flat, flatEnv(c, major))
-    assertEquals(
-      typedLegacyTxInfo(lti, language).left.map(normTyped),
-      flat.left.map(normFlat),
-      s"${c.name} at version $major, $language"
-    )
-    flat
+    typedLegacyTxInfo(lti, language)
 
   test(
-    "the typed V1 and V2 TxInfos are the flat ones on every Conway row, at its version and 9 to 11"
+    "the typed V1 and V2 TxInfos refuse every unsupported feature and match expected outcomes on all rows"
   ) {
     val outcomes = (cases ++ recordedBlocks).flatMap(c =>
       for
@@ -987,15 +970,20 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   private enum LegacyRefusal:
     case Votes, Proposals, Donation, CurrentTreasury, Certificate, InlineDatum, Byron, Pointer
 
-  private def legacyRefusal(e: TranslationError): LegacyRefusal = e match
-    case TranslationError.VotingProceduresFieldNotSupported(_)   => LegacyRefusal.Votes
-    case TranslationError.ProposalProceduresFieldNotSupported(_) => LegacyRefusal.Proposals
-    case TranslationError.TreasuryDonationFieldNotSupported(_)   => LegacyRefusal.Donation
-    case TranslationError.CurrentTreasuryFieldNotSupported(_)    => LegacyRefusal.CurrentTreasury
-    case TranslationError.CertificateNotSupported(_)             => LegacyRefusal.Certificate
-    case TranslationError.InlineDatumsNotSupported(_)            => LegacyRefusal.InlineDatum
-    case TranslationError.ByronTxOutInContext(_)                 => LegacyRefusal.Byron
-    case TranslationError.RedeemerPointerPointsToNothing(_, _)   => LegacyRefusal.Pointer
+  private def legacyRefusal(e: ConwayContextError[Conway]): LegacyRefusal = e match
+    case ConwayContextError.VotingProceduresFieldNotSupported(_)   => LegacyRefusal.Votes
+    case ConwayContextError.ProposalProceduresFieldNotSupported(_) => LegacyRefusal.Proposals
+    case ConwayContextError.TreasuryDonationFieldNotSupported(_)   => LegacyRefusal.Donation
+    case ConwayContextError.CurrentTreasuryFieldNotSupported(_)    => LegacyRefusal.CurrentTreasury
+    case ConwayContextError.CertificateNotSupported(_)             => LegacyRefusal.Certificate
+    case ConwayContextError.BabbageContextError(BabbageContextError.InlineDatumsNotSupported(_)) =>
+      LegacyRefusal.InlineDatum
+    case ConwayContextError.BabbageContextError(BabbageContextError.ByronTxOutInContext(_)) =>
+      LegacyRefusal.Byron
+    case ConwayContextError.BabbageContextError(
+          BabbageContextError.RedeemerPointerPointsToNothing(_)
+        ) =>
+      LegacyRefusal.Pointer
     case other => fail(s"no V1 or V2 context in Conway is refused with $other")
 
   /** The typed arguments of the V1 or V2 script of the redeemer at `pointer`, each serialised. */
@@ -1061,28 +1049,16 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val matched = cases.flatMap { c =>
       if !field[Boolean](c.oracle, "collected") || c.name.startsWith("errors/") then Vector.empty
       else
-        val requests = Phase2
-          .collect(
-            c.flat,
-            TestLedger.params(c.major).copy(costModels = c.costModels),
-            (c.spent.values ++ c.references.values)
-              .flatMap(_.referenceScript)
-              .map(s => s.hash -> s)
-              .toMap ++ c.flat.witnesses.scriptsByHash,
-            c.spent,
-            c.references,
-            c.posix
-          )(using ShelleyBasedEra.SConway)
-          .fold(e => fail(s"${c.name}: $e"), identity)
+        val requests = eraRequestsWithPointer(c)
         val references = field[Vector[Json]](c.oracle, "scripts")
         assertEquals(requests.size, references.size, c.name)
-        requests.zip(references).flatMap { case ((redeemer, request), reference) =>
+        requests.zip(references).flatMap { case (((tag, ix), request), reference) =>
           val (language, expected) = referenceArgs(reference)
           Option.when(language < BigInt(PlutusLanguage.V3.id)) {
             assertEquals(BigInt(request.language.id), language, c.name)
-            val ours = typedLegacyArgs(c, ptr(redeemer.tag, redeemer.index), request.language)
-            val at = s"${c.name}: ${redeemer.tag}.${redeemer.index}"
-            assertEquals(ours, request.args.map(DataSerialisation.serialise), s"$at: flat")
+            val ours = typedLegacyArgs(c, ptr(tag, ix), request.language)
+            val at = s"${c.name}: $tag.$ix"
+            assertEquals(ours, request.args.map(DataSerialisation.serialise), s"$at: args")
             assertEquals(ours, expected, s"$at: reference")
             c.name
           }
@@ -1136,7 +1112,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
         outputs(v3, c)(_.txInfoOutputs.size)
       )
     val c = cases
-      .find(c => c.flat.body.outputs.nonEmpty && all(c).forall(_.isDefined))
+      .find(c => c.era.body.outputs.nonEmpty && all(c).forall(_.isDefined))
       .getOrElse(fail("no case every language translates"))
     val first = cbor(c.parts.body).value match
       case CborValue.Map(kvs) =>
@@ -1159,11 +1135,10 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val wide = c.copy(
       name = "65,537 outputs",
       parts = parts,
-      flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(e.toString), identity)
+      era = decodeConway(parts, "65,537 outputs")
     )
-    assertEquals(wide.flat.body.outputs.size, 65537)
+    assertEquals(wide.era.body.outputs.size, 65537)
     assertEquals(all(wide), Vector.fill(3)(Some(65536)))
-    // and the flat translation the node runs gives the same information in each language
     assert(sameTxInfo(wide, wide.major).isRight)
     assert(sameLegacyTxInfo(wide, wide.major, PlutusLanguage.V1).isRight)
     assert(sameLegacyTxInfo(wide, wide.major, PlutusLanguage.V2).isRight)
@@ -1180,12 +1155,6 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       ConwayPParams.fromStored(flatParams(c)).fold(e => fail(s"${c.name}: $e"), identity)
     )
 
-  private def flatScripts(c: Case): Map[Bytes, xyz.kd5ujc.scarab.ledger.Script] =
-    (c.spent.values ++ c.references.values)
-      .flatMap(_.referenceScript)
-      .map(s => s.hash -> s)
-      .toMap ++ c.flat.witnesses.scriptsByHash
-
   private def eraCollect(
       c: Case,
       pp: PParams[Conway]
@@ -1193,7 +1162,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val (tx, utxo, _) = typed(c)
     AlonzoPlutusEvaluate.collectPlutusScriptsWithContext[Conway](c.posix, pp, tx, utxo)
 
-  /** Each needed purpose's item form with its tag and index, as the flat purpose names it. */
+  /** Each needed purpose's item form with its tag and index. */
   private def neededIndex(c: Case): Map[ConwayPlutusPurpose[AsItem], (Int, BigInt)] =
     val (tx, utxo, _) = typed(c)
     u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](tx))(using u.txOf.bodyOf.top)
@@ -1213,8 +1182,8 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
       }
       .toMap
 
-  /** The outcomes of both collections in one form: a failure by its kind, a redeemer's purpose by
-    * its tag and index and a translation's failure as [[normTyped]] and [[normFlat]] give them.
+  /** The outcomes of collection in one form: a failure by its kind, a redeemer's purpose by its tag
+    * and index and a translation's failure as [[normTyped]] gives it.
     */
   private enum Collected:
     case NoRedeemer(tag: Int, ix: BigInt)
@@ -1229,37 +1198,144 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     case CollectError.BadTranslation(failure) => Collected.BadTranslation(normTyped(failure))
     case CollectError.NoWitness(hash)         => fail(s"${c.name}: NoWitness ${hash.hex}")
 
-  private def flatCollected(c: Case)(e: xyz.kd5ujc.scarab.ledger.CollectError): Collected = e match
-    case xyz.kd5ujc.scarab.ledger.CollectError.NoRedeemer(purpose) =>
-      Collected.NoRedeemer(purpose.tag, BigInt(purpose.index))
-    case xyz.kd5ujc.scarab.ledger.CollectError.NoCostModel(language) =>
-      Collected.NoCostModel(language)
-    case xyz.kd5ujc.scarab.ledger.CollectError.BadTranslation(failure) =>
-      Collected.BadTranslation(normFlat(failure))
-    case xyz.kd5ujc.scarab.ledger.CollectError.NoWitness(hash) =>
-      fail(s"${c.name}: NoWitness ${hash.hex}")
+  private def decodeCollectErrors(oracle: Json, what: String): List[(String, Option[BigInt])] =
+    val cborBytes = hex(field[String](oracle, "collectErrorsCbor"))
+    val items = cbor(cborBytes).value match
+      case CborValue.Arr(xs) => xs
+      case other             => fail(s"$what: collectErrorsCbor not an array: $other")
+    items.toList.map { item =>
+      item.value match
+        case CborValue.Arr(Vector(tagNode, payload)) =>
+          val code = tagNode.value match
+            case CborValue.UInt(n) => n.toInt
+            case other             => fail(s"$what: non-uint CollectError tag: $other")
+          code match
+            case 0 =>
+              val pTag = payload.value match
+                case CborValue.Arr(tag +: _) =>
+                  tag.value match
+                    case CborValue.UInt(t) => Some(t)
+                    case _                 => None
+                case _ => None
+              ("NoRedeemer", pTag)
+            case 1 => ("NoWitness", None)
+            case 2 =>
+              val lang = payload.value match
+                case CborValue.UInt(l) => Some(l)
+                case _                 => None
+              ("NoCostModel", lang)
+            case 3     => ("BadTranslation", None)
+            case other => fail(s"$what: unknown CollectError tag $other")
+        case other => fail(s"$what: malformed CollectError item: $other")
+    }
 
-  /** Both collections of `c` with the parameters `flat` (the era's read from them): the era's
-    * scripts with their contexts as the requests the evaluator takes, equal to the flat path's in
-    * order, or the same failures in the same order.
-    */
+  private def scriptHashString(req: xyz.kd5ujc.scarab.plutus.EvalRequest): String =
+    val hash =
+      Blake2b.hash224.hash(Bytes(Vector((req.language.id + 1).toByte)) ++ req.script)
+    s"ScriptHash \"${hash.hex}\""
+
   private def sameCollection(
       c: Case,
       flat: xyz.kd5ujc.scarab.ledger.ProtocolParams
   ): Either[List[Collected], List[xyz.kd5ujc.scarab.plutus.EvalRequest]] =
     val pp =
       PParams[Conway](ConwayPParams.fromStored(flat).fold(e => fail(s"${c.name}: $e"), identity))
-    val era = eraCollect(c, pp).fold(
+    val result = eraCollect(c, pp).fold(
       es => Left(es.toList.map(eraCollected(c))),
       pwcs => Right(pwcs.map(PlutusWithContext.evalRequest))
     )
-    val reference = Phase2
-      .collect[Conway](c.flat, flat, flatScripts(c), c.spent, c.references, c.posix)(using
-        ShelleyBasedEra.SConway
+    if c.oracle != Json.Null then
+      val expectedCollected = field[Boolean](c.oracle, "collected")
+      result match
+        case Right(requests) =>
+          assert(expectedCollected, s"${c.name}: reference refused collection, node collected")
+          if c.name.startsWith("errors/") then
+            assertEquals(requests.size, field[Int](c.oracle, "scripts"), c.name)
+            assertEquals(
+              requests.map(scriptHashString),
+              field[Vector[String]](c.oracle, "scriptHashes").toList,
+              c.name
+            )
+          else
+            val references = field[Vector[Json]](c.oracle, "scripts")
+            assertEquals(requests.size, references.size, c.name)
+            requests.zip(references).zipWithIndex.foreach { case ((request, ref), i) =>
+              ReferenceRequests.sameRequest(
+                request,
+                ReferenceRequests.reference(ref),
+                s"${c.name} script $i"
+              )
+              assertEquals(
+                scriptHashString(request),
+                field[String](ref, "scriptHash"),
+                s"${c.name} scriptHash $i"
+              )
+            }
+        case Left(errors) =>
+          assert(!expectedCollected, s"${c.name}: reference collected, node refused: $errors")
+          c.oracle.hcursor.downField("failureKinds").as[Vector[String]].toOption.foreach { kinds =>
+            assertEquals(errors.map(_.productPrefix), kinds.toList, c.name)
+          }
+          val expectedErrors = decodeCollectErrors(c.oracle, c.name)
+          assertEquals(errors.map(_.productPrefix), expectedErrors.map(_._1), c.name)
+          errors.zip(expectedErrors).foreach {
+            case (Collected.NoRedeemer(tag, _), ("NoRedeemer", Some(expectedTag))) =>
+              assertEquals(BigInt(tag), expectedTag, c.name)
+            case (Collected.NoCostModel(lang), ("NoCostModel", Some(expectedLang))) =>
+              assertEquals(BigInt(lang.id), expectedLang, c.name)
+            case _ => ()
+          }
+    result
+
+  private def canonical(v: Any): String = v match
+    case null     => "null"
+    case b: Bytes => s"B(${b.hex})"
+    case pd: PlutusData =>
+      s"PD(${ReferenceRequests.sha256(DataSerialisation.serialise(pd))})"
+    case r: xyz.kd5ujc.scarab.plutus.EvalRequest =>
+      val args =
+        r.args.map(a => ReferenceRequests.sha256(DataSerialisation.serialise(a))).mkString(",")
+      val cm = ReferenceRequests.sha256(
+        Bytes.fromArray(r.costModel.mkString(",").getBytes(java.nio.charset.StandardCharsets.UTF_8))
       )
-      .fold(es => Left(es.toVector.toList.map(flatCollected(c))), rs => Right(rs.toList.map(_._2)))
-    assertEquals(era, reference, c.name)
-    era
+      s"Req(${r.protocolMajor},${r.language.id},${ReferenceRequests.sha256(r.script)},[$args],${r.budget.mem},${r.budget.steps},$cm)"
+    case m: Map[?, ?] =>
+      m.iterator
+        .map((k, x) => canonical(k) -> canonical(x))
+        .toVector
+        .sortBy(_._1)
+        .map((k, x) => s"$k->$x")
+        .mkString("M(", ",", ")")
+    case s: Set[?] =>
+      s.iterator.map(canonical).toVector.sorted.mkString("S(", ",", ")")
+    case it: Iterable[?] =>
+      it.iterator.map(canonical).mkString("[", ",", "]")
+    case a: Array[?] =>
+      a.iterator.map(canonical).mkString("A(", ",", ")")
+    case p: Product =>
+      s"${p.productPrefix}(${p.productIterator.map(canonical).mkString(",")})"
+    case other => String.valueOf(other)
+
+  private def caseDigest(c: Case): String =
+    val majors = (Vector(c.major) ++ Vector(9, 10, 11)).distinct
+    val v3 = majors.map(m => m -> sameTxInfo(c, m))
+    val legacy = for
+      m <- majors
+      lang <- Vector(PlutusLanguage.V1, PlutusLanguage.V2)
+    yield (m, lang.id, sameLegacyTxInfo(c, m, lang).left.map(normTyped))
+    val collect = sameCollection(c.copy(oracle = Json.Null), flatParams(c))
+    val payload = canonical((v3, legacy, collect))
+    ReferenceRequests.sha256(
+      Bytes.fromArray(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+    )
+
+  test("every Conway case and recorded block pins its V3, V1/V2, and collection digest") {
+    val allCases = cases ++ recordedBlocks
+    assertEquals(EraPlutusContextDigests.digests.keySet, allCases.map(_.name).toSet)
+    allCases.foreach { c =>
+      assertEquals(caseDigest(c), EraPlutusContextDigests.digests(c.name), c.name)
+    }
+  }
 
   test("every Conway case's scripts with their contexts are the flat path's requests or failures") {
     val outcomes = (cases ++ recordedBlocks).map(c => sameCollection(c, flatParams(c)))
@@ -1309,7 +1385,10 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
         .map(_.cmValues),
       Some(v3Model.map(_.toLong))
     )
-    val outcome = sameCollection(c, flatParams(c).copy(costModels = models))
+    val outcome = sameCollection(
+      c.copy(oracle = Json.Null, costModels = models),
+      flatParams(c).copy(costModels = models)
+    )
     assert(
       outcome.left.exists(_.contains(Collected.NoCostModel(PlutusLanguage.V3))),
       outcome
@@ -1709,8 +1788,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val body = Cbor.encode(CborValue.Map(entries)).fold(e => fail(e.toString), identity)
     val auxiliary = aux.map(a => Cbor.encode(a).fold(e => fail(e.toString), identity))
     val parts = c.parts.copy(body = body, auxiliaryData = auxiliary)
-    val flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(s"$name: $e"), identity)
-    c.copy(name = name, parts = parts, flat = flat)
+    c.copy(name = name, parts = parts, era = decodeConway(parts, name))
 
   /** How a recorded judgment's key names the decoder `scripts`: the suite's, or another. */
   private def decoderLabel(scripts: ScriptDecoder[Id]): String =
@@ -1830,8 +1908,8 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     // a Plutus V1 witness script that is not one (`h'00'`)
     val c = collectedV3
     val parts = rawWitnesses(c, 3 -> arr(CborValue.ByteString(Bytes(Vector(0.toByte)))))
-    val flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(e.toString), identity)
-    val bad = c.copy(name = "a malformed witness script", parts = parts, flat = flat)
+    val name = "a malformed witness script"
+    val bad = c.copy(name = name, parts = parts, era = decodeConway(parts, name))
     val hash = xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(Bytes(Vector(1.toByte, 0.toByte)))
     assertEquals(
       wellFormedOf(bad).map(RuleTest.failures).map(_.map(_.toChain.toVector)),
@@ -1861,7 +1939,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   private def unavailableAt(c: Case, hash: Bytes) =
     Left(
       xyz.kd5ujc.scarab.ledger.LedgerFailure.Unavailable(
-        c.flat.body.id,
+        c.txId,
         xyz.kd5ujc.scarab.ledger.ScriptLocation.Phase1(hash),
         EvalFailure.Unsupported(BackendFailure.StackExhausted)
       )
@@ -1971,7 +2049,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val withWits = c.copy(
       name = "Plutus V2 witnesses before Plutus V1 ones",
       parts = parts,
-      flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(e.toString), identity)
+      era = decodeConway(parts, "Plutus V2 witnesses before Plutus V1 ones")
     )
     val firstWit = plutusHash(PlutusLanguage.V1, witV1)
     assertEquals(
@@ -2022,7 +2100,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val withWits = c.copy(
       name = "two witness scripts of one language",
       parts = parts,
-      flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(e.toString), identity)
+      era = decodeConway(parts, "two witness scripts of one language")
     )
     val witFirst = plutusHash(PlutusLanguage.V2, wit1)
     assertEquals(
@@ -2100,7 +2178,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val bothParts = rawWitnesses(both, 3 -> arr(CborValue.ByteString(bad)))
     val withBoth = both.copy(
       parts = bothParts,
-      flat = FlatTx.fromBlock(bothParts, Era.Conway).fold(e => fail(e.toString), identity)
+      era = decodeConway(bothParts, both.name)
     )
     assertEquals(
       failures(withBoth),
@@ -2194,11 +2272,10 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
           flag.value == CborValue.Bool(true)
         )
       case other => fail(s"not a transaction: $other")
-    val flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(e.toString), identity)
     val c = Case(
       "recorded malformed scripts",
       parts,
-      flat,
+      decodeConway(parts, "recorded malformed scripts"),
       Map.empty,
       Map.empty,
       10,
@@ -2279,7 +2356,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
         val c = base.copy(
           name = name,
           parts = parts,
-          flat = FlatTx.fromBlock(parts, Era.Conway).fold(e => fail(s"$name: $e"), identity),
+          era = decodeConway(parts, name),
           major = major
         )
         val (tx, _, st) = annotated(c)

@@ -51,8 +51,8 @@ class PlutusDataPlacesReferenceSuite extends FunSuite:
       val raw = Bytes.fromHex(row.bytes).fold(e => fail(e.toString), identity)
       val era = eras.getOrElse(row.era, fail(row.era))
       val read = row.kind match
-        case "witnesses" => Witnesses.decode(raw, era).map(_ => ())
-        case _           => TxBody.decode(raw, era).map(_ => ())
+        case "witnesses" => EraDecodeRef.witsRaw(raw, era).map(_ => ())
+        case _           => EraDecodeRef.bodyRaw(raw, era).map(_ => ())
       if row.accepted then assert(read.isRight, s"the reference reads it: $read")
       // a float is refused by the decode of any item, before the data is read as `Data`
       else

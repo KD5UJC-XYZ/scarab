@@ -155,14 +155,18 @@ class AllegraTimelockSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.
       t.witsOf.scriptTxWits(wits).values.toVector.flatMap(t.witsOf.scriptsOf.getNativeScript)
     assert(natives.nonEmpty)
     val signers =
-      flat.witnesses.vkeys.map(w => xyz.kd5ujc.scarab.ledger.Verdicts.Direct.keyHash(w._1)).toSet
+      flat.wits.vkeys.map(w => xyz.kd5ujc.scarab.ledger.Verdicts.Direct.keyHash(w.vkey)).toSet
     natives.foreach { native =>
       assertEquals(
         PreprodDeepTx.onSmallStack(
           t.validateNativeScript[TxLevel.Top](conway, native)(using t.bodyOf.top)
         ),
         PreprodDeepTx.onSmallStack(
-          native.rep.script.eval(signers, flat.body.validityStart, flat.body.ttl)
+          native.rep.script.eval(
+            signers,
+            flat.body.validity.invalidBefore,
+            flat.body.validity.invalidHereafter
+          )
         )
       )
     }
@@ -180,8 +184,8 @@ class AllegraTimelockSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.
     val flatTx = PreprodDeepTx.parsed
     val t = EraTx.conway
     val s = EraScript.conway
-    val signer = flatTx.witnesses.vkeys
-      .map(w => xyz.kd5ujc.scarab.ledger.Verdicts.Direct.keyHash(w._1))
+    val signer = flatTx.wits.vkeys
+      .map(w => xyz.kd5ujc.scarab.ledger.Verdicts.Direct.keyHash(w.vkey))
       .headOption
       .getOrElse(fail("no key witness"))
     def signed(by: Bytes): Node = arr(uint(0), leaf(Value.ByteString(by)))

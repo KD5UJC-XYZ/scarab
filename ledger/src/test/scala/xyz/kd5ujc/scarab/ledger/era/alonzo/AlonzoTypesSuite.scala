@@ -15,11 +15,10 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDecodeError,
   ScriptKind,
   Script as FlatScript,
-  TxBody as FlatTxBody,
   TxOut as FlatTxOut,
-  Value as FlatValue,
-  Witnesses as FlatWitnesses
+  Value as FlatValue
 }
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoScriptRep,
   AlonzoTxOuts,
@@ -276,13 +275,15 @@ class AlonzoTypesSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecks
     assertEquals(AlonzoTxOut.fromStored(flat), Right(era), what)
     EncCBOR[AlonzoTxOut].encCBOR(era).bytes == item.original
 
-  /** The outputs of the recorded bodies, each item with the flat decoder's output. */
+  /** The outputs of the recorded bodies, each item with its decoded Alonzo output as stored. */
   private lazy val outputs: Vector[(String, Node, FlatTxOut)] =
     recorded.zipWithIndex.flatMap { (r, i) =>
-      val flat = right(s"${r.source} #$i flat")(FlatTxBody.decode(r.body, Era.Alonzo))
+      val body = right(s"${r.source} #$i body")(AlonzoTxBody.decode(r.body, StateLayout.Node11_1))
       val raw = items(field(node(r.body), 1).getOrElse(fail(s"${r.source} #$i: no outputs")))
-      assertEquals(raw.size, flat.outputs.size)
-      raw.zip(flat.outputs).zipWithIndex.map { case ((n, f), j) => (s"${r.source} #$i/$j", n, f) }
+      assertEquals(raw.size, body.outputs.size)
+      raw.zip(body.outputs.map(AlonzoTxOut.toStored)).zipWithIndex.map { case ((n, f), j) =>
+        (s"${r.source} #$i/$j", n, f)
+      }
     }
 
   test("every recorded Alonzo output reads as the flat decoder reads it, and writes back") {
@@ -669,8 +670,8 @@ class AlonzoTypesSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecks
       field(node(r.body), 6).map { n =>
         val kept =
           right(s"$what typed")(KeptUpdate.decode[xyz.kd5ujc.scarab.ledger.state.Alonzo](n))
-        val flat = right(s"$what flat")(FlatTxBody.decode(r.body, Era.Alonzo))
-        assertEquals(Some(kept.stored), flat.update, what)
+        val body = right(s"$what body")(AlonzoTxBody.decode(r.body, StateLayout.Node11_1))
+        assertEquals(Some(kept.stored), body.update.map(_.stored), what)
         assertEquals(
           KeptUpdate.fromStored[xyz.kd5ujc.scarab.ledger.state.Alonzo](kept.stored).map(_.update),
           Right(kept.update),
@@ -706,11 +707,11 @@ class AlonzoTypesSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecks
         val wrapped = node(Bytes.fromArray(Array(0x82.toByte, 0x01.toByte) ++ n.original.toArray))
         right(s"$what v1")(AlonzoScript.decode(wrapped))
       }
-      val flat = right(s"$what flat")(FlatWitnesses.decode(r.witnesses, Era.Alonzo))
+      val witsDecoded = right(s"$what wits")(AlonzoTxWits.decode(r.witnesses))
       val scripts = native ++ plutus
       assertEquals(
         scripts.map(EraScript.alonzo.hashScript).sortBy(_.hex),
-        flat.scripts.map(_.hash).sortBy(_.hex),
+        witsDecoded.scripts.values.toVector.map(EraScript.alonzo.hashScript).sortBy(_.hex),
         what
       )
       scripts.foreach(s =>

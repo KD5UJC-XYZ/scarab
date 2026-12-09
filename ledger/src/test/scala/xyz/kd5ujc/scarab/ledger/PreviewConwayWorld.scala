@@ -78,32 +78,31 @@ object PreviewConwayWorld:
       assertEquals(other.costModels, c.costModels, s"${other.name}: the cost models")
     }
     assertEquals(NativeRules.eraOf(c.protocolMajor), Era.Conway, "a Conway transaction")
-    val bodies = cases.map(_.tx.body)
+    val bodies = cases.map(_.conwayTx.body)
+    val proposals = bodies.flatMap(_.proposalProcedures.toVector.map(_.read))
     val utxo =
       cases.foldLeft(Map.empty[TxIn, TxOut])((u, k) => u ++ k.spent ++ k.references ++ k.collateral)
-    val policy = bodies.flatMap(_.proposals).collectFirst {
+    val policy = proposals.collectFirst {
       case Proposal(_, _, GovAction.ParameterChange(_, _, Some(p)), _)  => p
       case Proposal(_, _, GovAction.TreasuryWithdrawals(_, Some(p)), _) => p
     }
-    val roots = bodies.flatMap(_.proposals).foldLeft(PrevIds()) { (r, p) =>
+    val roots = proposals.foldLeft(PrevIds()) { (r, p) =>
       p.action match
         case GovAction.ParameterChange(prev, _, _) => r.copy(paramUpdate = prev)
         case _                                     => r
     }
     val abstain = ok(Convert.drep(DRep.AlwaysAbstain))
-    val withdrawing = bodies.flatMap(_.withdrawals).map { case (account, amount) =>
-      account.credential -> ConwayAccountState(
+    val withdrawing = bodies.flatMap(_.withdrawals.unWithdrawals).map { case (account, amount) =>
+      Convert.back(account.id.credential) -> ConwayAccountState(
         compact(amount.value),
         compact(2 * ada),
         None,
         Some(abstain)
       )
     }
-    val credentials = bodies.flatMap(body =>
-      body.proposals.map(_.returnAccount.credential) ++ body.proposals.flatMap(_.action match
-        case GovAction.TreasuryWithdrawals(ws, _) => ws.map(_._1.credential)
-        case _                                    => Vector.empty)
-    )
+    val credentials = proposals.map(_.returnAccount.credential) ++ proposals.flatMap(_.action match
+      case GovAction.TreasuryWithdrawals(ws, _) => ws.map(_._1.credential)
+      case _                                    => Vector.empty)
     val accounts = credentials.distinct
       .map(_ -> ConwayAccountState(compact(0), compact(2 * ada), None, None))
       .toMap ++ withdrawing
@@ -157,9 +156,9 @@ object PreviewConwayWorld:
     val c = cases.headOption.getOrElse(fail("a committee for no transaction"))
     val epoch = c.slot / epochLength
     val voters = cases.flatMap { k =>
-      val body = k.tx.body
-      val committee = body.votes.collect { case (Voter.CommitteeHot(h), vs) => h -> vs }
-      assertEquals(committee.size, body.votes.size, s"${k.name}: only committee members vote")
+      val votes = k.conwayTx.body.votingProcedures.unVotingProcedures
+      val committee = votes.collect { case (Voter.CommitteeHot(h), vs) => h -> vs.keys.toVector }
+      assertEquals(committee.size, votes.size, s"${k.name}: only committee members vote")
       committee
     }
     val hots = voters.map(_._1).distinct
@@ -170,7 +169,7 @@ object PreviewConwayWorld:
       ) -> hot
     }
     val actions = voters
-      .flatMap(_._2.map(_._1))
+      .flatMap(_._2)
       .distinct
       .map { id =>
         GovActionState(

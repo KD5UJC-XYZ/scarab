@@ -62,8 +62,19 @@ class BootstrapDuplicateSubmissionSuite extends FunSuite:
   test("an invalid bootstrap witness followed by a valid one of its root is admitted") {
     val (raw, id) = payment(Vector(carol, carol), Set(0))
     for (source, answer) <- judged(raw) do assertEquals(answer, Right((1, id)), s"$source")
-    val decoded = MempoolState.parseParts(raw).fold(r => fail(s"it decodes: ${r.message}"), _.tx)
-    assertEquals(decoded.witnesses.bootstrap.size, 1, "one witness per root")
+    val decoded = MempoolState
+      .read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(s"it decodes: ${r.message}"),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) => r.tx
+          case other                                        => fail(s"unexpected read: $other")
+        }
+      )
+    assertEquals(decoded.wits.bootstrap.size, 1, "one witness per root")
   }
 
   test("a valid bootstrap witness followed by an invalid one of its root is refused") {

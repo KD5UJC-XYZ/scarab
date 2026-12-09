@@ -709,7 +709,7 @@ object DetachedRecords:
     /** [[transaction]] at a decoder version of the era. */
     def transaction(era: Era, version: DecoderVersion): Shape =
       val auxiliary = auxiliaryDataAt(era, version.value)
-      if !recorded(version) && !allegraAuxiliary(era) then Item
+      if !recorded(version) && era != Era.Shelley && !allegraAuxiliary(era) then Item
       else if since(era, Era.Alonzo) then
         Fields(
           List(body(era, version), witnesses(era, version)),

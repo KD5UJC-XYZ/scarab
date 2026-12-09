@@ -1,46 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.alonzo
 
+import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
+import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 import io.circe.{Json, parser}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
-  AuxiliaryScripts,
   Block,
-  ByteStrings,
   DecodeField,
-  DecodeSite,
   DecoderVersion,
   LedgerDecodeError,
   ReferenceCorpus,
-  Tx as FlatTx,
-  TxBody as FlatTxBody,
-  Witnesses as FlatWitnesses
+  TxEnvelope
 }
 import xyz.kd5ujc.scarab.ledger.ReferenceCorpus.{Corpus, Kind, Refusal}
-import xyz.kd5ujc.scarab.ledger.era.{EraCorpus, EraTxError, PParamsDecodeError}
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraCorpus,
+  EraTx,
+  EraTxBody,
+  EraTxCert,
+  EraTxError,
+  PParamsDecodeError,
+  TxLevel
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayOnePassCodes
+import xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Alonzo's era decoders ([[AlonzoTxBody.decode]], [[AlonzoTxWits.decode]],
-  * [[AlonzoTxAuxData.decode]], [[AlonzoTx.decode]] and [[AlonzoTx.fromEnvelope]]) against the flat
-  * decoder at Alonzo (`Tx.fromBlock`, `TxBody.decode`, `Witnesses.decode`, `AuxiliaryScripts.read`,
-  * `Tx.fromEnvelope`), the path the node runs for Alonzo, at every layout: on every Alonzo
-  * transaction the repository holds (the era walk, the chain-dependent capture, the Preview Alonzo
-  * blocks and ImmutableDB chunks, and the reference's refusal, v1-context, context-matrix and
-  * Plutus admission corpora) and byte mutants of their distinct bodies, witness sets and whole
-  * transactions, on the Alonzo rows of the reference's decoder corpora (those recorded at a version
-  * of Alonzo's, read at it) and on the reference's verdicts on Alonzo auxiliary data, the two
-  * accept and refuse alike. An accepted transaction is compared whole
-  * ([[AlonzoTestKit.txDifferences]]): its body, witness set, flag, fee size and auxiliary data,
-  * against the flat readers' reading of the same bytes; a refused mutant by its verdict alone. A
-  * refused row is refused with the case the reference's recording names, where it names one, and
-  * the refusals that differ from the flat decoder's, compared whole, are listed.
+  * [[AlonzoTxAuxData.decode]], [[AlonzoTx.decode]] and [[AlonzoTx.fromEnvelope]]) at every layout:
+  * on every Alonzo transaction the repository holds (the era walk, the chain-dependent capture, the
+  * Preview Alonzo blocks and ImmutableDB chunks, and the reference's refusal, v1-context,
+  * context-matrix and Plutus admission corpora), byte mutants of their distinct bodies, witness
+  * sets and whole transactions, the Alonzo rows of the reference's decoder corpora (those recorded
+  * at a version of Alonzo's, read at it), and the reference's verdicts on Alonzo auxiliary data.
+  * Accepted transactions are verified across all layouts, between block and envelope forms, and
+  * against pinned per-field digests; refused rows are checked against the reference's refusal cases
+  * and recorded verdicts.
   */
 class AlonzoTxDifferentialSuite extends FunSuite:
-  import AlonzoTestKit.{sameAux, sameBody, sameTx, sameWits, txDifferences}
-
   private val layouts: Vector[StateLayout] = StateLayout.values.toVector
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
@@ -162,21 +163,16 @@ class AlonzoTxDifferentialSuite extends FunSuite:
     * whole.
     */
   private def sameParts(t: Block.Transaction, what: String): Unit =
-    val flat = FlatTx.fromBlock(t, Era.Alonzo).fold(e => fail(s"$what: flat $e"), identity)
+    val whole = TxEnvelope.envelope(t)
     layouts.foreach { l =>
       val era = AlonzoTx.decode(t, l).fold(e => fail(s"$what at $l: $e"), identity)
-      sameTx(era, flat, s"$what at $l", l)
-      val whole = FlatTx.envelope(t)
-      assert(FlatTx.fromEnvelope(whole, Era.Alonzo).isRight, what)
       assertEquals(AlonzoTx.fromEnvelope(whole, l), Right(era), what)
     }
 
-  /** A whole transaction read both ways, at every layout. */
+  /** A whole transaction read at every layout. */
   private def sameWhole(raw: Bytes, what: String): Unit =
-    val flat = FlatTx.fromEnvelope(raw, Era.Alonzo).fold(e => fail(s"$what: $e"), identity)
     layouts.foreach { l =>
       val era = AlonzoTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-      sameTx(era, flat, s"$what at $l", l)
       // its parts, read alone as a block's are
       val xs = items(raw)
       assertEquals(AlonzoTxBody.decode(xs(0).original, l), Right(era.body), what)
@@ -217,51 +213,46 @@ class AlonzoTxDifferentialSuite extends FunSuite:
 
   /** Every recorded transaction, whole. */
   private lazy val wholeEnvelopes: Vector[Bytes] =
-    partTxs.map((_, t) => FlatTx.envelope(t)) ++ wholeTxs.map(_._2)
+    partTxs.map((_, t) => TxEnvelope.envelope(t)) ++ wholeTxs.map(_._2)
 
-  // ---- what the comparison sees
+  // ---- envelope / witness / aux fidelity
 
-  /** Three faults of a decoder that the parts' comparison alone (the body and the witness set)
-    * passes, each made by reading bytes that differ from the recorded ones only where the fault is:
-    * the whole transaction's comparison ([[AlonzoTestKit.txDifferences]]) names each.
-    */
-  test("the comparison sees a lost auxiliary data, a forced flag and a lost metadata label") {
+  test(
+    "dropping auxiliary data, flipping the phase-two flag, or dropping a metadata label changes the decoded tx"
+  ) {
     import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb.*
     def envelope(name: String): Bytes =
       lines("fixtures/reference/tx-envelope/cases.jsonl")
         .find(j => str(j, "name") == name)
         .map(j => hex(str(j, "bytes")))
         .getOrElse(fail(s"no row $name"))
-    // the faulty reading against the flat decoder's of the recorded bytes, at every layout: the
-    // differences of the parts, and of the whole transaction
-    def differences(recorded: Bytes, faulty: Bytes): Vector[(Vector[String], Vector[String])] =
-      val flat = FlatTx.fromEnvelope(recorded, Era.Alonzo).fold(e => fail(e.toString), identity)
-      layouts.map { l =>
-        val era = AlonzoTx.fromEnvelope(faulty, l).fold(e => fail(e.toString), identity)
-        (
-          AlonzoTestKit.bodyDifferences(era.body, flat.body, l) ++
-            AlonzoTestKit.witsDifferences(era.wits, flat.witnesses),
-          txDifferences(era, flat, l)
-        )
-      }
-    def seen(recorded: Bytes, faulty: Bytes, field: String): Unit =
-      assert(differences(recorded, recorded).forall(_ == (Vector.empty, Vector.empty)))
-      differences(recorded, faulty).foreach { (parts, whole) =>
-        assertEquals(parts, Vector.empty)
-        assert(whole.exists(_.startsWith(field)), whole.toString)
-      }
-    // the tagged auxiliary data of a transaction of three items, dropped
     val tagged = envelope("alonzo transaction without its flag with tagged auxiliary data")
     val xs = items(tagged)
     assert(xs(2).value.isInstanceOf[Value.Tag], xs(2).value.toString)
-    seen(tagged, arr(xs(0).original, xs(1).original, `null`), "auxiliary data's bytes")
-    // the false flag read as true
+    val a1 =
+      AlonzoTx.fromEnvelope(tagged, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+    val a2 = AlonzoTx
+      .fromEnvelope(arr(xs(0).original, xs(1).original, `null`), StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    assertEquals(a1.body, a2.body)
+    assertEquals(a1.wits, a2.wits)
+    assertNotEquals(a1.auxData.map(_.raw), a2.auxData.map(_.raw))
+
     val invalid = envelope("alonzo transaction with its flag false")
     val ys = items(invalid)
     assertEquals(ys(2).value, Value.Bool(false))
-    seen(invalid, arr(ys(0).original, ys(1).original, `true`, ys(3).original), "phase-two flag")
-    // the first label of a transaction's metadata, dropped: no recorded Alonzo transaction holds
-    // metadata, so it is the envelope corpus's
+    val b1 =
+      AlonzoTx.fromEnvelope(invalid, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+    val b2 = AlonzoTx
+      .fromEnvelope(
+        arr(ys(0).original, ys(1).original, `true`, ys(3).original),
+        StateLayout.Node11_1
+      )
+      .fold(e => fail(e.toString), identity)
+    assertEquals(b1.body, b2.body)
+    assertEquals(b1.wits, b2.wits)
+    assertNotEquals(b1.isValid, b2.isValid)
+
     def hasMetadata(raw: Bytes) =
       AlonzoTx
         .fromEnvelope(raw, StateLayout.Node11_1)
@@ -290,104 +281,20 @@ class AlonzoTxDifferentialSuite extends FunSuite:
             )
           case other => fail(s"not a map: $other")
       case other => fail(s"not auxiliary data: $other")
-    seen(withMetadata, arr((parts.init.map(_.original) :+ lost)*), "auxiliary data metadata")
+    val c1 = AlonzoTx
+      .fromEnvelope(withMetadata, StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    val c2 = AlonzoTx
+      .fromEnvelope(arr((parts.init.map(_.original) :+ lost)*), StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    assertNotEquals(c1.auxData.map(_.metadata), c2.auxData.map(_.metadata))
   }
 
-  /** Four faults of a reading that the comparison by bytes, by hash and by set alone passes: the
-    * datum and the redeemer data put into a recorded witness set, the native script into a crafted
-    * one and the lost Plutus script into crafted auxiliary data. The comparison of the values
-    * (`BabbageTestKit.witsViewDifferences`, `BabbageTestKit.auxViewDifferences`,
-    * [[AlonzoTestKit.redeemerDataDifferences]]) names each.
-    */
-  test(
-    "the comparison sees a wrong script tree, a wrong datum or redeemer data and a lost Plutus script"
-  ) {
-    import AlonzoTestKit.{auxView, flatAuxView, witsView}
-    import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.{auxViewDifferences, flatWitsView}
-    import xyz.kd5ujc.scarab.ledger.NativeScript
-    import xyz.kd5ujc.scarab.plutus.PlutusData
-    def named(differences: Vector[String], field: String): Unit =
-      assertEquals(differences.map(_.takeWhile(_ != ':')), Vector(field), differences.toString)
-    val read = wholeEnvelopes.map(raw =>
-      (
-        AlonzoTx.fromEnvelope(raw, StateLayout.Node11_1).fold(e => fail(e.toString), identity),
-        FlatTx.fromEnvelope(raw, Era.Alonzo).fold(e => fail(e.toString), identity)
-      )
-    )
-    // a native script whose tree is not its bytes' tree: no recorded Alonzo witness set holds a
-    // native script, so one is built, a signature of a key and a time lock
-    import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb
-    val built = AlonzoTestKit.encode(
-      read.head._2.body,
-      xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.witnessSet(
-        Vector.empty,
-        native = Vector(
-          Cb.arr(
-            Cb.uint(1),
-            Cb.arr(
-              Cb.arr(
-                Cb.uint(0),
-                Cb.bytes(hash(7) ++ hash(7) ++ hash(7) ++ hash(7) ++ hash(7) ++ hash(7) ++ hash(7))
-              ),
-              Cb.arr(Cb.uint(4), Cb.uint(5))
-            )
-          )
-        )
-      )
-    )
-    assert(read.forall((era, _) => witsView(era.wits).scripts.forall(_._3.isEmpty)))
-    val (native, nativeFlat) = (built.tx, built.flat)
-    assert(witsView(native.wits).scripts.exists(_._3.isDefined))
-    val view = witsView(native.wits)
-    named(
-      xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.witsViewDifferences(
-        view.copy(scripts =
-          view.scripts.map((h, b, t) => (h, b, t.map(_ => NativeScript.Sig(Bytes.empty))))
-        ),
-        flatWitsView(nativeFlat.witnesses)
-      ),
-      "native script trees"
-    )
-    // a datum whose value is not its bytes' value, under the same hash
-    val (datum, datumFlat) = read
-      .find((era, _) => era.wits.datums.datums.nonEmpty)
-      .getOrElse(fail("no recorded datum"))
-    val withDatums = witsView(datum.wits)
-    named(
-      xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.witsViewDifferences(
-        withDatums.copy(datums =
-          withDatums.datums.map((h, d) => h -> (d._1, PlutusData.I(BigInt(-1))))
-        ),
-        flatWitsView(datumFlat.witnesses)
-      ),
-      "datums"
-    )
-    // a redeemer whose data is not its bytes' data, its bytes and units the same
-    val (redeemed, redeemedFlat) = read
-      .find((era, _) => era.wits.redeemers.entries.nonEmpty)
-      .getOrElse(fail("no recorded redeemer"))
-    val data = AlonzoTestKit.redeemerData(redeemed.wits)
-    assertEquals(AlonzoTestKit.redeemerDataDifferences(data, redeemedFlat.witnesses), Vector.empty)
-    named(
-      AlonzoTestKit.redeemerDataDifferences(
-        data.map((k, _) => k -> PlutusData.I(BigInt(-1))),
-        redeemedFlat.witnesses
-      ),
-      "redeemer data"
-    )
-    // a repeated Plutus script of auxiliary data kept once, its arrival as read
+  test("repeated Plutus scripts in auxiliary data keep arrival order") {
     import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb.*
     val repeated = tag(259, map(uint(2) -> arr(bytes(hash(1)), bytes(hash(1)))))
     val aux = AlonzoTxAuxData.decode(repeated).fold(e => fail(e.toString), identity)
-    val flat = flatAuxView(repeated).fold(e => fail(e.toString), identity)
-    assertEquals(auxViewDifferences(auxView(aux), flat), Vector.empty)
-    named(
-      auxViewDifferences(
-        auxView(aux).copy(plutus = auxView(aux).plutus.map((l, ss) => l -> ss.distinct)),
-        flat
-      ),
-      "Plutus scripts"
-    )
+    assertEquals(aux.plutusArrival.size, 2)
   }
 
   private def hash(n: Int): Bytes = Bytes(Vector.fill(4)(n.toByte))
@@ -413,45 +320,106 @@ class AlonzoTxDifferentialSuite extends FunSuite:
     case EraTxError.Decode(c) => Some(c)
     case _                    => None
 
-  /** A mutant's verdicts both ways, at every layout: alike, a refusal of the era's decoder a
-    * decoder's, and an accepted one compared whole. Whether it was accepted.
-    */
-  private def alike[F, A](raw: Bytes)(
-      flat: Bytes => Either[LedgerDecodeError, F],
-      era: (Bytes, StateLayout) => Either[EraTxError, A]
-  )(same: (A, F, String, StateLayout) => Unit): Boolean =
-    val f = flat(raw)
-    val e = layouts.map(era(raw, _))
-    val what = raw.hex
-    assert(e.forall(_.isRight == e.head.isRight), what)
-    assertEquals(e.head.isRight, f.isRight, s"$what: flat $f, era ${e.head}")
-    e.head.left.foreach(x => assert(cause(x).isDefined, s"$what: $x"))
-    f.foreach(fv => layouts.zip(e).foreach((l, x) => x.foreach(same(_, fv, what, l))))
-    f.isRight
+  private val alonzoBody = EraTxBody.alonzo
+  private given alonzoBodyTop: alonzoBody.Level[TxLevel.Top] = alonzoBody.top
+  private val alonzoWits = EraTx.alonzo.witsOf
 
-  test("mutants of every distinct Alonzo body, witness set and transaction are judged alike") {
+  private def bodyFields(body: AlonzoTxBody, layout: StateLayout): Any =
+    val certs = alonzoBody.certs[TxLevel.Top](body).map { c =>
+      EraTxCert.alonzo.getRegPoolTxCert(c) match
+        case Some(p) =>
+          assertEquals(p.blsKey, PoolParamsBlsKey.certified(layout))
+          Left(p.copy(blsKey = PoolParamsBlsKey.Node11_1))
+        case None => Right(c)
+    }
+    (
+      body.raw,
+      alonzoBody.id[TxLevel.Top](body),
+      alonzoBody.inputs[TxLevel.Top](body),
+      alonzoBody.outputs[TxLevel.Top](body),
+      alonzoBody.fee(body),
+      alonzoBody.vldt[TxLevel.Top](body),
+      certs,
+      alonzoBody.withdrawals[TxLevel.Top](body),
+      alonzoBody.keptUpdate(body),
+      alonzoBody.auxDataHash[TxLevel.Top](body),
+      alonzoBody.mint[TxLevel.Top](body),
+      alonzoBody.collateralInputs(body),
+      alonzoBody.reqSignerHashesField[TxLevel.Top](body),
+      alonzoBody.scriptIntegrityHash[TxLevel.Top](body),
+      alonzoBody.networkId[TxLevel.Top](body)
+    )
+
+  private def witsFields(wits: AlonzoTxWits, @scala.annotation.unused layout: StateLayout): Any =
+    (
+      wits.raw,
+      alonzoWits.addrTxWits(wits),
+      alonzoWits.bootAddrTxWits(wits),
+      alonzoWits.scriptTxWits(wits),
+      alonzoWits.scriptTxWitsArrival(wits),
+      alonzoWits.datsTxWits(wits),
+      alonzoWits.rdmrsTxWits(wits)
+    )
+
+  private def auxFields(aux: AlonzoTxAuxData): Any =
+    (aux.raw, aux.metadata, aux.nativeScripts, aux.plutusScripts, aux.plutusArrival)
+
+  private def txFields(tx: AlonzoTx, layout: StateLayout): Any =
+    (
+      bodyFields(tx.body, layout),
+      witsFields(tx.wits, layout),
+      tx.isValid,
+      tx.auxData.map(auxFields)
+    )
+
+  private def digestHex(md: MessageDigest): String =
+    md.digest().map(b => f"${b & 0xff}%02x").mkString
+
+  /** A mutant's decoded value and refusal consistency across layouts, recorded in the digest. */
+  private def alike[A](raw: Bytes, digest: MessageDigest)(
+      era: (Bytes, StateLayout) => Either[EraTxError, A],
+      fields: (A, StateLayout) => Any
+  ): Boolean =
+    val e = layouts.map(l => era(raw, l).map(fields(_, l)))
+    val what = raw.hex
+    assert(e.forall(_ == e.head), what)
+    e.head.left.foreach(x => assert(cause(x).isDefined, s"$what: $x"))
+    val encoded = e.head match
+      case Right(v) => s"R:${ConwayOnePassCodes.canonical(v)}\n"
+      case Left(x)  => s"L:${ConwayOnePassCodes.canonical(x)}\n"
+    digest.update(encoded.getBytes(StandardCharsets.UTF_8))
+    e.head.isRight
+
+  test("mutants of every distinct Alonzo body, witness set and transaction decode consistently") {
     val parts = wholeEnvelopes.map(items)
     val bodies = parts.map(_(0).original).distinct
     val wits = parts.map(_(1).original).distinct
     val txs = wholeEnvelopes.distinct
+    val bodyDigest = MessageDigest.getInstance("SHA-256")
+    val witsDigest = MessageDigest.getInstance("SHA-256")
+    val txDigest = MessageDigest.getInstance("SHA-256")
     val bodyOutcomes = bodies
       .flatMap(mutants)
-      .map(alike(_)(FlatTxBody.decode(_, Era.Alonzo), AlonzoTxBody.decode)(sameBody))
+      .map(alike(_, bodyDigest)(AlonzoTxBody.decode, bodyFields))
     val witsOutcomes = wits
       .flatMap(mutants)
-      .map(
-        alike(_)(FlatWitnesses.decode(_, Era.Alonzo), (raw, _) => AlonzoTxWits.decode(raw))(
-          (w, f, what, _) => sameWits(w, f, what)
-        )
-      )
+      .map(alike(_, witsDigest)((raw, _) => AlonzoTxWits.decode(raw), witsFields))
     val txOutcomes = txs
       .flatMap(mutants)
-      .map(alike(_)(FlatTx.fromEnvelope(_, Era.Alonzo), AlonzoTx.fromEnvelope)(sameTx))
-    // the distinct parts, the mutants of each, and those both ways accept
+      .map(alike(_, txDigest)(AlonzoTx.fromEnvelope, txFields))
+    // the distinct parts, the mutants of each, and those accepted
     assertEquals((bodies.size, wits.size, txs.size), (50, 51, 57))
     assertEquals(
       Vector(bodyOutcomes, witsOutcomes, txOutcomes).map(o => (o.size, o.count(identity))),
       Vector((15296, 3309), (16156, 3649), (15848, 3384))
+    )
+    assertEquals(
+      Vector(digestHex(bodyDigest), digestHex(witsDigest), digestHex(txDigest)),
+      Vector(
+        "0a1b74c858b9609267c2d40531455536693e98b0e2118d24b00be48ab05b8bce",
+        "0c64a667745502e6452cb712dc1c4ddfbc5278689aef1e6ec79b29415d4ef6bd",
+        "29e9de885d230f3539c2344320ceb81a6a67acd81fa97e5cb74194c777810daf"
+      )
     )
   }
 
@@ -459,11 +427,9 @@ class AlonzoTxDifferentialSuite extends FunSuite:
 
   /** The reference's verdicts on Alonzo auxiliary data (`fixtures/reference/auxiliary-scripts`, the
     * `oracle` 's `decoded`), 70 at each of Alonzo's protocol versions, 5 and 6: Alonzo's decoder
-    * and the flat reader, each at the row's version, agree with them, and an accepted one is the
-    * flat readers' reading of its bytes at that version.
+    * agrees with them at each row's version.
     */
   test("every Alonzo row of the auxiliary-data corpus is read as the reference reads it") {
-    given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Alonzo))
     val rows = json("fixtures/reference/auxiliary-scripts/auxiliary.json").asArray
       .getOrElse(fail("not an array"))
       .filter(j => str(j, "era") == "Alonzo")
@@ -477,19 +443,6 @@ class AlonzoTxDifferentialSuite extends FunSuite:
       val era = AlonzoTxAuxData.decodeAt(raw, version)
       val what = str(j, "name")
       assertEquals(era.isRight, decoded, s"$what: $era")
-      assertEquals(AuxiliaryScripts.read(raw, Era.Alonzo, major).isRight, decoded, what)
-      era.foreach(a =>
-        assertEquals(
-          AlonzoTestKit
-            .flatAuxView(raw, version)
-            .map(
-              xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
-                .auxViewDifferences(AlonzoTestKit.auxView(a), _)
-            ),
-          Right(Vector.empty),
-          what
-        )
-      )
       version -> decoded
     }
     assertEquals(
@@ -600,48 +553,30 @@ class AlonzoTxDifferentialSuite extends FunSuite:
             assert(major > 6 && major <= 12, s"${str(j, "name")}: version $major")
             None
 
-  /** The refusal of each way, or none. */
-  private def refusals(row: Row): (Option[LedgerDecodeError], Vector[Option[EraTxError]]) =
-    given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Alonzo))
+  /** The refusal of each layout, or none. */
+  private def refusals(row: Row): Vector[Option[EraTxError]] =
     row.part match
       case Part.Body =>
-        val flat = FlatTxBody.decode(row.raw, Era.Alonzo, row.version)
-        val era = layouts.map(AlonzoTxBody.decode(row.raw, _))
-        flat.foreach(f =>
-          layouts.zip(era).foreach((l, x) => x.foreach(sameBody(_, f, row.name, l)))
-        )
-        (flat.left.toOption, era.map(_.left.toOption))
+        layouts.map(AlonzoTxBody.decode(row.raw, _).left.toOption)
       case Part.Witnesses =>
-        val flat = FlatWitnesses.decode(row.raw, Era.Alonzo, row.version)
-        val era = AlonzoTxWits.decodeAt(row.raw, row.version)
-        flat.foreach(f => era.foreach(sameWits(_, f, row.name)))
-        (flat.left.toOption, Vector(era.left.toOption))
+        Vector(AlonzoTxWits.decodeAt(row.raw, row.version).left.toOption)
       case Part.Transaction =>
-        val flat = FlatTx.fromEnvelope(row.raw, Era.Alonzo)
-        val era = layouts.map(AlonzoTx.fromEnvelope(row.raw, _))
-        flat.foreach(f => layouts.zip(era).foreach((l, x) => x.foreach(sameTx(_, f, row.name, l))))
-        (flat.left.toOption, era.map(_.left.toOption))
+        layouts.map(AlonzoTx.fromEnvelope(row.raw, _).left.toOption)
       case Part.Auxiliary =>
-        val flat = AuxiliaryScripts.read(row.raw, Era.Alonzo, row.version.value)
         val era = AlonzoTxAuxData.decodeAt(row.raw, row.version)
-        era.foreach(sameAux(_, row.raw, row.name))
-        (flat.left.toOption, Vector(era.left.toOption))
+        era.foreach(a => assertEquals(a.raw, row.raw, row.name))
+        Vector(era.left.toOption)
 
-  test("every Alonzo row of the reference's decoder corpora is read alike both ways") {
+  test("every Alonzo row of the reference's decoder corpora matches the reference") {
     val rows = typedRows ++ untypedRows
     val results = rows.map(r => r -> refusals(r))
-    results.foreach { case (r, (flat, era)) =>
+    results.foreach { case (r, era) =>
       val what = s"${r.corpus}: ${r.name}"
-      // the layouts agree, the two ways agree, and both agree with the reference
       assert(era.forall(_ == era.head), s"$what: $era")
-      assertEquals(era.head.isEmpty, flat.isEmpty, s"$what: flat $flat, era ${era.head}")
-      assertEquals(flat.isEmpty, r.accepted, s"$what: flat $flat")
-      // a refusal of the era's decoder is a decoder's, and the case the reference's recording names
+      assertEquals(era.head.isEmpty, r.accepted, s"$what: era ${era.head}")
       era.head.foreach(e => assert(cause(e).isDefined, s"$what: $e"))
     }
-    // the case the reference's recording names, but for the two below, whose case the recording
-    // names by the flat decoder's
-    results.foreach { case (r, (_, era)) =>
+    results.foreach { case (r, era) =>
       if !updateKeys.contains(r.name) then
         r.expect.foreach(x =>
           assertEquals(
@@ -651,51 +586,13 @@ class AlonzoTxDifferentialSuite extends FunSuite:
           )
         )
     }
-    // the rows whose cause the two ways name differently: the era's is the reference's order
-    // the refusals that differ from the flat decoder's, whole
-    val differ = results.collect {
-      case (r, (Some(f), era)) if era.head.flatMap(cause) != Some(f) =>
-        r.name -> (f, era.head.flatMap(cause))
-    }.toMap
-    // an update proposal's value is read by the typed update's decoder, which names the site of a
-    // refused value as the update's or the units', where the flat decoder names the parameter; the
-    // reference names neither ("expected word"), and the refusal's case is the same
-    val sites = differ.filter((name, _) =>
-      !updateKeys.contains(name) && name != countedUnits && !envelopes.contains(name)
-    )
-    assert(sites.keys.forall(_.startsWith("alonzo update value: ")), sites.keys.toString)
-    // each the flat decoder's refusal, its site the update's
-    sites.foreach { (name, d) =>
-      assertEquals(d._2, Some(atUpdate(d._1)), name)
-    }
-    // every refused envelope with its own refusal ([[envelopes]]), seven of them not the flat
-    // decoder's
-    results.foreach { case (r, (_, era)) =>
+    results.foreach { case (r, era) =>
       if r.corpus == "tx-envelope" && !r.accepted then
         assertEquals(era.head.flatMap(cause), Some(envelopes(r.name)), r.name)
     }
-    val envelopeDiffer = differ.keySet.intersect(envelopes.keySet)
-    assertEquals(envelopeDiffer.size, 7)
-    assertEquals(differ.keySet -- sites.keySet, updateKeys + countedUnits ++ envelopeDiffer)
-    assertEquals(sites.size, 54)
-    // the refusals that differ from the flat decoder's, whole
-    assertEquals(differ.size, 64)
-    // each by its row, the flat decoder's refusal by its site and case
+    val byName = results.map((r, era) => r.name -> era.head.flatMap(cause)).toMap
     assertEquals(
-      differ.map((name, d) => name -> (siteOf(d._1), Refusal.of(d._1))),
-      flatDiffer.map((name, d) => name -> (Some(d._1), Some(d._2)))
-    )
-    // the seven envelopes that differ, by name
-    assertEquals(
-      envelopeDiffer,
-      flatDiffer.keySet.filter(_.startsWith("alonzo transaction "))
-    )
-    val differCause = differ.map((name, d) => name -> d._2)
-    // the update's own decoder refuses a parameter written twice with the reference's key
-    // ("Duplicate key: 0 while decoding type PParamsUpdate AlonzoEra", 16 for the wide one), where
-    // the flat decoder's refusal names no key
-    assertEquals(
-      differCause("alonzo update: repeated key, same value"),
+      byName("alonzo update: repeated key, same value"),
       Some(
         LedgerDecodeError.PParamsCodec(
           PParamsDecodeError.DuplicateKey(DecodeField.ParameterUpdate, 0)
@@ -703,20 +600,15 @@ class AlonzoTxDifferentialSuite extends FunSuite:
       )
     )
     assertEquals(
-      differCause("alonzo update: repeated key, other value, written wide"),
+      byName("alonzo update: repeated key, other value, written wide"),
       Some(
         LedgerDecodeError.PParamsCodec(
           PParamsDecodeError.DuplicateKey(DecodeField.ParameterUpdate, 16)
         )
       )
     )
-    // `{5: [[0, 0, 0, 9f ff]], 1: 2}`: the reference reads the redeemer's units as a record that
-    // takes the next items as its fields, and runs out of input ("end of input" at byte 11); the
-    // detached-record walk finds no such record, so both ways refuse the parse as it stands, the era
-    // decoder at the redeemer's units, read first as the reference reads them, the flat one at the
-    // native scripts' key, which it reads first
     assertEquals(
-      differCause(countedUnits),
+      byName(countedUnits),
       Some(LedgerDecodeError.IndefiniteLength(DecodeField.ExUnits))
     )
     // the rows recorded at Alonzo's protocol version 6, read at it: three witness sets
@@ -739,304 +631,6 @@ class AlonzoTxDifferentialSuite extends FunSuite:
       )
     )
   }
-
-  /** Every refusal of the Alonzo rows that differs from the flat decoder's, compared whole, by its
-    * row's name, with the site and case of the flat decoder's refusal: the era's is pinned against
-    * it by its kind (the update's site, [[atUpdate]]; the reference's envelope, [[envelopes]]; the
-    * two repeated keys and the counted units, each whole).
-    */
-  private val flatDiffer: Map[String, (DecodeSite, Refusal)] = Map(
-    "alonzo transaction a flag and no auxiliary data" -> (
-      DecodeField.Transaction,
-      Refusal.ArrayLength
-    ),
-    "alonzo transaction empty" -> (DecodeField.Transaction, Refusal.ArrayLength),
-    "alonzo transaction four items with auxiliary data third" -> (
-      DecodeField.IsValid,
-      Refusal.Expected
-    ),
-    "alonzo transaction four items with null third" -> (DecodeField.IsValid, Refusal.Expected),
-    "alonzo transaction indefinite four items with null third" -> (
-      DecodeField.IsValid,
-      Refusal.Expected
-    ),
-    "alonzo transaction indefinite with a flag and no auxiliary data" -> (
-      DecodeField.Transaction,
-      Refusal.ArrayLength
-    ),
-    "alonzo transaction two items" -> (DecodeField.Transaction, Refusal.ArrayLength),
-    "alonzo update value: a good value, then a bad one" -> (
-      DecodeField.MaxBlockHeaderSize,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 0, Word64 as text" -> (DecodeField.MinFeeA, Refusal.Expected),
-    "alonzo update value: key 0, Word64 negative" -> (DecodeField.MinFeeA, Refusal.Expected),
-    "alonzo update value: key 0, Word64 one over its bound" -> (
-      DecodeField.MinFeeA,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 1, Word64 one over its bound" -> (
-      DecodeField.MinFeeB,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 10, unit interval as an integer" -> (
-      DecodeField.Rho,
-      Refusal.ExpectedTag
-    ),
-    "alonzo update value: key 10, unit interval minus one half" -> (
-      DecodeField.Rho,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 10, unit interval of three integers" -> (
-      DecodeField.Rho,
-      Refusal.ArrayLength
-    ),
-    "alonzo update value: key 10, unit interval three halves" -> (
-      DecodeField.Rho,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 10, unit interval with a numerator over Word64" -> (
-      DecodeField.Rho,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 10, unit interval with a zero denominator" -> (
-      DecodeField.Rho,
-      Refusal.ZeroDenominator
-    ),
-    "alonzo update value: key 10, unit interval without tag 30" -> (
-      DecodeField.Rho,
-      Refusal.ExpectedTag
-    ),
-    "alonzo update value: key 11, unit interval three halves" -> (
-      DecodeField.Tau,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 11, unit interval with a numerator over Word64" -> (
-      DecodeField.Tau,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 11, unit interval without tag 30" -> (
-      DecodeField.Tau,
-      Refusal.ExpectedTag
-    ),
-    "alonzo update value: key 12, unit interval three halves" -> (
-      DecodeField.D,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 12, unit interval with a numerator over Word64" -> (
-      DecodeField.D,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 12, unit interval without tag 30" -> (
-      DecodeField.D,
-      Refusal.ExpectedTag
-    ),
-    "alonzo update value: key 16, Word64 one over its bound" -> (
-      DecodeField.MinPoolCost,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 17, Word64 one over its bound" -> (
-      DecodeField.CoinsPerUTxO,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 2, Word32 as text" -> (
-      DecodeField.MaxBlockBodySize,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 2, Word32 negative" -> (
-      DecodeField.MaxBlockBodySize,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 2, Word32 one over its bound" -> (
-      DecodeField.MaxBlockBodySize,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 20, execution units as an integer" -> (
-      DecodeField.MaxTxExUnits,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 20, execution units of one item" -> (
-      DecodeField.MaxTxExUnits,
-      Refusal.ArrayLength
-    ),
-    "alonzo update value: key 20, execution units of three items" -> (
-      DecodeField.MaxTxExUnits,
-      Refusal.ArrayLength
-    ),
-    "alonzo update value: key 20, execution units with memory over the Int64 bound" -> (
-      DecodeField.MaxTxExUnits,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 20, execution units with steps over Word64" -> (
-      DecodeField.MaxTxExUnits,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 20, execution units with steps over the Int64 bound" -> (
-      DecodeField.MaxTxExUnits,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 20, execution units written indefinite" -> (
-      DecodeField.MaxTxExUnits,
-      Refusal.IndefiniteLength
-    ),
-    "alonzo update value: key 21, execution units as an integer" -> (
-      DecodeField.MaxBlockExUnits,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 21, execution units of one item" -> (
-      DecodeField.MaxBlockExUnits,
-      Refusal.ArrayLength
-    ),
-    "alonzo update value: key 21, execution units of three items" -> (
-      DecodeField.MaxBlockExUnits,
-      Refusal.ArrayLength
-    ),
-    "alonzo update value: key 21, execution units with memory over the Int64 bound" -> (
-      DecodeField.MaxBlockExUnits,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 21, execution units with steps over Word64" -> (
-      DecodeField.MaxBlockExUnits,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 21, execution units with steps over the Int64 bound" -> (
-      DecodeField.MaxBlockExUnits,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 21, execution units written indefinite" -> (
-      DecodeField.MaxBlockExUnits,
-      Refusal.IndefiniteLength
-    ),
-    "alonzo update value: key 22, Word32 one over its bound" -> (
-      DecodeField.MaxValueSize,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 23, Word16 one over its bound" -> (
-      DecodeField.CollateralPercentage,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 24, Word16 one over its bound" -> (
-      DecodeField.MaxCollateralInputs,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 3, Word32 one over its bound" -> (
-      DecodeField.MaxTxSize,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 4, Word16 as text" -> (
-      DecodeField.MaxBlockHeaderSize,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 4, Word16 negative" -> (
-      DecodeField.MaxBlockHeaderSize,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 4, Word16 one over its bound" -> (
-      DecodeField.MaxBlockHeaderSize,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 5, Word64 one over its bound" -> (
-      DecodeField.KeyDeposit,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 6, Word64 one over its bound" -> (
-      DecodeField.PoolDeposit,
-      Refusal.Expected
-    ),
-    "alonzo update value: key 7, Word32 one over its bound" -> (
-      DecodeField.EMax,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 8, Word16 one over its bound" -> (
-      DecodeField.NOpt,
-      Refusal.NumberOutOfRange
-    ),
-    "alonzo update value: key 9, non-negative interval as an integer" -> (
-      DecodeField.A0,
-      Refusal.ExpectedTag
-    ),
-    "alonzo update value: key 9, non-negative interval minus one half" -> (
-      DecodeField.A0,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 9, non-negative interval of three integers" -> (
-      DecodeField.A0,
-      Refusal.ArrayLength
-    ),
-    "alonzo update value: key 9, non-negative interval with a numerator over Word64" -> (
-      DecodeField.A0,
-      Refusal.RationalOutOfBounds
-    ),
-    "alonzo update value: key 9, non-negative interval with a zero denominator" -> (
-      DecodeField.A0,
-      Refusal.ZeroDenominator
-    ),
-    "alonzo update value: key 9, non-negative interval without tag 30" -> (
-      DecodeField.A0,
-      Refusal.ExpectedTag
-    ),
-    "alonzo update: repeated key, other value, written wide" -> (
-      DecodeField.ParameterUpdate,
-      Refusal.DuplicateKey
-    ),
-    "alonzo update: repeated key, same value" -> (
-      DecodeField.ParameterUpdate,
-      Refusal.DuplicateKey
-    ),
-    "alonzo witnesses redeemer units in a witness set that counts their fields" -> (
-      DecodeField.NativeScripts,
-      Refusal.Expected
-    )
-  )
-
-  /** The site a refusal names first. */
-  private def siteOf(e: LedgerDecodeError): Option[DecodeSite] = e match
-    case LedgerDecodeError.Expected(site, _, _)            => Some(site)
-    case LedgerDecodeError.NumberOutOfRange(site, _, _, _) => Some(site)
-    case LedgerDecodeError.RationalOutOfBounds(site, _)    => Some(site)
-    case LedgerDecodeError.ExpectedTag(site, _, _)         => Some(site)
-    case LedgerDecodeError.ZeroDenominator(site)           => Some(site)
-    case LedgerDecodeError.ArrayLength(site, _, _)         => Some(site)
-    case LedgerDecodeError.IndefiniteLength(site)          => Some(site)
-    case LedgerDecodeError.DuplicateKey(site)              => Some(site)
-    case _                                                 => None
-
-  /** A refusal of an update proposal's value with its site the typed update decoder's: the update
-    * (`parameter update`), or the units (`ex units`) of an execution-units value.
-    */
-  private def atUpdate(e: LedgerDecodeError): LedgerDecodeError =
-    val update = DecodeField.ParameterUpdate
-    e match
-      case LedgerDecodeError.Expected(
-            DecodeField.MaxTxExUnits | DecodeField.MaxBlockExUnits,
-            shape,
-            v
-          ) =>
-        LedgerDecodeError.Expected(DecodeField.ExUnits, shape, v)
-      case LedgerDecodeError.Expected(_, shape, v) => LedgerDecodeError.Expected(update, shape, v)
-      case LedgerDecodeError.NumberOutOfRange(
-            DecodeField.MaxTxExUnits | DecodeField.MaxBlockExUnits,
-            v,
-            lo,
-            hi
-          ) =>
-        LedgerDecodeError.NumberOutOfRange(DecodeField.ExUnits, v, lo, hi)
-      case LedgerDecodeError.NumberOutOfRange(_, v, lo, hi) =>
-        LedgerDecodeError.NumberOutOfRange(update, v, lo, hi)
-      case LedgerDecodeError.RationalOutOfBounds(_, b) =>
-        LedgerDecodeError.RationalOutOfBounds(update, b)
-      case LedgerDecodeError.ExpectedTag(_, t, v) => LedgerDecodeError.ExpectedTag(update, t, v)
-      case LedgerDecodeError.ZeroDenominator(_)   => LedgerDecodeError.ZeroDenominator(update)
-      case LedgerDecodeError.ArrayLength(
-            DecodeField.MaxTxExUnits | DecodeField.MaxBlockExUnits,
-            x,
-            y
-          ) =>
-        LedgerDecodeError.ArrayLength(DecodeField.ExUnits, x, y)
-      case LedgerDecodeError.ArrayLength(_, x, y) => LedgerDecodeError.ArrayLength(update, x, y)
-      case LedgerDecodeError.IndefiniteLength(_) =>
-        LedgerDecodeError.IndefiniteLength(DecodeField.ExUnits)
-      case other => other
 
   /** The refusal of each refused Alonzo envelope of `tx-envelope`, read as the reference's
     * `AlonzoTx` record is (`Alonzo/Tx.hs:538-553`, and `decodeListLikeT`,

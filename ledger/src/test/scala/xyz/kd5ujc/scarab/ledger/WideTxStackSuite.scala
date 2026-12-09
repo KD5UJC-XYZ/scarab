@@ -4,7 +4,19 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import java.nio.file.Path
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraPlutusTxInfo,
+  LedgerLevelTxInfo,
+  LedgerTxInfo,
+  ProtVer,
+  TxLevel,
+  UTxO,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTestKit, ConwayTx, ConwayTxOut}
+import xyz.kd5ujc.scarab.ledger.state.Conway
 import xyz.kd5ujc.scarab.plutus.*
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import munit.FunSuite
 
 /** The stack-safety rule of ADR 0011 for width: the number of inputs, outputs and elements of a
@@ -12,28 +24,57 @@ import munit.FunSuite
   */
 class WideTxStackSuite extends FunSuite:
   private val c = PlutusCase.load(Path.of("fixtures/preprod/plutus/tx-c70243bb.json"))
-  private val out = c.tx.body.outputs.head
+  private val flatOut = ConwayTestKit.out(
+    Address
+      .decode(Bytes.fromHex("60" + "11" * 28).fold(e => fail(s"$e"), identity))
+      .fold(e => fail(s"$e"), identity),
+    BigInt(2000000)
+  )
+  private val typedOut = ConwayTxOut.fromStored(flatOut).fold(e => fail(s"$e"), identity)
 
-  private def wide(n: Int): (Tx, Map[TxIn, TxOut]) =
+  private def wide(n: Int): (ConwayTx, UTxO[Conway]) =
+    import ConwayTestKit.Cb.*
     val ins =
       Vector.tabulate(n)(i => TxIn(Bytes(Vector.fill[Byte](32)((i % 251).toByte)), BigInt(i)))
-    val body =
-      c.tx.body.copy(inputs = ins, outputs = Vector.fill(n)(out), referenceInputs = Vector.empty)
-    (c.tx.copy(body = body), ins.map(_ -> out).toMap)
+    val inputsCbor = set(ins.map(i => arr(bytes(i.id), uint(i.index))))
+    val outputsCbor = arr(Vector.fill(n)(flatOut.raw)*)
+    val bodyCbor = map(
+      uint(0) -> inputsCbor,
+      uint(1) -> outputsCbor,
+      uint(2) -> uint(0)
+    )
+    val parts = Block.Transaction(bodyCbor, map(), None, isValid = true)
+    val tx = ConwayTx.decode(parts, StateLayout.Node11_1).fold(e => fail(s"$e"), identity)
+    (tx, UTxO[Conway](ins.map(_ -> typedOut).toMap))
 
-  // PlutusV4's context is the Dijkstra transaction's
-  PlutusLanguage.values.toList.filterNot(_ == PlutusLanguage.V4).foreach { language =>
+  private val pv = ProtVer(
+    Version.mkVersion(BigInt(c.protocolMajor)).getOrElse(fail("major")),
+    Unsigned.lit[Unsigned.Width.W32](0)
+  )
+
+  Vector(
+    PlutusLanguage.V1 -> ((lti: LedgerTxInfo[TxLevel.Top, Conway]) =>
+      EraPlutusTxInfo.conwayPlutusV1.toPlutusTxInfo(lti).unPlutusTxInfoResult
+    ),
+    PlutusLanguage.V2 -> ((lti: LedgerTxInfo[TxLevel.Top, Conway]) =>
+      EraPlutusTxInfo.conwayPlutusV2.toPlutusTxInfo(lti).unPlutusTxInfoResult
+    ),
+    PlutusLanguage.V3 -> ((lti: LedgerTxInfo[TxLevel.Top, Conway]) =>
+      EraPlutusTxInfo.conwayPlutusV3.toPlutusTxInfo(lti).unPlutusTxInfoResult
+    )
+  ).foreach { (language, translate) =>
     test(s"the $language transaction information of 5,000 inputs and 5,000 outputs") {
       val (tx, spent) = wide(5000)
-      val env = ScriptContexts.Environment(
-        TestLedger.usualEra(c.protocolMajor),
-        c.protocolMajor,
+      val lti = LedgerTxInfo[TxLevel.Top, Conway](
+        pv,
+        c.posix,
         spent,
-        Map.empty,
-        c.posix
+        tx,
+        Nil,
+        LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
       )
-      val info = PreprodDeepTx.onSmallStack(ScriptContexts.txInfo(language, tx, env))
-      assert(info.isRight, info.left.toOption.map(_.message))
+      val info = PreprodDeepTx.onSmallStack(translate(lti))
+      assert(info.isRight, info.left.toOption.map(_.toString))
     }
   }
 

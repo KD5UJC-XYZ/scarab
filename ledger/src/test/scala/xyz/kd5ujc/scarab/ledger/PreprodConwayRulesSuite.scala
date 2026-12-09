@@ -7,11 +7,11 @@ import cats.Id
 import java.nio.file.Path
 import xyz.kd5ujc.scarab.plutus.*
 import munit.FunSuite
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTestKit, ConwayTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayUtxosPredFailure, TagMismatchDescription}
 import xyz.kd5ujc.scarab.ledger.rules.NativeRules
 import xyz.kd5ujc.scarab.ledger.state.{Build, Coin, Conway, ConwayNewEpochState, NewEpochState}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 import TestLedger.*
 
@@ -62,20 +62,20 @@ class PreprodConwayRulesSuite extends FunSuite:
   )
 
   test("the recorded transaction is a Conway Hydra fanout and a mint, both Plutus V2") {
-    assert(c.tx.isValid)
-    assertEquals(c.tx.witnesses.redeemers.size, 2)
-    assertEquals(c.tx.body.fee, BigInt(2074032))
+    assert(c.parts.isValid)
+    assertEquals(c.conwayTx.wits.redeemers.entries.size, 2)
+    assertEquals(c.conwayTx.body.fee.value, BigInt(2074032))
   }
 
   test(
     "the Conway rules accept it: the fanout script hashes outputs whose datums carry a constructor index of 2^64 - 1"
   ) {
     val after = ConwayTestKit
-      .judge(world, ConwayTestKit.built(c.tx), env(ScarabEvaluator.default))
+      .judge(world, ConwayTestKit.built(c.conwayTx), env(ScarabEvaluator.default))
       .fold(f => fail(s"refused: $f"), identity)
     assertEquals(after.succeeded, 1L)
     assertEquals(after.scripts, 2L)
-    assertEquals(after.nes.es.ls.utxo.fees.value, c.tx.body.fee)
+    assertEquals(after.nes.es.ls.utxo.fees.value, c.conwayTx.body.fee.value)
   }
 
   test("both scripts run within the units the redeemers declare") {
@@ -87,7 +87,7 @@ class PreprodConwayRulesSuite extends FunSuite:
         res
     // the era LEDGER alone, so that each script is evaluated once
     ConwayTestKit
-      .eraVerdict(world, ConwayTestKit.built(c.tx).typed, env(recording))
+      .eraVerdict(world, c.conwayTx, env(recording))
       .fold(f => fail(s"refused: $f"), identity)
     assertEquals(seen.size, 2)
     seen.foreach { (budget, res) =>
@@ -97,7 +97,8 @@ class PreprodConwayRulesSuite extends FunSuite:
   }
 
   test("the same transaction marked invalid is refused: its scripts succeed") {
-    val invalid = c.tx.copy(isValid = false)
+    val invalid =
+      ConwayTx.decode(c.parts.copy(isValid = false), StateLayout.Node11_1).toOption.get
     // `ValidationTagMismatch` with `PassedUnexpectedly` (`Alonzo/Rules/Utxos.hs:236-238`,
     // cardano-ledger f649f975)
     assertEquals(

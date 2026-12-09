@@ -65,7 +65,8 @@ class NativeScriptSignersSuite extends FunSuite:
       0,
       requiredSigners = required
     )
-    val unsigned = TestLedger.tx(body, Vector.empty, Witnesses.empty.copy(scripts = Vector(script)))
+    val unsigned =
+      TestLedger.tx(body, Vector.empty, TestLedger.Witnesses.empty.copy(scripts = Vector(script)))
     val stored = Map(locked -> TestLedger.out(scriptAddress, funds))
     val boots: Bytes => Vector[BootstrapWitness] =
       id => if boot then Vector(bootstrap(id)) else Vector.empty

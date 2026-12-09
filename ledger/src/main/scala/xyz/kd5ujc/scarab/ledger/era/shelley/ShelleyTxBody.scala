@@ -8,7 +8,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Address,
   ByteStrings,
   CborRead,
-  Certificate,
   DecodeField,
   DecodeSite,
   DecoderVersion,
@@ -24,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   LedgerLevelTxInfo,
   ShelleyEraTxBodyExactShelley,
   ShelleyEraTxCertToBabbage,
+  ShelleyTxCerts,
   TopOnly,
   TxBody,
   TxLevel
@@ -101,24 +101,40 @@ object ShelleyTxBody:
     * flat decoder refuses, with its error. The bytes are parsed once; an input that holds an empty
     * indefinite list and that the plain parse refuses is parsed again with the detached records a
     * walk finds, as the flat decoder parses it ([[DetachedRecords.read]]). A pool's parameters are
-    * read in `layout`, the layout of the build that reads it ([[ShelleyTxCert.fromFlat]]).
+    * read in `layout`, the layout of the build that reads it ([[ShelleyTxCert.build]]).
     */
   def decode(raw: Bytes, layout: StateLayout): Either[EraTxError, ShelleyTxBody] =
+    decodeAt(raw, layout, version)
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      raw: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ShelleyTxBody] =
     DetachedRecords
       .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.body(Era.Shelley, version))(e =>
         EraTxError.Decode(LedgerDecodeError.Syntax(e))
-      )(read(raw, _, layout))
+      )(read(raw, _, layout, version))
 
   /** [[decode]] of a body's item, parsed already with no detached record in it
     * ([[ShelleyTx.fromEnvelope]]).
     */
   private[shelley] def fromItem(n: Node, layout: StateLayout): Either[EraTxError, ShelleyTxBody] =
-    read(n.original, n, layout)
+    fromItemAt(n, layout, version)
+
+  private[shelley] def fromItemAt(
+      n: Node,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ShelleyTxBody] =
+    read(n.original, n, layout, version)
 
   private def read(
       raw: Bytes,
       root: Node,
-      layout: StateLayout
+      layout: StateLayout,
+      version: DecoderVersion
   ): Either[EraTxError, ShelleyTxBody] =
     val what = DecodeField.TransactionBody
     def decode[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
@@ -146,7 +162,7 @@ object ShelleyTxBody:
             (),
             EraTxError.Decode(LedgerDecodeError.UnknownFields(what, Set(key)))
           )
-          set <- field(key, v, fields, layout)
+          set <- field(key, v, fields, layout, version)
         yield (set, seen + key)
       }
       fields = read._1
@@ -167,16 +183,16 @@ object ShelleyTxBody:
     )
 
   /** The value of `key`, one Shelley knows, read into `fields` (`boxBody`,
-    * `Shelley/TxBody.hs:155-164`, cardano-ledger f649f975), by the flat decoder's reader of the
-    * field at version 2 ([[xyz.kd5ujc.scarab.ledger.TxBody.decode]]): the inputs keep the first of
-    * the elements alike, the certificates keep their repeats, and a repeated withdrawal's account
-    * keeps its last amount.
+    * `Shelley/TxBody.hs:155-164`, cardano-ledger f649f975) at version 2 ([[decode]]): the inputs
+    * keep the first of the elements alike, the certificates keep their repeats, and a repeated
+    * withdrawal's account keeps its last amount.
     */
   private def field(
       key: Int,
       n: Node,
       fields: Fields,
-      layout: StateLayout
+      layout: StateLayout,
+      version: DecoderVersion
   ): Either[EraTxError, Fields] =
     given ByteStrings = ByteStrings.of(version)
     val mode = Address.Mode.at(version)
@@ -197,10 +213,10 @@ object ShelleyTxBody:
           .map(s => fields.copy(ttl = Some(s)))
       case 4 =>
         decode(
-          CborRead.oset(n, DecodeField.Certificates, version)(
-            Certificate.decode(_, Era.Shelley, version)
-          )(Certificate.identity)
-        ).flatMap(_.traverse(ShelleyTxCert.fromFlat(_, layout)))
+          CborRead
+            .array(n, DecodeField.Certificates)
+            .flatMap(_.traverse(ShelleyTxCerts.read(_, version)))
+        ).flatMap(_.traverse(ShelleyTxCert.build(_, layout, version)))
           .map(c => fields.copy(certs = c))
       case 5 =>
         decode(
@@ -212,11 +228,17 @@ object ShelleyTxBody:
                 CborRead.uint(v, DecodeField.Withdrawal).map(Coin(_))
               ).tupled
             })
+            .flatMap(ws =>
+              if version.atLeast(9) then
+                CborRead.unique(ws.map(_._1), DecodeField.Withdrawals).as(ws)
+              else Right(ws)
+            )
         ).flatMap(ws =>
           // below version 9 an account written twice keeps its last amount (`Map.fromList`)
           Convert.withdrawals(TreeMap.from(ws)).leftMap(EraTxError.Vocab(_))
         ).map(w => fields.copy(withdrawals = w))
-      case 6 => decode(KeptUpdate.decode[Shelley](n)).map(u => fields.copy(update = Some(u)))
+      case 6 =>
+        decode(KeptUpdate.decodeAt[Shelley](n, version)).map(u => fields.copy(update = Some(u)))
       case 7 =>
         decode(CborRead.bytesN(n, 32, DecodeField.AuxiliaryDataHash))
           .map(h => fields.copy(auxDataHash = Some(h)))

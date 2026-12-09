@@ -7,7 +7,6 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
 import xyz.kd5ujc.scarab.ledger.{
   ByteStrings,
   CborRead,
-  Certificate,
   DecodeField,
   DecodeSite,
   DecoderVersion,
@@ -67,11 +66,12 @@ object AllegraTxBodyRep:
   final case class Readers[E <: EraTag, M](
       era: ProtocolEra,
       output: Node => Either[EraTxError, TxOut[E]],
-      cert: Certificate => Either[EraTxError, TxCert[E]],
+      cert: ShelleyTxCerts.Parsed => Either[EraTxError, TxCert[E]],
       mint: Node => Either[EraTxError, M],
-      emptyMint: M
+      emptyMint: M,
+      atVersion: Option[DecoderVersion] = None
   ):
-    val version: DecoderVersion = DecoderVersion.of(era)
+    val version: DecoderVersion = atVersion.getOrElse(DecoderVersion.of(era))
 
   // `bodyFields`, `Allegra/TxBody.hs:194-222`, cardano-ledger f649f975
   private val known: Set[Int] = (0 to 9).toSet
@@ -108,8 +108,7 @@ object AllegraTxBodyRep:
     * ([[DetachedRecords.read]]).
     */
   def decode[E <: EraTag, M](raw: Bytes, readers: Readers[E, M])(using
-      EraPParamsToBabbage[E],
-      Era[E]
+      EraPParamsToBabbage[E]
   ): Either[EraTxError, AllegraTxBodyRep[E, M]] =
     DetachedRecords
       .read(
@@ -120,14 +119,12 @@ object AllegraTxBodyRep:
 
   /** [[decode]] of a body's item, parsed already with no detached record in it. */
   def fromItem[E <: EraTag, M](n: Node, readers: Readers[E, M])(using
-      EraPParamsToBabbage[E],
-      Era[E]
+      EraPParamsToBabbage[E]
   ): Either[EraTxError, AllegraTxBodyRep[E, M]] =
     read(n.original, n, readers)
 
   private def read[E <: EraTag, M](raw: Bytes, root: Node, readers: Readers[E, M])(using
-      EraPParamsToBabbage[E],
-      Era[E]
+      EraPParamsToBabbage[E]
   ): Either[EraTxError, AllegraTxBodyRep[E, M]] =
     val what = DecodeField.TransactionBody
     def decode[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
@@ -188,17 +185,16 @@ object AllegraTxBodyRep:
     )
 
   /** The value of `key`, one the era knows, read into `fields` (`bodyFields`,
-    * `Allegra/TxBody.hs:194-222`, cardano-ledger f649f975), by the flat decoder's reader of the
-    * field at the era's version ([[xyz.kd5ujc.scarab.ledger.TxBody.decode]]): the inputs keep the
-    * first of the elements alike, the certificates keep their repeats, and a repeated withdrawal's
-    * account keeps its last amount.
+    * `Allegra/TxBody.hs:194-222`, cardano-ledger f649f975) at the era's version: the inputs keep
+    * the first of the elements alike, the certificates keep their repeats, and a repeated
+    * withdrawal's account keeps its last amount.
     */
   private def field[E <: EraTag, M](
       key: Int,
       n: Node,
       fields: Fields[E, M],
       readers: Readers[E, M]
-  )(using EraPParamsToBabbage[E], Era[E]): Either[EraTxError, Fields[E, M]] =
+  )(using EraPParamsToBabbage[E]): Either[EraTxError, Fields[E, M]] =
     val version = readers.version
     given ByteStrings = ByteStrings.of(version)
     def decode[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
@@ -216,9 +212,9 @@ object AllegraTxBodyRep:
         decode(CborRead.uint(n, DecodeField.Ttl)).map(s => fields.copy(invalidHereafter = Some(s)))
       case 4 =>
         decode(
-          CborRead.oset(n, DecodeField.Certificates, version)(
-            Certificate.decode(_, readers.era, version)
-          )(Certificate.identity)
+          CborRead
+            .array(n, DecodeField.Certificates)
+            .flatMap(_.traverse(ShelleyTxCerts.read(_, version)))
         ).flatMap(_.traverse(readers.cert))
           .map(c => fields.copy(certs = c))
       case 5 =>
@@ -231,11 +227,16 @@ object AllegraTxBodyRep:
                 CborRead.uint(v, DecodeField.Withdrawal).map(Coin(_))
               ).tupled
             })
+            .flatMap(ws =>
+              if version.atLeast(9) then
+                CborRead.unique(ws.map(_._1), DecodeField.Withdrawals).as(ws)
+              else Right(ws)
+            )
         ).flatMap(ws =>
           // below version 9 an account written twice keeps its last amount (`Map.fromList`)
           Convert.withdrawals(TreeMap.from(ws)).leftMap(EraTxError.Vocab(_))
         ).map(w => fields.copy(withdrawals = w))
-      case 6 => decode(KeptUpdate.decode[E](n)).map(u => fields.copy(update = Some(u)))
+      case 6 => decode(KeptUpdate.decodeAt[E](n, version)).map(u => fields.copy(update = Some(u)))
       case 7 =>
         decode(CborRead.bytesN(n, 32, DecodeField.AuxiliaryDataHash))
           .map(h => fields.copy(auxDataHash = Some(h)))

@@ -2,10 +2,10 @@
 package xyz.kd5ujc.scarab.ledger.era.allegra
 
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, Tx}
+import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.ledger.era.TranslationCorpus
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** `TranslateEra AllegraEra (Tx TopTx)` ([[AllegraTx.translate]], cardano-ledger f649f975
   * `eras/allegra/impl/src/Cardano/Ledger/Allegra/Translation.hs:74-76`) on every recorded Shelley
@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * Allegra's decoder of a transaction at Allegra's lowest version, so it carries a transaction
   * exactly when Allegra's decoders accept those parts, and refuses it with their refusal: here,
   * Allegra's decoders of the parts one at a time ([[AllegraTx.decode]], the block's path, not the
-  * whole read the translation makes), and the flat decoder at Allegra on the same parts.
+  * whole read the translation makes).
   */
 class AllegraTxTranslationSuite extends munit.FunSuite:
   import TranslationCorpus.*
@@ -30,17 +30,14 @@ class AllegraTxTranslationSuite extends munit.FunSuite:
   // The translation of `shelley` at `l` as Allegra's decoders read its parts; whether it carried.
   private def same(what: String, shelley: ShelleyTx, l: StateLayout): Boolean =
     val expected = AllegraTx.decode(parts(shelley), l)
-    val flat = Tx.fromBlock(parts(shelley), Era.Allegra)
     AllegraTx.translate(shelley, l) match
       case Right(tx) =>
         assertEquals(expected, Right(tx), s"$what at $l")
         assertEquals(partsOf(tx), parts(shelley), s"$what at $l: the parts' bytes")
         assertEquals(tx.body.rep.id, shelley.body.id, s"$what at $l: the id")
-        assert(flat.isRight, s"$what: the flat decoder at Allegra refuses it: $flat")
         true
       case Left(AllegraTxTranslationError.Undecodable(cause)) =>
         assertEquals(expected.map(_ => ()), Left(cause), s"$what at $l")
-        assert(flat.isLeft, s"$what: the flat decoder at Allegra accepts it")
         false
 
   private def shelley(what: String, t: Block.Transaction): ShelleyTx =
@@ -55,7 +52,7 @@ class AllegraTxTranslationSuite extends munit.FunSuite:
 
   private lazy val recorded: Vector[(String, ShelleyTx)] =
     blockTxs(
-      Era.Shelley,
+      xyz.kd5ujc.scarab.protocol.Era.Shelley,
       Vector(
         "fixtures/eras/blocks.hex",
         "fixtures/chain-dep/blocks.hex",

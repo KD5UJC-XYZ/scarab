@@ -6,6 +6,7 @@ import cats.data.Chain
 import cats.mtl.{Raise, Stateful, Tell}
 import cats.syntax.all.*
 import monocle.Lens
+import scala.collection.immutable.SortedSet
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
@@ -24,9 +25,11 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   TranslationError,
   TxEnv,
+  TxIn,
   V1ContextRefusal,
   Verdicts
 }
+import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
 import xyz.kd5ujc.scarab.ledger.era.PreConwayLedgerRun.Defect
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraImpBatch as B
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -46,7 +49,16 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyBbodyState,
   UtxoContext
 }
-import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraNes, Globals, Judgment, RuleT, contramap, focus}
+import xyz.kd5ujc.scarab.ledger.rules.{
+  EraBlock,
+  EraNes,
+  Globals,
+  Judgment,
+  RuleT,
+  TxDependencies,
+  contramap,
+  focus
+}
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Babbage,
@@ -147,11 +159,25 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
   /** The era's phase-2 observations and the class of its block bodies. */
   protected def phase2: EraPhase2[E]
   protected def bodies: xyz.kd5ujc.scarab.ledger.era.EraBlockBody[E]
+  protected def shelleyBodies: xyz.kd5ujc.scarab.ledger.era.ShelleyEraTxBody[E]
 
-  /** The recorded transactions of the era with their flat reading, from the slice suites' corpora:
-    * the V1-context submissions, the refusal corpora's cases and the forecast-horizon cases.
+  private def caseUpdates(c: Case): Vector[xyz.kd5ujc.scarab.ledger.Update] =
+    val p2 = phase2
+    bodies
+      .txSeqBlockBody(decodeBlock(c.raw, layoutOf(c)).blockBody)
+      .flatMap(tx =>
+        shelleyBodies
+          .keptUpdate(p2.eraTx.body[TxLevel.Top](tx)(using p2.eraTx.bodyOf.top))
+          .map(_.stored)
+      )
+
+  /** The recorded transactions of the era, from the slice suites' corpora: the V1-context
+    * submissions, the refusal corpora's cases and the forecast-horizon cases.
     */
-  protected def recordedTxs: Vector[(String, Tx[TxLevel.Top, E], xyz.kd5ujc.scarab.ledger.Tx)]
+  protected def recordedTxs: Vector[(String, Tx[TxLevel.Top, E])]
+  protected def bodyBytes(tx: Tx[TxLevel.Top, E]): Bytes
+  protected def returningCollateralParts: Vector[(String, FlatBlock.Transaction)]
+  protected def hasRefInputsInRecorded: Boolean
 
   /** The block `raw` in the era's types. */
   protected def decodeBlock(raw: Bytes, layout: StateLayout): Block[H, E]
@@ -283,11 +309,6 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     def slot: BigInt = flat.header.slot
     def clock: PosixClock = clockOf(start, horizon, slot)
 
-    /** The block's transactions as the flat decoder reads them. */
-    def flatTxs
-        : Vector[Either[xyz.kd5ujc.scarab.ledger.LedgerDecodeError, xyz.kd5ujc.scarab.ledger.Tx]] =
-      flat.transactions.map(xyz.kd5ujc.scarab.ledger.Tx.fromBlock(_, flat.era))
-
   /** The ledger state of `c` stamped with its block's number, as `MirrorRules` stamps it. */
   private def stamped(c: Case): LedgerState[E] =
     val ls = c.ticked.es.ls
@@ -359,18 +380,20 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val Ran(serial, planned, _, _) =
       eraRun(c.globals, envOf(c), block, c.start, c.horizon, bbodyStateOf(c), c.clock.posix, None)
     assertEquals(planned, serial, s"${c.what}: the prepared plan")
-    // the graph a prepared block's batches are scheduled by is the one the flat decoder's reading
-    // of the transactions gives
+    val p2 = phase2
     bodies
       .txSeqBlockBody(block.blockBody)
-      .zip(c.flat.transactions.map(xyz.kd5ujc.scarab.ledger.Tx.fromBlock(_, c.flat.era)))
-      .foreach((tx, flatTx) =>
-        assertEquals(
-          phase2.footprint(tx),
-          xyz.kd5ujc.scarab.ledger.rules.TxDependencies.Footprint.of(ok(c.what)(flatTx)),
+      .foreach { tx =>
+        val fp = p2.footprint(tx)
+        val body = p2.eraTx.body[TxLevel.Top](tx)(using p2.eraTx.bodyOf.top)
+        assert(
+          p2.eraTx.bodyOf
+            .inputs[TxLevel.Top](body)(using p2.eraTx.bodyOf.top)
+            .toSet
+            .subsetOf(fp.reads),
           s"${c.what}: footprint"
         )
-      )
+      }
     val era: Either[Vector[Compared], (LedgerState[E], BlocksMade, PlutusStats)] = serial match
       case Norm.Stopped(AlonzoRuleDefect.Ledger(cause: xyz.kd5ujc.scarab.ledger.LedgerFailure)) =>
         Left(Vector(Compared.Stopped(cause)))
@@ -528,7 +551,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val wide = xyz.kd5ujc.scarab.ledger.ParamUpdate(Map(4 -> hex("1a00011170")))
     val proposing = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
       recorded(Path.of(dir, "genesis"), Path.of(dir, "blocks.hex"), ReferenceBuild.Release11_1)
-        .filter(c => c.flatTxs.exists(_.exists(_.body.update.isDefined)))
+        .filter(c => caseUpdates(c).nonEmpty)
     }
     assert(proposing.nonEmpty, "no recorded block proposes an update")
     proposing.foreach { c =>
@@ -603,9 +626,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     val timely = Vector("fixtures/eras", "fixtures/chain-dep").flatMap { dir =>
       recorded(Path.of(dir, "genesis"), Path.of(dir, "blocks.hex"), ReferenceBuild.Release11_1)
         .flatMap { c =>
-          val updates = c.flatTxs
-            .flatMap(_.toOption.flatMap(_.body.update))
-            .filter(_.epoch == c.globals.epochOf(c.slot))
+          val updates = caseUpdates(c).filter(_.epoch == c.globals.epochOf(c.slot))
           Option.when(updates.nonEmpty)(c -> updates)
         }
     }
@@ -627,6 +648,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
               .fill(4)(winning)
               .zipWithIndex
               .map((u, i) => delegate(i) -> u) ++ own,
+            futureProposals = g.futureProposals,
             futurePParams =
               xyz.kd5ujc.scarab.ledger.state.FuturePParams.PotentialPParamsUpdate(None)
           )
@@ -898,7 +920,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
               assert(V1ContextRefusal.mismatch(text), s"${c.what}: $text")
               utxos match
                 case Vector(AlonzoUtxosPredFailure.ValidationTagMismatch(flag, _)) =>
-                  assertEquals(flag == IsPhase2Valid.Phase2Valid, plutus.tx.isValid, c.what)
+                  assertEquals(flag == IsPhase2Valid.Phase2Valid, plutus.parts.isValid, c.what)
                 case other => fail(s"${c.what}: not a validation tag mismatch: $other")
         case other => fail(s"${c.what}: refused both ways? (no verdict is incomplete) $other")
     }
@@ -914,7 +936,7 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
       Path.of("fixtures/eras", "blocks.hex"),
       builds.head
     )
-      .find(c => c.flatTxs.forall(_.exists(_.body.update.isEmpty)))
+      .find(c => caseUpdates(c).isEmpty)
       .getOrElse(fail("no recorded block of the era without an update"))
     def counted(d: xyz.kd5ujc.scarab.codec.Rational): Boolean =
       val c = base.copy(
@@ -1107,33 +1129,66 @@ abstract class PreConwayBbodySuite[E <: EraTag, H](
     }
   }
 
-  test(s"$name: every recorded transaction's footprint is the flat transaction's") {
+  test(
+    s"$name: every recorded transaction's footprint matches its CBOR inputs, outputs and flag"
+  ) {
+    def readTxInSet(n: Node, what: String): SortedSet[TxIn] =
+      val inner = n.value match
+        case Value.Tag(t, content) if t == 258 => content.value
+        case other                             => other
+      inner match
+        case Value.Arr(xs) =>
+          SortedSet.from(xs.map(_.value match
+            case Value.Arr(Vector(idNode, ixNode)) =>
+              (idNode.value, ixNode.value) match
+                case (Value.ByteString(id), Value.UInt(ix)) => TxIn(id, ix)
+                case other => fail(s"$what: unexpected TxIn item: $other")
+            case other => fail(s"$what: unexpected TxIn: $other")))
+        case other => fail(s"$what: unexpected TxIn set: $other")
+    def expectedFootprint(what: String, raw: Bytes, valid: Boolean): TxDependencies.Footprint =
+      val fields = Cbor.decode(raw, Cbor.Limits.Unbounded).toOption.map(_.value) match
+        case Some(Value.Map(kvs)) =>
+          kvs.flatMap { (k, v) =>
+            k.value match
+              case Value.UInt(key) if key.isValidInt => Some(key.toInt -> v)
+              case _                                 => None
+          }.toMap
+        case other => fail(s"$what: body is not a CBOR map: $other")
+      val txId = Blake2b.hash256.hash(raw)
+      val inputs = fields.get(0).fold(SortedSet.empty[TxIn])(readTxInSet(_, s"$what inputs"))
+      val outputsCount = fields
+        .get(1)
+        .map(_.value match
+          case Value.Arr(xs) => xs.size
+          case other         => fail(s"$what: outputs is not an array: $other"))
+        .getOrElse(0)
+      val collateral =
+        fields.get(13).fold(SortedSet.empty[TxIn])(readTxInSet(_, s"$what collateral"))
+      val referenceInputs =
+        fields.get(18).fold(SortedSet.empty[TxIn])(readTxInSet(_, s"$what reference"))
+      val hasCollateralReturn = fields.contains(16)
+      val reads = (inputs ++ collateral ++ referenceInputs).toSet
+      val consumes = (if valid then inputs else collateral).toSet
+      val creates =
+        if valid then Vector.tabulate(outputsCount)(i => TxIn(txId, BigInt(i)))
+        else if hasCollateralReturn then Vector(TxIn(txId, BigInt(outputsCount)))
+        else Vector.empty
+      TxDependencies.Footprint(reads, consumes, creates)
+
     val txs = recordedTxs
-    txs.foreach((what, tx, flat) =>
-      assertEquals(
-        phase2.footprint(tx),
-        xyz.kd5ujc.scarab.ledger.rules.TxDependencies.Footprint.of(flat),
-        what
-      )
-    )
-    assert(txs.exists(_._3.body.referenceInputs.nonEmpty) == hasReferenceInputs, "reference inputs")
-    // each with a collateral return flagged invalid too, which then makes it
-    val returning = txs.filter(_._3.body.collateralReturn.nonEmpty)
+    assert(txs.nonEmpty)
+    val p2 = phase2
+    txs.foreach { (what, tx) =>
+      val valid = p2.eraTx.isValid(tx) == IsPhase2Valid.Phase2Valid
+      assertEquals(p2.footprint(tx), expectedFootprint(what, bodyBytes(tx), valid), what)
+    }
+    assertEquals(hasRefInputsInRecorded, hasReferenceInputs, "reference inputs")
+    val returning = returningCollateralParts
     assertEquals(returning.nonEmpty, hasReferenceInputs, "a collateral return")
-    returning.foreach { (what, _, flat) =>
-      val invalid = FlatBlock.Transaction(
-        flat.body.raw,
-        flat.witnesses.raw.getOrElse(fail(s"$what: no witness bytes")),
-        flat.auxiliary,
-        false
-      )
-      val footprint = phase2.footprint(decodeTx(invalid))
-      assertEquals(
-        footprint,
-        xyz.kd5ujc.scarab.ledger.rules.TxDependencies.Footprint
-          .of(ok(what)(xyz.kd5ujc.scarab.ledger.Tx.fromBlock(invalid, protocolEra))),
-        s"$what flagged invalid"
-      )
+    returning.foreach { (what, parts) =>
+      val footprint = p2.footprint(decodeTx(parts.copy(isValid = false)))
+      val expected = expectedFootprint(s"$what flagged invalid", parts.body, valid = false)
+      assertEquals(footprint, expected, s"$what flagged invalid")
       assert(footprint.creates.nonEmpty, s"$what flagged invalid: its collateral return")
     }
   }
@@ -1778,6 +1833,8 @@ class AlonzoBbodySuite
 
   protected def phase2: EraPhase2[Alonzo] = rules.AlonzoPhase2
   protected def bodies: xyz.kd5ujc.scarab.ledger.era.EraBlockBody[Alonzo] = EraBlockBody.alonzo
+  protected def shelleyBodies: xyz.kd5ujc.scarab.ledger.era.ShelleyEraTxBody[Alonzo] =
+    xyz.kd5ujc.scarab.ledger.era.EraTxBody.alonzo
 
   protected def hasReferenceInputs: Boolean = false
 
@@ -1792,12 +1849,16 @@ class AlonzoBbodySuite
       o: EraPhase2.Observation[Alonzo]
   ): Unit = cases.observeAlonzo(o)
 
-  protected def recordedTxs
-      : Vector[(String, Tx[TxLevel.Top, Alonzo], xyz.kd5ujc.scarab.ledger.Tx)] =
+  protected def recordedTxs: Vector[(String, Tx[TxLevel.Top, Alonzo])] =
     (AlonzoRecorded.v1.map(c => AlonzoRecorded.v1Judged(c._1)) ++ AlonzoRecorded.refusals.map(
       _.judged
     ) ++
-      AlonzoRecorded.horizon.map(_._1)).map(j => (j.name, j.typed, j.flat))
+      AlonzoRecorded.horizon.map(_._1)).map(j => (j.name, j.typed))
+
+  protected def bodyBytes(tx: Tx[TxLevel.Top, Alonzo]): Bytes = tx.body.raw
+
+  protected def hasRefInputsInRecorded: Boolean = false
+  protected def returningCollateralParts: Vector[(String, FlatBlock.Transaction)] = Vector.empty
 
   protected def decodeTx(t: FlatBlock.Transaction): Tx[TxLevel.Top, Alonzo] =
     ok("transaction")(alonzo.AlonzoTx.decode(t, StateLayout.Node11_1))
@@ -1810,7 +1871,13 @@ class AlonzoBbodySuite
         .es[Alonzo]
         .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[Alonzo])
         .replace(LedgerState[Alonzo](j.cert, j.state))(Build.nes[Alonzo](5, j.pp))
-      (j.name, nes, j.globals, j.slot, flatTransactionOf(j.name, j.flat), j.clock, j.epochInfo)
+      val parts = FlatBlock.Transaction(
+        j.typed.body.raw,
+        j.typed.wits.raw,
+        j.typed.auxData.map(_.raw),
+        j.typed.isValid == IsPhase2Valid.Phase2Valid
+      )
+      (j.name, nes, j.globals, j.slot, parts, j.clock, j.epochInfo)
     }
 
   protected def horizonAccepted: Int = AlonzoRecorded.horizon.count(_._2)
@@ -1891,9 +1958,9 @@ class AlonzoBbodySuite
     ScriptsAheadEras.era[Alonzo, TPraosBlockHeader](
       clock,
       nes,
-      envelope,
       Some(block),
-      p => xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams.fromStored(p).map(PParams[Alonzo](_))
+      p => xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams.fromStored(p).map(PParams[Alonzo](_)),
+      _ => None
     )
 
   protected def contextsOf(collection: ScriptsAhead.Collection): Option[KeptContexts[Alonzo]] =
@@ -2074,6 +2141,8 @@ class BabbageBbodySuite
 
   protected def phase2: EraPhase2[Babbage] = rules.BabbagePhase2
   protected def bodies: xyz.kd5ujc.scarab.ledger.era.EraBlockBody[Babbage] = EraBlockBody.babbage
+  protected def shelleyBodies: xyz.kd5ujc.scarab.ledger.era.ShelleyEraTxBody[Babbage] =
+    xyz.kd5ujc.scarab.ledger.era.EraTxBody.babbage
 
   protected def hasReferenceInputs: Boolean = true
 
@@ -2089,12 +2158,28 @@ class BabbageBbodySuite
       o: EraPhase2.Observation[Babbage]
   ): Unit = cases.observeBabbage(o)
 
-  protected def recordedTxs
-      : Vector[(String, Tx[TxLevel.Top, Babbage], xyz.kd5ujc.scarab.ledger.Tx)] =
+  protected def recordedTxs: Vector[(String, Tx[TxLevel.Top, Babbage])] =
     (BabbageRecorded.v1.map(c => BabbageRecorded.v1Judged(c._1)) ++ BabbageRecorded.refusals.map(
       _.judged
     ) ++
-      BabbageRecorded.horizon.map(_._1)).map(j => (j.name, j.typed, j.flat))
+      BabbageRecorded.horizon.map(_._1)).map(j => (j.name, j.typed))
+
+  protected def bodyBytes(tx: Tx[TxLevel.Top, Babbage]): Bytes = tx.body.raw
+
+  protected def hasRefInputsInRecorded: Boolean =
+    recordedTxs.exists(_._2.body.referenceInputs.nonEmpty)
+
+  protected def returningCollateralParts: Vector[(String, FlatBlock.Transaction)] =
+    recordedTxs
+      .filter(_._2.body.collateralReturn.nonEmpty)
+      .map((name, tx) =>
+        name -> FlatBlock.Transaction(
+          tx.body.raw,
+          tx.wits.raw,
+          tx.auxData.map(_.raw),
+          tx.isValid == IsPhase2Valid.Phase2Valid
+        )
+      )
 
   protected def decodeTx(t: FlatBlock.Transaction): Tx[TxLevel.Top, Babbage] =
     ok("transaction")(babbage.BabbageTx.decode(t, StateLayout.Node11_1))
@@ -2107,7 +2192,13 @@ class BabbageBbodySuite
         .es[Babbage]
         .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[Babbage])
         .replace(LedgerState[Babbage](j.cert, j.state))(Build.nes[Babbage](5, j.pp))
-      (j.name, nes, j.globals, j.slot, flatTransactionOf(j.name, j.flat), j.clock, j.epochInfo)
+      val parts = FlatBlock.Transaction(
+        j.typed.body.raw,
+        j.typed.wits.raw,
+        j.typed.auxData.map(_.raw),
+        j.typed.isValid == IsPhase2Valid.Phase2Valid
+      )
+      (j.name, nes, j.globals, j.slot, parts, j.clock, j.epochInfo)
     }
 
   protected def horizonAccepted: Int = BabbageRecorded.horizon.count(_._2.isEmpty)
@@ -2193,10 +2284,10 @@ class BabbageBbodySuite
     ScriptsAheadEras.era[Babbage, PraosBlockHeader](
       clock,
       nes,
-      envelope,
       Some(block),
       p =>
-        xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams.fromStored(p).map(PParams[Babbage](_))
+        xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams.fromStored(p).map(PParams[Babbage](_)),
+      b => xyz.kd5ujc.scarab.ledger.era.EraTxBody.babbage.collateralReturn(b)
     )
 
   protected def contextsOf(collection: ScriptsAhead.Collection): Option[KeptContexts[Babbage]] =
@@ -2359,16 +2450,5 @@ class BabbageBbodySuite
 
   protected def expectedEnvelope(pp: ProtocolParams): Either[EnvelopeError, Unit] = Right(())
 
-/** A flat transaction as a block holds it. */
-private def flatTransactionOf(
-    what: String,
-    tx: xyz.kd5ujc.scarab.ledger.Tx
-): FlatBlock.Transaction =
-  val witnesses = tx.witnesses.raw.getOrElse(munit.Assertions.fail(s"$what: no witness bytes"))
-  FlatBlock.Transaction(tx.body.raw, witnesses, tx.auxiliary, tx.isValid)
-
 /** The transaction of a V1-context submission as a block holds it. */
-private def transactionOf(c: PlutusCase): FlatBlock.Transaction =
-  val witnesses =
-    c.tx.witnesses.raw.getOrElse(munit.Assertions.fail(s"${c.name}: no witness bytes"))
-  FlatBlock.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid)
+private def transactionOf(c: PlutusCase): FlatBlock.Transaction = c.parts

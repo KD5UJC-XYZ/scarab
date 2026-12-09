@@ -35,10 +35,10 @@ class UrlLengthReferenceSuite extends FunSuite:
 
   for row <- rows do
     test(s"${row.era}: ${row.name}") {
-      (row.expect, TxBody.decode(row.raw, row.era)) match
-        case (None, Right(body)) =>
-          assertEquals(body.raw, row.raw, "the original bytes are retained")
-          assertEquals(body.id, Blake2b.hash256.hash(row.raw), "the id hashes the original bytes")
+      (row.expect, EraDecodeRef.bodyMeta(row.raw, row.era)) match
+        case (None, Right((raw, id))) =>
+          assertEquals(raw, row.raw, "the original bytes are retained")
+          assertEquals(id, Blake2b.hash256.hash(row.raw), "the id hashes the original bytes")
         case (None, Left(e))     => fail(s"the reference accepts this encoding: $e")
         case (Some(_), Right(_)) => fail(s"the reference refuses this encoding: ${row.failure}")
         case (Some(refusal), Left(e)) =>

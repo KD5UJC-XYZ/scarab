@@ -69,6 +69,13 @@
     "object ledger.era.mary.MaryTxWits"
    ],
    "reason": "Allegra's and Mary's transactions on the era types (#85): the companions holding their decoders, instances and CanEqual; Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the shared representations read only in each era's files (rep); and the readers each era gives the shared decoders, with the decoder version they read at (Readers); and the bytes auxiliary data arrived as (originalBytes, the superclass SafeToHash)"
+  },
+  {
+   "definitions": [
+    "def ledger.era.mary.MaryTxWits.decodeAt",
+    "def ledger.era.mary.MaryTxWits.fromItemAt"
+   ],
+   "reason": "explicit-decoder-version entry point used by DecoderVersionSuite and MaryTx.fromEnvelopeAt (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/mary/MaryTxWits.scala"

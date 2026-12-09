@@ -6,8 +6,9 @@ import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.Assertions
 import xyz.kd5ujc.scarab.codec.{Bytes, Value as CborValue}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 import xyz.kd5ujc.scarab.ledger.state.Conway
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** Unchanged Haskell collection API results, separate from the complete-submission evidence. */
 object ContextReferenceCases extends Assertions:
@@ -18,7 +19,7 @@ object ContextReferenceCases extends Assertions:
   final case class Recorded(json: Json):
     val name = field[String](json, "name")
     val original = hex(field[String](json, "transaction"))
-    val tx = CborRead
+    val parts: Block.Transaction = CborRead
       .decode(original)
       .fold(e => fail(e.toString), identity)
       .value match
@@ -27,9 +28,11 @@ object ContextReferenceCases extends Assertions:
           case CborValue.Bool(value) => value
           case _                     => fail("not a validity flag")
         val aux = Option.unless(auxiliary.value == CborValue.Null)(auxiliary.original)
-        Tx.fromBlock(Block.Transaction(body.original, witnesses.original, aux, valid), Era.Conway)
-          .fold(e => fail(e.toString), identity)
+        Block.Transaction(body.original, witnesses.original, aux, valid)
       case _ => fail("not a complete transaction")
+    val tx: ConwayTx = ConwayTx
+      .decode(parts, StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
     val known = field[Vector[Json]](json, "utxo").map { entry =>
       val input = CborRead
         .decode(hex(field[String](entry, "input")))
@@ -39,22 +42,16 @@ object ContextReferenceCases extends Assertions:
         .fromBytes(hex(field[String](entry, "output")))
         .fold(e => fail(e.toString), identity)
     }.toMap
-    val spent = known.filter { case (in, _) => tx.body.inputs.contains(in) }
+    val spent = known.filter { case (in, _) => tx.body.spendInputs.contains(in) }
     val references = known.filter { case (in, _) => tx.body.referenceInputs.contains(in) }
-    val scripts = (spent.values ++ references.values)
-      .flatMap(_.referenceScript)
-      .map(s => s.hash -> s)
-      .toMap ++ tx.witnesses.scriptsByHash
     val models = field[Map[String, Vector[String]]](json, "costModels")
       .map { case (language, values) => language.toInt -> values.map(BigInt(_)) }
     val params = TestLedger.params(field[Int](json, "protocolMajor")).copy(costModels = models)
     val oracle = field[Json](json, "oracle")
     val collected = field[Boolean](oracle, "collected")
-    def collect: Phase2.Collected[Vector[(Redeemer, xyz.kd5ujc.scarab.plutus.EvalRequest)]] =
-      Phase2.collect[Conway](tx, params, scripts, spent, references, slot => Right(slot * 100))
 
     /** The transaction as Conway's decoder reads it from its original parts. */
-    lazy val eraTx: era.conway.ConwayTx = era.conway.ConwayTestKit.typed(tx)
+    def eraTx: ConwayTx = tx
 
     /** The transaction's scripts with their contexts as Conway's era collects them
       * (`collectPlutusScriptsWithContext`, `Alonzo/Plutus/Evaluate.hs:83-118`, cardano-ledger

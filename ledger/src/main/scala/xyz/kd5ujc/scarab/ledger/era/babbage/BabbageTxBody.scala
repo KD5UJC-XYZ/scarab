@@ -8,7 +8,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Address,
   ByteStrings,
   CborRead,
-  Certificate,
   DecodeField,
   DecodeSite,
   DecoderVersion,
@@ -31,6 +30,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Network,
   ShelleyEraTxBody,
   ShelleyEraTxCertToBabbage,
+  ShelleyTxCerts,
   Sized,
   TopOnly,
   TxBody,
@@ -144,24 +144,40 @@ object BabbageTxBody:
     * refuses, with its error. The bytes are parsed once; an input that holds an empty indefinite
     * list and that the plain parse refuses is parsed again with the detached records a walk finds,
     * as the flat decoder parses it ([[DetachedRecords.read]]). A pool's parameters are read in
-    * `layout`, the layout of the build that reads it ([[BabbageTxCert.fromFlat]]).
+    * `layout`, the layout of the build that reads it ([[BabbageTxCert.build]]).
     */
   def decode(raw: Bytes, layout: StateLayout): Either[EraTxError, BabbageTxBody] =
+    decodeAt(raw, layout, version)
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      raw: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, BabbageTxBody] =
     DetachedRecords
       .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.body(Era.Babbage, version))(e =>
         EraTxError.Decode(LedgerDecodeError.Syntax(e))
-      )(read(raw, _, layout))
+      )(read(raw, _, layout, version))
 
   /** [[decode]] of a body's item, parsed already with no detached record in it
     * ([[BabbageTx.fromEnvelope]]).
     */
   private[babbage] def fromItem(n: Node, layout: StateLayout): Either[EraTxError, BabbageTxBody] =
-    read(n.original, n, layout)
+    fromItemAt(n, layout, version)
+
+  private[babbage] def fromItemAt(
+      n: Node,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, BabbageTxBody] =
+    read(n.original, n, layout, version)
 
   private def read(
       raw: Bytes,
       root: Node,
-      layout: StateLayout
+      layout: StateLayout,
+      version: DecoderVersion
   ): Either[EraTxError, BabbageTxBody] =
     val what = DecodeField.TransactionBody
     def decode[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
@@ -189,7 +205,7 @@ object BabbageTxBody:
             (),
             EraTxError.Decode(LedgerDecodeError.UnknownFields(what, Set(key)))
           )
-          set <- field(key, v, fields, layout)
+          set <- field(key, v, fields, layout, version)
         yield (set, seen + key)
       }
       fields = read._1
@@ -217,16 +233,16 @@ object BabbageTxBody:
     )
 
   /** The value of `key`, one Babbage knows, read into `fields` (`bodyFields`,
-    * `Babbage/TxBody.hs:540-564`, cardano-ledger f649f975), by the flat decoder's reader of the
-    * field at version 7 ([[xyz.kd5ujc.scarab.ledger.TxBody.decode]]): below version 9 the sets keep
-    * the first of the elements alike, the certificates keep their repeats, and a repeated
-    * withdrawal's account keeps its last amount.
+    * `Babbage/TxBody.hs:540-564`, cardano-ledger f649f975) at version 7 ([[decode]]): below version
+    * 9 the sets keep the first of the elements alike, the certificates keep their repeats, and a
+    * repeated withdrawal's account keeps its last amount.
     */
   private def field(
       key: Int,
       n: Node,
       fields: Fields,
-      layout: StateLayout
+      layout: StateLayout,
+      version: DecoderVersion
   ): Either[EraTxError, Fields] =
     given ByteStrings = ByteStrings.of(version)
     val mode = Address.Mode.at(version)
@@ -256,10 +272,10 @@ object BabbageTxBody:
           .map(s => fields.copy(invalidBefore = Some(s)))
       case 4 =>
         decode(
-          CborRead.oset(n, DecodeField.Certificates, version)(
-            Certificate.decode(_, Era.Babbage, version)
-          )(Certificate.identity)
-        ).flatMap(_.traverse(BabbageTxCert.fromFlat(_, layout)))
+          CborRead
+            .array(n, DecodeField.Certificates)
+            .flatMap(_.traverse(ShelleyTxCerts.read(_, version)))
+        ).flatMap(_.traverse(BabbageTxCert.build(_, layout, version)))
           .map(c => fields.copy(certs = c))
       case 5 =>
         decode(
@@ -271,11 +287,17 @@ object BabbageTxBody:
                 CborRead.uint(v, DecodeField.Withdrawal).map(Coin(_))
               ).tupled
             })
+            .flatMap(ws =>
+              if version.atLeast(9) then
+                CborRead.unique(ws.map(_._1), DecodeField.Withdrawals).as(ws)
+              else Right(ws)
+            )
         ).flatMap(ws =>
           // below version 9 an account written twice keeps its last amount (`Map.fromList`)
           Convert.withdrawals(TreeMap.from(ws)).leftMap(EraTxError.Vocab(_))
         ).map(w => fields.copy(withdrawals = w))
-      case 6 => decode(KeptUpdate.decode[Babbage](n)).map(u => fields.copy(update = Some(u)))
+      case 6 =>
+        decode(KeptUpdate.decodeAt[Babbage](n, version)).map(u => fields.copy(update = Some(u)))
       case 7 => hash(DecodeField.AuxiliaryDataHash).map(h => fields.copy(auxDataHash = Some(h)))
       case 9 =>
         decode(FlatValue.multiasset(n, DecodeField.Mint, signed = true, values))
@@ -289,7 +311,7 @@ object BabbageTxBody:
           )
         ).map(s => fields.copy(signers = SortedSet.from(s)))
       case 15 =>
-        decode(xyz.kd5ujc.scarab.ledger.TxBody.networkId(n)).flatMap(v =>
+        decode(CborRead.networkId(n)).flatMap(v =>
           // a `Word8` of 0 or 1, as the reader read it
           Network
             .of(v)

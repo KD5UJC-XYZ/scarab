@@ -2,8 +2,22 @@
 package xyz.kd5ujc.scarab.fuzz
 
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Certificate, Credential, Tx, TxBody}
-import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
+import xyz.kd5ujc.scarab.ledger.Credential
+import xyz.kd5ujc.scarab.ledger.era.{EraTx, EraTxBody, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.allegra.{
+  AllegraTimelock,
+  AllegraTx,
+  AllegraTxBody,
+  AllegraTxWits
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoTx, AlonzoTxBody}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageTx, BabbageTxBody}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTx, ConwayTxBody}
+import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTimelock, MaryTx, MaryTxBody, MaryTxWits}
+import xyz.kd5ujc.scarab.ledger.era.shelley.{ShelleyTx, ShelleyTxBody}
+import xyz.kd5ujc.scarab.ledger.rules.Convert
+import xyz.kd5ujc.scarab.ledger.state.EraTag
+import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader, StateLayout}
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
@@ -129,32 +143,104 @@ class GuardSuite extends ScalaCheckSuite:
         val parts = Corpus
           .asTransaction(bytes, era)
           .getOrElse(fail(s"$era seed is not a whole transaction"))
-        val tx = Tx.fromBlock(parts, era).fold(e => fail(s"$era seed: $e"), identity)
-        assert(tx.body.inputs.nonEmpty, s"$era seed has no inputs")
-        assert(tx.body.outputs.nonEmpty, s"$era seed has no outputs")
+        val layout = StateLayout.Node11_1
+        def check[E <: EraTag](tx: xyz.kd5ujc.scarab.ledger.era.Tx[TxLevel.Top, E])(using
+            x: EraTx[E]
+        ): Unit =
+          given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
+          val body = x.body[TxLevel.Top](tx)
+          assert(x.bodyOf.inputs[TxLevel.Top](body).nonEmpty, s"$era seed has no inputs")
+          assert(x.bodyOf.outputs[TxLevel.Top](body).nonEmpty, s"$era seed has no outputs")
+        era match
+          case Era.Shelley =>
+            check[xyz.kd5ujc.scarab.ledger.state.Shelley](
+              ShelleyTx.decode(parts, layout).fold(e => fail(s"$era seed: $e"), identity)
+            )(using EraTx.shelley)
+          case Era.Allegra =>
+            check[xyz.kd5ujc.scarab.ledger.state.Allegra](
+              AllegraTx.decode(parts, layout).fold(e => fail(s"$era seed: $e"), identity)
+            )(using EraTx.allegra)
+          case Era.Mary =>
+            check[xyz.kd5ujc.scarab.ledger.state.Mary](
+              MaryTx.decode(parts, layout).fold(e => fail(s"$era seed: $e"), identity)
+            )(using EraTx.mary)
+          case _ => fail(s"unexpected early era: $era")
       }
   }
 
   test("every era's transaction-body corpus includes both sides of the pool metadata hash limit") {
+    val layout = StateLayout.Node11_1
     for era <- Vector(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage, Era.Conway) do
+      def metaBytes[E <: EraTag](
+          body: xyz.kd5ujc.scarab.ledger.era.TxBody[TxLevel.Top, E]
+      )(using b: EraTxBody[E]): Vector[Bytes] =
+        given b.Level[TxLevel.Top] = b.top
+        b.certs[TxLevel.Top](body)
+          .flatMap(c => b.certsOf.getRegPoolTxCert(c))
+          .flatMap(_.metadata.map(_.bytes))
       val sizes = Corpus
         .txBodies(era)
         .flatMap { raw =>
-          TxBody.decode(Bytes.fromArray(raw), era).toOption.toVector.flatMap {
-            _.certificates.collect { case Certificate.RegisterPool(p) => p }.flatMap { p =>
-              p.metadata.toVector.flatMap { encoded =>
-                Cbor
-                  .decode(encoded)
-                  .toOption
-                  .toVector
-                  .flatMap(_.value match
-                    case Value.Arr(Vector(_, hash)) =>
-                      hash.value match
-                        case Value.ByteString(bytes) => Vector(bytes.size)
-                        case _                       => Vector.empty
-                    case _ => Vector.empty)
-              }
-            }
+          val bs = Bytes.fromArray(raw)
+          val metas = era match
+            case Era.Shelley =>
+              ShelleyTxBody
+                .decode(bs, layout)
+                .toOption
+                .toVector
+                .flatMap(
+                  metaBytes[xyz.kd5ujc.scarab.ledger.state.Shelley](_)(using EraTxBody.shelley)
+                )
+            case Era.Allegra =>
+              AllegraTxBody
+                .decode(bs, layout)
+                .toOption
+                .toVector
+                .flatMap(
+                  metaBytes[xyz.kd5ujc.scarab.ledger.state.Allegra](_)(using EraTxBody.allegra)
+                )
+            case Era.Mary =>
+              MaryTxBody
+                .decode(bs, layout)
+                .toOption
+                .toVector
+                .flatMap(metaBytes[xyz.kd5ujc.scarab.ledger.state.Mary](_)(using EraTxBody.mary))
+            case Era.Alonzo =>
+              AlonzoTxBody
+                .decode(bs, layout)
+                .toOption
+                .toVector
+                .flatMap(
+                  metaBytes[xyz.kd5ujc.scarab.ledger.state.Alonzo](_)(using EraTxBody.alonzo)
+                )
+            case Era.Babbage =>
+              BabbageTxBody
+                .decode(bs, layout)
+                .toOption
+                .toVector
+                .flatMap(
+                  metaBytes[xyz.kd5ujc.scarab.ledger.state.Babbage](_)(using EraTxBody.babbage)
+                )
+            case Era.Conway =>
+              ConwayTxBody
+                .decode(bs, layout)
+                .toOption
+                .toVector
+                .flatMap(
+                  metaBytes[xyz.kd5ujc.scarab.ledger.state.Conway](_)(using EraTxBody.conway)
+                )
+            case Era.Byron | Era.Dijkstra => Vector.empty
+          metas.flatMap { encoded =>
+            Cbor
+              .decode(encoded)
+              .toOption
+              .toVector
+              .flatMap(_.value match
+                case Value.Arr(Vector(_, hash)) =>
+                  hash.value match
+                    case Value.ByteString(bytes) => Vector(bytes.size)
+                    case _                       => Vector.empty
+                case _ => Vector.empty)
           }
         }
         .toSet
@@ -165,15 +251,45 @@ class GuardSuite extends ScalaCheckSuite:
     "the certificate targets' seeds hold the recorded unregistrations of a key's and a script's credential"
   ) {
     def hash(h: String) = Bytes.fromHex(h).fold(e => fail(e.toString), identity)
-    // block 7,547,634's two, and the Preview transaction's of a script, each list accepted in a
-    // body by the flat decoder at each of the three eras
+    val layout = StateLayout.Node11_1
     for era <- Vector(Era.Shelley, Era.Allegra, Era.Mary) do
-      val unregistered = Corpus.recordedUnregistrations.flatMap(list =>
-        TxBody
-          .decode(Targets.EarlyEras.base ++ Bytes.fromArray(list), era)
-          .fold(e => fail(s"$era: $e"), _.certificates)
-          .collect { case Certificate.Unregister(c, None) => c }
-      )
+      val unregistered = Corpus.recordedUnregistrations
+        .flatMap { list =>
+          val raw = Targets.EarlyEras.base ++ Bytes.fromArray(list)
+          era match
+            case Era.Shelley =>
+              ShelleyTxBody
+                .decode(raw, layout)
+                .fold(
+                  e => fail(s"$era: $e"),
+                  b =>
+                    EraTxBody.shelley
+                      .certs[TxLevel.Top](b)(using EraTxBody.shelley.top)
+                      .flatMap(EraTxBody.shelley.certsOf.getUnRegTxCert)
+                )
+            case Era.Allegra =>
+              AllegraTxBody
+                .decode(raw, layout)
+                .fold(
+                  e => fail(s"$era: $e"),
+                  b =>
+                    EraTxBody.allegra
+                      .certs[TxLevel.Top](b)(using EraTxBody.allegra.top)
+                      .flatMap(EraTxBody.allegra.certsOf.getUnRegTxCert)
+                )
+            case Era.Mary =>
+              MaryTxBody
+                .decode(raw, layout)
+                .fold(
+                  e => fail(s"$era: $e"),
+                  b =>
+                    EraTxBody.mary
+                      .certs[TxLevel.Top](b)(using EraTxBody.mary.top)
+                      .flatMap(EraTxBody.mary.certsOf.getUnRegTxCert)
+                )
+            case _ => Vector.empty
+        }
+        .map(Convert.back)
       assertEquals(
         unregistered.toSet,
         Set(
@@ -191,9 +307,9 @@ class GuardSuite extends ScalaCheckSuite:
   }
 
   test("Allegra's and Mary's targets have accepted seeds of the forms they name") {
-    import xyz.kd5ujc.scarab.ledger.Witnesses
     import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxAuxData
     import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxAuxData
+    val layout = StateLayout.Node11_1
     def seeds(name: String) =
       Targets.all
         .find(_.name == name)
@@ -204,30 +320,42 @@ class GuardSuite extends ScalaCheckSuite:
     // a multi-asset value in an output, and a mint
     assert(
       seeds("mary-tx-value").exists(v =>
-        TxBody
-          .decode(early.beforeValue ++ v ++ early.afterValue, Era.Mary)
-          .exists(_.outputs.exists(_.value.assets.nonEmpty))
+        MaryTxBody
+          .decode(early.beforeValue ++ v ++ early.afterValue, layout)
+          .exists(b =>
+            EraTxBody.mary
+              .outputs[TxLevel.Top](b)(using EraTxBody.mary.top)
+              .exists(o => xyz.kd5ujc.scarab.ledger.era.EraTxOut.mary.value(o).assets.nonEmpty)
+          )
       ),
       "no accepted multi-asset value"
     )
     assert(
       seeds("mary-tx-mint").exists(m =>
-        TxBody.decode(early.mintBase ++ m, Era.Mary).exists(_.mint.nonEmpty)
+        MaryTxBody
+          .decode(early.mintBase ++ m, layout)
+          .exists(b => EraTxBody.mary.mint[TxLevel.Top](b)(using EraTxBody.mary.top).nonEmpty)
       ),
       "no accepted mint"
     )
     // a witness set with a time-lock script of each of the six forms, and native scripts in the
     // array form of auxiliary data
-    for era <- Vector(Era.Allegra, Era.Mary) do
-      val prefix = era.toString.toLowerCase
-      assert(
-        seeds(s"$prefix-tx-witnesses").exists(w =>
-          Witnesses
-            .decode(w, era)
-            .exists(_.scripts.flatMap(_.native).map(_.ordinal).toSet.size == 6)
-        ),
-        s"$era: no accepted witness set with a time-lock script of each form"
-      )
+    assert(
+      seeds("allegra-tx-witnesses").exists(w =>
+        AllegraTxWits
+          .decode(w)
+          .exists(_.scripts.values.map(s => AllegraTimelock.rep(s).script.ordinal).toSet.size == 6)
+      ),
+      "Allegra: no accepted witness set with a time-lock script of each form"
+    )
+    assert(
+      seeds("mary-tx-witnesses").exists(w =>
+        MaryTxWits
+          .decode(w)
+          .exists(_.scripts.values.map(s => MaryTimelock.rep(s).script.ordinal).toSet.size == 6)
+      ),
+      "Mary: no accepted witness set with a time-lock script of each form"
+    )
     assert(
       seeds("allegra-tx-aux").exists(a =>
         AllegraTxAuxData.decode(a).exists(_.rep.nativeScripts.nonEmpty)
@@ -481,7 +609,17 @@ class GuardSuite extends ScalaCheckSuite:
           .getOrElse(fail(s"auxiliary seed lost its transaction envelope: $era"))
       )
       assert(parts.forall(_.auxiliaryData.nonEmpty))
-      val verdicts = parts.map(Tx.fromBlock(_, era))
+      val layout = StateLayout.Node11_1
+      val verdicts = parts.map { p =>
+        era match
+          case Era.Shelley => ShelleyTx.decode(p, layout)
+          case Era.Allegra => AllegraTx.decode(p, layout)
+          case Era.Mary    => MaryTx.decode(p, layout)
+          case Era.Alonzo  => AlonzoTx.decode(p, layout)
+          case Era.Babbage => BabbageTx.decode(p, layout)
+          case Era.Conway  => ConwayTx.decode(p, layout)
+          case _           => fail(s"unexpected era: $era")
+      }
       assert(verdicts.exists(_.isRight), s"$era has no accepted auxiliary seeds")
       assert(verdicts.exists(_.isLeft), s"$era has no refused auxiliary seeds")
   }

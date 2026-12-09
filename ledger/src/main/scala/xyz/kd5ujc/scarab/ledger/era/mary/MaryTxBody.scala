@@ -41,21 +41,23 @@ object MaryTxBody:
     /** The shared representation, read only. */
     def rep: AllegraTxBodyRep[Mary, Map[Bytes, Map[Bytes, BigInt]]] = b
 
-  // Mary's readers of its fields at its decoder version, a pool's parameters in `layout`
+  // Mary's readers of its fields at `version`, a pool's parameters in `layout`
   private def readers(
-      layout: StateLayout
+      layout: StateLayout,
+      version: DecoderVersion
   ): AllegraTxBodyRep.Readers[Mary, Map[Bytes, Map[Bytes, BigInt]]] =
     given ByteStrings = ByteStrings.of(version)
     val mode = Address.Mode.at(version)
     AllegraTxBodyRep.Readers[Mary, Map[Bytes, Map[Bytes, BigInt]]](
       Era.Mary,
       MaryTxOut.read(_, mode, version),
-      MaryTxCert.fromFlat(_, layout),
+      MaryTxCert.build(_, layout, version),
       n =>
         FlatValue
           .multiasset(n, DecodeField.Mint, signed = true, FlatValue.Decoding.of(Era.Mary, version))
           .leftMap(EraTxError.Decode(_)),
-      Map.empty
+      Map.empty,
+      Some(version)
     )
 
   /** A Mary body from its bytes (`DecCBOR (Annotator (TxBody l MaryEra))`, `Mem` of the raw body,
@@ -63,11 +65,26 @@ object MaryTxBody:
     * ([[AllegraTxBodyRep.decode]]) at Mary's decoder version.
     */
   def decode(raw: Bytes, layout: StateLayout): Either[EraTxError, MaryTxBody] =
-    AllegraTxBodyRep.decode(raw, readers(layout))
+    decodeAt(raw, layout, version)
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      raw: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, MaryTxBody] =
+    AllegraTxBodyRep.decode(raw, readers(layout, version))
 
   /** [[decode]] of a body's item, parsed already with no detached record in it. */
   private[era] def fromItem(n: Node, layout: StateLayout): Either[EraTxError, MaryTxBody] =
-    AllegraTxBodyRep.fromItem(n, readers(layout))
+    fromItemAt(n, layout, version)
+
+  private[era] def fromItemAt(
+      n: Node,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, MaryTxBody] =
+    AllegraTxBodyRep.fromItem(n, readers(layout, version))
 
   /** `EraTxBody MaryEra`, `ShelleyEraTxBody MaryEra` and `MaryEraTxBodyEra MaryEra`
     * (`Mary/TxBody.hs:182-240`, cardano-ledger f649f975).

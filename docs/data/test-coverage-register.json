@@ -2103,6 +2103,23 @@
         "fixtures/reference/script-results/README.md"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "tx-envelope-relayed-bytes",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Submitted-transaction envelopes across Shelley, Allegra, Mary, Alonzo, Babbage and Conway in fixtures/reference/tx-envelope, including TxEnvelope.parts splitting, TxEnvelope.decodeRecordWithBodyId arity/flag rules, and Alonzo-onward TxEnvelope.envelope serialization matching cardano-ledger's toCBORForMempoolSubmission.",
+      "assertion": "TxEnvelopeReferenceSuite decodes every row of fixtures/reference/tx-envelope/cases.jsonl with the reference's verdict and transaction id, and from Alonzo onward reproduces the reference's relayed encCBOR bytes byte-for-byte via TxEnvelope.envelope(parts).",
+      "rationale": "TxEnvelope.parts and TxEnvelope.envelope operate directly on retained CBOR part bytes rather than re-encoding decoded fields, so TxEnvelopeReferenceSuite holds them directly to the reference's recorded verdicts, ids and encCBOR wire bytes.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered by TxEnvelopeReferenceSuite against fixtures/reference/tx-envelope/cases.jsonl.",
+      "evidence": [
+        "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/TxEnvelopeReferenceSuite.scala",
+        "fixtures/reference/tx-envelope/cases.jsonl",
+        "fixtures/reference/tx-envelope/README.md"
+      ],
+      "candidateRequired": false
     }
   ]
 }

@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node.preview
 
 import cats.data.NonEmptyList
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{CollectError, Phase2, Redeemer}
+import xyz.kd5ujc.scarab.ledger.{Phase2, Redeemer}
 import xyz.kd5ujc.scarab.ledger.era.{CollectError as EraCollectError, EraTx, IsPhase2Valid}
 import xyz.kd5ujc.scarab.ledger.era.rules.{AlonzoPhase2, BabbagePhase2, ConwayPhase2, EraPhase2}
 import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway}
@@ -44,7 +44,6 @@ object ReplayTrace:
         redeemer: Redeemer,
         reason: EvalFailure.Unsupported
     )
-    case Collection(errors: Vector[CollectError])
 
     /** A Conway transaction's scripts not collected, with the era's collection's failures. */
     case ConwayCollection(errors: NonEmptyList[EraCollectError[Conway]])
@@ -59,7 +58,7 @@ object ReplayTrace:
       case Passed(es)            => es
       case Failed(es, _)         => es
       case Unavailable(es, _, _) => es
-      case Collection(_) | ConwayCollection(_) | AlonzoCollection(_) | BabbageCollection(_) =>
+      case ConwayCollection(_) | AlonzoCollection(_) | BabbageCollection(_) =>
         Vector.empty
 
   final case class Transaction(id: Bytes, slot: BigInt, isValid: Boolean, outcome: Outcome)
@@ -77,10 +76,6 @@ object ReplayTrace:
         )
       case Phase2.Outcome.Unavailable(r, redeemer, reason) =>
         Outcome.Unavailable(report(r), redeemer, reason)
-
-  def from(observed: Phase2.Observation): Transaction =
-    val outcome = observed.outcome.fold(errors => Outcome.Collection(errors.toVector), ran)
-    Transaction(observed.tx.body.id, observed.slot, observed.tx.isValid, outcome)
 
   /** A Conway transaction's observation, from the era's transaction (`ConwayPhase2.Observation`).
     */
@@ -136,7 +131,7 @@ object ReplayTrace:
           case Outcome.Unavailable(_, _, _) => 1
           case _                            => 0),
         collectionFailures = collectionFailures + (transaction.outcome match
-          case Outcome.Collection(_) | Outcome.ConwayCollection(_) | Outcome.AlonzoCollection(_) |
+          case Outcome.ConwayCollection(_) | Outcome.AlonzoCollection(_) |
               Outcome.BabbageCollection(_) =>
             1
           case _ => 0),

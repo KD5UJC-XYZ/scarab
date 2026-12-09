@@ -10,6 +10,8 @@ import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.TestLedger.*
+import xyz.kd5ujc.scarab.ledger.era.{EraScript, EraTx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 
 /** Preprod transaction f90dce57 (block 5,183,974, slot 133,883,340, epoch 313) carries a native
   * script nested 5,383 levels deep (CBOR depth 10,772). The first preprod sync of the Scala node
@@ -38,7 +40,7 @@ class DeepNestingSuite extends FunSuite:
 
   // --- the recorded transaction ------------------------------------------------------------------
 
-  private def parsed: Tx = PreprodDeepTx.parsed
+  private def parsed: ConwayTx = PreprodDeepTx.parsed
 
   private def nativeDepth(s: NativeScript): Int =
     var depth = 0
@@ -54,22 +56,24 @@ class DeepNestingSuite extends FunSuite:
 
   test("the recorded transaction decodes on a small stack, its script 5,383 levels deep") {
     val tx = onSmallStack(parsed)
+    val t = EraTx.conway
     assertEquals(
-      tx.body.id.hex,
+      t.bodyOf.id[TxLevel.Top](tx.body)(using t.bodyOf.top).hex,
       "f90dce5765108da976abdbb9fc618f9a6ffd9fa4d93b2f288eed1808545424c9"
     )
-    assertEquals(tx.witnesses.scripts.size, 1)
-    val script = tx.witnesses.scripts.head.native.get
+    assertEquals(tx.wits.scripts.size, 1)
+    val eraScript = tx.wits.scripts.head._2
+    val script = EraScript.conway.getNativeScript(eraScript).get.rep.script
     assertEquals(nativeDepth(script), 5383)
     assertEquals(
-      tx.witnesses.scripts.head.hash.hex,
+      EraScript.conway.hashScript(eraScript).hex,
       "ff3efca65569f6b0b868a3d34abdb1ad8eccf745e0da71fa94fb4f18"
     )
     // the one vkey witness is the signature the innermost script asks for
-    assertEquals(tx.witnesses.vkeys.size, 1)
+    assertEquals(tx.wits.vkeys.size, 1)
     assert(
       script.eval(
-        Set(xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(tx.witnesses.vkeys.head._1)),
+        Set(tx.wits.vkeys.head.keyHash),
         None,
         None
       )
@@ -143,7 +147,9 @@ class DeepNestingSuite extends FunSuite:
         Left(("native script", "its tree"))
       )
       // the recorded preprod script, 5,383 levels
-      val recorded = parsed.witnesses.scripts.headOption.getOrElse(fail("no script"))
+      val eraScript = parsed.wits.scripts.values.headOption.getOrElse(fail("no script"))
+      val tl = EraScript.conway.getNativeScript(eraScript).getOrElse(fail("not native"))
+      val recorded = Script.nativeOf(tl.rep.raw, tl.rep.script)
       val kept = recorded.encoding.getOrElse(fail("no encoding was kept"))
       assertEquals(writer.write(recorded), Right(raw(0x82, 0x00) ++ kept))
     }

@@ -3,7 +3,10 @@ package xyz.kd5ujc.scarab.node
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.consensus.state.{MirrorClock, MirrorStep, Placement}
-import xyz.kd5ujc.scarab.ledger.{Block, BlockFailure, Header, Prepared, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, BlockFailure, Header, Prepared}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxBody
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxBody
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoBbodyPredFailure,
   AlonzoBlockRun,
@@ -12,7 +15,6 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.node.MirrorSteps.verdict
 import xyz.kd5ujc.scarab.node.read.ErasStates
-import xyz.kd5ujc.scarab.protocol.Era
 
 /** The node applies Alonzo and Babbage blocks by their era rules (#85, stage 4's switch), not by
   * the flat rules: a recorded block of each era, applied by the node's rules (`MirrorRules`) on the
@@ -53,9 +55,13 @@ class AlonzoSwitchSuite extends FunSuite:
       case _ =>
         assert(prepared.exists { case Prepared.Babbage(_) => true; case _ => false }, s"$prepared")
     assert(MirrorSteps.block(setup, before, header, raw).isRight, s"$era block $i admitted")
-    val spent = Tx
-      .fromBlock(block.transactions.head, block.era)
-      .fold(e => fail(e.toString), _.body.inputs.head)
+    val bodyBytes = block.transactions.head.body
+    val layout = StateLayout.Node11_1
+    val spent = (block.era match
+      case Era.Alonzo  => AlonzoTxBody.decode(bodyBytes, layout).map(_.spendInputs.head)
+      case Era.Babbage => BabbageTxBody.decode(bodyBytes, layout).map(_.spendInputs.head)
+      case other       => fail(s"unexpected era: $other")
+    ).fold(e => fail(e.toString), identity)
     val missing = MirrorStep.mapUtxo(before)(_ -- Vector(spent))
     MirrorRules
       .applyBlock(

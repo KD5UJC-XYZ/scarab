@@ -15,8 +15,7 @@ import xyz.kd5ujc.scarab.ledger.{
   DetachedRecords,
   LedgerDecodeError,
   ScriptKind,
-  Unsigned,
-  Witnesses
+  Unsigned
 }
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoEraTxWits,
@@ -25,6 +24,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   AsIx,
   Data,
   EraTxError,
+  ExUnits as EraExUnits,
   Plutus,
   Redeemers,
   TxDats,
@@ -87,12 +87,12 @@ object BabbageTxWits
     * (`libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/ Coders.hs:545-597`): a key
     * read before is refused, then a key the witness set does not know, then its value. Below
     * version 9 each list is a plain list, empty or not, of which the set keeps one of the elements
-    * alike, and the redeemers are the list form alone; each value is read by the flat decoder's
-    * reader of its key at version 7 ([[Witnesses.decode]]), so each refuses what that reader
-    * refuses, with its error. A native script is read by Babbage's reader, each of its levels with
-    * its own bytes, and each datum and redeemer's data is decoded once, from its item. The bytes
-    * are parsed once; an input that holds an empty indefinite list and that the plain parse refuses
-    * is parsed again with the detached records a walk finds ([[DetachedRecords.read]]).
+    * alike, and the redeemers are the list form alone; each value is read by the era's witness
+    * reader at version 7 ([[decodeAt]]). A native script is read by Babbage's reader, each of its
+    * levels with its own bytes, and each datum and redeemer's data is decoded once, from its item.
+    * The bytes are parsed once; an input that holds an empty indefinite list and that the plain
+    * parse refuses is parsed again with the detached records a walk finds
+    * ([[DetachedRecords.read]]).
     */
   def decode(raw: Bytes): Either[EraTxError, BabbageTxWits] = decodeAt(raw, blockVersion)
 
@@ -100,7 +100,7 @@ object BabbageTxWits
     * type at any version: the reference's recordings of witness sets at Babbage's protocol version
     * 8 are read at it. A block's and a submission's are read at 7 ([[decode]]).
     */
-  private[babbage] def decodeAt(
+  private[scarab] def decodeAt(
       raw: Bytes,
       version: DecoderVersion
   ): Either[EraTxError, BabbageTxWits] =
@@ -114,7 +114,13 @@ object BabbageTxWits
     * ([[BabbageTx.fromEnvelope]]).
     */
   private[babbage] def fromItem(n: Node): Either[EraTxError, BabbageTxWits] =
-    read(n, blockVersion).bimap(EraTxError.Decode(_), project(n.original, _))
+    fromItemAt(n, blockVersion)
+
+  private[babbage] def fromItemAt(
+      n: Node,
+      version: DecoderVersion
+  ): Either[EraTxError, BabbageTxWits] =
+    read(n, version).bimap(EraTxError.Decode(_), project(n.original, _))
 
   private def read(root: Node, version: DecoderVersion): Either[LedgerDecodeError, Fields] =
     val what = DecodeField.WitnessSet
@@ -150,14 +156,21 @@ object BabbageTxWits
       version: DecoderVersion
   ): Either[LedgerDecodeError, Fields] =
     given ByteStrings = ByteStrings.of(version)
-    def list(what: DecodeField) = CborRead.list(n, what, version)
+    def list(what: DecodeField) =
+      CborRead.list(n, what, version).flatMap(CborRead.nonEmpty(_, what, version.atLeast(9)))
     def witnessSet[A, K: Ordering](what: DecodeField)(
         elem: Node => Either[LedgerDecodeError, A]
     )(identity: A => K): Either[LedgerDecodeError, Vector[A]] =
-      list(what).flatMap(_.traverse(elem)).map(Unique.firstsBy(_)(identity))
+      list(what)
+        .flatMap(_.traverse(elem))
+        .flatMap { xs =>
+          if version.atLeast(12) then CborRead.unique(xs.map(identity), what).as(xs)
+          else Right(Unique.firstsBy(xs)(identity))
+        }
     def plutus(make: Bytes => BabbagePlutusScript) =
       CborRead
         .set(n, DecodeField.PlutusScripts, version)(CborRead.bytes(_, DecodeField.PlutusScript))
+        .flatMap(CborRead.nonEmpty(_, DecodeField.PlutusScripts, version.atLeast(9)))
         .map(_.map(b => hashed(BabbageScript.instance.fromPlutusScript(make(b)))))
     key match
       case 0 =>
@@ -215,26 +228,42 @@ object BabbageTxWits
       // a key the witness set does not know was refused before its value is read
       case _ => Right(fields)
 
-  /** The redeemers below decoder version 9 (`DecCBOR (Annotator (RedeemersRaw era))`,
-    * `Alonzo/TxWits.hs:549-597`, cardano-ledger f649f975), as the flat decoder reads them at
-    * version 7: the list form alone, empty or not, each redeemer a record of its purpose, data and
-    * units; of the entries of one purpose the last read counts (`Map.fromList`), in the order of
-    * the last ones.
+  /** The redeemers at `version` (`DecCBOR (Annotator (RedeemersRaw era))`,
+    * `Alonzo/TxWits.hs:549-597`, cardano-ledger f649f975): list-only below version 9, map or list
+    * at 9..11, map-only from 12, non-empty from version 9, last-wins per purpose.
     */
   private def redeemerList(
       n: Node,
       version: DecoderVersion
   ): Either[LedgerDecodeError, Vector[ReadRedeemer]] =
-    CborRead
-      .array(n, DecodeField.Redeemers)
-      .flatMap(_.traverse { r =>
+    def data(x: Node) = Data.read(x).leftMap(LedgerDecodeError.PlutusData(DecodeField.Redeemer, _))
+    def units(x: Node) = EraExUnits.decode(x, version)
+    def decodeMap(kvs: Vector[(Node, Node)]) =
+      kvs.traverse { case (k, v) =>
         for
-          xs <- CborRead.arrayN(r, 4, DecodeField.Redeemer)
-          p <- purpose(xs(0), xs(1))
-          d <- Data.read(xs(2)).leftMap(LedgerDecodeError.PlutusData(DecodeField.Redeemer, _))
-          u <- Witnesses.exUnits(xs(3), version)
+          key <- CborRead.arrayN(k, 2, DecodeField.RedeemerKey)
+          p <- purpose(key(0), key(1))
+          value <- CborRead.definite(v, DecodeField.RedeemerValue) *>
+            CborRead.arrayN(v, 2, DecodeField.RedeemerValue)
+          d <- data(value(0))
+          u <- units(value(1))
         yield ReadRedeemer(p, d, u)
-      })
+      }
+    def decodeList =
+      CborRead
+        .array(n, DecodeField.Redeemers)
+        .flatMap(_.traverse { r =>
+          for
+            xs <- CborRead.arrayN(r, 4, DecodeField.Redeemer)
+            p <- purpose(xs(0), xs(1))
+            d <- data(xs(2))
+            u <- units(xs(3))
+          yield ReadRedeemer(p, d, u)
+        })
+    val all: Either[LedgerDecodeError, Vector[ReadRedeemer]] =
+      CborRead.mapOrLegacyList(n, DecodeField.Redeemers, version)(decodeMap)(decodeList)
+    all
+      .flatMap(CborRead.nonEmpty(_, DecodeField.Redeemers, version.atLeast(9)))
       .map(_.reverse.distinctBy(_.purpose).reverse)
 
   /** A redeemer's purpose, as the flat decoder's `Redeemer.purpose` reads it at Babbage: the tag a

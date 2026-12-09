@@ -1,5 +1,25 @@
 {
  "entries": {
+  "def ledger.era.shelley.ShelleyTxCert.decode": {
+   "class": "Mirror",
+   "digest": "09c099b19c2e12d7",
+   "evidence": [
+    "ShelleyTxDifferentialSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs",
+     "lines": [
+      469,
+      488
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (ShelleyTxCert era)"
+    }
+   ]
+  },
   "type ledger.era.shelley.ShelleyTxCert": {
    "class": "Mirror",
    "digest": "5d358efec1103f2f",
@@ -22,7 +42,7 @@
   },
   "val ledger.era.shelley.ShelleyTxCert.instance": {
    "class": "Mirror",
-   "digest": "13bc73c415a49a17",
+   "digest": "df2732953d708d80",
    "evidence": [
     "ShelleyTxDifferentialSuite"
    ],
@@ -64,12 +84,12 @@
  "glue": [
   {
    "definitions": [
-    "def ledger.era.shelley.ShelleyTxCert.fromFlat",
+    "def ledger.era.shelley.ShelleyTxCert.build",
     "def ledger.era.shelley.ShelleyTxCert.rep",
     "given ledger.era.shelley.ShelleyTxCert.given_CanEqual_ShelleyTxCert_ShelleyTxCert",
     "object ledger.era.shelley.ShelleyTxCert"
    ],
-   "reason": "Shelley's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the certificate the flat certificate reader read made Shelley's (fromFlat), the reader of a node the readers of a witness set and a body use, and the shared representations read only in Shelley's files"
+   "reason": "Shelley's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the two-phase projection into Shelley's opaque certificate (build); and the shared representations read only in Shelley's files"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyTxCert.scala"

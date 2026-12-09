@@ -5,7 +5,7 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Horizon, Tx, TxEnv, TxIn, TxOut, Utxo, testByteStrings}
+import xyz.kd5ujc.scarab.ledger.{Horizon, TxEnv, TxIn, TxOut, Utxo, testByteStrings}
 import xyz.kd5ujc.scarab.ledger.era.{
   ConwayEraPParams,
   EraCertState,
@@ -55,7 +55,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
 
 /** Conway's UTXO predicates on the era types, each on its own, assembled (`babbageUtxoValidation`)
@@ -81,16 +81,13 @@ class ConwayUtxoChecksSuite extends FunSuite:
   private val body = EraTxBody.conway
   private val top = body.top
 
-  /** One Conway case as the era types see it, with the transaction the flat decoder read, which the
-    * crafted cases are made from, and the parameters as stored.
-    */
+  /** One Conway case as the era types see it, with its raw bytes and parameters as stored. */
   private final case class Seen(
       label: String,
       bytes: Bytes,
       slot: BigInt,
       network: Int,
       netId: Network,
-      flat: Tx,
       typed: ConwayTx,
       stored: Map[TxIn, TxOut],
       utxo: UTxO[Conway],
@@ -130,7 +127,6 @@ class ConwayUtxoChecksSuite extends FunSuite:
           rc.tipSlot + 1,
           network,
           netId,
-          right(s"$what flat")(Tx.fromEnvelope(bytes, Era.Conway)),
           right(s"$what typed")(ConwayTx.fromEnvelope(bytes, StateLayout.Node11_1)),
           stored,
           right(s"$what typed UTxO")(ConwayUTxO.fromStored(stored)),
@@ -415,7 +411,6 @@ class ConwayUtxoChecksSuite extends FunSuite:
           case other => fail(s"a body that is not a map: $other")
       case other => fail(s"an envelope that is not an array: $other")
     s.copy(
-      flat = right("edited flat")(Tx.fromEnvelope(again, Era.Conway)),
       typed = right("edited typed")(ConwayTx.fromEnvelope(again, StateLayout.Node11_1))
     )
 
@@ -471,7 +466,8 @@ class ConwayUtxoChecksSuite extends FunSuite:
     holds.tupled(spentReferences)
 
   private lazy val tooManyCollateral: (String, Vector[String]) =
-    val s = seen.find(_.flat.body.collateral.nonEmpty).getOrElse(fail("no case with collateral"))
+    val s =
+      seen.find(_.typed.body.collateralInputs.nonEmpty).getOrElse(fail("no case with collateral"))
     crafted(
       "too-many-collateral",
       withParams(s)(_.copy(maxCollateralInputs = 0)),
@@ -535,7 +531,7 @@ class ConwayUtxoChecksSuite extends FunSuite:
     * script of `sigs` signatures (an `all-of`), read by the flat output decoder.
     */
   private def withRefScript(s: Seen, sigs: Int): TxOut =
-    val address = s.stored(s.flat.body.inputs.head).address.raw
+    val address = s.stored(s.typed.body.spendInputs.head).address.raw
     val native = leaf(
       Value.Arr(
         Vector(
@@ -567,14 +563,14 @@ class ConwayUtxoChecksSuite extends FunSuite:
     * input in both sets once.
     */
   private def refScriptsSize(s: Seen): Long =
-    (s.flat.body.inputs.toSet ++ s.flat.body.referenceInputs.toSet).iterator
+    (s.typed.body.spendInputs.toSet ++ s.typed.body.referenceInputs.toSet).iterator
       .flatMap(s.stored.get)
       .map(_.referenceScriptSize)
       .sum
 
   private lazy val repeatedScripts: (String, Vector[String]) =
     val base = seen.head
-    val spent = base.flat.body.inputs.toVector
+    val spent = base.typed.body.spendInputs.toVector
     // the same script on a spent output and on a reference output, and another on a second one
     val ref2 = TxIn(Bytes(Vector.fill(32)(9.toByte)), 1)
     val ref = TxIn(Bytes(Vector.fill(32)(9.toByte)), 0)
@@ -692,7 +688,7 @@ class ConwayUtxoChecksSuite extends FunSuite:
 
   private lazy val wrongTotalCollateral: (String, Vector[String]) =
     val s = seen
-      .find(s => s.flat.body.collateral.nonEmpty && s.flat.witnesses.redeemers.nonEmpty)
+      .find(s => s.typed.body.collateralInputs.nonEmpty && s.typed.wits.redeemers.entries.nonEmpty)
       .getOrElse(fail("no case with collateral and redeemers"))
     crafted(
       "total-collateral-not-balance",
@@ -713,7 +709,7 @@ class ConwayUtxoChecksSuite extends FunSuite:
       crafted(
         s"fee-one-$name",
         edited(s, envelope(s))(fields =>
-          fields.filterNot((k, _) => isKey(2)(k)) :+ (key(2) -> uint(s.flat.body.fee + d))
+          fields.filterNot((k, _) => isKey(2)(k)) :+ (key(2) -> uint(s.typed.body.fee.value + d))
         ),
         "validateValueNotConservedUTxO"
       )
@@ -759,10 +755,12 @@ class ConwayUtxoChecksSuite extends FunSuite:
 
   test("validateOutsideForecast in each of the reference's branches"):
     val redeemed = seen
-      .find(_.flat.witnesses.redeemers.nonEmpty)
+      .find(_.typed.wits.redeemers.entries.nonEmpty)
       .getOrElse(fail("no case with redeemers"))
     val plain =
-      seen.find(_.flat.witnesses.redeemers.isEmpty).getOrElse(fail("no case without redeemers"))
+      seen
+        .find(_.typed.wits.redeemers.entries.isEmpty)
+        .getOrElse(fail("no case without redeemers"))
     val slot = BigInt(1000)
     // the history at the slot before covers up to 1100; one 200 slots back ends at 900
     val (inside, behind) = (historyAt(slot - 1), historyAt(slot - 200))
@@ -878,13 +876,13 @@ class ConwayUtxoChecksSuite extends FunSuite:
   /** A case whose interval, forecast and value all fail, and its judgment under 11.1. */
   private lazy val forecastOrder: (Seen, Verdict[ConwayUtxoPredFailure[Conway]]) =
     val s0 = seen
-      .find(_.flat.witnesses.redeemers.nonEmpty)
+      .find(_.typed.wits.redeemers.entries.nonEmpty)
       .getOrElse(fail("no case with redeemers"))
     // an end just before the slot, which the history 200 slots back does not cover either, and a
     // fee one lovelace over the balance: the interval, the forecast and the value all fail
     val s = edited(s0, envelope(s0))(fields =>
       fields.filterNot((k, _) => isKey(3)(k) || isKey(2)(k)) :+ (key(3) -> uint(s0.slot - 1)) :+
-        (key(2) -> uint(s0.flat.body.fee + 1))
+        (key(2) -> uint(s0.typed.body.fee.value + 1))
     )
     val behind = historyAt(s.slot - 200)
     assert(behind.timePs(s.slot - 1).isEmpty)
@@ -903,7 +901,7 @@ class ConwayUtxoChecksSuite extends FunSuite:
   private lazy val tooBigValues: (String, Vector[String]) =
     val s = withParams(
       seen
-        .find(s => s.flat.body.outputs.size + s.flat.body.collateralReturn.size >= 2)
+        .find(s => s.typed.body.outputs.size + s.typed.body.collateralReturn.size >= 2)
         .getOrElse(fail("no case with two outputs"))
     )(_.copy(maxValueSize = 1))
     crafted("values-over-one-byte", s, "validateOutputTooBigUTxO")

@@ -19,7 +19,7 @@ UTXOW also follows the era whatever the protocol version (#880, `EraNotVersionUt
 
 The scripts a transaction needs come from one list, the era's `getScriptsNeeded` (cardano-ledger
 f649f975): UTXOW's needed scripts, the redeemers it asks for and those it reports missing, and
-UTXOS's collection (`TxChecks.scriptsNeeded`). In Alonzo and Babbage a certificate that occurs again
+UTXOS's collection (`EraUTxO.scriptsNeededStAnnTx`). In Alonzo and Babbage a certificate that occurs again
 in a transaction takes the redeemer index of its first occurrence (`getAlonzoScriptsNeeded`,
 `Alonzo/UTxO.hs:318-361`; `Babbage/UTxO.hs:52`); from Conway each certificate has its own position
 (`getConwayScriptsNeeded`, `Conway/UTxO.hs:62-80`). So before Conway a transaction with two identical

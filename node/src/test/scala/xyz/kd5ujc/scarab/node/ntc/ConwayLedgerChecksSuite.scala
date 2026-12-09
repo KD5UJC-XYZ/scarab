@@ -5,7 +5,7 @@ import cats.syntax.all.*
 import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Horizon, Tx, TxEnv, TxIn, TxOut}
+import xyz.kd5ujc.scarab.ledger.{Horizon, TxEnv, TxIn, TxOut}
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoStAnnTx,
   EraLedgerRun,
@@ -43,7 +43,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.ledger.Utxo
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.mempool.{ConwayTicked, LocalSubmission, MempoolEnv}
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
 
 /** Conway's LEDGER on the era types (`ConwayLedger.conwayLedgerTransition`), and LEDGERS
@@ -71,7 +71,6 @@ class ConwayLedgerChecksSuite extends FunSuite:
       globals: Globals,
       network: Int,
       netId: Network,
-      flat: Tx,
       typed: ConwayTx,
       stored: Map[TxIn, TxOut],
       utxo: UTxO[Conway],
@@ -122,7 +121,6 @@ class ConwayLedgerChecksSuite extends FunSuite:
           env.rules,
           network,
           netId,
-          right(s"$what flat")(Tx.fromEnvelope(bytes, Era.Conway)),
           right(s"$what typed")(ConwayTx.fromEnvelope(bytes, StateLayout.Node11_1)),
           stored,
           right(s"$what typed UTxO")(ConwayUTxO.fromStored(stored)),
@@ -496,7 +494,6 @@ class ConwayLedgerChecksSuite extends FunSuite:
       case other => fail(s"an envelope that is not an array: $other")
     s.copy(
       bytes = again,
-      flat = right("edited flat")(Tx.fromEnvelope(again, Era.Conway)),
       typed = right("edited typed")(ConwayTx.fromEnvelope(again, StateLayout.Node11_1))
     )
 

@@ -8,7 +8,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Address,
   ByteStrings,
   CborRead,
-  Certificate,
   Datum as FlatDatum,
   DecodeField,
   DecoderVersion,
@@ -39,7 +38,6 @@ import xyz.kd5ujc.scarab.ledger.era.{
   ConwayEraTxCert,
   Data,
   Datum,
-  EraField,
   EraTxError,
   Indexable,
   Language,
@@ -592,30 +590,45 @@ object ConwayTxBody:
     * input that holds an empty indefinite list and that the plain parse refuses is parsed again
     * with the detached records a walk finds, as the flat decoder parses it
     * ([[DetachedRecords.read]]). A pool's parameters are read in `layout`, the layout of the build
-    * that reads it ([[ConwayTxCert.fromFlat]]).
+    * that reads it ([[ConwayTxCert.build]]).
     *
-    * It refuses what the two passes it replaced refuse ([[decodeByFlat]]: the flat decoder at
-    * Conway, then the projection of what it read), with the same first refusal: the first phase
-    * ([[read]]) reads the keys in the flat decoder's order with its leaf readers and refusals, and
-    * the second ([[project]]) makes the era's values in the projection's order, so a refusal only
-    * the projection makes still comes after every refusal of the flat decoder. That order is not
-    * always the reference's, whose `SparseKeyed` reads the keys as written and refuses an unknown
-    * key at its turn; it is kept here, and left to the decoder's order item of #85
+    * It preserves the refusal order of the historical flat two-pass decoder (the flat decoder at
+    * Conway followed by its era projection): the first phase ([[read]]) reads the keys in the flat
+    * decoder's order with its leaf readers and refusals, and the second ([[project]]) builds the
+    * era's values in the projection's order, so a refusal only the projection makes still comes
+    * after every phase-1 refusal. That order is not always the reference's, whose `SparseKeyed`
+    * reads the keys as written and refuses an unknown key at its turn; it is kept here, and left to
+    * the decoder's order item of #85
     * (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7162357644).
     */
   def decode(raw: Bytes, layout: StateLayout): Either[EraTxError, ConwayTxBody] =
+    decodeAt(raw, layout, version)
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      raw: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ConwayTxBody] =
     DetachedRecords
       .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.body(Era.Conway, version))(
         LedgerDecodeError.Syntax(_)
-      )(read(raw, _))
+      )(read(raw, _, version))
       .leftMap(EraTxError.Decode(_))
-      .flatMap(project(_, layout))
+      .flatMap(project(_, layout, version))
 
   /** [[decode]] of a body's item, parsed already with no detached record in it
     * ([[ConwayTx.fromEnvelope]]).
     */
   private[conway] def fromItem(n: Node, layout: StateLayout): Either[EraTxError, ConwayTxBody] =
-    read(n.original, n).leftMap(EraTxError.Decode(_)).flatMap(project(_, layout))
+    fromItemAt(n, layout, version)
+
+  private[conway] def fromItemAt(
+      n: Node,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ConwayTxBody] =
+    read(n.original, n, version).leftMap(EraTxError.Decode(_)).flatMap(project(_, layout, version))
 
   /** What the first phase read: each field at the flat decoder's types where the projection makes
     * the era's from them, the outputs read already as Conway's ([[ConwayTxOut.read]]).
@@ -627,7 +640,7 @@ object ConwayTxBody:
       fee: BigInt,
       ttl: Option[BigInt],
       start: Option[BigInt],
-      certs: Vector[Certificate],
+      certs: Vector[ConwayTxCert.Parsed],
       withdrawals: TreeMap[RewardAccount, Coin],
       auxHash: Option[Bytes],
       mint: Map[Bytes, Map[Bytes, BigInt]],
@@ -644,18 +657,21 @@ object ConwayTxBody:
       donation: Option[BigInt]
   )
 
-  /** The first phase: the flat decoder's reading of a body at Conway
-    * ([[xyz.kd5ujc.scarab.ledger.TxBody.decode]] at decoder version 9), its keys in its order, each
-    * with its leaf reader and refusal: the keys Conway knows (key 6 among the unknown ones), then
-    * 0, 1, 2, 3, 8, 4, 5, 7, 9 (then a mint of no policy), 11 and 13 to 22 (then a donation of
-    * zero). A present optional collection that is empty is refused (`fieldGuarded`), and the sets,
-    * ordered sets and maps refuse a duplicate.
+  /** The first phase: Conway's reading of a body ([[ConwayTxBody.decode]] at decoder version 9),
+    * its keys in order, each with its leaf reader and refusal: the keys Conway knows (key 6 among
+    * the unknown ones), then 0, 1, 2, 3, 8, 4, 5, 7, 9 (then a mint of no policy), 11 and 13 to 22
+    * (then a donation of zero). A present optional collection that is empty is refused
+    * (`fieldGuarded`), and the sets, ordered sets and maps refuse a duplicate.
     */
-  private def read(raw: Bytes, root: Node): Either[LedgerDecodeError, Read] =
+  private def read(
+      raw: Bytes,
+      root: Node,
+      version: DecoderVersion
+  ): Either[LedgerDecodeError, Read] =
     val mode = Address.Mode.at(version)
     val values = FlatValue.Decoding.of(Era.Conway, version)
     given ByteStrings = ByteStrings.of(version)
-    val known = xyz.kd5ujc.scarab.ledger.TxBody.known(Era.Conway)
+    val known = Set(0, 1, 2, 3, 4, 5, 7, 8, 9, 11, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22)
     def required(f: Map[Int, Node], key: Int, site: DecodeField) =
       f.get(key).toRight(LedgerDecodeError.MissingField(DecodeField.TransactionBody, site))
     // `fieldGuarded`: a key that is present with an empty value is refused
@@ -683,8 +699,8 @@ object ConwayTxBody:
         f.get(4)
           .traverse(
             CborRead.oset(_, DecodeField.Certificates, version)(
-              Certificate.decode(_, Era.Conway, version)
-            )(Certificate.identity)
+              ConwayTxCert.read(_, version)
+            )(ConwayTxCert.Parsed.identity)
           )
       )
       withdrawals <- present(DecodeField.Withdrawals)(
@@ -698,8 +714,12 @@ object ConwayTxBody:
                   CborRead.uint(v, DecodeField.Withdrawal).map(Coin(_))
                 ).tupled
               })
-              // every pair is read before a repeated account is refused (`decodeMapByKey`)
-              .flatMap(ws => CborRead.unique(ws.map(_._1), DecodeField.Withdrawals).as(ws))
+              // every pair is read before a repeated account is refused (`decodeMapByKey` from v9)
+              .flatMap(ws =>
+                if version.atLeast(9) then
+                  CborRead.unique(ws.map(_._1), DecodeField.Withdrawals).as(ws)
+                else Right(ws)
+              )
           )
       ).map(TreeMap.from(_))
       auxHash <- f.get(7).traverse(CborRead.bytesN(_, 32, DecodeField.AuxiliaryDataHash))
@@ -717,7 +737,7 @@ object ConwayTxBody:
             )
           )
       )
-      network <- f.get(15).traverse(xyz.kd5ujc.scarab.ledger.TxBody.networkId)
+      network <- f.get(15).traverse(CborRead.networkId)
       collateralReturn <- f.get(16).traverse(output)
       totalCollateral <- f.get(17).traverse(CborRead.uint(_, DecodeField.TotalCollateral))
       references <- present(DecodeField.ReferenceInputs)(
@@ -772,15 +792,19 @@ object ConwayTxBody:
     )
 
   /** The second phase: the era's values made from what the first read, in the projection's order
-    * ([[fromFlat]]): the outputs and the collateral return held to the flat outputs
+    * ([[project]]): the outputs and the collateral return held to the stored output form
     * ([[ConwayTxOut.checked]]), the certificates, the withdrawals' accounts, the proposals and the
     * network.
     */
-  private def project(r: Read, layout: StateLayout): Either[EraTxError, ConwayTxBody] =
+  private def project(
+      r: Read,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, ConwayTxBody] =
     for
       outputs <- r.outputs.traverse(ConwayTxOut.checked)
       collateralReturn <- r.collateralReturn.traverse(ConwayTxOut.checked)
-      certs <- r.certs.traverse(ConwayTxCert.fromFlat(_, layout))
+      certs <- r.certs.traverse(ConwayTxCert.build(_, version, layout))
       withdrawals <- Convert.withdrawals(r.withdrawals).leftMap(EraTxError.Vocab(_))
       proposals <- r.proposals.traverse(ConwayProcedures.proposal)
       network <- r.network.traverse(v =>
@@ -816,69 +840,6 @@ object ConwayTxBody:
       OSet.decoded(proposals),
       r.treasury.map(Coin(_)),
       Coin(r.donation.getOrElse(BigInt(0)))
-    )
-
-  /** The two passes [[decode]] replaced (#85): Conway's decoder (the flat decoder at Conway), its
-    * outputs read again as Conway outputs and its certificates as Conway certificates, a pool's
-    * parameters in `layout` ([[ConwayTxCert.fromFlat]]), and its withdrawals as the reference's
-    * `Withdrawals` (`ctbrWithdrawals`, `Conway/TxBody.hs:131`, cardano-ledger f649f975), each
-    * account the `AccountAddress` the decoder read ([[Convert.withdrawals]]). A protocol-parameter
-    * update, which Conway's decoder does not read, is refused. Kept for the differential and the
-    * bench until the flat decoder goes (stage 6a of `docs/design/era-typed-transactions.md`).
-    */
-  def decodeByFlat(raw: Bytes, layout: StateLayout): Either[EraTxError, ConwayTxBody] =
-    xyz.kd5ujc.scarab.ledger.TxBody
-      .decode(raw, Era.Conway)
-      .leftMap(EraTxError.Decode(_))
-      .flatMap(fromFlat(_, layout))
-
-  private def fromFlat(
-      b: xyz.kd5ujc.scarab.ledger.TxBody,
-      layout: StateLayout
-  ): Either[EraTxError, ConwayTxBody] =
-    // an output's size is the length of the encoding it was read from (`Sized`, as the flat
-    // output's `ledgerSize`)
-    def sized(out: xyz.kd5ujc.scarab.ledger.TxOut) =
-      ConwayTxOut.fromDecoded(out).map(Sized(_, out.ledgerSize.toLong))
-    for
-      _ <- Either.cond(b.update.isEmpty, (), EraTxError.NotInEra(EraField.Update))
-      outputs <- b.outputs.traverse(sized)
-      collateralReturn <- b.collateralReturn.traverse(sized)
-      certs <- b.certificates.traverse(ConwayTxCert.fromFlat(_, layout))
-      withdrawals <- Convert.withdrawals(b.withdrawals).leftMap(EraTxError.Vocab(_))
-      proposals <- b.proposals.traverse(ConwayProcedures.proposal)
-      network <- b.networkId.traverse(v =>
-        Network
-          .of(v)
-          .toRight(
-            EraTxError.Decode(
-              LedgerDecodeError.NumberOutOfRange(DecodeField.NetworkId, v, 0, 1)
-            )
-          )
-      )
-    // the decoder refused a repeated certificate or proposal (`decodeOSet`) and a repeated voter
-    // or action (`decodeMapByKey`), so the ordered sets and maps below hold what it read
-    yield ConwayTxBody(
-      b.raw,
-      SortedSet.from(b.inputs),
-      SortedSet.from(b.collateral),
-      SortedSet.from(b.referenceInputs),
-      outputs,
-      collateralReturn,
-      b.totalCollateral.map(Coin(_)),
-      OSet.decoded(certs),
-      withdrawals,
-      Coin(b.fee),
-      ValidityInterval(b.validityStart, b.ttl),
-      SortedSet.from(b.requiredSigners),
-      b.mint,
-      b.scriptDataHash,
-      b.auxDataHash,
-      network,
-      ConwayProcedures.votes(b.votes),
-      OSet.decoded(proposals),
-      b.currentTreasury.map(Coin(_)),
-      Coin(b.donation)
     )
 
   /** `conwayRedeemerPointerInverse` (`Conway/TxBody.hs:662-679`, cardano-ledger f649f975): the item

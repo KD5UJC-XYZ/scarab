@@ -33,7 +33,7 @@
   },
   "def ledger.era.shelley.ShelleyTxBody.decode": {
    "class": "Mirror",
-   "digest": "68c1114ccc9ee75e",
+   "digest": "ae351865f8a888c4",
    "evidence": [
     "ShelleyTxDifferentialSuite"
    ],
@@ -286,6 +286,13 @@
     "object ledger.era.shelley.ShelleyTxBody"
    ],
    "reason": "Shelley's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the certificate the flat certificate reader read made Shelley's (fromFlat), the reader of a node the readers of a witness set and a body use, and the shared representations read only in Shelley's files"
+  },
+  {
+   "definitions": [
+    "def ledger.era.shelley.ShelleyTxBody.decodeAt",
+    "def ledger.era.shelley.ShelleyTxBody.fromItemAt"
+   ],
+   "reason": "explicit-decoder-version entry point used by DecoderVersionSuite and ShelleyTx.fromEnvelopeAt (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/shelley/ShelleyTxBody.scala"

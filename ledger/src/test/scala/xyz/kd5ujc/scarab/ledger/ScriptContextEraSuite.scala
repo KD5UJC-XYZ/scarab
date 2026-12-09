@@ -65,9 +65,9 @@ class ScriptContextEraSuite extends FunSuite:
       outputs: Vector[TxOut] = Vector(plain),
       refs: Vector[TxIn] = Vector.empty,
       ttl: Option[BigInt] = None,
-      certs: Vector[Certificate] = Vector.empty,
+      certs: Vector[TestLedger.Cert] = Vector.empty,
       redeemers: Vector[Redeemer] = Vector(redeemer)
-  ): Tx =
+  ): TestLedger.BuiltTx =
     val body = TestLedger.body(
       "context-era",
       Vector(input),
@@ -81,7 +81,7 @@ class ScriptContextEraSuite extends FunSuite:
     TestLedger.tx(
       body,
       Vector.empty,
-      Witnesses.empty.copy(scripts = Vector(script), redeemers = redeemers)
+      TestLedger.Witnesses.empty.copy(scripts = Vector(script), redeemers = redeemers)
     )
 
   /** The era's collection of `transaction` 's scripts, read by its decoder, from the UTxO of
@@ -89,10 +89,10 @@ class ScriptContextEraSuite extends FunSuite:
     * `evaluator`: the collection's failures, or what the evaluation gave.
     */
   private def run[E <: EraTag](
-      read: Tx => EraTx[TxLevel.Top, E],
+      read: TestLedger.BuiltTx => EraTx[TxLevel.Top, E],
       eraParams: ProtocolParams => PParams[E],
       pv: Int,
-      transaction: Tx,
+      transaction: TestLedger.BuiltTx,
       evaluator: ScriptEvaluator[cats.Id] = passing
   )(using
       AlonzoEraPParams[E],
@@ -121,7 +121,11 @@ class ScriptContextEraSuite extends FunSuite:
           .fold(e => fail(s"no verdict: $e"), identity)
       }
 
-  private def conway(pv: Int, transaction: Tx, evaluator: ScriptEvaluator[cats.Id] = passing) =
+  private def conway(
+      pv: Int,
+      transaction: TestLedger.BuiltTx,
+      evaluator: ScriptEvaluator[cats.Id] = passing
+  ) =
     run[Conway](
       ConwayTestKit.encode(_, Vector.empty).typed,
       pp =>
@@ -131,7 +135,11 @@ class ScriptContextEraSuite extends FunSuite:
       evaluator
     )
 
-  private def babbage(pv: Int, transaction: Tx, evaluator: ScriptEvaluator[cats.Id] = passing) =
+  private def babbage(
+      pv: Int,
+      transaction: TestLedger.BuiltTx,
+      evaluator: ScriptEvaluator[cats.Id] = passing
+  ) =
     val o = summon[PreConwayPool.Of[Babbage]]
     run[Babbage](
       t => o.decode(PreConwayPool.parts(t, Vector.empty)).fold(e => fail(s"$e"), identity),
@@ -141,7 +149,7 @@ class ScriptContextEraSuite extends FunSuite:
       evaluator
     )
 
-  private def alonzo(pv: Int, transaction: Tx) =
+  private def alonzo(pv: Int, transaction: TestLedger.BuiltTx) =
     val o = summon[PreConwayPool.Of[Alonzo]]
     run[Alonzo](
       t =>
@@ -207,7 +215,7 @@ class ScriptContextEraSuite extends FunSuite:
     assertEquals(passed(babbage(9, tx(ttl = Some(1200)), upperBound(true, 9))), 1)
   }
 
-  private val cert = Certificate.Unregister(Credential.Script(script.hash), None)
+  private val cert = TestLedger.Cert.Unregister(Credential.Script(script.hash), None)
   private val certRedeemer = redeemer.copy(tag = 2)
 
   test(

@@ -9,7 +9,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Anchor,
   ContextReferenceCases,
   Block,
-  Certificate,
   CborRead,
   Credential as FlatCredential,
   GovAction as FlatGovAction,
@@ -27,6 +26,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Voter,
   VotingProcedure
 }
+import xyz.kd5ujc.scarab.ledger.era.{ConwayDelegCert, ConwayGovCert, Delegatee, PoolCert}
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.era.conway.{
   ConwayContextError,
@@ -188,48 +188,116 @@ class ConwayFailureCborSuite extends FunSuite:
     relays,
     Some(metadata)
   )
-  private val flatCertificates: Vector[Certificate] = Vector(
-    Certificate.Register(FlatCredential.Key(h28(1)), None),
-    Certificate.Register(FlatCredential.Script(h28(1)), Some(2_000_000)),
-    Certificate.Unregister(FlatCredential.Key(h28(1)), None),
-    Certificate.Unregister(FlatCredential.Script(h28(1)), Some(2_000_000)),
-    Certificate.Delegate(FlatCredential.Key(h28(1)), Some(h28(20)), None, None),
-    Certificate.Delegate(
-      FlatCredential.Key(h28(1)),
-      None,
-      Some(xyz.kd5ujc.scarab.ledger.DRep.AlwaysAbstain),
-      None
+  private def cred[R <: KeyRole](c: FlatCredential): Credential[R] =
+    right(s"credential $c")(Convert.credential[R](c))
+
+  private val certificates: Vector[ConwayTxCert] = Vector(
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayRegCert(cred(FlatCredential.Key(h28(1))), None)
     ),
-    Certificate.Delegate(
-      FlatCredential.Script(h28(1)),
-      Some(h28(20)),
-      Some(xyz.kd5ujc.scarab.ledger.DRep.Registered(FlatCredential.Script(h28(3)))),
-      None
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayRegCert(cred(FlatCredential.Script(h28(1))), Some(Coin(2_000_000)))
     ),
-    Certificate.Delegate(FlatCredential.Key(h28(1)), Some(h28(20)), None, Some(2_000_000)),
-    Certificate.Delegate(
-      FlatCredential.Key(h28(1)),
-      None,
-      Some(xyz.kd5ujc.scarab.ledger.DRep.AlwaysNoConfidence),
-      Some(2_000_000)
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayUnRegCert(cred(FlatCredential.Key(h28(1))), None)
     ),
-    Certificate.Delegate(
-      FlatCredential.Key(h28(1)),
-      Some(h28(20)),
-      Some(xyz.kd5ujc.scarab.ledger.DRep.Registered(FlatCredential.Key(h28(3)))),
-      Some(2_000_000)
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayUnRegCert(cred(FlatCredential.Script(h28(1))), Some(Coin(2_000_000)))
     ),
-    Certificate.RegisterPool(pool),
-    Certificate.RetirePool(h28(20), 300),
-    Certificate.RegisterDRep(FlatCredential.Key(h28(3)), 500_000_000, Some(anchor)),
-    Certificate.RegisterDRep(FlatCredential.Script(h28(3)), 500_000_000, None),
-    Certificate.UnregisterDRep(FlatCredential.Key(h28(3)), 500_000_000),
-    Certificate.UpdateDRep(FlatCredential.Key(h28(3)), Some(anchor)),
-    Certificate.CommitteeAuthorize(FlatCredential.Key(h28(5)), FlatCredential.Script(h28(6))),
-    Certificate.CommitteeResign(FlatCredential.Script(h28(5)), None)
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayDelegCert(
+        cred(FlatCredential.Key(h28(1))),
+        Delegatee.DelegStake(keyHash[StakePool](20))
+      )
+    ),
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayDelegCert(
+        cred(FlatCredential.Key(h28(1))),
+        Delegatee.DelegVote(xyz.kd5ujc.scarab.ledger.state.DRep.DRepAlwaysAbstain)
+      )
+    ),
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayDelegCert(
+        cred(FlatCredential.Script(h28(1))),
+        Delegatee.DelegStakeVote(
+          keyHash[StakePool](20),
+          right("drep")(
+            Convert.drep(xyz.kd5ujc.scarab.ledger.DRep.Registered(FlatCredential.Script(h28(3))))
+          )
+        )
+      )
+    ),
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayRegDelegCert(
+        cred(FlatCredential.Key(h28(1))),
+        Delegatee.DelegStake(keyHash[StakePool](20)),
+        Coin(2_000_000)
+      )
+    ),
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayRegDelegCert(
+        cred(FlatCredential.Key(h28(1))),
+        Delegatee.DelegVote(xyz.kd5ujc.scarab.ledger.state.DRep.DRepAlwaysNoConfidence),
+        Coin(2_000_000)
+      )
+    ),
+    ConwayTxCert.ConwayTxCertDeleg(
+      ConwayDelegCert.ConwayRegDelegCert(
+        cred(FlatCredential.Key(h28(1))),
+        Delegatee.DelegStakeVote(
+          keyHash[StakePool](20),
+          right("drep")(
+            Convert.drep(xyz.kd5ujc.scarab.ledger.DRep.Registered(FlatCredential.Key(h28(3))))
+          )
+        ),
+        Coin(2_000_000)
+      )
+    ),
+    ConwayTxCert.ConwayTxCertPool(
+      PoolCert.RegPool(
+        right("pool")(
+          Convert.stakePoolParams(
+            pool,
+            xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey.Node11_1,
+            Some(
+              right("md")(
+                xyz.kd5ujc.scarab.ledger.state.PoolMetadata.read(
+                  metadata,
+                  xyz.kd5ujc.scarab.ledger.DecoderVersion
+                    .of(xyz.kd5ujc.scarab.protocol.Era.Conway),
+                  StateLayout.Node11_1
+                )
+              )
+            )
+          )
+        )
+      )
+    ),
+    ConwayTxCert.ConwayTxCertPool(
+      PoolCert.RetirePool(keyHash[StakePool](20), right("epoch")(EpochNo.fromBigInt(300)))
+    ),
+    ConwayTxCert.ConwayTxCertGov(
+      ConwayGovCert.ConwayRegDRep(cred(FlatCredential.Key(h28(3))), Coin(500_000_000), Some(anchor))
+    ),
+    ConwayTxCert.ConwayTxCertGov(
+      ConwayGovCert.ConwayRegDRep(cred(FlatCredential.Script(h28(3))), Coin(500_000_000), None)
+    ),
+    ConwayTxCert.ConwayTxCertGov(
+      ConwayGovCert.ConwayUnRegDRep(cred(FlatCredential.Key(h28(3))), Coin(500_000_000))
+    ),
+    ConwayTxCert.ConwayTxCertGov(
+      ConwayGovCert.ConwayUpdateDRep(cred(FlatCredential.Key(h28(3))), Some(anchor))
+    ),
+    ConwayTxCert.ConwayTxCertGov(
+      ConwayGovCert.ConwayAuthCommitteeHotKey(
+        cred(FlatCredential.Key(h28(5))),
+        cred(FlatCredential.Script(h28(6)))
+      )
+    ),
+    ConwayTxCert.ConwayTxCertGov(
+      ConwayGovCert.ConwayResignCommitteeColdKey(cred(FlatCredential.Script(h28(5))), None)
+    )
   )
-  private val certificates =
-    flatCertificates.map(c => right(s"$c")(ConwayTxCert.fromFlat(c, StateLayout.Node11_1)))
 
   // ---- purposes
 
@@ -892,8 +960,26 @@ class ConwayFailureCborSuite extends FunSuite:
     val long = bytes(7, 1_048_577)
     val raw =
       Bytes.fromHex("8269" + "68747470733a2f2f70" + "5a00100001" + long.hex).getOrElse(fail("md"))
-    val registration = Certificate.RegisterPool(pool.copy(metadata = Some(raw)))
-    val c = right("certificate")(ConwayTxCert.fromFlat(registration, StateLayout.Node11_1))
+    val c = ConwayTxCert.ConwayTxCertPool(
+      PoolCert.RegPool(
+        right("pool")(
+          Convert.stakePoolParams(
+            pool.copy(metadata = Some(raw)),
+            xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey.Node11_1,
+            Some(
+              right("md")(
+                xyz.kd5ujc.scarab.ledger.state.PoolMetadata.read(
+                  raw,
+                  xyz.kd5ujc.scarab.ledger.DecoderVersion
+                    .of(xyz.kd5ujc.scarab.protocol.Era.Conway),
+                  StateLayout.Node11_1
+                )
+              )
+            )
+          )
+        )
+      )
+    )
     val f = utxos(
       ConwayUtxosPredFailure.CollectErrors(
         NonEmptyList.one(
@@ -989,8 +1075,26 @@ class ConwayFailureCborSuite extends FunSuite:
     // hash as the byte string it is; POOL, not decoding, bounds it (`PoolMedataHashTooBig`)
     val long = bytes(7, 40)
     val raw = Bytes.fromHex("8269" + "68747470733a2f2f70" + "5828" + long.hex).getOrElse(fail("md"))
-    val registration = Certificate.RegisterPool(pool.copy(metadata = Some(raw)))
-    val c = right("certificate")(ConwayTxCert.fromFlat(registration, StateLayout.Node11_1))
+    val c = ConwayTxCert.ConwayTxCertPool(
+      PoolCert.RegPool(
+        right("pool")(
+          Convert.stakePoolParams(
+            pool.copy(metadata = Some(raw)),
+            xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey.Node11_1,
+            Some(
+              right("md")(
+                xyz.kd5ujc.scarab.ledger.state.PoolMetadata.read(
+                  raw,
+                  xyz.kd5ujc.scarab.ledger.DecoderVersion
+                    .of(xyz.kd5ujc.scarab.protocol.Era.Conway),
+                  StateLayout.Node11_1
+                )
+              )
+            )
+          )
+        )
+      )
+    )
     val f = utxos(
       ConwayUtxosPredFailure.CollectErrors(
         NonEmptyList.one(

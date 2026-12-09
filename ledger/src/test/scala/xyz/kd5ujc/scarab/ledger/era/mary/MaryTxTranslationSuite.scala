@@ -2,10 +2,10 @@
 package xyz.kd5ujc.scarab.ledger.era.mary
 
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
-import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, TranslationCorpus}
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** `TranslateEra MaryEra (Tx TopTx)` ([[MaryTx.translate]], cardano-ledger f649f975
   * `eras/mary/impl/src/Cardano/Ledger/Mary/Translation.hs:63-65`) on every recorded Allegra
@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * Mary's decoder of a transaction at Mary's lowest version, so it carries a transaction exactly
   * when Mary's decoders accept those parts, and refuses it with their refusal: here, Mary's
   * decoders of the parts one at a time ([[MaryTx.decode]], the block's path, not the whole read the
-  * translation makes), and the flat decoder at Mary on the same parts.
+  * translation makes).
   */
 class MaryTxTranslationSuite extends munit.FunSuite:
   import TranslationCorpus.*
@@ -30,17 +30,14 @@ class MaryTxTranslationSuite extends munit.FunSuite:
   // The translation of `allegra` at `l` as Mary's decoders read its parts; whether it carried.
   private def same(what: String, allegra: AllegraTx, l: StateLayout): Boolean =
     val expected = MaryTx.decode(parts(allegra), l)
-    val flat = Tx.fromBlock(parts(allegra), Era.Mary)
     MaryTx.translate(allegra, l) match
       case Right(tx) =>
         assertEquals(expected, Right(tx), s"$what at $l")
         assertEquals(partsOf(tx), parts(allegra), s"$what at $l: the parts' bytes")
         assertEquals(tx.body.rep.id, allegra.body.rep.id, s"$what at $l: the id")
-        assert(flat.isRight, s"$what: the flat decoder at Mary refuses it: $flat")
         true
       case Left(MaryTxTranslationError.Undecodable(cause)) =>
         assertEquals(expected.map(_ => ()), Left(cause), s"$what at $l")
-        assert(flat.isLeft, s"$what: the flat decoder at Mary accepts it")
         false
 
   private def allegra(what: String, t: Block.Transaction): AllegraTx =
@@ -54,7 +51,10 @@ class MaryTxTranslationSuite extends munit.FunSuite:
       .fold(e => fail(s"$what: Allegra's decoder refuses it: $e"), identity)
 
   private lazy val recorded: Vector[(String, AllegraTx)] =
-    blockTxs(Era.Allegra, Vector("fixtures/eras/blocks.hex", "fixtures/chain-dep/blocks.hex"))
+    blockTxs(
+      xyz.kd5ujc.scarab.protocol.Era.Allegra,
+      Vector("fixtures/eras/blocks.hex", "fixtures/chain-dep/blocks.hex")
+    )
       .map((what, t) => what -> allegra(what, t)) ++
       (envelopes("allegra") ++ refusalTxs("allegra"))
         .map((what, raw) => what -> allegraWhole(what, raw))

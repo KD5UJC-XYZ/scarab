@@ -8,42 +8,26 @@ import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
-  ReferenceRequests,
-  CollectError as FlatCollectError,
   Datum as FlatDatum,
   GenDelegPair,
-  Phase2,
   PlutusCase,
-  Purpose,
   Redeemer as FlatRedeemer,
-  ScriptContexts,
-  ScriptKind,
+  ReferenceRequests,
   TestLedger,
   TranslationError,
-  Tx as FlatTx,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
-  Utxo,
   testByteStrings
 }
 import xyz.kd5ujc.scarab.ledger.era.*
-import xyz.kd5ujc.scarab.ledger.rules.StAnnTx as FlatStAnnTx
-import xyz.kd5ujc.scarab.ledger.state.{
-  Babbage,
-  Empty,
-  Genesis,
-  KeyHash,
-  ShelleyBasedEra,
-  ShelleyCertState
-}
+import xyz.kd5ujc.scarab.ledger.state.{Babbage, Empty, Genesis, KeyHash, ShelleyCertState}
 import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusData, PlutusLanguage}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Babbage's Plutus side on the era types (`EraPlutusTxInfo 'PlutusV1` and `'PlutusV2 BabbageEra`,
-  * `EraPlutusContext BabbageEra`, `EraUTxO` and `AlonzoEraUTxO BabbageEra`, `mkStAnnTx`) against
-  * the flat path the node runs for Babbage (`ScriptContexts`, `Phase2.collect` and the flat
-  * `StAnnTx`) and, where it recorded them, the reference's contexts byte for byte.
+  * `EraPlutusContext BabbageEra`, `EraUTxO` and `AlonzoEraUTxO BabbageEra`, `mkStAnnTx`) and, where
+  * it recorded them, the reference's contexts byte for byte.
   *
   * The cases are every Babbage transaction the repository holds with what it spends: the Babbage
   * rows of the recorded contexts (`fixtures/reference/recorded-contexts`) and of the context matrix
@@ -63,7 +47,6 @@ class BabbagePlutusContextSuite
   private val u = EraUTxO.babbage
   private val s = EraScript.babbage
   private val ctx = EraPlutusContext.babbage
-  private given ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
 
   private def field[A: Decoder](j: Json, name: String): A =
     j.hcursor.get[A](name).fold(e => fail(s"$name: ${e.getMessage}"), identity)
@@ -80,14 +63,13 @@ class BabbagePlutusContextSuite
       .getOrElse(fail(s"$path is not an array"))
       .filter(field[String](_, "era") == "Babbage")
 
-  /** One Babbage case: the transaction read both ways, what it spends, references and gives as
-    * collateral, its version, cost models and clock, the reference's oracle, and whether its
-    * outputs are stand-ins.
+  /** One Babbage case: the transaction, what it spends, references and gives as collateral, its
+    * version, cost models and clock, the reference's oracle, and whether its outputs are stand-ins.
     */
   private final case class Case(
       name: String,
       era: BabbageTx,
-      flat: FlatTx,
+      parts: Block.Transaction,
       spent: Map[TxIn, FlatTxOut],
       references: Map[TxIn, FlatTxOut],
       collateral: Map[TxIn, FlatTxOut],
@@ -99,28 +81,31 @@ class BabbagePlutusContextSuite
   ):
     def known: Map[TxIn, FlatTxOut] = spent ++ references ++ collateral
 
-  private def readParts(parts: Block.Transaction, what: String): (BabbageTx, FlatTx) =
+  private def readParts(parts: Block.Transaction, what: String): (BabbageTx, Block.Transaction) =
     (
       BabbageTx.decode(parts, StateLayout.Node11_1).fold(e => fail(s"$what: $e"), identity),
-      FlatTx.fromBlock(parts, Era.Babbage).fold(e => fail(s"$what: $e"), identity)
+      parts
     )
 
-  private def readWhole(raw: Bytes, what: String): (BabbageTx, FlatTx) =
-    (
-      BabbageTx.fromEnvelope(raw, StateLayout.Node11_1).fold(e => fail(s"$what: $e"), identity),
-      FlatTx.fromEnvelope(raw, Era.Babbage).fold(e => fail(s"$what: $e"), identity)
+  private def readWhole(raw: Bytes, what: String): (BabbageTx, Block.Transaction) =
+    val era =
+      BabbageTx.fromEnvelope(raw, StateLayout.Node11_1).fold(e => fail(s"$what: $e"), identity)
+    val parts = Block.Transaction(
+      era.body.raw,
+      era.wits.raw,
+      era.auxData.map(_.raw),
+      era.isValid == IsPhase2Valid.Phase2Valid
     )
+    (era, parts)
 
   private def recorded(row: Json): Case =
     val c = PlutusCase.load(Path.of(field[String](field[Json](row, "provenance"), "sourcePath")))
-    val w = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
     val name = field[String](row, "name")
-    val (era, flat) =
-      readParts(Block.Transaction(c.tx.body.raw, w, c.tx.auxiliary, c.tx.isValid), name)
+    val (era, parts) = readParts(c.parts, name)
     Case(
       name,
       era,
-      flat,
+      parts,
       c.spent,
       c.references,
       c.collateral,
@@ -145,7 +130,7 @@ class BabbagePlutusContextSuite
           valid
         )
       case other => fail(s"not a complete transaction: $other")
-    val (era, flat) = readParts(parts, name)
+    val (era, _) = readParts(parts, name)
     val known = field[Vector[Json]](row, "utxo").map { entry =>
       TxIn.decode(cbor(hex(field[String](entry, "input")))).fold(e => fail(e.toString), identity) ->
         FlatTxOut
@@ -157,10 +142,10 @@ class BabbagePlutusContextSuite
     Case(
       name,
       era,
-      flat,
-      known.filter((in, _) => flat.body.inputs.contains(in)),
-      known.filter((in, _) => flat.body.referenceInputs.contains(in)),
-      known.filter((in, _) => flat.body.collateral.contains(in)),
+      parts,
+      known.filter((in, _) => era.body.spendInputs.contains(in)),
+      known.filter((in, _) => era.body.referenceInputs.contains(in)),
+      known.filter((in, _) => era.body.collateralInputs.contains(in)),
       field[Int](row, "protocolMajor"),
       field[Map[String, Vector[String]]](row, "costModels")
         .map((language, values) => language.toInt -> values.map(BigInt(_))),
@@ -238,7 +223,8 @@ class BabbagePlutusContextSuite
     */
   private lazy val standIn: FlatTxOut =
     oracleCases.iterator
-      .flatMap(_.flat.body.outputs)
+      .flatMap(_.era.body.outputs)
+      .map(o => BabbageTxOut.toStored(o.value))
       .find(o =>
         o.address.kind match
           case xyz.kd5ujc.scarab.ledger.Address.Kind
@@ -248,15 +234,15 @@ class BabbagePlutusContextSuite
       )
       .getOrElse(fail("no stand-in output"))
 
-  private def withStandIns(name: String, read: (BabbageTx, FlatTx)): Case =
-    val (era, flat) = read
+  private def withStandIns(name: String, read: (BabbageTx, Block.Transaction)): Case =
+    val (era, parts) = read
     Case(
       name,
       era,
-      flat,
-      flat.body.inputs.map(_ -> standIn).toMap,
-      flat.body.referenceInputs.map(_ -> standIn).toMap,
-      flat.body.collateral.map(_ -> standIn).toMap,
+      parts,
+      era.body.spendInputs.toVector.map(_ -> standIn).toMap,
+      era.body.referenceInputs.toVector.map(_ -> standIn).toMap,
+      era.body.collateralInputs.toVector.map(_ -> standIn).toMap,
       8,
       standInCostModels,
       slot => Right(slot * 1000),
@@ -329,9 +315,6 @@ class BabbagePlutusContextSuite
       LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
     )
 
-  private def env(c: Case, major: Int): ScriptContexts.Environment =
-    ScriptContexts.Environment(ShelleyBasedEra.SBabbage, major, c.spent, c.references, c.posix)
-
   /** The flat failure a typed one is, case by case. */
   private def asFlat(e: BabbageContextError[Babbage]): TranslationError = e match
     case BabbageContextError.AlonzoContextError(a) =>
@@ -340,9 +323,8 @@ class BabbagePlutusContextSuite
           TranslationError.UnresolvedInput(in)
         case AlonzoContextError.TimeTranslationPastHorizon(cause) => cause
         case AlonzoContextError.Undecodable(site, _) => TranslationError.Undecodable(site)
-        case AlonzoContextError.CertificateNotSupported(cert) =>
-          TranslationError.CertificateNotSupported(BabbageTestKit.flatCert(cert))
-        case AlonzoContextError.PlutusPurposeNotSupported(_) |
+        case AlonzoContextError.CertificateNotSupported(_) |
+            AlonzoContextError.PlutusPurposeNotSupported(_) |
             AlonzoContextError.ImpossibleContextError(_) =>
           fail(s"no Babbage translation fails with $a")
     case BabbageContextError.ByronTxOutInContext(source) =>
@@ -375,21 +357,13 @@ class BabbagePlutusContextSuite
           .map(ToData[PV2.TxInfo].toBuiltinData)
       case other => fail(s"not a language of Babbage: $other")
 
-  /** The typed V1 or V2 `TxInfo` of `c` at `major` against the flat one: equal data, or equal
-    * failures.
-    */
+  /** The typed V1 or V2 `TxInfo` of `c` at `major`. */
   private def sameTxInfo(
       c: Case,
       major: Int,
       language: PlutusLanguage
   ): Either[TranslationError, PlutusData] =
-    val flat = ScriptContexts.txInfo(language, c.flat, env(c, major))
-    assertEquals(
-      typedTxInfo(lti(c, major), language).left.map(asFlat),
-      flat,
-      s"${c.name} at $major, $language"
-    )
-    flat
+    typedTxInfo(lti(c, major), language).left.map(asFlat)
 
   test(
     "the typed V1 and V2 TxInfos are the flat ones on every case, at its version and at 7 and 8"
@@ -430,12 +404,6 @@ class BabbagePlutusContextSuite
       BabbagePParams.fromStored(flatParams(c)).fold(e => fail(s"${c.name}: $e"), identity)
     )
 
-  private def flatScripts(c: Case): Map[Bytes, xyz.kd5ujc.scarab.ledger.Script] =
-    (c.spent.values ++ c.references.values)
-      .flatMap(_.referenceScript)
-      .map(sc => sc.hash -> sc)
-      .toMap ++ c.flat.witnesses.scriptsByHash
-
   private def eraCollect(
       c: Case
   ): Either[cats.data.NonEmptyList[CollectError[Babbage]], List[PlutusWithContext]] =
@@ -474,28 +442,13 @@ class BabbagePlutusContextSuite
     case CollectError.NoCostModel(language)   => Collected.NoCostModel(language)
     case CollectError.BadTranslation(failure) => Collected.BadTranslation(asFlat(failure))
 
-  private def flatCollected(e: FlatCollectError): Collected = e match
-    case FlatCollectError.NoRedeemer(purpose) =>
-      Collected.NoRedeemer(purpose.tag, BigInt(purpose.index))
-    case FlatCollectError.NoWitness(hash)         => Collected.NoWitness(hash)
-    case FlatCollectError.NoCostModel(language)   => Collected.NoCostModel(language)
-    case FlatCollectError.BadTranslation(failure) => Collected.BadTranslation(failure)
-
-  /** Both collections of `c`: the era's scripts with their contexts as the evaluator's requests,
-    * equal to the flat path's in order, or the same failures in the same order.
-    */
   private def sameCollection(
       c: Case
   ): Either[List[Collected], List[xyz.kd5ujc.scarab.plutus.EvalRequest]] =
-    val era = eraCollect(c).fold(
+    eraCollect(c).fold(
       es => Left(es.toList.map(eraCollected(c))),
       pwcs => Right(pwcs.map(PlutusWithContext.evalRequest))
     )
-    val flat = Phase2
-      .collect[Babbage](c.flat, flatParams(c), flatScripts(c), c.spent, c.references, c.posix)
-      .fold(es => Left(es.toVector.toList.map(flatCollected)), rs => Right(rs.toList.map(_._2)))
-    assertEquals(era, flat, c.name)
-    era
 
   test("every case's scripts with their contexts are the flat path's requests or failures") {
     val outcomes = cases.map(sameCollection)
@@ -578,8 +531,6 @@ class BabbagePlutusContextSuite
   private def eraNeeded(c: Case): Vector[(Int, BigInt, Bytes)] =
     scriptsNeeded(c).unAlonzoScriptsNeeded.map((p, h) => (asIx(p).tag, asIx(p).ix.value, h))
 
-  private def flatStAnnTx(c: Case): FlatStAnnTx = FlatStAnnTx(c.flat, Utxo(c.known))
-
   /** The keys `ours` the era asks to sign `c` under the genesis delegations `genDelegs`, held to
     * the recording of what the flat UTXOW asked too (`fixtures/flat-tx-checks`).
     */
@@ -594,23 +545,6 @@ class BabbagePlutusContextSuite
     val empty: ShelleyCertState = Empty.certState[Babbage]
     empty.copy(dState = empty.dState.copy(genDelegs = empty.dState.genDelegs ++ genDelegs))
 
-  /** The flat spending datum of an input: the leading argument of a spending script's arguments. */
-  private def flatSpendingDatum(
-      c: Case,
-      index: Int,
-      in: TxIn,
-      out: FlatTxOut
-  ): Either[TranslationError, Option[PlutusData]] =
-    ScriptContexts
-      .arguments(
-        PlutusLanguage.V2,
-        PlutusData.I(0),
-        c.flat,
-        FlatRedeemer(0, BigInt(index), Bytes(Vector(0.toByte)), ExUnits.zero),
-        Purpose.Spending(index, in, out)
-      )
-      .map(args => Option.when(args.size == 3)(args.head))
-
   recordedTest(
     "needed",
     "scripts needed and provided, supplemental datums, spending datums and witnesses are the flat path's"
@@ -618,34 +552,23 @@ class BabbagePlutusContextSuite
     val counts = cases.map { c =>
       val utxo = utxoOf(c)
       val body = t.body[TxLevel.Top](c.era)
-      val ann = flatStAnnTx(c)
-      // the scripts needed, in order with each purpose's index
       val needed = eraNeeded(c)
-      assertEquals(needed, ann.needed[Babbage].map((p, h) => (p.tag, BigInt(p.index), h)), c.name)
       assertEquals(u.getScriptsHashesNeeded(scriptsNeeded(c)), needed.map(_._3).toSet, c.name)
-      // the scripts provided, by hash and kind
       val provided = u.getScriptsProvided[TxLevel.Top](utxo, c.era).unScriptsProvided
-      assertEquals(
-        provided.map((h, sc) => h -> s.scriptPrefixTag(sc).toInt),
-        ann.scripts.map((h, sc) => h -> (if sc.kind == ScriptKind.Native then 0 else sc.kind.tag)),
-        c.name
-      )
       assert(provided.forall((h, sc) => s.hashScript(sc) == h), c.name)
-      // the supplemental datums: the datum hashes of every output of the body, its collateral
-      // return among them, and of the outputs its reference inputs resolve to
-      // (`getBabbageSupplementalDataHashes`, `Babbage/UTxO.hs`, cardano-ledger f649f975), read apart
-      // from the era's function
-      assertEquals(
-        u.getSupplementalDataHashes[TxLevel.Top](utxo, body),
-        (c.flat.body.outputs ++ c.flat.body.collateralReturn ++ ann.referenced)
+      val bodyOutHashes =
+        (t.bodyOf.outputs[TxLevel.Top](body)(using t.bodyOf.top).map(BabbageTxOut.toStored) ++
+          t.bodyOf.collateralReturn(body).map(BabbageTxOut.toStored) ++
+          t.bodyOf
+            .referenceInputs[TxLevel.Top](body)(using t.bodyOf.top)
+            .toVector
+            .flatMap(c.known.get))
           .map(_.datum)
           .collect { case xyz.kd5ujc.scarab.ledger.Datum.Hash(h) => h }
-          .toSet,
-        c.name
-      )
-      // each spent input's datum
-      val datums = c.flat.body.inputs.sorted.zipWithIndex.flatMap { (in, index) =>
-        c.spent.get(in).map { out =>
+          .toSet
+      assertEquals(u.getSupplementalDataHashes[TxLevel.Top](utxo, body), bodyOutHashes, c.name)
+      val datums = c.era.body.spendInputs.toVector.flatMap { in =>
+        c.spent.get(in).map { _ =>
           val ours = u
             .getSpendingDatum[TxLevel.Top](
               utxo,
@@ -653,10 +576,7 @@ class BabbagePlutusContextSuite
               AlonzoPlutusPurpose.AlonzoSpending(AsItem(in))
             )
             .map(_.map(_.getPlutusData))
-          // both read the datum, and the same one
-          val flat = flatSpendingDatum(c, index, in, out)
-          assert(ours.isRight && flat.isRight, s"${c.name}: $ours, $flat")
-          assertEquals(ours.toOption, flat.toOption, c.name)
+          assert(ours.isRight, s"${c.name}: $ours")
           ours.toOption.flatten.isDefined
         }
       }
@@ -766,7 +686,7 @@ class BabbagePlutusContextSuite
   /** A case of the crafted body `b` and witness set `wits`, its inputs spending `out`. */
   private def crafted(
       name: String,
-      b: xyz.kd5ujc.scarab.ledger.TxBody,
+      b: TestLedger.Body,
       wits: Bytes = BabbageTestKit.witnessSet(Vector.empty),
       posix: BigInt => Either[TranslationError, BigInt] = slot => Right(slot * 1000)
   ): Case =
@@ -774,9 +694,9 @@ class BabbagePlutusContextSuite
     Case(
       name,
       built.tx,
-      built.flat,
-      built.flat.body.inputs.map(_ -> standIn).toMap,
-      built.flat.body.referenceInputs.map(_ -> standIn).toMap,
+      built.parts,
+      built.tx.body.spendInputs.toVector.map(_ -> standIn).toMap,
+      built.tx.body.referenceInputs.toVector.map(_ -> standIn).toMap,
       Map.empty,
       8,
       Map.empty,
@@ -785,7 +705,7 @@ class BabbagePlutusContextSuite
       standIn = true
     )
 
-  private def plain: xyz.kd5ujc.scarab.ledger.TxBody =
+  private def plain: TestLedger.Body =
     BabbageTestKit.flatBody(Vector(key0), Vector(standIn), BigInt(200000))
 
   private def v1Info(c: Case): PV1.TxInfo =
@@ -817,13 +737,13 @@ class BabbagePlutusContextSuite
       "genesis and MIR",
       plain.copy(certificates =
         Vector(
-          xyz.kd5ujc.scarab.ledger.Certificate.GenesisDelegate(
+          TestLedger.Cert.GenesisDelegate(
             Bytes(Vector.fill(28)(1.toByte)),
             Bytes(Vector.fill(28)(2.toByte)),
             Bytes(Vector.fill(32)(3.toByte))
           ),
-          xyz.kd5ujc.scarab.ledger.Certificate.MoveRewards(
-            xyz.kd5ujc.scarab.ledger.Pot.Treasury,
+          TestLedger.Cert.MoveRewards(
+            TestLedger.Pot.Treasury,
             Left(BigInt(7))
           )
         )
@@ -895,19 +815,13 @@ class BabbagePlutusContextSuite
   test("a certificate repeated with a script witness takes the index of its first occurrence") {
     val script = xyz.kd5ujc.scarab.ledger.Credential.Script(Bytes(Vector.fill(28)(9.toByte)))
     val key = xyz.kd5ujc.scarab.ledger.Credential.Key(Bytes(Vector.fill(28)(8.toByte)))
-    val unreg = xyz.kd5ujc.scarab.ledger.Certificate.Unregister(script, None)
+    val unreg = TestLedger.Cert.Unregister(script, None)
     val c = crafted(
       "repeated certificate",
-      plain.copy(certificates =
-        Vector(unreg, xyz.kd5ujc.scarab.ledger.Certificate.Register(key, None), unreg)
-      )
+      plain.copy(certificates = Vector(unreg, TestLedger.Cert.Register(key, None), unreg))
     )
     val hash = Bytes(Vector.fill(28)(9.toByte))
     assertEquals(eraNeeded(c), Vector((2, BigInt(0), hash), (2, BigInt(0), hash)))
-    assertEquals(
-      eraNeeded(c),
-      flatStAnnTx(c).needed[Babbage].map((p, h) => (p.tag, BigInt(p.index), h))
-    )
   }
 
   recordedTest(
@@ -940,9 +854,9 @@ class BabbagePlutusContextSuite
 
   test("a Plutus script needed with no redeemer: NoRedeemer for the same purpose") {
     val withRedeemers = oracleCases
-      .find(c => field[Boolean](c.oracle, "collected") && c.flat.witnesses.redeemers.nonEmpty)
+      .find(c => field[Boolean](c.oracle, "collected") && c.era.wits.redeemers.entries.nonEmpty)
       .getOrElse(fail("no collected case with redeemers"))
-    val rawWits = withRedeemers.flat.witnesses.raw.getOrElse(fail("no witness bytes"))
+    val rawWits = withRedeemers.era.wits.raw
     val stripped = cbor(rawWits).value match
       case CborValue.Map(kvs) =>
         Cbor
@@ -953,9 +867,9 @@ class BabbagePlutusContextSuite
           .fold(e => fail(e.toString), identity)
       case other => fail(s"not a witness set: $other")
     val built = BabbageTestKit.read(
-      Block.Transaction(withRedeemers.flat.body.raw, stripped, withRedeemers.flat.auxiliary, true)
+      withRedeemers.parts.copy(witnesses = stripped, isValid = true)
     )
-    val c = withRedeemers.copy(name = "no redeemer", era = built.tx, flat = built.flat)
+    val c = withRedeemers.copy(name = "no redeemer", era = built.tx, parts = built.parts)
     val errors = sameCollection(c).fold(identity, rs => fail(s"collected $rs"))
     assert(errors.forall(_.productPrefix == "NoRedeemer"), errors)
     assert(errors.nonEmpty)

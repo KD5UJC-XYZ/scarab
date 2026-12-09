@@ -85,7 +85,58 @@
      "symbol": "DecCBOR Language"
     }
    ]
+  },
+  "def ledger.CborRead.mapOrLegacyList": {
+   "class": "Mirror",
+   "digest": "6320eafeddb52b68",
+   "evidence": [
+    "AlonzoTxDifferentialSuite",
+    "BabbageTxDifferentialSuite",
+    "ConwayEraReferenceSuite",
+    "ConwayOnePassSuite"
+   ],
+   "note": "versioned redeemer container dispatch (DecCBOR (Annotator (RedeemersRaw era))): non-64-bit map from version 9, legacy list fallback below version 12, map-only from version 12",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxWits.hs",
+     "lines": [
+      549,
+      565
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (Annotator (RedeemersRaw era))"
+    }
+   ]
+  },
+  "def ledger.CborRead.networkId": {
+   "class": "Mirror",
+   "digest": "808c088bba5b7af8",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/BaseTypes.hs",
+     "lines": [
+      886,
+      890
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "word8ToNetwork"
+    }
+   ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.CborRead.auxiliaryForm",
+    "def ledger.CborRead.isNull",
+    "def ledger.CborRead.mapOrElse"
+   ],
+   "reason": "exhaustive CBOR Value predicates and auxiliary-data shape dispatcher shared by TxEnvelope, ShelleyTxCerts, and ConwayTxAuxData (#85)"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/CborRead.scala"
 }

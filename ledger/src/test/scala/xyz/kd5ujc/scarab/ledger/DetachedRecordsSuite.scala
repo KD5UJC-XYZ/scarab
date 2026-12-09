@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 import DetachedRecords.Shape.*
 
@@ -130,41 +130,45 @@ class DetachedRecordsSuite extends FunSuite:
   )
 
   test("a stored output with a detached value reads again as it was read") {
-    val body = TxBody
+    val body = era.babbage.BabbageTxBody
       .decode(
         babbageBody("a3" + "00" + address + "01" + value + "03" + script, "820102"),
-        Era.Babbage
+        StateLayout.Node11_1
       )
       .fold(e => fail(e.toString), identity)
-    val twin = TxBody
+    val twin = era.babbage.BabbageTxBody
       .decode(
         babbageBody(
           "a3" + "00" + address + "01" + "82" + value.drop(4) + "03" + script,
           "820102"
         ),
-        Era.Babbage
+        StateLayout.Node11_1
       )
       .fold(e => fail(e.toString), identity)
-    val out = body.outputs.head
+    val out = era.StoredTxOut.babbage.toStored(body.outputs.head.value)
+    val twinOut = era.StoredTxOut.babbage.toStored(twin.outputs.head.value)
     assertEquals(out.raw.take(3), bytes("a30058"))
     assertEquals(TxOut.fromBytes(out.raw)(using ByteStrings.Chunked), Right(out))
     assert(out.referenceScriptSize > 0)
-    assertEquals(out.referenceScriptSize, twin.outputs.head.referenceScriptSize)
-    assertEquals(out.referenceScript, twin.outputs.head.referenceScript)
+    assertEquals(out.referenceScriptSize, twinOut.referenceScriptSize)
+    assertEquals(out.referenceScript, twinOut.referenceScript)
     assert(TxOut.node(out.raw).exists(_.original == out.raw))
   }
 
   test("a parameter update keeps a detached record as a definite list") {
-    val body = TxBody
-      .decode(babbageBody("82" + address + "1a001e8480", "9fff0102"), Era.Babbage)
+    val body = era.babbage.BabbageTxBody
+      .decode(
+        babbageBody("82" + address + "1a001e8480", "9fff0102"),
+        StateLayout.Node11_1
+      )
       .fold(e => fail(e.toString), identity)
-    val update = body.update.flatMap(_.proposals.values.headOption)
+    val update = body.update.flatMap(_.stored.proposals.values.headOption)
     assertEquals(update.flatMap(_.fields.get(20)), Some(bytes("820102")))
     // and the definite form keeps its original bytes
-    val definite = TxBody
-      .decode(babbageBody("82" + address + "1a001e8480", "820102"), Era.Babbage)
+    val definite = era.babbage.BabbageTxBody
+      .decode(babbageBody("82" + address + "1a001e8480", "820102"), StateLayout.Node11_1)
       .fold(e => fail(e.toString), identity)
-    assertEquals(definite.update.flatMap(_.proposals.values.headOption), update)
+    assertEquals(definite.update.flatMap(_.stored.proposals.values.headOption), update)
   }
 
   test("a Conway parameter change keeps a detached record as a definite list, read again as it") {
@@ -176,8 +180,10 @@ class DetachedRecordsSuite extends FunSuite:
       "a4" + "00818258201111111111111111111111111111111111111111111111111111111111111111" + "00" +
         "0181" + "82" + address + "1a001e8480" + "021a00030d40" + "1481" + proposal
     )
-    val body = TxBody.decode(raw, Era.Conway).fold(e => fail(e.toString), identity)
-    val update = body.proposals.headOption.map(_.action) match
+    val body = era.conway.ConwayTxBody
+      .decode(raw, StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    val update = body.proposalProcedures.toVector.headOption.map(_.read.action) match
       case Some(GovAction.ParameterChange(_, u, _)) => u
       case other                                    => fail(s"not a parameter change: $other")
     assertEquals(update.encodings, Vector(20 -> bytes("820102")))

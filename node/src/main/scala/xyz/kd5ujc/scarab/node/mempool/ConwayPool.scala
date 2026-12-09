@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.ledger.{Block, LedgerFailure, PosixClock}
+import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Node}
+import xyz.kd5ujc.scarab.ledger.{Block, DecoderVersion, LedgerFailure, PosixClock}
 import xyz.kd5ujc.scarab.ledger.era.{
   EraTx as EraTxOf,
   EraTxError,
@@ -72,11 +72,19 @@ final case class ConwayRead private (parts: Block.Transaction, tx: ConwayTx):
   def measure: TxMeasure = TxMeasure(size + Capacity.PerTxOverhead, units.mem, units.steps, 0L)
 
 object ConwayRead:
-  /** The transaction `t`, read by the flat decoders, read again by Conway's in `layout`: the
-    * projection's failure where the era's decoders refuse what the flat ones read.
-    */
-  def of(t: EraTx, layout: StateLayout): Either[EraTxError, ConwayRead] =
-    ConwayTx.decode(t.parts, layout).map(ConwayRead(t.parts, _))
+  /** The transaction `parts`, read by Conway's decoders in `layout`. */
+  def of(parts: Block.Transaction, layout: StateLayout): Either[EraTxError, ConwayRead] =
+    ConwayTx.decode(parts, layout).map(ConwayRead(parts, _))
+
+  /** A Conway transaction read in wire field order from a submitted envelope node. */
+  def fromNode(
+      node: Node,
+      layout: StateLayout,
+      detached: Boolean
+  ): Either[(Option[Bytes], EraTxError), ConwayRead] =
+    ConwayTx
+      .fromEnvelopeNode(node, layout, DecoderVersion.of(Era.Conway), detached)
+      .map((parts, tx) => ConwayRead(parts, tx))
 
   /** A Babbage transaction translated into Conway ([[ConwayTx.translate]]), its parts those it was
     * read from, whose bytes the translation keeps, with its flag.

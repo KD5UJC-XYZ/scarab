@@ -161,14 +161,10 @@ enum DijkstraBlockError:
 object DijkstraBlockError:
   /** Whose a failure of the era's types on what the block decoder read is: the bytes' where the
     * era's types refuse them, the node's own where its readings disagree or a bound of its decoder
-    * did not hold. A total match, so a new case of [[EraTxError]] must be placed here.
+    * did not hold (`EraTxError.isProjection`).
     */
-  def of(cause: EraTxError): DijkstraBlockError = cause match
-    case EraTxError.Decode(_) | EraTxError.NotInEra(_) => Era(cause)
-    case EraTxError.ScriptsReadAgain | EraTxError.WitnessDataReadAgain | EraTxError.OtherLevel |
-        EraTxError.NoDelegatee | EraTxError.Vocab(_) | EraTxError.PParams(_) |
-        EraTxError.StoredOutputDiffers | EraTxError.TranslationReadBack(_) =>
-      Projection(cause)
+  def of(cause: EraTxError): DijkstraBlockError =
+    if EraTxError.isProjection(cause) then Projection(cause) else Era(cause)
 
 /** A Dijkstra block in the era's types. */
 object DijkstraBlock:

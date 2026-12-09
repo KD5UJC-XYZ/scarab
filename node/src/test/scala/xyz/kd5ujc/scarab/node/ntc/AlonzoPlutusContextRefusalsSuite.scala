@@ -11,23 +11,17 @@ import scala.util.chaining.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
-  CollectError as FlatCollectError,
   GenDelegPair,
-  Phase2,
-  ScriptContexts,
   TestLedger,
   TranslationError,
-  Tx as FlatTx,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
-  Utxo,
   testByteStrings
 }
 import xyz.kd5ujc.scarab.ledger.ContextReferenceCases.{field, hex}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTestKit, AlonzoTx}
-import xyz.kd5ujc.scarab.ledger.rules.StAnnTx as FlatStAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Empty,
@@ -73,12 +67,11 @@ class AlonzoPlutusContextRefusalsSuite
       Unsigned.from[Unsigned.Width.W32](BigInt(0)).getOrElse(fail("minor"))
     )
 
-  /** One case: the transaction both ways, the outputs the set holds of it, its parameters, the
-    * genesis delegations in force and its clock.
+  /** One case: the transaction in Alonzo's types, the outputs the set holds of it, its parameters,
+    * the genesis delegations in force and its clock.
     */
   private final case class Seen(
       label: String,
-      flat: FlatTx,
       era: AlonzoTx,
       known: Map[TxIn, FlatTxOut],
       params: xyz.kd5ujc.scarab.ledger.ProtocolParams,
@@ -87,7 +80,6 @@ class AlonzoPlutusContextRefusalsSuite
       posix: BigInt => Either[TranslationError, BigInt]
   ):
     def major: Int = params.protocolMajor.toInt
-    def spent: Map[TxIn, FlatTxOut] = known.filter((in, _) => flat.body.inputs.contains(in))
     lazy val utxo: UTxO[Alonzo] = right(s"$label UTxO")(AlonzoEraUTxO.fromStored(known))
     def pp: PParams[Alonzo] =
       PParams[Alonzo](right(s"$label parameters")(AlonzoPParams.fromStored(params)))
@@ -100,8 +92,6 @@ class AlonzoPlutusContextRefusalsSuite
         Nil,
         LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
       )
-    def env: ScriptContexts.Environment =
-      ScriptContexts.Environment(ShelleyBasedEra.SAlonzo, major, spent, Map.empty, posix)
 
   private val clock: BigInt => Either[TranslationError, BigInt] = slot => Right(slot * 1000)
 
@@ -118,7 +108,6 @@ class AlonzoPlutusContextRefusalsSuite
         val stored = right(s"$what UTxO")(UtxoCodecs.utxo.decodeBytes(c.utxos(rc.utxo)))
         Seen(
           what,
-          right(s"$what flat")(FlatTx.fromEnvelope(bytes, Era.Alonzo)),
           right(s"$what typed")(AlonzoTx.fromEnvelope(bytes, StateLayout.Node11_1)),
           stored,
           nes.es.ls.utxo.gov.curPParams,
@@ -147,7 +136,7 @@ class AlonzoPlutusContextRefusalsSuite
   private def sameCollection(
       s: Seen
   ): Either[List[Collected], List[xyz.kd5ujc.scarab.plutus.EvalRequest]] =
-    val era = AlonzoPlutusEvaluate
+    AlonzoPlutusEvaluate
       .collectPlutusScriptsWithContext[Alonzo](s.posix, s.pp, s.era, s.utxo)
       .fold(
         es =>
@@ -169,39 +158,15 @@ class AlonzoPlutusContextRefusalsSuite
           }),
         pwcs => Right(pwcs.map(PlutusWithContext.evalRequest))
       )
-    val flat = Phase2
-      .collect[Alonzo](
-        s.flat,
-        s.params,
-        s.flat.witnesses.scriptsByHash,
-        s.spent,
-        Map.empty,
-        s.posix
-      )
-      .fold(
-        es =>
-          Left(es.toVector.toList.map {
-            case FlatCollectError.NoRedeemer(p)     => Collected.NoRedeemer(p.tag, BigInt(p.index))
-            case FlatCollectError.NoWitness(h)      => Collected.NoWitness(h)
-            case FlatCollectError.NoCostModel(l)    => Collected.NoCostModel(l)
-            case FlatCollectError.BadTranslation(f) => Collected.BadTranslation(f)
-          }),
-        rs => Right(rs.toList.map(_._2))
-      )
-    assertEquals(era, flat, s.label)
-    era
 
-  /** The typed V1 `TxInfo` of `s` as data, or its failure as the flat one, against the flat path.
-    */
+  /** The typed V1 `TxInfo` of `s` as data, or its failure. */
   private def sameTxInfo(s: Seen): Either[TranslationError, xyz.kd5ujc.scarab.plutus.PlutusData] =
-    val v1 = ctx
+    ctx
       .lookupTxInfoResult[Language.PlutusV1](ctx.mkTxInfoResult(s.lti))
       .unPlutusTxInfoResult
       .left
       .map(AlonzoTestKit.flatContextError)
       .map(ToData[PV1.TxInfo].toBuiltinData)
-    assertEquals(v1, ScriptContexts.txInfo(PlutusLanguage.V1, s.flat, s.env), s.label)
-    v1
 
   /** The recording of the keys asked to sign, which the flat UTXOW gave too. */
   private val witsRecording =
@@ -237,12 +202,6 @@ class AlonzoPlutusContextRefusalsSuite
     val outcomes = refused.map { s =>
       val info = sameTxInfo(s)
       val collected = sameCollection(s)
-      val ann = FlatStAnnTx(s.flat, Utxo(s.known))
-      assertEquals(
-        needed(s).map((p, h) => (asIx(p).tag, asIx(p).ix.value, h)),
-        ann.needed[Alonzo].map((p, h) => (p.tag, BigInt(p.index), h)),
-        s.label
-      )
       val balance =
         AlonzoTestKit.sameBalance(s.era, s.known, s.params, s.cert, s.label)
       recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(balance)))
@@ -271,7 +230,7 @@ class AlonzoPlutusContextRefusalsSuite
     assertEquals(
       (
         outcomes.count(o => o._4._1 == o._4._2),
-        refused.zip(outcomes).count((s, o) => o._4._3 > s.flat.body.fee)
+        refused.zip(outcomes).count((s, o) => o._4._3 > s.era.body.fee.value)
       ),
       (12, 1)
     )
@@ -310,7 +269,6 @@ class AlonzoPlutusContextRefusalsSuite
         val clock = PastHorizonReferenceSuite.clockAt(setup, Era.Alonzo, nes.epoch.toBigInt, tip)
         Seen(
           label,
-          right(s"$label flat")(FlatTx.fromEnvelope(raw, Era.Alonzo)),
           right(s"$label typed")(AlonzoTx.fromEnvelope(raw, StateLayout.Node11_1)),
           right(s"$label UTxO")(UtxoCodecs.utxo.decodeBytes(bytes("utxo"))),
           nes.es.ls.utxo.gov.curPParams,
@@ -372,7 +330,6 @@ class AlonzoPlutusContextRefusalsSuite
     val length = BigInt(field[Int](row, "slotLengthMilliseconds"))
     Seen(
       name,
-      right(name)(FlatTx.fromBlock(parts, Era.Alonzo)),
       right(name)(AlonzoTx.decode(parts, StateLayout.Node11_1)),
       known,
       TestLedger
@@ -464,7 +421,6 @@ class AlonzoPlutusContextRefusalsSuite
         Indexed(
           Seen(
             label,
-            right(s"$label flat")(FlatTx.fromEnvelope(raw, Era.Alonzo)),
             right(s"$label typed")(AlonzoTx.fromEnvelope(raw, StateLayout.Node11_1)),
             known,
             TestLedger
