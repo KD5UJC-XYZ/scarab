@@ -2,7 +2,7 @@
  "entries": {
   "class node.forge.PreparedTxs": {
    "class": "Mirror",
-   "digest": "923f6ed7a14deacb",
+   "digest": "b14cf93e508bec97",
    "evidence": [
     "EarlierPreparedSuite"
    ],
@@ -22,7 +22,7 @@
   },
   "def node.forge.PreparedTxs#extend": {
    "class": "Mirror",
-   "digest": "61217a034825d83f",
+   "digest": "621150d0a7f7b263",
    "evidence": [
     "EarlierPreparedSuite"
    ],
@@ -61,9 +61,49 @@
     }
    ]
   },
+  "def node.forge.PreparedTxs#lastTicket": {
+   "class": "Mirror",
+   "digest": "e991c1c7190d2a45",
+   "evidence": [
+    "EarlierPreparedSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/PreparedTxs.hs",
+     "lines": [
+      163,
+      170
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "preparedTxsLastTicket"
+    }
+   ]
+  },
+  "def node.forge.PreparedTxs.apply": {
+   "class": "Mirror",
+   "digest": "f0abf7e35e0e7476",
+   "evidence": [
+    "EarlierPreparedSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/PreparedTxs.hs",
+     "lines": [
+      67,
+      96
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "emptyPreparedTxs"
+    }
+   ]
+  },
   "def node.forge.PreparedTxs.collect": {
    "class": "Mirror",
-   "digest": "06cf7c40c936bf95",
+   "digest": "f7df42a4d300a52b",
    "evidence": [
     "EarlierPreparedSuite"
    ],
@@ -118,6 +158,26 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "data Fill"
+    }
+   ]
+  },
+  "type node.forge.PreparedTxs.Cursor": {
+   "class": "Mirror",
+   "digest": "0e1024b2fa9ddb95",
+   "evidence": [
+    "EarlierPreparedSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/TxSeq.hs",
+     "lines": [
+      50,
+      55
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "TicketNo"
     }
    ]
   },

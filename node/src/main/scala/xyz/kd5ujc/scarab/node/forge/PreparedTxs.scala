@@ -10,15 +10,17 @@ import xyz.kd5ujc.scarab.node.mempool.{Capacity, EbMeasure, Entry, Mempool}
 /** Incremental transaction selection for one target slot and predecessor (ouroboros-consensus
   * d6856cd1 `Mempool/PreparedTxs.hs:49-168`).
   */
-private[forge] final case class PreparedTxs[S](
+private[forge] final case class PreparedTxs[S] private (
     state: S,
     blockCapacity: TxMeasure,
     ebCapacity: EbMeasure,
-    fill: PreparedTxs.Fill = PreparedTxs.Fill.InBlock(TxMeasure.zero),
-    lastTicket: Long = 0L
+    fill: PreparedTxs.Fill,
+    private val cursor: PreparedTxs.Cursor
 ):
   import PreparedTxs.Fill
   import Capacity.fits
+
+  def lastTicket: Long = PreparedTxs.number(cursor)
 
   def full: Boolean = fill == Fill.Full
 
@@ -51,14 +53,27 @@ private[forge] final case class PreparedTxs[S](
         Monad[F].pure(if fresh.isEmpty then this else copy(fill = Fill.Full))
       case Some(last) =>
         reapply(state, prefix).map { (next, kept) =>
+          // Reapplication may rematch the transaction into a different era. W49 retains `tz`
+          // from its admission ticket when charging a survivor (PreparedTxs.hs:119–143).
+          val keptTickets = kept.iterator.map(_.ticket).toSet
           copy(
             state = next,
-            fill = kept.foldLeft(fill)((at, e) => fillWith(at, e.measure)),
-            lastTicket = last.ticket
+            fill = prefix.iterator
+              .filter(e => keptTickets(e.ticket))
+              .foldLeft(fill)((at, e) => fillWith(at, e.measure)),
+            cursor = PreparedTxs.examined(last)
           )
         }
 
 private[forge] object PreparedTxs:
+  opaque type Cursor = Long
+
+  private def number(cursor: Cursor): Long = cursor
+  private def examined(entry: Entry): Cursor = entry.ticket
+
+  def apply[S](state: S, blockCapacity: TxMeasure, ebCapacity: EbMeasure): PreparedTxs[S] =
+    new PreparedTxs(state, blockCapacity, ebCapacity, Fill.InBlock(TxMeasure.zero), 0L)
+
   enum Boundary:
     case Slot, Tip
 
@@ -74,11 +89,13 @@ private[forge] object PreparedTxs:
   )(extend: (S, Vector[Entry]) => F[(S, Vector[Entry])]): F[Option[PreparedTxs[S]]] =
     def ended(b: Boundary, pt: PreparedTxs[S]) = Option.when(b == Boundary.Slot)(pt)
     initial.tailRecM[F, Option[PreparedTxs[S]]] { pt =>
-      boundary.flatMap {
-        case Some(b)         => Async[F].pure(Right(ended(b, pt)))
-        case None if pt.full => changed.map(b => Right(ended(b, pt)))
-        case None =>
-          pool.snapshot.flatMap { snapshot =>
+      pool.snapshot.flatMap { snapshot =>
+        // The boundary must still be open after the tickets have been acquired. A later ticket
+        // can only appear in a new snapshot, which checks the boundary again before applying it.
+        boundary.flatMap {
+          case Some(b)         => Async[F].pure(Right(ended(b, pt)))
+          case None if pt.full => changed.map(b => Right(ended(b, pt)))
+          case None =>
             val fresh = snapshot.after(pt.lastTicket).take(chunkSize)
             if fresh.nonEmpty then pt.extend(fresh)(extend).map(Left(_))
             else
@@ -86,7 +103,7 @@ private[forge] object PreparedTxs:
                 case Left(b)  => Right(ended(b, pt))
                 case Right(_) => Left(pt)
               }
-          }
+        }
       }
     }
 

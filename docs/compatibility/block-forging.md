@@ -32,8 +32,10 @@ to its signature, in memory, and written back to its file only for a slot that p
 `EarlierPreparedSuite` compares the W49 prepared selection on a Shelley, Allegra, Mary,
 Alonzo or Babbage predecessor with the ordinary snapshot of that slot. It supplies one
 ticket whose input exists only on the mempool branch and a later ticket that spends a
-preceding prepared output, and verifies that a predecessor replacement discards the
-selection. The W49 promotion connects this selector to the live forging driver.
+preceding prepared output. Signalling a predecessor change after acquiring a chunk discards
+the selection. Additional cases verify the slot-onset cutoff, a chunk already in progress,
+the original ticket measure across a rematch, and a replacement ticket's immunity to an old
+withdrawal. Live slot-driver activation belongs to the separate W49 promotion.
 
 `EraBlockBuilderSuite` rebuilds the signed header and complete block bytes of the Haskell era walk.
 `TPraosLeadershipSuite` checks overlay delegation changes within an epoch and VRF key refusals.

@@ -2,7 +2,7 @@
  "entries": {
   "def node.forge.EarlierSnapshots#forSlot": {
    "class": "Deviation",
-   "digest": "57ba5487c5b77e2b",
+   "digest": "bdad6dcafff31ac7",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7558922643",
    "note": "Revalidate the slot snapshot on its ticked ledger, then take the prefix within the block capacity. A ticket whose verifier returned a provider defect is reported for withdrawal under the approved ADR 0017 decision. An upstream provider exception ends the linked forging thread.",
    "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",
@@ -32,7 +32,7 @@
   },
   "def node.forge.EarlierSnapshots#prepare": {
    "class": "Deviation",
-   "digest": "c1e8589ae8a0a857",
+   "digest": "ce561ec45f5d0bce",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7558922643",
    "note": "Prepare the fitting tickets on the selected predecessor, then return their reapplied transactions and cursor. The same previously approved verifier-defect withdrawal as the ordinary snapshot applies.",
    "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",

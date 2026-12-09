@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.node.mempool.*
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
-class EarlierPreparedSuite extends FailsOnUncaught:
+class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
   import TxKit.{ada, alice, bob}
 
   private given Assertions[IO] = Assertions.noop[IO]
@@ -79,6 +79,7 @@ class EarlierPreparedSuite extends FailsOnUncaught:
           turns.getAndUpdate(_ + 1).flatMap {
             case 0 => IO.pure(None)
             case 1 => offer(pool, child).as(None)
+            case 2 => IO.pure(None)
             case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
           },
           IO.never
@@ -88,7 +89,8 @@ class EarlierPreparedSuite extends FailsOnUncaught:
         val done = selected.get
         assertEquals(done.transactions.map(_.id), Vector(parent.id, child.id))
         assertEquals(done.transactions, atSlot._1)
-        assertEquals(done.withheld, atSlot._2)
+        assertEquals(done.withheld, Map.empty[Mempool.Ticket, Rejection])
+        assertEquals(done.withheld.map((t, r) => t.id -> r), atSlot._2)
         assertEquals(done.lastTicket, 3L)
         assertEquals(done.full, false)
     }
@@ -108,4 +110,130 @@ class EarlierPreparedSuite extends FailsOnUncaught:
         IO.never
       )
     yield assertEquals(prepared, None)
+  }
+
+  test("a ticket admitted after the sampled open boundary cannot enter a new chunk at slot onset") {
+    for
+      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
+      onset <- Ref.of[IO, Boolean](false)
+      snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
+      ready <- snapshots.prepare(
+        shelley,
+        1002,
+        clock,
+        onset.get.flatMap {
+          case true  => IO.pure(Some(PreparedTxs.Boundary.Slot))
+          case false => onset.set(true) *> offer(pool, parent).as(None)
+        },
+        IO.pure(PreparedTxs.Boundary.Slot)
+      )
+      live <- pool.snapshot
+    yield
+      assertEquals(live.entries.map(_.id), Vector(parent.id))
+      assertEquals(ready.get.transactions, Vector.empty)
+      assertEquals(ready.get.lastTicket, 0L)
+  }
+
+  test(
+    "a chunk acquired before onset finishes, and its trailing refused ticket advances the cursor"
+  ) {
+    for
+      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
+      _ <- offer(pool, parent) *> offer(pool, missing)
+      source <- pool.snapshot
+      onset <- Ref.of[IO, Boolean](false)
+      result <- PreparedTxs.collect(
+        PreparedTxs(Vector.empty[Long], source.used, EbMeasure.zero),
+        pool,
+        onset.get.map(on => Option.when(on)(PreparedTxs.Boundary.Slot)),
+        IO.never
+      ) { (done, chunk) =>
+        val kept = chunk.take(1)
+        onset.set(true).as((done ++ kept.map(_.ticket)) -> kept)
+      }
+    yield
+      assertEquals(result.get.state, Vector(1L))
+      assertEquals(result.get.lastTicket, 2L)
+  }
+
+  property(
+    "chunk boundaries and gaps in the ticket sequence preserve a capacity-limited prefix after refusals"
+  ) {
+    org.scalacheck.Prop.forAll {
+      (admitted: List[Boolean], accepted: List[Boolean], width: Byte, size: Byte) =>
+        val source = MempoolState
+          .empty(Right(shelley), 1000, None)
+          .add(EraInjection.envelope(parent, Era.Shelley), env, Source.Local)
+          .toOption
+          .get
+          ._2
+        val count = math.abs(size.toInt) % 12
+        val capacity = Vector
+          .fill(count)(source.measure)
+          .foldLeft(xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure.zero)(_ + _)
+        val entries = admitted
+          .zip(accepted)
+          .zipWithIndex
+          .collect { case ((true, kept), i) =>
+            source.copy(ticket = i.toLong + 1L) -> kept
+          }
+          .toVector
+        val raw = entries.map(_._1)
+        val eligible = entries.collect { case (e, true) => e.ticket }.toSet
+        val initial = PreparedTxs(Vector.empty[Long], capacity, EbMeasure.zero)
+        val chunkSize = 1 + math.abs(width.toInt) % 8
+        val result = Iterator
+          .iterate(initial) { pt =>
+            pt.extend[cats.Id](raw.dropWhile(_.ticket <= pt.lastTicket).take(chunkSize)) {
+              (done, batch) =>
+                val kept = batch.filter(e => eligible(e.ticket))
+                (done ++ kept.map(_.ticket)) -> kept
+            }
+          }
+          .dropWhile(p => !p.full && raw.lastOption.exists(_.ticket > p.lastTicket))
+          .next()
+        assertEquals(result.state, raw.filter(e => eligible(e.ticket)).take(count).map(_.ticket))
+    }
+  }
+
+  test(
+    "withdrawal of a refused prepared ticket preserves a new admission of its body and its dependent"
+  ) {
+    for
+      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
+      _ <- offer(pool, parent)
+      initial <- pool.snapshot
+      old = Mempool.Ticket.of(initial.entries.head)
+      _ <- pool.removeTxsEvenIfValid(Set(parent.id))
+      _ <- offer(pool, parent) *> offer(pool, child)
+      _ <- pool.withdrawTickets(
+        Map(old -> Rejection.RulesDefect(new IllegalStateException("test verifier")))
+      )
+      live <- pool.snapshot
+      current = Mempool.Ticket.of(live.entries.head)
+      _ <- pool.withdrawTickets(
+        Map(current -> Rejection.RulesDefect(new IllegalStateException("test verifier")))
+      )
+      after <- pool.snapshot
+    yield
+      assertEquals(live.entries.map(_.id), Vector(parent.id, child.id))
+      assertNotEquals(old.number, current.number)
+      assertEquals(after.entries, Vector.empty)
+  }
+
+  test(
+    "a target-era reapplication with a different measure still consumes its admission ticket's budget"
+  ) {
+    val pool = MempoolState.empty(Right(shelley), 1000, None)
+    val tx = pool.add(EraInjection.envelope(parent, Era.Shelley), env, Source.Local).toOption.get._2
+    val entries = Vector(tx.copy(ticket = 1L), tx.copy(ticket = 2L), tx.copy(ticket = 3L))
+    val initial = PreparedTxs(Vector.empty[Long], tx.measure + tx.measure, EbMeasure.zero)
+    def rematched(done: Vector[Long], batch: Vector[Entry]) =
+      (done ++ batch.map(_.ticket)) -> batch.map(_.copy(refScriptBytes = 1L))
+    val first = initial.extend[cats.Id](entries.take(1))(rematched)
+    val second = first.extend[cats.Id](entries)(rematched)
+    val full = second.extend[cats.Id](entries)(rematched)
+    assertEquals(full.state, Vector(1L, 2L))
+    assertEquals(full.lastTicket, 2L)
+    assert(full.full)
   }

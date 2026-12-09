@@ -44,22 +44,22 @@ final class EarlierSnapshots[F[_]: Sync](
           snapshot.snapshotAt(ledger.withUtxo(utxo), slot, env.copy(clock = Some(_ => clock)))
         val capacity = Capacity.Shape.of(ledger.era).project(Capacity.blockUnit(ledger.params))
         val (prefix, _, _) = BlockBuilder.splitAfterSize(kept.entries, capacity)(_.measure)
-        parts(prefix) -> withholding(dropped)
+        parts(prefix) -> withholding(dropped).map((entry, reason) => entry.id -> reason).toMap
       }
     yield selection
 
   private def parts(entries: Vector[Entry]): Vector[Block.Transaction] =
     entries.collect { case Entry(Held.InEarlier(held), _, _, _) => held.read.parts }
 
-  private def withholding(dropped: Vector[(Entry, Rejection)]): Map[Bytes, Rejection] =
+  private def withholding(dropped: Vector[(Entry, Rejection)]): Vector[(Entry, Rejection)] =
     dropped.collect {
       case (
             entry,
             why @ (Rejection.EarlierUnjudged(_, _) | Rejection.RulesDefect(_) |
             Rejection.Ledger(_) | Rejection.InputDefect(_))
           ) =>
-        entry.id -> why
-    }.toMap
+        entry -> why
+    }
 
   /** Before Conway the EB capacity is zero. The block keeps the fitting tickets in order, reapplied
     * on the selected predecessor and target slot (consensus d6856cd1 NodeKernel/Forge.hs:401-453
@@ -75,7 +75,8 @@ final class EarlierSnapshots[F[_]: Sync](
     environment.flatMap { env =>
       val poolEnv = env.copy(clock = Some(_ => clock))
       val capacity = Capacity.Shape.of(ledger.era).project(Capacity.blockUnit(ledger.params))
-      val initial = MempoolState.empty(Right(ledger), slot, None) -> Map.empty[Bytes, Rejection]
+      val initial =
+        MempoolState.empty(Right(ledger), slot, None) -> Map.empty[Mempool.Ticket, Rejection]
       PreparedTxs
         .collect(PreparedTxs(initial, capacity, EbMeasure.zero), pool, boundary, changed) {
           case ((state, withheld), entries) =>
@@ -89,10 +90,9 @@ final class EarlierSnapshots[F[_]: Sync](
                   val (next, dropped) = hydrated
                     .fold(_ => state, state.withCurrent)
                     .reapplyTickets(entries, ledger, slot, poolEnv)
-                  // W49 carries the admitted ticket's measure through an era rematch.
-                  val rejected = dropped.iterator.map(_._1.ticket).toSet
-                  (next -> (withheld ++ withholding(dropped))) -> entries
-                    .filterNot(e => rejected(e.ticket))
+                  val rejected =
+                    withholding(dropped).map((entry, reason) => Mempool.Ticket.of(entry) -> reason)
+                  (next -> (withheld ++ rejected)) -> next.entries.drop(state.entries.size)
                 }
               }
         }
@@ -105,7 +105,7 @@ final class EarlierSnapshots[F[_]: Sync](
 private[forge] object EarlierSnapshots:
   final case class Prepared(
       transactions: Vector[Block.Transaction],
-      withheld: Map[Bytes, Rejection],
+      withheld: Map[Mempool.Ticket, Rejection],
       lastTicket: Long,
       full: Boolean
   )
