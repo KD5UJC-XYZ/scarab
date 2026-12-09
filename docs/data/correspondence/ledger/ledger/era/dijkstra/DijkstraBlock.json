@@ -266,7 +266,7 @@
      "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
      "lines": [
       352,
-      362
+      358
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",

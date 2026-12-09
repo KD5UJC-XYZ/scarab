@@ -54,8 +54,8 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Leios.hs",
      "lines": [
-      113,
-      114
+      115,
+      116
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
