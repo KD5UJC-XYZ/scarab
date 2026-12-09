@@ -232,6 +232,7 @@ enum EventKind(val area: Area, val severity: Severity):
   case MempoolAdopted extends EventKind(Area.Mempool, Severity.Info)
   case MempoolRemoved extends EventKind(Area.Mempool, Severity.Info)
   case MempoolSynced extends EventKind(Area.Mempool, Severity.Info)
+  case GetSnapshotFor extends EventKind(Area.Mempool, Severity.Debug)
 
   // forging
   case ForgeStarted extends EventKind(Area.Forge, Severity.Notice)
@@ -257,6 +258,9 @@ enum EventKind(val area: Area, val severity: Severity):
   case NodeNotLeader extends EventKind(Area.Forge, Severity.Info)
   case NodeIsLeader extends EventKind(Area.Forge, Severity.Info)
   case ForgeTickedLedgerState extends EventKind(Area.Forge, Severity.Debug)
+  case ForgePrepared extends EventKind(Area.Forge, Severity.Info)
+  case ForgePreparedPartial extends EventKind(Area.Forge, Severity.Warning)
+  case ForgeUnprepared extends EventKind(Area.Forge, Severity.Info)
   case ForgingMempoolSnapshot extends EventKind(Area.Forge, Severity.Debug)
   case ForgedBlock extends EventKind(Area.Forge, Severity.Info)
   case DidntAdoptBlock extends EventKind(Area.Forge, Severity.Error)

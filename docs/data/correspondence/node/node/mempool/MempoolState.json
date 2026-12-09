@@ -35,7 +35,6 @@
   "def node.mempool.MempoolState#at": null,
   "def node.mempool.MempoolState#capacity": null,
   "def node.mempool.MempoolState#contains": null,
-  "def node.mempool.MempoolState#dijkstraCached": null,
   "def node.mempool.MempoolState#era": null,
   "def node.mempool.MempoolState#forBlock": null,
   "def node.mempool.MempoolState#free": null,
@@ -82,6 +81,91 @@
   "val node.mempool.Entry#leiosTx": null,
   "val node.mempool.Entry#measure": null,
   "val node.mempool.Entry#raw": null
+ },
+ "entries": {
+  "class node.mempool.ConwayRevalidation": {
+   "class": "Mirror",
+   "digest": "77a51778ea44d5a1",
+   "evidence": [
+    "MempoolStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      536,
+      542
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "RevalidateTxsResult"
+    }
+   ]
+  },
+  "def node.mempool.MempoolState#reportedBytes": {
+   "class": "Mirror",
+   "digest": "8b30a43a8b4e4105",
+   "evidence": [
+    "MempoolMeasureSuite"
+   ],
+   "note": "The W49 metric uses the low 32 bits of the bytes component of the cached sum of transaction measures; add and sync events use that same count. The release builds retain their existing encoded-byte telemetry.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      191,
+      196
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "isMempoolSize"
+    }
+   ]
+  },
+  "def node.mempool.MempoolState#snapshotAt": {
+   "class": "Mirror",
+   "digest": "58ba7a0fd4061918",
+   "evidence": [
+    "DijkstraMempoolSuite",
+    "MempoolStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      68,
+      76
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "computeSnapshot"
+    }
+   ]
+  },
+  "def node.mempool.MempoolState.conwayRevalidated": {
+   "class": "Mirror",
+   "digest": "88296137816b03c0",
+   "evidence": [
+    "ConwaySnapshotSuite",
+    "MempoolStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      490,
+      529
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "revalidateTxsFor'"
+    }
+   ]
+  }
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/MempoolState.scala"
 }

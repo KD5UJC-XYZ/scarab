@@ -78,6 +78,26 @@ object DijkstraForge:
       parent: DijkstraParent[S],
       certifying: LeiosCertifying[F, S]
   )(using storage: Raise[F, StorageError], fatal: Raise[F, Fatal]): F[CertifyDecision] =
+    decision(slot, slotMillis, parent, certifying, certifying.closureHeld(_))
+
+  /** The slot-time decision needs the certificate only. The fallback never reads the closure
+    * (ouroboros-consensus d6856cd1 `NodeKernel/Forge.hs:220-239`).
+    */
+  def decideUnprepared[F[_]: Monad, S](
+      slot: BigInt,
+      slotMillis: BigInt,
+      parent: DijkstraParent[S],
+      certifying: LeiosCertifying[F, S]
+  )(using Raise[F, Fatal]): F[CertifyDecision] =
+    decision(slot, slotMillis, parent, certifying, _ => Monad[F].pure(false))
+
+  private def decision[F[_]: Monad, S](
+      slot: BigInt,
+      slotMillis: BigInt,
+      parent: DijkstraParent[S],
+      certifying: LeiosCertifying[F, S],
+      closure: xyz.kd5ujc.scarab.protocol.EbHash => F[Boolean]
+  )(using fatal: Raise[F, Fatal]): F[CertifyDecision] =
     def stop[A](problem: ForgeCertifyProblem): F[A] =
       fatal.raise[Fatal, A](Fatal.Internal(ForgeError.Certify(problem)))
     val pp = EraLedger.curPParams(parent.unticked.es.ls.utxo.gov)
@@ -102,15 +122,51 @@ object DijkstraForge:
           parent.announced,
           Some(minGap),
           tipHash,
-          certifying.closureHeld(_),
+          closure,
           certifying.certificate
         )
+
+  /** W49's slot-time fallback (`NodeKernel/Forge.hs:228-241` at d6856cd1). Without a prepared
+    * selection an ordinary ranking block chooses only its own transactions. A certifying block
+    * skips the snapshot entirely, even if the certified closure is available.
+    */
+  def unprepared[F[_]: Monad, S](
+      slot: BigInt,
+      parent: DijkstraParent[S],
+      decision: CertifyDecision,
+      blockLimit: TxMeasure,
+      snapshots: DijkstraSnapshots[F],
+      clock: PosixClock
+  )(using Raise[F, StorageError]): F[DijkstraPartition] =
+    def certified(certificate: xyz.kd5ujc.scarab.crypto.bls.Certificate) =
+      Monad[F].pure(
+        DijkstraPartition(
+          BlockBuilder.Assembly.dijkstra(Vector.empty, Some(certificate)),
+          Map.empty,
+          decision
+        )
+      )
+    decision match
+      case CertifyDecision.Certify(certificate, _)               => certified(certificate)
+      case CertifyDecision.CertifyWithoutClosure(certificate, _) => certified(certificate)
+      case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
+          CertifyDecision.NoCertificate(_, _) =>
+        snapshots
+          .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
+          .map { snapshot =>
+            DijkstraPartition(
+              BlockBuilder.Assembly
+                .dijkstra(BlockBuilder.ranking(snapshot, blockLimit).transactions, None),
+              snapshot.withheld,
+              decision
+            )
+          }
 
   /** `partitionMempool` (`NodeKernel/Forge.hs:760-869`, ouroboros-consensus 2416493b) of the block
     * forged in `slot` on `parent`, by `decision`:
     *   - without a certificate, the pool's snapshot of the slot on the parent ticked to it
     *     (`getSnapshotFor`, `:792-797`), the pool's own transactions when the pool is at the parent
-    *     and the slot changes nothing they were judged by ([[SnapshotCachePolicy.UseCache]]), its
+    *     and the slot is the one they were judged at ([[SnapshotCachePolicy.UseCache]]), its
     *     longest prefix that fits the ranking block's `blockLimit` for the block and the run after
     *     it that fits `ebLimit` for its endorser block (`snapshotPartition snap rbCap ebCap`,
     *     `:799-803`);
@@ -155,7 +211,12 @@ object DijkstraForge:
             after <- closed
               .flatMap(tickAfter)
               .fold(e => fatal.raise[Fatal, NewEpochState[Dijkstra]](Fatal.of(e)), Monad[F].pure)
-            snapshot <- snapshots.forSlot(after, slot, clock, SnapshotCachePolicy.AlwaysRevalidate)
+            snapshot <- snapshots.forSlot(
+              after,
+              slot,
+              clock,
+              SnapshotCachePolicy.AlwaysRevalidate(parent.tip.map(_.hash))
+            )
           yield snapshot
         for
           view <- snapshots.certifyingFor(announced.hash, parent.tip.map(_.hash), slot)

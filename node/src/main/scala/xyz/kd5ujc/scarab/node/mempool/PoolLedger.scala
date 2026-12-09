@@ -3,15 +3,7 @@ package xyz.kd5ujc.scarab.node.mempool
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.ledger.{
-  ChainError,
-  ForgeError,
-  ForgeProtocolProblem,
-  NodeError,
-  ProtocolParams,
-  TxEnv,
-  Utxo
-}
+import xyz.kd5ujc.scarab.ledger.{ChainError, NodeError, ProtocolParams, TxEnv, Utxo}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Hfc, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{
   ChainAccountState,
@@ -102,25 +94,12 @@ sealed trait PoolLedger:
 
 object PoolLedger:
 
-  /** Why the pool has no ledger of a chain that the node stops for: the tick to the slot after the
-    * tip failed, an internal failure of the ledger; or the parameters of a Dijkstra state set an
-    * endorser block the LeiosFetch codec cannot carry (`guardLeiosWireLimit`'s `error`,
-    * ouroboros-consensus 2416493b `Shelley/Ledger/Mempool.hs:915-939`, [[DijkstraLedger.of]]).
-    */
+  /** A failed tick to the slot after the tip stops the node. */
   enum Failure:
     case Tick(cause: TickFailure)
-    case WireLimit(cause: Capacity.EndorserBlockReferencesOverWire)
 
-    /** The node's stop for the pool's ledger of the slot `slot`: the tick's failure
-      * ([[ChainError.MempoolTick]]), or the parameters the forger stops for too
-      * ([[ForgeProtocolProblem.EndorserBlockReferencesOverWire]]).
-      */
     def stop(slot: BigInt): NodeError = this match
       case Tick(cause) => ChainError.MempoolTick(slot, cause)
-      case WireLimit(over) =>
-        ForgeError.UnsupportedProtocol(
-          ForgeProtocolProblem.EndorserBlockReferencesOverWire(over.parameter, over.wire)
-        )
 
   /** The pool's ledger of a new-epoch state of any era. A Dijkstra state has one in the Leios
     * build, whose mempool takes Dijkstra transactions (`LedgerSupportsMempool (ShelleyBlock proto
@@ -138,7 +117,7 @@ object PoolLedger:
         case ShelleyBasedEra.SDijkstra =>
           build match
             case ReferenceBuild.Leios =>
-              DijkstraLedger.of(i.nes).bimap(Failure.WireLimit(_), Right(_))
+              Right(Right(DijkstraLedger.of(i.nes)))
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
               Right(Left(ConwayView.Unavailable.InEarlier(Era.Dijkstra)))
         case ShelleyBasedEra.SShelley =>
@@ -882,8 +861,7 @@ object DijkstraState:
 /** The pool's ledger of Dijkstra: the state of the new-epoch state ticked to the slot after the tip
   * ([[DijkstraState]]), the epoch and the parameters in the node's record of that state, and
   * `reservation`, one endorser block's share of the pool (`mempoolEbReservation` of
-  * `ebCapacityTxMeasure`, [[Capacity.endorserBlockReservation]]), which passed
-  * `guardLeiosWireLimit` when the ledger was made ([[DijkstraLedger.of]]).
+  * `ebCapacityTxMeasure`, [[Capacity.endorserBlockReservation]]).
   */
 final case class DijkstraLedger private (
     state: DijkstraState,
@@ -912,24 +890,14 @@ final case class DijkstraLedger private (
     state.reapply(held, env).map(next => copy(state = next))
 
 object DijkstraLedger:
-  /** The pool's ledger of the new-epoch state `nes`, ticked to the slot after the tip: its
-    * endorser-block reservation first passes `guardLeiosWireLimit` (`Shelley/Ledger/Mempool.hs:
-    * 915-939`, ouroboros-consensus 2416493b), which the reference applies where the mempool
-    * computes its capacity from the state (`computeMempoolCapacity`, `Mempool/Capacity.hs:69-82`,
-    * into the strict `isCapacity` of `initInternalState` and of every revalidation,
-    * `Mempool/Impl/Common.hs:185, 258, 639`), so that parameters the wire cannot carry stop the
-    * node when the pool first learns them. The reservation is `mempoolEbReservation` of the state's
-    * `ebCapacityTxMeasure` (ouroboros-consensus a65b396b `Shelley/Ledger/Mempool.hs:954-958`,
-    * [[Capacity.ebCapacityTxMeasure]]): zero while the committee of the state's epoch cannot reach
-    * a quorum, and then without the wire limit's refusal, which applies only to a quorate state.
+  /** Reserve one unscaled endorser block on a ticked state whose committee can reach quorum
+    * (`ebCapacityTxMeasure` and `mempoolEbReservation`, ouroboros-consensus d6856cd1
+    * `Shelley/Ledger/Mempool.hs:954-957`).
     */
-  def of(
-      nes: NewEpochState[Dijkstra]
-  ): Either[Capacity.EndorserBlockReferencesOverWire, DijkstraLedger] =
+  def of(nes: NewEpochState[Dijkstra]): DijkstraLedger =
     val params = EraLedger.curPParams(nes.es.ls.utxo.gov)
-    Capacity
-      .ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
-      .map(eb => DijkstraLedger(DijkstraState.of(nes), nes.epoch.toBigInt, params, eb.closure))
+    val capacity = Capacity.ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
+    DijkstraLedger(DijkstraState.of(nes), nes.epoch.toBigInt, params, capacity.closure)
 
   /** The inputs at every level whose stored outputs held transactions' rules read. */
   def readSet(txs: Iterable[DijkstraRead]): Vector[TxIn] = DijkstraState.readSet(txs)

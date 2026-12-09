@@ -91,6 +91,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   BlockForgingState,
   ConwaySnapshots,
   DijkstraSnapshots,
+  ForgingSnapshot,
   ForgeEvent,
   ForgeEvents,
   Forger,
@@ -2255,7 +2256,7 @@ object Main extends IOApp:
         tipHash = resumed.lastOption.map(_.ref).orElse(anchor).map(_.hash),
         timeouts = Some(setup.config.settings.mempoolTimeouts)
       )
-      _ <- collectors.add(Collectors.mempool(mempool))
+      _ <- collectors.add(Collectors.mempool(mempool, globals.referenceBuild))
       served = server.persistence[MirrorState]
       chainGate <- Mutex[IO]
       follower <- Follower.create[IO, MirrorState](
@@ -3198,6 +3199,9 @@ object Main extends IOApp:
             // has downloaded the closure and the vote state holds a certificate for the parent
             // (`decideLeiosCertify`, `partitionMempool`, `NodeKernel/Forge.hs:324-396, 760-869`
             // at ouroboros-consensus 2416493b)
+            val snapshotLimit =
+              ForgingSnapshot.snapshotTimeLimit(Some(setup.config.settings.mempoolTimeouts))
+            val snapshotEvents = Some(Log.mempool[IO].alongside(measured.mempool))
             val certifying = (leiosStore, leiosVotes).tupled.map { (leios, votes) =>
               LeiosCertifier[IO](
                 leios,
@@ -3225,7 +3229,8 @@ object Main extends IOApp:
                 mempool,
                 Some(store),
                 chain.mempoolEnvironment.ask[MempoolEnv],
-                DijkstraSnapshots.snapshotTimeLimit(Some(setup.config.settings.mempoolTimeouts))
+                snapshotLimit,
+                snapshotEvents
               )
             ).flatMapN { (memoized, dijkstraSnapshots) =>
               Forger.create[IO, MirrorState](
@@ -3244,13 +3249,17 @@ object Main extends IOApp:
                   ConwaySnapshots.ofPool[IO](
                     mempool,
                     Some(store),
-                    chain.mempoolEnvironment.ask[MempoolEnv]
+                    chain.mempoolEnvironment.ask[MempoolEnv],
+                    snapshotLimit,
+                    snapshotEvents
                   )
                 ),
                 dijkstraSnapshots = Some(dijkstraSnapshots),
                 onForgedEb = leiosFetch.map(_.onForged),
                 ebCapacityScale = adaptiveScale.map(_.get),
-                certifying = memoized
+                certifying = memoized,
+                preparedForgingLeadSlots = setup.config.settings.leios.preparedForgingLeadSlots,
+                poolEnvironment = Some(chain.mempoolEnvironment.ask[MempoolEnv])
               )
             }
           }

@@ -119,15 +119,10 @@ class DijkstraSelectionSuite extends munit.FunSuite:
     }
   }
 
-  test("an endorser block's references beyond the LeiosFetch limit stop the pool's capacity") {
+  test("the pool reserves an EB closure even above the LeiosFetch message limit") {
     val params = TestLedger.params(12).copy(maxEndorserBlockTxsSize = BigInt(9))
-    assert(
-      Capacity
-        .endorserBlockReservation(params.copy(maxEndorserBlockReferencesSize = 600000))
-        .isRight
-    )
-    assertEquals(
-      Capacity.ofDijkstra(params.copy(maxEndorserBlockReferencesSize = 600001), None),
-      Left(Capacity.EndorserBlockReferencesOverWire(BigInt(600001), 600000))
-    )
+    val at = params.copy(maxEndorserBlockReferencesSize = 600000)
+    val over = params.copy(maxEndorserBlockReferencesSize = 600001)
+    assertEquals(Capacity.endorserBlockReservation(over).bytes, 9L)
+    assertEquals(Capacity.ofDijkstra(over, None), Capacity.ofDijkstra(at, None))
   }

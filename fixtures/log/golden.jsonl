@@ -133,6 +133,7 @@
 {"event":"mempoolAdopted","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab"}
 {"event":"mempoolRemoved","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab"}
 {"event":"mempoolSynced","at":"2026-10-16T12:00:00Z","count":3,"bytes":900,"dropped":1}
+{"event":"getSnapshotFor","at":"2026-10-16T12:00:00Z","timeLimit":0.5,"slot":4201,"ledgerState":"abababababababababababababababababababababababababababababababab","duration":0.501,"cached":false,"steps":3,"done":"TimeoutReached"}
 {"event":"forgeStarted","at":"2026-10-16T12:00:00Z","pool":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","vrfKeyHash":"abababababababababababababababababababababababababababababababab","kesStart":0,"kesEvolutions":62,"opCertCounter":3,"kesPeriod":10,"remainingKesPeriods":52}
 {"event":"startLeadershipCheck","at":"2026-10-16T12:00:00Z","slot":4201}
 {"event":"slotIsImmutable","at":"2026-10-16T12:00:00Z","slot":4203,"tip":"0909090909090909090909090909090909090909090909090909090909090909@4203","tipBlockNo":170}
@@ -146,6 +147,9 @@
 {"event":"nodeNotLeader","at":"2026-10-16T12:00:00Z","slot":4201}
 {"event":"nodeIsLeader","at":"2026-10-16T12:00:00Z","slot":4201}
 {"event":"forgeTickedLedgerState","at":"2026-10-16T12:00:00Z","slot":4201,"prev":"abababababababababababababababababababababababababababababababab@4200"}
+{"event":"forgePrepared","at":"2026-10-16T12:00:00Z","slot":4201,"txs":12}
+{"event":"forgePreparedPartial","at":"2026-10-16T12:00:00Z","slot":4201,"txs":4}
+{"event":"forgeUnprepared","at":"2026-10-16T12:00:00Z","slot":4201}
 {"event":"forgingMempoolSnapshot","at":"2026-10-16T12:00:00Z","slot":4201,"prev":"abababababababababababababababababababababababababababababababab@4200","mempoolHash":"abababababababababababababababababababababababababababababababab","mempoolSlot":4201}
 {"event":"forgedBlock","at":"2026-10-16T12:00:00Z","slot":4201,"block":"abababababababababababababababababababababababababababababababab","blockNo":18,"blockPrev":"abababababababababababababababababababababababababababababababab"}
 {"event":"didntAdoptBlock","at":"2026-10-16T12:00:00Z","slot":4201}

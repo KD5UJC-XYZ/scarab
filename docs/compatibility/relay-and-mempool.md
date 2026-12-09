@@ -80,8 +80,46 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   as too slow, Scarab refuses it with the era mismatch, or ends a local client's connection when the hard limit cuts it
   off. This shows when the era check of such a submission takes longer than the soft limit: rare, but possible at the
   default limits, as when a pause of the runtime falls in it.
-  Under the Leios build w49 also bounds the forger's revalidation of its snapshot in time (`revalidateUntilTimeout`,
-  `Mempool/Query.hs` at `d6856cd1`), which Scarab does not do yet (#1689).
+- **Forging snapshots on the Leios build.** An ordinary Conway or Dijkstra snapshot reuses the pool's
+  transactions at the same parent hash and judged slot. Otherwise the node reapplies tickets in order,
+  checking elapsed time between chunks of 100. Input reads are included in each chunk. The limit is the
+  larger of 100 ms and a tenth of the configured mempool time capacity (500 ms by default). A chunk
+  already in progress completes. The forger receives the prefix reached and leaves remaining tickets in
+  the pool. The debug event `Mempool.GetSnapshotFor` gives the elapsed duration, tip, slot and outcome.
+  `MempoolStoreSuite` checks cache hits, deadline and end outcomes through the Conway source and the
+  existing unbounded release-build behavior. `DijkstraMempoolSuite` compares the cached and recomputed
+  transactions. The algorithm and log fields were checked against ouroboros-consensus `d6856cd1`,
+  `Mempool/Query.hs:38-177` and `Tracing/Consensus.hs:1254-1269`. W49 also derives two gauges
+  (last duration and step count) and three counters (cache hit, end, timeout) from the event
+  (`Tracing/Consensus.hs:1303-1315`). Scarab currently emits these observations in the debug log only.
+- **Prepared forging on the Leios build.** After processing a known slot, the node looks ahead by
+  `PreparedForgingLeadSlots` (one by default, zero disables preparation). For a led slot it prepares
+  on the current tip and starts over on a tip change. Each chunk revalidates at most 256 tickets in
+  ticket order against the evolving ledger state. Rejected tickets advance the cursor and leave
+  space for later transactions. Slot onset ends the wait for tickets or closure application and lets
+  an in-flight transaction chunk finish. Preparation is used when the target slot, predecessor and
+  installed credentials still match. A prepared certifying block can announce another EB with
+  transactions validated after applying its certified closure. An unprepared Dijkstra block
+  announces no EB. When it certifies, it carries the certificate with zero transactions and skips
+  the snapshot. Release builds keep their existing forging path. See ouroboros-consensus `d6856cd1`,
+  `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
+  `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
+  ticket selection. `DijkstraCertifySuite` exercises the certifying fallback with an available closure.
+- **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab
+  pool and four Haskell pools (cardano-node `2d43d1c5`, image digest `40f490ff4620b437…`).
+  The run submitted 997 padded transactions in 466 seconds with zero submission rejections.
+  Before the scenario's quorum boundary (epochs 1–3), Scarab and the four reference pools forged
+  15 and 71 overflowing ranking blocks respectively and neither announced an EB. In epochs 4–5
+  they forged 10 and 45 overflowing ranking blocks and announced four and eleven EBs. All four
+  reference nodes acquired both body and closure, voted and assembled a certificate for each of
+  Scarab's four immutable-chain announcements (slots 4019, 4056, 4158 and 4173). Scarab traced
+  36 fully prepared blocks and one partially prepared block across the run, including Conway.
+  All five producers recorded 15 adaptive samples with a minimum scale of one. Both the live
+  judge and offline rejudge passed. The scenario derives its quorum windows from registration
+  inclusion epochs; the first Scarab announcement in this run came in epoch 5. To reproduce,
+  export `node/runtimeClasspathFile` in the Docker build and run `scripts/devnet.py --name
+  <name> leios-regimes`. The frozen Scarab `Forger.class` SHA-256 was
+  `768cc77db692bb912e39a4f4d2d2c467e6f39e38e642912c39d759a7f45902d6`.
 - **Cancellation:** a cancellation during the validation leaves the pool as it was; once a transaction is held, its
   state, the pool's version and the `mempoolAdded` event are separate steps, as before.
 

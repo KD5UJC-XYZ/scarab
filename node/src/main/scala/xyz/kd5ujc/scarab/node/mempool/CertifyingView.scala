@@ -66,10 +66,9 @@ final case class CertifyingView private[node] (
     * `pool` as it is now: the view's kept transactions and the withheld ones still held under the
     * same ticket, when the view is of `eb` on that tip, and `slot` is the one it was judged at, or
     * a later one in the slots of its epoch by `geometry` that every kept transaction's validity
-    * interval contains, where the view's judgement holds (as [[MempoolState.dijkstraCached]] reads
-    * the pool's own). None also when a kept transaction has left the pool and the view was not
-    * built again yet, which the reference's view, revalidated under the pool's lock on a removal,
-    * never meets.
+    * interval contains, where the W48 view's judgement holds. None also when a kept transaction has
+    * left the pool and the view was not built again yet, which the reference's view, revalidated
+    * under the pool's lock on a removal, never meets.
     */
   def snapshotFor(
       eb: EbHash,

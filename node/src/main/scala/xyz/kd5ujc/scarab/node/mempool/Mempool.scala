@@ -60,6 +60,15 @@ enum MempoolEvent:
   case Removed(id: Bytes)
   case Synced(count: Int, bytes: Long, dropped: Int)
 
+  /** `TraceGetSnapshotFor` (ouroboros-consensus d6856cd1): an exact cache hit has no steps. */
+  case GetSnapshotFor(
+      limit: FiniteDuration,
+      slot: BigInt,
+      tip: Option[Bytes],
+      duration: FiniteDuration,
+      computed: Option[(Int, TimeBoundedLoop.Done)]
+  )
+
 /** A refused submission, with the era of the pool's ledger it met (none when the pool had none): a
   * refusal of the rules or of a limit is written in that era ([[LocalSubmission.reasonItem]]).
   */
@@ -552,7 +561,10 @@ object Mempool:
             val (next, entry) = current.hold(admitted, took)
             state.set(next) *> version.update(_ + 1) *>
               events
-                .emit(MempoolEvent.Added(entry.id, entry.size, next.entries.size, next.bytes))
+                .emit(
+                  MempoolEvent
+                    .Added(entry.id, entry.size, next.entries.size, next.reportedBytes(build))
+                )
                 .as(Attempt.Done(entry.id.asRight[Refused]))
 
       /** A refusal of `id`, or a wait for room when it is a lack of room that an empty pool would
@@ -624,7 +636,9 @@ object Mempool:
             events.emit(MempoolEvent.Adopted(entry.id))
           }
           _ <- invalid.traverse_((entry, reason) => leaves(entry, reason, DropCause.Revalidation))
-          _ <- events.emit(MempoolEvent.Synced(next.entries.size, next.bytes, invalid.size))
+          _ <- events.emit(
+            MempoolEvent.Synced(next.entries.size, next.reportedBytes(build), invalid.size)
+          )
         yield invalid
 
       def removeTxsEvenIfValid(ids: Set[Bytes])(using Raise[F, StorageError]) =
@@ -667,7 +681,7 @@ object Mempool:
                   _ <- events.emit(
                     MempoolEvent.Synced(
                       next.entries.size,
-                      next.bytes,
+                      next.reportedBytes(build),
                       dependants.size + (if droppedNamed then removed.size else 0)
                     )
                   )

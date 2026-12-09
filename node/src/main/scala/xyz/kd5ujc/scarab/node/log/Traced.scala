@@ -457,6 +457,18 @@ object Traced:
         "dropped" -> dropped.asJson
       )
 
+    case MempoolEvent.GetSnapshotFor(limit, slot, tip, duration, computed) =>
+      val fields = List(
+        "timeLimit" -> seconds(DiffTime.of(limit)).asJson,
+        "slot" -> slot.asJson,
+        "ledgerState" -> chainHash(tip),
+        "duration" -> seconds(DiffTime.of(duration)).asJson,
+        "cached" -> computed.isEmpty.asJson
+      ) ++ computed.toList.flatMap((steps, done) =>
+        List("steps" -> steps.asJson, "done" -> done.productPrefix.asJson)
+      )
+      EventKind.GetSnapshotFor.line(fields*)
+
   /** A `ChainHash` as the reference renders it: the full hash, or `GenesisHash` (cardano-node
     * 11.1.3 `Cardano/Node/Tracing/Render.hs` 176-178).
     */
@@ -557,6 +569,11 @@ object Traced:
         "slot" -> slot.asJson,
         "prev" -> pointForDetails(prev).asJson
       )
+    case ForgeTrace.ForgePrepared(slot, txs) =>
+      EventKind.ForgePrepared.line("slot" -> slot.asJson, "txs" -> txs.asJson)
+    case ForgeTrace.ForgePreparedPartial(slot, txs) =>
+      EventKind.ForgePreparedPartial.line("slot" -> slot.asJson, "txs" -> txs.asJson)
+    case ForgeTrace.ForgeUnprepared(slot) => EventKind.ForgeUnprepared.line("slot" -> slot.asJson)
     case ForgeTrace.ForgingMempoolSnapshot(slot, prev, mempoolHash, mempoolSlot) =>
       EventKind.ForgingMempoolSnapshot.line(
         "slot" -> slot.asJson,

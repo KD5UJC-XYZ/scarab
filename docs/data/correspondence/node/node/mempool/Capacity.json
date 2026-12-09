@@ -1,6 +1,5 @@
 {
  "baseline": {
-  "class node.mempool.Capacity.EndorserBlockReferencesOverWire": null,
   "def node.mempool.Capacity.-": null,
   "def node.mempool.Capacity.Shape#project": null,
   "def node.mempool.Capacity.Shape.of": null,
@@ -124,81 +123,90 @@
     }
    ]
   },
-  "def node.mempool.Capacity.endorserBlockCapacity": {
-   "class": "Gap",
-   "digest": "40bd7ddb0e0f5cf8",
-   "note": "leiosEndorserBlockCapacity with guardLeiosWireLimit, as the reference has them: the closure from maxEndorserBlockTxsSize, maxEndorserBlockExUnits and maxRefScriptSizePerEndorserBlock, the references from maxEndorserBlockReferencesSize less the widest head of a body (leiosReferencesCapacity), and parameters the wire cannot carry a typed failure that stops the node where the reference calls error. The forger takes it as Dijkstra's ebCapacityTxMeasure, which in the Leios build (d91b3557) is zero unless leiosQuorumPossible: the seats of the epoch's committee that hold a voting key weigh at least leiosQuorumStakeThreshold. Scarab has no such guard, so it forges an endorser block no committee can certify (the line of #1573; #1663 adds the guard)",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
-   "structure": "differs",
+  "def node.mempool.Capacity.ebCapacityTxMeasure": {
+   "class": "Mirror",
+   "digest": "389b7b564434f346",
+   "evidence": [
+    "DijkstraMempoolSuite",
+    "DijkstraEndorserBlockSuite"
+   ],
+   "note": "A quorate committee receives the unscaled configured EB capacity. The other branch returns zero for the closure and references.",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
      "lines": [
-      1010,
-      1012
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
-     "symbol": "ebCapacityTxMeasure"
-    },
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
-     "lines": [
-      891,
-      899
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
-     "symbol": "leiosQuorumPossible"
-    },
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
-     "lines": [
-      903,
-      930
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
-     "symbol": "leiosEndorserBlockCapacity"
-    },
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
-     "lines": [
-      941,
+      954,
       956
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
-     "symbol": "guardLeiosWireLimit"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ebCapacityTxMeasure"
+    }
+   ]
+  },
+  "def node.mempool.Capacity.endorserBlockCapacity": {
+   "class": "Mirror",
+   "digest": "869a106973cc381c",
+   "evidence": [
+    "DijkstraEndorserBlockSuite",
+    "LeiosFetchDecoderSuite"
+   ],
+   "note": "Reads closure byte, execution and reference-script limits and subtracts the EB framing allowance from the Word32 reference budget. W49 leaves the message limit to LeiosFetch.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      873,
+      899
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosEndorserBlockCapacity"
     }
    ]
   },
   "def node.mempool.Capacity.endorserBlockReservation": {
-   "class": "Gap",
-   "digest": "3afaf1d552295b21",
-   "note": "mempoolEbReservation of ebCapacityTxMeasure under Dijkstra: the closure part of the endorser-block capacity, unscaled. The reference's capacity, and so its reservation, is zero while leiosQuorumPossible fails; Scarab's is the whole closure, so the pool keeps room for an endorser block that no committee can certify: endorserBlockCapacity's Gap",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
-   "structure": "differs",
+   "class": "Mirror",
+   "digest": "e59dcd1c0358af0a",
+   "evidence": [
+    "DijkstraMempoolSuite",
+    "DijkstraForgeSuite"
+   ],
+   "note": "Projects the closure component of an unscaled EB capacity. The ticked pool obtains that component after applying the epoch committee quorum check.",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
      "lines": [
-      1013,
-      1014
+      957,
+      958
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "mempoolEbReservation"
-    },
+    }
+   ]
+  },
+  "def node.mempool.Capacity.epochCommittee": {
+   "class": "Mirror",
+   "digest": "dab3ce1fbaaa0bf4",
+   "evidence": [
+    "DijkstraMempoolSuite"
+   ],
+   "note": "Reads the set snapshot committee of the ticked Dijkstra epoch. The Node11_1 snapshot layout is unreachable for a reference Dijkstra state.",
+   "structure": "same",
+   "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
      "lines": [
-      1010,
-      1012
+      867,
+      870
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
-     "symbol": "ebCapacityTxMeasure"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosQuorumPossible"
     }
    ]
   },
@@ -254,21 +262,42 @@
   },
   "def node.mempool.Capacity.ofDijkstra": {
    "class": "Deviation",
-   "digest": "3639d8b58e3d0b28",
+   "digest": "54aba905f17d7be1",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1664#issuecomment-7444109124",
-   "note": "computeMempoolCapacity under Dijkstra in the Leios build: the unit one ranking block (dijkstraBlockUnit) plus one endorser block's reservation (endorserBlockReservation, whose Gap it carries), the override counted in units of their bytes together. The structure differs as of's does: exact where the reference works in Word32 (#845), and one unit where a unit holds no transaction bytes and the reference divides by zero, also within #845 by the owner's decision of 2026-12-05 (https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685)",
+   "note": "computeMempoolCapacity under Dijkstra in the Leios build: the unit one ranking block (dijkstraBlockUnit) plus one endorser block's reservation (endorserBlockReservation), the override counted in units of their bytes together. The structure differs as of's does: exact where the reference works in Word32 (#845), and one unit where a unit holds no transaction bytes and the reference divides by zero, also within #845 by the owner's decision of 2026-12-05 (https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-7444962685)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/845#issuecomment-6747479546",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs",
      "lines": [
-      69,
+      64,
       95
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d91b355756945df073f0acce83e24c021e7b0d88",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "computeMempoolCapacity"
+    }
+   ]
+  },
+  "def node.mempool.Capacity.quorumPossible": {
+   "class": "Mirror",
+   "digest": "0c5e33e1ed58b54c",
+   "evidence": [
+    "DijkstraMempoolSuite"
+   ],
+   "note": "Sum the exact weights of seats with voting keys and compare inclusively with the threshold.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      861,
+      870
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosQuorumPossible"
     }
    ]
   },

@@ -202,10 +202,13 @@ trait ForgeFixture:
       praos: PraosConfig = config,
       committedChain: Boolean = false,
       conwaySnapshots: Option[ConwaySnapshots[IO] => ConwaySnapshots[IO]] = None,
-      rulesPause: Header => IO[Unit] = _ => IO.unit
+      rulesPause: Header => IO[Unit] = _ => IO.unit,
+      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild = globals.referenceBuild,
+      preparedLead: xyz.kd5ujc.scarab.ledger.state.Word64 =
+        xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(1L)
   )(using Handle[IO, NodeError]): IO[Harness] =
     given Assertions[IO] = assertions
-    val rulesGlobals = globals.copy(network = network)
+    val rulesGlobals = globals.copy(network = network, referenceBuild = build)
     for
       start <- IO.pure(mirrorState(ledger))
       ref <- SignallingRef.of[IO, VolatileChain[MirrorState]](
@@ -363,7 +366,8 @@ trait ForgeFixture:
         enabled = enabled,
         chains = Option.unless(committedChain)(ref),
         pause = pause,
-        conwaySnapshots = conwaySnapshots.map(_(pooled))
+        conwaySnapshots = conwaySnapshots.map(_(pooled)),
+        preparedForgingLeadSlots = preparedLead
       )
     yield new Harness(follower, forger, ref, mempool, seen, raws, stamped)
 

@@ -346,6 +346,18 @@ class SelectionTimeTest(unittest.TestCase):
                   {"event": "forged", "at": at(1.3), "slot": 900, "hash": "s", "txs": ["a"] * 4}]
         self.assertEqual(self.scarab(events), 55_000)
 
+    def test_w49_scarab_requires_full_preparation_and_samples_the_pool_at_its_mode_trace(self):
+        for kind, mode in lr.SCARAB_FORGE_MODES.items():
+            events = [{"event": "mempoolSynced", "at": at(1.0), "bytes": CAPACITY + 1},
+                      {"event": kind, "at": at(1.1), "slot": 900},
+                      {"event": "mempoolSynced", "at": at(1.2), "bytes": 0},
+                      {"event": "forged", "at": at(1.3), "slot": 900}]
+            seen = lr.scarab_log(scarab_events(events), prepared_forging=True)["forged"][0]
+            self.assertEqual((seen["mempoolBytes"], seen["mode"]), (CAPACITY + 1, mode))
+            self.assertEqual(lr.overflowed(seen, CAPACITY, reference=False), mode == "prepared")
+            untraced = lr.scarab_log(scarab_events([events[0], events[-1]]), prepared_forging=True)["forged"][0]
+            self.assertFalse(lr.overflowed(untraced, CAPACITY, reference=False))
+
     def test_a_reference_mempool_after_its_prepared_trace_is_not_read(self):
         def forge(before, after):
             lines = [mempool(before, 1.0), ref_line("TraceForgePrepared", 1.1, slot=900, txs=6), mempool(after, 1.2),

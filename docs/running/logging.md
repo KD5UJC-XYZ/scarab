@@ -204,6 +204,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `mempoolAdopted` | `Mempool.MempoolAdopted` | Info | `tx` |
 | `mempoolRemoved` | `Mempool.MempoolRemoved` | Info | `tx` |
 | `mempoolSynced` | `Mempool.MempoolSynced` | Info | `count`, `bytes`, `dropped` |
+| `getSnapshotFor` | `Mempool.GetSnapshotFor` | Debug | `timeLimit`, `slot`, `ledgerState`, `duration`, `cached`. Computed snapshots also include `steps` and `done` (`EndReached` or `TimeoutReached`). Times are seconds. |
 | `forgeStarted` | `Forge.ForgeStarted` | Notice | `pool`, `vrfKeyHash`, `kesStart`, `kesEvolutions`, `opCertCounter`, `kesPeriod`, `remainingKesPeriods` |
 | `blockForgingUpdate` | `Forge.BlockForgingUpdate` | Info | `enabled` |
 | `startLeadershipCheck` | `Forge.StartLeadershipCheck` | Info | `slot`; the first trace of a slot the pool leads. This and the rows down to `adoptedBlock` are cardano-node 11.1.3 `Forge.Loop.*` (one level shallower) with its severities and machine fields (`kind` is the event name), in the order `forkBlockForging` traces them, all of them for a led slot; a slot not led logs only the line that ends it (the first of `slotIsImmutable`, `blockFromFuture`, `noLedgerView`, `forgeFailed` and `forgeStateUpdateError` that applies, else `nodeNotLeader`), and at a KES period change `startLeadershipCheck` before it, once in the period, with the period's `stateInfo` where the key's update succeeded; it is counted all the same (an approved Deviation, [#1101](https://github.com/KD5UJC-XYZ/scarab/issues/1101)); see [block production](../architecture/block-production.md#the-slots-a-pool-leads) |
@@ -218,6 +219,9 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `nodeNotLeader` | `Forge.NodeNotLeader` | Info | `slot`: the pool does not lead the slot, and no check before the leader check refused it; one line per slot not led |
 | `nodeIsLeader` | `Forge.NodeIsLeader` | Info | `slot` |
 | `forgeTickedLedgerState` | `Forge.ForgeTickedLedgerState` | Debug | `slot`, `prev` |
+| `forgePrepared` | `Forge.ForgePrepared` | Info | `slot`, `txs` prepared for the block and its endorser block |
+| `forgePreparedPartial` | `Forge.ForgePreparedPartial` | Warning | `slot`, `txs` prepared; additional tickets were pending and space remained |
+| `forgeUnprepared` | `Forge.ForgeUnprepared` | Info | `slot`; the slot-time selection announces no endorser block |
 | `forgingMempoolSnapshot` | `Forge.ForgingMempoolSnapshot` | Debug | `slot`, `prev`, `mempoolHash` (the tip the mempool was last synchronised with, or `GenesisHash`), `mempoolSlot` |
 | `forgedBlock` | `Forge.ForgedBlock` | Info | `slot`, `block`, `blockNo`, `blockPrev` (or `GenesisHash`) |
 | `didntAdoptBlock` | `Forge.DidntAdoptBlock` | Error | `slot`: the block, not refused by our rules, did not become the tip (a slot battle lost at adoption; as in the reference, a block chain selection does not take is not validated) |

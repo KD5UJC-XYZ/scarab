@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.NonEmptyVector
@@ -88,15 +87,15 @@ import xyz.kd5ujc.scarab.storage.{
 
 /** A Dijkstra ranking block that certifies, forged as the forger forges it (`decideLeiosCertify`
   * and `partitionMempool`, ouroboros-consensus 2416493b `NodeKernel/Forge.hs:324-396, 760-869`;
-  * [[DijkstraForge]]), on the devnet's chain (`fixtures/dijkstra-devnet`) after its block 36, and
-  * checked as a peer's block is checked.
+  * [[DijkstraForge]]), on the devnet's chain (`fixtures/dijkstra-devnet-w49`) after its block 39,
+  * and checked as a peer's block is checked.
   *
   * The state is changed for the test in three places, each a throwaway value: the set snapshot's
   * stake is all a test pool's, whose keys are made here, so that it leads; the set snapshot's
   * committee is four seats of throwaway BLS keys; and the Leios periods are 100 ms each, so the
   * certification gap is 5 slots of the devnet's 0.1 s, inside the forecast range of its 75. The
   * test pool forges a block that announces an endorser block of the devnet's one Dijkstra
-  * transaction (that of its block 37), the block is applied by the node's rules, the committee's
+  * transaction (that of its block 40), the block is applied by the node's rules, the committee's
   * four votes for it are added to a vote state, and the block after it, `gap` slots later,
   * certifies. The pool holds the same transaction, so the certified closure spends its inputs.
   */
@@ -114,17 +113,19 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
-  private val devnet = Path.of("fixtures", "dijkstra-devnet")
+  private val devnet = Path.of("fixtures", "dijkstra-devnet-w49")
   private val build = ReferenceBuild.Leios
 
   private lazy val setup: NodeSetup =
-    RecordedLeiosSetup.fromDirectory(devnet.resolve("genesis")).fold(e => fail(e.message), identity)
+    NodeSetup
+      .fromDirectory(ReferenceBuild.Leios)(devnet.resolve("genesis"))
+      .fold(e => fail(e.message), identity)
 
   private def geometry = setup.praos.geometry
   private def transition = setup.praos.forks.transition(geometry.k)
   private def globals = Globals(setup.globals, geometry)
 
-  /** The devnet chain up to its block 36, and its block 37, which holds the Dijkstra transaction.
+  /** The devnet chain up to its block 39, and its block 40, which holds the Dijkstra transaction.
     */
   private lazy val chain: Vector[(Header, Bytes)] =
     Files
@@ -134,7 +135,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .drop(1)
       .filter(_.nonEmpty)
       .map(_.split('\t'))
-      .take(38)
+      .take(41)
       .map { r =>
         val raw = hex(r(4))
         Block.decode(raw, geometry.byron.epochSlots).fold(e => fail(e.message), _.header) -> raw
@@ -142,10 +143,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def refOf(h: Header): BlockRef = BlockRef(h.slot, h.hash, h.blockNo)
 
-  private lazy val tip36: BlockRef = refOf(chain(36)._1)
+  private lazy val tip39: BlockRef = refOf(chain(39)._1)
 
-  /** The state after block 36. */
-  private lazy val state36: IO[MirrorState] =
+  /** The state after block 39. */
+  private lazy val state39: IO[MirrorState] =
     val rules = new MirrorRules[IO](
       setup.praos,
       setup.globals,
@@ -154,17 +155,17 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       setup.byronHistory,
       PlutusBackend.default
     )
-    chain.take(37).foldLeftM(setup.mirrorStart) { case (state, (header, raw)) =>
+    chain.take(40).foldLeftM(setup.mirrorStart) { case (state, (header, raw)) =>
       Handle
         .allow[NodeError](rules(state, header, raw))
         .rescue(e => IO(fail(s"block ${header.blockNo}: ${e.message}")))
     }
 
-  /** Block 37's transaction, as a block holds it (read by the era's block decoder), and as the
+  /** Block 40's transaction, as a block holds it (read by the era's block decoder), and as the
     * wallet submitted it.
     */
   private lazy val tx: Tx[TxLevel.Top, Dijkstra] =
-    DijkstraEraTxs.ofBlock(chain(37)._2) match
+    DijkstraEraTxs.ofBlock(chain(40)._2) match
       case Vector(t) => t
       case other     => fail(s"not one transaction: ${other.size}")
   private lazy val submitted: Bytes =
@@ -201,8 +202,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       case other => fail(s"not in Dijkstra: $other")
     state.copy(ext = state.ext.copy(ledgerState = ledger.withState(replaced)))
 
-  /** The state after block 36 with the test pool, the committee and the short Leios periods. */
-  private lazy val injected: IO[MirrorState] = state36.map(withNes(_) { nes =>
+  /** The state after block 39 with the test pool, the committee and the short Leios periods. */
+  private lazy val injected: IO[MirrorState] = state39.map(withNes(_) { nes =>
     val snapshots = nes.es.snapshots
     val set = snapshots.set
     val all = set.pools.toVector
@@ -250,7 +251,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private val protocolVersion = (BigInt(12), BigInt(0))
 
-  private def epoch = geometry.epochOf(tip36.slot + 1)
+  private def epoch = geometry.epochOf(tip39.slot + 1)
 
   private def ledgerAt(state: MirrorState, tip: BlockRef, slot: BigInt): Forger.TipLedger =
     Forger.ledgerAt(state, Some(tip), epoch, slot, build).fold(e => fail(e.message), identity)
@@ -262,13 +263,13 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def led(inputs: EpochInputs, slot: BigInt): Option[VrfCert] =
     LentKeys.check(slot, inputs, vrf).toOption
 
-  /** The announcing slot `a`: the first after block 36 the test pool leads whose slot `a + gap` it
+  /** The announcing slot `a`: the first after block 39 the test pool leads whose slot `a + gap` it
     * leads too, in the same epoch.
     */
   private lazy val slots: IO[(BigInt, VrfCert, VrfCert)] = injected.map { s =>
-    val inputs = inputsOf(s, tip36)
+    val inputs = inputsOf(s, tip39)
     val last = geometry.firstSlot(epoch + 1) - 1
-    ((tip36.slot + 1) to (last - gap))
+    ((tip39.slot + 1) to (last - gap))
       .collectFirst(Function.unlift(a => (led(inputs, a), led(inputs, a + gap)).tupled.map((a, _))))
       .map { case (a, (ca, cb)) => (a, ca, cb) }
       .getOrElse(fail("the test pool leads no pair of slots a gap apart"))
@@ -306,7 +307,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         NonEmptyVector.one(tx)
       )
       val forged =
-        forge(tip36, a, cert, BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing)))
+        forge(tip39, a, cert, BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing)))
       MirrorRules.applyBlock(
         s,
         forged.header,
@@ -445,7 +446,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       mempool: Mempool[IO]
   ): IO[DijkstraPartition] =
     val params = MirrorEra.params(parent.ticked)
-    val ebLimit = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    val ebLimit = Capacity.endorserBlockCapacity(params)
     DijkstraSnapshots.ofPool[IO](mempool, None, IO.pure(envOf(state, slot))).flatMap { snapshots =>
       DijkstraForge.partition[IO, MirrorState](
         slot,
@@ -571,7 +572,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     for
       a <- announcing
       (forged, endorsing, after) = a
-      s36 <- injected
+      s39 <- injected
       slot = forged.slot + gap
       tip = refOf(forged.header)
       point = endorsing.forged.point
@@ -580,7 +581,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       all <- votes(after, forged.header.hash, Vector(0, 1, 2, 3))
       noCert <- decide(parentOf(after, tip, slot), slot, certifier(closureOf(endorsing), fewer))
       noClosure <- decide(parentOf(after, tip, slot), slot, certifier(Map.empty, all))
-      nothing <- decide(parentOf(s36, tip36, slot), slot, certifier(closureOf(endorsing), all))
+      nothing <- decide(parentOf(s39, tip39, slot), slot, certifier(closureOf(endorsing), all))
       mempool <- pool(after, tip)
       split <- partitioned(
         after,
@@ -967,23 +968,23 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "the memo applies a closure once per tip and endorser block, and keeps only results (#1380)"
   ) {
     for
-      state <- state36
+      state <- state39
       nes = nesOf(state)
-      other = Some(refOf(chain(35)._1))
+      other = Some(refOf(chain(38)._1))
       runs <- Ref.of[IO, Int](0)
       failing <- Ref.of[IO, Boolean](false)
       memo <- LeiosCertifying.memoized(
         counted(runs, _ => failing.get.map(f => if f then Left(refused) else Right(nes)))
       )
-      a1 <- applied(memo, state, Some(tip36), ebHash(1))
-      a2 <- applied(memo, state, Some(tip36), ebHash(1))
+      a1 <- applied(memo, state, Some(tip39), ebHash(1))
+      a2 <- applied(memo, state, Some(tip39), ebHash(1))
       once <- runs.get
       // another endorser block or another tip is another application
-      _ <- applied(memo, state, Some(tip36), ebHash(2))
+      _ <- applied(memo, state, Some(tip39), ebHash(2))
       _ <- applied(memo, state, other, ebHash(1))
       three <- runs.get
       // two are kept: the first, the oldest, is applied again
-      _ <- applied(memo, state, Some(tip36), ebHash(1))
+      _ <- applied(memo, state, Some(tip39), ebHash(1))
       four <- runs.get
       // a failure the application reached is given, and not kept
       _ <- failing.set(true)
@@ -1003,9 +1004,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
       )
       r1 <- Handle
-        .allow[StorageError](applied(raised, state, Some(tip36), ebHash(1)).map(Right(_)))
+        .allow[StorageError](applied(raised, state, Some(tip39), ebHash(1)).map(Right(_)))
         .rescue(e => IO.pure(Left(e)))
-      r2 <- applied(raised, state, Some(tip36), ebHash(1))
+      r2 <- applied(raised, state, Some(tip39), ebHash(1))
       twice <- raising.get
     yield
       assertEquals((a1, a2, once), (Right(nes), Right(nes), 1))
@@ -1018,7 +1019,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "a call while the closure is applied waits for it, and applies it itself once cancelled (#1380)"
   ) {
     for
-      state <- state36
+      state <- state39
       nes = nesOf(state)
       runs <- Ref.of[IO, Int](0)
       entered <- Deferred[IO, Unit]
@@ -1029,9 +1030,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         n => (entered.complete(()) *> gate.get).whenA(n == 1).as(Right(nes))
       )
       memo <- LeiosCertifying.memoized(underlying)
-      first <- applied(memo, state, Some(tip36), ebHash(1)).start
+      first <- applied(memo, state, Some(tip39), ebHash(1)).start
       _ <- entered.get
-      second <- applied(memo, state, Some(tip36), ebHash(1)).start
+      second <- applied(memo, state, Some(tip39), ebHash(1)).start
       _ <- gate.complete(())
       a <- first.joinWithNever
       b <- second.joinWithNever
@@ -1044,10 +1045,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         n => (began.complete(()) *> IO.never[Unit]).whenA(n == 1).as(Right(nes))
       )
       cancelling <- LeiosCertifying.memoized(held)
-      stuck <- applied(cancelling, state, Some(tip36), ebHash(1)).start
+      stuck <- applied(cancelling, state, Some(tip39), ebHash(1)).start
       _ <- began.get
       _ <- stuck.cancel
-      after <- applied(cancelling, state, Some(tip36), ebHash(1))
+      after <- applied(cancelling, state, Some(tip39), ebHash(1))
       reapplied <- cancelledRuns.get
     yield
       assertEquals((a, b, waited), (Right(nes), Right(nes), 1))
@@ -1061,7 +1062,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test(
     "a call that waited never gets the application's refusal: it asks again and applies it (#1380)"
   ) {
-    state36.flatMap { state =>
+    state39.flatMap { state =>
       val nes = nesOf(state)
       (
         for
@@ -1077,9 +1078,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 else IO.pure(Right(nes))
             )
           )
-          owner <- applied(memo, state, Some(tip36), ebHash(1)).start
+          owner <- applied(memo, state, Some(tip39), ebHash(1)).start
           _ <- entered.get
-          waiter <- applied(memo, state, Some(tip36), ebHash(1)).start
+          waiter <- applied(memo, state, Some(tip39), ebHash(1)).start
           _ <- gate.complete(())
           own <- owner.joinWithNever
           waited <- waiter.joinWithNever
@@ -1092,7 +1093,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test(
     "an application still running is never dropped by the bound, however many are reached (#1380)"
   ) {
-    state36.flatMap { state =>
+    state39.flatMap { state =>
       val nes = nesOf(state)
       (
         for
@@ -1102,17 +1103,17 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           memo <- LeiosCertifying.memoized(
             counted(runs, n => (entered.complete(()) *> gate.get).whenA(n == 1).as(Right(nes)))
           )
-          held <- applied(memo, state, Some(tip36), ebHash(1)).start
+          held <- applied(memo, state, Some(tip39), ebHash(1)).start
           _ <- entered.get
           // three others reached, one more than the bound keeps
-          _ <- List(2, 3, 4).traverse_(b => applied(memo, state, Some(tip36), ebHash(b)))
-          again <- applied(memo, state, Some(tip36), ebHash(1)).start
+          _ <- List(2, 3, 4).traverse_(b => applied(memo, state, Some(tip39), ebHash(b)))
+          again <- applied(memo, state, Some(tip39), ebHash(1)).start
           _ <- gate.complete(())
           first <- held.joinWithNever
           second <- again.joinWithNever
           whileHeld <- runs.get
           // the oldest reached one was dropped, and is applied again
-          _ <- applied(memo, state, Some(tip36), ebHash(2))
+          _ <- applied(memo, state, Some(tip39), ebHash(2))
           dropped <- runs.get
         yield
           assertEquals((first, second, whileHeld), (Right(nes), Right(nes), 4))
@@ -1122,7 +1123,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("after a cancelled application the calls that waited apply the closure once (#1380)") {
-    state36.flatMap { state =>
+    state39.flatMap { state =>
       val nes = nesOf(state)
       (
         for
@@ -1131,9 +1132,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           memo <- LeiosCertifying.memoized(
             counted(runs, n => (began.complete(()) *> IO.never[Unit]).whenA(n == 1).as(Right(nes)))
           )
-          stuck <- applied(memo, state, Some(tip36), ebHash(1)).start
+          stuck <- applied(memo, state, Some(tip39), ebHash(1)).start
           _ <- began.get
-          waiters <- List.fill(3)(applied(memo, state, Some(tip36), ebHash(1)).start).sequence
+          waiters <- List.fill(3)(applied(memo, state, Some(tip39), ebHash(1)).start).sequence
           _ <- stuck.cancel
           results <- waiters.traverse(_.joinWithNever)
           n <- runs.get
@@ -1171,7 +1172,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           ticked(nes, at),
           at,
           setup.txClock.at(after, Era.Dijkstra, at),
-          SnapshotCachePolicy.AlwaysRevalidate
+          SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
         )
       onClosure <- fresh(applied, judged)
       onClosureLater <- fresh(applied, slot)
@@ -1205,7 +1206,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // another endorser block, another tip, an earlier slot or the next epoch: none
       assertEquals(closure.snapshotFor(ebHash(9), Some(tip.hash), judged, held, geometry), None)
       assertEquals(
-        closure.snapshotFor(point.hash, Some(refOf(chain(35)._1).hash), judged, held, geometry),
+        closure.snapshotFor(point.hash, Some(refOf(chain(38)._1).hash), judged, held, geometry),
         None
       )
       assertEquals(read(closure, held, tip.slot), None)
@@ -1311,7 +1312,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         ticked(parent.unticked, slot),
         slot,
         setup.txClock.at(after, Era.Dijkstra, slot),
-        SnapshotCachePolicy.AlwaysRevalidate
+        SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
       )
       runs <- Ref.of[IO, Int](0)
       viewing = new DijkstraSnapshots[IO]:
@@ -1327,7 +1328,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         def certifyingFor(eb: EbHash, t: Option[Bytes], at: BigInt) =
           IO.pure(Option.when(eb == point.hash && t == Some(tip.hash) && at == slot)(held))
       params = MirrorEra.params(parent.ticked)
-      ebLimit = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+      ebLimit = Capacity.endorserBlockCapacity(params)
       out <- DijkstraForge.partition[IO, MirrorState](
         slot,
         parent,
@@ -1339,9 +1340,31 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         nes => Right(ticked(nes, slot)),
         setup.txClock.at(after, Era.Dijkstra, slot)
       )
+      // At slot time without preparation the same available certificate carries no transactions,
+      // even with a closure and a nonempty pool. The snapshot above would fail on a query.
+      all <- votes(after, announcingBlock.header.hash, Vector(0, 1, 2, 3))
+      fallbackDecision <- DijkstraForge.decideUnprepared(
+        slot,
+        BigInt(geometry.slotLengthMillis),
+        parent,
+        certifier(closureOf(c._6), all)
+      )
+      fallback <- DijkstraForge.unprepared(
+        slot,
+        parent,
+        fallbackDecision,
+        Capacity.dijkstraBlockUnit(params),
+        viewing,
+        setup.txClock.at(after, Era.Dijkstra, slot)
+      )
       applications <- runs.get
     yield
       assertEquals(applications, 0)
+      fallback.body match
+        case BlockBuilder.Assembly.InDijkstra(body, None) =>
+          assert(body.leiosCertificate.isDefined)
+          assertEquals(body.transactions, Vector.empty)
+        case other => fail(s"unprepared block announced an EB: $other")
       out.body match
         case BlockBuilder.Assembly.InDijkstra(body, Some(e)) =>
           assertEquals(body.transactions, Vector.empty)

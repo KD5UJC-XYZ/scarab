@@ -331,7 +331,10 @@ final class Forger[F[_]: Async, S](
     dijkstraSnapshots: DijkstraSnapshots[F],
     onForgedEb: Option[OnForgedLeiosEb[F]],
     ebCapacityScale: F[EbCapacityScale],
-    certifying: LeiosCertifying[F, S]
+    certifying: LeiosCertifying[F, S],
+    leadSlots: BigInt,
+    preparation: PreparedForging[F],
+    lookedAhead: Ref[F, Map[BigInt, PreparedForging.LookedAhead]]
 )(using
     chain: Stateful[F, VolatileChain[S]],
     read: ChainRead[S],
@@ -377,10 +380,159 @@ final class Forger[F[_]: Async, S](
         .traverse_(events.emit)
       _ <- F.both(
         F.both(scheduling, clocked(None)),
-        F.both(F.both(forging(BigInt(-1), BigInt(-1)), driving(None)), warming)
+        F.both(
+          F.both(forging(BigInt(-1), BigInt(-1)), driving(None)),
+          warming.unlessA(globals.referenceBuild == ReferenceBuild.Leios)
+        )
       )
     yield ()
   }
+
+  /** W49's `prepareForging` (consensus d6856cd1 `NodeKernel/Forge.hs:351-498`). This runs in the
+    * known-slot driver, after the current slot is settled. Preparation never evolves or signs with
+    * the KES key. The ordinary signing path checks the key at slot onset.
+    */
+  private def prepareAhead(
+      currentSlot: BigInt
+  )(using Handle[F, NodeError], Raise[F, Fatal]): F[Unit] =
+    import PreparedForging.{Boundary, Prepared, Selection}
+    val slot = (currentSlot + leadSlots) & ((BigInt(1) << 64) - 1)
+
+    def prepareOn(base: VolatileChain[S], generation: Long, proof: VrfCert): F[Option[Prepared]] =
+      val tip = base.tip
+      def atBoundary(
+          nowSlot: Option[BigInt],
+          nowTip: ChainSync.Point,
+          installed: HotKeys.Installed
+      ): Option[Boundary] =
+        if nowSlot.exists(_ >= slot) then Some(Boundary.Slot)
+        else Option.when(nowTip != tip || installed.generation != generation)(Boundary.Tip)
+      val signals = (shared.clock, chains.map(_.tip), hot.inForce).tupled
+      val boundary = signals.get.map(atBoundary.tupled)
+      val changed = signals.discrete.map(atBoundary.tupled).unNone.take(1).compile.lastOrError
+      for
+        _ <- pause(Forger.Point.Preparing(slot, tip))
+        crossed <- crossedTo(base, geometry.epochOf(slot), slot)
+        ticked <- F
+          .blocking(
+            Forger.blockLedger(
+              Globals(globals, geometry),
+              config.forks.transition(geometry.k),
+              crossed,
+              slot
+            )
+          )
+          .flatMap(lift)
+        result <- ticked match
+          case Forger.Ticked.InConway(l) =>
+            preparation.conway(slot, l, clock.at(base.state, Era.Conway, slot), boundary, changed)
+          case Forger.Ticked.InDijkstra(nes, unticked) =>
+            val parent = DijkstraParent(
+              base.state,
+              base.tipRef,
+              unticked,
+              nes,
+              LeiosCertification.announcement(crossed.view.protocol.dep)
+            )
+            val txClock = clock.at(base.state, Era.Dijkstra, slot)
+            for
+              eb <- endorserLimit(ticked.params, nes)
+              decision <- DijkstraForge.decide(
+                slot,
+                BigInt(geometry.slotLengthMillis),
+                parent,
+                certifying
+              )
+              result <- decision match
+                case CertifyDecision.Certify(cert, point) =>
+                  val empty = (
+                    Selection(
+                      BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
+                      Map.empty,
+                      Some(decision)
+                    ),
+                    Option.empty[PreparedForging.Tickets]
+                  )
+                  F.race(changed, certifying.closed(base.state, base.tipRef, unticked, point, slot))
+                    .flatMap {
+                      case Left(b) => F.pure(Option.when(b == Boundary.Slot)(empty))
+                      case Right(result) =>
+                        result.flatMap(tickDijkstra(_, slot)) match
+                          case Left(_) => changed.map(b => Option.when(b == Boundary.Slot)(empty))
+                          case Right(on) =>
+                            preparation.dijkstra(
+                              slot,
+                              parent,
+                              on,
+                              txClock,
+                              decision,
+                              xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure.zero,
+                              eb,
+                              boundary,
+                              changed
+                            )
+                    }
+                case CertifyDecision.CertifyWithoutClosure(cert, _) =>
+                  changed.map(b =>
+                    Option.when(b == Boundary.Slot)(
+                      (
+                        Selection(
+                          BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
+                          Map.empty,
+                          Some(decision)
+                        ),
+                        Option.empty[PreparedForging.Tickets]
+                      )
+                    )
+                  )
+                case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
+                    CertifyDecision.NoCertificate(_, _) =>
+                  preparation.dijkstra(
+                    slot,
+                    parent,
+                    nes,
+                    txClock,
+                    decision,
+                    Capacity.dijkstraBlockUnit(ticked.params),
+                    eb,
+                    boundary,
+                    changed
+                  )
+            yield result
+      yield result.map((selection, tickets) =>
+        Prepared(slot, tip, generation, proof, ticked, selection, tickets)
+      )
+
+    def onTip(generation: Long, proof: VrfCert): F[Option[Prepared]] =
+      (chain.get, hot.inForce.get).flatMapN { (current, installed) =>
+        if installed.generation != generation || forecast(current, slot).isLeft then F.pure(None)
+        else
+          prepareOn(current, generation, proof).flatMap {
+            case ready @ Some(_) => F.pure(ready)
+            case None            => F.defer(onTip(generation, proof))
+          }
+      }
+
+    def look: F[Option[PreparedForging.LookedAhead]] =
+      (chain.get, hot.inForce.get).flatMapN { (current, installed) =>
+        if forecast(current, slot).isLeft then F.pure(None)
+        else
+          hot.keys
+            .lent { (vrf, evaluations) =>
+              inputsAt(current, slot, vrf)
+                .flatMap(inputs => Leadership.check(slot, inputs, evaluations))
+            }
+            .flatMap {
+              case Some(Right(proof)) => onTip(installed.generation, proof).widen
+              case Some(Left(_: ForgeError.NotLeader)) =>
+                F.pure(Some(PreparedForging.NotLeading(slot, installed.generation)))
+              case Some(Left(_)) | None => F.pure(None)
+            }
+      }
+    if leadSlots == 0 || globals.referenceBuild != ReferenceBuild.Leios then F.unit
+    else
+      lookedAhead.update(_.filter((s, _) => s > currentSlot)) *>
+        look.flatMap(_.traverse_(p => lookedAhead.update(_.updated(p.slot, p))))
 
   /** The certified closure applied off the forging path: on every tip the selection publishes, the
     * closure of the endorser block the tip announces, once the store holds it, applied to the tip's
@@ -757,6 +909,7 @@ final class Forger[F[_]: Async, S](
         case None => if on then own(slot, kes, admitted) else unowned(slot, kes)
       _ <- shared.claims.update(_.settled(slot))
       _ <- watch
+      _ <- prepareAhead(slot).whenA(on)
     yield ()
 
   /** A slot the slot driver does not handle (forging is disabled): claimed by it, so that the
@@ -940,7 +1093,7 @@ final class Forger[F[_]: Async, S](
                         case Right(Right(_)) =>
                           // the schedule's answer, or the check, under a lease on the credentials
                           // in force, with the inputs made from their VRF key under that lease
-                          schedule.schedules.get.flatMap(schedules =>
+                          (schedule.schedules.get, lookedAhead.get).flatMapN { (schedules, found) =>
                             hot.keys
                               .lent { (vrf, evaluations) =>
                                 val inputs = Forger.inputsOf(
@@ -951,12 +1104,19 @@ final class Forger[F[_]: Async, S](
                                   config.activeSlotsCoeff,
                                   vrf
                                 )
-                                schedules.answer(slot, inputs) match
-                                  case LeaderSchedule.Answer.Led(cert) => Right(cert)
-                                  case LeaderSchedule.Answer.NotLed =>
+                                found.get(slot).filter(_.generation == generation) match
+                                  case Some(_: PreparedForging.NotLeading) =>
                                     Left(ForgeError.NotLeader(slot))
-                                  case LeaderSchedule.Answer.Uncovered =>
-                                    Leadership.check(slot, inputs, evaluations)
+                                  case Some(p: PreparedForging.Prepared)
+                                      if p.prev == context.prev =>
+                                    Right(p.proof)
+                                  case _ =>
+                                    schedules.answer(slot, inputs) match
+                                      case LeaderSchedule.Answer.Led(cert) => Right(cert)
+                                      case LeaderSchedule.Answer.NotLed =>
+                                        Left(ForgeError.NotLeader(slot))
+                                      case LeaderSchedule.Answer.Uncovered =>
+                                        Leadership.check(slot, inputs, evaluations)
                               }
                               .flatMap {
                                 case None => F.pure(Forger.Decision.Disabled())
@@ -966,7 +1126,7 @@ final class Forger[F[_]: Async, S](
                                 // ends the slot as the reference would
                                 case Some(Left(_) | Right(_)) => F.pure(Forger.Decision.Led())
                               }
-                          ))
+                          })
                   }
         }
 
@@ -1010,6 +1170,8 @@ final class Forger[F[_]: Async, S](
         claims.handedAfter(forged) match
           case Some((t, result, admitted)) =>
             forgeNow(t, Some(admitted)).flatMap(result.complete).as((t.max(last), t))
+          case None if globals.referenceBuild == ReferenceBuild.Leios =>
+            changeOf(None, claims, schedules) *> waiting
           case None =>
             scheduled match
               case None => changeOf(None, claims, schedules) *> waiting
@@ -1510,6 +1672,10 @@ final class Forger[F[_]: Async, S](
           EitherT.left[KesInfo](hold.kes(slot, generation, Left(failure)).as(Why.Refused))
         case Right(Right(info)) => perform(hold.kes(slot, generation, Right(info)).as(info))
       _ <- perform(pause(Forger.Point.Checking(slot)))
+      looked <- perform(lookedAhead.get.map(_.get(slot).collect {
+        case p: PreparedForging.Prepared if p.prev == context.prev && p.generation == generation =>
+          p
+      }))
       schedules <- perform(schedule.schedules.get)
       // the leader check under a lease on the credentials in force, with their VRF key: the inputs
       // are made from that key's verification key under the same lease, so that no reload comes
@@ -1525,7 +1691,11 @@ final class Forger[F[_]: Async, S](
             config.activeSlotsCoeff,
             vrf
           )
-          (vrf, inputs, decide(slot, inputs, evaluations, schedules))
+          (
+            vrf,
+            inputs,
+            looked.fold(decide(slot, inputs, evaluations, schedules))(p => Right(p.proof))
+          )
         }
       ).flatMap(_.fold(disabled)(proceed))
       (vrf, inputs, decision) = leased
@@ -1549,16 +1719,33 @@ final class Forger[F[_]: Async, S](
       _ <- hold.say(ForgeTrace.NodeIsLeader(slot))
       // the boundary is the expensive part of the tick (#131): off the compute pool, as the
       // epoch's leader view is
-      ticked <- perform(
-        F.blocking(
-          Forger.blockLedger(
-            Globals(globals, geometry),
-            config.forks.transition(geometry.k),
-            crossed,
-            slot
+      _ <- looked match
+        case Some(p) =>
+          p.tickets.traverse_(t =>
+            perform(mempool.snapshot).flatMap(snapshot =>
+              hold.say(
+                if !t.full && snapshot.hasAfter(t.last) then
+                  ForgeTrace.ForgePreparedPartial(slot, t.count)
+                else ForgeTrace.ForgePrepared(slot, t.count)
+              )
+            )
           )
-        ).flatMap(lift)
-      )
+        case None =>
+          hold
+            .say(ForgeTrace.ForgeUnprepared(slot))
+            .whenA(globals.referenceBuild == ReferenceBuild.Leios)
+      ticked <- looked.fold(
+        perform(
+          F.blocking(
+            Forger.blockLedger(
+              Globals(globals, geometry),
+              config.forks.transition(geometry.k),
+              crossed,
+              slot
+            )
+          ).flatMap(lift)
+        )
+      )(p => proceed(p.ledger))
       _ <- hold.say(ForgeTrace.ForgeTickedLedgerState(slot, context.prev))
       _ <- perform(
         lift(
@@ -1571,69 +1758,82 @@ final class Forger[F[_]: Async, S](
           )
         )
       )
-      snapshot <- perform(mempool.snapshot)
-      selected <- ticked match
-        // the pool's snapshot of the slot, on the ticked ledger, and the longest prefix of it the
-        // block's capacity takes (`getSnapshotFor` and `snapshotTake`, `NodeKernel.hs:697-707` at
-        // ouroboros-consensus 82ecba32; `partitionMempool` with no endorser block for Conway,
-        // `NodeKernel/Forge.hs:786-801` at 2416493b)
-        case Forger.Ticked.InConway(ledger) =>
-          perform(select(context.base, slot, ledger)).map((chosen, withheld) =>
-            (
-              BlockBuilder.Assembly.InConway(
-                BlockBuilder.body(chosen.map(h => BlockBuilder.piece(h.admitted)))
-              ),
-              withheld,
-              Option.empty[CertifyDecision]
-            )
-          )
-        // whether the block certifies what its parent announced (`decideLeiosCertify`), then
-        // the pool's snapshot of the slot, partitioned for the ranking block and the endorser
-        // block it announces, on the parent with the certified closure applied when it
-        // certifies (`partitionMempool`, `NodeKernel/Forge.hs:760-869` at ouroboros-consensus
-        // 2416493b; [[DijkstraForge]])
-        case Forger.Ticked.InDijkstra(nes, unticked) =>
-          val parent = DijkstraParent(
-            context.base.state,
-            context.base.tipRef,
-            unticked,
-            nes,
-            LeiosCertification.announcement(crossed.view.protocol.dep)
-          )
-          for
-            ebLimit <- perform(endorserLimit(ticked.params, nes))
-            decision <- perform(
-              DijkstraForge.decide(slot, BigInt(geometry.slotLengthMillis), parent, certifying)
-            )
-            _ <- DijkstraForge
-              .decided(slot, decision)
-              .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
-            split <- perform(
-              DijkstraForge.partition(
-                slot,
-                parent,
-                decision,
-                Capacity.dijkstraBlockUnit(ticked.params),
-                ebLimit,
-                dijkstraSnapshots,
-                certifying,
-                tickDijkstra(_, slot),
-                clock.at(context.base.state, Era.Dijkstra, slot)
+      releaseSnapshot <- Option
+        .when(globals.referenceBuild != ReferenceBuild.Leios)(perform(mempool.snapshot))
+        .sequence
+      selected <- looked match
+        case Some(p) =>
+          p.selection.decision.toVector
+            .flatMap(d => DijkstraForge.decided(slot, d))
+            .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
+            .as((p.selection.body, p.selection.withheld, p.selection.decision))
+        case None =>
+          ticked match
+            // the pool's snapshot of the slot, on the ticked ledger, and the longest prefix of it the
+            // block's capacity takes (`getSnapshotFor` and `snapshotTake`, `NodeKernel.hs:697-707` at
+            // ouroboros-consensus 82ecba32; `partitionMempool` with no endorser block for Conway,
+            // `NodeKernel/Forge.hs:786-801` at 2416493b)
+            case Forger.Ticked.InConway(ledger) =>
+              perform(select(context.base, slot, ledger)).map((chosen, withheld) =>
+                (
+                  BlockBuilder.Assembly.InConway(
+                    BlockBuilder.body(chosen.map(h => BlockBuilder.piece(h.admitted)))
+                  ),
+                  withheld,
+                  Option.empty[CertifyDecision]
+                )
               )
-            )
-          // the held transactions the rules have no verdict on leave the pool with their
-          // reason, as the Conway path's do (issue 584)
-          yield (split.body, split.withheld, Some(split.decision))
+            // whether the block certifies what its parent announced (`decideLeiosCertify`), then
+            // the pool's snapshot of the slot, partitioned for the ranking block and the endorser
+            // block it announces, on the parent with the certified closure applied when it
+            // certifies (`partitionMempool`, `NodeKernel/Forge.hs:760-869` at ouroboros-consensus
+            // 2416493b; [[DijkstraForge]])
+            case Forger.Ticked.InDijkstra(nes, unticked) =>
+              val parent = DijkstraParent(
+                context.base.state,
+                context.base.tipRef,
+                unticked,
+                nes,
+                LeiosCertification.announcement(crossed.view.protocol.dep)
+              )
+              for
+                decision <- perform(
+                  DijkstraForge.decideUnprepared(
+                    slot,
+                    BigInt(geometry.slotLengthMillis),
+                    parent,
+                    certifying
+                  )
+                )
+                _ <- DijkstraForge
+                  .decided(slot, decision)
+                  .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
+                split <- perform(
+                  DijkstraForge.unprepared(
+                    slot,
+                    parent,
+                    decision,
+                    Capacity.dijkstraBlockUnit(ticked.params),
+                    dijkstraSnapshots,
+                    clock.at(context.base.state, Era.Dijkstra, slot)
+                  )
+                )
+              yield (split.body, split.withheld, Some(split.decision))
       (body, withheld, decision) = selected
       _ <- perform(hold.withdrawal(withheld))
-      _ <- hold.say(
-        ForgeTrace.ForgingMempoolSnapshot(
-          slot,
-          context.prev,
-          snapshot.tipHash,
-          snapshot.tipSlot + 1
+      needsSnapshot = looked.isEmpty && !decision.exists {
+        case CertifyDecision.Certify(_, _) | CertifyDecision.CertifyWithoutClosure(_, _) => true
+        case _                                                                           => false
+      }
+      _ <- releaseSnapshot
+        .fold(perform(mempool.snapshot))(proceed)
+        .flatMap(snapshot =>
+          hold.say(
+            ForgeTrace
+              .ForgingMempoolSnapshot(slot, context.prev, snapshot.tipHash, snapshot.tipSlot + 1)
+          )
         )
-      )
+        .whenA(needsSnapshot)
       // the ranking block's transactions, which leave the pool when the block is refused; its
       // endorser block's stay ([[BlockBuilder.Assembly.refusedIds]], `addBlockToChainDB`,
       // `NodeKernel/Forge.hs:283-292, 306, 679-684` at ouroboros-consensus d6856cd1)
@@ -1876,26 +2076,13 @@ final class Forger[F[_]: Async, S](
     * [[Capacity.ebCapacityTxMeasure]]: nothing while its epoch's committee cannot reach a quorum),
     * scaled by the share read for the slot (`scaleEbCapacity` of `readEbCapacityScale`,
     * `NodeKernel/Forge.hs:784-789` at ouroboros-consensus 2416493b), or none where the node keeps
-    * no endorser block ([[onForgedEb]]). Where it is nothing, the block announces none. Parameters
-    * whose endorser block the LeiosFetch codec cannot carry stop the node while a quorum is
-    * possible, as `guardLeiosWireLimit` 's `error` stops the reference's
-    * (`Shelley/Ledger/Mempool.hs:915-939` at 2416493b).
+    * no endorser block ([[onForgedEb]]). Where it is nothing, the block announces none.
     */
-  private def endorserLimit(params: ProtocolParams, nes: NewEpochState[Dijkstra])(using
-      Raise[F, Fatal]
-  ): F[EbMeasure] =
-    Capacity
-      .ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
-      .fold(
-        over =>
-          (Fatal.Internal(
-            ForgeError.UnsupportedProtocol(
-              ForgeProtocolProblem.EndorserBlockReferencesOverWire(over.parameter, over.wire)
-            )
-          ): Fatal).raise[F, EbMeasure],
-        capacity =>
-          onForgedEb.fold(F.pure(EbMeasure.zero))(_ => ebCapacityScale.map(_.apply(capacity)))
-      )
+  private def endorserLimit(params: ProtocolParams, nes: NewEpochState[Dijkstra]): F[EbMeasure] =
+    onForgedEb.fold(F.pure(EbMeasure.zero)) { _ =>
+      val capacity = Capacity.ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
+      ebCapacityScale.map(_.apply(capacity))
+    }
 
   /** Build and sign the block (`forgeBlock`). The checks here are Scarab's own and never refuse a
     * block the steps before let through: the key's window, and the body size and the decoding of
@@ -2190,6 +2377,9 @@ object Forger:
 
   /** Where a test suspends a fiber, to drive an interleaving (#1101, §7). */
   enum Point:
+    /** W49 has acquired the predecessor for a target slot's prepared transactions. */
+    case Preparing(slot: BigInt, tip: ChainSync.Point)
+
     /** The scheduler has derived the inputs in force and is about to compute from them. */
     case Inputs(epochs: Vector[BigInt])
 
@@ -3046,7 +3236,10 @@ object Forger:
       dijkstraSnapshots: Option[DijkstraSnapshots[F]] = None,
       onForgedEb: Option[OnForgedLeiosEb[F]] = None,
       ebCapacityScale: Option[F[EbCapacityScale]] = None,
-      certifying: Option[LeiosCertifying[F, S]] = None
+      certifying: Option[LeiosCertifying[F, S]] = None,
+      preparedForgingLeadSlots: xyz.kd5ujc.scarab.ledger.state.Word64 =
+        xyz.kd5ujc.scarab.ledger.state.Word64.fromUnsigned(1L),
+      poolEnvironment: Option[F[MempoolEnv]] = None
   )(using
       Stateful[F, VolatileChain[S]],
       ChainRead[S],
@@ -3066,8 +3259,9 @@ object Forger:
         Ref.of[F, Vector[Forged]](Vector.empty),
         ForgeStats.create[F],
         LeaderSchedule.create[F](config.geometry, hot.keys, Some(clockNow), Some(sleeping)),
-        Shared.create[F]
-      ).mapN { (cache, viewed, pending, stats, schedule, shared) =>
+        Shared.create[F],
+        Ref.of[F, Map[BigInt, PreparedForging.LookedAhead]](Map.empty)
+      ).mapN { (cache, viewed, pending, stats, schedule, shared, lookedAhead) =>
         new Forger[F, S](
           config,
           globals,
@@ -3100,7 +3294,16 @@ object Forger:
           dijkstraSnapshots.getOrElse(DijkstraSnapshots.unadmitted[F]),
           onForgedEb,
           ebCapacityScale.getOrElse(Async[F].pure(EbCapacityScale.full)),
-          certifying.getOrElse(LeiosCertifying.none[F, S])
+          certifying.getOrElse(LeiosCertifying.none[F, S]),
+          preparedForgingLeadSlots.toBigInt,
+          new PreparedForging(
+            mempool,
+            utxoStore,
+            poolEnvironment.getOrElse(
+              Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
+            )
+          ),
+          lookedAhead
         )
       }
     )

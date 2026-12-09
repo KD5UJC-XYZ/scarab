@@ -1,0 +1,121 @@
+{
+ "entries": {
+  "class node.forge.PreparedForging.NotLeading": {
+   "class": "Mirror",
+   "digest": "ff34b99a3aed1c08",
+   "evidence": [
+    "ScheduledForgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      332,
+      341
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "NotLeading"
+    }
+   ]
+  },
+  "class node.forge.PreparedForging.Prepared": {
+   "class": "Mirror",
+   "digest": "4286d16030ba4096",
+   "evidence": [
+    "ScheduledForgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      314,
+      331
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "data Prepared"
+    }
+   ]
+  },
+  "def node.forge.PreparedForging#conway": {
+   "class": "Mirror",
+   "digest": "fc93e52e7cf6998e",
+   "evidence": [
+    "ScheduledForgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      394,
+      496
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "prepareOn"
+    }
+   ]
+  },
+  "def node.forge.PreparedForging#dijkstra": {
+   "class": "Mirror",
+   "digest": "17db8a6852e840b6",
+   "evidence": [
+    "DijkstraCertifySuite",
+    "ScheduledForgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      394,
+      496
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "prepareOn"
+    }
+   ]
+  },
+  "trait node.forge.PreparedForging.LookedAhead": {
+   "class": "Mirror",
+   "digest": "3420ac5508d513ad",
+   "evidence": [
+    "ScheduledForgerSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      332,
+      341
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LookedAhead"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.forge.PreparedForging",
+    "class node.forge.PreparedForging.Selection",
+    "class node.forge.PreparedForging.Tickets",
+    "def node.forge.PreparedForging.LookedAhead#generation",
+    "def node.forge.PreparedForging.LookedAhead#slot",
+    "enum node.forge.PreparedForging.Boundary",
+    "object node.forge.PreparedForging",
+    "type node.forge.PreparedForging#Result"
+   ],
+   "reason": "Scala result and capability containers for the era-specific ticket selection and slot, tip and local key-generation signals."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/PreparedForging.scala"
+}

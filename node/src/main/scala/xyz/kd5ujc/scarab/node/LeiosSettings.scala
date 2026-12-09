@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.ledger.state.Word64
 
 enum LeiosDbBackend:
   case InMemory, SQLite
@@ -20,7 +21,8 @@ final case class LeiosSettings(
     egressBudgetMbps: Double = 250,
     database: LeiosDbBackend = LeiosDbBackend.SQLite,
     adaptiveEndorsements: Option[LeiosAdaptiveEndorsements.Config] = None,
-    configured: Set[String] = Set.empty
+    configured: Set[String] = Set.empty,
+    preparedForgingLeadSlots: Word64 = Word64.fromUnsigned(1L)
 ):
   def unused: List[String] = configured.toList.sorted.map(key => s"$key: recognised but unused")
 
@@ -62,6 +64,9 @@ object LeiosSettings:
               )
           }
         })
+      lead <- build match
+        case ReferenceBuild.Leios => k.machineWord("PreparedForgingLeadSlots")
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
       adaptive <- k
         .obj("LeiosAdaptiveEndorsements")
         .flatMap(_.traverse(readAdaptive))
@@ -72,7 +77,8 @@ object LeiosSettings:
         egress.getOrElse(250),
         backend,
         adaptive,
-        keys.filter(key => k.value(key).nonEmpty && !used(build)(key)).toSet[String]
+        keys.filter(key => k.value(key).nonEmpty && !used(build)(key)).toSet[String],
+        lead.getOrElse(Word64.fromUnsigned(1L))
       )
 
   /** `FromJSON LeiosAdaptiveEndorsements` (cardano-node 2d43d1c5

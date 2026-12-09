@@ -124,12 +124,6 @@ enum ForgeProtocolProblem:
     */
   case ConwayParams(cause: xyz.kd5ujc.scarab.ledger.era.PParamsError)
 
-  /** The parameters' `maxEndorserBlockReferencesSize` is more than a LeiosFetch message carries
-    * (`wire`, `maxLeiosEbBytesSize`): `guardLeiosWireLimit` (ouroboros-consensus 2416493b
-    * `Shelley/Ledger/Mempool.hs:915-939`) fails hard on it, and the node stops.
-    */
-  case EndorserBlockReferencesOverWire(parameter: BigInt, wire: Int)
-
 /** Describe malformed key fields without retaining their contents. */
 enum KeyShape:
   case Unsigned, Negative, Text, Boolean, Float, Null

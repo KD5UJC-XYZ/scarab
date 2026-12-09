@@ -348,6 +348,7 @@ object NodeConfig:
       "EgressBudgetMbps",
       "LeiosDbConfig",
       "LeiosAdaptiveEndorsements",
+      "PreparedForgingLeadSlots",
       "LedgerDB",
       "SnapshotInterval",
       "NumOfDiskSnapshots"
@@ -634,7 +635,12 @@ object NodeConfig:
       top <- json.asObject.toRight(ConfigError(ConfigProblem.ExpectedObject("configuration", json)))
       _ <- flat(Dialects.of(build, strict), top)
       config <- declared(build)(json, strict)
-    yield config.copy(ignoredKeys = top.keys.filterNot(TopLevelKeys.contains).toList)
+    yield
+      val recognised = build match
+        case ReferenceBuild.Leios => TopLevelKeys
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          TopLevelKeys - "PreparedForgingLeadSlots"
+      config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
   /** The configuration from its declared keys ([[TopLevel]]), the only ones the parser can read. */
   private def declared(

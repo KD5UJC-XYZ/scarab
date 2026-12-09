@@ -27,6 +27,24 @@ class LeiosTestnetConfigSuite extends FunSuite:
   private def read(name: String): Option[Array[Byte]] =
     Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
 
+  test("PreparedForgingLeadSlots defaults to one, accepts zero, and is ignored by release builds") {
+    def parse(build: ReferenceBuild, json: String) = NodeConfig.parse(build)(json)
+    def lead(json: String) =
+      parse(ReferenceBuild.Leios, json).map(_.settings.leios.preparedForgingLeadSlots.toBigInt)
+    assertEquals(lead("{}"), Right(BigInt(1)))
+    assertEquals(lead("""{"PreparedForgingLeadSlots":null}"""), Right(BigInt(1)))
+    assertEquals(lead("""{"PreparedForgingLeadSlots":0}"""), Right(BigInt(0)))
+    assertEquals(lead("""{"PreparedForgingLeadSlots":3}"""), Right(BigInt(3)))
+    val invalid = """{"PreparedForgingLeadSlots":-1}"""
+    assert(lead(invalid).isLeft)
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      assertEquals(
+        parse(build, invalid).map(_.ignoredKeys),
+        Right(List("PreparedForgingLeadSlots"))
+      )
+    }
+  }
+
   test("every genesis hash the configuration lists is the hash of the published file") {
     assertEquals(NodeSetup.verifyHashes(config, read), Right(()))
     // the Dijkstra hash is listed and checked too

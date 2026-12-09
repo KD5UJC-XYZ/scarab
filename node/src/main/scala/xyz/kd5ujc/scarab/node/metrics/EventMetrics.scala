@@ -154,6 +154,7 @@ final class EventMetrics[F[_]: Sync] private (
       case MempoolEvent.Adopted(_)              => metrics.inc(mempoolAdopted)
       case MempoolEvent.Removed(_)              => metrics.inc(mempoolRemoved)
       case MempoolEvent.Synced(_, _, _)         => Sync[F].unit
+      case _: MempoolEvent.GetSnapshotFor       => Sync[F].unit
 
   /** The phase of the start, as the one-hot gauge [[nodePhase]]: the storage events move it from
     * restoring to replaying, the node itself says when it is following.

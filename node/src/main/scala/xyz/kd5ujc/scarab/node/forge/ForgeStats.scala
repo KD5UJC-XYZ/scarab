@@ -87,7 +87,8 @@ final case class ForgeEpochStats(
     case ForgeTrace.ForgedInvalidBlock(_, _, _) => copy(forgedInvalid = forgedInvalid + 1)
     case ForgeTrace.BlockContext(_, _, _) | ForgeTrace.LedgerState(_, _) |
         ForgeTrace.LedgerView(_) | ForgeTrace.ForgeTickedLedgerState(_, _) |
-        ForgeTrace.ForgingMempoolSnapshot(_, _, _, _) =>
+        ForgeTrace.ForgingMempoolSnapshot(_, _, _, _) | ForgeTrace.ForgePrepared(_, _) |
+        ForgeTrace.ForgePreparedPartial(_, _) | ForgeTrace.ForgeUnprepared(_) =>
       this
 
   def merge(o: ForgeEpochStats): ForgeEpochStats =

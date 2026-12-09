@@ -432,7 +432,14 @@ object LogSamples:
     MempoolEvent.Adopted(hash),
     MempoolEvent.Removed(hash),
     MempoolEvent.Synced(3, 900L, 1),
-    MempoolEvent.Synced(3, 900L, 0)
+    MempoolEvent.Synced(3, 900L, 0),
+    MempoolEvent.GetSnapshotFor(
+      500.millis,
+      4201,
+      Some(hash),
+      501.millis,
+      Some(3 -> xyz.kd5ujc.scarab.node.mempool.TimeBoundedLoop.Done.TimeoutReached)
+    )
   )
 
   val forgeStats: ForgeEpochStats = ForgeEpochStats(
@@ -471,6 +478,9 @@ object LogSamples:
       ForgeTrace.NodeNotLeader(BigInt(4201)),
       ForgeTrace.NodeIsLeader(BigInt(4201)),
       ForgeTrace.ForgeTickedLedgerState(BigInt(4201), point),
+      ForgeTrace.ForgePrepared(BigInt(4201), 12),
+      ForgeTrace.ForgePreparedPartial(BigInt(4201), 4),
+      ForgeTrace.ForgeUnprepared(BigInt(4201)),
       ForgeTrace.ForgingMempoolSnapshot(BigInt(4201), point, Some(hash), BigInt(4201)),
       ForgeTrace.ForgedBlock(BigInt(4201), point, hash, BigInt(18), Some(hash)),
       ForgeTrace.DidntAdoptBlock(BigInt(4201), hash),

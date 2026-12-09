@@ -190,7 +190,7 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
   }
 
   test("the partition gives the ranking block its 40 and the endorser block the 323 after them") {
-    val capacity = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    val capacity = Capacity.endorserBlockCapacity(params)
     val split = BlockBuilder.partition(snapshot, rankingUsed, capacity)
     assertEquals(split.ranking.transactions, rankingTxs)
     assertEquals(split.endorsedTransactions, endorsed.toVector)
@@ -209,7 +209,7 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     // `blockCapacityTxMeasure` of the state at slot 2,168,639 (`DijkstraForgeSuite`); the block is
     // of slot 1,455,869, whose parameters no recording here holds
     val block = TxMeasure(89088L, BigInt(72000000), BigInt(20000000000L), 1048576L)
-    val capacity = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    val capacity = Capacity.endorserBlockCapacity(params)
     val split = BlockBuilder.partition(snapshot, block, capacity)
     assertEquals(split.ranking.chosen.size, 40)
     assertEquals(split.endorsedTransactions.size, 323)
@@ -239,24 +239,24 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
 
   test("the endorser block's capacity: the closure's parameters, the references less 5 bytes") {
     assertEquals(
-      Capacity.endorserBlockCapacity(params).map(_.references),
-      Right(params.maxEndorserBlockReferencesSize.toLong - 5)
+      Capacity.endorserBlockCapacity(params).references,
+      params.maxEndorserBlockReferencesSize.toLong - 5
     )
     assertEquals(
-      Capacity.endorserBlockCapacity(params).map(_.closure),
+      Capacity.endorserBlockCapacity(params).closure,
       Capacity.endorserBlockReservation(params)
     )
     assertEquals(
       Vector(0L, 4L, 5L, 6L, 600000L).map(LeiosEb.referencesCapacity),
       Vector(0L, 0L, 0L, 1L, 599995L)
     )
-    // `guardLeiosWireLimit`: at the LeiosFetch limit and one byte past it
-    val at = params.copy(maxEndorserBlockReferencesSize = BigInt(LeiosFetch.MaxEbBytes))
-    assertEquals(Capacity.endorserBlockCapacity(at).map(_.references), Right(599995L))
-    assertEquals(
-      Capacity.endorserBlockCapacity(at.copy(maxEndorserBlockReferencesSize = BigInt(600001))),
-      Left(Capacity.EndorserBlockReferencesOverWire(BigInt(600001), LeiosFetch.MaxEbBytes))
-    )
+    // W49 takes the configured Word32 budget, including above a single fetch message's limit.
+    Vector(BigInt(LeiosFetch.MaxEbBytes), BigInt(LeiosFetch.MaxEbBytes) + 1, BigInt("4294967295"))
+      .foreach { limit =>
+        val capacity =
+          Capacity.endorserBlockCapacity(params.copy(maxEndorserBlockReferencesSize = limit))
+        assertEquals(capacity.references, limit.toLong - 5)
+      }
   }
 
   test("the run ends at the exact endorser-block budget, in each component") {
@@ -302,7 +302,7 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
   test(
     "no endorser block when nothing overflows the ranking block, or the first left does not fit"
   ) {
-    val capacity = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    val capacity = Capacity.endorserBlockCapacity(params)
     // everything fits the ranking block
     val all = BlockBuilder.partition(snapshot, unbounded, capacity)
     assertEquals(all.ranking.chosen.size, 363)
@@ -345,7 +345,7 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
   test(
     "a block certifying takes no transactions: a zero block limit leaves the endorser block all"
   ) {
-    val capacity = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    val capacity = Capacity.endorserBlockCapacity(params)
     val split = BlockBuilder.partition(snapshot, TxMeasure.zero, capacity)
     assertEquals(split.ranking.chosen, Vector.empty)
     assertEquals(split.endorsedTransactions.size, 363)
@@ -360,7 +360,7 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     assertEquals(EbCapacityScale.of(Rational(3, 2)), None)
     assertEquals(EbCapacityScale.of(Rational(-1, 3)), None)
     // a scaled capacity bounds the run as the unscaled one does
-    val capacity = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    val capacity = Capacity.endorserBlockCapacity(params)
     val tenth = EbCapacityScale.of(Rational(1, 10)).getOrElse(fail("1/10 is a scale"))
     val scaled = tenth(capacity)
     assertEquals(scaled.references, (params.maxEndorserBlockReferencesSize.toLong - 5) / 10)

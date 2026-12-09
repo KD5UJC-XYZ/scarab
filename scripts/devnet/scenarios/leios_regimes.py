@@ -47,9 +47,9 @@ filled the block and its EB, or nothing more had arrived, `TraceForgePreparedPar
 so a partial forge does not show that its mempool overflowed the block. So an RB a reference node forged counts as
 overflowed only when the forge was `TraceForgePrepared` and the node's mempool, at its last mempool line before that
 trace, held more than the RB's transaction bytes (what the mempool does after the trace, the forge does not take).
-Scarab has no prepared path (#1573): it selects the block's transactions between its `nodeIsLeader` line for the
-slot and its `forged` line, so its RB counts when its pool, rebuilt from its `mempoolAdded`, `mempoolSynced` and
-removal lines, held more all through that interval. Every log is read in the order of its lines' times, not of the
+The W49 Scarab producer uses the same three modes. Its last mempool size at the prepared trace is rebuilt from
+`mempoolAdded`, `mempoolSynced` and removal lines. Historical runs recorded before Scarab implemented preparation
+use the least size throughout the interval from `nodeIsLeader` to `forged`. Every log is read in the order of its lines' times, not of the
 file: a node writes some lines later than the events they record.
 
 The judge (`judge`) reads every producer's forgings and announcements from its log after the run (the reference
@@ -105,6 +105,7 @@ LOAD, TX = lt.LOAD, lt.TX
 # the reference's forge traces of the prepared and unprepared paths (`Forge.hs:161-172, 215` at a65b396b)
 PREPARED = "TraceForgePrepared"
 FORGE_MODES = {PREPARED: "prepared", "TraceForgePreparedPartial": "partial", "TraceForgeUnprepared": "unprepared"}
+SCARAB_FORGE_MODES = {"forgePrepared": "prepared", "forgePreparedPartial": "partial", "forgeUnprepared": "unprepared"}
 # a reference node's announcements, its EBs and its forged RBs (`LeiosDemoTypes.hs` of the build's consensus)
 REFERENCE_ANNOUNCED = "LeiosBlockAnnounced"
 REFERENCE_EB = "LeiosBlockForged"
@@ -135,7 +136,7 @@ REFERENCE_FIELDS = {REFERENCE_ANNOUNCED: {"ebSlot": int}, REFERENCE_EB: {"slot":
                     REFERENCE_ACQUIRED: {"ebSlot": int, "ebHash": str},
                     REFERENCE_TXS_ACQUIRED: {"ebSlot": int, "ebHash": str},
                     REFERENCE_VOTED: {"vote": dict}, REFERENCE_CERTIFIED: {"rbHash": str}}
-SCARAB_FIELDS = {"forged": {"slot": int}, "nodeIsLeader": {"slot": int}, "leiosBlockAnnounced": {"ebSlot": int},
+SCARAB_FIELDS = {**{kind: {"slot": int} for kind in SCARAB_FORGE_MODES}, "forged": {"slot": int}, "nodeIsLeader": {"slot": int}, "leiosBlockAnnounced": {"ebSlot": int},
                  "leiosBlockForged": {"slot": int}, "mempoolAdded": {"tx": str, "size": int, "bytes": int},
                  "mempoolSynced": {"bytes": int}, **{kind: {"tx": str} for kind in SCARAB_REMOVALS}}
 # the announcements of every reference node, read while the load runs
@@ -357,11 +358,11 @@ def reference_log(text):
             "usability": usability(True, count, unparsed, truncated, seen, REFERENCE_RECORDS, unplaced)}
 
 
-def scarab_log(events, other=(), cut=None, present=True, severities=None):
+def scarab_log(events, other=(), cut=None, present=True, severities=None, *, prepared_forging=False):
     """The same of Scarab's log (`util.read_final_log`: its events, its lines that are not, its last line when the
     log ends without a newline), read in the order of the events' times: its `forged` RBs, each with the least its
-    pool held from its `nodeIsLeader` line for the slot to its `forged` line, between which it selected the block's
-    transactions (none without that line), the pool rebuilt from `mempoolAdded` and `mempoolSynced` (the pool's whole
+    pool held from leader to forge on a historical run. For a producer with prepared forging the pool is sampled
+    when the slot's mode is traced, as in reference_log; only full preparation can witness overflow. In each case, the pool rebuilt from `mempoolAdded` and `mempoolSynced` (the pool's whole
     size) and the removals of a transaction whose size an earlier `mempoolAdded` gave; its `leiosBlockAnnounced`
     lines with the `leiosBlockForged` transactions of their EB; its adaptive-endorsement samples (`leiosAdaptiveEb`,
     {slot, scale, line}, as the reference's); with `severities` (`leios_follow.severities`), its
@@ -376,6 +377,7 @@ def scarab_log(events, other=(), cut=None, present=True, severities=None):
         else:
             placed.append((e.get("at"), e))
     size, sizes, leading, forged, ebs, announced, adaptive = None, {}, {}, [], {}, [], []
+    modes = {}
     for e in in_time_order(placed):
         kind = e.get("event")
         if kind == "leiosAdaptiveEb":
@@ -389,18 +391,21 @@ def scarab_log(events, other=(), cut=None, present=True, severities=None):
             removed = sizes.pop(e["tx"], None)
             if size is not None and isinstance(removed, int):
                 size -= removed
-        elif kind == "nodeIsLeader":
+        elif prepared_forging and kind in SCARAB_FORGE_MODES:
+            modes[e["slot"]] = SCARAB_FORGE_MODES[kind]
+            leading[e["slot"]] = size
+        elif not prepared_forging and kind == "nodeIsLeader":
             leading[e["slot"]] = size
         elif kind == "forged":
             forged.append({"slot": e["slot"], "block": e.get("hash"), "mempoolBytes": leading.pop(e["slot"], None),
-                           "mode": None, "txs": len(e.get("txs") or ()), "bodySize": e.get("bodySize"),
+                           "mode": modes.pop(e["slot"], None), "txs": len(e.get("txs") or ()), "bodySize": e.get("bodySize"),
                            "line": json.dumps(e)})
         elif kind == "leiosBlockForged":
             ebs[e["slot"]] = e.get("numTxs")
         elif kind == "leiosBlockAnnounced":
             announced.append({"slot": e["ebSlot"], "ebHash": e.get("ebHash"), "rbHash": e.get("rbHash"),
                               "line": json.dumps(e)})
-        if kind in ("mempoolAdded", "mempoolSynced", *SCARAB_REMOVALS):
+        if not prepared_forging and kind in ("mempoolAdded", "mempoolSynced", *SCARAB_REMOVALS):
             leading = {slot: None if least is None or size is None else min(least, size)
                        for slot, least in leading.items()}
     for a in announced:
@@ -417,7 +422,8 @@ def overflowed(forging, rb_capacity, reference):
     and a partly prepared one forged transactions that did not fill the block and its EB, `Forge.hs:161-172,
     215-240` at a65b396b)."""
     held = forging.get("mempoolBytes")
-    return isinstance(held, int) and held > rb_capacity and (not reference or forging.get("mode") == "prepared")
+    mode = forging.get("mode")
+    return isinstance(held, int) and held > rb_capacity and (mode == "prepared" or (not reference and mode is None))
 
 
 # ---------------------------------------------------------------- the judge
@@ -620,7 +626,7 @@ def node_chain(name, node=1):
 
 # ---------------------------------------------------------------- a finished run
 
-def read_producers(root, nodes):
+def read_producers(root, nodes, *, prepared_forging=False):
     """{name: parsed log} of the reference nodes `nodes` (`<root>/node<n>.log`) and of Scarab (`follower.jsonl`) a
     finished run left in `root`; a log that is not there is read as missing."""
     producers = {}
@@ -635,7 +641,8 @@ def read_producers(root, nodes):
     severities = lt.forging_severities(leios_follow.severities(leios_follow.EVENT_KINDS.read_text()))
     try:
         events, other, cut = read_final_log(path) if path.exists() else ([], [], None)
-        producers[SCARAB] = scarab_log(events, other, cut, present=path.exists(), severities=severities)
+        producers[SCARAB] = scarab_log(events, other, cut, present=path.exists(), severities=severities,
+                                       prepared_forging=prepared_forging)
     except OSError as error:
         producers[SCARAB] = unreadable(error, SCARAB_RECORDS)
     return producers
@@ -648,7 +655,7 @@ def judge_run(root, waves, cluster, chain, observed=(), *, adaptive_enabled=Fals
     none). `observed` are the failures the live run saw that its files do not hold (`observed_failures`): each fails
     the verdict, whatever the logs show. Returns (verdict, regimes, adaptive samples)."""
     nodes = [n for n in range(1, cluster["pools"] + 1) if n != cluster["forger"]]
-    producers = read_producers(root, nodes)
+    producers = read_producers(root, nodes, prepared_forging=cluster.get("scarabPreparedForging", False))
     last_slot = max([b["slot"] for b in chain or ()] + [f["slot"] for p in producers.values() for f in p["forged"]]
                     + [0])
     regimes = epoch_regimes(cluster["dijkstraEpoch"], last_slot // cluster["epochLength"],
@@ -929,7 +936,7 @@ def _drive(args, root, started, early, late):
             if failure:
                 log({"scarabFailed": failure})
                 break
-            scarab_seen = scarab_log(read_log(SINGLE_FOLLOWER.log(root))[0])
+            scarab_seen = scarab_log(read_log(SINGLE_FOLLOWER.log(root))[0], prepared_forging=True)
             reference_seen = reference_log(in_ref(args.name, ANNOUNCED_COMMAND, check=False).stdout)
             counts = {"scarabForged": len(scarab_seen["forged"]), "scarabAnnounced": len(scarab_seen["announced"]),
                       "referenceAnnounced": len(reference_seen["announced"])}
@@ -965,7 +972,7 @@ def _drive(args, root, started, early, late):
         w["slot"] = slots.get(w["txid"])
         w["epoch"] = None if w["slot"] is None else w["slot"] // args.epoch_length
     chain = [{"slot": b["slot"], "hash": b["hash"], "announces": b["announces"]} for b in blocks if b["announces"]]
-    cluster = {"pools": args.pools, "forger": args.forger, "epochLength": args.epoch_length,
+    cluster = {"scarabPreparedForging": True, "pools": args.pools, "forger": args.forger, "epochLength": args.epoch_length,
                "slotLength": args.slot_length, "activeSlotsCoeff": args.active_slots_coeff,
                "securityParam": args.security_param, "dijkstraEpoch": args.dijkstra_epoch,
                "threshold": str(threshold), "leiosMinOfferLead": args.min_offer_lead,

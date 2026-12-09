@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.{NonEmptyChain, NonEmptyVector}
@@ -22,8 +21,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Credential,
   GovActionId,
   RewardAccount,
-  ForgeError,
-  ForgeProtocolProblem,
   Header,
   LeiosBlock,
   NodeError,
@@ -86,11 +83,11 @@ import xyz.kd5ujc.scarab.codec.Cbor
 import xyz.kd5ujc.scarab.protocol.ProtocolError
 
 /** The pool's Dijkstra ledger under the Leios build (#54): the devnet's recorded Dijkstra
-  * transaction (`fixtures/dijkstra-devnet/transaction.json`, the transaction of its block 37)
+  * transaction (`fixtures/dijkstra-devnet-w49/transaction.json`, the transaction of its block 40)
   * admitted against the state the reference's chain had before that block, the reference's refusals
   * of a duplicate and of an altered transaction, the measures' limits and the capacity at their
-  * boundaries, `guardLeiosWireLimit`, the release builds' pool, revalidation at the next tip, the
-  * forger's snapshot of the pool through the node's [[DijkstraSnapshots.ofPool]], and the
+  * boundaries, the EB reference capacity, the release builds' pool, revalidation at the next tip,
+  * the forger's snapshot of the pool through the node's [[DijkstraSnapshots.ofPool]], and the
   * transaction as LocalTxSubmission, TxSubmission2 and LocalTxMonitor take and show it.
   *
   * The public testnet's state (`fixtures/leios/state/testnet-2168639`) is not used: its UTxO set is
@@ -104,18 +101,18 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
-  private val devnet = Path.of("fixtures", "dijkstra-devnet")
+  private val devnet = Path.of("fixtures", "dijkstra-devnet-w49")
 
   private lazy val setup: NodeSetup =
-    RecordedLeiosSetup
-      .fromDirectory(devnet.resolve("genesis"))
+    NodeSetup
+      .fromDirectory(ReferenceBuild.Leios)(devnet.resolve("genesis"))
       .fold(e => fail(e.message), identity)
 
   private def geometry = setup.praos.geometry
 
   private def transition = setup.praos.forks.transition(geometry.k)
 
-  /** The devnet chain up to its block 37, which holds its one Dijkstra transaction. */
+  /** The devnet chain up to its block 40, which holds its one Dijkstra transaction. */
   private lazy val chain: Vector[(Header, Bytes)] =
     Files
       .readAllLines(devnet.resolve("blocks.tsv"))
@@ -124,7 +121,7 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .drop(1)
       .filter(_.nonEmpty)
       .map(_.split('\t'))
-      .take(38)
+      .take(41)
       .map { r =>
         val raw = hex(r(4))
         Block.decode(raw, geometry.byron.epochSlots).fold(e => fail(e.message), _.header) -> raw
@@ -155,9 +152,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val json = parser.parse(Files.readString(devnet.resolve("transaction.json")))
     hex(json.flatMap(_.hcursor.get[String]("cborHex")).fold(e => fail(e.getMessage), identity))
 
-  /** Block 37's transaction, as the block holds it. */
+  /** Block 40's transaction, as the block holds it. */
   private lazy val inBlock =
-    LeiosBlock.decode(chain(37)._2).fold(e => fail(e.message), _.transactions) match
+    LeiosBlock.decode(chain(40)._2).fold(e => fail(e.message), _.transactions) match
       case Vector(t) => t
       case other     => fail(s"not one transaction: ${other.size}")
 
@@ -277,9 +274,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("the devnet's Dijkstra transaction is admitted on the state before its block, as recorded") {
     states.map { s =>
-      val tip = tipOf(36)
-      val env = envOf(s(37), tip)
-      val (held, entry) = pool(ledgerOf(s(37), tip), tip)
+      val tip = tipOf(39)
+      val env = envOf(s(40), tip)
+      val (held, entry) = pool(ledgerOf(s(40), tip), tip)
         .add(dijkstra(submitted), env, Source.Local)
         .fold(r => fail(r.message), identity)
       assertEquals(entry.era, Era.Dijkstra)
@@ -295,7 +292,7 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         Vector(LocalMonitor.wrapTx(Era.Dijkstra, submitted))
       )
       // a peer's is applied with its flag valid (`DoNotIntervene`), and is admitted the same
-      val (_, remote) = pool(ledgerOf(s(37), tip), tip)
+      val (_, remote) = pool(ledgerOf(s(40), tip), tip)
         .add(dijkstra(submitted), env, Source.Remote)
         .fold(r => fail(r.message), identity)
       remote.held match
@@ -306,11 +303,11 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("admitted on the last Conway tip, ticked into Dijkstra by the hard-fork combinator") {
     states.map { s =>
-      // block 32's state: its next slot is Dijkstra's, so its pool is Dijkstra's, of a Conway tip
-      val tip = tipOf(32)
-      assertEquals(MirrorStep.nesOf(s(33)).map(_.toEra), Some(Era.Conway))
-      val (_, entry) = pool(ledgerOf(s(33), tip), tip)
-        .add(dijkstra(submitted), envOf(s(33), tip), Source.Local)
+      // At the last slot of epoch 0 a Conway tip's successor slot is Dijkstra.
+      val tip = tipOf(35).copy(slot = BigInt(199))
+      assertEquals(MirrorStep.nesOf(s(36)).map(_.toEra), Some(Era.Conway))
+      val (_, entry) = pool(ledgerOf(s(36), tip), tip)
+        .add(dijkstra(submitted), envOf(s(36), tip), Source.Local)
         .fold(r => fail(r.message), identity)
       assertEquals((entry.era, entry.id), (Era.Dijkstra, inBlock.id))
     }
@@ -320,9 +317,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "a duplicate, and the transaction once its block is applied, are refused: all inputs spent"
   ) {
     states.map { s =>
-      val tip = tipOf(36)
-      val env = envOf(s(37), tip)
-      val (held, _) = pool(ledgerOf(s(37), tip), tip)
+      val tip = tipOf(39)
+      val env = envOf(s(40), tip)
+      val (held, _) = pool(ledgerOf(s(40), tip), tip)
         .add(dijkstra(submitted), env, Source.Local)
         .fold(r => fail(r.message), identity)
       // MEMPOOL's own check, the only failure (`whenFailureFreeDefault`)
@@ -330,11 +327,11 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         refusals(held.add(dijkstra(submitted), env, Source.Local)),
         Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]())
       )
-      val after = tipOf(37)
+      val after = tipOf(40)
       assertEquals(
         refusals(
-          pool(ledgerOf(s(38), after), after)
-            .add(dijkstra(submitted), envOf(s(38), after), Source.Local)
+          pool(ledgerOf(s(41), after), after)
+            .add(dijkstra(submitted), envOf(s(41), after), Source.Local)
         ),
         Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]())
       )
@@ -343,14 +340,14 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("an altered transaction is refused by LEDGER: the witness and the balance, in UTXOW") {
     states.map { s =>
-      val tip = tipOf(36)
+      val tip = tipOf(39)
       // the fee one lovelace more: the body's hash and its balance change, the witness does not
       val fee = hex("021a0002990d")
       val at = submitted.value.indexOfSlice(fee.value)
       assert(at > 0, "the fee field")
       val altered = submitted.take(at) ++ hex("021a0002990e") ++ submitted.drop(at + fee.size)
       val failures = refusals(
-        pool(ledgerOf(s(37), tip), tip).add(dijkstra(altered), envOf(s(37), tip), Source.Local)
+        pool(ledgerOf(s(40), tip), tip).add(dijkstra(altered), envOf(s(40), tip), Source.Local)
       )
       def utxow(f: DijkstraMempoolPredFailure[Dijkstra]) = f match
         case DijkstraMempoolPredFailure.LedgerFailure(
@@ -382,11 +379,11 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("maxTxSize at its boundary: the size admitted, a byte less Dijkstra's MaxTxSizeUTxO alone") {
     states.map { s =>
-      val tip = tipOf(36)
-      val env = envOf(s(37), tip)
+      val tip = tipOf(39)
+      val env = envOf(s(40), tip)
       val size = BigInt(submitted.size)
       def at(limit: BigInt) =
-        withParams(s(37), tip, ReferenceBuild.Leios)(_.copy(maxTxSize = limit)) match
+        withParams(s(40), tip, ReferenceBuild.Leios)(_.copy(maxTxSize = limit)) match
           case Right(Right(l)) => pool(l, tip).add(dijkstra(submitted), env, Source.Local)
           case other           => fail(s"no ledger: $other")
       assert(at(size).isRight, s"${at(size)}")
@@ -435,12 +432,12 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("maxTxExUnits at its boundary, and both limits refused together, the size first") {
     states.map { s =>
-      val tip = tipOf(36)
+      val tip = tipOf(39)
       val read = testnet.map(_._1).find(r => unitsOf(r).mem > 0).getOrElse(fail("no redeemer"))
       val units = unitsOf(read)
       val size = BigInt(read.size)
       def at(maxTxSize: BigInt, maxTxExUnits: ExUnits) =
-        withParams(s(37), tip, ReferenceBuild.Leios)(
+        withParams(s(40), tip, ReferenceBuild.Leios)(
           _.copy(maxTxSize = maxTxSize, maxTxExUnits = maxTxExUnits)
         ) match
           case Right(Right(l: DijkstraLedger)) => l.phase1(read)
@@ -469,9 +466,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "maxRefScriptSizePerTx at its boundary, over the reference scripts of the outputs it reads"
   ) {
     states.map { s =>
-      val tip = tipOf(36)
+      val tip = tipOf(39)
       def at(limit: BigInt, read: DijkstraRead, outputs: Vector[(TxIn, TxOut)]) =
-        withParams(s(37), tip, ReferenceBuild.Leios)(
+        withParams(s(40), tip, ReferenceBuild.Leios)(
           _.copy(maxRefScriptSizePerTx = limit)
         ) match
           case Right(Right(l: DijkstraLedger)) => l.withUtxo(l.utxo ++ outputs).phase2(read)
@@ -500,9 +497,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "the capacity is a ranking block and, while the committee can certify, an endorser block's reservation; a byte short is full"
   ) {
     states.map { s =>
-      val tip = tipOf(36)
-      val env = envOf(s(37), tip)
-      val ledger = ledgerOf(s(37), tip)
+      val tip = tipOf(39)
+      val env = envOf(s(40), tip)
+      val ledger = ledgerOf(s(40), tip)
       // the devnet's first Dijkstra committee holds no key (its genesis pools register none), so no
       // endorser block can certify: `computeMempoolCapacity` takes two ranking blocks and nothing more
       val rb = Capacity.dijkstraBlockUnit(ledger.params)
@@ -510,18 +507,18 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(pool(ledger, tip).capacity, rb + rb)
       // the same state with a committee that can certify: two units of a ranking block and an
       // endorser block's reservation
-      withParams(s(37), tip, ReferenceBuild.Leios, quorate = true)(identity) match
+      withParams(s(40), tip, ReferenceBuild.Leios, quorate = true)(identity) match
         case Right(Right(quorate: DijkstraLedger)) =>
           assertEquals(
             pool(quorate, tip).capacity,
-            Capacity.ofDijkstra(quorate.params, None).fold(e => fail(e.toString), identity)
+            Capacity.ofDijkstra(quorate.params, None)
           )
         case other => fail(s"no ledger: $other")
       val needed = submitted.size + 4L
       // one unit whose bytes are exactly the transaction's measure, or a byte fewer: the ranking
       // block's bytes and the endorser block's split between them
       def unit(bytes: Long) =
-        withParams(s(37), tip, ReferenceBuild.Leios, quorate = true)(
+        withParams(s(40), tip, ReferenceBuild.Leios, quorate = true)(
           _.copy(
             maxBlockBodySize = BigInt(bytes / 2 + Capacity.FixedBlockBodyOverhead),
             maxEndorserBlockTxsSize = BigInt(bytes - bytes / 2)
@@ -538,35 +535,20 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test(
-    "guardLeiosWireLimit: references the LeiosFetch codec cannot carry stop the node while a quorum is possible"
+    "the ticked W49 ledger reserves the EB closure when its reference budget exceeds a fetch message"
   ) {
     states.map { s =>
       val tip = tipOf(36)
-      // without a quorum the reference returns no endorser block before it looks at the parameters
-      withParams(s(37), tip, ReferenceBuild.Leios)(
-        _.copy(maxEndorserBlockReferencesSize = BigInt(LeiosFetch.MaxEbBytes) + 1)
-      ) match
-        case Right(Right(keyless: DijkstraLedger)) =>
-          assertEquals(keyless.reservation, TxMeasure.zero)
-        case other => fail(s"a keyless committee refused the parameters: $other")
-      def at(size: BigInt) =
-        withParams(s(37), tip, ReferenceBuild.Leios, quorate = true)(
-          _.copy(maxEndorserBlockReferencesSize = size)
-        )
-      assert(at(BigInt(LeiosFetch.MaxEbBytes)).exists(_.isRight))
-      at(BigInt(LeiosFetch.MaxEbBytes) + 1) match
-        case Left(failure @ PoolLedger.Failure.WireLimit(over)) =>
-          assertEquals(over.parameter, BigInt(LeiosFetch.MaxEbBytes) + 1)
-          assertEquals[NodeError, NodeError](
-            failure.stop(tip.slot + 1),
-            ForgeError.UnsupportedProtocol(
-              ForgeProtocolProblem.EndorserBlockReferencesOverWire(
-                BigInt(LeiosFetch.MaxEbBytes) + 1,
-                LeiosFetch.MaxEbBytes
-              )
-            )
-          )
-        case other => fail(s"not the wire limit: $other")
+      val over = BigInt(LeiosFetch.MaxEbBytes) + 1
+      def reservation(quorate: Boolean) =
+        withParams(s(37), tip, ReferenceBuild.Leios, quorate = quorate)(
+          _.copy(maxEndorserBlockReferencesSize = over)
+        ) match
+          case Right(Right(ledger: DijkstraLedger)) => ledger.reservation
+          case other =>
+            fail(s"expected the Dijkstra ledger with reference budget $over, got $other")
+      assertEquals(reservation(false), TxMeasure.zero)
+      assert(reservation(true).bytes > 0)
     }
   }
 
@@ -607,31 +589,29 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       maxEndorserBlockExUnits = ExUnits(BigInt(720000000), BigInt(200000000000L)),
       maxRefScriptSizePerEndorserBlock = BigInt(4000000)
     )
-    val full = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+    val full = Capacity.endorserBlockCapacity(params)
     assertEquals(full.closure.bytes, 260000L)
     // 3/4 with keys: the whole endorser block
     val quorate = LeiosCommittee(
       Vector(seat(Rational(3, 4), keyed = true), seat(Rational(1, 4), keyed = false))
     )
-    assertEquals(Capacity.ebCapacityTxMeasure(params, quorate), Right(full))
+    assertEquals(Capacity.ebCapacityTxMeasure(params, quorate), full)
     // most of the stake keyless, as Musashi's committees before epoch 12: none, references too
     val keyless = LeiosCommittee(
       Vector(seat(Rational(3, 4), keyed = false), seat(Rational(1, 4), keyed = true))
     )
-    assertEquals(Capacity.ebCapacityTxMeasure(params, keyless), Right(EbMeasure.zero))
-    assertEquals(Capacity.ebCapacityTxMeasure(params, LeiosCommittee.empty), Right(EbMeasure.zero))
-    // parameters the wire cannot carry are refused only where a quorum is possible: without one
-    // the reference returns nothing before it looks at them
+    assertEquals(Capacity.ebCapacityTxMeasure(params, keyless), EbMeasure.zero)
+    assertEquals(Capacity.ebCapacityTxMeasure(params, LeiosCommittee.empty), EbMeasure.zero)
     val over = params.copy(maxEndorserBlockReferencesSize = BigInt(LeiosFetch.MaxEbBytes) + 1)
-    assertEquals(Capacity.ebCapacityTxMeasure(over, keyless), Right(EbMeasure.zero))
-    assert(Capacity.ebCapacityTxMeasure(over, quorate).isLeft)
+    assertEquals(Capacity.ebCapacityTxMeasure(over, keyless), EbMeasure.zero)
+    assertEquals(Capacity.ebCapacityTxMeasure(over, quorate), Capacity.endorserBlockCapacity(over))
   }
 
   test("the release builds keep no Dijkstra ledger, and do not read a Dijkstra transaction") {
     states.map { s =>
-      val tip = tipOf(36)
+      val tip = tipOf(39)
       assertEquals(
-        withParams(s(37), tip, ReferenceBuild.Release11_2)(identity),
+        withParams(s(40), tip, ReferenceBuild.Release11_2)(identity),
         Right(Left(ConwayView.Unavailable.InEarlier(Era.Dijkstra)))
       )
       assertEquals(
@@ -675,14 +655,14 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   // parameters Dijkstra adds judges a transaction, and the pool keeps them through it
   test("a state holding a proposal of keys 47 and 48 admits and revalidates a transaction") {
     states.map { s =>
-      val tip = tipOf(36)
-      val env = envOf(s(37), tip)
-      val epoch = nesOf(s(37)).epoch.toBigInt
-      val ledger = withGov(s(37), tip, ReferenceBuild.Leios)(withKeys47And48(_, epoch)._1)
+      val tip = tipOf(39)
+      val env = envOf(s(40), tip)
+      val epoch = nesOf(s(40)).epoch.toBigInt
+      val ledger = withGov(s(40), tip, ReferenceBuild.Leios)(withKeys47And48(_, epoch)._1)
       val l = ledger match
         case Right(Right(l: DijkstraLedger)) => l
         case other                           => fail(s"no Dijkstra ledger: $other")
-      val (_, gas) = withKeys47And48(nesOf(s(37)).es.ls.utxo.gov, epoch)
+      val (_, gas) = withKeys47And48(nesOf(s(40)).es.ls.utxo.gov, epoch)
       val (held, entry) =
         pool(l, tip)
           .add(dijkstra(submitted), env, Source.Local)
@@ -705,18 +685,18 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("revalidation: kept at the same tip with its ticket, dropped once its block is applied") {
     states.map { s =>
-      val tip = tipOf(36)
-      val env = envOf(s(37), tip)
-      val (held, entry) = pool(ledgerOf(s(37), tip), tip)
+      val tip = tipOf(39)
+      val env = envOf(s(40), tip)
+      val (held, entry) = pool(ledgerOf(s(40), tip), tip)
         .add(dijkstra(submitted), env, Source.Local)
         .fold(r => fail(r.message), identity)
       // `reapplyTx`, at the same protocol version: the annotation of its admission, kept
-      val (same, none) = held.sync(Right(ledgerOf(s(37), tip)), tip.slot, env)
+      val (same, none) = held.sync(Right(ledgerOf(s(40), tip)), tip.slot, env)
       assertEquals(none, Vector.empty)
       assertEquals(same.entries.map(_.ticket), Vector(entry.ticket))
-      val after = tipOf(37)
+      val after = tipOf(40)
       val (next, dropped) =
-        held.sync(Right(ledgerOf(s(38), after)), after.slot, envOf(s(38), after))
+        held.sync(Right(ledgerOf(s(41), after)), after.slot, envOf(s(41), after))
       assertEquals(next.entries, Vector.empty)
       dropped match
         case Vector((e, Rejection.DijkstraRefused(_, failures))) =>
@@ -731,9 +711,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   test("the Leios index: the forged endorser block's key, kept, then gone with the transaction") {
     states.map { s =>
-      val tip = tipOf(36)
-      val env = envOf(s(37), tip)
-      val empty = pool(ledgerOf(s(37), tip), tip)
+      val tip = tipOf(39)
+      val env = envOf(s(40), tip)
+      val empty = pool(ledgerOf(s(40), tip), tip)
       val (held, entry) =
         empty.add(dijkstra(submitted), env, Source.Local).fold(r => fail(r.message), identity)
       val tx = entry.held match
@@ -751,12 +731,12 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(held.leiosTxIndex, listed)
       assertEquals(forged.body.transactions.map(_._1).toVector, held.leiosTxIndex.keys.toVector)
       // revalidated at the same tip: kept, with its key
-      val (same, _) = held.sync(Right(ledgerOf(s(37), tip)), tip.slot, env)
+      val (same, _) = held.sync(Right(ledgerOf(s(40), tip)), tip.slot, env)
       assertEquals(same.leiosTxIndex, listed)
       // removed, or dropped once its block is applied: gone from the index with the entry
       assertEquals(held.remove(Set(entry.id), env)._1.leiosTxIndex, Map.empty)
-      val after = tipOf(37)
-      val (next, _) = held.sync(Right(ledgerOf(s(38), after)), after.slot, envOf(s(38), after))
+      val after = tipOf(40)
+      val (next, _) = held.sync(Right(ledgerOf(s(41), after)), after.slot, envOf(s(41), after))
       assertEquals(next.leiosTxIndex, Map.empty)
     }
   }
@@ -767,20 +747,20 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     enum Step:
       case Add, Remove, Revalidate, Advance
     states.map { s =>
-      val tip = tipOf(36)
-      val after = tipOf(37)
-      val env = envOf(s(37), tip)
+      val tip = tipOf(39)
+      val after = tipOf(40)
+      val env = envOf(s(40), tip)
       val id = inBlock.id
       def step(state: MempoolState, op: Step): MempoolState = op match
         case Step.Add    => state.add(dijkstra(submitted), env, Source.Local).fold(_ => state, _._1)
         case Step.Remove => state.remove(Set(id), env)._1
         // back to the tip before the transaction's block, where it applies
-        case Step.Revalidate => state.sync(Right(ledgerOf(s(37), tip)), tip.slot, env)._1
+        case Step.Revalidate => state.sync(Right(ledgerOf(s(40), tip)), tip.slot, env)._1
         // to the tip of its block, where it is spent and dropped
         case Step.Advance =>
-          state.sync(Right(ledgerOf(s(38), after)), after.slot, envOf(s(38), after))._1
+          state.sync(Right(ledgerOf(s(41), after)), after.slot, envOf(s(41), after))._1
       val steps = Gen.listOfN(12, Gen.oneOf(Step.values.toVector))
-      val start = pool(ledgerOf(s(37), tip), tip)
+      val start = pool(ledgerOf(s(40), tip), tip)
       val visited = (0L until 64L).toVector.flatMap { seed =>
         val ops = steps.apply(Gen.Parameters.default, Seed(seed)).getOrElse(fail("no sample"))
         ops.scanLeft(start)(step).map(ops -> _)
@@ -801,9 +781,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val conway = Submission(Era.Conway.index, submitted)
       // submitted in Conway to the Dijkstra pool: read in Conway, written in Conway and read again
       // in Dijkstra (`matchTx`, ouroboros-consensus 2416493b `HardFork/Combinator/InjectTxs.hs`)
-      val tip = tipOf(36)
-      val (_, entry) = pool(ledgerOf(s(37), tip), tip)
-        .add(conway, envOf(s(37), tip), Source.Local)
+      val tip = tipOf(39)
+      val (_, entry) = pool(ledgerOf(s(40), tip), tip)
+        .add(conway, envOf(s(40), tip), Source.Local)
         .fold(r => fail(r.message), identity)
       assertEquals((entry.era, entry.id), (Era.Dijkstra, inBlock.id))
       // held by the Conway pool of the last tip whose next slot is in Conway, then revalidated in
@@ -820,7 +800,7 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .add(conway, envOf(s(last), before), Source.Local)
         .fold(r => fail(r.message), identity)
       assertEquals(first.era, Era.Conway)
-      val (moved, dropped) = held.sync(Right(ledgerOf(s(37), tip)), tip.slot, envOf(s(37), tip))
+      val (moved, dropped) = held.sync(Right(ledgerOf(s(40), tip)), tip.slot, envOf(s(40), tip))
       assertEquals(dropped, Vector.empty)
       assertEquals(
         moved.entries.map(e => (e.era, e.id, e.ticket)),
@@ -838,10 +818,10 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   ) {
     for
       s <- states
-      tip = tipOf(36)
-      env = envOf(s(37), tip)
+      tip = tipOf(39)
+      env = envOf(s(40), tip)
       mempool <- Mempool.create[IO](
-        Right(ledgerOf(s(37), tip)),
+        Right(ledgerOf(s(40), tip)),
         tip.slot,
         env,
         None,
@@ -851,11 +831,11 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // LocalTxSubmission takes it: `[7, #6.24(tx)]`
       answer <- handler(LocalMonitor.wrapTx(Era.Dijkstra, submitted))
       _ = assertEquals(answer, LocalTxSubmissionServer.Response.Accepted)
-      slot = chain(37)._1.slot
+      slot = chain(40)._1.slot
       ticked = Hfc
         .tick(Globals(setup.globals, geometry), transition)(
-          MirrorStep.nesOf(s(37)).getOrElse(fail("no ledger")),
-          MirrorStep.afterVotingOf(s(37)),
+          MirrorStep.nesOf(s(40)).getOrElse(fail("no ledger")),
+          MirrorStep.afterVotingOf(s(40)),
           SlotNo.fromBigInt(slot).fold(e => fail(e.toString), identity)
         )
         .map(MirrorDijkstra.inDijkstra)
@@ -865,25 +845,25 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .forSlot(
           ticked,
           slot,
-          setup.txClock.at(s(37), Era.Dijkstra, slot),
-          SnapshotCachePolicy.AlwaysRevalidate
+          setup.txClock.at(s(40), Era.Dijkstra, slot),
+          SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
         )
     yield
       assertEquals(snapshot.withheld, Map.empty)
       assertEquals(snapshot.held.map(_.tx.id), Vector(inBlock.id))
-      // the block form the forger writes is the one block 37 holds
+      // the block form the forger writes is the one block 40 holds
       assertEquals(
         snapshot.held.map(h => EraDijkstraTx.forBlockInclusion(h.tx)),
         Vector(EraDijkstraTx.forBlockInclusion(inBlock))
       )
       assertEquals(snapshot.held.map(_.measure), Vector(TxMeasure(submitted.size + 4L, 0, 0, 0L)))
-      val params = ledgerOf(s(37), tip).params
-      val eb = Capacity.endorserBlockCapacity(params).fold(e => fail(e.toString), identity)
+      val params = ledgerOf(s(40), tip).params
+      val eb = Capacity.endorserBlockCapacity(params)
       val ranking = BlockBuilder.partition(snapshot, Capacity.dijkstraBlockUnit(params), eb)
       assertEquals(ranking.ranking.transactions.map(_.id), Vector(inBlock.id))
       assertEquals(ranking.endorsing(slot, VersionWord16.toVersionWord16(Version.lit(12))), None)
-      // the body the forger builds of the snapshot is block 37's: its hash the header commits to
-      val recorded = LeiosBlock.decode(chain(37)._2).fold(e => fail(e.message), identity)
+      // the body the forger builds of the snapshot is block 40's: its hash the header commits to
+      val recorded = LeiosBlock.decode(chain(40)._2).fold(e => fail(e.message), identity)
       assertEquals(
         Blake2b.hash256.hash(
           xyz.kd5ujc.scarab.ledger.LeiosBlockBody(ranking.ranking.transactions, None, None).encode
@@ -897,7 +877,7 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assert(endorsing.endorsing(slot, VersionWord16.toVersionWord16(Version.lit(12))).isDefined)
   }
 
-  /** The state of the chain at block 36 ticked to `slot`, Dijkstra's. */
+  /** The state of the chain at block 39 ticked to `slot`, Dijkstra's. */
   private def tickedAt(state: MirrorState, slot: BigInt): NewEpochState[Dijkstra] =
     Hfc
       .tick(Globals(setup.globals, geometry), transition)(
@@ -922,10 +902,10 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   ) {
     for
       s <- states
-      tip = tipOf(36)
-      env = envOf(s(37), tip)
+      tip = tipOf(39)
+      env = envOf(s(40), tip)
       mempool <- Mempool.create[IO](
-        Right(ledgerOf(s(37), tip)),
+        Right(ledgerOf(s(40), tip)),
         tip.slot,
         env,
         None,
@@ -937,17 +917,22 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         .map(_.fold(r => fail(r.rejection.message), identity))
       pool <- mempool.snapshot
       snapshots <- DijkstraSnapshots.ofPool[IO](mempool, None, IO.pure(env))
-      // the slot after the tip, which the pool judged its transaction at, the next, and block 37's
-      compared <- Vector(tip.slot + 1, tip.slot + 2, chain(37)._1.slot).traverse { slot =>
-        val ticked = tickedAt(s(37), slot)
-        val clock = setup.txClock.at(s(37), Era.Dijkstra, slot)
+      // the slot after the tip, which the pool judged its transaction at, the next, and block 40's
+      compared <- Vector(tip.slot + 1, tip.slot + 2, chain(40)._1.slot).traverse { slot =>
+        val ticked = tickedAt(s(40), slot)
+        val clock = setup.txClock.at(s(40), Era.Dijkstra, slot)
         (
           snapshots.forSlot(ticked, slot, clock, SnapshotCachePolicy.UseCache(Some(tip.hash))),
-          snapshots.forSlot(ticked, slot, clock, SnapshotCachePolicy.AlwaysRevalidate)
+          snapshots.forSlot(
+            ticked,
+            slot,
+            clock,
+            SnapshotCachePolicy.AlwaysRevalidate(Some(tip.hash))
+          )
         ).mapN((cached, fresh) => (slot, cached, fresh))
       }
     yield
-      val epoch = ledgerOf(s(37), tip).epoch
+      val epoch = ledgerOf(s(40), tip).epoch
       val tx = pool.entries.map(_.held) match
         case Vector(Held.InDijkstra(admitted)) => admitted.read.tx
         case other                             => fail(s"not one Dijkstra transaction: $other")
@@ -958,37 +943,16 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val range = SlotRange.dijkstraTx(tx)
       assertEquals(range, SlotRange.validity(bodies.vldt(tx.body)))
       val epochSlots = SlotRange.epoch(env.geometry, epoch)
-      def cachedAt(at: Option[Bytes], slot: BigInt) =
-        pool.dijkstraCached(at, slot, env.geometry).map(_.map(_._1.id))
       compared.foreach { (slot, cached, fresh) =>
         assertEquals(cached, fresh, s"slot $slot")
         assertEquals(cached.held.map(_.tx.id), Vector(inBlock.id))
-        // taken from the pool at its own slot, and at a later one its range and epoch contain
-        assertEquals(
-          cachedAt(Some(tip.hash), slot),
-          Option.when(slot == tip.slot + 1 || (range |+| epochSlots).contains(slot))(
-            Vector(inBlock.id)
-          ),
-          s"slot $slot"
-        )
+        assertEquals(pool.snapshotAt(Some(tip.hash), slot), slot == tip.slot + 1)
       }
-      val judged = tip.slot + 1
-      val nextEpoch = env.geometry.firstSlot(epoch + 1)
-      // a later slot of the epoch, its last among them, which the interval contains: the pool's own
-      assert(range.contains(judged + 1) && range.contains(nextEpoch - 1), s"range $range")
-      assertEquals(cachedAt(Some(tip.hash), judged + 1), Some(Vector(inBlock.id)))
-      assertEquals(cachedAt(Some(tip.hash), nextEpoch - 1), Some(Vector(inBlock.id)))
-      // another tip, an earlier slot, the next epoch's first slot or one two epochs on (a tick
-      // that passes an epoch with no block stops short of the slot's epoch, so the bound is the
-      // pool's epoch's slots), or past the transaction's range: revalidated
-      assertEquals(cachedAt(Some(chain(35)._1.hash), judged), None)
-      assertEquals(cachedAt(None, judged), None)
-      assertEquals(cachedAt(Some(tip.hash), tip.slot), None)
-      assertEquals(cachedAt(Some(tip.hash), nextEpoch), None)
-      assertEquals(cachedAt(Some(tip.hash), env.geometry.firstSlot(epoch + 2) + 1), None)
-      range.until.foreach(until =>
-        assertEquals(cachedAt(Some(tip.hash), until.max(judged + 1)), None)
-      )
+      // W49 revalidates even inside the old cheap-tick interval unless the slot matches exactly.
+      assert((range |+| epochSlots).contains(tip.slot + 2))
+      assert(!pool.snapshotAt(Some(tip.hash), tip.slot + 2))
+      assert(!pool.snapshotAt(Some(chain(38)._1.hash), tip.slot + 1))
+      assert(!pool.snapshotAt(None, tip.slot + 1))
   }
 
   test("TxSubmission2's Leios reader reads a Dijkstra transaction; LocalTxSubmission writes none") {
@@ -1007,9 +971,9 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         RelayedTransactions.body(submitted, Era.Conway)
       )
       // Dijkstra's refusal has no encoding here: no reply (#796)
-      val tip = tipOf(37)
-      val refused = pool(ledgerOf(s(38), tip), tip)
-        .add(dijkstra(submitted), envOf(s(38), tip), Source.Local)
+      val tip = tipOf(40)
+      val refused = pool(ledgerOf(s(41), tip), tip)
+        .add(dijkstra(submitted), envOf(s(41), tip), Source.Local)
         .fold(identity, _ => fail("admitted"))
       LocalSubmission.response(Refused(refused, Some(Era.Dijkstra))) match
         case LocalTxSubmissionServer.Response.ServiceUnavailable(
