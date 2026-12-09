@@ -109,28 +109,27 @@ final case class LeiosNotifyPeerState(
       }
       .exists(_.fields.ebHash == point.hash)
 
-  /** `checkLeiosBlockOffer` (`LeiosDemoLogic.hs` 2207-2241): an offer below the slot pruned to is
-    * too old; a second offer of the body a repeat; a size of no byte or above
-    * [[LeiosNotifyPeerState.MaxEbBytesSize]] too big; an endorser block the peer never announced
-    * refused; otherwise the body offer is recorded at the size claimed, which is free.
+  /** `checkLeiosBlockOffer` (ouroboros-consensus d6856cd1 `MiniProtocol/LeiosNotify/Client/State.hs:225-249`).
+    * Only an announced, fresh, first offer needs a forecast from the immutable ledger for its own
+    * slot. An absent bound means outside the forecast horizon; an era without Leios has bound zero.
     */
-  def blockOffer(point: EbPoint, claimed: BytesSize): Either[InvalidOffer, LeiosNotifyPeerState] =
+  def blockOffer[E](point: EbPoint, claimed: BytesSize)(
+      forecast: => Either[E, Option[Word32]]
+  ): Either[InvalidOffer | E, LeiosNotifyPeerState] =
     val seen = offers.getOrElse(point, PeerOffer.empty)
     if point.slot.toBigInt < pruneSlot.toBigInt then
       Left(InvalidOffer.OfferTooOld(point, pruneSlot))
     else if seen.offeredBody.isDefined then
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Body))
-    else if claimed == BytesSize.zero || claimed > LeiosNotifyPeerState.MaxEbBytesSize then
-      Left(
-        InvalidOffer.BlockOfferTooBig(
-          point,
-          Word32.wrap(claimed.toLong),
-          Word32.wrap(LeiosNotifyPeerState.MaxEbBytesSize.toLong)
-        )
-      )
     else if !announcedIt(point) then
       Left(InvalidOffer.BlockOfferWithoutAnnouncement(point, Word32.wrap(claimed.toLong)))
-    else Right(copy(offers = offers.updated(point, seen.copy(offeredBody = Some(claimed)))))
+    else
+      forecast.flatMap[InvalidOffer | E, LeiosNotifyPeerState] {
+        case None => Left(InvalidOffer.BlockOfferOutsideHorizon(point))
+        case Some(bound) if claimed == BytesSize.zero || claimed.toLong > bound.toLong =>
+          Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(claimed.toLong), bound))
+        case Some(_) => Right(copy(offers = offers.updated(point, seen.copy(offeredBody = Some(claimed)))))
+      }
 
   /** `checkLeiosClosureOffer` (`LeiosDemoLogic.hs` 2256-2278): held to the same announcement as the
     * body offer and otherwise independent of it.
@@ -157,11 +156,6 @@ object LeiosNotifyPeerState:
       Map.empty,
       Set.empty
     )
-
-  /** `maxLeiosEbBytesSize` (`LeiosDemoOnlyTestFetch.hs` 213-215 at ouroboros-consensus 2416493b):
-    * the most bytes any endorser block may have, the bound of the guardrails script.
-    */
-  val MaxEbBytesSize: BytesSize = BytesSize.wrap(600L * 1000L)
 
   /** `onAnnouncement` (`LeiosDemoLogic/Announcements.hs` 201-232 at ouroboros-consensus 2416493b):
     * the announcement counted against this peer's first ([[LeiosAnnouncements.extendLive]]: a

@@ -129,6 +129,14 @@ class LeiosVoteElectionsSuite extends FailsOnUncaught:
       case other                               => fail(s"expected no onset, got $other")
   }
 
+  test("the offer limit comes from the offered slot's EB references forecast across the fork") {
+    val check = rules.announcementRules.getOrElse(fail("the Leios build checks announcements"))
+    val tip = LeiosImmutableTip.of(rules, check, views)(immutable.state, immutable.block)
+    assertEquals(tip.bodySizeLimit(w64(199)), Right(Some(Word32.wrap(0))))
+    assertEquals(tip.bodySizeLimit(w64(202)), Right(Some(Word32.wrap(40000))))
+    assertEquals(tip.bodySizeLimit(w64(1000000)), Right(None))
+  }
+
   test("a Dijkstra slot's election has the genesis's periods, committee and quorum") {
     electionRead(202) match
       case Right(VoteElection.Leios(committee, p)) =>

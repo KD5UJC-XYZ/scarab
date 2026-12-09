@@ -172,6 +172,12 @@ enum PeerError extends NodeError:
       cause: xyz.kd5ujc.scarab.crypto.bls.BlsError | LeiosCertificationDefect
   )
 
+  /** A local defect prevented reading the EB body size bound at the offered point. */
+  case LeiosOfferUndecided(
+      point: xyz.kd5ujc.scarab.protocol.EbPoint,
+      cause: HeaderDefect | HeaderError
+  )
+
   /** The node could not read, of its own immutable tip, the onset or the ledger view of the
     * election slot `slot` of a vote of this peer's, or not seat its committee, for a defect of its
     * own, never a verdict on the vote: the connection ends, and the peer is not charged. The
@@ -224,6 +230,11 @@ enum PeerError extends NodeError:
         case d: LeiosCertificationDefect              => d.message
         case e: xyz.kd5ujc.scarab.crypto.bls.BlsError => e.toString
       s"no answer on a vote for ${rbHash.bytes.hex}: $why"
+    case LeiosOfferUndecided(point, cause) =>
+      val why = cause match
+        case d: HeaderDefect => d.message
+        case e: HeaderError  => e.message
+      s"no body size bound read for the offer of ${point.hash.bytes.hex} at slot ${point.slot.toBigInt}: $why"
     case LeiosVoteElectionUndecided(slot, cause) =>
       val why = cause match
         case d: LeiosCertificationDefect => d.message

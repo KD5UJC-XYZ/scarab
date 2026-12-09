@@ -29,6 +29,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
 import xyz.kd5ujc.scarab.ledger.{
+  HeaderDefect,
+  HeaderError,
   InvalidOffer,
   InvalidVoteReason,
   LeiosHeader,
@@ -38,7 +40,7 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.network.{LeiosNotification, LeiosNotifyPipelined, NetworkError}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
 /** What a LeiosNotify client of the Leios build reads of the node: the immutable tip, read once for
@@ -67,7 +69,17 @@ trait LeiosImmutableTip:
   def onset(header: LeiosHeader): HeaderRules.TimeForecast
   def validate(header: LeiosHeader): AnnouncementCheck
   def slotOnset(slot: Word64): HeaderRules.TimeForecast
-  def election(slot: Word64): Either[LeiosVoteElections.Defect, VoteElection[Praos2.LedgerView]]
+  def election(slot: Word64): Either[HeaderDefect | HeaderError, VoteElection[Praos2.LedgerView]]
+
+  /** The EB reference bytes allowed at the offered slot, without seating a voting committee
+    * (ouroboros-consensus d6856cd1 `Protocol/Praos2.hs:209,255`).
+    */
+  def bodySizeLimit(slot: Word64): Either[HeaderDefect | HeaderError, Option[Word32]] =
+    election(slot).map {
+      case VoteElection.OutsideHorizon   => None
+      case VoteElection.WithoutLeios     => Some(Word32.wrap(0))
+      case VoteElection.Leios(ledger, _) => Some(ledger.maxEbReferencesSize)
+    }
 
 object LeiosImmutableTip:
   /** The immutable tip `anchor` at its block `tip`, as `rules` read it: its out-of-context check of
@@ -194,11 +206,15 @@ private[node] final class LeiosNotifyHandling[F[_]](
         announcing.fold(refused[F, Unit](LeiosNotifyFault.AnnouncementMissing))(announced)
       case LeiosNotification.BlockOffer(point, size) =>
         val claimed = BytesSize.wrap(size.toLong)
-        checkOffer(_.blockOffer(point, claimed)) *>
+        checkOffer { (imm, st) =>
+          st.blockOffer(point, claimed)(
+            imm.bodySizeLimit(point.slot).leftMap(PeerError.LeiosOfferUndecided(point, _))
+          )
+        } *>
           recordOffer(point, PeerOffer(None, Some(claimed), WhetherTxsClosureOffered.NotOffered)) *>
           events(LeiosNotifyEvent.BlockOffered(connection, point, claimed))
       case LeiosNotification.BlockTxsOffer(point) =>
-        checkOffer(_.closureOffer(point)) *>
+        checkOffer((_, st) => st.closureOffer(point)) *>
           recordOffer(point, PeerOffer(None, None, WhetherTxsClosureOffered.Offered)) *>
           events(LeiosNotifyEvent.BlockTxsOffered(connection, point))
       case LeiosNotification.Canceled => refused(LeiosNotifyFault.UnexpectedCancel)
@@ -300,11 +316,17 @@ private[node] final class LeiosNotifyHandling[F[_]](
     * which keeps the too-old bound on the tip itself, then the check, committed or refused.
     */
   private def checkOffer(
-      check: LeiosNotifyPeerState => Either[InvalidOffer, LeiosNotifyPeerState]
+      check: (LeiosImmutableTip, LeiosNotifyPeerState) => Either[
+        InvalidOffer | PeerError.LeiosOfferUndecided,
+        LeiosNotifyPeerState
+      ]
   )(using Raise[F, PeerError]): F[Unit] =
     (view.immutable, peerState.get).flatMapN { (imm, st) =>
-      check(st.prunedToImmTip(imm.slot)).fold(
-        offer => refused[F, Unit](LeiosNotifyFault.Offer(offer)),
+      check(imm, st.prunedToImmTip(imm.slot)).fold(
+        {
+          case offer: InvalidOffer => refused[F, Unit](LeiosNotifyFault.Offer(offer))
+          case defect: PeerError.LeiosOfferUndecided => defect.raise[F, Unit]
+        },
         peerState.set
       )
     }

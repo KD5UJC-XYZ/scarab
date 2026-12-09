@@ -24,5 +24,112 @@
   "val node.LeiosNotifyHandling.MaxAnnouncementAgeRecv": null,
   "val node.LeiosNotifyHandling.MaxAnnouncementAgeSend": null
  },
+ "entries": {
+  "def node.LeiosImmutableTip#bodySizeLimit": {
+   "class": "Mirror",
+   "digest": "2569c778c724640e",
+   "evidence": [
+    "LeiosVoteElectionsSuite"
+   ],
+   "note": "An absent Leios ledger view within the horizon yields zero. In Dijkstra the bound is maxEndorserBlockReferencesSize, distinct from the transaction closure limit.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      234,
+      249
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "checkLeiosBlockOffer"
+    },
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/Praos2.hs",
+     "lines": [
+      204,
+      212
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "llvMaxEbBodySize"
+    },
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/Praos2.hs",
+     "lines": [
+      250,
+      257
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "llvMaxEbBodySize"
+    }
+   ]
+  },
+  "def node.LeiosImmutableTip#election": {
+   "class": "Mirror",
+   "digest": "9c6181671f6d86f5",
+   "note": "Expose the ledger view for the slot from a single immutable ledger read.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      499
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forecastFor"
+    }
+   ]
+  },
+  "def node.LeiosImmutableTip#slotOnset": {
+   "class": "Mirror",
+   "digest": "999af788b0391572",
+   "note": "Slot onset from the hard-fork history at the immutable ledger.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      480,
+      484
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "slotToWallclock"
+    }
+   ]
+  },
+  "def node.LeiosImmutableTip.of": {
+   "class": "Mirror",
+   "digest": "157dee0bb4d8c5ee",
+   "note": "Capture the immutable ledger and anchor once for announcement checks, slot onsets, and slot forecasts.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      499
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ledgerViewForecastAt"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      480,
+      484
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "slotToWallclock"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosNotifyNode.scala"
 }

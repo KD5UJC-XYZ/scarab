@@ -33,6 +33,8 @@ import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.ledger.{
   AnnouncementError,
   AnnouncementInvalidity,
+  HeaderDefect,
+  HeaderError,
   InvalidOffer,
   LeiosHeader,
   LeiosNotifyFault,
@@ -131,7 +133,9 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       age: FiniteDuration,
       check: AnnouncementCheck = AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)),
       immTip: Option[Word64] = None,
-      voteAge: FiniteDuration = 5.seconds
+      voteAge: FiniteDuration = 5.seconds,
+      bodyLimit: Word64 => Either[HeaderDefect | HeaderError, Option[Word32]] = _ =>
+        Right(Some(Word32.wrap(40000)))
   ): LeiosNotifyView[IO] = new LeiosNotifyView[IO]:
     def immutable = IO.pure(new LeiosImmutableTip:
       val slot = immTip
@@ -140,6 +144,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       def validate(header: LeiosHeader) = check
       def slotOnset(at: Word64) =
         HeaderRules.TimeForecast.Known(picos(now) - BigInt(voteAge.toNanos) * 1000)
+      override def bodySizeLimit(at: Word64) = bodyLimit(at)
       // the view's own election below is what the client reads
       def election(at: Word64) = Right(VoteElection.OutsideHorizon))
     def election(imm: LeiosImmutableTip, at: Word64) =
@@ -558,6 +563,55 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         )
         assert(told.contains(LeiosNotifyEvent.BlockOffered(connection, p, size)))
         assert(told.contains(LeiosNotifyEvent.BlockTxsOffered(connection, p)))
+    }
+  }
+
+  dirs.test("a refused body offer is never advertised to the fetch decision") { dir =>
+    node(dir).use { (fetch, _) =>
+      val point = first.fields.point
+      val claimed = Word32.wrap(2000)
+      val limit = Word32.wrap(1999)
+      val defect =
+        HeaderError.Structure(xyz.kd5ujc.scarab.ledger.HeaderStructureProblem.MissingByronLedger)
+      val local = PeerError.LeiosOfferUndecided(point, defect)
+      val cases: List[(Either[HeaderDefect | HeaderError, Option[Word32]], PeerError)] = List(
+        Right(Some(limit)) -> PeerError.LeiosNotify(
+          LeiosNotifyFault.Offer(InvalidOffer.BlockOfferTooBig(point, claimed, limit))
+        ),
+        Right(None) -> PeerError.LeiosNotify(
+          LeiosNotifyFault.Offer(InvalidOffer.BlockOfferOutsideHorizon(point))
+        ),
+        Left(defect) -> local
+      )
+      assertEquals(
+        FailurePolicy.classify(local),
+        xyz.kd5ujc.scarab.network.selection.FailureClass.NotThePeers
+      )
+      cases.traverse_ { (answer, expected) =>
+        val immutableView = view(
+          1.second,
+          bodyLimit = slot => {
+            assertEquals(slot, point.slot)
+            answer
+          }
+        )
+        for
+          votes <- noCommittee
+          events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+          _ <- handling(fetch, immutableView, votes, events) { (h, vars) =>
+            for
+              announced <- peer(h.handle(announcement("announcing")))
+              result <- peer(h.handle(LeiosNotification.BlockOffer(point, claimed)))
+              offers <- vars.offerings.get
+              told <- events.get
+            yield
+              assertEquals(announced, Right(()))
+              assertEquals(result, Left(expected))
+              assert(!offers.get(point).exists(_.offeredBody.isDefined))
+              assert(!told.exists(_.isInstanceOf[LeiosNotifyEvent.BlockOffered]))
+          }
+        yield ()
+      }
     }
   }
 

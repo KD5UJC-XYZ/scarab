@@ -1,0 +1,23 @@
+{
+ "entries": {
+  "def node.LeiosVoteElections.ofView": {
+   "class": "Mirror",
+   "digest": "284e7ba2115812a8",
+   "note": "Distinguish a forecast past its horizon from an era without Leios. Inside Leios expose the ledger view and its periods; local read failures retain their cause.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      499
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "getLeiosLedgerView"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVoteElections.scala"
+}

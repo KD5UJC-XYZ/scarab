@@ -64,12 +64,15 @@ enum AnnouncementError:
     case Invalid(i) => i.message
     case TooOld     => "an announcement older than the client tolerates"
 
-/** Why a LeiosNotify client refuses an offer (`ExnLeiosInvalidOffer`, `LeiosDemoLogic.hs` 1875-1946
-  * at ouroboros-consensus 2416493b). The sizes are the reference's `BytesSize`, a `Word32`.
+/** Why a LeiosNotify client refuses an offer (`ExnLeiosNotifyInvalidOffer`, ouroboros-consensus
+  * d6856cd1 `MiniProtocol/LeiosNotify/Client/State.hs:175-210`). Sizes are unsigned 32-bit bytes.
   */
 enum InvalidOffer:
   /** A body offer of an endorser block this peer never announced, with the size it claimed. */
   case BlockOfferWithoutAnnouncement(point: EbPoint, claimed: Word32)
+
+  /** The immutable ledger cannot forecast the offered point's slot. */
+  case BlockOfferOutsideHorizon(point: EbPoint)
 
   /** A body offer claiming no byte, or more than any endorser block may have: the size claimed and
     * the bound.
@@ -90,6 +93,8 @@ enum InvalidOffer:
     this match
       case BlockOfferWithoutAnnouncement(p, size) =>
         s"a body offer of ${at(p)} (${size.toLong} bytes) the peer never announced"
+      case BlockOfferOutsideHorizon(p) =>
+        s"a body offer of ${at(p)} outside the immutable ledger forecast horizon"
       case BlockOfferTooBig(p, size, bound) =>
         s"a body offer of ${at(p)} at ${size.toLong} bytes, outside 1 to ${bound.toLong}"
       case ClosureOfferWithoutAnnouncement(p) =>

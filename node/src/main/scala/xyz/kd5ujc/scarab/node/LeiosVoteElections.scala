@@ -55,7 +55,7 @@ object LeiosVoteElections:
     */
   private[node] def ofView(
       read: Either[Praos2Headers.Unforecast, Option[Praos2.LedgerView]]
-  ): Either[Defect, VoteElection[Praos2.LedgerView]] = read match
+  ): Either[HeaderDefect | HeaderError, VoteElection[Praos2.LedgerView]] = read match
     case Left(Praos2Headers.Unforecast.Horizon)   => Right(VoteElection.OutsideHorizon)
     case Left(Praos2Headers.Unforecast.View(f))   => Left(HeaderDefect.DijkstraView(f))
     case Left(Praos2Headers.Unforecast.Unread(p)) => Left(HeaderError.Structure(p))
