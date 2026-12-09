@@ -2102,6 +2102,23 @@
         "scripts/oracle/network-mux/w49-egress/Main.hs"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "w49-tcp-readiness-threshold",
+      "classification": "known-divergence",
+      "status": "bounded",
+      "scope": "W49 scheduled TCP connections and the release path through the same Mux.",
+      "assertion": "A loopback socket observed non-writable receives zero grants while a second connection receives a grant and transfers its frame. Reading the congested peer permits its frame through. The release path transfers the same frame without selecting the scheduled transport.",
+      "rationale": "The owner accepted the platform TCP unsent-data threshold. Haskell on Linux and macOS requests 131072 bytes; the shipping JDK lacks the option. The loopback control exercises a real kernel readiness transition but does not compare the byte at which Haskell and Scarab first stall.",
+      "owner": "Scarab network workstream",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+      "resolution": "Revisit the threshold if a supported per-socket option or descriptor-owning transport becomes available.",
+      "evidence": [
+        "network/src/test/scala/xyz/kd5ujc/scarab/network/W49EgressTcpSuite.scala",
+        "network/src/test/resources/upstream/w49-egress/README.md",
+        "docs/decisions/networking-and-local-clients.md"
+      ],
+      "candidateRequired": true
     }
   ]
 }

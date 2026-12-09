@@ -46,7 +46,7 @@ when a stalled socket reports writable. The reference continues on an OS refusal
 socket on the test host accepted the reference setting and returned 131072 on readback.
 [Reference socket implementation](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/network-mux/src/Network/Mux/Bearer.hs#L89-L125)
 
-**Open transport gap.** Scarab uses NIO `OP_WRITE` with the platform's send-queue threshold.
+**[Approved W49 transport deviation](../../../../../../docs/decisions/networking-and-local-clients.md).** Scarab uses NIO `OP_WRITE` with the platform's send-queue threshold.
 On the repository's Linux Temurin 25.0.4.1+1 build, `SocketChannel.open(INET).supportedOptions()`
 omits `TCP_NOTSENT_LOWAT`. The channel exposes no public file descriptor that a foreign-function
 call could pass to `setsockopt`. A stalled peer may therefore consume more grants before its
