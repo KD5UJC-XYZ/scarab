@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node.mempool
+
+import io.circe.parser
+import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.ledger.{Block, Header, LeiosBlock}
+import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+
+/** The signed payment and hard fork in the reference capture for the selected Leios build. */
+private[mempool] object DijkstraRelayCapture extends munit.Assertions:
+  private val (directory, captureRevision) = ReferenceBuild.Leios.pins.node match
+    // W47 uses the W44 capture, whose ledger and Dijkstra transaction layout it shares.
+    case "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13" =>
+      (Path.of("fixtures", "dijkstra-devnet"), "b004fe0c50913dcdaa827a98e68a43d0ccce152a")
+    case "2d43d1c55d653dcdea665f638d24bc5a5349391a" =>
+      (Path.of("fixtures", "dijkstra-devnet-w49"), ReferenceBuild.Leios.pins.node)
+    case other => fail(s"No Dijkstra relay capture for Leios node $other")
+
+  private def readJson(name: String) =
+    parser.parse(Files.readString(directory.resolve(name))).fold(e => fail(e.message), _.hcursor)
+
+  private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+
+  private val manifest = readJson("manifest.json")
+  assertEquals(manifest.get[String]("nodeRevision").toOption, Some(captureRevision))
+  private val fork = manifest.downField("firstDijkstraBlock")
+  private val payment = manifest.downField("transaction")
+  val firstDijkstra = fork.get[Int]("blockNo").fold(e => fail(e.message), identity)
+  val paymentBlock = payment.get[Int]("blockNo").fold(e => fail(e.message), identity)
+  val recordedId = hex(payment.get[String]("id").fold(e => fail(e.message), identity))
+
+  val dijkstraSetup: NodeSetup = NodeSetup
+    .fromDirectory(ReferenceBuild.Leios)(directory.resolve("genesis"))
+    .fold(e => fail(e.message), identity)
+
+  val dijkstraChain: Vector[(Header, Bytes)] = Files
+    .readAllLines(directory.resolve("blocks.tsv"))
+    .asScala
+    .iterator
+    .drop(1)
+    .filter(_.nonEmpty)
+    .take(paymentBlock + 1)
+    .zipWithIndex
+    .map { (line, index) =>
+      val raw = hex(line.split('\t')(4))
+      val header = Block
+        .decode(raw, dijkstraSetup.praos.geometry.byron.epochSlots)
+        .fold(e => fail(e.message), _.header)
+      assertEquals(header.blockNo, BigInt(index))
+      header -> raw
+    }
+    .toVector
+
+  def dijkstraTip(i: Int): BlockRef =
+    val h = dijkstraChain(i)._1
+    BlockRef(h.slot, h.hash, h.blockNo)
+
+  assertEquals(dijkstraChain.indexWhere(_._1.era == Era.Dijkstra), firstDijkstra)
+  assertEquals(
+    dijkstraTip(firstDijkstra).hash,
+    hex(fork.get[String]("headerHash").fold(e => fail(e.message), identity))
+  )
+  assertEquals(
+    dijkstraTip(firstDijkstra).slot,
+    fork.get[BigInt]("slot").fold(e => fail(e.message), identity)
+  )
+  assertEquals(
+    dijkstraTip(paymentBlock).slot,
+    payment.get[BigInt]("slot").fold(e => fail(e.message), identity)
+  )
+
+  val dijkstraSubmitted: Bytes = hex(
+    readJson("transaction.json").get[String]("cborHex").fold(e => fail(e.message), identity)
+  )
+  val dijkstraTxId: Bytes =
+    LeiosBlock
+      .decode(dijkstraChain(paymentBlock)._2)
+      .fold(e => fail(e.message), _.transactions) match
+      case Vector(tx) =>
+        assertEquals(tx.id, recordedId)
+        tx.id
+      case txs =>
+        fail(s"Expected one transaction in capture block $paymentBlock, found ${txs.size}")
