@@ -135,13 +135,16 @@ object NodeToNodeServer:
         .flatMap(_.fold(mux.abort, _ => Async[F].unit))
     def channel(protocol: Int) = Resource.eval(mux.channel(protocol, Mux.Role.Responder))
     val installed = applicationProtocols(peerSharing, settings.bundle)
+    // The mux returns a finished responder's unread suffix to ingress only once both its
+    // queued and held writes have drained (network-mux Network/Mux.hs:550-569 at 7732e7ec).
+    def finish(channel: MuxChannel[F])(using Raise[F, NetworkError]): F[Unit] =
+      channel.drain(Async[F].unit) *> mux.finishResponder(channel.protocol)
     // one run of a responder, started on demand by `trigger`: counted by its temperature while it
-    // runs, when the connection counts its responders (for the peer's activity). On completion
-    // charge any unread suffix to ingress and drain this responder before its next episode.
+    // runs, when the connection counts its responders (for the peer's activity).
     def episode(temperature: Temperature, trigger: F[Unit], channel: MuxChannel[F])(run: F[Unit])(
         using Raise[F, NetworkError]
     ): F[Unit] =
-      val finished = run *> mux.finishResponder(channel.protocol) *> channel.drain(Async[F].unit)
+      val finished = run *> finish(channel)
       responders.fold(finished)(counted => trigger *> counted.running(temperature)(finished))
     // `StartOnDemand`: the first byte of its mini-protocol starts a responder; `started` counts
     // the starts, for `StartOnDemandAny`. Both triggers raise in the scope of the responder's fiber
@@ -196,7 +199,7 @@ object NodeToNodeServer:
         responders.fold(
           mux.awaitResponderActivity *> KeepAliveServer
             .run(keepAlive, settings.keepAlive)
-            .void *> keepAlive.drain(Async[F].unit)
+            .void *> finish(keepAlive)
         )(_ =>
           Async[F].tailRecM(0L)(seen =>
             episode(Temperature.Established, onDemandAny(started, seen), keepAlive)(

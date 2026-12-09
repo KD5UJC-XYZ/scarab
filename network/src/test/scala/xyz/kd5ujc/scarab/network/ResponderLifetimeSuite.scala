@@ -482,16 +482,18 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
     coalescedRestarts(None)
   }
 
-  test("W49 egress drains and restarts 64 coalesced ChainSync conversations on one bearer") {
+  private def scheduledWriter: NegotiatedEgress.Register[IO] =
     val config = W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
-    val writer = NegotiatedEgress.Register[IO](
+    NegotiatedEgress.Register[IO](
       1.millis,
       _ =>
         Resource
           .eval(W49EgressBudget.create[IO](config))
           .flatMap(_.register(_ => IO.pure(0), (_, _, _) => IO.unit))
     )
-    coalescedRestarts(Some(writer))
+
+  test("W49 egress drains and restarts 64 coalesced ChainSync conversations on one bearer") {
+    coalescedRestarts(Some(scheduledWriter))
   }
 
   test("a KeepAlive conversation that starts in the SDU that ended the last one is served") {
@@ -520,6 +522,74 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
         }
       }
     }.map(r => assertEquals(r, Right(Right(KeepAlive.Message.Response(cookie)))))
+  }
+
+  List(false, true).foreach { counted =>
+    test(s"KeepAlive restores its unread suffix after a held W49 reply drains: counted=$counted") {
+      val id = Protocols.KeepAlive
+      def cookie(value: Int) = KeepAlive.Cookie.from(value).fold(e => fail(e.message), identity)
+      def message(m: KeepAlive.Message): Bytes =
+        KeepAlive
+          .encode(KeepAlive.State.Client, KeepAlive.Role.Client, m)
+          .fold(e => fail(e.message), identity)
+      def ping(n: Int) = message(KeepAlive.Message.Request(cookie(n)))
+      val config =
+        Mux.Config(role = Mux.Role.Responder, ingressLimit = p => if p == id then 8L else 65536L)
+      Settled.timed { settle =>
+        typed {
+          val connection = for
+            sockets <- Resource.eval(Bearer.inMemory[IO]())
+            (ours, theirs) = sockets
+            writing <- Resource.eval(Deferred[IO, Unit])
+            release <- Resource.eval(Deferred[IO, Unit])
+            held = new Bearer[IO]:
+              def reads = theirs.reads
+              def write(bytes: fs2.Chunk[Byte]) =
+                writing.complete(()) *> release.get *> theirs.write(bytes)
+              def close = theirs.close
+            policy <- Resource.eval(NegotiatedEgress.prepare(scheduledWriter))
+            _ <- policy.agreed(DataFlow.Unidirectional)
+            client <- Mux.resource(ours, NodeToNodeServer.Protocol)
+            server <- Mux.resource(held, NodeToNodeServer.Protocol, config, Some(policy.scheduling))
+            probe <- Resource.eval(Probe.create)
+            tracked <- Resource.eval(Option.when(counted)(()).traverse(_ => Responders.create[IO]))
+            _ <- NodeToNodeServer.start(
+              server,
+              probe.handlers(parking = false),
+              responders = tracked
+            )
+          yield (client, server, writing, release)
+          connection.use { (client, server, writing, release) =>
+            for
+              channel <- client.channel(id)
+              // Eight bytes in one SDU. The first reply is held, Done ends the run, and the
+              // three-byte second request remains in its receive buffer until retirement.
+              _ <- channel.send(ping(1) ++ message(KeepAlive.Message.Done) ++ ping(2))
+              _ <- writing.get *> settle
+              _ <- channel.send(ping(3) ++ ping(4)) *> channel.flush *> settle
+              open <- server.failure
+              _ <- IO(assertEquals(open, None))
+              _ <- release.complete(()) *> settle
+              _ <-
+                if counted then
+                  List(1, 2, 3, 4).traverse_ { n =>
+                    channel
+                      .recvPrefix(65535)(
+                        KeepAlive.decodePrefix(KeepAlive.State.Server, KeepAlive.Role.Server, _)
+                      )
+                      .map(reply => assertEquals(reply, KeepAlive.Message.Response(cookie(n))))
+                  }
+                else
+                  // The one-shot responder is idle. Its three-byte suffix, six queued bytes and
+                  // one new byte now count against the eight-byte ingress limit.
+                  channel.send(Bytes(Vector(0.toByte))) *> server.closed.map(e =>
+                    assertEquals(e, NetworkError.IngressLimit(id, 10L))
+                  )
+            yield ()
+          }
+        }
+      }.map(result => assertEquals(result, Right(())))
+    }
   }
 
   // ------------------------------------------------------------------ established ones end
