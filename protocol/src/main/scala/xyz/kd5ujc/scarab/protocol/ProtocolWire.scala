@@ -268,6 +268,7 @@ private[protocol] object ProtocolWire:
       chunking = false
       chunkEnd = None
 
+    private[protocol] def bufferedItems: Boolean = allowBufferedItems
     def position: Int = pos
     def mark: Mark = Mark(pos, items)
 

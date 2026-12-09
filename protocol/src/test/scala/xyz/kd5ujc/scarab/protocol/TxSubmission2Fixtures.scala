@@ -6,9 +6,9 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import ProtocolWire.{attempt, bad}
 
 /** A [[TxSubmission2.TransactionReader]] for the suites of the protocols, which have no ledger: the
-  * transaction `[body, witnesses, flag, aux]`, definite or indefinite, read as a tree of items. It
-  * does not read a `RecD` record written as an empty indefinite list as the reference does; the
-  * node's reader (`RelayedTransactions`) does, and its suite covers those.
+  * transaction `[body, witnesses, flag, aux]`, definite or indefinite (including `RecD` 's empty
+  * indefinite `9f ff` prefix), read as a tree of items. The node's reader (`RelayedTransactions`)
+  * runs full ledger decoding.
   */
 object TxSubmission2Fixtures:
   private val wire = ProtocolWire.Limits(
@@ -31,10 +31,15 @@ object TxSubmission2Fixtures:
     ): Either[ProtocolError, Bytes] = attempt {
       val allowFlagged = flagPolicy != FlagPolicy.OmittedOnly
       val r = ProtocolWire.Reader(original, wire)
-      // Pre-Alonzo `RecD` envelopes reject non-empty indefinite lists (`tx-envelope/README.md`).
-      val indefinite = allowFlagged && original.headOption.contains(0x9f.toByte)
-      val declared = if indefinite then { r.read(); None }
-      else Some(r.arrayLength())
+      // Pre-Alonzo `RecD` envelopes accept `9f ff` and reject non-empty indefinite lists
+      // (`tx-envelope/README.md`).
+      val emptyIndefinite =
+        original.byteOr(0)(-1)(_ & 255) == 0x9f && original.byteOr(1)(-1)(_ & 255) == 0xff
+      val indefinite = !emptyIndefinite && allowFlagged && original.headOption.contains(0x9f.toByte)
+      val declared =
+        if emptyIndefinite then { r.read(); r.read(); None }
+        else if indefinite then { r.read(); None }
+        else Some(r.arrayLength())
       if declared.exists(n => n != 3 && !(allowFlagged && n == 4)) then
         bad(ProtocolError.ExpectedConwayTransactionMembers)
       val body = r.item()

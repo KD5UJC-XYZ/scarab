@@ -111,6 +111,7 @@
     "class protocol.ProtocolWire.Skipping",
     "class protocol.ProtocolWire.Spanning",
     "def protocol.ProtocolWire.Reader#arrayArityBuffered",
+    "def protocol.ProtocolWire.Reader#bufferedItems",
     "def protocol.ProtocolWire.Reader#bytesBuffered",
     "def protocol.ProtocolWire.Reader#listing",
     "def protocol.ProtocolWire.Reader#mark",

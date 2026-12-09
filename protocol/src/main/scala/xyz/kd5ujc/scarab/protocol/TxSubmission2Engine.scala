@@ -158,6 +158,14 @@ private[scarab] object TxSubmission2Engine:
           decodeId(reader.muxItem())
         def readId(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): I =
           get(readIdResult(reader))
+        override def readOfferArity(reader: ProtocolWire.Reader)(using
+            ProtocolWire.Scope
+        ): BigInt =
+          if reader.bufferedItems then reader.arrayArityBuffered() else super.readOfferArity(reader)
+        override def readOfferSize(reader: ProtocolWire.Reader)(using
+            ProtocolWire.Scope
+        ): BigInt =
+          if reader.bufferedItems then reader.uintBuffered().value else super.readOfferSize(reader)
         override private[protocol] def validateOfferResult(offer: Offer[I])(using
             ProtocolWire.Scope
         ): Either[ProtocolError, Unit] =

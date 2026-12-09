@@ -1470,8 +1470,8 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
     )
 
-    // Pre-Alonzo Shelley..Mary fixture reader accepts definite 3-member envelopes and refuses
-    // non-empty indefinite (`0x9f`) 3-member envelopes.
+    // Pre-Alonzo Shelley..Mary fixture reader accepts definite and empty-indefinite (`0x9f 0xff`,
+    // `RecD`) 3-member envelopes, and refuses non-empty indefinite (`0x9f`) 3-member envelopes.
     val preAlonzoDefinite =
       Bytes(Vector(0x83.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte))
     val preAlonzoIndefinite = Bytes(
@@ -1487,6 +1487,32 @@ class TxSubmission2Suite extends munit.FunSuite:
         TxSubmission2Fixtures.structural.body(preAlonzoIndefinite, preAlonzo),
         Left(ProtocolError.ExpectedDefiniteArray),
         s"$preAlonzo non-empty indefinite 3-member envelope rejected"
+      )
+    }
+
+    // Recorded `shelley-transaction-detached`, `allegra-transaction-detached`, and
+    // `mary-transaction-detached` `9f ff` envelopes (`fixtures/reference/tx-envelope/cases.jsonl`
+    // lines 5, 13, 22).
+    val inputsHash = "11" * 32
+    val addrPayload = "22" * 28
+    val witsAndAux = hex("a10081825820" + ("90" * 32) + "5840" + ("a0" * 64) + "f6")
+    val shelleyDetachedBody = hex(
+      "a40081825820" + inputsHash + "00018182581d61" + addrPayload +
+        "1a001e8480021a00030d40031903e8"
+    )
+    val allegraMaryDetachedBody = hex(
+      "a30081825820" + inputsHash + "00018182581d61" + addrPayload + "1a001e8480021a00030d40"
+    )
+    Vector(
+      Era.Shelley -> shelleyDetachedBody,
+      Era.Allegra -> allegraMaryDetachedBody,
+      Era.Mary -> allegraMaryDetachedBody
+    ).foreach { (era, expectedBody) =>
+      val recorded = hex("9fff") ++ expectedBody ++ witsAndAux
+      assertEquals(
+        TxSubmission2Fixtures.structural.body(recorded, era),
+        Right(expectedBody),
+        s"$era recorded 9f ff RecD envelope accepted"
       )
     }
 
