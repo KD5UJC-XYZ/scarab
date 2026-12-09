@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-09",
+  "consensusSourceCommit": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+  "ledgerSourceCommit": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+  "image": "scarab-leios-testnet-w49:local",
+  "imageId": "sha256:f39867263033e1c51f62facbce3ed5b850baa472a83b9977676a3cd27f6e7019",
+  "consensusFile": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Protocol/EnvelopeChecks.hs",
+  "consensusSourceSha256": "aa1f2fb6f89f014a474ff5770a411badfdf3a11937d581887e8a334614d75779",
+  "cabalProjectSha256": "999116b3bca0f5d1045f2670e352701e965db2d22ce0b8980151b3df7399f38d",
+  "cases": 57,
+  "casesSha256": "f811e39c153346a0f071d9315842ce8dea6a8ab93ae63afc701e284965cf107a",
+  "inputsSha256": {
+    "fixtures/dijkstra-devnet-w49/headers.tsv": "dd2bf3374523573f8f96f4fdacbb15ea391fe8dbef0395231e79a2244fbc258d",
+    "fixtures/reference/leios-praos2/cases.jsonl": "61a06818daa988105afb494254c5d4f777b2b5570aba4d5676a2d55e19a328d6"
+  },
+  "sourceCheckSha256": "48905c841aeddb7b1e6d626b42a43d5c8b12cf9b4d6da64ba6659570f3fcc488",
+  "harnessSha256": "649c87e077bfce44f0e116b79d907d60e2187e1892fd33f0e609b65638719409",
+  "runnerSha256": "1ffaa49cd1a4b0e4e60cfbccaa66b1db52182b2cf92708eb93fc2c0452821b7a",
+  "scope": "W49 native header identity, sizes and consensus additional envelope checks; no VRF, KES or header-state transition."
+}

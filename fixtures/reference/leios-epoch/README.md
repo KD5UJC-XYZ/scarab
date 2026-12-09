@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Native Leios epoch ticks
 
+This is the historical W47 corpus. The current Scala differential runs the [W49 recording](../leios-epoch-w49/README.md). The original inputs and native replay remain available here.
+
 Captured on 2026-11-14 from the pinned Leios ledger image by [the harness](../../../scripts/oracle/leios-epoch/Main.hs).
 The image ID, the ledger and cardano-base revisions, the digests of the genesis files, the harness,
 the cases and the source files the result depends on are in [provenance.json](provenance.json). The
@@ -26,7 +28,7 @@ without its UTxO (as a ledger snapshot holds it, the UTxO in its tables; the sta
 it as well), and the exact bytes of its snapshots and pool states. The case also records the
 globals the tick ran with.
 
-`LeiosEpochReferenceSuite` decodes each input with the Leios layout's codecs, checks it reads back
+The W47 `LeiosEpochReferenceSuite` decoded each input with the Leios layout's codecs, checks it reads back
 to its bytes, and ticks it with `Tick` in the node's globals for the testnet's configuration, which
 it first checks are those the native tick ran with. After every tick it compares the snapshots, the
 pool states and the digest of the state as the Leios writer writes it, which refuses a part of the
