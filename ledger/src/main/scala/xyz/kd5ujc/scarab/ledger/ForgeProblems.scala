@@ -110,6 +110,7 @@ enum ForgeLedgerProblem:
   case EpochPrecedes(epoch: BigInt, ledgerEpoch: BigInt)
 
 enum ForgeProtocolProblem:
+  case ForecastEraMismatch(forecast: Era, ticked: Era)
   case Version(actual: BigInt)
   case LeftConway
 

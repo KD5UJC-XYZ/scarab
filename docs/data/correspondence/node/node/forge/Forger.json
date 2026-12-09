@@ -110,6 +110,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.forge.Forger.TipLedger#era"
+   ],
+   "reason": "Project the protocol era from the typed tip so the leader proof and ticked ledger can be matched."
+  },
+  {
+   "definitions": [
     "def node.forge.Forger.TipLedger#afterVoting"
    ],
    "reason": "Read the stored hard-fork voting-deadline count from the forger’s typed ledger context."

@@ -189,7 +189,8 @@ class ConwayForgeTickSuite extends munit.FunSuite:
         peerSetup.mirrorStart.protocol,
         epoch,
         net.globals,
-        net.forks
+        net.forks,
+        xyz.kd5ujc.scarab.protocol.Era.Conway
       )
     val whole = tipLedger(
       Forger

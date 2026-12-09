@@ -259,7 +259,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       state.protocol,
       epoch,
       Globals(setup.globals, geometry),
-      setup.praos.forks
+      setup.praos.forks,
+      Era.Dijkstra
     )
     Forger.inputsOf(geometry, epoch, view, poolId, setup.praos.activeSlotsCoeff, vrf.publicKey)
 
@@ -383,7 +384,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             state.protocol,
             epoch,
             Globals(setup.globals, geometry),
-            setup.praos.forks
+            setup.praos.forks,
+            Era.Dijkstra
           )
           .protocol
           .dep
@@ -654,7 +656,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             after.protocol,
             next,
             Globals(setup.globals, geometry),
-            setup.praos.forks
+            setup.praos.forks,
+            Era.Dijkstra
           )
           .protocol
           .dep

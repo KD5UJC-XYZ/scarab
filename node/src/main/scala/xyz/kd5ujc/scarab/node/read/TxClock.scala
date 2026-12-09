@@ -14,6 +14,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * mempool translate time as the block rules do without knowing those parameters.
   */
 trait TxClock[S]:
+  def byronK: BigInt
+
   def at(state: S, era: Era, slot: BigInt): flat.PosixClock
 
   /** Whether the era history at the state's tip translates `slot`: `wallclockToSlot` of the summary
@@ -43,6 +45,7 @@ object TxClock:
       byron: EraHistory.ByronParams,
       forks: HardForkConfig
   )(using read: ChainRead[S]): TxClock[S] = new TxClock[S]:
+    def byronK: BigInt = byron.k
     private def placement(state: S) = Placement(state.geometry(geometry), byron, forks)
     def at(state: S, era: Era, slot: BigInt): flat.PosixClock =
       state.clock(start, placement(state), era, slot)

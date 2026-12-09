@@ -9,6 +9,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.read.TxClock#byronK"
+   ],
+   "reason": "Expose the security parameter from the Byron genesis for the Byron forecast limit."
+  },
+  {
+   "definitions": [
     "def node.read.TxClock#eraAt"
    ],
    "reason": "Project a protocol era from the node’s era-history capability for the slot driver."

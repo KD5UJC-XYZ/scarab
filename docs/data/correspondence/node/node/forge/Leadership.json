@@ -36,5 +36,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.Leadership.Evaluator#provedOutput"
+   ],
+   "reason": "Reuse a scheduled VRF certificate when the live key gives its output for the slot."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Leadership.scala"
 }

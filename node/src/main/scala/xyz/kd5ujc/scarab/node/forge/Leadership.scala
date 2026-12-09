@@ -25,6 +25,12 @@ object Leadership:
     def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes]
     def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved]
 
+    def provedOutput(
+        alpha: Bytes,
+        @scala.annotation.unused output: Bytes
+    ): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+      prove(alpha)
+
   private[forge] object Evaluator:
     def of(key: Draft03Prover.SigningKey): Evaluator = new Evaluator:
       def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = key.output(alpha)
@@ -38,7 +44,13 @@ object Leadership:
     def again(key: Evaluator, cert: VrfCert): Evaluator = new Evaluator:
       def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = key.output(alpha)
       def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
-        Right(Draft03Prover.Proved(cert.proof, cert.output))
+        output(alpha).flatMap(provedOutput(alpha, _))
+      override def provedOutput(
+          alpha: Bytes,
+          output: Bytes
+      ): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+        if output == cert.output then Right(Draft03Prover.Proved(cert.proof, cert.output))
+        else key.prove(alpha)
 
   /** The pool's VRF key as the forger lends it (#1418): for one evaluation at a time, under a lease
     * on the credentials in force ([[HotKeys]]), so that a reload never erases the key while it is
@@ -105,8 +117,8 @@ object Leadership:
                 .check(value, fraction, inputs.activeSlotsCoeff, Leader.Range512)
                 .leftMap(ForgeError.LeaderThreshold(_))
               _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
-              cert <- proof(key, alpha)
-            yield cert
+              proved <- key.provedOutput(alpha, output).leftMap(ForgeError.VrfProof(_))
+            yield VrfCert(proved.output, proved.proof)
 
   private[forge] def proof(key: Evaluator, alpha: Bytes): Either[ForgeError, VrfCert] =
     key
@@ -141,5 +153,5 @@ object Leadership:
         .check(value, fraction, activeSlotsCoeff)
         .leftMap(ForgeError.LeaderThreshold(_))
       _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
-      proved <- key.prove(alpha).leftMap(ForgeError.VrfProof(_))
+      proved <- key.provedOutput(alpha, output).leftMap(ForgeError.VrfProof(_))
     yield VrfCert(proved.output, proved.proof)

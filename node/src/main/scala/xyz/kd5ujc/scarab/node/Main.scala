@@ -3062,7 +3062,7 @@ object Main extends IOApp:
               )
             ).flatMapN { (memoized, dijkstraSnapshots) =>
               Forger.create[IO, MirrorState](
-                setup.praos.copy(geometry = geometry),
+                setup.praos,
                 globals,
                 run.plutus,
                 setup.forgedProtocolVersion(options.producerSignal),

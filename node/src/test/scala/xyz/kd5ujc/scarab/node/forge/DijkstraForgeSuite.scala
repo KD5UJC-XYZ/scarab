@@ -183,7 +183,8 @@ class DijkstraForgeSuite extends munit.FunSuite:
       injected.protocol,
       epoch,
       Globals(setup.globals, geometry),
-      setup.praos.forks
+      setup.praos.forks,
+      Era.Dijkstra
     )
     Forger.inputsOf(geometry, epoch, view, poolId, setup.praos.activeSlotsCoeff, vrf.publicKey)
 
@@ -261,7 +262,15 @@ class DijkstraForgeSuite extends munit.FunSuite:
     def tick(from: Forger.TipLedger, to: BigInt) =
       Forger.tickedTo(g, transition, from, to).fold(e => fail(e.message), identity)
     val base = Forger
-      .crossed((Some(tip.hash), next), parent, testnet.protocol, next, g, setup.praos.forks)
+      .crossed(
+        (Some(tip.hash), next),
+        parent,
+        testnet.protocol,
+        next,
+        g,
+        setup.praos.forks,
+        Era.Dijkstra
+      )
       .ledger
     assertEquals(base, parent)
     val direct = tick(parent, slot)
@@ -303,7 +312,8 @@ class DijkstraForgeSuite extends munit.FunSuite:
             injected.protocol,
             e,
             Globals(setup.globals, geometry),
-            setup.praos.forks
+            setup.praos.forks,
+            Era.Dijkstra
           )
         )
     )
@@ -344,7 +354,8 @@ class DijkstraForgeSuite extends munit.FunSuite:
         testnet.protocol,
         nes.epoch.toBigInt,
         Globals(setup.globals, geometry),
-        setup.praos.forks
+        setup.praos.forks,
+        Era.Dijkstra
       )
       .pools
     val shares = nes.pd.distribution.iterator.map((id, p) => id.bytes -> p.stake).toMap

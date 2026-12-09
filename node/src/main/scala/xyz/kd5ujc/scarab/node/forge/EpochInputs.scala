@@ -26,6 +26,7 @@ import xyz.kd5ujc.scarab.consensus.TPraos
   *   The first slot of the next epoch.
   */
 final case class EpochInputs private (
+    geometry: EpochGeometry,
     epoch: BigInt,
     first: BigInt,
     end: BigInt,
@@ -108,6 +109,7 @@ object EpochInputs:
       election: Election = Election.Praos
   ): EpochInputs =
     new EpochInputs(
+      geometry,
       epoch,
       geometry.firstSlot(epoch),
       geometry.firstSlot(epoch + 1),
