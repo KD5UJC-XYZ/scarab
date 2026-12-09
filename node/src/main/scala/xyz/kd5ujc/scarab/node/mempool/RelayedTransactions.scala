@@ -92,24 +92,23 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
     root
       .leftMap(ProtocolError.Codec(_))
       .flatMap(n =>
-        val body = EraDijkstraTx.submittedFor(build)(n) match
-          case Right(tx) => Right(tx.body.raw)
+        EraDijkstraTx.submittedFrame(build)(n) match
           case Left(EraTxError.Decode(cause)) =>
             Left(ProtocolError.UndecodableTransaction(cause))
-          case Left(
-                EraTxError.NotInEra(_) | EraTxError.NoDelegatee | EraTxError.Vocab(_) |
-                EraTxError.PParams(_) | EraTxError.ScriptsReadAgain | EraTxError.OtherLevel |
-                EraTxError.WitnessDataReadAgain | EraTxError.StoredOutputDiffers |
-                EraTxError.TranslationReadBack(_)
-              ) =>
-            bodyOf(n)
-        body.flatMap(b =>
-          Either.cond(
-            n.original.size == original.size,
-            b,
-            ProtocolError.Codec(Cbor.Error.TrailingBytes)
-          )
-        )
+          case _ if n.original.size != original.size =>
+            Left(ProtocolError.Codec(Cbor.Error.TrailingBytes))
+          case frame =>
+            frame.flatten match
+              case Right(tx) => Right(tx.body.raw)
+              case Left(EraTxError.Decode(cause)) =>
+                Left(ProtocolError.UndecodableTransaction(cause))
+              case Left(
+                    EraTxError.NotInEra(_) | EraTxError.NoDelegatee | EraTxError.Vocab(_) |
+                    EraTxError.PParams(_) | EraTxError.ScriptsReadAgain | EraTxError.OtherLevel |
+                    EraTxError.WitnessDataReadAgain | EraTxError.StoredOutputDiffers |
+                    EraTxError.TranslationReadBack(_)
+                  ) =>
+                bodyOf(n)
       )
 
   // The body's item of a transaction the decoder read past its shape: the first of its list,

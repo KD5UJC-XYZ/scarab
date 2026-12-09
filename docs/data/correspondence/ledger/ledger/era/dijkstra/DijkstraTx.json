@@ -92,6 +92,48 @@
     }
    ]
   },
+  "def ledger.era.dijkstra.DijkstraTx.Annotations#field": {
+   "class": "Mirror",
+   "digest": "bae83e3ea8f6199c",
+   "evidence": [
+    "EraMempoolSuite"
+   ],
+   "note": "Preserves the phase of the duplicate-hash refusal in the submitted GenTx; the native transaction readers exercise competing wire and annotation errors.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Annotated.hs",
+     "lines": [
+      257,
+      273
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "decodeNonEmptySetLikeEnforceNoDuplicatesAnn"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTx.Annotations#transaction": {
+   "class": "Mirror",
+   "digest": "81a96441093c5bf3",
+   "evidence": [
+    "EraMempoolSuite"
+   ],
+   "note": "Preserves the phase of the duplicate-hash refusal in the submitted GenTx; the native transaction readers exercise competing wire and annotation errors.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Annotated.hs",
+     "lines": [
+      257,
+      273
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "decodeNonEmptySetLikeEnforceNoDuplicatesAnn"
+    }
+   ]
+  },
   "def ledger.era.dijkstra.DijkstraTx.forBlockInclusion": {
    "class": "Mirror",
    "digest": "2e4b6cb6289af93c",
@@ -201,13 +243,13 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.submittedFor": {
    "class": "Mirror",
-   "digest": "c78611a2fb7991e8",
+   "digest": "b450cb232bb5998c",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",
     "EraMempoolSuite"
    ],
-   "note": "the mempool form read from an item the caller already read as CBOR within its own bounds (the node-to-node transaction submission's, RelayedTransactions), as fromSubmission reads it: three items, or four with a boolean third that must be true, each part in one pass",
+   "note": "Runs the submitted frame decoder and its annotator for callers that already hold the complete CBOR item.",
    "structure": "differs",
    "upstream": [
     {
@@ -249,6 +291,69 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "DijkstraSubTx"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.DijkstraTx.submittedFrame": {
+   "class": "Mirror",
+   "digest": "e54916066539e1e9",
+   "evidence": [
+    "DijkstraOnePassSuite",
+    "DijkstraTxSuite",
+    "EraMempoolSuite"
+   ],
+   "note": "Separates field-decoder errors from duplicate hashes reported by the annotator, so the wire wrapper can check for leftover bytes before the latter. The native CLI and wire tests compare both phases.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      152,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "decodeDijkstraTopTx"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      138,
+      162
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "decodeDijkstraTopTx"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      152,
+      169
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "decodeDijkstraTopTx"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      184,
+      192
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "DijkstraSubTx"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Annotated.hs",
+     "lines": [
+      257,
+      273
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "decodeNonEmptySetLikeEnforceNoDuplicatesAnn"
     }
    ]
   },
@@ -460,6 +565,12 @@
     "def ledger.era.dijkstra.DijkstraTx.submitted"
    ],
    "reason": "Leios mempool entry point for callers that have already selected the Leios ledger."
+  },
+  {
+   "definitions": [
+    "enum ledger.era.dijkstra.DijkstraTx.Annotations"
+   ],
+   "reason": "Selects the existing block reader or the submitted transaction's annotation checks."
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/DijkstraTx.scala"

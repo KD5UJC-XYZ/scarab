@@ -1136,6 +1136,53 @@ class EraMempoolSuite
     }
   }
 
+  test("Dijkstra framing and field errors precede witness annotations on each native build") {
+    def hex(s: String) = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val body = "a3008001800200"
+    val duplicate = "a10482182a182a"
+    def refused(e: LedgerDecodeError): ProtocolError = ProtocolError.UndecodableTransaction(e)
+    val cases = Vector(
+      (
+        "83" + body + duplicate + "f6",
+        refused(LedgerDecodeError.DuplicateElement(DecodeField.Datums))
+      ),
+      ("83" + body + duplicate + "f600", ProtocolError.Codec(Cbor.Error.TrailingBytes)),
+      (
+        "83a4008001800200178184a200800180" + duplicate + "f6f6a0f6",
+        refused(LedgerDecodeError.ArrayLength(DecodeField.SubTransaction, 3, 4))
+      ),
+      (
+        "83" + body + duplicate + "d90103a106814100",
+        refused(LedgerDecodeError.UnknownKey(DecodeField.AuxiliaryData, 6))
+      ),
+      ("84" + body + duplicate + "f4f6", refused(LedgerDecodeError.InvalidFlagSubmitted))
+    )
+    ReferenceBuild.values.foreach { build =>
+      val codec = TxSubmission2.eraCodec(RelayedTransactions.of(build))
+      cases.foreach { (raw, cause) =>
+        val tx = hex(raw)
+        val wire = hex("82039f8207d818") ++ Bytes(head(2, tx.size)) ++ tx ++ hex("ff")
+        assertEquals(
+          codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, wire),
+          ChainSync.DecodeResult.Failed(cause),
+          build.name
+        )
+      }
+    }
+  }
+
+  test("the 11.1 wire reader traverses deeply nested metadata on a small stack") {
+    def hex(s: String) = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val raw =
+      hex("83a3008001800200a0a100") ++ Bytes(Vector.fill(12000)(0x81.toByte)) ++ hex("5f5f4100ffff")
+    val wire = hex("82039f8207d818") ++ Bytes(head(2, raw.size)) ++ raw ++ hex("ff")
+    val codec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Release11_1))
+    val got = xyz.kd5ujc.scarab.ledger.PreprodDeepTx
+      .onSmallStack(codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, wire))
+    val reply = TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Dijkstra, raw)))
+    assertEquals(got, ChainSync.DecodeResult.Decoded(reply, wire.size))
+  }
+
   test("end-to-end NtN TxSubmission2 relay admits transactions in every Shelley-based era") {
     dijkstraStates.flatMap { states =>
       val sameEraTests = eras.traverse_ { era =>
