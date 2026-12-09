@@ -150,6 +150,16 @@ regexTarget = "line"
 paths = ['''^fixtures/reference/leios-genesis-w49/provenance\.json$''']
 regexes = ['''^\n?[ \t]*"compressedKeySourceSha256":[ \t]*"(?:b60bf7ced6af6e8b4ac841a4eb0ef7863b25eef3b221bea3c081fc5a6aa477b7)",[ \t]*$''']
 
+# SHA-256 of ouroboros-network's public RelayAccessPoint.hs at 7732e7ec. The oracle checks this
+# source file before compiling it, and its manifest records the same digest for reproduction.
+[[rules.allowlists]]
+description = "W49 egress oracle RelayAccessPoint.hs source digest"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^scripts/oracle/network-mux/w49-egress/prepare\.py$''',
+         '''^network/src/test/resources/upstream/w49-egress/pool-rule\.tsv\.manifest\.json$''']
+regexes = ['''^faa856efb4b2bc05e98ce1691b74203495baaad48d44c489cbfb7fad06e05403$''']
+
 # The package name of the VRF prover's secret steps (#1418), once the value of SECRET_PACKAGE in the crypto guard: a
 # public name that the entropy check reads as a key beside "SECRET". The finding is in the guard's history (commit
 # 012ac482a, line 158); the guard now names its secret packages in SECRET_PACKAGES, which the scan does not flag, but

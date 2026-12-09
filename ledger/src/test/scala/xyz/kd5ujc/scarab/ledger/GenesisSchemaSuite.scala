@@ -13,12 +13,12 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *
   * `fixtures/reference/genesis-fields/cases.jsonl` holds one case per line: a genesis file of the
   * repository, whole or with one field removed, given another JSON type or another value, and the
-  * verdict of `FromJSON ShelleyGenesis`, `FromJSON AlonzoGenesis` or `FromJSON ConwayGenesis` of
-  * cardano-ledger f649f975 on it. Each case is rebuilt from its base file and read by
-  * [[GenesisSchema]], which must accept exactly what the reference accepts. A field removed or of
-  * the wrong JSON type is refused at its own path. An accepted file is then read by every reader
-  * the node runs after the check, beside the other preview genesis files; for a Shelley file the
-  * parameters and the update quorum read are the ones the reference read.
+  * verdict of `FromJSON ShelleyGenesis`, `FromJSON AlonzoGenesis` or `FromJSON ConwayGenesis` at
+  * the per-package revisions in `fixtures/reference/genesis-fields/provenance.json`. Each case is
+  * rebuilt from its base file and read by [[GenesisSchema]], which must accept exactly what the
+  * reference accepts. A missing field or one of the wrong JSON type is refused at its own path. An
+  * accepted file is then read by every reader the node runs after the check, beside the other
+  * preview genesis files. For a Shelley file, the parameters and update quorum must match.
   */
 class GenesisSchemaSuite extends FunSuite:
   private given ReferenceBuild = ReferenceBuild.Release11_1
@@ -136,7 +136,7 @@ class GenesisSchemaSuite extends FunSuite:
     )
 
   test("the update quorum is read whole as a Word64, either side of 2^63 (#1540)") {
-    // `sgUpdateQuorum :: Word64` (`Shelley/Genesis.hs:317`, cardano-ledger f649f975); the fixture
+    // `sgUpdateQuorum :: Word64` (`Shelley/Genesis.hs:317`, cardano-ledger 4c81e909); the fixture
     // holds 2^64 - 1 and 2^64 as the reference reads them
     def read(n: BigInt) =
       GenesisSchema

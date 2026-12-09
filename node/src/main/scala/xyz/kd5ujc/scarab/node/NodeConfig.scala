@@ -10,7 +10,7 @@ import io.circe.{Decoder, HCursor, Json, JsonObject, parser}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable}
 import xyz.kd5ujc.scarab.network.{AcceptedConnectionsLimit, DiffTime, OutboundLimit, Word32}
-import xyz.kd5ujc.scarab.network.selection.{ConsensusMode, Targets}
+import xyz.kd5ujc.scarab.network.selection.{ConsensusMode, DiffusionMode, Targets}
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
 
 /** The genesis files a configuration names (`ByronGenesisFile` or the older `GenesisFile`,
@@ -138,7 +138,7 @@ final case class ConfigSettings(
     experimentalProtocolsEnabled: Boolean = false,
     consensusMode: ConsensusMode = ConsensusMode.PraosMode,
     peerSharing: Option[Boolean] = None,
-    diffusionMode: Option[String] = None,
+    diffusionMode: Option[DiffusionMode] = None,
     socketPath: Option[String] = None,
     databasePath: Option[String] = None,
     mempoolCapacityBytes: Option[Word32] = None,
@@ -346,6 +346,7 @@ object NodeConfig:
       "MaxConcurrencyBulkSync",
       "MinBigLedgerPeersForTrustedState",
       "EgressBudgetMbps",
+      "EgressPollInterval",
       "LeiosDbConfig",
       "LeiosMinOfferLead",
       "LeiosAdaptiveEndorsements",
@@ -361,6 +362,11 @@ object NodeConfig:
   /** The keys of [[TopLevel]], as values. */
   private[node] val TopLevelKeys: Set[String] =
     scala.compiletime.constValueTuple[TopLevel].toList.toSet[String]
+
+  /** The ordinary writer keeps its historical unknown-key handling for the W49 polling control. */
+  private[node] def topLevelKeys(build: ReferenceBuild): Set[String] = build.egress match
+    case ReferenceBuild.Egress.Ordinary => TopLevelKeys - "EgressPollInterval"
+    case ReferenceBuild.Egress.W49      => TopLevelKeys
 
   /** The eras whose start a test network may fix, with the keys of their triggers
     * (`Test<Era>HardForkAtEpoch`, `Test<Era>HardForkAtVersion`, [[ConfigNumberField]]).
@@ -638,9 +644,10 @@ object NodeConfig:
       config <- declared(build)(json, strict)
     yield
       val recognised = build match
-        case ReferenceBuild.Leios => TopLevelKeys -- Set("LeiosDbConfig", "LeiosMinOfferLead")
+        case ReferenceBuild.Leios =>
+          topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
-          TopLevelKeys - "PreparedForgingLeadSlots"
+          topLevelKeys(build) - "PreparedForgingLeadSlots"
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
   /** The configuration from its declared keys ([[TopLevel]]), the only ones the parser can read. */
@@ -730,7 +737,16 @@ object NodeConfig:
       nonProducing <- k.opt[Boolean]("StartAsNonProducingNode")
       diffusion <- k
         .opt[String]("DiffusionMode")
-        .flatMap(oneOf("DiffusionMode", _, Set("InitiatorOnly", "InitiatorAndResponder")))
+        .flatMap(_.traverse { name =>
+          DiffusionMode.values
+            .find(_.toString == name)
+            .toRight(
+              ConfigError(
+                ConfigProblem
+                  .Selection("DiffusionMode", name, Set("InitiatorOnly", "InitiatorAndResponder"))
+              )
+            )
+        })
       socket <- k.opt[String]("SocketPath")
       database <- k.opt[String]("DatabasePath")
       mempool <- capacity(k)

@@ -1,0 +1,65 @@
+{
+ "entries": {
+  "def network.SelectableTcpBearer.resource": {
+   "class": "Deviation",
+   "digest": "9e90abf2450b19c7",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "note": "Each scheduled lane waits for OP_WRITE before requesting a grant. A partial socket write waits for writability again. The approved platform threshold may let more bytes queue before the first wait than the W49 Linux/macOS threshold. W49EgressTcpSuite verifies the kernel gate locally. A same-socket-workload Haskell/Scarab comparison at the stall boundary is outstanding.",
+   "record": "docs/decisions.md#networking-and-local-clients",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Bearer.hs",
+     "lines": [
+      89,
+      125
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "makeSocketBearerWith"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Bearer/Socket.hs",
+     "lines": [
+      60,
+      90
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "awaitWritableSocket"
+    }
+   ]
+  },
+  "object network.SelectableTcpBearer": {
+   "class": "Deviation",
+   "digest": "a7a2d0f6ea6450ad",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "note": "The selectable socket interpreter waits for readiness before admission. W49 uses the platform send-queue threshold, an approved deviation from the Linux/macOS 131072-byte request. W49EgressTcpSuite verifies the kernel gate locally. A same-socket-workload Haskell/Scarab comparison at the stall boundary is outstanding.",
+   "record": "docs/decisions.md#networking-and-local-clients",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Bearer.hs",
+     "lines": [
+      89,
+      125
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "makeSocketBearerWith"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Bearer/Socket.hs",
+     "lines": [
+      60,
+      90
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "awaitWritableSocket"
+    }
+   ]
+  }
+ },
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/SelectableTcpBearer.scala"
+}

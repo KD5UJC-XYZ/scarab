@@ -9,5 +9,28 @@
   "object network.Bearer": null,
   "trait network.Bearer": null
  },
+ "entries": {
+  "def network.Bearer#writableTransport": {
+   "class": "Mirror",
+   "digest": "b7d6258881d71f88",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "note": "Selectable TCP supplies the production socket gate. Non-socket transports provide the readiness action together with their read and write stream.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      348,
+      350
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "awaitWritable"
+    }
+   ]
+  }
+ },
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/Bearer.scala"
 }

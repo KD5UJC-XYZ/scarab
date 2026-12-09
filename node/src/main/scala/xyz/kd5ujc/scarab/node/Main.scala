@@ -132,6 +132,7 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.TxClock
 import xyz.kd5ujc.scarab.network.{HotBundle, NodeToNode}
 import xyz.kd5ujc.scarab.network.selection.{
+  DiffusionMode,
   Churn,
   FetchMode,
   LedgerPeerSnapshot,
@@ -1729,8 +1730,11 @@ object Main extends IOApp:
       chainGate: Mutex[IO],
       follower: Follower[IO, MirrorState],
       stateful: Stateful[IO, VolatileChain[MirrorState]],
-      opened: Option[BlockRef]
-  )
+      opened: Option[BlockRef],
+      credit: Option[W49FreshBytes[IO]]
+  ):
+    def fresh: Option[IO[xyz.kd5ujc.scarab.network.egress.W49PoolAllowances.Reading]] =
+      credit.map(_.read)
 
   /** How the sessions check headers, and what they observe. */
   private final case class Headers(
@@ -2255,6 +2259,7 @@ object Main extends IOApp:
         tipHash = resumed.lastOption.map(_.ref).orElse(anchor).map(_.hash),
         timeouts = Some(setup.config.settings.mempoolTimeouts)
       )
+      credit <- W49FreshBytes.forChain(options.referenceBuild.egress, setup, ref.get)
       _ <- collectors.add(Collectors.mempool(mempool, globals.referenceBuild))
       served = server.persistence[MirrorState]
       chainGate <- Mutex[IO]
@@ -2267,7 +2272,8 @@ object Main extends IOApp:
         epochOf = Some((s, slot) => s.geometry(genesis.geometry).epochOf(slot)),
         initialViews = resumed.map(r => r.ref.hash -> r.view).toMap,
         compute = Some(scheduling.compute),
-        chainGate = Some(chainGate)
+        chainGate = Some(chainGate),
+        adopted = credit.map(m => (headers, s) => m.adopted(headers, s.geometry(genesis.geometry)))
       )
       // the pool was made at this chain's tip: the chain it was last revalidated at
       synced <- ref.get.flatMap(c =>
@@ -2298,7 +2304,8 @@ object Main extends IOApp:
       chainGate,
       follower,
       summon[Stateful[IO, VolatileChain[MirrorState]]],
-      anchor
+      anchor,
+      credit
     )
 
   /** The sessions' header checks and what they observe of each peer. */
@@ -2567,7 +2574,8 @@ object Main extends IOApp:
             immutableTipSlot,
             LeiosMempoolPull.of(chain.mempool.leiosTxIndex),
             run.txCache,
-            prevalidation.map(LeiosPrevalidation.offer[IO])
+            prevalidation.map(LeiosPrevalidation.offer[IO]),
+            chain.credit
           )(using summon, LeiosStorage.lifted[IO])
         }
       }
@@ -2784,6 +2792,20 @@ object Main extends IOApp:
         ),
         Some(connectionEvents)
       )
+      egress <- chain.fresh.flatTraverse(reading =>
+        W49NodeEgress.create[IO](
+          options.referenceBuild.egress,
+          setup.config.settings.leios,
+          seed,
+          options.churnInterval.getOrElse(Churn.Intervals().deadline),
+          reading
+        )
+      )
+      registerEgress = W49NodeEgress.writers(
+        options.referenceBuild.egress,
+        setup.config.settings.leios.egressPollInterval,
+        egress.map(_.connections)
+      )
       _ <- collectors.add(Collectors.connections(manager))
       fetchModeRef <- Ref.of[IO, FetchMode](FetchMode.BulkSync)
       peerMetrics <- Ref.of[IO, PeerMetrics[PeerNetwork.Addr]](PeerMetrics.empty())
@@ -2814,7 +2836,8 @@ object Main extends IOApp:
         ),
         handlers,
         events = Some(Log.inbound[IO].alongside(measured.inbound)),
-        sharing = Some(sharing)
+        sharing = Some(sharing),
+        egress = registerEgress
       )
       // The outbound peer network (G1): the governor chooses the peers, moves them between
       // temperatures and replaces the ones that fail; the Genesis State Machine tells it
@@ -2862,6 +2885,7 @@ object Main extends IOApp:
         serve = Some(handlers),
         genesis = genesisRuntime,
         inboundGovernor = inboundGovernor,
+        egress = registerEgress,
         leios = leiosFetch,
         leiosNotify = (
           leiosVotes,
@@ -2964,6 +2988,8 @@ object Main extends IOApp:
               inForce.roots,
               targets,
               consensusMode = setup.config.settings.consensusMode,
+              diffusionMode =
+                setup.config.settings.diffusionMode.getOrElse(DiffusionMode.InitiatorAndResponder),
               syncTargets = syncTargets,
               minBigLedgerPeersForTrustedState =
                 setup.config.settings.minBigLedgerPeersForTrustedState,
@@ -3001,7 +3027,10 @@ object Main extends IOApp:
             sharing = Some(sharing),
             immutable = immutable,
             genesisReadings = genesisRuntime.map(_.gsmReadings(follower.versusHeaders)),
-            peerMetrics = Some(peerMetrics)
+            peerMetrics = Some(peerMetrics),
+            egress = egress,
+            listening = run.listening.map(_.own),
+            poolDns = Some(PeerDns.w49Pools[IO])
           )
         )
       // the node-to-node server; a failure to set up its socket, or an accept loop that stops,

@@ -2,6 +2,8 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.ledger.state.Word64
@@ -22,7 +24,8 @@ final case class LeiosSettings(
     database: LeiosDbBackend = LeiosDbBackend.SQLite,
     adaptiveEndorsements: Option[LeiosAdaptiveEndorsements.Config] = None,
     configured: Set[String] = Set.empty,
-    preparedForgingLeadSlots: Word64 = Word64.fromUnsigned(1L)
+    preparedForgingLeadSlots: Word64 = Word64.fromUnsigned(1L),
+    egressPollInterval: FiniteDuration = Duration.Zero
 ):
   def unused: List[String] = configured.toList.sorted.map(key => s"$key: recognised but unused")
 
@@ -43,6 +46,7 @@ object LeiosSettings:
       build: ReferenceBuild
   ): Either[ConfigError, LeiosSettings] =
     for
+      poll <- pollInterval(k, build, build.egress)
       egress <- k.realFloat("EgressBudgetMbps")
       database <- build match
         case ReferenceBuild.Leios                                    => Right(None)
@@ -64,15 +68,31 @@ object LeiosSettings:
         .map(_.flatten)
     yield
       val unused = build match
-        case ReferenceBuild.Leios => List[NodeConfig.TopLevelKey]("EgressBudgetMbps")
+        case ReferenceBuild.Leios => List.empty[NodeConfig.TopLevelKey]
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => keys
       LeiosSettings(
         egress.getOrElse(250),
         database.getOrElse(LeiosDbBackend.SQLite),
         adaptive,
         unused.filter(key => k.value(key).nonEmpty).toSet[String],
-        lead.getOrElse(Word64.fromUnsigned(1L))
+        lead.getOrElse(Word64.fromUnsigned(1L)),
+        poll
       )
+
+  /** W49 POM.hs:388,821,952-954 (cardano-node 2d43d1c5); Diffusion.hs:1062-1067 (ouroboros-network
+    * 7732e7ec) clamps the configured seconds at socket setup.
+    */
+  private[node] def pollInterval(
+      k: ConfigFields[NodeConfig.TopLevelKey],
+      build: ReferenceBuild,
+      mode: ReferenceBuild.Egress
+  ): Either[ConfigError, FiniteDuration] = mode match
+    case ReferenceBuild.Egress.Ordinary => Right(Duration.Zero)
+    case ReferenceBuild.Egress.W49 =>
+      k.diffTime("EgressPollInterval")(using build).map { value =>
+        val picos = value.getOrElse(DiffTime.Zero).toPicoseconds.max(0).min(BigInt(200000000000L))
+        (picos / 1000).toLong.nanos
+      }
 
   private def readReleaseBackend(
       k: ConfigFields[NodeConfig.TopLevelKey]

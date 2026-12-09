@@ -562,7 +562,7 @@ private[node] final class Praos2Headers private ():
   /** The era of the view a Byron anchor forecasts for `slot`, the exclusive bound of its range, the
     * slot's epoch, and the Shelley boundary once `slot` is past it ([[fromByron]]).
     */
-  private def byronRange(
+  private[node] def byronRange(
       cfg: PraosConfig,
       byron: ByronRules.Config,
       ledger: ByronLedgerState,
@@ -632,7 +632,7 @@ private[node] final class Praos2Headers private ():
     * range, or across its known end `crossEraForecastBound` ([[DijkstraCrossing.forecastBound]]),
     * or `forecastLimit` where a Byron anchor's translated ledger replaces the anchor's own.
     */
-  private def inRange(
+  private[node] def inRange(
       globals: Globals,
       tip: Option[BlockRef],
       slot: BigInt,

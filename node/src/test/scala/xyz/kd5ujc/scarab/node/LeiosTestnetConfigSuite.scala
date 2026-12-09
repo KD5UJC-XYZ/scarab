@@ -94,8 +94,8 @@ class LeiosTestnetConfigSuite extends FunSuite:
     assertEquals(interval, Some(BigInt(4320)))
     assertEquals(settings.ledgerDb.snapshots.minimumDelaySeconds, BigInt(300))
     assertEquals(settings.ledgerDb.snapshots.maximumDelaySeconds, BigInt(1080))
-    for key <- List("EgressBudgetMbps", "LedgerDB")
-    do assert(settings.unsupported.contains(s"$key: recognised but unused"))
+    assert(!settings.unsupported.contains("EgressBudgetMbps: recognised but unused"))
+    assert(settings.unsupported.contains("LedgerDB: recognised but unused"))
     // the Leios build runs the adaptive endorsements its keys configure
     assert(!settings.unsupported.contains("LeiosAdaptiveEndorsements: recognised but unused"))
     // Both selectors present in these older published configs were removed by 2d43d1c5.

@@ -108,7 +108,8 @@ final class Follower[F[_]: Async, S] private (
     selectionChanged: Ref[F, F[Unit]],
     invalidBlocks: Ref[F, Option[InvalidBlocks[F]]],
     announced: Ref[F, Option[ChainSync.Tip]],
-    keeping: Ref[F, Option[Follower.Keeping[F]]]
+    keeping: Ref[F, Option[Follower.Keeping[F]]],
+    adopted: Option[(Vector[Header], S) => F[Unit]]
 )(using
     chain: Stateful[F, VolatileChain[S]],
     assertions: Assertions[F]
@@ -467,7 +468,7 @@ final class Follower[F[_]: Async, S] private (
       before: VolatileChain[S],
       state: S,
       view: SelectView,
-      era: Era
+      header: Header
   )
 
   /** Where applying a candidate stopped before its end: a refusal of a block, or no verdict on it.
@@ -634,7 +635,7 @@ final class Follower[F[_]: Async, S] private (
                                   before,
                                   next,
                                   SelectView.of(header),
-                                  header.era
+                                  header
                                 ),
                                 index + 1
                               )
@@ -766,6 +767,9 @@ final class Follower[F[_]: Async, S] private (
           finalChain.anchor.block.traverse_(anchor => registry.pruneBefore(anchor.slot))
         )
       )
+      _ <- adopted.traverse_(notify =>
+        notify(steps.toVector.takeRight(finalChain.length).map(_.header), finalChain.state)
+      )
       _ <- selectionChanged.get.flatten
       _ <- events
         .emit(FollowerEvent.RolledBack(original.tip, to, depth))
@@ -775,7 +779,7 @@ final class Follower[F[_]: Async, S] private (
         for
           _ <- views.record(a.ref.hash, a.view)
           epoch = epochOf(a.state, a.ref.slot)
-          _ <- events.emit(FollowerEvent.Extended(a.ref, epoch, peerTip, a.era))
+          _ <- events.emit(FollowerEvent.Extended(a.ref, epoch, peerTip, a.header.era))
           enteredEpoch = a.before.tipRef.forall(t => epochOf(a.state, t.slot) < epoch)
           _ <- events.emit(FollowerEvent.EpochEntered(epoch, a.ref)).whenA(enteredEpoch)
           _ <- observe(a.before.state, a.state, a.ref).traverse_(events.emit)
@@ -985,7 +989,7 @@ final class Follower[F[_]: Async, S] private (
                           rolled,
                           next,
                           SelectView.of(header),
-                          header.era
+                          header
                         )
                         // kept before the chain holding it is published, so a rollback leaves it
                         kept <- retain(_.keep(header, raw))
@@ -1385,7 +1389,8 @@ object Follower:
       epochOf: Option[(S, BigInt) => BigInt] = None,
       initialViews: Map[Bytes, SelectView] = Map.empty,
       compute: Option[Compute[F]] = None,
-      chainGate: Option[Mutex[F]] = None
+      chainGate: Option[Mutex[F]] = None,
+      adopted: Option[(Vector[Header], S) => F[Unit]] = None
   )(using
       Stateful[F, VolatileChain[S]],
       Assertions[F]
@@ -1437,7 +1442,8 @@ object Follower:
             selectionChanged,
             invalidBlocks,
             announced,
-            keeping
+            keeping,
+            adopted
           )
       }
     }

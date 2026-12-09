@@ -52,7 +52,7 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
   * (`splitAfterTxSize`, ouroboros-consensus 2416493b
   * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/TxSeq.hs:211-231`), a
   * block body from its transactions' bytes, and an endorser block as `forgeLeiosEb` makes it
-  * (`LeiosDemoTypes.hs:1257-1279` at ouroboros-consensus d91b3557), its body `encodeLeiosEb` 's
+  * (`Leios/Types.hs:359-368` at ouroboros-consensus d6856cd1), its body `encodeEndorserBlock` 's
   * encoding. The header body and the block envelope are written by the node's encoders
   * (`LeiosHeaderBody.encode`, `LeiosBlock.encode`), which `LeiosEncodingSuite` checks on every
   * recorded Dijkstra header and block. The recorded block 64,853 and the endorser block it
@@ -169,19 +169,19 @@ class DijkstraEraPathSuite extends munit.FunSuite:
       */
     def ebMeasure(m: TxMeasure): EbMeasure = EbMeasure(m, 2 + 32 + intSize(m.bytes))
 
-    /** `encodeLeiosEb` (`Leios/Types.hs:247-254` at ouroboros-consensus 2416493b) of the
-      * transactions `txs`: a map of each one's hash (`hashTxBytes`, Blake2b-256 of its bytes) to
-      * its size.
+    /** W49 `endorserBlockFromTxBytes` (ouroboros-consensus d6856cd1) builds an ordered map. Each
+      * key takes its first position and size, while the closure keeps every input.
       */
     def ebBody(txs: Vector[Bytes]): Bytes =
+      val entries = txs.map(tx => Blake2b.hash256.hash(tx) -> tx.size.toLong).distinctBy(_._1)
       Bytes.wrap(
-        (head(5, txs.size.toLong) +: txs.flatMap(tx =>
-          Vector(head(2, 32), Blake2b.hash256.hash(tx).toArray, head(0, tx.size.toLong))
-        )).flatten.toArray
+        (head(5, entries.size.toLong) +: entries.flatMap { (hash, size) =>
+          Vector(head(2, 32), hash.toArray, head(0, size))
+        }).flatten.toArray
       )
 
-    /** `forgeLeiosEb` (`LeiosDemoTypes.hs:1257-1279` at ouroboros-consensus d91b3557): the slot and
-      * the hash of the body's encoding (`hashLeiosEb`, Blake2b-256), the body's encoding, and the
+    /** `forgeLeiosEb` (`Leios/Types.hs:359-368` at ouroboros-consensus d6856cd1): the slot and the
+      * hash of the body's encoding (`endorserBlockHash`, Blake2b-256), the body's encoding, and the
       * closure of the block forms by hash.
       */
     def forge(slot: BigInt, txs: Vector[Bytes]): (BigInt, Bytes, Bytes, Vector[(Bytes, Bytes)]) =

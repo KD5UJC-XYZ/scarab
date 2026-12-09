@@ -102,7 +102,7 @@
   },
   "def storage.LeiosEb.decode": {
    "class": "Mirror",
-   "digest": "fd6ad0e807e73a28",
+   "digest": "42ab1af54051e9e4",
    "evidence": [
     "LeiosStoreSuite",
     "LeiosFetchArrivalSuite"
@@ -144,14 +144,12 @@
    ]
   },
   "def storage.LeiosEb.from": {
-   "class": "Gap",
-   "digest": "d72530f271871819",
+   "class": "Mirror",
+   "digest": "fffb75f54dbfdf35",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "A repeated input hash is emitted twice. The W49 constructor keeps its first position and declared size. The wire decoder rejects repeated keys.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573#issuecomment-7536887803",
-   "structure": "differs",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
@@ -226,14 +224,12 @@
    ]
   },
   "def storage.LeiosEb.of": {
-   "class": "Gap",
-   "digest": "a9b34b3a4b3aac76",
+   "class": "Mirror",
+   "digest": "0b02fd748b16c71a",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "A repeated input hash is emitted twice. The W49 constructor keeps its first position and declared size. The wire decoder rejects repeated keys.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573#issuecomment-7536887803",
-   "structure": "differs",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
@@ -369,6 +365,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def storage.LeiosEb.decodeReferences"
+   ],
+   "reason": "Decode the ledger references shared by wire admission and native RocksDB, which derives closure offsets from its stored body. W49 SQLite keeps those offsets alongside the body."
+  },
   {
    "definitions": [
     "def storage.LeiosEb#equals",

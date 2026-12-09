@@ -6,7 +6,7 @@ Part of the [compatibility matrix](../compatibility.md); the register entry is `
 ## Status as recorded
 
 implemented. At start-up the node checks the Shelley, Alonzo and Conway genesis files field by field against the reference's parsers (`GenesisSchema`), before any reader of its own runs:
-- `FromJSON ShelleyGenesis` and `LegacyJSONPParams`, cardano-ledger `f649f975` `Shelley/Genesis.hs:403-437,494-513`;
+- `FromJSON ShelleyGenesis` and `LegacyJSONPParams`, cardano-ledger `4c81e909` `Shelley/Genesis.hs:403-437,494-513`;
 - `FromJSON AlonzoGenesis`, `Alonzo/Genesis.hs:222-242`, with `ExUnits` and `Prices`, `Plutus/ExUnits.hs:118-128,176-181`;
 - `FromJSON ConwayGenesis` and `UpgradeConwayPParams`, `Conway/Genesis.hs:156-165`, `Conway/PParams.hs:1082-1095`.
 
@@ -14,8 +14,9 @@ A required field is required, of the type it is read with: the `Word16`, `Word32
 
 ## Evidence
 
-`GenesisSchemaSuite`: 301 retained reference cases ([cases and pins](../../fixtures/reference/genesis-fields/README.md)):
-- 61 whole genesis files of the repository;
+`GenesisSchemaSuite` runs the [recorded cases](../../fixtures/reference/genesis-fields/README.md) against the pinned reference results. Its coverage includes
+
+- whole genesis files of the repository;
 - every field of the preview files removed or given another JSON type;
 - the values the types decide, among them the Shelley fees, deposits and minimums, read as `CompactForm Coin` (`Word64`), and the Conway deposits, an unbounded `Coin` until the upgrade into Conway compacts them (#573);
 - the optional fields and the map entries.

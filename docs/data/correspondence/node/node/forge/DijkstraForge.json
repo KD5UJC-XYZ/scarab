@@ -15,7 +15,6 @@
    }
   ],
   "def node.forge.DijkstraForge.decided": null,
-  "def node.forge.DijkstraForge.forged": null,
   "def node.forge.DijkstraForge.partition": [
    {
     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
@@ -48,6 +47,35 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "getLeiosCert"
+    }
+   ]
+  },
+  "def node.forge.DijkstraForge.forged": {
+   "class": "Gap",
+   "digest": "fe42b2a1b403298e",
+   "note": "The reference count, encoded size and total declared transaction bytes of the forged event follow the W49 body. DijkstraEndorserBlockSuite checks all three against the recorded closure. Scarab also emits the older combined CertifiedAndAnnounced event when the ranking block certifies and announces. W49 converts its certifying and forging events separately.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LeiosKernel.hs",
+     "lines": [
+      73,
+      83
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+     "symbol": "leiosKernelFromForge"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LeiosKernel.hs",
+     "lines": [
+      126,
+      143
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+     "symbol": "LeiosBlockForged"
     }
    ]
   },

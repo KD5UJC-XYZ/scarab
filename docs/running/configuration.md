@@ -41,8 +41,9 @@ the reference's 64-bit `Int` does):
 | `ByronGenesisHash`, `ShelleyGenesisHash`, `AlonzoGenesisHash`, `ConwayGenesisHash` | verified against the files: the Byron hash is that of the canonical JSON of the file, the others the blake2b-256 of the file's bytes (`cardano-cli genesis hash`). A mismatch is a `ConfigError` of kind `GenesisHashMismatch` that names the file, the listed and the actual hash; a hash that is not 64 hexadecimal digits is refused. The check runs for `--genesis-dir` too |
 | `DijkstraGenesisFile`/`Hash` | read only when experimental hard forks are enabled: the file is then required, its listed hash is verified, and it is parsed as the reference's `FromJSON DijkstraGenesis` (a file that does not parse stops start-up with a `ConfigError` naming the field). Otherwise both fields are ignored. The node does not enter the Dijkstra era |
 | `TestDijkstraHardForkAtEpoch`/`Version` | read as unsigned 64-bit values only with experimental hard forks enabled; retained without activating Dijkstra |
-| `EgressBudgetMbps`, `LeiosAdaptiveEndorsements` | Explicit egress budgets are reported as unused. W49 reads the adaptive endorsement settings for forging. |
+| `EgressBudgetMbps`, `LeiosAdaptiveEndorsements` | W49 applies a positive egress budget and disables scheduling at nonpositive rates. W49 reads the adaptive endorsement settings for forging. |
 | `LeiosDbConfig`, `LeiosMinOfferLead` | W49 ignores both keys. An existing configuration can retain `SQLite`, `InMemory` or any other value of `LeiosDbConfig`; the node opens its persistent endorser-block store at `<db>/leios`. Give `follow` a directory through `--db` or `DatabasePath`. The release builds keep validating the legacy backend selector and reporting it as unused. [Persistence](../architecture/persistence.md) |
+| `EgressPollInterval` | W49 reads seconds (default 0) and bounds the wait after an exhausted batch to 0–200 ms, including when the budget is disabled. The ordinary release and W47 writers retain their previous settings. |
 | `LedgerDB`, deprecated `SnapshotInterval`/`NumOfDiskSnapshots` | the reference's backend, query-batch and snapshot settings are parsed and retained; explicit settings are reported as recognised and unused, and do not configure Scarab's store |
 | `CheckpointsFile`/`Hash` | a configured file is required; its byte hash is verified before parsing. Unique block numbers, each a `BlockNo` read as the reference's `FromJSON Word64` reads it (any notation, never a numeric string), map to 32-byte header hashes, enforced during header and block validation across eras |
 | `TestShelleyHardForkAtEpoch` ... `TestConwayHardForkAtEpoch` | the first epoch of each era (`0` for all of them: the chain starts in that era, as Preview); absent for Shelley: the Byron ledger decides |
@@ -61,6 +62,23 @@ the reference's 64-bit `Int` does):
 | `MaxConcurrencyBulkSync` | the corresponding bulk-sync fetching-peer target, a `Word` too (default 1) |
 | `TargetNumberOfRootPeers`, `TargetNumberOfKnownPeers`, `TargetNumberOfEstablishedPeers`, `TargetNumberOfActivePeers`, and the three `...BigLedgerPeers` | the targets of the peer governor (see "Peer selection"), each an `Int` of the reference (signed, 64 bits wide); absent keys leave the reference defaults. `MinBigLedgerPeersForTrustedState` is such an `Int` too, of any sign: 0 or below is met with no big ledger peer active |
 | everything else (`TraceOptions`, ...) | ignored. With `--genesis-dir` the node names these keys at start in a `configKeysIgnored` warning ([logging](logging.md)); with `--config` it says nothing of them, as cardano-node 11.1.3 says nothing. The warning is an [approved deviation](../decisions.md#genesis-storage-and-keys) |
+
+The W49 node policy shares one egress budget across negotiated node-to-node connections. A
+positive `EgressBudgetMbps` sets its decimal megabit rate (250 by default). Zero or a negative
+value uses a single W49 batch writer without grants. A bearer obtains its own allowance after the raw handshake.
+Local roots have first priority. Other peers draw credit from fresh chain traffic. Pool credit
+follows the full registered relay list across stake reordering and is shared by the pool's
+addresses, including connections from ephemeral ports. Nodes in `InitiatorAndResponder` mode with a listening address and a budget run a DNS worker that follows the
+big-ledger pool map and retains earlier answers on temporary lookup failures.
+[Node settings](https://github.com/IntersectMBO/cardano-node/blob/2d43d1c55d653dcdea665f638d24bc5a5349391a/cardano-node/src/Cardano/Node/Run.hs#L1034-L1045)
+and [pool allowances](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs#L259-L356).
+
+The native W49 oracle supplies grant order and timing for competing bearers, lane choice for
+each mini-protocol direction, and pool eligibility and charging on both sides of a reindex.
+Scarab's node tests cover the DNS and governor inputs to these rules. A joint native replay
+that derives standing and indexes from the same governor events and DNS answers remains open.
+[Native fixtures](../../network/src/test/resources/upstream/w49-egress/README.md)
+and [interoperability tracking](https://github.com/KD5UJC-XYZ/scarab/issues/1573).
 
 The Leios settings follow `cardano-node` [b004fe0c's configuration reader](https://github.com/IntersectMBO/cardano-node/blob/b004fe0c50913dcdaa827a98e68a43d0ccce152a/cardano-node/src/Cardano/Node/Configuration/POM.hs#L390)
 and [Leios instances](https://github.com/IntersectMBO/cardano-node/blob/b004fe0c50913dcdaa827a98e68a43d0ccce152a/cardano-node/src/Cardano/Node/Configuration/Leios.hs#L24).

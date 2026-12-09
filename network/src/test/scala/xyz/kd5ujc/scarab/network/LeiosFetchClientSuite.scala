@@ -28,7 +28,7 @@ class LeiosFetchClientSuite extends FailsOnUncaught:
             ) ++ Array
               .fill[Byte](32)(1) :+ 0.toByte
           )
-          channel = new MuxChannel[IO]:
+          channel = new Peers.ScriptedChannel:
             def protocol = Protocols.LeiosFetch
             def send(message: Bytes)(using Raise[IO, NetworkError]) = sent.update(_ :+ message)
             def flush = IO.unit

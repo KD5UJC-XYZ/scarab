@@ -163,8 +163,8 @@ final class LeiosFetchNode[F[_]] private (
     * ([[announcedLocally]]), then the body ([[LeiosFetchArrival.forgedBlock]]) and the closure
     * ([[LeiosFetchArrival.forgedTxs]]), each written before the next, whose writes the servers
     * offer, the closure's transactions then recorded in the transaction cache as applied under the
-    * forge's major protocol version. Not mirrored (#54): no egress credit; no traces of the forged
-    * and stored endorser block.
+    * forge's protocol major version. Not mirrored (#54): no traces of the forged and stored
+    * endorser block.
     */
   val onForged: OnForgedLeiosEb[F] = new OnForgedLeiosEb[F]:
     def forged(announcing: AnnouncingHeader, eb: ForgedLeiosEb)(using
@@ -324,12 +324,13 @@ object LeiosFetchNode:
       immutableTipNow: F[Option[Word64]],
       pull: LeiosMempoolPull[F],
       txCache: LeiosTxCache[F],
-      prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => F[Unit]] = None
+      prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => F[Unit]] = None,
+      credit: Option[W49FreshBytes[F]] = None
   )(using Raise[F, LeiosStoreError]): F[LeiosFetchNode[F]] =
     (
       LeiosFetchKernel
-        .initialized[F, Long](store, prng, immutableTip)
-        .flatMap(LeiosFetchShared.create[F, Long](_, txCache)),
+        .initialized[F, Long](store, prng, immutableTip, credit)
+        .flatMap(LeiosFetchShared.create[F, Long](_, txCache, credit)),
       Semaphore[F](LeiosFetchArrival.WriterQueueDepth),
       AtomicCell[F].of(LeiosCentral.empty[F])
     ).mapN((shared, slots, central) =>

@@ -30,6 +30,8 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
   * (`fixtures/leios/testnet/eb-1455869.tsv.gz`), and on measures and parameters made for each case.
   */
 class DijkstraEndorserBlockSuite extends munit.FunSuite:
+  import DijkstraEndorserBlockSuite.{held, params, wireLimitTxs}
+
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
   private val testnet = Path.of("fixtures", "leios", "testnet")
@@ -81,23 +83,8 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
       .fromVector(recorded.closure.map(DijkstraEraTxs.inBlock))
       .getOrElse(fail("an empty closure"))
 
-  /** Dijkstra's endorser-block parameters as the testnet's state at slot 2,168,639 holds them
-    * (`DijkstraForgeSuite` reads them from it).
-    */
-  private lazy val params = TestLedger
-    .params(12)
-    .copy(
-      maxEndorserBlockTxsSize = BigInt(2000000),
-      maxEndorserBlockExUnits = ExUnits(BigInt(2160000000L), BigInt(600000000000L)),
-      maxRefScriptSizePerEndorserBlock = BigInt(12000000),
-      maxEndorserBlockReferencesSize = BigInt(308000)
-    )
-
   private val unbounded =
     TxMeasure(Long.MaxValue, BigInt(Long.MaxValue), BigInt(Long.MaxValue), Long.MaxValue)
-
-  private def held(txs: Vector[Tx[TxLevel.Top, Dijkstra]]): Vector[DijkstraHeld] =
-    txs.map(tx => DijkstraHeld(tx, Capacity.dijkstraMeasure(tx, 0L)))
 
   /** A snapshot of the ranking block's 40 transactions, then the endorser block's 323. */
   private lazy val snapshot: DijkstraSnapshot =
@@ -123,6 +110,57 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
       )
     )
     assertEquals(endorsed.toVector.map(DijkstraTx.forBlockInclusion), recorded.closure)
+  }
+
+  test("a repeated forge input keeps the full transaction bytes and their own hashes") {
+    val txs = NonEmptyVector(endorsed.head, endorsed.toVector)
+    val bytes = txs.map(DijkstraTx.forBlockInclusion)
+    val slot = announcing.header.slot
+    val endorsing =
+      BlockBuilder.Endorsing(slot, VersionWord16.toVersionWord16(Version.lit(12)), txs)
+    val forged = endorsing.forged
+    assertEquals(forged.body.encoded, recorded.body)
+    assertEquals(forged.point, recorded.point)
+    assertEquals(forged.closure, bytes.map(tx => LeiosEb.hashTx(tx) -> tx))
+    val assembly = BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing))
+    val events = DijkstraForge.forged(slot, announcing.header.hash, assembly)
+    assertEquals(
+      events.collect { case LeiosForgeTrace.BlockForged(_, _, count, encoded, closure) =>
+        (count, encoded, closure)
+      },
+      Vector((recorded.closure.size, recorded.size, recorded.closure.map(_.size.toLong).sum))
+    )
+  }
+
+  test("mempool and block decoders at the W49 outer-envelope boundary (#1573)") {
+    val original = recorded.closure.head
+    val fields = original.slice(1, original.size - 1)
+    val definite = hex("84") ++ fields ++ hex("f5")
+    val indefinite = hex("9f") ++ fields ++ hex("f5ff")
+    assertEquals(definite, original)
+    val originalHash = hex("7fb20393f9aaff7ecd6e7c06ddaaac025dd1581df0988a67183443fefacaf81e")
+    val indefiniteHash = hex("ac543be28131c3f85a3866fc706c2001b8066f1e2ffd4ba6b3897e98f24bb472")
+    assertEquals(LeiosEb.hashTx(definite).bytes, originalHash)
+    assertEquals(LeiosEb.hashTx(indefinite).bytes, indefiniteHash)
+    def forged(txs: NonEmptyVector[Tx[TxLevel.Top, Dijkstra]]) =
+      ForgedLeiosEb.forge(1, VersionWord16.toVersionWord16(Version.lit(12)), txs)
+    val submissions = NonEmptyVector.of(hex("83") ++ fields, hex("9f") ++ fields ++ hex("ff"))
+    val admitted =
+      submissions.map(raw => DijkstraTx.fromSubmission(raw).fold(e => fail(e.toString), identity))
+    // Pinned W49 ledger decoders and mkEbReferences (issue #1573): one reference for both
+    // submission envelopes; two for directly decoded block envelopes.
+    val w49SubmissionEb = hex("049a4ac32d6d133d3ca0f6ccada1580c73f1882cb6bfb965178109fa52aea794")
+    val w49BlockEb = hex("aa81860e22e6b72a41e3bf17e6b4cd40c857805d2f83a51ebb02bcff67f88d97")
+    val submitted = forged(admitted)
+    assertEquals(submitted.body.size, 1)
+    assertEquals(submitted.point.hash.bytes, w49SubmissionEb)
+    // Scarab hashes both original byte strings distinctly. Its typed block decoder reconstructs
+    // a definite envelope for both, the known helper gap in #1573.
+    val rawBody = LeiosEb.of(NonEmptyVector.of(definite, indefinite))
+    assertEquals(LeiosEb.hashOf(rawBody.transactions.toVector).bytes, w49BlockEb)
+    val fromBlocks = forged(NonEmptyVector.of(definite, indefinite).map(DijkstraEraTxs.inBlock))
+    assertEquals(fromBlocks.body.size, 1)
+    assertEquals(fromBlocks.point.hash.bytes, w49SubmissionEb)
   }
 
   test("the endorser block forged of the recorded closure is the reference's, byte for byte") {
@@ -180,7 +218,6 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     )
     assertEquals(built.encode, announcing.header.signable)
     assertEquals(assembly.endorsedIds, endorsed.toVector.map(_.id))
-    assertEquals(assembly.endorserBlockOverWire, None)
     // refused by our own rules, the block takes only its ranking block's transactions out of the
     // pool, as rc-2026w49's `addBlockToChainDB` does with `fbTxs` (`NodeKernel/Forge.hs:306, 683`
     // at ouroboros-consensus d6856cd1); the endorser block's stay
@@ -368,34 +405,77 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     assert(run.within(scaled), run)
   }
 
-  test("an endorser block filled to the wire's references capacity encodes within the wire") {
-    // the same transaction, its measure the recorded one's, as often as the references allow
-    val one = held(Vector(endorsed.head)).head
-    val limit = EbMeasure(unbounded, LeiosEb.referencesCapacity(LeiosFetch.MaxEbBytes.toLong))
-    val many = DijkstraSnapshot(Vector.fill(20000)(one))
-    val split = BlockBuilder.partition(many, TxMeasure.zero, limit)
-    val endorsing = split
-      .endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)))
-      .getOrElse(fail("no endorser block"))
-    assert(
-      endorsing.forged.body.encodedSize <= LeiosFetch.MaxEbBytes,
-      endorsing.forged.body.encodedSize
-    )
-    assertEquals(endorsing.forged.body.encodedSize, endorsing.forged.body.encoded.size.toLong)
-    assert(split.endorsed.size <= LeiosFetch.MaxTxsPerEb, split.endorsed.size)
-    assertEquals(
-      BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing)).endorserBlockOverWire,
-      None
-    )
+  test("the configured reference budget selects the endorser block alongside its ranking block") {
+    Vector((40000, 1110, 39963L), (LeiosFetch.MaxEbBytes, 16666, 599979L)).foreach {
+      case (budget, count, size) =>
+        val split = DijkstraEndorserBlockSuite.largePartition(rankingTxs, budget)
+        val endorsing = split
+          .endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)))
+          .getOrElse(fail("no endorser block"))
+        val body = endorsing.forged.body
+        val assembly =
+          BlockBuilder.Assembly.dijkstra(split.ranking.transactions, None, Some(endorsing))
+        assertEquals(assembly.ids, rankingTxs.map(_.id))
+        // Each reference occupies 36 bytes. Both maps have a three-byte head.
+        assertEquals(split.endorsed.size, count)
+        assertEquals(body.size, count)
+        assertEquals(body.encodedSize, size)
+        assertEquals(body.encoded.size.toLong, size)
+        assertEquals(LeiosEb.decode(body.encoded).map(_.transactions), Right(body.transactions))
+    }
   }
 
-  test("an endorser block encoded past the wire's limit is a defect of the block just built") {
-    val over = NonEmptyVector(endorsed.head, Vector.fill(17200)(endorsed.head))
-    val endorsing = BlockBuilder.Endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)), over)
-    val size = endorsing.forged.body.encodedSize
-    assert(size > LeiosFetch.MaxEbBytes, size)
+  test("local forging checks the ranking body's size against its ledger maximum") {
+    val endorsing =
+      BlockBuilder.Endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)), wireLimitTxs)
+    val assembly = BlockBuilder.Assembly.dijkstra(rankingTxs, None, Some(endorsing))
+    assert(endorsing.forged.body.encodedSize > LeiosFetch.MaxEbBytes)
+    val size = BigInt(assembly.size)
+    assertEquals(assembly.rankingBodySizeDefect(size), None)
     assertEquals(
-      BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing)).endorserBlockOverWire,
-      Some(ForgeDefect.EndorserBlockSize(size, LeiosFetch.MaxEbBytes))
+      assembly.rankingBodySizeDefect(size - 1),
+      Option[ForgeDefect](ForgeDefect.BodySize(assembly.size, size - 1))
     )
+    assertEquals(assembly.ids, rankingTxs.map(_.id))
   }
+
+private[node] object DijkstraEndorserBlockSuite extends munit.Assertions:
+  /** Dijkstra's endorser-block parameters as the testnet's state at slot 2,168,639 holds them
+    * (`DijkstraForgeSuite` reads them from it).
+    */
+  lazy val params = TestLedger
+    .params(12)
+    .copy(
+      maxEndorserBlockTxsSize = BigInt(2000000),
+      maxEndorserBlockExUnits = ExUnits(BigInt(2160000000L), BigInt(600000000000L)),
+      maxRefScriptSizePerEndorserBlock = BigInt(12000000),
+      maxEndorserBlockReferencesSize = BigInt(308000)
+    )
+
+  def held(txs: Vector[Tx[TxLevel.Top, Dijkstra]]): Vector[DijkstraHeld] =
+    txs.map(tx => DijkstraHeld(tx, Capacity.dijkstraMeasure(tx, 0L)))
+
+  def largePartition(
+      ranking: Vector[Tx[TxLevel.Top, Dijkstra]],
+      referenceBudget: Int
+  ): BlockBuilder.Partition =
+    val ranked = held(ranking)
+    val capacity =
+      Capacity.endorserBlockCapacity(params.copy(maxEndorserBlockReferencesSize = referenceBudget))
+    BlockBuilder.partition(
+      DijkstraSnapshot(ranked ++ held(wireLimitTxs.toVector)),
+      ranked.map(_.measure).reduce(_ + _),
+      capacity
+    )
+
+  // A distinct fee gives every transaction its own body hash. A repeated transaction
+  // occupies one reference and cannot exercise either side of the wire size limit.
+  lazy val wireLimitTxs =
+    def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val prefix = hex("83a300d9010281825820" + "00" * 32 + "0001800219")
+    val suffix = hex("a0f6")
+    def tx(i: Int): Tx[TxLevel.Top, Dijkstra] =
+      val fee = 1000 + i
+      val raw = prefix ++ Bytes(Vector((fee >> 8).toByte, fee.toByte)) ++ suffix
+      DijkstraTx.fromSubmission(raw).fold(e => fail(e.toString), identity)
+    NonEmptyVector(tx(0), Vector.tabulate(19999)(i => tx(i + 1)))

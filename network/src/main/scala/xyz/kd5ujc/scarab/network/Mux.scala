@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.network
 
 import cats.Monad
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
-import cats.effect.std.Mutex
+import cats.effect.std.{Mutex, Semaphore}
 import cats.data.Chain
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
@@ -11,6 +11,7 @@ import cats.syntax.all.*
 import fs2.{Chunk, Pull, Stream}
 import fs2.concurrent.SignallingRef
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.network.egress.{EgressGrants, EgressLane}
 import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import xyz.kd5ujc.scarab.protocol.{IncrementalDecoder, ProtocolError}
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
@@ -32,10 +33,23 @@ trait MuxChannel[F[_]]:
     */
   def send(message: Bytes)(using Raise[F, NetworkError]): F[Unit]
 
+  /** Record terminal admission even if the sending fiber is cancelled. Buffered channels complete
+    * the receipt when the outbox grants the sender.
+    */
+  private[network] def sendTracked(message: Bytes, admitted: Deferred[F, Unit])(using
+      Raise[F, NetworkError]
+  ): F[Unit]
+
   /** Completes once everything queued on the connection so far has been written to the bearer (or
     * the connection has failed). Used before closing, so that a final message is not lost.
     */
   def flush: F[Unit]
+
+  /** Finish this protocol and direction after its buffered and in-flight bytes have been written.
+    */
+  def drain(ordinary: => F[Unit])(using
+      @scala.annotation.unused raise: Raise[F, NetworkError]
+  ): F[Unit] = ordinary
 
   /** The next complete message. `decoder` reads the message of the current protocol state from the
     * bytes held: more SDUs are awaited while it answers `NeedMore`, and it is resumed from its
@@ -488,13 +502,31 @@ object Mux:
         )
       )
 
+  sealed trait BatchPolicy[F[_]]:
+    def pollInterval: FiniteDuration
+
+  final case class Unscheduled[F[_]](pollInterval: FiniteDuration) extends BatchPolicy[F]
+
+  final case class Scheduling[F[_]](
+      grants: EgressGrants[F],
+      laneOf: (Int, Role) => EgressLane,
+      sliceEnabled: Boolean,
+      pollInterval: FiniteDuration = Duration.Zero
+  ) extends BatchPolicy[F]
+
   /** Open the multiplexer. `Raise` is the scope of whoever opens it, used only while opening: the
     * resource's own fibers report through [[Mux.closed]], and the channels take the `Raise` of
     * their caller.
     */
-  def resource[F[_]: Async](bearer: Bearer[F], protocols: Set[Int], config: Config = Config())(using
+  def resource[F[_]: Async](
+      bearer: Bearer[F],
+      protocols: Set[Int],
+      config: Config = Config(),
+      scheduling: Option[BatchPolicy[F]] = None
+  )(using
       Raise[F, NetworkError]
-  ): Resource[F, Mux[F]] = open(bearer, protocols, config, handshake = false)
+  ): Resource[F, Mux[F]] =
+    open(bearer, protocols, config, handshake = false, scheduling = scheduling)
 
   /** Native ConnectionHandler.hs:335–381 (ouroboros-network c45735a5): raw handshake SDUs precede
     * application dispatch.
@@ -502,9 +534,11 @@ object Mux:
   def handshakeResource[F[_]: Async](
       bearer: Bearer[F],
       protocols: Set[Int],
-      config: Config
+      config: Config,
+      scheduling: Option[BatchPolicy[F]] = None
   )(using Raise[F, NetworkError]): Resource[F, Mux[F]] =
-    if protocols(Protocols.Handshake) then open(bearer, protocols, config, handshake = true)
+    if protocols(Protocols.Handshake) then
+      open(bearer, protocols, config, handshake = true, scheduling = scheduling)
     else
       Resource.eval(
         NetworkError
@@ -516,10 +550,11 @@ object Mux:
       )
 
   private def open[F[_]: Async](
-      bearer: Bearer[F],
+      transport: Bearer[F],
       protocols: Set[Int],
       config: Config,
-      handshake: Boolean
+      handshake: Boolean,
+      scheduling: Option[BatchPolicy[F]]
   )(using Raise[F, NetworkError]): Resource[F, Mux[F]] =
     val F = Async[F]
     val roles: List[Role] =
@@ -533,7 +568,7 @@ object Mux:
       case WireMux.Direction.Responder => Role.Initiator
 
     val setup = for
-      connectionIdentity <- Resource.eval(bearer.connectionId.sequence)
+      connectionIdentity <- Resource.eval(transport.connectionId.sequence)
       done <- Resource.eval(Deferred[F, NetworkError])
       handshakeInput <- Resource.eval(
         Option
@@ -570,21 +605,42 @@ object Mux:
           .create(WireMux.Limits(maxPayloadBytes = config.maxSduPayload))
           .fold(e => NetworkError.MuxSetup(e).raise[F, WireMux.Decoder], F.pure)
       )
-      outbound <- Resource.eval(
+      _ <- Resource.eval(
         Either
           .cond(
             config.sduSize >= 1 && config.sduSize <= config.maxSduPayload,
             (),
             WireMux.Error.InvalidPayloadLimit(config.sduSize)
           )
-          .fold(
-            e => NetworkError.MuxSetup(e).raise[F, MuxEgress.Outbox[F]],
-            _ => MuxEgress.create[F](config.egressBufferBytes, config.sduSize)
-          )
+          .fold(e => NetworkError.MuxSetup(e).raise[F, Unit], _ => F.unit)
       )
-    yield (done, inbound, outbound, connectionIdentity, dispatch, handshakeInput)
+      queues <- Resource.eval(scheduling match
+        case Some(policy: Scheduling[F]) =>
+          MuxEgress
+            .scheduled[F](
+              config.egressBufferBytes,
+              config.sduSize,
+              policy.sliceEnabled,
+              policy.laneOf
+            )
+            .map(out => Right((out, policy)))
+        case _ => MuxEgress.create[F](config.egressBufferBytes, config.sduSize).map(Left(_)))
+      raw <- Resource.eval(
+        Option
+          .when(handshake && scheduling.nonEmpty)(
+            MuxEgress.create[F](config.egressBufferBytes, config.sduSize)
+          )
+          .sequence
+      )
+      view <- scheduling.fold(Resource.pure[F, (Bearer[F], F[Unit])](transport -> F.unit))(_ =>
+        transport.writableTransport
+      )
+    yield (done, inbound, queues, connectionIdentity, dispatch, handshakeInput, raw, view)
 
-    setup.flatMap { case (done, inbound, outbound, transportId, dispatch, handshakeInput) =>
+    setup.flatMap { opened =>
+      val (done, inbound, queues, transportId, dispatch, handshakeInput, raw, (bearer, writable)) =
+        opened
+      val outbound: MuxEgress.Output[F] = queues.fold(identity, _._1)
       def routeApplication(sdu: WireMux.Sdu): F[Option[NetworkError]] =
         if !protocols.contains(sdu.protocol) then
           F.pure(
@@ -656,7 +712,8 @@ object Mux:
             else
               Pull
                 .eval(handshakeInput.traverse(_.finished.tryGet).map { status =>
-                  if status.exists(_.isEmpty) then config.handshakeSduTimeout else config.sduTimeout
+                  if status.exists(_.isEmpty) then config.handshakeSduTimeout
+                  else config.sduTimeout
                 })
                 .flatMap(input.timeout)
           deadline >> (if header.size < WireMux.HeaderBytes then readHeader(header, rest, input)
@@ -704,7 +761,9 @@ object Mux:
         if remaining == 0 then
           val payload = joined(parts, header.payloadLength)
           input.timeout(Duration.Zero) >> Pull
-            .eval(route(WireMux.Sdu(header.timestamp, header.protocol, header.direction, payload)))
+            .eval(
+              route(WireMux.Sdu(header.timestamp, header.protocol, header.direction, payload))
+            )
             .flatMap {
               case Some(error) => Pull.output1(error)
               case None        => readHeader(Bytes.empty, available, input)
@@ -754,8 +813,8 @@ object Mux:
             .handleError(NetworkError.ofReader)
         }
 
-      val writer: F[NetworkError] =
-        outbound
+      def legacyWriter(queue: MuxEgress.Outbox[F]): F[NetworkError] =
+        queue
           .run { (lane, payload) =>
             dispatch.check((lane.protocol, lane.role)).flatMap {
               case Some(error) => F.pure(Left(error))
@@ -793,6 +852,110 @@ object Mux:
           }
           .handleError(t => NetworkError.fromThrowable("bearer failed", t))
 
+      // The native writeMany lock surrounds the bearer's timestamp and timeout. Each lane can
+      // still wait for readiness and its grant independently (Mux.hs:465-471 at 7732e7ec).
+      def writeBatch(
+          parts: Vector[MuxEgress.Part],
+          timeout: FiniteDuration
+      ): F[Either[NetworkError, Unit]] =
+        F.monotonic.flatMap { stamp =>
+          parts.traverse { part =>
+            WireMux.encode(
+              WireMux.Sdu(
+                stamp.toMicros & 0xffffffffL,
+                part.lane.protocol,
+                sending(part.lane.role),
+                part.bytes
+              )
+            )
+          } match
+            case Left(reason) => F.pure(Left(NetworkError.MuxWrite(reason)))
+            case Right(frames) =>
+              val chunk = Chunk.concat(frames.map(b => Chunk.array(b.toArray)))
+              F.timeoutTo(
+                bearer.write(chunk).as(Right(()): Either[NetworkError, Unit]),
+                timeout * frames.size.toLong,
+                F.pure(Left(NetworkError.SduTimeout(NetworkError.SduOperation.Write)))
+              )
+        }
+
+      def checkedBatch(parts: Vector[MuxEgress.Part])(
+          write: FiniteDuration => F[Either[NetworkError, Unit]]
+      ): F[Either[NetworkError, Unit]] =
+        parts
+          .map(_.lane)
+          .distinct
+          .traverse(key => dispatch.check(key.protocol -> key.role))
+          .flatMap { checks =>
+            checks.flatten.headOption match
+              case Some(error) => F.pure(Left(error))
+              case None =>
+                write(
+                  if parts.exists(_.lane.protocol == Protocols.Handshake) then
+                    config.handshakeSduTimeout
+                  else config.sduTimeout
+                )
+          }
+
+      def scheduledWriter(queue: MuxEgress.Scheduled[F], policy: Scheduling[F]): F[NetworkError] =
+        (Ref.of[F, Map[EgressLane, FiniteDuration]](Map.empty), Semaphore[F](1)).tupled
+          .flatMap { (previous, lock) =>
+            queue.run(131072, policy.pollInterval) { (lane, parts) =>
+              checkedBatch(parts) { timeout =>
+                val byProtocol = parts.groupMapReduce(_.lane.protocol)(part =>
+                  WireMux.HeaderBytes + part.bytes.size
+                )(_ + _)
+                val bytes = byProtocol.values.sum
+                for
+                  before <- F.monotonic
+                  ready <- F.timeoutTo(writable.as(true), timeout, F.pure(false))
+                  result <-
+                    if !ready then
+                      F.pure(Left(NetworkError.SduTimeout(NetworkError.SduOperation.Write)))
+                    else
+                      for
+                        after <- F.monotonic
+                        last <- previous.get.map(_.getOrElse(lane, Duration.Zero))
+                        _ <- policy.grants.beforeWrite(
+                          lane,
+                          bytes,
+                          byProtocol,
+                          after - before,
+                          last
+                        )
+                        start <- F.monotonic
+                        result <- F.uncancelable { poll =>
+                          poll(lock.acquire) *>
+                            F.guarantee(poll(writeBatch(parts, timeout)), lock.release).flatTap {
+                              case Left(_) => F.unit
+                              case Right(_) =>
+                                F.monotonic.flatMap(end =>
+                                  policy.grants.afterWrite(lane, bytes, end) *> previous
+                                    .update(_.updated(lane, end - start))
+                                )
+                            }
+                        }
+                      yield result
+                yield result
+              }
+            }
+          }
+          .handleError(t => NetworkError.fromThrowable("bearer failed", t))
+
+      val applicationWriter = queues.fold(
+        out =>
+          scheduling.fold(legacyWriter(out))(policy =>
+            out
+              .runBatches(131072, policy.pollInterval)(parts =>
+                checkedBatch(parts)(writeBatch(parts, _))
+              )
+              .handleError(t => NetworkError.fromThrowable("bearer failed", t))
+          ),
+        (q, policy) => scheduledWriter(q, policy)
+      )
+      val writer =
+        raw.fold(applicationWriter)(q => F.race(legacyWriter(q), applicationWriter).map(_.merge))
+
       for
         _ <- F.background(reader.flatMap(done.complete))
         _ <- F.background(writer.flatMap(done.complete))
@@ -807,13 +970,15 @@ object Mux:
                   protocol,
                   role,
                   ingress,
-                  outbound,
+                  if protocol == Protocols.Handshake then raw.getOrElse(outbound) else outbound,
+                  scheduling.nonEmpty,
                   done,
                   buffer,
                   lock,
                   config,
                   dispatch,
-                  handshakeInput.filter(_ => (protocol, role) == (Protocols.Handshake, config.role))
+                  handshakeInput
+                    .filter(_ => (protocol, role) == (Protocols.Handshake, config.role))
                 ),
                 buffer,
                 lock
@@ -877,7 +1042,7 @@ object Mux:
           handshakeInput.traverse_(input =>
             F.race(done.get, input.finished.get).flatMap(_.fold(_.raise[F, Unit], F.pure))
           ) *> F
-            .race(done.get, outbound.flush)
+            .race(done.get, raw.fold(outbound.flush)(_.flush))
             .flatMap(
               _.fold(
                 _.raise[F, Unit],
@@ -930,7 +1095,8 @@ object Mux:
       id: Int,
       role: Role,
       ingress: Ingress[F],
-      outbound: MuxEgress.Outbox[F],
+      outbound: MuxEgress.Output[F],
+      batched: Boolean,
       closed: Deferred[F, NetworkError],
       buffer: ReceiveBuffer,
       lock: Mutex[F],
@@ -944,7 +1110,14 @@ object Mux:
     private def permitted(using Raise[F, NetworkError]): F[Unit] =
       dispatch.check((id, role)).flatMap(_.fold(F.unit)(_.raise[F, Unit]))
 
-    def send(message: Bytes)(using Raise[F, NetworkError]): F[Unit] = permitted *>
+    def send(message: Bytes)(using Raise[F, NetworkError]): F[Unit] = enqueue(message, None)
+    override private[network] def sendTracked(message: Bytes, admitted: Deferred[F, Unit])(using
+        Raise[F, NetworkError]
+    ): F[Unit] = enqueue(message, Some(admitted))
+
+    private def enqueue(message: Bytes, receipt: Option[Deferred[F, Unit]])(using
+        Raise[F, NetworkError]
+    ): F[Unit] = permitted *>
       (if message.size == 0 || message.size > config.sendLimit(id) then
          NetworkError
            .IllegalTransition(
@@ -960,10 +1133,17 @@ object Mux:
          closed.tryGet.flatMap {
            case Some(reason) => reason.raise[F, Unit]
            case None =>
-             outbound.send(id, role, message, closed.get).flatMap(_.fold(_.raise[F, Unit], F.pure))
+             outbound
+               .send(id, role, message, closed.get, receipt)
+               .flatMap(_.fold(_.raise[F, Unit], F.pure))
          })
 
     def flush: F[Unit] = F.race(closed.get, outbound.flush).void
+    override def drain(ordinary: => F[Unit])(using Raise[F, NetworkError]): F[Unit] =
+      if batched then
+        F.race(closed.get, outbound.drain(MuxEgress.Lane(id, role)))
+          .flatMap(_.fold(_.raise[F, Unit], F.pure))
+      else ordinary
 
     def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
         Raise[F, NetworkError]

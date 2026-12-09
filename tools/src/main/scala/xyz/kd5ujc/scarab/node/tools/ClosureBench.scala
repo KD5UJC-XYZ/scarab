@@ -24,7 +24,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.{LeiosClosureCheck, LeiosTxCache, NodeSetup, VerificationCache}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, MempoolEnv}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, SnapshotTableStream}
 
@@ -70,6 +70,7 @@ object ClosureBench extends IOApp:
     case Setup(detail: String)
     case State(detail: String)
     case Tables(detail: String)
+    case MissingTransaction(hash: LeiosTxHash)
     case Transactions(detail: String)
     case Tick(detail: String)
     case Storage(error: StorageError)
@@ -78,12 +79,13 @@ object ClosureBench extends IOApp:
       case Usage =>
         "usage: ClosureBench <config.json> <snapshot dir> <address hex|all> <cached 0..1> <runs> " +
           "<tx file or directory>..."
-      case Setup(m)        => s"setup: $m"
-      case State(m)        => s"state: $m"
-      case Tables(m)       => s"tables: $m"
-      case Transactions(m) => s"transactions: $m"
-      case Tick(m)         => s"tick: $m"
-      case Storage(e)      => s"storage: ${e.message}"
+      case Setup(m)                 => s"setup: $m"
+      case State(m)                 => s"state: $m"
+      case Tables(m)                => s"tables: $m"
+      case MissingTransaction(hash) => s"transactions: no bytes for reference ${hash.bytes.hex}"
+      case Transactions(m)          => s"transactions: $m"
+      case Tick(m)                  => s"tick: $m"
+      case Storage(e)               => s"storage: ${e.message}"
 
   final case class Options(
       config: Path,
@@ -203,6 +205,18 @@ object ClosureBench extends IOApp:
           .flatMap(txs => NonEmptyVector.fromVector(txs).toRight(Problem.Transactions("none")))
           .liftTo[IO]
       )
+
+  /** Resolve the bytes the EB actually references, in its body's order. Earlier builds may carry
+    * repeated references, while W49 keeps the first reference for each transaction hash.
+    */
+  private[tools] def referenced(
+      body: LeiosEb,
+      inputs: NonEmptyVector[Bytes]
+  ): Either[Problem, NonEmptyVector[Bytes]] =
+    val byHash = inputs.toVector.groupMapReduce(LeiosEb.hashTx)(identity)((first, _) => first)
+    body.transactions.traverse((hash, _) =>
+      byHash.get(hash).toRight(Problem.MissingTransaction(hash))
+    )
 
   /** The positions of a closure of `n` transactions that a cache holding the fraction `cached` of
     * it holds, spread evenly: position `i` is held when the floor of `cached` times `i + 1` exceeds
@@ -324,7 +338,9 @@ object ClosureBench extends IOApp:
           )
         )
       )
-      closure <- closureOf(options.txs)
+      inputs <- closureOf(options.txs)
+      body = LeiosEb.of(inputs)
+      closure <- referenced(body, inputs).liftTo[IO]
       _ <- log("closure", "transactions" -> Json.fromInt(closure.length))
       slot = snapshotSlot + 1
       plutus = PlutusReleases.unsized(setup.globals.referenceBuild)
@@ -335,7 +351,6 @@ object ClosureBench extends IOApp:
         .flatMap(_.leftMap(e => Problem.Tick(e.toString)).liftTo[IO])
       // the version the cache is seeded under; each run ticks again inside its timed span
       versionState <- tick
-      body = LeiosEb.of(closure)
       hashes = body.transactions.toVector.map(_._1)
       eb = EbHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(body.encoded))
       point = EbPoint(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(slot.toLong), eb)

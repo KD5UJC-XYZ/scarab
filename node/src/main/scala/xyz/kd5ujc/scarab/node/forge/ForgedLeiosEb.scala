@@ -15,10 +15,10 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
 /** An endorser block the forger made, with its whole closure: `ForgedLeiosEb` (ouroboros-consensus
   * 2416493b `ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs:1262-1271`). The point
   * is the slot it was forged in and the body's hash; the closure is each transaction's hash and
-  * bytes, in the body's order; `txsProtVer` is the major protocol version of the ledger state the
-  * pool revalidated the transactions on, under which the transaction cache records them as
-  * validated (`forgedEbTxsProtVer`, ouroboros-consensus a65b396b `Leios/Types.hs:354`). Only
-  * [[ForgedLeiosEb.forge]] makes one, so the point, the body and the closure always agree.
+  * bytes in input order. The W49 forge keeps the whole input sequence and the body lists each hash
+  * once (ouroboros-consensus d6856cd1, `Leios/Types.hs:350-368`). `txsProtVer` is the major
+  * protocol version of the ledger state the pool revalidated the transactions on, under which the
+  * transaction cache records them as validated.
   */
 final case class ForgedLeiosEb private (
     point: EbPoint,
@@ -33,12 +33,12 @@ final case class ForgedLeiosEb private (
   def announcement: EbAnnouncement = EbAnnouncement(point.hash, body.encodedSize)
 
 object ForgedLeiosEb:
-  /** `forgeLeiosEb` (`LeiosDemoTypes.hs:1273-1295` at 2416493b, `:1257-1279` at d91b3557): the
-    * endorser block of the era's transactions `txs` (`NonEmpty (Tx TopTx DijkstraEra)`), forged in
-    * `slot` and revalidated under the major protocol version `protVer`. Each transaction is written
-    * as the block holds it (`serializeTxForLeios`, `toCBORForBlockInclusion`,
-    * [[DijkstraTx.forBlockInclusion]]), which the body lists by its hash and length
-    * ([[LeiosEb.of]]); the point's hash is the body's (`hashLeiosEb`).
+  /** W49 `forgeLeiosEb` (`Leios/Types.hs:359-368`, ouroboros-consensus d6856cd1) receives
+    * block-form bytes from the validated pool tickets. [[LeiosEb.of]] lists their hashes and sizes,
+    * keeping the first reference per hash. The point hashes that body; the closure keeps all input
+    * bytes and the major protocol version used for revalidation. [[DijkstraTx.forBlockInclusion]]
+    * reconstructs the outer envelope. Direct callers with block-decoded inputs can therefore differ
+    * from W49, which retains that envelope (#1573).
     */
   def forge(
       slot: BigInt,
@@ -47,9 +47,14 @@ object ForgedLeiosEb:
   ): ForgedLeiosEb =
     val bytes = txs.map(DijkstraTx.forBlockInclusion)
     val body = LeiosEb.of(bytes)
+    // W49 forgeLeiosEb keeps the input byte sequence. With a repeated input the body's
+    // ordered map is shorter, so it cannot supply positional hashes for this sequence.
+    val closure =
+      if body.size == bytes.length then body.transactions.zipWith(bytes)((ref, tx) => ref._1 -> tx)
+      else bytes.map(tx => LeiosEb.hashTx(tx) -> tx)
     ForgedLeiosEb(
       EbPoint(Word64.clamped(slot), LeiosEb.hashOf(body.transactions.toVector)),
       body,
-      body.transactions.map(_._1).zipWith(bytes)((hash, tx) => hash -> tx),
+      closure,
       protVer
     )

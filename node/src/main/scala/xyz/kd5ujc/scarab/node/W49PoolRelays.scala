@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node
+
+import cats.data.{NonEmptyVector, OptionT}
+import cats.effect.{Async, Ref, Resource}
+import cats.effect.implicits.*
+import cats.effect.std.Mutex
+import cats.syntax.all.*
+import com.comcast.ip4s.IpAddress
+import fs2.concurrent.SignallingRef
+import scala.collection.immutable.SortedSet
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.ledger.LedgerRelay
+import xyz.kd5ujc.scarab.network.{NodeAddresses, SocketFamily}
+import xyz.kd5ujc.scarab.network.egress.W49PoolAllowances
+import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, LedgerPeersCache, UseLedgerPeers}
+
+/** W49 ouroboros-network 7732e7ec, Diffusion/PoolRelays.hs:137-530. This index is independent of
+  * the governor's random relay sample. Two DNS workers populate every big pool's bounded relay
+  * list, and publish each address answer while the remaining lookups are in flight.
+  */
+private[node] object W49PoolRelays:
+  final case class Worker[F[_]](
+      allowances: W49PoolAllowances[F, IpAddress, LedgerRelay],
+      local: NodeAddresses,
+      setting: SignallingRef[F, UseLedgerPeers]
+  )
+
+  /** Pool relay discovery requires responder mode and a budget (ouroboros-network 7732e7ec,
+    * Diffusion.hs:689-704).
+    */
+  def configure[F[_]: Async](
+      allowances: Option[W49PoolAllowances[F, IpAddress, LedgerRelay]],
+      mode: DiffusionMode,
+      listening: Option[NodeAddresses],
+      initial: UseLedgerPeers
+  ): F[Option[Worker[F]]] =
+    (allowances, listening.filter(_ => mode == DiffusionMode.InitiatorAndResponder)).tupled
+      .traverse { (meter, local) =>
+        SignallingRef[F, UseLedgerPeers](initial).map(Worker(meter, local, _))
+      }
+
+  private type Pools = Vector[NonEmptyVector[LedgerRelay]]
+  private type Targets = Map[DnsName, Vector[DnsName]]
+  private type Addrs = Map[(DnsName, SocketFamily), Vector[IpAddress]]
+  private type Entries = Vector[Vector[Either[IpAddress, DnsName]]]
+  private val relayLimit = 16
+  private val addressLimit = 8
+  private val indexLimit = 8192
+
+  private def service(name: String): DnsName = DnsName.fullyQualified(s"_cardano._tcp.$name")
+
+  private def entries(pools: Pools, targets: Targets): Entries =
+    pools.map(
+      _.toVector
+        .take(relayLimit)
+        .flatMap {
+          case LedgerRelay.Address(ip, _)  => IpAddress.fromBytes(ip.octets.toArray).map(Left(_))
+          case LedgerRelay.Domain(name, _) => Vector(Right(DnsName.fullyQualified(name)))
+          case LedgerRelay.Srv(name) => targets.getOrElse(service(name), Vector.empty).map(Right(_))
+        }
+        .take(relayLimit)
+    )
+
+  /* The address's ordinal within its pool precedes stake position in the rank. This fills the
+   * index in rounds, and each selected address keeps all pool positions that route to it.
+   */
+  private[node] final case class Routes(
+      byAddress: Map[IpAddress, SortedSet[(Int, Int)]],
+      ranked: SortedSet[((Int, Int), IpAddress)]
+  ):
+    private def update(ip: IpAddress, f: SortedSet[(Int, Int)] => SortedSet[(Int, Int)]): Routes =
+      val old = byAddress.getOrElse(ip, SortedSet.empty[(Int, Int)])
+      val next = f(old)
+      val without = old.headOption.fold(ranked)(r => ranked - (r -> ip))
+      Routes(
+        if next.isEmpty then byAddress.removed(ip) else byAddress.updated(ip, next),
+        next.headOption.fold(without)(r => without + (r -> ip))
+      )
+
+    def added(rs: Vector[(IpAddress, (Int, Int))]): Routes =
+      rs.foldLeft(this)((acc, pair) => acc.update(pair._1, _ + pair._2))
+
+    def removed(rs: Vector[(IpAddress, (Int, Int))]): Routes =
+      rs.foldLeft(this)((acc, pair) => acc.update(pair._1, _ - pair._2))
+
+    private def positions(ip: IpAddress): Vector[Int] =
+      byAddress.get(ip).iterator.flatMap(_.iterator.map(_._2)).toSet.toVector.sorted
+
+    def index(limit: Int): Map[IpAddress, Vector[Int]] =
+      ranked.iterator.take(limit).map((_, ip) => ip -> positions(ip)).toMap
+
+    def changes(
+        before: Routes,
+        touched: Set[IpAddress],
+        count: Int,
+        limit: Int
+    ): List[(IpAddress, Vector[Int])] =
+      def edge(r: Routes) =
+        r.ranked.slice((limit - count).max(0), limit + count).iterator.map(_._2).toSet
+      val changed =
+        if ranked.sizeIs <= limit && before.ranked.sizeIs <= limit then touched
+        else touched ++ edge(this) ++ edge(before)
+      val last = ranked.take(limit).lastOption
+      val order = ranked.ordering
+      changed.iterator.map { ip =>
+        val member =
+          byAddress.get(ip).flatMap(_.headOption).exists(r => last.exists(order.lteq(r -> ip, _)))
+        ip -> (if member then positions(ip) else Vector.empty)
+      }.toList
+
+  private[node] object Routes:
+    val empty: Routes = Routes(Map.empty, SortedSet.empty)
+
+  private def routes(position: Int, es: Vector[Either[IpAddress, DnsName]], ips: Addrs) =
+    es.flatMap {
+      case Left(ip) => Vector(ip)
+      case Right(d) =>
+        ips.getOrElse(d -> SocketFamily.Inet, Vector.empty) ++
+          ips.getOrElse(d -> SocketFamily.Inet6, Vector.empty)
+    }.zipWithIndex
+      .map((ip, ordinal) => W49NodeEgress.addressKey(ip) -> (ordinal, position))
+
+  private def routesOf(es: Entries, ips: Addrs) =
+    Routes.empty.added(es.zipWithIndex.flatMap((pool, n) => routes(n, pool, ips)))
+
+  private[node] final case class Known(targets: Targets, ips: Addrs):
+    def prune(pools: Pools): Known =
+      val names = pools.iterator
+        .flatMap(_.toVector.take(relayLimit))
+        .collect { case LedgerRelay.Srv(n) =>
+          service(n)
+        }
+        .toSet
+      val retained = targets.view.filterKeys(names).toMap
+      val domains = entries(pools, retained).iterator.flatten.collect { case Right(n) => n }.toSet
+      Known(retained, ips.filter((key, _) => domains.contains(key._1)))
+
+  private def definitive(failure: DnsLookupFailure): Boolean =
+    failure.cause match
+      case _: org.xbill.DNS.TextParseException => true
+      case _ => PeerDns.failureKind(failure) == LocalRootDnsCache.DnsFailureKind.NameError
+
+  private def families(own: NodeAddresses): Vector[SocketFamily] =
+    if own.ipv4.isDefined && own.ipv6.isEmpty then Vector(SocketFamily.Inet)
+    else if own.ipv4.isEmpty && own.ipv6.isDefined then Vector(SocketFamily.Inet6)
+    else Vector(SocketFamily.Inet, SocketFamily.Inet6)
+
+  private[node] def poll[F[_]: Async](
+      pools: Pools,
+      known: Ref[F, Known],
+      dns: Resource[F, Option[PeerDns[F]]],
+      own: NodeAddresses,
+      pa: W49PoolAllowances[F, IpAddress, LedgerRelay],
+      failed: Throwable => F[Unit]
+  ): F[FiniteDuration] =
+    def retry(cause: Throwable): F[FiniteDuration] =
+      failed(cause) *> known.update(_.prune(pools)).as(61.seconds)
+    for
+      previous <- known.get
+      _ <- pa.rebuild(
+        pools,
+        routesOf(entries(pools, previous.targets), previous.ips).index(indexLimit)
+      )
+      delay <- resolvePools(pools, known, dns, own, pa)
+        .flatMap {
+          case Some(delay) => Async[F].pure(delay)
+          case None =>
+            retry(new java.io.IOException("BadConfiguration: no DNS nameservers configured"))
+        }
+        .handleErrorWith(retry)
+    yield delay
+
+  private def resolvePools[F[_]: Async](
+      pools: Pools,
+      known: Ref[F, Known],
+      dns: Resource[F, Option[PeerDns[F]]],
+      own: NodeAddresses,
+      pa: W49PoolAllowances[F, IpAddress, LedgerRelay]
+  ): F[Option[FiniteDuration]] =
+    val F = Async[F]
+    val names = pools
+      .flatMap(_.toVector.take(relayLimit).collect { case LedgerRelay.Srv(n) => service(n) })
+      .distinct
+      .sortBy(_.value)
+    def withResolver[A](use: PeerDns[F] => F[A]): OptionT[F, A] =
+      OptionT(dns.use(_.traverse(use)))
+    (for
+      answered <- OptionT.liftF(Ref.of[F, Boolean](false))
+      _ <- withResolver { resolver =>
+        names.parTraverseN(2) { name =>
+          resolver.services(name).flatMap {
+            case Right(rs) =>
+              val targets = rs
+                .sortBy(_.priority)
+                .iterator
+                .map(_.target)
+                .filterNot(_ == DnsName.Root)
+                .take(relayLimit)
+                .toVector
+              known
+                .update(k => k.copy(targets = k.targets.updated(name, targets))) *> answered.set(
+                true
+              )
+            case Left(PeerDnsError.InvalidName(_, _)) =>
+              known.update(k => k.copy(targets = k.targets.removed(name))) *> answered.set(true)
+            case Left(PeerDnsError.Lookup(failures))
+                if failures.nonEmpty && failures.forall(definitive) =>
+              known.update(k => k.copy(targets = k.targets.removed(name))) *> answered.set(true)
+            case Left(PeerDnsError.Lookup(_)) => F.unit
+          }
+        }
+      }
+      srv <- OptionT.liftF(known.get)
+      es = entries(pools, srv.targets)
+      refs = es.zipWithIndex
+        .flatMap((as, p) => as.collect { case Right(d) => d -> p })
+        .groupMap(_._1)(_._2)
+        .view
+        .mapValues(_.distinct)
+        .toMap
+      initial = routesOf(es, srv.ips)
+      _ <- OptionT.liftF(pa.reindex(initial.index(indexLimit)))
+      table <- OptionT.liftF(Ref.of[F, Routes](initial))
+      lock <- OptionT.liftF(Mutex[F])
+      fs = families(own)
+      _ <- withResolver { resolver =>
+        refs.toVector
+          .sortBy((d, ps) => (ps.minOption.getOrElse(Int.MaxValue), d.value))
+          .parTraverseN(2) { (d, positions) =>
+            val related = positions.flatMap(p => es.lift(p).map(p -> _))
+            def affected(ips: Addrs) = related.flatMap((p, list) => routes(p, list, ips))
+            fs.parTraverse(f => resolver.forFamily(d, f).tupleLeft(f)).flatMap { answers =>
+              lock.lock.surround {
+                for
+                  before <- known.get
+                  ips = answers.foldLeft(before.ips) { case (m, (f, result)) =>
+                    if result.failures.isEmpty then
+                      m.updated(
+                        d -> f,
+                        result.records.iterator
+                          .map(_.address)
+                          .toSet
+                          .toVector
+                          .sorted
+                          .take(addressLimit)
+                      )
+                    else if result.failures.forall(definitive) then m.removed(d -> f)
+                    else m
+                  }
+                  _ <- answered
+                    .set(true)
+                    .whenA(answers.exists((_, r) => r.failures.forall(definitive)))
+                  _ <- F.whenA(ips != before.ips) {
+                    val gone = affected(before.ips)
+                    val added = affected(ips)
+                    val touched = (gone.iterator ++ added.iterator).map(_._1).toSet
+                    for
+                      old <- table.get
+                      next = old.removed(gone).added(added)
+                      _ <- pa.patchIndex(
+                        next.changes(old, touched, gone.size + added.size, indexLimit)
+                      )
+                      _ <- table.set(next)
+                      _ <- known.set(before.copy(ips = ips))
+                    yield ()
+                  }
+                yield ()
+              }
+            }
+          }
+      }
+      _ <- OptionT.liftF(
+        known.update(k =>
+          Known(
+            k.targets.view.filterKeys(names.toSet).toMap,
+            k.ips.filter((key, _) => refs.contains(key._1))
+          )
+        )
+      )
+      got <- OptionT.liftF(answered.get)
+    yield
+      if pools.isEmpty || ((names.nonEmpty || refs.nonEmpty) && !got) then 61.seconds
+      else 4019.seconds).value
+
+  def run[F[_]: Async](
+      runtime: F[PeerNetwork.Runtime[F]],
+      setting: SignallingRef[F, UseLedgerPeers],
+      dns: Resource[F, Option[PeerDns[F]]],
+      own: NodeAddresses,
+      pa: W49PoolAllowances[F, IpAddress, LedgerRelay],
+      failed: Throwable => F[Unit]
+  ): F[Nothing] =
+    val F = Async[F]
+    Ref.of[F, Known](Known(Map.empty, Map.empty)).flatMap { known =>
+      F.tailRecM((LedgerPeersCache.empty[LedgerRelay], false)) { (cache, cleared) =>
+        runtime.flatMap { current =>
+          val use = current.roots.ledger
+          val next = use match
+            case UseLedgerPeers.Disabled =>
+              pa.rebuild(Vector.empty, Map.empty)
+                .void
+                .unlessA(cleared)
+                .as((cache, true, 4019.seconds))
+            case UseLedgerPeers.Use(_) =>
+              current.worker.egressPools(cache).flatMap { selected =>
+                val pools = selected.maps.big.entries.map(_._2.relays)
+                poll(pools, known, dns, own, pa, failed)
+                  .map((selected, false, _))
+              }
+          next.flatMap { (selected, empty, delay) =>
+            F.race(F.sleep(delay), setting.discrete.find(_ != use).compile.drain)
+              .as(Left((selected, empty)))
+          }
+        }
+      }
+    }

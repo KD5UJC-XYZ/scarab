@@ -139,6 +139,14 @@ class ReferenceBuildSuite extends FunSuite:
     )
   }
 
+  test(
+    "the W49 reference build selects the W49 scheduler and the release lines use ordinary egress"
+  ) {
+    assertEquals(ReferenceBuild.Leios.egress, ReferenceBuild.Egress.W49)
+    assertEquals(ReferenceBuild.Release11_1.egress, ReferenceBuild.Egress.Ordinary)
+    assertEquals(ReferenceBuild.Release11_2.egress, ReferenceBuild.Egress.Ordinary)
+  }
+
   test("each build's pins are registered in docs/data/reference-pins.json, naming this source") {
     val source = "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
     val pins = parser

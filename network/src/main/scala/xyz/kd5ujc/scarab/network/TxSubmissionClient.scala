@@ -82,7 +82,7 @@ object TxSubmissionClient:
       message => RuntimeViolation.TxSubmissionUnexpected(TxSubmission2.fromEraEngine(message)),
       outbound,
       served.map(told => (bodies: Vector[EraTx]) => told(bodies.foldLeft(0L)(_ + _.original.size)))
-    )
+    ) *> channel.drain(Temporal[F].unit)
 
   /** A TxSubmission2 client running in the background that can be asked to end. */
   trait Running[F[_]]:

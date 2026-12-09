@@ -142,6 +142,12 @@ def main():
         assert len(public_hash) == 56 and all(c in "0123456789abcdef" for c in public_hash)
         scan(f'keyHash = "{public_hash}"\n', {("generic-api-key", 1)},
              "fixtures/reference/refusals/control-public-hash.json")
+    pool_rule = "network/src/test/resources/upstream/w49-egress/pool-rule.tsv.manifest.json"
+    relay_digest = json.loads((ROOT / pool_rule).read_text())["relayAccessPointSha256"]
+    relay_line = f'"relayAccessPointSha256": "{relay_digest}"\n'
+    for path in (pool_rule, "scripts/oracle/network-mux/w49-egress/prepare.py"):
+        scan(relay_line + f'api_key = "{api_token}"\n', {("generic-api-key", 2)}, path, git_history=True)
+    scan(relay_line, {("generic-api-key", 1)}, "other/" + pool_rule, git_history=True)
     # The signing key is random per run and exists only in memory and in the scanner's temporary directory.
     signing_envelope = text_envelope("PaymentSigningKeyShelley_ed25519", "5820" + secrets.token_hex(32))
     type_line = next(number for number, line in enumerate(signing_envelope.splitlines(), 1) if '"type"' in line)

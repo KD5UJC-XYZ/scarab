@@ -39,7 +39,8 @@ final class InboundGovernor[F[_]: Async] private (
     config: InboundGovernor.Config,
     handlers: ServerHandlers[F, xyz.kd5ujc.scarab.protocol.NtNHeader],
     events: Option[InboundEvents[F]],
-    sharing: Option[PeerSharingRuntime[F]]
+    sharing: Option[PeerSharingRuntime[F]],
+    egress: Option[W49NodeEgress.ForConnection[F]]
 ):
   private def emit(remote: SocketAddress[IpAddress], event: InboundEvent): F[Unit] =
     events.traverse_(_.emit(remote.toString, event))
@@ -70,7 +71,8 @@ final class InboundGovernor[F[_]: Async] private (
                     handlers,
                     connection,
                     config.server,
-                    negotiated = (agreed, _) => negotiated(remote, agreed)
+                    negotiated = (agreed, _) => negotiated(remote, agreed),
+                    egress = egress.map(_(connection))
                   )
                 }
                 // an exception of the connection's own work ends that connection, reported as a
@@ -132,6 +134,7 @@ object InboundGovernor:
       config: Config,
       handlers: ServerHandlers[F, xyz.kd5ujc.scarab.protocol.NtNHeader],
       events: Option[InboundEvents[F]] = None,
-      sharing: Option[PeerSharingRuntime[F]] = None
+      sharing: Option[PeerSharingRuntime[F]] = None,
+      egress: Option[W49NodeEgress.ForConnection[F]] = None
   ): F[InboundGovernor[F]] =
-    Async[F].pure(new InboundGovernor[F](manager, config, handlers, events, sharing))
+    Async[F].pure(new InboundGovernor[F](manager, config, handlers, events, sharing, egress))

@@ -243,6 +243,7 @@ object LogSamples:
     LedgerPeersTrace.Refreshed(StakeSource.Nothing, 0, 0, WithOrigin.Origin),
     LedgerPeersTrace
       .PoolSkipped(Bytes.fromArray(Array.fill(28)(7.toByte)), PoolRelayError.BadPort(1)),
+    LedgerPeersTrace.PoolRelaysResolveFailed(new java.net.UnknownHostException("relay.example")),
     LedgerPeersTrace.Unreadable(MirrorError.DerivedMismatch(Derived.VrfKeyHashes))
   )
 

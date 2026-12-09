@@ -47,6 +47,15 @@ class RecordedCorpus(unittest.TestCase):
 
     def test_every_shared_genesis_file_is_pinned_by_a_corpus(self):
         pinned = {f"{digest}-{name}" for _, meta in self.corpora() for name, digest in meta["genesis"].items()}
+        if refusalcorpus.LEIOS == "leios-rc-2026w47":
+            # On W47 this W49 input is consumed only by the release genesis-fields oracle.
+            # Once the pinned node advances, its refusal corpus must own the file as well.
+            digest = "157d6a03fb93443f7d504307c4bc21406264cb842893812b2ad0ea8bba9c1100"
+            path = ROOT / "genesis" / f"{digest}-shelley-genesis.json"
+            bases = json.loads((ROOT.parent / "genesis-fields/provenance.json").read_text())["bases"]
+            self.assertEqual(bases[path.relative_to(ROOT.parents[2]).as_posix()], digest)
+            self.assertEqual(sha256(path), digest)
+            pinned.add(path.name)
         self.assertEqual({p.name for p in (ROOT / "genesis").iterdir()}, pinned)
 
     def test_families_are_read_from_the_reference_bytes_and_named_in_its_rendering(self):

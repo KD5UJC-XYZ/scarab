@@ -1,0 +1,211 @@
+{
+ "entries": {
+  "class network.egress.EgressBurst.Burst": {
+   "class": "Mirror",
+   "digest": "719546983c3d8288",
+   "note": "A closed credited burst, its bounds, tier service, width, and waits.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      68,
+      83
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Burst"
+    }
+   ]
+  },
+  "class network.egress.EgressBurst.Detector": {
+   "class": "Mirror",
+   "digest": "a623da4224c2feda",
+   "note": "Retain the open burst, bounded closed records, drops and count of queued credited bearers.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      107,
+      114
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Detector"
+    }
+   ]
+  },
+  "class network.egress.EgressBurst.TierGrants": {
+   "class": "Mirror",
+   "digest": "5b80d43f1692ccb4",
+   "note": "Per-tier counting grant bytes and batches.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      58,
+      62
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "TierGrants"
+    }
+   ]
+  },
+  "def network.egress.EgressBurst.Detector#grant": {
+   "class": "Mirror",
+   "digest": "271ec628e3e259c8",
+   "note": "Count grants of at least 4096 bytes at credited tiers; accumulate filler while a burst is open.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      157,
+      185
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "burstGrant"
+    }
+   ]
+  },
+  "def network.egress.EgressBurst.Detector#queueChanged": {
+   "class": "Mirror",
+   "digest": "5b0909405090bbaa",
+   "note": "Check for closure at the previous queue size, then update the peak and current size.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      188,
+      194
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "burstQueued"
+    }
+   ]
+  },
+  "def network.egress.EgressBurst.Detector#sweep": {
+   "class": "Mirror",
+   "digest": "272eb4df3b11ef23",
+   "note": "Close after an idle gap with no credited queue, or at the hard duration cap.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      202,
+      207
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "closeIfOver"
+    }
+   ]
+  },
+  "def network.egress.EgressBurst.Detector#take": {
+   "class": "Mirror",
+   "digest": "3e4390e670d7abfb",
+   "note": "Optionally close the open burst, return closed records oldest first and drain them.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      222,
+      229
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "takeBursts"
+    }
+   ]
+  },
+  "def network.egress.EgressBurst.gapFor": {
+   "class": "Mirror",
+   "digest": "801306623e402b81",
+   "note": "The larger of a refill and the minimum idle gap.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      144,
+      149
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "gapFor"
+    }
+   ]
+  },
+  "val network.egress.EgressBurst.Detector#dropped": {
+   "class": "Mirror",
+   "digest": "5ab6275026ee6246",
+   "note": "Number of closed records dropped beyond retention.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      231,
+      232
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "burstsDropped"
+    }
+   ]
+  },
+  "val network.egress.EgressBurst.Detector#queued": {
+   "class": "Mirror",
+   "digest": "5cf4e832aa769dfb",
+   "note": "Count of credited bearers currently queued.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      107,
+      114
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "dQueued"
+    }
+   ]
+  },
+  "val network.egress.EgressBurst.empty": {
+   "class": "Mirror",
+   "digest": "27d11e0b59bd0cfc",
+   "note": "Empty initial detector.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Burst.hs",
+     "lines": [
+      116,
+      117
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "emptyDetector"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object network.egress.EgressBurst"
+   ],
+   "reason": "Scala namespace for the pinned network-mux pure functions and values."
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/EgressBurst.scala"
+}

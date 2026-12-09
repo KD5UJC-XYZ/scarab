@@ -205,7 +205,10 @@ object LeiosChainSync:
       central,
       relay,
       anc,
-      shared.accepted(anc, acceptedAt) *> recordAnnounced *> shared.txCache.announced(anc) *>
+      shared.accepted(anc, acceptedAt) *>
+        shared.credit.traverse_(m =>
+          at.traverse_(m.announced(fields.point, _))
+        ) *> recordAnnounced *> shared.txCache.announced(anc) *>
         writePoint
     )
 

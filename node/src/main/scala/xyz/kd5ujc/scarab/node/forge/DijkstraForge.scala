@@ -268,7 +268,8 @@ object DijkstraForge:
     * (`Shelley/Ledger/Forge.hs:124-138, 202-208`, ouroboros-consensus 2416493b): for an endorser
     * block forged with it, its `TraceLeiosBlockForged` and `TraceLeiosBlockAnnounced`, and
     * `TraceLeiosCertifiedAndAnnounced` when the block also certifies; nothing for a block that
-    * announces none.
+    * announces none. W49 takes both the count and the closure size from the body references
+    * (cardano-node 2d43d1c5, `Cardano/Node/Tracing/Tracers/LeiosKernel.hs:128-135`).
     */
   def forged(slot: BigInt, rbHash: Bytes, body: BlockBuilder.Assembly): Vector[LeiosForgeTrace] =
     body match
@@ -278,9 +279,9 @@ object DijkstraForge:
           LeiosForgeTrace.BlockForged(
             slot,
             eb.point,
-            eb.closure.length,
+            eb.body.size,
             eb.body.encodedSize,
-            eb.closure.toVector.map(_._2.size.toLong).sum
+            eb.body.transactions.toVector.map(_._2.toLong).sum
           ),
           LeiosForgeTrace.BlockAnnounced(rbHash, eb.point)
         ) ++ Option.when(b.leiosCertificate.isDefined)(

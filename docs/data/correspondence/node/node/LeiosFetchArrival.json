@@ -20,8 +20,8 @@
  "entries": {
   "def node.LeiosFetchArrival#block": {
    "class": "Gap",
-   "digest": "480f3bad58cf20b7",
-   "note": "The inbound body path hashes the serialized bytes, checks the body limit before decoding, sums transaction sizes against the closure limit and handles an incorrect offered size separately. LeiosFetchArrivalSuite covers size-bound equality, refusal by one byte, refunding the request and holding no jobs. Full handling still differs for cross-EB cache fills and the W49 point-keyed request state.",
+   "digest": "81f1551a7ddd8e19",
+   "note": "The inbound body path hashes the serialized bytes, checks the body limit before decoding, sums transaction sizes against the closure limit and handles an incorrect offered size separately. On a new fetched acquisition it credits the declared transaction sizes, corresponding to settleBody’s AcquiredFetched notice. LeiosFetchArrivalSuite covers size-bound equality, refusal by one byte, refunding the request and holding no jobs. Full handling still differs for cross-EB cache fills and the W49 point-keyed request state.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [

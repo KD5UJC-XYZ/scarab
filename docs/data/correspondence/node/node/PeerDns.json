@@ -32,5 +32,70 @@
   "type node.DnsName": null,
   "val node.DnsName.Root": null
  },
+ "entries": {
+  "def node.PeerDns#forFamily": {
+   "class": "Mirror",
+   "digest": "8554896d5a9e7d66",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      555,
+      588
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "addressLookupsWithTTL"
+    }
+   ]
+  },
+  "def node.PeerDns.w49PoolResolver": {
+   "class": "Mirror",
+   "digest": "b727999121195d09",
+   "note": "Refresh nameserver configuration when a W49 pool stage reacquires its resolver. On POSIX the dns-4.2.0 resolver consumes the current numeric nameserver lines, including scoped IPv6. An empty list fails acquisition. PeerDnsSuite replaces an unavailable local nameserver with an answering one.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      334,
+      373
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "resolverResource"
+    }
+   ]
+  },
+  "def node.PeerDns.w49Pools": {
+   "class": "Mirror",
+   "digest": "7788806ec795a600",
+   "note": "Pool queries select A, AAAA and SRV records from the original answer section. PeerDnsSuite checks a CNAME-only answer, its separately queried target, and all 16 bytes of a mapped AAAA across the real pool address cutoff.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      663,
+      683
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "domainALookupWithTTL"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      684,
+      702
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "domainAAAALookupWithTTL"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerDns.scala"
 }

@@ -28,7 +28,8 @@ import xyz.kd5ujc.scarab.codec.DomainError
 enum ReferenceBuild(
     val name: String,
     val stability: ReferenceBuild.Stability,
-    val pins: ReferenceBuild.Pins
+    val pins: ReferenceBuild.Pins,
+    val egress: ReferenceBuild.Egress = ReferenceBuild.Egress.Ordinary
 ) derives CanEqual:
   /** The cardano-node 11.1 release line, behaving as its pinned release 11.1.3 behaves:
     * cardano-ledger f649f9751074d2ab3de033fc3912f29c9862c1f5 (cardano-ledger-binary at
@@ -89,7 +90,8 @@ enum ReferenceBuild(
           "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
           "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
           "d6856cd1ef9bf303cd73798f5aff6032f555c5d6"
-        )
+        ),
+        ReferenceBuild.Egress.W49
       )
 
   /** An unstable build is meant for use with `ExperimentalHardForksEnabled`: without it, the node
@@ -102,6 +104,10 @@ enum ReferenceBuild(
     s"$name (${stability.label}, cardano-node ${pins.nodeShort})"
 
 object ReferenceBuild:
+  /** The wire writer selected by the reference's diffusion configuration. */
+  enum Egress derives CanEqual:
+    case Ordinary, W49
+
   /** What the node runs without `--reference-build`. */
   val Default: ReferenceBuild = Release11_1
 

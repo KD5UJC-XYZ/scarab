@@ -1,0 +1,191 @@
+{
+ "entries": {
+  "class network.egress.EgressBucket.Rotation": {
+   "class": "Mirror",
+   "digest": "739787dd292dd9c6",
+   "note": "Node-local seed, period, and lower bound of turn-taking tiers.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      130,
+      142
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Rotation"
+    }
+   ]
+  },
+  "class network.egress.EgressBucket.State": {
+   "class": "Mirror",
+   "digest": "ce8593a99781c9c6",
+   "note": "Value representation of the reference bucket’s rate, capacity and full instant.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      144,
+      159
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Bucket"
+    }
+   ]
+  },
+  "def network.egress.EgressBucket.State#atRate": {
+   "class": "Mirror",
+   "digest": "c6e557851bf6eea3",
+   "note": "Preserve the current token level at the new rate; from or to disabled, start full.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      549,
+      558
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "atRate"
+    }
+   ]
+  },
+  "def network.egress.EgressBucket.State#charged": {
+   "class": "Mirror",
+   "digest": "9788e7cee903c5bd",
+   "note": "Debit the requested bytes without waiting when the rate is enabled.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      559,
+      565
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "chargeAt"
+    }
+   ]
+  },
+  "def network.egress.EgressBucket.State#grantAt": {
+   "class": "Mirror",
+   "digest": "6325db883104f040",
+   "note": "Wait for min(request, capacity); debit the full request, including debt for oversized batches.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      521,
+      538
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "grantAt"
+    }
+   ]
+  },
+  "def network.egress.EgressBucket.State#tokenLevel": {
+   "class": "Mirror",
+   "digest": "bbf3e0c729e7e69c",
+   "note": "Convert the remaining refill time to seconds before multiplying by the rate.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      504,
+      507
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "tokenLevel"
+    }
+   ]
+  },
+  "def network.egress.EgressBucket.queueRank": {
+   "class": "Mirror",
+   "digest": "e50f830c50991913",
+   "note": "Pack the tier and its seeded place within the period; local roots and turn-taking tiers retain FIFO.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      583,
+      590
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "queueRank"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      571,
+      579
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "rotatedRank"
+    }
+   ]
+  },
+  "def network.egress.EgressBucket.waitFor": {
+   "class": "Mirror",
+   "digest": "be7c641204bd25fb",
+   "note": "Return the delay to the next full microsecond, at least one.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      542,
+      546
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "wakeAt"
+    }
+   ]
+  },
+  "enum network.egress.EgressBucket.Grant": {
+   "class": "Mirror",
+   "digest": "d892fc473c99b3ce",
+   "note": "New full instant for a grant or the instant to check again.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      510,
+      516
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "GrantAt"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def network.egress.EgressBucket.picos"
+   ],
+   "reason": "Exact conversion from the effect clock’s nanoseconds to the picoseconds of the reference’s Time."
+  },
+  {
+   "definitions": [
+    "object network.egress.EgressBucket"
+   ],
+   "reason": "Scala namespace for the pinned network-mux pure functions and values."
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/EgressBucket.scala"
+}

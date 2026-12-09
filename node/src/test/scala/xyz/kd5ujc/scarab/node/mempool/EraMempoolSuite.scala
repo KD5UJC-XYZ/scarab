@@ -4,11 +4,8 @@ package xyz.kd5ujc.scarab.node.mempool
 import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
 import cats.syntax.all.*
-import io.circe.parser
-import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
-import scala.jdk.CollectionConverters.*
-import xyz.kd5ujc.scarab.ledger.{Header, LeiosBlock, NodeError, StorageError}
+import xyz.kd5ujc.scarab.ledger.{NodeError, StorageError}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
@@ -43,7 +40,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.network.{Bearer, Mux, TxSubmissionClient, TxSubmissionServer, recvPrefix}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
-import xyz.kd5ujc.scarab.node.{MirrorRules, NodeSetup}
+import xyz.kd5ujc.scarab.node.MirrorRules
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
@@ -823,26 +820,17 @@ class EraMempoolSuite
       )
   }
 
-  private lazy val devnetDir = Path.of("fixtures/dijkstra-devnet-w49")
-  private lazy val dijkstraSetup: NodeSetup =
-    NodeSetup
-      .fromDirectory(ReferenceBuild.Leios)(devnetDir.resolve("genesis"))
-      .fold(e => fail(e.message), identity)
-  private lazy val dijkstraChain: Vector[(Header, Bytes)] =
-    Files
-      .readAllLines(devnetDir.resolve("blocks.tsv"))
-      .asScala
-      .toVector
-      .drop(1)
-      .filter(_.nonEmpty)
-      .map(_.split('\t'))
-      .take(41)
-      .map { r =>
-        val raw = Bytes.fromHex(r(4)).fold(e => fail(e.message), identity)
-        Block
-          .decode(raw, dijkstraSetup.praos.geometry.byron.epochSlots)
-          .fold(e => fail(e.message), _.header) -> raw
-      }
+  import DijkstraRelayCapture.{
+    dijkstraChain,
+    dijkstraSetup,
+    dijkstraSubmitted,
+    dijkstraTip,
+    dijkstraTxId,
+    firstDijkstra,
+    paymentBlock,
+    recordedId
+  }
+
   private lazy val dijkstraStates: IO[Vector[MirrorState]] =
     val rules = new MirrorRules[IO](
       dijkstraSetup.praos,
@@ -857,14 +845,6 @@ class EraMempoolSuite
         .allow[NodeError](rules(acc.last, hdr, raw).map(acc :+ _))
         .rescue(e => IO(fail(e.message)))
     }
-  private lazy val dijkstraSubmitted: Bytes =
-    val json = parser.parse(Files.readString(devnetDir.resolve("transaction.json")))
-    val hexStr =
-      json.flatMap(_.hcursor.get[String]("cborHex")).fold(e => fail(e.getMessage), identity)
-    Bytes.fromHex(hexStr).fold(e => fail(e.message), identity)
-  private lazy val dijkstraTxId: Bytes =
-    LeiosBlock.decode(dijkstraChain(40)._2).fold(e => fail(e.message), _.transactions.head.id)
-
   private def relayOverWire(
       sender: Mempool[IO],
       receiver: Mempool[IO],
@@ -1008,11 +988,7 @@ class EraMempoolSuite
   test("Dijkstra replies use the transaction decoder of each reference build") {
     val raw = dijkstraSubmitted
     val tid = EraTxId(Era.Dijkstra, dijkstraTxId)
-    val capturedId = parser
-      .parse(Files.readString(devnetDir.resolve("manifest.json")))
-      .flatMap(_.hcursor.downField("transaction").get[String]("id"))
-      .fold(e => fail(e.getMessage), identity)
-    assertEquals(tid.id, Bytes.fromHex(capturedId).fold(e => fail(e.message), identity))
+    assertEquals(tid.id, recordedId)
     val tx = EraTx(Era.Dijkstra, raw)
     val reply = TxSubmission2Engine.Message.ReplyTxs(Vector(tx))
     val leios = RelayedTransactions.of(ReferenceBuild.Leios)
@@ -1253,24 +1229,23 @@ class EraMempoolSuite
           assertEquals(snap.entries.map(_.era), Vector(era), s"$era relayed era")
           assertEquals(snap.entries.map(_.id), Vector(parts.id), s"$era relayed id")
       }
-      val tip39 =
-        BlockRef(dijkstraChain(39)._1.slot, dijkstraChain(39)._1.hash, dijkstraChain(39)._1.blockNo)
+      val tip = dijkstraTip(paymentBlock - 1)
       val tr = dijkstraSetup.praos.forks.transition(dijkstraSetup.praos.geometry.k)
       val dEnv = MempoolEnv(
         dijkstraSetup.globals,
         dijkstraSetup.praos.geometry,
         PlutusBackend.default.evaluator,
         PlutusBackend.default.decoder,
-        clock = Some(era => dijkstraSetup.txClock.at(states(40), era, tip39.slot + 1))
+        clock = Some(era => dijkstraSetup.txClock.at(states(paymentBlock), era, tip.slot + 1))
       )
-      val dLedger = PoolLedger.at(states(40), Some(tip39), dEnv, tr) match
+      val dLedger = PoolLedger.at(states(paymentBlock), Some(tip), dEnv, tr) match
         case Right(Right(l)) => l
         case other           => fail(s"unexpected Dijkstra ledger: $other")
       val dijkstraRelay = for
         sender <- Mempool
-          .create[IO](Right(dLedger), tip39.slot, dEnv, None, MempoolEvents.none[IO])
+          .create[IO](Right(dLedger), tip.slot, dEnv, None, MempoolEvents.none[IO])
         receiver <- Mempool
-          .create[IO](Right(dLedger), tip39.slot, dEnv, None, MempoolEvents.none[IO])
+          .create[IO](Right(dLedger), tip.slot, dEnv, None, MempoolEvents.none[IO])
         _ <- sender
           .add(dijkstraSubmitted, Source.Local)
           .map(r => assertEquals(r, Right(dijkstraTxId)))
@@ -1352,27 +1327,17 @@ class EraMempoolSuite
         PlutusBackend.default.decoder,
         clock = Some(era => dijkstraSetup.txClock.at(states(i), era, ref.slot + 1))
       )
-      val (last, before, conwayPool) = (1 to 36).reverseIterator
-        .map(i =>
-          (
-            i,
-            BlockRef(
-              dijkstraChain(i - 1)._1.slot,
-              dijkstraChain(i - 1)._1.hash,
-              dijkstraChain(i - 1)._1.blockNo
-            )
-          )
-        )
+      val (last, before, conwayPool) = (1 to firstDijkstra).reverseIterator
+        .map(i => i -> dijkstraTip(i - 1))
         .collectFirst(Function.unlift { (i, t) =>
           PoolLedger.at(states(i), Some(t), envAt(i, t), tr) match
             case Right(Right(l: ConwayPoolLedger)) => Some((i, t, l))
             case _                                 => None
         })
         .getOrElse(fail("no Conway ledger before Dijkstra crossing"))
-      val tip39 =
-        BlockRef(dijkstraChain(39)._1.slot, dijkstraChain(39)._1.hash, dijkstraChain(39)._1.blockNo)
-      val dEnv = envAt(40, tip39)
-      val dLedger = PoolLedger.at(states(40), Some(tip39), dEnv, tr) match
+      val tip = dijkstraTip(paymentBlock - 1)
+      val dEnv = envAt(paymentBlock, tip)
+      val dLedger = PoolLedger.at(states(paymentBlock), Some(tip), dEnv, tr) match
         case Right(Right(l)) => l
         case other           => fail(s"unexpected Dijkstra ledger: $other")
       for
@@ -1385,7 +1350,7 @@ class EraMempoolSuite
         )
         receiver <- Mempool.create[IO](
           Right(dLedger),
-          tip39.slot,
+          tip.slot,
           dEnv,
           None,
           MempoolEvents.none[IO]

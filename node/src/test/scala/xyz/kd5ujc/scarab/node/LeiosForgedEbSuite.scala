@@ -19,11 +19,17 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
-import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
+import xyz.kd5ujc.scarab.node.forge.{
+  BlockBuilder,
+  DijkstraEndorserBlockSuite,
+  ForgeFixture,
+  ForgedLeiosEb
+}
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 /** An endorser block the node forged, handed to its fetch's handlers (`onForgedLeiosEb`,
   * ouroboros-consensus 2416493b `LeiosDemoLogic.hs` 2389-2460, [[LeiosFetchNode.onForged]]): the
@@ -38,6 +44,7 @@ import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosSt
   * reference's own endorser block is `DijkstraEndorserBlockSuite` 's.
   */
 class LeiosForgedEbSuite extends FailsOnUncaught:
+  private object Signing extends ForgeFixture
   import LeiosStoreSuite.{ok, allowing, slot}
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
@@ -97,7 +104,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
     */
   private def rig(
       dir: Path,
-      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
+      credit: Option[W49FreshBytes[IO]] = None
   ): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO], LeiosAcquired[IO])] =
     (
       LeiosStoreLocks
@@ -123,17 +131,45 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               acquired.fetched.subscribe,
               IO.pure(None),
               LeiosMempoolPull.none[IO],
-              txCache
+              txCache,
+              credit = credit
             )
           )
       ).map(node => (node, store, acquired))
     }
 
+  test("adopting the announcing testnet header also credits its advertised endorser block") {
+    val h = block.header
+    val advertised = h.leios.announcement.map(_.size).getOrElse(fail("missing EB announcement"))
+    for
+      now <- IO.realTimeInstant
+      geometry = xyz.kd5ujc.scarab.ledger.EpochGeometry(
+        now.minusSeconds(h.slot.toLong),
+        1000,
+        xyz.kd5ujc.scarab.ledger.TestGeometry.slots(100),
+        xyz.kd5ujc.scarab.ledger.TestGeometry.k(5),
+        xyz.kd5ujc.scarab.ledger.TestGeometry.f("0.5")
+      )
+      on <- W49FreshBytes.create[IO](
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Egress.W49,
+        None,
+        geometry.systemStart,
+        IO.pure(90112)
+      )
+      meter = on.getOrElse(fail("missing W49 meter"))
+      _ <- meter.adopted(Vector(h.dijkstraView), geometry)
+      reading <- meter.read
+    yield assertEquals(reading.fresh, h.bodySize + h.raw.size + 10 + advertised)
+  }
+
   dirs.test("the store holds a forged endorser block and its closure, and serves them by hash") {
     dir =>
       rig(dir / "leios").use { (node, store, acquired) =>
         val point = forged.point
-        val txs = forged.closure.toVector
+        val txs = block.transactions.map { tx =>
+          val bytes = DijkstraTx.forBlockInclusion(tx)
+          LeiosEb.hashTx(bytes) -> bytes
+        }
         for
           _ <- ok(node.onForged.forged(announcing, forged))
           body <- ok(store.lookupEbBody(point.hash))
@@ -175,6 +211,58 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       }
   }
 
+  dirs.test("a locally forged EB above the fetch limit completes its closure and survives reopen") {
+    dir =>
+      val path = dir / "leios"
+      val split = DijkstraEndorserBlockSuite.largePartition(block.transactions, 720005)
+      val endorsing =
+        split.endorsing(block.header.slot, forged.txsProtVer).getOrElse(fail("no endorser block"))
+      val assembly =
+        BlockBuilder.Assembly.dijkstra(split.ranking.transactions, None, Some(endorsing))
+      assertEquals(block.transactions.size, 40)
+      assertEquals(assembly.ids, block.transactions.map(_.id))
+      assertEquals(assembly.rankingBodySizeDefect(BigInt(assembly.size)), None)
+      val eb = endorsing.forged
+      assertEquals(eb.body.size, 20000)
+      assertEquals(eb.body.encodedSize, 720003L)
+      assertEquals(LeiosEb.decode(eb.body.encoded), Left(LeiosEb.Error.TooLarge(720003)))
+      val recorded = block.header.body
+      val credentials = Signing.pool((recorded.slot / Signing.slotsPerKes).toInt).creds
+      val body = assembly.headerBody(
+        recorded.blockNo,
+        recorded.slot,
+        recorded.prevHash,
+        credentials.coldVkey,
+        recorded.vrfVkey,
+        recorded.vrf,
+        credentials.opCert,
+        (recorded.leios.versionInfo.highestSupportedMajor, recorded.leios.versionInfo.softwareTag)
+      )
+      val signature = credentials.kes.sign(body).fold(e => fail(e.toString), identity)
+      val decoded =
+        LeiosBlock.decode(assembly.block(body, signature)).fold(e => fail(e.message), identity)
+      assertEquals(decoded.header.leios.announcement, Some(eb.announcement))
+      val header =
+        AnnouncingHeader.of(decoded.header).getOrElse(fail("no EB announcement in signed header"))
+      for
+        _ <- rig(path).use { (node, _, acquired) =>
+          ok(node.onForged.forged(header, eb)) *> acquired.next.map(point =>
+            assertEquals(point, eb.point)
+          )
+        }
+        _ <- rig(path).use { (_, store, _) =>
+          ok(for
+            body <- store.lookupEbBody(eb.point.hash)
+            closure <- store.lookupEbClosure(eb.point.hash)
+            complete <- store.scanCompleteEbClosuresNotOlderThanSlot(slot(0))
+          yield
+            assertEquals(body, Some(eb.body.encoded))
+            assertEquals(closure, Some(eb.closure.toVector))
+            assertEquals(complete, Vector(eb.point)))
+        }
+      yield ()
+  }
+
   dirs.test(
     "the forged closure's transactions are recorded in the transaction cache as applied under the forge's major version"
   ) { dir =>
@@ -190,6 +278,32 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         // check of the node's own endorser block then reapplies every one of them
         assertEquals(hashes.map(after), hashes.map(_ => Some(Right(forged.txsProtVer))))
     }
+  }
+
+  dirs.test("the forge credits the declared closure once after both durable writes") { dir =>
+    val bytes = forged.body.transactions.foldLeft(BigInt(0))(_ + _._2.toLong)
+    for
+      start <- IO.realTimeInstant
+      on <- W49FreshBytes.create[IO](
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Egress.W49,
+        None,
+        start,
+        IO.pure(90112)
+      )
+      meter = on.getOrElse(fail("missing W49 meter"))
+      _ <- rig(dir / "leios", credit = on).use { (node, store, _) =>
+        for
+          _ <- ok(node.onForged.forged(announcing, forged))
+          closure <- ok(store.lookupEbClosure(forged.point.hash))
+          first <- meter.read
+          _ <- ok(node.onForged.forged(announcing, forged))
+          again <- meter.read
+        yield
+          assertEquals(closure, Some(forged.closure.toVector))
+          assertEquals(first.fresh, bytes)
+          assertEquals(again, first)
+      }
+    yield ()
   }
 
   dirs.test("the announcement's point is recorded at the size of the forged body") { dir =>

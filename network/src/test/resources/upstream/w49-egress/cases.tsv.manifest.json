@@ -1,0 +1,16 @@
+{
+  "schema": "scarab-w49-egress-v1",
+  "network": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+  "node": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+  "consensus": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+  "haskellCompiler": "9.10.3",
+  "cabalInstall": "3.14.1.1",
+  "ioSim": "1.8.0.1",
+  "ioClasses": "1.8.0.1",
+  "buildImage": "sha256:dc5cdabe95ff341f96a685fff292ece6bf8051a6dca3f19b6228c422db8ebc5f",
+  "planSha256": "6e5ca6198b38616e6041ea076120caddc46059f9d235e63d8b62d16bbb45495b",
+  "executableSha256": "fd974f30738feb49e919df4298786ef7b25dd2d36e5924fd227abb118472176a",
+  "observerSha256": "46e8907ffd797d2693894cc1fe87ee15da5678e11dd37793b133f71937d984fc",
+  "policySha256": "56714ca430e1fa9891828b721c0161905dbb5c23e10ecb36779f604a808328bb",
+  "sha256": "2d695cab2151d8937b6c2c45e8b0a5aa548198f3efa5e29bcb8171ef710ebf28"
+}

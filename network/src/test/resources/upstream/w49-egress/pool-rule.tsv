@@ -1,0 +1,16 @@
+standing-matrix	0	0	0	0	0	0	4	4	2	1	1	1	4	4	2	3	4	2
+initial-kept	0
+new-pools-empty	4	4	4
+fresh-refill	2	2	2
+free-burst	2	2	2
+fraction-of-credit-remains	2	2	2
+shared-credit-consumed	4	4	2
+reordered-kept	2
+reordered-credit	4	4	2
+patched-owners	2	4	4
+locked	4
+opened-empty	4
+own-refill	3
+reconnect	3	4
+grant-then-reindex	FromBucket	2	4	2
+reindex-then-grant	FromBucket	2	2	4

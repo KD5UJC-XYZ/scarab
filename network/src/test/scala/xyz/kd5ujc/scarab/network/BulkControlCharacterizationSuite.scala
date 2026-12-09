@@ -37,11 +37,14 @@ class BulkControlCharacterizationSuite extends FailsOnUncaught:
       delegate: MuxChannel[IO],
       sent: IO[Unit] = IO.unit,
       received: IO[Unit] = IO.unit
-  ): MuxChannel[IO] = new MuxChannel[IO]:
-    def protocol = delegate.protocol
-    def send(message: Bytes)(using Raise[IO, NetworkError]) = delegate.send(message) *> sent
-    def flush = delegate.flush
-    def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
+  ): MuxChannel[IO] = new Peers.ForwardingChannel(delegate):
+    override def send(message: Bytes)(using Raise[IO, NetworkError]) =
+      delegate.send(message) *> sent
+    override private[network] def sendTracked(message: Bytes, admitted: Deferred[IO, Unit])(using
+        Raise[IO, NetworkError]
+    ) =
+      delegate.sendTracked(message, admitted) *> sent
+    override def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
         Raise[IO, NetworkError]
     ): IO[A] = delegate.recv(maxBytes)(decoder).flatTap(_ => received)
 

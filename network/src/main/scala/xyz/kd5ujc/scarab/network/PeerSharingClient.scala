@@ -64,7 +64,7 @@ object PeerSharingClient:
           case PeerSharing.Message.SharePeers(peers) => F.pure(peers)
           case other => illegal[Vector[Address]](RuntimeViolation.PeerSharingUnexpected(other))
       def done(state: PeerSharing.State)(using Raise[F, NetworkError]): F[Unit] =
-        send(state, PeerSharing.Message.Done) *> channel.flush
+        send(state, PeerSharing.Message.Done) *> channel.drain(channel.flush)
     PeerSharingRuntime.client(wire, settings.responseTimeout).map { client =>
       new PeerSharingClient[F]:
         def request(amount: Amount)(using Raise[F, NetworkError]): F[Vector[Address]] =
