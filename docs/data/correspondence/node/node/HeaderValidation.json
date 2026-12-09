@@ -18,19 +18,6 @@
    }
   ],
   "def node.Praos2Headers#fromByron": null,
-  "def node.Praos2Headers#maxEbTxsSize": [
-   {
-    "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
-    "lines": [
-     975,
-     987
-    ],
-    "repository": "IntersectMBO/ouroboros-consensus",
-    "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-    "symbol": "getLeiosMaxEbTxsSizeFromView"
-   }
-  ],
-  "def node.Praos2Headers#maxEbTxsSizeFromByron": null,
   "def node.Praos2Headers#prepare": null,
   "def node.Praos2Headers#viewOfTip": null,
   "def node.Praos2Headers.chainDep": null,
@@ -39,7 +26,6 @@
   "def node.Praos2Headers.tipOf": null,
   "def node.Praos2Headers.translated": null,
   "def node.ShelleyHeaderForecast#announcement": null,
-  "def node.ShelleyHeaderForecast#maxEbTxsSize": null,
   "def node.ShelleyHeaderForecast#prepareShelley": null,
   "def node.ShelleyHeaderForecast#viewOfTip": null,
   "enum node.AnnouncementCheck": null,
