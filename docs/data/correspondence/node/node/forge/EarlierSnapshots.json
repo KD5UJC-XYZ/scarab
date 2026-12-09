@@ -2,11 +2,11 @@
  "entries": {
   "def node.forge.EarlierSnapshots#forSlot": {
    "class": "Mirror",
-   "digest": "f9e435b11abd279f",
+   "digest": "00ff7ba675231533",
    "evidence": [
     "EraMempoolSuite"
    ],
-   "note": "Revalidate the slot snapshot on its ticked ledger, then take the prefix within the block capacity.",
+   "note": "Revalidate the slot snapshot on its ticked ledger, then take the prefix within the block capacity. A ticket whose verifier returned a provider defect is reported for withdrawal under #584.",
    "structure": "same",
    "upstream": [
     {

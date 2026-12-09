@@ -1641,7 +1641,7 @@ final class Forger[F[_]: Async, S](
             else Right(crossed)
           parent.flatMap(
             Forger
-              .blockLedger(Globals(globals, geometry), config.forks.transition(geometry.k), _, slot)
+              .blockLedger(Globals(globals, geometry), config.forks, _, slot)
           )
         }.flatMap(lift)
       )
@@ -1956,10 +1956,11 @@ final class Forger[F[_]: Async, S](
         val start = clock
           .firstShelleyEpoch(base.state)
           .map(first => geometry.resolved(first).firstSlot(first))
-        val limit = start
-          .filter(_ <= slot)
-          .fold(ledger.lastSlot + 1 + 2 * clock.byronK)(_ + geometry.stabilityWindow.toBigInt)
-        Forecastable.until(at, limit, slot)
+        start.filter(_ <= slot) match
+          case Some(first) =>
+            Forecastable.until(at, first + geometry.stabilityWindow.toBigInt, slot)
+          case None =>
+            Forecastable.until(Some(ledger.lastSlot), ledger.lastSlot + 1 + 2 * clock.byronK, slot)
       case _ => Forecastable.check(at, forecastWindow, slot)
 
   private def lift[A](e: Either[NodeError, A])(using Handle[F, NodeError]): F[A] =
@@ -2901,43 +2902,54 @@ object Forger:
     */
   private[forge] def blockLedger(
       globals: Globals,
-      transition: Hfc.Transition,
+      forks: HardForkConfig,
       crossed: Crossed,
       slot: BigInt
   ): Either[NodeError, Ticked] =
-    tickedTo(globals, transition, crossed.ledger, slot).flatMap { t =>
-      (t, crossed.ledger) match
-        case _ if t.era != crossed.view.era =>
-          Left(
-            ForgeError.UnsupportedProtocol(
-              ForgeProtocolProblem.ForecastEraMismatch(crossed.view.era, t.era)
+    // extendToSlot can enter several eras at one boundary; oneForecast enters at most one.
+    // At the Byron handover the Shelley state already has that epoch, before its first block.
+    val pending = Hfc.pending(crossed.ledger.inEra, crossed.ledger.afterVoting)
+    val blockEra = forks.eraOf(globals.geometry.k)(pending, globals.geometry.epochOf(slot))
+    if blockEra != crossed.view.era then
+      Left(
+        ForgeError.UnsupportedProtocol(
+          ForgeProtocolProblem.ForecastEraMismatch(crossed.view.era, blockEra)
+        )
+      )
+    else
+      tickedTo(globals, forks.transition(globals.geometry.k), crossed.ledger, slot).flatMap { t =>
+        (t, crossed.ledger) match
+          case _ if t.era != crossed.view.era =>
+            Left(
+              ForgeError.UnsupportedProtocol(
+                ForgeProtocolProblem.ForecastEraMismatch(crossed.view.era, t.era)
+              )
             )
-          )
-        case (e: TipLedger.InEarlier[t], _) =>
-          EarlierPoolLedger
-            .of(e.of, e.nes)
-            .bimap(
-              {
-                case ConwayView.Unavailable.Params(cause) =>
-                  ForgeError.UnsupportedProtocol(
-                    ForgeProtocolProblem.EarlierParams(EraNes.eraOf(e.witness), cause)
-                  )
-                case why => unsupported(why)
-              },
-              Ticked.InEarlier(_)
-            )
-        case (TipLedger.InConway(nes), _) =>
-          ConwayPoolLedger
-            .of(nes)
-            .bimap(
-              e => ForgeError.UnsupportedProtocol(ForgeProtocolProblem.ConwayParams(e)),
-              Ticked.InConway(_)
-            )
-        case (TipLedger.InDijkstra(nes), TipLedger.InDijkstra(parent)) =>
-          Right(Ticked.InDijkstra(nes, parent))
-        case (TipLedger.InDijkstra(_), TipLedger.InConway(_) | _: TipLedger.InEarlier[?]) =>
-          Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
-    }
+          case (e: TipLedger.InEarlier[t], _) =>
+            EarlierPoolLedger
+              .of(e.of, e.nes)
+              .bimap(
+                {
+                  case ConwayView.Unavailable.Params(cause) =>
+                    ForgeError.UnsupportedProtocol(
+                      ForgeProtocolProblem.EarlierParams(EraNes.eraOf(e.witness), cause)
+                    )
+                  case why => unsupported(why)
+                },
+                Ticked.InEarlier(_)
+              )
+          case (TipLedger.InConway(nes), _) =>
+            ConwayPoolLedger
+              .of(nes)
+              .bimap(
+                e => ForgeError.UnsupportedProtocol(ForgeProtocolProblem.ConwayParams(e)),
+                Ticked.InConway(_)
+              )
+          case (TipLedger.InDijkstra(nes), TipLedger.InDijkstra(parent)) =>
+            Right(Ticked.InDijkstra(nes, parent))
+          case (TipLedger.InDijkstra(_), TipLedger.InConway(_) | _: TipLedger.InEarlier[?]) =>
+            Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
+      }
 
   /** The tip's ledger state, which a led slot's block is ticked from ([[crossed]]), and the ledger
     * view of the epoch's leader check.

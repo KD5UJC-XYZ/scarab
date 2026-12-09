@@ -1137,19 +1137,19 @@ object MempoolState:
     }
 
   /** The held transactions of `entries` that still apply in Conway, rematched across a fork as in
-    * pool sync ([[rematchConway]]). They are checked on `ledger`, the ledger state
-    * ticked to the slot being forged, in order, each applied again at that slot (`env`) as the
-    * build's consensus applies it ([[ConwayPoolLedger.reapplied]]: 11.1's `reapplyTx`, 11.2's and
-    * the Leios build's `reapplyValidatedTx`) on the state the ones before it left
-    * (`implGetSnapshotFor`, ouroboros-consensus 82ecba32 `Mempool/Query.hs:14-55`, and
-    * `computeSnapshot`, `Mempool/Impl/Common.hs:459-484`, whose `reapplyTxs @Discard` leaves out
-    * the transactions that no longer apply), and those the rules have no verdict on, which the
-    * forger withdraws from the pool (issue 584). Which is which is the type of the run's outcome: a
-    * defect of Conway's rules or an exception of the rules ([[Rejection.RulesDefect]]) is no
-    * verdict, a refusal leaves the transaction out of the snapshot and in the pool, which its next
-    * revalidation drops. The reference keeps the pool's own snapshot when the slot and the tip are
-    * the pool's (`Query.hs:29-36`); the Conway forger always revalidates, where the Dijkstra one
-    * takes the pool's own ([[dijkstraCached]]).
+    * pool sync ([[rematchConway]]). They are checked on `ledger`, the ledger state ticked to the
+    * slot being forged, in order, each applied again at that slot (`env`) as the build's consensus
+    * applies it ([[ConwayPoolLedger.reapplied]]: 11.1's `reapplyTx`, 11.2's and the Leios build's
+    * `reapplyValidatedTx`) on the state the ones before it left (`implGetSnapshotFor`,
+    * ouroboros-consensus 82ecba32 `Mempool/Query.hs:14-55`, and `computeSnapshot`,
+    * `Mempool/Impl/Common.hs:459-484`, whose `reapplyTxs @Discard` leaves out the transactions that
+    * no longer apply), and those the rules have no verdict on, which the forger withdraws from the
+    * pool (issue 584). Which is which is the type of the run's outcome: a defect of Conway's rules
+    * or an exception of the rules ([[Rejection.RulesDefect]]) is no verdict, a refusal leaves the
+    * transaction out of the snapshot and in the pool, which its next revalidation drops. The
+    * reference keeps the pool's own snapshot when the slot and the tip are the pool's
+    * (`Query.hs:29-36`); the Conway forger always revalidates, where the Dijkstra one takes the
+    * pool's own ([[dijkstraCached]]).
     */
   def conwaySnapshot(
       entries: Vector[Entry],

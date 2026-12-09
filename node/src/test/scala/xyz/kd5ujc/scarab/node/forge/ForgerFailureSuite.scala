@@ -164,7 +164,16 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
       yield
         assert(
           events.contains(
-            ForgeEvent.Loop(ForgeTrace.NoLedgerView(slot, OutsideForecastRange(None, limit, slot)))
+            ForgeEvent.Loop(
+              ForgeTrace.NoLedgerView(
+                slot,
+                OutsideForecastRange(
+                  setup.mirrorStart.consensus.byron.ledger.map(_.lastSlot),
+                  limit,
+                  slot
+                )
+              )
+            )
           ),
           events
         )
@@ -354,7 +363,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     )
     val handed = Forger.blockLedger(
       xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),
-      config.forks.transition(geometry.k),
+      config.forks,
       crossed,
       slot
     )

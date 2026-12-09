@@ -166,6 +166,38 @@ class EraMempoolSuite
     }
   }
 
+  test(
+    "a witness provider failure while redecoding an Alonzo ticket for a Babbage block is withheld"
+  ) {
+    import xyz.kd5ujc.scarab.crypto.witness.VerificationError
+    import xyz.kd5ujc.scarab.ledger.{LedgerFailure, PosixClock, ProviderDefect, Verdicts}
+    import xyz.kd5ujc.scarab.node.forge.EarlierSnapshots
+    val defect = ProviderDefect.Ed25519(
+      VerificationError.ImplementationFailure(new IllegalStateException("witness"))
+    )
+    val broken = new Verdicts:
+      export Verdicts.Direct.{opCert, praosVrf, tpraosVrf, keyHash, takePrepared}
+      def witness(key: Bytes, signature: Bytes, message: Bytes) = Left(defect)
+    val env = translating.copy(globals =
+      translating.globals.copy(referenceBuild = ReferenceBuild.Release11_2)
+    )
+    val (raw, parts) = payment(Era.Alonzo)
+    val target = earlier[Babbage](LedgerMempoolEra.SBabbage, 7)
+    val clock = PosixClock.total(TestLedger.globals.systemStart, TestLedger.globals.geometry)
+    for
+      pool <- Mempool.create[IO](Right(ledger(Era.Alonzo)), 1000, env, None, MempoolEvents.none[IO])
+      added <- pool.submit(Submission(Era.Alonzo.index, raw), Source.Local)
+      selection <- new EarlierSnapshots[IO](pool, None, IO.pure(env.copy(verdicts = broken)))
+        .forSlot(target, 1001, clock)
+    yield
+      assertEquals(added, Right(parts.id))
+      assertEquals(selection._1, Vector.empty)
+      assertEquals(
+        selection._2.get(parts.id),
+        Some(Rejection.Ledger(LedgerFailure.Unverifiable(parts.id, defect)))
+      )
+  }
+
   test("the capacity and the measure have the components of the ledger's era") {
     eras.foreach { era =>
       val (raw, parts) = payment(era)

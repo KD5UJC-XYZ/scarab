@@ -11,6 +11,59 @@ import xyz.kd5ujc.scarab.ledger.{ForgeError, GenDelegPair, TestGeometry, VrfCert
 import xyz.kd5ujc.scarab.ledger.state.{FutureGenDeleg, Genesis, KeyHash, SlotNo}
 
 final class TPraosLeadershipSuite extends FunSuite with ForgeFixture:
+  test("the Byron handover cannot sign a Shelley forecast when Allegra starts at the same epoch") {
+    import xyz.kd5ujc.scarab.consensus.ForkTrigger
+    import xyz.kd5ujc.scarab.ledger.ForgeProtocolProblem
+    import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
+    import xyz.kd5ujc.scarab.ledger.rules.{Globals, Handover}
+    import xyz.kd5ujc.scarab.ledger.state.{EpochNo, ShelleyBasedEra}
+    import xyz.kd5ujc.scarab.node.NodeSetup
+    import xyz.kd5ujc.scarab.node.read.ChainRead.given
+    import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
+    val setup = NodeSetup
+      .fromDirectory(ReferenceBuild.Default)(java.nio.file.Path.of("fixtures/preprod/genesis"))
+      .fold(e => fail(e.message), identity)
+    val byron = setup.mirrorStart
+    val first = EpochNo.fromUnsigned(1L)
+    val eraGeometry = setup.geometry.resolved(first.toBigInt)
+    val crossedLedger = Handover
+      .toShelley(
+        setup.handOver.get,
+        first,
+        byron.consensus.byron.ledger.get.utxo,
+        StateLayout.Node11_1
+      )
+      .fold(e => fail(e.toString), identity)
+    val parent = Forger.TipLedger.InEarlier(
+      LedgerMempoolEra.SShelley,
+      ShelleyBasedEra.SShelley,
+      crossedLedger,
+      0L
+    )
+    val forks = setup.praos.forks.copy(triggers =
+      Map(Era.Shelley -> ForkTrigger.AtEpoch(1), Era.Allegra -> ForkTrigger.AtEpoch(1))
+    )
+    val g = Globals(setup.globals, eraGeometry)
+    val forecast = Forger.crossed(
+      (None, first.toBigInt),
+      parent,
+      byron.protocol,
+      first.toBigInt,
+      g,
+      forks,
+      Era.Byron
+    )
+    assertEquals(forecast.view.era, Era.Shelley)
+    assertEquals(
+      Forger.blockLedger(g, forks, forecast, eraGeometry.firstSlot(first.toBigInt)),
+      Left(
+        ForgeError.UnsupportedProtocol(
+          ForgeProtocolProblem.ForecastEraMismatch(Era.Shelley, Era.Allegra)
+        )
+      )
+    )
+  }
+
   test("coincident Alonzo and Babbage triggers forecast only Alonzo from a Mary parent") {
     import xyz.kd5ujc.scarab.consensus.ForkTrigger
     import xyz.kd5ujc.scarab.ledger.ForgeProtocolProblem
@@ -43,7 +96,7 @@ final class TPraosLeadershipSuite extends FunSuite with ForgeFixture:
     assertEquals(crossed.view.era, Era.Alonzo)
     assert(crossed.view.overlay.nonEmpty)
     assertEquals(
-      Forger.blockLedger(g, forks.transition(geometry.k), crossed, geometry.firstSlot(epoch)),
+      Forger.blockLedger(g, forks, crossed, geometry.firstSlot(epoch)),
       Left(
         ForgeError.UnsupportedProtocol(
           ForgeProtocolProblem.ForecastEraMismatch(Era.Alonzo, Era.Babbage)

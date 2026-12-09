@@ -44,7 +44,11 @@ final class EarlierSnapshots[F[_]: Sync](
         val (prefix, _, _) = BlockBuilder.splitAfterSize(kept.entries, capacity)(_.measure)
         val parts = prefix.map(_.held).collect { case Held.InEarlier(held) => held.read.parts }
         val withheld = dropped.collect {
-          case (entry, why @ (Rejection.EarlierUnjudged(_, _) | Rejection.RulesDefect(_))) =>
+          case (
+                entry,
+                why @ (Rejection.EarlierUnjudged(_, _) | Rejection.RulesDefect(_) |
+                Rejection.Ledger(_) | Rejection.InputDefect(_))
+              ) =>
             entry.id -> why
         }
         parts -> withheld.toMap

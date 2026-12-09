@@ -198,7 +198,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
         .fold(e => fail(e.message), identity)
     )
     val handed = Forger
-      .blockLedger(net.globals, net.transition, crossed, slot)
+      .blockLedger(net.globals, net.forks, crossed, slot)
       .fold(e => fail(e.message), identity)
     (whole, handed)
 

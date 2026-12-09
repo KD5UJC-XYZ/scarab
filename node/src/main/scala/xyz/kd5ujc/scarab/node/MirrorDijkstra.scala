@@ -590,11 +590,14 @@ private[node] object MirrorDijkstra:
       byronParams: EraHistory.ByronParams,
       backend: PlutusBackend
   ): Env =
-    val geometry = config.geometry
+    import xyz.kd5ujc.scarab.node.read.ChainRead.given
+    val base = Globals(globals, config.geometry)
+    val resolved = state.consensus.byron.firstShelleyEpoch.fold(base)(base.resolved)
+    val geometry = resolved.geometry
     val placement = Placement(geometry, byronParams, config.forks)
     Env(
       slot,
-      Globals(globals, geometry),
+      resolved,
       DijkstraUtxoContext(
         globals.network,
         globals.systemStart,
@@ -603,7 +606,7 @@ private[node] object MirrorDijkstra:
       ),
       MirrorClock.of(globals.systemStart, state, placement, era, slot),
       backend,
-      config
+      config.copy(geometry = geometry)
     )
 
   /** The state after `announced` 's block `raw` on `state`, whose Shelley-based part before the
