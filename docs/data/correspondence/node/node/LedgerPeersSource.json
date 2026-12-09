@@ -19,7 +19,32 @@
   "trait node.LedgerPeersSource": null,
   "val node.LedgerPools.empty": null
  },
+ "entries": {
+  "def node.LedgerPeersWorker#egressPools": {
+   "class": "Mirror",
+   "digest": "694362825d86e587",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      293,
+      310
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "stakeMapWithSlotOverSource"
+    }
+   ]
+  }
+ },
  "glue": [
+  {
+   "definitions": [
+    "enum node.PoolResolverFailure"
+   ],
+   "reason": "Carries an empty nameserver configuration or the resolver exception to the pool worker trace. The logger renders the reference DNS constructor and retains the infrastructure cause."
+  },
   {
    "definitions": [
     "def node.LedgerPeersSource.fromParts"

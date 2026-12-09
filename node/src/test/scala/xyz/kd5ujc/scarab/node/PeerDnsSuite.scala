@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.data.NonEmptyVector
 import cats.effect.{Clock, Deferred, IO, Ref, Resource}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
-import com.comcast.ip4s.{Host, SocketAddress, host, ipv4, port}
-import java.net.{InetAddress, InetSocketAddress}
+import com.comcast.ip4s.{Host, IpAddress, SocketAddress, host, ipv4, port}
+import java.net.{DatagramPacket, DatagramSocket, InetAddress, InetSocketAddress}
 import java.util.concurrent.{CompletableFuture, CompletionStage, Executor, Executors}
 import java.util.concurrent.atomic.AtomicInteger
 import org.xbill.DNS.{
   ARecord,
+  CNAMERecord,
   Cache,
   DClass,
   EDNSOption,
@@ -25,7 +27,9 @@ import org.xbill.DNS.{
 }
 import org.xbill.DNS.lookup.LookupSession
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.ledger.{GovernorFault, StorageError}
+import xyz.kd5ujc.scarab.ledger.{GovernorFault, LedgerRelay, RelayPort, StorageError}
+import xyz.kd5ujc.scarab.network.{NodeAddresses, SocketFamily}
+import xyz.kd5ujc.scarab.network.egress.{W49EgressBudget, W49PoolAllowances}
 import xyz.kd5ujc.scarab.network.selection.*
 
 class PeerDnsSuite extends munit.CatsEffectSuite:
@@ -107,7 +111,7 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       domain <- name("never.example")
       stage = new CompletableFuture[Vector[Int]]()
       result <- TestControl.executeEmbed(
-        PeerDns.awaitLookup[IO, Vector[Int], Int](domain, DnsRecordType.A, stage, identity)
+        PeerDns.awaitLookup[IO, Vector[Int], Vector[Int]](domain, DnsRecordType.A, stage, identity)
       )
       _ <- IO(
         assert(result.swap.exists(_.cause.isInstanceOf[java.util.concurrent.TimeoutException]))
@@ -792,6 +796,154 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
     yield ()
   }
 
+  test("W49 uses only original answer records for pool DNS, even when an alias target resolves") {
+    val alias = org.xbill.DNS.Name.fromString("alias.pool.example.")
+    val target = org.xbill.DNS.Name.fromString("target.pool.example.")
+    val ip = InetAddress.getByAddress(Array[Byte](-64, 0, 2, 42))
+    val calls = new java.util.concurrent.ConcurrentLinkedQueue[org.xbill.DNS.Name]()
+    val resolver = new PeerDnsSuite.Answering(ip, 90L):
+      override def sendAsync(query: Message, executor: Executor): CompletionStage[Message] =
+        val q = query.getQuestion
+        calls.add(q.getName)
+        val answer = new Message(query.getHeader.getID)
+        answer.addRecord(q, Section.QUESTION)
+        if q.getName == alias then
+          answer.addRecord(new CNAMERecord(alias, DClass.IN, 60, target), Section.ANSWER)
+        else if q.getName == target then
+          answer.addRecord(new ARecord(target, DClass.IN, 90, ip), Section.ANSWER)
+        CompletableFuture.completedFuture(answer)
+    PeerDns.w49Pools[IO](IO.pure(Some(resolver))).use { configured =>
+      val dns = configured.getOrElse(fail("missing configured DNS"))
+      for
+        onlyAlias <- dns.forFamily(
+          DnsName.fullyQualified(alias.toString),
+          xyz.kd5ujc.scarab.network.SocketFamily.Inet
+        )
+        direct <- dns.forFamily(
+          DnsName.fullyQualified(target.toString),
+          xyz.kd5ujc.scarab.network.SocketFamily.Inet
+        )
+      yield
+        assertEquals(onlyAlias, DnsAddressAnswer(Vector.empty, Vector.empty))
+        assertEquals(direct.records, Vector(DnsAddressRecord(ipv4"192.0.2.42", 90.seconds)))
+        assertEquals(calls.toArray.toVector, Vector(alias, target))
+    }
+  }
+
+  test("W49 preserves mapped AAAA bytes through the eight-address pool cutoff") {
+    val firstEight =
+      (1 to 8).map(n => com.comcast.ip4s.Ipv6Address.fromString(s"::$n").get).toVector
+    val mapped = com.comcast.ip4s.Ipv6Address.fromString("::ffff:192.0.2.1").get
+    val resolver = new PeerDnsSuite.Answering(InetAddress.getLoopbackAddress, 90L):
+      override def sendAsync(query: Message, executor: Executor): CompletionStage[Message] =
+        val question = query.getQuestion
+        val answer = new Message(query.getHeader.getID)
+        answer.addRecord(question, Section.QUESTION)
+        (mapped +: firstEight).foreach { ip =>
+          val address = java.net.Inet6Address.getByAddress(ip.toString, ip.toBytes, -1)
+          answer.addRecord(
+            new org.xbill.DNS.AAAARecord(question.getName, DClass.IN, 90, address),
+            Section.ANSWER
+          )
+        }
+        CompletableFuture.completedFuture(answer)
+    val dns = PeerDns.w49Pools[IO](IO.pure(Some(resolver)))
+    val domain = DnsName.fullyQualified("mapped.example.")
+    val port = RelayPort.fromInt(3001).getOrElse(fail("port"))
+    val pools = Vector(NonEmptyVector.one[LedgerRelay](LedgerRelay.Domain(domain.value, port)))
+    for
+      budget <- W49EgressBudget.create[IO](
+        W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+      )
+      meter <- W49PoolAllowances.create[IO, IpAddress, LedgerRelay](
+        budget,
+        IO.pure(W49PoolAllowances.Reading(0, 1000))
+      )
+      known <- Ref.of[IO, W49PoolRelays.Known](W49PoolRelays.Known(Map.empty, Map.empty))
+      records <- dns.use(
+        _.getOrElse(fail("missing resolver")).forFamily(domain, SocketFamily.Inet6)
+      )
+      _ <- W49PoolRelays.poll(
+        pools,
+        known,
+        dns,
+        NodeAddresses.none,
+        meter,
+        err => IO(fail(err.toString))
+      )
+      stored <- known.get
+    yield
+      assertEquals(records.records.map(_.address), mapped +: firstEight)
+      assertEquals(stored.ips.get(domain -> SocketFamily.Inet6), Some(firstEight))
+  }
+
+  test("W49 reacquires the current nameserver after the old server becomes unavailable") {
+    val loopback = InetAddress.getByAddress(Array[Byte](127, 0, 0, 1))
+    val socket = Resource.make(IO.blocking(new DatagramSocket(new InetSocketAddress(loopback, 0))))(
+      s => IO(s.close())
+    )
+    (fs2.io.file.Files.forAsync[IO].tempFile, socket).tupled.use { (file, server) =>
+      val path = file.toNioPath
+      val poolDns = PeerDns.w49Pools(PeerDns.w49PoolResolver[IO](path, server.getLocalPort))
+      val domain = DnsName.fullyQualified("replacement.pool.example.")
+      val lookup = poolDns.use(
+        _.getOrElse(fail("missing configured DNS"))
+          .forFamily(domain, xyz.kd5ujc.scarab.network.SocketFamily.Inet)
+      )
+      val serve = IO.blocking {
+        server.setSoTimeout(5000)
+        val packet = new DatagramPacket(new Array[Byte](2048), 2048)
+        server.receive(packet)
+        val query = new Message(java.util.Arrays.copyOf(packet.getData, packet.getLength))
+        val question = query.getQuestion
+        val answer = new Message(query.getHeader.getID)
+        answer.getHeader.setFlag(Flags.QR)
+        answer.addRecord(question, Section.QUESTION)
+        answer.addRecord(
+          new ARecord(
+            question.getName,
+            DClass.IN,
+            80,
+            InetAddress.getByAddress(Array[Byte](-64, 0, 2, 43))
+          ),
+          Section.ANSWER
+        )
+        val encoded = answer.toWire
+        server.send(new DatagramPacket(encoded, encoded.length, packet.getSocketAddress))
+      }
+      for
+        _ <- IO.blocking(java.nio.file.Files.writeString(path, "nameserver 127.0.0.2\n"))
+        old <- lookup
+        _ <- IO.blocking(java.nio.file.Files.writeString(path, "# no configured nameservers\n"))
+        absent <- PeerDns.w49PoolResolver[IO](path, server.getLocalPort)
+        _ <- IO(assertEquals(absent, None))
+        _ <- IO.blocking(
+          java.nio.file.Files.writeString(path, "nameserver fe80::1%lo\nnameserver 127.0.0.1\n")
+        )
+        scoped <- PeerDns.w49PoolResolver[IO](path, server.getLocalPort)
+        scopedServers = scoped.collect { case r: ExtendedResolver =>
+          r.getResolvers.toVector.collect { case simple: SimpleResolver => simple.getAddress }
+        }.get
+        _ <- IO {
+          assertEquals(scopedServers.size, 2)
+          val expected = java.net.NetworkInterface.getByName("lo").getIndex
+          assertEquals(
+            scopedServers.head.getAddress.asInstanceOf[java.net.Inet6Address].getScopeId,
+            expected
+          )
+        }
+        _ <- IO.blocking(java.nio.file.Files.writeString(path, "nameserver 127.0.0.1\n"))
+        next <- (lookup, serve).parMapN((answer, _) => answer)
+      yield
+        assertEquals(old.records, Vector.empty)
+        assertEquals(old.failures.map(_.recordType), Vector(DnsRecordType.A))
+        assertEquals(
+          next,
+          DnsAddressAnswer(Vector(DnsAddressRecord(ipv4"192.0.2.43", 80.seconds)), Vector.empty)
+        )
+    }
+  }
+
   /** A session over `resolver`, on its own lookup thread, as the production session is built. */
   private def answering(resolver: Resolver): Resource[IO, PeerDns[IO]] =
     Resource
@@ -1089,7 +1241,7 @@ object PeerDnsSuite:
     * callback interface that reports by a returned stage, so the count is an atomic held by the
     * resolver.
     */
-  final class Answering(address: InetAddress, ttl: Long) extends Resolver:
+  class Answering(address: InetAddress, ttl: Long) extends Resolver:
     val asked: AtomicInteger = new AtomicInteger(0)
     def setPort(port: Int): Unit = ()
     def setTCP(flag: Boolean): Unit = ()

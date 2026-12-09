@@ -21,6 +21,13 @@
  "glue": [
   {
    "definitions": [
+    "enum protocol.ReferenceBuild.Egress",
+    "val protocol.ReferenceBuild#egress"
+   ],
+   "reason": "Scarab selects the supported scheduler and configuration keys by reference build; ordinary writers retain their historical parsing and socket behavior."
+  },
+  {
+   "definitions": [
     "def protocol.ReferenceBuild.recorded",
     "val protocol.ReferenceBuild.renamed"
    ],

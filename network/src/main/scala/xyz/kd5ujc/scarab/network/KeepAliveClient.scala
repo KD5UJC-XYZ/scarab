@@ -72,7 +72,7 @@ object KeepAliveClient:
               KeepAlive.Message.Done,
               settings.limits
             )
-            .fold(illegal[Unit], bytes => channel.send(bytes) *> channel.flush)
+            .fold(illegal[Unit], bytes => channel.send(bytes) *> channel.drain(channel.flush))
         def ping(using Raise[F, NetworkError]): F[FiniteDuration] =
           for
             n <- generator.modify(word16)

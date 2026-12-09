@@ -287,7 +287,8 @@ object PeerGovernor:
       sharing: Option[PeerSharingActions[F, A]] = None,
       beforeEventApplied: Option[Event[A] => F[Unit]] = None,
       onEventApplied: Option[Event[A] => F[Unit]] = None,
-      connections: Option[PeerStateActions.Connections[F, A]] = None
+      connections: Option[PeerStateActions.Connections[F, A]] = None,
+      publishEgress: Option[(GovernorState[A], Time) => F[Unit]] = None
   )(using
       state: Stateful[F, GovernorState[A]],
       config: Ask[F, GovernorConfig],
@@ -314,7 +315,8 @@ object PeerGovernor:
           sharing,
           beforeEventApplied,
           onEventApplied,
-          connections
+          connections,
+          publishEgress
         )
       )
 
@@ -339,7 +341,8 @@ object PeerGovernor:
       sharing: Option[PeerSharingActions[F, A]],
       beforeEventApplied: Option[Event[A] => F[Unit]],
       onEventApplied: Option[Event[A] => F[Unit]],
-      connections: Option[PeerStateActions.Connections[F, A]]
+      connections: Option[PeerStateActions.Connections[F, A]],
+      publishEgress: Option[(GovernorState[A], Time) => F[Unit]]
   )(using
       state: Stateful[F, GovernorState[A]],
       config: Ask[F, GovernorConfig],
@@ -815,9 +818,10 @@ object PeerGovernor:
         )
 
     /** Make a decision the state: the new state, the jobs started, the traces told. */
-    def commit(decision: Decision[A]): F[Unit] =
+    def commit(decision: Decision[A], at: Time): F[Unit] =
       for
         _ <- state.set(decision.state)
+        _ <- publishEgress.traverse_(_(decision.state, at))
         _ <- decision.traces.traverse_(trace =>
           out.tell(Output.Traced(trace)) *> demoted[F, A](trace)
         )
@@ -834,7 +838,7 @@ object PeerGovernor:
         _ <- beforeEventApplied.traverse_(_(event))
         st <- state.get
         policy <- config.reader(_.policy)
-        _ <- commit(PeerSelection.apply(st, event, at, policy))
+        _ <- commit(PeerSelection.apply(st, event, at, policy), at)
         _ <- onEventApplied.traverse_(_(event))
       yield ()
 
@@ -1022,7 +1026,7 @@ object PeerGovernor:
         policy <- config.reader(_.policy)
         inbound <- sharing.fold(F.pure(Map.empty[A, Boolean]))(_.inbound)
         loop <- PeerSelection.decide(st, at, scores, mode, policy, inbound) match
-          case Step.Act(decision) => commit(decision) *> publish(before, at)
+          case Step.Act(decision) => commit(decision, at) *> publish(before, at)
           case Step.Idle(settled, wakeAt) =>
             for
               _ <- state.set(settled)

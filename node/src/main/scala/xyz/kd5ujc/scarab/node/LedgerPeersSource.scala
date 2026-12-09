@@ -33,6 +33,11 @@ final case class LedgerPools(pools: Vector[LedgerPool[LedgerRelay]], skipped: Ve
 object LedgerPools:
   val empty: LedgerPools = LedgerPools(Vector.empty, Vector.empty)
 
+/** An empty resolver configuration has the distinct failure constructor of the W49 DNS library. */
+enum PoolResolverFailure:
+  case BadConfiguration
+  case Resolver(cause: Throwable)
+
 /** What the ledger-peers worker tells besides its answers. */
 enum LedgerPeersTrace:
   /** The peer snapshot file was read and is in use while it beats the ledger. */
@@ -61,6 +66,9 @@ enum LedgerPeersTrace:
 
   /** The ledger state could not be read: no ledger peers from it this time. */
   case Unreadable(error: MirrorError)
+
+  /** W49 retained the index published before a resolver failure and will retry. */
+  case PoolRelaysResolveFailed(failure: PoolResolverFailure)
 
 /** The ledger peers of the volatile chain's ledger state, as the reference's `getPeers` of
   * `LedgerSupportsPeerSelection` builds them for a Shelley-based block
@@ -184,6 +192,18 @@ final class LedgerPeersWorker[F[_]: Async] private (
         _ <- rng.set(next)
       yield answer
     }
+
+  /** The egress worker follows the same stake-map selection with its own snapshot cache. W49
+    * ouroboros-network 7732e7ec, Diffusion/PoolRelays.hs:283-309.
+    */
+  private[node] def egressPools(
+      previous: LedgerPeersCache[LedgerRelay]
+  ): F[LedgerPeersCache[LedgerRelay]] =
+    for
+      now <- Clock[F].monotonic
+      (slot, read, snapshotNow) <- observed
+      pools <- poolsTraced(read)
+    yield LedgerPeerStake.rebuild(previous, use, now, slot, pools, snapshotNow)._1
 
   private def refreshed(now: FiniteDuration): F[LedgerPeersCache[LedgerRelay]] =
     cache.get.flatMap { current =>

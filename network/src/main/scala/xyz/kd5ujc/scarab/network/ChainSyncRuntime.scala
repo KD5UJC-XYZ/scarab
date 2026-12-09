@@ -285,7 +285,8 @@ object ChainSyncRuntime:
             case other => unexpected(other)
           }
 
-        def done(using Raise[F, NetworkError]): F[Unit] = send(Message.Done)
+        def done(using Raise[F, NetworkError]): F[Unit] =
+          send(Message.Done) *> channel.drain(F.unit)
         def idle: F[Boolean] =
           (state.get, busy.get).mapN((current, inFlight) => current == State.Idle && !inFlight)
         def idling: F[Boolean] = awaiting.get

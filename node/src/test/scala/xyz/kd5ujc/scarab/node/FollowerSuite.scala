@@ -94,7 +94,8 @@ class FollowerSuite extends FailsOnUncaught:
       compute: Option[Compute[IO]] = None,
       applied: Option[Ref[IO, List[String]]] = None,
       until: Option[ChainSync.Point] = None,
-      events: FollowerEvents[IO] = noEvents
+      events: FollowerEvents[IO] = noEvents,
+      onAdopted: Option[(Vector[Header], BigInt) => IO[Unit]] = None
   ): IO[(Either[NodeError, Unit], VolatileChain[BigInt], List[Vector[ChainSync.Point]])] =
     for
       ref <- SignallingRef.of[IO, VolatileChain[BigInt]](
@@ -114,7 +115,8 @@ class FollowerSuite extends FailsOnUncaught:
               ),
               events,
               geometry,
-              compute = compute
+              compute = compute,
+              adopted = onAdopted
             )
             pool <- WorkerTesting.pool(follower)
             result <- (WorkerTesting.selection(follower, pool) >> pool.session).use { claims =>
@@ -170,6 +172,35 @@ class FollowerSuite extends FailsOnUncaught:
           }
         yield ()
       }
+    }
+  }
+
+  test(
+    "committing a fetched fork publishes the actual selected headers to the W49 credit producer"
+  ) {
+    TestControl.executeEmbed {
+      val selected = forged.headers.take(4)
+      for
+        on <- W49FreshBytes.create[IO](
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Egress.W49,
+          selected.headOption.map(_.slot),
+          geometry.systemStart,
+          IO.pure(90112)
+        )
+        meter = on.getOrElse(fail("missing W49 meter"))
+        result <- runPeers(
+          List(List(selected.map(forward).toList)),
+          until = Some(selected.last.point),
+          onAdopted = Some((headers, _) => meter.adopted(headers, geometry))
+        )
+        reading <- meter.read
+      yield
+        assertEquals(result._1, Right(()))
+        assertEquals(result._2.tip, selected.last.point)
+        assertEquals(
+          reading.fresh,
+          selected.tail.map(h => BigInt(FetchCoordinator.estimatedBytes(h))).sum
+        )
     }
   }
 

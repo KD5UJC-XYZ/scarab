@@ -149,10 +149,12 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       depth: Long = LeiosFetchArrival.WriterQueueDepth,
       pull: LeiosMempoolPull[IO] = LeiosMempoolPull.none[IO],
       limits: LeiosFetchStaticEnv = env,
-      prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => IO[Unit]] = None
+      prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => IO[Unit]] = None,
+      credit: Option[W49FreshBytes[IO]] = None
   ): IO[Rig] =
     for
-      shared <- LeiosFetchShared.create[IO, Int](initial)
+      cache <- LeiosTxCache.create[IO]
+      shared <- LeiosFetchShared.create[IO, Int](initial, cache, credit)
       slots <- Semaphore[IO](depth)
       acquired <- LeiosAcquired.create[IO]
       fatal <- Deferred[IO, LeiosStoreError]
@@ -181,6 +183,38 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
 
   private def held(o: LeiosOutstanding[Int], p: EbPoint): Option[EbFetchState] =
     o.ebState.get(p.hash).map(_.fetch)
+
+  dirs.test(
+    "settling an announced body counts declared closure bytes once before its transactions arrive"
+  ) { dir =>
+    val eb = body(Vector.tabulate(5)(tx))
+    val (asking, req) = asked(eb, size(eb), closure(eb))
+    stored(dir / "leios").use { store =>
+      for
+        start <- IO.realTimeInstant
+        on <- W49FreshBytes.create[IO](
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Egress.W49,
+          None,
+          start,
+          IO.pure(90112)
+        )
+        meter = on.getOrElse(fail("missing W49 meter"))
+        _ <- meter.announced(req.point, scala.concurrent.duration.Duration.Zero)
+        r <- rig(store, asking, credit = on)
+        result <- typed(r.arrival.block(peer, req, eb.transactions.toVector))
+        _ <- r.settled.take
+        first <- meter.read
+        duplicate <- typed(r.arrival.block(peer, req, eb.transactions.toVector))
+        second <- meter.read
+        closureOnDisk <- ok(store.lookupEbClosure(req.point.hash))
+      yield
+        assertEquals(result, Right(()))
+        assertEquals(duplicate, Right(()))
+        assertEquals(first.fresh, BigInt(closure(eb).toLong))
+        assertEquals(first, second)
+        assertEquals(closureOnDisk, None)
+    }
+  }
 
   dirs.test("a body is written and held with its closure's jobs, then its closure completes") {
     dir =>

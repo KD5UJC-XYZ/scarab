@@ -1,0 +1,15 @@
+{
+  "network": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+  "haskellCompiler": "9.10.3",
+  "cabalInstall": "3.14.1.1",
+  "ioSim": "1.8.0.1",
+  "ioClasses": "1.8.0.1",
+  "buildImage": "sha256:7f9ffaecd4c64f754503d3e479c6d72da18559e7374aad520ee65ab30de574ed",
+  "schema": "scarab-w49-native-pool-rule-v1",
+  "planSha256": "9f723ac6467d2154e756d21192853c0534715d4912e40e6ba5e328fbb97f9b1f",
+  "observerSha256": "a573d6d3b5ab38ac88645e37d08f406c8f08beff86b80b4b65db19c29e673e45",
+  "poolAllowancesSha256": "e0ce70fb8014c87053e3f21957bf47d8273cbc7d2a647bccbf22f37efcaf2aa6",
+  "relayAccessPointSha256": "faa856efb4b2bc05e98ce1691b74203495baaad48d44c489cbfb7fad06e05403",
+  "rows": 16,
+  "sha256": "6878f2dd4e3a32c4fd4c70a4b0b373fd8fd29be02abb53178cbe6448079712a8"
+}

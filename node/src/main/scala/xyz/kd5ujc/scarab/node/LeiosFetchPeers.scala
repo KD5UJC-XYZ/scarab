@@ -157,7 +157,8 @@ final class LeiosFetchShared[F[_], P] private (
     val outstanding: AtomicCell[F, LeiosOutstanding[P]],
     val ready: Queue[F, Unit],
     val peers: Ref[F, SortedMap[P, LeiosPeerVars[F]]],
-    val txCache: LeiosTxCache[F]
+    val txCache: LeiosTxCache[F],
+    private[node] val credit: Option[W49FreshBytes[F]]
 )(using F: Async[F]):
   /** `tryPutMVar readyVar ()`: wake the decision loop, unless it is woken already. */
   def wake: F[Unit] = ready.tryOffer(()).void
@@ -186,14 +187,15 @@ final class LeiosFetchShared[F[_], P] private (
 object LeiosFetchShared:
   def create[F[_]: Async, P: Order](
       initial: LeiosOutstanding[P],
-      txCache: LeiosTxCache[F]
+      txCache: LeiosTxCache[F],
+      credit: Option[W49FreshBytes[F]] = None
   ): F[LeiosFetchShared[F, P]] =
     given Ordering[P] = Order[P].toOrdering
     (
       AtomicCell[F].of(initial),
       Queue.bounded[F, Unit](1),
       Ref.of[F, SortedMap[P, LeiosPeerVars[F]]](SortedMap.empty)
-    ).mapN(new LeiosFetchShared(_, _, _, txCache))
+    ).mapN(new LeiosFetchShared(_, _, _, txCache, credit))
 
   /** [[create]] with an empty transaction cache of its own. */
   def create[F[_]: Async, P: Order](initial: LeiosOutstanding[P]): F[LeiosFetchShared[F, P]] =

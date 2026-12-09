@@ -183,6 +183,8 @@ object TcpSockets:
     new Bearer[F]:
       override def connectionId: Option[F[Either[ConnectionIdentityError, ConnectionId]]] =
         Some(Async[F].pure(ConnectionId.fromSocketAddresses(local, remote)))
+      override def writableTransport(using F: Async[F]): Resource[F, (Bearer[F], F[Unit])] =
+        SelectableTcpBearer.resource(channel, writes)
       def reads: Stream[F, Byte] = inner.reads
       def write(bytes: Chunk[Byte]): F[Unit] = inner.write(bytes)
       def close: F[Unit] = inner.close

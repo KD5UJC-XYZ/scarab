@@ -2,6 +2,8 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
@@ -29,7 +31,8 @@ final case class LeiosSettings(
     database: LeiosDbBackend = LeiosDbBackend.SQLite,
     minOfferLead: Option[Word64] = None,
     adaptiveEndorsements: Option[LeiosAdaptiveSettings] = None,
-    configured: Set[String] = Set.empty
+    configured: Set[String] = Set.empty,
+    egressPollInterval: FiniteDuration = Duration.Zero
 ):
   def unused: List[String] = configured.toList.sorted.map(key => s"$key: recognised but unused")
 
@@ -50,7 +53,10 @@ object LeiosSettings:
   private def used(build: ReferenceBuild): Set[NodeConfig.TopLevelKey] =
     build match
       case ReferenceBuild.Leios =>
-        Set[NodeConfig.TopLevelKey]("LeiosDbConfig", "LeiosMinOfferLead")
+        val storeAndOffers = Set[NodeConfig.TopLevelKey]("LeiosDbConfig", "LeiosMinOfferLead")
+        build.egress match
+          case ReferenceBuild.Egress.Ordinary => storeAndOffers
+          case ReferenceBuild.Egress.W49      => storeAndOffers + "EgressBudgetMbps"
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Set.empty
 
   private[node] def parse(
@@ -58,6 +64,7 @@ object LeiosSettings:
       build: ReferenceBuild
   ): Either[ConfigError, LeiosSettings] =
     for
+      poll <- pollInterval(k, build, build.egress)
       egress <- k.realFloat("EgressBudgetMbps")
       database <- k
         .obj("LeiosDbConfig")
@@ -85,8 +92,24 @@ object LeiosSettings:
         backend,
         lead,
         adaptive,
-        keys.filter(key => k.value(key).nonEmpty && !used(build)(key)).toSet[String]
+        keys.filter(key => k.value(key).nonEmpty && !used(build)(key)).toSet[String],
+        poll
       )
+
+  /** W49 POM.hs:388,821,952-954 (cardano-node 2d43d1c5); Diffusion.hs:1062-1067 (ouroboros-network
+    * 7732e7ec) clamps the configured seconds at socket setup.
+    */
+  private[node] def pollInterval(
+      k: ConfigFields[NodeConfig.TopLevelKey],
+      build: ReferenceBuild,
+      mode: ReferenceBuild.Egress
+  ): Either[ConfigError, FiniteDuration] = mode match
+    case ReferenceBuild.Egress.Ordinary => Right(Duration.Zero)
+    case ReferenceBuild.Egress.W49 =>
+      k.diffTime("EgressPollInterval")(using build).map { value =>
+        val picos = value.getOrElse(DiffTime.Zero).toPicoseconds.max(0).min(BigInt(200000000000L))
+        (picos / 1000).toLong.nanos
+      }
 
   private def readAdaptive(
       k: ConfigFields[String]

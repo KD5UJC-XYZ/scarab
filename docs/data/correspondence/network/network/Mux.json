@@ -25,6 +25,47 @@
   "val network.Mux.Role": null
  },
  "entries": {
+  "class network.Mux.Scheduling": {
+   "class": "Mirror",
+   "digest": "64739d5a0003fa49",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      169,
+      173
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "EgressPolicy"
+    }
+   ]
+  },
+  "class network.Mux.Unscheduled": {
+   "class": "Mirror",
+   "digest": "9f70ba72d826c766",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "One batch writer serves every protocol when the W49 bearer has no budget handle.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      455,
+      463
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Unscheduled"
+    }
+   ]
+  },
   "def network.Mux.Config#sendLimit": {
    "class": "Mirror",
    "digest": "43e19df212e76fc6",
@@ -46,9 +87,43 @@
      "symbol": "muxChannel"
     }
    ]
+  },
+  "def network.MuxChannel#drain": {
+   "class": "Mirror",
+   "digest": "fbb71a93afa32d52",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "W49 job completion waits for its own protocol and direction. An ordinary bearer retains the completion action of its caller.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      545,
+      561
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "esHeld"
+    }
+   ]
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def network.MuxChannel#sendTracked"
+   ],
+   "reason": "A Scala admission receipt makes a cancellable pipelined terminal send observe whether the outbox queued the message. The reference driver expresses termination in its protocol continuation."
+  },
+  {
+   "definitions": [
+    "def network.Mux.BatchPolicy#pollInterval",
+    "trait network.Mux.BatchPolicy"
+   ],
+   "reason": "The Scala policy sum carries the bearer polling interval for both W49 application writer modes."
+  },
   {
    "definitions": [
     "def network.Mux#finishResponder"

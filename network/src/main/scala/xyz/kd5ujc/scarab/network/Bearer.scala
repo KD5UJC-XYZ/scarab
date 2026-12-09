@@ -27,6 +27,12 @@ trait Bearer[F[_]]:
 
   def write(bytes: Chunk[Byte]): F[Unit]
 
+  /** W49 uses a readiness gate before taking outbound credit. Non-socket transports are ready by
+    * default. TCP supplies a selectable stream and a gate backed by the kernel.
+    */
+  def writableTransport(using F: Async[F]): Resource[F, (Bearer[F], F[Unit])] =
+    Resource.pure(this -> F.unit)
+
   /** Signal end of output to the peer. */
   def close: F[Unit]
 

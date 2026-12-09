@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import xyz.kd5ujc.scarab.protocol.ProtocolError
-import cats.effect.{IO, Ref, Resource}
+import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -13,6 +13,30 @@ import scala.concurrent.duration.*
 /** Scripted in-memory responders built from the pure codecs. */
 object Peers:
   type Net = Raise[IO, NetworkError]
+
+  /** A scripted channel has no buffered writer. Queue-backed wrappers forward the receipt directly
+    * to the underlying channel.
+    */
+  trait ScriptedChannel extends MuxChannel[IO]:
+    private[network] def sendTracked(message: Bytes, admitted: Deferred[IO, Unit])(using
+        Raise[IO, NetworkError]
+    ): IO[Unit] = IO.uncancelable(_ => send(message) *> admitted.complete(()).void)
+
+  /** Instrument an operation while keeping the wrapped mux's queue, admission and drain behavior.
+    */
+  class ForwardingChannel(underlying: MuxChannel[IO]) extends MuxChannel[IO]:
+    def protocol = underlying.protocol
+    def send(message: Bytes)(using Raise[IO, NetworkError]): IO[Unit] = underlying.send(message)
+    private[network] def sendTracked(message: Bytes, admitted: Deferred[IO, Unit])(using
+        Raise[IO, NetworkError]
+    ): IO[Unit] = underlying.sendTracked(message, admitted)
+    def flush: IO[Unit] = underlying.flush
+    override def drain(ordinary: => IO[Unit])(using Raise[IO, NetworkError]): IO[Unit] =
+      underlying.drain(ordinary)
+    def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
+        Raise[IO, NetworkError]
+    ): IO[A] =
+      underlying.recv(maxBytes)(decoder)
 
   /** Run a program whose network failures are raised through `Raise`, and observe the first one. */
   def typed[A](body: Handle[IO, NetworkError] ?=> IO[A]): IO[Either[NetworkError, A]] =

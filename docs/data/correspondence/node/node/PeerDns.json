@@ -32,5 +32,73 @@
   "type node.DnsName": null,
   "val node.DnsName.Root": null
  },
+ "entries": {
+  "def node.PeerDns#forFamily": {
+   "class": "Mirror",
+   "digest": "8554896d5a9e7d66",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      555,
+      588
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "addressLookupsWithTTL"
+    }
+   ]
+  },
+  "def node.PeerDns.w49PoolResolver": {
+   "class": "Deviation",
+   "digest": "b727999121195d09",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/1731",
+   "note": "On supported Linux x86-64, W49 reacquires each stage's configured numeric nameservers via getaddrinfo. Scarab rereads the file but uses JDK literal and interface parsing. The owner accepted the measured AI_ADDRCONFIG and scoped-literal differences for this promotion. The follow-up compares acquisition and family, port and scope for each measured case.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/pull/1722#issuecomment-7560264665",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      334,
+      373
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "resolverResource"
+    }
+   ]
+  },
+  "def node.PeerDns.w49Pools": {
+   "class": "Gap",
+   "digest": "7788806ec795a600",
+   "note": "W49 pool lookups select A, AAAA and SRV records from the original answer. PeerDnsSuite covers the alias-only reply and all 16 bytes of a mapped AAAA at the real pool cutoff. Native Windows resolver discovery is source-checked only. The pin uses GetNetworkParams; dnsjava can supply loopback after all providers return empty. The project packages Linux x86-64.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      663,
+      683
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "domainALookupWithTTL"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      684,
+      702
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "domainAAAALookupWithTTL"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerDns.scala"
 }
