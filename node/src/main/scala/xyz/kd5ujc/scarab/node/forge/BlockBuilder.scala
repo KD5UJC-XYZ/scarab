@@ -276,8 +276,8 @@ object BlockBuilder:
 
     /** Local forge guard inherited from the W47 `mkEb` assertion (ouroboros-consensus d91b3557,
       * `Shelley/Ledger/Forge.hs:189-197`). In W49, `forgeLeiosEb` constructs the selected EB and
-      * the receive decoder enforces this limit (d6856cd1, `Leios/Types.hs:362-368,472-480`).
-      * With a sufficiently large reference budget this guard can also discard the ranking block.
+      * the receive decoder enforces this limit (d6856cd1, `Leios/Types.hs:362-368,472-480`). With a
+      * sufficiently large reference budget this guard can also discard the ranking block.
       */
     def endorserBlockOverWire: Option[ForgeDefect] = this match
       case InDijkstra(_, Some(e)) if e.forged.body.encodedSize > LeiosFetch.MaxEbBytes =>
