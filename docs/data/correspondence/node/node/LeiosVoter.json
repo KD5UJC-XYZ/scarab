@@ -2,9 +2,6 @@
  "baseline": {
   "class node.VotingTip": null,
   "def node.LeiosVoter.env": null,
-  "def node.LeiosVoter.selection": null,
-  "def node.LeiosVoter.sinceStart": null,
-  "def node.LeiosVoter.timing": null,
   "def node.LeiosVoter.validateClosure": null,
   "def node.LeiosVotingFault#fatal": null,
   "def node.LeiosVotingFault#message": null,
