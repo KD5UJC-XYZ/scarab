@@ -18,14 +18,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * [[DijkstraGenesis.read]], which must accept exactly what the reference accepts, read the same
   * values, and refuse a field removed or of the wrong JSON type at that field.
   *
-  * The verdicts were recorded before the Leios build's two changes to the parser since: the
-  * multi-asset fee's new name, a `CoinPerByte` (cardano-ledger 09d00711f), and the PlutusV4 cost
-  * model of 369 parameters, where the recorded files have 251 (cardano-ledger fa5547e6,
-  * `CostModels.hs:234-242`; nothing else of `FromJSON (UpgradeDijkstraPParams Identity era)` or the
-  * instances it uses changed from 9df9f98c to fa5547e6). Each case is therefore read as the re-cut
-  * build would read its file ([[recut]]): a 251-parameter model extended to 369 and the fee under
-  * its new name. These verdicts are derived from the recorded ones and the reference's source, not
-  * recorded at fa5547e6; recording them again there is the way to retire the derivation.
+  * The W49 counterpart ([[recut]]) extends a 251-parameter model to 369 and renames the fee to
+  * `refInputsCostPerMultiAssetByte`. Replaying these inputs with the same Haskell oracle at
+  * cardano-ledger 7e72138b gave two changed verdicts: the new Word64 fee refuses the recorded
+  * negative and overflowing values. Accepted values agree after the same two transformations.
   */
 class DijkstraGenesisSuite extends FunSuite:
   private given ReferenceBuild = ReferenceBuild.Leios
@@ -147,32 +143,30 @@ class DijkstraGenesisSuite extends FunSuite:
     assert(rows.exists(r => field[String](r, "op") == "replace" && accepted(r)))
   }
 
-  /** Cases whose verdict recorded at cardano-ledger 9df9f98c the Leios build's pin 2db03976
-    * changed, skipped until the fixture is recorded again at that pin: the reason names the commit.
-    */
-  private val changedSinceRecorded: Map[String, String] = Map(
-    "leios-testnet/negative:refInputsCostPerMultiAssetPolicy" ->
-      "cardano-ledger 09d00711f reads the field as a CoinPerByte, a Word64: a negative fee is refused",
-    "leios-testnet/pastWord64:refInputsCostPerMultiAssetPolicy" ->
-      "cardano-ledger 09d00711f reads the field as a CoinPerByte, a Word64: a fee past 2^64 - 1 is refused"
+  /** The two recorded acceptances that the W49 oracle refused at the renamed fee field. */
+  private val w49FeeRefusals = Set(
+    "leios-testnet/negative:refInputsCostPerMultiAssetPolicy",
+    "leios-testnet/pastWord64:refInputsCostPerMultiAssetPolicy"
   )
 
   for row <- rows do
-    test(s"${field[String](row, "name")}: as the reference") {
-      changedSinceRecorded.get(field[String](row, "name")).foreach(reason => assume(false, reason))
+    val name = field[String](row, "name")
+    test(s"$name: as the reference") {
+      val feeRefusal = w49FeeRefusals(name)
       val scarab = DijkstraGenesis.read(input(row))
-      val failure = reference(row).hcursor.get[String]("failure").getOrElse("accepted")
+      val failure =
+        if feeRefusal then "W49 refuses refInputsCostPerMultiAssetByte outside Word64"
+        else reference(row).hcursor.get[String]("failure").getOrElse("accepted")
       assertEquals(
         scarab.isRight,
-        accepted(row),
+        accepted(row) && !feeRefusal,
         s"${scarab.fold(_.message, _ => "accepted")} | reference: $failure"
       )
-      val name = field[String](row, "name")
       val path = field[List[String]](row, "path")
       // a field removed or of another JSON type is refused at that field (the counterpart's): a
       // unit of the execution units under the second of its names (`<|>`), the cost model by its
       // own refusal
-      if name.contains("/remove:") || name.contains("/wrongType:") then
+      if feeRefusal || name.contains("/remove:") || name.contains("/wrongType:") then
         scarab.left.foreach(e =>
           e.problem match
             case ConfigProblem.GenesisField(f, at, _) =>
