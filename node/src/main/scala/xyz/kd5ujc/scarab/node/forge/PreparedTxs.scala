@@ -97,7 +97,14 @@ private[forge] object PreparedTxs:
           case None if pt.full => changed.map(b => Right(ended(b, pt)))
           case None =>
             val fresh = snapshot.after(pt.lastTicket).take(chunkSize)
-            if fresh.nonEmpty then pt.extend(fresh)(extend).map(Left(_))
+            if fresh.nonEmpty then
+              // A mutation between reading the pool and testing the boundary requires another
+              // acquisition. An unchanged immutable snapshot places both decisions at the same
+              // observation, including when the tip or clock moves backwards.
+              pool.snapshot.flatMap { current =>
+                if current eq snapshot then pt.extend(fresh)(extend).map(Left(_))
+                else Async[F].pure(Left(pt))
+              }
             else
               Async[F].race(changed, pool.awaitChange(_ eq snapshot)).map {
                 case Left(b)  => Right(ended(b, pt))

@@ -237,3 +237,24 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
     assertEquals(full.lastTicket, 2L)
     assert(full.full)
   }
+
+  test("a pool replacement during the boundary observation retries acquisition before reapplying") {
+    for
+      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
+      _ <- offer(pool, parent)
+      polls <- Ref.of[IO, Int](0)
+      snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
+      ready <- snapshots.prepare(
+        shelley,
+        1002,
+        clock,
+        polls.getAndUpdate(_ + 1).flatMap {
+          case 0 => pool.removeTxsEvenIfValid(Set(parent.id)).as(None)
+          case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
+        },
+        IO.never
+      )
+    yield
+      assertEquals(ready.get.transactions, Vector.empty)
+      assertEquals(ready.get.lastTicket, 0L)
+  }

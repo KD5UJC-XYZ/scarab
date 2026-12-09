@@ -103,7 +103,7 @@
   },
   "def node.forge.PreparedTxs.collect": {
    "class": "Mirror",
-   "digest": "f7df42a4d300a52b",
+   "digest": "88d9edfab0a98e42",
    "evidence": [
     "EarlierPreparedSuite"
    ],
