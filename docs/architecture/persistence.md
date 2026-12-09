@@ -210,8 +210,8 @@ immutable store and the UTxO store, and not part of the ledger snapshot: the sto
 LeiosDB (ouroboros-consensus 2416493b `Storage/LeiosDB`, `API.hs`), with its SQLite backend's
 behaviour. Its layout is a prototype format of the Leios testnet build, unstable as that build's other
 layouts are: a store of another magic or version is refused (`LeiosStoreError.UnknownFormat`), and
-nothing migrates it. It holds the earlier reference schema's two partitions, `leios.vol.db` and `leios.imm.db`, table
-for table (`Impl/SQLite/Schema.hs`), each in column families of its own:
+nothing migrates it. It holds the two partitions of the earlier reference schema, rc-2026w47's, `leios.vol.db` and
+`leios.imm.db`, table for table (`Impl/SQLite/Schema.hs` at 2416493b), each in column families of its own:
 
 | Family | Key | Value |
 |---|---|---|
@@ -293,8 +293,8 @@ collected only below the tip of a copy whose promotion returned, so every block 
 promotion did not return is still logged, whatever slot its endorser block is held at
 (`LeiosBackgroundSuite`).
 
-`import-haskell-db` reads a Leios node's `leios.imm.db` and `leios.vol.db`, when the database has
-them, into this store before it imports the blocks (`leiosPoints`, `leiosBodies` and
+`import-haskell-db` reads a Leios node's `leios.imm.db` and `leios.vol.db` in the W49 schema, when
+the database has them, into this store before it imports the blocks (`leiosPoints`, `leiosBodies` and
 `leiosTransactions` on its `done` line), into a new store at `leios.import/` beside it that replaces
 the previous one, under its lock, only once both files are read, so an import again never merges into
 what an earlier one left. The files are opened as immutable, so nothing is written beside them,
@@ -312,11 +312,11 @@ closure states, the importer refuses the staged database, including differences 
 The remaining differences in live lookups, immutable promotion and crash recovery are tracked in
 [#1690](https://github.com/KD5UJC-XYZ/scarab/issues/1690).
 
-`LeiosReferenceDb.exportFrom` writes new files with the earlier reference's pragmas and schema, as the reference would hold it: each partition of the store in the file of that
-partition, its rows (with their status in `leios.vol.db`), bodies and allocated closures, a closure's
-unwritten transactions as zeroes. An import reads each file into the same partition, so an export
-imported again is the same store and a legacy import exported again the same files, row for row. Both use
-`sqlite-jdbc`, only offline: the node never opens SQLite.
+Only the W49 schema is read, and nothing writes the reference's files
+([decisions register](../decisions.md#genesis-storage-and-keys), 2026-12-09). A file whose `ebs` has no
+`txWritten` column, such as one of rc-2026w47's three-table schema, is refused
+(`LeiosReferenceDb.Error.UnsupportedSchema`) when the database is found, before anything is staged
+beside the store. The import uses `sqlite-jdbc`, only offline: the node never opens SQLite.
 
 **Shutdown.** Releasing the storage resource (SIGTERM or SIGINT through the IOApp's cancellation,
 `--seconds`, or a fatal error) first waits for a snapshot in flight and then, unless the newest

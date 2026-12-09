@@ -190,7 +190,10 @@ the network setup is that build's. A Leios build can import Dijkstra ranking blo
 chunks. A release build refuses them before storing them (`EraNotYet`).
 
 When both `leios.vol.db` and `leios.imm.db` are present, the command imports the endorser blocks
-before the ranking blocks. It recognizes the older three-table and W49 one-table schemas. With
+before the ranking blocks. It reads only the W49 schema, one `ebs` table with a written marker per
+transaction (`txWritten`). A file without the markers, such as one of rc-2026w47's three-table schema,
+is refused (`UnsupportedSchema`) before anything is staged or imported: the destination's blocks and
+endorser-block store stay as they were. With
 neither file it imports ranking blocks only. A single missing partition is an error. Use a stopped
 source or an atomic filesystem snapshot including its WALs. SQLite's immutable access mode
 requires the underlying files to remain unchanged for the entire import. W49 records transaction availability separately at each
