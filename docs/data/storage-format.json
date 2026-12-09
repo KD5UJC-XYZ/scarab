@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "question": "May this dedicated W49 storage format change regenerate the two Leios native V10 goldens from the verified W49 states and update their builder and pinned hashes?",
-  "asked_at": "2026-12-08T23:25:20Z",
-  "decision": "The owner approved regenerating the two Leios V10 goldens and updating their builder and pins while preserving the stable 11.1 goldens.",
-  "decided_at": "2026-12-08T23:55:39Z",
-  "surface_sha256": "4a24963fe560e552447010839bf86c68a28cf1b3ff75f47853b3096f271d4280"
+  "asked_at": "2026-12-09T03:09:30Z",
+  "decided_at": "2026-12-09T03:10:47Z",
+  "decision": "The owner approved rejecting unknown W49 certifiability tags by their full value and adding a regression test.",
+  "question": "W49 storage format (FMT-1). Review found that the W49 Haskell snapshot reader accepts an unknown certifiability tag when its low 32 bits match a known tag. FMT-1 requires your approval to change that reader. May I tighten it to match the pinned Haskell decoder and add a regression test in the dedicated storage work? Valid W49 snapshots and deployed V8 stores need no migration. The alternative is to document and defer the admission difference.",
+  "surface_sha256": "a548527ec8ed1bc1155887b3d877f2d9f8ed8ba7f6b2879a9c6b35f74b830fad"
  },
  "surface": {
   "fixtures": {
@@ -223,7 +223,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV8.scala": "c56ee0253fd57be19c42d7d9f11e517b9a8130d0d79349a3e81db4230ccc2402",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV9.scala": "c137fed393e4dd5f96c9815d4e858fa1929e21bfce75ea9aaa90eb30608668f5",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/CertStateCodecs.scala": "81121d87610735a025ace5cdf216a3cf93310853d370242606386a4aa76c4585",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConsensusCodecs.scala": "a22f84d0b4c8f5c25d79523aa301e17a1db2ebf19e9df8a8e4c2a634477d73c8",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConsensusCodecs.scala": "f69972de1d44bd5cea3b7205c75abd3bdcfca9f88f4596313b8779164169c06a",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayCodecs.scala": "050040f1e442e00fb448ef2a7c8296ff229413a41f46e7c79ad91e5d516aaa0e",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Envelope.scala": "e538ab5c49e0ee9f41cadff7029cdc514a790a753a8b7e547fe32654d6ca2f92",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/EpochStateCodecs.scala": "9b8d28302c2c5253655f5703c748f0c996b89c6123005d10fefbdaf6dcfe7da4",

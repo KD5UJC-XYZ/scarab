@@ -497,6 +497,21 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
           hex(bytes)
         )
       }
+    // W49 PolyPraos.hs:443-452 selects on the entire decoded word and the array length.
+    val fields = items(dijkstraChainDep).take(8)
+    for low <- 0 to 3 do
+      val tag = (1L << 32) + low
+      val malformed = bytesOf { w =>
+        w.arrayHead(9)
+        fields.foreach(field => w.raw(field.original))
+        w.arrayHead(if low == 2 then 2 else 1)
+        w.uint(tag)
+        if low == 2 then w.raw(items(tree(ninth(withAnnouncement)))(1).original)
+      }
+      val error = failure(LeiosStateCodecs.praos2State, malformed)
+      assert(error.kind match
+        case Kind.OutOfRange(_, actual) => actual == BigInt(tag)
+        case _                          => false)
     // a size past a Word32, or a hash of another size, is not written
     def announcing(a: xyz.kd5ujc.scarab.ledger.EbAnnouncement) =
       base.copy(certifiable = Praos2.Certifiable.Announced(announced.copy(announcement = a)))
