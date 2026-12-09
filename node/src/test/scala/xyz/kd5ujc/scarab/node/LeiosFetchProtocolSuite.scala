@@ -24,6 +24,7 @@ import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
   LeiosFetchPipelined,
   LeiosFetchServer,
+  LeiosNotifyPipelined,
   MuxChannel,
   NetworkError,
   Peers,
@@ -34,6 +35,7 @@ import xyz.kd5ujc.scarab.protocol.{
   EbPoint,
   LeiosFetch,
   LeiosFetchRefusal,
+  LeiosNotify,
   LeiosTxHash,
   TxBitmaps
 }
@@ -403,11 +405,13 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
     ).map(r => assertEquals(r, Right((LeiosFetch.Message.Done, Some(Right(()))))))
   }
 
-  test("the ingress limits are the reference's, with the margin") {
-    // `leiosNotifyProtocolLimits`, 1,000 replies of 1,536 bytes, and `leiosFetchProtocolLimits`,
-    // 5 * 12 * 1000 * 1000 bytes, each with `addSafetyMargin` (ouroboros-consensus a65b396b
-    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:267-277`,
-    // `Network/LeiosFetch.hs:39-40`)
+  test("the W49 node-to-node wire numbers, pipeline depths and ingress limits agree") {
+    // Ouroboros.Consensus.Network.Leios{Fetch,Notify} at d6856cd1 exports these values.
+    // Its NodeToNode adapters allow a further ten percent ingress for framing.
+    assertEquals((Protocols.LeiosNotify, LeiosNotify.MiniProtocolId), (18, 18))
+    assertEquals((Protocols.LeiosFetch, LeiosFetch.MiniProtocolId), (19, 19))
+    assertEquals(LeiosNotifyPipelined.PipelineDepth, 1000)
+    assertEquals(LeiosFetchPipelined.Settings().depth, 150)
     val limits = IngressLimits.nodeToNode()
     assertEquals(limits(Protocols.LeiosNotify), 1536000L + 153600L)
     assertEquals(limits(Protocols.LeiosFetch), 60000000L + 6000000L)

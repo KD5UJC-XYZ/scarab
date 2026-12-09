@@ -134,6 +134,22 @@ paths = ['''^fixtures/reference/refusals/conway-three-certificates/genesis/shell
          '''^fixtures/reference/refusals/genesis/41a5c6f0e32ada7b1da933d3603bdebb76adf616b0b32aac15fb5848262859f5-shelley-genesis\.json$''']
 regexes = ['''^(?:0f46326caf6fcd16ddd1efe09f604eb65ac69c613ffb2aafae06589c|541188416c999cf1199ec997f6abde82c2b2823583d99e73587e9387|eb28d57e2df235e8d85ce2498522f3b3a63741a6d525d87109fca0cf)$''']
 
+# Pinned W49 capture and fixture-source digest; scripts/check_secret_scan.py binds each
+# exact field to its independent evidence and checks a different value and path.
+[[rules.allowlists]]
+description = "W49 refusal genesis public reward credential hashes"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^fixtures/reference/refusals/genesis/157d6a03fb93443f7d504307c4bc21406264cb842893812b2ad0ea8bba9c1100-shelley-genesis\.json$''']
+regexes = ['''^\n?[ \t]*"keyHash":[ \t]*"(?:175b21a254c9f30b681020a29212164d2870e45a90d8682ca2f5b8cc|2c8d8da92d311e8945594926657b5b0b88585adb2ca2d7c68ad3c3b7|b3eb074b8e248d9e3d06ba9252d1ef6c87f9ce115267e41fd654b454)"[ \t]*$''']
+
+[[rules.allowlists]]
+description = "W49 genesis BLS fixture source SHA-256"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^fixtures/reference/leios-genesis-w49/provenance\.json$''']
+regexes = ['''^\n?[ \t]*"compressedKeySourceSha256":[ \t]*"(?:b60bf7ced6af6e8b4ac841a4eb0ef7863b25eef3b221bea3c081fc5a6aa477b7)",[ \t]*$''']
+
 # The package name of the VRF prover's secret steps (#1418), once the value of SECRET_PACKAGE in the crypto guard: a
 # public name that the entropy check reads as a key beside "SECRET". The finding is in the guard's history (commit
 # 012ac482a, line 158); the guard now names its secret packages in SECRET_PACKAGES, which the scan does not flag, but
