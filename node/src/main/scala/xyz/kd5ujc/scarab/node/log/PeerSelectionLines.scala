@@ -7,7 +7,7 @@ import io.circe.syntax.*
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.network.NetworkError
-import xyz.kd5ujc.scarab.node.{LedgerPeersTrace, LocalRootsTrace}
+import xyz.kd5ujc.scarab.node.{LedgerPeersTrace, LocalRootsTrace, PoolResolverFailure}
 
 /** The lines of the peer governor: what it decided and what became of it, in the words of the
   * reference's `TracePeerSelection` (`Governor/Types.hs` 1646-1840), the counters it publishes, the
@@ -397,9 +397,12 @@ private[log] object PeerSelectionLines:
           "reason" -> error.toString.asJson
         )
         .at(Severity.Warning)
-    case LedgerPeersTrace.PoolRelaysResolveFailed(cause) =>
+    case LedgerPeersTrace.PoolRelaysResolveFailed(failure) =>
+      val reason = failure match
+        case PoolResolverFailure.BadConfiguration => "BadConfiguration"
+        case PoolResolverFailure.Resolver(cause)  => cause.toString
       EventKind.LedgerPeers
-        .line("action" -> "PoolRelaysResolveFailed".asJson, "reason" -> cause.toString.asJson)
+        .line("action" -> "PoolRelaysResolveFailed".asJson, "reason" -> reason.asJson)
         .at(Severity.Warning)
     case LedgerPeersTrace.Unreadable(error) =>
       EventKind.LedgerPeers

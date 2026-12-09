@@ -41,6 +41,12 @@
  "glue": [
   {
    "definitions": [
+    "enum node.PoolResolverFailure"
+   ],
+   "reason": "Carries an empty nameserver configuration or the resolver exception to the pool worker trace. The logger renders the reference DNS constructor and retains the infrastructure cause."
+  },
+  {
+   "definitions": [
     "def node.LedgerPeersSource.fromParts"
    ],
    "reason": "Shared ledger-peer pool projection helper built from cached PoolDistr and PState reads in EraFacts (#85 Stage 6b)"

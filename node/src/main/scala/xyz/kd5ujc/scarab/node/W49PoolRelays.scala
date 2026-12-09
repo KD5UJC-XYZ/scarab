@@ -152,10 +152,10 @@ private[node] object W49PoolRelays:
       dns: Resource[F, Option[PeerDns[F]]],
       own: NodeAddresses,
       pa: W49PoolAllowances[F, IpAddress, LedgerRelay],
-      failed: Throwable => F[Unit]
+      failed: PoolResolverFailure => F[Unit]
   ): F[FiniteDuration] =
-    def retry(cause: Throwable): F[FiniteDuration] =
-      failed(cause) *> known.update(_.prune(pools)).as(61.seconds)
+    def retry(failure: PoolResolverFailure): F[FiniteDuration] =
+      failed(failure) *> known.update(_.prune(pools)).as(61.seconds)
     for
       previous <- known.get
       _ <- pa.rebuild(
@@ -165,10 +165,9 @@ private[node] object W49PoolRelays:
       delay <- resolvePools(pools, known, dns, own, pa)
         .flatMap {
           case Some(delay) => Async[F].pure(delay)
-          case None =>
-            retry(new java.io.IOException("BadConfiguration: no DNS nameservers configured"))
+          case None        => retry(PoolResolverFailure.BadConfiguration)
         }
-        .handleErrorWith(retry)
+        .handleErrorWith(cause => retry(PoolResolverFailure.Resolver(cause)))
     yield delay
 
   private def resolvePools[F[_]: Async](
@@ -289,7 +288,7 @@ private[node] object W49PoolRelays:
       dns: Resource[F, Option[PeerDns[F]]],
       own: NodeAddresses,
       pa: W49PoolAllowances[F, IpAddress, LedgerRelay],
-      failed: Throwable => F[Unit]
+      failed: PoolResolverFailure => F[Unit]
   ): F[Nothing] =
     val F = Async[F]
     Ref.of[F, Known](Known(Map.empty, Map.empty)).flatMap { known =>

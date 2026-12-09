@@ -33,6 +33,11 @@ final case class LedgerPools(pools: Vector[LedgerPool[LedgerRelay]], skipped: Ve
 object LedgerPools:
   val empty: LedgerPools = LedgerPools(Vector.empty, Vector.empty)
 
+/** An empty resolver configuration has the distinct failure constructor of the W49 DNS library. */
+enum PoolResolverFailure:
+  case BadConfiguration
+  case Resolver(cause: Throwable)
+
 /** What the ledger-peers worker tells besides its answers. */
 enum LedgerPeersTrace:
   /** The peer snapshot file was read and is in use while it beats the ledger. */
@@ -63,7 +68,7 @@ enum LedgerPeersTrace:
   case Unreadable(error: MirrorError)
 
   /** W49 retained the index published before a resolver failure and will retry. */
-  case PoolRelaysResolveFailed(cause: Throwable)
+  case PoolRelaysResolveFailed(failure: PoolResolverFailure)
 
 /** The ledger peers of the volatile chain's ledger state, as the reference's `getPeers` of
   * `LedgerSupportsPeerSelection` builds them for a Shelley-based block

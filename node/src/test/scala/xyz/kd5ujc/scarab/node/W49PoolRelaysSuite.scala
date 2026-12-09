@@ -7,6 +7,7 @@ import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import com.comcast.ip4s.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.node.log.{NodeEvent, Traced}
 import xyz.kd5ujc.scarab.ledger.{LedgerRelay, RelayPort}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NodeAddresses, SocketFamily}
 import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, UseLedgerPeers}
@@ -123,7 +124,7 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
           Resource.pure[IO, Option[PeerDns[IO]]](Some(dns)),
           NodeAddresses.none,
           meter,
-          IO.raiseError[Unit]
+          err => IO(fail(err.toString))
         )
       first <- poll(pools)
       full <- known.get
@@ -179,7 +180,7 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
                 aaaa.complete(()) *> a.get.as(DnsAddressAnswer(Vector(v6), Vector.empty))
         attempts <- Ref.of[IO, Int](0)
         releases <- Ref.of[IO, Int](0)
-        errors <- Ref.of[IO, Vector[Throwable]](Vector.empty)
+        errors <- Ref.of[IO, Vector[PoolResolverFailure]](Vector.empty)
         resource = Resource.make(attempts.getAndUpdate(_ + 1).flatMap {
           case 0 => IO.raiseError[PeerDns[IO]](failure)
           case _ => IO.pure[PeerDns[IO]](dns)
@@ -198,7 +199,7 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
           Resource.pure[IO, Option[PeerDns[IO]]](None),
           NodeAddresses.none,
           meter,
-          _ => IO.unit
+          e => errors.update(_ :+ e)
         )
         afterAbsent <- known.get
         retry <- poll
@@ -215,7 +216,15 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
         assertEquals(retry, 61.seconds)
         assertEquals(retained, cached)
         assertEquals(published, 2)
-        assertEquals(traced, Vector[Throwable](failure))
+        assertEquals(
+          traced,
+          Vector(PoolResolverFailure.BadConfiguration, PoolResolverFailure.Resolver(failure))
+        )
+        val reasons = traced.map { status =>
+          val event = NodeEvent.LedgerPeers(LedgerPeersTrace.PoolRelaysResolveFailed(status))
+          summon[Traced[NodeEvent]].line(event).fields.toMap.get("reason").flatMap(_.asString)
+        }
+        assertEquals(reasons, Vector(Some("BadConfiguration"), Some(failure.toString)))
         assertEquals(normal, 4019.seconds)
         assertEquals(fresh.ips.get(name -> SocketFamily.Inet), Some(Vector(v4.address)))
         assertEquals(fresh.ips.get(name -> SocketFamily.Inet6), Some(Vector(v6.address)))

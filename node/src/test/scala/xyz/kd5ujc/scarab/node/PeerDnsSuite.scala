@@ -863,7 +863,14 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       records <- dns.use(
         _.getOrElse(fail("missing resolver")).forFamily(domain, SocketFamily.Inet6)
       )
-      _ <- W49PoolRelays.poll(pools, known, dns, NodeAddresses.none, meter, IO.raiseError[Unit])
+      _ <- W49PoolRelays.poll(
+        pools,
+        known,
+        dns,
+        NodeAddresses.none,
+        meter,
+        err => IO(fail(err.toString))
+      )
       stored <- known.get
     yield
       assertEquals(records.records.map(_.address), mapped +: firstEight)
