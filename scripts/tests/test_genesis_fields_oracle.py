@@ -17,6 +17,10 @@ RUN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RUN)
 
 
+def generated_as_recorded(inputs):
+    return json.loads(RUN.json_text(RUN.generate(inputs)), parse_float=Decimal)
+
+
 class GenesisFieldsOracleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -24,7 +28,15 @@ class GenesisFieldsOracleTests(unittest.TestCase):
         cls.inputs = RUN.GenesisInputs()
 
     def test_the_fixture_holds_the_generated_cases(self):
-        self.assertEqual([RUN.strip(r) for r in self.rows], RUN.generate(self.inputs))
+        self.assertEqual([RUN.strip(r) for r in self.rows], generated_as_recorded(self.inputs))
+
+    def test_copied_numeric_field_in_a_mutation_matches_its_recorded_value(self):
+        delegates = self.inputs.load(RUN.MUTATED, 'shelley')['genDelegs']
+        delegate = next(iter(delegates.values()))
+        with patch.dict(delegate, annotation=RUN.NumberToken('1.0000000000000001')):
+            cases = generated_as_recorded(self.inputs)
+        copied = next(c for c in cases if c['name'] == 'shelley/preview/shortKey:genDelegs')
+        self.assertEqual(copied['value']['00']['annotation'], Decimal('1.0000000000000001'))
 
     def test_the_base_files_are_the_recorded_ones(self):
         self.assertEqual(json.loads(RUN.PROVENANCE.read_text())['bases'], self.inputs.hashes)
@@ -220,7 +232,7 @@ class GenesisFieldsOracleTests(unittest.TestCase):
         run.assert_not_called()
 
     def test_a_changed_case_is_detected(self):
-        changed = RUN.generate(self.inputs)
+        changed = generated_as_recorded(self.inputs)
         changed[0]['op'] = 'remove'
         self.assertNotEqual([RUN.strip(r) for r in self.rows], changed)
 
