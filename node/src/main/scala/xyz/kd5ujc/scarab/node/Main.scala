@@ -2644,9 +2644,9 @@ object Main extends IOApp:
                 elections.of,
                 fetch.hasAnnouncement,
                 fetch.shared.announcements,
+                store.lookupEbBody(_),
+                store.lookupEbClosure(_),
                 LeiosVoter.validateClosure[IO](
-                  store.lookupEbBody(_),
-                  store.lookupEbClosure(_),
                   Some(run.store),
                   run.txCache,
                   run.cache,

@@ -19,8 +19,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraClosure,
   DijkstraLedgerPredFailure,
-  DijkstraUtxowPredFailure,
-  LeiosClosureDefect
+  DijkstraUtxowPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, Tx, TxLevel, Version}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EbAnnouncement, Hash32, SlotNo}
@@ -127,12 +126,12 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       cache: LeiosTxCache[IO],
       witnesses: Option[VerificationCache] = None,
       whetherContinue: IO[WhetherContinue] = IO.pure(WhetherContinue.ContinueValidating)
-  ): IO[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
+  ): IO[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
     val refs = EbReferencesOf(closure)
     val (point, announcingState) = announced(state, refs)
     LeiosClosureCheck.validateEbClosure[IO](
-      _ => IO.pure(Some(refs)),
-      _ => IO.pure(Some(closure)),
+      refs,
+      closure,
       None,
       cache,
       witnesses.fold((_: Vector[WitnessCheck]) => IO.unit)(_.warmWitnesses[IO]),
@@ -324,8 +323,8 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           cache <- cacheOf(r.stored, Vector.empty, protVer)
           running <- LeiosClosureCheck
             .validateEbClosure[IO](
-              _ => IO.pure(Some(EbReferencesOf(r.stored))),
-              _ => IO.pure(Some(r.stored)),
+              EbReferencesOf(r.stored),
+              r.stored,
               Some(Gated(store, reading, release)),
               cache,
               witnesses.warmWitnesses[IO],
@@ -381,8 +380,8 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           cacheOf(r.stored, Vector.empty, protVer).flatMap(cache =>
             LeiosClosureCheck
               .validateEbClosure[IO](
-                _ => IO.pure(Some(EbReferencesOf(r.stored))),
-                _ => IO.pure(Some(r.stored)),
+                EbReferencesOf(r.stored),
+                r.stored,
                 Some(failing),
                 cache,
                 witnesses.warmWitnesses[IO],
@@ -592,7 +591,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val runs = 5
     def timed[A](io: IO[A]): IO[(FiniteDuration, A)] =
       IO.monotonic.flatMap(t0 => io.flatMap(a => IO.monotonic.map(t1 => (t1 - t0, a))))
-    def best(io: IO[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]]) =
+    def best(io: IO[EbClosureVerdict[Rejection | EbRefusal, Nothing]]) =
       (1 to runs).toVector.traverse(_ => timed(io)).map(rs => (rs.map(_._1).min, rs.map(_._2)))
     for
       (cold, coldVerdicts) <- best(

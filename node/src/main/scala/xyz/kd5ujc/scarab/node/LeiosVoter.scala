@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.Monad
+import cats.data.{EitherT, OptionT}
 import cats.effect.{Async, Clock}
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -26,15 +28,15 @@ import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.consensus.leios.AddVoteResult
 import xyz.kd5ujc.scarab.ledger.{HeaderError, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
-import xyz.kd5ujc.scarab.ledger.rules.TickFailure
 import xyz.kd5ujc.scarab.ledger.rules.contramap
-import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, SlotNo}
-import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, MempoolEnv, Rejection}
+import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
+import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, DijkstraState, MempoolEnv, Rejection}
 import xyz.kd5ujc.scarab.node.read.TxClock
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.UtxoReadView
+import scala.concurrent.duration.FiniteDuration
 
 /** A failure of the node's voting, never a verdict on an endorser block or a vote: each ends the
   * voting thread and stops the node, as an exception does the reference's, which the node kernel
@@ -54,9 +56,6 @@ enum LeiosVotingFault:
   /** The onset of the election slot could not be read of the immutable tip's era history. */
   case Onset(slot: Word64, cause: HeaderError)
 
-  /** The announcing block's state could not be ticked to the endorser block's slot. */
-  case Tick(slot: BigInt, cause: TickFailure)
-
   /** The store of the closure or of the stored outputs failed. */
   case Storage(cause: StorageError)
 
@@ -66,8 +65,6 @@ enum LeiosVotingFault:
     case Election(slot, cause) => s"Leios voting: the election of slot ${slot.toBigInt}: $cause"
     case Onset(slot, cause) =>
       s"Leios voting: the onset of election slot ${slot.toBigInt}: ${cause.message}"
-    case Tick(slot, cause) =>
-      s"Leios voting: cannot tick the announcing state to slot $slot: $cause"
     case Storage(cause) => s"Leios voting: ${cause.message}"
 
   /** How the node stops on it. */
@@ -92,30 +89,58 @@ object LeiosVoter:
 
   type Env[F[_]] = LeiosVoterEnv[F, Invalid]
 
-  /** `validate` 's outcome (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:
-    * 423-447`) of the closure check's verdict: no body held `BodyUnavailable` and no closure held
-    * `TxsUnavailable` (`?>=`, `:427-428`), a check stopped as asked `NoLongerCurrent` (`:445`), and
-    * any other refusal `EbInvalid` (`:446`).
+  /** `validate` 's outcome (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Voting.hs:
+    * 444-447`) of the closure check's verdict, the check having taken `took`: stopped as asked
+    * `NoLongerCurrent` (`:445`), a refusal `EbInvalid` (`:446`), and a valid closure `Valid`, with
+    * its summary and how long the check took (`:447`).
     */
-  def outcome(
-      verdict: EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]
-  ): ValidationOutcome[Invalid] =
+  def outcome[I](
+      verdict: EbClosureVerdict[I, Nothing],
+      took: FiniteDuration
+  ): ValidationOutcome[I] =
     verdict match
       case EbClosureVerdict.Valid(reapplied, validated) =>
-        ValidationOutcome.Valid(reapplied, validated)
+        ValidationOutcome.Valid(reapplied, validated, took)
       case EbClosureVerdict.Stopped => ValidationOutcome.NoLongerCurrent
       case EbClosureVerdict.Invalid(cause) =>
         ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(cause))
-      case EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(_)) =>
-        ValidationOutcome.NotValid(LeiosNotVotedReason.BodyUnavailable)
-      case EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(_)) =>
-        ValidationOutcome.NotValid(LeiosNotVotedReason.TxsUnavailable)
-      case EbClosureVerdict.Unreadable(
-            other @ (LeiosClosureDefect.TxUndecodable(_, _, _) |
-            LeiosClosureDefect.ReferencesUndecodable(_, _) |
-            LeiosClosureDefect.InvalidReferences(_) | LeiosClosureDefect.NotSupported(_))
-          ) =>
-        ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(other))
+      case EbClosureVerdict.Unreadable(cause) => cause
+
+  /** `validate` (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Voting.hs:420-447`) of the
+    * endorser block at `point`, which the block `announcing` announced: its body read by `body`,
+    * else `BodyUnavailable`, then its closure by `closure`, else `TxsUnavailable` (`?>=`,
+    * `:427-428`); then the announcing block's state by `at`, none once the selection moved off it,
+    * `NoLongerCurrent` (`withForkerAt`, `:429-432`); then the block, its body and closure as read
+    * (`MkSerialisedEndorserBlock body txs`, `:441`), checked on that state by `check`, asking
+    * `whetherContinue` before each transaction, timed by the monotonic clock from after the reads
+    * to its verdict (`getMonotonicTime`, `:433, 443`), as [[outcome]] takes it.
+    */
+  def validate[F[_]: Monad: Clock, T, I](
+      body: EbHash => F[Option[Bytes]],
+      closure: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]],
+      at: RbHash => F[Option[T]],
+      check: (EbPoint, Bytes, Vector[(LeiosTxHash, Bytes)], T, F[WhetherContinue]) => F[
+        EbClosureVerdict[I, Nothing]
+      ]
+  )(
+      point: EbPoint,
+      announcing: RbHash,
+      whetherContinue: F[WhetherContinue]
+  ): F[ValidationOutcome[I]] =
+    val read = for
+      endorsement <- EitherT.fromOptionF(body(point.hash), LeiosNotVotedReason.BodyUnavailable)
+      txs <- EitherT.fromOptionF(closure(point.hash), LeiosNotVotedReason.TxsUnavailable)
+    yield (endorsement, txs)
+    read.foldF(
+      reason => Monad[F].pure(ValidationOutcome.NotValid(reason)),
+      (endorsement, txs) =>
+        OptionT(at(announcing))
+          .foldF(Monad[F].pure[ValidationOutcome[I]](ValidationOutcome.NoLongerCurrent))(tip =>
+            Clock[F]
+              .timed(check(point, endorsement, txs, tip, whetherContinue))
+              .map((took, verdict) => outcome(verdict, took))
+          )
+    )
 
   /** The election of `slot` as the immutable tip `immutable` forecasts it, its committee seated by
     * `elections` (`seatedElection`, ouroboros-consensus a65b396b
@@ -148,52 +173,47 @@ object LeiosVoter:
       }
     )
 
-  /** The closure check of the endorser block at `point` on the tip `tip` (`validateEbClosure`,
-    * [[LeiosClosureCheck]]): the tip's state ticked to the block's slot, then the closure from
-    * `lookup` applied to it at that slot, reapplying what `cache` holds validated, with the
-    * mempool's environment and the clock of a transaction of that slot on the tip's state, asking
-    * `whetherContinue` before each transaction. The witness signatures of the transactions applied
-    * in full are verified in parallel by `witnesses` first, which then hands the verdicts to the
-    * rules as their verifier ([[VerificationCache.warmWitnesses]]).
+  /** The check of the endorser block at `point`, its references `endorsement` and its closure
+    * `transactions` as the store holds them, on the tip `tip`, the block that announced it
+    * ([[LeiosClosureCheck.validateEbClosure]]): on the tip's state as it is, the endorser block's
+    * slot being the tip's, reapplying what `cache` holds validated, with the mempool's environment
+    * and the clock of a transaction of that slot on the tip's state, asking `whetherContinue`
+    * before each transaction. The witness signatures of the transactions applied in full are
+    * verified in parallel by `witnesses` first, which then hands the verdicts to the rules as their
+    * verifier ([[VerificationCache.warmWitnesses]]).
     */
   def validateClosure[F[_]: Async](
-      references: EbHash => F[Option[Bytes]],
-      lookup: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]],
       utxoStore: Option[UtxoReadView[F]],
       cache: LeiosTxCache[F],
       witnesses: VerificationCache,
       poolEnv: F[MempoolEnv],
       txClock: TxClock[MirrorState]
   )(
-      point: xyz.kd5ujc.scarab.protocol.EbPoint,
+      point: EbPoint,
+      endorsement: Bytes,
+      transactions: Vector[(LeiosTxHash, Bytes)],
       tip: VotingTip,
       whetherContinue: F[WhetherContinue]
   )(using
       fault: Raise[F, LeiosVotingFault]
-  ): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
+  ): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
     val slot = point.slot.toBigInt
     given Raise[F, StorageError] = fault.contramap(LeiosVotingFault.Storage(_))
-    for
-      env <- poolEnv
-      at <- SlotNo
-        .fromBigInt(slot)
-        .leftMap(v => TickFailure.Vocab(v))
-        .flatMap(LeiosClosureCheck.ticked(env.rules, tip.nes, _))
-        .fold(e => fault.raise(LeiosVotingFault.Tick(slot, e)), Async[F].pure)
-      verdict <- LeiosClosureCheck.validateEbClosure(
-        references,
-        lookup,
+    poolEnv.flatMap(env =>
+      LeiosClosureCheck.validateEbClosure(
+        endorsement,
+        transactions,
         utxoStore,
         cache,
         witnesses.warmWitnesses[F],
         point,
-        at,
+        DijkstraState.of(tip.nes),
         DijkstraPoolEnv
           .of(env, slot)
           .copy(clock = txClock.at(tip.state, Era.Dijkstra, slot), verdicts = witnesses),
         whetherContinue
       )
-    yield verdict
+    )
 
   /** `tipAnnouncement` (ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/Leios/Voting.hs:580-594`): the endorser block the tip of the selected
@@ -210,9 +230,10 @@ object LeiosVoter:
     * tip, its changes and the ledger state a closure is checked on, so that what wakes the voter
     * and what it reads are one chain: the wall clock, the [[election]] of a slot as the immutable
     * tip `immutable` forecasts it, the tip's announcement ([[tipAnnouncement]]), the announcements
-    * the node accepted `announcementsAccepted`, the closure check `check` on the tip where the tip
-    * is the block that announced the endorser block (the forker at that block, `withForkerAt`,
-    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:466-470`, none once the
+    * the node accepted `announcementsAccepted`, the endorser block's [[validate]]: its body and
+    * closure read from the store by `body` and `closure`, then the closure check `check` on the tip
+    * where the tip is the block that announced it (the forker at that block, `withForkerAt`,
+    * ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Voting.hs:466-470`, none once the
     * selection moved off it), and the vote state `votes`, which adds the node's own vote as it adds
     * a peer's (`addVote`, `Ouroboros/Consensus/Leios/VoteState.hs:225-279`, from `castVotes`,
     * `Voting.hs:490-503`): the clock read, a wait for its window, then judged against its
@@ -225,8 +246,10 @@ object LeiosVoter:
       elections: (LeiosImmutableTip, Word64) => F[LeiosVoteElections.Read],
       announced: (Word64, RbHash) => F[Boolean],
       announcementsAccepted: Signal[F, LeiosAnnounceState],
-      check: (EbPoint, VotingTip, F[WhetherContinue]) => F[
-        EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]
+      body: EbHash => F[Option[Bytes]],
+      closure: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]],
+      check: (EbPoint, Bytes, Vector[(LeiosTxHash, Bytes)], VotingTip, F[WhetherContinue]) => F[
+        EbClosureVerdict[Rejection | EbRefusal, Nothing]
       ],
       votes: LeiosVotes[F]
   )(using fault: Raise[F, LeiosVotingFault]): Env[F] =
@@ -244,11 +267,15 @@ object LeiosVoter:
           announcing: RbHash,
           whetherContinue: F[WhetherContinue]
       ): F[ValidationOutcome[Invalid]] =
-        chains.get.flatMap(c =>
-          (c.tipRef.filter(_.hash == announcing.bytes), dijkstraOf(c.state)).tupled
-            .fold(Async[F].pure(ValidationOutcome.NoLongerCurrent: ValidationOutcome[Invalid]))(
-              (_, nes) => check(point, VotingTip(c.state, nes), whetherContinue).map(outcome)
-            )
+        LeiosVoter
+          .validate(body, closure, atTip, check)(point, announcing, whetherContinue)
+          .widen[ValidationOutcome[Invalid]]
+      // the selection's state where its tip is the block `announcing`
+      private def atTip(announcing: RbHash): F[Option[VotingTip]] =
+        chains.get.map(c =>
+          (c.tipRef.filter(_.hash == announcing.bytes), dijkstraOf(c.state)).mapN((_, nes) =>
+            VotingTip(c.state, nes)
+          )
         )
       def addVote(vote: AcceptedVote[TipCommittee]): F[AddVoteResult] =
         Clock[F].realTimeInstant.flatMap(received =>

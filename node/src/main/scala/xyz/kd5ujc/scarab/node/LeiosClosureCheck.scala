@@ -27,7 +27,6 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraEb,
   DijkstraLedgerPredFailure,
   EbPredFailure,
-  LeiosClosureDefect,
   ShelleyUtxow
 }
 import xyz.kd5ujc.scarab.ledger.rules.Test
@@ -41,7 +40,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, DijkstraState, Rejection}
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, UtxoReadView, UtxoStore}
 
 /** Why rc-2026w49's voter refuses an endorser block whose transactions apply: the checks of the
@@ -133,15 +132,15 @@ enum EbRefusal:
 /** The check a voter runs on an endorser block's closure before it votes (`validateEbClosure`,
   * `ouroboros-consensus/src/ouroboros-consensus/LeiosVoting.hs:446-565`, ouroboros-consensus
   * 2416493b): the closure's transactions, read back from the store and decoded as an endorser block
-  * holds them, applied in order with `Intervene` to the announcing block's ledger state ticked to
-  * the endorser block's slot, which is the state they meet if a later block certifies the endorser
-  * block. A transaction the node's [[LeiosTxCache]] holds as validated under the major protocol
-  * version of that state is reapplied, only its state-dependent checks run again (`reapplyTx`,
-  * `:511-518`); every other one is applied in full (`applyTx`, `:519-542`), and those that apply
-  * are recorded in the cache as validated under that version, also when a later one sinks the
-  * closure (`recordValidated`, `abandon`, `:544-565`). The cache's key is the full major version at
-  * rc-2026w49 (`protocolVersion`, ouroboros-consensus a65b396b `Shelley/Leios.hs:212, 221-223,
-  * 257`), where 2416493b keyed it on the version modulo 2.
+  * holds them, applied in order with `Intervene` to the announcing block's ledger state, at the
+  * endorser block's slot, which is its announcer's: the state they meet if a later block certifies
+  * the endorser block. A transaction the node's [[LeiosTxCache]] holds as validated under the major
+  * protocol version of that state is reapplied, only its state-dependent checks run again
+  * (`reapplyTx`, `:511-518`); every other one is applied in full (`applyTx`, `:519-542`), and those
+  * that apply are recorded in the cache as validated under that version, also when a later one
+  * sinks the closure (`recordValidated`, `abandon`, `:544-565`). The cache's key is the full major
+  * version at rc-2026w49 (`protocolVersion`, ouroboros-consensus a65b396b `Shelley/Leios.hs:212,
+  * 221-223, 257`), where 2416493b keyed it on the version modulo 2.
   */
 object LeiosClosureCheck:
 
@@ -245,10 +244,11 @@ object LeiosClosureCheck:
       )
     yield ()
 
-  /** `applyChainTick OmitLedgerEvents lcfg slot lsBase` (`LeiosVoting.hs:485, 491-493` at
-    * 2416493b): the announcing block's state `nes`, unticked, ticked to the endorser block's slot
-    * by Dijkstra's TICK. That slot is the announcing block's own, so the tick never leaves the
-    * epoch, and so never the era.
+  /** The state `nes` ticked to `slot` by Dijkstra's TICK: the base [[LeiosPrevalidation]] checks a
+    * closure's transactions on before the block that announces it is selected. The voter ticks
+    * nothing: it checks a closure on the announcing block's own state, the endorser block's slot
+    * being its announcer's (`validateEraEndorserBlock`, ouroboros-consensus d6856cd1
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:200-219`).
     */
   def ticked(
       rules: Globals,
@@ -499,16 +499,24 @@ object LeiosClosureCheck:
           ShelleyUtxow.verifiedWitsAsked[Dijkstra, TxLevel.Sub](sub)(using t, BothLevels.Sub)
         )
 
-  /** `validateEbClosure` (`LeiosVoting.hs:457-490` at 2416493b) of the endorser block at `point` on
-    * `state`, the announcing block's ticked to its slot ([[ticked]]): the closure from `lookup`
-    * (`lookupEbClosure`), resolved ([[DijkstraClosure.resolveLeiosClosure]]), which is
-    * [[EbClosureVerdict.Unreadable]] when it is missing or a transaction does not decode
-    * (`EbClosureUnreadable`, `:475-476`); then the stored outputs every transaction's inputs name
-    * read from `utxoStore` (`getTransactionKeySets` of all of them, and `resolveValues`,
-    * `:478-485`); then each transaction's step decided against one read of `cache` under the
-    * state's major version, [[goValidate]] asking `whetherContinue` before each transaction
-    * ([[goValidateWhile]]), and the transactions it validated in full recorded in `cache` in one
-    * update, whatever the verdict, also when it stopped.
+  /** `validateEraEndorserBlock` (ouroboros-consensus d6856cd1
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:200-214`) of the
+    * endorser block at `point` as the store holds it: the bytes of its references, `endorsement`,
+    * and of the transactions they name, in order, each with the hash of the reference it is stored
+    * under, `transactions`. It is checked on `state`, the announcing block's own, which no tick
+    * moves since the endorser block's slot is its announcer's (`:218-219`): the references, then
+    * each transaction, decoded (`decodeEndorserBlock`, `:117-129`), the first that does not decode
+    * an [[EbRefusal]] (`InvalidEndorserBlock`, `:202`); the re-builder's first checks
+    * ([[initChecks]], `mkInitEbReBuilderState`, `:207-208`); then the stored outputs every
+    * transaction's inputs name read from `utxoStore` (`readTables` of `endorserBlockKeys`, `:205`);
+    * then each transaction's step decided against one read of `cache` under the state's major
+    * version (`lookupTxCache`, `:210-212`), [[goValidate]] asking `whetherContinue` before each
+    * transaction ([[goValidateWhile]]), and the transactions it validated in full recorded in
+    * `cache` in one update, whatever the verdict, also when it stopped (`finish`, `:254-258`).
+    *
+    * The body and closure are read before it, as the reference's voter reads them before it times
+    * the check (`Ouroboros/Consensus/Leios/Voting.hs:427-433`), so the check reads only the stored
+    * outputs and the cache, and no verdict of it is [[EbClosureVerdict.Unreadable]].
     *
     * While the outputs are read, `warm` is given the witness signature checks ([[witnessChecks]])
     * of the transactions an earlier read of `cache` would apply in full (a reapplied one checks no
@@ -518,8 +526,8 @@ object LeiosClosureCheck:
     * depend on `warm`, only how long the check takes.
     */
   def validateEbClosure[F[_]: Async](
-      references: EbHash => F[Option[Bytes]],
-      lookup: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]],
+      endorsement: Bytes,
+      transactions: Vector[(LeiosTxHash, Bytes)],
       utxoStore: Option[UtxoReadView[F]],
       cache: LeiosTxCache[F],
       warm: Vector[WitnessCheck] => F[Unit],
@@ -527,66 +535,41 @@ object LeiosClosureCheck:
       state: DijkstraState,
       env: DijkstraPoolEnv,
       whetherContinue: F[WhetherContinue]
-  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
-    // the closure looked up only where the body is held (`?>= BodyUnavailable` exits first)
-    references(point.hash)
-      .flatMap(refBytes =>
-        refBytes
-          .fold(Async[F].pure(Option.empty[Vector[(LeiosTxHash, Bytes)]]))(_ => lookup(point.hash))
-          .map(refBytes -> _)
+  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
+    val limits = EbLimits.of(state.parameters)
+    val decoded = for
+      refs <- EbReferences.decode(endorsement).leftMap(EbRefusal.UndecodableReferences(_))
+      closure <- transactions.traverse((txh, bytes) =>
+        DijkstraClosure
+          .deserializeTxForLeios(bytes)
+          .bimap(EbRefusal.UndecodableTx(txh, _), txh -> _)
       )
-      .flatMap { (refBytes, stored) =>
-        val limits = EbLimits.of(state.parameters)
-        // as rc-2026w49's voter reads them (`validate`, ouroboros-consensus a65b396b
-        // `Ouroboros/Consensus/Leios/Voting.hs:423-447`): the body, else `BodyUnavailable`; the
-        // closure, else `TxsUnavailable`; then both decoded, else `EbInvalid`
-        val read = for
-          bytes <- refBytes.toRight(LeiosClosureDefect.ReferencesMissing(point.hash))
-          txs <- stored.toRight(LeiosClosureDefect.Missing(point.hash))
-          refs <- EbReferences
-            .decode(bytes)
-            .leftMap(LeiosClosureDefect.ReferencesUndecodable(point.hash, _))
-          closure <- DijkstraClosure.resolveLeiosClosure(point.hash, Some(txs))
-        yield (
+      // the state's last tick is the announcing block's slot, the endorser block's
+      _ <- initChecks(
+        state.ls.lastEbAnnouncement,
+        SlotNo.fromUnsigned(point.slot.toBigInt.longValue),
+        refs,
+        state.parameters,
+        limits
+      )
+    yield (refs, closure)
+    decoded.fold(
+      refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
+      (refs, closure) =>
+        rebuilt(
           refs,
           closure,
           // each stored transaction's own hash and size, not the label it is stored under
-          stored.fold(Vector.empty[(LeiosTxHash, Long)])(
-            _.map((_, bytes) => (LeiosEb.hashTx(bytes), bytes.size.toLong))
-          )
+          transactions.map((_, bytes) => (LeiosEb.hashTx(bytes), bytes.size.toLong)),
+          limits,
+          utxoStore,
+          cache,
+          warm,
+          state,
+          env,
+          whetherContinue
         )
-        read match
-          // a body or closure that does not decode is no block to vote for (`EbInvalid`)
-          case Left(LeiosClosureDefect.ReferencesUndecodable(_, cause)) =>
-            Async[F].pure(EbClosureVerdict.Invalid(EbRefusal.UndecodableReferences(cause)))
-          case Left(LeiosClosureDefect.TxUndecodable(_, tx, cause)) =>
-            Async[F].pure(EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(tx, cause)))
-          case Left(
-                unreadable @ (LeiosClosureDefect.Missing(_) |
-                LeiosClosureDefect.ReferencesMissing(_) | LeiosClosureDefect.InvalidReferences(_) |
-                LeiosClosureDefect.NotSupported(_))
-              ) =>
-            Async[F].pure(EbClosureVerdict.Unreadable(unreadable))
-          case Right((refs, closure, stored)) =>
-            // the state's last tick: the announcing block's, ticked to the endorser block's slot, its own
-            val lastTick = SlotNo.fromUnsigned(point.slot.toBigInt.longValue)
-            initChecks(state.ls.lastEbAnnouncement, lastTick, refs, state.parameters, limits).fold(
-              refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
-              _ =>
-                rebuilt(
-                  refs,
-                  closure,
-                  stored,
-                  limits,
-                  utxoStore,
-                  cache,
-                  warm,
-                  state,
-                  env,
-                  whetherContinue
-                )
-            )
-      }
+    )
 
   /** The closure re-built after [[initChecks]]: its transactions applied in order, each checked
     * against its reference and the limits ([[goValidate]] with a [[Rebuild]]).
@@ -602,7 +585,7 @@ object LeiosClosureCheck:
       state: DijkstraState,
       env: DijkstraPoolEnv,
       whetherContinue: F[WhetherContinue]
-  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
+  )(using Raise[F, StorageError]): F[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
     val protVer = protVerOf(state)
     val rebuild = Rebuild(refs.txRefs.toVector.map((h, n) => (h, n.value.toLong)), stored, limits)
     for

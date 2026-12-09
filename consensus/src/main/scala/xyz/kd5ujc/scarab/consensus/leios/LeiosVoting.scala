@@ -78,16 +78,18 @@ enum LeiosNotVotedReason[+E]:
     */
   case Superseded(floor: Word64)
 
-/** `ValidationOutcome` (ouroboros-consensus a65b396b
-  * `Ouroboros/Consensus/Leios/Voting.hs:652-658`): how validating the current round's endorser
+/** `ValidationOutcome` (ouroboros-consensus d6856cd1
+  * `Ouroboros/Consensus/Leios/Voting.hs:653-658`): how validating the current round's endorser
   * block ended: valid, with how many of its transactions were reapplied, as validated before, and
   * how many validated in full (`ValidationSummary`,
-  * `Ouroboros/Consensus/Block/SupportsLeios.hs:91-97`); not valid, and why
-  * ([[LeiosNotVotedReason.BodyUnavailable]], [[LeiosNotVotedReason.TxsUnavailable]] or
-  * [[LeiosNotVotedReason.EbInvalid]]); or stopped, the round being current no longer.
+  * `Ouroboros/Consensus/Block/SupportsLeios.hs:91-97`), and how long the check of the block took,
+  * from after its body and closure were read (`Valid !ValidationSummary !DiffTime`, `:655`;
+  * `start`, `:433`); not valid, and why ([[LeiosNotVotedReason.BodyUnavailable]],
+  * [[LeiosNotVotedReason.TxsUnavailable]] or [[LeiosNotVotedReason.EbInvalid]]); or stopped, the
+  * round being current no longer.
   */
 enum ValidationOutcome[+E]:
-  case Valid(reapplied: Int, validated: Int)
+  case Valid(reapplied: Int, validated: Int, took: FiniteDuration)
   case NotValid(reason: LeiosNotVotedReason[E])
   case NoLongerCurrent
 

@@ -32,7 +32,6 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraLedgerPredFailure,
   DijkstraUtxoPredFailure,
   DijkstraUtxowPredFailure,
-  LeiosClosureDefect,
   ShelleyUtxow
 }
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, SlotNo}
@@ -309,7 +308,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  test("the closure is read from the store, decoded as an endorser block holds it, and applied") {
+  test("the closure is decoded as an endorser block holds it, and applied") {
     val stored = closureOf(inBlock(valid = true))
     val garbled = closureOf(hex("8200"))
     assertEquals(DijkstraClosure.deserializeTxForLeios(stored.head._2).map(_.id), Right(tx.id))
@@ -317,22 +316,17 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
       def stateOf(nes: NewEpochState[Dijkstra]) =
         LeiosClosureCheck.ticked(envOf(s).rules, nes, at).fold(e => fail(e.toString), identity)
-      // the endorser block of `closure`, its references and transactions held or not, checked on
-      // the state that announced it or, `announced` off, on one that announced none
-      def lookup(
-          closure: Vector[(LeiosTxHash, Bytes)],
-          references: Boolean = true,
-          held: Boolean = true,
-          announcedIt: Boolean = true
-      ) =
+      // the endorser block of `closure`, checked on the state that announced it or, `announced`
+      // off, on one that announced none
+      def lookup(closure: Vector[(LeiosTxHash, Bytes)], announcedIt: Boolean = true) =
         val p = pointOf(closure)
         val from = stateOf(if announcedIt then announced(nesOf(s), closure) else nesOf(s))
         LeiosTxCache
           .create[IO]
           .flatMap(cache =>
             LeiosClosureCheck.validateEbClosure[IO](
-              h => IO(assertEquals(h, p.hash)).as(Option.when(references)(EbReferencesOf(closure))),
-              h => IO(assertEquals(h, p.hash)).as(Option.when(held)(closure)),
+              EbReferencesOf(closure),
+              closure,
               None,
               cache,
               (_: Vector[WitnessCheck]) => IO.unit,
@@ -345,19 +339,10 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val p = pointOf(stored)
       (
         lookup(stored),
-        lookup(stored, held = false),
-        lookup(stored, references = false, held = false),
         lookup(garbled),
         lookup(stored, announcedIt = false)
-      ).tupled.map { (valid, missing, noReferences, undecodable, unannounced) =>
+      ).tupled.map { (valid, undecodable, unannounced) =>
         assertEquals(valid, EbClosureVerdict.Valid(0, 1))
-        // the voter reads the endorser block's body, then its closure, each unavailable apart
-        // (`BodyUnavailable`, `TxsUnavailable`, `Leios/Voting.hs:427-428`, ouroboros-consensus a65b396b)
-        assertEquals(missing, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
-        assertEquals(
-          noReferences,
-          EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(p.hash))
-        )
         undecodable match
           case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(txh, _)) =>
             assertEquals(txh, garbled.head._1)
@@ -435,8 +420,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         _ <- store.write(spent.view.mapValues(Some(_)).toMap, 0L)
         cache <- LeiosTxCache.create[IO]
         withStore <- LeiosClosureCheck.validateEbClosure[IO](
-          _ => IO.pure(Some(EbReferencesOf(stored))),
-          _ => IO.pure(Some(stored)),
+          EbReferencesOf(stored),
+          stored,
           Some(store),
           cache,
           (_: Vector[WitnessCheck]) => IO.unit,
@@ -447,8 +432,8 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
         fresh <- LeiosTxCache.create[IO]
         without <- LeiosClosureCheck.validateEbClosure[IO](
-          _ => IO.pure(Some(EbReferencesOf(stored))),
-          _ => IO.pure(Some(stored)),
+          EbReferencesOf(stored),
+          stored,
           None,
           fresh,
           (_: Vector[WitnessCheck]) => IO.unit,
@@ -712,27 +697,22 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
   }
 
-  test("a body or closure the store lacks is unavailable; one that does not decode, EbInvalid") {
-    // the voter's `validate` (ouroboros-consensus a65b396b
-    // `Ouroboros/Consensus/Leios/Voting.hs:423-447`): the body, else `BodyUnavailable`; the
-    // closure, else `TxsUnavailable`; then `decodeEndorserBlock`, whose `DecoderError` is
-    // `InvalidEndorserBlock` (`ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/
-    // Shelley/Leios.hs:116-130, 196-198`), so `EbInvalid`
+  test("a body or transaction that does not decode is EbInvalid") {
+    // `decodeEndorserBlock` of the block the voter read (ouroboros-consensus d6856cd1
+    // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:117-129,
+    // 200-202`): the references first, then each transaction, whose `DecoderError` is
+    // `InvalidEndorserBlock`, so `EbInvalid`. A body or closure the store lacks never reaches the
+    // check: the voter's `validate` tells it (`LeiosVotingRunSuite`)
     val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(hex("ab" * 32)))
     val txHash = LeiosTxHash.fromBytes(hex("cd" * 32))
     val garbled = Vector(txHash -> hex("8200"))
-    // without a body the closure is not looked up at all
-    def lookup(refs: Option[Bytes], closure: Option[Vector[(LeiosTxHash, Bytes)]]) =
-      (_: EbHash) =>
-        if refs.isEmpty then IO.raiseError(new AssertionError("closure looked up"))
-        else IO.pure(closure)
-    def check(refs: Option[Bytes], closure: Option[Vector[(LeiosTxHash, Bytes)]]) =
+    def check(refs: Bytes, closure: Vector[(LeiosTxHash, Bytes)]) =
       LeiosTxCache
         .create[IO]
         .flatMap(cache =>
           LeiosClosureCheck.validateEbClosure[IO](
-            _ => IO.pure(refs),
-            lookup(refs, closure),
+            refs,
+            closure,
             None,
             cache,
             (_: Vector[WitnessCheck]) => IO.unit,
@@ -743,17 +723,9 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           )
         )
     (
-      check(None, Some(garbled)),
-      check(Some(hex("ff")), None),
-      check(Some(hex("ff")), Some(garbled)),
-      check(Some(EbReferencesOf(garbled)), Some(garbled))
-    ).tupled.map { (noBody, noTxs, badBody, badTx) =>
-      assertEquals(
-        noBody,
-        EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(p.hash))
-      )
-      // the closure looked up before the body is decoded
-      assertEquals(noTxs, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
+      check(hex("ff"), garbled),
+      check(EbReferencesOf(garbled), garbled)
+    ).tupled.map { (badBody, badTx) =>
       badBody match
         case EbClosureVerdict.Invalid(EbRefusal.UndecodableReferences(_)) => ()
         case other => fail(s"not an undecodable body: $other")

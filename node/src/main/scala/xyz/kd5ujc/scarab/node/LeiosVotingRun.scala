@@ -117,7 +117,8 @@ enum LeiosKernelEvent[+E]:
   * each change of that tip; the announcements the node accepted (`AnnounceState`); the closure
   * check of an endorser block on the ledger state of the block that announced it, asking whether to
   * go on before each transaction, none where the selection is no longer at that block
-  * (`withForkerAt`, `:423-447`); and the vote state's `addVote` (`:490-503`).
+  * (`withForkerAt`, `:423-447`), a valid one with how long the check took from after the block was
+  * read (`:433-447`); and the vote state's `addVote` (`:490-503`).
   */
 trait LeiosVoterEnv[F[_], E]:
   def now: F[BigInt]
@@ -393,24 +394,22 @@ object LeiosVotingRun:
             F.unit
           )
       }
-    // `validate` (`:423-447`), then the window (`:396-406`)
+    // `validate` (`:423-447`), timed by itself, then the window (`:396-406`)
     def validated(c: CurrentRound): F[Unit] =
-      trace(LeiosKernelEvent.EbValidating(c.point)) *> F.monotonic.flatMap { start =>
+      trace(LeiosKernelEvent.EbValidating(c.point)) *>
         env.validate(c.point, c.announcing, whetherContinue(c)).flatMap {
           case ValidationOutcome.NoLongerCurrent  => F.unit
           case ValidationOutcome.NotValid(reason) => notVoted(c, reason)
-          case ValidationOutcome.Valid(reapplied, applied) =>
-            F.monotonic.flatMap(end =>
-              trace(LeiosKernelEvent.EbValidated(c.point, reapplied, applied, end - start))
-            ) *> env.now.flatMap { now =>
-              val opensIn = LeiosAnnounceState.picosToNanos(c.election.window.fromPicos - now)
-              F.race(noLonger(c), F.sleep(opensIn.max(Duration.Zero))).flatMap {
-                case Left(_)  => F.unit
-                case Right(_) => isCurrent(c).ifM(castVotes(c), F.unit)
+          case ValidationOutcome.Valid(reapplied, applied, took) =>
+            trace(LeiosKernelEvent.EbValidated(c.point, reapplied, applied, took)) *>
+              env.now.flatMap { now =>
+                val opensIn = LeiosAnnounceState.picosToNanos(c.election.window.fromPicos - now)
+                F.race(noLonger(c), F.sleep(opensIn.max(Duration.Zero))).flatMap {
+                  case Left(_)  => F.unit
+                  case Right(_) => isCurrent(c).ifM(castVotes(c), F.unit)
+                }
               }
-            }
         }
-      }
     awaitCurrent.flatMap(_.traverse_(voteIn)).foreverM[Unit]
 
   /** One vote per seat the node's keys hold in the round's election, each signed and added with its

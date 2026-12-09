@@ -47,8 +47,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, SnapshotTable
   * the block: those are reapplied, the others applied in full. Each run prints one JSON line
   * (`closureBench`): the verdict, how many were reapplied and applied, the wall time of the check
   * and its milliseconds per transaction (none of the three for a closure that is not valid, which
-  * the check stops at its first refusal). The timed span is the voter's from the tick on: the state
-  * ticked to the slot and the closure checked.
+  * the check stops at its first refusal). The timed span is the state ticked to the slot and the
+  * closure checked, as the reference side times it (`scripts/oracle/leios-testnet/bench`); a live
+  * voter checks a closure on the announcing block's own state, which needs no tick, and times only
+  * the check.
   *
   * What it is not: the live voter's latency. The closure is handed over in memory, not looked up in
   * the endorser-block store; the outputs are in the state, not read from the node's UTxO store; and
@@ -400,8 +402,8 @@ object ClosureBench extends IOApp:
             verdict <- Handle
               .allow[StorageError](
                 LeiosClosureCheck.validateEbClosure[IO](
-                  h => IO.pure(Option.when(h == eb)(body.encoded)),
-                  h => IO.pure(Option.when(h == eb)(entries)),
+                  body.encoded,
+                  entries,
                   None,
                   cache,
                   witnesses.warmWitnesses[IO],
@@ -431,8 +433,7 @@ object ClosureBench extends IOApp:
                 )
               case EbClosureVerdict.Invalid(reason) =>
                 Run(run, s"invalid: $reason", None, None, seconds, None)
-              case EbClosureVerdict.Unreadable(defect) =>
-                Run(run, s"unreadable: $defect", None, None, seconds, None)
+              case EbClosureVerdict.Unreadable(nothing) => nothing
               case EbClosureVerdict.Stopped =>
                 Run(run, "stopped", None, None, seconds, None)
             _ <- log(
