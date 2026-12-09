@@ -6,7 +6,8 @@ import cats.effect.{IO, Resource}
 import cats.mtl.Handle
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
-import java.sql.{Connection, DriverManager}
+import java.sql.Connection
+import org.sqlite.SQLiteConfig
 import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
@@ -565,7 +566,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
       val writer = open(path)
       referenceSchema(writer, volatile = true)
       written(writer, 1)
-      writer -> DriverManager.getConnection("jdbc:sqlite:" + path.toString)
+      writer -> new SQLiteConfig().createConnection("jdbc:sqlite:" + path.toString)
     })((w, r) => IO.blocking { r.close(); w.close() })
     connections.use { (writer, reader) =>
       for
@@ -710,7 +711,7 @@ object LeiosReferenceDbSuite:
 
   def open(path: Path): Connection =
     java.nio.file.Files.createDirectories(path.toNioPath.getParent)
-    DriverManager.getConnection("jdbc:sqlite:" + path.toString)
+    new SQLiteConfig().createConnection("jdbc:sqlite:" + path.toString)
 
   /** The reference's schema, as `Schema.hs:16-91` at 2416493b spells it, written here independently
     * of the export's copy.
@@ -827,7 +828,7 @@ object LeiosReferenceDbSuite:
 
   /** Every row of `table`, each column as text (a blob in hex), in order. */
   def dump(path: Path, table: String): Vector[String] =
-    Using.resource(DriverManager.getConnection("jdbc:sqlite:" + path.toString)) { c =>
+    Using.resource(new SQLiteConfig().createConnection("jdbc:sqlite:" + path.toString)) { c =>
       Using.resource(c.createStatement()) { s =>
         Using.resource(s.executeQuery(s"SELECT * FROM $table ORDER BY 1, 2")) { r =>
           val n = r.getMetaData.getColumnCount
@@ -852,7 +853,7 @@ object LeiosReferenceDbSuite:
   def column(path: Path, sql: String): Vector[String] = query(path, sql)
 
   def query(path: Path, sql: String): Vector[String] =
-    Using.resource(DriverManager.getConnection("jdbc:sqlite:" + path.toString)) { c =>
+    Using.resource(new SQLiteConfig().createConnection("jdbc:sqlite:" + path.toString)) { c =>
       Using.resource(c.createStatement()) { s =>
         Using.resource(s.executeQuery(sql)) { r =>
           Iterator.continually(r.next()).takeWhile(identity).map(_ => r.getString(1)).toVector
