@@ -497,7 +497,7 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
           hex(bytes)
         )
       }
-    // W49 PolyPraos.hs:443-452 selects on the entire decoded word and the array length.
+    // PolyPraos.hs:443-452 (ouroboros-consensus d6856cd1) selects on the full word and array length.
     val fields = items(dijkstraChainDep).take(8)
     for low <- 0 to 3 do
       val tag = (1L << 32) + low
