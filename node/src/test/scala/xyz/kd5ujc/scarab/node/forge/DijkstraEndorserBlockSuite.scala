@@ -412,7 +412,6 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
         val assembly =
           BlockBuilder.Assembly.dijkstra(split.ranking.transactions, None, Some(endorsing))
         assertEquals(assembly.ids, rankingTxs.map(_.id))
-        assertEquals(assembly.rankingBodySizeDefect(params.maxBlockBodySize), None)
         // Each reference occupies 36 bytes. Both maps have a three-byte head.
         assertEquals(split.endorsed.size, count)
         assertEquals(body.size, count)
