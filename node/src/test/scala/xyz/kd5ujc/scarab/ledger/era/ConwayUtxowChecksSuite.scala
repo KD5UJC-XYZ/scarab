@@ -292,7 +292,6 @@ class ConwayUtxowChecksSuite extends FunSuite:
     */
   private val RecordedCorpora: Set[String] = Set(
     "conway-bootstrap-attributes",
-    "conway-bootstrap-attributes-leios-b004fe0c",
     "conway-deleg-collateral",
     "conway-devnet",
     "conway-gov-proposals",
@@ -867,7 +866,10 @@ class ConwayUtxowChecksSuite extends FunSuite:
     assertEquals(ids.distinct.size, ids.size, "a judgment twice")
     assertEquals(
       ids.toSet,
-      FlatRecordings.utxoJudgments.keySet.filter(_.startsWith("utxow-checks/"))
+      FlatRecordings
+        .active(FlatRecordings.utxoJudgments)
+        .keySet
+        .filter(_.startsWith("utxow-checks/"))
     )
 
   test("the recording holds each prefix's judgments, as many as were recorded"):

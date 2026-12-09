@@ -239,32 +239,22 @@ class ConwayLedgerChecksSuite extends FunSuite:
           .getOrElse(fail(s"$what: events $events"))
         FlatRecordings.admitted(state, succeeded, failed, scripts, FlatRecordings.layoutOf(s.build))
 
-  test("conwayLedgerTransition gives the flat LEDGER's recorded judgments on every Conway case"):
-    // the flat LEDGER, before it was deleted, judged each case at the root at its recorded protocol
-    // version and at 9, 10 and 11, under each build and policy, and the era LEDGER gave the same
-    // failures in the same order, or the same ledger state and counters (where the 11.2 and Leios
-    // builds refuse a withdrawal in LEDGER below version 11, the flat failures with CERTS's refusal
-    // of it replaced by LEDGER's, `MovedWithdrawals.expected`, since deleted); the era LEDGER's judgments were
-    // recorded (`fixtures/conway-flat-refusals`): 1,872 refusals and 144 admissions
-    val recording = FlatRecordings.judgments("ledger-checks/")
+  test("conwayLedgerTransition gives the recorded release judgments on every active flat case"):
+    val recording = FlatRecordings.active(FlatRecordings.judgments("ledger-checks/"))
     val judged = flatSeen.map { s0 =>
       val cells = for
         s <- versions(s0)
-        build <- ReferenceBuild.values.toVector
+        build <- FlatRecordings.releases
         validation <- TxEnv.Validation.values.toVector
       yield rootCell(s, build, validation)
       val id = s"ledger-checks/${s0.label}"
-      assertEquals(cells, recording.getOrElse(id, fail(s"no recording of $id")), s0.label)
+      assertEquals(cells, FlatRecordings.releaseCells(recording(id), 2), s0.label)
       cells
     }
-    assertEquals(
-      recording.keySet,
-      flatSeen.map(s => s"ledger-checks/${s.label}").toSet,
-      "the cases"
-    )
+    assertEquals(recording.keySet, flatSeen.map(s => s"ledger-checks/${s.label}").toSet)
     val cells = judged.flatten
-    assertEquals(cells.count(_.startsWith("R:")), 1872, "the refusals compared")
-    assertEquals(cells.count(_.startsWith("A:")), 144, "the admissions compared")
+    assertEquals(cells.count(_.startsWith("R:")), 1240, "the release refusals compared")
+    assertEquals(cells.count(_.startsWith("A:")), 88, "the release admissions compared")
     // a case with three failures among them
     assert(
       seen.exists(s =>
@@ -365,18 +355,13 @@ class ConwayLedgerChecksSuite extends FunSuite:
       assertEquals(ConwayFailureCborCheck.direct(era).hex, s.reason.hex, s.label)
     }
 
-  test(
-    "the era failures' bytes are those the flat encoder wrote, on every case, version, build, policy and depth"
-  ):
-    // the flat rules' encoder, before it was deleted, wrote each refusal of these judgments, and
-    // the era encoder wrote the same bytes (`fixtures/conway-flat-refusals`): 3,744 refusals, of
-    // the corpora recorded before it was deleted
-    val recorded = FlatRecordings.ledgerChecks
+  test("the release encoders reproduce the flat refusals on every active recorded case and depth"):
+    val recorded = FlatRecordings.active(FlatRecordings.ledgerChecks)
     assertEquals(recorded.keySet, flatSeen.map(_.label).toSet, "the cases recorded")
     val cells = flatSeen.flatMap { s0 =>
       val judged = for
         s <- versions(s0)
-        build <- ReferenceBuild.values.toVector
+        build <- FlatRecordings.releases
         validation <- TxEnv.Validation.values.toVector
         depth <- Vector(0, 1)
       yield eraLedger(s, build, validation, depth) match
@@ -384,11 +369,40 @@ class ConwayLedgerChecksSuite extends FunSuite:
           FlatRecordings.digest(ConwayFailureCborCheck.direct(fs.toChain.toVector))
         case Right(Right(_)) => "-"
         case Left(defect)    => fail(s"${s.label} under ${build.name}: defect $defect")
-      assertEquals(judged, recorded(s0.label), s0.label)
+      assertEquals(judged, FlatRecordings.releaseCells(recorded(s0.label), 4), s0.label)
       judged
     }
-    assertEquals(cells.count(_ != "-"), 3744, "the refusals compared")
-    assertEquals(cells.size, flatSeen.size * 48, "the judgments compared")
+    assertEquals(cells.count(_ != "-"), 2480, "the release refusals compared")
+    assertEquals(cells.size, flatSeen.size * 32, "the release judgments compared")
+
+  test(
+    "W49 preserves these release admissions and refusal members and emits the same order at both depths"
+  ):
+    for
+      s0 <- flatSeen
+      s <- versions(s0)
+      validation <- TxEnv.Validation.values.toVector
+    do
+      val w49 = eraLedger(s, ReferenceBuild.Leios, validation)
+      val stable = eraLedger(s, ReferenceBuild.Release11_2, validation)
+      val label = s"${s.label}, $validation"
+      val nested = eraLedger(s, ReferenceBuild.Leios, validation, 1)
+      (w49, nested, stable) match
+        case (Right(Left(observed)), Right(Left(below)), Right(Left(original))) =>
+          assertEquals(
+            ConwayFailureCborCheck.direct(observed.toChain.toVector),
+            ConwayFailureCborCheck.direct(below.toChain.toVector),
+            label
+          )
+          assertEquals(
+            FlatRecordings.refusalMembers(observed.toChain.toVector),
+            FlatRecordings.refusalMembers(original.toChain.toVector),
+            label
+          )
+        case (Right(Right(observed)), Right(Right(below)), Right(Right(original))) =>
+          assertEquals(observed, below, label)
+          assertEquals(observed, original, label)
+        case other => fail(s"$label: $other")
 
   /** The cases that register a new pool. The era POOL writes a new pool's state in the layout of
     * the build whose rules it follows: 11.2's layout is not implemented
@@ -553,7 +567,16 @@ class ConwayLedgerChecksSuite extends FunSuite:
           FlatRecordings.refused(fs.toChain.toVector)
         case other => fail(s"${build.name}: $other")
     }
-    assertEquals(cells, recording(id), "the builds' refusals")
+    assertEquals(
+      cells.take(2),
+      FlatRecordings.releaseCells(recording(id), 1),
+      "the release refusals"
+    )
+    // W49 small-steps emits one order at every nesting depth.
+    assertEquals(
+      eraLedger(s, ReferenceBuild.Leios, TxEnv.Validation.All),
+      eraLedger(s, ReferenceBuild.Leios, TxEnv.Validation.All, 1)
+    )
     // the contrast: GOV alone, given the state before the certificates, finds the voter
     val tb = EraTx.conway.body[TxLevel.Top](s.typed)(using EraTx.conway.bodyOf.top)
     val b = EraTxBody.conway

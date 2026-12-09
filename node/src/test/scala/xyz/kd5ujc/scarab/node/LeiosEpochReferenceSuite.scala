@@ -21,8 +21,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs, Wire}
 
 /** Conway's tick across epoch boundaries in the Leios layout, against the native TICK of the Leios
-  * testnet's build (`fixtures/reference/leios-epoch`): the state Conway's genesis injection gives
-  * for the testnet's genesis files, its pool with a devnet voting key or none, re-registered
+  * testnet's build (`fixtures/reference/leios-epoch-w49`): the state Conway's genesis injection
+  * gives for the testnet's genesis files, its pool with a devnet voting key or none, re-registered
   * without a key (as a certificate registers a pool up to Conway), retiring, or both; then ticked
   * to each epoch boundary and past the start of each reward update. The input of each case is the
   * native state, decoded; after every tick the state as a ledger snapshot holds it (its SHA-256),
@@ -38,21 +38,13 @@ class LeiosEpochReferenceSuite extends FunSuite:
 
   private def right[E, A](e: Either[E, A]): A = e.fold(x => fail(x.toString), identity)
 
-  private val dir = Path.of("fixtures", "leios", "testnet", "config")
+  private val dir = Path.of("fixtures", "leios", "testnet-w49", "config")
   private val setup: NodeSetup =
-    val config = right(
-      NodeConfig
-        .parse(ReferenceBuild.Leios)(Files.readString(dir.resolve("config.json")), true)
-        .left
-        .map(_.message)
-    )
-    right(
-      RecordedLeiosSetup.assemble(config, dir)
-    )
+    right(NodeSetup.fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json")))
   private val globals = Globals(setup.globals, setup.geometry)
 
   private val rows: Vector[HCursor] = Files
-    .readString(Path.of("fixtures/reference/leios-epoch/cases.jsonl"))
+    .readString(Path.of("fixtures/reference/leios-epoch-w49/cases.jsonl"))
     .linesIterator
     .filter(_.nonEmpty)
     .map(line => right(parser.parse(line)).hcursor)

@@ -280,39 +280,39 @@ class ConwayMempoolRunSuite extends FunSuite:
         )
       )
 
+  private def outcomes(s: Seen) = Vector(
+    ConwayMempoolRun.applyTx(s.judging, s.env, s.ledger.ls, s.typed).map(_.map(_._1)),
+    ConwayMempoolRun.reapply(s.judging, s.env, s.ledger.ls, held(s))
+  )
+
   test(
-    "applyTx and reapply give the flat MEMPOOL's recorded verdicts on every Conway case, version and build"
+    "applyTx and reapply reproduce each active flat release verdict, with W49 judged independently"
   ):
-    // the flat MEMPOOL, before it was deleted, judged each case at its recorded protocol version
-    // and at 9, 10 and 11, under each build, applied and applied again, and the era MEMPOOL gave
-    // the same failures in the same order, or the same ledger state (the moved withdrawals as
-    // `MovedWithdrawals.expected`, since deleted, had them); the era MEMPOOL's results were recorded. The corpora
-    // recorded after the flat MEMPOOL was gone (`ReferenceRefusalSuite.EraOnly`) have no such
-    // recording; their reference bytes are checked above
-    val recorded = FlatRecordings.mempoolRun
+    val recorded = FlatRecordings.active(FlatRecordings.mempoolRun)
     val flatCorpus = corpus.filterNot(s => ReferenceRefusalSuite.eraOnly(s.label))
     assertEquals(recorded.keySet, flatCorpus.map(_.label).toSet, "the cases recorded")
     val codecsOf = corpusCodecs
     val cells = flatCorpus.flatMap { s0 =>
-      val judged = for
-        v <- versions(s0)
-        build <- ReferenceBuild.values.toVector
-        s = v.under(build)
-        cell <- Vector(
-          recordedForm(s"${s.label} under ${build.name}, applyTx", codecsOf(s0.label))(
-            ConwayMempoolRun.applyTx(s.judging, s.env, s.ledger.ls, s.typed).map(_.map(_._1))
-          ),
-          recordedForm(s"${s.label} under ${build.name}, reapply", codecsOf(s0.label))(
-            ConwayMempoolRun.reapply(s.judging, s.env, s.ledger.ls, held(s))
-          )
-        )
-      yield cell
-      assertEquals(judged, recorded(s0.label), s0.label)
+      val judged = versions(s0).flatMap { v =>
+        val onRelease = FlatRecordings.releases.map(b => outcomes(v.under(b)))
+        val current = outcomes(v.under(ReferenceBuild.Leios))
+        current.zip(onRelease.last).foreach {
+          case (Right(Left(ConwayApplyTxError(w49))), Right(Left(ConwayApplyTxError(stable)))) =>
+            assertEquals(
+              FlatRecordings.refusalMembers(w49.toChain.toVector),
+              FlatRecordings.refusalMembers(stable.toChain.toVector),
+              v.label
+            )
+          case (Right(Right(w49)), Right(Right(stable))) => assertEquals(w49, stable, v.label)
+          case other                                     => fail(s"${v.label}: $other")
+        }
+        onRelease.flatten.map(recordedForm(v.label, codecsOf(s0.label)))
+      }
+      assertEquals(judged, FlatRecordings.releaseCells(recorded(s0.label), 2), s0.label)
       judged
     }
-    assertEquals(cells.size, flatCorpus.size * 4 * ReferenceBuild.values.size * 2, "the judgments")
-    assert(cells.exists(_.startsWith("A:")), "no admission")
-    assert(cells.exists(_.startsWith("R:")), "no refusal")
+    assertEquals(cells.count(_.startsWith("R:")), 1248)
+    assertEquals(cells.count(_.startsWith("A:")), 80)
 
   // ---- the pool suites' transactions
 

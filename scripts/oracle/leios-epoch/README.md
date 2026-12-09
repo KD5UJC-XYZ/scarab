@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Leios epoch reference
 
+Use `--w49` for the final W49 respin project, genesis and the [W49 corpus](../../../fixtures/reference/leios-epoch-w49/README.md). The default replays the original historical W47 run.
+
 `Main.hs` builds Conway's state for the Leios testnet's genesis files as the
 [genesis harness](../leios-genesis/README.md) does: the unchanged `FromJSON` instances,
 `createInitialState` and Conway's `injectIntoTestState` of the [Leios image](../leios-testnet/README.md)

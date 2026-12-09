@@ -156,7 +156,6 @@ class ConwayUtxoChecksSuite extends FunSuite:
     */
   private val RecordedCorpora: Set[String] = Set(
     "conway-bootstrap-attributes",
-    "conway-bootstrap-attributes-leios-b004fe0c",
     "conway-deleg-collateral",
     "conway-devnet",
     "conway-gov-proposals",
@@ -1152,7 +1151,10 @@ class ConwayUtxoChecksSuite extends FunSuite:
     assertEquals(ids.distinct.size, ids.size, "a judgment twice")
     assertEquals(
       ids.toSet,
-      FlatRecordings.utxoJudgments.keySet.filter(_.startsWith("utxo-checks/"))
+      FlatRecordings
+        .active(FlatRecordings.utxoJudgments)
+        .keySet
+        .filter(_.startsWith("utxo-checks/"))
     )
 
   /** A failure of a recorded predicate that carries an output. */
