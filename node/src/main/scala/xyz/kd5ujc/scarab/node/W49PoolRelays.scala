@@ -26,7 +26,9 @@ private[node] object W49PoolRelays:
       setting: SignallingRef[F, UseLedgerPeers]
   )
 
-  /** Diffusion.hs:689-704 starts pool relay discovery only in responder mode with a budget. */
+  /** Pool relay discovery requires responder mode and a budget (ouroboros-network 7732e7ec,
+    * Diffusion.hs:689-704).
+    */
   def configure[F[_]: Async](
       allowances: Option[W49PoolAllowances[F, IpAddress, LedgerRelay]],
       listening: Option[NodeAddresses],
