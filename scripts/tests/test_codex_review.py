@@ -187,7 +187,14 @@ class FloorAndStampTests(unittest.TestCase):
         self.assertEqual(review.claude_message(REAL_CLAUDE_RESULT, Path("/scope")), "ok")
         one_turn = json.loads(REAL_CLAUDE_RESULT) | {"num_turns": 1}
         with self.assertRaisesRegex(review.ReviewError, "read nothing"):
-            review.claude_message(json.dumps(one_turn))
+            review.claude_message(json.dumps(one_turn), Path("/scope"))
+        for usage in [{"claude-sonnet-5-5": 3}, {"claude-sonnet-5-5": {"outputTokens": 0}}, []]:
+            with self.subTest(usage=usage), self.assertRaisesRegex(review.ReviewError, "no turn on"):
+                review.claude_message(json.dumps(json.loads(REAL_CLAUDE_RESULT) | {"modelUsage": usage}), Path("/s"))
+        denied = json.loads(REAL_CLAUDE_RESULT) | {"permission_denials": [
+            {"tool_name": "Read", "tool_input": {"file_path": "/tmp/\u00e9t\u00e9/scope.diff"}}]}
+        with self.assertRaisesRegex(review.ReviewError, "refused the scope"):
+            review.claude_message(json.dumps(denied), Path("/tmp/\u00e9t\u00e9"))
 
     def test_private_email_addresses_are_found_unless_in_the_diff_or_example_or_noreply(self):
         text = "a@gmail.com b@example.org t@example.invalid noreply@anthropic.com 1+x@users.noreply.github.com c@corp.io"

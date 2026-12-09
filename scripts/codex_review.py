@@ -27,7 +27,7 @@ change under review cannot supply any.
 
 The Claude engine runs `claude --print --restricted` on the pinned Sonnet model at the effort, in the worktree.
 Restricted mode removes every tool that runs a command, loads no user, project or local settings (so neither the
-change under review nor the user's configuration can add hooks, plugins or permissions) and confines the file tools to
+change under review nor the user's configuration can add hooks, plugins or permissions; managed settings still apply) and confines the file tools to
 the worktree and the directory the script adds. The script also loads no MCP servers, sets permission mode `dontAsk`,
 names the tools `CLAUDE_TOOLS` (reading, searching and the web, as the Codex engine has the network) and allows the
 two web tools without asking, passes no setting sources either, turns off
@@ -202,7 +202,7 @@ def private_emails(text, diff):
     return sorted({e for e in EMAIL.findall(text) if not PUBLIC_EMAIL.fullmatch(e) and e not in diff})
 
 
-def claude_message(stdout, scope_dir=None):
+def claude_message(stdout, scope_dir):
     """The final message of a Claude run from its JSON result, refused unless the run succeeded on the pinned model
     (a Haiku model beside it reads fetched pages) with some output, took a turn beyond its answer (a review reads the
     scope first), and was denied nothing in `scope_dir`, where the script wrote the scope."""
@@ -216,7 +216,8 @@ def claude_message(stdout, scope_dir=None):
         raise ReviewError(f"the run did not succeed ({result.get('subtype')}): {str(result.get('result'))[:300]}")
     usage = result.get("modelUsage")
     models = set(usage) if isinstance(usage, dict) else set()
-    if CLAUDE_MODEL not in models or not (usage[CLAUDE_MODEL] or {}).get("outputTokens"):
+    entry = usage.get(CLAUDE_MODEL) if isinstance(usage, dict) else None
+    if not isinstance(entry, dict) or not entry.get("outputTokens"):
         raise ReviewError(f"the result reports no turn on {CLAUDE_MODEL}: {sorted(models)}")
     other = sorted(model for model in models if model != CLAUDE_MODEL and not AUXILIARY.fullmatch(model))
     if other:
@@ -225,7 +226,8 @@ def claude_message(stdout, scope_dir=None):
     if not isinstance(turns, int) or turns < 2:
         raise ReviewError(f"the run took {turns} turn(s), so it read nothing before answering")
     denials = result.get("permission_denials") or []
-    if scope_dir is not None and any(str(scope_dir) in json.dumps(denial) for denial in denials):
+    if not isinstance(denials, list) or any(str(scope_dir) in json.dumps(denial, ensure_ascii=False)
+                                             for denial in denials):
         raise ReviewError("the reviewer was refused the scope the script wrote for it")
     message = result.get("result")
     if not isinstance(message, str) or not message.strip():

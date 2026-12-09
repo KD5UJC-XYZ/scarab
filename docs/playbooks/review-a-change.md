@@ -32,7 +32,7 @@ this is the order of work.
    Sonnet, add `--engine claude`: the script runs `claude --print --restricted` on the pinned Sonnet model. The reviewer can
    read and search the worktree and the scope's diff, which the script writes for it, and use the web, but can run no
    command, and it loads no settings, CLAUDE.md files, memory, hooks or MCP servers, so neither your configuration nor
-   the change can configure it.
+   the change can configure it; the machine's managed settings still apply.
 4. The script accepts a Codex run only if Codex completed its turn with a final message, its session file records the
    pinned model and the effort in every turn with no reroute, the read-only sandbox and the network, and a Claude run
    only if it ends within its time limit, its JSON result reports success, a final message, output from the pinned
