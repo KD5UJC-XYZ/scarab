@@ -175,6 +175,16 @@ object DijkstraTx:
     * `Tx.hs:152-169`, cardano-ledger 9df9f98c).
     */
   def submitted(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+    submittedFor(ReferenceBuild.Leios)(n)
+
+  /** [[submitted]] with the body and witness decoders of `build`: the mempool form is the same in
+    * every build (`decodeDijkstraTopTx`, `Tx.hs:138-158` at cardano-ledger f649f975, release 11.1,
+    * whose `DecCBOR` passes `True` for the flag; `Tx.hs:152-169` at 29a7d656, release 11.2, and at
+    * 9df9f98c, Leios), its body and witness set those of the build's ledger. A release build's
+    * node-to-node codec reads it: its reference enables every era on the wire
+    * (`CardanoNodeToNodeVersion2`, `Cardano/Node.hs:279-292`, ouroboros-consensus 82ecba32).
+    */
+  def submittedFor(build: ReferenceBuild)(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
     V12.list(n, DecodeField.Transaction).leftMap(EraTxError.Decode(_)).flatMap { xs =>
       val flagged = xs
         .lift(2)
@@ -194,8 +204,8 @@ object DijkstraTx:
           EraTxError.Decode(LedgerDecodeError.InvalidFlagSubmitted)
         )
         tx <- (
-          DijkstraTxBody.readTop(xs(0), subTx),
-          DijkstraTxWits.read(xs(1)),
+          DijkstraTxBody.readTop(xs(0), subTxFor(build), build),
+          DijkstraTxWits.read(xs(1), build),
           nullable(xs(size - 1))
         ).mapN((body, wits, aux) => TopTx(body, wits, IsPhase2Valid.Phase2Valid, aux))
       yield tx

@@ -4626,7 +4626,9 @@ Conway's rules on the classes follow as the rest of stage 2.
   - `TxSubmission2.eraCodec` and `RelayedTransactions.of(build)` (together with `TxSubmission2.eraBodyId`
     hashing the body in its era) carry `[era, id]` and `[era, #6.24(tx)]` across every Shelley-based
     era (`Shelley` to `Dijkstra`, reading chunked 32-byte `GenTxId` at Dijkstra via
-    `ProtocolWire.Reader.bytesOrChunked`), while `TxSubmission2.codec`, `ProtocolError.ExpectedConwayGenTx`
+    `ProtocolWire.Reader.bytesOrChunked` and Dijkstra `GenTx` replies with the selected build's
+    `decodeDijkstraTopTx`, including on release nodes operating in earlier eras), while
+    `TxSubmission2.codec`, `ProtocolError.ExpectedConwayGenTx`
     and `ProtocolError.ExpectedConwayTransactionID` stay intact as the Conway-only upstream-mock facade
     until flat-transaction callers migrate (`ProtocolError.ExpectedConwayTransactionMembers` can still be
     returned for pre-Alonzo envelopes in `Allegra` and `Mary`).

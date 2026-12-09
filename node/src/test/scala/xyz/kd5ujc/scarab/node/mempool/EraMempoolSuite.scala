@@ -21,7 +21,7 @@ import xyz.kd5ujc.scarab.protocol.{
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Block, TestLedger}
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, TestLedger}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.node.mempool.EarlierPools.{entry, readOf}
@@ -985,6 +985,41 @@ class EraMempoolSuite
         incMalformed.resume(mc1, malformed)._2,
         expectedIncomplete
       )
+    }
+  }
+
+  test("Dijkstra replies use the transaction decoder of each reference build") {
+    val raw = dijkstraSubmitted
+    val tid = EraTxId(Era.Dijkstra, dijkstraTxId)
+    val tx = EraTx(Era.Dijkstra, raw)
+    val reply = TxSubmission2Engine.Message.ReplyTxs(Vector(tx))
+    val leios = RelayedTransactions.of(ReferenceBuild.Leios)
+    val wire = TxSubmission2
+      .eraCodec(leios)
+      .encode(TxSubmission2.State.Txs, ChainSync.Role.Client, reply)
+      .fold(e => fail(e.message), identity)
+    val body = leios.read(raw, Era.Dijkstra).fold(e => fail(e.message), identity)
+    // The same recorded body with a Plutus V4 witness (key 8), which 11.1 does not recognise.
+    def hex(s: String) = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val withV4 = hex("83") ++ body ++ hex("a108d90102814100f6")
+    ReferenceBuild.values.foreach { build =>
+      val reader = RelayedTransactions.of(build)
+      val codec = TxSubmission2.eraCodec(reader)
+      assertEquals(codec.bodyId(tx), Right(tid), build.name)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, wire),
+        ChainSync.DecodeResult.Decoded(reply, wire.size),
+        build.name
+      )
+      val expected = build match
+        case ReferenceBuild.Release11_1 =>
+          Left(
+            ProtocolError.UndecodableTransaction(
+              LedgerDecodeError.UnknownKey(DecodeField.WitnessSet, 8)
+            )
+          )
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Right(body)
+      assertEquals(reader.read(withV4, Era.Dijkstra), expected, build.name)
     }
   }
 

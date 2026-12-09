@@ -35,19 +35,26 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
 
   /** The body of a transaction of `era`, read as [[read]] reads it, as far as its id needs. */
   override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
-    DetachedRecords.read(original, limits, DetachedRecords.Shapes.transaction(era))(
-      ProtocolError.Codec(_)
-    ) { root =>
-      Tx.envelopeParts(root, era)
-        .leftMap(_ => ProtocolError.ExpectedConwayTransactionMembers)
-        .flatMap(parts =>
-          Either.cond(
-            parts.body.headOption.exists(b => (b & 0xe0) == 0xa0),
-            parts.body,
-            ProtocolError.TransactionBodyIsNotAMap
+    bodyFor(ReferenceBuild.Release11_1)(original, era)
+
+  private def bodyFor(
+      build: ReferenceBuild
+  )(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+    if era == Era.Dijkstra then readDijkstra(build, original)
+    else
+      DetachedRecords.read(original, limits, DetachedRecords.Shapes.transaction(era))(
+        ProtocolError.Codec(_)
+      ) { root =>
+        Tx.envelopeParts(root, era)
+          .leftMap(_ => ProtocolError.ExpectedConwayTransactionMembers)
+          .flatMap(parts =>
+            Either.cond(
+              parts.body.headOption.exists(b => (b & 0xe0) == 0xa0),
+              parts.body,
+              ProtocolError.TransactionBodyIsNotAMap
+            )
           )
-        )
-    }
+      }
 
   def read(original: Bytes): Either[ProtocolError, Bytes] = read(original, Era.Conway)
 
@@ -59,64 +66,49 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
     * codec ends the connection with a decoder defect, not as the peer's fault.
     */
   override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
-    DetachedRecords.read(original, limits, DetachedRecords.Shapes.transaction(era))(
-      ProtocolError.Codec(_)
-    ) { root =>
-      Tx.envelopeParts(root, era)
-        .flatMap(parts => Tx.fromBlock(parts, era).as(parts.body))
-        .leftMap(ProtocolError.UndecodableTransaction(_))
-    }
+    readFor(ReferenceBuild.Release11_1)(original, era)
 
-  /** The reader of the selected build (REF-3): the Leios build's reads a Dijkstra transaction with
-    * the decoder of its mempool form (`decodeDijkstraTopTx`, cardano-ledger 9df9f98c
-    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:146-169`, as the era's decoder reads it
-    * in one pass, [[EraDijkstraTx.submitted]]), its id the hash of the body read; the release
-    * builds', whose node never enters Dijkstra, are this one. The decoder's refusal is the codec's;
-    * a value its own bounds rule out is the node's failure, no verdict of the codec, and the
-    * mempool, which reads the transaction again ([[MempoolState.read]]), meets it with no verdict
-    * and charges no peer.
+  private def readFor(
+      build: ReferenceBuild
+  )(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+    if era == Era.Dijkstra then readDijkstra(build, original)
+    else
+      DetachedRecords.read(original, limits, DetachedRecords.Shapes.transaction(era))(
+        ProtocolError.Codec(_)
+      ) { root =>
+        Tx.envelopeParts(root, era)
+          .flatMap(parts => Tx.fromBlock(parts, era).as(parts.body))
+          .leftMap(ProtocolError.UndecodableTransaction(_))
+      }
+
+  /** The reference reads a Dijkstra GenTx with the selected ledger's mempool decoder even when the
+    * build cannot enter Dijkstra on chain. Its id hashes the original body.
     */
-  def of(build: ReferenceBuild): TxSubmission2.TransactionReader = build match
-    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => this
-    case ReferenceBuild.Leios                                    => Leios
+  private def readDijkstra(build: ReferenceBuild, original: Bytes): Either[ProtocolError, Bytes] =
+    Cbor
+      .decode(original, limits)
+      .leftMap(ProtocolError.Codec(_))
+      .flatMap(n =>
+        EraDijkstraTx.submittedFor(build)(n) match
+          case Right(tx) => Right(tx.body.raw)
+          case Left(EraTxError.Decode(cause)) =>
+            Left(ProtocolError.UndecodableTransaction(cause))
+          case Left(
+                EraTxError.NotInEra(_) | EraTxError.NoDelegatee | EraTxError.Vocab(_) |
+                EraTxError.PParams(_) | EraTxError.ScriptsReadAgain | EraTxError.OtherLevel |
+                EraTxError.WitnessDataReadAgain | EraTxError.StoredOutputDiffers |
+                EraTxError.TranslationReadBack(_)
+              ) =>
+            bodyOf(n)
+      )
 
-  private object Leios extends TxSubmission2.TransactionReader:
-    def body(original: Bytes): Either[ProtocolError, Bytes] = RelayedTransactions.body(original)
-    def read(original: Bytes): Either[ProtocolError, Bytes] = RelayedTransactions.read(original)
+  // The body's item of a transaction the decoder read past its shape: the first of its list,
+  // which the decoder read as a body before the value its bounds rule out.
+  private def bodyOf(n: Node): Either[ProtocolError, Bytes] = n.value match
+    case Value.Arr(xs) =>
+      xs.headOption.map(_.original).toRight(ProtocolError.ExpectedConwayTransactionMembers)
+    case _ => Left(ProtocolError.ExpectedConwayTransactionMembers)
 
-    // a Dijkstra transaction's body is read with the whole transaction; another era's as the
-    // release builds read it
-    override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] = era match
-      case Era.Dijkstra => read(original, era)
-      case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
-          Era.Conway =>
-        RelayedTransactions.body(original, era)
-
-    override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] = era match
-      case Era.Dijkstra =>
-        Cbor
-          .decode(original, limits)
-          .leftMap(ProtocolError.Codec(_))
-          .flatMap(n =>
-            EraDijkstraTx.submitted(n) match
-              case Right(tx) => Right(tx.body.raw)
-              case Left(EraTxError.Decode(cause)) =>
-                Left(ProtocolError.UndecodableTransaction(cause))
-              case Left(
-                    EraTxError.NotInEra(_) | EraTxError.NoDelegatee | EraTxError.Vocab(_) |
-                    EraTxError.PParams(_) | EraTxError.ScriptsReadAgain | EraTxError.OtherLevel |
-                    EraTxError.WitnessDataReadAgain | EraTxError.StoredOutputDiffers |
-                    EraTxError.TranslationReadBack(_)
-                  ) =>
-                bodyOf(n)
-          )
-      case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
-          Era.Conway =>
-        RelayedTransactions.read(original, era)
-
-    // The body's item of a transaction the decoder read past its shape: the first of its list,
-    // which the decoder read as a body before the value its bounds rule out.
-    private def bodyOf(n: Node): Either[ProtocolError, Bytes] = n.value match
-      case Value.Arr(xs) =>
-        xs.headOption.map(_.original).toRight(ProtocolError.ExpectedConwayTransactionMembers)
-      case _ => Left(ProtocolError.ExpectedConwayTransactionMembers)
+  /** Read the transaction with the ledger decoder selected by the node's reference build. */
+  def of(build: ReferenceBuild): TxSubmission2.TransactionReader =
+    TxSubmission2.TransactionReader.of(bodyFor(build), readFor(build))

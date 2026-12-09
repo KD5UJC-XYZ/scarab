@@ -6,7 +6,8 @@
   `TxSubmission2Runtime`/`TxSubmissionClient.Source` (snapshot-atomic ticket-tracked outbound offer lookup
   via abstract `bodies`, with explicit `immutableBodies` for static inventories), `LocalTxMonitorServer` and `LocalMonitor` (ticket-ordered snapshot identity across
   `AwaitAcquire`) are verified and documented across every Shelley-based era (`Shelley`, `Allegra`, `Mary`,
-  `Alonzo`, `Babbage`, `Conway`, `Dijkstra`) and across hard-fork era crossings, while preserving
+  `Alonzo`, `Babbage`, `Conway`, `Dijkstra`) and across
+  hard-fork era crossings. Each build reads Dijkstra replies with its own ledger decoder, preserving
   `TxSubmission2.{codec, encode, decode, decodePrefix, bodyId}` and
   `ProtocolError.ExpectedConway{GenTx,TransactionID}` as the Conway upstream-mock facade
   (`ProtocolError.ExpectedConwayTransactionMembers` can still be returned for pre-Alonzo envelopes in `Allegra` and `Mary`).
