@@ -452,8 +452,7 @@ final class Forger[F[_]: Async, S](
               Globals(globals, geometry),
               config.forks,
               crossed,
-              slot,
-              base.state.afterVoting
+              slot
             )
           )
           .flatMap(lift)
@@ -652,7 +651,7 @@ final class Forger[F[_]: Async, S](
                         )
                     )
                     .rescue(_ => F.pure(false))
-                case (Forger.TipLedger.InDijkstra(_), None) | (Forger.TipLedger.InConway(_), _) |
+                case (Forger.TipLedger.InDijkstra(_), None) | (Forger.TipLedger.InConway(_, _), _) |
                     (_: Forger.TipLedger.InEarlier[?], _) =>
                   F.pure(false)
             }
@@ -1851,8 +1850,7 @@ final class Forger[F[_]: Async, S](
                 Globals(globals, geometry),
                 config.forks,
                 _,
-                slot,
-                context.base.state.afterVoting
+                slot
               )
             )
           }.flatMap(lift)
@@ -2358,7 +2356,7 @@ final class Forger[F[_]: Async, S](
       )
       .flatMap {
         case Forger.TipLedger.InDijkstra(next) => Right(next)
-        case Forger.TipLedger.InConway(_) | _: Forger.TipLedger.InEarlier[?] =>
+        case Forger.TipLedger.InConway(_, _) | _: Forger.TipLedger.InEarlier[?] =>
           Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftDijkstra))
       }
 
@@ -3113,15 +3111,7 @@ object Forger:
       crossed: Crossed,
       slot: BigInt
   ): Either[NodeError, Ticked] =
-    blockLedger(globals, forks, crossed, slot, crossed.ledger.afterVoting)
-
-  private[forge] def blockLedger(
-      globals: Globals,
-      forks: HardForkConfig,
-      crossed: Crossed,
-      slot: BigInt,
-      afterVoting: Long
-  ): Either[NodeError, Ticked] =
+    val afterVoting = crossed.ledger.afterVoting
     def earlier[E <: EraTag](
         era: LedgerMempoolEra[E],
         nes: NewEpochState[E]
@@ -3198,8 +3188,9 @@ object Forger:
       view: LeaderView
   )
 
-  /** The tip’s Shelley-based ledger, before the block tick. Earlier eras carry the hard-fork
-    * combinator’s count of blocks after the voting deadline. Dijkstra requires the Leios build.
+  /** The tip’s Shelley-based ledger, before the block tick. Eras with a successor carry the
+    * hard-fork combinator’s count of blocks after the voting deadline. Dijkstra requires the Leios
+    * build.
     */
   enum TipLedger:
     case InEarlier[E <: EraTag](
@@ -3208,23 +3199,24 @@ object Forger:
         nes: NewEpochState[E],
         count: Long
     ) extends TipLedger
-    case InConway(nes: NewEpochState[Conway])
+    case InConway(nes: NewEpochState[Conway], count: Long)
     case InDijkstra(nes: NewEpochState[Dijkstra])
 
     def era: Era = inEra match
       case i: EraNes.InEra[?] => EraNes.eraOf(i.era)
 
     def afterVoting: Long = this match
-      case e: InEarlier[?]             => e.count
-      case InConway(_) | InDijkstra(_) => 0L
+      case e: InEarlier[?]    => e.count
+      case InConway(_, count) => count
+      case InDijkstra(_)      => 0L
 
     def epoch: BigInt = inEra match
       case i: EraNes.InEra[?] => i.nes.epoch.toBigInt
 
     def inEra: EraNes = this match
-      case e: InEarlier[t] => EraNes.InEra(e.witness, e.nes)
-      case InConway(nes)   => EraNes.InEra(ShelleyBasedEra.SConway, nes)
-      case InDijkstra(nes) => EraNes.InEra(ShelleyBasedEra.SDijkstra, nes)
+      case e: InEarlier[t]  => EraNes.InEra(e.witness, e.nes)
+      case InConway(nes, _) => EraNes.InEra(ShelleyBasedEra.SConway, nes)
+      case InDijkstra(nes)  => EraNes.InEra(ShelleyBasedEra.SDijkstra, nes)
 
   /** The ledger state at a slot, ticked into it, by era: what the block's transactions are applied
     * on and its limits read from ([[Forger.tickedTo]]).
@@ -3311,7 +3303,7 @@ object Forger:
       TipLedger.InEarlier(LedgerMempoolEra.SAlonzo, ShelleyBasedEra.SAlonzo, nes, count)
     case ShelleyBasedEra.SBabbage =>
       TipLedger.InEarlier(LedgerMempoolEra.SBabbage, ShelleyBasedEra.SBabbage, nes, count)
-    case ShelleyBasedEra.SConway   => TipLedger.InConway(nes)
+    case ShelleyBasedEra.SConway   => TipLedger.InConway(nes, count)
     case ShelleyBasedEra.SDijkstra => TipLedger.InDijkstra(nes)
 
   /** The epochs whose leader schedule can be computed on the chain whose state is `state` and tip
@@ -3401,14 +3393,14 @@ object Forger:
       next <- (ledger, state) match
         case (e: TipLedger.InEarlier[?], i: EraNes.InEra[t]) =>
           Right(tipInEra(i.era, i.nes, e.count))
-        case (TipLedger.InConway(_), _) =>
+        case (TipLedger.InConway(_, count), _) =>
           ConwayView
             .of(state)
-            .map(TipLedger.InConway(_))
+            .map(TipLedger.InConway(_, count))
             .toRight(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
         case (TipLedger.InDijkstra(_), i: EraNes.InEra[e]) =>
           i.era match
-            case ShelleyBasedEra.SConway   => Right(TipLedger.InConway(i.nes))
+            case ShelleyBasedEra.SConway   => Right(TipLedger.InConway(i.nes, ledger.afterVoting))
             case ShelleyBasedEra.SDijkstra => Right(TipLedger.InDijkstra(i.nes))
             case _ => Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
     yield next

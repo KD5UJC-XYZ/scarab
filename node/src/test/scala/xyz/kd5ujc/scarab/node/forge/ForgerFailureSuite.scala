@@ -354,7 +354,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     val epoch = geometry.epochOf(slot)
     val crossed = Forger.crossed(
       (None, epoch),
-      Forger.TipLedger.InConway(broken),
+      Forger.TipLedger.InConway(broken, 0L),
       mirrorState(nes).protocol,
       epoch,
       xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),
@@ -365,8 +365,7 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
       xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),
       config.forks,
       crossed,
-      slot,
-      afterVoting = 0L
+      slot
     )
     handed match
       case Left(

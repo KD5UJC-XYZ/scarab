@@ -134,7 +134,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
     val epoch = geometry.epochOf(slot)
     val crossed = Forger.crossed(
       (None, epoch),
-      Forger.TipLedger.InConway(parent),
+      Forger.TipLedger.InConway(parent, afterVoting),
       w49Setup.mirrorStart.protocol,
       epoch,
       Globals(w49Setup.globals, geometry),
@@ -146,8 +146,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
         Globals(w49Setup.globals, geometry),
         forks,
         crossed,
-        slot,
-        afterVoting
+        slot
       )
       .fold(e => fail(e.message), identity)
 
@@ -264,8 +263,8 @@ class ConwayForgeTickSuite extends munit.FunSuite:
       .fold(e => fail(s"${net.name} slot $slot: $e"), conway)
 
   private def tipLedger(t: Forger.TipLedger): NewEpochState[Conway] = t match
-    case Forger.TipLedger.InConway(nes) => nes
-    case other                          => fail(s"not Conway: $other")
+    case Forger.TipLedger.InConway(nes, _) => nes
+    case other                             => fail(s"not Conway: $other")
 
   /** The forger's side for a block of `slot` on `parent`: what it keeps of the tip for the slot's
     * epoch ([[Forger.crossed]], as `crossedTo` caches it), the whole state its ledger reaches by
@@ -281,7 +280,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
     val crossed =
       Forger.crossed(
         (None, epoch),
-        Forger.TipLedger.InConway(parent),
+        Forger.TipLedger.InConway(parent, 0L),
         peerSetup.mirrorStart.protocol,
         epoch,
         net.globals,
@@ -294,7 +293,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
         .fold(e => fail(e.message), identity)
     )
     val handed = Forger
-      .blockLedger(net.globals, net.forks, crossed, slot, afterVoting = 0L)
+      .blockLedger(net.globals, net.forks, crossed, slot)
       .fold(e => fail(e.message), identity)
     (whole, handed)
 
