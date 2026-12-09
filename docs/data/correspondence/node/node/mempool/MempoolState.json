@@ -80,10 +80,38 @@
   "val node.mempool.Entry#raw": null
  },
  "entries": {
+  "class node.mempool.Held.AdmissionTables": {
+   "class": "Mirror",
+   "digest": "f833d899732eb9c1",
+   "note": "An admission’s inserted outputs are all from its one source ledger era. Retain that era with the admission diff; deletions have no era-indexed output.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Ledger.hs",
+     "lines": [
+      137,
+      149
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "injectHardForkTxOut"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/Tables/Diff.hs",
+     "lines": [
+      66,
+      92
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "Delta"
+    }
+   ]
+  },
   "def node.mempool.Entry#rematched": {
    "class": "Mirror",
-   "digest": "647690384fad534a",
-   "note": "The hard-fork full reapplication returns the new validated transaction alongside its original input table diff. A new admission receives its own diff.",
+   "digest": "c97f3a39ecf16d26",
+   "note": "A new admission records the source era and table writes. Full reapplication in a different era retains those original writes and their original output era.",
    "structure": "same",
    "upstream": [
     {
@@ -98,13 +126,31 @@
     }
    ]
   },
+  "def node.mempool.Held#admissionTables": {
+   "class": "Mirror",
+   "digest": "2e77c87220654753",
+   "note": "Look up the validated admission’s tagged table writes, when the build recorded them.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/API.hs",
+     "lines": [
+      438,
+      442
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "validatedTxDiffs"
+    }
+   ]
+  },
   "def node.mempool.Held#admittedBetween": {
    "class": "Mirror",
-   "digest": "aa10fab2665487a6",
+   "digest": "f6193be37268e4a9",
    "evidence": [
     "PreparedTablesSuite"
    ],
-   "note": "Capture changed input and output values for the admitted transaction, ignoring unchanged rewrites. W49's Shelley-based apply calculates a difference over the before and after ledger tables and associates the projected result with the admission.",
+   "note": "Capture changed input and output values for the admitted transaction, ignoring unchanged rewrites. W49's Shelley-based apply calculates a difference over the before and after ledger tables and associates the projected result with the admission. Record the era in which the admission actually ran, so a later rematch cannot relabel its inserted rows.",
    "structure": "differs",
    "upstream": [
     {
@@ -139,9 +185,37 @@
     }
    ]
   },
+  "def node.mempool.Held#canProjectTablesTo": {
+   "class": "Mirror",
+   "digest": "0d921c03f14842f2",
+   "note": "Check whether W49 can project the recorded outputs into the selected ledger era. An unrecorded admission has no outputs to project.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Ledger.hs",
+     "lines": [
+      150,
+      162
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ejectHardForkTxOut"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/Tables/Diff.hs",
+     "lines": [
+      84,
+      92
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "Delta"
+    }
+   ]
+  },
   "def node.mempool.Held#tableDiff": {
    "class": "Mirror",
-   "digest": "5f0f9f6501b08049",
+   "digest": "a94ffc747b3a99a8",
    "note": "Read the input UTxO table writes retained with the validated transaction, in its admitted era.",
    "structure": "same",
    "upstream": [
@@ -159,7 +233,7 @@
   },
   "def node.mempool.Held#withTables": {
    "class": "Mirror",
-   "digest": "00280b3b7a37dcc1",
+   "digest": "2216e75b351fb3e0",
    "note": "Associate the transaction's admission-time UTxO table writes with its validated form.",
    "structure": "same",
    "upstream": [
@@ -172,6 +246,34 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "ValidatedTxWithDiffs"
+    }
+   ]
+  },
+  "def node.mempool.Held.AdmissionTables#canProjectTo": {
+   "class": "Mirror",
+   "digest": "a1e9f322d0e577a6",
+   "note": "Domain of the native table projection only: an inserted value has an identity or forward translation. A deletion contains no value to translate. This predicate does not choose the worker outcome for an undefined value.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Ledger.hs",
+     "lines": [
+      150,
+      162
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ejectHardForkTxOut"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/Tables/Diff.hs",
+     "lines": [
+      84,
+      92
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "Delta"
     }
    ]
   },
