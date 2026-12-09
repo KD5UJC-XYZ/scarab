@@ -668,7 +668,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       )
     )
 
-  private lazy val devnetDir = Path.of("fixtures", "dijkstra-devnet")
+  private lazy val devnetDir = Path.of("fixtures", "dijkstra-devnet-w49")
   private lazy val dijkstraSetup: NodeSetup =
     NodeSetup
       .fromDirectory(ReferenceBuild.Leios)(devnetDir.resolve("genesis"))
@@ -681,7 +681,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       .drop(1)
       .filter(_.nonEmpty)
       .map(_.split('\t'))
-      .take(38)
+      .take(41)
       .map { r =>
         val raw = hex(r(4))
         Block
@@ -706,7 +706,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
     val json = parser.parse(Files.readString(devnetDir.resolve("transaction.json")))
     hex(json.flatMap(_.hcursor.get[String]("cborHex")).fold(e => fail(e.getMessage), identity))
   private lazy val dijkstraTxId: Bytes =
-    LeiosBlock.decode(dijkstraChain(37)._2).fold(e => fail(e.message), _.transactions.head.id)
+    LeiosBlock.decode(dijkstraChain(40)._2).fold(e => fail(e.message), _.transactions.head.id)
 
   private def dijkstraTip(i: Int): BlockRef =
     val h = dijkstraChain(i)._1
@@ -805,12 +805,12 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
         raw.size.toLong - 1L
       )
     case Era.Dijkstra =>
-      val tip = dijkstraTip(36)
+      val tip = dijkstraTip(39)
       EraFixture(
         Era.Dijkstra,
-        dijkstraLedgerAt(states(37), tip),
+        dijkstraLedgerAt(states(40), tip),
         tip.slot,
-        dijkstraEnvOf(states(37), tip),
+        dijkstraEnvOf(states(40), tip),
         dijkstraSubmitted,
         dijkstraTxId,
         dijkstraSubmitted.size.toLong
@@ -1073,16 +1073,16 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
         babbageRaw
       )
       states <- dijkstraStates
-      tip31 = dijkstraTip(31)
-      tip32 = dijkstraTip(32)
-      conwayBeforeFork = dijkstraLedgerAt(states(32), tip31)
-      dijkstraAtCrossing = dijkstraLedgerAt(states(33), tip32)
+      tip35 = dijkstraTip(35)
+      tip36 = dijkstraTip(36)
+      conwayBeforeFork = dijkstraLedgerAt(states(36), tip35)
+      dijkstraAtCrossing = dijkstraLedgerAt(states(37), tip36)
       _ = assertEquals(conwayBeforeFork.era, Era.Conway)
       _ = assertEquals(dijkstraAtCrossing.era, Era.Dijkstra)
       mempool <- Mempool.create[IO](
         Right(conwayBeforeFork),
-        tip31.slot,
-        dijkstraEnvOf(states(32), tip31),
+        tip35.slot,
+        dijkstraEnvOf(states(36), tip35),
         None,
         MempoolEvents.none[IO]
       )
@@ -1134,7 +1134,7 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
                       .use { waiting =>
                         for
                           _ <- settle
-                          _ <- mempool.sync(Right(dijkstraAtCrossing), tip32.slot)
+                          _ <- mempool.sync(Right(dijkstraAtCrossing), tip36.slot)
                           res <- waiting.joinWithNever.flatMap(
                             _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
                           )
@@ -1193,11 +1193,11 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
               .rescue(e => IO.raiseError(RuntimeException(e.message)))
           }
           .map { (a1, txBefore, a2, txAtCross, a3, txAfter, hasConway, hasDijkstra, sizesAfter) =>
-            assertEquals(a1, Message.Acquired(tip31.slot + 1))
+            assertEquals(a1, Message.Acquired(tip35.slot + 1))
             assertEquals(txBefore, Message.ReplyNextTx(None))
-            assertEquals(a2, Message.Acquired(tip32.slot + 1))
+            assertEquals(a2, Message.Acquired(tip36.slot + 1))
             assertEquals(txAtCross, Message.ReplyNextTx(None))
-            assertEquals(a3, Message.Acquired(tip32.slot + 1))
+            assertEquals(a3, Message.Acquired(tip36.slot + 1))
             assertEquals(
               txAfter,
               Message.ReplyNextTx(Some(LocalMonitor.wrapTx(Era.Dijkstra, dijkstraSubmitted)))
