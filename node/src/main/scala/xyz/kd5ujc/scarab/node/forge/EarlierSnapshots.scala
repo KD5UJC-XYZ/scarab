@@ -18,6 +18,7 @@ import xyz.kd5ujc.scarab.node.mempool.{
   MempoolState,
   Rejection
 }
+import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.storage.{UtxoPinnedReadView, UtxoStore}
 
 /** The transactions a block takes before Conway. The hard-fork mempool translates its tickets into
@@ -64,7 +65,14 @@ final class EarlierSnapshots[F[_]: Sync](
 
   /** Before Conway the EB capacity is zero. The block keeps the fitting tickets in order, reapplied
     * on the selected predecessor and target slot (consensus d6856cd1 NodeKernel/Forge.hs:401-453
-    * and Mempool/PreparedTxs.hs:99-168).
+    * and Mempool/PreparedTxs.hs:99-168). None when the predecessor changes first.
+    *
+    * A surviving ticket whose admission inserted an output of a later era than the target's
+    * abandons the selection ahead of the slot ([[EarlierSnapshots.carryTables]]), an approved
+    * Deviation (#1735): W49 cannot carry that output back, and forcing it ends in `error
+    * "anachrony"` (consensus d6856cd1 Cardano/Ledger.hs:150-162). The pinned view is released and
+    * the ticket stays in the pool; at slot onset the slot's ordinary selection ([[forSlot]]) is
+    * made on the same predecessor instead.
     */
   private[forge] def prepare(
       ledger: EarlierPoolLedger[?],
@@ -72,24 +80,40 @@ final class EarlierSnapshots[F[_]: Sync](
       clock: PosixClock,
       boundary: F[Option[PreparedTxs.Boundary]],
       changed: F[PreparedTxs.Boundary]
-  )(using Async[F], Raise[F, StorageError]): F[Option[EarlierSnapshots.Prepared]] =
+  )(using Async[F], Raise[F, StorageError]): F[Option[EarlierSnapshots.Selection]] =
+    type Ahead = Either[EarlierSnapshots.Anachrony, Option[EarlierSnapshots.Selection]]
     store
       .traverse(_.readView)
-      .use {
+      .use[Either[StorageError, Ahead]] {
         case Some(Left(error)) => Async[F].pure(Left(error))
         case view =>
           val pinned = view.flatMap(_.toOption)
           if pinned.exists(p => p.stamp < ledger.utxo.flushed || p.stamp > ledger.utxo.stamp) then
-            Async[F].pure(Right(None))
+            Async[F].pure(Right(Right(None)))
           else
             Handle
               .allow[StorageError] {
-                collect(ledger, slot, clock, boundary, changed, pinned)
+                Handle
+                  .allow[EarlierSnapshots.Anachrony] {
+                    collect(ledger, slot, clock, boundary, changed, pinned).map[Ahead](Right(_))
+                  }
+                  .rescue(abandoned => Async[F].pure[Ahead](Left(abandoned)))
                   .map(_.asRight[StorageError])
               }
               .rescue(error => Async[F].pure(Left(error)))
       }
-      .flatMap(_.fold(_.raise[F, Option[EarlierSnapshots.Prepared]], Async[F].pure))
+      .flatMap(_.fold(_.raise[F, Ahead], Async[F].pure))
+      .flatMap {
+        case Right(selection) => Async[F].pure(selection)
+        case Left(abandoned) =>
+          boundary.flatMap(_.fold(changed)(Async[F].pure)).flatMap {
+            case PreparedTxs.Boundary.Tip => Async[F].pure(None)
+            case PreparedTxs.Boundary.Slot =>
+              forSlot(ledger, slot, clock).map((transactions, withheld) =>
+                Some(EarlierSnapshots.Selection.AtOnset(abandoned, transactions, withheld))
+              )
+          }
+      }
 
   private def collect(
       ledger: EarlierPoolLedger[?],
@@ -98,7 +122,12 @@ final class EarlierSnapshots[F[_]: Sync](
       boundary: F[Option[PreparedTxs.Boundary]],
       changed: F[PreparedTxs.Boundary],
       pinned: Option[UtxoPinnedReadView[F]]
-  )(using Async[F], Raise[F, StorageError]): F[Option[EarlierSnapshots.Prepared]] =
+  )(using
+      Async[F],
+      Raise[F, StorageError],
+      Raise[F, EarlierSnapshots.Anachrony]
+  ): F[Option[EarlierSnapshots.Selection]] =
+    type Step = ((MempoolState, Map[Mempool.Ticket, Rejection]), Vector[Entry])
     environment.flatMap { env =>
       val poolEnv = env.copy(clock = Some(_ => clock))
       val capacity = Capacity.Shape.of(ledger.era).project(Capacity.blockUnit(ledger.params))
@@ -118,20 +147,23 @@ final class EarlierSnapshots[F[_]: Sync](
                   val rejected =
                     withholding(dropped).map((entry, reason) => Mempool.Ticket.of(entry) -> reason)
                   val accepted = next.entries.drop(state.entries.size)
-                  val carried = for
-                    previous <- state.current
-                    applied <- next.current
-                  yield applied.withUtxo(
-                    EarlierSnapshots.carryTables(previous.utxo, applied.utxo, accepted)
-                  )
-                  val kept = carried.fold(_ => next, next.withCurrent)
-                  (kept -> (withheld ++ rejected)) -> accepted
+                  (state.current, next.current).tupled.toOption
+                    .traverse { (previous, applied) =>
+                      EarlierSnapshots
+                        .carryTables(previous.utxo, applied.utxo, accepted, ledger.era)
+                        .map(applied.withUtxo)
+                    }
+                    .map(carried =>
+                      (carried.fold(next)(next.withCurrent) -> (withheld ++ rejected)) -> accepted
+                    )
                 }
               }
+              .flatMap(_.fold(_.raise[F, Step], Async[F].pure))
         }
         .map(_.map { done =>
           val (state, withheld) = done.state
-          EarlierSnapshots.Prepared(parts(state.entries), withheld, done.lastTicket, done.full)
+          EarlierSnapshots.Selection
+            .Prepared(parts(state.entries), withheld, done.lastTicket, done.full)
         })
     }
 
@@ -152,19 +184,50 @@ final class EarlierSnapshots[F[_]: Sync](
 
 private[forge] object EarlierSnapshots:
   /** A reapplication produces the target non-table state. Only surviving admission-time writes
-    * cross the chunk boundary; the next chunk reads its own inputs from the same predecessor.
+    * cross the chunk boundary; the next chunk reads its own inputs from the same predecessor. An
+    * inserted output is carried only into its admission era or a later one, the directions W49
+    * translates it (consensus d6856cd1 Cardano/Ledger.hs:150-162); a surviving ticket with an
+    * insertion of a later era than `target` is the [[Anachrony]] that abandons the selection.
+    * Deletions carry no output and cross into any era.
     */
-  def carryTables(before: Utxo, applied: Utxo, accepted: Vector[Entry]): Utxo =
-    val diff = accepted.foldLeft(before.diff) { (changes, entry) =>
-      changes ++ entry.held.tableDiff.iterator.map { (key, value) =>
-        key -> Utxo.Change(value, before.stamp)
+  def carryTables(
+      before: Utxo,
+      applied: Utxo,
+      accepted: Vector[Entry],
+      target: Era
+  ): Either[Anachrony, Utxo] =
+    accepted
+      .find(entry => !entry.held.canProjectTablesTo(target))
+      .map(entry => Anachrony(Mempool.Ticket.of(entry)))
+      .toLeft {
+        val diff = accepted.foldLeft(before.diff) { (changes, entry) =>
+          changes ++ entry.held.tableDiff.iterator.map { (key, value) =>
+            key -> Utxo.Change(value, before.stamp)
+          }
+        }
+        applied.copy(diff = diff, resident = before.resident)
       }
-    }
-    applied.copy(diff = diff, resident = before.resident)
 
-  final case class Prepared(
-      transactions: Vector[Block.Transaction],
-      withheld: Map[Mempool.Ticket, Rejection],
-      lastTicket: Long,
-      full: Boolean
-  )
+  /** The first surviving ticket, in FIFO order, whose admission-time output cannot be carried back
+    * into the `target` era of the selection.
+    */
+  final case class Anachrony(ticket: Mempool.Ticket)
+
+  /** What preparation leaves for the slot at onset. */
+  enum Selection:
+    /** The tickets prepared ahead of the slot. */
+    case Prepared(
+        transactions: Vector[Block.Transaction],
+        withheld: Map[Mempool.Ticket, Rejection],
+        lastTicket: Long,
+        full: Boolean
+    )
+
+    /** The selection ahead of the slot was abandoned at `abandoned`; this is the slot's ordinary
+      * selection at onset ([[EarlierSnapshots.forSlot]]).
+      */
+    case AtOnset(
+        abandoned: Anachrony,
+        transactions: Vector[Block.Transaction],
+        withheld: Map[Bytes, Rejection]
+    )

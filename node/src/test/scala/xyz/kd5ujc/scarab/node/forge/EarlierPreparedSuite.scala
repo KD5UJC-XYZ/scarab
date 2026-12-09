@@ -27,6 +27,13 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
       leiosPreparation = LeiosPreparation.W49
     )
   private val clock = PosixClock.total(env.globals.systemStart, env.geometry)
+
+  private def ahead(
+      selection: Option[EarlierSnapshots.Selection]
+  ): EarlierSnapshots.Selection.Prepared =
+    selection match
+      case Some(prepared: EarlierSnapshots.Selection.Prepared) => prepared
+      case other => fail(s"expected the selection prepared ahead of the slot, got $other")
   private val input = TestLedger.txIn(1)
   private val other = TestLedger.txIn(2)
 
@@ -89,7 +96,7 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
         )
         atSlot <- snapshots.forSlot(target, 1002, clock)
       yield
-        val done = selected.get
+        val done = ahead(selected)
         assertEquals(done.transactions.map(_.id), Vector(parent.id, child.id))
         assertEquals(done.transactions, atSlot._1)
         assertEquals(done.withheld, Map.empty[Mempool.Ticket, Rejection])
@@ -133,8 +140,8 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
       live <- pool.snapshot
     yield
       assertEquals(live.entries.map(_.id), Vector(parent.id))
-      assertEquals(ready.get.transactions, Vector.empty)
-      assertEquals(ready.get.lastTicket, 0L)
+      assertEquals(ahead(ready).transactions, Vector.empty)
+      assertEquals(ahead(ready).lastTicket, 0L)
   }
 
   test(
@@ -258,8 +265,8 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
         IO.never
       )
     yield
-      assertEquals(ready.get.transactions, Vector.empty)
-      assertEquals(ready.get.lastTicket, 0L)
+      assertEquals(ahead(ready).transactions, Vector.empty)
+      assertEquals(ahead(ready).lastTicket, 0L)
   }
 
   test(
@@ -283,7 +290,7 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
                 polls.getAndSet(true).map(ended => Option.when(ended)(PreparedTxs.Boundary.Slot)),
                 IO.never
               )
-              .map(_.get.transactions.map(_.id))
+              .map(ahead(_).transactions.map(_.id))
           )
       lastShelley <- prepareAt(shelley, expiry)
       pastShelley <- prepareAt(shelley, expiry + 1)

@@ -32,9 +32,9 @@
   },
   "def node.forge.EarlierSnapshots#prepare": {
    "class": "Deviation",
-   "digest": "94b1adc4564a8d3f",
+   "digest": "7c198e45863aad59",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7558922643",
-   "note": "Prepare the fitting tickets on the selected predecessor and return the reapplied transactions and cursor. Each chunk releases its temporary reads and retains the surviving tickets' admission-time writes against one pinned backing generation. ADR 0017 covers handling a provider defect. Only that admission may be withdrawn; a replacement keeps its place. A live W49 provider-exception outcome remains unverified.",
+   "note": "Prepare the fitting tickets on the selected predecessor and return the reapplied transactions and cursor. Each chunk releases its temporary reads and retains the surviving tickets' admission-time writes against one pinned backing generation. ADR 0017 covers handling a provider defect. Only that admission may be withdrawn; a replacement keeps its place. A live W49 provider-exception outcome remains unverified. When carryTables refuses a surviving ticket's later-era output, the preparation is abandoned: the pinned view is released, the ticket stays in the pool, and at slot onset the slot's ordinary selection (forSlot) is returned instead, or none if the predecessor changes first; that fallback is the approved Deviation of 2026-12-09 (https://github.com/KD5UJC-XYZ/scarab/pull/1735#issuecomment-7567027777).",
    "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",
    "structure": "differs",
    "upstream": [
@@ -61,10 +61,15 @@
    ]
   },
   "def node.forge.EarlierSnapshots.carryTables": {
-   "class": "Mirror",
-   "digest": "2d71a790910bfd38",
-   "note": "Keep the target's reapplied non-table state and fold the successful tickets' original table writes in FIFO order onto the predecessor's tables. The acquired rows of the last chunk are released.",
-   "structure": "same",
+   "class": "Deviation",
+   "digest": "60221da0242ba08f",
+   "evidence": [
+    "PreparedAdmissionOriginSuite",
+    "PreparedTablesSuite"
+   ],
+   "note": "Keep the target's reapplied non-table state and fold the surviving tickets' original table writes in FIFO order onto the predecessor's tables; the acquired rows of the last chunk are released. Same-era and forward insertions and deletions are carried as W49 carries them. A surviving ticket whose admission inserted an output in a later era than the target's is refused as an Anachrony instead: W49 has no backward translation of that output, and forcing the row ends in error \"anachrony\". The refusal abandons the preparation (the approved Deviation of 2026-12-09).",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/pull/1735#issuecomment-7567027777",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/PreparedTxs.hs",
@@ -75,6 +80,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "rawPrependDiffs"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Ledger.hs",
+     "lines": [
+      150,
+      162
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ejectHardForkTxOut"
     }
    ]
   }
@@ -82,10 +97,11 @@
  "glue": [
   {
    "definitions": [
-    "class node.forge.EarlierSnapshots.Prepared",
+    "class node.forge.EarlierSnapshots.Anachrony",
+    "enum node.forge.EarlierSnapshots.Selection",
     "object node.forge.EarlierSnapshots"
    ],
-   "reason": "Node carrier for the revalidated block transactions and withdrawal and tracing information returned to the forging driver."
+   "reason": "Node carriers returned to the forging driver: the selection at slot onset, prepared ahead of the slot or made at onset after an abandoned preparation, with its withdrawal and tracing information, and the typed refusal that abandons a preparation under the approved Deviation of 2026-12-09."
   },
   {
    "definitions": [

@@ -40,55 +40,69 @@ class PreparedTablesSuite extends FailsOnUncaught:
   private val native = parse(Files.readString(reference.resolve("result.json"))).toOption.get
   private def verdict[A: Decoder](field: String): A = native.hcursor.get[A](field).toOption.get
 
-  test(
-    "each chunk reads its pinned predecessor and carries the admission-time collateral spend across an Alonzo to Babbage rematch"
-  ) {
-    val recorded = parse(
-      Files.readString(Path.of("fixtures/reference/script-results/aggregation.json"))
-    ).toOption.get.asArray.get
-      .map(ContextReferenceCases.Recorded(_))
-      .find(_.name == "api-v1-passpasspass")
-      .get
-    val params = recorded.params.copy(
-      protocolMajor = 8,
-      minFeeA = 0,
-      minFeeB = 0,
-      coinsPerUTxOByte = 0,
-      priceMem = Rational.zero,
-      priceSteps = Rational.zero
-    )
+  private def ahead(
+      selection: Option[EarlierSnapshots.Selection]
+  ): EarlierSnapshots.Selection.Prepared =
+    selection match
+      case Some(prepared: EarlierSnapshots.Selection.Prepared) => prepared
+      case other => fail(s"expected the selection prepared ahead of the slot, got $other")
+
+  private lazy val recorded = parse(
+    Files.readString(Path.of("fixtures/reference/script-results/aggregation.json"))
+  ).toOption.get.asArray.get
+    .map(ContextReferenceCases.Recorded(_))
+    .find(_.name == "api-v1-passpasspass")
+    .get
+  private lazy val params = recorded.params.copy(
+    protocolMajor = 8,
+    minFeeA = 0,
+    minFeeB = 0,
+    coinsPerUTxOByte = 0,
+    priceMem = Rational.zero,
+    priceSteps = Rational.zero
+  )
+  private lazy val parent =
     val minted = BabbageScriptBlocks.minting(recorded.original, recorded.tx, params, valid = true)
-    val parent = Block.decode(minted.raw, 21600).toOption.get match
+    Block.decode(minted.raw, 21600).toOption.get match
       case b: Block.Shelley => b.transactions.head
       case other            => fail(s"unexpected block: ${other.era}")
-    val normal = TxIn(Bytes(Vector.fill(32)(11.toByte)), 0)
-    val collateral = TxIn(Bytes(Vector.fill(32)(12.toByte)), 0)
-    val key = TestLedger.key(0x3b.toByte)
-    val output = TestLedger.out(key.address(), 10 * TxKit.ada)
-    val funds = Map(normal -> output, collateral -> output)
-    val alonzo = EarlierPools.ledger(
-      LedgerMempoolEra.SAlonzo,
-      Build.funded(Build.nes[Alonzo](0, params.copy(protocolMajor = 6)), funds)
+  private val normal = TxIn(Bytes(Vector.fill(32)(11.toByte)), 0)
+  private val collateral = TxIn(Bytes(Vector.fill(32)(12.toByte)), 0)
+  private val payer = TestLedger.key(0x3b.toByte)
+  private val funds =
+    Map(
+      normal -> TestLedger.out(payer.address(), 10 * TxKit.ada),
+      collateral -> TestLedger.out(payer.address(), 10 * TxKit.ada)
     )
-    val babbage = EarlierPools.ledger(
-      LedgerMempoolEra.SBabbage,
-      Build.funded(Build.nes[Babbage](0, params), funds)
-    )
-    val target = babbage.withUtxo(babbage.utxo.settled(0, force = true))
+  private lazy val alonzo = EarlierPools.ledger(
+    LedgerMempoolEra.SAlonzo,
+    Build.funded(Build.nes[Alonzo](0, params.copy(protocolMajor = 6)), funds)
+  )
+  private lazy val babbage = EarlierPools.ledger(
+    LedgerMempoolEra.SBabbage,
+    Build.funded(Build.nes[Babbage](0, params), funds)
+  )
+  private val child =
     val (raw, _) = TxKit.tx(
       Vector(normal),
       Vector(TxKit.bob.address() -> (9 * TxKit.ada)),
       TxKit.ada,
-      Vector(key)
+      Vector(payer)
     )
-    val child = TxEnvelope.parts(Cbor.decode(raw).toOption.get, Era.Conway).toOption.get
+    TxEnvelope.parts(Cbor.decode(raw).toOption.get, Era.Conway).toOption.get
+  private val failScripts: ScriptEvaluator[Id] =
+    _ => EvalResult.Failure(EvalFailure.OutOfBudget, ExUnits(0, 0), Vector.empty)
+  private val passScripts: ScriptEvaluator[Id] = _ =>
+    EvalResult.Success(ExUnits(0, 0), Vector.empty)
+
+  test(
+    "each chunk reads its pinned predecessor and carries the admission-time collateral spend across an Alonzo to Babbage rematch"
+  ) {
+    val target = babbage.withUtxo(babbage.utxo.settled(0, force = true))
     assertEquals(
       Files.readAllLines(reference.resolve("transactions.hex")).asScala.toVector,
       Vector(parent, child).map(tx => EraInjection.envelope(tx, Era.Alonzo).hex)
     )
-    val failScripts: ScriptEvaluator[Id] =
-      _ => EvalResult.Failure(EvalFailure.OutOfBudget, ExUnits(0, 0), Vector.empty)
-    val passScripts: ScriptEvaluator[Id] = _ => EvalResult.Success(ExUnits(0, 0), Vector.empty)
     for
       backing <- MemoryUtxoStore[IO]
       _ <- backing.write(funds.map((k, v) => k -> Some(v)), 0)
@@ -153,22 +167,22 @@ class PreparedTablesSuite extends FailsOnUncaught:
           IO.never
         )
     yield
-      assertEquals(together.get.transactions.map(_.id), Vector(parent.id))
-      assertEquals(together.get.lastTicket, 2L)
+      assertEquals(ahead(together).transactions.map(_.id), Vector(parent.id))
+      assertEquals(ahead(together).lastTicket, 2L)
       assertEquals(
-        together.get.transactions.exists(_.id == child.id),
+        ahead(together).transactions.exists(_.id == child.id),
         verdict[Boolean]("childWithRematch")
       )
       assert(target.utxo.diff.isEmpty && target.utxo.resident.isEmpty)
       assertEquals(
-        selected.get.transactions.map(t => t.id -> t.isValid),
+        ahead(selected).transactions.map(t => t.id -> t.isValid),
         Vector(parent.id -> true, child.id -> true)
       )
       assertEquals(
-        selected.get.transactions.exists(_.id == child.id),
+        ahead(selected).transactions.exists(_.id == child.id),
         verdict[Boolean]("childWithAdmission")
       )
-      assertEquals(selected.get.lastTicket, 2L)
+      assertEquals(ahead(selected).lastTicket, 2L)
   }
 
   test("a rejected chunk releases its fetched rows and preserves the predecessor's resident rows") {
@@ -186,7 +200,7 @@ class PreparedTablesSuite extends FailsOnUncaught:
             .read(before.missing(Vector(key)))
             .map(_.fold(e => fail(e.message), before.withResident))
       }
-      carried = EarlierSnapshots.carryTables(before, after, Vector.empty)
+      carried = EarlierSnapshots.carryTables(before, after, Vector.empty, Era.Shelley).toOption.get
       following <- backing.read(carried.missing(Vector(key)))
     yield
       assert(after.resident.contains(key))
@@ -282,9 +296,9 @@ class PreparedTablesSuite extends FailsOnUncaught:
       requests <- reads.get
       closed <- released.get
     yield
-      assertEquals(selected.get.transactions.size, 1)
-      assertNotEquals(selected.get.transactions.head.id, old)
-      assertEquals(selected.get.lastTicket, 2L)
+      assertEquals(ahead(selected).transactions.size, 1)
+      assertNotEquals(ahead(selected).transactions.head.id, old)
+      assertEquals(ahead(selected).lastTicket, 2L)
       assertEquals(requests, Vector(Set(spendKey), Set(spendKey)))
       assertEquals(closed, 1)
   }
@@ -362,4 +376,154 @@ class PreparedTablesSuite extends FailsOnUncaught:
           assertEquals(selected._1.map(_.id), Vector(id))
           assertEquals(selected._2, Map.empty[Bytes, Rejection])
       })
+  }
+
+  // The payment of transactions.hex line 2: native W49 admits it in Alonzo and in Babbage with the
+  // same output row, and the pinned era-index helper carries that row forward but not back
+  // (scripts/oracle/prepared-table-diffs/direction.json).
+  private val payment = EraInjection.envelope(child, Era.Alonzo)
+
+  private def onceThenSlot: IO[IO[Option[PreparedTxs.Boundary]]] =
+    Ref
+      .of[IO, Boolean](false)
+      .map(_.getAndSet(true).map(polled => Option.when(polled)(PreparedTxs.Boundary.Slot)))
+
+  test(
+    "a Babbage admission's output abandons an Alonzo preparation, releases the pinned view first and keeps the ticket for the slot's ordinary selection at onset"
+  ) {
+    val target = alonzo.withUtxo(alonzo.utxo.settled(0, force = true))
+    for
+      backing <- MemoryUtxoStore[IO]
+      _ <- backing.write(funds.map((k, v) => k -> Some(v)), 0)
+      reads <- Ref.of[IO, Vector[Set[TxIn]]](Vector.empty)
+      released <- Ref.of[IO, Int](0)
+      pool <- Mempool.create[IO](Right(babbage), 1000, env, None, MempoolEvents.none)
+      offered <- pool.add(payment, Source.Local)
+      admitted <- pool.snapshot
+      polls <- Ref.of[IO, Vector[Int]](Vector.empty)
+      snapshots = new EarlierSnapshots(
+        pool,
+        Some(trackReads(backing, reads, released)),
+        IO.pure(env)
+      )
+      selected <- snapshots.prepare(
+        target,
+        1002,
+        clock,
+        released.get
+          .flatMap(closed => polls.getAndUpdate(_ :+ closed))
+          .map(earlier => Option.when(earlier.nonEmpty)(PreparedTxs.Boundary.Slot)),
+        IO.never
+      )
+      closedAtPolls <- polls.get
+      requests <- reads.get
+      live <- pool.snapshot
+      ordinary <- snapshots.forSlot(target, 1002, clock)
+    yield
+      val ticket = Mempool.Ticket.of(admitted.entries.head)
+      assertEquals(offered, Right(child.id))
+      assertEquals(admitted.entries.map(_.era), Vector(Era.Babbage))
+      assert(!admitted.entries.head.held.canProjectTablesTo(Era.Alonzo))
+      assertEquals(
+        selected,
+        Some(
+          EarlierSnapshots.Selection.AtOnset(
+            EarlierSnapshots.Anachrony(ticket),
+            ordinary._1,
+            ordinary._2
+          )
+        )
+      )
+      assertEquals(ordinary._1.map(_.id), Vector(child.id))
+      assertEquals(ordinary._2, Map.empty[Bytes, Rejection])
+      assertEquals(live.entries.map(Mempool.Ticket.of), Vector(ticket))
+      assertEquals(requests, Vector(Set(normal)))
+      assertEquals(closedAtPolls, Vector(0, 1), "the pinned view closes before onset is awaited")
+  }
+
+  test(
+    "the Babbage admission era survives the pool's rematch into Alonzo, and a tip change before onset discards the abandoned preparation"
+  ) {
+    for
+      pool <- Mempool.create[IO](Right(babbage), 1000, env, None, MempoolEvents.none)
+      offered <- pool.add(payment, Source.Local)
+      dropped <- pool.sync(Right(alonzo), 1001)
+      synced <- pool.snapshot
+      snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
+      discarded <- snapshots.prepare(
+        alonzo,
+        1002,
+        clock,
+        IO.pure(None),
+        IO.pure(PreparedTxs.Boundary.Tip)
+      )
+      atOnset <- snapshots.prepare(
+        alonzo,
+        1002,
+        clock,
+        IO.pure(None),
+        IO.pure(PreparedTxs.Boundary.Slot)
+      )
+      ordinary <- snapshots.forSlot(alonzo, 1002, clock)
+      live <- pool.snapshot
+    yield
+      val ticket = Mempool.Ticket.of(synced.entries.head)
+      assertEquals(offered, Right(child.id))
+      assertEquals(dropped, Vector.empty)
+      assertEquals(synced.entries.map(_.era), Vector(Era.Alonzo))
+      assertEquals(discarded, None)
+      assertEquals(
+        atOnset,
+        Some(
+          EarlierSnapshots.Selection.AtOnset(
+            EarlierSnapshots.Anachrony(ticket),
+            ordinary._1,
+            ordinary._2
+          )
+        )
+      )
+      assertEquals(ordinary._1.map(_.id), Vector(child.id))
+      assertEquals(live.entries.map(Mempool.Ticket.of), Vector(ticket))
+  }
+
+  test(
+    "same-era and forward insertions and a backward deletion-only admission keep the selection prepared ahead of the slot"
+  ) {
+    for
+      same <- Mempool.create[IO](Right(babbage), 1000, env, None, MempoolEvents.none)
+      _ <- same.add(payment, Source.Local).map(r => assertEquals(r, Right(child.id)))
+      sameRows <- same.snapshot.map(_.entries.head.held.tableDiff)
+      sameBoundary <- onceThenSlot
+      sameEra <- new EarlierSnapshots(same, None, IO.pure(env))
+        .prepare(babbage, 1002, clock, sameBoundary, IO.never)
+      older <- Mempool.create[IO](Right(alonzo), 1000, env, None, MempoolEvents.none)
+      _ <- older.add(payment, Source.Local).map(r => assertEquals(r, Right(child.id)))
+      olderRows <- older.snapshot.map(_.entries.head.held.tableDiff)
+      forwardBoundary <- onceThenSlot
+      forward <- new EarlierSnapshots(older, None, IO.pure(env))
+        .prepare(babbage, 1002, clock, forwardBoundary, IO.never)
+      deleting <- Mempool.create[IO](
+        Right(babbage),
+        1000,
+        env.copy(evaluator = failScripts),
+        None,
+        MempoolEvents.none
+      )
+      _ <- deleting
+        .add(EraInjection.envelope(parent, Era.Babbage), Source.Remote)
+        .map(r => assertEquals(r, Right(parent.id)))
+      deletions <- deleting.snapshot.map(_.entries.head.held.tableDiff)
+      backwardBoundary <- onceThenSlot
+      backward <- new EarlierSnapshots(deleting, None, IO.pure(env.copy(evaluator = passScripts)))
+        .prepare(alonzo, 1002, clock, backwardBoundary, IO.never)
+    yield
+      assertEquals(sameRows.values.count(_.isDefined), 1)
+      assertEquals(ahead(sameEra).transactions.map(_.id), Vector(child.id))
+      assertEquals(olderRows.values.count(_.isDefined), 1)
+      assertEquals(ahead(forward).transactions.map(_.id), Vector(child.id))
+      assertEquals(deletions, Map(collateral -> Option.empty[TxOut]))
+      assertEquals(
+        ahead(backward).transactions.map(t => t.id -> t.isValid),
+        Vector(parent.id -> true)
+      )
   }
