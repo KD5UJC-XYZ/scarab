@@ -377,8 +377,8 @@ private[node] final class Praos2Headers private ():
     * the view `forecastFor` gives): a Dijkstra view, and none for the view of an era without Leios,
     * within its range; past the range none. The Leios fetch reads its bound on an endorser block's
     * transactions of it (`getLeiosMaxEbTxsSizeFromView`, `NodeKernel.hs:586-593` at
-    * ouroboros-consensus 2416493b; [[NodeHeaderRules.leiosMaxEbTxsSize]]), and `checkLeiosVotes`
-    * its committee, quorum and periods (ouroboros-consensus a65b396b
+    * ouroboros-consensus 2416493b; [[NodeHeaderRules.leiosEbBounds]]), and `checkLeiosVotes` its
+    * committee, quorum and periods (ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:489-498`).
     */
   def leiosView[E <: EraTag](

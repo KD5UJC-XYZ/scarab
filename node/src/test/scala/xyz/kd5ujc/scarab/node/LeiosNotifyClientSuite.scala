@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.Supervisor
 import cats.effect.testkit.TestControl
@@ -523,7 +524,7 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
             taken <- fetch
               .kernel[Unit](
                 IO.pure(Some(p.slot)),
-                IO.pure(_ => Right(BytesSize.wrap(260000L))),
+                IO.pure(_ => Right(EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L)))),
                 Stream.empty,
                 IO.raiseError
               )
@@ -558,7 +559,11 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
         assertEquals(
           taken,
           LeiosRequestsToSend.Taken.Request(
-            LeiosFetchRequest.Block(p, size, BytesSize.wrap(260000L))
+            LeiosFetchRequest.Block(
+              p,
+              size,
+              EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L))
+            )
           )
         )
         assert(told.contains(LeiosNotifyEvent.BlockOffered(connection, p, size)))

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Outcome, Resource}
 import cats.effect.testkit.TestControl
@@ -212,7 +213,13 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           )
           vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
           _ <- vars.offerings.set(
-            SortedMap(p -> PeerOffer(Some(closure), Some(size), WhetherTxsClosureOffered.Offered))
+            SortedMap(
+              p -> PeerOffer(
+                Some(EbBounds(size, closure)),
+                Some(size),
+                WhetherTxsClosureOffered.Offered
+              )
+            )
           )
           _ <- node.shared.peers.update(_.updated(connection, vars))
           (a, b) <- Bearer.inMemory[IO](64)

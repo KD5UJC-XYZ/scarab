@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref}
 import cats.effect.testkit.TestControl
@@ -41,10 +42,10 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
   private val env = LeiosFetchStaticEnv.demo
   private val issuer = Bytes(Vector.fill(28)(5.toByte))
   private val offered = BytesSize.wrap(1000)
-  private val noForecast: IO[Word64 => Either[Unit, BytesSize]] = IO.pure(_ => Left(()))
+  private val noForecast: IO[Word64 => Either[Unit, EbBounds]] = IO.pure(_ => Left(()))
 
   private def offer(closure: WhetherTxsClosureOffered) =
-    PeerOffer(Some(BytesSize.wrap(100000)), Some(offered), closure)
+    PeerOffer(Some(EbBounds(offered, BytesSize.wrap(100000))), Some(offered), closure)
 
   /** Endorser block `i` announced at slot `s` and focused by its election. */
   private def focused(o: LeiosOutstanding[Int], s: Long, i: Int): LeiosOutstanding[Int] =
@@ -85,7 +86,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
       shared: LeiosFetchShared[IO, Int],
       env: LeiosFetchStaticEnv,
       currentSlot: IO[Option[Word64]],
-      forecast: IO[Word64 => Either[E, BytesSize]],
+      forecast: IO[Word64 => Either[E, EbBounds]],
       slots: Stream[IO, BigInt],
       defect: Throwable => IO[Unit]
   ): cats.effect.Resource[IO, Unit] =
@@ -115,7 +116,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
     yield
       assertEquals(
         first,
-        Vector(LeiosFetchRequest.Block(fresh, offered, BytesSize.wrap(100000)))
+        Vector(LeiosFetchRequest.Block(fresh, offered, EbBounds(offered, BytesSize.wrap(100000))))
       )
       assertEquals(second, Vector.empty)
       // the offer of a body already held with nothing left to fetch is dead; the other is kept

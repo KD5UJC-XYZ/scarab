@@ -1,20 +1,19 @@
 {
  "entries": {
   "enum protocol.LeiosFetchFault": {
-   "class": "Gap",
-   "digest": "8569574cf83a2623",
+   "class": "Mirror",
+   "digest": "efb5fccc9193f81f",
    "evidence": [
     "LeiosFetchArrivalSuite"
    ],
-   "note": "The common invalid replies cover hash, offered size, undecodable body, closure bytes, wrong transactions count and job mismatches. W49 additionally checks the serialized body size against the request’s ledger bound before decoding. Scarab’s request carries only the closure bound and its fault type cannot report ExnLeiosBlockTooBig. A wire limit is a separate check.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
-   "structure": "differs",
+   "note": "The hash and serialized body size are checked before decoding. A ledger body-limit breach carries the point, actual size and limit. Closure bytes, wrong advertised size, transaction count and job size/commitment mismatches have separate refusal cases.",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
       171,
-      219
+      218
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
@@ -34,7 +33,7 @@
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
       799,
-      835
+      831
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{IO, Resource}
 import cats.effect.std.AtomicCell
 import cats.mtl.Handle
@@ -60,7 +61,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
   private val certifying = headers(BigInt(24193))
   private val announcement: EbAnnouncement =
     announcing.leios.announcement.getOrElse(fail("the announcing header announces nothing"))
-  private val bound = BytesSize.wrap(260000)
+  private val bound = EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000))
 
   /** The header state after `header`, as the gate leaves it: Praos2's state with the header's slot
     * last and its announcement, if it has one, by the hash of its issuer's key (`Praos2.reupdate`),

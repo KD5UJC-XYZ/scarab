@@ -14,6 +14,18 @@ on the devnet). Its blocks and two certificates carrying its vote are in [the ev
 What remains of the reference is #1589 and #73. The sections below are the record of 2026-10-16, before the node could
 follow the chain, and are kept as recorded.
 
+## W49 inbound endorser block sizes
+
+A body request keeps two ledger limits for the requested slot. A ChainSync offer supplies its predecessor’s
+ledger view. For a LeiosNotify offer, the fetch decision forecasts the limits from the immutable tip.
+The client checks the hash of the received EB bytes, then checks the serialized body against
+`maxEndorserBlockReferencesSize` before decoding. After decoding it sums the referenced transaction sizes
+and checks `maxEndorserBlockTxsSize`. Equality is allowed at both limits. A body one byte over the first
+limit yields `ExnLeiosBlockTooBig`, including when the peer also advertised the wrong size. The body is
+never written. The Haskell case is `test_bodyTooBig`, with Scala boundary coverage in `LeiosFetchArrivalSuite`.
+[W49 request bounds](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs#L988-L1045)
+and [W49 body checks](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs#L353-L386).
+
 ## Status as recorded (2026-10-16)
 
 not implemented in the node; read-only decoders and header rules for the public testnet's chain (`HfcHeader`, `LeiosHeader`, `LeiosBlock`, `LeiosHeaderChain`, tools `LeiosCaptureMain` and `LeiosCheckMain`); `LeiosHeader` and `LeiosBlock` read as the build the testnet runs (the Leios reference, #711), each transaction of a block decoded by that build's Dijkstra decoders at version 12 and no ledger rule applied (#750), design and results in [leios.md](../leios.md)

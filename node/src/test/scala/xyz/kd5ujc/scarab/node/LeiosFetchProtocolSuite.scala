@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.Queue
@@ -281,7 +282,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
     LeiosFetchRequest.Block(
       EbPoint(slot(3), EbHash.fromBytes(Bytes(Vector.fill(32)(5)))),
       BytesSize.wrap(1),
-      BytesSize.wrap(1)
+      EbBounds(BytesSize.wrap(1), BytesSize.wrap(1))
     )
   private def job(request: LeiosFetchRequest) =
     LeiosFetchJobs.of[IO](request, (_, _) => IO.unit, (_, _) => IO.unit)
@@ -335,7 +336,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       LeiosFetchRequest.Block(
         EbPoint(slot(n.toLong), EbHash.fromBytes(Bytes(Vector.fill(32)(1)))),
         BytesSize.wrap(1),
-        BytesSize.wrap(1)
+        EbBounds(BytesSize.wrap(1), BytesSize.wrap(1))
       )
     // the model: the requests queued, oldest first, until the stop, which every take then gives
     def model(ops: List[Op]): Vector[Option[LeiosRequestsToSend.Taken]] =

@@ -5,12 +5,45 @@
   "def node.LeiosChainSync#rolledForwardLeios": null,
   "def node.LeiosChainSync.apply": null,
   "def node.LeiosChainSync.leiosHeader": null,
-  "def node.LeiosChainSync.maxEbTxsSize": null,
   "def node.LeiosChainSync.pastAccepted": null,
   "def node.LeiosChainSync.processCentrally": null,
   "object node.LeiosChainSync": null,
   "trait node.LeiosChainSync": null,
   "type node.LeiosChainSync.Central": null
+ },
+ "entries": {
+  "def node.LeiosChainSync.ebBounds": {
+   "class": "Mirror",
+   "digest": "c00a7970649e0537",
+   "evidence": [
+    "LeiosChainSyncSuite",
+    "LeiosRollForwardSuite"
+   ],
+   "note": "A certifying header offers its predecessor’s announced EB body and closure at the announcement size, with both limits known from its predecessor ledger view.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      322,
+      355
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "recordLeiosCertOffer"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      161,
+      164
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosEbByteSizeBounds"
+    }
+   ]
+  }
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosChainSync.scala"
 }

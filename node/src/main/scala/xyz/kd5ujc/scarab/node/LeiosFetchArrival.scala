@@ -89,8 +89,8 @@ final class LeiosFetchArrival[F[_], P](
     * as they came, which the store gives back to block application. Bytes of another size than the
     * peer offered end the connection last, once the body is taken (`ExnLeiosBlockWrongSize`).
     *
-    * Not mirrored: the body's own bound before it is decoded (`ExnLeiosBlockTooBig` of
-    * `lebBodySize`), as the request carries no bound on the body (#1573).
+    * W49 checks the request's body bound before decoding and its closure bound after decoding
+    * (`checkedEb`, ouroboros-consensus d6856cd1 `LeiosFetch/Client/Replies.hs:374-386`).
     */
   def block(peer: P, request: LeiosFetchRequest.Block, bytes: Bytes)(using
       Raise[F, NetworkError]
@@ -105,18 +105,22 @@ final class LeiosFetchArrival[F[_], P](
     for
       _ <- fault(LeiosFetchFault.BodyHashMismatch(point, received)).unlessA(received == h)
       // `checkedEb`, once the hash holds: the body, or why it is refused
-      verdict = LeiosEb
-        .decode(bytes)
-        .leftMap(LeiosFetchFault.BlockUndecodable(point, _))
-        .flatMap { eb =>
-          // a `Word64` sum of at most `maxTxsPerEb` 32-bit sizes, so it never wraps
-          val closure = eb.transactions.foldLeft(0L)(_ + _._2.toLong)
-          Either.cond(
-            closure <= request.maxEbTxsSize.toLong,
-            eb,
-            LeiosFetchFault.ClosureTooBig(point, closure, word32(request.maxEbTxsSize))
-          )
-        }
+      verdict =
+        if sent > request.bounds.body then
+          Left(LeiosFetchFault.BlockTooBig(point, word32(sent), word32(request.bounds.body)))
+        else
+          LeiosEb
+            .decode(bytes)
+            .leftMap(LeiosFetchFault.BlockUndecodable(point, _))
+            .flatMap { eb =>
+              // a `Word64` sum of at most `maxTxsPerEb` 32-bit sizes, so it never wraps
+              val closure = eb.transactions.foldLeft(0L)(_ + _._2.toLong)
+              Either.cond(
+                closure <= request.bounds.txs.toLong,
+                eb,
+                LeiosFetchFault.ClosureTooBig(point, closure, word32(request.bounds.txs))
+              )
+            }
       // the novelty check, under the state: a body too old or already held is not written, and
       // one the verdict refuses is held with nothing to fetch. A novel body's transactions are
       // looked up in the mempool there, as the reference pulls them under its lock

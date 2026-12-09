@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
 import cats.effect.std.{AtomicCell, Semaphore, Supervisor}
 import cats.mtl.Raise
@@ -9,7 +10,6 @@ import fs2.Stream
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
-  BytesSize,
   IsBigLedgerPeer,
   LeiosFetchStaticEnv,
   LeiosNotifyPeerState,
@@ -241,7 +241,7 @@ final class LeiosFetchNode[F[_]] private (
   /** The decision loop and its pruning for the life of the resource ([[LeiosFetchKernel.run]]). */
   def kernel[E](
       currentSlot: F[Option[Word64]],
-      forecast: F[Word64 => Either[E, BytesSize]],
+      forecast: F[Word64 => Either[E, EbBounds]],
       immutableSlots: Stream[F, BigInt],
       defect: Throwable => F[Unit]
   ): Resource[F, Unit] =
@@ -282,19 +282,18 @@ object LeiosFetchNode:
     /** The build runs no Praos2, and so has no Leios view ([[Praos2Headers.of]]). */
     case NoPraos2
 
-  /** `forecastMaxEbTxsSize` (`NodeKernel.hs:586-593` at 2416493b): the bound on the closure of an
-    * endorser block of `slot`, read from the ledger view forecast from `immutable`, the immutable
-    * tip's state.
+  /** `forecastEbBounds` (ouroboros-consensus d6856cd1, `MiniProtocol/LeiosFetch/Kernel.hs:564`).
+    * Read the body and closure byte limits from the immutable ledger view forecast for `slot`.
     */
   def forecast[S](
       rules: NodeHeaderRules[S],
       immutable: xyz.kd5ujc.scarab.consensus.Anchor[S],
       slot: Word64
-  ): Either[Unforecast, BytesSize] =
+  ): Either[Unforecast, EbBounds] =
     rules
-      .leiosMaxEbTxsSize(immutable.state, immutable.block, slot.toBigInt)
+      .leiosEbBounds(immutable.state, immutable.block, slot.toBigInt)
       .toRight(Unforecast.NoPraos2)
-      .flatMap(_.leftMap(Unforecast.View(_)).map(bound => BytesSize.wrap(bound.toLong)))
+      .flatMap(_.leftMap(Unforecast.View(_)))
 
   /** The node's fetch over `store`, the notifying store its writes go through, from the store's
     * complete closures at or after `immutableTip` ([[LeiosFetchKernel.initialized]]). The writes of

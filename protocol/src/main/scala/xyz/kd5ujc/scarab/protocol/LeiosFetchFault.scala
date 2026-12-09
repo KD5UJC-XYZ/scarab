@@ -15,6 +15,11 @@ enum LeiosFetchFault:
   /** `MsgLeiosBlock hash mismatch`: the body does not hash to the endorser block asked for. */
   case BodyHashMismatch(point: EbPoint, received: EbHash)
 
+  /** W49 `ExnLeiosBlockTooBig` (ouroboros-consensus d6856cd1 `LeiosFetch/Client/Replies.hs`): the
+    * serialized EB body exceeds the ledger bound at its requested slot.
+    */
+  case BlockTooBig(point: EbPoint, sent: Word32, bound: Word32)
+
   /** `ExnLeiosBlockUndecodable` (ouroboros-consensus e22007791 `Client/Replies.hs:353-354`): bytes
     * that hash to the endorser block asked for and are not one, as the ledger decodes it (none
     * listed, a transaction listed twice, a hash that is not 32 bytes, a size beyond a `Word32`).
@@ -44,6 +49,8 @@ enum LeiosFetchFault:
   def message: String = this match
     case BodyHashMismatch(p, h) =>
       s"the body sent for ${LeiosFetchFault.text(p)} hashes to ${h.bytes.hex}"
+    case BlockTooBig(p, sent, bound) =>
+      s"the body of ${LeiosFetchFault.text(p)} is ${sent.toLong} bytes, more than ${bound.toLong}"
     case BlockUndecodable(p, cause) =>
       s"the body sent for ${LeiosFetchFault.text(p)} does not decode: $cause"
     case TxsCountMismatch(p, got, asked) =>

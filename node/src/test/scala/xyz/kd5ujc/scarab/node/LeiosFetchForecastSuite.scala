@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -55,13 +56,13 @@ class LeiosFetchForecastSuite extends FailsOnUncaught:
   private def forecast(slot: Long, build: ReferenceBuild = ReferenceBuild.Leios) =
     LeiosFetchNode.forecast(rules(build), immutable, Word64.clamped(slot))
 
-  test("a Dijkstra slot's bound is the Dijkstra genesis's maxEndorserBlockTxsSize") {
-    assertEquals(forecast(202).map(_.toLong), Right(260000L))
+  test("a Dijkstra slot has the genesis body and closure limits") {
+    assertEquals(forecast(202), Right(EbBounds(BytesSize.wrap(40000L), BytesSize.wrap(260000L))))
   }
 
   test("a slot still in Conway has a view without the bound, which answers 0") {
-    assertEquals(forecast(199).map(_.toLong), Right(0L))
-    assertEquals(forecast(150).map(_.toLong), Right(0L))
+    assertEquals(forecast(199), Right(EbBounds.zero))
+    assertEquals(forecast(150), Right(EbBounds.zero))
   }
 
   test("a slot past the forecast's range has no bound yet") {
@@ -74,8 +75,4 @@ class LeiosFetchForecastSuite extends FailsOnUncaught:
     forecast(202, ReferenceBuild.Release11_2) match
       case Left(LeiosFetchNode.Unforecast.NoPraos2) => ()
       case other                                    => fail(s"expected no Praos2, got $other")
-  }
-
-  test("the forecast's bound is a byte size as the fetch logic reads it") {
-    assertEquals(forecast(202).map(identity[BytesSize]), Right(BytesSize.wrap(260000L)))
   }

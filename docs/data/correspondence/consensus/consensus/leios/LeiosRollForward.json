@@ -215,21 +215,33 @@
   },
   "def consensus.leios.LeiosRollForward.certRbOffer": {
    "class": "Mirror",
-   "digest": "30b27f982afa11a1",
+   "digest": "1531e82ed53d306a",
    "evidence": [
+    "LeiosChainSyncSuite",
     "LeiosRollForwardSuite"
    ],
+   "note": "A certifying header offers its predecessor’s announced EB body and closure at the announcement size, with both limits known from its predecessor ledger view.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      1631,
-      1643
+      322,
+      355
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "recordCertRbOffer"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "recordLeiosCertOffer"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      161,
+      164
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosEbByteSizeBounds"
     }
    ]
   },

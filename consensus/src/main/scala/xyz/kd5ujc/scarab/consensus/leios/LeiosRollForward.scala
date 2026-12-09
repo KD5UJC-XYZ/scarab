@@ -153,11 +153,11 @@ object LeiosRollForward:
       case Some(already) if already != eb => Left(TwoCertificationClaims(el, already, eb))
       case Some(_) | None                 => Right(claimed.updated(el, eb))
 
-  /** `recordCertRbOffer` 's offer (`LeiosDemoLogic.hs` 1621-1643): the body at the size the
-    * announcement gave, the closure, and the bound on the closure of the predecessor's ledger view.
+  /** `recordLeiosCertOffer` (ouroboros-consensus d6856cd1, `LeiosFetch/Kernel.hs:349-355`). Offer
+    * both halves with the announced body size and the predecessor’s ledger bounds.
     */
-  def certRbOffer(fields: AnnouncementFields, maxEbTxsSize: BytesSize): PeerOffer =
-    PeerOffer(Some(maxEbTxsSize), Some(fields.ebBodySize), WhetherTxsClosureOffered.Offered)
+  def certRbOffer(fields: AnnouncementFields, bounds: EbBounds): PeerOffer =
+    PeerOffer(Some(bounds), Some(fields.ebBodySize), WhetherTxsClosureOffered.Offered)
 
   /** `recordOffer` 's update (`LeiosDemoLogic.hs` 1645-1650): `Map.insertWith (<>)`, the new offer
     * on the left.

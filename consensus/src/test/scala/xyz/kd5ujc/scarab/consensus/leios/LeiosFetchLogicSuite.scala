@@ -34,7 +34,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
 
   private val env = LeiosFetchStaticEnv.demo
   private def empty: LeiosOutstanding[Pid] = LeiosOutstanding.empty[Pid](StdGen.mk(0), slot(0))
-  private val anyClosureSize: Word64 => Either[Unit, BytesSize] = _ => Right(size(0xffffffffL))
+  private val anyClosureSize: Word64 => Either[Unit, EbBounds] = _ =>
+    Right(EbBounds(size(40000), size(0xffffffffL)))
 
   /** `Scenario`: the state, the peers' offers and the size each point is offered at. */
   private final case class Scenario(
@@ -793,13 +794,13 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     )
   }
 
-  test("a body request names the tracked slot and the offer's bound before the forecast") {
+  test("a body request uses the offered slot and retains an offer until its bounds are forecast") {
     val h = eb('a')
     val o = empty
       .recordMaxAnnouncementSlot(h, slot(3), None)
       .recordMaxAnnouncementSlot(h, slot(7), None)
       .focusElectionIfUnfocused(ElId(slot(3), fixtureIssuer), h)
-    def run(offer: PeerOffer, forecast: Word64 => Either[Unit, BytesSize]) =
+    def decide(offer: PeerOffer, forecast: Word64 => Either[Unit, EbBounds]) =
       LeiosFetchLogic
         .iteration(
           env,
@@ -809,24 +810,36 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
           Map.empty,
           o
         )
-        .requests
-        .get(peerA)
-        .map(_.toVector)
+    def run(offer: PeerOffer, forecast: Word64 => Either[Unit, EbBounds]) =
+      decide(offer, forecast).requests.get(peerA).map(_.toVector)
     val viaNotify = PeerOffer(None, Some(size(50)), WhetherTxsClosureOffered.NotOffered)
     assertEquals(
-      run(viaNotify, _ => Right(size(9))),
-      Some(Vector(LeiosFetchRequest.Block(EbPoint(slot(7), h), size(50), size(9))))
+      run(viaNotify, at => Either.cond(at == slot(3), EbBounds(size(51), size(9)), ())),
+      Some(
+        Vector(LeiosFetchRequest.Block(EbPoint(slot(3), h), size(50), EbBounds(size(51), size(9))))
+      )
     )
     // beyond the forecast and no bound of its own: not this pass
-    assertEquals(run(viaNotify, _ => Left(())), None)
-    val viaChainSync = PeerOffer(Some(size(11)), Some(size(50)), WhetherTxsClosureOffered.Offered)
+    val deferred = decide(viaNotify, _ => Left(()))
+    assert(!deferred.requests.contains(peerA))
+    assert(!deferred.drops.contains(peerA))
+    val viaChainSync = PeerOffer(
+      Some(EbBounds(size(73), size(11))),
+      Some(size(50)),
+      WhetherTxsClosureOffered.Offered
+    )
     assertEquals(
       run(viaChainSync, _ => Left(())),
-      Some(Vector(LeiosFetchRequest.Block(EbPoint(slot(7), h), size(50), size(11))))
+      Some(
+        Vector(LeiosFetchRequest.Block(EbPoint(slot(3), h), size(50), EbBounds(size(73), size(11))))
+      )
     )
     // an offer of the closure only asks for no body
     assertEquals(
-      run(PeerOffer(None, None, WhetherTxsClosureOffered.Offered), _ => Right(size(9))),
+      run(
+        PeerOffer(None, None, WhetherTxsClosureOffered.Offered),
+        _ => Right(EbBounds(size(51), size(9)))
+      ),
       None
     )
   }
@@ -865,10 +878,14 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
 
   test("offers combine field by field, the newer size winning") {
     val older = PeerOffer(None, Some(size(1)), WhetherTxsClosureOffered.Offered)
-    val newer = PeerOffer(Some(size(9)), Some(size(2)), WhetherTxsClosureOffered.NotOffered)
+    val newer = PeerOffer(
+      Some(EbBounds(size(41), size(9))),
+      Some(size(2)),
+      WhetherTxsClosureOffered.NotOffered
+    )
     assertEquals(
       newer.combine(older),
-      PeerOffer(Some(size(9)), Some(size(2)), WhetherTxsClosureOffered.Offered)
+      PeerOffer(Some(EbBounds(size(41), size(9))), Some(size(2)), WhetherTxsClosureOffered.Offered)
     )
     assertEquals(PeerOffer.empty.combine(older), older)
   }

@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{Async, Clock}
 import cats.effect.std.AtomicCell
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.FiniteDuration
-import xyz.kd5ujc.scarab.consensus.leios.{
-  AnnouncementFields,
-  AnnouncingHeader,
-  BytesSize,
-  LeiosRollForward
-}
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, AnnouncingHeader, LeiosRollForward}
 import xyz.kd5ujc.scarab.consensus.state.ChainDepState
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
@@ -106,9 +102,9 @@ object LeiosChainSync:
               case ChainDepState.Praos(_) | ChainDepState.TPraos(_) | ChainDepState.PBft(_) =>
                 None
             ,
-            maxEbTxsSize(leiosView)
+            ebBounds(leiosView)
           )
-        case _: NodeHeaderState.Byron => (None, Some(BytesSize.zero))
+        case _: NodeHeaderState.Byron => (None, Some(EbBounds.zero))
       state.flatMap(LeiosRollForward.certifiedAnnouncement(header, _)).traverse_ { fields =>
         // a bound the node could not forecast is its own defect: the claim is counted, and no
         // offer is recorded against a bound that is not the reference's
@@ -252,11 +248,11 @@ object LeiosChainSync:
     case h: Header.Shelley if h.era == Era.Dijkstra => LeiosHeader.decode(h.raw).toOption
     case _: Header.Shelley | _: Header.Byron        => None
 
-  /** `getLeiosMaxEbTxsSizeFromView` (`Shelley/Ledger/Leios.hs` 161-163 at 2416493b): a Praos2
-    * view's bound, and 0 for the view of an era without Leios (`Storage/LedgerDB/Forker.hs`
-    * 975-987); none where the node could not make the view.
+  /** The predecessor's body and closure limits (ouroboros-consensus d6856cd1,
+    * `MiniProtocol/LeiosFetch/Kernel.hs:351`). Earlier eras use zero limits. An unknown view
+    * supplies neither.
     */
-  def maxEbTxsSize(bound: LeiosView): Option[BytesSize] = bound match
-    case LeiosView.Of(bound, _, _) => Some(BytesSize.wrap(bound.toLong))
-    case LeiosView.WithoutLeios    => Some(BytesSize.zero)
+  def ebBounds(bound: LeiosView): Option[EbBounds] = bound match
+    case LeiosView.Of(bound, _, _) => Some(bound)
+    case LeiosView.WithoutLeios    => Some(EbBounds.zero)
     case LeiosView.Unknown         => None

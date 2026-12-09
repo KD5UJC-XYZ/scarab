@@ -3,12 +3,10 @@
   "class node.LeiosFetchArrival": null,
   "class node.LeiosFetchArrival.Pulled": null,
   "class node.LeiosMempoolPull.Found": null,
-  "def node.LeiosFetchArrival#block": null,
   "def node.LeiosFetchArrival#blockTxs": null,
   "def node.LeiosFetchArrival#forgedBlock": null,
   "def node.LeiosFetchArrival#forgedTxs": null,
   "def node.LeiosFetchArrival.Pulled#writes": null,
-  "def node.LeiosFetchArrival.duplicateTxHashes": null,
   "def node.LeiosFetchArrival.pulled": null,
   "def node.LeiosFetchArrival.txSet": null,
   "def node.LeiosMempoolPull#apply": null,
@@ -18,6 +16,47 @@
   "object node.LeiosMempoolPull": null,
   "trait node.LeiosMempoolPull": null,
   "val node.LeiosFetchArrival.WriterQueueDepth": null
+ },
+ "entries": {
+  "def node.LeiosFetchArrival#block": {
+   "class": "Gap",
+   "digest": "480f3bad58cf20b7",
+   "note": "The inbound body path hashes the serialized bytes, checks the body limit before decoding, sums transaction sizes against the closure limit and handles an incorrect offered size separately. LeiosFetchArrivalSuite covers size-bound equality, refusal by one byte, refunding the request and holding no jobs. Full handling still differs for cross-EB cache fills and the W49 point-keyed request state.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      298,
+      386
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "processLeiosBlock"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      374,
+      386
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "checkedEb"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      411,
+      448
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "settleBody"
+    }
+   ]
+  }
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchArrival.scala"
 }

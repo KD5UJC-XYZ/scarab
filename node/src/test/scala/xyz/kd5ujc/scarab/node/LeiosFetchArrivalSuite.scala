@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.{Queue, Semaphore}
@@ -108,7 +109,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       offered: BytesSize,
       bound: BytesSize,
       from: LeiosOutstanding[Int] = LeiosOutstanding.empty[Int](StdGen.mk(4), slot(0)),
-      at: Long = 10
+      at: Long = 10,
+      bodyBound: BytesSize = BytesSize.wrap(0xffffffffL)
   ): (LeiosOutstanding[Int], LeiosFetchRequest.Block) =
     val p = pointOf(eb, at)
     val (announced, _) =
@@ -118,7 +120,13 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       _ => Left(()),
       Some(p.slot),
       Map(
-        peer -> Map(p -> PeerOffer(Some(bound), Some(offered), WhetherTxsClosureOffered.Offered))
+        peer -> Map(
+          p -> PeerOffer(
+            Some(EbBounds(bodyBound, bound)),
+            Some(offered),
+            WhetherTxsClosureOffered.Offered
+          )
+        )
       ),
       Map.empty,
       announced
@@ -433,7 +441,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   dirs.test("a body that is not the one asked for is refused before anything is accounted") { dir =>
     val eb = body(Vector.tabulate(3)(tx))
     val other = body(Vector.tabulate(4)(tx))
-    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val (asking, request) = asked(eb, size(eb), closure(eb), bodyBound = BytesSize.zero)
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
@@ -580,6 +588,53 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         assertEquals(body, Some(eb.encoded))
         assert(held(after, request.point).exists(_ != EbFetchState.NoBody))
         assert(!after.requestedBytesSizePerPeer.contains(peer))
+    }
+  }
+
+  dirs.test("a serialized EB fits exactly at the request's ledger body bound") { dir =>
+    val eb = body(Vector.tabulate(3)(tx))
+    val (asking, request) = asked(eb, size(eb), closure(eb), bodyBound = size(eb))
+    stored(dir / "leios").use { store =>
+      for
+        r <- rig(store, asking)
+        result <- typed(r.arrival.block(peer, request, eb.encoded))
+        _ <- r.settled.take
+        body <- ok(store.lookupEbBody(request.point.hash))
+      yield
+        assertEquals(result, Right(()))
+        assertEquals(body, Some(eb.encoded))
+    }
+  }
+
+  dirs.test("an EB one byte over its body bound is refused before its closure is checked") { dir =>
+    val eb = body(Vector.tabulate(3)(tx))
+    val maximum = size(eb) - BytesSize.wrap(1)
+    // W49 test_bodyTooBig uses a body one byte above its limit and an incorrect offered size
+    // (ouroboros-consensus d6856cd1, LeiosFetch/Replies.hs:575-589).
+    val (asking, request) =
+      asked(eb, size(eb) + BytesSize.wrap(1), BytesSize.zero, bodyBound = maximum)
+    stored(dir / "leios").use { store =>
+      for
+        r <- rig(store, asking)
+        result <- typed(r.arrival.block(peer, request, eb.encoded))
+        after <- r.shared.outstanding.get
+        body <- ok(store.lookupEbBody(request.point.hash))
+      yield
+        assertEquals(
+          result,
+          fault(
+            LeiosFetchFault.BlockTooBig(
+              request.point,
+              Word32.wrap(size(eb).toLong),
+              Word32.wrap(maximum.toLong)
+            )
+          )
+        )
+        assertEquals(body, None)
+        assert(!after.requestedBytesSizePerPeer.contains(peer))
+        held(after, request.point) match
+          case Some(EbFetchState.BodyAcquired(pool, _)) => assert(pool.isEmpty)
+          case other                                    => fail(s"not held: $other")
     }
   }
 

@@ -9,7 +9,7 @@ import cats.syntax.all.*
 import fs2.Stream
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.consensus.leios.{
-  BytesSize,
+  EbBounds,
   LeiosFetchLogic,
   LeiosFetchStaticEnv,
   LeiosOutstanding,
@@ -60,7 +60,7 @@ object LeiosFetchKernel:
       shared: LeiosFetchShared[F, P],
       env: LeiosFetchStaticEnv,
       currentSlot: F[Option[Word64]],
-      forecast: F[Word64 => Either[E, BytesSize]]
+      forecast: F[Word64 => Either[E, EbBounds]]
   )(using F: Async[F]): F[Unit] =
     for
       peers <- shared.peers.get
@@ -121,7 +121,7 @@ object LeiosFetchKernel:
       central: LeiosChainSync.Central[F],
       env: LeiosFetchStaticEnv,
       currentSlot: F[Option[Word64]],
-      forecast: F[Word64 => Either[E, BytesSize]],
+      forecast: F[Word64 => Either[E, EbBounds]],
       immutableSlots: Stream[F, BigInt],
       defect: Throwable => F[Unit]
   )(using F: Async[F]): Resource[F, Unit] =

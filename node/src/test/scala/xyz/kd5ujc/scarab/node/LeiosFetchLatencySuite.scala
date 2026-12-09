@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.{AtomicCell, Semaphore}
@@ -123,7 +124,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
         central,
         env,
         IO.pure(Some(point.slot)),
-        IO.pure((_: Word64) => Right(bound)),
+        IO.pure((_: Word64) => Right(EbBounds(bodySize, bound))),
         Stream.empty,
         IO.raiseError
       )
