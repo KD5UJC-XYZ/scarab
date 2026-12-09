@@ -90,11 +90,11 @@ private[mempool] object DijkstraRelayCapture extends munit.Assertions:
     readJson("transaction.json").get[String]("cborHex").fold(e => fail(e.message), identity)
   )
   val dijkstraTxId: Bytes =
-    LeiosBlock
-      .decode(dijkstraChain(paymentBlock)._2)
-      .fold(e => fail(e.message), _.transactions) match
-      case Vector(tx) =>
-        assertEquals(tx.id, recordedId)
-        tx.id
-      case txs =>
-        fail(s"Expected one transaction in capture block $paymentBlock, found ${txs.size}")
+    val block =
+      LeiosBlock.decode(dijkstraChain(paymentBlock)._2).fold(e => fail(e.message), identity)
+    assertEquals(block.transactionCount, 1, s"capture block $paymentBlock")
+    val tx = block.transactions.headOption.getOrElse(
+      fail(s"Unreadable payment in capture block $paymentBlock")
+    )
+    assertEquals(tx.id, recordedId)
+    tx.id
