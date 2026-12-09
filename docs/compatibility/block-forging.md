@@ -41,7 +41,14 @@ slot 1002. When the same held payment is reapplied in Allegra, its last eligible
 Within a chunk, each successful reapplication updates the state used for the next ticket.
 Between chunks, W49 carries forward the surviving tickets’ original admission-time UTxO
 changes. Scarab pins the backing-store view for the preparation and releases temporary
-input rows at each chunk boundary. Live slot-driver activation belongs to the separate
+input rows at each chunk boundary. On rollback, a payment accepted in Babbage and Alonzo
+produces one byte-identical output under both native ledgers. W49's prepared-table projection
+has no backward translation for a later-era inserted row. Scarab can retain the row
+after the transaction passes the older era's rules. Other reverse-era insertions and
+the outcome in a live W49 forging worker remain unverified.
+[Signed payment comparison](../../scripts/oracle/prepared-table-diffs/README.md#payment-on-a-babbage-to-alonzo-rollback)
+
+Live slot-driver activation belongs to the separate
 W49 promotion.
 
 `EraBlockBuilderSuite` rebuilds the signed header and complete block bytes of the Haskell era walk.

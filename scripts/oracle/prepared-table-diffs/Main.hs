@@ -10,20 +10,21 @@ module Main (main) where
 
 import Cardano.Ledger.Alonzo (AlonzoEra)
 import Cardano.Ledger.Alonzo.Core (AlonzoEraTx (..), collateralInputsTxBodyL)
+import Cardano.Ledger.Alonzo.PParams (ppMaxValSizeL)
 import Cardano.Ledger.Alonzo.Tx (IsPhase2Valid (..), Tx (MkAlonzoTx))
 import Cardano.Ledger.Babbage.Tx (Tx (MkBabbageTx))
 import Cardano.Ledger.Babbage (BabbageEra)
-import Cardano.Ledger.BaseTypes (Globals (..), Network (Testnet), boundRational, mkActiveSlotCoeff, unsafeNonZero)
+import Cardano.Ledger.BaseTypes (Globals (..), Network (Testnet), ProtVer (..), boundRational, mkActiveSlotCoeff, unsafeNonZero)
 import qualified Cardano.Ledger.Binary as B
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Core
-import Cardano.Ledger.Shelley.API.Mempool (ApplyTx (mkStAnnTx))
-import Cardano.Ledger.Shelley.LedgerState (smartUTxOState, utxosUtxo)
-import Cardano.Ledger.Shelley.Rules (UtxoEnv (..))
-import Cardano.Ledger.State (UTxO (..))
+import Cardano.Ledger.Shelley.API.Mempool (ApplyTx (mkStAnnTx), applyTxWithFullValidation)
+import Cardano.Ledger.Shelley.LedgerState (lsUTxOStateL, smartUTxOState, utxosUtxo)
+import Cardano.Ledger.Shelley.Rules (LedgerEnv (..), UtxoEnv (..))
+import Cardano.Ledger.State (UTxO (..), ChainAccountState (..))
 import Cardano.Ledger.Val (inject)
 import Cardano.Slotting.EpochInfo (fixedEpochInfo)
-import Cardano.Slotting.Slot (EpochSize (..))
+import Cardano.Slotting.Slot (EpochNo (..), EpochSize (..))
 import Cardano.Slotting.Time (SystemStart (..), mkSlotLength)
 import Control.Monad.Reader (runReader)
 import Control.State.Transition.Extended (TRC (..), reapplySTS)
@@ -61,6 +62,8 @@ main = do
   a <- fmap MkAlonzoTx $ either (die . show) pure (parent (B.natVersion @6))
   b <- fmap MkBabbageTx $ either (die . show) pure (parent (B.natVersion @8))
   child <- fmap MkBabbageTx $ either (die . show) pure (B.decodeFullAnnotator (B.natVersion @8) "child" B.decCBOR (bytes childHex))
+  paymentA <- either (die . show) pure (B.decodeFullAnnotator (B.natVersion @6) "payment" B.decCBOR (bytes childHex))
+  paymentB <- either (die . show) pure (B.decodeFullAnnotator (B.natVersion @8) "payment" B.decCBOR (bytes childHex))
   funding <- case toList (a ^. bodyTxL . outputsTxBodyL) of
     first : _ -> pure (first ^. addrTxOutL)
     [] -> die "the parent has no funding address"
@@ -84,8 +87,26 @@ main = do
       rematch = Diff.diff (rows preB) (rows (utxosUtxo target))
       next = (child :: Tx TopTx BabbageEra) ^. bodyTxL . inputsTxBodyL
       eligible d = next `Set.isSubsetOf` Map.keysSet (Diff.applyDiffForKeys (Map.restrictKeys (rows preB) next) next d)
+  -- The ordinary key payment has no scripts. Perform full ledger admission on both sides
+  -- and compare the actual inserted rows, without invoking the partial hard-fork projection.
+  let paymentParams p v = p & ppProtocolVersionL .~ ProtVer v 0
+                            & ppMaxTxSizeL .~ 16384 & ppMaxValSizeL .~ 5000
+      payA = paymentParams ppA (B.natVersion @6)
+      payB = paymentParams ppB (B.natVersion @8)
+      env p = LedgerEnv 1002 (Just (EpochNo 1)) minBound p (ChainAccountState (Coin 0) (Coin 0))
+      state p u = def & lsUTxOStateL .~ smartUTxOState p u (Coin 0) (Coin 0) def (Coin 0)
+      changed p u t = fmap (unUTxO . utxosUtxo . (^. lsUTxOStateL) . fst) $
+        applyTxWithFullValidation globals (env p) (state p u) t
+  paymentBabbage <- either (die . show) pure (changed payB preB paymentB)
+  paymentAlonzo <- either (die . show) pure (changed payA preA paymentA)
+  let insB = Map.difference paymentBabbage (unUTxO preB)
+      insA = Map.difference paymentAlonzo (unUTxO preA)
+      outputBytes v = Map.map (B.serialize' v)
   LBS.putStrLn $ encode $ object
-    [ "admissionDeletes" .= Diff.numDeletes first, "admissionInserts" .= Diff.numInserts first
+    [ "paymentInsertedRows" .= Map.size insB
+    , "paymentOutputs" .= map (LBS.unpack . LBS.fromStrict . Hex.encode) (Map.elems (outputBytes (B.natVersion @6) insA))
+    , "paymentRowBytesEqual" .= (outputBytes (B.natVersion @6) insA == outputBytes (B.natVersion @8) insB)
+    , "admissionDeletes" .= Diff.numDeletes first, "admissionInserts" .= Diff.numInserts first
     , "rematchDeletes" .= Diff.numDeletes rematch, "rematchInserts" .= Diff.numInserts rematch
     , "childWithAdmission" .= eligible (mempty <> first), "childWithRematch" .= eligible (mempty <> rematch)
     , "childWithRejectedChunk" .= eligible mempty

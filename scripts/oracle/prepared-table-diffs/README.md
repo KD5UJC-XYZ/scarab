@@ -21,6 +21,31 @@ covers the ledger table updates and resulting input availability. The Scala test
 the preparation worker and advances the backing store between its chunks. The control measures
 neither a naturally occurring change in script outcome nor its frequency.
 
+### Payment on a Babbage-to-Alonzo rollback
+
+The second signed transaction also runs through each era's native mempool decoder and
+`applyTxWithFullValidation`, with static checks and signature verification enabled. Both eras
+accept the 10 ada input, 9 ada payment and 1 ada fee. Their resulting UTxOs contain the same
+new output key and the same encoded output, recorded in `paymentOutputs`.
+`PreparedPaymentRematchSuite` compares Scarab's retained output with those bytes.
+
+W49's transaction rematcher tries the earlier era's decoder when the ledger tip retracts.
+Rows follow a separate rule: W49 tags an inserted output by its admission era, and its
+table projection can translate a row into its own or a later era. On a reverse-era insertion
+that function has no defined result. This is a source observation about the projected value.
+The experiment exercised full admission in the two individual eras; it did not run a live
+forging worker or establish its outcome. [Transaction rematching](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/InjectTxs.hs#L160-L192)
+· [table projection](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Ledger.hs#L1141-L1158)
+· [Cardano output translation](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Ledger.hs#L139-L162)
+· [direction of translation](https://github.com/input-output-hk/sop-extras/blob/4be1be58eea493146e31a6da6c29286904fd2ca0/sop-extras/src/Data/SOP/Tails.hs#L130-L140)
+
+The older-era decoder excludes Babbage collateral returns (transaction-body key 16) and inline
+datums (the Babbage map-form output). Such transactions cannot reach Alonzo's successful
+rematch. The ordinary payment establishes equality for its own row; cross-era agreement for
+other surviving inputs and phase-two results remains unverified.
+[Alonzo body fields](https://github.com/IntersectMBO/cardano-ledger/blob/7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f/eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxBody.hs#L463-L492)
+· [Alonzo output decoder](https://github.com/IntersectMBO/cardano-ledger/blob/7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f/eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxOut.hs#L390-L412)
+
 With a [Leios-testnet ledger oracle image](../leios-testnet/README.md) built at the W49 ledger pin
 and a local ouroboros-consensus clone containing the W49 commit, replay from the repository root:
 
