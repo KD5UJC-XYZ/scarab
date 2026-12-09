@@ -2070,11 +2070,12 @@ class StarvationWarningTest(unittest.TestCase):
                          "[WARNING] Your app's responsiveness to a new asynchronous event (such as a new "
                          "connection, an upstream response, or a timer) was in excess of 100 milliseconds. "
                          "See https://typelevel.org/cats-effect/docs/core/starvation-and-tuning\n"
+                         "cpu starvation: clock drift 200 milliseconds\n"
                          "something else\n")
             events, other = util.read_log(p)
             self.assertEqual(len(events), 1)
             self.assertEqual(other, ["something else"])
-            self.assertEqual(util.starvation_warnings(p), 1)
+            self.assertEqual(util.starvation_warnings(p), 2)
 
 
 class NtcQueriesTest(unittest.TestCase):

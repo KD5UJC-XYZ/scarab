@@ -291,7 +291,7 @@ def is_starvation_warning(line):
             return json.loads(line).get("event") == "cpuStarvation"
         except json.JSONDecodeError:
             return False
-    return any(m in line for m in STARVATION_MARKERS)
+    return line.startswith("cpu starvation: clock drift ") or any(m in line for m in STARVATION_MARKERS)
 
 
 def starvation_warnings(path):
