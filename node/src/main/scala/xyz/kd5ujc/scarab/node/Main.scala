@@ -2932,7 +2932,8 @@ object Main extends IOApp:
             genesisReadings = genesisRuntime.map(_.gsmReadings(follower.versusHeaders)),
             peerMetrics = Some(peerMetrics),
             egress = egress,
-            listening = run.listening.map(_.own)
+            listening = run.listening.map(_.own),
+            poolDns = Some(PeerDns.w49Pools[IO])
           )
         )
       // the node-to-node server; a failure to set up its socket, or an accept loop that stops,

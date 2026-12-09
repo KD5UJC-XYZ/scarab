@@ -6,6 +6,8 @@ import cats.effect.implicits.*
 import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import com.comcast.ip4s.IpAddress
+import java.net.InetSocketAddress
+import java.nio.file.{FileSystems, Files, Path}
 import java.util.concurrent.{
   CompletionStage,
   CompletionException,
@@ -17,6 +19,11 @@ import java.util.function.BiConsumer
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import org.xbill.DNS.{
+  Address,
+  DClass,
+  Message,
+  Rcode,
+  Section,
   ARecord,
   AAAARecord,
   ExtendedResolver,
@@ -29,7 +36,7 @@ import org.xbill.DNS.{
   TextParseException,
   Type
 }
-import org.xbill.DNS.lookup.{LookupSession, NoSuchDomainException}
+import org.xbill.DNS.lookup.{LookupFailedException, LookupSession, NoSuchDomainException}
 
 /** One fully-qualified DNS name. A name made by [[DnsName.from]] is valid; one a topology names as
   * an SRV relay ([[DnsName.fullyQualified]]) is kept as written, as the reference keeps it, and a
@@ -183,7 +190,73 @@ object PeerDns:
     builder.clearCaches().executor(executor).build()
 
   private[node] def fromSession[F[_]: Async](session: LookupSession): PeerDns[F] =
-    new DnsJava[F](session)
+    new DnsJava[F]((name, parsed, recordType, kind) =>
+      awaitLookup(
+        name,
+        recordType,
+        session.lookupAsync(parsed, kind),
+        _.getRecords.asScala.toVector
+      )
+    )
+
+  /** PoolRelays.hs:443-451 at 7732e7ec acquires the resolver for each stage. On POSIX dns-4.2.0
+    * reads the current nameserver lines and requires numeric hosts (Resolver/Internal.hs:46-50,
+    * Resolver.hs:60-76). Keep the ordinary root resolver's configuration and session independent.
+    */
+  private[node] def w49PoolResolver[F[_]: Async](path: Path, port: Int): F[Resolver] =
+    val F = Async[F]
+    F.blocking {
+      Files
+        .readAllLines(path)
+        .asScala
+        .iterator
+        .filter(_.startsWith("nameserver"))
+        .map(line =>
+          new SimpleResolver(
+            new InetSocketAddress(Address.getByAddress(line.drop(11).trim), port)
+          ): Resolver
+        )
+        .toVector
+    }.flatMap { servers =>
+      if servers.isEmpty then F.raiseError(new java.io.IOException("no DNS nameservers configured"))
+      else F.delay(new ExtendedResolver(servers.asJava))
+    }
+
+  private[node] def w49Pools[F[_]: Async](open: F[Resolver]): Resource[F, PeerDns[F]] =
+    Resource.eval(open).map { resolver =>
+      new DnsJava[F]((name, parsed, recordType, kind) =>
+        val q = Message.newQuery(Record.newRecord(parsed, kind, DClass.IN))
+        awaitLookup[F, Message, Message](name, recordType, resolver.sendAsync(q), identity).map(
+          _.flatMap { reply =>
+            reply.getRcode match
+              case Rcode.NOERROR => Right(reply.getSection(Section.ANSWER).asScala.toVector)
+              case Rcode.NXDOMAIN =>
+                Left(DnsLookupFailure(name, recordType, new NoSuchDomainException(parsed, kind)))
+              case code =>
+                Left(
+                  DnsLookupFailure(
+                    name,
+                    recordType,
+                    new LookupFailedException(Rcode.string(code), parsed, kind)
+                  )
+                )
+          }
+        )
+      )
+    }
+
+  def w49Pools[F[_]: Async]: Resource[F, PeerDns[F]] = w49Pools {
+    if FileSystems.getDefault.supportedFileAttributeViews.contains("posix") then
+      w49PoolResolver[F](Path.of("/etc/resolv.conf"), SimpleResolver.DEFAULT_PORT)
+    else
+      Async[F].blocking(
+        new ExtendedResolver(
+          new ResolverConfig().servers.asScala.toVector
+            .map(server => new SimpleResolver(server): Resolver)
+            .asJava
+        )
+      )
+  }
 
   /** Clip every positive DNS RR TTL as in `RootPeersDNS/DNSActions.hs` (60 through 900 seconds). */
   def clippedTtl(seconds: Long): FiniteDuration =
@@ -205,8 +278,8 @@ object PeerDns:
       name: DnsName,
       recordType: DnsRecordType,
       failure: Option[Throwable],
-      decode: => Vector[A]
-  ): Either[Throwable, Either[DnsLookupFailure, Vector[A]]] =
+      decode: => A
+  ): Either[Throwable, Either[DnsLookupFailure, A]] =
     failure match
       case Some(error) => Right(Left(DnsLookupFailure(name, recordType, unwrap(error))))
       case None =>
@@ -219,11 +292,11 @@ object PeerDns:
       name: DnsName,
       recordType: DnsRecordType,
       stage: => CompletionStage[A],
-      decode: A => Vector[B]
-  ): F[Either[DnsLookupFailure, Vector[B]]] =
+      decode: A => B
+  ): F[Either[DnsLookupFailure, B]] =
     val F = Async[F]
     val timeoutFailure = DnsLookupFailure(name, recordType, new TimeoutException())
-    F.async[Either[DnsLookupFailure, Vector[B]]] { complete =>
+    F.async[Either[DnsLookupFailure, B]] { complete =>
       F.delay {
         val lookup = stage
         lookup.whenComplete(
@@ -277,7 +350,9 @@ object PeerDns:
           .getOrElse(first)
         Right(selected -> next)
 
-  private final class DnsJava[F[_]: Async](session: LookupSession) extends PeerDns[F]:
+  private final class DnsJava[F[_]: Async](
+      records: (DnsName, Name, DnsRecordType, Int) => F[Either[DnsLookupFailure, Vector[Record]]]
+  ) extends PeerDns[F]:
     private val F = Async[F]
 
     private def lookup[A](
@@ -286,12 +361,7 @@ object PeerDns:
         kind: Int
     )(decode: Vector[Record] => Vector[A]): F[Either[DnsLookupFailure, Vector[A]]] =
       def begin(parsed: Name): F[Either[DnsLookupFailure, Vector[A]]] =
-        awaitLookup(
-          name,
-          recordType,
-          session.lookupAsync(parsed, kind),
-          result => decode(result.getRecords.asScala.toVector)
-        )
+        records(name, parsed, recordType, kind).map(_.map(decode))
 
       DnsName.from(name.value) match
         case Left(error) => F.pure(Left(DnsLookupFailure(name, recordType, error.cause)))
