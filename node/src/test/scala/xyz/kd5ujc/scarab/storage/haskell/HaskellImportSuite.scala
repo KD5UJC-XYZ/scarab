@@ -303,6 +303,41 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
+  test("cancelling a completed import stage before publication drops the stage and its lock") {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, hash, ok as leiosOk, point, word32}
+    tempDir.use { dir =>
+      val target = dir / "leios"
+      val stage = RocksLeiosStore.importStage(target.toNioPath)
+      for
+        _ <- leiosStore(target).use(s =>
+          leiosOk(
+            s.writeEbPoint(point(7, 1), word32(1)) *> s.writeEbBody(
+              point(7, 1),
+              body(1),
+              Vector.empty
+            )
+          )
+        )
+        locks <- LeiosStoreLocks.make[IO]
+        ready <- IO.deferred[Unit]
+        staged = LeiosStoreSuite.allowing(
+          RocksLeiosStore.staging[IO, Unit](target, locks)(_ => IO.unit)
+        )
+        fiber <- staged.use(_ => ready.complete(()) *> IO.never[Unit]).start
+        _ <- ready.get
+        present <- IO.blocking(JFiles.isDirectory(stage))
+        _ <- fiber.cancel
+        outcome <- fiber.join
+        kept <- leiosStore(target).use(s => leiosOk(s.lookupEbBody(hash(1))))
+      yield
+        assert(present)
+        assert(outcome.isCanceled)
+        assertEquals(kept, Some(body(1).encoded))
+        assert(!JFiles.exists(stage))
+        assert(!JFiles.exists(RocksLeiosStore.lockFile(stage)))
+    }
+  }
+
   test("a Leios node's endorser-block database is read into the Leios store beside the blocks") {
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
     import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, hash, ok as leiosOk, point, tx, word32}
