@@ -9,7 +9,7 @@ Part of [Architecture](../architecture.md).
 follow ... --listen 127.0.0.1:3001 --forge --vrf-skey vrf.skey --kes-skey kes.skey --opcert opcert.cert
 ```
 
-The node produces Praos (Conway) blocks for one pool. The files are the ones `cardano-cli` writes: the text
+The node produces blocks for one pool from Shelley through Conway and, on the Leios build, Dijkstra. The files are the ones `cardano-cli` writes: the text
 envelopes `VrfSigningKey_PraosVRF` (64 bytes, seed then public key), `KesSigningKey_ed25519_kes_2^6` (the
 608-byte period-0 key) and `NodeOperationalCertificate` (`[[hotVkey, counter, kesPeriod, sigma], coldVkey]`,
 which also gives the cold key, so the cold signing key is never needed). On start the three are
@@ -155,12 +155,18 @@ step by step and trace by trace, with the reference's trace names, severities an
    selection may still take it later, which is logged as the chain's `extended`, not by the forger. A failure to
    keep it that is not a storage failure is `notKept`, and the slot ends as it would otherwise.
 
-The forger needs no peer: like the reference it forges on its own chain. Only Praos with Conway transactions
-is forged: a TPraos era or Byron is `ForgeError.UnsupportedProtocol`, the ledger view of a
-slot in an epoch before the tip's is `LedgerViewUnavailable`, a protocol version below 9 is refused after the
-tick. Each of these is a `forgeFailed` (counted in `failed` and `scarab_forge_failed_total`). The reference
-has none of these refusals (it forges in every Shelley-based era); the era refusals go when the node forges in
-every era ([#544](https://github.com/KD5UJC-XYZ/scarab/issues/544)).
+The forger can build on its own chain. In Shelley through Alonzo it runs TPraos. The overlay
+selects active genesis delegates using the decentralisation parameter and the delegations at the
+slot. In other slots, the leader check uses the 512-bit VRF output and pool stake. Each header
+carries separate nonce and leader certificates. The three body components of Shelley through Mary
+gain the invalid-transaction indices in Alonzo. Babbage and Conway use Praos. Earlier-era
+transactions come from the mempool after translation and reapplication on the ticked ledger.
+Dijkstra uses Praos2 on the Leios build.
+
+In a Byron slot, a node with Shelley credentials reports `nodeNotLeader`. The reference combinator
+produces `CurrentEraLacksBlockForging`, which its KES tracer filters out. Producing Byron blocks
+with Byron credentials remains conditional under [#223](https://github.com/KD5UJC-XYZ/scarab/issues/223).
+A forecast preceding the tip's epoch still ends in `LedgerViewUnavailable`.
 
 Two checks of the block just built only a bug of ours can fail: a body over the maximum size (the selection
 bounds it) and a block that does not decode. Either is a `ForgeDefect`, logged as `forgeDefect` (Critical) and

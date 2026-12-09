@@ -550,6 +550,24 @@ object Traced:
           "opCertStartingKesPeriod" -> start.asJson
         )
       )
+    case ForgeTrace.NodeCannotForge(slot, CannotForge.TPraosKeyNotUsableYet(current, start)) =>
+      EventKind.NodeCannotForge.line(
+        "slot" -> slot.asJson,
+        "reason" -> Json.obj(
+          "kind" -> "TPraosCannotForgeKeyNotUsableYet".asJson,
+          "wallClock" -> current.asJson,
+          "keyStart" -> start.asJson
+        )
+      )
+    case ForgeTrace.NodeCannotForge(slot, CannotForge.TPraosWrongVRF(expected, actual)) =>
+      EventKind.NodeCannotForge.line(
+        "slot" -> slot.asJson,
+        "reason" -> Json.obj(
+          "kind" -> "TPraosCannotLeadWrongVRF".asJson,
+          "expected" -> expected.hex.asJson,
+          "actual" -> actual.hex.asJson
+        )
+      )
     case ForgeTrace.NodeNotLeader(slot) => EventKind.NodeNotLeader.line("slot" -> slot.asJson)
     case ForgeTrace.NodeIsLeader(slot)  => EventKind.NodeIsLeader.line("slot" -> slot.asJson)
     case ForgeTrace.ForgeTickedLedgerState(slot, prev) =>

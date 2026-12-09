@@ -38,6 +38,37 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
       .map(BigInt(_))
       .getOrElse(fail("fixture pool leads no slot"))
 
+  test("a Byron slot with Shelley credentials is not led and leaves the KES state alone") {
+    val setup = xyz.kd5ujc.scarab.node.NodeSetup
+      .fromDirectory(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default)(
+        java.nio.file.Path.of("fixtures/preprod/genesis")
+      )
+      .fold(e => fail(e.message), identity)
+    val p = pool(kesStart = 0)
+    val slot = BigInt(1)
+    for
+      h <- withHandle(
+        harness(
+          p,
+          ledgerWith(p, 1),
+          unbounded = true,
+          praos = setup.praos,
+          txClock = xyz.kd5ujc.scarab.node.read.TxClock
+            .of(setup.globals.systemStart, setup.geometry, setup.byronHistory, setup.praos.forks)
+        )
+      )
+      _ <- h.ref.set(
+        xyz.kd5ujc.scarab.consensus.VolatileChain.genesis(geometry.k.toInt, setup.mirrorStart)
+      )
+      result <- h.forger.step(slot)
+      events <- h.seen
+    yield
+      assertEquals(result, Right(()))
+      assert(events.contains(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(slot))), events)
+      assert(!events.exists(_.isInstanceOf[ForgeEvent.StateInfo]), events)
+      assert(!events.exists(_.isInstanceOf[ForgeEvent.Failed]), events)
+  }
+
   test("a forged block persistence failure retains its storage cause before publishing the tip") {
     val p = pool(kesStart = 50)
     val cause = StorageError.Io("volatile", new IOException("disk full"))
@@ -212,7 +243,9 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
       (None, epoch),
       Forger.TipLedger.InConway(broken),
       mirrorState(nes).protocol,
-      epoch
+      epoch,
+      xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),
+      config.forks
     )
     val handed = Forger.blockLedger(
       xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),

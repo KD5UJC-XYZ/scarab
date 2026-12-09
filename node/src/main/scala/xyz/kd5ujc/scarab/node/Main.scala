@@ -3073,6 +3073,7 @@ object Main extends IOApp:
                 utxoStore = Some(store),
                 source = Some(source),
                 enabled = !options.startsNonProducing(setup.config.settings),
+                handOver = setup.handOver,
                 earlierSnapshots = Some(
                   new EarlierSnapshots(
                     mempool,

@@ -67,7 +67,12 @@ class ConwayForgeTickSuite extends munit.FunSuite:
   /** A network's rules: the globals and the hard-fork transition the forger and block application
     * tick with.
     */
-  final case class Net(name: String, globals: Globals, transition: Hfc.Transition):
+  final case class Net(
+      name: String,
+      globals: Globals,
+      forks: xyz.kd5ujc.scarab.consensus.HardForkConfig
+  ):
+    def transition: Hfc.Transition = forks.transition(geometry.k)
     def geometry: EpochGeometry = globals.geometry
     def window: BigInt = geometry.stabilityWindow.toBigInt
 
@@ -87,7 +92,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
     Net(
       name,
       Globals(setup.globals, setup.geometry),
-      setup.praos.forks.transition(setup.geometry.k)
+      setup.praos.forks
     )
 
   private def bytes(path: String): Bytes = Bytes.wrap(Files.readAllBytes(Path.of(path)))
@@ -97,7 +102,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
     val file = HaskellLedgerFile.decode(bytes(path)).fold(e => fail(e.render), identity)
     file.ext.getOrElse(fail(s"$path: no Shelley-based state")).ledgerState.state match
       case EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, s) => s.nes
-      case other => fail(s"not Conway: ${other.era}")
+      case other                                                   => fail(s"not Conway: $other")
 
   /** A reference node's `DebugNewEpochState` of a Conway state. */
   private def debugState(path: String): NewEpochState[Conway] =
@@ -116,7 +121,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
     Net(
       "preprod",
       Globals(setup.globals, setup.geometry.resolved(4)),
-      setup.praos.forks.transition(setup.geometry.k)
+      setup.praos.forks
     )
   private lazy val dijkstraNet = Net(
     "up-dijkstra",
@@ -130,7 +135,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
         activeSlotsCoeff = TestGeometry.f("0.2")
       )
     ),
-    peerSetup.praos.forks.transition(5)
+    peerSetup.praos.forks
   )
 
   private lazy val conway4593 = snapshot("fixtures/haskell-state/conway-4593/state")
@@ -164,7 +169,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
 
   private def tipLedger(t: Forger.TipLedger): NewEpochState[Conway] = t match
     case Forger.TipLedger.InConway(nes) => nes
-    case other                          => fail(s"not Conway: ${other.era}")
+    case other                          => fail(s"not Conway: $other")
 
   /** The forger's side for a block of `slot` on `parent`: what it keeps of the tip for the slot's
     * epoch ([[Forger.crossed]], as `crossedTo` caches it), the whole state its ledger reaches by
@@ -182,7 +187,9 @@ class ConwayForgeTickSuite extends munit.FunSuite:
         (None, epoch),
         Forger.TipLedger.InConway(parent),
         peerSetup.mirrorStart.protocol,
-        epoch
+        epoch,
+        net.globals,
+        net.forks
       )
     val whole = tipLedger(
       Forger

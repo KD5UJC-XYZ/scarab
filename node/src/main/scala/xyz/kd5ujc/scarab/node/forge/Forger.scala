@@ -24,13 +24,13 @@ import xyz.kd5ujc.scarab.ledger.VrfCert
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold as Leader
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash}
 import xyz.kd5ujc.scarab.node.{Fatal, Follower, SessionEnd}
-import xyz.kd5ujc.scarab.consensus.{Praos, PraosConfig}
+import xyz.kd5ujc.scarab.consensus.{EraConsensusConfig, HardForkConfig, Praos, PraosConfig, TPraos}
 import xyz.kd5ujc.scarab.consensus.state.ProtocolState
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, LedgerGlobals, PoolDistribution, ProtocolParams}
-import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
+import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes, FromByron, Globals, Handover, Hfc}
 import xyz.kd5ujc.scarab.ledger.state.{
-  Babbage,
+  EraTag,
   Conway,
   Dijkstra,
   NewEpochState,
@@ -341,6 +341,7 @@ final class Forger[F[_]: Async, S](
     chains: Signal[F, VolatileChain[S]],
     shared: Forger.Shared[F],
     pause: Forger.Point => F[Unit],
+    handOver: Option[FromByron],
     earlierSnapshots: EarlierSnapshots[F],
     conwaySnapshots: ConwaySnapshots[F],
     dijkstraSnapshots: DijkstraSnapshots[F],
@@ -472,7 +473,7 @@ final class Forger[F[_]: Async, S](
                     )
                     .rescue(_ => F.pure(false))
                 case (Forger.TipLedger.InDijkstra(_), None) | (Forger.TipLedger.InConway(_), _) |
-                    (Forger.TipLedger.InBabbage(_, _), _) =>
+                    (_: Forger.TipLedger.InEarlier[?], _) =>
                   F.pure(false)
             }
           }
@@ -576,9 +577,6 @@ final class Forger[F[_]: Async, S](
       F.both(pumped, computed).void
     }
 
-  /** The first slot from which no block can change the nonce of `epoch` ([[Forger.freeze]]). */
-  private def freeze(epoch: BigInt): BigInt = Forger.freeze(geometry, epoch)
-
   /** The inputs known on `current` with the VRF key of `installed`: those of the epochs
     * [[Forger.scheduledEpochs]] gives, read through the slot's own ledger view ([[viewOf]]), so the
     * schedule covers every era the slot's check forges in (§2.3). Inputs that cannot be derived are
@@ -621,7 +619,10 @@ final class Forger[F[_]: Async, S](
                 epoch,
                 slots,
                 Forger.expected(s.inputs),
-                c.anchor.block.exists(_.slot >= freeze(epoch))
+                clock
+                  .eraAt(c.state, geometry.firstSlot(epoch) - 1)
+                  .flatMap(era => Forger.freeze(geometry, epoch, era))
+                  .exists(cutoff => c.anchor.block.exists(_.slot >= cutoff))
               )
             )
           )
@@ -763,14 +764,20 @@ final class Forger[F[_]: Async, S](
       on <- hot.enabled
       _ <- pause(Forger.Point.Disabled(slot)).unlessA(on)
       // the KES key at the slot's period, before anything of the slot (§5.5)
+      byron <-
+        if on then
+          chain.get.map(current =>
+            blockContext(current, slot).toOption.exists(ctx => byronSlot(ctx.base, slot))
+          )
+        else F.pure(false)
       kes <-
-        if on then pause(Forger.Point.Updating(slot)) *> periodUpdate(slot, admitted)
+        if on && !byron then pause(Forger.Point.Updating(slot)) *> periodUpdate(slot, admitted)
         else F.pure(None)
       _ <- claim match
         case Some(Claim.Forging(result))   => awaited(slot, kes, result)
         case Some(Claim.Handed(result, _)) => awaited(slot, kes, result)
         case Some(Claim.Driver())          => F.unit
-        case None => if on then own(slot, kes, admitted) else unowned(slot, kes)
+        case None => if on then own(slot, kes, admitted, byron) else unowned(slot, kes)
       _ <- shared.claims.update(_.settled(slot))
       _ <- watch
     yield ()
@@ -886,11 +893,21 @@ final class Forger[F[_]: Async, S](
   /** A slot no fiber has claimed: decided (§5.4), and either ended here or handed to the forging
     * fiber, which forges it at once.
     */
-  private def own(slot: BigInt, kes: Option[(Long, Forger.KesResult)], admitted: Admitted)(using
+  private def own(
+      slot: BigInt,
+      kes: Option[(Long, Forger.KesResult)],
+      admitted: Admitted,
+      byron: Boolean
+  )(using
       Handle[F, NodeError],
       Raise[F, Fatal]
   ): F[Unit] =
-    decided(slot, kes).flatMap {
+    val decision =
+      if byron then
+        ended(slot, None, reached = true)(Forger.traced(ForgeTrace.NodeNotLeader(slot)))
+          .map(Forger.Decision.Ends(_))
+      else decided(slot, kes)
+    decision.flatMap {
       case Forger.Decision.Disabled() => unowned(slot, kes)
       case Forger.Decision.Ends(lines) =>
         shared.claims.modify(_.claim(slot, Claim.Driver())).flatMap {
@@ -1271,14 +1288,7 @@ final class Forger[F[_]: Async, S](
   ): Either[ForgeError, VrfCert] =
     schedules.answer(slot, inputs) match
       case LeaderSchedule.Answer.Led(cert) =>
-        Leadership.decide(
-          slot,
-          inputs.nonce,
-          Leadership.Evaluator.again(key, cert),
-          inputs.stake,
-          inputs.total,
-          inputs.activeSlotsCoeff
-        )
+        Leadership.check(slot, inputs, Leadership.Evaluator.again(key, cert))
       case LeaderSchedule.Answer.NotLed    => Left(ForgeError.NotLeader(slot))
       case LeaderSchedule.Answer.Uncovered => Leadership.check(slot, inputs, key)
 
@@ -1473,6 +1483,15 @@ final class Forger[F[_]: Async, S](
         }
     }
 
+  /** The combinator selects no BlockForging for Byron with Shelley pool credentials. NodeKernel
+    * receives CurrentEraLacksBlockForging, which traceAsKESInfo filters out.
+    */
+  private def byronSlot(base: VolatileChain[S], slot: BigInt): Boolean =
+    base.state.era == Era.Byron && clock.eraAt(base.state, slot).contains(Era.Byron) && forecast(
+      base,
+      slot
+    ).isRight
+
   private def steps(
       slot: BigInt,
       decide: Forger.Decide,
@@ -1489,6 +1508,10 @@ final class Forger[F[_]: Async, S](
       _ <- hold.say(ForgeTrace.LedgerState(slot, context.prev))
       forecastable <- forecast(context.base, slot)
         .fold(r => hold.giveUp(ForgeTrace.NoLedgerView(slot, r)), proceed)
+      _ <-
+        if byronSlot(context.base, slot) then
+          hold.say(ForgeTrace.LedgerView(slot)) *> hold.giveUp[Unit](ForgeTrace.NodeNotLeader(slot))
+        else proceed(())
       crossed <- perform(crossedTo(context.base, epoch, slot))
       _ <- hold.say(ForgeTrace.LedgerView(slot))
       _ <- perform(pause(Forger.Point.Context(slot)))
@@ -1554,13 +1577,9 @@ final class Forger[F[_]: Async, S](
           )
         case Left(e) => perform(e.raise[F, VrfCert])
       _ <- perform(pause(Forger.Point.Rechecked(slot)))
-      // `praosCheckCanForge` (`Protocol/Praos.hs` 691-711)
-      _ <-
-        if key.start > period then
-          hold.giveUp(
-            ForgeTrace.NodeCannotForge(slot, CannotForge.KeyNotUsableYet(period, key.start))
-          )
-        else proceed(())
+      _ <- CannotForge
+        .at(slot, period, key.start, inputs)
+        .fold(proceed(()))(why => hold.giveUp(ForgeTrace.NodeCannotForge(slot, why)))
       _ <- hold.say(ForgeTrace.NodeIsLeader(slot))
       // the boundary is the expensive part of the tick (#131): off the compute pool, as the
       // epoch's leader view is
@@ -1579,7 +1598,7 @@ final class Forger[F[_]: Async, S](
         lift(
           Either.cond(
             ticked match
-              case Forger.Ticked.InBabbage(_) => true
+              case Forger.Ticked.InEarlier(_) => true
               case _                          => ticked.params.protocolMajor >= 9,
             (),
             ForgeError.UnsupportedProtocol(
@@ -1594,19 +1613,21 @@ final class Forger[F[_]: Async, S](
         // block's capacity takes (`getSnapshotFor` and `snapshotTake`, `NodeKernel.hs:697-707` at
         // ouroboros-consensus 82ecba32; `partitionMempool` with no endorser block for Conway,
         // `NodeKernel/Forge.hs:786-801` at 2416493b)
-        case Forger.Ticked.InBabbage(ledger) =>
-          perform(
-            earlierSnapshots.forSlot(ledger, slot, clock.at(context.base.state, Era.Babbage, slot))
-          ).map { (parts, withheld) =>
-            (
-              BlockBuilder.Assembly.InPraos(
-                Era.Babbage,
-                BlockBuilder.body(parts.map(BlockBuilder.piece))
-              ),
-              withheld,
-              Option.empty[CertifyDecision]
+        case Forger.Ticked.InEarlier(ledger) =>
+          for
+            chosen <- perform(
+              earlierSnapshots.forSlot(ledger, slot, clock.at(context.base.state, ledger.era, slot))
             )
-          }
+            (parts, withheld) = chosen
+            body = BlockBuilder.body(parts.map(BlockBuilder.piece))
+            assembly <- ledger.eraOf match
+              case LedgerMempoolEra.SBabbage =>
+                proceed(BlockBuilder.Assembly.InPraos(Era.Babbage, body))
+              case LedgerMempoolEra.SShelley => transitional(Era.Shelley, body, inputs, slot)
+              case LedgerMempoolEra.SAllegra => transitional(Era.Allegra, body, inputs, slot)
+              case LedgerMempoolEra.SMary    => transitional(Era.Mary, body, inputs, slot)
+              case LedgerMempoolEra.SAlonzo  => transitional(Era.Alonzo, body, inputs, slot)
+          yield (assembly, withheld, Option.empty[CertifyDecision])
         case Forger.Ticked.InConway(ledger) =>
           perform(select(context.base, slot, ledger)).map((chosen, withheld) =>
             (
@@ -1876,7 +1897,17 @@ final class Forger[F[_]: Async, S](
       base: VolatileChain[S],
       slot: BigInt
   ): Either[OutsideForecastRange, Forecastable] =
-    Forecastable.check(base.tipRef.map(_.slot), forecastWindow, slot)
+    val at = base.tipRef.map(_.slot)
+    (base.state.era, base.state.consensus.byron.ledger) match
+      case (Era.Byron, Some(ledger)) =>
+        val start = clock
+          .firstShelleyEpoch(base.state)
+          .map(first => geometry.resolved(first).firstSlot(first))
+        val limit = start
+          .filter(_ <= slot)
+          .fold(ledger.lastSlot + 1 + 2 * geometry.k)(_ + geometry.stabilityWindow.toBigInt)
+        Forecastable.until(at, limit, slot)
+      case _ => Forecastable.check(at, forecastWindow, slot)
 
   private def lift[A](e: Either[NodeError, A])(using Handle[F, NodeError]): F[A] =
     e.fold(_.raise[F, A], F.pure)
@@ -1922,6 +1953,21 @@ final class Forger[F[_]: Async, S](
         capacity =>
           onForgedEb.fold(F.pure(EbMeasure.zero))(_ => ebCapacityScale.map(_.apply(capacity)))
       )
+
+  /** TPraos certifies the independent nonce and leader seeds with the issuer's VRF key. */
+  private def transitional(
+      era: BlockBuilder.TPraosEra,
+      body: BlockBuilder.Body,
+      inputs: EpochInputs,
+      slot: BigInt
+  )(using Handle[F, NodeError]): Step[BlockBuilder.Assembly] =
+    perform(
+      hot.keys.evaluating(inputs.vrf)(key =>
+        Leadership.proof(key, TPraos.seed(TPraos.SeedEta, slot, inputs.nonce))
+      )
+    )
+      .flatMap(_.fold(disabled)(result => perform(lift(result))))
+      .map(BlockBuilder.Assembly.InTPraos(era, body, _))
 
   /** Build and sign the block (`forgeBlock`). The checks here are Scarab's own and never refuse a
     * block the steps before let through: the key's window, and the body size and the decoding of
@@ -2032,7 +2078,7 @@ final class Forger[F[_]: Async, S](
   ): Either[NodeError, NewEpochState[Dijkstra]] =
     ticked(Forger.TipLedger.InDijkstra(nes), slot).flatMap {
       case Forger.TipLedger.InDijkstra(next) => Right(next)
-      case Forger.TipLedger.InConway(_) | Forger.TipLedger.InBabbage(_, _) =>
+      case Forger.TipLedger.InConway(_) | _: Forger.TipLedger.InEarlier[?] =>
         Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftDijkstra))
     }
 
@@ -2045,13 +2091,33 @@ final class Forger[F[_]: Async, S](
       epoch: BigInt,
       slot: BigInt
   ): Either[NodeError, Forger.TipLedger] =
-    Forger.ledgerAt(current.state, current.tipRef, epoch, slot, globals.referenceBuild)
+    val state = current.state
+    if state.era == Era.Byron && clock.eraAt(state, slot).contains(Era.Shelley) then
+      (handOver, clock.firstShelleyEpoch(state), state.consensus.byron.ledger).tupled match
+        case Some((context, first, last)) =>
+          for
+            at <- xyz.kd5ujc.scarab.ledger.state.EpochNo
+              .fromBigInt(first)
+              .leftMap(v =>
+                ForgeError.LedgerViewUnavailable(slot, ForgeLedgerProblem.Vocabulary(v))
+              )
+            nes <- Handover
+              .layoutOf(globals.referenceBuild)
+              .flatMap(Handover.toShelley(context, at, last.utxo, _))
+              .leftMap(Forger.tickFault(slot, _))
+          yield Forger.TipLedger.InEarlier(
+            LedgerMempoolEra.SShelley,
+            ShelleyBasedEra.SShelley,
+            nes,
+            0L
+          )
+        case None => Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.InByron))
+    else Forger.ledgerAt(state, current.tipRef, epoch, slot, globals.referenceBuild)
 
   /** The tip's ledger state and the ledger view of `epoch` 's leader check ([[Forger.crossed]];
     * cached per tip and epoch, as every slot of the epoch needs the view; a chain at its origin,
     * whose tip names no state, is not cached). This is where the ledger view of the slot comes
-    * from; the refusals here are Scarab's own (only Praos with Conway transactions is forged, and
-    * in the Leios build Praos2 on Dijkstra, on a fully validated ledger: [[Forger.ledgerAt]]).
+    * from. The forecast follows the slot's protocol across an era boundary.
     */
   private def crossedTo(
       current: VolatileChain[S],
@@ -2064,7 +2130,16 @@ final class Forger[F[_]: Async, S](
       case _ =>
         for
           ledger <- lift(ledgerAt(current, epoch, slot))
-          c <- F.blocking(Forger.crossed(key, ledger, current.state.protocol, epoch))
+          c <- F.blocking(
+            Forger.crossed(
+              key,
+              ledger,
+              current.state.protocol,
+              epoch,
+              Globals(globals, geometry),
+              config.forks
+            )
+          )
           _ <- cache.set(Some(c))
         yield c
     }
@@ -2085,7 +2160,13 @@ final class Forger[F[_]: Async, S](
         Forger.inputsOf(
           geometry,
           epoch,
-          Forger.leaderView(ledger, base.state.protocol, epoch),
+          Forger.leaderView(
+            ledger,
+            base.state.protocol,
+            epoch,
+            Globals(globals, geometry),
+            config.forks
+          ),
           pool.id,
           config.activeSlotsCoeff,
           vrf
@@ -2107,7 +2188,15 @@ final class Forger[F[_]: Async, S](
       _.collectFirst { case (k, v) if k == key && key._1.nonEmpty => v }.fold(
         F.delay(
           ledgerAt(base, epoch, slot)
-            .map(ledger => Forger.leaderView(ledger, base.state.protocol, epoch))
+            .map(ledger =>
+              Forger.leaderView(
+                ledger,
+                base.state.protocol,
+                epoch,
+                Globals(globals, geometry),
+                config.forks
+              )
+            )
         ).flatTap(
           _.traverse_(v =>
             viewed.update(kept => ((key -> v) +: kept.filterNot(_._1 == key)).take(Forger.Viewed))
@@ -2198,7 +2287,11 @@ object Forger:
     val sigma =
       if inputs.total <= 0 then 0.0
       else (BigDecimal(inputs.stake) / BigDecimal(inputs.total)).toDouble
-    (inputs.end - inputs.first).toDouble * (1 - math.pow(1 - f, sigma))
+    val (stakeSlots, overlayLed) = inputs.election match
+      case EpochInputs.Election.Praos => (inputs.end - inputs.first, BigInt(0))
+      case EpochInputs.Election.Transitional(issuer, overlay) =>
+        overlay.counts(inputs.first, inputs.end, issuer)
+    overlayLed.toDouble + stakeSlots.toDouble * (1 - math.pow(1 - f, sigma))
 
   /** One epoch's schedule for the gauges: the led slots found so far, the expected number, and
     * whether it covers the epoch.
@@ -2724,9 +2817,11 @@ object Forger:
       key: (Option[Bytes], BigInt),
       ledger: TipLedger,
       protocol: ProtocolState,
-      epoch: BigInt
+      epoch: BigInt,
+      globals: Globals,
+      forks: HardForkConfig
   ): Crossed =
-    Crossed(key, ledger, leaderView(ledger, protocol, epoch))
+    Crossed(key, ledger, leaderView(ledger, protocol, epoch, globals, forks))
 
   /** The ledger state the block of the led slot `slot` is built on: the tip's state
     * `crossed.ledger`, the block's parent's, ticked once to the slot ([[tickedTo]], [[crossed]]), a
@@ -2744,10 +2839,19 @@ object Forger:
   ): Either[NodeError, Ticked] =
     tickedTo(globals, transition, crossed.ledger, slot).flatMap { t =>
       (t, crossed.ledger) match
-        case (TipLedger.InBabbage(nes, _), _) =>
+        case (e: TipLedger.InEarlier[t], _) =>
           EarlierPoolLedger
-            .of(LedgerMempoolEra.SBabbage, nes)
-            .bimap(unsupported, Ticked.InBabbage(_))
+            .of(e.of, e.nes)
+            .bimap(
+              {
+                case ConwayView.Unavailable.Params(cause) =>
+                  ForgeError.UnsupportedProtocol(
+                    ForgeProtocolProblem.EarlierParams(EraNes.eraOf(e.witness), cause)
+                  )
+                case why => unsupported(why)
+              },
+              Ticked.InEarlier(_)
+            )
         case (TipLedger.InConway(nes), _) =>
           ConwayPoolLedger
             .of(nes)
@@ -2757,7 +2861,7 @@ object Forger:
             )
         case (TipLedger.InDijkstra(nes), TipLedger.InDijkstra(parent)) =>
           Right(Ticked.InDijkstra(nes, parent))
-        case (TipLedger.InDijkstra(_), TipLedger.InConway(_) | TipLedger.InBabbage(_, _)) =>
+        case (TipLedger.InDijkstra(_), TipLedger.InConway(_) | _: TipLedger.InEarlier[?]) =>
           Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
     }
 
@@ -2770,46 +2874,36 @@ object Forger:
       view: LeaderView
   )
 
-  /** The ledger state the forger builds on, by era: Conway's, or in the Leios build Dijkstra's,
-    * whose blocks the testnet's build forges with Praos2 (`ShelleyProtocolHeader (Praos2 c) =
-    * Leios.Header c`, ouroboros-consensus 2416493b `Ouroboros/Consensus/Protocol/Praos2.hs:57`).
-    * The release builds forge Conway's only, as before.
+  /** The tip’s Shelley-based ledger, before the block tick. Earlier eras carry the hard-fork
+    * combinator’s count of blocks after the voting deadline. Dijkstra requires the Leios build.
     */
   enum TipLedger:
-    case InBabbage(nes: NewEpochState[Babbage], afterVoting: Long)
+    case InEarlier[E <: EraTag](
+        of: LedgerMempoolEra[E],
+        witness: ShelleyBasedEra[E],
+        nes: NewEpochState[E],
+        count: Long
+    ) extends TipLedger
     case InConway(nes: NewEpochState[Conway])
     case InDijkstra(nes: NewEpochState[Dijkstra])
 
-    def epoch: BigInt = this match
-      case InBabbage(nes, _) => nes.epoch.toBigInt
-      case InConway(nes)     => nes.epoch.toBigInt
-      case InDijkstra(nes)   => nes.epoch.toBigInt
+    def afterVoting: Long = this match
+      case e: InEarlier[?]             => e.count
+      case InConway(_) | InDijkstra(_) => 0L
 
-    def era: Era = this match
-      case InBabbage(_, _) => Era.Babbage
-      case InConway(_)     => Era.Conway
-      case InDijkstra(_)   => Era.Dijkstra
+    def epoch: BigInt = inEra match
+      case i: EraNes.InEra[?] => i.nes.epoch.toBigInt
 
-    /** The state as the combinator's tick takes it. */
     def inEra: EraNes = this match
-      case InBabbage(nes, _) => EraNes.InEra(ShelleyBasedEra.SBabbage, nes)
-      case InConway(nes)     => EraNes.InEra(ShelleyBasedEra.SConway, nes)
-      case InDijkstra(nes)   => EraNes.InEra(ShelleyBasedEra.SDijkstra, nes)
-
-    /** The pool distribution of the leader check ([[leaderView]]). */
-    def leaderPools(nextEpoch: Boolean): PoolDistribution = this match
-      case InBabbage(nes, _) =>
-        MirrorEraRead(nes)(using ShelleyBasedEra.SBabbage).leaderPools(nextEpoch)
-      case InConway(nes) =>
-        MirrorEraRead(nes)(using ShelleyBasedEra.SConway).leaderPools(nextEpoch)
-      case InDijkstra(nes) =>
-        MirrorEraRead(nes)(using ShelleyBasedEra.SDijkstra).leaderPools(nextEpoch)
+      case e: InEarlier[t] => EraNes.InEra(e.witness, e.nes)
+      case InConway(nes)   => EraNes.InEra(ShelleyBasedEra.SConway, nes)
+      case InDijkstra(nes) => EraNes.InEra(ShelleyBasedEra.SDijkstra, nes)
 
   /** The ledger state at a slot, ticked into it, by era: what the block's transactions are applied
     * on and its limits read from ([[Forger.tickedTo]]).
     */
   enum Ticked:
-    case InBabbage(ledger: EarlierPoolLedger[Babbage])
+    case InEarlier(ledger: EarlierPoolLedger[?])
     case InConway(ledger: ConwayPoolLedger)
 
     /** The Dijkstra state of the slot, `nes`, and the parent's it was ticked from, unticked, which
@@ -2819,7 +2913,7 @@ object Forger:
     case InDijkstra(nes: NewEpochState[Dijkstra], parent: NewEpochState[Dijkstra])
 
     def params: ProtocolParams = this match
-      case InBabbage(ledger)  => ledger.params
+      case InEarlier(ledger)  => ledger.params
       case InConway(ledger)   => ledger.params
       case InDijkstra(nes, _) => MirrorEraRead(nes)(using ShelleyBasedEra.SDijkstra).params
 
@@ -2835,14 +2929,14 @@ object Forger:
   /** What the leader check of a slot reads from the tip's state: the pool distribution of its
     * forecast ledger view, and the chain-dependent state ticked into the slot's epoch.
     */
-  final case class LeaderView(pools: PoolDistribution, protocol: ProtocolState)
+  final case class LeaderView(
+      pools: PoolDistribution,
+      protocol: ProtocolState,
+      overlay: Option[EpochInputs.Overlay] = None
+  )
 
   /** The ledger state at the tip `tip` of the chain whose state is `state`, from which the ledger
-    * view of `slot`, in `epoch`, is forecast. The refusals are Scarab's own: only Praos with Conway
-    * transactions is forged, and in the Leios build ([[forgesDijkstra]]) also Praos2 on a Dijkstra
-    * state, on a fully validated ledger, and an epoch before the tip's has no forecast. A release
-    * build refuses a Dijkstra state as of an era it does not forge (`Earlier(Dijkstra)`), as it
-    * always has.
+    * view of `slot`, in `epoch`, is forecast. The forecast begins at the tip ledger’s epoch.
     */
   private[forge] def ledgerAt[S](
       state: S,
@@ -2854,8 +2948,8 @@ object Forger:
     tipLedger(state, tip, build).flatTap(ledger => inEpoch(ledger.epoch, epoch, slot))
 
   /** The ledger state at the tip `tip` of the chain whose state is `state`, in an era the build
-    * forges ([[ledgerAt]] 's, before its epoch is checked): Conway's, and in the Leios build
-    * ([[forgesDijkstra]]) also Dijkstra's. The leader check at the slot and the schedule
+    * forges ([[ledgerAt]] before its epoch is checked): Shelley through Conway, and in the Leios
+    * build ([[forgesDijkstra]]) also Dijkstra's. The leader check at the slot and the schedule
     * ([[scheduledEpochs]]) both read the tip through it, so they cover the same eras.
     */
   private[forge] def tipLedger[S](
@@ -2867,20 +2961,30 @@ object Forger:
       case Left(error) => Left(unsupported(ConwayView.Unavailable.Refused(error)))
       case Right(None) => Left(unsupported(ConwayView.Unavailable.InByron))
       case Right(Some(InEra.Of(era, read))) =>
-        era match
-          case ShelleyBasedEra.SBabbage =>
-            read.nes.left
-              .map(e => unsupported(ConwayView.Unavailable.Refused(e)))
-              .map(TipLedger.InBabbage(_, state.afterVoting))
-          case ShelleyBasedEra.SConway =>
-            read.nes.left
-              .map(e => unsupported(ConwayView.Unavailable.Refused(e)))
-              .map(TipLedger.InConway(_))
-          case ShelleyBasedEra.SDijkstra if forgesDijkstra(build) =>
-            read.nes.left
-              .map(e => unsupported(ConwayView.Unavailable.Refused(e)))
-              .map(TipLedger.InDijkstra(_))
-          case other => Left(unsupported(ConwayView.Unavailable.InEarlier(EraNes.eraOf(other))))
+        if era == ShelleyBasedEra.SDijkstra && !forgesDijkstra(build) then
+          Left(unsupported(ConwayView.Unavailable.InEarlier(Era.Dijkstra)))
+        else
+          read.nes.left
+            .map(e => unsupported(ConwayView.Unavailable.Refused(e)))
+            .map(nes => tipInEra(era, nes, state.afterVoting))
+
+  private def tipInEra[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      nes: NewEpochState[E],
+      count: Long
+  ): TipLedger = era match
+    case ShelleyBasedEra.SShelley =>
+      TipLedger.InEarlier(LedgerMempoolEra.SShelley, ShelleyBasedEra.SShelley, nes, count)
+    case ShelleyBasedEra.SAllegra =>
+      TipLedger.InEarlier(LedgerMempoolEra.SAllegra, ShelleyBasedEra.SAllegra, nes, count)
+    case ShelleyBasedEra.SMary =>
+      TipLedger.InEarlier(LedgerMempoolEra.SMary, ShelleyBasedEra.SMary, nes, count)
+    case ShelleyBasedEra.SAlonzo =>
+      TipLedger.InEarlier(LedgerMempoolEra.SAlonzo, ShelleyBasedEra.SAlonzo, nes, count)
+    case ShelleyBasedEra.SBabbage =>
+      TipLedger.InEarlier(LedgerMempoolEra.SBabbage, ShelleyBasedEra.SBabbage, nes, count)
+    case ShelleyBasedEra.SConway   => TipLedger.InConway(nes)
+    case ShelleyBasedEra.SDijkstra => TipLedger.InDijkstra(nes)
 
   /** The epochs whose leader schedule can be computed on the chain whose state is `state` and tip
     * `tip` (§2.3 of the leader-schedule design, #1101): that of the tip's ledger ([[tipLedger]]),
@@ -2895,7 +2999,9 @@ object Forger:
   )(using ChainRead[S]): Vector[BigInt] =
     tipLedger(state, tip, build).toOption.fold(Vector.empty[BigInt]) { ledger =>
       val at = tip.fold(BigInt(-1))(_.slot)
-      ledger.epoch +: Vector(ledger.epoch + 1).filter(next => at >= freeze(geometry, next))
+      ledger.epoch +: Vector(ledger.epoch + 1).filter(next =>
+        freeze(geometry, next, state.era).exists(at >= _)
+      )
     }
 
   /** The inputs of the leader schedule on the chain whose state is `state` and tip `tip`: those of
@@ -2923,11 +3029,12 @@ object Forger:
       )
       .map(found => LeaderSchedule.InForce.of(credentials, found.flatten*))
 
-  /** The first slot from which no block can change the nonce of `epoch`: the randomness
-    * stabilisation window (4k/f) before its first slot.
+  /** The candidate nonce freezes one protocol-specific window before the next epoch.
     */
-  private[forge] def freeze(geometry: EpochGeometry, epoch: BigInt): BigInt =
-    geometry.firstSlot(epoch) - geometry.randomnessStabilisationWindow.toBigInt
+  private[forge] def freeze(geometry: EpochGeometry, epoch: BigInt, era: Era): Option[BigInt] =
+    EraConsensusConfig
+      .windowForEra(era, geometry)
+      .map(window => geometry.firstSlot(epoch) - EpochGeometry.windowSlots(window))
 
   private def unsupported(why: ConwayView.Unavailable): NodeError =
     ForgeError.UnsupportedProtocol(why match
@@ -2945,8 +3052,8 @@ object Forger:
 
   /** The state `ledger` at `slot`: the combinator's tick ([[Hfc.tick]]: the translation into the
     * slot's era, then the slot's own work), as the block rules would make it for a block in that
-    * slot. The state stays in its era: a Conway state is not carried into Dijkstra, nor a Dijkstra
-    * state out of it, so no transition reads the blocks after the voting deadline (zero here).
+    * slot. The earlier-era tick can cross a hard fork. Conway and Dijkstra retain their
+    * era-specific block contexts.
     */
   private[forge] def tickedTo(
       globals: Globals,
@@ -2959,19 +3066,13 @@ object Forger:
         .fromBigInt(slot)
         .left
         .map(e => ForgeError.LedgerViewUnavailable(slot, ForgeLedgerProblem.Vocabulary(e)))
-      afterVoting = ledger match
-        case TipLedger.InBabbage(_, count) => count
-        case _                             => 0L
       state <- Hfc
-        .tick(globals, transition)(ledger.inEra, afterVoting, target)
+        .tick(globals, transition)(ledger.inEra, ledger.afterVoting, target)
         .left
         .map(Forger.tickFault(slot, _))
       next <- (ledger, state) match
-        case (TipLedger.InBabbage(_, count), i: EraNes.InEra[e]) =>
-          i.era match
-            case ShelleyBasedEra.SBabbage => Right(TipLedger.InBabbage(i.nes, count))
-            case ShelleyBasedEra.SConway  => Right(TipLedger.InConway(i.nes))
-            case other => Left(unsupported(ConwayView.Unavailable.InEarlier(EraNes.eraOf(other))))
+        case (e: TipLedger.InEarlier[?], i: EraNes.InEra[t]) =>
+          Right(tipInEra(i.era, i.nes, e.count))
         case (TipLedger.InConway(_), _) =>
           ConwayView
             .of(state)
@@ -2997,12 +3098,35 @@ object Forger:
   private[forge] def leaderView(
       ledger: TipLedger,
       protocol: ProtocolState,
-      epoch: BigInt
+      epoch: BigInt,
+      globals: Globals,
+      forks: HardForkConfig
   ): LeaderView =
-    LeaderView(
-      ledger.leaderPools(nextEpoch = epoch == ledger.epoch + 1),
-      Praos.tick(protocol, ledger.era, epoch)
-    )
+    val next = epoch == ledger.epoch + 1
+    val state = ledger.inEra
+    val expected = forks.eraOf(globals.geometry.k)(Hfc.pending(state, ledger.afterVoting), epoch)
+    state match
+      case i: EraNes.InEra[t] =>
+        given ShelleyBasedEra[t] = i.era
+        val read = MirrorEraRead(i.nes)
+        val pools = read.leaderPools(next)
+        expected match
+          case Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo =>
+            val params = if next then read.paramsNextEpoch(globals.ledger) else read.params
+            val ls = i.nes.es.ls
+            val overlay = EpochInputs.Overlay(
+              params.d,
+              globals.geometry.activeSlotsCoeff,
+              EraLedger.genDelegs(ls),
+              EraLedger.futureGenDelegs(ls)
+            )
+            LeaderView(
+              pools,
+              Praos.tick(protocol, expected, epoch, params.extraEntropy),
+              Some(overlay)
+            )
+          case Era.Byron | Era.Babbage | Era.Conway | Era.Dijkstra =>
+            LeaderView(pools, Praos.tick(protocol, expected, epoch))
 
   /** The inputs of the leader check of `epoch` from its ledger view: the epoch nonce, the stake of
     * the pool `poolId` (none if the distribution does not have it) and the distribution's total,
@@ -3023,7 +3147,10 @@ object Forger:
       view.pools.stake.getOrElse(poolId, BigInt(0)),
       view.pools.total,
       activeSlotsCoeff,
-      vrf
+      vrf,
+      view.overlay.fold[EpochInputs.Election](EpochInputs.Election.Praos)(
+        EpochInputs.Election.Transitional(poolId, _)
+      )
     )
 
   /** A block we forged and adopted, kept to notice if it is replaced later. */
@@ -3105,7 +3232,8 @@ object Forger:
       onForgedEb: Option[OnForgedLeiosEb[F]] = None,
       ebCapacityScale: Option[F[EbCapacityScale]] = None,
       certifying: Option[LeiosCertifying[F, S]] = None,
-      earlierSnapshots: Option[EarlierSnapshots[F]] = None
+      earlierSnapshots: Option[EarlierSnapshots[F]] = None,
+      handOver: Option[FromByron] = None
   )(using
       Stateful[F, VolatileChain[S]],
       ChainRead[S],
@@ -3149,6 +3277,7 @@ object Forger:
           chains.getOrElse(follower.committedChain),
           shared,
           pause.getOrElse(_ => Async[F].unit),
+          handOver,
           earlierSnapshots.getOrElse(
             new EarlierSnapshots(
               mempool,

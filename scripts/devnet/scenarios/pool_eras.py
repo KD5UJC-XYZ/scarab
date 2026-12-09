@@ -70,6 +70,9 @@ def pool_eras(args):
         invalid = [e for e in events if e["event"] in ("forgedInvalidBlock", "forgeDefect")]
         print(json.dumps({"scalaForged": len(forged), "adoptedByReference": adopted, "invalid": len(invalid)}), flush=True)
         if invalid or any(adopted[era] == 0 for era in required):
+            failures = [e for e in events if e["event"] in ("forgeFailed", "nodeCannotForge", "forgedInvalidBlock", "forgeDefect")]
+            for event in failures[-8:]:
+                print(json.dumps(event), flush=True)
             raise SystemExit("per-era reference adoption gate failed")
     finally:
         down(args, quiet=True)

@@ -210,14 +210,7 @@ object LeaderSchedule:
     @tailrec def go(slot: BigInt, led: Vector[(BigInt, VrfCert)]): Decided =
       if slot >= until then Decided(inputs, from, until, led, None)
       else
-        Leadership.decide(
-          slot,
-          inputs.nonce,
-          key,
-          inputs.stake,
-          inputs.total,
-          inputs.activeSlotsCoeff
-        ) match
+        Leadership.check(slot, inputs, key) match
           case Right(cert)                   => go(slot + 1, led :+ (slot -> cert))
           case Left(ForgeError.NotLeader(_)) => go(slot + 1, led)
           case Left(failure)                 => Decided(inputs, from, slot, led, Some(failure))

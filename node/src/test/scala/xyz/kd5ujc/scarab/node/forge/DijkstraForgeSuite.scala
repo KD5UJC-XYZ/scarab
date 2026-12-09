@@ -178,7 +178,13 @@ class DijkstraForgeSuite extends munit.FunSuite:
 
   /** The inputs of the test pool's leader check in the tip's epoch, as the forger derives them. */
   private lazy val inputs: EpochInputs =
-    val view = Forger.leaderView(ledger, injected.protocol, epoch)
+    val view = Forger.leaderView(
+      ledger,
+      injected.protocol,
+      epoch,
+      Globals(setup.globals, geometry),
+      setup.praos.forks
+    )
     Forger.inputsOf(geometry, epoch, view, poolId, setup.praos.activeSlotsCoeff, vrf.publicKey)
 
   /** The first slot the test pool leads, its certificate, and the state ticked into it. */
@@ -254,7 +260,9 @@ class DijkstraForgeSuite extends munit.FunSuite:
     assertEquals(geometry.epochOf(slot), next)
     def tick(from: Forger.TipLedger, to: BigInt) =
       Forger.tickedTo(g, transition, from, to).fold(e => fail(e.message), identity)
-    val base = Forger.crossed((Some(tip.hash), next), parent, testnet.protocol, next).ledger
+    val base = Forger
+      .crossed((Some(tip.hash), next), parent, testnet.protocol, next, g, setup.praos.forks)
+      .ledger
     assertEquals(base, parent)
     val direct = tick(parent, slot)
     assertEquals(tick(base, slot), direct)
@@ -289,7 +297,15 @@ class DijkstraForgeSuite extends munit.FunSuite:
     )(e =>
       Forger
         .ledgerAt(injected, Some(tip), e, geometry.firstSlot(e), build)
-        .map(Forger.leaderView(_, injected.protocol, e))
+        .map(
+          Forger.leaderView(
+            _,
+            injected.protocol,
+            e,
+            Globals(setup.globals, geometry),
+            setup.praos.forks
+          )
+        )
     )
 
   test(
@@ -300,7 +316,9 @@ class DijkstraForgeSuite extends munit.FunSuite:
     val inForce = scheduled(build)
     assertEquals(
       inForce.epochs.map(_.epoch),
-      epoch +: Vector(epoch + 1).filter(next => tip.slot >= Forger.freeze(geometry, next))
+      epoch +: Vector(epoch + 1).filter(next =>
+        Forger.freeze(geometry, next, Era.Dijkstra).exists(tip.slot >= _)
+      )
     )
     // the scheduler's inputs are those the slot's check derives, and so are its led slots
     val ofEpoch = inForce.byEpoch.getOrElse(epoch, fail(s"epoch $epoch not scheduled"))
@@ -320,7 +338,15 @@ class DijkstraForgeSuite extends munit.FunSuite:
     // the forger's stake over the distribution's total, and the rational share Praos2 reads
     // (`IndividualPoolStake`'s stake, `DijkstraCrossing`), for every pool of the unchanged state
     val nes = dijkstra(testnet)
-    val forger = Forger.TipLedger.InDijkstra(nes).leaderPools(nextEpoch = false)
+    val forger = Forger
+      .leaderView(
+        Forger.TipLedger.InDijkstra(nes),
+        testnet.protocol,
+        nes.epoch.toBigInt,
+        Globals(setup.globals, geometry),
+        setup.praos.forks
+      )
+      .pools
     val shares = nes.pd.distribution.iterator.map((id, p) => id.bytes -> p.stake).toMap
     assertEquals(forger.stake.keySet, shares.keySet)
     assert(shares.size > 100, shares.size)

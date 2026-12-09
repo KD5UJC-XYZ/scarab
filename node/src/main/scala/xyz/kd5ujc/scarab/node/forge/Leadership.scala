@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.syntax.all.*
+import xyz.kd5ujc.scarab.consensus.TPraos
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{ForgeError, VrfCert}
 import xyz.kd5ujc.scarab.ledger.Nonce
@@ -82,7 +83,36 @@ object Leadership:
       inputs: EpochInputs,
       key: Evaluator
   ): Either[ForgeError, VrfCert] =
-    decide(slot, inputs.nonce, key, inputs.stake, inputs.total, inputs.activeSlotsCoeff)
+    inputs.election match
+      case EpochInputs.Election.Praos =>
+        decide(slot, inputs.nonce, key, inputs.stake, inputs.total, inputs.activeSlotsCoeff)
+      case EpochInputs.Election.Transitional(issuer, overlay) =>
+        val alpha = TPraos.seed(TPraos.SeedL, slot, inputs.nonce)
+        overlay.at(inputs.first, slot) match
+          case EpochInputs.OverlaySlot.Inactive => Left(ForgeError.NotLeader(slot))
+          case EpochInputs.OverlaySlot.Active(pair) =>
+            Either
+              .cond(pair.delegate == issuer, (), ForgeError.NotLeader(slot))
+              .flatMap(_ => proof(key, alpha))
+          case EpochInputs.OverlaySlot.Stake =>
+            for
+              output <- key.output(alpha).leftMap(ForgeError.VrfProof(_))
+              value <- Leader.rawLeaderValue(output).leftMap(ForgeError.LeaderThreshold(_))
+              fraction <- (if inputs.stake <= 0 then Leader.Fraction.checked(0, 1)
+                           else Leader.Fraction.checked(inputs.stake, inputs.total))
+                .leftMap(ForgeError.LeaderThreshold(_))
+              decision <- Leader
+                .check(value, fraction, inputs.activeSlotsCoeff, Leader.Range512)
+                .leftMap(ForgeError.LeaderThreshold(_))
+              _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
+              cert <- proof(key, alpha)
+            yield cert
+
+  private[forge] def proof(key: Evaluator, alpha: Bytes): Either[ForgeError, VrfCert] =
+    key
+      .prove(alpha)
+      .leftMap(ForgeError.VrfProof(_))
+      .map(proved => VrfCert(proved.output, proved.proof))
 
   /** [[check]] with the key's evaluations given: the output, its leader value and the threshold
     * decide the slot, and only a won slot is proved.

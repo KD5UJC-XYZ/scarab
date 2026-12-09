@@ -1813,7 +1813,7 @@
       "id": "block-forging",
       "component": "Block forging",
       "status": "implemented",
-      "summary": "Praos (Conway) forging from a per-epoch leader schedule (#1101), with the reference's leader decision and certificate in every slot, a led slot checked again and forged ahead of its onset (at the onset in the first slot of a KES period), the proof built for a won slot only, the forged body encoded as the reference encodes it, exact KES evolution targets, typed terminal outcomes after key-update failure, forge defects that end the slot without stopping the node, and dynamic block forging; Conway blocks from the pool's snapshot, on the era rules (#85)",
+      "summary": "TPraos in Shelley through Alonzo, Praos in Babbage and Conway, and Praos2 in Dijkstra on the Leios build. The per-epoch leader schedule rechecks led slots against the chain and current credentials. Blocks take transactions from the pool on the ticked era ledger. The node supports dynamic forging, exact KES evolution, typed key-update failures and recovery from forge defects.",
       "evidence": {
         "suites": [
           "Sum6KesSigningSuite",
@@ -1821,6 +1821,8 @@
           "KesRotationSuite",
           "ForgerFailureSuite",
           "ForgeSuite",
+          "EraBlockBuilderSuite",
+          "TPraosLeadershipSuite",
           "DijkstraForgeSuite",
           "DijkstraSelectionSuite",
           "DijkstraEndorserBlockSuite",

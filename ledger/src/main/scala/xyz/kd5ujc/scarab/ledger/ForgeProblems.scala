@@ -122,6 +122,7 @@ enum ForgeProtocolProblem:
   /** The parameters in force of a Conway state do not read into Conway's types, which only a
     * damaged state gives.
     */
+  case EarlierParams(era: Era, cause: xyz.kd5ujc.scarab.ledger.era.PParamsError)
   case ConwayParams(cause: xyz.kd5ujc.scarab.ledger.era.PParamsError)
 
   /** The parameters' `maxEndorserBlockReferencesSize` is more than a LeiosFetch message carries
