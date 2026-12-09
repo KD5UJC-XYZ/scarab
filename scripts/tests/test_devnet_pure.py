@@ -1383,15 +1383,22 @@ class PoolErasOwnershipTest(unittest.TestCase):
         self.assertFalse(self.root.exists())
 
     def test_explicit_starvation_limit_uses_producer_log(self):
-        def up(args, **callbacks):
-            self.root.mkdir()
-            pool_eras.SINGLE_FOLLOWER.log(self.root).write_text("Your app's responsiveness to a new asynchronous event")
+        chain = [(tag, bytes([tag]), cbor.enc(cbor.Tag(24, cbor.enc([tag, []])))) for tag in range(2, 7)]
 
-        self.args.max_starvation_warnings = 0
+        def up(args, *, acquire, **callbacks):
+            acquire(args.name, self.root)
+            events = [{"event": "forged", "hash": ident.hex()} for _, ident, _ in chain]
+            events.append({"event": "cpuStarvation"})
+            pool_eras.SINGLE_FOLLOWER.log(self.root).write_text("".join(json.dumps(e) + "\n" for e in events))
+
         with patch.object(pool_eras, "up_eras", side_effect=up), patch.object(pool_eras.ntclocal, "Session"), \
-                patch.object(pool_eras.ntclocal, "chain_from_origin", return_value=[]), \
-                self.assertRaisesRegex(SystemExit, "1 cats-effect CPU-starvation warnings"):
+                patch.object(pool_eras, "docker", return_value=types.SimpleNamespace(stdout="test-ref")), \
+                patch.object(pool_eras.ntclocal, "chain_from_origin", return_value=chain):
+            self.args.max_starvation_warnings = 1
             pool_eras.pool_eras(self.args)
+            self.args.max_starvation_warnings = 0
+            with self.assertRaisesRegex(SystemExit, "1 cats-effect CPU-starvation warnings"):
+                pool_eras.pool_eras(self.args)
 
     def test_producer_name_collision_releases_only_acquired_reference_id(self):
         def up(args, *, acquire, on_nodes_up, **callbacks):

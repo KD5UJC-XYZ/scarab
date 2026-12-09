@@ -1,13 +1,15 @@
 {
  "entries": {
   "def node.forge.EarlierSnapshots#forSlot": {
-   "class": "Mirror",
+   "class": "Deviation",
    "digest": "00ff7ba675231533",
    "evidence": [
     "EraMempoolSuite"
    ],
-   "note": "Revalidate the slot snapshot on its ticked ledger, then take the prefix within the block capacity. A ticket whose verifier returned a provider defect is reported for withdrawal under #584.",
-   "structure": "same",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7558922643",
+   "note": "Revalidate the slot snapshot on its ticked ledger, then take the prefix within the block capacity. A ticket whose verifier returned a provider defect is reported for withdrawal under the approved ADR 0017 decision. An upstream provider exception ends the linked forging thread.",
+   "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
