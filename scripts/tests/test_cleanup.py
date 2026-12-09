@@ -21,8 +21,8 @@ def merged(head, branch):
     return PULL_REQUEST
 
 
-def verdict(tree, facts=None, state=merged, scope=None):
-    return worktree_verdict(tree, facts or IDLE, state, scope or NOBODY, 30 * DAY)
+def verdict(tree, facts=None, state=merged, stale_days=None):
+    return worktree_verdict(tree, facts or IDLE, state, stale_days, 30 * DAY)
 
 
 def with_tree(**changes):
@@ -37,15 +37,13 @@ class WorktreeTest(unittest.TestCase):
     def test_a_clean_unused_worktree_whose_pull_request_was_merged_is_removed(self):
         self.assertEqual(verdict(TREE), (True, "its head was merged into main by a pull request"))
 
-    def test_a_head_merely_in_main_needs_its_owner_or_a_stale_sweep(self):
+    def test_a_head_merely_in_main_needs_a_stale_sweep(self):
         in_main = lambda head, branch: IN_MAIN
         self.assertEqual(verdict(TREE, state=in_main), (False, "head is in origin/main without a merged pull request; "
-                                                              "not removed without --owner 42-x or --stale-days"))
-        self.assertTrue(verdict(TREE, state=in_main, scope=Scope(frozenset({"42-x"}), None))[0])
-        self.assertTrue(verdict(TREE, state=in_main, scope=Scope(frozenset({"claude/42-x"}), None))[0])
-        self.assertEqual(verdict(TREE, state=in_main, scope=Scope(frozenset(), 14)),
+                                                              "not removed without --stale-days"))
+        self.assertEqual(verdict(TREE, state=in_main, stale_days=14),
                          (True, "head is in origin/main, no git activity for 20 days"))
-        self.assertFalse(verdict(TREE, state=in_main, scope=Scope(frozenset(), 21))[0])
+        self.assertFalse(verdict(TREE, state=in_main, stale_days=21)[0])
 
     def test_each_doubt_keeps_it_and_says_why(self):
         cases = [
@@ -61,7 +59,7 @@ class WorktreeTest(unittest.TestCase):
         ]
         for tree, facts, state, reason in cases:
             with self.subTest(reason=reason):
-                self.assertEqual(verdict(tree, facts, state, Scope(frozenset({"42-x"}), 0)), (False, reason))
+                self.assertEqual(verdict(tree, facts, state, stale_days=0), (False, reason))
 
     def test_a_sibling_with_a_longer_name_is_not_inside(self):
         self.assertFalse(holds("/r/wt/42-x", ["/r/wt/42-xy/file"]))
@@ -193,10 +191,7 @@ class StatusConfigurationTest(unittest.TestCase):
         self.assertEqual([entry.ignored for entry in trees], [(".workspace/",)])
 
 
-class ActivityTest(unittest.TestCase):
-    """Each case takes the activity before one operation and shows that operation alone moves it: a file's change time
-    cannot be set back, so no worktree here can be made to look a month old."""
-
+class WorktreeFixture(unittest.TestCase):
     def setUp(self):
         import subprocess
         import tempfile
@@ -214,6 +209,55 @@ class ActivityTest(unittest.TestCase):
         self.run_git("commit", "-q", "-m", "init")
         self.run_git("worktree", "add", "-q", str(self.tree))
         self.admin = Path(self.run_git("rev-parse", "--absolute-git-dir", cwd=self.tree).stdout.strip())
+
+
+class OwnerCleanupTest(WorktreeFixture):
+    def test_owner_teardown_preserves_all_checkouts_and_branches(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        other = self.repo.parent / "other"
+        self.run_git("worktree", "add", "-q", str(other))
+        checkouts = self.run_git("worktree", "list", "--porcelain").stdout
+        refs = self.run_git("show-ref", "--heads").stdout
+        data = self.repo.parent / "runs"
+        owners = ["tree", "second"]
+        for owner in owners + ["other"]:
+            (data / owner).mkdir(parents=True)
+        boxes = [Container(owner, owner, False, dict(pair.split("=", 1) for pair in
+                           container_labels("devnet", owner)[1::2]), (), 1) for owner in owners + ["other"]]
+        args = ["--data-dir", str(data), "--owner", "tree", "--owner", "second"]
+        with mock.patch.object(cleanup, "ROOT", self.repo), \
+             mock.patch.object(cleanup, "facts", return_value=(IDLE, boxes)), \
+             mock.patch.object(cleanup, "merge_state", return_value=merged), \
+             mock.patch.object(cleanup, "remove_container") as remove:
+            out = StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(cleanup.main(args), 0)
+            remove.assert_not_called()
+            self.assertEqual(set(p.name for p in data.iterdir()), {"tree", "second", "other"})
+            self.assertNotIn("remove  worktree", out.getvalue())
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cleanup.main([*args, "--apply"]), 0)
+            self.assertEqual([call.args[0].id for call in remove.call_args_list], owners)
+        self.assertEqual([p.name for p in data.iterdir()], ["other"])
+        self.assertEqual(self.run_git("worktree", "list", "--porcelain").stdout, checkouts)
+        self.assertEqual(self.run_git("show-ref", "--heads").stdout, refs)
+        for tree in (self.tree, other):
+            self.assertEqual((tree / "file").read_text(), "one")
+
+    def test_owner_cannot_be_combined_with_a_machine_wide_sweep(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        with mock.patch.object(cleanup, "assess") as assess, redirect_stderr(StringIO()):
+            with self.assertRaises(SystemExit) as refused:
+                cleanup.main(["--owner", "tree", "--stale-days", "0", "--apply"])
+        self.assertEqual(refused.exception.code, 2)
+        assess.assert_not_called()
+
+
+class ActivityTest(WorktreeFixture):
+    """Each case takes the activity before one operation and shows that operation alone moves it: a file's change time
+    cannot be set back, so no worktree here can be made to look a month old."""
 
     def listed(self):
         with mock.patch.object(cleanup, "ROOT", self.repo):
@@ -298,7 +342,7 @@ class ActivityTest(unittest.TestCase):
         self.run_git("reset", "-q", "--hard", "HEAD", cwd=self.tree)
         tree = self.listed()
         self.assertIsNone(tree.activity)
-        verdict = worktree_verdict(tree, IDLE, lambda head, branch: IN_MAIN, Scope(frozenset(), 14), time.time())
+        verdict = worktree_verdict(tree, IDLE, lambda head, branch: IN_MAIN, 14, time.time())
         self.assertEqual(verdict, (False, "head is in origin/main and it has no HEAD reflog, so its last activity is "
                                           "unknown"))
 

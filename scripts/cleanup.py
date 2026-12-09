@@ -4,18 +4,19 @@
 
     python3 scripts/cleanup.py                          dry run: each resource, `remove` or `keep`, and why
     python3 scripts/cleanup.py --apply                  remove unused worktrees whose pull request was merged
-    python3 scripts/cleanup.py --owner soak-1 --apply   also the run directory and stopped containers of soak-1
+    python3 scripts/cleanup.py --owner soak-1 --apply   only the run directory and stopped labelled containers of soak-1
     python3 scripts/cleanup.py --stale-days 14 --apply  also anyone's run directories and stopped labelled
                                                         containers untouched for 14 days (a machine-wide sweep)
     python3 scripts/cleanup.py --offline                do not ask GitHub; only heads in origin/main count as merged
 
-Worktrees: every `git worktree list` entry except the main checkout and the one this runs in. One is removed,
+Machine-wide cleanup considers every `git worktree list` entry except the main checkout and the one this
+runs in. Per-owner cleanup skips worktrees entirely. A worktree is removed,
 with its local branch, when its checkout is clean, it is not locked, no process works or holds a file in it, no
 container mounts it, nothing is mounted inside it, it holds no ignored files other than build output, and its
 head commit is exactly the head of a pull request from its branch merged into `main` of this repository (a
 squash merge leaves the branch's own commits outside `main`). A head that is merely in `origin/main` proves nothing (a worktree just
-created from main has one), so such a worktree is removed only for `--owner <its directory or branch>` or, with
-`--stale-days`, when its HEAD, HEAD reflog, index and tracked files are untouched for that long (without a HEAD
+created from main has one), so such a worktree is removed only with `--stale-days` when its HEAD, HEAD
+reflog, index and tracked files are untouched for that long (without a HEAD
 reflog its activity is unknown and it is kept). Listing does not refresh the index, so it does not make a worktree
 look used.
 
@@ -136,7 +137,7 @@ def in_use(path: str, facts: Facts) -> str | None:
     return None
 
 
-def worktree_verdict(tree: Worktree, facts: Facts, merged: Callable[[str, str | None], str | None], scope: Scope,
+def worktree_verdict(tree: Worktree, facts: Facts, merged: Callable[[str, str | None], str | None], stale_days: int | None,
                      now: float) -> tuple[bool, str]:
     """`(remove, reason)` for one worktree. `merged(head, branch)` is asked last, as it may query GitHub:
     `PULL_REQUEST` when a pull request from this branch with exactly this head was merged into main (the work is
@@ -160,15 +161,12 @@ def worktree_verdict(tree: Worktree, facts: Facts, merged: Callable[[str, str | 
         return True, "its head was merged into main by a pull request"
     if state == UNMERGED:
         return False, "head is neither in origin/main nor the head of a pull request merged into main"
-    name = Path(tree.path).name
-    if name in scope.owners or (tree.branch or "") in scope.owners:
-        return True, f"head is in origin/main, owner {name}"
-    if scope.stale_days is not None and tree.activity is None:
+    if stale_days is not None and tree.activity is None:
         return False, "head is in origin/main and it has no HEAD reflog, so its last activity is unknown"
     age = None if tree.activity is None else (now - tree.activity) / DAY
-    if scope.stale_days is not None and age is not None and age >= scope.stale_days:
+    if stale_days is not None and age is not None and age >= stale_days:
         return True, f"head is in origin/main, no git activity for {age:.0f} days"
-    return False, f"head is in origin/main without a merged pull request; not removed without --owner {name} or --stale-days"
+    return False, "head is in origin/main without a merged pull request; not removed without --stale-days"
 
 
 def container_verdict(box: Container, scope: Scope, now: float) -> tuple[bool, str]:
@@ -415,12 +413,14 @@ def scan(path: Path) -> tuple[float, bool]:
     return newest, foreign
 
 
-def run_dirs(data: Path, only: Iterable[str] | None = None) -> list[RunDir]:
+def run_dirs(data: Path, only: Iterable[str] | None = None, owners: frozenset[str] = frozenset()) -> list[RunDir]:
     if not data.is_dir():
         return []
     wanted = set(only) if only is not None else None
     rows = []
     for entry in sorted(data.iterdir()):
+        if owners and entry.name not in owners:
+            continue
         canonical = str(entry) if entry.is_symlink() else os.path.realpath(entry)
         if wanted is not None and canonical not in wanted:
             continue
@@ -469,7 +469,7 @@ def remove_run_dir(entry: RunDir) -> str:
     return "removed"
 
 
-def assess(args: argparse.Namespace, merged: Callable[[str, str | None], str | None], cited: Mapping[str, str],
+def assess(args: argparse.Namespace, merged: Callable[[str, str | None], str | None] | None, cited: Mapping[str, str],
            only: Mapping[str, Iterable[str]] | None = None) -> list[tuple[bool, str, object, str]]:
     """`(remove, kind, resource, reason)` for every resource, from fresh facts. `only` limits each kind to the
     named resources, for the recheck just before removal."""
@@ -478,13 +478,15 @@ def assess(args: argparse.Namespace, merged: Callable[[str, str | None], str | N
     scope = Scope(frozenset(args.owner), args.stale_days)
     pick = (lambda kind: only.get(kind, ())) if only is not None else (lambda kind: None)
     rows: list[tuple[bool, str, object, str]] = []
-    rows += [(*worktree_verdict(tree, state, merged, scope, now), "worktree", tree)
-             for tree in worktrees(pick("worktree"))]
+    if merged is not None:
+        rows += [(*worktree_verdict(tree, state, merged, scope.stale_days, now), "worktree", tree)
+                 for tree in worktrees(pick("worktree"))]
     chosen = pick("container")
     rows += [(*container_verdict(box, scope, now), "container", box) for box in boxes
-             if chosen is None or box.id in chosen]
+             if (chosen is None or box.id in chosen) and
+             (not scope.owners or box.labels.get(f"{LABEL}.owner") in scope.owners)]
     rows += [(*run_dir_verdict(entry, state, cited, scope, now), "run dir", entry)
-             for entry in run_dirs(args.data_dir, pick("run dir"))]
+             for entry in run_dirs(args.data_dir, pick("run dir"), scope.owners)]
     return [(remove, kind, resource, reason) for remove, reason, kind, resource in rows]
 
 
@@ -495,10 +497,11 @@ def label(kind: str, resource: object) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--apply", action="store_true", help="remove what the dry run marks `remove`")
-    parser.add_argument("--owner", action="append", default=[],
-                        help="also remove this owner's run directory and stopped containers (repeatable)")
-    parser.add_argument("--stale-days", type=int,
-                        help="also remove anyone's run directories and stopped labelled containers untouched this long")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--owner", action="append", default=[],
+                       help="only clean these owners' run directories and stopped labelled containers (repeatable)")
+    modes.add_argument("--stale-days", type=int,
+                       help="also remove anyone's run directories and stopped labelled containers untouched this long")
     parser.add_argument("--offline", action="store_true", help="do not ask GitHub whether a head was merged")
     parser.add_argument("--data-dir", type=Path,
                         default=Path(os.environ.get("SCARAB_DATA_DIR") or os.environ.get("CSL_DATA_DIR") or "/tmp/scarab"))
@@ -507,7 +510,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("needs /proc (Linux)")
     args.data_dir = Path(os.path.abspath(args.data_dir))
 
-    merged = merge_state(args.offline)
+    merged = None if args.owner else merge_state(args.offline)
     cited = citations(args.data_dir)
     rows = assess(args, merged, cited)
     for remove, kind, resource, reason in rows:

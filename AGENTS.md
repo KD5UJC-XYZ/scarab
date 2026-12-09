@@ -180,7 +180,7 @@ tests), exceptions and how a kept site is marked, enforcement and reason. Read t
   it builds.
 - Get the [independent review](CONTRIBUTING.md#independent-review) before a pull request leaves draft.
 - Run `python3 scripts/cleanup.py --owner <each devnet, container owner and run name you made> --apply`
-  (its docstring says what it removes and what it keeps).
+  for the task’s generated run directories and stopped labelled containers. This mode preserves worktrees and branches.
 - Report: branch and commits, what changed, gate results, deviations from the plan and why, and what
   the next stage needs to know.
 
