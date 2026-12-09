@@ -1663,8 +1663,8 @@
       "resolution": "Codec coverage for 11.1, 11.2 and Leios. The release relay scenario runs in Conway.",
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/EraMempoolSuite.scala",
-        "fixtures/dijkstra-devnet/transaction.json",
-        "fixtures/dijkstra-devnet/manifest.json"
+        "fixtures/dijkstra-devnet-w49/transaction.json",
+        "fixtures/dijkstra-devnet-w49/manifest.json"
       ],
       "candidateRequired": false
     },
