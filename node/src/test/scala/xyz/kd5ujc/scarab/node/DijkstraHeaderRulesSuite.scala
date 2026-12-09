@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.consensus.{
   ByronTip,
   ChainSelection,
   DijkstraCrossing,
+  ForkTrigger,
   HardForkConfig,
   Praos2,
   PraosConfig
@@ -149,13 +150,26 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       .map(r => received(devnetSetup, envelope(hex(r(4)))))
 
   test("egress maximum follows the selected next-slot ledger through Conway and Dijkstra") {
+    val forkSlot = devnetPraos.forks.triggers.get(Era.Dijkstra) match
+      case Some(ForkTrigger.AtEpoch(epoch)) => devnetSetup.geometry.firstSlot(epoch)
+      case trigger => fail(s"expected a configured Dijkstra fork epoch, got $trigger")
+    val conwayLimit = BigInt(90112)
+    val dijkstraLimit = conwayLimit + 40000 + 260000
     val (early, anchor) = conway.head
-    assertEquals(W49FreshBytes.forecast(devnetSetup, anchor, Some(ref(early))), BigInt(90112))
-    assertEquals(
-      W49FreshBytes.forecast(devnetSetup, crossing, Some(ref(lastConway))),
-      BigInt(90112 + 40000 + 260000)
-    )
-    assertEquals(W49FreshBytes.forecast(devnetSetup, anchor, Some(ref(early))), BigInt(90112))
+    val raw = rows(devnet.resolve("blocks.tsv")).find(_(0) == "8").map(r => hex(r(4))).getOrElse {
+      fail("capture has no Dijkstra block")
+    }
+    val first = dijkstraHeaders.head
+    val adopted = MirrorSteps
+      .block(devnetSetup, crossing, first, raw, Some(devnetPraos))
+      .fold(f => fail(s"first Dijkstra block refused: ${f.reason}"), identity)
+
+    assert(early.slot + 1 < forkSlot && lastConway.slot < forkSlot && forkSlot <= first.slot)
+    assertEquals(W49FreshBytes.forecast(devnetSetup, anchor, Some(ref(early))), conwayLimit)
+    // Forecast the next slot, even when the next adopted block comes several slots later.
+    val fromConway = if lastConway.slot + 1 == forkSlot then dijkstraLimit else conwayLimit
+    assertEquals(W49FreshBytes.forecast(devnetSetup, crossing, Some(ref(lastConway))), fromConway)
+    assertEquals(W49FreshBytes.forecast(devnetSetup, adopted, Some(ref(first))), dijkstraLimit)
   }
 
   test("a peer's Dijkstra headers read from ChainSync as Dijkstra headers") {
@@ -252,11 +266,13 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       globals = erasSetup.globals.copy(referenceBuild = ReferenceBuild.Leios),
       byronConfig = erasSetup.byronRules.map(_.copy(configuredShelleyEpoch = Some(4)))
     )
+    // This synthetic Byron anchor is independent of the slots drawn in the Conway devnet.
+    val firstShelleySlot = geometry.byron.slots
+    def limitAfter(slot: BigInt): BigInt =
+      W49FreshBytes.forecast(setup, setup.mirrorStart, Some(BlockRef(slot, hex("00" * 32), 0)))
     assertEquals(W49FreshBytes.forecast(setup, setup.mirrorStart, None), BigInt(90112))
-    assertEquals(
-      W49FreshBytes.forecast(setup, setup.mirrorStart, Some(ref(lastConway))),
-      BigInt(65536)
-    )
+    assertEquals(limitAfter(firstShelleySlot - 2), BigInt(90112))
+    assertEquals(limitAfter(firstShelleySlot - 1), BigInt(65536))
   }
 
   test("from a Byron anchor with no Shelley boundary yet, a Dijkstra header meets the Byron view") {
