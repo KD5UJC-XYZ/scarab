@@ -27,7 +27,11 @@ The second signed transaction also runs through each era's native mempool decode
 `applyTxWithFullValidation`, with static checks and signature verification enabled. Both eras
 accept the 10 ada input, 9 ada payment and 1 ada fee. Their resulting UTxOs contain the same
 new output key and the same encoded output, recorded in `paymentOutputs`.
-`PreparedPaymentRematchSuite` compares Scarab's retained output with those bytes.
+`PreparedPaymentRematchSuite` compares Scarab's Babbage admission row and its Alonzo
+reapplication output with those bytes. It also checks that Scarab carries the Babbage row
+into Babbage but not back into Alonzo. Scarab abandons such a prepared selection and selects
+at slot onset instead, an approved Deviation recorded in the
+[decisions register](../../../docs/decisions/reference-fidelity.md).
 
 W49's transaction rematcher tries the earlier era's decoder when the ledger tip retracts.
 Rows follow a separate rule: W49 tags an inserted output by its admission era, and its
