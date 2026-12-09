@@ -1,7 +1,5 @@
 {
  "baseline": {
-  "def storage.haskell.state.ConwayCodecs.certificate": null,
-  "def storage.haskell.state.ConwayCodecs.certificates": null,
   "def storage.haskell.state.ConwayCodecs.govAction": null,
   "def storage.haskell.state.ConwayCodecs.govActionBounds": null,
   "def storage.haskell.state.ConwayCodecs.poolFields": null,

@@ -10,11 +10,9 @@ import xyz.kd5ujc.scarab.ledger.{
   Anchor,
   Block,
   BootstrapWitness,
-  Certificate,
   ConwayParam,
   ConwayParamUpdate,
   Credential,
-  DRep,
   GovAction,
   GovActionId,
   ByteStrings,
@@ -45,22 +43,21 @@ import NodeOrders.given
 import Wire.*
 
 /** The reference's `EncCBOR` of the Conway values Scarab decodes from blocks and transactions and
-  * had no writer of: certificates, voters and votes, proposal procedures, scripts, witnesses,
-  * metadata, cost models and blocks (cardano-ledger f649f975, cited at each codec). They write what
-  * the reference writes when it serialises a decoded value, its canonical choices included:
-  * definite records, the variable-length framing of its sequences and maps, map keys in the order
-  * of the key's `Ord`, tag 258 where its encoder writes it at the given version, one of Conway's (9
-  * and above; the framing of the versions below 2 is not written). Where the reference keeps the
-  * bytes it read (`MemoBytes`: a native script, plutus data, a header, a block body), the value
-  * written here carries those bytes and they are written as they are.
+  * had no writer of: voters and votes, proposal procedures, scripts, witnesses, metadata, cost
+  * models and blocks (cardano-ledger f649f975, cited at each codec). They write what the reference
+  * writes when it serialises a decoded value, its canonical choices included: definite records, the
+  * variable-length framing of its sequences and maps, map keys in the order of the key's `Ord`, tag
+  * 258 where its encoder writes it at the given version, one of Conway's (9 and above; the framing
+  * of the versions below 2 is not written). Where the reference keeps the bytes it read
+  * (`MemoBytes`: a native script, plutus data, a header, a block body), the value written here
+  * carries those bytes and they are written as they are.
   *
   * They are re-encodings, never what a hash or a signature is taken over: those stay over the
   * original bytes (CONTRIBUTING, original-bytes rule). The ledger's own decoders read these values
-  * ([[Certificate.decode]], [[Voter.decode]], [[xyz.kd5ujc.scarab.ledger.VotingProcedures.decode]],
-  * [[Proposal.decode]], `Witnesses.decode`, [[Metadatum.decode]],
-  * [[xyz.kd5ujc.scarab.ledger.CostModelDecode.decode]], [[Block.decodeShelley]]): these codecs are
-  * for writing, and those that are not plain records refuse to read. A value a codec cannot write
-  * as the reference would (a certificate Conway has no constructor of, a field out of its type's
+  * ([[Voter.decode]], [[xyz.kd5ujc.scarab.ledger.VotingProcedures.decode]], [[Proposal.decode]],
+  * [[Metadatum.decode]], [[xyz.kd5ujc.scarab.ledger.CostModelDecode.decode]],
+  * [[Block.decodeShelley]]): these codecs are for writing, and those that are not plain records
+  * refuse to read. A value a codec cannot write as the reference would (a field out of its type's
   * range, kept bytes that are not one CBOR item, a block not read from bytes) is refused by
   * [[Codec.check]], so [[Codec.write]] never writes it.
   */
@@ -105,10 +102,6 @@ object ConwayCodecs:
   /** A key or script hash of 28 bytes. */
   private def credential(c: Credential): Option[ConstraintViolation] = hash28.check(c.hash)
 
-  private def drep(d: DRep): Option[ConstraintViolation] = d match
-    case DRep.Registered(c) => credential(c)
-    case _                  => None
-
   private def anchor(a: Option[Anchor])(using ProtVer): Option[ConstraintViolation] =
     a.flatMap(state.anchor.check)
 
@@ -149,7 +142,7 @@ object ConwayCodecs:
       }
     }
 
-  // ---- certificates
+  // ---- pool registration fields
 
   /** `PoolMetadata` (`libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs:516-520`,
     * cardano-ledger f649f975): `[url, hash]`.
@@ -210,102 +203,6 @@ object ConwayCodecs:
     sortedSetOf(hash28).encode(p.owners, out)
     poolRelays.encode(p.relays, out)
     p.metadata.fold(out.nul())(poolMetadataBytes.encode(_, out))
-
-  private def poolDetailsRefusal(p: PoolParams): Option[ConstraintViolation] =
-    first(
-      unitInterval.check(p.margin),
-      account(p.rewardAccount),
-      p.owners.iterator.flatMap(hash28.check).nextOption(),
-      poolRelays.check(p.relays),
-      p.metadata.flatMap(poolMetadataBytes.check)
-    )
-
-  private def poolRefusal(p: PoolParams): Option[ConstraintViolation] =
-    first(
-      hash28.check(p.operator),
-      hash32.check(p.vrfKeyHash),
-      coin(p.pledge),
-      coin(p.cost),
-      poolDetailsRefusal(p)
-    )
-
-  /** `EncCBOR (ConwayTxCert era)` (`eras/conway/impl/src/Cardano/Ledger/Conway/TxCert.hs:737-741`,
-    * cardano-ledger f649f975): the delegation certificates (`:488-534`), of which a registration or
-    * unregistration without a deposit and a delegation to a pool alone are Shelley's
-    * (`encodeShelleyDelegCert`, `eras/shelley/impl/src/Cardano/Ledger/Shelley/TxCert.hs:428-435`),
-    * the pool certificates (`encodePoolCert`, `Shelley/TxCert.hs:437-449`) and the governance ones
-    * (`Conway/TxCert.hs: 614-643`). Every certificate is a definite array of its tag
-    * (`encodeWord8`) and fields, a credential as `[0, key hash] / [1, script hash]`
-    * (`Credential.hs:322-325`), a deposit as a `Coin` and an anchor as itself or null
-    * (`encodeNullStrictMaybe`). Conway has no genesis delegation or instantaneous-rewards
-    * certificate, and a delegation names a pool, a DRep or both: [[Codec.check]] refuses the
-    * others. The version reaches the owners of a pool, a set.
-    */
-  def certificate(using ProtVer): Codec[Certificate] =
-    import Certificate.*
-    def put(c: Credential, out: Writer) = state.nodeCredential.encode(c, out)
-    def putAnchor(a: Option[Anchor], out: Writer) = nullable(state.anchor).encode(a, out)
-    writer[Certificate]("a certificate") { (c, out) =>
-      c match
-        case Register(cred, None) =>
-          alternative(out, 2, 0); put(cred, out)
-        case Unregister(cred, None) =>
-          alternative(out, 2, 1); put(cred, out)
-        case Delegate(cred, Some(pool), None, None) =>
-          alternative(out, 3, 2); put(cred, out); hash28.encode(pool, out)
-        case RegisterPool(params) =>
-          alternative(out, 10, 3); poolFields(params, out)
-        case RetirePool(pool, epoch) =>
-          alternative(out, 3, 4); hash28.encode(pool, out); out.uint(epoch)
-        case Register(cred, Some(deposit)) =>
-          alternative(out, 3, 7); put(cred, out); out.integer(deposit)
-        case Unregister(cred, Some(refund)) =>
-          alternative(out, 3, 8); put(cred, out); out.integer(refund)
-        case Delegate(cred, None, Some(drep), None) =>
-          alternative(out, 3, 9); put(cred, out); state.nodeDRep.encode(drep, out)
-        case Delegate(cred, Some(pool), Some(drep), None) =>
-          alternative(out, 4, 10); put(cred, out); hash28.encode(pool, out)
-          state.nodeDRep.encode(drep, out)
-        case Delegate(cred, Some(pool), None, Some(deposit)) =>
-          alternative(out, 4, 11); put(cred, out); hash28.encode(pool, out)
-          out.integer(deposit)
-        case Delegate(cred, None, Some(drep), Some(deposit)) =>
-          alternative(out, 4, 12); put(cred, out); state.nodeDRep.encode(drep, out)
-          out.integer(deposit)
-        case Delegate(cred, Some(pool), Some(drep), Some(deposit)) =>
-          alternative(out, 5, 13); put(cred, out); hash28.encode(pool, out)
-          state.nodeDRep.encode(drep, out); out.integer(deposit)
-        case CommitteeAuthorize(cold, hot) =>
-          alternative(out, 3, 14); put(cold, out); put(hot, out)
-        case CommitteeResign(cold, a) =>
-          alternative(out, 3, 15); put(cold, out); putAnchor(a, out)
-        case RegisterDRep(cred, deposit, a) =>
-          alternative(out, 4, 16); put(cred, out); out.integer(deposit); putAnchor(a, out)
-        case UnregisterDRep(cred, refund) =>
-          alternative(out, 3, 17); put(cred, out); out.integer(refund)
-        case UpdateDRep(cred, a) =>
-          alternative(out, 3, 18); put(cred, out); putAnchor(a, out)
-        // refused by `check`; never written
-        case GenesisDelegate(_, _, _) | MoveRewards(_, _) | Delegate(_, None, None, _) => ()
-    } {
-      case GenesisDelegate(_, _, _) | MoveRewards(_, _) | Delegate(_, None, None, _) =>
-        Some(ConstraintViolation("ConwayTxCert", "a certificate of Conway", "no Conway form"))
-      case Register(cred, deposit)  => first(credential(cred), deposit.flatMap(coin))
-      case Unregister(cred, refund) => first(credential(cred), refund.flatMap(coin))
-      case Delegate(cred, pool, d, deposit) =>
-        first(credential(cred), pool.flatMap(hash28.check), d.flatMap(drep), deposit.flatMap(coin))
-      case RegisterPool(params)        => poolRefusal(params)
-      case RetirePool(pool, epoch)     => first(hash28.check(pool), word(64).check(epoch))
-      case CommitteeAuthorize(c, h)    => first(credential(c), credential(h))
-      case CommitteeResign(c, a)       => first(credential(c), anchor(a))
-      case RegisterDRep(c, deposit, a) => first(credential(c), coin(deposit), anchor(a))
-      case UnregisterDRep(c, refund)   => first(credential(c), coin(refund))
-      case UpdateDRep(c, a)            => first(credential(c), anchor(a))
-    }
-
-  /** `OSet (TxCert era)`, the certificates of a body ([[orderedSet]]). */
-  def certificates(using ProtVer): Codec[Vector[Certificate]] =
-    orderedSet("certificates", certificate)
 
   // ---- governance
 

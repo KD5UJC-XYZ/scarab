@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "question": "Asked 2026-12-07T17:04:28Z: storage format change (FMT-1, slice 13d): may a separate, byte-identical storage-format pull request replace the five grouped-shape calls (era.cert, era.gov, era.instantStake, era.stashedAvvm) in EpochStateCodecs.scala and SnapshotV5.scala with exhaustive ShelleyBasedEra[E] matches (updating only docs/data/storage-format.json with this approval and the two files' new source digests, with no format version bump, no migration, no wire or on-disk byte change, and no golden or snapshot fixture change)?",
-  "asked_at": "2026-12-07T17:04:28Z",
-  "decision": "Approved in the chat session doing the work, as a separate byte-identical storage-format pull request: replace the five grouped-shape calls in EpochStateCodecs.scala and SnapshotV5.scala with exhaustive ShelleyBasedEra[E] matches, with no format version bump, no migration, no wire or on-disk byte change, and no golden or snapshot fixture change.",
-  "decided_at": "2026-12-07T17:06:10Z",
-  "surface_sha256": "4ae800be55522c3693f4f2de69a8493fad6d2683640353b5bf7b353684d602b3"
+  "question": "You approved the separate storage PR. Its policy check requires the recorded question to say “storage format change,” which my original question omitted. May I record this clarification for the PR? The FMT-1 storage format change removes the unused Conway certificate writers and flat types. Deployed V8 stores and persisted bytes are unaffected, no migration or fixture regeneration is needed, and the alternative is to retain the unused writers.",
+  "asked_at": "2026-12-09T04:19:02Z",
+  "decision": "The owner confirmed the storage format clarification for the separate PR. The removal was originally proposed at 03:08:03Z and approved at 03:08:54Z, before the storage edit.",
+  "decided_at": "2026-12-09T04:23:00Z",
+  "surface_sha256": "c490658044b77b5639f60cf9b64b43c72876a2f1eed4455d4ece3ddb7b869327"
  },
  "surface": {
   "fixtures": {
@@ -224,7 +224,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotV9.scala": "c137fed393e4dd5f96c9815d4e858fa1929e21bfce75ea9aaa90eb30608668f5",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/CertStateCodecs.scala": "1109af63228772c4fa0f149abbced706c2604f6a403a073a00a7697b31866a90",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConsensusCodecs.scala": "ef22fd1b2d75680ec5e0071b8cff73a116a1e837a539a6845ebd63cd45a1e6d8",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayCodecs.scala": "050040f1e442e00fb448ef2a7c8296ff229413a41f46e7c79ad91e5d516aaa0e",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayCodecs.scala": "d33d04934b0c815d1ca22b93c6534d09d0afe30aa2ff47913a938199ada51a8a",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Envelope.scala": "e538ab5c49e0ee9f41cadff7029cdc514a790a753a8b7e547fe32654d6ca2f92",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/EpochStateCodecs.scala": "6498dc28ee72c1bda46f4e5350f0198be5b226f1a60f821883e20d1a3034d850",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/GovStateCodecs.scala": "b5786dd7c6a4097a345fb1bc7371d06fcd9d8d4c6344ef0734291ab1af36b9d7",

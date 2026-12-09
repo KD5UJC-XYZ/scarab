@@ -1242,8 +1242,7 @@
         "LedgerSnapshotsSuite",
         "FormatMigrationSuite",
         "SnapshotV10Suite",
-        "LeiosStoreSuite",
-        "ConwayCertificateCodecCompatSuite"
+        "LeiosStoreSuite"
       ],
       "docs": [
         "docs/adr/0006-versioned-formats-migrate-on-open.md",
