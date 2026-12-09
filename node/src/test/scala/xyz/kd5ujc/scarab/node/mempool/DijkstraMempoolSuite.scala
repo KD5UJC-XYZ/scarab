@@ -18,6 +18,8 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   ConwayGenesis,
   Credential,
+  DecodeField,
+  LedgerDecodeError,
   GovActionId,
   RewardAccount,
   ForgeError,
@@ -866,10 +868,23 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val body = inBlock.body.raw
       assertEquals(leios.read(submitted, Era.Dijkstra), Right(body))
       assertEquals(leios.body(submitted, Era.Dijkstra), Right(body))
-      assert(leios.read(submitted.drop(1), Era.Dijkstra) match {
-        case Left(ProtocolError.Codec(Cbor.Error.TrailingBytes)) => true
-        case _                                                   => false
-      })
+      val bodyMap = Cbor.decode(body).fold(e => fail(e.message), _.value)
+      assertEquals(
+        leios.read(submitted.drop(1), Era.Dijkstra),
+        Left(
+          ProtocolError.UndecodableTransaction(
+            LedgerDecodeError.Expected(
+              DecodeField.Transaction,
+              LedgerDecodeError.Shape.Array,
+              bodyMap
+            )
+          )
+        )
+      )
+      assertEquals(
+        leios.read(submitted ++ Bytes(Vector(0.toByte)), Era.Dijkstra),
+        Left(ProtocolError.Codec(Cbor.Error.TrailingBytes))
+      )
       // another era's body is read as the release builds read it
       assertEquals(
         leios.body(submitted, Era.Conway),

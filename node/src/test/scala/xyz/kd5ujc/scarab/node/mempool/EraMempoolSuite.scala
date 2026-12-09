@@ -1064,6 +1064,78 @@ class EraMempoolSuite
     }
   }
 
+  test("Dijkstra metadata chunk and refusal cases from the three native transaction readers") {
+    def hex(s: String) = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val body = hex("a3008001800200")
+    val nested = "83a3008001800200a0a1005f5f4100ffff"
+    val strictChunk = ProtocolError.Codec(Cbor.Error.InvalidStringChunk)
+    val wire = hex("82039f8207d81851" + nested + "ff")
+    ReferenceBuild.values.foreach { build =>
+      val reader = RelayedTransactions.of(build)
+      val codec = TxSubmission2.eraCodec(reader)
+      def verdict(input: Bytes) =
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, input)
+      val tx = EraTx(Era.Dijkstra, hex(nested))
+      val reply = TxSubmission2Engine.Message.ReplyTxs(Vector(tx))
+      val expected =
+        if build == ReferenceBuild.Release11_1 then ChainSync.DecodeResult.Decoded(reply, wire.size)
+        else ChainSync.DecodeResult.Failed(strictChunk)
+      assertEquals(verdict(wire), expected, build.name)
+      if build == ReferenceBuild.Release11_1 then
+        assertEquals(reader.read(tx.original, Era.Dijkstra), Right(body))
+        assertEquals(
+          codec.bodyId(tx),
+          Right(
+            EraTxId(
+              Era.Dijkstra,
+              hex("36fdff68dfe3660f1ceea60f018a0fd7a83da13def229108794c397a879b0436")
+            )
+          )
+        )
+        // Subtransaction auxiliary bytes contribute to the enclosing transaction's original body hash.
+        val innerBody = hex("a4008001800200178183a200800180a0a1005f5f4100ffff")
+        val subTx = EraTx(Era.Dijkstra, hex("83") ++ innerBody ++ hex("a0f6"))
+        assertEquals(reader.read(subTx.original, Era.Dijkstra), Right(innerBody))
+        assertEquals(
+          codec.bodyId(subTx),
+          Right(
+            EraTxId(
+              Era.Dijkstra,
+              hex("4678057e0464635c89267db33f49acb0d2ca36ca3b4fe77f753c7c1eb19c3c16")
+            )
+          )
+        )
+        assertEquals(
+          reader.read(hex("83a3008001800200a0a10081a15f5f4100ffff5f5f4101ffff"), Era.Dijkstra),
+          Right(body)
+        )
+        Vector(
+          "83a3008001800200a0a1005f5f5f4100ffffff",
+          "83a3008001800200a0d90103a105815f5f4100ffff"
+        ).foreach(input => assertEquals(reader.read(hex(input), Era.Dijkstra), Left(strictChunk)))
+      Vector(
+        "82039f8207d8185183a3008001800200a0d90103a106814100ff" -> LedgerDecodeError.UnknownKey(
+          DecodeField.AuxiliaryData,
+          6
+        ),
+        "82039f8207d8185183a4008001800200178184a0a0f6f6a0f6ff" -> LedgerDecodeError.MissingKeys(
+          DecodeField.TransactionBody,
+          Set(0, 1)
+        ),
+        "82039f8207d8184684a0a0f4f600ff" -> LedgerDecodeError.MissingKeys(
+          DecodeField.TransactionBody,
+          Set(0, 1, 2)
+        )
+      ).foreach { (input, cause) =>
+        assertEquals(
+          verdict(hex(input)),
+          ChainSync.DecodeResult.Failed(ProtocolError.UndecodableTransaction(cause)),
+          build.name
+        )
+      }
+    }
+  }
+
   test("end-to-end NtN TxSubmission2 relay admits transactions in every Shelley-based era") {
     dijkstraStates.flatMap { states =>
       val sameEraTests = eras.traverse_ { era =>

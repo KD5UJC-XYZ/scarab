@@ -85,11 +85,14 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
     * build cannot enter Dijkstra on chain. Its id hashes the original body.
     */
   private def readDijkstra(build: ReferenceBuild, original: Bytes): Either[ProtocolError, Bytes] =
-    Cbor
-      .decode(original, limits)
+    val root = Cbor.decodePrefix(original, limits) match
+      case Left(Cbor.Error.InvalidStringChunk) if build == ReferenceBuild.Release11_1 =>
+        DijkstraMetadata11.prefix(original, limits)
+      case verdict => verdict
+    root
       .leftMap(ProtocolError.Codec(_))
       .flatMap(n =>
-        EraDijkstraTx.submittedFor(build)(n) match
+        val body = EraDijkstraTx.submittedFor(build)(n) match
           case Right(tx) => Right(tx.body.raw)
           case Left(EraTxError.Decode(cause)) =>
             Left(ProtocolError.UndecodableTransaction(cause))
@@ -100,6 +103,13 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
                 EraTxError.TranslationReadBack(_)
               ) =>
             bodyOf(n)
+        body.flatMap(b =>
+          Either.cond(
+            n.original.size == original.size,
+            b,
+            ProtocolError.Codec(Cbor.Error.TrailingBytes)
+          )
+        )
       )
 
   // The body's item of a transaction the decoder read past its shape: the first of its list,

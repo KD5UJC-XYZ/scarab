@@ -13,7 +13,11 @@ unit/property (held transactions always apply in order, byte accounting, tickets
 
 The Stage 6c cases in `EraMempoolSuite` send a recorded Dijkstra transaction through each production
 TxSubmission2 decoder and check its body ID. Witness key 8 distinguishes release 11.1 from 11.2 and
-Leios. The suite also checks ticket identity when a transaction leaves and re-enters the mempool.
+Leios. Native `cardano-cli dijkstra transaction txid` runs on 11.1.3, 11.2.1 and Leios
+(`b004fe0c`) supply the witness and auxiliary metadata verdicts. For a metadata byte string with one chunk
+that is itself chunked, 11.1.3 returns the original body ID and the two newer readers refuse it.
+The unknown auxiliary key and competing body-error cases are native refusals on all three builds.
+The suite also checks ticket identity when a transaction leaves and re-enters the mempool.
 
 ## Explicitly unchecked or unconfirmed
 

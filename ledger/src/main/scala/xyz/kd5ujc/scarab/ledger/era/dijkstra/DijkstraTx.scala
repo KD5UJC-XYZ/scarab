@@ -227,13 +227,20 @@ object DijkstraTx:
   private def subTxFor(
       build: ReferenceBuild
   )(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Sub]] =
-    V12
-      .record(n, 3, DecodeField.SubTransaction)
-      .leftMap(EraTxError.Decode(_))
-      .flatMap(xs =>
-        (DijkstraTxBody.readSub(xs(0), build), DijkstraTxWits.read(xs(1), build), nullable(xs(2)))
-          .mapN(SubTx(_, _, _))
-      )
+    V12.list(n, DecodeField.SubTransaction).leftMap(EraTxError.Decode(_)).flatMap { xs =>
+      val lengthError =
+        EraTxError.Decode(LedgerDecodeError.ArrayLength(DecodeField.SubTransaction, 3, xs.size))
+      def member(i: Int) = xs.lift(i).toRight(lengthError)
+      for
+        bodyNode <- member(0)
+        body <- DijkstraTxBody.readSub(bodyNode, build)
+        witnessNode <- member(1)
+        witnesses <- DijkstraTxWits.read(witnessNode, build)
+        auxNode <- member(2)
+        aux <- nullable(auxNode)
+        _ <- Either.cond(xs.sizeIs == 3, (), lengthError)
+      yield SubTx(body, witnesses, aux)
+    }
 
   /** The setter of `isPhase2ValidTxL` (`isPhase2ValidDijkstraTxL`, `Tx.hs:279-283`, cardano-ledger
     * 9df9f98c): the top-level transaction with its phase-two flag set to `isValid`, its body,
