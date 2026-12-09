@@ -724,7 +724,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
     * set with an empty cache at the state's parameters (`unsafeMakeValidatedTx`,
     * `Shelley/API/Mempool.hs:140-159`), then LEDGER, with no MEMPOOL check before it, in the
     * re-builder's environment (`ledgerEnv`, `ReBuilder.hs:393-400`: the slot of the state's last
-    * tick, which the voter ticks the state to, no epoch, the least index;
+    * tick, the announcing block's slot, which is the endorser block's, no epoch, the least index;
     * [[DijkstraClosure.mkMempoolEnv]] of the slot), with `validation`: every check for a
     * transaction supplied as it is ([[TxEnv.Validation.All]], `ValidateAll`, `:310-312`), the
     * static ones skipped for one the transaction cache holds validated

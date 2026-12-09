@@ -553,11 +553,12 @@ object LeiosClosureCheck:
         limits
       )
     yield (refs, closure)
-    // each stored transaction's own hash and size, not the label it is stored under
-    val stored = transactions.map((_, bytes) => (LeiosEb.hashTx(bytes), bytes.size.toLong))
     decoded.fold(
       refusal => Async[F].pure(EbClosureVerdict.Invalid(refusal)),
       (refs, closure) =>
+        // each stored transaction's own hash and size, not the label it is stored under, hashed
+        // only once the block decodes
+        val stored = transactions.map((_, bytes) => (LeiosEb.hashTx(bytes), bytes.size.toLong))
         rebuilt(
           refs,
           closure,
