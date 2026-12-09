@@ -36,7 +36,9 @@ final class EbReferences private (
   /** `originalBytesSize`: the length of the bytes the references were read from. */
   def originalBytesSize: Long = original.size.toLong
 
-  // `Eq` of `MemoBytes` compares the bytes (`EqRaw`, `Endorser.hs:94`, cardano-ledger 2db03976)
+  // MemoBytes compares both bytes and decoded contents (cardano-ledger 7e72138b,
+  // MemoBytes/Internal.hs:183-184). Here the same bytes always decode to the same txRefs.
+  // Its separate EqRaw compares the decoded contents (Internal.hs:358-361).
   override def equals(that: Any): Boolean = that match
     case other: EbReferences => original == other.original
     case _                   => false
