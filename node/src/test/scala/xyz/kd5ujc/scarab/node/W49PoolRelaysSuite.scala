@@ -192,6 +192,15 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
           meter,
           e => errors.update(_ :+ e)
         )
+        absent <- W49PoolRelays.poll(
+          pools,
+          known,
+          Resource.pure[IO, Option[PeerDns[IO]]](None),
+          NodeAddresses.none,
+          meter,
+          _ => IO.unit
+        )
+        afterAbsent <- known.get
         retry <- poll
         retained <- known.get
         published <- rebuilds.get
@@ -201,9 +210,11 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
         tries <- attempts.get
         closed <- releases.get
       yield
+        assertEquals(absent, 61.seconds)
+        assertEquals(afterAbsent, cached)
         assertEquals(retry, 61.seconds)
         assertEquals(retained, cached)
-        assertEquals(published, 1)
+        assertEquals(published, 2)
         assertEquals(traced, Vector[Throwable](failure))
         assertEquals(normal, 4019.seconds)
         assertEquals(fresh.ips.get(name -> SocketFamily.Inet), Some(Vector(v4.address)))

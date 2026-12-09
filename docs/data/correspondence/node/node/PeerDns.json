@@ -52,8 +52,8 @@
   },
   "def node.PeerDns.w49PoolResolver": {
    "class": "Mirror",
-   "digest": "973981bb5d314624",
-   "note": "Refresh nameserver configuration when a W49 pool stage reacquires its resolver. On POSIX the dns-4.2.0 resolver consumes the current numeric nameserver lines. PeerDnsSuite replaces an unavailable local nameserver with an answering one.",
+   "digest": "b727999121195d09",
+   "note": "Refresh nameserver configuration when a W49 pool stage reacquires its resolver. On POSIX the dns-4.2.0 resolver consumes the current numeric nameserver lines, including scoped IPv6. An empty list fails acquisition. PeerDnsSuite replaces an unavailable local nameserver with an answering one.",
    "structure": "same",
    "upstream": [
     {
@@ -70,8 +70,8 @@
   },
   "def node.PeerDns.w49Pools": {
    "class": "Mirror",
-   "digest": "2316678d73be4f96",
-   "note": "Pool queries inspect the original answer section. A CNAME-only answer has no address even when its target resolves. The A, AAAA and SRV record decoders keep records of the requested type. PeerDnsSuite queries the alias and target separately.",
+   "digest": "7788806ec795a600",
+   "note": "Pool queries select A, AAAA and SRV records from the original answer section. PeerDnsSuite checks a CNAME-only answer, its separately queried target, and all 16 bytes of a mapped AAAA across the real pool address cutoff.",
    "structure": "same",
    "upstream": [
     {
@@ -83,6 +83,16 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
      "symbol": "domainALookupWithTTL"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      684,
+      702
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "domainAAAALookupWithTTL"
     }
    ]
   }

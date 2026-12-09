@@ -146,8 +146,8 @@
   },
   "def node.W49PoolRelays.poll": {
    "class": "Gap",
-   "digest": "b60d0f5450a7c3bb",
-   "note": "The poll publishes the known index before acquiring a resolver for each DNS stage. A source-bound regression covers acquisition failure, retained addresses, retry and concurrent dual-stack lookups. The native grant corpus supplies resolved pools.",
+   "digest": "8877672dcb005226",
+   "note": "The poll publishes its known index before acquiring a resolver for each DNS stage. Source-bound regressions exercise a missing or failed acquisition, retained addresses, retry, concurrent dual-stack lookups and the sorted eight-address cutoff. The native grant corpus supplies resolved pools.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [
@@ -175,7 +175,7 @@
   },
   "def node.W49PoolRelays.run": {
    "class": "Gap",
-   "digest": "f2590abb1eddcb9b",
+   "digest": "54341363f545dde4",
    "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",

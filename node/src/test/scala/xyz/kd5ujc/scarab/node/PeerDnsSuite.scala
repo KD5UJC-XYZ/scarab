@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import cats.data.NonEmptyVector
 import cats.effect.{Clock, Deferred, IO, Ref, Resource}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
-import com.comcast.ip4s.{Host, SocketAddress, host, ipv4, port}
+import com.comcast.ip4s.{Host, IpAddress, SocketAddress, host, ipv4, port}
 import java.net.{DatagramPacket, DatagramSocket, InetAddress, InetSocketAddress}
 import java.util.concurrent.{CompletableFuture, CompletionStage, Executor, Executors}
 import java.util.concurrent.atomic.AtomicInteger
@@ -26,7 +27,9 @@ import org.xbill.DNS.{
 }
 import org.xbill.DNS.lookup.LookupSession
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.ledger.{GovernorFault, StorageError}
+import xyz.kd5ujc.scarab.ledger.{GovernorFault, LedgerRelay, RelayPort, StorageError}
+import xyz.kd5ujc.scarab.network.{NodeAddresses, SocketFamily}
+import xyz.kd5ujc.scarab.network.egress.{W49EgressBudget, W49PoolAllowances}
 import xyz.kd5ujc.scarab.network.selection.*
 
 class PeerDnsSuite extends munit.CatsEffectSuite:
@@ -844,18 +847,27 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
           )
         }
         CompletableFuture.completedFuture(answer)
-    PeerDns.w49Pools[IO](IO.pure(Some(resolver))).use { configured =>
-      configured.get
-        .forFamily(
-          DnsName.fullyQualified("mapped.example."),
-          xyz.kd5ujc.scarab.network.SocketFamily.Inet6
-        )
-        .map { answer =>
-          val addresses = answer.records.map(_.address)
-          assertEquals(addresses.head.toBytes.length, 16)
-          assertEquals(addresses.sorted.take(8), firstEight)
-        }
-    }
+    val dns = PeerDns.w49Pools[IO](IO.pure(Some(resolver)))
+    val domain = DnsName.fullyQualified("mapped.example.")
+    val port = RelayPort.fromInt(3001).getOrElse(fail("port"))
+    val pools = Vector(NonEmptyVector.one[LedgerRelay](LedgerRelay.Domain(domain.value, port)))
+    for
+      budget <- W49EgressBudget.create[IO](
+        W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+      )
+      meter <- W49PoolAllowances.create[IO, IpAddress, LedgerRelay](
+        budget,
+        IO.pure(W49PoolAllowances.Reading(0, 1000))
+      )
+      known <- Ref.of[IO, W49PoolRelays.Known](W49PoolRelays.Known(Map.empty, Map.empty))
+      records <- dns.use(
+        _.getOrElse(fail("missing resolver")).forFamily(domain, SocketFamily.Inet6)
+      )
+      _ <- W49PoolRelays.poll(pools, known, dns, NodeAddresses.none, meter, IO.raiseError[Unit])
+      stored <- known.get
+    yield
+      assertEquals(records.records.map(_.address), mapped +: firstEight)
+      assertEquals(stored.ips.get(domain -> SocketFamily.Inet6), Some(firstEight))
   }
 
   test("W49 reacquires the current nameserver after the old server becomes unavailable") {
@@ -895,6 +907,9 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       for
         _ <- IO.blocking(java.nio.file.Files.writeString(path, "nameserver 127.0.0.2\n"))
         old <- lookup
+        _ <- IO.blocking(java.nio.file.Files.writeString(path, "# no configured nameservers\n"))
+        absent <- PeerDns.w49PoolResolver[IO](path, server.getLocalPort)
+        _ <- IO(assertEquals(absent, None))
         _ <- IO.blocking(
           java.nio.file.Files.writeString(path, "nameserver fe80::1%lo\nnameserver 127.0.0.1\n")
         )
