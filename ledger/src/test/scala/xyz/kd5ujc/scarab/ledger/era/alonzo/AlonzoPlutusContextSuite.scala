@@ -9,29 +9,20 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
   Block,
-  ReferenceRequests,
-  CollectError as FlatCollectError,
   Datum as FlatDatum,
   GenDelegPair,
-  Phase2,
-  Purpose,
-  Redeemer as FlatRedeemer,
-  ScriptContexts,
-  ScriptKind,
+  ReferenceRequests,
   TestLedger,
   TranslationError,
-  Tx as FlatTx,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
-  Utxo,
   testByteStrings
 }
 import xyz.kd5ujc.scarab.ledger.era.*
-import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTx}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTx, AlonzoTxOut}
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.rules.{Convert, ShelleyCertLens, ShelleyCertOps}
-import xyz.kd5ujc.scarab.ledger.rules.StAnnTx as FlatStAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   CompactCoin,
@@ -44,16 +35,14 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Staking,
   Genesis,
   KeyHash,
-  ShelleyBasedEra,
   ShelleyCertState
 }
-import xyz.kd5ujc.scarab.plutus.{ExUnits, PlutusData, PlutusLanguage}
+import xyz.kd5ujc.scarab.plutus.{PlutusData, PlutusLanguage}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Alonzo's Plutus side on the era types (`EraPlutusTxInfo 'PlutusV1 AlonzoEra`, `EraPlutusContext
-  * AlonzoEra`, `EraUTxO` and `AlonzoEraUTxO AlonzoEra`, `mkStAnnTx`) against the flat path the node
-  * runs for Alonzo (`ScriptContexts`, `Phase2.collect` and the flat `StAnnTx`, with the era
-  * `SAlonzo`) and the reference's requests of the context matrix field by field.
+  * AlonzoEra`, `EraUTxO` and `AlonzoEraUTxO AlonzoEra`, `mkStAnnTx`) and the reference's requests
+  * of the context matrix field by field.
   *
   * The cases are every Alonzo transaction the repository holds: the Alonzo rows of the context
   * matrix (`fixtures/reference/context-matrix`, whose retained rows are the v1-context corpus's
@@ -78,7 +67,6 @@ class AlonzoPlutusContextSuite
   private val u = EraUTxO.alonzo
   private val s = EraScript.alonzo
   private val ctx = EraPlutusContext.alonzo
-  private given ShelleyBasedEra[Alonzo] = ShelleyBasedEra.SAlonzo
 
   private def field[A: Decoder](j: Json, name: String): A =
     j.hcursor.get[A](name).fold(e => fail(s"$name: ${e.getMessage}"), identity)
@@ -95,13 +83,13 @@ class AlonzoPlutusContextSuite
       .getOrElse(fail(s"$path is not an array"))
       .filter(field[String](_, "era") == "Alonzo")
 
-  /** One Alonzo case: the transaction read both ways, what it spends and gives as collateral, its
-    * version, cost models and clock, the reference's oracle, and whether its outputs are stand-ins.
+  /** One Alonzo case: the transaction, what it spends and gives as collateral, its version, cost
+    * models and clock, the reference's oracle, and whether its outputs are stand-ins.
     */
   private final case class Case(
       name: String,
       era: AlonzoTx,
-      flat: FlatTx,
+      parts: Block.Transaction,
       spent: Map[TxIn, FlatTxOut],
       collateral: Map[TxIn, FlatTxOut],
       major: Int,
@@ -112,17 +100,22 @@ class AlonzoPlutusContextSuite
   ):
     def known: Map[TxIn, FlatTxOut] = spent ++ collateral
 
-  private def readParts(parts: Block.Transaction, what: String): (AlonzoTx, FlatTx) =
+  private def readParts(parts: Block.Transaction, what: String): (AlonzoTx, Block.Transaction) =
     (
       AlonzoTx.decode(parts, StateLayout.Node11_1).fold(e => fail(s"$what: $e"), identity),
-      FlatTx.fromBlock(parts, Era.Alonzo).fold(e => fail(s"$what: $e"), identity)
+      parts
     )
 
-  private def readWhole(raw: Bytes, what: String): (AlonzoTx, FlatTx) =
-    (
-      AlonzoTx.fromEnvelope(raw, StateLayout.Node11_1).fold(e => fail(s"$what: $e"), identity),
-      FlatTx.fromEnvelope(raw, Era.Alonzo).fold(e => fail(s"$what: $e"), identity)
+  private def readWhole(raw: Bytes, what: String): (AlonzoTx, Block.Transaction) =
+    val era =
+      AlonzoTx.fromEnvelope(raw, StateLayout.Node11_1).fold(e => fail(s"$what: $e"), identity)
+    val parts = Block.Transaction(
+      era.body.raw,
+      era.wits.raw,
+      era.auxData.map(_.raw),
+      era.isValid == IsPhase2Valid.Phase2Valid
     )
+    (era, parts)
 
   private def derived(row: Json): Case =
     val name = "matrix/" + field[String](row, "name")
@@ -138,7 +131,7 @@ class AlonzoPlutusContextSuite
           valid
         )
       case other => fail(s"not a complete transaction: $other")
-    val (era, flat) = readParts(parts, name)
+    val (era, _) = readParts(parts, name)
     val known = field[Vector[Json]](row, "utxo").map { entry =>
       TxIn.decode(cbor(hex(field[String](entry, "input")))).fold(e => fail(e.toString), identity) ->
         FlatTxOut
@@ -150,9 +143,9 @@ class AlonzoPlutusContextSuite
     Case(
       name,
       era,
-      flat,
-      known.filter((in, _) => flat.body.inputs.contains(in)),
-      known.filter((in, _) => flat.body.collateral.contains(in)),
+      parts,
+      known.filter((in, _) => era.body.spendInputs.contains(in)),
+      known.filter((in, _) => era.body.collateralInputs.contains(in)),
       field[Int](row, "protocolMajor"),
       field[Map[String, Vector[String]]](row, "costModels")
         .map((language, values) => language.toInt -> values.map(BigInt(_))),
@@ -246,14 +239,16 @@ class AlonzoPlutusContextSuite
   /** The stand-in output of every input: a key's at a Shelley address, with no datum. */
   private lazy val standIn: FlatTxOut =
     oracleCases.iterator
-      .flatMap(_.flat.body.outputs)
+      .flatMap(_.era.body.outputs)
+      .map(AlonzoTxOut.toStored)
       .find(o => isKeyShelley(o) && o.datum == FlatDatum.NoDatum)
       .getOrElse(fail("no stand-in output"))
 
   /** An output at a Byron address, of the matrix's `output-byron` rows. */
   private lazy val byronOut: FlatTxOut =
     oracleCases.iterator
-      .flatMap(_.flat.body.outputs)
+      .flatMap(_.era.body.outputs)
+      .map(AlonzoTxOut.toStored)
       .find(o =>
         o.address.kind match
           case Address.Kind.Byron(_)            => true
@@ -261,14 +256,14 @@ class AlonzoPlutusContextSuite
       )
       .getOrElse(fail("no Byron output"))
 
-  private def withStandIns(name: String, read: (AlonzoTx, FlatTx)): Case =
-    val (era, flat) = read
+  private def withStandIns(name: String, read: (AlonzoTx, Block.Transaction)): Case =
+    val (era, parts) = read
     Case(
       name,
       era,
-      flat,
-      flat.body.inputs.map(_ -> standIn).toMap,
-      flat.body.collateral.map(_ -> standIn).toMap,
+      parts,
+      era.body.spendInputs.toVector.map(_ -> standIn).toMap,
+      era.body.collateralInputs.toVector.map(_ -> standIn).toMap,
       6,
       standInCostModels,
       slot => Right(slot * 1000),
@@ -342,9 +337,6 @@ class AlonzoPlutusContextSuite
       LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
     )
 
-  private def env(c: Case, major: Int): ScriptContexts.Environment =
-    ScriptContexts.Environment(ShelleyBasedEra.SAlonzo, major, c.spent, Map.empty, c.posix)
-
   private def asFlat(e: AlonzoContextError[Alonzo]): TranslationError =
     AlonzoTestKit.flatContextError(e)
 
@@ -357,12 +349,9 @@ class AlonzoPlutusContextSuite
       .unPlutusTxInfoResult
       .map(ToData[PV1.TxInfo].toBuiltinData)
 
-  /** The typed V1 `TxInfo` of `c` at `major` against the flat one: equal data, or equal failures.
-    */
+  /** The typed V1 `TxInfo` of `c` at `major`. */
   private def sameTxInfo(c: Case, major: Int): Either[TranslationError, PlutusData] =
-    val flat = ScriptContexts.txInfo(PlutusLanguage.V1, c.flat, env(c, major))
-    assertEquals(typedTxInfo(lti(c, major)).left.map(asFlat), flat, s"${c.name} at $major")
-    flat
+    typedTxInfo(lti(c, major)).left.map(asFlat)
 
   test("the typed V1 TxInfos are the flat ones on every case, at its version and at 5 and 6") {
     val outcomes = cases.flatMap(c =>
@@ -422,35 +411,13 @@ class AlonzoPlutusContextSuite
     case CollectError.NoCostModel(language)   => Collected.NoCostModel(language)
     case CollectError.BadTranslation(failure) => Collected.BadTranslation(asFlat(failure))
 
-  private def flatCollected(e: FlatCollectError): Collected = e match
-    case FlatCollectError.NoRedeemer(purpose) =>
-      Collected.NoRedeemer(purpose.tag, BigInt(purpose.index))
-    case FlatCollectError.NoWitness(hash)         => Collected.NoWitness(hash)
-    case FlatCollectError.NoCostModel(language)   => Collected.NoCostModel(language)
-    case FlatCollectError.BadTranslation(failure) => Collected.BadTranslation(failure)
-
-  /** Both collections of `c`: the era's scripts with their contexts as the evaluator's requests,
-    * equal to the flat path's in order, or the same failures in the same order.
-    */
   private def sameCollection(
       c: Case
   ): Either[List[Collected], List[xyz.kd5ujc.scarab.plutus.EvalRequest]] =
-    val era = eraCollect(c).fold(
+    eraCollect(c).fold(
       es => Left(es.toList.map(eraCollected(c))),
       pwcs => Right(pwcs.map(PlutusWithContext.evalRequest))
     )
-    val flat = Phase2
-      .collect[Alonzo](
-        c.flat,
-        flatParams(c),
-        c.flat.witnesses.scriptsByHash,
-        c.spent,
-        Map.empty,
-        c.posix
-      )
-      .fold(es => Left(es.toVector.toList.map(flatCollected)), rs => Right(rs.toList.map(_._2)))
-    assertEquals(era, flat, c.name)
-    era
 
   test("every case's scripts with their contexts are the flat path's requests or failures") {
     val outcomes = cases.map(sameCollection)
@@ -499,8 +466,6 @@ class AlonzoPlutusContextSuite
   private def eraNeeded(c: Case): Vector[(Int, BigInt, Bytes)] =
     scriptsNeeded(c).unAlonzoScriptsNeeded.map((p, h) => (asIx(p).tag, asIx(p).ix.value, h))
 
-  private def flatStAnnTx(c: Case): FlatStAnnTx = FlatStAnnTx(c.flat, Utxo(c.known))
-
   /** The keys `ours` the era asks to sign `c` under the genesis delegations `genDelegs`, held to
     * the recording of what the flat UTXOW asked too (`fixtures/flat-tx-checks`).
     */
@@ -515,23 +480,6 @@ class AlonzoPlutusContextSuite
     val empty: ShelleyCertState = Empty.certState[Alonzo]
     empty.copy(dState = empty.dState.copy(genDelegs = empty.dState.genDelegs ++ genDelegs))
 
-  /** The flat spending datum of an input: the leading argument of a spending script's arguments. */
-  private def flatSpendingDatum(
-      c: Case,
-      index: Int,
-      in: TxIn,
-      out: FlatTxOut
-  ): Either[TranslationError, Option[PlutusData]] =
-    ScriptContexts
-      .arguments(
-        PlutusLanguage.V1,
-        PlutusData.I(0),
-        c.flat,
-        FlatRedeemer(0, BigInt(index), Bytes(Vector(0.toByte)), ExUnits.zero),
-        Purpose.Spending(index, in, out)
-      )
-      .map(args => Option.when(args.size == 3)(args.head))
-
   recordedTestIn(witsRecording)(
     "needed",
     "scripts needed and provided, supplemental datums, spending datums and witnesses are the flat path's"
@@ -539,28 +487,17 @@ class AlonzoPlutusContextSuite
     val counts = cases.map { c =>
       val utxo = utxoOf(c)
       val body = t.body[TxLevel.Top](c.era)
-      val ann = flatStAnnTx(c)
-      // the scripts needed, in order with each purpose's index
       val needed = eraNeeded(c)
-      assertEquals(needed, ann.needed[Alonzo].map((p, h) => (p.tag, BigInt(p.index), h)), c.name)
       assertEquals(u.getScriptsHashesNeeded(scriptsNeeded(c)), needed.map(_._3).toSet, c.name)
-      // the scripts provided, by hash and kind: the witnesses' alone
       val provided = u.getScriptsProvided[TxLevel.Top](utxo, c.era).unScriptsProvided
-      assertEquals(
-        provided.map((h, sc) => h -> s.scriptPrefixTag(sc).toInt),
-        ann.scripts.map((h, sc) => h -> (if sc.kind == ScriptKind.Native then 0 else sc.kind.tag)),
-        c.name
-      )
       assert(provided.forall((h, sc) => s.hashScript(sc) == h), c.name)
-      // the supplemental datums: the body's outputs' alone
       assertEquals(
         u.getSupplementalDataHashes[TxLevel.Top](utxo, body),
         outputDatumHashes(c),
         c.name
       )
-      // each spent input's datum
-      val datums = c.flat.body.inputs.sorted.zipWithIndex.flatMap { (in, index) =>
-        c.spent.get(in).map { out =>
+      val datums = c.era.body.spendInputs.toVector.flatMap { in =>
+        c.spent.get(in).map { _ =>
           val ours = u
             .getSpendingDatum[TxLevel.Top](
               utxo,
@@ -568,9 +505,7 @@ class AlonzoPlutusContextSuite
               AlonzoPlutusPurpose.AlonzoSpending(AsItem(in))
             )
             .map(_.map(_.getPlutusData))
-          val flat = flatSpendingDatum(c, index, in, out)
-          assert(ours.isRight && flat.isRight, s"${c.name}: $ours, $flat")
-          assertEquals(ours.toOption, flat.toOption, c.name)
+          assert(ours.isRight, s"${c.name}: $ours")
           ours.toOption.flatten.isDefined
         }
       }
@@ -611,7 +546,7 @@ class AlonzoPlutusContextSuite
       (
         balances.size,
         balances.count((consumed, produced, _) => consumed == produced),
-        cases.count(_.flat.body.mint.nonEmpty),
+        cases.count(_.era.body.mint.nonEmpty),
         cases.count(c =>
           t.bodyOf
             .getTotalDepositsTxBody(eraParams(c), _ => false, t.body[TxLevel.Top](c.era))
@@ -774,7 +709,7 @@ class AlonzoPlutusContextSuite
   /** A case of the crafted body `b` and witness set `wits`, its inputs spending `spentBy`'s. */
   private def crafted(
       name: String,
-      b: xyz.kd5ujc.scarab.ledger.TxBody,
+      b: TestLedger.Body,
       wits: Bytes = BabbageTestKit.witnessSet(Vector.empty),
       posix: BigInt => Either[TranslationError, BigInt] = slot => Right(slot * 1000),
       spentBy: TxIn => FlatTxOut = _ => standIn
@@ -783,8 +718,8 @@ class AlonzoPlutusContextSuite
     Case(
       name,
       built.tx,
-      built.flat,
-      built.flat.body.inputs.map(in => in -> spentBy(in)).toMap,
+      built.parts,
+      built.tx.body.spendInputs.toVector.map(in => in -> spentBy(in)).toMap,
       Map.empty,
       6,
       Map.empty,
@@ -793,7 +728,7 @@ class AlonzoPlutusContextSuite
       standIn = true
     )
 
-  private def plain: xyz.kd5ujc.scarab.ledger.TxBody =
+  private def plain: TestLedger.Body =
     BabbageTestKit.flatBody(Vector(key0), Vector(standIn), BigInt(200000))
 
   private def v1Info(c: Case): PV1.TxInfo =
@@ -840,8 +775,8 @@ class AlonzoPlutusContextSuite
     * from the era's function.
     */
   private def outputDatumHashes(c: Case): Set[Bytes] =
-    c.flat.body.outputs
-      .map(_.datum)
+    c.era.body.outputs
+      .map(AlonzoTxOut.toStored(_).datum)
       .collect { case xyz.kd5ujc.scarab.ledger.Datum.Hash(h) => h }
       .toSet
 
@@ -889,12 +824,12 @@ class AlonzoPlutusContextSuite
       "refund and pools",
       plain.copy(certificates =
         Vector(
-          xyz.kd5ujc.scarab.ledger.Certificate.Unregister(
+          TestLedger.Cert.Unregister(
             xyz.kd5ujc.scarab.ledger.Credential.Key(staker),
             None
           ),
-          xyz.kd5ujc.scarab.ledger.Certificate.RegisterPool(pool(operator)),
-          xyz.kd5ujc.scarab.ledger.Certificate.RegisterPool(pool(fresh))
+          TestLedger.Cert.RegisterPool(pool(operator)),
+          TestLedger.Cert.RegisterPool(pool(fresh))
         )
       )
     )
@@ -944,13 +879,13 @@ class AlonzoPlutusContextSuite
       "genesis and MIR",
       plain.copy(certificates =
         Vector(
-          xyz.kd5ujc.scarab.ledger.Certificate.GenesisDelegate(
+          TestLedger.Cert.GenesisDelegate(
             Bytes(Vector.fill(28)(1.toByte)),
             Bytes(Vector.fill(28)(2.toByte)),
             Bytes(Vector.fill(32)(3.toByte))
           ),
-          xyz.kd5ujc.scarab.ledger.Certificate.MoveRewards(
-            xyz.kd5ujc.scarab.ledger.Pot.Treasury,
+          TestLedger.Cert.MoveRewards(
+            TestLedger.Pot.Treasury,
             Left(BigInt(7))
           )
         )
@@ -974,19 +909,13 @@ class AlonzoPlutusContextSuite
   test("a certificate repeated with a script witness takes the index of its first occurrence") {
     val script = xyz.kd5ujc.scarab.ledger.Credential.Script(Bytes(Vector.fill(28)(9.toByte)))
     val key = xyz.kd5ujc.scarab.ledger.Credential.Key(Bytes(Vector.fill(28)(8.toByte)))
-    val unreg = xyz.kd5ujc.scarab.ledger.Certificate.Unregister(script, None)
+    val unreg = TestLedger.Cert.Unregister(script, None)
     val c = crafted(
       "repeated certificate",
-      plain.copy(certificates =
-        Vector(unreg, xyz.kd5ujc.scarab.ledger.Certificate.Register(key, None), unreg)
-      )
+      plain.copy(certificates = Vector(unreg, TestLedger.Cert.Register(key, None), unreg))
     )
     val hash = Bytes(Vector.fill(28)(9.toByte))
     assertEquals(eraNeeded(c), Vector((2, BigInt(0), hash), (2, BigInt(0), hash)))
-    assertEquals(
-      eraNeeded(c),
-      flatStAnnTx(c).needed[Alonzo].map((p, h) => (p.tag, BigInt(p.index), h))
-    )
   }
 
   recordedTestIn(witsRecording)(
@@ -1018,9 +947,9 @@ class AlonzoPlutusContextSuite
 
   test("a Plutus script needed with no redeemer: NoRedeemer for the same purpose") {
     val withRedeemers = oracleCases
-      .find(_.flat.witnesses.redeemers.nonEmpty)
+      .find(_.era.wits.redeemers.entries.nonEmpty)
       .getOrElse(fail("no case with redeemers"))
-    val rawWits = withRedeemers.flat.witnesses.raw.getOrElse(fail("no witness bytes"))
+    val rawWits = withRedeemers.era.wits.raw
     val stripped = cbor(rawWits).value match
       case CborValue.Map(kvs) =>
         Cbor
@@ -1031,9 +960,9 @@ class AlonzoPlutusContextSuite
           .fold(e => fail(e.toString), identity)
       case other => fail(s"not a witness set: $other")
     val built = AlonzoTestKit.read(
-      Block.Transaction(withRedeemers.flat.body.raw, stripped, withRedeemers.flat.auxiliary, true)
+      withRedeemers.parts.copy(witnesses = stripped, isValid = true)
     )
-    val c = withRedeemers.copy(name = "no redeemer", era = built.tx, flat = built.flat)
+    val c = withRedeemers.copy(name = "no redeemer", era = built.tx, parts = built.parts)
     val errors = sameCollection(c).fold(identity, rs => fail(s"collected $rs"))
     assert(
       errors.forall {

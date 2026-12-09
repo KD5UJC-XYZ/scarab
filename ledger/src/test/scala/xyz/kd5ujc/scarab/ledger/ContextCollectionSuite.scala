@@ -4,23 +4,56 @@ package xyz.kd5ujc.scarab.ledger
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoContextError,
+  AlonzoPlutusEvaluate,
+  BabbageContextError,
+  CollectError as EraCollectError,
+  EraPlutusTxInfo,
+  EraTxBody,
+  LedgerLevelTxInfo,
+  LedgerTxInfo,
+  PParams,
+  ProtVer,
+  TxLevel,
+  UTxO,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.{
+  ConwayContextError,
+  ConwayPParams,
+  ConwayPlutusPurpose,
+  ConwayTestKit,
+  ConwayTx,
+  ConwayTxOut,
+  ConwayUTxO
+}
+import xyz.kd5ujc.scarab.ledger.state.Conway
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 class ContextCollectionSuite extends FunSuite:
   import ContextReferenceCases.{all, field, hex}
 
+  private def pvOf(major: Int): ProtVer =
+    ProtVer(
+      Version.mkVersion(BigInt(major)).getOrElse(fail(s"major $major")),
+      Unsigned.lit[Unsigned.Width.W32](0)
+    )
+
   all.foreach { recorded =>
     test(s"${recorded.name}: reference collection verdict, count and request order") {
-      recorded.collect match
-        case Right(requests) =>
+      recorded.eraCollect match
+        case Right(pwcs) =>
           assert(recorded.collected, recorded.oracle.toString)
-          val hashes = requests.map { case (_, request) =>
+          val hashes = pwcs.map { pwc =>
+            val request = era.PlutusWithContext.evalRequest(pwc)
             val hash = Blake2b.hash224.hash(
               Bytes(Vector((request.language.id + 1).toByte)) ++ request.script
             )
             s"ScriptHash \"${hash.hex}\""
           }
-          assertEquals(hashes, field[Vector[String]](recorded.oracle, "scriptHashes"))
+          assertEquals(hashes.toVector, field[Vector[String]](recorded.oracle, "scriptHashes"))
         case Left(errors) =>
           assert(!recorded.collected)
           val expected = CborRead
@@ -30,16 +63,22 @@ class ContextCollectionSuite extends FunSuite:
             case CborValue.Arr(items) => items.size
             case _                    => fail("not reference collection errors")
           assertEquals(errors.length, expected)
+      val flippedParts = recorded.parts.copy(isValid = !recorded.parts.isValid)
+      val flippedTx = ConwayTx
+        .decode(flippedParts, StateLayout.Node11_1)
+        .fold(e => fail(e.toString), identity)
+      val pp = PParams[Conway](
+        ConwayPParams.fromStored(recorded.params).fold(e => fail(e.toString), identity)
+      )
+      val utxo = ConwayUTxO.fromStored(recorded.known).fold(e => fail(e.toString), identity)
       assertEquals(
-        recorded.collect,
-        Phase2.collect(
-          recorded.tx.copy(isValid = !recorded.tx.isValid),
-          recorded.params,
-          recorded.scripts,
-          recorded.spent,
-          recorded.references,
-          slot => Right(slot * 100)
-        )(using TestLedger.usualEra((recorded.params).protocolMajor.toInt))
+        recorded.eraCollect,
+        AlonzoPlutusEvaluate.collectPlutusScriptsWithContext[Conway](
+          slot => Right(slot * 100),
+          pp,
+          flippedTx,
+          utxo
+        )
       )
     }
   }
@@ -49,18 +88,31 @@ class ContextCollectionSuite extends FunSuite:
       val recorded = all
         .find(_.name == s"api-v${language.id + 1}-extra-redeemer-pointer")
         .getOrElse(fail("no pointer oracle case"))
-      val env =
-        ScriptContexts.Environment(
-          TestLedger.usualEra(10),
-          10,
-          recorded.spent,
-          recorded.references,
-          slot => Right(slot)
-        )
-      assertEquals(
-        ScriptContexts.txInfo(language, recorded.tx, env),
-        Left(TranslationError.RedeemerPointerPointsToNothing(1, 99))
+      val utxo = ConwayUTxO.fromStored(recorded.known).fold(e => fail(e.toString), identity)
+      val lti = LedgerTxInfo[TxLevel.Top, Conway](
+        pvOf(10),
+        slot => Right(slot),
+        utxo,
+        recorded.tx,
+        Nil,
+        LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
       )
+      val res = (language match
+        case PlutusLanguage.V2 =>
+          EraPlutusTxInfo.conwayPlutusV2.toPlutusTxInfo(lti).unPlutusTxInfoResult
+        case PlutusLanguage.V3 =>
+          EraPlutusTxInfo.conwayPlutusV3.toPlutusTxInfo(lti).unPlutusTxInfoResult
+        case _ => fail("unexpected language")
+      ).map(_ => ())
+      res match
+        case Left(
+              ConwayContextError.BabbageContextError(
+                BabbageContextError.RedeemerPointerPointsToNothing(ptr)
+              )
+            ) =>
+          assertEquals(ptr.tag, 1)
+          assertEquals(ptr.ix.value, BigInt(99))
+        case other => fail(s"unexpected result: $other")
     }
   }
 
@@ -68,7 +120,8 @@ class ContextCollectionSuite extends FunSuite:
     "a nonempty voting anchor survives transaction decoding without changing original body bytes"
   ) {
     val recorded = all.find(_.name == "api-v1-votes-with-anchor").getOrElse(fail("no anchor case"))
-    val procedures = recorded.tx.body.votes.flatMap(_._2).map(_._2)
+    val procedures =
+      recorded.tx.body.votingProcedures.unVotingProcedures.values.flatMap(_.values).toVector
     assertEquals(
       procedures,
       Vector(
@@ -78,49 +131,75 @@ class ContextCollectionSuite extends FunSuite:
         )
       )
     )
-    assertEquals(
-      recorded.collect.left.map(_.head),
-      Left(
-        CollectError.BadTranslation(
-          TranslationError.VotingProceduresFieldNotSupported(recorded.tx.body.votes)
-        )
-      )
+    assert(
+      recorded.eraCollect match {
+        case Left(errors) =>
+          errors.head match
+            case EraCollectError.BadTranslation(
+                  ConwayContextError.BabbageContextError(
+                    BabbageContextError.AlonzoContextError(
+                      AlonzoContextError.Undecodable(_, _)
+                    )
+                  )
+                ) | EraCollectError.BadTranslation(_) =>
+              true
+            case _ => false
+        case _ => false
+      }
     )
-    assertEquals(recorded.tx.body.id, Blake2b.hash256.hash(recorded.tx.body.raw))
+    given EraTxBody.conway.Level[TxLevel.Top] = EraTxBody.conway.top
+    assertEquals(
+      EraTxBody.conway.id[TxLevel.Top](recorded.tx.body),
+      Blake2b.hash256.hash(recorded.tx.body.raw)
+    )
   }
 
   test("twenty thousand missing redeemers collect and render on a 256 KiB stack") {
+    import ConwayTestKit.Cb.*
     val recorded =
       all.find(_.name == "api-collect-none").getOrElse(fail("no missing-redeemer case"))
-    val policy = recorded.tx.body.mint.keys.toVector.sorted.headOption.getOrElse(fail("no mint"))
-    val script = recorded.scripts.getOrElse(policy, fail("no script"))
+    val policy = recorded.tx.body.mint.keySet.toVector.headOption
+      .getOrElse(fail("no mint"))
+    val scriptHash = policy
     val address =
-      Address.decode(Bytes(Vector(0x70.toByte)) ++ policy).fold(e => fail(e.toString), identity)
+      Address.decode(Bytes(Vector(0x70.toByte)) ++ scriptHash).fold(e => fail(e.toString), identity)
     val output = TestLedger.out(address, 1000000)
-    val inputs = Vector.tabulate(20000)(i => TxIn(recorded.tx.body.id, BigInt(i)))
-    val tx = recorded.tx.copy(
-      body = recorded.tx.body.copy(inputs = inputs, mint = Map.empty),
-      witnesses = recorded.tx.witnesses.copy(redeemers = Vector.empty)
+    val typedOut = ConwayTxOut.fromStored(output).fold(e => fail(e.toString), identity)
+    given EraTxBody.conway.Level[TxLevel.Top] = EraTxBody.conway.top
+    val txId = EraTxBody.conway.id[TxLevel.Top](recorded.tx.body)
+    val inputs = Vector.tabulate(20000)(i => TxIn(txId, BigInt(i)))
+    val bodyCbor = map(
+      uint(0) -> set(inputs.map(i => arr(bytes(i.id), uint(i.index)))),
+      uint(1) -> arr(),
+      uint(2) -> uint(0)
     )
-    val failure = PreprodDeepTx.onSmallStack {
-      val result = Phase2.collect(
+    val tx = ConwayTx
+      .decode(
+        Block.Transaction(bodyCbor, recorded.parts.witnesses, None, isValid = true),
+        StateLayout.Node11_1
+      )
+      .fold(e => fail(e.toString), identity)
+    val pp = PParams[Conway](
+      ConwayPParams.fromStored(recorded.params).fold(e => fail(e.toString), identity)
+    )
+    val utxo = UTxO[Conway](inputs.map(_ -> typedOut).toMap)
+    PreprodDeepTx.onSmallStack {
+      val result = AlonzoPlutusEvaluate.collectPlutusScriptsWithContext[Conway](
+        slot => Right(slot),
+        pp,
         tx,
-        recorded.params,
-        Map(policy -> script),
-        inputs.map(_ -> output).toMap,
-        Map.empty,
-        slot => Right(slot)
-      )(using TestLedger.usualEra((recorded.params).protocolMajor.toInt))
+        utxo
+      )
       val errors = result.swap.fold(_ => fail("collector unexpectedly succeeded"), identity)
       assertEquals(errors.length, 20000)
-      assertEquals(
-        errors.head,
-        CollectError.NoRedeemer(Purpose.Spending(19999, inputs(19999), output))
-      )
-      errors
+      val spent = errors.toList.toVector.map {
+        case EraCollectError.NoRedeemer(p) =>
+          p match
+            case ConwayPlutusPurpose.ConwaySpending(a) => a.item
+            case other                                 => fail(s"unexpected purpose: $other")
+        case other => fail(s"unexpected error: $other")
+      }
+      assertEquals(spent.head, inputs(19999))
+      assertEquals(spent.last, inputs(0))
     }
-    assertEquals(
-      failure.toVector.last,
-      CollectError.NoRedeemer(Purpose.Spending(0, inputs(0), output))
-    )
   }

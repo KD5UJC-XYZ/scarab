@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   TxIx
 }
 import xyz.kd5ujc.scarab.plutus.{EvalResult, ExUnits, PlutusLanguage, ScarabEvaluator}
-import xyz.kd5ujc.scarab.protocol.{Era as FlatEra, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.uplc.{PlutusLanguage as UplcLanguage, SemanticsVariant}
 import xyz.kd5ujc.scarab.uplc.cost.DefaultCostModels
 
@@ -423,13 +423,13 @@ object ConwayImp extends Assertions:
           2 -> B.uint(0)
         )
         val read = ok(
-          flat.Tx.fromBlock(
+          ConwayTx.decode(
             flat.Block.Transaction(B.encode(body), B.encode(B.cmap()), None, true),
-            FlatEra.Conway
+            xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1
           )
         )
         assertEquals(read.body.outputs.size, group.size)
-        group.map(_._1).zip(read.body.outputs)
+        group.map(_._1).zip(read.body.outputs.map(o => ConwayTxOut.toStored(o.value)))
       }
       .toMap
 

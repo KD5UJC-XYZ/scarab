@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import xyz.kd5ujc.scarab.node.mempool.FlatEntries.tx
 import scala.annotation.unused
 import cats.effect.{IO, Ref}
 import cats.effect.testkit.TestControl
@@ -1118,7 +1117,10 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
         .map(_.admitted.read.id)
     assert(bytes(large) > bytes(small3))
     // the capacity is the body size less 1024, and each transaction counts its size plus 4
-    assertEquals(bytes(small1), small1.tx.size + 4L)
+    val txSize = small1.held match
+      case xyz.kd5ujc.scarab.node.mempool.Held.InConway(a) => a.read.size
+      case other                                           => fail(s"expected Conway entry: $other")
+    assertEquals(bytes(small1), txSize + 4L)
     // room for the first and the large one exactly: the invalid one in between costs nothing
     assertEquals(
       pick(Vector(small1, invalid, large), bytes(small1) + bytes(large)),

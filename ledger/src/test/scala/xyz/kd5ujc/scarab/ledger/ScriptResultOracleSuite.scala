@@ -24,9 +24,19 @@ class ScriptResultOracleSuite extends FunSuite:
     case Phase2.Outcome.Failed(value, _) => value
     case other                           => fail(s"no evaluation verdict: $other")
 
+  private def collectRequests(recorded: Recorded): Vector[(Redeemer, EvalRequest)] =
+    recorded.eraCollect
+      .fold(es => fail(es.toString), identity)
+      .zipWithIndex
+      .toVector
+      .map { (pwc, idx) =>
+        val req = era.PlutusWithContext.evalRequest(pwc)
+        Redeemer(0, idx, Bytes.empty, req.budget) -> req
+      }
+
   cases.foreach { recorded =>
     test(s"${recorded.name}: unchanged reference results, every failure, traces and budgets") {
-      val requests = recorded.collect.fold(es => fail(es.toString), identity)
+      val requests = collectRequests(recorded)
       val outcome = Phase2.run(requests, ScarabEvaluator.default)
       val measured = report(outcome)
       val reference = field[Vector[Json]](recorded.oracle, "scripts")
@@ -72,11 +82,11 @@ class ScriptResultOracleSuite extends FunSuite:
     }
   }
 
-  private val requests = cases
-    .find(_.name == "api-v2-failpassfail")
-    .getOrElse(fail("missing mixed case"))
-    .collect
-    .fold(e => fail(e.toString), identity)
+  private val requests = collectRequests(
+    cases
+      .find(_.name == "api-v2-failpassfail")
+      .getOrElse(fail("missing mixed case"))
+  )
 
   test("a later backend outage is not hidden by an earlier proven failure, for either tag") {
     val limit = EvalFailure.Unsupported(BackendFailure.StackExhausted)

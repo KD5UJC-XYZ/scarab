@@ -13,7 +13,6 @@ import xyz.kd5ujc.scarab.ledger.{
   PreparedBlockFixture,
   ProtocolParams,
   TestLedger,
-  Tx,
   TxIn,
   TxOut
 }
@@ -55,7 +54,7 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
   // ---- Babbage's contexts (major 8, Plutus V2 spending) ------------------------------------
 
   private final case class BabbageSpec(
-      tx: Tx,
+      tx: TestLedger.BuiltTx,
       outputs: Map[TxIn, TxOut],
       pp: ProtocolParams
   ):

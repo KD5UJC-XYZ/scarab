@@ -35,7 +35,18 @@ class MempoolMeasureSuite extends munit.FunSuite with ScalaCheckSuite:
     add(s, raw).fold(r => fail(r.message), identity)
 
   private def sizeOf(raw: Bytes): Long =
-    MempoolState.parse(raw).fold(r => fail(r.message), _._2.size)
+    MempoolState
+      .read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(r.message),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) => r.size
+          case other                                        => fail(s"unexpected read: $other")
+        }
+      )
 
   private def refused(rejection: Rejection): Bytes =
     LocalSubmission.reasonItem(rejection, Some(Era.Conway)).fold(e => fail(e.message), identity)
@@ -123,8 +134,18 @@ class MempoolMeasureSuite extends munit.FunSuite with ScalaCheckSuite:
       referenceScript = Some(ScriptKind.PlutusV2 -> Bytes(Vector.fill(size)(1.toByte)))
     )
     MempoolState
-      .parse(raw)
-      .fold(r => fail(r.message), _._2.body.outputs.head)
+      .read(
+        xyz.kd5ujc.scarab.node.mempool.Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(r.message),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) =>
+            xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.toStored(r.tx.body.outputs.head.value)
+          case other => fail(s"unexpected read: $other")
+        }
+      )
 
   // a ledger with a reference script of `size` bytes at txIn(50)
   private def withRefScript(l: ConwayPoolLedger, size: Int): ConwayPoolLedger =

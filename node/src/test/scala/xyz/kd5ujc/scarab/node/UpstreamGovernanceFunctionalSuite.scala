@@ -12,11 +12,11 @@ import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node as CborNode, Rational, Value}
 import xyz.kd5ujc.scarab.node.ntc.ConwayFailureCbor
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.ledger.{
   Committee,
   CommitteeAuth,
-  Certificate,
   EpochGeometry,
   KesParameters,
   LedgerGlobals,
@@ -181,7 +181,11 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
         case _                     => proposals
       val certs = certificates.value match
         case Value.Arr(xs) =>
-          xs.map(n => Certificate.decode(n, Era.Conway).fold(e => fail(e.message), identity))
+          xs.map(n =>
+            ConwayTxCert
+              .decode(n, StateLayout.Node11_1)
+              .fold(e => fail(e.toString), identity)
+          )
         case other => fail(s"expected original GOV certificates, got $other")
       EraGovRun
         .signalFromFlat(voting, read(proposalNodes, Wire.seqOf(summon[Codec[Proposal]])), certs)

@@ -21,13 +21,21 @@ class PreviewConwayRulesSuite extends FunSuite:
   import PreviewConwayWorld.{gov, total}
 
   private val cases =
-    PlutusCase.all.filter(c => c.tx.body.proposals.nonEmpty && c.collateral.nonEmpty)
+    PlutusCase.all
+      .filter(c =>
+        c.protocolMajor >= 9 && c.conwayTx.body.proposalProcedures.toVector.nonEmpty &&
+          c.collateral.nonEmpty
+      )
 
   /** Transactions that need no more ledger state than their inputs and their withdrawals. */
-  private val spends = PlutusCase.all.filter(c =>
-    c.protocolMajor >= 10 && c.collateral.nonEmpty && c.tx.isValid &&
-      c.tx.body.proposals.isEmpty && c.tx.body.votes.isEmpty && c.tx.body.certificates.isEmpty
-  )
+  private val spends = PlutusCase.all.filter { c =>
+    c.protocolMajor >= 10 && c.collateral.nonEmpty && c.parts.isValid && {
+      val tx = c.conwayTx
+      tx.body.proposalProcedures.toVector.isEmpty &&
+      tx.body.votingProcedures.unVotingProcedures.isEmpty &&
+      tx.body.certs.toVector.isEmpty
+    }
+  }
 
   private def deposited(nes: NewEpochState[Conway]): BigInt = nes.es.ls.utxo.deposited.value
 
@@ -41,11 +49,7 @@ class PreviewConwayRulesSuite extends FunSuite:
     * `s` (`PreviewConwayWorld.eraLedgers`).
     */
   private def eraLedgers(s: NewEpochState[Conway], c: PlutusCase) =
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val tx = PreviewConwayWorld.eraTx(
-      c.name,
-      Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid)
-    )
+    val tx = PreviewConwayWorld.eraTx(c.name, c.parts)
     (tx, PreviewConwayWorld.eraLedgers(c.name, s, c.slot, Vector(tx)))
 
   /** The recording of the flat LEDGER's judgments of these transactions. */
@@ -122,10 +126,16 @@ class PreviewConwayRulesSuite extends FunSuite:
   test("the captured proposal transactions are present") {
     assert(cases.size >= 4, cases.size)
     assert(
-      cases.exists(_.tx.body.proposals.exists(_.action.isInstanceOf[GovAction.ParameterChange]))
+      cases.exists(
+        _.conwayTx.body.proposalProcedures.toVector
+          .exists(_.read.action.isInstanceOf[GovAction.ParameterChange])
+      )
     )
     assert(
-      cases.exists(_.tx.body.proposals.exists(_.action.isInstanceOf[GovAction.TreasuryWithdrawals]))
+      cases.exists(
+        _.conwayTx.body.proposalProcedures.toVector
+          .exists(_.read.action.isInstanceOf[GovAction.TreasuryWithdrawals])
+      )
     )
   }
 
@@ -136,20 +146,21 @@ class PreviewConwayRulesSuite extends FunSuite:
       val s = worldOf(c)
       assertEquals(total(s), Supply)
       val (after, events, counted) = acceptedWithEvents(s, c, "proposal")
-      val body = c.tx.body
+      val body = c.conwayTx.body
+      val proposals = body.proposalProcedures.toVector.map(_.read)
       // GOV tells the proposals after the transaction's, LEDGER and LEDGERS wrapping its event
       // (`Conway/Rules/Gov.hs` `GovNewProposals`, cardano-ledger f649f975)
       assertEquals(
         events.collect {
           case era.rules.ConwayLedgerEvent
-                .GovEvent(era.rules.ConwayGovEvent.GovNewProposals(id, proposals)) =>
-            (id.bytes, era.rules.ProposalsRecord.conway.write(proposals))
+                .GovEvent(era.rules.ConwayGovEvent.GovNewProposals(id, ps)) =>
+            (id.bytes, era.rules.ProposalsRecord.conway.write(ps))
         },
-        Vector((body.id, gov(after.nes).proposals))
+        Vector((c.txId, gov(after.nes).proposals))
       )
-      assertEquals(fees(after.nes), body.fee)
-      assertEquals(gov(after.nes).proposals.actions.size, body.proposals.size)
-      assertEquals(deposited(after.nes), deposited(s) + body.proposals.map(_.deposit).sum)
+      assertEquals(fees(after.nes), body.fee.value)
+      assertEquals(gov(after.nes).proposals.actions.size, proposals.size)
+      assertEquals(deposited(after.nes), deposited(s) + proposals.map(_.deposit).sum)
       assertEquals(deposited(after.nes), NativeRules.obligation(after.nes))
       assertEquals(after.succeeded, 1L)
       // the proposal's guardrails script ran, so its body declares a script integrity hash, which
@@ -158,7 +169,7 @@ class PreviewConwayRulesSuite extends FunSuite:
       assertEquals(total(after.nes), Supply)
       // and the same transaction with another guardrails script is refused: a script hash of 28
       // bytes, which the era vocabulary reads, not the proposal's
-      val another = xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(body.id)
+      val another = xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(c.txId)
       val other = ConwayNewEpochState.gov.modify(g =>
         g.copy(constitution = g.constitution.copy(script = Some(another)))
       )(s)
@@ -188,17 +199,18 @@ class PreviewConwayRulesSuite extends FunSuite:
   spends.foreach { c =>
     test(s"${c.name}: the Conway rules accept the Plutus transaction (${c.kind})") {
       val after = accepted(worldOf(c), c, "spend")
-      assertEquals(fees(after.nes), c.tx.body.fee)
+      assertEquals(fees(after.nes), c.conwayTx.body.fee.value)
       assert(after.succeeded >= 1)
       assertEquals(total(after.nes), Supply)
       assertEquals(deposited(after.nes), NativeRules.obligation(after.nes))
-      c.tx.body.inputs.foreach(i => assert(!after.nes.es.ls.utxo.utxo.utxo.contains(i)))
+      c.conwayTx.body.spendInputs.foreach(i => assert(!after.nes.es.ls.utxo.utxo.utxo.contains(i)))
     }
   }
 
   /** Votes of script committee members on a parameter-change proposal. */
   private val voting = PlutusCase.all.filter(c =>
-    c.protocolMajor >= 10 && c.collateral.nonEmpty && c.tx.isValid && c.tx.body.votes.nonEmpty
+    c.protocolMajor >= 10 && c.collateral.nonEmpty && c.parts.isValid &&
+      c.conwayTx.body.votingProcedures.unVotingProcedures.nonEmpty
   )
 
   test("the captured committee votes are present") {
@@ -207,8 +219,8 @@ class PreviewConwayRulesSuite extends FunSuite:
 
   voting.foreach { c =>
     test(s"${c.name}: the Conway rules accept the committee vote of a script member") {
-      val body = c.tx.body
-      val voters = body.votes.collect { case (Voter.CommitteeHot(h), vs) => h -> vs }
+      val votes = c.conwayTx.body.votingProcedures.unVotingProcedures
+      val voters = votes.collect { case (Voter.CommitteeHot(h), vs) => h -> vs }
       val s = PreviewConwayWorld.withCommittee(worldOf(c), Vector(c))
       val after = accepted(s, c, "vote")
       val recorded = gov(after.nes).proposals.actions.flatMap(_.committeeVotes.values)

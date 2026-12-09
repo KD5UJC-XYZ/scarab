@@ -6,5 +6,14 @@
   "enum node.ReceivedBlockRecovery.Problem": null,
   "object node.ReceivedBlockRecovery": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ReceivedBlockRecovery.checkedWith",
+    "def node.ReceivedBlockRecovery.startUpWith"
+   ],
+   "reason": "test injection seam for BlockTransport projection-failure handling (#85)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ReceivedBlockRecovery.scala"
 }

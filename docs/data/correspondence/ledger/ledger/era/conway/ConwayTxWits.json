@@ -7,7 +7,7 @@
  "entries": {
   "def ledger.era.conway.ConwayTxWits.decode": {
    "class": "Mirror",
-   "digest": "0a4a64bca00c073c",
+   "digest": "1acbd43f0f2ad4c3",
    "evidence": [
     "ConwayEraReferenceSuite",
     "ConwayOnePassSuite",
@@ -53,10 +53,16 @@
  "glue": [
   {
    "definitions": [
-    "def ledger.era.conway.ConwayTxWits.decodeByFlat",
     "def ledger.era.conway.ConwayTxWits.fromItem"
    ],
    "reason": "Conway's one-pass decoders (#85): the read of an item already parsed with no detached record (fromItem, which the mempool form's reading uses), the output the first phase read with the flat output beside it and its second phase (ConwayTxOut.Read, ConwayTxOut.checked); the two passes they replaced, kept for the differential and the bench until the flat decoder goes at stage 6a (decodeByFlat, fromEnvelopeByFlat); and three readers of the flat decoder made visible to them, unchanged (TxBody.known, TxBody.networkId, Witnesses.exUnits). Scala containers and helpers of the decoders, with no counterpart of their own"
+  },
+  {
+   "definitions": [
+    "def ledger.era.conway.ConwayTxWits.decodeAt",
+    "def ledger.era.conway.ConwayTxWits.fromItemAt"
+   ],
+   "reason": "explicit-decoder-version entry point used by DecoderVersionSuite and ConwayTx.fromEnvelopeAt (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayTxWits.scala"

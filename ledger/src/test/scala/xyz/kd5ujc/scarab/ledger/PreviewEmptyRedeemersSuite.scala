@@ -3,10 +3,14 @@ package xyz.kd5ujc.scarab.ledger
 
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.Block
 import munit.FunSuite
-import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.era.{EraTxBody, PParams, ScriptIntegrity as EraScriptIntegrity}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx}
+import xyz.kd5ujc.scarab.ledger.state.{Babbage, Conway}
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import scala.jdk.CollectionConverters.*
 
 /** The script data hash of a transaction without redeemers, on the real Preview chain.
@@ -40,63 +44,164 @@ class PreviewEmptyRedeemersSuite extends FunSuite:
     val v = b.header.protocolVersion._1.toInt
     if b.era.toString == "Babbage" then math.min(v, 8) else v
 
-  private def eraOf(block: Block.Shelley): ShelleyBasedEra[?] = block.era match
-    case Era.Babbage => ShelleyBasedEra.SBabbage
-    case Era.Conway  => ShelleyBasedEra.SConway
-    case other       => fail(s"unexpected fixture era $other")
+  private enum DecodedTx:
+    case InBabbage(tx: BabbageTx)
+    case InConway(tx: ConwayTx)
 
-  private val cases: Vector[(Block.Shelley, Tx)] =
+  private final case class Case(b: Block.Shelley, raw: Block.Transaction, tx: DecodedTx):
+    def bodyId: Bytes = tx match
+      case DecodedTx.InBabbage(t) =>
+        EraTxBody.babbage.id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+          EraTxBody.babbage.top
+        )
+      case DecodedTx.InConway(t) =>
+        EraTxBody.conway.id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+          EraTxBody.conway.top
+        )
+    def scriptDataHash: Option[Bytes] = tx match
+      case DecodedTx.InBabbage(t) =>
+        EraTxBody.babbage
+          .scriptIntegrityHash[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+            EraTxBody.babbage.top
+          )
+      case DecodedTx.InConway(t) =>
+        EraTxBody.conway.scriptIntegrityHash[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](t.body)(using
+          EraTxBody.conway.top
+        )
+    def redeemersIsEmpty: Boolean = tx match
+      case DecodedTx.InBabbage(t) => t.wits.redeemers.entries.isEmpty
+      case DecodedTx.InConway(t)  => t.wits.redeemers.entries.isEmpty
+    def redeemersRaw: Option[Bytes] = tx match
+      case DecodedTx.InBabbage(t) => t.wits.redeemers.raw
+      case DecodedTx.InConway(t)  => t.wits.redeemers.raw
+    def datumsNonEmpty: Boolean = tx match
+      case DecodedTx.InBabbage(t) => t.wits.datums.datums.nonEmpty
+      case DecodedTx.InConway(t)  => t.wits.datums.datums.nonEmpty
+    def hasPlutus: Boolean = tx match
+      case DecodedTx.InBabbage(t) =>
+        t.wits.scripts.values
+          .exists(xyz.kd5ujc.scarab.ledger.era.EraScript.babbage.toPlutusScript(_).nonEmpty)
+      case DecodedTx.InConway(t) =>
+        t.wits.scripts.values
+          .exists(xyz.kd5ujc.scarab.ledger.era.EraScript.conway.toPlutusScript(_).nonEmpty)
+
+    def integrityHash(major: Int): Option[Bytes] =
+      val pp = TestLedger.params(major)
+      tx match
+        case DecodedTx.InBabbage(t) =>
+          given EraTxBody.babbage.Level[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top] =
+            EraTxBody.babbage.top
+          EraScriptIntegrity
+            .mkScriptIntegrity[Babbage, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+              PParams[Babbage](
+                BabbagePParams.fromStored(pp).fold(e => fail(e.toString), identity)
+              ),
+              t,
+              Set.empty
+            )
+            .map(EraScriptIntegrity.hashScriptIntegrity(_))
+        case DecodedTx.InConway(t) =>
+          given EraTxBody.conway.Level[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top] =
+            EraTxBody.conway.top
+          EraScriptIntegrity
+            .mkScriptIntegrity[Conway, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+              PParams[Conway](
+                ConwayPParams.fromStored(pp).fold(e => fail(e.toString), identity)
+              ),
+              t,
+              Set.empty
+            )
+            .map(EraScriptIntegrity.hashScriptIntegrity(_))
+
+    def otherEraIntegrityHash(major: Int): Option[Bytes] =
+      val pp = TestLedger.params(major)
+      val alternateEmpty = (if b.era == Era.Conway then 0x80 else 0xa0).toByte
+      val raw = tx match
+        case DecodedTx.InBabbage(t) =>
+          given EraTxBody.babbage.Level[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top] =
+            EraTxBody.babbage.top
+          EraScriptIntegrity
+            .mkScriptIntegrity[Babbage, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+              PParams[Babbage](
+                BabbagePParams.fromStored(pp).fold(e => fail(e.toString), identity)
+              ),
+              t,
+              Set.empty
+            )
+            .map(EraScriptIntegrity.originalBytes(_))
+        case DecodedTx.InConway(t) =>
+          given EraTxBody.conway.Level[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top] =
+            EraTxBody.conway.top
+          EraScriptIntegrity
+            .mkScriptIntegrity[Conway, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+              PParams[Conway](
+                ConwayPParams.fromStored(pp).fold(e => fail(e.toString), identity)
+              ),
+              t,
+              Set.empty
+            )
+            .map(EraScriptIntegrity.originalBytes(_))
+      raw.map(bs => Blake2b.hash256.hash(Bytes(alternateEmpty +: bs.value.drop(1))))
+
+  private val cases: Vector[Case] =
     for
       b <- blocks
       t <- b.transactions
-      tx = Tx.fromBlock(t, b.era).fold(e => fail(e.toString), identity)
-      if tx.witnesses.redeemers.isEmpty && tx.body.scriptDataHash.isDefined
-    yield b -> tx
+      decoded = b.era match
+        case Era.Babbage =>
+          DecodedTx.InBabbage(
+            BabbageTx.decode(t, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+          )
+        case Era.Conway =>
+          DecodedTx.InConway(
+            ConwayTx.decode(t, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+          )
+        case other => fail(s"unexpected fixture era $other")
+      c = Case(b, t, decoded)
+      if c.redeemersIsEmpty && c.scriptDataHash.isDefined
+    yield c
 
   test("every fixture block holds transactions with datums, no redeemers and a hash") {
     assertEquals(blocks.size, 6)
     blocks.foreach { b =>
-      assert(cases.exists(_._1 eq b), s"slot ${b.header.slot}")
+      assert(cases.exists(_.b eq b), s"slot ${b.header.slot}")
     }
-    cases.foreach { case (_, tx) =>
-      assert(tx.witnesses.datums.nonEmpty)
-      assert(!tx.witnesses.hasPlutus)
+    cases.foreach { c =>
+      assert(c.datumsNonEmpty)
+      assert(!c.hasPlutus)
     }
   }
 
   test("the recomputed hash equals the chain's: 0x80 before Conway, 0xa0 from Conway") {
-    cases.foreach { case (b, tx) =>
-      val major = ledgerMajor(b)
+    cases.foreach { c =>
+      val major = ledgerMajor(c.b)
       assertEquals(
-        ScriptIntegrity.hash(tx, TestLedger.params(major), Set.empty)(using eraOf(b)),
-        tx.body.scriptDataHash,
-        s"slot ${b.header.slot} protocol $major tx ${tx.body.id.hex}"
+        c.integrityHash(major),
+        c.scriptDataHash,
+        s"slot ${c.b.header.slot} protocol $major tx ${c.bodyId.hex}"
       )
     }
   }
 
   test("for an absent redeemers field the other encoding does not match the chain") {
-    cases.filter(_._2.witnesses.redeemersRaw.isEmpty).foreach { case (b, tx) =>
-      val major = ledgerMajor(b)
-      val other = if b.era == Era.Conway then ShelleyBasedEra.SBabbage else ShelleyBasedEra.SConway
+    cases.filter(_.redeemersRaw.isEmpty).foreach { c =>
+      val major = ledgerMajor(c.b)
       assertNotEquals(
-        ScriptIntegrity.hash(tx, TestLedger.params(major), Set.empty)(using other),
-        tx.body.scriptDataHash,
-        s"slot ${b.header.slot}"
+        c.otherEraIntegrityHash(major),
+        c.scriptDataHash,
+        s"slot ${c.b.header.slot}"
       )
     }
   }
 
   test("an explicit empty array in a Babbage witness set is hashed as written") {
-    val explicit = cases.filter { case (_, tx) =>
-      tx.witnesses.redeemersRaw.exists(_.hex == "80")
-    }
+    val explicit = cases.filter(_.redeemersRaw.exists(_.hex == "80"))
     assert(explicit.nonEmpty)
-    explicit.foreach { case (b, tx) =>
-      assertEquals(b.era.toString, "Babbage")
+    explicit.foreach { c =>
+      assertEquals(c.b.era.toString, "Babbage")
       assertEquals(
-        ScriptIntegrity.hash(tx, TestLedger.params(ledgerMajor(b)), Set.empty)(using eraOf(b)),
-        tx.body.scriptDataHash
+        c.integrityHash(ledgerMajor(c.b)),
+        c.scriptDataHash
       )
     }
   }
@@ -109,12 +214,12 @@ class PreviewEmptyRedeemersSuite extends FunSuite:
   }
 
   test("changing only the protocol version leaves each era's absent-redeemer hash unchanged") {
-    cases.filter(_._2.witnesses.redeemersRaw.isEmpty).foreach { case (b, tx) =>
+    cases.filter(_.redeemersRaw.isEmpty).foreach { c =>
       for major <- Vector(4, 6, 8, 9, 12) do
         assertEquals(
-          ScriptIntegrity.hash(tx, TestLedger.params(major), Set.empty)(using eraOf(b)),
-          tx.body.scriptDataHash,
-          s"${b.era} at protocol $major, slot ${b.header.slot}"
+          c.integrityHash(major),
+          c.scriptDataHash,
+          s"${c.b.era} at protocol $major, slot ${c.b.header.slot}"
         )
     }
   }

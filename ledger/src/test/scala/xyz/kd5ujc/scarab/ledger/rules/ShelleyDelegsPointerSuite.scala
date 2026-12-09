@@ -6,7 +6,6 @@ import java.time.Instant
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
-  Certificate,
   DecodeField,
   EpochGeometry,
   LedgerDecodeError,
@@ -115,7 +114,7 @@ class ShelleyDelegsPointerSuite extends FunSuite:
         1,
         ttl = Some(9),
         certificates = Vector(
-          Certificate.Register(
+          TestLedger.Cert.Register(
             xyz.kd5ujc.scarab.ledger.Credential.Key(Bytes.fromArray(Array.fill(3)(1.toByte))),
             None
           )

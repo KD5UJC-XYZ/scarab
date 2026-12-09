@@ -66,7 +66,7 @@ class AddressHeadersReferenceSuite extends FunSuite:
         }
       case b: Row.Body =>
         test(b.name) {
-          TxBody.decode(b.raw, b.era) match
+          EraDecodeRef.bodyRaw(b.raw, b.era) match
             case Right(_) => assert(b.accepted, s"the reference refuses this body: ${b.failure}")
             case Left(e)  => assert(!b.accepted, s"the reference accepts this body, Scarab gave $e")
         }

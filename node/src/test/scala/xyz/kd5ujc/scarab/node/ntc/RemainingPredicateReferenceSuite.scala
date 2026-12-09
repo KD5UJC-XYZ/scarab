@@ -423,10 +423,8 @@ class RemainingPredicateReferenceSuite extends FunSuite:
         case 3     => Era.Allegra
         case 4     => Era.Mary
         case other => fail(s"unsupported fixture era $other")
-      val body = TxBody
-        .decode(hex(field[String](row, "body")), era)
-        .fold(e => fail(e.toString), identity)
-      val parts = Block.Transaction(hex(field[String](row, "body")), hex("a0"), None, true)
+      val bodyBytes = hex(field[String](row, "body"))
+      val parts = Block.Transaction(bodyBytes, hex("a0"), None, true)
       // the era's UTXO's network and attribute predicates, in its order (`Shelley/Rules/Utxo.hs`,
       // `validateWrongNetwork` before `validateOutputBootAddrAttrsTooBig`; Allegra's the same), the
       // first failure in the era's encoding under 11.1, the era's injection of Shelley's failure
@@ -459,8 +457,53 @@ class RemainingPredicateReferenceSuite extends FunSuite:
             allegraOutputCheck[Mary]
           )
         case other => fail(s"unsupported major $other")
+      val outputAddressRaw = (major match
+        case 2 =>
+          xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody
+            .decode(bodyBytes, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+            .map(b =>
+              xyz.kd5ujc.scarab.ledger.era.EraTxOut.shelley
+                .address(
+                  xyz.kd5ujc.scarab.ledger.era.EraTxBody.shelley
+                    .outputs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](b)(using
+                      xyz.kd5ujc.scarab.ledger.era.EraTxBody.shelley.top
+                    )
+                    .head
+                )
+                .raw
+            )
+        case 3 =>
+          xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody
+            .decode(bodyBytes, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+            .map(b =>
+              xyz.kd5ujc.scarab.ledger.era.EraTxOut.allegra
+                .address(
+                  xyz.kd5ujc.scarab.ledger.era.EraTxBody.allegra
+                    .outputs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](b)(using
+                      xyz.kd5ujc.scarab.ledger.era.EraTxBody.allegra.top
+                    )
+                    .head
+                )
+                .raw
+            )
+        case 4 =>
+          xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody
+            .decode(bodyBytes, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+            .map(b =>
+              xyz.kd5ujc.scarab.ledger.era.EraTxOut.mary
+                .address(
+                  xyz.kd5ujc.scarab.ledger.era.EraTxBody.mary
+                    .outputs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](b)(using
+                      xyz.kd5ujc.scarab.ledger.era.EraTxBody.mary.top
+                    )
+                    .head
+                )
+                .raw
+            )
+        case other => fail(s"unsupported major $other")
+      ).fold(e => fail(e.toString), identity)
       val outputNetwork = xyz.kd5ujc.scarab.ledger.byron.ByronAddress
-        .decode(body.outputs.head.address.raw)
+        .decode(outputAddressRaw)
         .fold(e => fail(e.toString), _.network)
       // Isolate attributes by agreeing on network; then both predicates, isolated in their
       // source order and as the era's LEDGER reports them: Shelley and Allegra/Mary run the

@@ -170,9 +170,16 @@ class PoolRelaysSuite extends ScalaCheckSuite:
       case Right(b: Block.Shelley) => b
       case other                   => fail(s"unexpected $other")
     val registered = block.transactions
-      .map(Tx.fromBlock(_, block.era).fold(e => fail(e.toString), identity))
-      .flatMap(_.body.certificates)
-      .collect { case c: Certificate.RegisterPool => c.params }
+      .map(
+        era.shelley.ShelleyTx
+          .decode(_, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+          .fold(e => fail(e.toString), identity)
+      )
+      .flatMap(_.body.certs)
+      .collect {
+        case c if era.EraTxCert.shelley.getRegPoolTxCert(c).isDefined =>
+          era.EraTxCert.shelley.getRegPoolTxCert(c).get
+      }
     assertEquals(registered.size, 1)
     val relays = PoolRelays.decode(registered.head.relays).fold(e => fail(s"$e"), identity)
     assertEquals(relays, Vector(PoolRelay.SingleHostAddr(Some(port(3001)), Some(v4), None)))

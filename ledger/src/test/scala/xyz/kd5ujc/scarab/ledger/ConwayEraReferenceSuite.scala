@@ -62,7 +62,7 @@ class ConwayEraReferenceSuite extends FunSuite:
       raw,
       Cbor.Limits.Unbounded,
       DetachedRecords.Shapes.transaction(Era.Conway)
-    )(LedgerDecodeError.Syntax(_))(Tx.envelopeParts(_, Era.Conway))
+    )(LedgerDecodeError.Syntax(_))(TxEnvelope.parts(_, Era.Conway))
 
   /** A whole transaction read as a client submits it, and as the pool reads it: the same either
     * way, its parts' bytes the parts the pool split when it is accepted.
@@ -127,7 +127,7 @@ class ConwayEraReferenceSuite extends FunSuite:
           row.txid.foreach(id => assertEquals(tx.body.id.hex, id, s"${row.name}: the id"))
           row.wire.foreach(w =>
             assertEquals(
-              parts(row.raw).map(Tx.envelope(_).hex),
+              parts(row.raw).map(TxEnvelope.envelope(_).hex),
               Right(w),
               s"${row.name}: the relayed bytes"
             )

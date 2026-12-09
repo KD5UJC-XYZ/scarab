@@ -41,7 +41,7 @@ class ProviderDefectSuite extends FunSuite:
   test("a transaction whose witness verifier fails has no verdict, not InvalidWitnesses") {
     val signer = TestLedger.key()
     val body = TestLedger.body("provider-defect", Vector.empty, Vector.empty, 0)
-    val tx = TestLedger.tx(body, Vector(signer), Witnesses.empty)
+    val tx = TestLedger.tx(body, Vector(signer), TestLedger.Witnesses.empty)
     val failing = VerificationError.ImplementationFailure(boom)
     val verdicts = new Verdicts:
       export Verdicts.Direct.{keyHash, opCert, praosVrf, takePrepared, tpraosVrf}

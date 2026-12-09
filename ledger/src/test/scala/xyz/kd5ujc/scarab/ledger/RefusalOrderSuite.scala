@@ -23,7 +23,7 @@ class RefusalOrderSuite extends FunSuite:
   /** The transaction of the flat test body `body`, encoded with a time to live (which Shelley's
     * body must have), with the key witnesses `vkeys` in their order, as an era's decoder reads it.
     */
-  private def parts(body: TxBody, vkeys: Vector[(Bytes, Bytes)]): EraTxChecks.Read =
+  private def parts(body: TestLedger.Body, vkeys: Vector[(Bytes, Bytes)]): EraTxChecks.Read =
     EraTxChecks.Read.Parts(
       Block.Transaction(
         era.babbage.BabbageTestKit.body(body.copy(ttl = Some(BigInt(100))), legacy = true),

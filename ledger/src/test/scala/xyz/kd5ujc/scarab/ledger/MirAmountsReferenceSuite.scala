@@ -34,15 +34,10 @@ class MirAmountsReferenceSuite extends FunSuite:
 
   for row <- rows do
     test(s"${row.era}: ${row.name}") {
-      (row.expect, TxBody.decode(row.raw, row.era)) match
-        case (None, Right(body)) =>
-          assertEquals(body.raw, row.raw, "the original bytes are retained")
-          assert(
-            body.certificates.exists {
-              case Certificate.MoveRewards(_, _) => true; case _ => false
-            },
-            "the certificate is read"
-          )
+      (row.expect, EraDecodeRef.bodyMirRewards(row.raw, row.era)) match
+        case (None, Right((raw, hasMir, _))) =>
+          assertEquals(raw, row.raw, "the original bytes are retained")
+          assert(hasMir, "the certificate is read")
         case (None, Left(e))     => fail(s"the reference accepts this encoding: $e")
         case (Some(_), Right(_)) => fail(s"the reference refuses this encoding: ${row.failure}")
         case (Some(refusal), Left(e)) =>
@@ -53,10 +48,9 @@ class MirAmountsReferenceSuite extends FunSuite:
     val amounts = rows
       .filter(_.accepted)
       .map { row =>
-        val certs = TxBody.decode(row.raw, row.era).fold(e => fail(e.toString), _.certificates)
-        row.name.split(": ").last -> certs.collect { case Certificate.MoveRewards(_, Right(m)) =>
-          m.values.toList
-        }
+        val (_, _, rewards) =
+          EraDecodeRef.bodyMirRewards(row.raw, row.era).fold(e => fail(e.toString), identity)
+        row.name.split(": ").last -> rewards
       }
       .toMap
     assertEquals(amounts("bignum 1"), Vector(List(BigInt(1))))

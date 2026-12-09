@@ -3,19 +3,15 @@
   "class ledger.Phase2.Defect": null,
   "class ledger.Phase2.Evaluation": null,
   "class ledger.Phase2.Failure": null,
-  "class ledger.Phase2.Observation": null,
   "class ledger.Phase2.Report": null,
   "def ledger.Phase2.Outcome#passed": null,
   "def ledger.Phase2.Report#logs": null,
   "def ledger.Phase2.Report#scripts": null,
   "def ledger.Phase2.Report#used": null,
-  "def ledger.Phase2.collect": null,
-  "def ledger.Phase2.evaluate": null,
   "def ledger.Phase2.languageOf": null,
   "def ledger.Phase2.run": null,
   "enum ledger.Phase2.Outcome": null,
-  "object ledger.Phase2": null,
-  "type ledger.Phase2.Collected": null
+  "object ledger.Phase2": null
  },
  "glue": [
   {

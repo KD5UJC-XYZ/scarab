@@ -14,8 +14,8 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerFailure,
   ProtocolParams,
   TestLedger,
-  Tx as FlatTx,
   TxEnv,
+  TxEnvelope,
   Utxo,
   Verdicts
 }
@@ -574,12 +574,9 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
 
   // ---- the refusal corpora's cases in a block
 
-  /** A corpus case: its block's case, its transaction as the flat decoder reads it, and the
-    * reference's refusal.
-    */
+  /** A corpus case: its block's case, its transaction's parts, and the reference's refusal. */
   private final case class Recorded(
       c: Case,
-      tx: FlatTx,
       parts: xyz.kd5ujc.scarab.ledger.Block.Transaction,
       reason: Bytes
   )
@@ -617,7 +614,7 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
         )
         val bytes = ok(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
         val parts = ok(s"$what parts")(
-          FlatTx.envelopeParts(ok(s"$what CBOR")(Cbor.decode(bytes)), protocolEra)
+          TxEnvelope.parts(ok(s"$what CBOR")(Cbor.decode(bytes)), protocolEra)
         )
         val aux = parts.auxiliaryData.fold(Cb.map())(a => Cb.map(Cb.uint(0) -> a))
         val raw = crafted(block.raw)(
@@ -626,7 +623,6 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
         )
         Recorded(
           Case(what, raw, ticked, globals, transition, StateLayout.Node11_1),
-          ok(s"$what flat")(FlatTx.fromBlock(parts, protocolEra)),
           parts,
           rc.reason
         )

@@ -11,7 +11,6 @@ import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.{
-  Certificate,
   Committee,
   Datum,
   GovAction,
@@ -23,14 +22,12 @@ import xyz.kd5ujc.scarab.ledger.{
   Redeemer,
   RewardAccount,
   Script,
-  ScriptIntegrity,
   ScriptKind,
   TestLedger,
   TxEnv,
   Value,
   Vote,
-  Voter,
-  Witnesses
+  Voter
 }
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.TestLedger.*
@@ -102,9 +99,9 @@ class ConwayLedgerSuite extends FunSuite:
     * written with its true bytes ([[ConwayTestKit.encode]]).
     */
   private def tx(
-      b: node.TxBody,
+      b: TestLedger.Body,
       signers: Vector[Key],
-      witnesses: Witnesses = Witnesses.empty,
+      witnesses: TestLedger.Witnesses = TestLedger.Witnesses.empty,
       isValid: Boolean = true
   ): ConwayTestKit.Built =
     ConwayTestKit.encode(TestLedger.tx(b, Vector.empty, witnesses, isValid), signers)
@@ -323,7 +320,7 @@ class ConwayLedgerSuite extends FunSuite:
       k: Key,
       funds: BigInt,
       fee: BigInt,
-      certificates: Vector[Certificate] = Vector.empty,
+      certificates: Vector[TestLedger.Cert] = Vector.empty,
       extra: BigInt = 0,
       signers: Vector[Key] = Vector.empty,
       votes: Vector[(Voter, Vector[(GovActionId, Vote)])] = Vector.empty,
@@ -373,7 +370,7 @@ class ConwayLedgerSuite extends FunSuite:
       10000 * ada,
       200,
       certificates = Vector(
-        Certificate.Delegate(bob.credential, Some(pool1.hash), None, Some(2 * ada))
+        TestLedger.Cert.Delegate(bob.credential, Some(pool1.hash), None, Some(2 * ada))
       ),
       extra = 2 * ada,
       signers = Vector(bob)
@@ -387,7 +384,8 @@ class ConwayLedgerSuite extends FunSuite:
         Vector(txIn(1)),
         Vector(out(alice.baseAddress(alice), 10000 * ada - 400)),
         400,
-        certificates = Vector(Certificate.Delegate(bob.credential, Some(pool2.hash), None, None))
+        certificates =
+          Vector(TestLedger.Cert.Delegate(bob.credential, Some(pool2.hash), None, None))
       ),
       Vector(alice, bob)
     )
@@ -400,7 +398,7 @@ class ConwayLedgerSuite extends FunSuite:
         Vector(txIn(1)),
         Vector(out(alice.baseAddress(alice), 10000 * ada - 400 + 2 * ada)),
         400,
-        certificates = Vector(Certificate.Unregister(bob.credential, Some(2 * ada)))
+        certificates = Vector(TestLedger.Cert.Unregister(bob.credential, Some(2 * ada)))
       ),
       Vector(alice, bob)
     )
@@ -416,7 +414,7 @@ class ConwayLedgerSuite extends FunSuite:
       10000 * ada,
       200,
       certificates = Vector(
-        Certificate.Delegate(bob.credential, Some(key().hash), None, Some(2 * ada))
+        TestLedger.Cert.Delegate(bob.credential, Some(key().hash), None, Some(2 * ada))
       ),
       extra = 2 * ada,
       signers = Vector(bob)
@@ -434,7 +432,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.RegisterPool(poolParams(op, cost = 340))),
+      certificates = Vector(TestLedger.Cert.RegisterPool(poolParams(op, cost = 340))),
       signers = Vector(op)
     )
     val next = accepted(s, rereg)
@@ -444,7 +442,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.RetirePool(op.hash, 8)),
+      certificates = Vector(TestLedger.Cert.RetirePool(op.hash, 8)),
       signers = Vector(op)
     )
     assertEquals(pStateOf(accepted(s, retire)).retiring.get(poolId(op)), Some(epochNo(8)))
@@ -454,7 +452,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.RegisterPool(poolParams(fresh))),
+      certificates = Vector(TestLedger.Cert.RegisterPool(poolParams(fresh))),
       extra = 500 * ada,
       signers = Vector(fresh)
     )
@@ -472,7 +470,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.RegisterDRep(drepCred, 500 * ada, None)),
+      certificates = Vector(TestLedger.Cert.RegisterDRep(drepCred, 500 * ada, None)),
       extra = 500 * ada,
       signers = Vector(bob)
     )
@@ -484,7 +482,7 @@ class ConwayLedgerSuite extends FunSuite:
       10000 * ada,
       200,
       certificates = Vector(
-        Certificate.Delegate(carol.credential, None, Some(node.DRep.Registered(drepCred)), None)
+        TestLedger.Cert.Delegate(carol.credential, None, Some(node.DRep.Registered(drepCred)), None)
       ),
       signers = Vector(carol)
     )
@@ -498,7 +496,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.UnregisterDRep(drepCred, 500 * ada)),
+      certificates = Vector(TestLedger.Cert.UnregisterDRep(drepCred, 500 * ada)),
       extra = -500 * ada,
       signers = Vector(bob)
     )
@@ -515,7 +513,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.CommitteeAuthorize(cold.credential, hot.credential)),
+      certificates = Vector(TestLedger.Cert.CommitteeAuthorize(cold.credential, hot.credential)),
       signers = Vector(cold)
     )
     val s1 = accepted(s, auth)
@@ -528,7 +526,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.CommitteeResign(cold.credential, None)),
+      certificates = Vector(TestLedger.Cert.CommitteeResign(cold.credential, None)),
       signers = Vector(cold)
     )
     val s2 = accepted(withFundsOf(s)(s1), resign)
@@ -763,7 +761,7 @@ class ConwayLedgerSuite extends FunSuite:
       pp = wide
     )
     val registrations =
-      keys.map(k => Certificate.Delegate(k.credential, Some(pool.hash), None, Some(2 * ada)))
+      keys.map(k => TestLedger.Cert.Delegate(k.credential, Some(pool.hash), None, Some(2 * ada)))
     val t = pay(
       "wide",
       alice,
@@ -821,7 +819,7 @@ class ConwayLedgerSuite extends FunSuite:
       10000 * ada,
       200,
       certificates =
-        Vector(Certificate.Delegate(bob.credential, Some(pool1.hash), None, Some(2 * ada))),
+        Vector(TestLedger.Cert.Delegate(bob.credential, Some(pool1.hash), None, Some(2 * ada))),
       extra = 2 * ada,
       signers = Vector(bob)
     )
@@ -883,7 +881,7 @@ class ConwayLedgerSuite extends FunSuite:
       10000 * ada,
       200,
       certificates =
-        Vector(Certificate.Delegate(bob.credential, Some(pool1.hash), None, Some(2 * ada))),
+        Vector(TestLedger.Cert.Delegate(bob.credential, Some(pool1.hash), None, Some(2 * ada))),
       extra = 2 * ada,
       signers = Vector(bob)
     )
@@ -927,7 +925,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.RegisterPool(withVrf(op, vrf))),
+      certificates = Vector(TestLedger.Cert.RegisterPool(withVrf(op, vrf))),
       signers = Vector(op)
     )
     // a key that another pool holds is refused, the pool's own is not
@@ -977,7 +975,7 @@ class ConwayLedgerSuite extends FunSuite:
       alice,
       10000 * ada,
       200,
-      certificates = Vector(Certificate.RegisterPool(poolParams(one).copy(vrfKeyHash = other))),
+      certificates = Vector(TestLedger.Cert.RegisterPool(poolParams(one).copy(vrfKeyHash = other))),
       signers = Vector(one)
     )
     // the state is built without its deposits, so it is not [[consistent]]: LEDGER alone
@@ -1070,7 +1068,7 @@ class ConwayLedgerSuite extends FunSuite:
     )
     val units = ExUnits(1000, 1000000)
     // `{ [0, 0] : [1, [1000, 1000000]] }` and `[ 1 ]`
-    val wits = Witnesses(
+    val wits = TestLedger.Witnesses(
       Vector.empty,
       scripts = Vector(plutus),
       datums = Vector(datum),
@@ -1091,7 +1089,7 @@ class ConwayLedgerSuite extends FunSuite:
         collateral: Vector[node.TxIn] = Vector(collateralIn),
         collateralReturn: Option[node.TxOut] = None,
         outputs: Option[Vector[node.TxOut]] = None
-    ): node.TxBody =
+    ): TestLedger.Body =
       body(
         "v3",
         Vector(lockedIn),
@@ -1103,11 +1101,25 @@ class ConwayLedgerSuite extends FunSuite:
         scriptDataHash = hash
       )
 
-    val hash = ScriptIntegrity.hash(
-      tx(bodyWith(None), Vector(alice), wits).flat,
-      pp,
-      Set(ScriptKind.PlutusV3)
-    )(using xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway)
+    val hash = {
+      val ep = xyz.kd5ujc.scarab.ledger.era.PParams[Conway](
+        xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+          .fromStored(pp)
+          .fold(e => fail(e.toString), identity)
+      )
+      xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity
+        .mkScriptIntegrity[Conway, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+          ep,
+          tx(bodyWith(None), Vector(alice), wits).typed,
+          Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V3)
+        )(using
+          xyz.kd5ujc.scarab.ledger.era.EraTx.conway,
+          summon,
+          summon,
+          xyz.kd5ujc.scarab.ledger.era.EraTx.conway.bodyOf.top
+        )
+        .map(xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity.hashScriptIntegrity(_))
+    }
 
     def ctx(succeeds: Boolean) =
       TestLedger.env.copy(
@@ -1125,7 +1137,7 @@ class ConwayLedgerSuite extends FunSuite:
     def attemptWith(
         succeeds: Boolean,
         isValid: Boolean,
-        b: node.TxBody,
+        b: TestLedger.Body,
         block: Boolean = false
     ): Verdict =
       // the integrity hash covers the witnesses, not the body: the same one serves any body
@@ -1235,7 +1247,7 @@ class ConwayLedgerSuite extends FunSuite:
     c.attemptWith(succeeds = false, isValid = false, ok) match
       case Right(next) => assert(!utxoOf(next.nes).contains(c.collateralIn))
       case Left(f)     => fail(s"expected the collateral to be taken: $f")
-    def refused(what: String, b: node.TxBody)(rule: PartialFunction[Failure, Unit]): Unit =
+    def refused(what: String, b: TestLedger.Body)(rule: PartialFunction[Failure, Unit]): Unit =
       c.attemptWith(succeeds = false, isValid = false, b) match
         case Left(Vector(f)) => assert(rule.isDefinedAt(f), s"$what: refused for $f")
         case other           => fail(s"$what: expected a refusal: ${outcome(other)}")

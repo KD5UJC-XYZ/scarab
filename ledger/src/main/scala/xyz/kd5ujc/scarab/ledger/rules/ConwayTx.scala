@@ -3,21 +3,11 @@ package xyz.kd5ujc.scarab.ledger.rules
 
 import monocle.{Focus, Lens}
 import scala.collection.immutable.SortedMap
-import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{
-  PlutusStats,
-  TxChecks,
-  Purpose,
-  Script,
-  Tx,
-  TxIn,
-  TxOut,
-  Utxo as NodeUtxo
-}
+import xyz.kd5ujc.scarab.ledger.PlutusStats
 import xyz.kd5ujc.scarab.ledger.state.*
 
-// What the rules of the Conway LEDGER share: the node's counters beside the Haskell state, the
-// transaction annotated with the outputs it resolves (`StAnnTx`), and the lenses into the state.
+// What the rules of the Conway LEDGER share: the node's counters beside the Haskell state and
+// the lenses into the state.
 
 /** A state with the node's phase-2 counters beside it. The counters are the node's bookkeeping of
   * how many scripts were evaluated (`NodeExtras.plutus`); Haskell's `UTXOS` has no state for them,
@@ -41,42 +31,6 @@ object Counted:
     Lens[Counted[LedgerState[Conway]], Counted[UTxOState[Conway]]](c =>
       Counted(c.state.utxo, c.plutus)
     )(u => c => Counted(c.state.copy[Conway](utxo = u.state), u.plutus))
-
-/** A transaction with what its rules resolve from the UTxO set before it (`StAnnTx`, the
-  * transaction `AnnotatedTx` of `Alonzo/UTxO.hs`): the outputs of its inputs, reference inputs and
-  * collateral, as the set holds them (an input the set does not hold is absent: UTXO refuses it).
-  */
-final case class StAnnTx(tx: Tx, utxo: NodeUtxo):
-  def id: Bytes = tx.body.id
-
-  /** The outputs of the inputs the set holds, in the order of the inputs. */
-  lazy val spent: Vector[TxOut] = tx.body.inputs.flatMap(utxo.get)
-
-  /** The outputs of the inputs the set holds, by input (`txIns ◁ utxo`). */
-  lazy val spentByInput: Map[TxIn, TxOut] =
-    tx.body.inputs.flatMap(in => utxo.get(in).map(in -> _)).toMap
-
-  /** The outputs of the reference inputs the set holds. */
-  lazy val referenced: Vector[TxOut] = tx.body.referenceInputs.flatMap(utxo.get)
-
-  /** The outputs of the reference inputs the set holds, by input. */
-  lazy val referencedByInput: Map[TxIn, TxOut] =
-    tx.body.referenceInputs.flatMap(in => utxo.get(in).map(in -> _)).toMap
-
-  /** The scripts the transaction can use: its witnesses and the reference scripts of its inputs and
-    * reference inputs (`scriptsProvided`).
-    */
-  lazy val scripts: Map[Bytes, Script] =
-    TxChecks.providedScripts(tx.witnesses, spent ++ referenced)
-
-  /** The purposes that need a script, each with the script's hash, as the era `E` 's
-    * `getScriptsNeeded` lists them ([[TxChecks.scriptsNeeded]]): `scriptsNeededStAnnTx`, which
-    * `mkAlonzoStAnnTx` computes with the era's `getScriptsNeeded` (`Alonzo.hs:137`,
-    * `Alonzo/UTxO.hs:186-193`, cardano-ledger f649f975). The rule that asks names its era; defined
-    * for a transaction whose inputs the set holds.
-    */
-  def needed[E <: EraTag](using ShelleyBasedEra[E]): Vector[(Purpose, Bytes)] =
-    TxChecks.scriptsNeeded[E](tx.body, spentByInput)
 
 /** The lenses into the Conway certificate state that its rules use (each step of a path is one
   * concrete record, as `ConwayLedgerState` does).

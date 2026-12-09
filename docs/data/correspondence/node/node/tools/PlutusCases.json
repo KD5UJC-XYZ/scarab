@@ -2,7 +2,6 @@
  "baseline": {
   "class node.tools.PlutusCases": null,
   "def node.tools.PlutusCases#failed": null,
-  "def node.tools.PlutusCases#observe": null,
   "def node.tools.PlutusCases#observeAlonzo": null,
   "def node.tools.PlutusCases#observeBabbage": null,
   "def node.tools.PlutusCases#observeConway": null,

@@ -29,12 +29,12 @@ class DetachedRecordsReferenceSuite extends FunSuite:
   /** What a row is read as: the reference's decoder of its `kind`. */
   private def scarab(row: Row): Either[Refused, Verdict] = row.kind match
     case Kind.Body =>
-      TxBody
-        .decode(row.raw, row.era)
-        .bimap(Refused.Decode(_), b => Verdict(Some(b.id), None, Vector.empty))
+      EraDecodeRef
+        .bodyId(row.raw, row.era)
+        .bimap(Refused.Decode(_), id => Verdict(Some(id), None, Vector.empty))
     case Kind.Witnesses =>
-      Witnesses
-        .decode(row.raw, row.era)
+      EraDecodeRef
+        .witsRaw(row.raw, row.era)
         .bimap(Refused.Decode(_), _ => Verdict(None, None, Vector.empty))
     case Kind.Auxiliary =>
       AuxiliaryScripts
@@ -43,8 +43,9 @@ class DetachedRecordsReferenceSuite extends FunSuite:
         )
         .bimap(Refused.Decode(_), _ => Verdict(None, None, Vector.empty))
     case Kind.Transaction =>
-      Tx.fromEnvelope(row.raw, row.era)
-        .bimap(Refused.Decode(_), tx => Verdict(Some(tx.body.id), None, Vector.empty))
+      EraDecodeRef
+        .fromEnvelope(row.raw, row.era)
+        .bimap(Refused.Decode(_), tx => Verdict(Some(tx.id), None, Vector.empty))
     case Kind.GovActionIds => Left(Refused.NotLedger)
     case Kind.BlockBody =>
       Block
@@ -53,7 +54,7 @@ class DetachedRecordsReferenceSuite extends FunSuite:
         .flatMap {
           case b: Block.Shelley =>
             b.transactions
-              .traverse(t => Tx.fromBlock(t, row.era).leftMap(Refused.Decode(_)))
+              .traverse(t => EraDecodeRef.fromBlock(t, row.era).leftMap(Refused.Decode(_)))
               .as(Verdict(None, Some(b.bodyHash), b.transactions.map(_.id)))
           case _ => Left(Refused.NotShelleyBased)
         }

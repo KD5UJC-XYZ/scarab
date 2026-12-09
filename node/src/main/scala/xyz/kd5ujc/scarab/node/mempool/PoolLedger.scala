@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node.mempool
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.ledger.{
+  Block,
   ChainError,
   ForgeError,
   ForgeProtocolProblem,
@@ -215,15 +216,11 @@ final case class EarlierPoolLedger[E <: EraTag] private (
   def withUtxo(u: Utxo): EarlierPoolLedger[E] =
     copy(ls = ls.copy[E](utxo = ls.utxo.copy[E](utxo = UtxoTables(u))))
 
-  /** `t`, which the flat decoders read in the ledger's era, read by the era's decoders in the
-    * ledger's layout ([[EarlierRead.of]]): where they refuse what the flat ones read, the node's
-    * two readings disagree, which is no verdict on the transaction
-    * ([[EarlierUnjudged.Projection]]).
-    */
-  def read(t: xyz.kd5ujc.scarab.node.mempool.EraTx): Either[Rejection, EarlierRead[E]] =
+  /** `parts` read by the era's decoders in the ledger's layout ([[EarlierRead.of]]). */
+  def read(parts: Block.Transaction): Either[Rejection, EarlierRead[E]] =
     EarlierRead
-      .of(eraOf, t.parts, layout)
-      .leftMap(e => Rejection.EarlierUnjudged(Some(t.parts.id), EarlierUnjudged.Projection(e)))
+      .of(eraOf, parts, layout)
+      .leftMap(e => Rejection.EarlierUnjudged(Some(parts.id), EarlierUnjudged.Projection(e)))
 
   /** `r` if it is of this ledger's era. */
   def ofEra[F <: EraTag](r: EarlierRead[F]): Option[EarlierRead[E]] =
@@ -376,14 +373,11 @@ final case class ConwayPoolLedger private (
   def withUtxo(u: Utxo): ConwayPoolLedger =
     copy(ls = ls.copy[Conway](utxo = ls.utxo.copy(utxo = UtxoTables(u))))
 
-  /** `t`, which the flat decoders read, read by Conway's in the ledger's layout
-    * ([[ConwayRead.of]]): where they refuse what the flat ones read, the node's two readings
-    * disagree, which is no verdict on the transaction ([[ConwayUnjudged.Projection]]).
-    */
-  def read(t: xyz.kd5ujc.scarab.node.mempool.EraTx): Either[Rejection, ConwayRead] =
+  /** `parts` read by Conway's decoders in the ledger's layout ([[ConwayRead.of]]). */
+  def read(parts: Block.Transaction): Either[Rejection, ConwayRead] =
     ConwayRead
-      .of(t, layout)
-      .leftMap(e => Rejection.ConwayUnjudged(Some(t.parts.id), ConwayUnjudged.Projection(e)))
+      .of(parts, layout)
+      .leftMap(e => Rejection.ConwayUnjudged(Some(parts.id), ConwayUnjudged.Projection(e)))
 
   /** `mkMempoolEnv` of the slot (`Shelley/API/Mempool.hs:363-377`, cardano-ledger f649f975). */
   private def mempoolEnv(slot: BigInt): EraLedgerEnv[Conway] =

@@ -4,8 +4,9 @@ package xyz.kd5ujc.scarab.ledger
 import io.circe.parser
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 import xyz.kd5ujc.scarab.ledger.state.{Build, Conway, NewEpochState}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** Preprod transaction f90dce57 (block 5,183,974, slot 133,883,340, epoch 313): a native script
   * 5,383 levels deep, 16,383 bytes in all (the maximum is 16,384), and the one output it spends,
@@ -41,10 +42,14 @@ object PreprodDeepTx:
   /** The transaction as submitted: `[body, witnesses, true, null]`. */
   val bytes: Bytes = hex(Files.readString(dir.resolve("tx-f90dce57.hex")).trim)
 
-  def parsed: Tx =
+  def parsed: ConwayTx =
     CborRead.decode(bytes).fold(e => sys.error(e.toString), identity).value match
       case Value.Arr(xs) =>
-        Tx.fromBlock(Block.Transaction(xs(0).original, xs(1).original, None, true), Era.Conway)
+        ConwayTx
+          .decode(
+            Block.Transaction(xs(0).original, xs(1).original, None, true),
+            StateLayout.Node11_1
+          )
           .fold(e => sys.error(e.toString), identity)
       case other => sys.error(s"not a transaction: ${other.toString.take(100)}")
 

@@ -28,7 +28,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.era.Mismatch as EraMismatch
 import xyz.kd5ujc.scarab.ledger.era.Relation.{RelEQ, RelLTEQ}
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayBlock, ConwayPParams, ConwayTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayBlock, ConwayPParams, ConwayTx, ConwayTxOut}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraImpBatch as B
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoBbody,
@@ -53,7 +53,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyLedgersPredFailure,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraNes, Globals, TxDependencies}
+import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraNes, Globals}
 import xyz.kd5ujc.scarab.ledger.state.{
   BlocksMade,
   Coin,
@@ -253,22 +253,31 @@ class ConwayBbodySuite extends FailsOnUncaught:
 
   /** An observation as it compares: every field as it is, its outcome in its comparable form. */
   private final case class ObservationForm(
-      tx: Tx,
+      txId: Bytes,
+      bodyRaw: Bytes,
+      witsRaw: Bytes,
+      isValid: Boolean,
       params: ProtocolParams,
       slot: BigInt,
       spent: Map[TxIn, TxOut],
       references: Map[TxIn, TxOut],
       clock: Option[PosixClock],
-      outcome: Phase2.Collected[OutcomeForm]
+      outcome: Either[NonEmptyVector[String], OutcomeForm]
   )
 
-  private def comparable(o: Phase2.Observation): ObservationForm =
+  private def comparable(o: ConwayPhase2.Observation): ObservationForm =
     def result(r: EvalResult): ResultForm = r match
       case EvalResult.Success(used, logs)         => ResultForm.Passed(used, logs)
       case EvalResult.Failure(reason, used, logs) => ResultForm.Failed(formOf(reason), used, logs)
     def evaluations(report: Phase2.Report): Vector[EvaluationForm] =
       report.evaluations.map(e => (e.redeemer, e.request, result(e.result)))
-    val outcome = o.outcome.map {
+    val stored = o.outcome.leftMap(errors =>
+      ConwayPhase2
+        .storedErrors(o, errors)
+        .traverse(_.leftMap(e => fail(s"no flat form of $e")))
+        .fold(identity, flat => NonEmptyVector(flat.head, flat.tail.toVector))
+    )
+    val outcome = stored.map {
       case Phase2.Outcome.Passed(report) => OutcomeForm.Passed(evaluations(report))
       case Phase2.Outcome.Failed(report, failures) =>
         OutcomeForm.Failed(
@@ -278,31 +287,18 @@ class ConwayBbodySuite extends FailsOnUncaught:
       case Phase2.Outcome.Unavailable(report, redeemer, reason) =>
         OutcomeForm.Unavailable(evaluations(report), redeemer, reason)
     }
-    ObservationForm(o.tx, o.params, o.slot, o.spent, o.references, o.clock, outcome)
-
-  /** The era run's observation in a form that compares ([[comparable]]): its transaction as the
-    * flat decoder reads its bytes, and its collection's failures in the flat vocabulary the node's
-    * case files name them in (`ConwayPhase2.storedErrors`), each of which has a flat form.
-    */
-  private def comparable(o: ConwayPhase2.Observation): ObservationForm =
-    val tx = ok("the observed transaction, read flat")(
-      Tx.fromBlock(
-        FlatBlock.Transaction(
-          o.tx.body.raw,
-          o.tx.wits.raw,
-          o.tx.auxData.map(_.raw),
-          EraTx.conway.isValid(o.tx) == IsPhase2Valid.Phase2Valid
-        ),
-        Era.Conway
-      )
+    ObservationForm(
+      ConwayPhase2.txId(o.tx),
+      o.tx.body.raw,
+      o.tx.wits.raw,
+      EraTx.conway.isValid(o.tx) == IsPhase2Valid.Phase2Valid,
+      o.params,
+      o.slot,
+      o.spent,
+      o.references,
+      o.clock,
+      outcome
     )
-    val outcome = o.outcome.leftMap(errors =>
-      ConwayPhase2
-        .storedErrors(o, errors)
-        .traverse(_.leftMap(e => fail(s"no flat form of $e")))
-        .fold(identity, flat => NonEmptyVector(flat.head, flat.tail.toVector))
-    )
-    comparable(Phase2.Observation(tx, o.params, o.slot, o.spent, o.references, o.clock, outcome))
 
   /** The phase-2 observations a side's observer is told (`--plutus-cases`), in order. */
   private final class Observations[O]:
@@ -487,19 +483,6 @@ class ConwayBbodySuite extends FailsOnUncaught:
       eraObserved.all.map(comparable),
       s"${before.name}: the plan's observations"
     )
-    // the graph of the era's transactions is the one the flat decoder's reading gives
-    EraBlockBody.conway
-      .txSeqBlockBody(eraBlock.blockBody)
-      .zip(block.transactions.map(xyz.kd5ujc.scarab.ledger.Tx.fromBlock(_, block.era)))
-      .foreach {
-        case (tx, Right(flatTx)) =>
-          assertEquals(
-            ConwayPhase2.footprint(tx),
-            TxDependencies.Footprint.of(flatTx),
-            s"${before.name}: footprint"
-          )
-        case (_, Left(_)) => ()
-      }
     val judged = run.toOption
     val era: Either[ConwayRuleDefect, Verdict] = run.map {
       case Left(refusal) => Left(refusedOf(refusal.failures, block))
@@ -676,9 +659,9 @@ class ConwayBbodySuite extends FailsOnUncaught:
       )
       assertEquals((BigInt(pv.pvMajor.value), pv.pvMinor.value), flat.header.protocolVersion, name)
       // the units of the block's transactions are their sum, refused one step below it
-      val units = flat.transactions
-        .map(x => ok(name)(Tx.fromBlock(x, Era.Conway)))
-        .foldLeft(ExUnits.zero)(_ + _.witnesses.totalExUnits)
+      val units = txs.foldLeft(ExUnits.zero)((acc, x) =>
+        x.wits.redeemers.entries.values.foldLeft(acc)((sum, r) => sum + r._2)
+      )
       assert(AlonzoBbody.validateExUnits[Conway](txs, units)(using t, t.bodyOf.top).isValid, name)
       if units.mem > 0 then
         val below = ExUnits(units.mem - 1, units.steps)
@@ -924,8 +907,8 @@ class ConwayBbodySuite extends FailsOnUncaught:
     outputs.grouped(100).toVector.zipWithIndex.flatMap { (group, n) =>
       val body = B.body(0 -> B.set(B.fresh(n).node), 1 -> B.arr(group*), 2 -> B.uint(0))
       val t = Built(B.encode(body), B.encode(B.cmap()))
-      val flat = ok("container")(Tx.fromBlock(t.transaction, Era.Conway))
-      TxIn.txouts(t.id, flat.body.outputs)
+      val conway = ok("container")(ConwayTx.decode(t.transaction, layout))
+      TxIn.txouts(t.id, conway.body.outputs.map(o => ConwayTxOut.toStored(o.value)))
     }
 
   /** The block of the third Conway block's header with the transactions `txs` as its body, which
@@ -1306,7 +1289,15 @@ class ConwayBbodySuite extends FailsOnUncaught:
     // each block's transactions, those flagged invalid and the counters; a valid transaction's
     // passed scripts then an invalid one's failed ones are two transactions
     val (passed, failed) = (Right(Came.Passed), Right(Came.Failed))
-    Vector[(String, Vector[Built], Vector[Int], PlutusStats, Vector[Phase2.Collected[Came]])](
+    Vector[
+      (
+          String,
+          Vector[Built],
+          Vector[Int],
+          PlutusStats,
+          Vector[Either[NonEmptyVector[String], Came]]
+      )
+    ](
       ("valid", Vector(valid), Vector.empty, PlutusStats(1, 0, 2, 1), Vector(passed)),
       ("all fail", Vector(allFail), Vector(0), PlutusStats(0, 1, 1, 1), Vector(failed)),
       ("pass and fail", Vector(passAndFail), Vector(0), PlutusStats(0, 1, 2, 1), Vector(failed)),
@@ -1343,7 +1334,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
       val o = judge(third, blockOf(txs, invalid = invalid), change = holding(utxo), observe = true)
       assertEquals(eraOutcomes(o.eraObserved), observed, what)
       assertEquals(
-        o.eraObserved.map(comparable(_).tx.body.id),
+        o.eraObserved.map(comparable(_).txId),
         txs.filter(_ != datumOnly).map(_.id),
         what
       )
@@ -1485,7 +1476,9 @@ class ConwayBbodySuite extends FailsOnUncaught:
     assertEquals(admitted.eraPlutus, Some(PlutusStats(1, 0, 2, 1)))
     // the two requests are equal, at certificates 0 and 2
     val eraEvaluations = admitted.eraObserved.map(comparable) match
-      case Vector(ObservationForm(_, _, _, _, _, _, Right(OutcomeForm.Passed(evaluations)))) =>
+      case Vector(
+            ObservationForm(_, _, _, _, _, _, _, _, _, Right(OutcomeForm.Passed(evaluations)))
+          ) =>
         evaluations
       case other => fail(s"the era run's observations $other")
     assertEquals(
@@ -1542,7 +1535,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     // 9: the first's script output, 10: its other output
     val all = utxo ++ TxIn.txouts(
       first.id,
-      ok("first")(Tx.fromBlock(first.transaction, Era.Conway)).body.outputs
+      first.era.body.outputs.map(o => ConwayTxOut.toStored(o.value))
     )
     Dependent(
       utxo,
@@ -1867,10 +1860,8 @@ class ConwayBbodySuite extends FailsOnUncaught:
   /** The failure of the collection of [[uncollectable]]'s scripts, in the node's vocabulary: its
     * first output's inline datum.
     */
-  private val inlineDatumRefused: NonEmptyVector[CollectError] = NonEmptyVector.one(
-    CollectError.BadTranslation(
-      TranslationError.InlineDatumsNotSupported(TxOutSource.TxOutFromOutput(0))
-    )
+  private val inlineDatumRefused: NonEmptyVector[String] = NonEmptyVector.one(
+    TranslationError.InlineDatumsNotSupported(TxOutSource.TxOutFromOutput(0)).message
   )
 
   /** A Plutus V3 transaction whose script passes, then a phase-1-valid Plutus V1 one whose script's
@@ -1922,7 +1913,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     */
   private def eraOutcomes(
       observed: Vector[ConwayPhase2.Observation]
-  ): Vector[Phase2.Collected[Came]] =
+  ): Vector[Either[NonEmptyVector[String], Came]] =
     observed.map(comparable(_).outcome.map {
       case OutcomeForm.Passed(_)            => Came.Passed
       case OutcomeForm.Failed(_, _)         => Came.Failed
@@ -1978,7 +1969,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     // both; the first's verdict not its flag's, after which the second is not observed (the era
     // records the second's collection's failures with the judgment failing); the second first,
     // after which the first's scripts are not run (`whenFailureFree`)
-    Vector[(String, Vector[Built], Vector[Int], Vector[Phase2.Collected[Came]])](
+    Vector[(String, Vector[Built], Vector[Int], Vector[Either[NonEmptyVector[String], Came]])](
       (
         "evaluated, then not collected",
         txs,

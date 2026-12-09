@@ -19,9 +19,9 @@ class PreConwaySetsReferenceSuite extends FunSuite:
   /** The error or, for an accepted encoding, how many elements Scarab kept and the retained bytes.
     */
   private def scarab(row: Case): Either[LedgerDecodeError, (Int, Bytes)] = row.kind match
-    case Kind.Body => TxBody.decode(row.raw, row.era).map(b => (b.inputs.size, b.raw))
+    case Kind.Body => EraDecodeRef.bodyInputsCount(row.raw, row.era)
     case Kind.Witnesses =>
-      Witnesses.decode(row.raw, row.era).map(w => (w.vkeys.size, w.raw.getOrElse(Bytes.empty)))
+      EraDecodeRef.witsMeta(row.raw, row.era).map(m => (m._3, m._1))
     case Kind.Transaction => fail(s"the corpus holds no transaction: ${row.id}")
 
   test("the corpus covers every era from Shelley to Babbage, refused and accepted") {
@@ -44,7 +44,7 @@ class PreConwaySetsReferenceSuite extends FunSuite:
   test("a repeated proposer keeps the last update, as the reference's Map.fromList does") {
     def update(name: String) =
       val row = rows.find(_.name == name).getOrElse(fail(s"no case $name"))
-      TxBody.decode(row.raw, row.era).fold(e => fail(s"$name: $e"), _.update)
+      EraDecodeRef.bodyUpdateStored(row.raw, row.era).fold(e => fail(s"$name: $e"), identity)
     for era <- List("shelley", "allegra", "mary", "alonzo", "babbage") do
       val repeated = update(s"$era update: repeated proposer, other update")
       assertEquals(repeated.map(_.proposals.size), Some(1), era)

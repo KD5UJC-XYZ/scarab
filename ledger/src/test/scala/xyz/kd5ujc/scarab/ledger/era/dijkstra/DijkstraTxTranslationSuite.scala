@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.Tx
+import xyz.kd5ujc.scarab.ledger.TxEnvelope
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, IsPhase2Valid, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 import xyz.kd5ujc.scarab.protocol.StateLayout
@@ -41,7 +41,11 @@ class DijkstraTxTranslationSuite extends munit.FunSuite:
 
   test("Conway writes each transaction as the reference does") {
     all.foreach(c =>
-      assertEquals(Tx.envelope(c.conway).hex, string(c.reference, "conway", "toCbor"), c.name)
+      assertEquals(
+        TxEnvelope.envelope(c.conway).hex,
+        string(c.reference, "conway", "toCbor"),
+        c.name
+      )
     )
   }
 

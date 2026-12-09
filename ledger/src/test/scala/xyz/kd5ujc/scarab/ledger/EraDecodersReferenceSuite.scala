@@ -123,15 +123,16 @@ object EraDecodersReferenceSuite:
 
   /** What Scarab reads a row as: the decoder of its kind, and for a block body each transaction. */
   def scarab(row: Row): Either[Refused, Unit] = row.kind match
-    case Kind.Body      => TxBody.decode(row.raw, row.era).bimap(Refused.Decode(_), _ => ())
-    case Kind.Witnesses => Witnesses.decode(row.raw, row.era).bimap(Refused.Decode(_), _ => ())
+    case Kind.Body      => EraDecodeRef.bodyRaw(row.raw, row.era).bimap(Refused.Decode(_), _ => ())
+    case Kind.Witnesses => EraDecodeRef.witsRaw(row.raw, row.era).bimap(Refused.Decode(_), _ => ())
     case Kind.BlockBody =>
       Block
         .decodeShelley(DetachedRecordsReferenceSuite.block(row.era, row.raw))
         .leftMap(Refused.Chain(_))
         .flatMap {
           case b: Block.Shelley =>
-            b.transactions.traverse_(t => Tx.fromBlock(t, row.era).leftMap(Refused.Decode(_)))
+            b.transactions
+              .traverse_(t => EraDecodeRef.fromBlock(t, row.era).leftMap(Refused.Decode(_)))
           case _ => Left(Refused.NotShelleyBased)
         }
 

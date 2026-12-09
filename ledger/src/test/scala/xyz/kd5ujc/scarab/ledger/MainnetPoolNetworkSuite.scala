@@ -22,7 +22,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
   Babbage,
-  Build,
   EpochNo,
   EraTag,
   KeyHash,
@@ -31,7 +30,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Network,
   Shelley,
   ShelleyBasedEra,
-  StakePool
+  StakePoolParams
 }
 
 import TestLedger.*
@@ -55,14 +54,18 @@ class MainnetPoolNetworkSuite extends FunSuite:
       case Right(b: Block.Shelley) => b
       case other                   => fail(s"unexpected $other")
 
-  private val tx: Tx =
+  private val tx: era.shelley.ShelleyTx =
     block.transactions
-      .map(Tx.fromBlock(_, block.era).fold(e => fail(e.toString), identity))
+      .map(
+        era.shelley.ShelleyTx
+          .decode(_, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+          .fold(e => fail(e.toString), identity)
+      )
       .find(_.body.id.hex.startsWith("49be5965c31a60c3"))
       .getOrElse(fail("transaction 49be5965c31a60c3 is not in the block"))
 
-  private val registrations: Vector[Certificate.RegisterPool] =
-    tx.body.certificates.collect { case c: Certificate.RegisterPool => c }
+  private val registrations: Vector[StakePoolParams] =
+    tx.body.certs.flatMap(era.EraTxCert.shelley.getRegPoolTxCert(_))
 
   /** POOL of the era of protocol version `pv` (Shelley's, which every era before Conway runs) on
     * the registrations of the transaction, on mainnet, with the parameters of that version in
@@ -82,12 +85,12 @@ class MainnetPoolNetworkSuite extends FunSuite:
       .pparams(TestLedger.params(pv))
       .fold(e => fail(s"pv $pv parameters: $e"), identity)
     val penv = PoolEnv[E](EpochNo.fromBigInt(ctx.epoch).fold(e => fail(s"$e"), identity), pp)
-    registrations.flatMap { cert =>
+    registrations.flatMap { params =>
       EraCertsRun.poolIn[E](
         NativeRules.globalsOf(ctx),
         penv,
         pools,
-        EraPoolCert.RegPool(Build.stakePoolParams(cert.params))
+        EraPoolCert.RegPool(params)
       ) match
         case Right(Right(_))       => Vector.empty
         case Right(Left(failures)) => failures.toChain.toVector
@@ -109,9 +112,7 @@ class MainnetPoolNetworkSuite extends FunSuite:
   private def wrongNetwork[E <: EraTag]: ShelleyPoolPredFailure[E] =
     ShelleyPoolPredFailure.WrongNetworkPOOL[E](
       EraMismatch(Network.Testnet, Network.Mainnet),
-      KeyHash
-        .fromBytes[StakePool](registrations.head.params.operator)
-        .fold(e => fail(s"$e"), identity)
+      registrations.head.id
     )
 
   test(
@@ -119,8 +120,8 @@ class MainnetPoolNetworkSuite extends FunSuite:
   ) {
     assertEquals(block.header.slot, BigInt(4495760))
     assert(block.header.hash.hex.startsWith("fb4e87a00f0eea0d"), block.header.hash.hex)
-    assertEquals(registrations.map(_.params.rewardAccount.network), Vector(0))
-    assert(registrations.head.params.operator.hex.startsWith("ff5181ba"))
+    assertEquals(registrations.map(_.accountAddress.networkId), Vector(Network.Testnet))
+    assert(registrations.head.id.bytes.hex.startsWith("ff5181ba"))
   }
 
   test("protocol versions 2 to 4 accept the registration: the network is not checked") {

@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
-
-/** What the era rules share with the transaction checks the flat rules ran before Conway: the size
-  * of a multi-asset value ([[valueWords]]), the scripts a transaction provides
-  * ([[providedScripts]]) and needs ([[scriptsNeeded]], [[redeemersNeeded]]). (The flat predicates
-  * of UTXO and UTXOW and the flat phase-2 verdict that used to be here were removed with the flat
-  * transaction rules, #85: the era rules' are `era.rules.ShelleyUtxow`, `AlonzoUtxow`,
-  * `BabbageUtxow`, the eras' UTXO and UTXOS.)
+/** What the era rules share with the size and limit constants: the size of a multi-asset value
+  * ([[valueWords]], [[representationWords]]) and Conway's reference-script size limits
+  * ([[RefScripts]]).
   */
 object TxChecks:
 
@@ -47,44 +41,6 @@ object TxChecks:
   private[ledger] def representationWords(triples: Long, policies: Long, nameBytes: Long): BigInt =
     val bytes = BigInt(triples) * 12 + BigInt(policies) * 28 + BigInt(nameBytes)
     BigInt(6) + (bytes + 7) / 8
-
-  // ---------------------------------------------------------------------------------------------
-  // UTXOW
-
-  /** Scripts the transaction can use: its witnesses and the reference scripts of spent and
-    * reference outputs (Babbage).
-    */
-  private[ledger] def providedScripts(wits: Witnesses, outs: Vector[TxOut]): Map[Bytes, Script] =
-    outs.flatMap(_.scriptRef).map(s => s.hash -> s).toMap ++ wits.scriptsByHash
-
-  /** The purposes of the transaction that need a script, each with the script's hash, as the era
-    * `E` 's `getScriptsNeeded` lists them (`AlonzoScriptsNeeded`, `Alonzo/UTxO.hs:102-103`,
-    * cardano-ledger f649f975; [[Purpose.collection]]): spending, withdrawing, certifying, minting,
-    * voting, proposing, a certificate that occurs again before Conway with the index of its first
-    * occurrence. UTXOW's scripts needed (`getAlonzoScriptsHashesNeeded`, `Alonzo/UTxO.hs:241-242`),
-    * the redeemers it asks for ([[redeemersNeeded]]) and the scripts UTXOS collects
-    * ([[Phase2.collect]]) all come from it.
-    *
-    * @param spent
-    *   the outputs of the inputs the UTxO set holds, by input: an input it does not hold needs no
-    *   script (`getSpendingScriptsNeeded`, `Alonzo/UTxO.hs:370-383`)
-    */
-  private[ledger] def scriptsNeeded[E <: EraTag](
-      body: TxBody,
-      spent: Map[TxIn, TxOut]
-  )(using era: ShelleyBasedEra[E]): Vector[(Purpose, Bytes)] =
-    Purpose.collection(body, spent, era).flatMap(p => p.scriptHash.map(p -> _))
-
-  /** The purposes of `needed` whose script the transaction provides and is a Plutus script, in the
-    * order of `needed`: the ones that take a redeemer (`redeemersNeeded` of
-    * `hasExactSetOfRedeemers`, `Alonzo/Rules/Utxow.hs:247-252`, cardano-ledger f649f975) and whose
-    * scripts UTXOS runs (`resolveNeededPlutusScriptsWithPurpose`, `Alonzo/UTxO.hs`).
-    */
-  private[ledger] def redeemersNeeded(
-      needed: Vector[(Purpose, Bytes)],
-      scripts: Map[Bytes, Script]
-  ): Vector[(Purpose, Bytes)] =
-    needed.filter((_, h) => scripts.get(h).exists(_.kind.isPlutus))
 
 /** Reference scripts: the limits of Conway's reference-script sizes. */
 object RefScripts:

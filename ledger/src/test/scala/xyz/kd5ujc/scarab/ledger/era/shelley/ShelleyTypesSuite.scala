@@ -8,9 +8,9 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
   CborRead,
   Datum,
+  EraDecodeRef,
   NativeScript as FlatNativeScript,
   PreprodDeepTx,
-  TxBody as FlatTxBody,
   TxOut as FlatTxOut,
   Value as FlatValue,
   testByteStrings
@@ -420,7 +420,7 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
     val fromBlocks = blocks
       .filter(_.era == era)
       .flatMap(_.transactions.map(_.body))
-      .flatMap(b => right("body")(FlatTxBody.decode(b, era)).outputs)
+      .flatMap(b => right("body")(EraDecodeRef.bodyOutputs(b, era))._3)
     val pointerTx = era match
       case Era.Mary =>
         val raw = right("hex")(
@@ -431,7 +431,7 @@ class ShelleyTypesSuite extends ScalaCheckSuite:
           )
         )
         read(raw).value match
-          case Value.Arr(xs) => right("body")(FlatTxBody.decode(xs(0).original, era)).outputs
+          case Value.Arr(xs) => right("body")(EraDecodeRef.bodyOutputs(xs(0).original, era))._3
           case other         => fail(s"not a transaction: $other")
       case _ => Vector.empty
     fromBlocks ++ pointerTx

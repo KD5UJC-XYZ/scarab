@@ -89,15 +89,15 @@ bootstrap phase as the reference does (#885), and the script contexts and the pr
 (#883, #884). The reference's own version tests (`hardfork*`) stay
 tests of the version.
 
-- **Decoding** (`ledger/Tx.scala`, `Scripts.scala`): transaction bodies of every era (keys 0-18),
+- **Decoding** (the per-era transaction readers and `Scripts.scala`): transaction bodies of every era (keys 0-18),
   witness sets (vkey, bootstrap, native and Plutus scripts, datums, redeemers), outputs in legacy and
   map form (inline datums, reference scripts), certificates 0-6 (genesis delegation, MIR).
 - **Decoder version** (`DecoderVersion`): the parts of an era are read at its
   `eraProtVerLow` by default, as consensus reads a block (a Byron era's Shelley-shaped parts at
   Shelley's 2). A reader may name another version, as cardano-ledger-binary's `decodeFull'` takes
-  any `Version`: `TxBody.decode`, `Witnesses.decode`, `Tx.fromEnvelope`, `Tx.fromBlock`,
-  `Certificate.decode` and `Header.fromRaw` take it as an optional last argument, and
-  `Block.decode` and `decodeShelley` as one per era, and read at it as given. `DecoderVersion.at`,
+  any `Version`. The per-era transaction readers use `decode` and `fromEnvelope` at the era's default,
+  and `decodeAt` and `fromEnvelopeAt` at an explicit version. `Header.fromRaw` has a versioned overload.
+  `Block.decode` and `decodeShelley` accept a version for each era. `DecoderVersion.at`,
   `range` and `high` build a version of an era's range, `ProtVerLow` to `ProtVerHigh` (Byron 0 to
   1, Conway 9 to 11); the cardano-cbor-dataset reads its samples at `eraProtVerHigh`. At
   cardano-ledger f649f975 no decoder branches at a version above an era's lowest and within its
