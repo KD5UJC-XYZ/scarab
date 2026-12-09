@@ -1,7 +1,6 @@
 {
  "baseline": {
   "class node.LeiosCentral": null,
-  "class node.LeiosMinOfferLead": null,
   "class node.LeiosNotifyOutgoing": null,
   "class node.LeiosNotifyOutgoing.Cell": null,
   "def node.LeiosCentral#deleted": null,
@@ -9,7 +8,6 @@
   "def node.LeiosCentral#prunedToImmTip": null,
   "def node.LeiosCentral.announced": null,
   "def node.LeiosCentral.empty": null,
-  "def node.LeiosMinOfferLead#decision": null,
   "def node.LeiosNotifyOutgoing#announcing": null,
   "def node.LeiosNotifyOutgoing#next": null,
   "def node.LeiosNotifyOutgoing#offering": null,
@@ -26,11 +24,9 @@
   "def node.LeiosNotifyRelay.server": null,
   "enum node.ShouldRelay": null,
   "object node.LeiosCentral": null,
-  "object node.LeiosMinOfferLead": null,
   "object node.LeiosNotifyOutgoing": null,
   "object node.LeiosNotifyOutgoing.Cell": null,
   "object node.LeiosNotifyRelay": null,
-  "val node.LeiosMinOfferLead.Default": null,
   "val node.LeiosNotifyOutgoing.empty": null
  },
  "entries": {

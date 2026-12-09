@@ -45,6 +45,37 @@ the reference-only devnet evidence below does not satisfy that condition.
   - and the node's header rules accept them, each read from its ChainSync envelope, with the replayed Conway state as the anchor (`DijkstraHeaderRulesSuite`; a changed KES signature is refused as `InvalidKesSignatureOCERT`).
 - **The public Leios testnet:** from its ledger state at slot 2,168,639 (`fixtures/leios/state/testnet-2168639`), the node's header rules accept the eight headers that follow it (`fixtures/leios/testnet/headers-after-2168639.tsv`), the leader check on the stake of that state's 154 pools; a certificate flag set too soon after the announcement is refused as `LeiosCertTooYoung`, before the signatures (`DijkstraHeaderRulesSuite`); the node's canonical header gate validates the same eight headers from that state (`DijkstraHeaderGateSuite`). A local run on a copy of a reference node's database of that chain (2026-11-18, not published) accepted the 275 headers within the forecast range of its ledger snapshot at slot 2,570,380 and stopped at the range, and Praos2's tick and reupdate over the 6,500 headers from there to slot 2,721,550 gave the Praos2 state of the reference's snapshot at that slot, field for field.
 
+### W49 testnet protocol-parameter fixtures
+
+At cardano-node `2d43d1c5`, the two protocol-parameter fixtures in
+`cardano-testnet/test/cardano-testnet-test/files/golden/queries` are identical after JSON
+decoding. The same object appears four times in `govStateOut.json`, as the current and
+previous parameters of the governance state and of its next enactment state. Its PlutusV4
+cost model contains 251 coefficients.
+
+To reproduce the genesis input, run the W49 image's
+`cardano-cli dijkstra genesis create-testnet-data --testnet-magic 42 --genesis-keys 0 --pools 0 --stake-delegators 0 --out-dir <directory>`.
+It writes 369 coefficients in `dijkstra-genesis.json`. The harness takes the initial
+PlutusV4 parameter count from the ledger, which declares 369 at this pin.
+[Harness defaults](https://github.com/IntersectMBO/cardano-node/blob/2d43d1c55d653dcdea665f638d24bc5a5349391a/cardano-testnet/src/Testnet/Defaults.hs#L206-L220) ·
+[Ledger parameter counts](https://github.com/IntersectMBO/cardano-ledger/blob/7e72138b/libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs#L234-L242)
+
+A startup probe used W49 image digest
+`sha256:40f490ff4620b437f104ec26690720bcb636883ffcbcb1a305e6e3ceb90f1be4`
+with the testnet configuration, recomputing the Dijkstra genesis hash for each length.
+The binary refused lengths 250, 251, 252, 368 and 370 while reading genesis. With 369
+it passed genesis and reached the deliberately missing topology file. Scarab also refused
+the 251-element input. Given the complete CLI-generated genesis, Scarab's
+`DijkstraGenesis.read` and `upgrade` returned the same 369 coefficients and matched the
+fixtures on all 23 other Dijkstra genesis parameters. The first 251 coefficients matched
+every position in the fixtures.
+
+This comparison checks genesis decoding and parameter translation. The full query against
+the original W49 harness at the same chain point remains unverified.
+`DijkstraGovernanceAnswersSuite` separately compares wire answers on recorded states.
+[Genesis tests](../../ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/dijkstra/DijkstraGenesisSuite.scala) ·
+[Query tests](../../node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/DijkstraGovernanceAnswersSuite.scala)
+
 ## Explicitly unchecked or unconfirmed
 
 - **Not implemented:**

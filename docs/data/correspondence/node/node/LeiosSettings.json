@@ -1,6 +1,5 @@
 {
  "baseline": {
-  "class node.LeiosAdaptiveSettings": null,
   "class node.LeiosSettings": null,
   "def node.LeiosSettings#unused": null,
   "def node.LeiosSettings.parse": null,
