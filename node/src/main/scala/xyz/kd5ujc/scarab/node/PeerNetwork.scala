@@ -406,7 +406,9 @@ object PeerNetwork:
       sharing: Option[PeerSharingRuntime[F]] = None,
       immutable: Option[ImmutableStore[F]] = None,
       genesisReadings: Option[F[Vector[Gsm.PeerReading]]] = None,
-      peerMetrics: Option[Ref[F, PeerMetrics[Addr]]] = None
+      peerMetrics: Option[Ref[F, PeerMetrics[Addr]]] = None,
+      egress: Option[W49NodeEgress[F]] = None,
+      own: NodeAddresses = NodeAddresses.none
   )(using
       node: Handle[F, NodeError],
       dnsResource: Resource[F, PeerDns[F]],
@@ -509,6 +511,9 @@ object PeerNetwork:
             .copy(sharing = PeerShare.Governor[Addr](enabled = settings.peerSharing))
         )
       )
+      _ <- Resource.eval(
+        egress.traverse_(schedule => (state.get, Clock[F].monotonic).flatMapN(schedule.publish))
+      )
       initialCounters <- Resource.eval(
         (state.get, Clock[F].monotonic).mapN((st, now) => st.view(now).counters)
       )
@@ -560,6 +565,9 @@ object PeerNetwork:
             snapshotCheckCanceled = initialSnapshotCheckCanceled
           )
         )
+      )
+      egressSetting <- Resource.eval(
+        egress.traverse(_ => fs2.concurrent.SignallingRef[F, UseLedgerPeers](settings.roots.ledger))
       )
       outbound <- Resource.eval(
         OutboundPeers.create[F, Addr](
@@ -729,10 +737,13 @@ object PeerNetwork:
           supervisor,
           actions,
           connections = Some(outbound),
+          publishEgress = egress.map(_.publish),
           beforeEventApplied = Some {
             case Event.RootsConfigured(_, _, Some(generation)) =>
               rootInstallAcks.get.flatMap(_.get(generation).traverse_ { (staged, _) =>
-                installRuntimeGeneration(runtime, staged).void
+                installRuntimeGeneration(runtime, staged).flatMap(installed =>
+                  egressSetting.traverse_(_.set(staged.roots.ledger)).whenA(installed)
+                )
               }) *> judgement.get.flatMap(verifySnapshot)
             case _ => F.unit
           },
@@ -886,8 +897,23 @@ object PeerNetwork:
           }
         }
 
+      val governed = (egress, egressSetting)
+        .mapN { (schedule, observed) =>
+          dnsResource.use(poolDns =>
+            W49PoolRelays.run[F](
+              runtime.get,
+              observed,
+              poolDns,
+              own,
+              schedule.allowances,
+              cause => workerTrace.tell(LedgerPeersTrace.PoolRelaysResolveFailed(cause))
+            )
+          )
+        }
+        .fold(governor)(worker => F.race(governor, worker).map(_.merge))
+
       val loops: F[Nothing] =
-        F.race(governor, F.race(modes, F.race(churn, gsmLoop)))
+        F.race(governed, F.race(modes, F.race(churn, gsmLoop)))
           .flatMap(_.fold(identity, _.fold(identity, _.fold(identity, identity))))
       Running(
         state,

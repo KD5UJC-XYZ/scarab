@@ -62,6 +62,9 @@ enum LedgerPeersTrace:
   /** The ledger state could not be read: no ledger peers from it this time. */
   case Unreadable(error: MirrorError)
 
+  /** W49 retained the index published before a resolver failure and will retry. */
+  case PoolRelaysResolveFailed(cause: Throwable)
+
 /** The ledger peers of the volatile chain's ledger state, as the reference's `getPeers` of
   * `LedgerSupportsPeerSelection` builds them for a Shelley-based block
   * (`Ouroboros.Consensus.Shelley.Ledger.PeerSelection`, ouroboros-consensus 4.2.1.0, with
@@ -184,6 +187,18 @@ final class LedgerPeersWorker[F[_]: Async] private (
         _ <- rng.set(next)
       yield answer
     }
+
+  /** The egress worker follows the same stake-map selection with its own snapshot cache. W49
+    * ouroboros-network 7732e7ec, Diffusion/PoolRelays.hs:283-309.
+    */
+  private[node] def egressPools(
+      previous: LedgerPeersCache[LedgerRelay]
+  ): F[LedgerPeersCache[LedgerRelay]] =
+    for
+      now <- Clock[F].monotonic
+      (slot, read, snapshotNow) <- observed
+      pools <- poolsTraced(read)
+    yield LedgerPeerStake.rebuild(previous, use, now, slot, pools, snapshotNow)._1
 
   private def refreshed(now: FiniteDuration): F[LedgerPeersCache[LedgerRelay]] =
     cache.get.flatMap { current =>

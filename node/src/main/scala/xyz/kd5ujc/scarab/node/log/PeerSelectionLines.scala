@@ -397,6 +397,10 @@ private[log] object PeerSelectionLines:
           "reason" -> error.toString.asJson
         )
         .at(Severity.Warning)
+    case LedgerPeersTrace.PoolRelaysResolveFailed(cause) =>
+      EventKind.LedgerPeers
+        .line("action" -> "PoolRelaysResolveFailed".asJson, "reason" -> cause.toString.asJson)
+        .at(Severity.Warning)
     case LedgerPeersTrace.Unreadable(error) =>
       EventKind.LedgerPeers
         .line("action" -> "unreadable".asJson, "reason" -> error.toString.asJson)

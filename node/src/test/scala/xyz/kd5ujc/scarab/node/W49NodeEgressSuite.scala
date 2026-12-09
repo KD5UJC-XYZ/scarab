@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node
+
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.network.egress.W49PoolAllowances
+import xyz.kd5ujc.scarab.protocol.{ConnectionState, ReferenceBuild}
+import com.comcast.ip4s.IpAddress
+
+/** W49 cardano-node 2d43d1c5, Cardano/Node/Run.hs:1036-1045. */
+class W49NodeEgressSuite extends munit.FunSuite:
+  private def rate(build: ReferenceBuild, json: String): Double =
+    NodeConfig.parse(build)(json).fold(e => fail(e.message), _.settings.leios.egressBudgetMbps)
+
+  test("release nodes use their ordinary writer for absent, zero and positive configured budgets") {
+    val budgets = List("{}", """{"EgressBudgetMbps":0}""", """{"EgressBudgetMbps":17.5}""")
+    for
+      build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
+      json <- budgets
+    do assertEquals(W49NodeEgress.config(build.egress, rate(build, json), 7L), None)
+  }
+
+  test("the Leios writer follows its build's selected mux policy") {
+    val build = ReferenceBuild.Leios
+    val default = W49NodeEgress.config(build.egress, rate(build, "{}"), 7L)
+    assertEquals(default.isDefined, build.egress == ReferenceBuild.Egress.W49)
+    assertEquals(
+      W49NodeEgress.config(build.egress, rate(build, """{"EgressBudgetMbps":0}"""), 7L),
+      None
+    )
+  }
+
+  test(
+    "W49 absent and fractional rates follow the decimal megabit conversion and network defaults"
+  ) {
+    val mode = ReferenceBuild.Egress.W49
+    val seed = 1721L
+    val default = W49NodeEgress
+      .config(mode, rate(ReferenceBuild.Leios, "{}"), seed)
+      .getOrElse(fail("missing W49 default"))
+    assertEquals(default.rateBytesPerSecond, 31250000d)
+    assertEquals(default.capacity, 262144)
+    assertEquals(default.floorShare, 0.10)
+    assertEquals(default.sliceShare, 0.15)
+    val rotation = default.rotation.getOrElse(fail("missing rotation"))
+    assertEquals(rotation.period, 599.seconds)
+    assertEquals(rotation.seed, seed)
+    assertEquals(rotation.turnsFrom, W49PoolAllowances.Tier.Rest.ordinal)
+    val positive = rate(ReferenceBuild.Leios, """{"EgressBudgetMbps":17.5}""")
+    assertEquals(
+      W49NodeEgress.config(mode, positive, seed).map(_.rateBytesPerSecond),
+      Some(2187500d)
+    )
+    List(0d, -0.01d).foreach(value => assertEquals(W49NodeEgress.config(mode, value, seed), None))
+  }
+
+  test("local root takes precedence; a duplex partner needs remote hot and continuous hot tenure") {
+    import ConnectionState.DataFlow
+    import W49PoolAllowances.Standing
+    def rank(
+        root: Boolean,
+        flow: DataFlow,
+        since: Option[FiniteDuration],
+        hot: Boolean,
+        now: FiniteDuration
+    ) =
+      W49NodeEgress.standing(root, flow, since, hot, now)
+    val start = Some(9.seconds)
+    assertEquals(rank(true, DataFlow.Unidirectional, None, false, 0.seconds), Standing.LocalRoot)
+    assertEquals(
+      rank(false, DataFlow.Duplex, start, true, 8109.seconds - 1.nanosecond),
+      Standing.Other
+    )
+    assertEquals(rank(false, DataFlow.Duplex, start, true, 8109.seconds), Standing.Partner)
+    assertEquals(rank(false, DataFlow.Duplex, start, false, 8109.seconds), Standing.Other)
+    assertEquals(rank(false, DataFlow.Unidirectional, start, true, 8109.seconds), Standing.Other)
+    assertEquals(rank(false, DataFlow.Duplex, None, true, 9000.seconds), Standing.Other)
+  }
+
+  test("a dual-stack socket's IPv4-mapped address uses the same key as an A-record") {
+    def ip(value: String) = IpAddress.fromString(value).getOrElse(fail(value))
+    assertEquals(W49NodeEgress.addressKey(ip("::ffff:192.0.2.1")), ip("192.0.2.1"))
+    assertEquals(W49NodeEgress.addressKey(ip("2001:db8::1")), ip("2001:db8::1"))
+  }
+
+  test(
+    "W49 polling parses DiffTime seconds and clamps at 0 and 200ms; ordinary writers retain ignored-key behavior"
+  ) {
+    val key = "EgressPollInterval"
+    def poll(json: String) = for
+      fields <- ConfigFields.keyed[NodeConfig.TopLevelKey](
+        "configuration",
+        io.circe.parser.parse(json).fold(e => fail(e.message), identity)
+      )
+      duration <- LeiosSettings.pollInterval(
+        fields,
+        ReferenceBuild.Leios,
+        ReferenceBuild.Egress.W49
+      )
+    yield duration
+    List(
+      "{}" -> Duration.Zero,
+      s"""{"$key":-10}""" -> Duration.Zero,
+      s"""{"$key":0.00125}""" -> 1250.microseconds,
+      s"""{"$key":3}""" -> 200.millis
+    ).foreach { case (text, expected) =>
+      assertEquals(poll(text), Right(expected))
+    }
+    assert(poll(s"""{"$key":false}""").isLeft)
+    for build <- ReferenceBuild.values if build.egress == ReferenceBuild.Egress.Ordinary do
+      assertEquals(
+        NodeConfig.parse(build)(s"""{"$key":false}""").map(_.ignoredKeys),
+        Right(List(key))
+      )
+  }

@@ -40,5 +40,13 @@
   "val node.NodeConfig.TopLevelKeys": null,
   "val node.NodeConfig.empty": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.NodeConfig.topLevelKeys"
+   ],
+   "reason": "Scarab selects the supported scheduler and configuration keys by reference build; ordinary writers retain their historical parsing and socket behavior."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeConfig.scala"
 }

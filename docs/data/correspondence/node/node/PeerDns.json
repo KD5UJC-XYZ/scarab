@@ -32,5 +32,24 @@
   "type node.DnsName": null,
   "val node.DnsName.Root": null
  },
+ "entries": {
+  "def node.PeerDns#forFamily": {
+   "class": "Mirror",
+   "digest": "8554896d5a9e7d66",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/DNSActions.hs",
+     "lines": [
+      555,
+      588
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "addressLookupsWithTTL"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerDns.scala"
 }

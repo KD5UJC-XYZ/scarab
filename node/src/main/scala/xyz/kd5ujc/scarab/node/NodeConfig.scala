@@ -345,6 +345,7 @@ object NodeConfig:
       "MaxConcurrencyBulkSync",
       "MinBigLedgerPeersForTrustedState",
       "EgressBudgetMbps",
+      "EgressPollInterval",
       "LeiosDbConfig",
       "LeiosMinOfferLead",
       "LeiosAdaptiveEndorsements",
@@ -359,6 +360,11 @@ object NodeConfig:
   /** The keys of [[TopLevel]], as values. */
   private[node] val TopLevelKeys: Set[String] =
     scala.compiletime.constValueTuple[TopLevel].toList.toSet[String]
+
+  /** The ordinary writer keeps its historical unknown-key handling for the W49 polling control. */
+  private[node] def topLevelKeys(build: ReferenceBuild): Set[String] = build.egress match
+    case ReferenceBuild.Egress.Ordinary => TopLevelKeys - "EgressPollInterval"
+    case ReferenceBuild.Egress.W49      => TopLevelKeys
 
   /** The eras whose start a test network may fix, with the keys of their triggers
     * (`Test<Era>HardForkAtEpoch`, `Test<Era>HardForkAtVersion`, [[ConfigNumberField]]).
@@ -634,7 +640,7 @@ object NodeConfig:
       top <- json.asObject.toRight(ConfigError(ConfigProblem.ExpectedObject("configuration", json)))
       _ <- flat(Dialects.of(build, strict), top)
       config <- declared(build)(json, strict)
-    yield config.copy(ignoredKeys = top.keys.filterNot(TopLevelKeys.contains).toList)
+    yield config.copy(ignoredKeys = top.keys.filterNot(topLevelKeys(build).contains).toList)
 
   /** The configuration from its declared keys ([[TopLevel]]), the only ones the parser can read. */
   private def declared(

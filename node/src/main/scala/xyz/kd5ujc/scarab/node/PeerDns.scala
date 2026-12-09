@@ -94,6 +94,18 @@ final case class DnsServiceRecord(
 /** Query-aware DNS operations; tests provide this algebra without public DNS traffic. */
 trait PeerDns[F[_]]:
   def addresses(name: DnsName): F[DnsAddressAnswer]
+  def forFamily(name: DnsName, family: xyz.kd5ujc.scarab.network.SocketFamily)(using
+      cats.Functor[F]
+  ): F[DnsAddressAnswer] =
+    addresses(name).map { answer =>
+      val ty =
+        if family == xyz.kd5ujc.scarab.network.SocketFamily.Inet then DnsRecordType.A
+        else DnsRecordType.AAAA
+      DnsAddressAnswer(
+        answer.records.filter(r => xyz.kd5ujc.scarab.network.SocketFamily.of(r.address) == family),
+        answer.failures.filter(_.recordType == ty)
+      )
+    }
   def services(name: DnsName): F[Either[PeerDnsError, Vector[DnsServiceRecord]]]
 
 object PeerDns:
@@ -291,22 +303,34 @@ object PeerDns:
               begin
             )
 
-    def addresses(name: DnsName): F[DnsAddressAnswer] =
-      val v4 = lookup(name, DnsRecordType.A, Type.A) {
+    private def ipv4(name: DnsName) =
+      lookup(name, DnsRecordType.A, Type.A) {
         _.collect { case record: ARecord => record }
           .flatMap(record =>
             address(record.getAddress.getAddress).map(DnsAddressRecord(_, ttl(record)))
           )
       }
-      val v6 = lookup(name, DnsRecordType.AAAA, Type.AAAA) {
+
+    private def ipv6(name: DnsName) =
+      lookup(name, DnsRecordType.AAAA, Type.AAAA) {
         _.collect { case record: AAAARecord => record }
           .flatMap(record =>
             address(record.getAddress.getAddress).map(DnsAddressRecord(_, ttl(record)))
           )
       }
-      (v4, v6).parMapN { (a, aaaa) =>
-        combineAddresses(a, aaaa)
-      }
+
+    def addresses(name: DnsName): F[DnsAddressAnswer] =
+      (ipv4(name), ipv6(name)).parMapN(combineAddresses)
+
+    override def forFamily(name: DnsName, family: xyz.kd5ujc.scarab.network.SocketFamily)(using
+        cats.Functor[F]
+    ): F[DnsAddressAnswer] =
+      val result = family match
+        case xyz.kd5ujc.scarab.network.SocketFamily.Inet  => ipv4(name)
+        case xyz.kd5ujc.scarab.network.SocketFamily.Inet6 => ipv6(name)
+      result.map(
+        _.fold(e => DnsAddressAnswer(Vector.empty, Vector(e)), DnsAddressAnswer(_, Vector.empty))
+      )
 
     def services(name: DnsName): F[Either[PeerDnsError, Vector[DnsServiceRecord]]] =
       lookup(name, DnsRecordType.SRV, Type.SRV) { records =>

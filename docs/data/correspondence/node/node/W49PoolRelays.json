@@ -1,0 +1,192 @@
+{
+ "entries": {
+  "class node.W49PoolRelays.Known": {
+   "class": "Mirror",
+   "digest": "1cde4451497e5078",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      122,
+      132
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Known"
+    }
+   ]
+  },
+  "class node.W49PoolRelays.Routes": {
+   "class": "Gap",
+   "digest": "e82a8bbf66969d4e",
+   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      165,
+      178
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Contributions"
+    }
+   ]
+  },
+  "def node.W49PoolRelays.Known#prune": {
+   "class": "Mirror",
+   "digest": "8d3c0179bf7cd771",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      487,
+      512
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "prune"
+    }
+   ]
+  },
+  "def node.W49PoolRelays.Routes#added": {
+   "class": "Mirror",
+   "digest": "48340e319c496f7b",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      207,
+      209
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "addRoutes"
+    }
+   ]
+  },
+  "def node.W49PoolRelays.Routes#changes": {
+   "class": "Gap",
+   "digest": "db52af4e003e4b73",
+   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      233,
+      251
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "crossed"
+    }
+   ]
+  },
+  "def node.W49PoolRelays.Routes#index": {
+   "class": "Mirror",
+   "digest": "995b8dcd95c7599d",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      212,
+      223
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "indexFrom"
+    }
+   ]
+  },
+  "def node.W49PoolRelays.Routes#removed": {
+   "class": "Mirror",
+   "digest": "582d61b4bbda5c3c",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      207,
+      209
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "dropRoutes"
+    }
+   ]
+  },
+  "def node.W49PoolRelays.poll": {
+   "class": "Gap",
+   "digest": "d78ba1e0d5e45757",
+   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      340,
+      419
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "resolvePools"
+    }
+   ]
+  },
+  "def node.W49PoolRelays.run": {
+   "class": "Gap",
+   "digest": "aec6200cc3320f47",
+   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      265,
+      339
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "poolRelaysThread"
+    }
+   ]
+  },
+  "val node.W49PoolRelays.Routes.empty": {
+   "class": "Mirror",
+   "digest": "14b2793ada66c9c5",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolRelays.hs",
+     "lines": [
+      180,
+      181
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "emptyContributions"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.W49PoolRelays",
+    "object node.W49PoolRelays.Routes"
+   ],
+   "reason": "Scarab companion namespaces group the pinned functions and carry no additional runtime behavior."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/W49PoolRelays.scala"
+}

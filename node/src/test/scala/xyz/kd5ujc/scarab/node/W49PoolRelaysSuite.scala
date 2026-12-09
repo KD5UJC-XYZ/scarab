@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node
+
+import cats.data.NonEmptyVector
+import cats.effect.{IO, Ref}
+import com.comcast.ip4s.IpAddress
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.ledger.{LedgerRelay, RelayPort}
+import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NodeAddresses, SocketFamily}
+import xyz.kd5ujc.scarab.network.egress.{W49EgressBudget, W49PoolAllowances}
+
+/** Source-bound W49 PoolRelays.hs:137-246,318-442 (ouroboros-network 7732e7ec). */
+class W49PoolRelaysSuite extends FailsOnUncaught:
+  private def ip(value: String) = IpAddress.fromString(value).getOrElse(fail(value))
+
+  test("rounds select every pool's first address before a second; patches include crossings") {
+    val a = ip("192.0.2.1")
+    val b = ip("192.0.2.2")
+    val c = ip("192.0.2.3")
+    val old =
+      W49PoolRelays.Routes.empty.added(Vector(a -> (0, 0), b -> (1, 0), a -> (0, 1), c -> (1, 1)))
+    val before = old.index(2)
+    assertEquals(before, Map(a -> Vector(0, 1), b -> Vector(0)))
+    val arrived = ip("2001:db8::1")
+    val fresh = old.added(Vector(arrived -> (0, 2)))
+    val updated = fresh.changes(old, Set(arrived), 1, 2).foldLeft(before) { case (m, (addr, ps)) =>
+      if ps.isEmpty then m.removed(addr) else m.updated(addr, ps)
+    }
+    assertEquals(updated, Map(a -> Vector(0, 1), arrived -> Vector(2)))
+    assertEquals(updated, fresh.index(2))
+    assertEquals(fresh.removed(Vector(arrived -> (0, 2))).index(2), before)
+  }
+
+  test(
+    "the pool poll bounds SRV/A/AAAA, preserves transient failures and clears definitive replies"
+  ) {
+    val port = RelayPort.fromInt(3001).getOrElse(fail("port"))
+    val named = DnsName.fullyQualified("relay.example")
+    val srv = DnsName.fullyQualified("_cardano._tcp.pool.example")
+    val other = DnsName.fullyQualified("other.example")
+    val ipv4 = (1 to 12).toVector.map(i => DnsAddressRecord(ip(s"192.0.2.$i"), 120.seconds))
+    val ipv6 = DnsAddressRecord(ip("2001:db8::1"), 120.seconds)
+    val pools = Vector(
+      NonEmptyVector
+        .of[LedgerRelay](LedgerRelay.Srv("pool.example"), LedgerRelay.Domain("relay.example", port))
+    )
+    for
+      budget <- W49EgressBudget.create[IO](
+        W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+      )
+      meter <- W49PoolAllowances.create[IO, IpAddress, LedgerRelay](
+        budget,
+        IO.pure(W49PoolAllowances.Reading(0, 1000))
+      )
+      known <- Ref.of[IO, W49PoolRelays.Known](W49PoolRelays.Known(Map.empty, Map.empty))
+      mode <- Ref.of[IO, Option[Throwable]](None)
+      dns = new PeerDns[IO]:
+        def services(name: DnsName) = IO.pure(
+          Right(
+            Vector(
+              DnsServiceRecord(3, 0, 3001, named, 60.seconds),
+              DnsServiceRecord(1, 0, 3001, other, 60.seconds)
+            )
+          )
+        )
+        def addresses(name: DnsName) = mode.get.map {
+          case Some(failure) =>
+            DnsAddressAnswer(
+              Vector.empty,
+              Vector(
+                DnsLookupFailure(name, DnsRecordType.A, failure),
+                DnsLookupFailure(name, DnsRecordType.AAAA, failure)
+              )
+            )
+          case None => DnsAddressAnswer(ipv4.reverse :+ ipv6, Vector.empty)
+        }
+      first <- W49PoolRelays.poll(pools, known, dns, NodeAddresses.none, meter)
+      full <- known.get
+      _ <- mode.set(Some(new java.util.concurrent.TimeoutException))
+      _ <- W49PoolRelays.poll(pools, known, dns, NodeAddresses.none, meter)
+      kept <- known.get
+      _ <- mode.set(Some(new org.xbill.DNS.TextParseException("invalid name")))
+      _ <- W49PoolRelays.poll(pools, known, dns, NodeAddresses.none, meter)
+      cleared <- known.get
+      empty <- W49PoolRelays.poll(Vector.empty, known, dns, NodeAddresses.none, meter)
+    yield
+      assertEquals(first, 4019.seconds)
+      assertEquals(full.targets.get(srv), Some(Vector(other, named)))
+      assertEquals(full.ips.get(named -> SocketFamily.Inet), Some(ipv4.take(8).map(_.address)))
+      assertEquals(full.ips.get(named -> SocketFamily.Inet6), Some(Vector(ipv6.address)))
+      assertEquals(kept, full)
+      assertEquals(cleared.ips.size, 0)
+      assertEquals(empty, 61.seconds)
+  }

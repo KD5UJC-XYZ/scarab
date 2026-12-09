@@ -282,7 +282,7 @@ class ConfigDialectSuite extends FunSuite:
         )
       )
     assert(NodeConfig.parse(ReferenceBuild.Default)(enabled.noSpaces).isRight)
-    NodeConfig.TopLevelKeys.toList.sorted.foreach { key =>
+    NodeConfig.topLevelKeys(ReferenceBuild.Default).toList.sorted.foreach { key =>
       val wrong = enabled.deepMerge(Json.obj(key -> Json.arr())).noSpaces
       assert(
         NodeConfig.parse(ReferenceBuild.Default)(wrong) match {
