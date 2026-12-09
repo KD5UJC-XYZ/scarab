@@ -172,7 +172,7 @@ object LeiosHeader:
     * CBOR head (`instance SafeToHash (Header crypto) where originalBytes h = originalBytes
     * (headerBody h) <> rawEncodeFixedSized (KES.getSig $ headerSig h)`, `headerSize =
     * originalBytesSize`, `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:235-246`,
-    * cardano-ledger cf400247, from 40ab7c158 and 07ee8e98a), so neither depends on how the
+    * cardano-ledger 7e72138b, from 40ab7c158 and 07ee8e98a), so neither depends on how the
     * enclosing list or the signature's byte string was written.
     *
     * The one place of this format. The build of rc-2026w48 hashed the whole header encoded again,
@@ -187,8 +187,8 @@ object LeiosHeader:
   /** The block hash of a header whose body's original bytes are `signable` and whose KES signature
     * is `kesSignature`: the Blake2b-256 digest of [[hashedBytes]] (`headerHash = extractHash .
     * hashAnnotated`, `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:248-252`,
-    * cardano-ledger cf400247), which consensus takes as the block's hash (`pHeaderHash`,
-    * ouroboros-consensus 3d046fb64e `Ouroboros/Consensus/Shelley/Protocol/Praos.hs:221`).
+    * cardano-ledger 7e72138b), which consensus takes as the block's hash (`pHeaderHash`,
+    * ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Shelley/Protocol/Praos.hs:221`).
     */
   def hashed(signable: Bytes, kesSignature: Bytes): Bytes =
     Blake2b.hash256.hash(hashedBytes(signable, kesSignature))

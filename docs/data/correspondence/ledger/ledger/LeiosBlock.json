@@ -180,6 +180,48 @@
     }
    ]
   },
+  "def ledger.LeiosHeader.hashed": {
+   "class": "Mirror",
+   "digest": "217888015b451f6f",
+   "evidence": [
+    "DijkstraHeaderRulesSuite",
+    "LeiosCertificateFixtureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
+     "lines": [
+      248,
+      252
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "headerHash"
+    }
+   ]
+  },
+  "def ledger.LeiosHeader.hashedBytes": {
+   "class": "Mirror",
+   "digest": "2b6f9fce04cf7887",
+   "evidence": [
+    "DijkstraHeaderRulesSuite",
+    "LeiosCertificateFixtureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
+     "lines": [
+      237,
+      239
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "originalBytes"
+    }
+   ]
+  },
   "def ledger.LeiosHeader.signed": {
    "class": "Mirror",
    "digest": "e0ecb2becb87d19c",

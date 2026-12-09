@@ -1679,7 +1679,7 @@
       "resolution": "DijkstraEpochReferenceSuite compares every state on both paths; no case is excluded.",
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/node/DijkstraEpochReferenceSuite.scala",
-        "fixtures/reference/dijkstra-epoch/cases.json",
+        "fixtures/reference/dijkstra-epoch-w49/cases.json",
         "scripts/oracle/dijkstra-epoch/Main.hs"
       ],
       "candidateRequired": false
@@ -1745,8 +1745,8 @@
       "id": "dijkstra-headers-the-reference-adopted",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "The Dijkstra headers the reference adopted: the Conway-to-Dijkstra devnet chain of the Leios build and the public testnet's headers and certifying block after slot 2,168,639.",
-      "assertion": "Every header the reference adopted passes the header rules and Praos2 from the translated or captured state, its VRF and leader checks included; the certificate the reference adopted (block 97,276) passes certification.",
+      "scope": "The Dijkstra headers the reference adopted: the Conway-to-Dijkstra devnet chain of the Leios build and the W49 Musashi headers and certifying block after slot 505,431.",
+      "assertion": "Every header the reference adopted passes the header rules and Praos2 from the translated or captured state, its VRF and leader checks included; the certificate the reference adopted (block 24,193) passes certification.",
       "rationale": "The crossing, the header rules and the certification differ in structure from the reference; its adoption of these headers and this certificate is the comparison, on accepted cases only.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/54",
@@ -1755,11 +1755,11 @@
         "node/src/test/scala/xyz/kd5ujc/scarab/node/DijkstraHeaderRulesSuite.scala",
         "node/src/test/scala/xyz/kd5ujc/scarab/consensus/DijkstraCrossingSuite.scala",
         "node/src/test/scala/xyz/kd5ujc/scarab/node/LeiosCertificateFixtureSuite.scala",
-        "fixtures/dijkstra-devnet/manifest.json",
-        "fixtures/dijkstra-devnet/blocks.tsv",
-        "fixtures/dijkstra-devnet/headers.tsv",
-        "fixtures/leios/testnet/headers-after-2168639.tsv",
-        "fixtures/leios/testnet/blocks-after-2168639.tsv"
+        "fixtures/dijkstra-devnet-w49/manifest.json",
+        "fixtures/dijkstra-devnet-w49/blocks.tsv",
+        "fixtures/dijkstra-devnet-w49/headers.tsv",
+        "fixtures/leios/testnet-w49/headers-after-505431.tsv",
+        "fixtures/leios/testnet-w49/blocks.tsv"
       ],
       "candidateRequired": false
     },
@@ -1775,7 +1775,7 @@
       "resolution": "LeiosQueryAnswersSuite compares every state and query.",
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LeiosQueryAnswersSuite.scala",
-        "fixtures/reference/leios-ntc-queries/cases.jsonl",
+        "fixtures/reference/leios-ntc-queries-w49/cases.jsonl",
         "scripts/oracle/leios-ntc-queries/Main.hs"
       ],
       "candidateRequired": false
