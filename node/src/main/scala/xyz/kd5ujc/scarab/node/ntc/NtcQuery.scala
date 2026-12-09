@@ -36,6 +36,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   KeyHash,
   Mary,
   NewEpochState,
+  PoolDistr,
   Shelley,
   ShelleyBasedEra,
   StakePool
@@ -193,7 +194,7 @@ enum BlockQuery[E <: EraTag, Result]:
       extends BlockQuery[E0, Int]
   case GetPoolDistr2[E0 <: EraTag](pools: Option[Set[Bytes]])
       extends BlockQuery[E0, QueryPoolShares[E0]]
-  case GetStakeDistribution2[E0 <: EraTag]() extends BlockQuery[E0, QueryPoolShares[E0]]
+  case GetStakeDistribution2[E0 <: EraTag]() extends BlockQuery[E0, PoolDistr]
   case GetMaxMajorProtocolVersion[E0 <: EraTag]() extends BlockQuery[E0, BigInt]
   case GetDRepDelegations[E0 <: EraTag](dreps: Set[DRep])(using val gov: ConwayEraGov[E0])
       extends BlockQuery[E0, Map[DRep, Set[Credential]]]

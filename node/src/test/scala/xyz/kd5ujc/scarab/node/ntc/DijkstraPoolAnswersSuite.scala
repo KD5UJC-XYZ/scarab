@@ -130,7 +130,10 @@ class DijkstraPoolAnswersSuite extends FunSuite:
         "581c" + a + "84d81e8203081b000000012a05f2005820" + vrfHex + keyItem +
         "581c" + e + "83d81e8201041a3b9aca005820" + vrfHex +
         "1b0000000165a0bc00"
-    assertEquals(written(QueryAnswers.leiosPoolDistr).hex, expected)
+    assertEquals(
+      written(QueryAnswers.leiosPoolDistr(using Versions.eraLow(ShelleyBasedEra.SDijkstra))).hex,
+      expected
+    )
   }
 
   private val owner = "0d6a577e9441ad8ed9663931906e4d43ece8f82c712b1d0235affb06"

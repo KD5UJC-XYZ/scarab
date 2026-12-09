@@ -45,12 +45,12 @@
  "entries": {
   "enum node.ntc.BlockQuery": {
    "class": "Mirror",
-   "digest": "50dda6beacff3939",
+   "digest": "3534922e4c2d6ae3",
    "evidence": [
     "QueryGoldenSuite",
     "LeiosQueryAnswersSuite"
    ],
-   "note": "Mirrors Haskell BlockQuery constructors, wire tags, arguments, and typed semantic results; omits Haskell's fp table-footprint type parameter (handled externally by QueryAnswers.utxoNeeds) and uses typed ProposedPPUpdates[E0] and default RewardProvenance (#85 Stage 6b) W49 pool parameter and distribution queries retain their era-indexed result types, with Dijkstra voting keys.",
+   "note": "Mirrors Haskell BlockQuery constructors, wire tags, arguments, and typed semantic results; omits Haskell's fp table-footprint type parameter (handled externally by QueryAnswers.utxoNeeds) and uses typed ProposedPPUpdates[E0] and default RewardProvenance (#85 Stage 6b) W49 pool parameters and the set-snapshot distribution retain their era-indexed result types. The current-stake distribution carries the voting key in any Shelley-based era.",
    "structure": "differs",
    "upstream": [
     {
