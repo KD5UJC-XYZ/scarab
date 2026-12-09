@@ -67,7 +67,7 @@ positive `EgressBudgetMbps` sets its decimal megabit rate (250 by default). Zero
 value uses a single W49 batch writer without grants. A bearer obtains its own allowance after the raw handshake.
 Local roots have first priority. Other peers draw credit from fresh chain traffic. Pool credit
 follows the full registered relay list across stake reordering and is shared by the pool's
-addresses, including connections from ephemeral ports. Nodes serving inbound connections run a DNS worker that follows the
+addresses, including connections from ephemeral ports. Nodes in `InitiatorAndResponder` mode with a listening address and a budget run a DNS worker that follows the
 big-ledger pool map and retains earlier answers on temporary lookup failures.
 [Node settings](https://github.com/IntersectMBO/cardano-node/blob/2d43d1c55d653dcdea665f638d24bc5a5349391a/cardano-node/src/Cardano/Node/Run.hs#L1034-L1045)
 and [pool allowances](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs#L259-L356).

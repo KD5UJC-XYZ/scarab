@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.protocol.{ConnectionState, ReferenceBuild}
 import com.comcast.ip4s.IpAddress
 
 /** W49 cardano-node 2d43d1c5, Cardano/Node/Run.hs:1036-1045. */
-class W49NodeEgressSuite extends munit.FunSuite:
+class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private def rate(build: ReferenceBuild, json: String): Double =
     NodeConfig.parse(build)(json).fold(e => fail(e.message), _.settings.leios.egressBudgetMbps)
 
@@ -19,11 +19,59 @@ class W49NodeEgressSuite extends munit.FunSuite:
     do assertEquals(W49NodeEgress.config(build.egress, rate(build, json), 7L), None)
   }
 
-  test("W49 installs an application batch writer even with no egress budget") {
+  test("the node's writer factory preserves the W49 poll interval and a configured budget") {
     import cats.effect.IO
+    import cats.mtl.Handle
+    import com.comcast.ip4s.*
+    import xyz.kd5ujc.scarab.network.{ConnectionError, ConnectionManager, Mux, NodeAddresses}
+    import xyz.kd5ujc.scarab.network.egress.NegotiatedEgress
+    import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, UseLedgerPeers}
     val interval = 100.millis
-    assert(W49NodeEgress.writers[IO](ReferenceBuild.Egress.W49, interval, None).isDefined)
-    assert(W49NodeEgress.writers[IO](ReferenceBuild.Egress.Ordinary, interval, None).isEmpty)
+    val regular = W49NodeEgress.writers[IO](ReferenceBuild.Egress.Ordinary, interval, None)
+    val free = W49NodeEgress
+      .writers[IO](ReferenceBuild.Egress.W49, interval, None)
+      .getOrElse(fail("missing unbudgeted writer"))
+    for
+      manager <- ConnectionManager.create[IO](ConnectionManager.Limits())
+      config = NodeConfig
+        .parse(ReferenceBuild.Leios)("""{"DiffusionMode":"InitiatorOnly","EgressBudgetMbps":250}""")
+        .fold(e => fail(e.message), _.settings)
+      budget <- W49NodeEgress.create[IO](
+        ReferenceBuild.Egress.W49,
+        config.leios.copy(egressPollInterval = interval),
+        7L,
+        1.hour,
+        IO.pure(W49PoolAllowances.Reading(0, 1000))
+      )
+      mode = config.diffusionMode.getOrElse(fail("missing configured mode"))
+      resolver <- W49PoolRelays.configure(
+        budget.map(_.allowances),
+        mode,
+        Some(NodeAddresses.none),
+        UseLedgerPeers.Disabled
+      )
+      funded = W49NodeEgress
+        .writers[IO](ReferenceBuild.Egress.W49, interval, budget.map(_.connections(manager)))
+        .getOrElse(fail("missing budgeted writer"))
+      _ <- Handle
+        .allow[ConnectionError](
+          manager.include(SocketAddress[IpAddress](ip"127.0.0.1", port"3001"), None).use {
+            connection =>
+              for
+                unbudgeted <- NegotiatedEgress.prepare(free(connection))
+                scheduled <- NegotiatedEgress.prepare(funded(connection))
+              yield
+                assert(regular.isEmpty)
+                assertEquals(unbudgeted.scheduling, Mux.Unscheduled[IO](interval))
+                assertEquals(mode, DiffusionMode.InitiatorOnly)
+                assert(resolver.isEmpty)
+                scheduled.scheduling match
+                  case Mux.Scheduling(_, _, _, observed) => assertEquals(observed, interval)
+                  case _: Mux.Unscheduled[IO] => fail("initiator-only connection lost its budget")
+          }
+        )
+        .rescue(error => IO(fail(error.toString)))
+    yield ()
   }
 
   test("the Leios writer follows its build's selected mux policy") {

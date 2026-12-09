@@ -10,7 +10,7 @@ import io.circe.{Decoder, HCursor, Json, JsonObject, parser}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion}
 import xyz.kd5ujc.scarab.network.{AcceptedConnectionsLimit, DiffTime, OutboundLimit, Word32}
-import xyz.kd5ujc.scarab.network.selection.{ConsensusMode, Targets}
+import xyz.kd5ujc.scarab.network.selection.{ConsensusMode, DiffusionMode, Targets}
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
 
 /** The genesis files a configuration names (`ByronGenesisFile` or the older `GenesisFile`,
@@ -138,7 +138,7 @@ final case class ConfigSettings(
     experimentalProtocolsEnabled: Boolean = false,
     consensusMode: ConsensusMode = ConsensusMode.PraosMode,
     peerSharing: Option[Boolean] = None,
-    diffusionMode: Option[String] = None,
+    diffusionMode: Option[DiffusionMode] = None,
     socketPath: Option[String] = None,
     databasePath: Option[String] = None,
     mempoolCapacityBytes: Option[Word32] = None,
@@ -729,7 +729,16 @@ object NodeConfig:
       nonProducing <- k.opt[Boolean]("StartAsNonProducingNode")
       diffusion <- k
         .opt[String]("DiffusionMode")
-        .flatMap(oneOf("DiffusionMode", _, Set("InitiatorOnly", "InitiatorAndResponder")))
+        .flatMap(_.traverse { name =>
+          DiffusionMode.values
+            .find(_.toString == name)
+            .toRight(
+              ConfigError(
+                ConfigProblem
+                  .Selection("DiffusionMode", name, Set("InitiatorOnly", "InitiatorAndResponder"))
+              )
+            )
+        })
       socket <- k.opt[String]("SocketPath")
       database <- k.opt[String]("DatabasePath")
       mempool <- capacity(k)

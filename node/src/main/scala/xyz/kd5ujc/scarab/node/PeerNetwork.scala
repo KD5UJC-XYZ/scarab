@@ -226,7 +226,8 @@ object PeerNetwork:
       intervals: Churn.Intervals = Churn.Intervals(),
       timeouts: Churn.Timeouts = Churn.Timeouts(),
       seed: Long,
-      snapshot: Option[LedgerPeerSnapshot[LedgerRelay]] = None
+      snapshot: Option[LedgerPeerSnapshot[LedgerRelay]] = None,
+      diffusionMode: DiffusionMode = DiffusionMode.InitiatorAndResponder
   )
 
   final case class Runtime[F[_]](
@@ -567,7 +568,12 @@ object PeerNetwork:
         )
       )
       egressSetting <- Resource.eval(
-        W49PoolRelays.configure(egress.map(_.allowances), listening, settings.roots.ledger)
+        W49PoolRelays.configure(
+          egress.map(_.allowances),
+          settings.diffusionMode,
+          listening,
+          settings.roots.ledger
+        )
       )
       outbound <- Resource.eval(
         OutboundPeers.create[F, Addr](

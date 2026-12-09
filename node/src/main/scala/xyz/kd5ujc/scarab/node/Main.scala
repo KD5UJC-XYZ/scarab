@@ -129,6 +129,7 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.TxClock
 import xyz.kd5ujc.scarab.network.{HotBundle, NodeToNode}
 import xyz.kd5ujc.scarab.network.selection.{
+  DiffusionMode,
   Churn,
   FetchMode,
   LedgerPeerSnapshot,
@@ -2703,7 +2704,7 @@ object Main extends IOApp:
       )
       egress <- chain.fresh.flatTraverse(reading =>
         W49NodeEgress.create[IO](
-          options.referenceBuild,
+          options.referenceBuild.egress,
           setup.config.settings.leios,
           seed,
           options.churnInterval.getOrElse(Churn.Intervals().deadline),
@@ -2895,6 +2896,8 @@ object Main extends IOApp:
               inForce.roots,
               targets,
               consensusMode = setup.config.settings.consensusMode,
+              diffusionMode =
+                setup.config.settings.diffusionMode.getOrElse(DiffusionMode.InitiatorAndResponder),
               syncTargets = syncTargets,
               minBigLedgerPeersForTrustedState =
                 setup.config.settings.minBigLedgerPeersForTrustedState,

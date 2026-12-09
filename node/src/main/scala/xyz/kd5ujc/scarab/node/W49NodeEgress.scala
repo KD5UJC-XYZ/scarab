@@ -144,13 +144,13 @@ object W49NodeEgress:
     flow == ConnectionState.DataFlow.Duplex && since.exists(t => now - t >= tenure)
 
   def create[F[_]: Temporal](
-      build: ReferenceBuild,
+      mode: ReferenceBuild.Egress,
       settings: LeiosSettings,
       rotationSeed: Long,
       deadlineChurnInterval: FiniteDuration,
       reading: F[W49PoolAllowances.Reading]
   ): F[Option[W49NodeEgress[F]]] =
-    config(build.egress, settings.egressBudgetMbps, rotationSeed).traverse { cfg =>
+    config(mode, settings.egressBudgetMbps, rotationSeed).traverse { cfg =>
       val tenure = (deadlineChurnInterval + 600.seconds) * 2 + 300.seconds
       W49EgressBudget.create[F](cfg).flatMap { budget =>
         (

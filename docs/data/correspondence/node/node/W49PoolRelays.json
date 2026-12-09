@@ -125,11 +125,11 @@
   },
   "def node.W49PoolRelays.configure": {
    "class": "Mirror",
-   "digest": "920075af47bd0ee4",
+   "digest": "8cb659a38b25e513",
    "evidence": [
     "W49PoolRelaysSuite"
    ],
-   "note": "The resolver worker is present only when the node listens and has an egress budget.",
+   "note": "The resolver runs when the configured diffusion mode permits responding, the node listens and it has an egress budget.",
    "structure": "same",
    "upstream": [
     {

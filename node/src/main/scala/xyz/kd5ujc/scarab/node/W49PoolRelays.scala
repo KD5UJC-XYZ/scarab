@@ -13,7 +13,7 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.ledger.LedgerRelay
 import xyz.kd5ujc.scarab.network.{NodeAddresses, SocketFamily}
 import xyz.kd5ujc.scarab.network.egress.W49PoolAllowances
-import xyz.kd5ujc.scarab.network.selection.{LedgerPeersCache, UseLedgerPeers}
+import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, LedgerPeersCache, UseLedgerPeers}
 
 /** W49 ouroboros-network 7732e7ec, Diffusion/PoolRelays.hs:137-530. This index is independent of
   * the governor's random relay sample. Two DNS workers populate every big pool's bounded relay
@@ -31,12 +31,14 @@ private[node] object W49PoolRelays:
     */
   def configure[F[_]: Async](
       allowances: Option[W49PoolAllowances[F, IpAddress, LedgerRelay]],
+      mode: DiffusionMode,
       listening: Option[NodeAddresses],
       initial: UseLedgerPeers
   ): F[Option[Worker[F]]] =
-    (allowances, listening).tupled.traverse { (meter, local) =>
-      SignallingRef[F, UseLedgerPeers](initial).map(Worker(meter, local, _))
-    }
+    (allowances, listening.filter(_ => mode == DiffusionMode.InitiatorAndResponder)).tupled
+      .traverse { (meter, local) =>
+        SignallingRef[F, UseLedgerPeers](initial).map(Worker(meter, local, _))
+      }
 
   private type Pools = Vector[NonEmptyVector[LedgerRelay]]
   private type Targets = Map[DnsName, Vector[DnsName]]

@@ -8,14 +8,14 @@ import com.comcast.ip4s.IpAddress
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.ledger.{LedgerRelay, RelayPort}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NodeAddresses, SocketFamily}
-import xyz.kd5ujc.scarab.network.selection.UseLedgerPeers
+import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, UseLedgerPeers}
 import xyz.kd5ujc.scarab.network.egress.{W49EgressBudget, W49PoolAllowances}
 
 /** Source-bound W49 PoolRelays.hs:137-246,318-442 (ouroboros-network 7732e7ec). */
 class W49PoolRelaysSuite extends FailsOnUncaught:
   private def ip(value: String) = IpAddress.fromString(value).getOrElse(fail(value))
 
-  test("pool relay discovery requires both a listening socket and an egress budget") {
+  test("pool relay discovery requires responder mode, a listening socket and an egress budget") {
     val setting = UseLedgerPeers.Disabled
     for
       budget <- W49EgressBudget.create[IO](
@@ -25,13 +25,29 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
         budget,
         IO.pure(W49PoolAllowances.Reading(0, 1000))
       )
-      initiating <- W49PoolRelays.configure[IO](Some(meter), None, setting)
-      unbudgeted <- W49PoolRelays.configure[IO](None, Some(NodeAddresses.none), setting)
-      listening <- W49PoolRelays.configure[IO](Some(meter), Some(NodeAddresses.none), setting)
+      initiating <- W49PoolRelays
+        .configure[IO](Some(meter), DiffusionMode.InitiatorAndResponder, None, setting)
+      unbudgeted <- W49PoolRelays
+        .configure[IO](None, DiffusionMode.InitiatorAndResponder, Some(NodeAddresses.none), setting)
+      listening <- W49PoolRelays.configure[IO](
+        Some(meter),
+        DiffusionMode.InitiatorAndResponder,
+        Some(NodeAddresses.none),
+        setting
+      )
+      configured = NodeConfig
+        .parse(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)(
+          """{"DiffusionMode":"InitiatorOnly","EgressBudgetMbps":250}"""
+        )
+        .fold(e => fail(e.message), identity)
+      mode = configured.settings.diffusionMode.getOrElse(fail("missing node diffusion mode"))
+      outboundOnly <- W49PoolRelays
+        .configure[IO](Some(meter), mode, Some(NodeAddresses.none), setting)
       initial <- listening.traverse(_.setting.get)
     yield
       assertEquals(initiating.isEmpty, true)
       assertEquals(unbudgeted.isEmpty, true)
+      assertEquals(outboundOnly.isEmpty, true)
       assertEquals(initial, Some(setting))
   }
 

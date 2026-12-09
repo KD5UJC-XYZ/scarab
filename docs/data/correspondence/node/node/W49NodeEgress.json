@@ -163,7 +163,7 @@
   },
   "def node.W49NodeEgress.create": {
    "class": "Mirror",
-   "digest": "62843dd062814df8",
+   "digest": "5f7f40f44a3acf55",
    "structure": "same",
    "upstream": [
     {
