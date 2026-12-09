@@ -9,7 +9,7 @@ of the [slot 505,431 snapshot](../state-w49/README.md) start at block 24,190.
 `headers-from-origin.tsv` and `headers-after-505431.tsv` contain the HFC era index,
 block number, slot, point hash and ChainSync header envelope. The envelope wraps the
 original ImmutableDB header as `[era, tag24(bytes)]`. `blocks.tsv` holds blocks 0, 1,
-24,190, 24,193 and 24,194 in their original disk encoding. Extract the first two chunks
+24,190, 24,192, 24,193 and 24,194 in their original disk encoding. Extract the first two chunks
 and chunks 467 and 468 of the W49 reference ImmutableDB, select those block numbers and
 use the hash rule documented for the [same reference release](../../dijkstra-devnet-w49/README.md).
 Every adjacent pair was checked against the successor's signed previous-hash field.
