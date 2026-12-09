@@ -354,13 +354,17 @@ private[scarab] object TxSubmission2Engine:
           val embedded = summon[boundary.Label[AttemptOutcome[I, B]]]
           AttemptOutcome.Protocol(
             ProtocolWire.resumed[Kept[I, B], Message[I, B]](r) {
+              def controlToken(buffered: Boolean): Int =
+                if profile.bufferedControlTokens then r.controlHead(buffered)
+                else if buffered then r.readBuffered()
+                else r.read()
               // a list is read to its break whatever its length: the reference's codec bounds it by
               // nothing but the state's byte limit (`decodeSequenceLenIndef`,
               // `TxSubmission2/Codec.hs:407-436`, ouroboros-network c45735a5 and 4646039f)
               def list[A](listed: Option[ProtocolWire.Listing[A]])(
                   wrap: ProtocolWire.Listing[A] => Kept[I, B]
               )(f: ProtocolWire.Scope ?=> A): Vector[A] =
-                val openList = r.controlHead(r.bufferedItems)
+                val openList = controlToken(r.bufferedItems)
                 if openList != 0x9f then bad(ProtocolError.ExpectedIndefiniteProtocolList)
                 val start = r.mark
                 val resumed = listed.filter(_.start == start)
@@ -412,7 +416,7 @@ private[scarab] object TxSubmission2Engine:
                 case (State.Init, 1, 6) if tag == 6 => Message.Init
                 case (State.Idle, 4, 0) if tag == 0 =>
                   val blockingByte =
-                    r.controlHead(r.bufferedItems || profile.bufferedControlTokens)
+                    controlToken(r.bufferedItems || profile.bufferedControlTokens)
                   if blockingByte != 0xf4 && blockingByte != 0xf5 then
                     bad(ProtocolError.ExpectedBlockingBoolean)
                   val blocking = blockingByte == 0xf5

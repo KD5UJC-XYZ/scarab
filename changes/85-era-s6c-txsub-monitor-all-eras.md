@@ -17,7 +17,7 @@
   `LocalTxMonitorServerSuite`, `LocalMonitorSuite`, and `EraMempoolSuite` cover `TxSubmission2`,
   `LocalTxMonitor`, and mempool relay across all seven Shelley-based eras and era transitions.
 
-### Gaps (era types, #85)
+#### Known limitation
 
 - Standalone `TxSubmission2Engine.{decodePrefix,incremental}` bounds buffered input to `maxMessageBytes + 65,535`
   (`MaxFinalSduBytes`) so direct prefix calls cannot scan unbounded buffers, whereas live `Mux` drains all

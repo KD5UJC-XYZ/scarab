@@ -1650,6 +1650,23 @@
       "candidateRequired": false
     },
     {
+      "id": "dijkstra-submission-wire-by-build",
+      "classification": "native-parity",
+      "status": "bounded",
+      "scope": "The recorded Dijkstra devnet submission and its transaction ID, through each build's node-to-node ReplyTxs codec.",
+      "assertion": "Each codec decodes the submitted transaction and returns the ID recorded for block 37. Source-derived cases exercise the nested witness key 8, auxiliary data and competing body and validity-flag errors.",
+      "rationale": "The reference node captured the transaction and ID. The build-discriminating synthetic cases use the pinned ledger decoders as their oracle.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Codec coverage for 11.1, 11.2 and Leios. The release relay scenario runs in Conway.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/EraMempoolSuite.scala",
+        "fixtures/dijkstra-devnet/transaction.json",
+        "fixtures/dijkstra-devnet/manifest.json"
+      ],
+      "candidateRequired": false
+    },
+    {
       "id": "leios-testnet-decoding-verdicts",
       "classification": "native-parity",
       "status": "covered",

@@ -1787,7 +1787,7 @@
       "id": "relay-and-mempool",
       "component": "Relay and mempool",
       "status": "implemented",
-      "summary": "Pure mempool state in every era from Shelley to Conway, each era's transactions judged by its era rules on its types, TxSubmission2 in both roles over every Shelley-based era's transactions, and typed rejections",
+      "summary": "Era-typed mempool admission from Shelley to Conway, ticketed transaction relay, and TxSubmission2 replies through Dijkstra using each build's ledger decoder",
       "evidence": {
         "suites": [
           "MempoolSuite",
@@ -1802,7 +1802,12 @@
           "EarlierMempoolDifferentialSuite"
         ]
       },
-      "page": "docs/compatibility/relay-and-mempool.md"
+      "page": "docs/compatibility/relay-and-mempool.md",
+      "limitations": {
+        "issues": [
+          934
+        ]
+      }
     },
     {
       "id": "block-forging",

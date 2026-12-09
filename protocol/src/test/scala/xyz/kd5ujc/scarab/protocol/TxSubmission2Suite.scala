@@ -1770,13 +1770,17 @@ class TxSubmission2Suite extends munit.FunSuite:
           standalone.resume(standalone.initial, bytes)._2,
           mux.resumeForMux(mux.initial, bytes)._2
         )
-      Vector("19", "1900").foreach(cut =>
+      Vector("19", "1900").foreach { cut =>
+        assertEquals(
+          TxSubmission2.decodePrefix(state, sender, hex(prefix + cut)),
+          DecodeResult.Failed(refusal)
+        )
         assertEquals(
           judged(cut),
           (DecodeResult.NeedMore, DecodeResult.NeedMore, Right(DecodeResult.NeedMore)),
           s"$prefix$cut"
         )
-      )
+      }
       assertEquals(
         judged("190000"),
         (

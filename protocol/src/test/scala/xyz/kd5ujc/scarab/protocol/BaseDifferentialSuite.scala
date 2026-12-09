@@ -116,6 +116,18 @@ class BaseDifferentialSuite extends munit.FunSuite:
       encoded(State.Txs, Role.Client, Message.ReplyTxs(Vector(tx(1, 40), tx(0xee, 60), tx(3, 40)))),
       encoded(State.Txs, Role.Client, Message.ReplyTxs(Vector.empty))
     ) :+ (State.Txs, Role.Client, hex("82039f" + "8206d81843010203" * 9 + "ff"))
+    // In the empty ReplyTxs variant the list opener changes from 9f to 9b. cborg waits
+    // for 9b's eight argument bytes before judging the token (Read.hs:745-750, af8d40a7).
+    // The frozen base rejected it on the first byte. Keep its verdict at every other prefix.
+    val wrongList = hex("82039bff")
+    def expected(at: State, who: Role, input: Bytes) =
+      val base = BaseDecoders.txSubmission2(at, who, input, reader)
+      if at == State.Txs && who == Role.Client && input.size >= 3 && input.size <= wrongList.size &&
+        input == wrongList.take(input.size)
+      then
+        assertEquals(base, DecodeResult.Failed(ProtocolError.ExpectedIndefiniteProtocolList))
+        DecodeResult.NeedMore
+      else base
     val found = corpus.zipWithIndex.flatMap { case ((state, _, bytes), i) =>
       Vector(State.Init, State.Idle, State.Txs, State.Ids(true), state).distinct.flatMap { at =>
         Vector(Role.Client, Role.Server).flatMap { who =>
@@ -189,7 +201,7 @@ class BaseDifferentialSuite extends munit.FunSuite:
               s"txs $i $at $who",
               Vector(bytes),
               codec.incremental(at, who),
-              BaseDecoders.txSubmission2(at, who, _, reader),
+              expected(at, who, _),
               i.toLong
             )
         }

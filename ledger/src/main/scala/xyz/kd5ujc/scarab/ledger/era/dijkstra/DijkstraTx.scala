@@ -192,23 +192,24 @@ object DijkstraTx:
           case Value.Bool(_) => true
           case _             => false)
       val size = if flagged then 4 else 3
+      val lengthError = EraTxError.Decode(
+        LedgerDecodeError.ArrayLength(DecodeField.Transaction, size, xs.size)
+      )
+      def member(i: Int) = xs.lift(i).toRight(lengthError)
       for
+        bodyNode <- member(0)
+        body <- DijkstraTxBody.readTop(bodyNode, subTxFor(build), build)
+        witnessNode <- member(1)
+        witnesses <- DijkstraTxWits.read(witnessNode, build)
         _ <- Either.cond(
-          xs.sizeIs == size,
-          (),
-          EraTxError.Decode(LedgerDecodeError.ArrayLength(DecodeField.Transaction, size, xs.size))
-        )
-        _ <- Either.cond(
-          !flagged || xs(2).value == Value.Bool(true),
+          !flagged || xs.lift(2).exists(_.value == Value.Bool(true)),
           (),
           EraTxError.Decode(LedgerDecodeError.InvalidFlagSubmitted)
         )
-        tx <- (
-          DijkstraTxBody.readTop(xs(0), subTxFor(build), build),
-          DijkstraTxWits.read(xs(1), build),
-          nullable(xs(size - 1))
-        ).mapN((body, wits, aux) => TopTx(body, wits, IsPhase2Valid.Phase2Valid, aux))
-      yield tx
+        auxNode <- member(size - 1)
+        aux <- nullable(auxNode)
+        _ <- Either.cond(xs.sizeIs == size, (), lengthError)
+      yield TopTx(body, witnesses, IsPhase2Valid.Phase2Valid, aux)
     }
 
   // `decodeNullStrictMaybe` of auxiliary data.

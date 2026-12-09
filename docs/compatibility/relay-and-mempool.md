@@ -11,7 +11,16 @@ implemented: pure `MempoolState`, TxSubmission2 both roles, typed rejections; in
 
 unit/property (held transactions always apply in order, byte accounting, tickets; the measure refusals `MaxTxSizeUTxO`, `ExUnitsTooBigUTxO` and `ConwayTxRefScriptsSizeTooBig` before the ledger rules, and each component of the capacity vector as the binding one); devnet `relay` (203/203 transactions via the Scala mempool into pool blocks) and `pool`
 
+The Stage 6c cases in `EraMempoolSuite` send a recorded Dijkstra transaction through each production
+TxSubmission2 decoder and check its body ID. Witness key 8 distinguishes release 11.1 from 11.2 and
+Leios. The suite also checks ticket identity when a transaction leaves and re-enters the mempool.
+
 ## Explicitly unchecked or unconfirmed
+
+Release-build Dijkstra coverage here exercises the wire codec. The reference relay scenario exercises a
+Conway ledger. Standalone decoding has a bounded input view and can report a different refusal from the
+live mux for an oversized queued batch. [Issue #934](https://github.com/KD5UJC-XYZ/scarab/issues/934)
+
 
 full successor-slot ticking includes epoch transitions, pending rewards, treasury and adopted parameters (H4/#40); ordered rollback revalidation matches the native current-entry policy, with no automatic block-transaction resurrection and no persistent seen-ID suppression of later re-offers; admission waits for room as the reference does (two FIFO lines, local clients ahead of peers, cancelable; tests `MempoolBackpressureSuite`, [IN-82](../implementer-notes.md)), per-client mempool admission fairness beyond that remains roadmap G5-F1; network resource bounds are recorded in [G5](../design/network-limits.md)
 

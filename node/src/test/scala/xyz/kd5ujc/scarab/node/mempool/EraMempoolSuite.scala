@@ -806,7 +806,7 @@ class EraMempoolSuite
       )
   }
 
-  private lazy val devnetDir = Path.of("fixtures", "dijkstra-devnet")
+  private lazy val devnetDir = Path.of("fixtures/dijkstra-devnet")
   private lazy val dijkstraSetup: NodeSetup =
     NodeSetup
       .fromDirectory(ReferenceBuild.Leios)(devnetDir.resolve("genesis"))
@@ -991,6 +991,11 @@ class EraMempoolSuite
   test("Dijkstra replies use the transaction decoder of each reference build") {
     val raw = dijkstraSubmitted
     val tid = EraTxId(Era.Dijkstra, dijkstraTxId)
+    val capturedId = parser
+      .parse(Files.readString(devnetDir.resolve("manifest.json")))
+      .flatMap(_.hcursor.downField("transaction").get[String]("id"))
+      .fold(e => fail(e.getMessage), identity)
+    assertEquals(tid.id, Bytes.fromHex(capturedId).fold(e => fail(e.message), identity))
     val tx = EraTx(Era.Dijkstra, raw)
     val reply = TxSubmission2Engine.Message.ReplyTxs(Vector(tx))
     val leios = RelayedTransactions.of(ReferenceBuild.Leios)
@@ -1009,6 +1014,42 @@ class EraMempoolSuite
       assertEquals(
         codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, wire),
         ChainSync.DecodeResult.Decoded(reply, wire.size),
+        build.name
+      )
+      val competing = hex("82039f8207d8184584a0a0f4f6ff")
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, competing),
+        ChainSync.DecodeResult.Failed(
+          ProtocolError.UndecodableTransaction(
+            LedgerDecodeError.MissingKeys(DecodeField.TransactionBody, Set(0, 1, 2))
+          )
+        ),
+        build.name
+      )
+      // Minimal top and sub bodies, with key 8 in the sub witness and tagged auxiliary data.
+      val withAux = hex("83a3008001800200a0d90103a105814100")
+      val auxReply = TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Dijkstra, withAux)))
+      val auxWire = hex("82039f8207d81851") ++ withAux ++ hex("ff")
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, auxWire),
+        ChainSync.DecodeResult.Decoded(auxReply, auxWire.size),
+        build.name
+      )
+      val nested = hex("83a4008001800200178183a200800180a108d90102814100f6a0d90103a105814100")
+      val nestedMsg = TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Dijkstra, nested)))
+      val nestedWire =
+        hex("82039f8207d81858") ++ Bytes(Vector(nested.size.toByte)) ++ nested ++ hex("ff")
+      val expectedNested = build match
+        case ReferenceBuild.Release11_1 =>
+          ChainSync.DecodeResult.Failed(
+            ProtocolError.UndecodableTransaction(
+              LedgerDecodeError.UnknownKey(DecodeField.WitnessSet, 8)
+            )
+          )
+        case _ => ChainSync.DecodeResult.Decoded(nestedMsg, nestedWire.size)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, nestedWire),
+        expectedNested,
         build.name
       )
       val expected = build match

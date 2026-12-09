@@ -201,10 +201,11 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.submittedFor": {
    "class": "Mirror",
-   "digest": "0a967a3af989ead2",
+   "digest": "9d5f395e02d88f5e",
    "evidence": [
     "DijkstraOnePassSuite",
-    "DijkstraTxSuite"
+    "DijkstraTxSuite",
+    "EraMempoolSuite"
    ],
    "note": "the mempool form read from an item the caller already read as CBOR within its own bounds (the node-to-node transaction submission's, RelayedTransactions), as fromSubmission reads it: three items, or four with a boolean third that must be true, each part in one pass",
    "structure": "differs",

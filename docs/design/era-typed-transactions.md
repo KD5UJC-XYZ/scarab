@@ -4627,7 +4627,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     hashing the body in its era) carry `[era, id]` and `[era, #6.24(tx)]` across every Shelley-based
     era (`Shelley` to `Dijkstra`, reading chunked 32-byte `GenTxId` at Dijkstra via
     `ProtocolWire.Reader.bytesOrChunked` and Dijkstra `GenTx` replies with the selected build's
-    `decodeDijkstraTopTx`, including on release nodes operating in earlier eras), while
+    `decodeDijkstraTopTx`, including under 11.1.3 in an earlier era; 11.2.1 is covered at the codec entry point because `follow` refuses that profile at startup), while
     `TxSubmission2.codec`, `ProtocolError.ExpectedConwayGenTx`
     and `ProtocolError.ExpectedConwayTransactionID` stay intact as the Conway-only upstream-mock facade
     until flat-transaction callers migrate (`ProtocolError.ExpectedConwayTransactionMembers` can still be
