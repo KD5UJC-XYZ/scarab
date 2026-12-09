@@ -188,8 +188,11 @@
   "def node.mempool.Held#canProjectTablesTo": {
    "class": "Mirror",
    "digest": "0d921c03f14842f2",
+   "evidence": [
+    "PreparedAdmissionOriginSuite"
+   ],
    "note": "Check whether W49 can project the recorded outputs into the selected ledger era. An unrecorded admission has no outputs to project.",
-   "structure": "same",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Ledger.hs",
@@ -252,8 +255,11 @@
   "def node.mempool.Held.AdmissionTables#canProjectTo": {
    "class": "Mirror",
    "digest": "a1e9f322d0e577a6",
+   "evidence": [
+    "PreparedAdmissionOriginSuite"
+   ],
    "note": "Domain of the native table projection only: an inserted value has an identity or forward translation. A deletion contains no value to translate. This predicate does not choose the worker outcome for an undefined value.",
-   "structure": "same",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Ledger.hs",

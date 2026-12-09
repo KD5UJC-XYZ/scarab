@@ -38,6 +38,22 @@ class PreparedAdmissionOriginSuite extends munit.FunSuite:
     assertEquals(droppedAgain, Vector.empty)
     assertEquals(first.entries.map(_.era), Vector(Era.Alonzo))
     assertEquals(second.entries.map(_.era), Vector(Era.Babbage))
+    val oracle = Path.of("scripts/oracle/prepared-table-diffs")
+    val native = parse(Files.readString(oracle.resolve("direction.json"))).toOption.get.hcursor
+    val nativeLedger = parse(Files.readString(oracle.resolve("result.json"))).toOption.get.hcursor
+    val output = nativeLedger.get[Vector[String]]("paymentOutputs").toOption.get
+    val rows = admission.held.tableDiff
+    assertEquals(rows.valuesIterator.flatten.map(_.raw.hex).toVector, output)
+    List(
+      ("same", Era.Babbage, Era.Babbage, true),
+      ("forward", Era.Alonzo, Era.Babbage, true),
+      ("reverse", Era.Babbage, Era.Alonzo, false)
+    ).foreach { case (name, from, to, defined) =>
+      val result = native.get[io.circe.Json](name).toOption.get
+      assertEquals(result.isNull, !defined)
+      assertEquals(result.asString.toVector, if defined then output else Vector.empty)
+      assertEquals(Held.AdmissionTables(from, rows).canProjectTo(to), result.asString.nonEmpty)
+    }
     Vector(admission, first.entries.head, second.entries.head).foreach { entry =>
       assertEquals(entry.held.tableDiff, admission.held.tableDiff)
       assert(!entry.held.canProjectTablesTo(Era.Alonzo))

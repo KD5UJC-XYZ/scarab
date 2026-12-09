@@ -39,6 +39,21 @@ forging worker or establish its outcome. [Transaction rematching](https://github
 · [Cardano output translation](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Ledger.hs#L139-L162)
 · [direction of translation](https://github.com/input-output-hk/sop-extras/blob/4be1be58eea493146e31a6da6c29286904fd2ca0/sop-extras/src/Data/SOP/Tails.hs#L130-L140)
 
+[Direction.hs](Direction.hs) runs the total `extendWithTails` helper from the pinned
+`sop-extras` source against the recorded payment output. The identity and forward paths
+return the supplied bytes, and the reverse path returns `Nothing`. The supplied forward
+step preserves these bytes because the two ledgers independently produced the same encoding.
+The [direction result](direction.json) and the full-ledger payment result are checked together
+by `PreparedAdmissionOriginSuite`. To repeat with the linked `sop-extras` revision and
+`sop-core` 0.5.0.2 in the Cabal environment, run from the repository root:
+
+```sh
+tmp=$(mktemp -d)
+cabal exec -- ghc -package sop-extras -package sop-core -package aeson -outputdir "$tmp" \
+  scripts/oracle/prepared-table-diffs/Direction.hs -o "$tmp/direction"
+"$tmp/direction" "$(python3 -c 'import json; print(json.load(open("scripts/oracle/prepared-table-diffs/result.json"))["paymentOutputs"][0])')"
+```
+
 The older-era decoder excludes Babbage collateral returns (transaction-body key 16) and inline
 datums (the Babbage map-form output). Such transactions cannot reach Alonzo's successful
 rematch. The ordinary payment establishes equality for its own row; cross-era agreement for
