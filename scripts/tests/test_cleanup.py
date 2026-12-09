@@ -157,6 +157,7 @@ class RunDirTest(unittest.TestCase):
             (self.OLD, with_facts(mount_points=("/", "/tmp/scarab/old/original")), {}, "something is mounted inside it"),
             (RunDir("/tmp/scarab/old", False, 10 * DAY, True), IDLE, {}, "holds another user's files"),
             (RunDir("/tmp/scarab/old", False, 10 * DAY, False, True), IDLE, {}, "is or holds a git checkout"),
+            (RunDir("/tmp/scarab/old", False, 10 * DAY, False, False, True), IDLE, {}, "could not read all of it"),
         ]
         for entry, facts, cited, reason in cases:
             with self.subTest(reason=reason):
@@ -285,6 +286,33 @@ class OwnerCleanupTest(WorktreeFixture):
         self.assertTrue((data / "nested" / "sources" / ".git").is_dir(), "the nested checkout survives")
         self.assertEqual((data / "direct" / "file").read_text(), "one")
         self.assertEqual(self.run_git("worktree", "list", "--porcelain").stdout, checkouts)
+
+    def test_a_data_directory_inside_a_checkout_is_refused(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        (self.tree / "runs").mkdir()
+        for data, owner in ((self.tree / "runs", "x"), (self.repo, ".git"), (self.repo / ".git", "refs")):
+            with self.subTest(data=data.name, owner=owner), \
+                 mock.patch.object(cleanup, "assess") as assess, redirect_stderr(StringIO()) as err:
+                with self.assertRaises(SystemExit) as refused:
+                    cleanup.main(["--data-dir", str(data), "--owner", owner, "--apply"])
+                self.assertEqual(refused.exception.code, 2)
+                self.assertIn("inside a git checkout", err.getvalue())
+                assess.assert_not_called()
+        self.assertTrue((self.repo / ".git" / "refs").is_dir())
+
+    @unittest.skipIf(__import__("os").geteuid() == 0, "root reads a directory whatever its mode")
+    def test_a_directory_whose_walk_cannot_read_a_part_is_incomplete(self):
+        import os
+        run = self.repo.parent / "unreadable"
+        (run / "closed" / "inner").mkdir(parents=True)
+        (run / "open").mkdir()
+        os.chmod(run / "closed", 0)
+        try:
+            self.assertTrue(cleanup.scan(run)[3], "a directory that cannot be listed makes the scan incomplete")
+        finally:
+            os.chmod(run / "closed", 0o700)
+        self.assertFalse(cleanup.scan(run)[3], "once readable, the scan is complete")
 
     def test_owner_cannot_be_combined_with_a_machine_wide_sweep(self):
         from contextlib import redirect_stderr
