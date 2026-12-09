@@ -136,11 +136,12 @@ object NodeToNodeServer:
     def channel(protocol: Int) = Resource.eval(mux.channel(protocol, Mux.Role.Responder))
     val installed = applicationProtocols(peerSharing, settings.bundle)
     // one run of a responder, started on demand by `trigger`: counted by its temperature while it
-    // runs, when the connection counts its responders (for the peer's activity)
+    // runs, when the connection counts its responders (for the peer's activity). On completion
+    // charge any unread suffix to ingress and drain this responder before its next episode.
     def episode(temperature: Temperature, trigger: F[Unit], channel: MuxChannel[F])(run: F[Unit])(
         using Raise[F, NetworkError]
     ): F[Unit] =
-      val finished = run *> channel.drain(Async[F].unit)
+      val finished = run *> mux.finishResponder(channel.protocol) *> channel.drain(Async[F].unit)
       responders.fold(finished)(counted => trigger *> counted.running(temperature)(finished))
     // `StartOnDemand`: the first byte of its mini-protocol starts a responder; `started` counts
     // the starts, for `StartOnDemandAny`. Both triggers raise in the scope of the responder's fiber

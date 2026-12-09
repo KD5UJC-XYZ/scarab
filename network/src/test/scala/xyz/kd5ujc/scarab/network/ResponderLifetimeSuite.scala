@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import com.comcast.ip4s.*
 import fs2.Stream
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.network.egress.{NegotiatedEgress, W49EgressBudget}
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
   ChainSyncFixtures,
@@ -119,7 +120,8 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
   private def accepted[A](
       handlers: ServerHandlers[IO, Bytes],
       limits: ConnectionManager.Limits = ConnectionManager.Limits(timeWait = Duration.Zero),
-      events: ConnectionEvent => IO[Unit] = _ => IO.unit
+      events: ConnectionEvent => IO[Unit] = _ => IO.unit,
+      egress: Option[NegotiatedEgress.Writer[IO]] = None
   )(body: Net ?=> Accepted => IO[A]): IO[Either[NetworkError, A]] =
     typed {
       Resource
@@ -136,7 +138,10 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
                   .allow[ConnectionError](
                     manager
                       .include(Served.remote, None)
-                      .use(NodeToNodeServer.accept(theirs, magic, handlers, _, settings))
+                      .use(
+                        NodeToNodeServer
+                          .accept(theirs, magic, handlers, _, settings, egress = egress)
+                      )
                   )
                   .rescue(e => IO.pure(ConnectionEnd.Refused(e)))
               ).flatMap(ended.complete).void.start
@@ -309,6 +314,93 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
     }
   }
 
+  test(
+    "hot TxSubmission2 responder serves multi-era ReplyIds and ReplyTxs across promotion cycles"
+  ) {
+    import xyz.kd5ujc.scarab.protocol.{Era, TxSubmission2Engine}
+    import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
+    val shelleyBased = Vector(
+      Era.Shelley,
+      Era.Allegra,
+      Era.Mary,
+      Era.Alonzo,
+      Era.Babbage,
+      Era.Conway,
+      Era.Dijkstra
+    )
+    val eras = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    val raw = Bytes(Vector(0x83, 0xa1, 0x01, 0x02, 0xa0, 0xf6).map(_.toByte))
+    for
+      submitted <- Ref.of[IO, Vector[EraTx]](Vector.empty)
+      probe <- Probe.create
+      handlers = {
+        val base = probe.handlers(parking = false)
+        new ServerHandlers[IO, Bytes](
+          base.codec,
+          base.chainSync,
+          base.blocks,
+          new TxSubmissionServer.Sink[IO]:
+            def reader = TxSubmission2Fixtures.structural
+            def known(id: Bytes) = IO.pure(false)
+            def submit(originals: Vector[EraTx])(using Raise[IO, NetworkError]) =
+              submitted.update(_ ++ originals)
+          ,
+          base.peerSharing
+        )
+      }
+      outcome <- accepted(handlers) { peer =>
+        def round(era: Era) =
+          val etx = EraTx(era, raw)
+          val tid = eras.bodyId(etx).fold(e => fail(e.message), identity)
+          val replyIds = eras
+            .encode(
+              TxSubmission2.State.Ids(true),
+              ChainSync.Role.Client,
+              TxSubmission2Engine.Message.ReplyIds(Vector(TxSubmission2Engine.Offer(tid, 16L)))
+            )
+            .fold(e => fail(e.message), identity)
+          val replyTxs = eras
+            .encode(
+              TxSubmission2.State.Txs,
+              ChainSync.Role.Client,
+              TxSubmission2Engine.Message.ReplyTxs(Vector(etx))
+            )
+            .fold(e => fail(e.message), identity)
+          for
+            txs <- peer.mux.channel(Protocols.TxSubmission2, Mux.Role.Initiator)
+            _ <- txInit(txs)
+            _ <- txs.send(replyIds)
+            asked <- txs.recvPrefix(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(
+              eras.decodePrefix(TxSubmission2.State.Idle, ChainSync.Role.Server, _)
+            )
+            _ <- txs.send(replyTxs)
+            next <- txs.recvPrefix(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(
+              eras.decodePrefix(TxSubmission2.State.Idle, ChainSync.Role.Server, _)
+            )
+            _ <- txs.send(tx(TxSubmission2.State.Ids(true), TxSubmission2.Message.Done))
+          yield (asked, next)
+        for
+          (_, _, _) <- establishedRound(peer.mux)
+          rounds <- shelleyBased.traverse(round)
+          got <- submitted.get
+        yield (rounds, got)
+      }
+    yield outcome match
+      case Right((rounds, got)) =>
+        assertEquals(got, shelleyBased.map(EraTx(_, raw)))
+        rounds.zip(shelleyBased).foreach { case ((asked, next), era) =>
+          assert(
+            asked match
+              case TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(`era`, _))) => true
+              case _                                                                 => false
+            ,
+            s"$era RequestTxs: $asked"
+          )
+          assertEquals(next, TxSubmission2Engine.Message.RequestIds(true, 1, 3))
+        }
+      case Left(error) => fail(error.message)
+  }
+
   // A peer may cut its byte stream into SDUs as the mux protocol allows, so the message that ends
   // one conversation and the first of the next can share one. The reference's mux returns a
   // finished job's trailing bytes to the ingress queue, whose bytes start the next responder on
@@ -352,6 +444,54 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
         )
       )
     }
+  }
+
+  private def coalescedRestarts(writer: Option[NegotiatedEgress.Writer[IO]]): IO[Unit] =
+    Settled { settle =>
+      Probe.create.flatMap { probe =>
+        accepted(probe.handlers(parking = false), egress = writer) { peer =>
+          def message(m: ChainSync.Message[Bytes]): Bytes =
+            ChainSync
+              .encode(ChainSync.State.Idle, ChainSync.Role.Client, m, codec)
+              .fold(e => fail(e.message), identity)
+          val done64 = Bytes(Vector.fill(64)(message(ChainSync.Message.Done)).flatMap(_.value))
+          for
+            channel <- peer.mux.channel(Protocols.ChainSync, Mux.Role.Initiator)
+            _ <- channel.send(
+              done64 ++ message(ChainSync.Message.FindIntersect(Vector(Point.Origin)))
+            )
+            reply <- IO.race(
+              settle,
+              channel.recvPrefix(65535)(
+                ChainSync.decodePrefix(ChainSync.State.Intersect, ChainSync.Role.Server, _, codec)
+              )
+            )
+            seen <- probe.seen
+          yield (reply, seen)
+        }
+      }
+    }.map {
+      case Right((reply, seen)) =>
+        assertEquals(reply, Right(ChainSync.Message.IntersectFound(Point.Origin, Tip.Origin)))
+        assertEquals(count(seen, Seen.Opened), 65)
+        assertEquals(count(seen, Seen.Closed), 64)
+      case Left(err) => fail(err.message)
+    }
+
+  test("64 coalesced ChainSync conversations packed in one SDU advance in place cleanly") {
+    coalescedRestarts(None)
+  }
+
+  test("W49 egress drains and restarts 64 coalesced ChainSync conversations on one bearer") {
+    val config = W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+    val writer = NegotiatedEgress.Register[IO](
+      1.millis,
+      _ =>
+        Resource
+          .eval(W49EgressBudget.create[IO](config))
+          .flatMap(_.register(_ => IO.pure(0), (_, _, _) => IO.unit))
+    )
+    coalescedRestarts(Some(writer))
   }
 
   test("a KeepAlive conversation that starts in the SDU that ended the last one is served") {

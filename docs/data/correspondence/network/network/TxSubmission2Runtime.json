@@ -9,7 +9,6 @@
   "def network.TxSubmission2Runtime.Sink#submit": null,
   "def network.TxSubmission2Runtime.Source#after": null,
   "def network.TxSubmission2Runtime.Source#awaitAfter": null,
-  "def network.TxSubmission2Runtime.Source#body": null,
   "def network.TxSubmission2Runtime.client": null,
   "def network.TxSubmission2Runtime.server": null,
   "def network.TxSubmission2Runtime.validateServerSettings": null,
@@ -24,13 +23,34 @@
   "type network.TxSubmission2Runtime.State": null,
   "val network.TxSubmission2Runtime.State": null
  },
+ "entries": {
+  "def network.TxSubmission2Runtime.Source#bodies": {
+   "class": "Mirror",
+   "digest": "81f39af59c56caa8",
+   "note": "resolves an ordered batch of advertised (id, ticket) pairs against one captured snapshot",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs",
+     "lines": [
+      169,
+      187
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "recvMsgRequestTxs"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
     "def network.TxSubmission2Runtime.Rules#requested",
+    "def network.TxSubmission2Runtime.immutableBodies",
     "val network.TxSubmission2Runtime.eraRules"
    ],
-   "reason": "the reference's credit and request rules (TxSubmissionPolicy) over era-tagged ids, comparing them by their hash as OneEraGenTxId's Eq and Ord do, a received transaction answering the request when its id is one asked for"
+   "reason": "the reference's credit, explicit immutable-inventory adapter, and request rules (TxSubmissionPolicy) over era-tagged ids, comparing them by their hash as OneEraGenTxId's Eq and Ord do, a received transaction answering the request when its id is one asked for"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/TxSubmission2Runtime.scala"

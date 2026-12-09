@@ -211,7 +211,7 @@ def check_pull_request(api, git, repository, repository_id, mode, target, target
     files = policy.changed_paths(git.run("diff", "--name-only", "--no-renames", "-z", merge_base, head,
                                          text=False).stdout)
     policy.check_file_list(pr, files)
-    policy.check_storage_format(pr, files, now)
+    policy.check_storage_format(pr, files, now, queued=True)
     if policy.GUARD in files and not policy.promotion(pr):
         guard = git.run("show", f"{head}:{policy.GUARD}").stdout
         states = {}

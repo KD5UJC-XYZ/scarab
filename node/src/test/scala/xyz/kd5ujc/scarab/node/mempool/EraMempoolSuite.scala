@@ -2,15 +2,26 @@
 package xyz.kd5ujc.scarab.node.mempool
 
 import xyz.kd5ujc.scarab.node.mempool.FlatEntries.tx
-import cats.effect.{IO, Ref}
+import cats.effect.{IO, Ref, Resource}
+import cats.mtl.Handle
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.StorageError
+import io.circe.parser
+import java.nio.file.{Files, Path}
+import scala.concurrent.duration.*
+import scala.jdk.CollectionConverters.*
+import xyz.kd5ujc.scarab.ledger.{Header, LeiosBlock, NodeError, StorageError}
 import xyz.kd5ujc.scarab.node.assertions.Assertions
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ProtocolError, TxSubmission2, TxSubmission2Engine}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  NetworkError,
+  ProtocolError,
+  TxSubmission2,
+  TxSubmission2Engine
+}
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Block, TestLedger}
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, DecodeSite, LedgerDecodeError, TestLedger}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.node.mempool.EarlierPools.{entry, readOf}
@@ -24,7 +35,13 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Shelley,
   ShelleyBasedEra
 }
+import xyz.kd5ujc.scarab.network.{Bearer, Mux, TxSubmissionClient, TxSubmissionServer, recvPrefix}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
+import xyz.kd5ujc.scarab.node.{MirrorRules, NodeSetup}
+import xyz.kd5ujc.scarab.node.read.ConwayView
+import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.state.MirrorState
+import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 import TestLedger.{out, txIn}
@@ -383,7 +400,7 @@ class EraMempoolSuite
       sink = pool.sink(failure => IO(fail(s"unexpected fatal: $failure")))
       _ <- sink.submit(Vector(EraTx(Era.Mary, mary)))
       offered <- pool.source.after(0L, 10)
-      bodies <- offered.traverse(h => pool.source.body(h.id))
+      bodies <- pool.source.bodies(offered.map(h => h.id -> h.ticket)).map(_.map(Some(_)))
     yield
       assertEquals(local, Right(babbageParts.id))
       assertEquals(
@@ -749,7 +766,7 @@ class EraMempoolSuite
       sink = pool.sink(failure => IO(fail(s"unexpected fatal: $failure")))
       _ <- sink.submit(Vector(EraTx(Era.Babbage, babbage)))
       offered <- pool.source.after(0L, 10)
-      body <- pool.source.body(parts.id)
+      body <- pool.source.bodies(offered.map(h => h.id -> h.ticket)).map(_.headOption)
     yield
       assertEquals(offered.map(h => (h.id, h.era)), Vector(parts.id -> Era.Conway))
       assertEquals(body, Some(EraTx(Era.Conway, babbage)))
@@ -787,4 +804,789 @@ class EraMempoolSuite
         Vector(Rejection.WrongEra(Era.Conway.index, Era.Babbage)),
         "the Conway one is refused with the era mismatch"
       )
+  }
+
+  private lazy val devnetDir = Path.of("fixtures/dijkstra-devnet")
+  private lazy val dijkstraSetup: NodeSetup =
+    NodeSetup
+      .fromDirectory(ReferenceBuild.Leios)(devnetDir.resolve("genesis"))
+      .fold(e => fail(e.message), identity)
+  private lazy val dijkstraChain: Vector[(Header, Bytes)] =
+    Files
+      .readAllLines(devnetDir.resolve("blocks.tsv"))
+      .asScala
+      .toVector
+      .drop(1)
+      .filter(_.nonEmpty)
+      .map(_.split('\t'))
+      .take(38)
+      .map { r =>
+        val raw = Bytes.fromHex(r(4)).fold(e => fail(e.message), identity)
+        Block
+          .decode(raw, dijkstraSetup.praos.geometry.byron.epochSlots)
+          .fold(e => fail(e.message), _.header) -> raw
+      }
+  private lazy val dijkstraStates: IO[Vector[MirrorState]] =
+    val rules = new MirrorRules[IO](
+      dijkstraSetup.praos,
+      dijkstraSetup.globals,
+      dijkstraSetup.byronRules,
+      dijkstraSetup.handOver,
+      dijkstraSetup.byronHistory,
+      PlutusBackend.default
+    )
+    dijkstraChain.foldLeftM(Vector(dijkstraSetup.mirrorStart)) { case (acc, (hdr, raw)) =>
+      Handle
+        .allow[NodeError](rules(acc.last, hdr, raw).map(acc :+ _))
+        .rescue(e => IO(fail(e.message)))
+    }
+  private lazy val dijkstraSubmitted: Bytes =
+    val json = parser.parse(Files.readString(devnetDir.resolve("transaction.json")))
+    val hexStr =
+      json.flatMap(_.hcursor.get[String]("cborHex")).fold(e => fail(e.getMessage), identity)
+    Bytes.fromHex(hexStr).fold(e => fail(e.message), identity)
+  private lazy val dijkstraTxId: Bytes =
+    LeiosBlock.decode(dijkstraChain(37)._2).fold(e => fail(e.message), _.transactions.head.id)
+
+  private def relayOverWire(
+      sender: Mempool[IO],
+      receiver: Mempool[IO],
+      expected: Vector[Bytes],
+      customSource: Option[TxSubmissionClient.Source[IO]] = None,
+      customSink: Option[TxSubmissionServer.Sink[IO]] = None
+  ): IO[Unit] =
+    val fatal: xyz.kd5ujc.scarab.node.Fatal => IO[Unit] =
+      f => IO(fail(s"unexpected fatal: $f"))
+    val source = customSource.getOrElse(sender.source)
+    val sink = customSink.getOrElse(receiver.sink(fatal))
+    Resource
+      .eval(Bearer.inMemory[IO]())
+      .flatMap { (cEnd, sEnd) =>
+        (
+          Mux.resource(cEnd, Set(4), Mux.Config(role = Mux.Role.Initiator)),
+          Mux.resource(sEnd, Set(4), Mux.Config(role = Mux.Role.Responder))
+        ).tupled
+      }
+      .use { (clientMux, serverMux) =>
+        for
+          c <- Handle
+            .allow[NetworkError](clientMux.channel(4))
+            .rescue(e => IO.raiseError(RuntimeException(e.message)))
+          s <- Handle
+            .allow[NetworkError](serverMux.channel(4, Mux.Role.Responder))
+            .rescue(e => IO.raiseError(RuntimeException(e.message)))
+          _ <- (
+            Resource.make(
+              Handle
+                .allow[NetworkError](TxSubmissionClient.run(c, source))
+                .rescue(e => IO.raiseError(RuntimeException(e.message)))
+                .start
+            )(_.cancel),
+            Resource.make(
+              Handle
+                .allow[NetworkError](TxSubmissionServer.run(s, sink))
+                .rescue(e => IO.raiseError(RuntimeException(e.message)))
+                .start
+            )(_.cancel)
+          ).tupled.use { (cFiber, sFiber) =>
+            val earlyExit = IO
+              .race(cFiber.joinWithNever, sFiber.joinWithNever)
+              .flatMap {
+                case Left(()) =>
+                  IO.raiseError(RuntimeException("TxSubmissionClient exited early"))
+                case Right(()) =>
+                  IO.raiseError(RuntimeException("TxSubmissionServer exited early"))
+              }
+            IO.race(
+              earlyExit,
+              receiver.awaitChange(st => !expected.forall(st.contains)).timeout(5.seconds)
+            ).void
+          }
+        yield ()
+      }
+
+  test("Mempool.add with no ledger returns NoLedger rather than guessing Conway") {
+    val (raw, _) = payment(Era.Shelley)
+    val emptyState = MempoolState.empty(Left(ConwayView.Unavailable.InByron), BigInt(-1), None)
+    assertEquals(
+      emptyState.add(raw, translating, Source.Local),
+      Left(Rejection.NoLedger(ConwayView.Unavailable.InByron))
+    )
+    assertEquals(
+      emptyState.add(Bytes.empty, translating, Source.Local),
+      Left(Rejection.NoLedger(ConwayView.Unavailable.InByron))
+    )
+    for
+      pool <- Mempool.create[IO](
+        Left(ConwayView.Unavailable.InByron),
+        BigInt(-1),
+        translating,
+        None,
+        MempoolEvents.none[IO]
+      )
+      res <- pool.add(raw, Source.Local)
+      emptyRes <- pool.add(Bytes.empty, Source.Local)
+    yield
+      assertEquals(res, Left(Rejection.NoLedger(ConwayView.Unavailable.InByron)))
+      assertEquals(emptyRes, Left(Rejection.NoLedger(ConwayView.Unavailable.InByron)))
+  }
+
+  test("TxSubmission2.eraCodec under Leios build carries Dijkstra alongside Shelley..Conway") {
+    val leiosReader = RelayedTransactions.of(ReferenceBuild.Leios)
+    val leiosCodec = TxSubmission2.eraCodec(leiosReader)
+    val etx = EraTx(Era.Dijkstra, dijkstraSubmitted)
+    val tid = EraTxId(Era.Dijkstra, dijkstraTxId)
+    assertEquals(leiosCodec.bodyId(etx), Right(tid))
+    // Production reader enforces pre-Alonzo 3-member envelope framing in Allegra and Mary.
+    val fourMember = Bytes(Vector(0x84, 0xa0, 0xa0, 0xf5, 0xf6).map(_.toByte))
+    assertEquals(
+      leiosReader.body(fourMember, Era.Allegra),
+      Left(ProtocolError.ExpectedConwayTransactionMembers)
+    )
+    assertEquals(
+      leiosReader.body(fourMember, Era.Mary),
+      Left(ProtocolError.ExpectedConwayTransactionMembers)
+    )
+    val offerMsg =
+      TxSubmission2Engine.Message.ReplyIds(Vector(TxSubmission2Engine.Offer(tid, 500L)))
+    val offerWire = leiosCodec
+      .encode(TxSubmission2.State.Ids(true), ChainSync.Role.Client, offerMsg)
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      leiosCodec.decodePrefix(TxSubmission2.State.Ids(true), ChainSync.Role.Client, offerWire),
+      ChainSync.DecodeResult.Decoded(offerMsg, offerWire.size)
+    )
+    val bodyMsg = TxSubmission2Engine.Message.ReplyTxs(Vector(etx))
+    val bodyWire = leiosCodec
+      .encode(TxSubmission2.State.Txs, ChainSync.Role.Client, bodyMsg)
+      .fold(e => fail(e.message), identity)
+    assertEquals(
+      leiosCodec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, bodyWire),
+      ChainSync.DecodeResult.Decoded(bodyMsg, bodyWire.size)
+    )
+    val releaseCodec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Release11_1))
+    Vector(
+      ("82039f8201d8184183ff", Cbor.Error.UnexpectedEnd),
+      ("82039f8201d81840ff", Cbor.Error.UnexpectedEnd),
+      ("82039f8201d8184141ff", Cbor.Error.TruncatedString)
+    ).foreach { case (hex, inner) =>
+      val expectedIncomplete = ChainSync.DecodeResult.Failed(
+        ProtocolError.UndecodableTransaction(ProtocolError.Codec(inner))
+      )
+      val malformed = Bytes.fromHex(hex).toOption.get
+      assertEquals(
+        releaseCodec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, malformed),
+        expectedIncomplete
+      )
+      val incMalformed = releaseCodec.incremental(TxSubmission2.State.Txs, ChainSync.Role.Client)
+      val (mc1, mr1) = incMalformed.resume(incMalformed.initial, malformed.take(malformed.size - 2))
+      assertEquals(mr1, ChainSync.DecodeResult.NeedMore)
+      assertEquals(
+        incMalformed.resume(mc1, malformed)._2,
+        expectedIncomplete
+      )
+    }
+  }
+
+  test("Dijkstra replies use the transaction decoder of each reference build") {
+    val raw = dijkstraSubmitted
+    val tid = EraTxId(Era.Dijkstra, dijkstraTxId)
+    val capturedId = parser
+      .parse(Files.readString(devnetDir.resolve("manifest.json")))
+      .flatMap(_.hcursor.downField("transaction").get[String]("id"))
+      .fold(e => fail(e.getMessage), identity)
+    assertEquals(tid.id, Bytes.fromHex(capturedId).fold(e => fail(e.message), identity))
+    val tx = EraTx(Era.Dijkstra, raw)
+    val reply = TxSubmission2Engine.Message.ReplyTxs(Vector(tx))
+    val leios = RelayedTransactions.of(ReferenceBuild.Leios)
+    val wire = TxSubmission2
+      .eraCodec(leios)
+      .encode(TxSubmission2.State.Txs, ChainSync.Role.Client, reply)
+      .fold(e => fail(e.message), identity)
+    val body = leios.read(raw, Era.Dijkstra).fold(e => fail(e.message), identity)
+    // The same recorded body with a Plutus V4 witness (key 8), which 11.1 does not recognise.
+    def hex(s: String) = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val withV4 = hex("83") ++ body ++ hex("a108d90102814100f6")
+    ReferenceBuild.values.foreach { build =>
+      val reader = RelayedTransactions.of(build)
+      val codec = TxSubmission2.eraCodec(reader)
+      assertEquals(codec.bodyId(tx), Right(tid), build.name)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, wire),
+        ChainSync.DecodeResult.Decoded(reply, wire.size),
+        build.name
+      )
+      val competing = hex("82039f8207d8184584a0a0f4f6ff")
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, competing),
+        ChainSync.DecodeResult.Failed(
+          ProtocolError.UndecodableTransaction(
+            LedgerDecodeError.MissingKeys(DecodeField.TransactionBody, Set(0, 1, 2))
+          )
+        ),
+        build.name
+      )
+      // Minimal top and sub bodies, with key 8 in the sub witness and tagged auxiliary data.
+      val withAux = hex("83a3008001800200a0d90103a105814100")
+      val auxReply = TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Dijkstra, withAux)))
+      val auxWire = hex("82039f8207d81851") ++ withAux ++ hex("ff")
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, auxWire),
+        ChainSync.DecodeResult.Decoded(auxReply, auxWire.size),
+        build.name
+      )
+      val nested = hex("83a4008001800200178183a200800180a108d90102814100f6a0d90103a105814100")
+      val nestedMsg = TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Dijkstra, nested)))
+      val nestedWire =
+        hex("82039f8207d81858") ++ Bytes(Vector(nested.size.toByte)) ++ nested ++ hex("ff")
+      val expectedNested = build match
+        case ReferenceBuild.Release11_1 =>
+          ChainSync.DecodeResult.Failed(
+            ProtocolError.UndecodableTransaction(
+              LedgerDecodeError.UnknownKey(DecodeField.WitnessSet, 8)
+            )
+          )
+        case _ => ChainSync.DecodeResult.Decoded(nestedMsg, nestedWire.size)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, nestedWire),
+        expectedNested,
+        build.name
+      )
+      val expected = build match
+        case ReferenceBuild.Release11_1 =>
+          Left(
+            ProtocolError.UndecodableTransaction(
+              LedgerDecodeError.UnknownKey(DecodeField.WitnessSet, 8)
+            )
+          )
+        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Right(body)
+      assertEquals(reader.read(withV4, Era.Dijkstra), expected, build.name)
+    }
+  }
+
+  test("Dijkstra metadata chunk and refusal cases from the three native transaction readers") {
+    def hex(s: String) = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val body = hex("a3008001800200")
+    val nested = "83a3008001800200a0a1005f5f4100ffff"
+    val strictChunk = ProtocolError.Codec(Cbor.Error.InvalidStringChunk)
+    val wire = hex("82039f8207d81851" + nested + "ff")
+    ReferenceBuild.values.foreach { build =>
+      val reader = RelayedTransactions.of(build)
+      val codec = TxSubmission2.eraCodec(reader)
+      def verdict(input: Bytes) =
+        codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, input)
+      val tx = EraTx(Era.Dijkstra, hex(nested))
+      val reply = TxSubmission2Engine.Message.ReplyTxs(Vector(tx))
+      val expected =
+        if build == ReferenceBuild.Release11_1 then ChainSync.DecodeResult.Decoded(reply, wire.size)
+        else ChainSync.DecodeResult.Failed(strictChunk)
+      assertEquals(verdict(wire), expected, build.name)
+      if build == ReferenceBuild.Release11_1 then
+        assertEquals(reader.read(tx.original, Era.Dijkstra), Right(body))
+        assertEquals(
+          codec.bodyId(tx),
+          Right(
+            EraTxId(
+              Era.Dijkstra,
+              hex("36fdff68dfe3660f1ceea60f018a0fd7a83da13def229108794c397a879b0436")
+            )
+          )
+        )
+        // Subtransaction auxiliary bytes contribute to the enclosing transaction's original body hash.
+        val innerBody = hex("a4008001800200178183a200800180a0a1005f5f4100ffff")
+        val subTx = EraTx(Era.Dijkstra, hex("83") ++ innerBody ++ hex("a0f6"))
+        assertEquals(reader.read(subTx.original, Era.Dijkstra), Right(innerBody))
+        assertEquals(
+          codec.bodyId(subTx),
+          Right(
+            EraTxId(
+              Era.Dijkstra,
+              hex("4678057e0464635c89267db33f49acb0d2ca36ca3b4fe77f753c7c1eb19c3c16")
+            )
+          )
+        )
+        assertEquals(
+          reader.read(hex("83a3008001800200a0a10081a15f5f4100ffff5f5f4101ffff"), Era.Dijkstra),
+          Right(body)
+        )
+        Vector(
+          "83a3008001800200a0a1005f5f5f4100ffffff",
+          "83a3008001800200a0d90103a105815f5f4100ffff"
+        ).foreach(input => assertEquals(reader.read(hex(input), Era.Dijkstra), Left(strictChunk)))
+      Vector(
+        "82039f8207d8185183a3008001800200a0d90103a106814100ff" -> LedgerDecodeError.UnknownKey(
+          DecodeField.AuxiliaryData,
+          6
+        ),
+        "82039f8207d8185183a4008001800200178184a0a0f6f6a0f6ff" -> LedgerDecodeError.MissingKeys(
+          DecodeField.TransactionBody,
+          Set(0, 1)
+        ),
+        "82039f8207d8184684a0a0f4f600ff" -> LedgerDecodeError.MissingKeys(
+          DecodeField.TransactionBody,
+          Set(0, 1, 2)
+        )
+      ).foreach { (input, cause) =>
+        assertEquals(
+          verdict(hex(input)),
+          ChainSync.DecodeResult.Failed(ProtocolError.UndecodableTransaction(cause)),
+          build.name
+        )
+      }
+    }
+  }
+
+  test("Dijkstra framing and field errors precede witness annotations on each native build") {
+    def hex(s: String) = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val body = "a3008001800200"
+    val duplicate = "a10482182a182a"
+    def refused(e: LedgerDecodeError): ProtocolError = ProtocolError.UndecodableTransaction(e)
+    val cases = Vector(
+      (
+        "83" + body + duplicate + "f6",
+        refused(LedgerDecodeError.DuplicateElement(DecodeField.Datums))
+      ),
+      ("83" + body + duplicate + "f600", ProtocolError.Codec(Cbor.Error.TrailingBytes)),
+      (
+        "83a4008001800200178184a200800180" + duplicate + "f6f6a0f6",
+        refused(LedgerDecodeError.ArrayLength(DecodeField.SubTransaction, 3, 4))
+      ),
+      (
+        "83" + body + duplicate + "d90103a106814100",
+        refused(LedgerDecodeError.UnknownKey(DecodeField.AuxiliaryData, 6))
+      ),
+      ("84" + body + duplicate + "f4f6", refused(LedgerDecodeError.InvalidFlagSubmitted))
+    )
+    ReferenceBuild.values.foreach { build =>
+      val codec = TxSubmission2.eraCodec(RelayedTransactions.of(build))
+      val first = "83a200800180" + duplicate + "f6"
+      def guarded(map: String) = "83a3008001801818" + map + "a0f6"
+      val single = "83a40080018002001781"
+      val pair = "83a40080018002001782"
+      val empty = refused(LedgerDecodeError.Empty(DecodeField.RequiredTopLevelGuards))
+      val repeatedGuard = refused(
+        LedgerDecodeError.DuplicateElement(
+          DecodeField.RequiredTopLevelGuards / DecodeSite.Qualifier.Key
+        )
+      )
+      val datum = refused(LedgerDecodeError.DuplicateElement(DecodeField.Datums))
+      val trailing = ProtocolError.Codec(Cbor.Error.TrailingBytes)
+      val credential = "8200581c" + "00" * 28 + "f6"
+      val top = "83a5008001800200"
+      val subField = "1781" + first
+      val guardField = "1818a0"
+      val guards = Vector(
+        (top + subField + guardField + "a0f6", empty),
+        (
+          top + guardField + subField + "a0f6",
+          if build == ReferenceBuild.Leios then datum else empty
+        ),
+        (
+          pair + first + guarded("a0") + "a0f6",
+          if build == ReferenceBuild.Leios then datum else empty
+        ),
+        (single + guarded("a0") + "a0f6", empty),
+        (
+          single + guarded("a0") + "a0f600",
+          if build == ReferenceBuild.Leios then trailing else empty
+        ),
+        (single + guarded("a2" + credential * 2) + "a0f6", repeatedGuard),
+        (
+          single + guarded("a2" + credential * 2) + "a0f600",
+          if build == ReferenceBuild.Leios then trailing else repeatedGuard
+        )
+      )
+      (cases ++ guards).foreach { (raw, cause) =>
+        val tx = hex(raw)
+        val wire = hex("82039f8207d818") ++ Bytes(head(2, tx.size)) ++ tx ++ hex("ff")
+        assertEquals(
+          codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, wire),
+          ChainSync.DecodeResult.Failed(cause),
+          build.name
+        )
+      }
+    }
+  }
+
+  test("the 11.1 wire reader traverses deeply nested metadata on a small stack") {
+    def hex(s: String) = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val raw =
+      hex("83a3008001800200a0a100") ++ Bytes(Vector.fill(12000)(0x81.toByte)) ++ hex("5f5f4100ffff")
+    val wire = hex("82039f8207d818") ++ Bytes(head(2, raw.size)) ++ raw ++ hex("ff")
+    val codec = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Release11_1))
+    val got = xyz.kd5ujc.scarab.ledger.PreprodDeepTx
+      .onSmallStack(codec.decodePrefix(TxSubmission2.State.Txs, ChainSync.Role.Client, wire))
+    val reply = TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Dijkstra, raw)))
+    assertEquals(got, ChainSync.DecodeResult.Decoded(reply, wire.size))
+  }
+
+  test("end-to-end NtN TxSubmission2 relay admits transactions in every Shelley-based era") {
+    dijkstraStates.flatMap { states =>
+      val sameEraTests = eras.traverse_ { era =>
+        val (raw, parts) = payment(era)
+        for
+          sender <- Mempool
+            .create[IO](Right(ledger(era)), 1000, translating, None, MempoolEvents.none[IO])
+          receiver <- Mempool
+            .create[IO](Right(ledger(era)), 1000, translating, None, MempoolEvents.none[IO])
+          _ <- sender.add(raw, Source.Local).map(r => assertEquals(r, Right(parts.id)))
+          _ <- relayOverWire(sender, receiver, Vector(parts.id))
+          snap <- receiver.snapshot
+        yield
+          assertEquals(snap.entries.map(_.era), Vector(era), s"$era relayed era")
+          assertEquals(snap.entries.map(_.id), Vector(parts.id), s"$era relayed id")
+      }
+      val tip36 =
+        BlockRef(dijkstraChain(36)._1.slot, dijkstraChain(36)._1.hash, dijkstraChain(36)._1.blockNo)
+      val tr = dijkstraSetup.praos.forks.transition(dijkstraSetup.praos.geometry.k)
+      val dEnv = MempoolEnv(
+        dijkstraSetup.globals,
+        dijkstraSetup.praos.geometry,
+        PlutusBackend.default.evaluator,
+        PlutusBackend.default.decoder,
+        clock = Some(era => dijkstraSetup.txClock.at(states(37), era, tip36.slot + 1))
+      )
+      val dLedger = PoolLedger.at(states(37), Some(tip36), dEnv, tr) match
+        case Right(Right(l)) => l
+        case other           => fail(s"unexpected Dijkstra ledger: $other")
+      val dijkstraRelay = for
+        sender <- Mempool
+          .create[IO](Right(dLedger), tip36.slot, dEnv, None, MempoolEvents.none[IO])
+        receiver <- Mempool
+          .create[IO](Right(dLedger), tip36.slot, dEnv, None, MempoolEvents.none[IO])
+        _ <- sender
+          .add(dijkstraSubmitted, Source.Local)
+          .map(r => assertEquals(r, Right(dijkstraTxId)))
+        _ <- relayOverWire(sender, receiver, Vector(dijkstraTxId))
+        snap <- receiver.snapshot
+      yield
+        assertEquals(snap.entries.map(_.era), Vector(Era.Dijkstra))
+        assertEquals(snap.entries.map(_.id), Vector(dijkstraTxId))
+
+      sameEraTests *> dijkstraRelay
+    }
+  }
+
+  test(
+    "end-to-end NtN TxSubmission2 relays pre-Conway transactions into a Conway pool and deduplicates by hash"
+  ) {
+    val fatal: xyz.kd5ujc.scarab.node.Fatal => IO[Unit] =
+      f => IO(fail(s"unexpected fatal: $f"))
+    shelleyBased.traverse_ { from =>
+      val (raw1, parts1) = payment(from, i = 1)
+      val (raw2, parts2) = payment(from, i = 2)
+      for
+        sender <- Mempool
+          .create[IO](Right(ledger(from)), 1000, translating, None, MempoolEvents.none[IO])
+        receiver <- Mempool
+          .create[IO](Right(ledger(Era.Conway)), 1000, translating, None, MempoolEvents.none[IO])
+        // Pre-populate receiver with raw1 translated to Conway so cross-era known() skips it
+        _ <- receiver
+          .submit(Submission(from.index, raw1), Source.Local)
+          .map(r => assertEquals(r, Right(parts1.id)))
+        _ <- sender.add(raw1, Source.Local).map(r => assertEquals(r, Right(parts1.id)))
+        _ <- sender.add(raw2, Source.Local).map(r => assertEquals(r, Right(parts2.id)))
+        fetchedIds <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+        submittedBodies <- Ref.of[IO, Vector[EraTx]](Vector.empty)
+        baseSource = sender.source
+        spySource = new TxSubmissionClient.Source[IO]:
+          def after(ticket: Long, max: Int) = baseSource.after(ticket, max)
+          def awaitAfter(ticket: Long) = baseSource.awaitAfter(ticket)
+          def bodies(requests: Vector[(Bytes, Long)]) =
+            fetchedIds.update(_ ++ requests.map(_._1)) *> baseSource.bodies(requests)
+          def reader = baseSource.reader
+        baseSink = receiver.sink(fatal)
+        spySink = new TxSubmissionServer.Sink[IO]:
+          def reader = baseSink.reader
+          def known(id: Bytes) = baseSink.known(id)
+          def submit(originals: Vector[EraTx])(using cats.mtl.Raise[IO, NetworkError]) =
+            submittedBodies.update(_ ++ originals) *> baseSink.submit(originals)
+        _ <- relayOverWire(
+          sender,
+          receiver,
+          Vector(parts1.id, parts2.id),
+          Some(spySource),
+          Some(spySink)
+        )
+        snap <- receiver.snapshot
+        gotFetched <- fetchedIds.get
+        gotSubmitted <- submittedBodies.get
+      yield
+        assertEquals(snap.entries.map(_.era), Vector(Era.Conway, Era.Conway))
+        assertEquals(snap.entries.map(_.id), Vector(parts1.id, parts2.id))
+        assertEquals(gotFetched, Vector(parts2.id), s"$from known() must suppress fetch of parts1")
+        assertEquals(
+          gotSubmitted,
+          Vector(EraTx(from, raw2)),
+          s"$from only unseen transaction crosses wire"
+        )
+    }
+  }
+
+  test(
+    "end-to-end NtN TxSubmission2 relays Conway transaction into a Dijkstra pool under Leios build"
+  ) {
+    dijkstraStates.flatMap { states =>
+      val tr = dijkstraSetup.praos.forks.transition(dijkstraSetup.praos.geometry.k)
+      def envAt(i: Int, ref: BlockRef) = MempoolEnv(
+        dijkstraSetup.globals,
+        dijkstraSetup.praos.geometry,
+        PlutusBackend.default.evaluator,
+        PlutusBackend.default.decoder,
+        clock = Some(era => dijkstraSetup.txClock.at(states(i), era, ref.slot + 1))
+      )
+      val (last, before, conwayPool) = (1 to 36).reverseIterator
+        .map(i =>
+          (
+            i,
+            BlockRef(
+              dijkstraChain(i - 1)._1.slot,
+              dijkstraChain(i - 1)._1.hash,
+              dijkstraChain(i - 1)._1.blockNo
+            )
+          )
+        )
+        .collectFirst(Function.unlift { (i, t) =>
+          PoolLedger.at(states(i), Some(t), envAt(i, t), tr) match
+            case Right(Right(l: ConwayPoolLedger)) => Some((i, t, l))
+            case _                                 => None
+        })
+        .getOrElse(fail("no Conway ledger before Dijkstra crossing"))
+      val tip36 =
+        BlockRef(dijkstraChain(36)._1.slot, dijkstraChain(36)._1.hash, dijkstraChain(36)._1.blockNo)
+      val dEnv = envAt(37, tip36)
+      val dLedger = PoolLedger.at(states(37), Some(tip36), dEnv, tr) match
+        case Right(Right(l)) => l
+        case other           => fail(s"unexpected Dijkstra ledger: $other")
+      for
+        sender <- Mempool.create[IO](
+          Right(conwayPool),
+          before.slot,
+          envAt(last, before),
+          None,
+          MempoolEvents.none[IO]
+        )
+        receiver <- Mempool.create[IO](
+          Right(dLedger),
+          tip36.slot,
+          dEnv,
+          None,
+          MempoolEvents.none[IO]
+        )
+        _ <- sender
+          .add(dijkstraSubmitted, Source.Local)
+          .map(r => assertEquals(r, Right(dijkstraTxId)))
+        _ <- relayOverWire(sender, receiver, Vector(dijkstraTxId))
+        snap <- receiver.snapshot
+      yield
+        assertEquals(snap.entries.map(_.era), Vector(Era.Dijkstra))
+        assertEquals(snap.entries.map(_.id), Vector(dijkstraTxId))
+    }
+  }
+
+  test(
+    "TxSubmissionClient serves a surviving ticket across a hard fork and omits a removed ticket after readmission"
+  ) {
+    val eraWire = TxSubmission2.eraCodec(RelayedTransactions.of(ReferenceBuild.Release11_2))
+    def put(
+        ch: xyz.kd5ujc.scarab.network.MuxChannel[IO],
+        st: TxSubmission2.State,
+        msg: TxSubmission2Engine.Message[EraTxId, EraTx]
+    ) =
+      eraWire
+        .encode(st, ChainSync.Role.Server, msg)
+        .fold(e => IO.raiseError(RuntimeException(e.message)), ch.send)
+    def take(ch: xyz.kd5ujc.scarab.network.MuxChannel[IO], st: TxSubmission2.State) =
+      ch.recvPrefix(eraWire.maxMessageBytes(st))(eraWire.decodePrefix(st, ChainSync.Role.Client, _))
+
+    val (babbageRaw, babbageParts) = payment(Era.Babbage, i = 1)
+    val (babbageRaw2, babbageParts2) = payment(Era.Babbage, i = 2)
+    val (conwayRaw, conwayParts) = payment(Era.Conway, i = 2)
+
+    val forkCase = for
+      mempool <- Mempool
+        .create[IO](Right(ledger(Era.Babbage)), 1000, translating, None, MempoolEvents.none[IO])
+      _ <- mempool.add(babbageRaw, Source.Local).map(r => assertEquals(r, Right(babbageParts.id)))
+      _ <- mempool.add(babbageRaw2, Source.Local).map(r => assertEquals(r, Right(babbageParts2.id)))
+      batchCalls <- Ref.of[IO, Vector[Vector[(Bytes, Long)]]](Vector.empty)
+      baseSource = mempool.source
+      ticketedSpy = new TxSubmissionClient.Source[IO]:
+        def after(ticket: Long, max: Int) = baseSource.after(ticket, max)
+        def awaitAfter(ticket: Long) = baseSource.awaitAfter(ticket)
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          batchCalls.update(_ :+ requests) *> baseSource.bodies(requests)
+        def reader = baseSource.reader
+      out <- Resource
+        .eval(Bearer.inMemory[IO]())
+        .flatMap { (cEnd, sEnd) =>
+          (
+            Mux.resource(cEnd, Set(4), Mux.Config(role = Mux.Role.Initiator)),
+            Mux.resource(sEnd, Set(4), Mux.Config(role = Mux.Role.Responder))
+          ).tupled
+        }
+        .use { (clientMux, serverMux) =>
+          for
+            c <- Handle
+              .allow[NetworkError](clientMux.channel(4))
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            s <- Handle
+              .allow[NetworkError](serverMux.channel(4, Mux.Role.Responder))
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            reply <- Resource
+              .make(
+                Handle
+                  .allow[NetworkError](TxSubmissionClient.run(c, ticketedSpy))
+                  .rescue(e => IO.raiseError(RuntimeException(e.message)))
+                  .start
+              )(_.cancel)
+              .use { cFiber =>
+                val talk = for
+                  _ <- take(s, TxSubmission2.State.Init)
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestIds(true, 0, 2)
+                  )
+                  offered <- take(s, TxSubmission2.State.Ids(true))
+                  _ <- mempool.sync(Right(ledger(Era.Conway)), 1001)
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestTxs(
+                      Vector(
+                        EraTxId(Era.Babbage, babbageParts.id),
+                        EraTxId(Era.Babbage, babbageParts2.id)
+                      )
+                    )
+                  )
+                  bodies <- take(s, TxSubmission2.State.Txs)
+                yield (offered, bodies)
+                IO.race(
+                  cFiber.joinWithNever *> IO.raiseError[Nothing](
+                    RuntimeException("TxSubmissionClient exited early")
+                  ),
+                  talk
+                ).map(_.merge)
+              }
+          yield reply
+        }
+      calls <- batchCalls.get
+    yield
+      val (offered, bodies) = out
+      val babbageSize =
+        TxSubmission2.advertisedSize(babbageRaw.size).fold(e => fail(e.message), identity)
+      val babbageSize2 =
+        TxSubmission2.advertisedSize(babbageRaw2.size).fold(e => fail(e.message), identity)
+      assertEquals(
+        offered,
+        TxSubmission2Engine.Message.ReplyIds(
+          Vector(
+            TxSubmission2Engine.Offer(EraTxId(Era.Babbage, babbageParts.id), babbageSize),
+            TxSubmission2Engine.Offer(EraTxId(Era.Babbage, babbageParts2.id), babbageSize2)
+          )
+        )
+      )
+      assertEquals(
+        calls,
+        Vector(Vector(babbageParts.id -> 1L, babbageParts2.id -> 2L)),
+        "single ReplyTxs resolves all tickets in one snapshot lookup"
+      )
+      assertEquals(
+        bodies,
+        TxSubmission2Engine.Message.ReplyTxs(
+          Vector(EraTx(Era.Conway, babbageRaw), EraTx(Era.Conway, babbageRaw2))
+        )
+      )
+
+    val readmitCase = for
+      mempool <- Mempool
+        .create[IO](Right(ledger(Era.Conway)), 1000, translating, None, MempoolEvents.none[IO])
+      _ <- mempool.add(conwayRaw, Source.Local).map(r => assertEquals(r, Right(conwayParts.id)))
+      out <- Resource
+        .eval(Bearer.inMemory[IO]())
+        .flatMap { (cEnd, sEnd) =>
+          (
+            Mux.resource(cEnd, Set(4), Mux.Config(role = Mux.Role.Initiator)),
+            Mux.resource(sEnd, Set(4), Mux.Config(role = Mux.Role.Responder))
+          ).tupled
+        }
+        .use { (clientMux, serverMux) =>
+          for
+            c <- Handle
+              .allow[NetworkError](clientMux.channel(4))
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            s <- Handle
+              .allow[NetworkError](serverMux.channel(4, Mux.Role.Responder))
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            reply <- Resource
+              .make(
+                Handle
+                  .allow[NetworkError](TxSubmissionClient.run(c, mempool.source))
+                  .rescue(e => IO.raiseError(RuntimeException(e.message)))
+                  .start
+              )(_.cancel)
+              .use { cFiber =>
+                val talk = for
+                  _ <- take(s, TxSubmission2.State.Init)
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestIds(true, 0, 1)
+                  )
+                  offered1 <- take(s, TxSubmission2.State.Ids(true))
+                  // Remove ticket 1 and readmit the same tx hash under ticket 2 before requesting body
+                  _ <- mempool.removeTxsEvenIfValid(Set(conwayParts.id))
+                  _ <- mempool
+                    .add(conwayRaw, Source.Local)
+                    .map(r => assertEquals(r, Right(conwayParts.id)))
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestTxs(
+                      Vector(EraTxId(Era.Conway, conwayParts.id))
+                    )
+                  )
+                  staleBodies <- take(s, TxSubmission2.State.Txs)
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestIds(true, 1, 1)
+                  )
+                  offered2 <- take(s, TxSubmission2.State.Ids(true))
+                  _ <- put(
+                    s,
+                    TxSubmission2.State.Idle,
+                    TxSubmission2Engine.Message.RequestTxs(
+                      Vector(EraTxId(Era.Conway, conwayParts.id))
+                    )
+                  )
+                  freshBodies <- take(s, TxSubmission2.State.Txs)
+                yield (offered1, staleBodies, offered2, freshBodies)
+                IO.race(
+                  cFiber.joinWithNever *> IO.raiseError[Nothing](
+                    RuntimeException("TxSubmissionClient exited early")
+                  ),
+                  talk
+                ).map(_.merge)
+              }
+          yield reply
+        }
+    yield
+      val (offered1, staleBodies, offered2, freshBodies) = out
+      val conwaySize =
+        TxSubmission2.advertisedSize(conwayRaw.size).fold(e => fail(e.message), identity)
+      val expectedOffer = TxSubmission2Engine.Message.ReplyIds(
+        Vector(
+          TxSubmission2Engine.Offer(EraTxId(Era.Conway, conwayParts.id), conwaySize)
+        )
+      )
+      assertEquals(offered1, expectedOffer)
+      assertEquals(staleBodies, TxSubmission2Engine.Message.ReplyTxs(Vector.empty))
+      assertEquals(offered2, expectedOffer)
+      assertEquals(
+        freshBodies,
+        TxSubmission2Engine.Message.ReplyTxs(Vector(EraTx(Era.Conway, conwayRaw)))
+      )
+
+    forkCase *> readmitCase
   }

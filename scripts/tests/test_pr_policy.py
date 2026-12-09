@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import copy
 from io import StringIO
 import json
@@ -743,6 +743,44 @@ class StorageFormatTests(unittest.TestCase):
 
     def check(self, pr, files=STORAGE_FILES):
         return policy.check_storage_format(pr, files, NOW)
+
+    def test_ordinary_storage_paths_require_agreement_of_the_events_at_the_cli(self):
+        pr = self.pr(head="format-change")
+        path = ".gitleaks.toml"
+        pr.update(changed_files=2, draft=True)
+        event = {"repository": {"id": 42}, "pull_request": pr}
+        # A synthetic entry works both before the scoped guard lands and after its temporary W49 entry is removed.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(fmt.ONE_OFF_PATHS, {8: (path,)}, clear=True), \
+                mock.patch.object(fmt, "ONE_OFF_REFS", {8: (42, "example/scarab", "format-change", "main")}, create=True):
+            selected, runner, files = (Path(tmp) / f for f in ("selected.json", "runner.json", "files.nul"))
+            selected.write_text(json.dumps(event), encoding="utf-8")
+            files.write_bytes(b"\0".join(f.encode() for f in (fmt.MANIFEST, path)) + b"\0")
+            argv = ["pr_policy.py", "--event", str(selected), "--repository", "example/scarab", "--repository-id",
+                    "42", "--mode", "transition", "--files-nul", str(files)]
+            with mock.patch.object(sys, "argv", argv), mock.patch.dict("os.environ", {"GITHUB_EVENT_PATH": str(runner)}):
+                runner.write_text(json.dumps(event), encoding="utf-8")
+                with redirect_stdout(StringIO()) as output:
+                    policy.main()
+                self.assertTrue(json.loads(output.getvalue())["storageFormatChange"])
+                adjacent = dict(event, pull_request=dict(pr, number=9))
+                for selected_event, runner_event in [(event, adjacent), (adjacent, event)]:
+                    with self.subTest(selected=selected_event["pull_request"]["number"]):
+                        selected.write_text(json.dumps(selected_event), encoding="utf-8")
+                        runner.write_text(json.dumps(runner_event), encoding="utf-8")
+                        with self.assertRaisesRegex(policy.PolicyError, "gitleaks"):
+                            policy.main()
+
+    def test_queued_storage_paths_are_checked_with_the_constituent_pr(self):
+        approved = self.pr(head="feat/1573-w49")
+        approved["number"] = 1721
+        adjacent = dict(approved, number=1722)
+        files = [fmt.MANIFEST, ".gitleaks.toml"]
+        with mock.patch.object(policy, "outside_format_change", side_effect=[[], [files[1]]]) as check:
+            self.assertTrue(policy.check_storage_format(approved, files, NOW, queued=True))
+            with self.assertRaisesRegex(policy.PolicyError, "gitleaks"):
+                policy.check_storage_format(adjacent, files, NOW, queued=True)
+            self.assertEqual(check.call_args_list, [mock.call(files, pull_request=approved),
+                                                    mock.call(files, pull_request=adjacent)])
 
     def test_a_complete_storage_format_change_passes_and_is_at_least_level_three(self):
         self.assertTrue(self.check(self.pr()))

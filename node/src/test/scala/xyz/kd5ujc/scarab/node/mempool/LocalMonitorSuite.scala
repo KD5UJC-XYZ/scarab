@@ -6,8 +6,26 @@ import xyz.kd5ujc.scarab.node.assertions.Assertions
 import cats.effect.{IO, Resource}
 import cats.syntax.all.*
 import cats.mtl.Handle
+import io.circe.parser
+import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.state.{Hash32, ShelleyBasedEra, VocabError}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.{Block, Header, LeiosBlock, NodeError}
+import xyz.kd5ujc.scarab.ledger.TestLedger.{out, txIn}
+import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
+import xyz.kd5ujc.scarab.ledger.rules.NativeRules
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  EraTag,
+  Hash32,
+  Mary,
+  Shelley,
+  ShelleyBasedEra,
+  VocabError
+}
 import xyz.kd5ujc.scarab.network.{
   Bearer,
   HandshakeClient,
@@ -20,7 +38,18 @@ import xyz.kd5ujc.scarab.network.{
   Settled
 }
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.Snapshot
-import xyz.kd5ujc.scarab.protocol.{Era, Handshake, LocalTxMonitor, ProtocolError, Protocols}
+import xyz.kd5ujc.scarab.node.{MirrorRules, NodeSetup}
+import xyz.kd5ujc.scarab.consensus.BlockRef
+import xyz.kd5ujc.scarab.consensus.state.MirrorState
+import xyz.kd5ujc.scarab.plutus.PlutusBackend
+import xyz.kd5ujc.scarab.protocol.{
+  Era,
+  Handshake,
+  LocalTxMonitor,
+  ProtocolError,
+  Protocols,
+  ReferenceBuild
+}
 import xyz.kd5ujc.scarab.protocol.ChainSync.Role
 import xyz.kd5ujc.scarab.protocol.LocalTxMonitor.{Kind, Message, State}
 import munit.ScalaCheckSuite
@@ -314,12 +343,31 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
     )
   }
 
-  test("the wire forms: [6, #6.24(tx)] and [6, h'id']") {
-    assertEquals(LocalMonitor.wrapTx(Era.Conway, Bytes(Vector(1, 2, 3))).hex, "8206d81843010203")
-    assertEquals(
-      LocalMonitor.wrapId(Era.Conway, Bytes(Vector.fill(32)(0x11.toByte))).hex,
-      "82065820" + "11" * 32
-    )
+  test("the wire forms: [era, #6.24(tx)] and [era, h'id'] across every Shelley-based era") {
+    val bodyIdBytes = Bytes(Vector.fill(32)(0x11.toByte))
+    val payload = Bytes(Vector(1, 2, 3))
+    assertEquals(LocalMonitor.wrapTx(Era.Conway, payload).hex, "8206d81843010203")
+    assertEquals(LocalMonitor.wrapId(Era.Conway, bodyIdBytes).hex, "82065820" + "11" * 32)
+    Vector(
+      Era.Shelley,
+      Era.Allegra,
+      Era.Mary,
+      Era.Alonzo,
+      Era.Babbage,
+      Era.Conway,
+      Era.Dijkstra
+    ).foreach { era =>
+      assertEquals(
+        LocalMonitor.wrapTx(era, payload).hex,
+        f"82${era.index}%02xd81843010203",
+        s"wrapTx $era"
+      )
+      assertEquals(
+        LocalMonitor.wrapId(era, bodyIdBytes).hex,
+        f"82${era.index}%02x5820" + "11" * 32,
+        s"wrapId $era"
+      )
+    }
   }
 
   private type Ended = Either[NetworkError, LocalTxSubmissionServer.End]
@@ -580,4 +628,663 @@ class LocalMonitorSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with S
       _ <- mempool.add(t1, Source.Local)
       now <- source.awaitChange(stale).timeout(2.seconds)
     yield assertEquals(now.txs.size, 1)
+  }
+
+  private val allShelleyBased: Vector[Era] = Vector(
+    Era.Shelley,
+    Era.Allegra,
+    Era.Mary,
+    Era.Alonzo,
+    Era.Babbage,
+    Era.Conway,
+    Era.Dijkstra
+  )
+
+  private def paymentIn(era: Era, i: Int = 1): (Bytes, Bytes) =
+    val body = Bytes(
+      head(5, 4) ++
+        Vector(0x00.toByte) ++ head(4, 1) ++ head(4, 2) ++ bstr(txIn(i).id) ++ head(0, 0) ++
+        Vector(0x01.toByte) ++ head(4, 1) ++ head(4, 2) ++ bstr(bob.address().raw) ++
+        head(0, 99 * ada) ++
+        Vector(0x02.toByte) ++ head(0, ada) ++
+        Vector(0x03.toByte) ++ head(0, 100000)
+    )
+    val id = Blake2b.hash256.hash(body)
+    val witnesses = Bytes(
+      head(5, 1) ++ Vector(0x00.toByte) ++ head(4, 1) ++ head(4, 2) ++ bstr(alice.vkey) ++
+        bstr(alice.sign(id))
+    )
+    val parts = Block.Transaction(body, witnesses, None, true)
+    (EraInjection.envelope(parts, era), parts.id)
+
+  private def earlierLedger[E <: EraTag](era: LedgerMempoolEra[E], major: Int)(using
+      ShelleyBasedEra[E]
+  ): EarlierPoolLedger[E] =
+    EarlierPools.ledger(
+      era,
+      NativeRules.stateIn[E](
+        major,
+        (1 to 2).toVector.map(i => txIn(i) -> out(alice.address(), 100 * ada))
+      )
+    )
+
+  private lazy val devnetDir = Path.of("fixtures", "dijkstra-devnet")
+  private lazy val dijkstraSetup: NodeSetup =
+    NodeSetup
+      .fromDirectory(ReferenceBuild.Leios)(devnetDir.resolve("genesis"))
+      .fold(e => fail(e.message), identity)
+  private lazy val dijkstraChain: Vector[(Header, Bytes)] =
+    Files
+      .readAllLines(devnetDir.resolve("blocks.tsv"))
+      .asScala
+      .toVector
+      .drop(1)
+      .filter(_.nonEmpty)
+      .map(_.split('\t'))
+      .take(38)
+      .map { r =>
+        val raw = hex(r(4))
+        Block
+          .decode(raw, dijkstraSetup.praos.geometry.byron.epochSlots)
+          .fold(e => fail(e.message), _.header) -> raw
+      }
+  private lazy val dijkstraStates: IO[Vector[MirrorState]] =
+    val rules = new MirrorRules[IO](
+      dijkstraSetup.praos,
+      dijkstraSetup.globals,
+      dijkstraSetup.byronRules,
+      dijkstraSetup.handOver,
+      dijkstraSetup.byronHistory,
+      PlutusBackend.default
+    )
+    dijkstraChain.foldLeftM(Vector(dijkstraSetup.mirrorStart)) { case (acc, (hdr, raw)) =>
+      Handle
+        .allow[NodeError](rules(acc.last, hdr, raw).map(acc :+ _))
+        .rescue(e => IO(fail(e.message)))
+    }
+  private lazy val dijkstraSubmitted: Bytes =
+    val json = parser.parse(Files.readString(devnetDir.resolve("transaction.json")))
+    hex(json.flatMap(_.hcursor.get[String]("cborHex")).fold(e => fail(e.getMessage), identity))
+  private lazy val dijkstraTxId: Bytes =
+    LeiosBlock.decode(dijkstraChain(37)._2).fold(e => fail(e.message), _.transactions.head.id)
+
+  private def dijkstraTip(i: Int): BlockRef =
+    val h = dijkstraChain(i)._1
+    BlockRef(h.slot, h.hash, h.blockNo)
+
+  private def dijkstraEnvOf(state: MirrorState, tip: BlockRef): MempoolEnv =
+    MempoolEnv(
+      dijkstraSetup.globals,
+      dijkstraSetup.praos.geometry,
+      PlutusBackend.default.evaluator,
+      PlutusBackend.default.decoder,
+      clock = Some(era => dijkstraSetup.txClock.at(state, era, tip.slot + 1))
+    )
+
+  private def dijkstraLedgerAt(state: MirrorState, tip: BlockRef): PoolLedger =
+    val tr = dijkstraSetup.praos.forks.transition(dijkstraSetup.praos.geometry.k)
+    PoolLedger.at(state, Some(tip), dijkstraEnvOf(state, tip), tr) match
+      case Right(Right(l)) => l
+      case other           => fail(s"unexpected pool ledger: $other")
+
+  private final case class EraFixture(
+      era: Era,
+      poolLedger: PoolLedger,
+      tipSlot: BigInt,
+      poolEnv: MempoolEnv,
+      raw: Bytes,
+      txId: Bytes,
+      expectedLedgerSize: Long
+  )
+
+  private def fixtureFor(era: Era, states: Vector[MirrorState]): EraFixture = era match
+    case Era.Shelley =>
+      val (raw, id) = paymentIn(Era.Shelley)
+      EraFixture(
+        Era.Shelley,
+        earlierLedger[Shelley](LedgerMempoolEra.SShelley, 2),
+        1000,
+        env,
+        raw,
+        id,
+        raw.size.toLong
+      )
+    case Era.Allegra =>
+      val (raw, id) = paymentIn(Era.Allegra)
+      EraFixture(
+        Era.Allegra,
+        earlierLedger[Allegra](LedgerMempoolEra.SAllegra, 3),
+        1000,
+        env,
+        raw,
+        id,
+        raw.size.toLong
+      )
+    case Era.Mary =>
+      val (raw, id) = paymentIn(Era.Mary)
+      EraFixture(
+        Era.Mary,
+        earlierLedger[Mary](LedgerMempoolEra.SMary, 4),
+        1000,
+        env,
+        raw,
+        id,
+        raw.size.toLong
+      )
+    case Era.Alonzo =>
+      val (raw, id) = paymentIn(Era.Alonzo)
+      EraFixture(
+        Era.Alonzo,
+        earlierLedger[Alonzo](LedgerMempoolEra.SAlonzo, 5),
+        1000,
+        env,
+        raw,
+        id,
+        raw.size.toLong - 1L
+      )
+    case Era.Babbage =>
+      val (raw, id) = paymentIn(Era.Babbage)
+      EraFixture(
+        Era.Babbage,
+        earlierLedger[Babbage](LedgerMempoolEra.SBabbage, 7),
+        1000,
+        env,
+        raw,
+        id,
+        raw.size.toLong - 1L
+      )
+    case Era.Conway =>
+      val (raw, id) = pay(1)
+      EraFixture(
+        Era.Conway,
+        ledger(4),
+        1000,
+        env,
+        raw,
+        id,
+        raw.size.toLong - 1L
+      )
+    case Era.Dijkstra =>
+      val tip = dijkstraTip(36)
+      EraFixture(
+        Era.Dijkstra,
+        dijkstraLedgerAt(states(37), tip),
+        tip.slot,
+        dijkstraEnvOf(states(37), tip),
+        dijkstraSubmitted,
+        dijkstraTxId,
+        dijkstraSubmitted.size.toLong
+      )
+    case Era.Byron => fail("Byron is not a Shelley-based era")
+
+  test(
+    "LocalMonitor snapshot, wire NextTx/HasTx/GetSizes/GetMeasures across every Shelley-based era"
+  ) {
+    dijkstraStates.flatMap { states =>
+      allShelleyBased.traverse_ { era =>
+        val f = fixtureFor(era, states)
+        val absent = Bytes(Vector.fill(32)(0x55.toByte))
+        for
+          mempool <- Mempool
+            .create[IO](Right(f.poolLedger), f.tipSlot, f.poolEnv, None, MempoolEvents.none[IO])
+          added <- mempool.add(f.raw, Source.Local)
+          _ = assertEquals(added, Right(f.txId), s"$era Mempool.add")
+          snap <- LocalMonitor.source(mempool).acquire
+          _ = assertEquals(snap.slot, f.tipSlot + 1, s"$era slot")
+          _ = assertEquals(snap.txs.map(_.tx), Vector(LocalMonitor.wrapTx(era, f.raw)), s"$era tx")
+          _ = allShelleyBased.foreach { tagEra =>
+            assertEquals(
+              snap.has(LocalMonitor.wrapId(tagEra, f.txId)),
+              Right(true),
+              s"$era has under $tagEra"
+            )
+            assertEquals(
+              snap.has(LocalMonitor.wrapId(tagEra, absent)),
+              Right(false),
+              s"$era absent under $tagEra"
+            )
+          }
+          _ = (0 to 3).foreach(c =>
+            assertEquals(snap.has(byron(c, f.txId)), Right(true), s"$era Byron $c")
+          )
+          wireResult <- onTheWire(snap) { (ch, _) =>
+            for
+              _ <- send(ch, State.Acquired, Message.GetSizes)
+              sizes <- receive(ch, State.Busy(Kind.GetSizes))
+              _ <- send(ch, State.Acquired, Message.GetMeasures)
+              measuresBefore <- receive(ch, State.Busy(Kind.GetMeasures))
+              _ <- send(ch, State.Acquired, Message.NextTx)
+              firstTx <- receive(ch, State.Busy(Kind.NextTx))
+              _ <- send(ch, State.Acquired, Message.NextTx)
+              emptyTx <- receive(ch, State.Busy(Kind.NextTx))
+              _ <- send(ch, State.Acquired, Message.GetMeasures)
+              measuresAfter <- receive(ch, State.Busy(Kind.GetMeasures))
+              hasTags <- allShelleyBased.traverse(tagEra =>
+                send(ch, State.Acquired, Message.HasTx(LocalMonitor.wrapId(tagEra, f.txId))) *>
+                  receive(ch, State.Busy(Kind.HasTx))
+              )
+              _ <- send(ch, State.Acquired, Message.HasTx(LocalMonitor.wrapId(era, absent)))
+              hasAbsent <- receive(ch, State.Busy(Kind.HasTx))
+              _ <- send(ch, State.Acquired, Message.Release)
+              _ <- send(ch, State.Idle, Message.Done)
+            yield (sizes, measuresBefore, firstTx, emptyTx, measuresAfter, hasTags, hasAbsent)
+          }
+        yield
+          val (sizes, measuresBefore, firstTx, emptyTx, measuresAfter, hasTags, hasAbsent) =
+            wireResult
+          assertEquals(
+            sizes,
+            Message.ReplyGetSizes(
+              LocalTxMonitor.Sizes(snap.capacity.bytes, f.expectedLedgerSize + 4L, 1L)
+            ),
+            s"$era GetSizes"
+          )
+          measuresBefore match
+            case Message.ReplyGetMeasures(m) =>
+              assertEquals(m.txCount, 1L, s"$era txCount")
+              assertEquals(m.byName.keys.toList, LocalTxMonitorServer.MeasureNames)
+              assertEquals(
+                m.byName("transaction_bytes"),
+                LocalTxMonitor.Measure(
+                  BigInt(f.expectedLedgerSize + 4L),
+                  BigInt(snap.capacity.bytes)
+                )
+              )
+              era match
+                case Era.Shelley | Era.Allegra | Era.Mary =>
+                  assertEquals(m.byName("ex_units_memory").capacity, BigInt(0))
+                  assertEquals(m.byName("ex_units_steps").capacity, BigInt(0))
+                  assertEquals(m.byName("reference_scripts_bytes").capacity, BigInt(0))
+                case Era.Alonzo | Era.Babbage =>
+                  assert(m.byName("ex_units_memory").capacity > 0)
+                  assert(m.byName("ex_units_steps").capacity > 0)
+                  assertEquals(m.byName("reference_scripts_bytes").capacity, BigInt(0))
+                case Era.Conway | Era.Dijkstra | Era.Byron =>
+                  assert(m.byName("ex_units_memory").capacity > 0)
+                  assert(m.byName("ex_units_steps").capacity > 0)
+                  assert(m.byName("reference_scripts_bytes").capacity > 0)
+            case other => fail(s"$era unexpected GetMeasures: $other")
+          assertEquals(firstTx, Message.ReplyNextTx(Some(LocalMonitor.wrapTx(era, f.raw))))
+          assertEquals(emptyTx, Message.ReplyNextTx(None))
+          measuresAfter match
+            case Message.ReplyGetMeasures(m) => assertEquals(m.txCount, 0L)
+            case other => fail(s"$era unexpected GetMeasures after NextTx: $other")
+          assertEquals(hasTags, Vector.fill(allShelleyBased.size)(Message.ReplyHasTx(true)))
+          assertEquals(hasAbsent, Message.ReplyHasTx(false))
+      }
+    }
+  }
+
+  test(
+    "AwaitAcquire across hard-fork era transitions re-tags NextTx, updates measures, and keeps HasTx"
+  ) {
+    val magic = 42L
+    def runTransition(
+        from: Era,
+        to: Era,
+        startLedger: PoolLedger,
+        nextLedger: PoolLedger,
+        startSlot: BigInt,
+        nextSlot: BigInt,
+        poolEnv: MempoolEnv,
+        raw: Bytes,
+        expectedId: Bytes,
+        expectedNextRaw: Bytes
+    ): IO[Unit] =
+      Settled { settle =>
+        for
+          mempool <- Mempool
+            .create[IO](Right(startLedger), startSlot, poolEnv, None, MempoolEvents.none[IO])
+          added <- mempool.add(raw, Source.Local)
+          _ = assertEquals(added, Right(expectedId), s"$from->$to add")
+          source = LocalMonitor.source(mempool)
+          out <- Resource
+            .eval(Bearer.inMemory[IO]())
+            .flatMap { (clientEnd, serverEnd) =>
+              Handle
+                .allow[NetworkError](
+                  NodeToClientServer
+                    .accept(
+                      serverEnd,
+                      magic,
+                      _ => IO.pure(LocalTxSubmissionServer.Response.Accepted),
+                      GenTx.reader,
+                      txMonitor = Some(source)
+                    )
+                    .void
+                )
+                .rescue(_ => IO.unit)
+                .background
+                .as(clientEnd)
+            }
+            .use { clientEnd =>
+              Handle
+                .allow[NetworkError] {
+                  Mux.resource(clientEnd, Set(0, 9), Mux.Config()).use { mux =>
+                    for
+                      hs <- mux.channel(0)
+                      _ <- HandshakeClient.run(
+                        hs,
+                        Vector(23 -> Handshake.Data(magic)),
+                        suite = Handshake.Suite.NodeToClient
+                      )
+                      ch <- mux.channel(9)
+                      _ <- send(ch, State.Idle, Message.Acquire)
+                      a1 <- receive(ch, State.Acquiring)
+                      _ <- send(ch, State.Acquired, Message.GetMeasures)
+                      mBefore <- receive(ch, State.Busy(Kind.GetMeasures))
+                      _ <- send(ch, State.Acquired, Message.NextTx)
+                      txBefore <- receive(ch, State.Busy(Kind.NextTx))
+                      _ <- send(ch, State.Acquired, Message.AwaitAcquire)
+                      a2 <- Resource
+                        .make(
+                          Handle
+                            .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
+                            .rescue(e => IO.pure(Left(e)))
+                            .start
+                        )(_.cancel)
+                        .use { waiting =>
+                          for
+                            _ <- settle
+                            dropped <- mempool.sync(Right(nextLedger), nextSlot)
+                            _ = assertEquals(dropped, Vector.empty, s"$from->$to sync dropped")
+                            res <- waiting.joinWithNever.flatMap(
+                              _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
+                            )
+                          yield res
+                        }
+                      _ <- send(ch, State.Acquired, Message.NextTx)
+                      txAfter <- receive(ch, State.Busy(Kind.NextTx))
+                      _ <- send(
+                        ch,
+                        State.Acquired,
+                        Message.HasTx(LocalMonitor.wrapId(from, expectedId))
+                      )
+                      hasFrom <- receive(ch, State.Busy(Kind.HasTx))
+                      _ <- send(
+                        ch,
+                        State.Acquired,
+                        Message.HasTx(LocalMonitor.wrapId(to, expectedId))
+                      )
+                      hasTo <- receive(ch, State.Busy(Kind.HasTx))
+                      _ <- send(ch, State.Acquired, Message.GetMeasures)
+                      mAfter <- receive(ch, State.Busy(Kind.GetMeasures))
+                      _ <- send(ch, State.Acquired, Message.GetSizes)
+                      sizesAfter <- receive(ch, State.Busy(Kind.GetSizes))
+                      _ <- send(ch, State.Acquired, Message.Release)
+                      _ <- send(ch, State.Idle, Message.Done)
+                    yield (a1, txBefore, mBefore, a2, txAfter, hasFrom, hasTo, mAfter, sizesAfter)
+                  }
+                }
+                .rescue(e => IO.raiseError(RuntimeException(e.message)))
+            }
+        yield
+          val (a1, txBefore, mBefore, a2, txAfter, hasFrom, hasTo, mAfter, sizesAfter) = out
+          assertEquals(a1, Message.Acquired(startSlot + 1))
+          assertEquals(txBefore, Message.ReplyNextTx(Some(LocalMonitor.wrapTx(from, raw))))
+          mBefore match
+            case Message.ReplyGetMeasures(m) => assertEquals(m.txCount, 1L)
+            case other                       => fail(s"unexpected $other")
+          assertEquals(a2, Message.Acquired(nextSlot + 1))
+          assertEquals(
+            txAfter,
+            Message.ReplyNextTx(Some(LocalMonitor.wrapTx(to, expectedNextRaw)))
+          )
+          assertEquals(hasFrom, Message.ReplyHasTx(true))
+          assertEquals(hasTo, Message.ReplyHasTx(true))
+          mAfter match
+            case Message.ReplyGetMeasures(m) =>
+              assertEquals(m.txCount, 0L)
+              to match
+                case Era.Conway | Era.Dijkstra =>
+                  assert(m.byName("reference_scripts_bytes").capacity > 0)
+                case _ => ()
+            case other => fail(s"unexpected $other")
+          sizesAfter match
+            case Message.ReplyGetSizes(s) => assertEquals(s.numberOfTxs, 1L)
+            case other                    => fail(s"unexpected $other")
+      }
+
+    val (shelleyRaw, shelleyId) = paymentIn(Era.Shelley)
+    val (babbageRaw, babbageId) = paymentIn(Era.Babbage)
+    for
+      _ <- runTransition(
+        Era.Shelley,
+        Era.Allegra,
+        earlierLedger[Shelley](LedgerMempoolEra.SShelley, 2),
+        earlierLedger[Allegra](LedgerMempoolEra.SAllegra, 3),
+        1000,
+        1001,
+        env,
+        shelleyRaw,
+        shelleyId,
+        shelleyRaw
+      )
+      _ <- runTransition(
+        Era.Babbage,
+        Era.Conway,
+        earlierLedger[Babbage](LedgerMempoolEra.SBabbage, 7),
+        ledger(4),
+        1000,
+        1001,
+        env,
+        babbageRaw,
+        babbageId,
+        babbageRaw
+      )
+      states <- dijkstraStates
+      tip31 = dijkstraTip(31)
+      tip32 = dijkstraTip(32)
+      conwayBeforeFork = dijkstraLedgerAt(states(32), tip31)
+      dijkstraAtCrossing = dijkstraLedgerAt(states(33), tip32)
+      _ = assertEquals(conwayBeforeFork.era, Era.Conway)
+      _ = assertEquals(dijkstraAtCrossing.era, Era.Dijkstra)
+      mempool <- Mempool.create[IO](
+        Right(conwayBeforeFork),
+        tip31.slot,
+        dijkstraEnvOf(states(32), tip31),
+        None,
+        MempoolEvents.none[IO]
+      )
+      source = LocalMonitor.source(mempool)
+      _ <- Settled { settle =>
+        Resource
+          .eval(Bearer.inMemory[IO]())
+          .flatMap { (clientEnd, serverEnd) =>
+            Handle
+              .allow[NetworkError](
+                NodeToClientServer
+                  .accept(
+                    serverEnd,
+                    magic,
+                    _ => IO.pure(LocalTxSubmissionServer.Response.Accepted),
+                    GenTx.reader,
+                    txMonitor = Some(source)
+                  )
+                  .void
+              )
+              .rescue(_ => IO.unit)
+              .background
+              .as(clientEnd)
+          }
+          .use { clientEnd =>
+            Handle
+              .allow[NetworkError] {
+                Mux.resource(clientEnd, Set(0, 9), Mux.Config()).use { mux =>
+                  for
+                    hs <- mux.channel(0)
+                    _ <- HandshakeClient.run(
+                      hs,
+                      Vector(23 -> Handshake.Data(magic)),
+                      suite = Handshake.Suite.NodeToClient
+                    )
+                    ch <- mux.channel(9)
+                    _ <- send(ch, State.Idle, Message.Acquire)
+                    a1 <- receive(ch, State.Acquiring)
+                    _ <- send(ch, State.Acquired, Message.NextTx)
+                    txBefore <- receive(ch, State.Busy(Kind.NextTx))
+                    _ <- send(ch, State.Acquired, Message.AwaitAcquire)
+                    a2 <- Resource
+                      .make(
+                        Handle
+                          .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
+                          .rescue(e => IO.pure(Left(e)))
+                          .start
+                      )(_.cancel)
+                      .use { waiting =>
+                        for
+                          _ <- settle
+                          _ <- mempool.sync(Right(dijkstraAtCrossing), tip32.slot)
+                          res <- waiting.joinWithNever.flatMap(
+                            _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
+                          )
+                        yield res
+                      }
+                    _ <- send(ch, State.Acquired, Message.NextTx)
+                    txAtCross <- receive(ch, State.Busy(Kind.NextTx))
+                    _ <- send(ch, State.Acquired, Message.AwaitAcquire)
+                    a3 <- Resource
+                      .make(
+                        Handle
+                          .allow[NetworkError](receive(ch, State.Acquiring).map(Right(_)))
+                          .rescue(e => IO.pure(Left(e)))
+                          .start
+                      )(_.cancel)
+                      .use { waiting2 =>
+                        for
+                          _ <- settle
+                          _ <- mempool.add(dijkstraSubmitted, Source.Local)
+                          res <- waiting2.joinWithNever.flatMap(
+                            _.fold(e => IO.raiseError(RuntimeException(e.message)), IO.pure)
+                          )
+                        yield res
+                      }
+                    _ <- send(ch, State.Acquired, Message.NextTx)
+                    txAfter <- receive(ch, State.Busy(Kind.NextTx))
+                    _ <- send(
+                      ch,
+                      State.Acquired,
+                      Message.HasTx(LocalMonitor.wrapId(Era.Conway, dijkstraTxId))
+                    )
+                    hasConway <- receive(ch, State.Busy(Kind.HasTx))
+                    _ <- send(
+                      ch,
+                      State.Acquired,
+                      Message.HasTx(LocalMonitor.wrapId(Era.Dijkstra, dijkstraTxId))
+                    )
+                    hasDijkstra <- receive(ch, State.Busy(Kind.HasTx))
+                    _ <- send(ch, State.Acquired, Message.GetSizes)
+                    sizesAfter <- receive(ch, State.Busy(Kind.GetSizes))
+                    _ <- send(ch, State.Acquired, Message.Release)
+                    _ <- send(ch, State.Idle, Message.Done)
+                  yield (
+                    a1,
+                    txBefore,
+                    a2,
+                    txAtCross,
+                    a3,
+                    txAfter,
+                    hasConway,
+                    hasDijkstra,
+                    sizesAfter
+                  )
+                }
+              }
+              .rescue(e => IO.raiseError(RuntimeException(e.message)))
+          }
+          .map { (a1, txBefore, a2, txAtCross, a3, txAfter, hasConway, hasDijkstra, sizesAfter) =>
+            assertEquals(a1, Message.Acquired(tip31.slot + 1))
+            assertEquals(txBefore, Message.ReplyNextTx(None))
+            assertEquals(a2, Message.Acquired(tip32.slot + 1))
+            assertEquals(txAtCross, Message.ReplyNextTx(None))
+            assertEquals(a3, Message.Acquired(tip32.slot + 1))
+            assertEquals(
+              txAfter,
+              Message.ReplyNextTx(Some(LocalMonitor.wrapTx(Era.Dijkstra, dijkstraSubmitted)))
+            )
+            assertEquals(hasConway, Message.ReplyHasTx(true))
+            assertEquals(hasDijkstra, Message.ReplyHasTx(true))
+            assertEquals(
+              sizesAfter,
+              Message.ReplyGetSizes(
+                LocalTxMonitor.Sizes(
+                  Capacity.of(dijkstraAtCrossing, None).bytes,
+                  dijkstraSubmitted.size.toLong + 4L,
+                  1L
+                )
+              )
+            )
+          }
+      }
+    yield ()
+  }
+
+  test(
+    "AwaitAcquire wakes on same-slot remove and readmission of the same hash via ticket change"
+  ) {
+    val magic = 42L
+    val (raw, id) = pay(1)
+    for
+      mempool <- Mempool.create[IO](Right(ledger(4)), 1000, env, None, MempoolEvents.none[IO])
+      _ <- mempool.add(raw, Source.Local).map(r => assertEquals(r, Right(id)))
+      snap1 <- mempool.snapshot
+      _ = assertEquals(snap1.entries.map(_.ticket), Vector(1L))
+      source = LocalMonitor.source(mempool)
+      out <- Resource
+        .eval(Bearer.inMemory[IO]())
+        .flatMap { (clientEnd, serverEnd) =>
+          Handle
+            .allow[NetworkError](
+              NodeToClientServer
+                .accept(
+                  serverEnd,
+                  magic,
+                  _ => IO.pure(LocalTxSubmissionServer.Response.Accepted),
+                  GenTx.reader,
+                  txMonitor = Some(source)
+                )
+                .void
+            )
+            .rescue(_ => IO.unit)
+            .background
+            .as(clientEnd)
+        }
+        .use { clientEnd =>
+          Handle
+            .allow[NetworkError] {
+              Mux.resource(clientEnd, Set(0, 9), Mux.Config()).use { mux =>
+                for
+                  hs <- mux.channel(0)
+                  _ <- HandshakeClient.run(
+                    hs,
+                    Vector(23 -> Handshake.Data(magic)),
+                    suite = Handshake.Suite.NodeToClient
+                  )
+                  ch <- mux.channel(9)
+                  _ <- send(ch, State.Idle, Message.Acquire)
+                  a1 <- receive(ch, State.Acquiring)
+                  _ <- send(ch, State.Acquired, Message.NextTx)
+                  tx1 <- receive(ch, State.Busy(Kind.NextTx))
+                  // Remove and readmit the same transaction at the same slot: only its ticket advances.
+                  _ <- mempool.removeTxsEvenIfValid(Set(id))
+                  _ <- mempool.add(raw, Source.Local).map(r => assertEquals(r, Right(id)))
+                  snap2 <- mempool.snapshot
+                  _ = assertEquals(snap2.entries.map(_.ticket), Vector(2L))
+                  _ <- send(ch, State.Acquired, Message.AwaitAcquire)
+                  a2 <- receive(ch, State.Acquiring).timeout(2.seconds)
+                  _ <- send(ch, State.Acquired, Message.NextTx)
+                  tx2 <- receive(ch, State.Busy(Kind.NextTx))
+                  _ <- send(ch, State.Acquired, Message.Release)
+                  _ <- send(ch, State.Idle, Message.Done)
+                yield (a1, tx1, a2, tx2)
+              }
+            }
+            .rescue(e => IO.raiseError(RuntimeException(e.message)))
+        }
+    yield
+      val (a1, tx1, a2, tx2) = out
+      assertEquals(a1, Message.Acquired(BigInt(1001)))
+      assertEquals(tx1, Message.ReplyNextTx(Some(LocalMonitor.wrapTx(Era.Conway, raw))))
+      assertEquals(a2, Message.Acquired(BigInt(1001)))
+      assertEquals(tx2, Message.ReplyNextTx(Some(LocalMonitor.wrapTx(Era.Conway, raw))))
   }

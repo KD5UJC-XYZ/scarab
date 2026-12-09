@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import scala.annotation.unused
 import scala.collection.immutable.{SortedMap, SortedSet}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Node}
+import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
   Credential as FlatCredential,
   DecodeField,
@@ -252,7 +252,8 @@ object DijkstraTxBody:
       n: Node,
       level: DijkstraLevel,
       subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]],
-      build: ReferenceBuild
+      build: ReferenceBuild,
+      annotations: DijkstraTx.Annotations
   ): Either[EraTxError, Read] =
     def d[A](r: Either[LedgerDecodeError, A]): Either[EraTxError, A] =
       r.leftMap(EraTxError.Decode(_))
@@ -316,8 +317,10 @@ object DijkstraTxBody:
       ).flatMap(ps => ps.orEmpty.traverse(DijkstraProcedures.proposal))
       treasury <- d(f.get(21).traverse(coin(DecodeField.CurrentTreasuryValue)))
       donation <- d(f.get(22).traverse(DijkstraBodyReaders.positive))
-      subs <- f.get(23).traverse(subTransactions(_, subTx))
-      requiredGuards <- f.get(24).traverse(requiredTopLevelGuards)
+      subAnnotation <- annotations.transaction(
+        f.get(23).traverse(subTransactions(_, subTx, annotations))
+      )
+      guardAnnotation <- annotations.transaction(f.get(24).traverse(requiredTopLevelGuards))
       deposits <- d(
         f.get(25)
           .traverse(
@@ -342,6 +345,15 @@ object DijkstraTxBody:
             )
           )
       )
+      (subs, requiredGuards) <- (subAnnotation, guardAnnotation) match
+        case (Left(subError), Left(guardError)) =>
+          // decodeAccA runs the latest field's annotator first (Decoder.hs:1289-1303 at
+          // 9df9f98c). Sparse.read has already checked that each key occurs once.
+          val first = n.entries.iterator.flatten.map(_._1.value).find { key =>
+            key == Value.UInt(23) || key == Value.UInt(24)
+          }
+          Left(if first.contains(Value.UInt(23)) then guardError else subError)
+        case results => results.tupled
     // the decoder refused a repeated certificate, proposal or guard (`decodeOSet`), a repeated
     // voter or action (`decodeMapByKey`) and a repeated key of each map, so the ordered sets and the
     // maps below hold what it read
@@ -404,11 +416,13 @@ object DijkstraTxBody:
     */
   private def subTransactions(
       n: Node,
-      subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]]
+      subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]],
+      annotations: DijkstraTx.Annotations
   ): Either[EraTxError, Vector[DijkstraTx[TxLevel.Sub]]] =
     for
       items <- V12.setItems(n, DecodeField.SubTransactions).leftMap(EraTxError.Decode(_))
-      subs <- items.traverse(subTx)
+      decoded <- items.traverse(item => annotations.transaction(subTx(item)))
+      subs <- decoded.sequence
       _ <- V12
         .unique(subs, DecodeField.SubTransactions)(_.id)
         .flatMap(V12.nonEmpty(_, DecodeField.SubTransactions))
@@ -445,10 +459,11 @@ object DijkstraTxBody:
   private[dijkstra] def readTop(
       n: Node,
       subTx: Node => Either[EraTxError, DijkstraTx[TxLevel.Sub]],
-      build: ReferenceBuild
+      build: ReferenceBuild,
+      annotations: DijkstraTx.Annotations = DijkstraTx.Annotations.InBlock
   )(using @unused proof: DijkstraTx.FromBytes): Either[EraTxError, DijkstraTxBody[TxLevel.Top]] =
     for
-      r <- read(n, DijkstraLevel.Top, subTx, build)
+      r <- read(n, DijkstraLevel.Top, subTx, build, annotations)
       // the decoder refused a sub-transaction id twice and kept the order read
       // (`decodeNonEmptySetLikeEnforceNoDuplicatesAnn (flip OMap.|>)`), which the ordered map
       // refuses again (`TxBody.hs:467-471`, cardano-ledger 9df9f98c)
@@ -479,11 +494,15 @@ object DijkstraTxBody:
     readSub(n, ReferenceBuild.Leios)
 
   /** [[readSub]] for `build`. */
-  private[dijkstra] def readSub(n: Node, build: ReferenceBuild)(using
+  private[dijkstra] def readSub(
+      n: Node,
+      build: ReferenceBuild,
+      annotations: DijkstraTx.Annotations = DijkstraTx.Annotations.InBlock
+  )(using
       @unused proof: DijkstraTx.FromBytes
   ): Either[EraTxError, DijkstraTxBody[TxLevel.Sub]] =
     // a sub-transaction's body has no key 23, so it reads no sub-transaction
-    read(n, DijkstraLevel.Sub, _ => Left(EraTxError.OtherLevel), build).map(r =>
+    read(n, DijkstraLevel.Sub, _ => Left(EraTxError.OtherLevel), build, annotations).map(r =>
       SubTxBody(r.fields)
     )
 

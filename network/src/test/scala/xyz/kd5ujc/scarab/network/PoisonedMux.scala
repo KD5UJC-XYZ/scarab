@@ -13,6 +13,12 @@ import cats.mtl.Raise
 final class PoisonedMux(underlying: Mux[IO], poisoned: Int, injected: Throwable) extends Mux[IO]:
   def awaitResponderActivity(using Raise[IO, NetworkError]): IO[Unit] =
     underlying.awaitResponderActivity
+  override def awaitResponderInput(protocol: Int)(using Raise[IO, NetworkError]): IO[Unit] =
+    underlying.awaitResponderInput(protocol)
+  private[network] override def finishResponder(protocol: Int)(using
+      cats.Applicative[IO]
+  ): IO[Unit] =
+    underlying.finishResponder(protocol)
   def installApplication(initiators: Set[Int], responders: Set[Int])(using
       Raise[IO, NetworkError]
   ): IO[Unit] = underlying.installApplication(initiators, responders)

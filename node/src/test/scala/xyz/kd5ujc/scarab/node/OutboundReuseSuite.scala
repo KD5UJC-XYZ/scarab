@@ -87,7 +87,8 @@ class OutboundReuseSuite extends FailsOnUncaught:
     def reader = RelayedTransactions
     def after(ticket: Long, max: Int) = IO.pure(Vector.empty)
     def awaitAfter(ticket: Long) = IO.never
-    def body(id: Bytes) = IO.pure(None)
+    def bodies(requests: Vector[(Bytes, Long)]) =
+      TxSubmissionClient.immutableBodies[IO](_ => IO.pure(None))(requests)
 
   private def world: Resource[IO, World] = worldWith()
 

@@ -461,7 +461,8 @@ class OutboundLinkIdentitySuite extends FailsOnUncaught:
           def after(ticket: Long, max: Int) = IO.pure(Vector.empty[TxSubmissionClient.Held])
           def awaitAfter(ticket: Long) =
             (txWaiting.complete(()) *> IO.never[Unit]).onCancel(demotionSeen.complete(()).void)
-          def body(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(None)
+          def bodies(requests: Vector[(xyz.kd5ujc.scarab.codec.Bytes, Long)]) =
+            TxSubmissionClient.immutableBodies[IO](_ => IO.pure(None))(requests)
         follow: OutboundPeers.Follow[IO] = (_, _) =>
           following.complete(()).void *> releaseReturn.get
         _ <- releaseFirst.complete(())

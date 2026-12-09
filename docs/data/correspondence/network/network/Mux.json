@@ -123,6 +123,12 @@
     "trait network.Mux.BatchPolicy"
    ],
    "reason": "The Scala policy sum carries the bearer polling interval for both W49 application writer modes."
+  },
+  {
+   "definitions": [
+    "def network.Mux#finishResponder"
+   ],
+   "reason": "records unread receive-buffer bytes in IngressState on normal responder completion across all NodeToNodeServer restart paths (network-mux Network/Mux.hs:334-351 at c45735a5)"
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/Mux.scala"
