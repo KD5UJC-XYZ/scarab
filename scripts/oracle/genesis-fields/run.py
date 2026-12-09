@@ -12,6 +12,7 @@ the changed file, so the suite rebuilds the input from the base file.
 """
 import argparse
 import copy
+from contextlib import contextmanager
 import hashlib
 import json
 import re
@@ -252,6 +253,21 @@ def verify_packages(interface, plan):
             raise ValueError(f"oracle was not built against the pinned {name} source")
 
 
+# Cabal's exec updates its plan cache, which is read-only here. Use the installed package database
+# from the same Cabal store; verify the exact compiled units and their source archives below.
+COMPILE = """set -eu
+set -- "$(cabal path --store-dir)"/ghc-"$(ghc --numeric-version)"-*/package.db
+test "$#" -eq 1
+test -d "$1"
+ghc -package-db "$1" -fforce-recomp -Wall -Werror -L/usr/local/lib -optl-Wl,-rpath,/usr/local/lib \
+    -package cardano-ledger-shelley -package cardano-ledger-alonzo -package cardano-ledger-conway \
+    -package aeson -package bytestring -outputdir /build /oracle/genesis-fields/Main.hs \
+    -o /build/genesis-fields >&2
+ghc --show-iface /build/Main.hi
+"""
+
+
+@contextmanager
 def verified_image(tag):
     image = subprocess.check_output(["docker", "image", "inspect", tag, "--format", "{{.Id}}"], text=True).strip()
     if not IMAGE_ID.fullmatch(image):
@@ -264,17 +280,23 @@ def verified_image(tag):
     program_digest = hashlib.sha256(source).hexdigest()
     if program_digest != sha256(PROGRAM):
         raise ValueError("image Main.hs differs from the checked-out oracle")
-    interface = read("ghc", "--show-iface", "/oracle/genesis-fields/Main.hi").decode()
     plan = json.loads(read("cat", "/oracle/context/dist-newstyle/cache/plan.json"))
-    verify_packages(interface, plan)
-    return image, program_digest
+    with tempfile.TemporaryDirectory() as build:
+        interface = subprocess.check_output([*DOCKER_RUN, "--tmpfs", "/tmp", "-v", f"{build}:/build",
+                                             "--entrypoint", "sh", image, "-ec", COMPILE]).decode()
+        # GHC 9.10 uses MD5 for its source fingerprint. Provenance records SHA-256 of these bytes.
+        fingerprint = hashlib.md5(source, usedforsecurity=False).hexdigest()
+        if not re.search(rf"^  src_hash: {fingerprint}$", interface, re.MULTILINE):
+            raise ValueError("compiled Main.hi does not match the verified Main.hs")
+        verify_packages(interface, plan)
+        yield image, program_digest, build
 
 
-def run_image(cases, image, inputs):
+def run_image(cases, image, inputs, build):
     with tempfile.TemporaryDirectory() as scratch:
         (Path(scratch) / "in.json").write_text(json.dumps([oracle_input(c, inputs.documents) for c in cases]))
-        output = subprocess.check_output([*DOCKER_RUN, "-v", f"{scratch}:/in:ro", "--entrypoint",
-                                          "/usr/local/bin/scarab-genesis-fields", image, "/in/in.json"])
+        output = subprocess.check_output([*DOCKER_RUN, "-v", f"{scratch}:/in:ro", "-v", f"{build}:/build:ro",
+                                          "--entrypoint", "/build/genesis-fields", image, "/in/in.json"])
     results = []
     for case, verdict in zip(cases, json.loads(output), strict=True):
         if (case["name"], case["kind"]) != (verdict["name"], verdict["kind"]):
@@ -335,8 +357,8 @@ def main():
     inputs = GenesisInputs()
     cases = generate(inputs)
     if args.record:
-        image, program_digest = verified_image(args.image)
-        results = run_image(cases, image, inputs)
+        with verified_image(args.image) as (image, program_digest, build):
+            results = run_image(cases, image, inputs, build)
         metadata = provenance(image, len(results), args.image, program_digest, inputs)
         FIXTURE.mkdir(parents=True, exist_ok=True)
         CASES_FILE.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in results))
@@ -350,10 +372,10 @@ def main():
         return 1
     verify_recorded(metadata, len(cases), inputs)
     if args.replay:
-        image, program_digest = verified_image(args.image)
-        if program_digest != metadata["programSha256"]:
-            raise ValueError("replay image program digest differs from recorded provenance")
-        fresh = run_image(cases, image, inputs)
+        with verified_image(args.image) as (image, program_digest, build):
+            if program_digest != metadata["programSha256"]:
+                raise ValueError("replay image program digest differs from recorded provenance")
+            fresh = run_image(cases, image, inputs, build)
         differing = [f["name"] for f, r in zip(fresh, rows, strict=True) if f["reference"] != r["reference"]]
         if differing:
             print(f"{len(differing)} verdicts differ: {differing[:5]}", file=sys.stderr)

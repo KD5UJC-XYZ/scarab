@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Guard the genesis-fields corpus: the generated cases, the base files and the verdicts' shape (#497)."""
 import hashlib
+from contextlib import nullcontext
 import importlib.util
 import json
 import tempfile
@@ -86,6 +87,23 @@ class GenesisFieldsOracleTests(unittest.TestCase):
         self.assertIn(image, docker.call_args.args[0])
         run.assert_not_called()
 
+    def test_compiled_interface_for_a_stale_program_cannot_produce_verdicts(self):
+        source = (ROOT / RUN.PROGRAM).read_bytes()
+        units = ' '.join(RUN.PACKAGES)
+        interface = f'  src_hash: {"0" * 32}\ndirect package dependencies: {units}'.encode()
+        plan = {'install-plan': [{'id': name, 'pkg-name': name, 'pkg-version': version,
+                                  'component-name': 'lib', 'pkg-src-sha256': digest}
+                                 for name, (version, _, digest) in RUN.PACKAGES.items()]}
+        with (
+            patch.object(RUN.subprocess, 'check_output', side_effect=['sha256:' + '2' * 64, source,
+                                                                      json.dumps(plan), interface]),
+            patch('sys.argv', ['run.py', '--record']),
+            patch.object(RUN, 'run_image') as run,
+            self.assertRaisesRegex(ValueError, 'compiled Main.hi'),
+        ):
+            RUN.main()
+        run.assert_not_called()
+
     def test_recording_runs_and_reports_the_same_resolved_image(self):
         image = 'sha256:' + '1' * 64
         cases = [RUN.strip(self.rows[0])]
@@ -94,8 +112,10 @@ class GenesisFieldsOracleTests(unittest.TestCase):
         rows = [{'id': name, 'pkg-name': name, 'pkg-version': version,
                  'pkg-src-sha256': digest, 'component-name': 'lib'}
                 for name, (version, _, digest) in RUN.PACKAGES.items()]
-        interface = 'direct package dependencies: ' + ' '.join(RUN.PACKAGES)
-        outputs = [image, (ROOT / RUN.PROGRAM).read_bytes(), interface.encode(), json.dumps({'install-plan': rows}),
+        source = (ROOT / RUN.PROGRAM).read_bytes()
+        fingerprint = hashlib.md5(source, usedforsecurity=False).hexdigest()
+        interface = f'  src_hash: {fingerprint}\ndirect package dependencies: ' + ' '.join(RUN.PACKAGES)
+        outputs = [image, source, json.dumps({'install-plan': rows}), interface.encode(),
                    json.dumps([self.rows[0]])]
         with tempfile.TemporaryDirectory() as scratch:
             dest = Path(scratch)
@@ -114,7 +134,13 @@ class GenesisFieldsOracleTests(unittest.TestCase):
             inspect, *runs = (call.args[0] for call in docker.call_args_list)
             self.assertIn('local:original-tag', inspect)
             verdict = runs[-1]
-            self.assertEqual(verdict[verdict.index('--entrypoint') + 1], '/usr/local/bin/scarab-genesis-fields')
+            compile_command = runs[-2]
+            self.assertIn('-fforce-recomp', compile_command[-1])
+            self.assertIn('-o /build/genesis-fields', compile_command[-1])
+            self.assertIn('ghc --show-iface /build/Main.hi', compile_command[-1])
+            mount = compile_command[compile_command.index('-v') + 1]
+            self.assertIn(mount + ':ro', verdict)
+            self.assertEqual(verdict[verdict.index('--entrypoint') + 1], '/build/genesis-fields')
             for command in runs:
                 self.assertIn(image, command)
                 self.assertNotIn('local:original-tag', command)
@@ -149,7 +175,7 @@ class GenesisFieldsOracleTests(unittest.TestCase):
     def test_replay_requires_the_image_program_digest_from_the_fixture(self):
         with (
             patch('sys.argv', ['run.py', '--replay']),
-            patch.object(RUN, 'verified_image', return_value=('sha256:' + '1' * 64, '0' * 64)),
+            patch.object(RUN, 'verified_image', return_value=nullcontext(('sha256:' + '1' * 64, '0' * 64, '/unused'))),
             patch.object(RUN, 'run_image') as run,
             self.assertRaisesRegex(ValueError, 'replay image program digest'),
         ):

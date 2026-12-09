@@ -13,9 +13,10 @@ python3 scripts/oracle/genesis-fields/run.py --record   # rewrite the fixture an
 ```
 
 Before recording or replaying, the runner resolves the local tag to an immutable Docker image ID.
-It checks the image's `Main.hs` against the checked-out program, then matches the package IDs in
-GHC's compiled `Main.hi` to the source archive hashes and versions in Cabal's build plan. It runs
-the genesis-fields executable by that same image ID. A rebuilt image can have a different ID.
+It checks the image's `Main.hs` against the checkout, then compiles and links it in an empty
+temporary directory. It checks the fresh GHC interface's source fingerprint and matches its package
+IDs to the versions and archive hashes in Cabal's plan. The verdict run mounts that directory
+read-only and runs the freshly linked executable in the same image. A rebuilt image can have a different ID.
 Pass `--image TAG` to select a local build. Each invocation reads the selected base files once
 and uses that inventory and those bytes for case generation, execution and provenance. The
 offline check verifies the recorded package pins, program and base hashes, case count and case
