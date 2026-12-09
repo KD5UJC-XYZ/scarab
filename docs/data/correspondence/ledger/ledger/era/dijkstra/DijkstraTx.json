@@ -201,7 +201,7 @@
   },
   "def ledger.era.dijkstra.DijkstraTx.submittedFor": {
    "class": "Mirror",
-   "digest": "9d5f395e02d88f5e",
+   "digest": "c78611a2fb7991e8",
    "evidence": [
     "DijkstraOnePassSuite",
     "DijkstraTxSuite",
@@ -239,6 +239,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "29a7d65663f476909981d2757da2b07f16d21040",
      "symbol": "decodeDijkstraTopTx"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      184,
+      192
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "DijkstraSubTx"
     }
    ]
   },
