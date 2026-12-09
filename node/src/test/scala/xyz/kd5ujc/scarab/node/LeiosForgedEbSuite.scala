@@ -21,7 +21,12 @@ import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
-import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, DijkstraEndorserBlockSuite, ForgedLeiosEb}
+import xyz.kd5ujc.scarab.node.forge.{
+  BlockBuilder,
+  DijkstraEndorserBlockSuite,
+  ForgeFixture,
+  ForgedLeiosEb
+}
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
@@ -39,6 +44,7 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, Roc
   * reference's own endorser block is `DijkstraEndorserBlockSuite` 's.
   */
 class LeiosForgedEbSuite extends FailsOnUncaught:
+  private object Signing extends ForgeFixture
   import LeiosStoreSuite.{ok, allowing, slot}
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
@@ -194,8 +200,24 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       assertEquals(eb.body.size, 20000)
       assertEquals(eb.body.encodedSize, 720003L)
       assertEquals(LeiosEb.decode(eb.body.encoded), Left(LeiosEb.Error.TooLarge(720003)))
+      val recorded = block.header.body
+      val credentials = Signing.pool((recorded.slot / Signing.slotsPerKes).toInt).creds
+      val body = assembly.headerBody(
+        recorded.blockNo,
+        recorded.slot,
+        recorded.prevHash,
+        credentials.coldVkey,
+        recorded.vrfVkey,
+        recorded.vrf,
+        credentials.opCert,
+        (recorded.leios.versionInfo.highestSupportedMajor, recorded.leios.versionInfo.softwareTag)
+      )
+      val signature = credentials.kes.sign(body).fold(e => fail(e.toString), identity)
+      val decoded =
+        LeiosBlock.decode(assembly.block(body, signature)).fold(e => fail(e.message), identity)
+      assertEquals(decoded.header.leios.announcement, Some(eb.announcement))
       val header =
-        AnnouncingHeader.forged(block.header, eb.point.hash, BytesSize.wrap(eb.body.encodedSize))
+        AnnouncingHeader.of(decoded.header).getOrElse(fail("no EB announcement in signed header"))
       for
         _ <- rig(path).use { (node, _, acquired) =>
           ok(node.onForged.forged(header, eb)) *> acquired.next.map(point =>
