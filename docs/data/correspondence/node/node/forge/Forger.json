@@ -107,7 +107,7 @@
  "entries": {
   "def node.forge.Forger.blockLedger": {
    "class": "Mirror",
-   "digest": "3706282a25238550",
+   "digest": "1dd49b75c038b3c6",
    "note": "Tick the selected parent to the forging slot with its transition counter, and require the resulting era to agree with the forecast. In Dijkstra retain the translated unticked parent for certified closure application.",
    "structure": "same",
    "upstream": [
@@ -155,7 +155,7 @@
   },
   "def node.forge.Forger.tickedTo": {
    "class": "Mirror",
-   "digest": "71357ae0fc85037b",
+   "digest": "da7c5bff16b1f58e",
    "note": "Tick the era-indexed parent to the led slot. In Dijkstra the parent already holds its certified closure and there is no further transition.",
    "structure": "same",
    "upstream": [
