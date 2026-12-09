@@ -41,19 +41,29 @@
   },
   "def consensus.leios.LeiosNotifyPeerState#announcedIt": {
    "class": "Mirror",
-   "digest": "cf094a08c81bcc5c",
-   "note": "Search this peer’s announcements at the offered slot for its EB hash.",
+   "digest": "dfbd458b25ce5859",
+   "note": "Match the EB hash among this peer’s announcements for the exact election slot.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
       273,
-      279
+      280
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "announcedIt"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements.hs",
+     "lines": [
+      75,
+      87
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inSlot"
     }
    ]
   },

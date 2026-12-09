@@ -94,20 +94,11 @@ final case class LeiosNotifyPeerState(
   def voted(slot: Word64, seat: SeatId): LeiosNotifyPeerState =
     copy(votes = votes + ((slot, seat)))
 
-  /** `announcedIt` (`LeiosDemoLogic.hs` 2244-2250): whether one of this peer's announcements in the
-    * point's slot (`announcementsInSlot`, `Announcements.hs` 93-108) is of the point's endorser
-    * block.
+  /** Whether this peer announced the point's EB in its election slot (ouroboros-consensus d6856cd1,
+    * LeiosNotify client `State.announcedIt`).
     */
   def announcedIt(point: EbPoint): Boolean =
-    announcements.live
-      .rangeFrom(ElId(point.slot, xyz.kd5ujc.scarab.codec.Bytes.empty))
-      .takeWhile((el, _) => el.slot.toBigInt == point.slot.toBigInt)
-      .valuesIterator
-      .flatMap {
-        case ElState.OneAnnouncement(a)     => Iterator(a)
-        case ElState.TwoAnnouncements(a, b) => Iterator(a, b)
-      }
-      .exists(_.fields.ebHash == point.hash)
+    announcements.inSlot(point.slot).exists(_.fields.ebHash == point.hash)
 
   /** `checkLeiosBlockOffer` (ouroboros-consensus d6856cd1
     * `MiniProtocol/LeiosNotify/Client/State.hs:225-249`). Only an announced, fresh, first offer

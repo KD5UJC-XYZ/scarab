@@ -157,8 +157,8 @@
   },
   "def consensus.leios.LeiosAnnouncements#hasAnnouncement": {
    "class": "Mirror",
-   "digest": "0479454057de0185",
-   "note": "Match the ranking-block hash among announcements for the requested election slot.",
+   "digest": "75c099682177137a",
+   "note": "Match the ranking block hash among accepted announcements for the exact slot.",
    "structure": "same",
    "upstream": [
     {
@@ -170,6 +170,34 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "hasAnnouncement"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements.hs",
+     "lines": [
+      75,
+      87
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inSlot"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosAnnouncements#inSlot": {
+   "class": "Mirror",
+   "digest": "be40613b1ef38849",
+   "note": "Seek to the first issuer at the election slot and enumerate only its contiguous range, including both announcements for each equivocation in recorded order.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements.hs",
+     "lines": [
+      75,
+      87
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inSlot"
     }
    ]
   },
