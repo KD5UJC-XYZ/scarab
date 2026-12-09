@@ -2,7 +2,7 @@
  "entries": {
   "class storage.LeiosEb": {
    "class": "Mirror",
-   "digest": "eefca8bd78bf035c",
+   "digest": "79f5b7cee66610b4",
    "evidence": [
     "LeiosStoreSuite"
    ],
@@ -11,12 +11,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      209,
-      213
+      302,
+      304
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "LeiosEb"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "EndorserBlock"
     }
    ]
   },
@@ -40,29 +40,9 @@
     }
    ]
   },
-  "def storage.LeiosEb#encoded": {
-   "class": "Mirror",
-   "digest": "3ae7f35a5f108b0a",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
-     "lines": [
-      247,
-      252
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "encodeLeiosEb"
-    }
-   ]
-  },
   "def storage.LeiosEb#encodedSize": {
    "class": "Mirror",
-   "digest": "9f62db93aeb8e0b0",
+   "digest": "579fe3b23b9eb155",
    "evidence": [
     "DijkstraEndorserBlockSuite"
    ],
@@ -71,12 +51,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      276,
-      279
+      523,
+      526
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "encodeLeiosEbSize"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "encodeEndorserBlockSize"
     }
    ]
   },
@@ -164,22 +144,24 @@
    ]
   },
   "def storage.LeiosEb.from": {
-   "class": "Mirror",
-   "digest": "1f14baf503ede307",
+   "class": "Gap",
+   "digest": "d72530f271871819",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "structure": "same",
+   "note": "A repeated input hash is emitted twice. The W49 constructor keeps its first position and declared size. The wire decoder rejects repeated keys.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573#issuecomment-7536887803",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      147,
-      147
+      309,
+      314
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "TxHash"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "mkEndorserBlock"
     }
    ]
   },
@@ -244,22 +226,24 @@
    ]
   },
   "def storage.LeiosEb.of": {
-   "class": "Mirror",
-   "digest": "14105642d6f51b54",
+   "class": "Gap",
+   "digest": "a9b34b3a4b3aac76",
    "evidence": [
-    "DijkstraEndorserBlockSuite"
+    "LeiosStoreSuite"
    ],
-   "structure": "same",
+   "note": "A repeated input hash is emitted twice. The W49 constructor keeps its first position and declared size. The wire decoder rejects repeated keys.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573#issuecomment-7536887803",
+   "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      1273,
-      1295
+      318,
+      324
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "forgeLeiosEb"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "endorserBlockFromTxBytes"
     }
    ]
   },
@@ -300,6 +284,46 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "txIsWritten"
+    }
+   ]
+  },
+  "val storage.LeiosEb#encoded": {
+   "class": "Mirror",
+   "digest": "f6a112ba6b8761c6",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      415,
+      419
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "endorserBlockBytes"
+    }
+   ]
+  },
+  "val storage.LeiosEb#transactions": {
+   "class": "Mirror",
+   "digest": "040e05582bb24ae9",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      386,
+      389
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "endorserBlockReferences"
     }
    ]
   },
