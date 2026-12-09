@@ -47,6 +47,17 @@ private[network] final class ReceiveBuffer(limit: Long = ReceiveBuffer.MaxArray)
         live = end - start
         true
 
+  /** Append as much of `more` as fits within `limit`, returning `(true, remainder)` when at least
+    * one byte was appended or `more` was empty, and `(false, more)` when the buffer is already
+    * full.
+    */
+  def appendPrefix(more: Bytes): (Boolean, Bytes) =
+    if append(more) then (true, Bytes.empty)
+    else
+      val free = math.max(0L, limit - live).min(Int.MaxValue.toLong).toInt
+      if free > 0 && append(more.take(free)) then (true, more.drop(free))
+      else (false, more)
+
   /** Drop the first `n` bytes (at most [[size]]). */
   def consume(n: Int): Unit =
     start += math.max(0, math.min(n, live))

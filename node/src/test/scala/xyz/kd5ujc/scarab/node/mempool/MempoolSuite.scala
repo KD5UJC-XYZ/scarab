@@ -294,7 +294,7 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       first <- pool.source.after(0, 10)
       _ <- pool.sync(Right(base.applied(parent)), 1001, Set(parentId))
       adoptedKnown <- sink.known(parentId)
-      retained <- pool.source.body(childId)
+      retained <- pool.source.bodies(Vector(childId -> first(1).ticket)).map(_.headOption)
       _ <- pool.sync(Right(base), 1000)
       invalidKnown <- sink.known(childId)
       rolledBack <- pool.snapshot
@@ -350,7 +350,8 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       known <- pool.sink(failure => IO(fail(s"unexpected fatal: $failure"))).known(id)
       _ <- pool.sync(Right(base), 1000)
       retried <- pool.add(raw, Source.Local)
-      body <- pool.source.body(id)
+      offered <- pool.source.after(0L, 10)
+      body <- pool.source.bodies(offered.map(h => h.id -> h.ticket)).map(_.headOption)
     yield
       assertEquals(admitted, Right(id))
       assertEquals(dropped.map(_._1.raw), Vector(raw))
@@ -688,7 +689,7 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
         // as a client we offer what we hold, once per peer cursor
         offered <- mempool.source.after(0L, 10)
         later <- mempool.source.after(offered.head.ticket, 10)
-        body <- mempool.source.body(id2)
+        body <- mempool.source.bodies(Vector(id2 -> offered(1).ticket)).map(_.headOption)
         waiting <- mempool.source.awaitAfter(offered.last.ticket).start
         (t3, id3) = pay(3)
         // the client waits for a transaction after the last it was offered

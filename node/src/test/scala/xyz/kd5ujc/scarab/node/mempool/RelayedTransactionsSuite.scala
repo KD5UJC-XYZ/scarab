@@ -126,19 +126,23 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
         xyz.kd5ujc.scarab.protocol.Era.Conway
       )
     )
-    val bodies = distinct.map(row => hex(row.txid.getOrElse("")) -> row.raw).toMap
+    val byId = distinct.map(row => hex(row.txid.getOrElse("")) -> row.raw).toMap
     val source = new TxSubmissionClient.Source[IO]:
       def reader = RelayedTransactions
       def after(ticket: Long, max: Int) = IO.pure(offered.filter(_.ticket > ticket).take(max))
       def awaitAfter(ticket: Long) =
         if offered.exists(_.ticket > ticket) then IO.unit else IO.never
-      def body(id: Bytes) = IO.pure(
-        bodies
-          .get(id)
-          .map(
-            xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, _)
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        TxSubmissionClient.immutableBodies[IO](id =>
+          IO.pure(
+            byId
+              .get(id)
+              .map(
+                xyz.kd5ujc.scarab.protocol.TxSubmission2
+                  .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, _)
+              )
           )
-      )
+        )(requests)
     SignallingRef[IO, Vector[Bytes]](Vector.empty).flatMap { taken =>
       val sink = new TxSubmissionServer.Sink[IO]:
         def reader = RelayedTransactions
@@ -184,11 +188,15 @@ class RelayedTransactionsSuite extends FailsOnUncaught:
       def reader = RelayedTransactions
       def after(ticket: Long, max: Int) = IO.pure(Vector(one).filter(_.ticket > ticket))
       def awaitAfter(ticket: Long) = if ticket < 1 then IO.unit else IO.never
-      def body(wanted: Bytes) = IO.pure(
-        Option.when(wanted == id)(
-          xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, tx)
-        )
-      )
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        TxSubmissionClient.immutableBodies[IO](wanted =>
+          IO.pure(
+            Option.when(wanted == id)(
+              xyz.kd5ujc.scarab.protocol.TxSubmission2
+                .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, tx)
+            )
+          )
+        )(requests)
     Ref.of[IO, Vector[Bytes]](Vector.empty).flatMap { taken =>
       val sink = new TxSubmissionServer.Sink[IO]:
         def reader = reading

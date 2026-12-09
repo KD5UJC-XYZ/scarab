@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_ci_parity
@@ -140,6 +141,16 @@ class MergeGroupPolicyTests(unittest.TestCase):
             # the entry ahead is checked again too, from the first entry's own group
             first = self.check(q, Api(q), event(q, q.q8), tmp=tmp)
             self.assertEqual([p["number"] for p in first["pullRequests"]], [8])
+
+    def test_the_storage_check_receives_each_validated_constituent(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                policy, "check_storage_format", wraps=policy.check_storage_format) as storage:
+            q = Queue(tmp)
+            self.check(q, Api(q), tmp=tmp)
+            self.assertEqual(storage.call_args_list, [
+                mock.call(pull_request(9, q.h9, q.base), ["b.txt"], NOW, queued=True),
+                mock.call(pull_request(8, q.h8, q.base), ["a.txt"], NOW, queued=True),
+            ])
 
     def test_evidence_deleted_after_queuing_fails_the_group(self):
         with tempfile.TemporaryDirectory() as tmp:

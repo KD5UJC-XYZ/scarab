@@ -56,14 +56,14 @@ object LocalMonitor:
 
   /** The snapshot of a pool state. Pure. */
   def snapshot(state: MempoolState): Snapshot =
-    val ids = state.entries.map(_.id)
+    val tickets = state.entries.map(_.ticket)
     val held = state.entries.toSet.map((e: Entry) => e.id)
     Snapshot(
       state.tipSlot + 1,
       state.entries.map(e => Held(wrapTx(e.era, e.raw), e.measure)),
       has(held),
       state.capacity,
-      (state.tipSlot + 1, ids)
+      (state.tipSlot + 1, tickets)
     )
 
   def source[F[_]: Async](mempool: Mempool[F]): LocalTxMonitorServer.Source[F] =
@@ -71,6 +71,6 @@ object LocalMonitor:
       def acquire = mempool.snapshot.map(snapshot)
       def awaitChange(seen: Snapshot) =
         mempool
-          .awaitChange(s => (s.tipSlot + 1, s.entries.map(_.id)) == seen.identity)
+          .awaitChange(s => (s.tipSlot + 1, s.entries.map(_.ticket)) == seen.identity)
           .map(snapshot)
       def txIds = GenTxId.reader

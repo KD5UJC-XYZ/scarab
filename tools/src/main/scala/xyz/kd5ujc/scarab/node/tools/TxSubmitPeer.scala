@@ -153,7 +153,10 @@ object TxSubmitPeer extends IOApp:
         )
       // nothing is added after the start, so a wait past the last ticket never ends
       def awaitAfter(ticket: Long) = if ticket < held.size then IO.unit else IO.never
-      def body(id: Bytes) = IO.pure(byId.get(id).map(t => TxSubmission2.EraTx(era, t.original)))
+      def bodies(requests: Vector[(Bytes, Long)]) =
+        TxSubmissionClient.immutableBodies[IO](id =>
+          IO.pure(byId.get(id).map(t => TxSubmission2.EraTx(era, t.original)))
+        )(requests)
       def reader = txReader
 
   /** How an offering ended. */

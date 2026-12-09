@@ -69,8 +69,6 @@ object LocalSubmission:
       case d: Rejection.EarlierUnjudged             => d.message
       case d: LedgerFailureCbor.NoReferenceEncoding => d.message
 
-  val ConwayEra = 6
-
   /** The transaction inside a wrapped one, with the era it names, read as far as the reference's
     * decoder of a `GenTx` decides before the transaction of an era (`dispatchDecoder`,
     * `HardFork/Combinator/Serialisation/SerialiseNodeToClient.hs:258-276, 362-367`,

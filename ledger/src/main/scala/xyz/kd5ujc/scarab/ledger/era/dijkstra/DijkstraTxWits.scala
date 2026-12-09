@@ -70,21 +70,27 @@ object DijkstraTxWits
     * `Alonzo/TxWits.hs:637-647`) and requires a definite 2-element list on key-5 redeemer value
     * pairs (`048b78d2` `DecCBOR.hs:238-245`).
     */
-  private[dijkstra] def read(n: Node, build: ReferenceBuild)(using
+  private[dijkstra] def read(
+      n: Node,
+      build: ReferenceBuild,
+      annotations: DijkstraTx.Annotations = DijkstraTx.Annotations.InBlock
+  )(using
       @unused proof: DijkstraTx.FromBytes
   ): Either[EraTxError, DijkstraTxWits] =
     val permittedKeys = if build == ReferenceBuild.Release11_1 then release11_1Keys else keys
     (for
       fields <- Sparse.read(n, DecodeField.WitnessSet, required = Set.empty)(permittedKeys)
       vkeys <- fields.get(0).traverse(DijkstraWitnessReaders.vkeyWitnesses)
-      native <- fields.get(1).traverse(nativeScripts)
+      nativeAnnotation <- annotations.field(fields.get(1).traverse(nativeScripts))
       bootstraps <- fields.get(2).traverse(DijkstraWitnessReaders.bootstrapWitnesses)
       v1 <- fields.get(3).traverse(plutusScripts(_, FlatLanguage.PlutusV1))
-      datums <- fields.get(4).traverse(datumSet)
+      datumAnnotation <- annotations.field(fields.get(4).traverse(datumSet))
       redeemers <- fields.get(5).traverse(redeemerMap(_, build))
       v2 <- fields.get(6).traverse(plutusScripts(_, FlatLanguage.PlutusV2))
       v3 <- fields.get(7).traverse(plutusScripts(_, FlatLanguage.PlutusV3))
       v4 <- fields.get(8).traverse(plutusScripts(_, FlatLanguage.PlutusV4))
+      native <- nativeAnnotation
+      datums <- datumAnnotation
     yield
       // of the scripts with one hash, which are one script, the first read, native ones first; the
       // redeemers name each purpose once

@@ -443,11 +443,22 @@ final case class MempoolState private (
   private[mempool] def holding(held: Vector[Entry], ticket: Long = nextTicket): MempoolState =
     held.foldLeft(cleared)(_.appended(_)).copy(nextTicket = ticket)
 
+  /** Read an untagged transaction in the era of this pool's ledger, reporting `NoLedger` when the
+    * pool has none.
+    */
+  private[mempool] def readOwn(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[Rejection, MempoolState.Read] =
+    base
+      .leftMap(Rejection.NoLedger(_))
+      .flatMap(l => MempoolState.read(Submission(l.era.index, raw), build))
+
   /** Validate and append a transaction of the pool's own era (original bytes) submitted from
-    * `source`: a submission that names that era.
+    * `source`: a submission that names that era, or `NoLedger` when the pool has none.
     */
   def add(raw: Bytes, env: MempoolEnv, source: Source): Either[Rejection, (MempoolState, Entry)] =
-    add(Submission(era.fold(Era.Conway.index)(_.index), raw), env, source)
+    readOwn(raw, env.globals.referenceBuild).flatMap(add(_, env, source))
 
   /** Validate and append a submitted transaction from `source`. It is read in the era it names, and
     * one of another era than the ledger's is brought into it as the selected build does
