@@ -2,7 +2,7 @@
  "entries": {
   "val ledger.era.allegra.AllegraEraUTxO.instance": {
    "class": "Mirror",
-   "digest": "43168fb73fa62705",
+   "digest": "e16a445e181497d0",
    "evidence": [
     "PreAlonzoUTxOSuite"
    ],
@@ -16,6 +16,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraUTxO AllegraEra"
+    },
+    {
+     "file": "eras/allegra/impl/src/Cardano/Ledger/Allegra/UTxO.hs",
+     "lines": [
+      23,
+      40
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "EraUTxO AllegraEra"
     }
    ]

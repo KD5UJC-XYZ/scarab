@@ -2,7 +2,7 @@
  "entries": {
   "val ledger.era.mary.MaryEraUTxO.instance": {
    "class": "Mirror",
-   "digest": "bff5bff0deadd2fb",
+   "digest": "5ce6670cee20660e",
    "evidence": [
     "PreAlonzoUTxOSuite"
    ],
@@ -16,6 +16,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraUTxO MaryEra"
+    },
+    {
+     "file": "eras/mary/impl/src/Cardano/Ledger/Mary/UTxO.hs",
+     "lines": [
+      39,
+      66
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "EraUTxO MaryEra"
     }
    ]

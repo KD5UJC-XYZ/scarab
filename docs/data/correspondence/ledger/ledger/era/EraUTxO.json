@@ -512,6 +512,26 @@
     }
    ]
   },
+  "def ledger.era.BabbageUTxO.getTxOutsReferenceScripts": {
+   "class": "Mirror",
+   "digest": "7ea1d872db1ce1a5",
+   "evidence": [
+    "DijkstraScriptsProvidedSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/TxOut.hs",
+     "lines": [
+      138,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "getTxOutsReferenceScripts"
+    }
+   ]
+  },
   "def ledger.era.DijkstraEraUTxO#plutusLegacyModeStAnnTx": {
    "class": "Gap",
    "digest": "880db0f4a43acb78",
@@ -674,7 +694,8 @@
   },
   "def ledger.era.EraUTxO#getScriptsProvided": {
    "class": "Mirror",
-   "digest": "34dc5ea0d49bd795",
+   "digest": "13d833497cfef405",
+   "note": "The W49 class method takes a top-level transaction. Per-era instances supply their own witness, reference-input or batch script sources.",
    "structure": "same",
    "upstream": [
     {
@@ -685,6 +706,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getScriptsProvided"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/UTxO.hs",
+     "lines": [
+      266,
+      271
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "getScriptsProvided"
     }
    ]
@@ -873,7 +904,7 @@
   },
   "def ledger.era.ShelleyUTxO.getShelleyWitsVKeyNeededNoGov": {
    "class": "Mirror",
-   "digest": "7547b9d5cae3b385",
+   "digest": "d338770f0f6513a5",
    "evidence": [
     "ConwayUtxowChecksSuite"
    ],
@@ -888,6 +919,36 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "getShelleyWitsVKeyNeededNoGov"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/UTxO.hs",
+     "lines": [
+      208,
+      214
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "getShelleyWitsVKeyNeededNoGov"
+    }
+   ]
+  },
+  "def ledger.era.ShelleyUTxO.getShelleyWitsVKeyNeededNoGovWith": {
+   "class": "Mirror",
+   "digest": "c5d416e640ec2909",
+   "evidence": [
+    "ConwayUtxowChecksSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/UTxO.hs",
+     "lines": [
+      215,
+      266
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "getShelleyWitsVKeyNeededNoGovWith"
     }
    ]
   },
