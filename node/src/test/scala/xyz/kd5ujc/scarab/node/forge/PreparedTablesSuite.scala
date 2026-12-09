@@ -527,3 +527,104 @@ class PreparedTablesSuite extends FailsOnUncaught:
         Vector(parent.id -> true)
       )
   }
+
+  test(
+    "carryTables names the first surviving ticket, in FIFO order, whose output cannot be carried back"
+  ) {
+    val (seconded, _) = TxKit.tx(
+      Vector(collateral),
+      Vector(TxKit.bob.address() -> (9 * TxKit.ada)),
+      TxKit.ada,
+      Vector(payer)
+    )
+    val second = TxEnvelope.parts(Cbor.decode(seconded).toOption.get, Era.Conway).toOption.get
+    val (pool, first) = MempoolState
+      .empty(Right(babbage), 1000, None)
+      .add(payment, env, Source.Local)
+      .fold(r => fail(r.message), identity)
+    val (_, later) = pool
+      .add(EraInjection.envelope(second, Era.Alonzo), env, Source.Local)
+      .fold(r => fail(r.message), identity)
+    val (_, older) = MempoolState
+      .empty(Right(alonzo), 1000, None)
+      .add(payment, env, Source.Local)
+      .fold(r => fail(r.message), identity)
+    def refused(entries: Vector[Entry]) =
+      EarlierSnapshots.carryTables(alonzo.utxo, alonzo.utxo, entries, Era.Alonzo).left.map(_.ticket)
+    assertEquals(refused(Vector(first, later)), Left(Mempool.Ticket.of(first)))
+    assertEquals(refused(Vector(later, first)), Left(Mempool.Ticket.of(later)))
+    assertEquals(refused(Vector(older, later)), Left(Mempool.Ticket.of(later)))
+    assert(refused(Vector(older)).isRight)
+  }
+
+  test(
+    "a later chunk's backward output abandons a preparation whose first chunk carried a deletion, and a refused later-era ticket does not"
+  ) {
+    val orphanInput = TestLedger.txIn(7)
+    val orphanFunds = funds + (orphanInput -> TestLedger.out(payer.address(), 10 * TxKit.ada))
+    val branch = EarlierPools.ledger(
+      LedgerMempoolEra.SBabbage,
+      Build.funded(Build.nes[Babbage](0, params), orphanFunds)
+    )
+    val (orphanRaw, _) = TxKit.tx(
+      Vector(orphanInput),
+      Vector(TxKit.bob.address() -> (9 * TxKit.ada)),
+      TxKit.ada,
+      Vector(payer)
+    )
+    val orphan = TxEnvelope.parts(Cbor.decode(orphanRaw).toOption.get, Era.Conway).toOption.get
+    for
+      refusedOnly <- Mempool.create[IO](Right(branch), 1000, env, None, MempoolEvents.none)
+      _ <- refusedOnly
+        .add(EraInjection.envelope(orphan, Era.Alonzo), Source.Local)
+        .map(r => assertEquals(r, Right(orphan.id)))
+      refusedBoundary <- onceThenSlot
+      kept <- new EarlierSnapshots(refusedOnly, None, IO.pure(env))
+        .prepare(alonzo, 1002, clock, refusedBoundary, IO.never)
+      pool <- Mempool.create[IO](
+        Right(babbage),
+        1000,
+        env.copy(evaluator = failScripts),
+        None,
+        MempoolEvents.none
+      )
+      _ <- pool
+        .add(EraInjection.envelope(parent, Era.Babbage), Source.Remote)
+        .map(r => assertEquals(r, Right(parent.id)))
+      polls <- Ref.of[IO, Int](0)
+      snapshots = new EarlierSnapshots(pool, None, IO.pure(env.copy(evaluator = passScripts)))
+      selected <- snapshots.prepare(
+        alonzo,
+        1002,
+        clock,
+        polls.getAndUpdate(_ + 1).flatMap {
+          case 0 => IO.pure(None)
+          case 1 =>
+            pool.add(payment, Source.Local).map { r =>
+              assertEquals(r, Right(child.id))
+              None
+            }
+          case 2 => IO.pure(None)
+          case _ => IO.pure(Some(PreparedTxs.Boundary.Slot))
+        },
+        IO.never
+      )
+      polled <- polls.get
+      live <- pool.snapshot
+      ordinary <- snapshots.forSlot(alonzo, 1002, clock)
+    yield
+      assertEquals(ahead(kept).transactions, Vector.empty)
+      assertEquals(ahead(kept).lastTicket, 1L)
+      assertEquals(polled, 4, "two chunks ran before the abandonment, then onset was polled")
+      assertEquals(
+        selected,
+        Some(
+          EarlierSnapshots.Selection.AtOnset(
+            EarlierSnapshots.Anachrony(Mempool.Ticket.of(live.entries(1))),
+            ordinary._1,
+            ordinary._2
+          )
+        )
+      )
+      assertEquals(live.entries.map(_.id), Vector(parent.id, child.id))
+  }

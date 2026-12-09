@@ -74,6 +74,9 @@ final class EarlierSnapshots[F[_]: Sync](
     * "anachrony"` (consensus d6856cd1 Cardano/Ledger.hs:150-162). The pinned view is released and
     * the ticket stays in the pool; at slot onset the slot's ordinary selection ([[forSlot]]) is
     * made on the same predecessor instead.
+    *
+    * `boundary` reports a boundary already reached; `changed` completes once one is reached, at
+    * once if one already has, as [[PreparedTxs.collect]] also requires.
     */
   private[forge] def prepare(
       ledger: EarlierPoolLedger[?],
