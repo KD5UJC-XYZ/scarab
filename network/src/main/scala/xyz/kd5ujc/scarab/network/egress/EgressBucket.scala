@@ -25,7 +25,13 @@ object EgressBucket:
 
   final case class State(rate: Double, capacity: Int, full: BigInt):
     def tokenLevel(now: BigInt): Double =
-      capacity.toDouble - rate * (full - now).max(0).toDouble / PicosPerSecond
+      val elapsed = (full - now).max(0)
+      // realToFrac converts the duration before multiplying by the rate. Once the picosecond
+      // count exceeds Double's integer precision, round the scaled value only once.
+      val seconds =
+        if elapsed.bitLength <= 53 then elapsed.toDouble / PicosPerSecond
+        else new java.math.BigDecimal(elapsed.bigInteger, 12).doubleValue()
+      capacity.toDouble - rate * seconds
 
     def grantAt(now: BigInt, bytes: Int): Grant =
       if rate <= 0 then Grant.Ready(now)

@@ -21,6 +21,11 @@ class EgressBudgetSuite extends FailsOnUncaught:
     assertEquals(waitFor(0, 1000001), 2.micros)
     assertEquals(waitFor(0, 0), 1.micro)
 
+  test("multi-hour debt rounds to seconds before multiplication, as DiffTime realToFrac") {
+    val elapsed = (BigInt(1) << 53) + 1
+    assertEquals(EgressBucket.State(1d, 1, elapsed).tokenLevel(0), 1d - 9007.199254740994d)
+  }
+
   test("rate changes preserve debt and disabling resets the full instant"):
     import EgressBucket.*
     val state = State(1000, 1000, picos(2.seconds))
