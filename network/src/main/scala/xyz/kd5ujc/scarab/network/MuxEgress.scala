@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{Concurrent, Deferred}
+import cats.effect.{Concurrent, Deferred, Temporal}
 import cats.effect.Ref
 import cats.effect.syntax.all.*
 import cats.effect.std.Queue
 import cats.syntax.all.*
 import scala.collection.immutable.Queue as Fifo
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.Mux as WireMux
+import xyz.kd5ujc.scarab.network.egress.EgressLane
 
 /** Egress.hs:149–213 at ouroboros-network c45735a5: one SDU turn per active channel. Each lane
   * (mini-protocol and direction) has a soft byte budget like the reference's
@@ -23,7 +25,7 @@ private[network] object MuxEgress:
     case Flush(ack: Deferred[F, Unit])
 
   private final case class Active(lane: Lane, head: Bytes, tail: Fifo[Bytes])
-  private final case class Part(lane: Lane, bytes: Bytes, last: Boolean)
+  final case class Part(lane: Lane, bytes: Bytes, last: Boolean)
   private final case class Schedule[F[_]](
       active: Vector[Active],
       fence: Option[Deferred[F, Unit]]
@@ -44,6 +46,44 @@ private[network] object MuxEgress:
         copy(active = active.drop(1) ++ next.toVector)
     }
 
+    /** The W49 Wanton is one byte stream per protocol and direction. A queued message boundary does
+      * not end an SDU if more bytes from that channel fit in this turn.
+      */
+    def nextBuffered(limit: Int): Option[(Part, Schedule[F])] = active.headOption.map { current =>
+      val first = current.head.take(limit)
+      val leftover = current.head.drop(limit)
+      val (part, nextActive) =
+        if leftover.nonEmpty then first -> Some(current.copy(head = leftover))
+        else
+          @scala.annotation.tailrec
+          def consume(
+              chunks: Vector[Bytes],
+              size: Int,
+              tail: Fifo[Bytes]
+          ): (Bytes, Option[Active]) =
+            def joined: Bytes =
+              if chunks.sizeIs == 1 then first
+              else
+                val result = new Array[Byte](size)
+                chunks.foldLeft(0) { (offset, chunk) =>
+                  chunk.copyTo(result, offset)
+                  offset + chunk.size
+                }
+                Bytes.wrap(result)
+            tail.dequeueOption match
+              case None => joined -> None
+              case Some((head, rest)) if size == limit =>
+                joined -> Some(Active(current.lane, head, rest))
+              case Some((head, rest)) =>
+                val taken = head.take(limit - size)
+                val remaining = head.drop(taken.size)
+                val updated = if remaining.nonEmpty then remaining +: rest else rest
+                consume(chunks :+ taken, size + taken.size, updated)
+          consume(Vector(first), first.size, current.tail)
+      Part(current.lane, part, nextActive.isEmpty) ->
+        copy(active = active.drop(1) ++ nextActive.toVector)
+    }
+
   /** A sender waiting for its lane to drain below the limit. The granting writer queues `command`
     * itself, in grant order, and then completes `admitted`.
     */
@@ -55,12 +95,17 @@ private[network] object MuxEgress:
 
   private final case class Budget[F[_]](held: Long, waiters: Fifo[Waiter[F]])
 
+  trait Output[F[_]]:
+    def send[A](protocol: Int, role: Mux.Role, bytes: Bytes, abandon: F[A]): F[Either[A, Unit]]
+    def flush: F[Unit]
+
   final class Outbox[F[_]] private[MuxEgress] (
       inbox: Queue[F, Command[F]],
       budgets: Ref[F, Map[Lane, Budget[F]]],
       limit: Long,
       payloadLimit: Int
-  )(using F: Concurrent[F]):
+  )(using F: Concurrent[F])
+      extends Output[F]:
     private def empty: Budget[F] = Budget(0L, Fifo.empty)
 
     /** Admit `bytes` on the lane now, or park a waiter until the lane has room or `abandon`
@@ -181,6 +226,48 @@ private[network] object MuxEgress:
         }
       }
 
+    /** W49's withBatch rotates one SDU at a time within a lane. The byte threshold includes headers
+      * and is tested after adding an SDU. A full batch never waits for more work.
+      */
+    def runBatches(
+        batchBytes: Int
+    )(write: Vector[Part] => F[Either[NetworkError, Unit]]): F[NetworkError] =
+      val empty = Schedule[F](Vector.empty, None)
+      def build(
+          ready: Schedule[F],
+          parts: Vector[Part],
+          bytes: Long
+      ): F[(Vector[Part], Schedule[F])] =
+        ready.nextBuffered(payloadLimit) match
+          case None => F.pure(parts -> ready)
+          case Some((part, next)) =>
+            val updated = parts :+ part
+            val count = bytes + WireMux.HeaderBytes + part.bytes.size
+            if updated.sizeIs >= 100 || count >= batchBytes || next.fence.nonEmpty && next.active.isEmpty
+            then F.pure(updated -> next)
+            else
+              // Only the first SDU of a batch blocks on the queue.
+              if next.fence.nonEmpty then build(next, updated, count)
+              else
+                inbox.tryTake.flatMap {
+                  case Some(Command.Send(lane, data)) =>
+                    build(next.append(lane, data), updated, count)
+                  case Some(Command.Flush(ack)) =>
+                    build(next.copy(fence = Some(ack)), updated, count)
+                  case None => build(next, updated, count)
+                }
+      F.tailRecM(empty) { state =>
+        fill(state).flatMap(ready => build(ready, Vector.empty, 0L)).flatMap {
+          case (batch, next) if batch.nonEmpty =>
+            write(batch).flatMap {
+              case Left(reason) => F.pure(Right(reason))
+              case Right(_) =>
+                batch.traverse_(part => release(part.lane, part.bytes.size)).as(Left(next))
+            }
+          case (_, next) => next.fence.traverse_(_.complete(())).as(Left(empty))
+        }
+      }
+
   /** A limit that is not positive is refused with an `IllegalArgumentException`: a kept site of
     * ERR-4 (#1035), since `Mux` checks the configured payload size as a typed `MuxSetup` error but
     * not this budget, and `MuxEgressSuite` pins the exception.
@@ -197,3 +284,44 @@ private[network] object MuxEgress:
     else
       (Queue.unbounded[F, Command[F]], Ref.of[F, Map[Lane, Budget[F]]](Map.empty))
         .mapN(new Outbox(_, _, limit, payloadLimit))
+
+  /** One writer per active lane, as in Network/Mux.hs. A bearer waiting for a scheduled grant must
+    * leave its direct and reserved writers free to make progress.
+    */
+  final class Scheduled[F[_]] private[MuxEgress] (
+      direct: Outbox[F],
+      slice: Option[Outbox[F]],
+      scheduled: Outbox[F],
+      laneOf: (Int, Mux.Role) => EgressLane
+  )(using F: Temporal[F])
+      extends Output[F]:
+    private def queue(lane: EgressLane): Outbox[F] = lane match
+      case EgressLane.Direct    => direct
+      case EgressLane.Slice     => slice.getOrElse(scheduled)
+      case EgressLane.Scheduled => scheduled
+
+    def send[A](protocol: Int, role: Mux.Role, bytes: Bytes, abandon: F[A]): F[Either[A, Unit]] =
+      queue(laneOf(protocol, role)).send(protocol, role, bytes, abandon)
+
+    def flush: F[Unit] =
+      // Queue all fences before waiting for any one writer to clear its backlog.
+      F.both(direct.flush, F.both(slice.traverse_(_.flush), scheduled.flush)).void
+
+    def run(batchBytes: Int)(
+        write: (EgressLane, Vector[Part]) => F[Either[NetworkError, Unit]]
+    ): F[NetworkError] =
+      def writer(lane: EgressLane, outbox: Outbox[F]) =
+        outbox.runBatches(batchBytes)(write(lane, _))
+      val ranked = writer(EgressLane.Scheduled, scheduled)
+      val budgeted =
+        slice.fold(ranked)(out => F.race(writer(EgressLane.Slice, out), ranked).map(_.merge))
+      F.race(writer(EgressLane.Direct, direct), budgeted).map(_.merge)
+
+  def scheduled[F[_]: Temporal](
+      limit: Long,
+      payloadLimit: Int,
+      sliceEnabled: Boolean,
+      laneOf: (Int, Mux.Role) => EgressLane
+  ): F[Scheduled[F]] =
+    val queue = create[F](limit, payloadLimit)
+    (queue, Option.when(sliceEnabled)(queue).sequence, queue).mapN(new Scheduled(_, _, _, laneOf))
