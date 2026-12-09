@@ -65,7 +65,8 @@ final class EarlierSnapshots[F[_]: Sync](
 
   /** Before Conway the EB capacity is zero. The block keeps the fitting tickets in order, reapplied
     * on the selected predecessor and target slot (consensus d6856cd1 NodeKernel/Forge.hs:401-453
-    * and Mempool/PreparedTxs.hs:99-168). None when the predecessor changes first.
+    * and Mempool/PreparedTxs.hs:99-168). None when the selection is discarded: the predecessor
+    * changed first, or the backing store no longer holds its generation.
     *
     * A surviving ticket whose admission inserted an output of a later era than the target's
     * abandons the selection ahead of the slot ([[EarlierSnapshots.carryTables]]), an approved
@@ -209,7 +210,7 @@ private[forge] object EarlierSnapshots:
       }
 
   /** The first surviving ticket, in FIFO order, whose admission-time output cannot be carried back
-    * into the `target` era of the selection.
+    * into the selection's target era.
     */
   final case class Anachrony(ticket: Mempool.Ticket)
 
@@ -224,7 +225,7 @@ private[forge] object EarlierSnapshots:
     )
 
     /** The selection ahead of the slot was abandoned at `abandoned`; this is the slot's ordinary
-      * selection at onset ([[EarlierSnapshots.forSlot]]).
+      * selection at onset ([[EarlierSnapshots#forSlot]]).
       */
     case AtOnset(
         abandoned: Anachrony,
