@@ -315,14 +315,25 @@ class HaskellImportSuite extends CatsEffectSuite:
       val lock = RocksLeiosStore.lockFile(target)
       val run = attempt(importing(config(source, db, previewSetup, previewChunk), _ => IO.unit))
 
-      // A record lock belongs to the process. The pipe confirms that the other process holds it
-      // before the importer starts, and EOF releases it even if the test JVM exits.
+      // The second process takes the record lock, then arms an IN_OPEN watch on that exact file.
+      // Its deadline releases the lock even if a regression prevents the importer from cancelling.
       val hold =
-        """import fcntl, sys
-          |with open(sys.argv[1], "rb+") as f:
+        """import ctypes, fcntl, os, select, sys
+          |path = sys.argv[1]
+          |with open(path, "rb+") as f:
           |    fcntl.lockf(f, fcntl.LOCK_EX)
+          |    libc = ctypes.CDLL(None)
+          |    watch = libc.inotify_init1(os.O_CLOEXEC)
+          |    if watch < 0 or libc.inotify_add_watch(watch, os.fsencode(path), 0x20) < 0:
+          |        sys.exit(1)
           |    print("locked", flush=True)
-          |    sys.stdin.buffer.read(1)
+          |    if watch not in select.select([watch, sys.stdin], [], [], 30)[0]:
+          |        sys.exit(2)
+          |    os.read(watch, 4096)
+          |    os.close(watch)
+          |    print("opened", flush=True)
+          |    if select.select([sys.stdin], [], [], 30)[0] and sys.stdin.buffer.read(1) == b"?":
+          |        print("held", flush=True)
           |""".stripMargin
       val holder = Resource.make(
         IO.blocking(new ProcessBuilder("python3", "-c", hold, lock.toString).start())
@@ -334,17 +345,6 @@ class HaskellImportSuite extends CatsEffectSuite:
           ()
         }
       )
-      // The importer opens the destination lock only after the stage and ranking-block import
-      // are complete. Wait for that descriptor, just as the other process still holds the lock.
-      def awaitingPublication: IO[Unit] =
-        IO.blocking {
-          Using.resource(JFiles.list(JPath.of("/proc/self/fd")))(
-            _.iterator.asScala.exists(fd =>
-              scala.util.Try(JFiles.readSymbolicLink(fd)).toOption.contains(lock.toAbsolutePath)
-            )
-          )
-        }.flatMap(open => if open then IO.unit else IO.cede *> IO.defer(awaitingPublication))
-
       for
         _ <- IO.blocking {
           JFiles.createDirectories(source.resolve("immutable"))
@@ -359,12 +359,14 @@ class HaskellImportSuite extends CatsEffectSuite:
         _ = assertEquals(first.map(_.leios.map(_.bodies)), Right(Some(1L)))
         before <- IO.blocking(fingerprint(target))
         _ <- holder.use { p =>
+          val nextSignal = IO.interruptibleMany(p.inputReader().readLine())
           for
-            ready <- IO.interruptibleMany(p.inputReader().readLine())
+            ready <- nextSignal
             _ = assertEquals(ready, "locked")
             joined <- run.background.use { join =>
-              IO.race(awaitingPublication, join).map {
-                case Left(_) =>
+              IO.race(nextSignal, join).map {
+                case Left(signal) =>
+                  assertEquals(signal, "opened")
                   assert(JFiles.isDirectory(stage))
                   assert(JFiles.isRegularFile(RocksLeiosStore.lockFile(stage)))
                   join
@@ -373,7 +375,14 @@ class HaskellImportSuite extends CatsEffectSuite:
               }
             }
             outcome <- joined
-          yield assert(outcome.isCanceled)
+            _ <- IO.blocking {
+              p.getOutputStream.write('?')
+              p.getOutputStream.flush()
+            }
+            held <- nextSignal
+          yield
+            assert(outcome.isCanceled)
+            assertEquals(held, "held")
         }
         after <- IO.blocking(fingerprint(target))
       yield
