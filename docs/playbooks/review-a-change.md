@@ -35,9 +35,9 @@ this is the order of work.
    the change can configure it.
 4. The script accepts a Codex run only if Codex completed its turn with a final message, its session file records the
    pinned model and the effort in every turn with no reroute, the read-only sandbox and the network, and a Claude run
-   only if it ends within its time limit, its JSON result reports success, a final message and turns on the pinned
-   model, and the review names no private e-mail address; with either, the worktree's HEAD and status must be
-   unchanged. It then writes the review with its stamp on the first line. A refused,
+   only if it ends within its time limit, its JSON result reports success, a final message, output from the pinned
+   model, more than one turn and no refused access to the scope, and the review names no private e-mail address; with
+   either, the worktree's HEAD and status must be unchanged. It then writes the review with its stamp on the first line. A refused,
    failed, cancelled or empty run is no review: run it again, and never report it as a clean one.
 5. Check each finding against the code before acting on it: the reviewer can be wrong. Fix the real findings and
    write down why each of the others is rejected.

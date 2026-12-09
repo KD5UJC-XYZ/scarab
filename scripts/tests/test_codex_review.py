@@ -90,14 +90,17 @@ FAKE_CLAUDE = textwrap.dedent('''\
         print(os.environ["FAKE_RAW"])
         sys.exit(0)
     model = options["model"]
-    usage = {os.environ.get("FAKE_MODEL", model): {"inputTokens": 1}}
+    usage = {os.environ.get("FAKE_MODEL", model): {"inputTokens": 1, "outputTokens": int(os.environ.get("FAKE_OUT", "9"))}}
     if os.environ.get("FAKE_EXTRA_MODEL"):
-        usage[os.environ["FAKE_EXTRA_MODEL"]] = {"inputTokens": 1}
+        usage[os.environ["FAKE_EXTRA_MODEL"]] = {"inputTokens": 1, "outputTokens": 1}
     seen = "the diff touches Foo.scala" if "Foo.scala" in diff else "no diff"
     message = os.environ.get("FAKE_MESSAGE", "P2 [Foo.scala](" + os.getcwd() + "/Foo.scala#L3): " + seen + " in "
                              + options["add-dir"] + "/scope.diff")
     result = {"type": os.environ.get("FAKE_TYPE", "result"), "subtype": os.environ.get("FAKE_SUBTYPE", "success"),
-              "is_error": bool(os.environ.get("FAKE_ERROR")), "result": message, "modelUsage": usage}
+              "is_error": bool(os.environ.get("FAKE_ERROR")), "result": message, "modelUsage": usage,
+              "num_turns": int(os.environ.get("FAKE_TURNS", "4")), "permission_denials": []}
+    if os.environ.get("FAKE_DENY_SCOPE"):
+        result["permission_denials"] = [{"tool_name": "Read", "tool_input": {"file_path": options["add-dir"] + "/scope.diff"}}]
     if os.environ.get("FAKE_NO_IS_ERROR"):
         del result["is_error"]
     print(json.dumps(result))
@@ -106,8 +109,9 @@ FAKE_CLAUDE = textwrap.dedent('''\
 # A result Claude Code 2.1.341 printed for a one-line answer (2026-12-09), cut to the fields the script reads and the
 # denial it recorded.
 REAL_CLAUDE_RESULT = json.dumps({
-    "type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "result": "ok",
-    "session_id": "7e38e8b0-231b-45c2-af79-5540521e75ac", "modelUsage": {"claude-sonnet-5-5": {"inputTokens": 3}},
+    "type": "result", "subtype": "success", "is_error": False, "num_turns": 3, "result": "ok",
+    "session_id": "7e38e8b0-231b-45c2-af79-5540521e75ac",
+    "modelUsage": {"claude-sonnet-5-5": {"inputTokens": 4, "outputTokens": 587, "canonicalModel": "claude-sonnet-5-5"}},
     "permission_denials": [{"tool_name": "Read", "tool_input": {"file_path": "/elsewhere/CLAUDE.md"}}]})
 
 
@@ -161,23 +165,29 @@ class FloorAndStampTests(unittest.TestCase):
         self.assertEqual(review.CLAUDE_TOOLS, ("Read", "Grep", "Glob", "WebFetch", "WebSearch"))
         args = review.claude_command("xhigh", Path("/s"))
         self.assertEqual(args[:3], ["claude", "--print", "--restricted"])
-        for part in ["--model=claude-sonnet-5-5", "--effort=xhigh", "--strict-mcp-config", "--permission-mode=dontAsk",
-                     "--disable-slash-commands", "--no-session-persistence", "--output-format=json",
-                     "--tools=Read,Grep,Glob,WebFetch,WebSearch", "--add-dir=/s"]:
+        for part in ["--model=claude-sonnet-5-5", "--effort=xhigh", "--setting-sources=", "--strict-mcp-config",
+                     "--permission-mode=dontAsk", "--disable-slash-commands", "--no-session-persistence",
+                     "--output-format=json", "--tools=Read,Grep,Glob,WebFetch,WebSearch",
+                     "--allowedTools=WebFetch,WebSearch", "--add-dir=/s"]:
             self.assertIn(part, args)
-        for word in ["Bash", "Edit", "Write", "allowedTools", "bypassPermissions", "dangerously", "setting-sources"]:
+        self.assertEqual([a for a in args if a.startswith("--allowedTools")], ["--allowedTools=WebFetch,WebSearch"])
+        for word in ["Bash", "Edit", "Write", "bypassPermissions", "dangerously"]:
             self.assertFalse([a for a in args if word in a], f"{word} in {args}")
         self.assertTrue(all(a.startswith("-") and ("=" in a or a.count("-") >= 2) for a in args[1:]),
                         "every option takes its value in one argument")
 
     def test_the_claude_environment_turns_off_instructions_and_memory_and_drops_overrides(self):
         env = review.claude_env({"PATH": "/bin", "CLAUDE_CODE_EFFORT_LEVEL": "low", "ANTHROPIC_MODEL": "x",
+                                 "MAX_THINKING_TOKENS": "1",
                                  "ANTHROPIC_DEFAULT_SONNET_MODEL": "y", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "0"})
         self.assertEqual(env, {"PATH": "/bin", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
                                "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
 
     def test_a_recorded_claude_result_is_accepted_and_its_message_read(self):
-        self.assertEqual(review.claude_message(REAL_CLAUDE_RESULT), "ok")
+        self.assertEqual(review.claude_message(REAL_CLAUDE_RESULT, Path("/scope")), "ok")
+        one_turn = json.loads(REAL_CLAUDE_RESULT) | {"num_turns": 1}
+        with self.assertRaisesRegex(review.ReviewError, "read nothing"):
+            review.claude_message(json.dumps(one_turn))
 
     def test_private_email_addresses_are_found_unless_in_the_diff_or_example_or_noreply(self):
         text = "a@gmail.com b@example.org t@example.invalid noreply@anthropic.com 1+x@users.noreply.github.com c@corp.io"
@@ -302,6 +312,9 @@ class RunTests(unittest.TestCase):
                  ({"FAKE_ERROR": "1"}, "did not succeed"),
                  ({"FAKE_SUBTYPE": "error_max_turns"}, "did not succeed"),
                  ({"FAKE_MODEL": "claude-opus-5-5"}, "no turn on"),
+                 ({"FAKE_OUT": "0"}, "no turn on"),
+                 ({"FAKE_TURNS": "1"}, "read nothing"),
+                 ({"FAKE_DENY_SCOPE": "1"}, "refused the scope"),
                  ({"FAKE_EXTRA_MODEL": "claude-opus-5-5"}, "used claude-opus-5-5 besides"),
                  ({"FAKE_MESSAGE": " "}, "without a final message"),
                  ({"FAKE_MESSAGE": "P3 write to someone@gmail.com"}, "e-mail address"),

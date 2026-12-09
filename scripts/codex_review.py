@@ -29,12 +29,14 @@ The Claude engine runs `claude --print --restricted` on the pinned Sonnet model 
 Restricted mode removes every tool that runs a command, loads no user, project or local settings (so neither the
 change under review nor the user's configuration can add hooks, plugins or permissions) and confines the file tools to
 the worktree and the directory the script adds. The script also loads no MCP servers, sets permission mode `dontAsk`,
-names the tools `CLAUDE_TOOLS` (reading, searching and the web, as the Codex engine has the network), turns off
+names the tools `CLAUDE_TOOLS` (reading, searching and the web, as the Codex engine has the network) and allows the
+two web tools without asking, passes no setting sources either, turns off
 CLAUDE.md files and auto memory, and drops the variables that would override the model or the effort
 (`CLAUDE_ENV_DROP`). The reviewer cannot run git, so the script writes the scope's diff and commit list into a private
 directory it adds (`--add-dir`) and names them in the brief. Its run is accepted only when it ends within
-`CLAUDE_TIMEOUT`, the JSON result reports success, a final message and turns on the pinned model (with at most a Haiku
-model beside it, which Claude Code uses to read fetched pages), and the review names no e-mail address that is
+`CLAUDE_TIMEOUT`, the JSON result reports success, a final message, output from the pinned model (with at most a
+Haiku model beside it, which Claude Code uses to read fetched pages), more than one turn and no refused access to the
+scope, and the review names no e-mail address that is
 neither in the diff nor an example or no-reply address (Claude Code shows the reviewer the user's). The effort is the
 one passed on the command line, which the result does not report.
 
@@ -80,7 +82,7 @@ CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 CLAUDE_TOOLS = ("Read", "Grep", "Glob", "WebFetch", "WebSearch")
 CLAUDE_ENV_DROP = ("CLAUDE_CODE_EFFORT_LEVEL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
                    "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
-                   "CLAUDE_CODE_SUBAGENT_MODEL")
+                   "CLAUDE_CODE_SUBAGENT_MODEL", "MAX_THINKING_TOKENS")
 CLAUDE_ENV_SET = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 CLAUDE_TIMEOUT = 3 * 3600
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
@@ -184,9 +186,10 @@ def command(effort, workdir, last_message, codex="codex"):
 def claude_command(effort, scope_dir, claude="claude"):
     """The Claude command line; the brief goes on standard input and the run's working directory is the worktree.
     Every option takes its value in one argument, so none of the variadic ones can swallow another."""
-    return [claude, "--print", "--restricted", f"--model={CLAUDE_MODEL}", f"--effort={effort}", "--strict-mcp-config",
-            "--permission-mode=dontAsk", "--disable-slash-commands", "--no-session-persistence",
-            "--output-format=json", f"--tools={','.join(CLAUDE_TOOLS)}", f"--add-dir={scope_dir}"]
+    return [claude, "--print", "--restricted", f"--model={CLAUDE_MODEL}", f"--effort={effort}", "--setting-sources=",
+            "--strict-mcp-config", "--permission-mode=dontAsk", "--disable-slash-commands", "--no-session-persistence",
+            "--output-format=json", f"--tools={','.join(CLAUDE_TOOLS)}", "--allowedTools=WebFetch,WebSearch",
+            f"--add-dir={scope_dir}"]
 
 
 def claude_env(environ):
@@ -199,9 +202,10 @@ def private_emails(text, diff):
     return sorted({e for e in EMAIL.findall(text) if not PUBLIC_EMAIL.fullmatch(e) and e not in diff})
 
 
-def claude_message(stdout):
+def claude_message(stdout, scope_dir=None):
     """The final message of a Claude run from its JSON result, refused unless the run succeeded on the pinned model
-    (a Haiku model beside it reads fetched pages)."""
+    (a Haiku model beside it reads fetched pages) with some output, took a turn beyond its answer (a review reads the
+    scope first), and was denied nothing in `scope_dir`, where the script wrote the scope."""
     try:
         result = json.loads(stdout, parse_constant=no_constant)
     except ValueError as error:
@@ -212,11 +216,17 @@ def claude_message(stdout):
         raise ReviewError(f"the run did not succeed ({result.get('subtype')}): {str(result.get('result'))[:300]}")
     usage = result.get("modelUsage")
     models = set(usage) if isinstance(usage, dict) else set()
-    if CLAUDE_MODEL not in models:
+    if CLAUDE_MODEL not in models or not (usage[CLAUDE_MODEL] or {}).get("outputTokens"):
         raise ReviewError(f"the result reports no turn on {CLAUDE_MODEL}: {sorted(models)}")
     other = sorted(model for model in models if model != CLAUDE_MODEL and not AUXILIARY.fullmatch(model))
     if other:
         raise ReviewError(f"the run used {', '.join(other)} besides {CLAUDE_MODEL}")
+    turns = result.get("num_turns")
+    if not isinstance(turns, int) or turns < 2:
+        raise ReviewError(f"the run took {turns} turn(s), so it read nothing before answering")
+    denials = result.get("permission_denials") or []
+    if scope_dir is not None and any(str(scope_dir) in json.dumps(denial) for denial in denials):
+        raise ReviewError("the reviewer was refused the scope the script wrote for it")
     message = result.get("result")
     if not isinstance(message, str) or not message.strip():
         raise ReviewError("the run ended without a final message")
@@ -421,7 +431,7 @@ def main(argv=None):
                     raise ReviewError(f"claude did not finish within {CLAUDE_TIMEOUT} seconds") from error
             if run.returncode != 0:
                 raise ReviewError(f"claude exited with {run.returncode}: {(run.stderr or run.stdout).strip()[-400:]}")
-            message = claude_message(run.stdout).replace(f"{scope_dir}/", "")
+            message = claude_message(run.stdout, scope_dir).replace(f"{scope_dir}/", "")
             unchanged(workdir, head)
             private = private_emails(message, diff)
             if private:
