@@ -195,7 +195,9 @@ trait LedgerFileCodecs extends ConsensusCodecs:
       Record.of[PerasState]((perasResolver, arrayIn(StateLayout.Leios, strictMaybe(perasRound))))
     )
 
-  /** `ExtLedgerState` in the snapshot (`LedgerDB/Snapshots.hs`): `[1, ext]`. In the 11.1 layout
+  /** `ExtLedgerState` in the snapshot (`LedgerDB/Snapshots.hs`): `[1, ext]` in the 11.1 layout,
+    * `[2, ext]` in the Leios layout (`snapshotEncodingVersion2`, the inner versions gone,
+    * ouroboros-consensus e22007791db8 `Storage/LedgerDB/Snapshots.hs:462-476`). In the 11.1 layout
     * `ext` is `[ledger state telescope, header state]` (ouroboros-consensus 82ecba32
     * `Ledger/Extended.hs:233-248`, read by `decodeListLenOf 2`, `:268-280`). In the Leios layout it
     * is `[ledger state telescope, header state, Peras state]`, always written so (2416493b
@@ -207,8 +209,11 @@ trait LedgerFileCodecs extends ConsensusCodecs:
     def leiosPeras(a: HaskellLedgerFile): Option[PerasState] = a.layout match
       case ExtLedgerState.Layout.Leios(peras) => Some(peras)
       case ExtLedgerState.Layout.Node11_1     => None
+    val snapshotVersion = stateLayout match
+      case StateLayout.Node11_1 => 1
+      case StateLayout.Leios    => 2
     versionedIn(stateLayout)(
-      1,
+      snapshotVersion,
       new Codec[HaskellLedgerFile]:
         def decode(n: Node): Decoded[HaskellLedgerFile] = stateLayout match
           case StateLayout.Node11_1 =>

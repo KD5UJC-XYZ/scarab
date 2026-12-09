@@ -22,8 +22,8 @@
  "entries": {
   "def ledger.GenesisCostModels.alonzoBase": {
    "class": "Mirror",
-   "digest": "fa2a756e9efdf04a",
-   "note": "the costModels step of FromJSON AlonzoGenesis",
+   "digest": "2f36348cf2c59da1",
+   "note": "The required Alonzo costModels field uses strict parsing for PlutusV1 before extraConfig is read.",
    "structure": "same",
    "upstream": [
     {
@@ -35,13 +35,23 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "parseCostModels"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Genesis.hs",
+     "lines": [
+      222,
+      226
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "parseCostModels"
     }
    ]
   },
   "def ledger.GenesisCostModels.alonzoExtra": {
    "class": "Mirror",
-   "digest": "b2d2b1d3f622e749",
-   "note": "the extraConfig step of FromJSON AlonzoGenesis",
+   "digest": "e70a24d2b7e1ec27",
+   "note": "The optional extraConfig follows the remaining genesis fields and precedes the missing PlutusV1 check.",
    "structure": "same",
    "upstream": [
     {
@@ -52,6 +62,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "extraConfig"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Genesis.hs",
+     "lines": [
+      229,
+      234
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "extraConfig"
     }
    ]
@@ -71,6 +91,100 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "PlutusV1"
+    }
+   ]
+  },
+  "def ledger.GenesisCostModels.initialCount": {
+   "class": "Mirror",
+   "digest": "da8b51db8c716123",
+   "note": "Build-selected initial parameter count (W49 PlutusV4 has 369).",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      233,
+      242
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "costModelInitParamCount"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      299,
+      308
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "costModelInitParamCount"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      234,
+      243
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "costModelInitParamCount"
+    }
+   ]
+  },
+  "def ledger.GenesisCostModels.initialNames": {
+   "class": "Mirror",
+   "digest": "0631d319c0426c4d",
+   "note": "Build-selected initial parameter names in Plutus parameter order, truncated at the initial count.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      227,
+      228
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "costModelInitParamNames"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      293,
+      294
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "costModelInitParamNames"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      228,
+      229
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "costModelInitParamNames"
+    }
+   ]
+  },
+  "def ledger.GenesisCostModels.plutusV4InitialCount": {
+   "class": "Mirror",
+   "digest": "964be3ad5ec61fad",
+   "note": "costModelInitParamCount PlutusV4 of the build's ledger: 369 at fa5547e6 (the Leios build), 251 before",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/CostModels.hs",
+     "lines": [
+      234,
+      242
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "symbol": "costModelInitParamCount"
     }
    ]
   }

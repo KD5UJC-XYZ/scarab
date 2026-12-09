@@ -54,14 +54,15 @@ final case class DijkstraGenesis(
     perasTargetCommitteeSize: BigInt,
     perasBootstrapRound: Option[BigInt],
     perasQuorumThresholdSafetyMargin: Rational,
-    refInputsCostPerMultiAssetPolicy: BigInt,
+    refInputsCostPerMultiAssetByte: BigInt,
     refInputsCostPerDatumByte: BigInt
 ):
 
   /** `upgradeDijkstraPParams` (`PParams.hs:593-665`, cardano-ledger 9df9f98c) of Conway's
     * parameters: every Conway field kept, the PlutusV4 model laid over the cost models
     * (`hkdAlignWith` of both present, `updateCostModels`), and each field Dijkstra adds the genesis
-    * value.
+    * value. The flat parameters keep the old name of `refInputsCostPerMultiAssetByte`,
+    * `refInputsCostPerMultiAssetPolicy`, which the state codecs name it by.
     */
   def upgrade(p: ProtocolParams): ProtocolParams =
     p.copy(
@@ -88,11 +89,61 @@ final case class DijkstraGenesis(
       perasTargetCommitteeSize = perasTargetCommitteeSize,
       perasBootstrapRound = perasBootstrapRound,
       perasQuorumThresholdSafetyMargin = perasQuorumThresholdSafetyMargin,
-      refInputsCostPerMultiAssetPolicy = refInputsCostPerMultiAssetPolicy,
+      refInputsCostPerMultiAssetPolicy = refInputsCostPerMultiAssetByte,
       refInputsCostPerDatumByte = refInputsCostPerDatumByte
     )
 
 object DijkstraGenesis:
+  /** The Leios node's genesis when no Dijkstra file is configured (cardano-node 2d43d1c5
+    * `Cardano/Node/Protocol/Dijkstra.hs:47-106`). Its built-in cost model is the literal
+    * `plutusV4ExampleValues` of that build. It differs from the model shipped in the testnet file.
+    */
+  lazy val emptyLeios: DijkstraGenesis =
+    // format: off
+    val costModel = Vector[Long](
+      205665, 812, 1, 1, 1000, 571, 0, 1, 1000, 24177, 4, 1, 1000, 32, 117366, 10475, 4, 23000,
+      100, 23000, 100, 23000, 100, 23000, 100, 23000, 100, 23000, 100, 100, 100, 23000, 100,
+      19537, 32, 175354, 32, 46417, 4, 221973, 511, 0, 1, 89141, 32, 497525, 14068, 4, 2,
+      196500, 453240, 220, 0, 1, 1, 1000, 28662, 4, 2, 245000, 216773, 62, 1, 1060367, 12586, 1,
+      208512, 421, 1, 187000, 1000, 52998, 1, 80436, 32, 43249, 32, 1000, 32, 80556, 1, 57667,
+      4, 1000, 10, 197145, 156, 1, 197145, 156, 1, 204924, 473, 1, 208896, 511, 1, 52467, 32,
+      64832, 32, 65493, 32, 22558, 32, 16563, 32, 76511, 32, 196500, 453240, 220, 0, 1, 1,
+      69522, 11687, 0, 1, 60091, 32, 196500, 453240, 220, 0, 1, 1, 196500, 453240, 220, 0, 1, 1,
+      1159724, 392670, 0, 2, 806990, 30482, 4, 1927926, 82523, 4, 265318, 0, 4, 0, 85931, 32,
+      205665, 812, 1, 1, 41182, 32, 212342, 32, 31220, 32, 32696, 32, 43357, 32, 32247, 32,
+      38314, 32, 35190005, 10, 57996947, 18975, 10, 39121781, 32260, 10, 23000, 100, 23000, 100,
+      832808, 18, 3209094, 6, 331451, 1, 65990684, 23097, 18, 114242, 18, 94393407, 87060, 18,
+      16420089, 18, 2145798, 36, 3795345, 12, 889023, 1, 204237282, 23271, 36, 129165, 36,
+      189977790, 85902, 36, 33012864, 36, 388443360, 1, 401885761, 72, 2331379, 72, 1927926,
+      82523, 4, 117366, 10475, 4, 1292075, 24469, 74, 0, 1, 936157, 49601, 237, 0, 1
+    )
+    // format: on
+    DijkstraGenesis(
+      maxRefScriptSizePerBlock = 1048576,
+      maxRefScriptSizePerTx = 204800,
+      refScriptCostStride = 25600,
+      refScriptCostMultiplier = Rational(6, 5),
+      maxPledgeLeverage = None,
+      minPoolMargin = Rational(0, 1),
+      plutusV4CostModel = costModel,
+      leiosAnnouncementPeriodLength = 1000,
+      leiosVotePeriodLength = 1000,
+      leiosDiffusionPeriodLength = 1000,
+      leiosCommitteeSize = 1,
+      leiosQuorumStakeThreshold = Rational(0, 1),
+      maxEndorserBlockReferencesSize = 0,
+      maxEndorserBlockTxsSize = 0,
+      maxEndorserBlockExUnits = ExUnits.zero,
+      maxRefScriptSizePerEndorserBlock = 0,
+      perasMinCandidateBlockAge = 0,
+      perasHealingFactor = Rational(1, 2),
+      perasCertBoost = 0,
+      perasTargetCommitteeSize = 1,
+      perasBootstrapRound = None,
+      perasQuorumThresholdSafetyMargin = Rational(0, 1),
+      refInputsCostPerMultiAssetByte = 0,
+      refInputsCostPerDatumByte = 0
+    )
 
   /** `FromJSON (UpgradeDijkstraPParams Identity era)` (`PParams.hs:442-468`) over the whole file,
     * as `readGenesisAny` decodes it (cardano-node b004fe0c `Protocol/Shelley.hs:120-140`): an
@@ -135,10 +186,10 @@ object DijkstraGenesis:
         Option.unless(j.isNull)(j).traverse(number("perasBootstrapRound", _)(FromJson.word(32)))
       )
       margin2 <- req(o, "perasQuorumThresholdSafetyMargin")(BoundedRatio.Unit.fromJson)
-      // `Coin` is an `Integer` (`Coin.hs:93-103`, cardano-ledger 9df9f98c), `CoinPerByte` a compact
-      // coin, a `Word64` (`Coin.hs:147-150, 220-222`)
-      perPolicy <- req(o, "refInputsCostPerMultiAssetPolicy")(FromJson.integer)
-      perDatumByte <- req(o, "refInputsCostPerDatumByte")(j => FromJson.word64(j).map(_.toBigInt))
+      perMultiAssetByte <- refInputsCostPerMultiAsset(o)
+      // `CoinPerByte` is a compact coin, a `Word64` (`Coin.hs:147-150, 220-222`, cardano-ledger
+      // 9df9f98c)
+      perDatumByte <- req(o, "refInputsCostPerDatumByte")(perByte)
     yield DijkstraGenesis(
       blockScripts,
       txScripts,
@@ -162,9 +213,29 @@ object DijkstraGenesis:
       perasCommittee,
       bootstrap,
       margin2,
-      perPolicy,
+      perMultiAssetByte,
       perDatumByte
     )
+
+  /** The fee per byte of the multi-assets of the reference inputs, as the build reads it. The Leios
+    * build reads it as a `CoinPerByte` under its name `refInputsCostPerMultiAssetByte` alone (`o .:
+    * "refInputsCostPerMultiAssetByte"`, `Dijkstra/PParams.hs:467`, cardano-ledger cf400247 and
+    * fa5547e6): the old name `refInputsCostPerMultiAssetPolicy`, which the compat branch's 2db03976
+    * still read when the new one failed (`:468-470` there), is not read. The 11.1 and 11.2 builds
+    * read the old name as a `Coin`, an `Integer` (`Coin.hs:93-103`, cardano-ledger 9df9f98c;
+    * `Dijkstra/PParams.hs:466` at 29a7d656), as Scarab read it before.
+    */
+  private def refInputsCostPerMultiAsset(o: JsonObject)(using
+      build: ReferenceBuild
+  ): Either[ConfigError, BigInt] =
+    build match
+      case ReferenceBuild.Leios => req(o, "refInputsCostPerMultiAssetByte")(perByte)
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+        req(o, "refInputsCostPerMultiAssetPolicy")(FromJson.integer)
+
+  // `FromJSON CoinPerByte`, the `Word64` of its compact coin.
+  private def perByte(json: Json): Either[NumberError, BigInt] =
+    FromJson.word64(json).map(_.toBigInt)
 
   private def fieldError(path: Vector[String], cause: GenesisFieldError): ConfigError =
     ConfigError(ConfigProblem.GenesisField(GenesisFile.Dijkstra, path, cause))
@@ -187,9 +258,12 @@ object DijkstraGenesis:
     present(o, name).flatMap(number(name, _)(read))
 
   /** `parseCostModelAsArray False PlutusV4 =<< o .: name` (`CostModels.hs:188-192`, cardano-ledger
-    * 9df9f98c): an array of `Int64` of exactly the language's initial number of parameters.
+    * 9df9f98c): an array of `Int64` of exactly the build's initial number of PlutusV4 parameters
+    * ([[GenesisCostModels.plutusV4InitialCount]]).
     */
-  private def costModel(o: JsonObject, name: String): Either[ConfigError, Vector[Long]] =
+  private def costModel(o: JsonObject, name: String)(using
+      ReferenceBuild
+  ): Either[ConfigError, Vector[Long]] =
     for
       json <- present(o, name)
       _ <- json.asArray.toRight(kind(Vector(name), JsonKind.Array, json))

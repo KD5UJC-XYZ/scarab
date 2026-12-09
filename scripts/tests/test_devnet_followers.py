@@ -91,6 +91,9 @@ class FollowerProcessTest(unittest.TestCase):
 
         def container(args, root, classpath, main, program, mounts=(), name=None, classes=None):
             seen.update(program=program, mounts=mounts, name=name, classes=classes)
+            if "--topology" in program:
+                top = pathlib.Path(program[program.index("--topology") + 1])
+                seen["topology"] = json.loads((root / "genesis" / top.name).read_text())
             return ["run"]
         process = Mock(stdout=[], wait=Mock(return_value=0))
         with tempfile.TemporaryDirectory() as d:
@@ -124,9 +127,20 @@ class FollowerProcessTest(unittest.TestCase):
         self.assertIn(f"{root / 'stall'}:/stall", seen["mounts"])
         self.assertNotIn("--plutus-vm", program, "the node has one Plutus evaluator, its own")
 
+    def test_a_trusted_devnet_node_reaches_the_follower_as_a_local_root(self):
+        seen, _ = self.follow(["follow", "--trust-node"])
+        self.assertNotIn("--peer", seen["program"])
+        self.assertNotIn("--config", seen["program"])
+        group, = seen["topology"]["localRoots"]
+        self.assertIs(group["trustable"], True)
+        self.assertEqual(group["accessPoints"], [{"address": "127.0.0.1", "port": 3001}])
+        default, _ = self.follow(["follow"])
+        self.assertIn("--peer", default["program"])
+        self.assertNotIn("--topology", default["program"])
+
     def test_the_reference_build_reaches_the_nodes_command_line_as_given(self):
         # passed on as the node takes it, the value unchecked here: the node parses it (`ReferenceBuildFlag.parse`)
-        for build in ("leios-rc-2026w47", "11.1", "not-a-build"):
+        for build in ("leios-rc-2026w49", "11.1", "not-a-build"):
             seen, _ = self.follow(["follow", "--reference-build", build])
             program = seen["program"]
             self.assertEqual(program[:1], ["follow"])

@@ -7,21 +7,18 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError, ParamUpdate, ProtocolParams}
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The update of the parameters Dijkstra adds (`dijkstraApplyPPUpdates`, cardano-ledger 9df9f98c
   * `Dijkstra/PParams.hs:317-388`): each key present replaces its field, the others are kept, and
   * each value is read as [[DijkstraParamUpdate.decode]] reads it.
   */
 class DijkstraParamsSuite extends FunSuite:
-  private given ReferenceBuild = ReferenceBuild.Leios
-
   private val genesis: ProtocolParams =
     parser
       .parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
       .left
       .map(_.message)
-      .flatMap(j => DijkstraGenesis.read(j).left.map(_.message))
+      .flatMap(j => RecordedDijkstraGenesis.read(j).left.map(_.message))
       .fold(fail(_), _.upgrade(Params.base))
 
   private def update(fields: (Int, String)*): ParamUpdate =

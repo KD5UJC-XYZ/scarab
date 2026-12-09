@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
+import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.protocol.{EbHash, Era, ReferenceBuild}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
@@ -12,7 +13,14 @@ import xyz.kd5ujc.scarab.consensus.state.{
   ProtocolExtras,
   ProtocolState
 }
-import xyz.kd5ujc.scarab.ledger.{Block, CrossingForecastFailure, EbAnnouncement, LeiosHeader, Nonce}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  CrossingForecastFailure,
+  EbAnnouncement,
+  LeiosHeader,
+  Nonce,
+  WhyNotCertifiable
+}
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, TickFailure, Translate}
 import xyz.kd5ujc.scarab.ledger.state.{
   BlockIssuer,
@@ -28,16 +36,17 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64,
   WithOrigin
 }
-import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
+import xyz.kd5ujc.scarab.node.MirrorSteps
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
 
 /** The protocol's crossing from Conway into Dijkstra ([[DijkstraCrossing]]) on the reference
-  * cluster's chain of `fixtures/dijkstra-devnet` (the Leios testnet build, cardano-node b004fe0c;
-  * provenance in its README), which forks into Dijkstra at epoch 1, slot 200.
+  * cluster's chain of `fixtures/dijkstra-devnet-w49` (the Leios testnet build rc-2026w49,
+  * cardano-node 2d43d1c5; provenance in its README), which forks into Dijkstra at epoch 1, slot
+  * 200.
   *
-  * The Conway blocks 0 to 32 go through the node's rules from genesis. From the state after the
+  * The Conway blocks 0 to 35 go through the node's rules from genesis. From the state after the
   * last one, the chain-dependent state is translated and the ledger view of each Dijkstra block's
   * slot forecast across the boundary; every Dijkstra header the reference adopted must then pass
   * Praos2's validation, its VRF proof against the epoch nonce the translated state ticks into and
@@ -48,7 +57,7 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
   * does. No node path is changed.
   */
 class DijkstraCrossingSuite extends munit.FunSuite:
-  private val devnet = Path.of("fixtures", "dijkstra-devnet")
+  private val devnet = Path.of("fixtures", "dijkstra-devnet-w49")
   private val setup = NodeSetup
     .fromConfigFile(ReferenceBuild.Leios)(devnet.resolve("genesis/config.json"))
     .fold(e => fail(e.message), identity)
@@ -118,10 +127,10 @@ class DijkstraCrossingSuite extends munit.FunSuite:
   private def word16(n: Int) = Word16.from(n).fold(e => fail(e.toString), identity)
   private def word32(n: Long) = Word32.from(n).fold(e => fail(e.toString), identity)
 
-  test("the chain crosses at slot 200, after the 33 Conway blocks") {
-    assertEquals(conwayBlocks.size, 33)
-    assertEquals(last.slot, BigInt(199))
-    assertEquals(dijkstraHeaders.map(_.blockNo), (33 to 40).map(BigInt(_)).toVector)
+  test("the chain crosses at slot 200, after the 36 Conway blocks") {
+    assertEquals(conwayBlocks.size, 36)
+    assertEquals(last.slot, BigInt(197))
+    assertEquals(dijkstraHeaders.map(_.blockNo), (36 to 48).map(BigInt(_)).toVector)
   }
 
   test("the chain-dependent state carries every Praos field and no announcement") {
@@ -159,9 +168,10 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     )
     // the same epoch: nothing changes, the announcement is kept
     assertEquals(Praos.tick(state, Era.Dijkstra, 1), state)
-    // a new epoch (PolyPraos.hs:573-587, ouroboros-consensus 2416493b): the epoch nonce is the
+    // a new epoch (PolyPraos.hs:620-633, ouroboros-consensus a65b396b): the epoch nonce is the
     // candidate with the last epoch block nonce, the previous the old epoch nonce, the last epoch
-    // block nonce the lab nonce, and the announcement is cleared
+    // block nonce the lab nonce, and the pending announcement may no longer be certified
+    // (`markUncertifiable AnnouncedInPreviousEpoch`)
     val next = Praos.tick(state, Era.Dijkstra, 2)
     val moved = p.copy(
       epochNonce = p.candidateNonce.combine(p.lastEpochBlockNonce),
@@ -171,7 +181,12 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     assertEquals(
       next,
       ProtocolState(
-        ChainDepState.Praos2(Praos2.State(moved, None)),
+        ChainDepState.Praos2(
+          Praos2.State(
+            moved,
+            Praos2.Certifiable.NotCertifiable(WhyNotCertifiable.AnnouncedInPreviousEpoch)
+          )
+        ),
         ProtocolExtras(2, Nonce.Neutral)
       )
     )
@@ -186,7 +201,7 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     )
     val atTip = Praos2.ChainState(
       Some(
-        Praos2.Tip(last.hash, BlockNo.fromUnsigned(last.blockNo.toLong), SlotNo.fromUnsigned(199))
+        Praos2.Tip(last.hash, BlockNo.fromUnsigned(last.blockNo.toLong), SlotNo.fromUnsigned(197))
       ),
       DijkstraCrossing.chainDepState(praosState)
     )
@@ -197,7 +212,7 @@ class DijkstraCrossingSuite extends munit.FunSuite:
         .validate(config, h, ticked)
         .fold(e => fail(s"block ${h.blockNo} refused: $e"), identity)
     }
-    assertEquals(end.tip.map(_.blockNo.toBigInt), Some(BigInt(40)))
+    assertEquals(end.tip.map(_.blockNo.toBigInt), Some(BigInt(48)))
     assertNotEquals(end.protocol.praos.epochNonce, praosState.epochNonce)
   }
 
@@ -220,14 +235,20 @@ class DijkstraCrossingSuite extends munit.FunSuite:
   }
 
   test("past the stability window after the transition the forecast is out of range") {
-    // the tip's successor is the transition, so only the next era's window bounds it: 200 + 75
+    // from a tip at the last slot before the transition, whose successor is the transition, only
+    // the next era's window bounds it: 200 + 75 (the chain's own tip, block 35 at slot 197, is
+    // bounded by its era's window first: 197 + 1 + 75)
+    val lastConwaySlot = WithOrigin.At(SlotNo.fromUnsigned(199))
     val bound = SlotNo.fromUnsigned(275)
     assertEquals(praos.geometry.stabilityWindow.toBigInt, BigInt(75))
-    assert(forecast(SlotNo.fromUnsigned(274)).isRight)
+    assert(forecast(SlotNo.fromUnsigned(274), tipAt = lastConwaySlot).isRight)
     assertEquals(
-      forecast(bound),
-      Left(CrossingForecastFailure.OutsideForecastRange(tip, bound, bound))
+      forecast(bound, tipAt = lastConwaySlot),
+      Left(CrossingForecastFailure.OutsideForecastRange(lastConwaySlot, bound, bound))
     )
+    val own = SlotNo.fromUnsigned(273)
+    assert(forecast(SlotNo.fromUnsigned(272)).isRight)
+    assertEquals(forecast(own), Left(CrossingForecastFailure.OutsideForecastRange(tip, own, own)))
   }
 
   test("from an earlier tip the current era's window bounds the forecast first") {
@@ -276,11 +297,10 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     assertEquals(view.diffusionPeriodMillis, word32(7000))
   }
 
-  test("the view seats the set's committee in the tip's epoch, and the mark's into the next") {
-    // `plvCommittee` and `plvQuorumStakeThreshold` (ouroboros-consensus 2416493b
-    // `Protocol/Praos2.hs:143-146`) over `dfLeiosCommittee` (cardano-ledger 9df9f98c
-    // `Dijkstra/Forecast.hs:134-136`): the set snapshot's committee; past the epoch boundary the
-    // set is the old mark, with the committee it seats (`mkSetSnapShot`)
+  test("the view across the boundary seats no committee, in the tip's epoch and into the next") {
+    // `translateLedgerView` of `TranslateProto (Praos c) (Praos2 c)` (ouroboros-consensus e2200779
+    // `Protocol/Praos2.hs:241-256`): `llvCommittee = emptyLeiosCommittee`, whatever the Conway
+    // state's snapshots seat; the quorum is the Dijkstra genesis's
     val snapshots = ledger.es.snapshots
     val set = xyz.kd5ujc.scarab.ledger.state.LeiosCommittee(
       Vector(xyz.kd5ujc.scarab.ledger.state.LeiosSeat(xyz.kd5ujc.scarab.codec.Rational(1, 3), None))
@@ -295,20 +315,10 @@ class DijkstraCrossingSuite extends munit.FunSuite:
       .fold(e => fail(e.toString), identity)
     val next = forecast(slotOf(dijkstraHeaders.head), state = state)
       .fold(e => fail(e.toString), identity)
-    assertEquals(atTip.committee.committee, Right(set), "in the tip's epoch, the set's committee")
-    assertEquals(
-      next.committee.committee.fold(e => fail(e.toString), identity),
-      xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeSelection
-        .ofMark(snapshots.mark, layout)
-        .fold(e => fail(e.toString), identity),
-      "into the next epoch, the committee the mark seats"
-    )
-    assertEquals(
-      next.committee.committee.map(_.seats.size),
-      Right(2),
-      "two pools seated from the mark"
-    )
-    // the quorum is the forecast parameters', those of the Dijkstra genesis across the crossing
+    val empty = Right(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty)
+    assertEquals(atTip.committee.committee, empty, "in the tip's epoch")
+    assertEquals(next.committee.committee, empty, "into the next epoch")
+    assertEquals(Some(atTip.quorum), globals.ledger.dijkstra.map(_.leiosQuorumStakeThreshold))
     assertEquals(Some(next.quorum), globals.ledger.dijkstra.map(_.leiosQuorumStakeThreshold))
   }
 
@@ -320,9 +330,11 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     assertEquals(headerLimit(forecast(SlotNo.fromUnsigned(250), state = state)), 1200)
   }
 
-  test("the views across the boundary are those of the Dijkstra state the translation makes") {
-    // the forecast translates only the parameters and the snapshots; its views are Dijkstra's own
-    // forecast from the whole translated state, header after header from the one Conway anchor
+  test("the views across the boundary are the translated state's own, but for the committee") {
+    // Conway's view translated (ouroboros-consensus e2200779 `Shelley/ShelleyHFC.hs:314-356`,
+    // `Protocol/Praos2.hs:241-256`) has the pools, bounds, version and Leios parameters Dijkstra's
+    // own forecast from the whole translated state has, header after header from the one Conway
+    // anchor, and no committee
     def whole(state: NewEpochState[Conway], slot: SlotNo) =
       DijkstraCrossing.forecastInEra(
         globals,
@@ -330,7 +342,8 @@ class DijkstraCrossingSuite extends munit.FunSuite:
         tip,
         Translate.conwayToDijkstra(globals, state).fold(e => fail(e.toString), identity)
       )
-    val slots = dijkstraHeaders.map(slotOf) ++ Vector(249L, 250L, 274L).map(SlotNo.fromUnsigned)
+    // 272: the last slot the chain's tip at 197 forecasts
+    val slots = dijkstraHeaders.map(slotOf) ++ Vector(249L, 250L, 272L).map(SlotNo.fromUnsigned)
     val states = Vector(
       ledger,
       altered(FuturePParams.DefinitePParamsUpdate(_)),
@@ -342,5 +355,11 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     do
       val view = forecast(slot, state = state)
       assert(view.isRight, s"slot ${slot.toBigInt}: $view")
-      assertEquals(view, whole(state, slot), s"slot ${slot.toBigInt}")
+      val none = Praos2.CommitteeSeats.Seated(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty)
+      assertEquals(view.map(_.committee), Right(none), s"slot ${slot.toBigInt}")
+      assertEquals(
+        view,
+        whole(state, slot).map(_.copy(committee = none)),
+        s"slot ${slot.toBigInt}"
+      )
   }

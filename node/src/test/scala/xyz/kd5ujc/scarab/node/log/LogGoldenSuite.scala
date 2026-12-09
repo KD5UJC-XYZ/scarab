@@ -80,6 +80,13 @@ class LogGoldenSuite extends CatsEffectSuite:
           )
         )
         _ <- node(NodeEvent.LeiosValidClaim(BigInt(3760121), hash, BigInt(3760120), hash, 3))
+        _ <- node(
+          NodeEvent.LeiosClaimNotRecorded(
+            BigInt(3760122),
+            hash,
+            xyz.kd5ujc.scarab.node.LeiosClaimCheck.Outcome.PredecessorUnknown
+          )
+        )
         _ <- node(NodeEvent.ForgotLeiosCertBlocks(2))
         _ <- node(NodeEvent.Memory(memory))
         _ <- node(NodeEvent.CpuStarvation(250.millis, 0.1, 1.second))
@@ -265,10 +272,9 @@ class LogGoldenSuite extends CatsEffectSuite:
         )
         _ <- leiosNotify.traverse_(e => node(NodeEvent.LeiosNotify(e)))
         _ <- leios.traverse_(e =>
-          log.emit[xyz.kd5ujc.scarab.node.LeiosKernelEvent[
-            xyz.kd5ujc.scarab.node.mempool.Rejection,
-            xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
-          ]](e)
+          log.emit[
+            xyz.kd5ujc.scarab.node.LeiosKernelEvent[xyz.kd5ujc.scarab.node.LeiosVoter.Invalid]
+          ](e)
         )
         _ <- genesis.traverse_(Log.genesis[IO].emit)
         all <- lines.get
@@ -423,11 +429,74 @@ class LogGoldenSuite extends CatsEffectSuite:
     )
     covered(
       leios,
-      cases[xyz.kd5ujc.scarab.node.LeiosKernelEvent[
-        xyz.kd5ujc.scarab.node.mempool.Rejection,
-        xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
-      ]]
+      cases[xyz.kd5ujc.scarab.node.LeiosKernelEvent[xyz.kd5ujc.scarab.node.LeiosVoter.Invalid]]
     )
+  }
+
+  test(
+    "a transaction LEDGER refuses in an endorser block is the block's refusal, with its position"
+  ) {
+    import xyz.kd5ujc.scarab.consensus.leios.LeiosNotVotedReason
+    import xyz.kd5ujc.scarab.ledger.era.Mismatch
+    import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraLedgerPredFailure
+    import xyz.kd5ujc.scarab.ledger.state.{Coin, Dijkstra}
+    import xyz.kd5ujc.scarab.node.{EbRefusal, LeiosKernelEvent, LeiosVoter}
+    import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+    import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+    val point = EbPoint(Word64.fromUnsigned(4200L), EbHash.fromBytes(Bytes(Vector.fill(32)(7))))
+    val failure = DijkstraLedgerPredFailure.DijkstraTreasuryValueMismatch[Dijkstra](
+      Mismatch(Coin(1), Coin(2))
+    )
+    val event: LeiosKernelEvent[LeiosVoter.Invalid] =
+      LeiosKernelEvent.NotVoted(
+        point,
+        LeiosNotVotedReason.EbInvalid(EbRefusal.TxInvalid(3, cats.data.NonEmptyChain.one(failure)))
+      )
+    val line = summon[Traced[LeiosKernelEvent[LeiosVoter.Invalid]]].line(event)
+    // `EbInvalid (InvalidEndorserBlock (EndorsedTxInvalid ix err))`, ouroboros-consensus a65b396b
+    // `Leios/Voting.hs:446`, `Shelley/Leios.hs:252, 271`
+    assert(
+      Render
+        .json(line, at)
+        .contains(
+          s""""reason":"EbInvalid (InvalidEndorserBlock (transaction 3 does not apply: $failure))""""
+        ),
+      Render.json(line, at)
+    )
+  }
+
+  test("a claim the certificate precheck does not record is traced with why (issue 1589)") {
+    import xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
+    import xyz.kd5ujc.scarab.crypto.bls.{RbHash, VerificationError}
+    import xyz.kd5ujc.scarab.node.LeiosClaimCheck
+    val hash = Bytes(Vector.fill(32)(5))
+    val rbBytes = Bytes(Vector.fill(32)(6))
+    def json(outcome: LeiosClaimCheck.Unrecorded): String =
+      Render.json(
+        summon[Traced[NodeEvent]].line(NodeEvent.LeiosClaimNotRecorded(BigInt(77), hash, outcome)),
+        at
+      )
+    RbHash.fromBytes(rbBytes) match
+      case None => fail("a 32-byte hash is a ranking block hash")
+      case Some(rb) =>
+        val rejected = json(
+          LeiosClaimCheck.Outcome.Decided(
+            LeiosValidClaims.Verdict.Rejected(
+              LeiosValidClaims.Rejection.InvalidCertificate(rb, VerificationError.InvalidSignature)
+            )
+          )
+        )
+        assert(rejected.contains("\"event\":\"leiosClaimNotRecorded\""), rejected)
+        assert(rejected.contains("\"blockSlot\":77"), rejected)
+        assert(rejected.contains("\"outcome\":\"rejected\""), rejected)
+        assert(
+          rejected.contains(s"\"detail\":\"InvalidCertificate ${rbBytes.hex} InvalidSignature\""),
+          rejected
+        )
+    val unknown = json(LeiosClaimCheck.Outcome.PredecessorUnknown)
+    assert(unknown.contains("\"outcome\":\"predecessorUnknown\""), unknown)
+    val held = json(LeiosClaimCheck.Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished))
+    assert(held.contains("\"outcome\":\"alreadyEstablished\""), held)
   }
 
   test("the JSON line is the event, the time and the fields, as JsonLog wrote it") {

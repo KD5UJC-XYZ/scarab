@@ -3,16 +3,7 @@ package xyz.kd5ujc.scarab.node.mempool
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.ledger.{
-  Block,
-  ChainError,
-  ForgeError,
-  ForgeProtocolProblem,
-  NodeError,
-  ProtocolParams,
-  TxEnv,
-  Utxo
-}
+import xyz.kd5ujc.scarab.ledger.{Block, ChainError, NodeError, ProtocolParams, TxEnv, Utxo}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Hfc, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{
   ChainAccountState,
@@ -41,7 +32,8 @@ import xyz.kd5ujc.scarab.ledger.era.{
   Proposals,
   StAnnTx,
   TxLevel,
-  UTxO
+  UTxO,
+  Version
 }
 import xyz.kd5ujc.scarab.ledger.era.Tx as ETx
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayUTxO}
@@ -57,6 +49,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraLedgerPredFailure,
   DijkstraMempoolPredFailure,
   DijkstraMempoolRun,
+  DijkstraRebuilderRun,
   DijkstraUtxoPredFailure,
   DijkstraUtxowPredFailure,
   InjectMempoolFailure,
@@ -101,25 +94,12 @@ sealed trait PoolLedger:
 
 object PoolLedger:
 
-  /** Why the pool has no ledger of a chain that the node stops for: the tick to the slot after the
-    * tip failed, an internal failure of the ledger; or the parameters of a Dijkstra state set an
-    * endorser block the LeiosFetch codec cannot carry (`guardLeiosWireLimit`'s `error`,
-    * ouroboros-consensus 2416493b `Shelley/Ledger/Mempool.hs:915-939`, [[DijkstraLedger.of]]).
-    */
+  /** A failed tick to the slot after the tip stops the node. */
   enum Failure:
     case Tick(cause: TickFailure)
-    case WireLimit(cause: Capacity.EndorserBlockReferencesOverWire)
 
-    /** The node's stop for the pool's ledger of the slot `slot`: the tick's failure
-      * ([[ChainError.MempoolTick]]), or the parameters the forger stops for too
-      * ([[ForgeProtocolProblem.EndorserBlockReferencesOverWire]]).
-      */
     def stop(slot: BigInt): NodeError = this match
       case Tick(cause) => ChainError.MempoolTick(slot, cause)
-      case WireLimit(over) =>
-        ForgeError.UnsupportedProtocol(
-          ForgeProtocolProblem.EndorserBlockReferencesOverWire(over.parameter, over.wire)
-        )
 
   /** The pool's ledger of a new-epoch state of any era. A Dijkstra state has one in the Leios
     * build, whose mempool takes Dijkstra transactions (`LedgerSupportsMempool (ShelleyBlock proto
@@ -137,7 +117,7 @@ object PoolLedger:
         case ShelleyBasedEra.SDijkstra =>
           build match
             case ReferenceBuild.Leios =>
-              DijkstraLedger.of(i.nes).bimap(Failure.WireLimit(_), Right(_))
+              Right(Right(DijkstraLedger.of(i.nes)))
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
               Right(Left(ConwayView.Unavailable.InEarlier(Era.Dijkstra)))
         case ShelleyBasedEra.SShelley =>
@@ -577,6 +557,12 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
   def withUtxo(u: Utxo): DijkstraState =
     copy(ls = ls.copy[Dijkstra](utxo = ls.utxo.copy[Dijkstra](utxo = UtxoTables(u))))
 
+  /** The state with `ebA` the last announcement (`lsLastEbAnnouncement`), as a block announcing it
+    * leaves the ledger state.
+    */
+  def withAnnouncement(ebA: xyz.kd5ujc.scarab.ledger.state.EbAnnouncement): DijkstraState =
+    copy(ls = ls.copy[Dijkstra](lastEbAnnouncement = Some(ebA)))
+
   private def unjudged(id: Bytes)(cause: DijkstraUnjudged): Rejection =
     Rejection.DijkstraUnjudged(Some(id), cause)
 
@@ -592,6 +578,19 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
     DijkstraMempoolRun
       .utxoOf(ls, tx)
       .leftMap(d => unjudged(tx.id)(DijkstraUnjudged.UtxoState(d)))
+
+  /** The state's parameters in force. */
+  def parameters: PParams[Dijkstra] = readable.pp
+
+  /** `batchNonDistinctRefScriptsSize` of `tx` against this state's UTxO set
+    * (`Dijkstra/UTxO.hs:371-384`, cardano-ledger cf400247): the reference scripts its top level and
+    * its sub-transactions spend or read, the `dsattRefScriptsSize` LEDGER accumulates
+    * (`Dijkstra.hs:192`).
+    */
+  def batchRefScriptsSize(tx: ETx[TxLevel.Top, Dijkstra]): Either[Rejection, Long] =
+    utxoOf(tx).map(
+      xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraUTxO.batchNonDistinctRefScriptsSize(_, tx)
+    )
 
   /** `txMeasurePhase1` of Dijkstra (`txMeasureAlonzo`, ouroboros-consensus 2416493b
     * `Shelley/Ledger/Mempool.hs:654-676`): the size (`sizeTxF`) at most `maxTxSize`
@@ -676,13 +675,18 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       )
       .leftMap(d => unjudged(id)(DijkstraUnjudged.Rules(d)))
       .flatMap(_.leftMap(refused(id)))
-      .map((after, proposals) =>
-        copy(ls =
-          after.copy[Dijkstra](utxo =
-            after.utxo.copy[Dijkstra](gov = after.utxo.gov.copy(cgsProposals = proposals))
-          )
-        )
+      .map(withProposals)
+
+  /** The state of the ledger state `after` a rule, its governance state's proposals `proposals`. */
+  private def withProposals(
+      after: LedgerState[Dijkstra],
+      proposals: Proposals[Dijkstra]
+  ): DijkstraState =
+    copy(ls =
+      after.copy[Dijkstra](utxo =
+        after.utxo.copy[Dijkstra](gov = after.utxo.gov.copy(cgsProposals = proposals))
       )
+    )
 
   /** `applyTxWithFullValidation` (`Shelley/API/Mempool.hs:406-413`, cardano-ledger 9df9f98c) of `t`
     * as it is (`defaultApplyShelleyBasedTx`, ouroboros-consensus 2416493b
@@ -713,46 +717,54 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       DijkstraValidated(stAnnTx, EraPParams.dijkstra.ppProtocolVersionL.get(r.pp), env.slot)
     )
 
-  /** `applyTx lcfg Intervene slot tx` of a transaction of an endorser block's closure
-    * (`validateEbClosure`, `LeiosVoting.hs:519-542`, ouroboros-consensus 2416493b): the transaction
-    * with the validity flag the block declares, applied as it is with every check ([[applyFull]]);
-    * `Intervene` leaves the flag alone, so a transaction whose flag its scripts contradict is
-    * refused, not applied as a collateral-only one. The ledger after it.
+  /** Dijkstra's LEDGER on `tx`, a transaction of an endorser block's closure, as rc-2026w49's
+    * re-builder resolves it (`snocTxEbReBuilderDijkstra`,
+    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser/ReBuilder.hs:298-315`,
+    * cardano-ledger cf400247; [[DijkstraRebuilderRun.ledger]]): annotated against the state's UTxO
+    * set with an empty cache at the state's parameters (`unsafeMakeValidatedTx`,
+    * `Shelley/API/Mempool.hs:140-159`), then LEDGER, with no MEMPOOL check before it, in the
+    * re-builder's environment (`ledgerEnv`, `ReBuilder.hs:393-400`: the slot of the state's last
+    * tick, which the voter ticks the state to, no epoch, the least index;
+    * [[DijkstraClosure.mkMempoolEnv]] of the slot), with `validation`: every check for a
+    * transaction supplied as it is ([[TxEnv.Validation.All]], `ValidateAll`, `:310-312`), the
+    * static ones skipped for one the transaction cache holds validated
+    * ([[TxEnv.Validation.NonStatic]], `ValidateSuchThat (notElem lblStatic)`, `:304-306`, whose
+    * protocol version is the state's own, as `supply` makes its token from this state,
+    * ouroboros-consensus a65b396b `Shelley/Leios.hs:264-268`). The transaction's validity flag is
+    * the block's. No verdict ([[Rejection.DijkstraUnjudged]]), LEDGER's failures, or the state
+    * after.
     */
-  def applyIntervening(
+  def rebuild(
       tx: ETx[TxLevel.Top, Dijkstra],
-      env: DijkstraPoolEnv
-  ): Either[Rejection, DijkstraState] =
-    validatedFull(tx, env).map(_._1)
-
-  /** `reapplyTx lcfg slot (assumeValidatedClosureTx lcfg slot st tx) st` of a transaction of an
-    * endorser block's closure that the node's [[xyz.kd5ujc.scarab.node.LeiosTxCache]] holds as
-    * validated under the protocol version's parity of this state (`validateEbClosure`,
-    * `LeiosVoting.hs:511-518`, ouroboros-consensus 2416493b): the token is made against this state
-    * (`assumeValidatedClosureTx`, `Shelley/Ledger/Leios.hs:179-191`), the transaction annotated
-    * against its UTxO set with an empty cache at its parameters' protocol version
-    * (`unsafeMakeValidatedTx`, `Shelley/API/Mempool.hs:132-151`, cardano-ledger 9df9f98c); so
-    * `reapplyValidatedTx` (`:420-440`) meets the same major version and runs MEMPOOL without the
-    * static checks (`ValidateSuchThat (notElem lblStatic)`, `defaultReapplyValidatedTx`,
-    * `:298-323`): no witness is checked and no script evaluated, the validity flag taken as the
-    * block declares it. The ledger after it.
-    */
-  def reapplyIntervening(
-      tx: ETx[TxLevel.Top, Dijkstra],
-      env: DijkstraPoolEnv
-  ): Either[Rejection, DijkstraState] =
+      env: DijkstraPoolEnv,
+      validation: TxEnv.Validation
+  ): Either[Rejection, Either[NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]], DijkstraState]] =
     val r = readable
-    for
-      u <- utxoOf(tx)
-      stAnnTx = DijkstraMempoolRun.annotate(env.clock.posix, r.pp, u, tx)
-      next <- judged(tx.id, r, stAnnTx, env, TxEnv.Validation.NonStatic)
-    yield next
+    utxoOf(tx).flatMap { u =>
+      DijkstraRebuilderRun
+        .ledger(
+          env.rules,
+          DijkstraClosure.mkMempoolEnv(env.slot, r.pp, account),
+          DijkstraMempoolRun.annotate(env.clock.posix, r.pp, u, tx),
+          u,
+          env.context(validation),
+          ls,
+          r.proposals,
+          env.evaluator,
+          env.verdicts,
+          env.decoder
+        )
+        .bimap(
+          d => unjudged(tx.id)(DijkstraUnjudged.Rules(d)),
+          _.map((after, proposals) => withProposals(after, proposals))
+        )
+    }
 
-  /** The major protocol version of the state's parameters (`leiosCurrentProtVer`,
-    * `Shelley/Ledger/Leios.hs:193-194`, ouroboros-consensus 2416493b).
+  /** The major protocol version of the state's parameters (`pvMajor`, `Shelley/Leios.hs:221-223`,
+    * ouroboros-consensus a65b396b).
     */
-  def protocolMajor: Int =
-    EraPParams.dijkstra.ppProtocolVersionL.get(readable.pp).pvMajor.value
+  def protocolMajor: Version =
+    EraPParams.dijkstra.ppProtocolVersionL.get(readable.pp).pvMajor
 
   /** `applyTx` of Dijkstra (`applyShelleyTx`, `Shelley/Ledger/Mempool.hs:331-366`, through
     * `applyAlonzoBasedTx`, `Shelley/Eras.hs:291-342`, ouroboros-consensus 2416493b): a local
@@ -842,8 +854,7 @@ object DijkstraState:
 /** The pool's ledger of Dijkstra: the state of the new-epoch state ticked to the slot after the tip
   * ([[DijkstraState]]), the epoch and the parameters in the node's record of that state, and
   * `reservation`, one endorser block's share of the pool (`mempoolEbReservation` of
-  * `ebCapacityTxMeasure`, [[Capacity.endorserBlockReservation]]), which passed
-  * `guardLeiosWireLimit` when the ledger was made ([[DijkstraLedger.of]]).
+  * `ebCapacityTxMeasure`, [[Capacity.endorserBlockReservation]]).
   */
 final case class DijkstraLedger private (
     state: DijkstraState,
@@ -872,21 +883,14 @@ final case class DijkstraLedger private (
     state.reapply(held, env).map(next => copy(state = next))
 
 object DijkstraLedger:
-  /** The pool's ledger of the new-epoch state `nes`, ticked to the slot after the tip: its
-    * endorser-block reservation first passes `guardLeiosWireLimit` (`Shelley/Ledger/Mempool.hs:
-    * 915-939`, ouroboros-consensus 2416493b), which the reference applies where the mempool
-    * computes its capacity from the state (`computeMempoolCapacity`, `Mempool/Capacity.hs:69-82`,
-    * into the strict `isCapacity` of `initInternalState` and of every revalidation,
-    * `Mempool/Impl/Common.hs:185, 258, 639`), so that parameters the wire cannot carry stop the
-    * node when the pool first learns them.
+  /** Reserve one unscaled endorser block on a ticked state whose committee can reach quorum
+    * (`ebCapacityTxMeasure` and `mempoolEbReservation`, ouroboros-consensus d6856cd1
+    * `Shelley/Ledger/Mempool.hs:954-957`).
     */
-  def of(
-      nes: NewEpochState[Dijkstra]
-  ): Either[Capacity.EndorserBlockReferencesOverWire, DijkstraLedger] =
+  def of(nes: NewEpochState[Dijkstra]): DijkstraLedger =
     val params = EraLedger.curPParams(nes.es.ls.utxo.gov)
-    Capacity
-      .endorserBlockReservation(params)
-      .map(DijkstraLedger(DijkstraState.of(nes), nes.epoch.toBigInt, params, _))
+    val capacity = Capacity.ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
+    DijkstraLedger(DijkstraState.of(nes), nes.epoch.toBigInt, params, capacity.closure)
 
   /** The inputs at every level whose stored outputs held transactions' rules read. */
   def readSet(txs: Iterable[DijkstraRead]): Vector[TxIn] = DijkstraState.readSet(txs)

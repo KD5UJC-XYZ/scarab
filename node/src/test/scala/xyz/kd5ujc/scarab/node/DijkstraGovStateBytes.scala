@@ -52,12 +52,12 @@ object DijkstraGovStateBytes:
 
   /** The action states of the governance state of `nes`: the proposals' (`gov[0][1]`), the pulser's
     * snapshot's (`gov[6][0][0]`) and its ratification's enacted actions (`gov[6][1][1]`), the
-    * governance state at `[3, 1, 1, 3]` of the `NewEpochState` (`esLState`, `lsUTxOState`,
+    * governance state at `[4, 1, 1, 3]` of the `NewEpochState` (`esLState`, `lsUTxOState`,
     * `utxosGovState`).
     */
   private def actionStates(nes: Node): Either[GovStateBytesError, Vector[Node]] =
     for
-      gov <- at(nes, 3, 1, 1, 3)
+      gov <- at(nes, 4, 1, 1, 3)
       lists <- Vector(at(gov, 0, 1), at(gov, 6, 0, 0), at(gov, 6, 1, 1)).sequence
       states <- lists.traverse(items)
     yield states.flatten
@@ -81,7 +81,7 @@ object DijkstraGovStateBytes:
     codec.write(EraDijkstraTick.stored(s)).leftMap(GovStateBytesError.Written(_))
 
   /** The `NewEpochState` of a state file the build wrote: the extended state's ledger telescope at
-    * its eighth era, `[start, [2, [tip, NewEpochState, transition, bytes]]]`.
+    * its eighth era, `[start, [tip, NewEpochState, transition]]`.
     */
   def newEpochStateOfFile(bytes: Bytes): Either[GovStateBytesError, Bytes] =
-    decode(bytes).flatMap(root => at(root, 1, 0, 7, 1, 1, 1)).map(_.original)
+    decode(bytes).flatMap(root => at(root, 1, 0, 7, 1, 1)).map(_.original)

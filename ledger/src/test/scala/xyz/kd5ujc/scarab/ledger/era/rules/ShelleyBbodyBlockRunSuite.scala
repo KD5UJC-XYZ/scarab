@@ -407,7 +407,8 @@ object ShelleyBbodyBlockRunSuite extends munit.Assertions:
           LedgerStateGen.shelleyGov,
           LedgerStateGen.shelleyInstant,
           Coin.zero
-        )
+        ),
+        None
       ),
       BlocksMade.empty
     )

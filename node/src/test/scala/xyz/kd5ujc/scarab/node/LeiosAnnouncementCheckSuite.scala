@@ -20,8 +20,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   */
 class LeiosAnnouncementCheckSuite extends FailsOnUncaught:
   private val devnet = Path.of("fixtures", "dijkstra-devnet")
-  private val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(devnet.resolve("genesis/config.json"))
+  private val setup = RecordedLeiosSetup
+    .fromConfigFile(devnet.resolve("genesis/config.json"))
     .fold(e => fail(e.message), identity)
   private val praos = setup.praos.copy(forks = setup.praos.forks.copy(maxMajorProtVer = 12))
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
@@ -104,12 +104,13 @@ class LeiosAnnouncementCheckSuite extends FailsOnUncaught:
   }
 
   test("a header larger than the view allows is refused by the envelope, before its signature") {
-    val big = dijkstra.head.copy(raw = Bytes(Vector.fill(70000)(0.toByte)))
+    // its size is its body's bytes and its raw KES signature (`LeiosHeader.size`)
+    val big = dijkstra.head.copy(signable = Bytes(Vector.fill(70000)(0.toByte)))
     check(big) match
       case AnnouncementCheck.Checked(
             Left(AnnouncementInvalidity.EnvelopeInvalid(EnvelopeError.HeaderSizeTooLarge(size, _)))
           ) =>
-        assertEquals(size, BigInt(70000))
+        assertEquals(size, BigInt(70000 + 448))
       case other => fail(s"expected the header's size refused, got $other")
   }
 

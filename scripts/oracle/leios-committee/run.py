@@ -15,10 +15,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from cleanup import container_labels
 
 HERE = Path(__file__).resolve().parent
-FIXTURE = ROOT / "fixtures/reference/leios-committee"
-IMAGE = "scarab-leios-testnet:local"
-LEDGER = "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
-BASE = "c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c"
+FIXTURE = ROOT / "fixtures/reference/leios-committee-w49"
+IMAGE = "scarab-leios-testnet-w49:local"
+LEDGER = "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f"
+BASE = "3446787a29853c81fab4ae85e24d4beb71607aae"
 WORD64 = (1 << 64) - 1
 
 
@@ -45,13 +45,13 @@ def ratio(numerator, denominator):
     return b"\xd8\x1e" + array(head(0, numerator), head(0, denominator))
 
 
-KEYS = [line.split("\t") for line in (ROOT / "fixtures/leios/bls/devnet-pools.tsv").read_text().splitlines()
+KEYS = [line.split("\t") for line in (ROOT / "fixtures/leios/bls/devnet-pools-w49.tsv").read_text().splitlines()
         if line and not line.startswith("#")]
 
 
-def key(i, proof_of=None):
-    """The devnet pool i's verification key with its own proof, or with pool proof_of's proof."""
-    return array(bstr(bytes.fromhex(KEYS[i][2])), bstr(bytes.fromhex(KEYS[i if proof_of is None else proof_of][3])))
+def key(i):
+    """A registered W49 pool snapshot carries the verification key alone."""
+    return bstr(bytes.fromhex(KEYS[i][1]))
 
 
 def pool_id(first, fill=1):
@@ -59,7 +59,7 @@ def pool_id(first, fill=1):
 
 
 def pool(stake, *, bls=None, registered=0, delegators=1, weight=(1, 3)):
-    """A Leios-layout StakePoolSnapShot, array(11) (ledger 9df9f98c State/SnapShots.hs:280-292)."""
+    """A Leios-layout StakePoolSnapShot, array(11) (ledger 7e72138b State/SnapShots.hs:280-292)."""
     return array(
         head(0, stake), ratio(*weight), b"\xd9\x01\x02\x80", b"\x00", bstr(bytes([3]) * 32),
         array(array(bls, head(0, registered))) if bls is not None else array(),
@@ -107,8 +107,8 @@ def cases():
     add("zero-stake-and-no-delegators",
         snapshots([(a, pool(0, bls=key(0), delegators=0)), (b, pool(9, bls=key(1), delegators=0)), (c, pool(0))]))
     add("absent-key", snapshots([(a, pool(300)), (b, pool(200, bls=key(1)))]))
-    add("proof-of-another-key", snapshots([(a, pool(300, bls=key(0, proof_of=1))), (b, pool(200, bls=key(1)))]))
-    add("key-without-valid-encoding", snapshots([(a, pool(300, bls=array(bstr(bytes(96)), bstr(bytes(48)))))]))
+    add("pre-w49-key-and-proof-pair", snapshots([(a, pool(300, bls=array(key(0), bstr(bytes.fromhex(KEYS[1][2]))))), (b, pool(200, bls=key(1)))]))
+    add("key-without-valid-encoding", snapshots([(a, pool(300, bls=bstr(bytes(192))))]))
     # The committee governs mark epoch + 1; a key is honoured while that epoch < registered + age.
     add("key-age-last-honoured", snapshots([(a, pool(300, bls=key(0), registered=5))], epoch=13, age=10))
     add("key-age-first-aged-out", snapshots([(a, pool(300, bls=key(0), registered=5))], epoch=14, age=10))
@@ -156,14 +156,14 @@ def cases():
 # The pinned sources the native result depends on, with the SHA-256 of each file at its pinned upstream
 # revision (ledger LEDGER, cardano-base BASE). Both modes refuse an image whose copies differ.
 SOURCES = {
-    "LeiosCommittee.hs": ("*/libs/cardano-ledger-core/src/Cardano/Ledger/State/LeiosCommittee.hs",
-                          "2bbdb60617b43aa92a9b7bfaaf2a951767690d581f38f2f8cd9b018e653e11bb"),
+    "State/Leios.hs": ("*/libs/cardano-ledger-core/src/Cardano/Ledger/State/Leios.hs",
+                          "90761a8248e8c8c25e5a13d3451a8a5cc594bd0bb78eabca079aced2764b73d1"),
     "SnapShots.hs": ("*/libs/cardano-ledger-core/src/Cardano/Ledger/State/SnapShots.hs",
-                     "ae7d5e0db3afe5f97183008047d2f7ecf2974c7d1249752284a600b55557d414"),
-    "Leios.hs": ("*/cardano-crypto-leios/src/Cardano/Crypto/Leios.hs",
-                 "9297f0a31091614d4e667a7d7a4e00413bc1b3133e84aa01e4da9e1438be7e84"),
+                     "a5c3af5b6879691afe0ebdce3c5a5a42ad7fea4abdb1c0dee7051311a7e5d40a"),
+    "Crypto/Leios.hs": ("*/cardano-crypto-leios/src/Cardano/Crypto/Leios.hs",
+                 "be66351394a9eb51d86c47a68aea8270e2e87e073f3c7f111ce5e8e803980634"),
     "BLS12381/Internal.hs": ("*/cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs",
-                             "9ac5419c5febe57d72c5673cb1b12802ce3787058dbfebcd83103e5105986025"),
+                             "6b7969bd6e95a41320799ec6701d720728201b906949a724941f9cd694d8fb8c"),
 }
 
 
@@ -218,11 +218,11 @@ def main():
             "schemaVersion": 1,
             "capturedAt": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
             "scope": "Native SnapShots decoding at protocol 12 with the mark snapshot's memoized Leios committee "
-                     "(mkMarkSnapShot, selectLeiosCommittee, mkLeiosCommittee), SNAP's rotation of the snapshots "
+                     "(mkMarkSnapShot, selectLeiosCommittee), SNAP's rotation of the snapshots "
                      "(mkMarkSnapShot, mkSetSnapShot, mkGoSnapShot as snapTransition combines them) and "
                      "kesMaxKeyAgeEpochs: exact accepted bytes, values and acceptance parity; not the stake snapshot "
                      "SNAP builds, Globals, genesis or epoch transitions.",
-            "build": "leios-rc-2026w47", "image": IMAGE, "ledgerSourceCommit": LEDGER, "cardanoBase": BASE,
+            "build": "leios-rc-2026w49", "image": IMAGE, "ledgerSourceCommit": LEDGER, "cardanoBase": BASE,
             "imageId": subprocess.check_output(["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"],
                                                text=True).strip(),
             "cases": len(rows),

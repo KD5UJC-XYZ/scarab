@@ -16,8 +16,8 @@ import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, StateLayout}
 import DecodeError.{Arity, Kind}
 
 /** Dijkstra's protocol parameters in the `state` layout of the Leios build (#826): the four
-  * parameter records of the first Dijkstra state the build wrote (`fixtures/leios/state/
-  * dijkstra-203`), the governance state's current and previous parameters and its enact state's,
+  * parameter records of the first Dijkstra state the build wrote (`fixtures/leios/state-w49/
+  * dijkstra-207`), the governance state's current and previous parameters and its enact state's,
   * each read and written again byte for byte, its values named, read at the reference's types
   * ([[DijkstraPParams]]); the governance state and enact state around them read at Dijkstra's
   * parameters; malformed forms refused with their causes; and the laws on generated parameters.
@@ -34,18 +34,18 @@ class DijkstraPParamsStateSuite extends ScalaCheckSuite:
   private def at(n: Node, path: Int*): Node = path.foldLeft(n)((m, i) => items(m)(i))
 
   private val root =
-    val bytes = Files.readAllBytes(Path.of("fixtures/leios/state/dijkstra-203/state"))
+    val bytes = Files.readAllBytes(Path.of("fixtures/leios/state-w49/dijkstra-207/state"))
     Cbor.decode(Bytes.wrap(bytes), HaskellState.limits).fold(e => fail(e.toString), identity)
 
-  /** The `NewEpochState` of the Leios layout: `[1, [ledger, header, Peras]]`, the ledger's
-    * telescope at its eighth era, Dijkstra, the current state's `[version, [tip, state]]`.
+  /** The `NewEpochState` of the Leios layout: `[2, [ledger, header, Peras]]`, the ledger's
+    * telescope at its eighth era, Dijkstra, the current state's unversioned ledger fields.
     */
-  private val nes = at(root, 1, 0, 7, 1, 1, 1)
+  private val nes = at(root, 1, 0, 7, 1, 1)
 
   /** `EpochState` 's ledger state, its `UTxOState`, the governance state: `[proposals, committee,
     * constitution, current, previous, future, DRep pulser]`.
     */
-  private val gov = at(nes, 3, 1, 1, 3)
+  private val gov = at(nes, 4, 1, 1, 3)
 
   /** The pulser `[snapshot, ratify state]`, the ratify state's enact state: `[committee,
     * constitution, current, previous, treasury, withdrawals, previous actions]`.
@@ -80,14 +80,14 @@ class DijkstraPParamsStateSuite extends ScalaCheckSuite:
   private def ratio(w: Writer, num: BigInt, den: BigInt): Unit =
     w.tag(30); w.arrayHead(2); w.uint(num); w.uint(den)
 
-  test("slot 203's four parameter records: 54 items each, read and written byte for byte") {
+  test("slot 207's four parameter records: 54 items each, read and written byte for byte") {
     terms.foreach { (name, n) =>
       assertEquals(items(n).size, 54, name)
       assertEquals(codec.write(read(codec, n)), Right(n.original), name)
     }
   }
 
-  test("slot 203's current parameters: Conway's and the fields Dijkstra adds") {
+  test("slot 207's current parameters: Conway's and the fields Dijkstra adds") {
     val p = current
     assertEquals((p.minFeeA, p.minFeeB, p.protocolMajor), (BigInt(44), BigInt(155381), BigInt(12)))
     // the cost models of PlutusV1 to PlutusV4
@@ -125,7 +125,7 @@ class DijkstraPParamsStateSuite extends ScalaCheckSuite:
     }
   }
 
-  test("slot 203's enact state and governance state, read at Dijkstra's parameters") {
+  test("slot 207's enact state and governance state, read at Dijkstra's parameters") {
     val enacted = LeiosStateCodecs.enactStateWith(codec)
     assertEquals(enacted.write(read(enacted, enact)), Right(enact.original))
     val govState = LeiosStateCodecs.govState[Dijkstra]

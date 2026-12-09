@@ -7,7 +7,7 @@ import io.circe.syntax.*
 import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, SchedulingReport}
 import xyz.kd5ujc.scarab.network.{ConnectionEvent, DiffTime}
 import xyz.kd5ujc.scarab.ledger.{ForgeDefect, ForgeKeyProblem}
-import xyz.kd5ujc.scarab.node.{LeiosPrevalidation, Reports}
+import xyz.kd5ujc.scarab.node.{EbRefusal, LeiosPrevalidation, Reports}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.node.forge.{
   NoExchange,
@@ -21,8 +21,8 @@ import xyz.kd5ujc.scarab.node.forge.{
   LeiosForgeTrace
 }
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
-import xyz.kd5ujc.scarab.node.LeiosKernelEvent
-import xyz.kd5ujc.scarab.consensus.leios.{AddVoteResult, LeiosNotVotedReason}
+import xyz.kd5ujc.scarab.node.{LeiosKernelEvent, LeiosVoter}
+import xyz.kd5ujc.scarab.consensus.leios.{AddVoteResult, LeiosNotVotedReason, VoteInvalid}
 import xyz.kd5ujc.scarab.crypto.bls.Weight
 import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
 import xyz.kd5ujc.scarab.protocol.EbPoint
@@ -457,6 +457,18 @@ object Traced:
         "dropped" -> dropped.asJson
       )
 
+    case MempoolEvent.GetSnapshotFor(limit, slot, tip, duration, computed) =>
+      val fields = List(
+        "timeLimit" -> seconds(DiffTime.of(limit)).asJson,
+        "slot" -> slot.asJson,
+        "ledgerState" -> chainHash(tip),
+        "duration" -> seconds(DiffTime.of(duration)).asJson,
+        "cached" -> computed.isEmpty.asJson
+      ) ++ computed.toList.flatMap((steps, done) =>
+        List("steps" -> steps.asJson, "done" -> done.productPrefix.asJson)
+      )
+      EventKind.GetSnapshotFor.line(fields*)
+
   /** A `ChainHash` as the reference renders it: the full hash, or `GenesisHash` (cardano-node
     * 11.1.3 `Cardano/Node/Tracing/Render.hs` 176-178).
     */
@@ -575,6 +587,11 @@ object Traced:
         "slot" -> slot.asJson,
         "prev" -> pointForDetails(prev).asJson
       )
+    case ForgeTrace.ForgePrepared(slot, txs) =>
+      EventKind.ForgePrepared.line("slot" -> slot.asJson, "txs" -> txs.asJson)
+    case ForgeTrace.ForgePreparedPartial(slot, txs) =>
+      EventKind.ForgePreparedPartial.line("slot" -> slot.asJson, "txs" -> txs.asJson)
+    case ForgeTrace.ForgeUnprepared(slot) => EventKind.ForgeUnprepared.line("slot" -> slot.asJson)
     case ForgeTrace.ForgingMempoolSnapshot(slot, prev, mempoolHash, mempoolSlot) =>
       EventKind.ForgingMempoolSnapshot.line(
         "slot" -> slot.asJson,
@@ -744,8 +761,6 @@ object Traced:
       val detail = defect match
         case ForgeDefect.BodySize(actual, maximum) =>
           List("bodySize" -> actual.asJson, "maxBodySize" -> maximum.asJson)
-        case ForgeDefect.EndorserBlockSize(actual, maximum) =>
-          List("endorserBlockSize" -> actual.asJson, "maxEndorserBlockSize" -> maximum.asJson)
         case ForgeDefect.BlockDecode(cause) => List("cause" -> cause.message.asJson)
       EventKind.ForgeDefect.line(
         (List("slot" -> slot.asJson, "kind" -> defect.productPrefix.asJson) ++ detail :+
@@ -757,14 +772,10 @@ object Traced:
     * the reference's words with the point as the voting thread's lines show it.
     */
   given Traced[LeiosForgeTrace] =
-    case LeiosForgeTrace.NotDownloaded(point) =>
-      EventKind.LeiosKernelMsg.line(
-        "message" -> s"EB not yet downloaded: ${leiosPoint(point)}".asJson
-      )
-    case LeiosForgeTrace.NoCertificate(point) =>
-      EventKind.LeiosKernelMsg.line(
-        "message" -> s"EB downloaded but no certificate: ${leiosPoint(point)}".asJson
-      )
+    // `renderRealPoint`: the hash, `@`, the slot (ouroboros-consensus a65b396b
+    // `tracing/Ouroboros/Consensus/Tracing/Render.hs:76-84`)
+    case LeiosForgeTrace.NoLeiosCert(slot, announcing) =>
+      EventKind.ForgeNoLeiosCert.line("announcingBlock" -> s"${announcing.hex}@$slot".asJson)
     case LeiosForgeTrace.BlockCertified(atSlot, point) =>
       EventKind.LeiosBlockCertified.line(
         "atSlot" -> atSlot.asJson,
@@ -792,20 +803,16 @@ object Traced:
         "rbHash" -> rbHash.hex.asJson
       )
 
-  /** The voting thread's lines (`TraceLeiosKernel`'s `ToJSON`, `LeiosDemoTypes.hs:1975-2090`,
-    * ouroboros-consensus 2416493b): hashes in hex (`prettyRbHash`, `prettyEbHash`), durations in
-    * seconds, a vote by its block's hash and its seat and a weight as a rational, as the node's
-    * LeiosNotify client's lines write them, and the reason a vote was not cast as the reference
-    * words it (`notVotedReasonText`, `:2177-2184`), each refusal in Scarab's rendering of it.
+  /** The voting thread's lines (`TraceLeiosVoting`'s `LogFormatting`, ouroboros-consensus a65b396b
+    * `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:24-48`, and the lines Scarab keeps beside
+    * it): hashes in hex, durations in seconds, a vote by its block's hash and its seat and a weight
+    * as a rational, as the node's LeiosNotify client's lines write them, and the reason a vote was
+    * not cast as the reference renders it, `showT reason` ([[notVotedReason]]).
     */
-  given Traced[LeiosKernelEvent[Rejection, LeiosClosureDefect]] =
+  given Traced[LeiosKernelEvent[LeiosVoter.Invalid]] =
     case LeiosKernelEvent.VotingDisabled =>
       EventKind.LeiosKernelMsg.line(
         "message" -> "runLeiosVoting: disabled because no topLevelConfigVotingKeys".asJson
-      )
-    case LeiosKernelEvent.NoVoteOnset(point) =>
-      EventKind.LeiosKernelMsg.line(
-        "message" -> s"newVoteTimers: no wall-clock onset for ${leiosPoint(point)}".asJson
       )
     case LeiosKernelEvent.VoteScheduled(point, voteIn, deadlineIn) =>
       EventKind.LeiosVoteScheduled.line(
@@ -813,6 +820,16 @@ object Traced:
         "ebSlot" -> point.slot.toBigInt.asJson,
         "voteIn" -> durationSeconds(voteIn).asJson,
         "deadlineIn" -> durationSeconds(deadlineIn).asJson
+      )
+    case LeiosKernelEvent.EbValidating(point) =>
+      EventKind.LeiosEbValidating.line(
+        "ebHash" -> point.hash.bytes.hex.asJson,
+        "ebSlot" -> point.slot.toBigInt.asJson
+      )
+    case LeiosKernelEvent.EbTxApplying(point) =>
+      EventKind.LeiosEbTxApplying.line(
+        "ebHash" -> point.hash.bytes.hex.asJson,
+        "ebSlot" -> point.slot.toBigInt.asJson
       )
     case LeiosKernelEvent.EbValidated(point, reapplied, applied, duration) =>
       EventKind.LeiosEbValidated.line(
@@ -862,21 +879,48 @@ object Traced:
       )
     case LeiosKernelEvent.Certified(rbHash) =>
       EventKind.LeiosCertified.line("rbHash" -> rbHash.bytes.hex.asJson)
-    case LeiosKernelEvent.SeatNotVoted(point, _, answer) =>
-      notVoted(point, s"voteRejected: ${addVoteResult(answer)}")
-    case LeiosKernelEvent.NotVoted(point, reason) =>
-      notVoted(
-        point,
-        reason match
-          case LeiosNotVotedReason.ChainTipDoesNotAnnounce => "chainTipDoesNotAnnounce"
-          case LeiosNotVotedReason.TooLate                 => "tooLate"
-          case LeiosNotVotedReason.NotOnCommittee          => "notOnCommittee"
-          case LeiosNotVotedReason.EbTxsInvalid(cause)     => s"ebTxsInvalid: ${cause.message}"
-          case LeiosNotVotedReason.VoteRejected(answers) =>
-            s"voteRejected: all ${answers.length} votes rejected"
-          case LeiosNotVotedReason.ClosureUnavailable(cause) =>
-            s"closureUnavailable: ${closureError(cause)}"
+    case LeiosKernelEvent.AdaptiveEb(sample) =>
+      EventKind.LeiosAdaptiveEb.line(
+        "ebHash" -> sample.point.hash.bytes.hex.asJson,
+        "ebSlot" -> sample.point.slot.toBigInt.asJson,
+        "missedQuorum" -> (sample.certifiable && !sample.quorumReached).asJson,
+        "certifiable" -> sample.certifiable.asJson,
+        "ebCapacityScale" -> sample.capacityScale.asJson
       )
+    case LeiosKernelEvent.NotVoted(point, reason) => notVoted(point, notVotedReason(reason))
+
+  /** `show` of a `NotVotedReason` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:168-198`, derived), as the reference's `NotVoted` line
+    * writes it (`"reason" .= showT reason`,
+    * `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:45-46`): a slot as `SlotNo n` (`Show via
+    * Quiet`), an age as a `NominalDiffTime` in seconds, and the ledger's verdict
+    * `InvalidEndorserBlock` of Scarab's rendering of it.
+    */
+  private[log] def notVotedReason(reason: LeiosNotVotedReason[LeiosVoter.Invalid]): String =
+    reason match
+      case LeiosNotVotedReason.NoLeiosLedgerView  => "NoLeiosLedgerView"
+      case LeiosNotVotedReason.NotOnCommittee     => "NotOnCommittee"
+      case LeiosNotVotedReason.NotAccepted        => "NotAccepted"
+      case LeiosNotVotedReason.AnnouncedLate(age) => s"AnnouncedLate ${nominalDiffTime(age)}"
+      case LeiosNotVotedReason.TipDoesNotAnnounce => "TipDoesNotAnnounce"
+      case LeiosNotVotedReason.BodyUnavailable    => "BodyUnavailable"
+      case LeiosNotVotedReason.TxsUnavailable     => "TxsUnavailable"
+      case LeiosNotVotedReason.EbInvalid(cause) =>
+        cause match
+          case r: Rejection => s"EbInvalid (InvalidEndorserBlock (${r.message}))"
+          case e: EbRefusal => s"EbInvalid (InvalidEndorserBlock (${e.message}))"
+          case LeiosClosureDefect.NotSupported(_) => "EbInvalid NotSupportedValidateEndorserBlock"
+          case d: LeiosClosureDefect => s"EbInvalid (InvalidEndorserBlock (${closureError(d)}))"
+      case LeiosNotVotedReason.Equivocated          => "Equivocated"
+      case LeiosNotVotedReason.TooLate              => "TooLate"
+      case LeiosNotVotedReason.VoteNotAdded(result) => s"VoteNotAdded ${addVoteResult(result)}"
+      case LeiosNotVotedReason.Superseded(floor)    => s"Superseded (SlotNo ${floor.toBigInt})"
+
+  /** `show` of a `NominalDiffTime`: its seconds to the picosecond, trailing zeros dropped, and `s`
+    * (`showFixed True`).
+    */
+  private def nominalDiffTime(d: scala.concurrent.duration.FiniteDuration): String =
+    s"${BigDecimal(d.toNanos, 9).underlying.stripTrailingZeros.toPlainString}s"
 
   private def notVoted(point: EbPoint, reason: String): Line =
     EventKind.LeiosNotVoted.line(
@@ -885,26 +929,40 @@ object Traced:
       "reason" -> reason.asJson
     )
 
-  /** `prettyLeiosPoint`: the slot and the endorser block's hash. */
-  private def leiosPoint(point: EbPoint): String =
-    s"${point.slot.toBigInt}@${point.hash.bytes.hex}"
-
   /** A weight as the LeiosNotify client's lines write one, `numerator/denominator`. */
   private def weightOf(w: Weight): Json = s"${w.value.numerator}/${w.value.denominator}".asJson
 
   private def durationSeconds(d: scala.concurrent.duration.FiniteDuration): BigDecimal =
     BigDecimal(BigDecimal(d.toNanos, 9).underlying.stripTrailingZeros)
 
-  /** `show` of an `AddVoteResult` that counted nothing. */
+  /** `showsPrec 11` of an `AddVoteResult` that added nothing (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/VoteState.hs:199-214`, derived; `InvalidVoteReason`,
+    * `MiniProtocol/LeiosNotify/Client/State.hs:394-404`), as `VoteNotAdded` shows it; Scarab's own
+    * two answers of the rc-2026w47 vote state by their names.
+    */
   private def addVoteResult(answer: AddVoteResult): String = answer match
-    case AddVoteResult.NoCommittee     => "NoCommittee"
-    case AddVoteResult.Invalid(reason) => s"VoteInvalid $reason"
-    case AddVoteResult.AlreadyKnown    => "AlreadyKnown"
-    case AddVoteResult.NotVotable      => "NotVotable"
-    case AddVoteResult.Added(tally, _) => s"Added $tally"
+    case AddVoteResult.NoCommittee    => "NoCommittee"
+    case AddVoteResult.AlreadyKnown   => "AlreadyKnown"
+    case AddVoteResult.NotVotable     => "NotVotable"
+    case AddVoteResult.ArrivedTooLate => "ArrivedTooLate"
+    case AddVoteResult.NotAnnounced   => "NotAnnounced"
+    case AddVoteResult.Invalid(reason) =>
+      reason match
+        case VoteInvalid.SignerNotInCommittee => "(VoteInvalid SeatNotResolvable)"
+        case VoteInvalid.SignerHasNoKey       => "(VoteInvalid SeatHasNoKey)"
+        case VoteInvalid.InvalidSignature     => "(VoteInvalid (BadSignature))"
+    case AddVoteResult.Added(tally, _) => s"(Added $tally)"
 
   /** `show` of a `LeiosClosureError`. */
   private def closureError(defect: LeiosClosureDefect): String = defect match
     case LeiosClosureDefect.Missing(eb) => s"LeiosClosureMissing ${eb.bytes.hex}"
     case LeiosClosureDefect.TxUndecodable(eb, tx, cause) =>
       s"LeiosClosureTxUndecodable ${eb.bytes.hex} ${tx.bytes.hex} $cause"
+    // `ExnCannotApplyEndorserBlock` and `InvalidEndorserBlockReferences` (ouroboros-consensus
+    // e22007791, cardano-ledger 2db03976), which the node meets on application, not when voting
+    case LeiosClosureDefect.ReferencesMissing(eb) => s"EndorserBlockMissing ${eb.bytes.hex}"
+    case LeiosClosureDefect.ReferencesUndecodable(eb, cause) =>
+      s"UndecodableEndorserBlock ${eb.bytes.hex} $cause"
+    case LeiosClosureDefect.InvalidReferences(cause) =>
+      s"InvalidEndorserBlockReferences ${cause.failures.toChain.toList.mkString(", ")}"
+    case LeiosClosureDefect.NotSupported(eb) => s"NotSupportedApplyEndorserBlock ${eb.bytes.hex}"

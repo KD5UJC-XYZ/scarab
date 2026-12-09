@@ -9,6 +9,8 @@ import copy
 import hashlib
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 
@@ -160,6 +162,20 @@ class RetainedFixtureTest(unittest.TestCase):
         wrong_version = copy.deepcopy(ROWS[0])
         wrong_version["reference"]["version"] = 12
         self.assertNotEqual(problems(PROVENANCE, rows=[wrong_version, *ROWS[1:]]), [])
+
+    def test_final_w49_fixture_and_layout_are_bound_to_the_three_w49_states(self):
+        subprocess.run([sys.executable, run.__file__, "--w49"], check=True, capture_output=True)
+        data = ROOT / "fixtures/leios/state-w49"
+        for name, epoch in (("conway-197", 0), ("dijkstra-207", 1), ("testnet-505431", 23)):
+            path = data / name / "state"
+            raw = path.read_bytes()
+            _, (start, end) = run.new_epoch_state(path, raw, version=2)
+            nes = raw[start:end]
+            fields = run.CBOR.items(nes, 0)
+            self.assertEqual(len(fields), 7)
+            self.assertEqual(run.CBOR.value(nes, fields[1][0]), epoch)
+            with self.assertRaises(SystemExit):
+                run.new_epoch_state(path, raw, version=1)
 
     def test_the_eras_are_read_from_the_telescope(self):
         self.assertEqual([(case["name"], case["era"]) for case in CASES],

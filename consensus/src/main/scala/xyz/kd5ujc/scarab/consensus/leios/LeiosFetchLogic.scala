@@ -42,14 +42,14 @@ object LeiosFetchLogic:
 
   /** One pass over the peers' offers (`leiosFetchLogicIteration`, `LeiosDemoLogic.hs` 347-393):
     * each peer in turn, in the peers' order, is given the bodies and closure jobs of the endorser
-    * blocks some election fetches, freshest first, until its budget is spent.
-    * `forecastMaxEbTxsSize` is the closure's bound forecast from the immutable tip to a slot, for
-    * an offer that brought none. `currentSlot` is unknown while the node syncs, and then the oldest
-    * are fetched first.
+    * blocks some election fetches, freshest first, until its budget is spent. `forecastEbBounds`
+    * returns the body and closure bounds forecast from the immutable tip to a slot, for an offer
+    * that brought none. `currentSlot` is unknown while the node syncs, and then the oldest are
+    * fetched first.
     */
   def iteration[P: Order, E](
       env: LeiosFetchStaticEnv,
-      forecastMaxEbTxsSize: Word64 => Either[E, BytesSize],
+      forecastEbBounds: Word64 => Either[E, EbBounds],
       currentSlot: Option[Word64],
       offerings: collection.Map[P, collection.Map[EbPoint, PeerOffer]],
       bigLedgerPeers: Map[P, IsBigLedgerPeer],
@@ -63,7 +63,7 @@ object LeiosFetchLogic:
       .foldLeft(LeiosFetchDecision(outstanding, SortedMap.empty, SortedMap.empty)) {
         case (LeiosFetchDecision(acc, reqs, drops), (peer, offers)) =>
           val isBig = bigLedgerPeers.getOrElse(peer, IsBigLedgerPeer.NotBigLedgerPeer)
-          val walked = assignPeer(env, forecastMaxEbTxsSize, currentSlot, isBig, peer, offers, acc)
+          val walked = assignPeer(env, forecastEbBounds, currentSlot, isBig, peer, offers, acc)
           LeiosFetchDecision(
             walked.outstanding,
             NonEmptyVector.fromVector(walked.requests).fold(reqs)(reqs.updated(peer, _)),
@@ -116,7 +116,7 @@ object LeiosFetchLogic:
     */
   private def assignPeer[P: Order, E](
       env: LeiosFetchStaticEnv,
-      forecast: Word64 => Either[E, BytesSize],
+      forecast: Word64 => Either[E, EbBounds],
       currentSlot: Option[Word64],
       isBig: IsBigLedgerPeer,
       peer: P,
@@ -138,7 +138,7 @@ object LeiosFetchLogic:
 
   private def classify[P: Order, E](
       env: LeiosFetchStaticEnv,
-      forecast: Word64 => Either[E, BytesSize],
+      forecast: Word64 => Either[E, EbBounds],
       isBig: IsBigLedgerPeer,
       peer: P,
       point: EbPoint,
@@ -149,17 +149,17 @@ object LeiosFetchLogic:
     def pruneThisOffer = walk.copy(drops = walk.drops + point)
     walk.outstanding.ebState.get(h) match
       case None => pruneThisOffer
-      case Some(EbState(slot, _, fetch)) =>
+      case Some(EbState(_, _, fetch)) =>
         (fetch, offer.closure) match
           case (EbFetchState.BodyImminent, _) => pruneThisOffer
-          case (EbFetchState.NoBody, WhetherTxsClosureOffered.NotOffered) =>
-            val (acc, reqs) =
-              assignBody(forecast, peer, h, slot, offer, walk.outstanding, walk.requests)
-            Walk(acc, reqs, walk.drops + point)
-          case (EbFetchState.NoBody, WhetherTxsClosureOffered.Offered) =>
-            val (acc, reqs) =
-              assignBody(forecast, peer, h, slot, offer, walk.outstanding, walk.requests)
-            Walk(acc, reqs, walk.drops)
+          case (EbFetchState.NoBody, closure) =>
+            assignBody(forecast, peer, point, offer, walk.outstanding).fold(walk) {
+              case (acc, request) =>
+                val drops = closure match
+                  case WhetherTxsClosureOffered.Offered    => walk.drops
+                  case WhetherTxsClosureOffered.NotOffered => walk.drops + point
+                Walk(acc, walk.requests :+ request, drops)
+            }
           case (EbFetchState.BodyAcquired(_, _), WhetherTxsClosureOffered.NotOffered) =>
             pruneThisOffer
           case (EbFetchState.BodyAcquired(pool, _), WhetherTxsClosureOffered.Offered) =>
@@ -169,38 +169,35 @@ object LeiosFetchLogic:
                 assignClosure(env, isBig, peer, h, walk.outstanding, walk.requests)
               Walk(acc, reqs, if exhausted then walk.drops + point else walk.drops)
 
-  /** `assignBody` (`LeiosDemoLogic.hs` 537-580): ask the peer for the body at the size it offered
-    * it, unless it has been asked already, with the closure's bound from the offer or else the
-    * forecast; nothing while the forecast cannot reach the slot or the peer offered only the
-    * closure. The point asked for is at the tracked slot, the greatest it was announced at.
+  /** `assignBody` (ouroboros-consensus d6856cd1, `LeiosFetch/Decision.hs:995-1045`). The offered
+    * point fixes both the wire request and the slot used to forecast its bounds. A body-only offer
+    * outside the forecast horizon remains available for the next iteration.
     */
   private def assignBody[P: Order, E](
-      forecast: Word64 => Either[E, BytesSize],
+      forecast: Word64 => Either[E, EbBounds],
       peer: P,
-      h: EbHash,
-      slot: Word64,
+      point: EbPoint,
       offer: PeerOffer,
-      acc: LeiosOutstanding[P],
-      reqs: Vector[LeiosFetchRequest]
-  ): (LeiosOutstanding[P], Vector[LeiosFetchRequest]) =
-    if acc.requestedEbPeers.get(h).exists(_.contains(peer)) then (acc, reqs)
+      acc: LeiosOutstanding[P]
+  ): Option[(LeiosOutstanding[P], LeiosFetchRequest.Block)] =
+    val h = point.hash
+    if acc.requestedEbPeers.get(h).exists(_.contains(peer)) then None
     else
-      val bound = offer.maxEbTxsSize.fold(forecast(slot))(Right(_))
-      (bound, offer.offeredBody) match
-        case (Left(_), _) => (acc, reqs)
-        case (_, None)    => (acc, reqs)
-        case (Right(maxEbTxsSize), Some(size)) =>
-          val next = acc.copy(
-            requestedEbPeers = acc.requestedEbPeers.updated(
-              h,
-              acc.requestedEbPeers.get(h).fold(NonEmptySet.one(peer))(_.add(peer))
-            ),
-            requestedBytesSizePerPeer = acc.requestedBytesSizePerPeer.updated(
-              peer,
-              acc.requestedBytesSizePerPeer.getOrElse(peer, BytesSize.zero) + size
-            )
+      for
+        size <- offer.offeredBody
+        bounds <- offer.ebBounds.orElse(forecast(point.slot).toOption)
+      yield
+        val next = acc.copy(
+          requestedEbPeers = acc.requestedEbPeers.updated(
+            h,
+            acc.requestedEbPeers.get(h).fold(NonEmptySet.one(peer))(_.add(peer))
+          ),
+          requestedBytesSizePerPeer = acc.requestedBytesSizePerPeer.updated(
+            peer,
+            acc.requestedBytesSizePerPeer.getOrElse(peer, BytesSize.zero) + size
           )
-          (next, reqs :+ LeiosFetchRequest.Block(EbPoint(slot, h), size, maxEbTxsSize))
+        )
+        (next, LeiosFetchRequest.Block(point, size, bounds))
 
   /** `assignClosure` (`LeiosDemoLogic.hs` 589-644): give the peer the least-requested jobs it does
     * not have in flight until its budget is spent or none is left, and whether none is left. The

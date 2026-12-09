@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.cek
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.uplc.{Constant, DefaultFun, SemanticsVariant}
 import xyz.kd5ujc.scarab.uplc.builtin.{
   Argument,
@@ -19,6 +20,9 @@ import xyz.kd5ujc.scarab.uplc.cek.Terms.*
   * holds.
   */
 final class CekRouteSuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the corpora and machines these cases use. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val variant = SemanticsVariant.E
 
   /** The core unlifting, with every integer it unlifts made `2^128` times larger. */

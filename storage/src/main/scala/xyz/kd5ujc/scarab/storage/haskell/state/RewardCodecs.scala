@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.haskell.state
 
-import xyz.kd5ujc.scarab.codec.Value
+import scala.collection.immutable.{SortedMap, SortedSet}
+import xyz.kd5ujc.scarab.codec.{Rational, Value}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.{
   Codec,
@@ -12,6 +13,7 @@ import xyz.kd5ujc.scarab.models.runtime.{
   Writer,
   at
 }
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 import DecodeError.Kind
 import Wire.*
@@ -104,10 +106,61 @@ trait RewardCodecs extends SnapshotCodecs:
   given poolRewardInfo(using ProtVer): Codec[PoolRewardInfo] =
     Record.of[PoolRewardInfo]((ratio, coin, stakePoolSnapShot, rewardBlockCount, leaderOnlyReward))
 
+  /** `FreeVars` (`RewardUpdate.hs:211-245`): `[registered, total stake, protocol version, pool
+    * reward info]` in the 11.1 layout (cardano-ledger f649f975), and in the Leios layout the
+    * minimum pool cost and margin between the version and the pool reward info (cardano-ledger
+    * 2db03976).
+    */
   given rewardFreeVars(using ProtVer): Codec[RewardFreeVars] =
-    Record.of[RewardFreeVars](
-      (setOf(credential[Staking]), coin, protVer, mapOf(keyHash[StakePool], poolRewardInfo))
-    )
+    val registered = setOf(credential[Staking])
+    val pools = mapOf(keyHash[StakePool], poolRewardInfo)
+    stateLayout match
+      case StateLayout.Node11_1 =>
+        val record = Record
+          .of[FreeVarsFields]((registered, coin, protVer, pools))
+          .imap(f =>
+            RewardFreeVars(
+              f.registered,
+              f.totalStake,
+              f.protocolVersion,
+              RewardFreeVars.Minimums.Node11_1,
+              f.pools
+            )
+          )(f => FreeVarsFields(f.registered, f.totalStake, f.protocolVersion, f.pools))
+        new Codec[RewardFreeVars]:
+          def decode(n: Node): Decoded[RewardFreeVars] = record.decode(n)
+          def encode(a: RewardFreeVars, out: Writer): Unit = record.encode(a, out)
+          override def check(a: RewardFreeVars): Option[ConstraintViolation] =
+            ofThisLayout("FreeVars", a.minimums).orElse(record.check(a))
+      case StateLayout.Leios =>
+        val record =
+          Record.of[FreeVarsFieldsLeios]((registered, coin, protVer, coin, unitIntervalAt, pools))
+        new Codec[RewardFreeVars]:
+          def decode(n: Node): Decoded[RewardFreeVars] = record.decode(n).map { f =>
+            RewardFreeVars(
+              f.registered,
+              f.totalStake,
+              f.protocolVersion,
+              RewardFreeVars.Minimums.Leios(f.minPoolCost, f.minPoolMargin),
+              f.pools
+            )
+          }
+          private def view(f: RewardFreeVars): FreeVarsFieldsLeios =
+            val (cost, margin) = f.minimums match
+              case RewardFreeVars.Minimums.Leios(c, m) => (c, m)
+              case RewardFreeVars.Minimums.Node11_1 =>
+                (Coin(0), Rational.zero) // refused by `check`
+            FreeVarsFieldsLeios(
+              f.registered,
+              f.totalStake,
+              f.protocolVersion,
+              cost,
+              margin,
+              f.pools
+            )
+          def encode(a: RewardFreeVars, out: Writer): Unit = record.encode(view(a), out)
+          override def check(a: RewardFreeVars): Option[ConstraintViolation] =
+            ofThisLayout("FreeVars", a.minimums).orElse(record.check(view(a)))
 
   given singletonReward: Codec[SingletonReward] = reward.imap(SingletonReward(_))(_.reward)
 
@@ -148,3 +201,21 @@ trait RewardCodecs extends SnapshotCodecs:
       override def check(a: PulsingRewUpdate): Option[ConstraintViolation] = a match
         case PulsingRewUpdate.Complete(u)   => rewardUpdate.check(u)
         case PulsingRewUpdate.Pulsing(s, p) => rewardSnapShot.check(s).orElse(rewardPulser.check(p))
+
+/** `FreeVars` as the 11.1 layout writes it, its fields named for error paths. */
+private[state] final case class FreeVarsFields(
+    registered: SortedSet[Credential[Staking]],
+    totalStake: Coin,
+    protocolVersion: ProtVer,
+    pools: SortedMap[KeyHash[StakePool], PoolRewardInfo]
+)
+
+/** `FreeVars` as the Leios layout writes it (cardano-ledger 2db03976 `RewardUpdate.hs:211-245`). */
+private[state] final case class FreeVarsFieldsLeios(
+    registered: SortedSet[Credential[Staking]],
+    totalStake: Coin,
+    protocolVersion: ProtVer,
+    minPoolCost: Coin,
+    minPoolMargin: Rational,
+    pools: SortedMap[KeyHash[StakePool], PoolRewardInfo]
+)

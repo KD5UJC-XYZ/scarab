@@ -1352,7 +1352,8 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     // The retired flat conversion derived it from 10; from such a map the 11.1 HARDFORK, which adds
     // to the map it has (`HardFork.hs:107-125`), counts a pool twice, and its key outlives the
     // pool. The storage refuses such a state under 11.1 where it is restored or imported
-    // (`StateAdmissionSuite`); 11.2 and the Leios build recompute the map and reach the reference's.
+    // (`StateAdmissionSuite`); 11.2 recomputes the map and reaches the reference's; the Leios build
+    // adds to it as 11.1 does (cardano-ledger 2db03976, e752e5588).
     val w = World(10)
     val b = key()
     val c = key()
@@ -1447,12 +1448,14 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     ReferenceBuild.values.foreach(build =>
       assertEquals(scenario(build, registered), (Some(1L), None, None), s"${build.name}: empty map")
     )
-    // from the derived map 11.1 counts B twice, and its key outlives it: C is refused
+    // from the derived map 11.1 counts B twice, and its key outlives it: C is refused; so does the
+    // Leios build, whose HARDFORK adds to the map again (`oldPopulateVRFKeyHashes`,
+    // cardano-ledger 2db03976 `Conway/Rules/HardFork.hs:105-118`, e752e5588)
     val taken = vrfTaken(c, w.poolParams(b).vrfKeyHash)
     assertEquals(scenario(ReferenceBuild.Release11_1, derived), (Some(2L), Some(1L), Some(taken)))
-    // 11.2 and the Leios build count afresh and reach the reference's from it too
+    assertEquals(scenario(ReferenceBuild.Leios, derived), (Some(2L), Some(1L), Some(taken)))
+    // 11.2 counts afresh and reaches the reference's from it too
     assertEquals(scenario(ReferenceBuild.Release11_2, derived), (Some(1L), None, None))
-    assertEquals(scenario(ReferenceBuild.Leios, derived), (Some(1L), None, None))
   }
 
   test("before protocol version 11 two pools may share a VRF key hash") {

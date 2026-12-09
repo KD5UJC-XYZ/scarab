@@ -93,8 +93,8 @@ object NtcGolden:
       Block.decode(_, setup.geometry.byron.epochSlots).fold(e => sys.error(e.message), identity)
     )
 
-  /** The Conway states of the capture, each with the block that made it. */
-  lazy val conwayStates: Vector[(Block, MirrorState)] =
+  /** The states of the capture, each with the block that made it. */
+  lazy val statesByBlock: Vector[(Block, MirrorState)] =
     blocks.indices
       .foldLeft(Vector.empty[(Block, MirrorState)]) { (acc, i) =>
         val before = acc.lastOption.fold(setup.mirrorStart)(_._2)
@@ -102,7 +102,8 @@ object NtcGolden:
           case Right(next) => acc :+ (blocks(i) -> next)
           case Left(f)     => sys.error(s"block $i rejected by ${f.rule.name}: ${f.reason}")
       }
-      .filter(_._1.era == Era.Conway)
+
+  lazy val conwayStates: Vector[(Block, MirrorState)] = statesByBlock.filter(_._1.era == Era.Conway)
 
   /** The Conway new-epoch state of a mirror. */
   def conwayOf(m: MirrorState): NewEpochState[Conway] = m.ext.ledgerState.state match

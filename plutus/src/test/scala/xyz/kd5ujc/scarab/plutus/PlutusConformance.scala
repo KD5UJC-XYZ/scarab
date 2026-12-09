@@ -10,7 +10,7 @@ object PlutusConformance:
   /** The conformance cases' directory in a [[PlutusReference.View]]. */
   val Conformance = "conformance"
 
-  def reference: PlutusReference.View = PlutusReference.view(PlutusRelease.Plutus1_70)
+  def reference: PlutusReference.View = PlutusReference.view(ReferenceRelease.Plutus1_70)
 
   /** A file of the release's `cost-model` or `ledger-api` data, by its name. */
   def resource(name: String): String =

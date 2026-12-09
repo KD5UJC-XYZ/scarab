@@ -5,7 +5,7 @@ import io.circe.{Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.ledger.{ConfigProblem, GenesisFile}
+import xyz.kd5ujc.scarab.ledger.{ConfigProblem, CostModelLanguage, CostModelProblem, GenesisFile}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -17,6 +17,11 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * genesis the reference read when it accepts. Each case is rebuilt from its base file and read by
   * [[DijkstraGenesis.read]], which must accept exactly what the reference accepts, read the same
   * values, and refuse a field removed or of the wrong JSON type at that field.
+  *
+  * The W49 counterpart ([[recut]]) extends a 251-parameter model to 369 and renames the fee to
+  * `refInputsCostPerMultiAssetByte`. Replaying these inputs with the same Haskell oracle at
+  * cardano-ledger 7e72138b gave two changed verdicts: the new Word64 fee refuses the recorded
+  * negative and overflowing values. Accepted values agree after the same two transformations.
   */
 class DijkstraGenesisSuite extends FunSuite:
   private given ReferenceBuild = ReferenceBuild.Leios
@@ -38,14 +43,38 @@ class DijkstraGenesisSuite extends FunSuite:
     case key :: rest =>
       json.mapObject(o => o.add(key, edit(o(key).getOrElse(Json.obj()), rest, value)))
 
+  private val recordedCount = RecordedDijkstraGenesis.recordedCount
+  private val recutCount = RecordedDijkstraGenesis.leiosCount
+
+  /** A model of the recorded count extended with zeros to the re-cut build's; any other unchanged.
+    */
+  private def extended(model: Vector[Json]): Vector[Json] =
+    if model.sizeIs == recordedCount then model.padTo(recutCount, Json.fromInt(0)) else model
+
+  /** A recorded file, or a case made from one, as the re-cut build reads its counterpart: a
+    * PlutusV4 model of 251 parameters extended to 369, and the multi-asset fee under its new name.
+    * A model of another length, a model that is not an array and a value that is not an object are
+    * kept as they are.
+    */
+  private def recut(json: Json): Json =
+    RecordedDijkstraGenesis.renamedFee(json.mapObject { o =>
+      o("plutusV4CostModel")
+        .flatMap(_.asArray)
+        .fold(o)(a => o.add("plutusV4CostModel", Json.fromValues(extended(a))))
+    })
+
+  /** A recorded case's field in its counterpart ([[recut]]): the fee under its new name. */
+  private def counterpart(field: String): String =
+    if field == "refInputsCostPerMultiAssetPolicy" then "refInputsCostPerMultiAssetByte" else field
+
   private def input(row: Json): Json =
     val base = parse(Files.readString(Path.of(field[String](row, "base"))))
     val path = field[List[String]](row, "path")
-    field[String](row, "op") match
+    recut(field[String](row, "op") match
       case "none"    => base
       case "remove"  => edit(base, path, None)
       case "replace" => edit(base, path, Some(field[Json](row, "value")))
-      case other     => fail(s"unknown change $other")
+      case other     => fail(s"unknown change $other"))
 
   private def reference(row: Json): Json = field[Json](row, "reference")
   private def accepted(row: Json): Boolean = field[Boolean](reference(row), "accepted")
@@ -69,7 +98,12 @@ class DijkstraGenesisSuite extends FunSuite:
     assertEquals(p.refScriptCostMultiplier, rat("refScriptCostMultiplier"))
     assertEquals(p.maxPledgeLeverage, optional(r, "maxPledgeLeverage")(ratio))
     assertEquals(p.minPoolMargin, rat("minPoolMargin"))
-    assertEquals(g.plutusV4CostModel, field[Vector[Long]](r, "plutusV4CostModel"))
+    assertEquals(
+      g.plutusV4CostModel,
+      extended(field[Vector[Json]](r, "plutusV4CostModel")).map(
+        _.as[Long].fold(e => fail(e.message), identity)
+      )
+    )
     assertEquals(p.leiosAnnouncementPeriodLength, int("leiosAnnouncementPeriodLength"))
     assertEquals(p.leiosVotePeriodLength, int("leiosVotePeriodLength"))
     assertEquals(p.leiosDiffusionPeriodLength, int("leiosDiffusionPeriodLength"))
@@ -92,7 +126,14 @@ class DijkstraGenesisSuite extends FunSuite:
       optional(r, "perasBootstrapRound")(_.as[BigInt].fold(e => fail(e.message), identity))
     )
     assertEquals(p.perasQuorumThresholdSafetyMargin, rat("perasQuorumThresholdSafetyMargin"))
-    assertEquals(p.refInputsCostPerMultiAssetPolicy, int("refInputsCostPerMultiAssetPolicy"))
+    // the reference writes the field under the name of its pin: `refInputsCostPerMultiAssetByte`
+    // from cardano-ledger 09d00711f, `refInputsCostPerMultiAssetPolicy` before
+    assertEquals(
+      p.refInputsCostPerMultiAssetByte,
+      r.hcursor
+        .get[BigInt]("refInputsCostPerMultiAssetByte")
+        .getOrElse(int("refInputsCostPerMultiAssetPolicy"))
+    )
     assertEquals(p.refInputsCostPerDatumByte, int("refInputsCostPerDatumByte"))
 
   test("the fixture holds both files whole, refusals and acceptances") {
@@ -102,25 +143,35 @@ class DijkstraGenesisSuite extends FunSuite:
     assert(rows.exists(r => field[String](r, "op") == "replace" && accepted(r)))
   }
 
+  /** The two recorded acceptances that the W49 oracle refused at the renamed fee field. */
+  private val w49FeeRefusals = Set(
+    "leios-testnet/negative:refInputsCostPerMultiAssetPolicy",
+    "leios-testnet/pastWord64:refInputsCostPerMultiAssetPolicy"
+  )
+
   for row <- rows do
-    test(s"${field[String](row, "name")}: as the reference") {
+    val name = field[String](row, "name")
+    test(s"$name: as the reference") {
+      val feeRefusal = w49FeeRefusals(name)
       val scarab = DijkstraGenesis.read(input(row))
-      val failure = reference(row).hcursor.get[String]("failure").getOrElse("accepted")
+      val failure =
+        if feeRefusal then "W49 refuses refInputsCostPerMultiAssetByte outside Word64"
+        else reference(row).hcursor.get[String]("failure").getOrElse("accepted")
       assertEquals(
         scarab.isRight,
-        accepted(row),
+        accepted(row) && !feeRefusal,
         s"${scarab.fold(_.message, _ => "accepted")} | reference: $failure"
       )
-      val name = field[String](row, "name")
       val path = field[List[String]](row, "path")
-      // a field removed or of another JSON type is refused at that field: a unit of the execution
-      // units under the second of its names (`<|>`), the cost model by its own refusal
-      if name.contains("/remove:") || name.contains("/wrongType:") then
+      // a field removed or of another JSON type is refused at that field (the counterpart's): a
+      // unit of the execution units under the second of its names (`<|>`), the cost model by its
+      // own refusal
+      if feeRefusal || name.contains("/remove:") || name.contains("/wrongType:") then
         scarab.left.foreach(e =>
           e.problem match
             case ConfigProblem.GenesisField(f, at, _) =>
               assertEquals(f, GenesisFile.Dijkstra)
-              assertEquals(at.take(1).toList, path.take(1), e.message)
+              assertEquals(at.take(1).toList, path.take(1).map(counterpart), e.message)
             case _ => fail(s"not a genesis field refusal: ${e.message}")
         )
       scarab.foreach(same(_, field[Json](reference(row), "result")))
@@ -129,9 +180,7 @@ class DijkstraGenesisSuite extends FunSuite:
   test(
     "the upgrade lays the PlutusV4 model over the cost models, keeps Conway's fields and sets Dijkstra's"
   ) {
-    val g = DijkstraGenesis
-      .read(parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json"))))
-      .fold(e => fail(e.message), identity)
+    val g = DijkstraGenesis.read(testnet).fold(e => fail(e.message), identity)
     val conway = xyz.kd5ujc.scarab.ledger.ProtocolParams(
       1,
       2,
@@ -169,4 +218,101 @@ class DijkstraGenesisSuite extends FunSuite:
       upgraded.productIterator.drop(conwayFields).toVector,
       g.productIterator.zipWithIndex.collect { case (v, i) if i != 6 => v }.toVector
     )
+  }
+
+  /** The recorded testnet file, as the 11.1 and 11.2 builds read it. */
+  private val testnetRecorded: Json =
+    parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
+
+  /** The recorded testnet file's counterpart the Leios build reads ([[recut]]). */
+  private val testnet: Json = recut(testnetRecorded)
+
+  private def renamed(json: Json, value: Json): Json =
+    json.mapObject(o =>
+      o.remove("refInputsCostPerMultiAssetPolicy").add("refInputsCostPerMultiAssetByte", value)
+    )
+
+  /** Where the Leios build refuses `json`, or the fee it reads. */
+  private def leiosFee(json: Json): Either[(GenesisFile, List[String]), BigInt] =
+    DijkstraGenesis
+      .read(json)
+      .left
+      .map(_.problem match
+        case ConfigProblem.GenesisField(f, at, _) => (f, at.toList)
+        case other                                => fail(other.toString))
+      .map(_.refInputsCostPerMultiAssetByte)
+
+  test(
+    "the Leios build reads refInputsCostPerMultiAssetByte alone, as a CoinPerByte (cardano-ledger cf400247 and fa5547e6)"
+  ) {
+    val atNewName = Left((GenesisFile.Dijkstra, List("refInputsCostPerMultiAssetByte")))
+    assertEquals(leiosFee(renamed(testnet, Json.fromInt(7))), Right(BigInt(7)))
+    // both names: the new one is read
+    assertEquals(
+      leiosFee(testnet.mapObject(_.add("refInputsCostPerMultiAssetPolicy", Json.fromInt(9)))),
+      leiosFee(testnet)
+    )
+    // the old name alone is not read: the new one is missing
+    val oldOnly = testnet.mapObject(o =>
+      o.remove("refInputsCostPerMultiAssetByte")
+        .add("refInputsCostPerMultiAssetPolicy", Json.fromInt(7))
+    )
+    assertEquals(leiosFee(oldOnly), atNewName)
+    // the new name's value not a CoinPerByte: refused there, whatever the old name holds
+    for old <- Vector(None, Some(Json.fromInt(7))) do
+      val json = testnet.mapObject(o =>
+        old
+          .fold(o)(o.add("refInputsCostPerMultiAssetPolicy", _))
+          .add("refInputsCostPerMultiAssetByte", Json.fromString("x"))
+      )
+      assertEquals(leiosFee(json), atNewName)
+    // a negative fee or one past the Word64 maximum is refused
+    for value <- Vector(Json.fromInt(-1), Json.fromBigInt(BigInt(2).pow(64))) do
+      assertEquals(leiosFee(renamed(testnet, value)), atNewName)
+  }
+
+  test("the 11.1 and 11.2 builds read only the old name, as an Integer") {
+    for build <- Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
+      val negative =
+        testnetRecorded.mapObject(_.add("refInputsCostPerMultiAssetPolicy", Json.fromInt(-1)))
+      assertEquals(
+        DijkstraGenesis.read(negative)(using build).map(_.refInputsCostPerMultiAssetByte),
+        Right(BigInt(-1))
+      )
+      assert(DijkstraGenesis.read(renamed(testnetRecorded, Json.fromInt(7)))(using build).isLeft)
+  }
+
+  /** The PlutusV4 model of `json` replaced by `n` zeros. */
+  private def withModel(json: Json, n: Int): Json =
+    json.mapObject(_.add("plutusV4CostModel", Json.fromValues(Vector.fill(n)(Json.fromInt(0)))))
+
+  /** The refusal of a model's length, or the number of parameters read. */
+  private def modelLength(json: Json)(using ReferenceBuild): Either[ConfigProblem, Int] =
+    DijkstraGenesis.read(json).left.map(_.problem).map(_.plutusV4CostModel.size)
+
+  test(
+    "the Leios build reads exactly 369 PlutusV4 parameters (cardano-ledger fa5547e6), the 11.1 and 11.2 builds 251"
+  ) {
+    for n <- Vector(recordedCount, recutCount - 1, recutCount + 1) do
+      assertEquals(
+        modelLength(withModel(testnet, n)),
+        Left(
+          ConfigProblem.GenesisCostModel(
+            CostModelProblem.ParameterCount(CostModelLanguage.PlutusV4, n, recutCount)
+          )
+        ),
+        s"$n parameters"
+      )
+    assertEquals(modelLength(withModel(testnet, recutCount)), Right(recutCount))
+    for build <- Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
+      given ReferenceBuild = build
+      assertEquals(modelLength(testnetRecorded), Right(recordedCount))
+      assertEquals(
+        modelLength(withModel(testnetRecorded, recutCount)),
+        Left(
+          ConfigProblem.GenesisCostModel(
+            CostModelProblem.ParameterCount(CostModelLanguage.PlutusV4, recutCount, recordedCount)
+          )
+        )
+      )
   }

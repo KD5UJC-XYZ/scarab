@@ -149,7 +149,7 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
   }
 
   property("flipping any one bit of a verification key fails (decode or verify)") {
-    forAll(genSeat, genHash, Gen.choose(0, 96 * 8 - 1)) { (i, h, bit) =>
+    forAll(genSeat, genHash, Gen.choose(0, 192 * 8 - 1)) { (i, h, bit) =>
       val sig = right(MinSig.sign(keys(i)._1, h.signable))
       VerificationKey.fromBytes(flip(keys(i)._2.bytes, bit)).foreach { vk =>
         assert(MinSig.verify(vk, h.bytes, sig).isLeft)
@@ -158,7 +158,7 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
   }
 
   property("flipping any one bit of a proof of possession fails (decode or verify)") {
-    forAll(genSeat, Gen.choose(0, 48 * 8 - 1)) { (i, bit) =>
+    forAll(genSeat, Gen.choose(0, 96 * 8 - 1)) { (i, bit) =>
       val pop = right(MinSig.provePossession(keys(i)._1))
       assertEquals(MinSig.verifyPossession(keys(i)._2, pop), Right(()))
       ProofOfPossession.fromBytes(flip(pop.bytes, bit)).foreach { p =>
@@ -218,15 +218,16 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
     }
   }
 
-  property("votes and certificates sign the hash's CBOR encoding, not its 32 bytes alone") {
+  property("votes and certificates sign the hash's 32 bytes, not its CBOR encoding") {
     forAll(genHash) { h =>
       val encoded = Cbor.encode(Value.ByteString(h.bytes)).fold(e => fail(e.toString), identity)
-      assertEquals(h.signable, encoded)
-      assertEquals(h.signable.take(2), Bytes.wrap(Array[Byte](0x58, 0x20)))
+      assertEquals(h.signable, h.bytes)
+      assertEquals(h.signable.size, RbHash.size)
       val vote = right(Vote.sign(keys(0)._1, seatId(0), h))
-      assertEquals(MinSig.verify(keys(0)._2, h.signable, vote.signature), Right(()))
+      assertEquals(MinSig.verify(keys(0)._2, h.bytes, vote.signature), Right(()))
+      // the CBOR of the hash, which rc-2026w48 signed (ouroboros-consensus 55fd85049), does not verify
       assertEquals(
-        MinSig.verify(keys(0)._2, h.bytes, vote.signature),
+        MinSig.verify(keys(0)._2, encoded, vote.signature),
         Left(BlsError.SignatureInvalid)
       )
     }
@@ -284,7 +285,7 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
     val (rogueSk, rogueBase) = key(9999)
     // rogue key = [x]G2 - victim; the sum victim + rogue is [x]G2, whose secret the attacker knows.
     val rogueP = new P2(rogueSk.blst).add(victim.point.to_jacobian().neg())
-    val rogueKey = right(VerificationKey.fromBytes(Bytes.wrap(rogueP.compress())))
+    val rogueKey = right(VerificationKey.fromBytes(Bytes.wrap(rogueP.serialize())))
     assertNotEquals(rogueKey, rogueBase)
     val forged = right(MinSig.sign(rogueSk, h.signable))
     // Without proofs of possession the pair "victim + rogue" verifies a signature the victim never made.

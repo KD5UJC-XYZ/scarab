@@ -92,7 +92,7 @@ class BabbageLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRule
   private def govOf(j: Judged): ShelleyGovState[Babbage] =
     right(s"${j.name} governance state")(ShelleyGovStateRecord.fromStored[Babbage](j.state.gov))
 
-  private def startOf(j: Judged): LedgerState[Babbage] = LedgerState[Babbage](j.cert, j.state)
+  private def startOf(j: Judged): LedgerState[Babbage] = LedgerState[Babbage](j.cert, j.state, None)
 
   // ---- the era rules
 
@@ -268,11 +268,20 @@ class BabbageLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRule
       ps.toList.map((p, h) => (BabbageRecorded.storedPurpose(j)(p), h))
     case _ => Nil
 
+  private def atBuild(j: Judged, build: ReferenceBuild): Judged =
+    j.copy(globals = j.globals.copy(ledger = j.globals.ledger.copy(referenceBuild = build)))
+
   /** LEDGER under `build` and `validation`, compared whole. */
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
-    val era = eraOutcome(j, validation, build)
-    sameRun(j, validation, build)
-    recordedAs(s"${j.name} ${build.name} $validation", Vector(eraCell(j, validation, build)))
+    val live = atBuild(j, build)
+    val era = eraOutcome(live, validation, build)
+    sameRun(live, validation, build)
+    // These rows predate W49. The original judgment used the case's globals (the old small-steps
+    // failure order), with the build-specific UTXO injections. Keep that ordering for these rows.
+    recordedAs(
+      FlatRuleCells.caseKey(j.name, build, validation),
+      Vector(eraCell(j, validation, build))
+    )
     era
 
   /** The pool's run of the era (`LedgerMempoolRun`, #85) on `j`: `applyTxWithValidation` from the
@@ -283,9 +292,8 @@ class BabbageLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRule
   private def sameRun(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Unit =
     val run = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage.run
     val context = contextOf(j, validation, build)
-    val globals = j.globals.copy(ledger = j.globals.ledger.copy(referenceBuild = build))
     val judging = xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolRun.Judging(
-      globals,
+      j.globals,
       context.netId,
       context.systemStart,
       context.epochInfo,
@@ -428,7 +436,7 @@ class BabbageLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRule
     yield
       val era = eraSeq(j, txs, validation, build, RuleT.Policy.FirstFailure)
       recordedAs(
-        s"${j.name} LEDGERS of ${txs.size} ${build.name} $validation",
+        FlatRuleCells.caseKey(s"${j.name} LEDGERS of ${txs.size}", build, validation),
         Vector(
           eraLedgers(j, txs, validation, build, RuleT.Policy.FirstFailure) match
             case Right(Left(failures)) => FlatRuleCells.refused(failures.toList)
@@ -798,8 +806,11 @@ class BabbageLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRule
                 case _ => None
             case _ => None
         case _ => None
-    def failures(validation: TxEnv.Validation): List[Rec] =
-      eraLedger(j, validation, ReferenceBuild.Release11_1) match
+    def failures(
+        validation: TxEnv.Validation,
+        build: ReferenceBuild = ReferenceBuild.Release11_1
+    ): List[Rec] =
+      eraLedger(atBuild(j, build), validation, build) match
         case Right(Left(fs)) => fs.toList
         case other           => fail(s"not refused under $validation: $other")
     def withdrawals(f: Rec): Map[xyz.kd5ujc.scarab.ledger.RewardAccount, BigInt] = f match
@@ -826,4 +837,9 @@ class BabbageLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRule
         assertEquals(delegs(first), unregistered)
         assertEquals(withdrawals(second), missing)
       case other => fail(s"not two failures: $other")
+    // W49 appends each predicate and sub-rule's failures (cardano-ledger 7e72138b
+    // Extended.hs:717-738). Alonzo/Rules/Ledger.hs:135-147 emits the withdrawal, DELEGS, then
+    // UTXOW; Babbage/Rules/Ledger.hs:116 runs that rule too. Here each contributes one failure.
+    for validation <- policies do
+      assertEquals(failures(validation, ReferenceBuild.Leios), failures(validation).reverse)
   }

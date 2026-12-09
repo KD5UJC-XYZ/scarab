@@ -22,21 +22,22 @@
   },
   "def ledger.era.rules.DijkstraPoolPredFailure.shelleyToDijkstraPoolPredFailure": {
    "class": "Mirror",
-   "digest": "893a6c9036ed9d0a",
+   "digest": "ee82de0f1e48e259",
    "evidence": [
     "DijkstraCertsSuite"
    ],
+   "note": "Matches the five supported Shelley POOL failures. A Scala union excludes the removed minimum-cost constructor, which W49 calls impossible.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
      "lines": [
-      146,
-      153
+      150,
+      157
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "InjectRuleFailure \"POOL\" Shelley.ShelleyPoolPredFailure DijkstraEra"
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "injectFailure"
     }
    ]
   },
@@ -164,22 +165,22 @@
   },
   "enum ledger.era.rules.DijkstraPoolPredFailure": {
    "class": "Mirror",
-   "digest": "2cc2ea551a3f7ef3",
+   "digest": "9f464cb4ca76f93e",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraCertsSuite"
    ],
-   "note": "its constructors in the order of their tags (0, 1, then 3 to 7, :87-105); the network mismatch is the state's Network, the voting key the state's BlsKey. No encoder of its own in the node yet: its refusals are compared with the reference's bytes through the oracle suite's test-side encoder of Dijkstra's era failures (DijkstraEraFailureCbor)",
+   "note": "The W49 constructors include missing or retiring pools, reward network, metadata length, VRF-key collision, invalid BLS proof of possession and a BLS-key collision. The obsolete minimum-cost refusal is absent.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
      "lines": [
       57,
-      85
+      88
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "DijkstraPoolPredFailure"
     }
    ]
@@ -365,6 +366,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure"
+    }
+   ]
+  },
+  "type ledger.era.rules.DijkstraPoolPredFailure.ShelleyFailure": {
+   "class": "Mirror",
+   "digest": "a491255e616bfae3",
+   "evidence": [
+    "DijkstraCertsSuite"
+   ],
+   "note": "A union of exactly the cases the reference POOL injection accepts; its impossible constructor cannot be supplied here.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
+     "lines": [
+      150,
+      157
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "StakePoolCostTooLowPOOL"
     }
    ]
   },

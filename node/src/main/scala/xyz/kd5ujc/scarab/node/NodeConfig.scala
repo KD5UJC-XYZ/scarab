@@ -8,7 +8,7 @@ import xyz.kd5ujc.scarab.ledger.state.Word64
 import cats.syntax.all.*
 import io.circe.{Decoder, HCursor, Json, JsonObject, parser}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion}
+import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable}
 import xyz.kd5ujc.scarab.network.{AcceptedConnectionsLimit, DiffTime, OutboundLimit, Word32}
 import xyz.kd5ujc.scarab.network.selection.{ConsensusMode, DiffusionMode, Targets}
 import xyz.kd5ujc.scarab.node.mempool.MempoolTimeouts
@@ -158,11 +158,12 @@ final case class ConfigSettings(
     maxOutboundConnections: Option[OutboundLimit.Connections] = None,
     mempoolTimeouts: MempoolTimeouts = MempoolTimeouts.default
 ):
-  /** The highest node-to-node version the node offers and accepts: 15 unless
-    * `ExperimentalProtocolsEnabled` is set, as the reference's `limitToLatestReleasedVersion`.
+  /** The highest node-to-node version the node offers and accepts under the build's version table
+    * `table`: 15 unless `ExperimentalProtocolsEnabled` is set, as the reference's
+    * `limitToLatestReleasedVersion`, then the table's latest.
     */
-  def maxNtnVersion: NtnVersion =
-    NtnVersion.maximum(experimentalProtocols = experimentalProtocolsEnabled)
+  def maxNtnVersion(table: NtnVersionTable): NtnVersion =
+    table.maximum(experimentalProtocols = experimentalProtocolsEnabled)
 
   /** The greatest protocol version the node declares it handles under `build`
     * (`cardanoProtocolVersion`, `Cardano.Node.Protocol.Cardano`: lines 182-184 at cardano-node
@@ -349,6 +350,7 @@ object NodeConfig:
       "LeiosDbConfig",
       "LeiosMinOfferLead",
       "LeiosAdaptiveEndorsements",
+      "PreparedForgingLeadSlots",
       "LedgerDB",
       "SnapshotInterval",
       "NumOfDiskSnapshots"
@@ -640,7 +642,13 @@ object NodeConfig:
       top <- json.asObject.toRight(ConfigError(ConfigProblem.ExpectedObject("configuration", json)))
       _ <- flat(Dialects.of(build, strict), top)
       config <- declared(build)(json, strict)
-    yield config.copy(ignoredKeys = top.keys.filterNot(topLevelKeys(build).contains).toList)
+    yield
+      val recognised = build match
+        case ReferenceBuild.Leios =>
+          topLevelKeys(build) -- Set("LeiosDbConfig", "LeiosMinOfferLead")
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          topLevelKeys(build) - "PreparedForgingLeadSlots"
+      config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)
 
   /** The configuration from its declared keys ([[TopLevel]]), the only ones the parser can read. */
   private def declared(

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{Async, Ref}
+import cats.effect.{Async, Ref, Temporal}
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -11,19 +11,28 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.consensus.HeaderRules
 import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.{
+  AcceptedVote,
   AddVoteResult,
   AnnouncementVerdict,
   AnnouncingHeader,
   BytesSize,
   LeiosNotifyPeerState,
   LeiosRollForward,
+  LeiosVoteCheck,
   PeerOffer,
+  TipCommittee,
+  VoteElection,
+  VoteInvalid,
   VoteTally,
+  VoteWindow,
   WhetherTxsClosureOffered
 }
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
 import xyz.kd5ujc.scarab.ledger.{
+  HeaderDefect,
+  HeaderError,
   InvalidOffer,
+  InvalidVoteReason,
   LeiosHeader,
   LeiosNotifyFault,
   PeerError,
@@ -31,33 +40,77 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.network.{LeiosNotification, LeiosNotifyPipelined, NetworkError}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
 /** What a LeiosNotify client of the Leios build reads of the node: the immutable tip, read once for
-  * each announcement and each offer, as the reference's handler reads the immutable ledger once for
-  * each (`ChainDB.getImmutableLedger`, `NodeToNode.hs` 667 and 638 at ouroboros-consensus
-  * 2416493b), and whether the immutable tip can forecast the current slot, as it changes
-  * (`awaitImmTipCanForecastNow`, `LeiosDemoLogic.hs` 2012-2045).
+  * each announcement, each offer and each message of votes, as the reference's handler reads the
+  * immutable ledger once for each (`ChainDB.getImmutableLedger`, `NodeToNode.hs` 667 and 638 at
+  * ouroboros-consensus 2416493b; ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-161`); the election of a vote's slot
+  * as the immutable tip forecasts it, its committee seated ([[LeiosVoteElections]]); and whether
+  * the immutable tip can forecast the current slot, as it changes (`awaitImmTipCanForecastNow`,
+  * `LeiosDemoLogic.hs` 2012-2045).
   */
 trait LeiosNotifyView[F[_]]:
   def immutable: F[LeiosImmutableTip]
+  def election(imm: LeiosImmutableTip, slot: Word64): F[LeiosVoteElections.Read]
   def gate: Signal[F, Boolean]
 
 /** The immutable tip as one read of it: its slot, the onset of an announced slot as its era history
-  * places it (`judgeHeaderArrival`), and the out-of-context check of an announcing header against
-  * it (`validateAnnouncementHeader`, [[NodeHeaderRules.announcementRules]]).
+  * places it (`judgeHeaderArrival`), the out-of-context check of an announcing header against it
+  * (`validateAnnouncementHeader`, [[NodeHeaderRules.announcementRules]]), and for a vote's election
+  * slot its onset (`slotToWallclock` of `hardForkSummary`) and the ledger view it forecasts
+  * (`forecastFor`, [[LeiosVoteElections.ofView]]; ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:480-498`).
   */
 trait LeiosImmutableTip:
   def slot: Option[Word64]
   def onset(header: LeiosHeader): HeaderRules.TimeForecast
   def validate(header: LeiosHeader): AnnouncementCheck
+  def slotOnset(slot: Word64): HeaderRules.TimeForecast
+  def election(slot: Word64): Either[HeaderDefect | HeaderError, VoteElection[Praos2.LedgerView]]
+
+  /** The EB reference bytes allowed at the offered slot, without seating a voting committee
+    * (ouroboros-consensus d6856cd1 `Protocol/Praos2.hs:209,255`).
+    */
+  def bodySizeLimit(slot: Word64): Either[HeaderDefect | HeaderError, Option[Word32]] =
+    election(slot).map {
+      case VoteElection.OutsideHorizon   => None
+      case VoteElection.WithoutLeios     => Some(Word32.wrap(0))
+      case VoteElection.Leios(ledger, _) => Some(ledger.maxEbReferencesSize)
+    }
+
+object LeiosImmutableTip:
+  /** The immutable tip `anchor` at its block `tip`, as `rules` read it: its out-of-context check of
+    * an announcing header `check` ([[NodeHeaderRules.announcementRules]]) and its Leios ledger
+    * views `views` ([[NodeHeaderRules.leiosViews]]), the two of a build with Praos2.
+    */
+  def of[S](
+      rules: NodeHeaderRules[S],
+      check: (S, Option[xyz.kd5ujc.scarab.consensus.BlockRef], LeiosHeader) => AnnouncementCheck,
+      views: (S, Option[xyz.kd5ujc.scarab.consensus.BlockRef], BigInt) => Either[
+        Praos2Headers.Unforecast,
+        Option[Praos2.LedgerView]
+      ]
+  )(anchor: S, tip: Option[xyz.kd5ujc.scarab.consensus.BlockRef]): LeiosImmutableTip =
+    new LeiosImmutableTip:
+      val slot = tip.map(b => Word64.clamped(b.slot))
+      def onset(header: LeiosHeader) = rules.slotOnset(anchor, tip, header.slot)
+      def validate(header: LeiosHeader) = check(anchor, tip, header)
+      def slotOnset(at: Word64) = rules.slotOnset(anchor, tip, at.toBigInt)
+      def election(at: Word64) = LeiosVoteElections.ofView(views(anchor, tip, at.toBigInt))
 
 /** What a LeiosNotify client tells of what it received, as the reference traces it: a peer's
   * announcement new from that peer and processed, the central state may have counted it already,
   * with whether its age lets it be relayed, and each offer (`TraceLeiosPeer`, `NodeToNode.hs`
   * 683-713 at ouroboros-consensus 2416493b), and each vote the vote state counted, with the
-  * certificate it completed (`TraceLeiosVoteAcquired`, `TraceLeiosCertified`, `:730-765`).
+  * certificate it completed (`TraceLeiosVoteAcquired`, `TraceLeiosCertified`, `:730-765`), and each
+  * vote it accepted that the vote state had only after its deadline
+  * (`TraceLeiosNotifyClientVoteArrivedTooLate`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:168-169`); and each certificate the vote
+  * state could not assemble at the quorum (`TraceLeiosAggregationFailed`, ouroboros-consensus
+  * a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:189-191, 273`).
   */
 enum LeiosNotifyEvent:
   case Announced(connection: Long, point: EbPoint, relay: ShouldRelay, age: FiniteDuration)
@@ -65,6 +118,8 @@ enum LeiosNotifyEvent:
   case BlockTxsOffered(connection: Long, point: EbPoint)
   case VoteAcquired(connection: Long, vote: Vote, tally: VoteTally)
   case Certified(rbHash: RbHash)
+  case VoteArrivedTooLate(connection: Long, vote: Vote, slot: Word64)
+  case AggregationFailed(rbHash: RbHash, cause: xyz.kd5ujc.scarab.crypto.bls.BlsError)
 
 /** A LeiosNotify reply as its handling takes it: votes, each with its signature checked ahead of
   * its turn or not ([[LeiosVotes.Verified]]), or another reply as it came. Votes are never another
@@ -133,7 +188,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
   /** One reply in its turn, with what was read of it ahead ([[prepare]]); refused as [[handle]]. */
   def arrived(arrival: LeiosNotifyArrival)(using Raise[F, PeerError]): F[Unit] =
     arrival match
-      case LeiosNotifyArrival.Votes(vs)    => vs.traverse_(vote)
+      case LeiosNotifyArrival.Votes(vs)    => votesOf(vs)
       case LeiosNotifyArrival.Other(other) => answered(other)
 
   private def answered(
@@ -151,11 +206,15 @@ private[node] final class LeiosNotifyHandling[F[_]](
         announcing.fold(refused[F, Unit](LeiosNotifyFault.AnnouncementMissing))(announced)
       case LeiosNotification.BlockOffer(point, size) =>
         val claimed = BytesSize.wrap(size.toLong)
-        checkOffer(_.blockOffer(point, claimed)) *>
+        checkOffer { (imm, st) =>
+          st.blockOffer(point, claimed)(
+            imm.bodySizeLimit(point.slot).leftMap(PeerError.LeiosOfferUndecided(point, _))
+          )
+        } *>
           recordOffer(point, PeerOffer(None, Some(claimed), WhetherTxsClosureOffered.NotOffered)) *>
           events(LeiosNotifyEvent.BlockOffered(connection, point, claimed))
       case LeiosNotification.BlockTxsOffer(point) =>
-        checkOffer(_.closureOffer(point)) *>
+        checkOffer((_, st) => st.closureOffer(point)) *>
           recordOffer(point, PeerOffer(None, None, WhetherTxsClosureOffered.Offered)) *>
           events(LeiosNotifyEvent.BlockTxsOffered(connection, point))
       case LeiosNotification.Canceled => refused(LeiosNotifyFault.UnexpectedCancel)
@@ -163,7 +222,10 @@ private[node] final class LeiosNotifyHandling[F[_]](
   /** `MsgLeiosBlockAnnouncement` (`NodeToNode.hs` 661-706): counted against this peer's
     * announcements and validated ([[LeiosNotifyPeerState.onAnnouncement]], [[validity]]); a new one
     * processed centrally ([[LeiosChainSync.processCentrally]], `ReceivedViaLeiosNotify`); the
-    * peer's state then pruned to the immutable tip read before, as there.
+    * announcing block recorded as this peer's, a stale counter's too, so that its votes are held to
+    * it (`onLeiosNotifyAnnouncement`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:320-341`); the peer's state then
+    * pruned to the immutable tip read before, as there.
     */
   private def announced(anc: AnnouncingHeader)(using Raise[F, PeerError]): F[Unit] =
     (view.immutable, peerState.get).flatMapN { (imm, st) =>
@@ -171,7 +233,12 @@ private[node] final class LeiosNotifyHandling[F[_]](
         .onAnnouncement[F, Validated](
           validity(imm, _),
           (a, v) =>
-            LeiosChainSync.processCentrally(shared, central, store, fatal)(v.relay, a, v.onset) *>
+            LeiosChainSync.processCentrally(shared, central, store, fatal)(
+              v.relay,
+              a,
+              v.onset,
+              v.acceptedAt
+            ) *>
               events(LeiosNotifyEvent.Announced(connection, a.fields.point, v.relay, v.age)),
           st.announcements,
           anc
@@ -183,7 +250,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
               LeiosNotifyFault.Announcement(anc.header.slot, anc.headerHash, error)
             )
           case Right(announcements) =>
-            peerState.set(st.copy(announcements = announcements).prunedToImmTip(imm.slot))
+            peerState.set(
+              st.copy(announcements = announcements)
+                .announcedBlock(anc.headerHash, anc.fields.election.slot)
+                .prunedToImmTip(imm.slot)
+            )
         }
     }
 
@@ -220,7 +291,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Stale)) =>
                     F.pure(AnnouncementVerdict.Ignore)
                   case AnnouncementCheck.Checked(Right(Praos2.OcinStaleness.Fresh)) =>
-                    F.pure(AnnouncementVerdict.Process(Validated(relay, at, age)))
+                    F.pure(
+                      AnnouncementVerdict.Process(
+                        Validated(relay, at, age, LeiosNotifyHandling.picos(now))
+                      )
+                    )
                   // our own immutable tip unread: no verdict, and nothing against the peer
                   case AnnouncementCheck.Unreadable(error) =>
                     PeerError.LeiosAnnouncementUndecided(header.point, error).raise
@@ -241,11 +316,17 @@ private[node] final class LeiosNotifyHandling[F[_]](
     * which keeps the too-old bound on the tip itself, then the check, committed or refused.
     */
   private def checkOffer(
-      check: LeiosNotifyPeerState => Either[InvalidOffer, LeiosNotifyPeerState]
+      check: (LeiosImmutableTip, LeiosNotifyPeerState) => Either[
+        InvalidOffer | PeerError.LeiosOfferUndecided,
+        LeiosNotifyPeerState
+      ]
   )(using Raise[F, PeerError]): F[Unit] =
     (view.immutable, peerState.get).flatMapN { (imm, st) =>
-      check(st.prunedToImmTip(imm.slot)).fold(
-        offer => refused[F, Unit](LeiosNotifyFault.Offer(offer)),
+      check(imm, st.prunedToImmTip(imm.slot)).fold(
+        {
+          case offer: InvalidOffer => refused[F, Unit](LeiosNotifyFault.Offer(offer))
+          case defect: PeerError.LeiosOfferUndecided => defect.raise[F, Unit]
+        },
         peerState.set
       )
     }
@@ -257,38 +338,111 @@ private[node] final class LeiosNotifyHandling[F[_]](
   private def recordOffer(point: EbPoint, offer: PeerOffer): F[Unit] =
     vars.offerings.update(LeiosRollForward.recordOffer(_, point, offer)) *> shared.wake
 
-  /** One vote of `MsgLeiosVotes` (`NodeToNode.hs` 717-766): added to the vote state in its turn
-    * ([[LeiosVotes.commit]]), where a vote that does not count is dropped, as there; a vote counted
-    * is told, and its block's certificate where the block has one. The vote state's defect is the
-    * node's, never a verdict on the vote.
+  /** `MsgLeiosVotes` (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-171`): the time read once, then the
+    * whole message checked against this peer's state and the immutable tip read once
+    * ([[LeiosVoteCheck.check]], `checkLeiosVotes`), refused, ending the connection, at its first
+    * vote that fails, before any of them is counted, the peer's state then as it was; otherwise the
+    * state the check left kept, and each vote added to the vote state in its turn ([[counted]]).
+    * rc-2026w48 ignored a vote for an announcing block the peer never sent only to stay compatible
+    * with the Leios prototype (consensus 966b2c856).
     */
-  private def vote(verified: LeiosVotes.Verified)(using Raise[F, PeerError]): F[Unit] =
+  private def votesOf(vs: Vector[LeiosVotes.Verified])(using Raise[F, PeerError]): F[Unit] =
+    (clock.now, view.immutable, peerState.get).flatMapN { (now, imm, st) =>
+      LeiosVoteCheck
+        .check(immutableForVotes(imm), skew, LeiosNotifyHandling.picos(now), vs, st)(_.vote)
+        .flatMap {
+          case Left(fault) => refused[F, Unit](fault)
+          case Right((next, accepted)) =>
+            peerState.set(next) *> accepted.traverse_(counted.tupled)
+        }
+    }
+
+  /** What `checkLeiosVotes` reads of the immutable tip `imm`: a slot's onset, none past the era
+    * history's horizon, and its election ([[LeiosNotifyView.election]]); a defect of the node's own
+    * reading either ends the connection without charging the peer
+    * ([[PeerError.LeiosVoteElectionUndecided]]).
+    */
+  private def immutableForVotes(imm: LeiosImmutableTip)(using
+      Raise[F, PeerError]
+  ): LeiosVoteCheck.ImmutableTip[F, TipCommittee] =
+    new LeiosVoteCheck.ImmutableTip[F, TipCommittee]:
+      val slot = imm.slot
+      def onset(at: Word64) = imm.slotOnset(at) match
+        case HeaderRules.TimeForecast.Known(onsetPicos) => F.pure(Some(onsetPicos))
+        case HeaderRules.TimeForecast.Unknown(_)        => F.pure(None)
+        case HeaderRules.TimeForecast.Invalid(error) =>
+          PeerError.LeiosVoteElectionUndecided(at, error).raise[F, Option[BigInt]]
+      def election(at: Word64) = view.election(imm, at).flatMap {
+        case Right(election) => F.pure(election)
+        case Left(defect) =>
+          PeerError.LeiosVoteElectionUndecided(at, defect).raise[F, VoteElection[TipCommittee]]
+      }
+
+  /** One vote `MsgLeiosVotes` accepted, added to the vote state in its turn (`addVote`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:225-237`, from
+    * `Network/NodeToNode/LeiosNotify.hs:162-171`): the clock read, then, for a vote accepted before
+    * its window opened, a wait until it opens, at most the clock's skew; then the vote state's
+    * answer ([[LeiosVotes.accepted]]). A vote invalid against its election's committee ends the
+    * connection (`ExnLeiosInvalidVote`); one that does not count otherwise is dropped, as there; a
+    * vote counted is told, and its block's certificate where the block has one. The vote state's
+    * defect is the node's, never a verdict on the vote.
+    */
+  private def counted(verified: LeiosVotes.Verified, vote: AcceptedVote[TipCommittee])(using
+      Raise[F, PeerError]
+  ): F[Unit] =
     val v = verified.vote
-    Handle
-      .allow[LeiosVotesDefect](votes.commit(verified).map(_.asRight[LeiosVotesDefect]))
-      .rescue(d => F.pure(d.asLeft[AddVoteResult]))
+    val announced = central.get.map(
+      _.selfPeer.hasAnnouncement(vote.slot, v.announcingRbHash.bytes)
+    )
+    clock.now
+      .flatTap(received => LeiosNotifyHandling.awaitWindow(vote.window, received))
+      .flatMap(received =>
+        Handle
+          .allow[LeiosVotesDefect](
+            votes
+              .accepted(vote, verified, LeiosNotifyHandling.picos(received), announced)
+              .map(_.asRight[LeiosVotesDefect])
+          )
+          .rescue(d => F.pure(d.asLeft[AddVoteResult]))
+      )
       .flatMap {
         case Left(LeiosVotesDefect.Verification(native)) =>
           PeerError.LeiosVoteUndecided(v.announcingRbHash, native).raise
-        case Left(LeiosVotesDefect.Aggregation(failed)) =>
-          PeerError.LeiosVoteUndecided(failed.rbHash, failed.cause).raise
         case Left(LeiosVotesDefect.Committee(failed)) =>
           PeerError.LeiosVoteUndecided(v.announcingRbHash, failed).raise
         case Right(AddVoteResult.Added(tally, certificate)) =>
           events(LeiosNotifyEvent.VoteAcquired(connection, v, tally)) *>
             certificate.traverse_(_ => events(LeiosNotifyEvent.Certified(v.announcingRbHash)))
+        case Right(AddVoteResult.Invalid(reason)) =>
+          refused[F, Unit](
+            LeiosNotifyFault.InvalidVote(
+              v.announcingRbHash,
+              v.voter,
+              vote.slot,
+              LeiosNotifyHandling.invalidity(reason)
+            )
+          )
+        case Right(AddVoteResult.ArrivedTooLate) =>
+          events(LeiosNotifyEvent.VoteArrivedTooLate(connection, v, vote.slot))
         case Right(
-              AddVoteResult.NoCommittee | AddVoteResult.AlreadyKnown | AddVoteResult.Invalid(_) |
-              AddVoteResult.NotVotable
+              AddVoteResult.NoCommittee | AddVoteResult.AlreadyKnown | AddVoteResult.NotVotable |
+              AddVoteResult.NotAnnounced
             ) =>
           F.unit
       }
 
 private[node] object LeiosNotifyHandling:
   /** What an announcement's validation found: whether to relay it, its slot's onset since the
-    * system start, if known, and its age.
+    * system start, if known, its age, and the wall-clock time in picoseconds the age was read at,
+    * which the node's acceptance of it keeps.
     */
-  final case class Validated(relay: ShouldRelay, onset: Option[FiniteDuration], age: FiniteDuration)
+  final case class Validated(
+      relay: ShouldRelay,
+      onset: Option[FiniteDuration],
+      age: FiniteDuration,
+      acceptedAt: BigInt
+  )
 
   /** `maxAnnouncementAgeSend` (`LeiosDemoLogic.hs` 2318-2328 at ouroboros-consensus 2416493b): an
     * announcement older than this is not relayed.
@@ -312,8 +466,30 @@ private[node] object LeiosNotifyHandling:
     * the nanosecond; never below zero, as the in-future check has waited until the onset.
     */
   def age(onsetPicos: BigInt, now: Instant): FiniteDuration =
-    val nowPicos = BigInt(now.getEpochSecond) * BigInt(10).pow(12) + BigInt(now.getNano) * 1000
-    ((nowPicos - onsetPicos) / 1000).max(0).toLong.nanos
+    ((picos(now) - onsetPicos) / 1000).max(0).toLong.nanos
+
+  /** The wait of `addVote` for the window of a vote `checkLeiosVotes` accepted early
+    * (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:231-237`): from
+    * `received` until the window opens, to the nanosecond up, once; none for a vote within it. The
+    * check refused every vote earlier than the clock's skew, so this waits at most the skew.
+    */
+  def awaitWindow[F[_]](window: VoteWindow, received: Instant)(using F: Temporal[F]): F[Unit] =
+    val early = window.fromPicos - picos(received)
+    F.whenA(early > 0)(F.sleep(((early + 999) / 1000).toLong.nanos))
+
+  /** Why a vote is invalid as `ExnLeiosInvalidVote` names it (`InvalidVoteReason`,
+    * ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:397-404`), of `validateVote` 's
+    * verdict (`Ouroboros/Consensus/Leios/VoteState.hs:318-327`).
+    */
+  def invalidity(reason: VoteInvalid): InvalidVoteReason = reason match
+    case VoteInvalid.SignerNotInCommittee => InvalidVoteReason.SeatNotResolvable
+    case VoteInvalid.SignerHasNoKey       => InvalidVoteReason.SeatHasNoKey
+    case VoteInvalid.InvalidSignature     => InvalidVoteReason.BadSignature
+
+  /** `now` in picoseconds since the Unix epoch, exactly, as a slot's onset is placed. */
+  def picos(now: Instant): BigInt =
+    BigInt(now.getEpochSecond) * BigInt(10).pow(12) + BigInt(now.getNano) * 1000
 
   def refused[F[_], A](fault: LeiosNotifyFault)(using Raise[F, PeerError]): F[A] =
     PeerError.LeiosNotify(fault).raise[F, A]

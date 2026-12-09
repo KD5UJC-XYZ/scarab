@@ -11,6 +11,8 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -171,6 +173,12 @@ MUTATIONS = {
 
 
 class RetainedFixtureTest(unittest.TestCase):
+    def test_final_w49_inputs_and_derived_epoch_states_match_their_provenance(self):
+        subprocess.run(
+            [sys.executable, str(ROOT / "scripts/oracle/dijkstra-epoch/run.py"), "--w49"],
+            check=True, capture_output=True,
+        )
+
     def test_the_committed_fixture_is_valid(self):
         self.assertEqual(problems(PROVENANCE), [])
 

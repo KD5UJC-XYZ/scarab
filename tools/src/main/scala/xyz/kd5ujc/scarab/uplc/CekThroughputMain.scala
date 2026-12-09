@@ -38,7 +38,9 @@ object CekThroughputMain:
     )
     val core = StubBuiltins.core(SemanticsVariant.E)
     val ours =
-      CekConformance.machine(DefaultCostModels.costs(SemanticsVariant.E), CaserBuiltin.WithoutData)
+      CekConformance.machine(DefaultCostModels.costs(SemanticsVariant.E), CaserBuiltin.WithoutData)(
+        using PlutusRelease.Plutus1_71
+      )
     val free = new CostingFunction:
       def apply[V](arguments: Vector[Argument[V]])(using MachineValue[V]): CostStream =
         CostStream.single(ExBudget.zero)

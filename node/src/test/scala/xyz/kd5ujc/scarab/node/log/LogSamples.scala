@@ -436,7 +436,14 @@ object LogSamples:
     MempoolEvent.Adopted(hash),
     MempoolEvent.Removed(hash),
     MempoolEvent.Synced(3, 900L, 1),
-    MempoolEvent.Synced(3, 900L, 0)
+    MempoolEvent.Synced(3, 900L, 0),
+    MempoolEvent.GetSnapshotFor(
+      500.millis,
+      4201,
+      Some(hash),
+      501.millis,
+      Some(3 -> xyz.kd5ujc.scarab.node.mempool.TimeBoundedLoop.Done.TimeoutReached)
+    )
   )
 
   val forgeStats: ForgeEpochStats = ForgeEpochStats(
@@ -475,6 +482,9 @@ object LogSamples:
       ForgeTrace.NodeNotLeader(BigInt(4201)),
       ForgeTrace.NodeIsLeader(BigInt(4201)),
       ForgeTrace.ForgeTickedLedgerState(BigInt(4201), point),
+      ForgeTrace.ForgePrepared(BigInt(4201), 12),
+      ForgeTrace.ForgePreparedPartial(BigInt(4201), 4),
+      ForgeTrace.ForgeUnprepared(BigInt(4201)),
       ForgeTrace.ForgingMempoolSnapshot(BigInt(4201), point, Some(hash), BigInt(4201)),
       ForgeTrace.ForgedBlock(BigInt(4201), point, hash, BigInt(18), Some(hash)),
       ForgeTrace.DidntAdoptBlock(BigInt(4201), hash),
@@ -596,8 +606,7 @@ object LogSamples:
     import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
     val point = EbPoint(Word64.fromUnsigned(4200L), EbHash.fromBytes(hash))
     List(
-      LeiosForgeTrace.NotDownloaded(point),
-      LeiosForgeTrace.NoCertificate(point),
+      LeiosForgeTrace.NoLeiosCert(BigInt(4200), hash),
       LeiosForgeTrace.BlockCertified(BigInt(4214), point),
       LeiosForgeTrace.BlockForged(BigInt(4214), point, 3, 120L, 42000L),
       LeiosForgeTrace.BlockAnnounced(hash, point),
@@ -790,16 +799,32 @@ object LogSamples:
         vote,
         xyz.kd5ujc.scarab.consensus.leios.VoteTally(quarters(1), quarters(3), quarters(3))
       ),
-      LeiosNotifyEvent.Certified(announcing)
+      LeiosNotifyEvent.Certified(announcing),
+      LeiosNotifyEvent.VoteArrivedTooLate(
+        3L,
+        vote,
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(4214L)
+      ),
+      LeiosNotifyEvent.AggregationFailed(
+        announcing,
+        xyz.kd5ujc.scarab.crypto.bls.BlsError
+          .AggregateIsInfinity(xyz.kd5ujc.scarab.crypto.bls.Operand.Signature)
+      )
     )
 
-  /** The voting thread's lines: a vote of a throwaway key made here. */
-  val leios: List[xyz.kd5ujc.scarab.node.LeiosKernelEvent[
-    Rejection,
-    xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
-  ]] =
+  /** The voting thread's lines: a vote of a throwaway key made here, and every reason not to vote
+    * (`NotVotedReason`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Leios/Voting.hs:168-198`), the ledger's verdict of each kind.
+    */
+  val leios
+      : List[xyz.kd5ujc.scarab.node.LeiosKernelEvent[xyz.kd5ujc.scarab.node.LeiosVoter.Invalid]] =
     import xyz.kd5ujc.scarab.node.LeiosKernelEvent
-    import xyz.kd5ujc.scarab.consensus.leios.{AddVoteResult, LeiosNotVotedReason, VoteTally}
+    import xyz.kd5ujc.scarab.consensus.leios.{
+      AddVoteResult,
+      LeiosNotVotedReason,
+      VoteInvalid,
+      VoteTally
+    }
     import xyz.kd5ujc.scarab.crypto.bls.{SeatId, Vote, Weight}
     import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
     import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
@@ -812,9 +837,13 @@ object LogSamples:
       Weight(xyz.kd5ujc.scarab.codec.Rational(2, 3)),
       Weight(xyz.kd5ujc.scarab.codec.Rational(3, 4))
     )
+    val undecodable = xyz.kd5ujc.scarab.ledger.LedgerDecodeError
+      .Empty(xyz.kd5ujc.scarab.ledger.DecodeField.AuxiliaryData)
     List(
       LeiosKernelEvent.VotingDisabled,
       LeiosKernelEvent.VoteScheduled(point, 3.seconds, 7.seconds),
+      LeiosKernelEvent.EbValidating(point),
+      LeiosKernelEvent.EbTxApplying(point),
       LeiosKernelEvent.EbValidated(point, 300, 23, 1500.millis),
       LeiosKernelEvent.TxsPrevalidated(point, 323, 296, 290, 700.millis),
       LeiosKernelEvent.PrevalidationSkipped(point, LeiosPrevalidation.Skip.NoDijkstraTip),
@@ -827,40 +856,50 @@ object LogSamples:
         point,
         LeiosPrevalidation.Skip.Store(StorageError.DatabaseInUse("utxo"))
       ),
-      LeiosKernelEvent.NoVoteOnset(point),
       LeiosKernelEvent.Voted(vote, tally.weight),
       LeiosKernelEvent.VoteAcquired(vote, tally),
       LeiosKernelEvent.Certified(rbHash(7)),
-      LeiosKernelEvent.SeatNotVoted(point, vote, AddVoteResult.AlreadyKnown),
-      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.ChainTipDoesNotAnnounce),
-      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.TooLate),
+      LeiosKernelEvent.AdaptiveEb(
+        xyz.kd5ujc.scarab.node.LeiosAdaptiveEndorsements.Sample(point, true, false, 0.8)
+      ),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NoLeiosLedgerView),
       LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotOnCommittee),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.NotAccepted),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.AnnouncedLate(1500.millis)),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.TipDoesNotAnnounce),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.BodyUnavailable),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.TxsUnavailable),
       LeiosKernelEvent
-        .NotVoted(point, LeiosNotVotedReason.EbTxsInvalid(Rejection.WrongEra(6, Era.Dijkstra))),
+        .NotVoted(point, LeiosNotVotedReason.EbInvalid(Rejection.WrongEra(6, Era.Dijkstra))),
       LeiosKernelEvent.NotVoted(
         point,
-        LeiosNotVotedReason.VoteRejected(
-          cats.data.NonEmptyVector
-            .of(vote -> AddVoteResult.AlreadyKnown, vote -> AddVoteResult.NoCommittee)
+        LeiosNotVotedReason.EbInvalid(
+          xyz.kd5ujc.scarab.node.EbRefusal.UndecodableReferences(undecodable)
         )
       ),
       LeiosKernelEvent.NotVoted(
         point,
-        LeiosNotVotedReason.ClosureUnavailable(LeiosClosureDefect.Missing(EbHash.fromBytes(hash)))
-      ),
-      LeiosKernelEvent.NotVoted(
-        point,
-        LeiosNotVotedReason.ClosureUnavailable(
+        LeiosNotVotedReason.EbInvalid(
           LeiosClosureDefect.TxUndecodable(
             EbHash.fromBytes(hash),
             LeiosTxHash.fromBytes(hash),
-            xyz.kd5ujc.scarab.ledger.era.EraTxError.Decode(
-              xyz.kd5ujc.scarab.ledger.LedgerDecodeError
-                .Empty(xyz.kd5ujc.scarab.ledger.DecodeField.AuxiliaryData)
-            )
+            xyz.kd5ujc.scarab.ledger.era.EraTxError.Decode(undecodable)
           )
         )
-      )
+      ),
+      LeiosKernelEvent.NotVoted(
+        point,
+        LeiosNotVotedReason.EbInvalid(LeiosClosureDefect.NotSupported(EbHash.fromBytes(hash)))
+      ),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.Equivocated),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.TooLate),
+      LeiosKernelEvent
+        .NotVoted(point, LeiosNotVotedReason.VoteNotAdded(AddVoteResult.AlreadyKnown)),
+      LeiosKernelEvent.NotVoted(
+        point,
+        LeiosNotVotedReason.VoteNotAdded(AddVoteResult.Invalid(VoteInvalid.SignerHasNoKey))
+      ),
+      LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.Superseded(Word64.fromUnsigned(4201L)))
     )
 
   /** One of each Genesis trace ([[xyz.kd5ujc.scarab.node.GenesisTrace]]), each kind of ChainSync

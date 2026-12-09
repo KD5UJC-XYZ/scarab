@@ -28,7 +28,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayUtxowPredFailure,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.Globals
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment}
 import xyz.kd5ujc.scarab.ledger.state.{
   ChainAccountState,
   Coin,
@@ -38,7 +38,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ShelleyBasedEra,
   UtxoTables
 }
-import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.ntc.{ConwayFailureCborCheck, FlatRecordings, ReferenceRefusalSuite}
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LedgerFileCodecs, UtxoCodecs}
@@ -122,7 +122,7 @@ class ConwayMempoolRunSuite extends FunSuite:
     val loaded = right("the refusal corpus")(load(Path.of("fixtures/reference/refusals")))
     loaded.corpora.filter(_.era == RefusalEra.Conway).flatMap { c =>
       val setup = right(s"${c.path} genesis")(
-        NodeSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
+        RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
       val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
       val env = MempoolEnv(
@@ -279,39 +279,39 @@ class ConwayMempoolRunSuite extends FunSuite:
         )
       )
 
+  private def outcomes(s: Seen) = Vector(
+    ConwayMempoolRun.applyTx(s.judging, s.env, s.ledger.ls, s.typed).map(_.map(_._1)),
+    ConwayMempoolRun.reapply(s.judging, s.env, s.ledger.ls, held(s))
+  )
+
   test(
-    "applyTx and reapply give the flat MEMPOOL's recorded verdicts on every Conway case, version and build"
+    "applyTx and reapply reproduce each active flat release verdict, with W49 judged independently"
   ):
-    // the flat MEMPOOL, before it was deleted, judged each case at its recorded protocol version
-    // and at 9, 10 and 11, under each build, applied and applied again, and the era MEMPOOL gave
-    // the same failures in the same order, or the same ledger state (the moved withdrawals as
-    // `MovedWithdrawals.expected`, since deleted, had them); the era MEMPOOL's results were recorded. The corpora
-    // recorded after the flat MEMPOOL was gone (`ReferenceRefusalSuite.EraOnly`) have no such
-    // recording; their reference bytes are checked above
-    val recorded = FlatRecordings.mempoolRun
+    val recorded = FlatRecordings.active(FlatRecordings.mempoolRun)
     val flatCorpus = corpus.filterNot(s => ReferenceRefusalSuite.eraOnly(s.label))
     assertEquals(recorded.keySet, flatCorpus.map(_.label).toSet, "the cases recorded")
     val codecsOf = corpusCodecs
     val cells = flatCorpus.flatMap { s0 =>
-      val judged = for
-        v <- versions(s0)
-        build <- ReferenceBuild.values.toVector
-        s = v.under(build)
-        cell <- Vector(
-          recordedForm(s"${s.label} under ${build.name}, applyTx", codecsOf(s0.label))(
-            ConwayMempoolRun.applyTx(s.judging, s.env, s.ledger.ls, s.typed).map(_.map(_._1))
-          ),
-          recordedForm(s"${s.label} under ${build.name}, reapply", codecsOf(s0.label))(
-            ConwayMempoolRun.reapply(s.judging, s.env, s.ledger.ls, held(s))
-          )
-        )
-      yield cell
-      assertEquals(judged, recorded(s0.label), s0.label)
+      val judged = versions(s0).flatMap { v =>
+        val onRelease = FlatRecordings.releases.map(b => outcomes(v.under(b)))
+        val current = outcomes(v.under(ReferenceBuild.Leios))
+        current.zip(onRelease.last).foreach {
+          case (Right(Left(ConwayApplyTxError(w49))), Right(Left(ConwayApplyTxError(stable)))) =>
+            assertEquals(
+              FlatRecordings.refusalMembers(w49.toChain.toVector),
+              FlatRecordings.refusalMembers(stable.toChain.toVector),
+              v.label
+            )
+          case (Right(Right(w49)), Right(Right(stable))) => assertEquals(w49, stable, v.label)
+          case other                                     => fail(s"${v.label}: $other")
+        }
+        onRelease.flatten.map(recordedForm(v.label, codecsOf(s0.label)))
+      }
+      assertEquals(judged, FlatRecordings.releaseCells(recorded(s0.label), 2), s0.label)
       judged
     }
-    assertEquals(cells.size, flatCorpus.size * 4 * ReferenceBuild.values.size * 2, "the judgments")
-    assert(cells.exists(_.startsWith("A:")), "no admission")
-    assert(cells.exists(_.startsWith("R:")), "no refusal")
+    assertEquals(cells.count(_.startsWith("R:")), 1248)
+    assertEquals(cells.count(_.startsWith("A:")), 80)
 
   // ---- the pool suites' transactions
 
@@ -671,7 +671,9 @@ class ConwayMempoolRunSuite extends FunSuite:
     val s0 = kitCases.find(_.label == "unelected-vote").getOrElse(fail("no vote"))
     // under every build, applied (`applyTx`) and applied again (`reapply`, held as validated in the
     // same state, so without the static checks, which none of these failures is)
-    def refusals(major: Int): Vector[(String, List[ConwayLedgerPredFailure[Conway]])] =
+    def refusals(
+        major: Int
+    ): Vector[(String, ReferenceBuild, List[ConwayLedgerPredFailure[Conway]])] =
       for
         build <- ReferenceBuild.values.toVector
         s = s0.atVersion(major).under(build)
@@ -681,13 +683,24 @@ class ConwayMempoolRunSuite extends FunSuite:
             .map(_.map(_._1)),
           "reapply" -> ConwayMempoolRun.reapply(s.judging, s.env, s.ledger.ls, held(s))
         )
-      yield s"${s.label} under ${build.name}, $how" -> (outcome match
-        case Right(Left(ConwayApplyTxError(fs))) => fs.toChain.toList
-        case other => fail(s"${s.label} under ${build.name}, $how: $other"))
-    def refusedAs(major: Int)(expected: List[ConwayLedgerPredFailure[Conway]]): Unit =
+      yield (
+        s"${s.label} under ${build.name}, $how",
+        build,
+        outcome match
+          case Right(Left(ConwayApplyTxError(fs))) => fs.toChain.toList
+          case other => fail(s"${s.label} under ${build.name}, $how: $other")
+      )
+    // the failures in the order of the build's `small-steps` ([[Judgment.FailureOrder]]): the
+    // release builds' inverted list, or the Leios build's list in the order the failures are
+    // emitted (`Extended.hs:717-738`, cardano-ledger cf400247)
+    def refusedAs(major: Int)(
+        expected: Judgment.FailureOrder => List[ConwayLedgerPredFailure[Conway]]
+    ): Unit =
       val all = refusals(major)
       assertEquals(all.size, ReferenceBuild.values.size * 2)
-      all.foreach((what, fs) => assertEquals(fs, expected, what))
+      all.foreach((what, build, fs) =>
+        assertEquals(fs, expected(Judgment.FailureOrder.of(build)), what)
+      )
     val unknown = ConwayLedgerPredFailure.ConwayGovFailure[Conway](
       ConwayGovPredFailure.VotersDoNotExist(
         NonEmptyList.one(xyz.kd5ujc.scarab.ledger.Voter.CommitteeHot(hot.credential))
@@ -699,29 +712,29 @@ class ConwayMempoolRunSuite extends FunSuite:
     // before those already there (`libs/small-steps/src/Control/State/Transition/Extended.hs:708`
     // (f649f975)) and each failure of a sub-rule, in that rule's list, before those already there
     // (`:721`), and is not reversed after (`:598-608`): GOV's one failure, through LEDGER's list,
-    // comes before MEMPOOL's own
+    // comes before MEMPOOL's own. The Leios build's list is in the order emitted: MEMPOOL's own
+    // failure, then LEDGER's (`Conway/Rules/Mempool.hs:128-143`, cardano-ledger cf400247)
+    val unelectedByMempool = ConwayLedgerPredFailure.ConwayMempoolFailure[Conway](
+      MempoolProblem.UnelectedCommittee(Vector(hot.credential))
+    )
     Vector(9, 10).foreach(major =>
-      refusedAs(major)(
-        List(
-          unknown,
-          ConwayLedgerPredFailure.ConwayMempoolFailure[Conway](
-            MempoolProblem.UnelectedCommittee(Vector(hot.credential))
-          )
-        )
-      )
+      refusedAs(major) {
+        case Judgment.FailureOrder.Inverted => List(unknown, unelectedByMempool)
+        case Judgment.FailureOrder.Emitted  => List(unelectedByMempool, unknown)
+      }
     )
     // from 11 MEMPOOL does not check it: GOV refuses the unelected voter (`Gov.hs:478-481` (f649f975)) before
     // the unknown one (`:604`), so GOV's list holds the unknown voter first; LEDGER's, which takes
     // GOV's failures one by one before its own, the unelected voter first; and MEMPOOL's, which
-    // takes LEDGER's so, the unknown voter first
-    refusedAs(11)(
-      List(
-        unknown,
-        ConwayLedgerPredFailure.ConwayGovFailure[Conway](
-          ConwayGovPredFailure.UnelectedCommitteeVoters(NonEmptyList.one(hot.credential))
-        )
-      )
+    // takes LEDGER's so, the unknown voter first. The Leios build's list is in the order emitted:
+    // the unelected voter first (`Gov.hs:481`, `:604`, cardano-ledger cf400247)
+    val unelectedByGov = ConwayLedgerPredFailure.ConwayGovFailure[Conway](
+      ConwayGovPredFailure.UnelectedCommitteeVoters(NonEmptyList.one(hot.credential))
     )
+    refusedAs(11) {
+      case Judgment.FailureOrder.Inverted => List(unknown, unelectedByGov)
+      case Judgment.FailureOrder.Emitted  => List(unelectedByGov, unknown)
+    }
 
   // ---- the annotation, made where LEDGER first reads it
 

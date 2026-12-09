@@ -65,27 +65,28 @@ object HardFork:
     * 9df9f98c): the first version of 11 and every later one, a new minor version among them. Each
     * count saturates at the largest word. The builds count differently:
     *
-    *   - 11.1 (cardano-ledger f649f975, `Conway/Rules/HardFork.hs:107-125`): one more for each
-    *     registered pool and one more for each re-registration waiting for the boundary, added to
-    *     the counts the map already has. The map is empty until the first version of 11 (POOL keeps
-    *     it only from 11, `hardforkConwayDisallowDuplicatedVRFKeys`, `Shelley/Era.hs:259-262`; the
-    *     genesis registers none), so that first change counts each pool once; each later change at
-    *     11 counts every registered pool once more, and POOLREAP takes only one count for a pool
-    *     that retires (`Shelley/Rules/PoolReap.hs:224-237`), leaving its key hash in the map.
-    *   - 11.2 (cardano-ledger 29a7d656) and the Leios build (cardano-ledger 9df9f98c): the counts
-    *     recomputed from nothing, a waiting re-registration counted only where its key hash differs
-    *     from its pool's (`State/CertState.hs:525-535` at 29a7d656, 528-538 at 9df9f98c;
-    *     [[Translate.populateVRFKeyHashes]]).
+    *   - 11.1 (cardano-ledger f649f975, `Conway/Rules/HardFork.hs:107-125`) and the Leios build
+    *     (`oldPopulateVRFKeyHashes`, `Conway/Rules/HardFork.hs:105-118` at cardano-ledger 2db03976,
+    *     which reverts to it, e752e5588): one more for each registered pool and one more for each
+    *     re-registration waiting for the boundary, added to the counts the map already has. The map
+    *     is empty until the first version of 11 (POOL keeps it only from 11,
+    *     `hardforkConwayDisallowDuplicatedVRFKeys`, `Shelley/Era.hs:259-262`; the genesis registers
+    *     none), so that first change counts each pool once; each later change at 11 counts every
+    *     registered pool once more, and POOLREAP takes only one count for a pool that retires
+    *     (`Shelley/Rules/PoolReap.hs:224-237`), leaving its key hash in the map.
+    *   - 11.2 (cardano-ledger 29a7d656): the counts recomputed from nothing, a waiting
+    *     re-registration counted only where its key hash differs from its pool's
+    *     (`State/CertState.hs:525-535` at 29a7d656; [[Translate.populateVRFKeyHashes]]).
     */
   def populateVRFKeyHashes(build: ReferenceBuild, pools: PState): PState =
     build match
-      case ReferenceBuild.Release11_1 =>
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Leios =>
         val registered = pools.stakePools.valuesIterator.map(_.vrf)
         val pending = pools.future.valuesIterator.map(_.vrf)
         pools.copy(vrfKeyHashes =
           (registered ++ pending).foldLeft(pools.vrfKeyHashes)(addVRFKeyHashOccurrence)
         )
-      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+      case ReferenceBuild.Release11_2 =>
         Translate.populateVRFKeyHashes(pools)
 
   /** `addVRFKeyHashOccurrence` (`HardFork.hs:121-125`, cardano-ledger f649f975): one more count of
@@ -255,7 +256,7 @@ object ConwayEpoch:
           numDormantEpochs = dormant
         )
       )
-      ls2 = LedgerState[E](certEq.flip(cert2), ls1.utxo.copy(gov = gs.flip(gov1)))
+      ls2 = ls1.copy[E](cert = certEq.flip(cert2), utxo = ls1.utxo.copy(gov = gs.flip(gov1)))
       deposited = Coin(totalObligation(ls2))
       ls3 = ls2.copy[E](utxo = ls2.utxo.copy(deposited = deposited, donation = Coin.zero))
       es2 = es1.copy(chainAccount = es1.chainAccount.copy(treasury = treasury), ls = ls3)

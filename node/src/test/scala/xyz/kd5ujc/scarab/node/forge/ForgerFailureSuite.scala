@@ -365,7 +365,8 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
       xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),
       config.forks,
       crossed,
-      slot
+      slot,
+      afterVoting = 0L
     )
     handed match
       case Left(

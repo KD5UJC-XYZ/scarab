@@ -79,3 +79,25 @@ class MirrorRulesSuite extends FunSuite:
     }
     assertEquals(states.last.era, Era.Conway)
   }
+
+  test("the last two committees seated are kept, the older let go once a third is seated") {
+    val committee = xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty
+    def basis(n: Int) = (committee, xyz.kd5ujc.scarab.codec.Rational(n, n + 1))
+    // each seated once: a committee is equal only to itself
+    val seated = Vector(1, 2, 3).map(n =>
+      xyz.kd5ujc.scarab.consensus.leios.LeiosCertification
+        .tipCommittee(committee, basis(n)._2)
+        .fold(e => fail(e.toString), identity)
+    )
+    val two = MirrorRules.SeatedCommittees.empty
+      .kept(basis(1), seated(0))
+      .kept(basis(2), seated(1))
+    // an epoch's and the next one's, as read around their boundary: both held
+    assertEquals((two.of(basis(1)), two.of(basis(2))), (Some(seated(0)), Some(seated(1))))
+    // the first read again is the newest, so a third lets the second go
+    val three = two.kept(basis(1), seated(0)).kept(basis(3), seated(2))
+    assertEquals(
+      (three.of(basis(1)), three.of(basis(2)), three.of(basis(3))),
+      (Some(seated(0)), None, Some(seated(2)))
+    )
+  }

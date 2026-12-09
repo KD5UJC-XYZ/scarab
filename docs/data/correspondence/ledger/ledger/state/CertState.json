@@ -74,5 +74,46 @@
   "val ledger.state.VState.dreps": null,
   "val ledger.state.VState.numDormantEpochs": null
  },
+ "entries": {
+  "def ledger.state.PState.populateBlsKeyHashes": {
+   "class": "Mirror",
+   "digest": "ae4c2718f3533cad",
+   "evidence": [
+    "DijkstraCertsSuite",
+    "DijkstraEpochReferenceSuite"
+   ],
+   "note": "The Leios layout recomputes the set from active keys and future pool parameters; expired keys still count. The release state never contains a voting key.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs",
+     "lines": [
+      558,
+      571
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "populateBlsKeyHashes"
+    }
+   ]
+  },
+  "val ledger.state.PState.blsKeyHashes": {
+   "class": "Mirror",
+   "digest": "47b147690c7e7295",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs",
+     "lines": [
+      517,
+      518
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "psBlsKeyHashesL"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/CertState.scala"
 }

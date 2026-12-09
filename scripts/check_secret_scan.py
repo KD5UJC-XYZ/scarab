@@ -50,6 +50,50 @@ def scan(source, expected, target_path=TARGET, git_history=False):
         assert actual == expected and len(findings) == len(expected), actual
 
 
+def w49_controls(api_token, signing_envelope, type_line):
+    """Bind each exact generic-token exception to public data and check the same fields still scan."""
+    refusal = ROOT / "fixtures/reference/refusals"
+    corpus = refusal / "conway-bootstrap-attributes-leios-w49"
+    recorded = json.loads((corpus / "corpus.json").read_bytes())
+    genesis_digest = recorded["genesis"]["shelley-genesis.json"]
+    genesis_file = refusal / "genesis" / f"{genesis_digest}-shelley-genesis.json"
+    genesis = genesis_file.read_bytes()
+    assert hashlib.sha256(genesis).hexdigest() == genesis_digest
+    cases = recorded["cases"][0]
+    case_data = (corpus / cases["file"]).read_bytes()
+    assert hashlib.sha256(case_data).hexdigest() == cases["sha256"]
+    state_file = corpus / json.loads(case_data.splitlines()[0])["state"]
+    state = state_file.read_bytes()
+    assert hashlib.sha256(state).hexdigest() == state_file.stem
+    pools = json.loads(genesis)["extraConfig"]["stakePools"]["data"].values()
+    credentials = {pool["accountAddress"]["credential"]["keyHash"] for pool in pools}
+    assert len(credentials) == 3
+    for credential in credentials:
+        raw = bytes.fromhex(credential)
+        # KeyHashObj is CBOR [0, bytes28] in the independent Haskell DebugNewEpochState answer.
+        assert len(raw) == 28 and state.count(bytes.fromhex("8200581c") + raw) == 4
+    provenance = ROOT / "fixtures/reference/leios-genesis-w49/provenance.json"
+    fixture_digest = hashlib.sha256((ROOT / "fixtures/leios/bls/devnet-pools.tsv").read_bytes()).hexdigest()
+    assert json.loads(provenance.read_bytes())["compressedKeySourceSha256"] == fixture_digest
+    for path, field, values in [(genesis_file, "keyHash", credentials),
+                                (provenance, "compressedKeySourceSha256", {fixture_digest})]:
+        tracked = str(path.relative_to(ROOT))
+        original = path.read_text()
+        scan(original, set(), tracked, git_history=True)
+        lines = [line for line in original.splitlines() if any(value in line for value in values)]
+        assert len(lines) == len(values)
+        exact = "\n".join(lines) + "\n"
+        expected = {("generic-api-key", i) for i in range(1, len(lines) + 1)}
+        scan(exact, expected, "controls/" + tracked, git_history=True)
+        scan(exact.replace(field, "api_key"), expected, tracked, git_history=True)
+        mutated = exact
+        for i, value in enumerate(sorted(values)):
+            replacement = hashlib.sha256(f"{api_token}-{i}".encode()).hexdigest()[:len(value)]
+            mutated = mutated.replace(value, replacement)
+        scan(mutated, expected, tracked, git_history=True)
+        scan(signing_envelope, {("cardano-text-envelope-signing-key", type_line)}, tracked, git_history=True)
+
+
 def main():
     source = (ROOT / TARGET).read_text()
     scan(source, set())
@@ -110,25 +154,7 @@ def main():
     scan(signing_envelope, {("cardano-text-envelope-signing-key", type_line)}, "keys/payment-control.json")
     scan(signing_envelope, {("cardano-text-envelope-signing-key", type_line), ("cardano-signing-key-file", 1)},
          "keys/payment-control.skey")
-    # The W49 Shelley genesis identifies reward accounts by their public key hashes.
-    w49_digest = "157d6a03fb93443f7d504307c4bc21406264cb842893812b2ad0ea8bba9c1100"
-    w49_path = f"fixtures/reference/refusals/genesis/{w49_digest}-shelley-genesis.json"
-    raw = (ROOT / w49_path).read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == w49_digest
-    pools = json.loads(raw)["extraConfig"]["stakePools"]["data"].values()
-    hashes = {p["accountAddress"]["credential"]["keyHash"] for p in pools}
-    assert len(hashes) == 3 and all(len(bytes.fromhex(h)) == 28 for h in hashes)
-    genesis = raw.decode()
-    scan(genesis, set(), w49_path, git_history=True)
-    lines = [line for line in genesis.splitlines() if any(h in line for h in hashes)]
-    scan("\n".join(lines) + "\n", {("generic-api-key", i + 1) for i in range(len(lines))},
-         "fixtures/reference/refusals/control-w49-genesis.json", git_history=True)
-    changed = genesis
-    for h in hashes:
-        changed = changed.replace(h, api_token[:len(h)])
-    expected = {("generic-api-key", i) for i, line in enumerate(genesis.splitlines(), 1) if line in lines}
-    scan(changed, expected, w49_path, git_history=True)
-    scan(genesis.replace('"keyHash"', '"api_key"'), expected, w49_path, git_history=True)
+    w49_controls(api_token, signing_envelope, type_line)
     verification_envelope = text_envelope("PaymentVerificationKeyShelley_ed25519", "5820" + secrets.token_hex(32))
     scan(verification_envelope, set(), "keys/payment-verification.json")
     print("Secret scan controls passed: public CHaP root and verified inventory digests allowed; "

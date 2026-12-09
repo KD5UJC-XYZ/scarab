@@ -1,0 +1,94 @@
+{
+ "entries": {
+  "class node.LeiosVoteElections": {
+   "class": "Gap",
+   "digest": "c7aa6385359f4758",
+   "note": "W49 reads the immutable ledger for each election; Scala memoizes its seated result by immutable tip and election slot. The same-point committee oracle checks selected seats; a differential cache eviction/re-read sequence is still missing.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      499
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ledgerViewForecastAt"
+    }
+   ]
+  },
+  "def node.LeiosVoteElections#of": {
+   "class": "Gap",
+   "digest": "124ecc26313a0498",
+   "note": "On a miss forecast and seat the election for the immutable tip; reuse the same result on a hit. The reference computes the election from that tip for each check.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      499
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ledgerViewForecastAt"
+    }
+   ]
+  },
+  "def node.LeiosVoteElections.ofView": {
+   "class": "Mirror",
+   "digest": "284e7ba2115812a8",
+   "note": "Distinguish a forecast past its horizon from an era without Leios. Inside Leios expose the ledger view and its periods; local read failures retain their cause.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      499
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "getLeiosLedgerView"
+    }
+   ]
+  },
+  "def node.LeiosVoteElections.seat": {
+   "class": "Mirror",
+   "digest": "e92cc7f9b935b48e",
+   "note": "Use the immutable election view’s seats and its own quorum for vote validation.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      494,
+      510
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "llvCommittee"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.LeiosVoteElections.Held",
+    "def node.LeiosVoteElections.Held#at",
+    "def node.LeiosVoteElections.Held#kept",
+    "def node.LeiosVoteElections.create",
+    "object node.LeiosVoteElections",
+    "type node.LeiosVoteElections.Defect",
+    "type node.LeiosVoteElections.Read",
+    "val node.LeiosVoteElections.Bound"
+   ],
+   "reason": "Construction, bounded storage, or typed result of the local immutable-tip election cache; the cache’s comparison is recorded on LeiosVoteElections."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVoteElections.scala"
+}

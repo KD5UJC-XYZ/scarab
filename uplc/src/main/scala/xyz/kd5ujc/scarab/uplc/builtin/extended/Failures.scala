@@ -209,6 +209,11 @@ enum ValueFailure extends LogLines:
     */
   case TooManyPolicies(function: xyz.kd5ujc.scarab.uplc.DefaultFun)
 
+  /** `keepPolicies` or `dropPolicies` given a list of more than 256 policy ids
+    * (`policyFilterOverflow`, `Value.hs:476-480`, plutus 1.73.0.0 `88917934`).
+    */
+  case TooManyPolicyIds(function: xyz.kd5ujc.scarab.uplc.DefaultFun)
+
   def lines: Vector[String] = this match
     case InvalidCurrency(c)     => Vector(s"insertCoin: invalid currency: ${showWord8s(c)}")
     case InvalidToken(t)        => Vector(s"insertCoin: invalid token: ${showWord8s(t)}")
@@ -224,6 +229,10 @@ enum ValueFailure extends LogLines:
     case TooManyPolicies(function) =>
       Vector(
         s"${function.name}: maximum number of policies (${Values.PolicyFilterMaxSize}) exceeded"
+      )
+    case TooManyPolicyIds(function) =>
+      Vector(
+        s"${function.name}: maximum number of policy ids (${Values.PolicyFilterMaxIds}) exceeded"
       )
 
 /** A library a builtin calls failed in a way the reference's cannot: a defect of this

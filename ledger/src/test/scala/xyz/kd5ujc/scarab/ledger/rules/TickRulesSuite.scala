@@ -155,6 +155,23 @@ class TickRulesSuite extends FunSuite:
     assertEquals(pots(after), pots(before))
   }
 
+  test("TICK records the slot it ticked to in the Leios layout only, the boundary keeping it") {
+    // `nesLastTickSlotNo = slot` (`Shelley/Rules/Tick.hs:277-278`, cardano-ledger 2db03976); the
+    // NEWEPOCH record update keeps it (`Conway/Rules/NewEpoch.hs:157-184`)
+    val node11 = conway(5, 20, 4)
+    assert(node11.layout.stateLayout == StateLayout.Node11_1)
+    assertEquals(tick(node11, late(5)).layout, node11.layout)
+    val leios = node11.copy(layout = NewEpochState.Layout.empty(StateLayout.Leios))
+    assertEquals(
+      tick(leios, late(5)).layout,
+      NewEpochState.Layout.Leios(ok(SlotNo.fromBigInt(late(5))))
+    )
+    assertEquals(
+      tick(tick(leios, late(5)), first(6) + 10).layout,
+      NewEpochState.Layout.Leios(ok(SlotNo.fromBigInt(first(6) + 10)))
+    )
+  }
+
   test("a retiring pool is refunded to its reward account, or to the treasury if it is gone") {
     val before = conway(5, 20, 4)
     val ps = before.es.ls.cert.pState

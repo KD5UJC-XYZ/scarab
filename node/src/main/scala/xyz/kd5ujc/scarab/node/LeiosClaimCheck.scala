@@ -75,6 +75,36 @@ object LeiosClaimCheck:
     /** The committee or the BLS backend failed: no verdict, nothing recorded. */
     case Undecided(defect: Either[LeiosCertificationDefect, Throwable])
 
+  /** An outcome that records no claim, for the trace ([[log.NodeEvent.LeiosClaimNotRecorded]]). */
+  type Unrecorded = Outcome.PredecessorUnknown.type | Outcome.Decided | Outcome.Undecided
+
+  object Unrecorded:
+    /** The outcome of a certifying block that records nothing, none for one that records its claim
+      * or carries no certificate.
+      */
+    def of(outcome: Outcome): Option[Unrecorded] = outcome match
+      case Outcome.NotCertifying | Outcome.Recorded(_, _, _) => None
+      case Outcome.PredecessorUnknown                        => Some(Outcome.PredecessorUnknown)
+      case d: Outcome.Decided                                => Some(d)
+      case u: Outcome.Undecided                              => Some(u)
+
+    /** The trace's `outcome` and `detail`: what was decided, and of what. */
+    def rendered(outcome: Unrecorded): (String, String) = outcome match
+      case Outcome.PredecessorUnknown => ("predecessorUnknown", "")
+      case Outcome.Decided(LeiosValidClaims.Verdict.AlreadyEstablished) =>
+        ("alreadyEstablished", "")
+      case Outcome.Decided(LeiosValidClaims.Verdict.Established(at, rb)) =>
+        ("established", s"${at.toBigInt} ${rb.bytes.hex}")
+      case Outcome.Decided(LeiosValidClaims.Verdict.Rejected(rejection)) =>
+        rejection match
+          case LeiosValidClaims.Rejection.AfterGenesis => ("rejected", "AfterGenesis")
+          case LeiosValidClaims.Rejection.MissingCommittee(rb) =>
+            ("rejected", s"MissingCommittee ${rb.bytes.hex}")
+          case LeiosValidClaims.Rejection.InvalidCertificate(rb, error) =>
+            ("rejected", s"InvalidCertificate ${rb.bytes.hex} $error")
+      case Outcome.Undecided(defect) =>
+        ("undecided", defect.fold(_.toString, e => s"${e.getClass.getName}: ${e.getMessage}"))
+
   /** The precheck of a block `header` with body `raw`, added with `predecessor`: its certificate,
     * if it carries one, [[recorded]].
     *

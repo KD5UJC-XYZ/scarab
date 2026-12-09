@@ -1,0 +1,66 @@
+{
+ "entries": {
+  "class ledger.state.EbAnnouncement": {
+   "class": "Mirror",
+   "digest": "9133ac72cadb326f",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/Leios.hs",
+     "lines": [
+      136,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EbAnnouncement"
+    }
+   ]
+  },
+  "given ledger.state.EbAnnouncement.given_Eq_EbAnnouncement": {
+   "class": "Mirror",
+   "digest": "d200008bd35dce9d",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/Leios.hs",
+     "lines": [
+      136,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "Eq"
+    }
+   ]
+  },
+  "val ledger.state.EbAnnouncement.isApplied": {
+   "class": "Mirror",
+   "digest": "1742d2c2d6bc5839",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/Leios.hs",
+     "lines": [
+      185,
+      186
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ebIsAppliedL"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "given ledger.state.EbAnnouncement.given_Diff_EbAnnouncement",
+    "given ledger.state.EbAnnouncement.given_Show_EbAnnouncement",
+    "object ledger.state.EbAnnouncement"
+   ],
+   "reason": "Scala companion and rendering of the node's record differences. Field equality and the isApplied lens are mapped separately."
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/EbAnnouncement.scala"
+}

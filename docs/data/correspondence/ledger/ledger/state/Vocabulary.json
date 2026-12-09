@@ -147,6 +147,23 @@
   "val ledger.state.hashOrder": null
  },
  "entries": {
+  "def ledger.state.BlsVerKeyHash.bytes": {
+   "class": "Mirror",
+   "digest": "aacc72af534077de",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Hashes.hs",
+     "lines": [
+      240,
+      242
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "unBlsVerKeyHash"
+    }
+   ]
+  },
   "def ledger.state.KeyHash.coerceKeyRole": {
    "class": "Mirror",
    "digest": "9c7017402cb2a6d4",
@@ -250,6 +267,23 @@
     }
    ]
   },
+  "given ledger.state.BlsVerKeyHash.given_Order_BlsVerKeyHash": {
+   "class": "Mirror",
+   "digest": "cb9cc2e80d5512d2",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Hashes.hs",
+     "lines": [
+      240,
+      242
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "Ord"
+    }
+   ]
+  },
   "trait ledger.state.Guard": {
    "class": "Mirror",
    "digest": "ad58e54634c68be9",
@@ -267,6 +301,23 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "Guard"
+    }
+   ]
+  },
+  "type ledger.state.BlsVerKeyHash": {
+   "class": "Mirror",
+   "digest": "9a998389e1a44f93",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Hashes.hs",
+     "lines": [
+      240,
+      250
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "BlsVerKeyHash"
     }
    ]
   },
@@ -360,6 +411,15 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def ledger.state.BlsVerKeyHash.fromBytes",
+    "def ledger.state.BlsVerKeyHash.ofDigest",
+    "given ledger.state.BlsVerKeyHash.given_Show_BlsVerKeyHash",
+    "object ledger.state.BlsVerKeyHash"
+   ],
+   "reason": "Scala companions, checked external and package-local digest constructors for the opaque 32-byte hash, and its diagnostic Show instance. The verification-key hash function and byte ordering are mapped separately."
+  },
   {
    "definitions": [
     "def ledger.state.UnitInterval.rational"

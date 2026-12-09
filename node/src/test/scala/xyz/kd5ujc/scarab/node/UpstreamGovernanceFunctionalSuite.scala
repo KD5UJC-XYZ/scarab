@@ -508,7 +508,7 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
     )
     val cert = S.ConwayCertState(
       S.VState(dreps, committeeState, S.EpochNo.fromUnsigned(0L)),
-      S.PState(S.Sorted.empty, S.Sorted.map(stakePools), S.Sorted.empty, S.Sorted.empty),
+      S.Empty.pState.copy(stakePools = S.Sorted.map(stakePools)),
       S.DState(
         accounts,
         S.Sorted.empty,
@@ -544,7 +544,8 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
         gov0,
         instant,
         S.Coin.zero
-      )
+      ),
+      lastEbAnnouncement = None
     )
     val es0 = S.EpochState[Conway](
       S.ChainAccountState(S.Coin(before.enact.treasury), S.Coin.zero),

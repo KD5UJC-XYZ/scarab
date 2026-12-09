@@ -437,10 +437,10 @@ object NodeSetup:
         case ReferenceBuild.Leios => config.settings.protocolVersion(build)._1.toInt
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           HardForkConfig.MaxMajorProtVer
-      forks = HardForkConfig.fromEpochs(
-        config.hardForkEpochs ++ config.settings.dijkstraHardForkEpoch.map(Era.Dijkstra -> _),
-        maxMajor
+      forkEpochs = config.hardForkEpochs ++ config.settings.dijkstraHardForkEpoch.map(
+        Era.Dijkstra -> _
       )
+      forks = HardForkConfig.fromEpochs(forkEpochs, maxMajor)
       // The era the first slot is in: Byron unless Shelley starts at epoch 0, then the eras whose
       // transition the genesis state decides (`HardForkConfig.initialEra`), never the Shelley
       // genesis's protocol version.
@@ -504,7 +504,7 @@ object NodeSetup:
           injections.delegs,
           injections.initialDReps,
           dijkstra,
-          config.hardForkEpochs
+          forkEpochs
         )
       )
       start <- byronRules match

@@ -21,35 +21,31 @@ class LeiosChainSelSuite extends munit.FunSuite:
   private def point(s: Long, i: Int): EbPoint = EbPoint(slot(s), ebHash(i))
   private def block(i: Int): Bytes = Bytes(Vector.fill(32)((100 + i).toByte))
 
-  test("an endorser block is novel once, and held at the youngest slot it was announced at") {
-    val first = AcquiredLeiosEbs.empty.inserted(point(10, 1))
-    assertEquals(first.map(_._1), Some(true))
-    val held = first.map(_._2).getOrElse(fail("not inserted"))
-    // an older or equal announcement changes nothing; a younger one moves it, not novel
-    assertEquals(held.inserted(point(10, 1)), None)
-    assertEquals(held.inserted(point(5, 1)), None)
-    val moved = held.inserted(point(20, 1))
-    assertEquals(moved.map(_._1), Some(false))
-    val younger = moved.map(_._2).getOrElse(fail("not moved"))
-    // pruned by its youngest slot: kept at 20, gone past it
-    assertEquals(younger.pruned(Some(BigInt(20))), None)
-    assertEquals(younger.pruned(Some(BigInt(21))).map(_.contains(ebHash(1))), Some(false))
-    assertEquals(younger.pruned(None), None)
-  }
-
-  test("the set from the open's scan holds each hash once") {
-    val acquired = AcquiredLeiosEbs.of(Vector(point(3, 1), point(4, 2), point(9, 1)))
-    assert(acquired.contains(ebHash(1)) && acquired.contains(ebHash(2)))
-    // pruning at 5 drops hash 2 (youngest 4) and keeps hash 1 (youngest 9)
-    val pruned = acquired.pruned(Some(BigInt(5))).getOrElse(fail("nothing pruned"))
-    assertEquals((pruned.contains(ebHash(1)), pruned.contains(ebHash(2))), (true, false))
+  test(
+    "the acquired set holds points, each recorded unless older than the pruning, as rc-2026w49"
+  ) {
+    // `AcquiredEbs` (ouroboros-consensus a65b396b
+    // `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Leios.hs:92-123`)
+    val held = AcquiredLeiosEbs.of(Vector(point(10, 1), point(4, 2)))
+    assert(held.contains(point(10, 1)) && held.contains(point(4, 2)))
+    // the same endorser block at another slot is another point
+    assert(!held.contains(point(20, 1)))
+    assertEquals(held.inserted(point(20, 1)).map(_.contains(point(20, 1))), Some(true))
+    // pruned at 5: the point at 4 goes, the one at 10 stays, and nothing older is recorded since
+    val pruned = held.pruned(Some(BigInt(5))).getOrElse(fail("nothing pruned"))
+    assertEquals((pruned.contains(point(10, 1)), pruned.contains(point(4, 2))), (true, false))
+    assertEquals(pruned.inserted(point(4, 2)), None)
+    assertEquals(pruned.inserted(point(5, 2)).map(_.contains(point(5, 2))), Some(true))
+    // pruning again where nothing changes, or at the origin, is no change
+    assertEquals(pruned.pruned(Some(BigInt(5))), None)
+    assertEquals(pruned.pruned(None), None)
   }
 
   private val announcing =
-    LeiosForestBlock(Some(block(0)), LeiosBlockInfo(LeiosCert.Absent, Some(ebHash(1))))
-  private val silent = LeiosForestBlock(Some(block(0)), LeiosBlockInfo.Absent)
+    LeiosForestBlock(1, Some(block(0)), LeiosBlockInfo(LeiosCert.Absent, Some(ebHash(1))))
+  private val silent = LeiosForestBlock(1, Some(block(0)), LeiosBlockInfo.Absent)
   private def certifying(previous: Option[Bytes]) =
-    LeiosForestBlock(previous, LeiosBlockInfo(LeiosCert.Carried, None))
+    LeiosForestBlock(15, previous, LeiosBlockInfo(LeiosCert.Carried, None))
 
   test("isUnacquiredCertRB: every case of the reference") {
     val forest = Map(
@@ -70,6 +66,11 @@ class LeiosChainSelSuite extends munit.FunSuite:
     // its predecessor's endorser block not acquired: hidden until it is
     assertEquals(hidden(none), Set(block(2), block(4), block(5), block(6)))
     assertEquals(hidden(acquired), Set(block(4), block(5), block(6)))
+    // the endorser block acquired at another slot is not the certified point: still hidden
+    assertEquals(
+      hidden(AcquiredLeiosEbs.of(Vector(point(2, 1)))),
+      Set(block(2), block(4), block(5), block(6))
+    )
   }
 
   test("the blocks parked on an endorser block: the certifying successors of its announcers") {
@@ -77,7 +78,7 @@ class LeiosChainSelSuite extends munit.FunSuite:
       block(1) -> announcing,
       block(2) -> certifying(Some(block(1))),
       block(3) -> certifying(Some(block(1))),
-      block(4) -> LeiosForestBlock(Some(block(1)), LeiosBlockInfo.Absent),
+      block(4) -> LeiosForestBlock(2, Some(block(1)), LeiosBlockInfo.Absent),
       block(5) -> certifying(Some(block(3)))
     )
     assertEquals(LeiosCertGate.parkedOn(ebHash(1), forest, _ => false), Set(block(2), block(3)))

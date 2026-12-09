@@ -71,6 +71,17 @@ class DijkstraCodecsSuite extends munit.FunSuite:
   private def item(v: Value): Node = Node(v, Bytes.empty)
   private def encode(v: Value): Bytes = Cbor.encode(v).fold(e => fail(e.toString), identity)
 
+  test("the W49 ledger example's submission has its published block-format transaction hash") {
+    val raw =
+      Bytes.fromArray(Files.readAllBytes(Path.of("fixtures/reference/dijkstra-tx-w49/tx.cbor")))
+    val tx = EraDijkstraTx.fromSubmission(raw).fold(e => fail(e.toString), identity)
+    val blockBytes = EraDijkstraTx.forBlockInclusion(tx)
+    assertEquals(
+      Blake2b.hash256.hash(blockBytes).hex,
+      "d23d5e799d52f05ded20cb7785ed10c49aa4c4e0ecce53a76559799fe814d8ab"
+    )
+  }
+
   test("every block of the devnet chain decodes, Conway's as Shelley blocks, Dijkstra's whole") {
     val (conway, later) = blocks.partition(_.tag == 7)
     assertEquals((conway.size, later.size), (33, 8))
@@ -79,7 +90,14 @@ class DijkstraCodecsSuite extends munit.FunSuite:
       val h = b.header
       assertEquals(b.era, era(row.tag), s"block ${row.blockNo}")
       assertEquals(h.era, b.era, s"block ${row.blockNo}")
-      assertEquals(h.hash.hex, row.hash, s"block ${row.blockNo}")
+      assertEquals(Blake2b.hash256.hash(h.raw).hex, row.hash, s"block ${row.blockNo}")
+      // a Dijkstra header hashes its body's original bytes and its raw KES signature
+      // (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), which the devnet's build did not
+      h match
+        case s: Header.Shelley if row.tag == 8 =>
+          assertEquals(s.hash, Blake2b.hash256.hash(s.signable ++ s.kesSignature))
+          assertNotEquals(s.hash.hex, row.hash, s"block ${row.blockNo}")
+        case _ => assertEquals(h.hash.hex, row.hash, s"block ${row.blockNo}")
       assertEquals((h.blockNo, h.slot), (row.blockNo, row.slot))
     }
     later.foreach { row =>
@@ -91,14 +109,20 @@ class DijkstraCodecsSuite extends munit.FunSuite:
     }
   }
 
-  test("a header read by its era hashes its original bytes; Dijkstra's signs its body's") {
+  test(
+    "a header read by its era hashes its original bytes, Dijkstra's its body's and signature"
+  ) {
     assertEquals(headers.map(_.tag).distinct, Vector(7, 8))
     headers.foreach { row =>
       val h = Header.fromRaw(era(row.tag), row.raw).fold(e => fail(e.message), identity)
       assertEquals(h.era, era(row.tag))
       assertEquals(h.raw, row.raw)
-      assertEquals(h.hash, Blake2b.hash256.hash(row.raw))
-      assertEquals(h.hash.hex, row.hash)
+      // the devnet recorded the hash of the whole header, which Conway's still is
+      assertEquals(Blake2b.hash256.hash(row.raw).hex, row.hash)
+      if row.tag == 8 then
+        assertEquals(h.hash, Blake2b.hash256.hash(h.signable ++ h.kesSignature))
+        assertNotEquals(h.hash.hex, row.hash)
+      else assertEquals(h.hash.hex, row.hash)
       if row.tag == 8 then
         val body = node(row.raw).value match
           case Value.Arr(xs) => xs(0).original
@@ -308,8 +332,9 @@ class DijkstraCodecsSuite extends munit.FunSuite:
       case Left(LedgerDecodeError.Empty(DecodeField.SubTransactions)) => true
       case _                                                          => false
     })
-    // the guards may be empty
-    assert(top(body(14 -> Some(empty))).isRight)
+    // an empty set of guards is refused (cardano-ledger 3c1f6bbd0, `Dijkstra/TxBody.hs:399-405` at
+    // 2db03976), where 9df9f98c took it
+    assertEquals(top(body(14 -> Some(empty))), Left(LedgerDecodeError.Empty(DecodeField.Guards)))
     assertEquals(
       top(body(22 -> Some(Value.UInt(0)))),
       Left(LedgerDecodeError.Zero(DecodeField.Donation))
@@ -356,7 +381,12 @@ class DijkstraCodecsSuite extends munit.FunSuite:
       val raw = hex(p(5))
       Block.decodeShelley(raw) match
         case Right(b: Block.Dijkstra) =>
-          assertEquals(b.header.hash.hex, p(4), p(0))
+          // the testnet recorded the hash of the whole header (rc-2026w44)
+          assertEquals(Blake2b.hash256.hash(b.header.raw).hex, p(4), p(0))
+          assertEquals(
+            b.header.hash,
+            Blake2b.hash256.hash(b.header.signable ++ b.header.kesSignature)
+          )
           assertEquals(b.block, LeiosBlock.decode(raw).fold(e => fail(e.message), identity))
         case other => fail(s"${p(0)}: $other")
     }

@@ -15,16 +15,21 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   EbFetchState,
   LeiosFetchStaticEnv,
   LeiosJobPool,
-  ProtVerParity,
   StdGen
 }
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
-import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
+import xyz.kd5ujc.scarab.node.forge.{
+  BlockBuilder,
+  DijkstraEndorserBlockSuite,
+  ForgeFixture,
+  ForgedLeiosEb
+}
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 /** An endorser block the node forged, handed to its fetch's handlers (`onForgedLeiosEb`,
   * ouroboros-consensus 2416493b `LeiosDemoLogic.hs` 2389-2460, [[LeiosFetchNode.onForged]]): the
@@ -39,6 +44,7 @@ import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosSt
   * reference's own endorser block is `DijkstraEndorserBlockSuite` 's.
   */
 class LeiosForgedEbSuite extends FailsOnUncaught:
+  private object Signing extends ForgeFixture
   import LeiosStoreSuite.{ok, allowing, slot}
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
@@ -58,7 +64,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   private lazy val forged: ForgedLeiosEb =
     ForgedLeiosEb.forge(
       block.header.slot,
-      ProtVerParity.Even,
+      xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+        .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12)),
       NonEmptyVector
         .fromVector(block.transactions)
         .getOrElse(fail("no transactions"))
@@ -92,9 +99,12 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   ): IO[Either[NetworkError, A]] =
     Handle.allow[NetworkError](run.map(_.asRight[NetworkError])).rescue(e => IO.pure(e.asLeft[A]))
 
-  /** The node's fetch over a fresh store, its completions offered to chain selection's set. */
+  /** The node's fetch over a fresh store, its completions offered to chain selection's set, each
+    * slot beginning where `slotOnset` places it (by default as the clock reads).
+    */
   private def rig(
       dir: Path,
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
       credit: Option[W49FreshBytes[IO]] = None
   ): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO], LeiosAcquired[IO])] =
     (
@@ -116,9 +126,10 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               e => IO.raiseError(new AssertionError(e.toString)),
               IO.raiseError,
               _ => IO.pure(None),
-              acquired.notifications.subscribe,
+              slotOnset,
+              LeiosNotifyRelaySuite.neverDue,
+              acquired.fetched.subscribe,
               IO.pure(None),
-              LeiosMinOfferLead.Default,
               LeiosMempoolPull.none[IO],
               txCache,
               credit = credit
@@ -155,7 +166,10 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
     dir =>
       rig(dir / "leios").use { (node, store, acquired) =>
         val point = forged.point
-        val txs = forged.closure.toVector
+        val txs = block.transactions.map { tx =>
+          val bytes = DijkstraTx.forBlockInclusion(tx)
+          LeiosEb.hashTx(bytes) -> bytes
+        }
         for
           _ <- ok(node.onForged.forged(announcing, forged))
           body <- ok(store.lookupEbBody(point.hash))
@@ -191,14 +205,66 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               )
             )
           )
-          assertEquals(answered, Right(forged.body.transactions.toVector))
+          assertEquals(answered, Right(forged.body.encoded))
           assertEquals(some, Right(Vector(0, 7, 39).map(txs(_)._2)))
           assertEquals(all, Right(txs.map(_._2)))
       }
   }
 
+  dirs.test("a locally forged EB above the fetch limit completes its closure and survives reopen") {
+    dir =>
+      val path = dir / "leios"
+      val split = DijkstraEndorserBlockSuite.largePartition(block.transactions, 720005)
+      val endorsing =
+        split.endorsing(block.header.slot, forged.txsProtVer).getOrElse(fail("no endorser block"))
+      val assembly =
+        BlockBuilder.Assembly.dijkstra(split.ranking.transactions, None, Some(endorsing))
+      assertEquals(block.transactions.size, 40)
+      assertEquals(assembly.ids, block.transactions.map(_.id))
+      assertEquals(assembly.rankingBodySizeDefect(BigInt(assembly.size)), None)
+      val eb = endorsing.forged
+      assertEquals(eb.body.size, 20000)
+      assertEquals(eb.body.encodedSize, 720003L)
+      assertEquals(LeiosEb.decode(eb.body.encoded), Left(LeiosEb.Error.TooLarge(720003)))
+      val recorded = block.header.body
+      val credentials = Signing.pool((recorded.slot / Signing.slotsPerKes).toInt).creds
+      val body = assembly.headerBody(
+        recorded.blockNo,
+        recorded.slot,
+        recorded.prevHash,
+        credentials.coldVkey,
+        recorded.vrfVkey,
+        recorded.vrf,
+        credentials.opCert,
+        (recorded.leios.versionInfo.highestSupportedMajor, recorded.leios.versionInfo.softwareTag)
+      )
+      val signature = credentials.kes.sign(body).fold(e => fail(e.toString), identity)
+      val decoded =
+        LeiosBlock.decode(assembly.block(body, signature)).fold(e => fail(e.message), identity)
+      assertEquals(decoded.header.leios.announcement, Some(eb.announcement))
+      val header =
+        AnnouncingHeader.of(decoded.header).getOrElse(fail("no EB announcement in signed header"))
+      for
+        _ <- rig(path).use { (node, _, acquired) =>
+          ok(node.onForged.forged(header, eb)) *> acquired.next.map(point =>
+            assertEquals(point, eb.point)
+          )
+        }
+        _ <- rig(path).use { (_, store, _) =>
+          ok(for
+            body <- store.lookupEbBody(eb.point.hash)
+            closure <- store.lookupEbClosure(eb.point.hash)
+            complete <- store.scanCompleteEbClosuresNotOlderThanSlot(slot(0))
+          yield
+            assertEquals(body, Some(eb.body.encoded))
+            assertEquals(closure, Some(eb.closure.toVector))
+            assertEquals(complete, Vector(eb.point)))
+        }
+      yield ()
+  }
+
   dirs.test(
-    "the forged closure's transactions are recorded in the transaction cache as applied under the forge's parity"
+    "the forged closure's transactions are recorded in the transaction cache as applied under the forge's major version"
   ) { dir =>
     rig(dir / "leios").use { (node, _, _) =>
       val hashes = forged.closure.toVector.map(_._1)
@@ -210,7 +276,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         assertEquals(hashes.map(before), hashes.map(_ => None))
         // `insertApplied` of `ForgedTxs` (`LeiosDemoLogic.hs` 1565-1566 at 2416493b): the closure
         // check of the node's own endorser block then reapplies every one of them
-        assertEquals(hashes.map(after), hashes.map(_ => Some(Right(forged.txsProtVerParity))))
+        assertEquals(hashes.map(after), hashes.map(_ => Some(Right(forged.txsProtVer))))
     }
   }
 
@@ -225,7 +291,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         IO.pure(90112)
       )
       meter = on.getOrElse(fail("missing W49 meter"))
-      _ <- rig(dir / "leios", on).use { (node, store, _) =>
+      _ <- rig(dir / "leios", credit = on).use { (node, store, _) =>
         for
           _ <- ok(node.onForged.forged(announcing, forged))
           closure <- ok(store.lookupEbClosure(forged.point.hash))
@@ -284,6 +350,26 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
               LeiosNotifyServer.Reply.BlockTxsOffer(forged.point)
             )
           )
+      }
+    }
+  }
+
+  dirs.test(
+    "a forged announcement older than maxAnnouncementAgeSend by the clock is not relayed, nor its endorser block offered"
+  ) { dir =>
+    // rc-2026w49 accepts a forged header's announcement as a peer's and relays it only while it is
+    // at most `maxAnnouncementAgeSend` old (`onForgedEb`, ouroboros-consensus a65b396b
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:670-677`,
+    // `Ouroboros/Consensus/Leios/AnnounceState.hs:117-131`): here every slot began at the Unix
+    // epoch. An announcement relayed is queued before the forge's call returns, and an offer only
+    // follows an announcement queued to the peer, so an empty queue then is the whole answer.
+    rig(dir / "leios", _ => IO.pure(BigInt(0))).use { (node, _, _) =>
+      node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
+        for
+          _ <- downstream.requested.replicateA(3)
+          _ <- ok(node.onForged.forged(announcing, forged))
+          queued <- downstream.poll
+        yield assertEquals(queued, None)
       }
     }
   }

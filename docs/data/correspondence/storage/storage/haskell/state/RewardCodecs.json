@@ -19,5 +19,53 @@
   "given storage.haskell.state.RewardCodecs#singletonReward": null,
   "trait storage.haskell.state.RewardCodecs": null
  },
+ "entries": {
+  "class storage.haskell.state.FreeVarsFields": {
+   "class": "Mirror",
+   "digest": "6c886c2735d8906c",
+   "note": "Release 11.1 and 11.2 FreeVars encode four fields, without minimum pool cost or margin.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/RewardUpdate.hs",
+     "lines": [
+      221,
+      246
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "FreeVars"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/RewardUpdate.hs",
+     "lines": [
+      221,
+      246
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "FreeVars"
+    }
+   ]
+  },
+  "class storage.haskell.state.FreeVarsFieldsLeios": {
+   "class": "Mirror",
+   "digest": "fee0b907c544bd3e",
+   "note": "W49 serializes registered accounts, stake, protocol version, minimum pool cost, minimum margin and pool reward info in that order.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/RewardUpdate.hs",
+     "lines": [
+      224,
+      253
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "FreeVars"
+    }
+   ]
+  }
+ },
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/RewardCodecs.scala"
 }

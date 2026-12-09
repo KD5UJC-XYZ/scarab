@@ -40,8 +40,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   *     reference script the block decoder read, the script's hash with Dijkstra's prefixes;
   *   - the script decoder agrees with the block decoder's ([[FlatDijkstraScript.script]]) on each
   *     language and on malformed forms, verdict and refusal alike;
-  *   - a Conway output carried into Dijkstra has the bytes and reference script the reference's
-  *     `upgradeTxOut` gives on `fixtures/reference/dijkstra-translation`;
+  *   - a Conway output carried into Dijkstra keeps its bytes and its reference script, as w49's
+  *     `upgradeTxOut` does, on `fixtures/reference/dijkstra-translation` (#1691);
   *   - the era's families reduce at Dijkstra to these types.
   */
 class DijkstraTxOutSuite extends FunSuite:
@@ -68,7 +68,8 @@ class DijkstraTxOutSuite extends FunSuite:
   private val outputs: Vector[(String, FlatDijkstraTxOut)] = lines(
     "fixtures/reference/leios-testnet-blocks/cases.jsonl"
   ).filter(r =>
-    string(r, "kind") == "tx" && field(r, "accepted").flatMap(_.asBoolean).contains(true)
+    string(r, "kind") == "tx" && field(r, "accepted").flatMap(_.asBoolean).contains(true) &&
+      xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(string(r, "name"))
   ).flatMap { r =>
     val tx = node(hex(string(r, "bytes")))
       .fold(e => fail(s"${string(r, "name")}: not CBOR: $e"), DijkstraTx.inBlock)
@@ -272,39 +273,52 @@ class DijkstraTxOutSuite extends FunSuite:
     assertEquals(translations.size, 19)
   }
 
+  // The fixture's `dijkstra*` columns are w47's, whose `upgradeTimelock` encoded a native script
+  // anew. w49 keeps the output and its script (`upgradeNativeScript`, cardano-ledger fa5547e6
+  // `Dijkstra/Scripts.hs:437-446`), which its oracle run gave on every case: the `conway*` columns,
+  // unchanged between the builds, are the expectation until the fixture is measured again (#1691).
   translations.foreach { row =>
     val name = string(row, "name")
-    test(s"$name: a Conway output carried into Dijkstra as the reference carries it") {
+    test(s"$name: a Conway output carried into Dijkstra keeps its bytes and script, as w49's") {
       val conway = conwayOutput(hex(string(row, "txOut")))
       val out = DijkstraTxOut.translate(conway).fold(e => fail(e.toString), _.rep)
       val reference = field(row, "reference").getOrElse(fail("no reference"))
-      field(reference, "dijkstraScript").filterNot(_.isNull) match
-        case Some(script) =>
-          assertEquals(out.raw, hex(string(row, "reference", "dijkstraTxOut")))
-          assertEquals(
-            out.scriptRef.map(DijkstraScript.instance.hashScript),
-            Some(hex(string(script, "hash")))
-          )
-          assertEquals(
-            out.scriptRef.map(DijkstraScript.instance.originalBytes),
-            Some(hex(string(script, "bytes")))
-          )
-        case None =>
-          // no native script: the output and its script are the Conway ones
-          assertEquals(out.raw, conway.rep.raw)
-          assertEquals(
-            out.scriptRef.map(DijkstraScript.instance.hashScript),
-            conway.rep.scriptRef.map(
-              xyz.kd5ujc.scarab.ledger.era.conway.ConwayScript.instance.hashScript
-            )
-          )
+      assertEquals(out.raw, conway.rep.raw)
+      assertEquals(out.raw, hex(string(row, "reference", "conwayTxOut")))
+      field(reference, "conwayScript").filterNot(_.isNull).foreach { script =>
+        assertEquals(
+          out.scriptRef.map(DijkstraScript.instance.hashScript),
+          Some(hex(string(script, "hash")))
+        )
+        assertEquals(
+          out.scriptRef.map(DijkstraScript.instance.originalBytes),
+          Some(hex(string(script, "bytes")))
+        )
+      }
+      assertEquals(
+        out.scriptRef.map(DijkstraScript.instance.hashScript),
+        conway.rep.scriptRef.map(
+          xyz.kd5ujc.scarab.ledger.era.conway.ConwayScript.instance.hashScript
+        )
+      )
       assertEquals(out.address, conway.rep.address)
       assertEquals(out.value, conway.rep.value)
       assertEquals(out.datum, conway.rep.datum)
+      // the stored Conway output read at Dijkstra, as a spend after the crossing reads it: the
+      // same output, its reference script under the hash it had in Conway
+      val stored = ConwayTxOut.toStored(conway)
+      val read = DijkstraTxOut.fromStored(stored).fold(e => fail(e.toString), identity)
+      assertEquals(DijkstraTxOut.toStored(read), stored)
+      assertEquals(
+        read.rep.scriptRef.map(DijkstraScript.instance.hashScript),
+        conway.rep.scriptRef.map(
+          xyz.kd5ujc.scarab.ledger.era.conway.ConwayScript.instance.hashScript
+        )
+      )
     }
   }
 
-  test("a translated output's native reference script keeps its sub-scripts' encodings") {
+  test("a translated output's native reference script keeps its encoding, an indefinite list") {
     // `{0: address, 1: coin, 3: 24(<<[0, [1, [_ [4, 0], [5, 0]]]]>>)}`
     val raw = hex(
       "a300" + "581d61" + "00" * 28 + "01" + "1a000f4240" + "03" + "d8184c" + "8200" +
@@ -314,12 +328,11 @@ class DijkstraTxOutSuite extends FunSuite:
     val native = out.scriptRef
       .flatMap(DijkstraScript.instance.getNativeScript)
       .getOrElse(fail("no native script"))
-    assertEquals(native.raw.hex, "820182820400820500")
+    assertEquals(native.raw.hex, "82019f820400820500ff")
+    // each sub-script memoizes the empty bytes a Conway sub-script holds (`Memo r mempty`)
     val subs = native.getRequireAllOf.getOrElse(fail("not all-of"))
-    assertEquals(subs.map(_.raw.hex), Vector("820400", "820500"))
-    assertNotEquals(subs(0), subs(1))
-    // the output's bytes hold the new encoding of the script
-    assert(out.raw.hex.contains("820182820400820500"), out.raw.hex)
+    assertEquals(subs.map(_.raw), Vector(Bytes.empty, Bytes.empty))
+    assertEquals(out.raw, raw)
   }
 
   test("an output Mary read leniently is carried into Dijkstra as it was read") {

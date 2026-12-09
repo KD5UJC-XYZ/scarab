@@ -29,10 +29,10 @@ from cleanup import container_labels
 from . import cborspan
 from .util import ENV, MAGIC, REPO, USER, data_root, docker, in_ref, put_file, read_json, ref, without_resource_statistics
 
-LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w47"
-LEIOS_DIGEST = "sha256:9f10c52796370fc5a0aaceb81d7ffe492d9ac371970c8ea33ecfba1bae2c16cd"
+LEIOS_TAG = "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet:rc-2026w49"
+LEIOS_DIGEST = "sha256:40f490ff4620b437f104ec26690720bcb636883ffcbcb1a305e6e3ceb90f1be4"
 LEIOS_IMAGE = f"{LEIOS_TAG.rsplit(':', 1)[0]}@{LEIOS_DIGEST}"
-LEIOS_NODE_REVISION = "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13"
+LEIOS_NODE_REVISION = "2d43d1c55d653dcdea665f638d24bc5a5349391a"
 IMAGE_CONFIG = "/app/config"
 GENESIS_FILES = ("byron-genesis.json", "shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json",
                  "dijkstra-genesis.json")
@@ -41,7 +41,7 @@ SHELLEY_ERAS = ("shelley", "allegra", "mary", "alonzo", "babbage", "conway", "di
 BLOCK_TAG_ERA = {7: "conway", 8: "dijkstra"}
 TX_DIR = "/work/tx"
 BASE_PORT = 3001
-DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet"
+DEFAULT_FIXTURE = REPO / "fixtures/dijkstra-devnet-w49"
 # the Conway blocks `up-dijkstra --conway-only` waits for: the pools forge and node 1 answers queries
 CONWAY_ONLY_BLOCKS = 3
 
@@ -74,7 +74,10 @@ def shelley_spec(image_shelley, epoch_length, slot_length, active_slots_coeff, s
 def node_config(image_config, genesis_hashes, dijkstra_epoch):
     """The node configuration: the testnet's, with every Shelley-based era from epoch 0 but Dijkstra at
     `dijkstra_epoch`, the genesis hashes of this network, no `MinNodeVersion` (the image's names an older build),
-    and tracing to stdout only: the testnet's Prometheus port and forwarder would collide between nodes."""
+    and tracing to stdout only: the testnet's Prometheus port and forwarder would collide between nodes. A vote a
+    node counted is traced as `Consensus.LeiosPeer` `LeiosVoteAcquired` at Debug (`TraceLeiosNotifyClientVoteAdded`,
+    ouroboros-consensus a65b396b `NodeToNode/LeiosNotify.hs:165`), which the testnet's Info hides, so that namespace
+    is at Debug: the judges count those votes."""
     config = {k: v for k, v in image_config.items() if k != "MinNodeVersion"}
     for era in SHELLEY_ERAS:
         config[f"Test{era.capitalize()}HardForkAtEpoch"] = dijkstra_epoch if era == "dijkstra" else 0
@@ -86,6 +89,7 @@ def node_config(image_config, genesis_hashes, dijkstra_epoch):
         config[f"{era}GenesisHash"] = genesis_hashes[file]
     options = dict(config.get("TraceOptions", {}))
     options[""] = {**options.get("", {}), "backends": ["Stdout MachineFormat"]}
+    options["Consensus.LeiosPeer"] = {**options.get("Consensus.LeiosPeer", {}), "severity": "Debug"}
     config["TraceOptions"] = options
     return config
 
@@ -339,12 +343,26 @@ def split_chunk(data):
     return items
 
 
+def header_hashed_bytes(raw, header, era):
+    """The bytes a header's hash is the Blake2b-256 of. A Conway (Praos) header's are its original bytes. A
+    Dijkstra (Leios) header's are its body's original bytes followed by the raw KES signature, without the
+    signature's CBOR head, so the encoding of the enclosing list does not matter (`instance SafeToHash (Header
+    crypto)` and `headerHash = extractHash . hashAnnotated`,
+    `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:237-252`, cardano-ledger 7e72138b, which
+    rc-2026w49 pins; rc-2026w47 hashed the original header bytes, cardano-ledger 9df9f98c `:239-249`)."""
+    if era == "conway":
+        return raw[header[0]:header[1]]
+    body, signature = cborspan.children(raw, header[0])
+    return raw[body[0]:body[1]] + cborspan.payload(raw, signature)
+
+
 def describe_block(raw):
     """{tag, era, blockNo, slot, headerHash, header (hex), txIds} of one `[tag, block]`. The header is the first
-    element of the block and its hash the Blake2b-256 of its original bytes; a transaction id is the hash of its
-    body's original bytes. Conway's block is `[header, bodies, witnesses, auxiliary, invalid]`, Dijkstra's
-    `[header, [txs, leios_cert, peras_cert]]` with each transaction `[body, witnesses, auxiliary, is_valid]`
-    (cardano-ledger 9df9f98c `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs:185-189`)."""
+    element of the block and its hash the Blake2b-256 of its hashed bytes (`header_hashed_bytes`); a transaction
+    id is the hash of its body's original bytes. Conway's block is `[header, bodies, witnesses, auxiliary,
+    invalid]`, Dijkstra's `[header, [txs, leios_cert, peras_cert]]` with each transaction `[body, witnesses,
+    auxiliary, is_valid]` (cardano-ledger 9df9f98c
+    `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs:185-189`)."""
     (tag_span, block_span) = cborspan.children(raw, 0)
     _, tag, _ = cborspan.head(raw, tag_span[0])
     era = BLOCK_TAG_ERA.get(tag)
@@ -352,13 +370,15 @@ def describe_block(raw):
         raise ValueError(f"block tag {tag} is neither Conway nor Dijkstra")
     header = cborspan.resolve(raw, [0], block_span)[0]
     header_body = cborspan.children(raw, cborspan.children(raw, header[0])[0][0])
+    prev = header_body[2]
+    previous_hash = None if raw[prev[0]:prev[1]] == b"\xf6" else cborspan.payload(raw, prev).hex()
     block_no = cborspan.head(raw, header_body[0][0])[1]
     slot = cborspan.head(raw, header_body[1][0])[1]
     bodies = (cborspan.resolve(raw, [1, "*"], block_span) if era == "conway"
               else cborspan.resolve(raw, [1, 0, "*", 0], block_span))
     return {"tag": tag, "era": era, "blockNo": block_no, "slot": slot,
-            "headerHash": blake2b_256(raw[header[0]:header[1]]), "header": raw[header[0]:header[1]].hex(),
-            "txIds": [blake2b_256(raw[s:e]) for s, e in bodies]}
+            "headerHash": blake2b_256(header_hashed_bytes(raw, header, era)), "previousHash": previous_hash,
+            "header": raw[header[0]:header[1]].hex(), "txIds": [blake2b_256(raw[s:e]) for s, e in bodies]}
 
 
 def cut_chain(blocks, txid, blocks_after):
@@ -370,8 +390,10 @@ def cut_chain(blocks, txid, blocks_after):
     end = at + 1 + blocks_after
     if end > len(blocks):
         raise ValueError(f"only {len(blocks) - at - 1} immutable blocks follow the transaction's, {blocks_after} wanted")
+    if described[0]["blockNo"] != 0 or described[0]["previousHash"] is not None:
+        raise ValueError("the captured chain does not start at Origin")
     for prev, d in zip(described[:end], described[1:end]):
-        if d["blockNo"] != prev["blockNo"] + 1:
+        if d["blockNo"] != prev["blockNo"] + 1 or d["previousHash"] != prev["headerHash"]:
             raise ValueError(f"block {d['blockNo']} follows block {prev['blockNo']}: the chain is not contiguous")
     return blocks[:end], described[:end], at
 

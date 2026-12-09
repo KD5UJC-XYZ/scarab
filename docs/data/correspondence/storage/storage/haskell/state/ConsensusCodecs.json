@@ -15,44 +15,43 @@
  },
  "entries": {
   "given storage.haskell.state.ConsensusCodecs#praos2State": {
-   "class": "Gap",
-   "digest": "b7d12f6ad3bcdea7",
+   "class": "Mirror",
+   "digest": "877f405e2f4298a8",
    "evidence": [
     "LeiosLayoutSuite"
    ],
-   "note": "version 1 and nine fields, the ninth the announcement as encodeStrictMaybe encodeAnnouncedBy ([] or [[issuer, hash, size]]), the bytes the reference writes; the types differ: Praos2.State holds Praos's eight fields as a PraosState with the announcement beside them where the reference's record is flat, and the announced size is a Long checked to a Word32 on writing where the reference holds a Word32. The 11.1 layout has no Praos2 and does not write one. LeiosLayoutSuite reads the Praos2 state of a captured Leios devnet state (no announcement), checks each of its nine fields against the values read off the file's raw bytes, and writes it back byte for byte; it reads and writes the public testnet's state at slot 2,168,639 whole, whose Praos2 state holds an announcement",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/826",
-   "structure": "differs",
+   "note": "W49 encodes an unversioned nine-field Praos2 state, with the typed certifiable announcement or refusal reason last. LeiosLayoutSuite reads and rewrites the independent final-pin slot-207 state byte for byte; the release builds use other protocols.",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
      "lines": [
-      368,
-      419
+      385,
+      425
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "Serialise (PolyPraosState proto)"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "Serialise"
     },
     {
      "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
      "lines": [
-      339,
-      348
+      436,
+      442
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "encodeAnnouncedBy"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "encodeCertifiable"
     },
     {
-     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
      "lines": [
-      169,
-      173
+      443,
+      452
      ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EbReferencesAnnouncement"
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "decodeCertifiable"
     }
    ]
   },

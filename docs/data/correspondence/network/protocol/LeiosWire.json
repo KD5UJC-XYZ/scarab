@@ -16,5 +16,91 @@
   "object protocol.LeiosWire": null,
   "val protocol.LeiosWire.EncodingLimits": null
  },
+ "entries": {
+  "def protocol.LeiosWire.bitmapBytes": {
+   "class": "Mirror",
+   "digest": "7fde11cff9798af7",
+   "evidence": [
+    "LeiosFetchDecoderSuite",
+    "LeiosFetchIncrementalSuite"
+   ],
+   "note": "For a 64-bit window W49 writes eight bytes most-significant bit first. Bit i is bit 7 minus i modulo eight in byte i divided by eight. The request decoder separately enforces length and unused padding.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/NonEmptyBitmap.hs",
+     "lines": [
+      130,
+      152
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "fromIndices"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/NonEmptyBitmap.hs",
+     "lines": [
+      175,
+      186
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "testBit"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/SparseBitmap.hs",
+     "lines": [
+      213,
+      230
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "decodeBitmap"
+    }
+   ]
+  },
+  "def protocol.LeiosWire.bitmapWord": {
+   "class": "Mirror",
+   "digest": "adf7f66ab55caba2",
+   "evidence": [
+    "LeiosFetchDecoderSuite",
+    "LeiosFetchIncrementalSuite"
+   ],
+   "note": "For a 64-bit window W49 writes eight bytes most-significant bit first. Bit i is bit 7 minus i modulo eight in byte i divided by eight. The request decoder separately enforces length and unused padding.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/NonEmptyBitmap.hs",
+     "lines": [
+      130,
+      152
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "fromIndices"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/NonEmptyBitmap.hs",
+     "lines": [
+      175,
+      186
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "testBit"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/SparseBitmap.hs",
+     "lines": [
+      213,
+      230
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "decodeBitmap"
+    }
+   ]
+  }
+ },
  "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/LeiosWire.scala"
 }

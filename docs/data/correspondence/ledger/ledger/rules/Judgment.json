@@ -11,5 +11,54 @@
   "type ledger.rules.Refusal#Predicate": null,
   "type ledger.rules.Refusal.Aux": null
  },
+ "entries": {
+  "def ledger.rules.Judgment.FailureOrder.of": {
+   "class": "Mirror",
+   "digest": "180afddecc8b8200",
+   "note": "Select the ordering in each build’s small-steps interpreter: prepend subrule failures on releases 11.1/11.2, append in W49.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/small-steps/src/Control/State/Transition/Extended.hs",
+     "lines": [
+      721,
+      721
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "wrapFailed"
+    },
+    {
+     "file": "libs/small-steps/src/Control/State/Transition/Extended.hs",
+     "lines": [
+      733,
+      733
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "wrapFailed"
+    },
+    {
+     "file": "libs/small-steps/src/Control/State/Transition/Extended.hs",
+     "lines": [
+      738,
+      738
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "wrapFailed"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "enum ledger.rules.Judgment.FailureOrder",
+    "object ledger.rules.Judgment.FailureOrder"
+   ],
+   "reason": "Closed Scala selector for the build-dependent order of predicate failures in small-steps."
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/Judgment.scala"
 }

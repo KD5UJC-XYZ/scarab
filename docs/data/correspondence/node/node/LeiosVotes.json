@@ -20,5 +20,61 @@
   "val node.LeiosVotes#checksAtOnce": null,
   "val node.LeiosVotes.Verified#vote": null
  },
+ "entries": {
+  "def node.LeiosVotes#accepted": {
+   "class": "Mirror",
+   "digest": "0193e8722d442612",
+   "note": "The accepted vote is counted and relayed only once it passes membership, deadline and duplicate checks.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      225,
+      279
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "addVote"
+    }
+   ]
+  },
+  "def node.LeiosVotes#pruneCertificates": {
+   "class": "Mirror",
+   "digest": "2c950d9eeafa553e",
+   "note": "Discard certificates whose election slot precedes the immutable tip.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      459,
+      465
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "pruneCertificates"
+    }
+   ]
+  },
+  "def node.LeiosVotes#pruneVotes": {
+   "class": "Mirror",
+   "digest": "ddc7b999426a6ac2",
+   "note": "Discard expired election vote records at the current relay time.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/VoteState.hs",
+     "lines": [
+      406,
+      424
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "pruneVotes"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotes.scala"
 }

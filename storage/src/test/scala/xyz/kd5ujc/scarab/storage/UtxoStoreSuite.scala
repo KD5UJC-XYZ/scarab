@@ -266,7 +266,6 @@ class UtxoStoreSuite extends ScalaCheckSuite:
     def decoded(script: String) =
       val raw = hex(s"$head 58${f"${hex(script).size}%02x"} $script")
       TxOut.fromBytes(raw).fold(e => fail(e.message), identity)
-    val sig = NativeScript.Sig(hex(key))
     val indefinite = decoded(s"82 00 9f 00 581c$key ff")
     val plain =
       TxOut.fromBytes(hex(s"82 581d 61$key 1a001e8480")).fold(e => fail(e.message), identity)
@@ -284,9 +283,7 @@ class UtxoStoreSuite extends ScalaCheckSuite:
       decoded(s"82 00 82 00 581c$key") -> s"$head 5822 82 00 82 00 581c$key",
       indefinite -> s"$head 5823 82 00 9f 00 581c$key ff",
       decoded("82 02 47 46010000220011") -> s"$head 580a 82 02 47 46010000220011",
-      packed -> s"$head 5823 82 00 9f 00 581c$key ff",
-      mempack.TxOutMemPack.withNativeReference(plain, hex(s"82 00 581c$key"), sig) ->
-        s"$head 5822 82 00 82 00 581c$key"
+      packed -> s"$head 5823 82 00 9f 00 581c$key ff"
     )
     outputs.foreach { (out, raw) =>
       val stored = UtxoStore.Coding.encodeValue(out)

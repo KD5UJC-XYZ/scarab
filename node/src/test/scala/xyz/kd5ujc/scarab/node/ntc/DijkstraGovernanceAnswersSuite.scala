@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs, 
 
 /** The answers of a Dijkstra state's parameters, governance state and ratify state (#826), asked of
   * the two Dijkstra states the Leios build wrote (`fixtures/leios/state`): the devnet's first
-  * Dijkstra epoch and the public testnet's at epoch 100.
+  * Dijkstra epoch and the public testnet's at epoch 23.
   *
   * The expected bytes are the reference's own: each answer is `toCBOR` (`toEraCBOR @DijkstraEra`,
   * version 12) of a part of the state (`encodeShelleyResult`, `Shelley/Ledger/Query.hs:935, 953,
@@ -105,18 +105,18 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
   )
 
   private def captured(name: String): Captured =
-    val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state/$name/state")))
+    val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state-w49/$name/state")))
     val root = Cbor.decode(raw, HaskellState.limits).fold(e => fail(e.toString), identity)
-    // `[1, [ledger, header, Peras]]`, the ledger's telescope at its eighth era, Dijkstra:
-    // `[start, [2, [tip, NewEpochState, transition, cumulative transaction bytes]]]`
-    val nes = at(root, 1, 0, 7, 1, 1, 1)
+    // `[2, [ledger, header, Peras]]`, the ledger's telescope at its eighth era, Dijkstra:
+    // `[start, [tip, NewEpochState, transition, cumulative transaction bytes]]`
+    val nes = at(root, 1, 0, 7, 1, 1)
     val state = LeiosStateCodecs
       .newEpochState[Dijkstra]
       .decode(nes)
       .fold(e => fail(s"$name: ${e.render}"), identity)
     // the epoch state's ledger state's `UTxOState`, its governance state: `[proposals, committee,
     // constitution, current, previous, future, [snapshot, ratify state]]`
-    val gov = at(nes, 3, 1, 1, 3)
+    val gov = at(nes, 4, 1, 1, 3)
     // `FuturePParams`: `[0]`, `[1, params]` or `[2, [params?]]`, the answer `Maybe` of it
     val future = items(at(gov, 5)) match
       case Vector(_)                                    => CborOut.build(_.array(0))
@@ -125,7 +125,7 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
       case other                                        => fail(s"$name: future parameters $other")
     Captured(name, state, gov.original, at(gov, 3).original, at(gov, 6, 1).original, future)
 
-  private val states = Vector("dijkstra-203", "testnet-2168639").map(captured)
+  private val states = Vector("dijkstra-207", "testnet-505431").map(captured)
 
   private def asked(env: QueryEnv, c: Captured, q: BlockQuery[Dijkstra, ?], v: NtcVersion) =
     QueryAnswers.answerOrWhy(

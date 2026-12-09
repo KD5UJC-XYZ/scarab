@@ -128,7 +128,7 @@
   },
   "def ledger.era.rules.conwayToDijkstraBbodyPredFailure": {
    "class": "Mirror",
-   "digest": "3eb99b3d663b5ab6",
+   "digest": "b508ea730b092786",
    "evidence": [
     "DijkstraBbodySuite"
    ],
@@ -138,11 +138,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
      "lines": [
-      405,
-      413
+      486,
+      492
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "conwayToDijkstraBbodyPredFailure"
     }
    ]
@@ -223,22 +223,22 @@
   },
   "enum ledger.era.rules.DijkstraBbodyPredFailure": {
    "class": "Mirror",
-   "digest": "25d4b311c2e78a06",
+   "digest": "9357a0244f9b1b80",
    "evidence": [
     "DijkstraBbodySuite",
     "DijkstraRulesOracleSuite"
    ],
-   "note": "its constructors in the order of their tags (0 to 6, :119-128); the sizes Longs, the header's major version its Word32 (Unsigned[W32]), the units the node's; no encoder of its own in the node yet: its refusals are compared with the reference's bytes through the oracle suite's test-side encoder of Dijkstra's era failures (DijkstraEraFailureCbor) (#796)",
+   "note": "its constructors in the order of their tags (0 to 9, :157-167; the units and the reference scripts LEDGERS's since 24a556573b); the sizes Longs, the header's major version its Word32 (Unsigned[W32]), the units the node's; no encoder of its own in the node yet: its refusals are compared with the reference's bytes through the oracle suite's test-side encoder of Dijkstra's era failures (DijkstraEraFailureCbor) (#796)",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
      "lines": [
-      88,
-      97
+      107,
+      119
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "DijkstraBbodyPredFailure"
     }
    ]
@@ -638,22 +638,32 @@
   },
   "given ledger.era.rules.InjectBbodyFailure.dijkstraAlonzo": {
    "class": "Mirror",
-   "digest": "722b49a3bac90f82",
+   "digest": "95b30267e39d23d0",
    "evidence": [
     "DijkstraBbodySuite"
    ],
-   "note": "the composition written as its map, which reaches no HeaderProtVerTooHigh",
+   "note": "the composition written as its map, which reaches no HeaderProtVerTooHigh; the units LEDGERS's TooManyExUnits",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
      "lines": [
-      155,
-      156
+      201,
+      202
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "InjectRuleFailure \"BBODY\" Alonzo.AlonzoBbodyPredFailure DijkstraEra"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Bbody.hs",
+     "lines": [
+      219,
+      225
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
+     "symbol": "alonzoToConwayBbodyPredFailure"
     }
    ]
   },
@@ -675,6 +685,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "InjectRuleFailure \"BBODY\" Conway.ConwayBbodyPredFailure DijkstraEra"
+    }
+   ]
+  },
+  "given ledger.era.rules.InjectBbodyFailure.dijkstraLeiosCert": {
+   "class": "Mirror",
+   "digest": "a41d1d6d0b6f1db5",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
+     "lines": [
+      195,
+      196
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "DijkstraLeiosCertPredFailure"
     }
    ]
   },
@@ -1132,21 +1162,21 @@
   },
   "type ledger.era.rules.ConwayBbodyFailureInDijkstra": {
    "class": "Mirror",
-   "digest": "7fdb46ee940de0b8",
+   "digest": "5e890a29c0ceefdb",
    "evidence": [
     "DijkstraBbodySuite"
    ],
-   "note": "the constructors the reference's partial injection maps, HeaderProtVerTooHigh, which it calls impossible, left out (D7a's decision, 2026-11-20, #85)",
+   "note": "the constructors the reference's partial injection maps, HeaderProtVerTooHigh, which it calls impossible, left out (D7a's decision, 2026-11-20, #85), and the units and the reference scripts, which Conway's BBODY no longer has at the pin",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
      "lines": [
-      405,
-      413
+      486,
+      492
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "conwayToDijkstraBbodyPredFailure"
     }
    ]

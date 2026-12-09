@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.node.read.ConwayView
-import xyz.kd5ujc.scarab.protocol.{Era, LeiosTxHash, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, LeiosTxHash, LeiosWord, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
@@ -336,6 +336,13 @@ final case class MempoolEnv(
   */
 final case class Submission(era: Int, raw: Bytes)
 
+/** The ledger and transaction prefix reached by Conway snapshot reapplication. */
+final case class ConwayRevalidation(
+    ledger: ConwayPoolLedger,
+    kept: Vector[(Entry, ConwayAdmitted)] = Vector.empty,
+    withheld: Vector[(Entry, Rejection)] = Vector.empty
+)
+
 /** A revalidation of held Dijkstra transactions ([[MempoolState.dijkstraRevalidated]]): those that
   * still apply, in order, with what they were admitted with, those the rules have no verdict on,
   * and the state the kept ones leave.
@@ -406,17 +413,27 @@ final case class MempoolState private (
     capacityOverride: Option[Word32],
     tipHash: Option[Bytes]
 ):
+  /** Bytes reported in pool events and metrics. W49's `isMempoolSize` reads the accumulated
+    * transaction measure as a Word32 (ouroboros-consensus d6856cd1,
+    * `Mempool/Impl/Common.hs:191-195`, `Mempool/Capacity.hs:101-105`).
+    */
+  def reportedBytes(build: ReferenceBuild): Long = build match
+    case ReferenceBuild.Leios => LeiosWord.Word32.wrap(used.bytes).toLong
+    case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => bytes
+
   /** The era of the pool's ledger, which its transactions are of; none while it has no ledger. */
   def era: Option[Era] = base.toOption.map(_.era)
 
-  /** `protVerParity (leiosCurrentProtVer lcfg (isLedgerState st))` (`getLeiosTxIndex`,
-    * `Mempool/Init.hs:135-140` at ouroboros-consensus 2416493b): the parity of the protocol version
-    * of the pool's ledger after its transactions, none while it has no ledger.
+  /** `tickedLedgerMajorProtocolVersionWord16 (isLedgerState is)` (`getLeiosTxIndex`,
+    * `Mempool/Init.hs:123-128` at ouroboros-consensus a65b396b; `toVersionWord16 . pvMajor` of the
+    * parameters, `Shelley/Ledger/Mempool.hs:252-254`): the major protocol version of the pool's
+    * ledger after its transactions, none while it has no ledger. A ledger's major is a version
+    * (`Version.mkVersion`), so it is none for no ledger alone.
     */
-  def leiosParity: Option[xyz.kd5ujc.scarab.consensus.leios.ProtVerParity] =
-    current.toOption.map(l =>
-      xyz.kd5ujc.scarab.consensus.leios.ProtVerParity.of(l.params.protocolMajor)
-    )
+  def leiosProtVer: Option[xyz.kd5ujc.scarab.consensus.leios.VersionWord16] =
+    current.toOption
+      .flatMap(l => xyz.kd5ujc.scarab.ledger.era.Version.mkVersion(l.params.protocolMajor))
+      .map(xyz.kd5ujc.scarab.consensus.leios.VersionWord16.toVersionWord16)
 
   /** The capacity: `computeMempoolCapacity` of the parameters of the ticked ledger at the base of
     * the pool, in the measure of its era ([[Capacity.of]]), so it follows a parameter change at the
@@ -440,38 +457,11 @@ final case class MempoolState private (
 
   def contains(id: Bytes): Boolean = ids.contains(id)
 
-  /** The pool's own revalidated Dijkstra transactions as the snapshot of `slot` on the chain whose
-    * tip's hash is `tip`, when they are that snapshot already (`getSnapshotFor` 's cache,
-    * `getSnapshotUsingPolicyFor` with `UseCache`, ouroboros-consensus d91b3557
-    * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs:91-127`):
-    * the pool is at that tip, and `slot` is the one after it, which the pool judged its
-    * transactions at, or a later one that every held transaction's validity interval contains, and
-    * the pool's ledger's range, the slots of its epoch by `geometry` (`ledgerSlotRange`,
-    * `Shelley/Ledger/Mempool.hs:241-250` of ouroboros-consensus-cardano d91b3557): `cheapTick`,
-    * where reapplying them would give the same. The range is the epoch's slots, not the epoch of
-    * the state ticked to `slot`, which a tick past an epoch with no block does not advance to the
-    * slot's. None otherwise, and while the pool's ledger is not Dijkstra's: the snapshot is then
-    * revalidated ([[MempoolState.dijkstraSnapshot]]).
+  /** W49's exact cache key (`Mempool/Query.hs:69-76`, ouroboros-consensus d6856cd1). The pool
+    * judged its transactions at the successor of its tip.
     */
-  def dijkstraCached(
-      tip: Option[Bytes],
-      slot: BigInt,
-      geometry: EpochGeometry
-  ): Option[Vector[(Entry, DijkstraAdmitted)]] =
-    val judgedAt = tipSlot + 1
-    base.toOption.collect { case l: DijkstraLedger => l }.filter(_ => tip == tipHash).flatMap {
-      ledger =>
-        // as in a revalidation, a Dijkstra snapshot takes only the Dijkstra transactions
-        val held = entries.flatMap(e =>
-          e.held match
-            case Held.InDijkstra(admitted)            => Vector(e -> admitted)
-            case Held.InEarlier(_) | Held.InConway(_) => Vector.empty
-        )
-        lazy val cheapTick = slot > judgedAt &&
-          (held.foldMap((_, admitted) => SlotRange.dijkstraTx(admitted.read.tx)) |+|
-            SlotRange.epoch(geometry, ledger.epoch)).contains(slot)
-        Option.when(slot == judgedAt || cheapTick)(held)
-    }
+  def snapshotAt(tip: Option[Bytes], slot: BigInt): Boolean =
+    tipHash == tip && tipSlot + 1 == slot
 
   /** `entry` held after the others: the entries, their bytes, their measures' sum, their ids and
     * the Leios index in one step (`validateNewTransaction`'s `isTxs`, `isTxIds` and
@@ -1180,8 +1170,7 @@ object MempoolState:
     * verdict on, which the forger withdraws from the pool, as it withdraws a Conway one (issue
     * 584). A refused transaction is left out of the snapshot and stays in the pool, which its next
     * revalidation drops. The forger takes the pool's own transactions instead when they are the
-    * snapshot already ([[MempoolState.dijkstraCached]], `Query.hs:91-127` at d91b3557, its
-    * `cheapTick`).
+    * snapshot already ([[snapshotAt]]).
     */
   def dijkstraSnapshot(
       entries: Vector[Entry],
@@ -1229,20 +1218,23 @@ object MempoolState:
     * or an exception of the rules ([[Rejection.RulesDefect]]) is no verdict, a refusal leaves the
     * transaction out of the snapshot and in the pool, which its next revalidation drops. The
     * reference keeps the pool's own snapshot when the slot and the tip are the pool's
-    * (`Query.hs:29-36`); the Conway forger always revalidates, where the Dijkstra one takes the
-    * pool's own ([[dijkstraCached]]).
+    * (`Query.hs:29-36`); the Leios build uses the pool's matching snapshot in both eras.
     */
   def conwaySnapshot(
       entries: Vector[Entry],
       ledger: ConwayPoolLedger,
       env: ConwayPoolEnv
   ): (Vector[(Entry, ConwayAdmitted)], Vector[(Entry, Rejection)]) =
-    final case class Acc(
-        ledger: ConwayPoolLedger,
-        kept: Vector[(Entry, ConwayAdmitted)],
-        withheld: Vector[(Entry, Rejection)]
-    )
-    val done = entries.foldLeft(Acc(ledger, Vector.empty, Vector.empty)) { (acc, entry) =>
+    val done = conwayRevalidated(entries, ConwayRevalidation(ledger), env)
+    (done.kept, done.withheld)
+
+  /** Continue the same ledger and result across the transaction chunks of a W49 snapshot. */
+  def conwayRevalidated(
+      entries: Vector[Entry],
+      from: ConwayRevalidation,
+      env: ConwayPoolEnv
+  ): ConwayRevalidation =
+    entries.foldLeft(from) { (acc, entry) =>
       entry.held match
         case Held.InConway(admitted) =>
           judging(acc.ledger.reapplied(admitted, env)) match
@@ -1261,7 +1253,6 @@ object MempoolState:
               acc
             case Left(noVerdict) => acc.copy(withheld = acc.withheld :+ (entry -> noVerdict))
     }
-    (done.kept, done.withheld)
 
   /** A submitted transaction is read as the reference's mempool reads it, with no budget but its
     * size (`unwrapCBORinCBOR (eraDecoder @era decCBOR)`, `Shelley/Ledger/Mempool.hs:261-266`,

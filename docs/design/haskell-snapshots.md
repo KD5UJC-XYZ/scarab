@@ -677,9 +677,10 @@ envelope with the 11.1 codec only; nothing an existing node or file does changes
 Scarab mirrors, each with its stability and its pins, which `docs/data/reference-pins.json`
 registers with the enum as a dependent: `11.1`, the stable 11.1 release line behaving as its pinned
 release 11.1.3 (cardano-ledger f649f975, cardano-ledger-binary at 048b78d2, ouroboros-consensus
-82ecba32), and `leios-rc-2026w47`, the unstable public Leios testnet build (cardano-node b9c1dbea,
-cardano-ledger 9df9f98c, ouroboros-consensus d91b3557; named `leios-b004fe0c`, at cardano-node b004fe0c and
-ouroboros-consensus 2416493b, until 2026-11-23, #1365). Parsing the flag string is total, with
+82ecba32), and `leios-rc-2026w49`, the unstable public Leios testnet build (cardano-node 78843ec2,
+cardano-ledger fa5547e6, ouroboros-consensus 34a515b8; before it `leios-rc-2026w47`, at cardano-node b9c1dbea,
+cardano-ledger 9df9f98c and ouroboros-consensus d91b3557, until 2026-12-04, #1573, and `leios-b004fe0c`, at
+cardano-node b004fe0c and ouroboros-consensus 2416493b, until 2026-11-23, #1365). Parsing the flag string is total, with
 `UnknownReferenceBuild` for any other text. `--reference-build` is on `follow`,
 `import-ledger-snapshot` and `export-ledger-snapshot`, `11.1` without it; the help text and
 [flags.md](../running/flags.md) say that the value has to be the build the network runs. A build
@@ -772,8 +773,10 @@ selected by the build (step c).
 
 ## 14. The Leios build's layout as built (#826 step b)
 
-The `state` file of `leios-rc-2026w47` (cardano-ledger 9df9f98c, ouroboros-consensus 2416493b) is read
-and written in every Shelley-based era up to Conway, and in Dijkstra (below). The encoders and decoders of every type a
+The `state` file of `leios-rc-2026w49` (cardano-ledger fa5547e6, ouroboros-consensus 34a515b8) is read
+and written in every Shelley-based era up to Conway, and in Dijkstra (below). This section was written for the
+layout of `leios-rc-2026w47` (cardano-ledger 9df9f98c, ouroboros-consensus 2416493b); the re-pin to rc-2026w49
+changed that layout, and its changes follow the table (**Re-pinned to rc-2026w49**). The encoders and decoders of every type a
 Shelley-to-Conway `state` file holds were diffed between the pins of the two builds, era by era; the
 records below are those that differ. Everything else, the binary layer below version 12 among it
 (the encoder is 048b78d2's line for line; the decoder accepts chunked strings from version 12 only),
@@ -796,6 +799,34 @@ Not differences in these eras: `StakePoolParams` (the BLS key is in it from vers
 but no longer in the `state` file, `nesPd` being gone); `RatifyEnv` (`VotingStakePoolDistr`, but the
 DRep pulser is written completed, `Conway/Governance/DRepPulser.hs:468-472`); `PParams` and
 `PParamsUpdate`; `PraosState` (version 0 and eight fields for Praos, `Protocol/PolyPraos.hs:362-420`).
+
+**Re-pinned to rc-2026w49 (approved 2026-12-03, #1573).** The layout is rc-2026w49's, not rc-2026w47's: no
+build reads the earlier one, so a file recorded under `leios-rc-2026w47` or `leios-b004fe0c` is refused by name
+(`ReferenceBuild.renamed` is empty), and a database of the earlier build is imported again. Read from the encoders
+at ouroboros-consensus 34a515b8 (the sources of a65b396b) and cardano-ledger fa5547e6 (the sources of cf400247 but
+for the PlutusV4 cost model's count), these records differ from the table above. All but the voting keys' were
+checked byte for byte on `state` files a node of rc-2026w48 wrote, whose records they are; the voting keys' changed
+at rc-2026w49 (cardano-ledger cf400247), of which no `state` file is captured yet. After a follow of a private
+devnet of the rc-2026w49 image into Dijkstra, the node's new-epoch state and UTxO, as `DebugNewEpochState` and
+`GetUTxOWhole` answer them, were byte-equal to the reference node's:
+
+- the snapshot's outer version is 2 (`snapshotEncodingVersion2`, `Storage/LedgerDB/Snapshots.hs:462-476`);
+- the Shelley ledger state is `[tip, state, transition]`, with no version and no cumulative transaction bytes
+  (`Shelley/Ledger/Ledger.hs:841-871`), and the PBFT, TPraos and Praos states have no version either;
+- Praos2's ninth field is `certifiable`: `[0]` nothing announced, `[1]` announced in the previous era,
+  `[2, announcement]`, `[3]` announced in the previous epoch (`Protocol/PolyPraos.hs:399, 436-452`), and a
+  Praos state's last slot is `[]` or `[slot]`;
+- the `NewEpochState` has seven fields again, the last tick slot first (`nesLastTickSlotNo`,
+  `Shelley/LedgerState/Types.hs:304, 396-430`); the pool distribution is still the set snapshot's;
+- the `LedgerState` has the last endorser block announcement third, `[]` or `[announcement]`, in every era
+  (`Shelley/LedgerState/Types.hs:452, 508-512`), an announcement being `[[hash, size], slot, announcing header
+  hash, applied]` (`State/Leios.hs:136-165`);
+- the `PState` has the pools' BLS key hashes fifth, a set (`State/CertState.hs:261-284`);
+- the reward update's `FreeVars` has the minimum pool cost and margin after the protocol version
+  (`Shelley/RewardUpdate.hs:211-245`);
+- a pool's `BlsKeyState` holds its key alone, `[key, epoch]` with the key's 192-byte uncompressed point, and an
+  `IndividualPoolStake`'s fourth item is the key alone (`State/StakePool.hs:593-617`, `State/PoolDistr.hs:65-98`);
+  a future pool parameters' `BlsKey` is `[192-byte key, 96-byte proof]` (cardano-base 3446787a).
 
 **Dijkstra (#826 step d).** A `state` file in Dijkstra is read and written in this layout too: the
 telescope's eighth era, the era's `NewEpochState` at version 12 (`Shelley/LedgerState/Types.hs:393-422`,
@@ -840,7 +871,7 @@ never written in the other: `HaskellLedgerFile.encode` returns `StateNotWritable
 conversion. Records that do not differ are shared.
 
 **The setting.** `ReferenceLayout.of` gives this build its codec; `import-ledger-snapshot` and
-`export-ledger-snapshot` take `leios-rc-2026w47` and add or strip the envelope as for `11.1`.
+`export-ledger-snapshot` take `leios-rc-2026w49` and add or strip the envelope as for `11.1`.
 `follow` runs it (`ReferenceBuildFlag.follows`), applying its Dijkstra blocks (#54); the rest of its rules are
 step c's (#826).
 

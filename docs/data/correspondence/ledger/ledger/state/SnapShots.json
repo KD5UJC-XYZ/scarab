@@ -123,25 +123,66 @@
   "val ledger.state.StakeWithDelegation.stake": null
  },
  "entries": {
-  "def ledger.state.BlsKeyState.register": {
+  "def ledger.state.BlsKey.hash": {
    "class": "Mirror",
-   "digest": "91f1332684693448",
+   "digest": "cb1e0060fb62dcc9",
    "evidence": [
-    "DijkstraPoolReapSuite",
-    "DijkstraEpochReferenceSuite"
+    "DijkstraCertsSuite"
    ],
-   "note": "registerBlsKey, local to mkStakePoolState",
    "structure": "same",
    "upstream": [
     {
      "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
      "lines": [
-      288,
-      320
+      543,
+      544
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "mkStakePoolState"
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "hashBlsKey"
+    }
+   ]
+  },
+  "def ledger.state.BlsKey.hashKey": {
+   "class": "Mirror",
+   "digest": "96ae3b6581fad30d",
+   "evidence": [
+    "DijkstraCertsSuite"
+   ],
+   "note": "Hashes the serialized public verification key alone; the proof of possession does not contribute to pool key identity.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      546,
+      547
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "hashLeiosVerificationKey"
+    }
+   ]
+  },
+  "def ledger.state.BlsKeyState.register": {
+   "class": "Mirror",
+   "digest": "62cfdc7d933289e7",
+   "evidence": [
+    "DijkstraPoolReapSuite",
+    "DijkstraEpochReferenceSuite"
+   ],
+   "note": "A repeated public key keeps its registration epoch. A changed public key starts at the current epoch. The stored state drops the proof of possession.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      339,
+      348
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "registerBlsKey"
     }
    ]
   },
@@ -165,6 +206,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "object ledger.state.BlsKey"
+   ],
+   "reason": "Scala companions, checked external and package-local digest constructors for the opaque 32-byte hash, and its diagnostic Show instance. The verification-key hash function and byte ordering are mapped separately."
+  },
   {
    "definitions": [
     "object ledger.state.PoolParamsBlsKey"

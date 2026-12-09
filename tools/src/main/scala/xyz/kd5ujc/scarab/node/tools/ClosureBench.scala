@@ -10,10 +10,10 @@ import io.circe.Json
 import java.nio.file.{Files as JFiles, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState}
-import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, WhetherContinue}
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorExtras, ProtocolExtras}
-import xyz.kd5ujc.scarab.ledger.{Nonce, StorageError, TxIn, TxOut, Utxo}
+import xyz.kd5ujc.scarab.ledger.{Nonce, PlutusReleases, StorageError, TxIn, TxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   NewEpochState,
@@ -24,7 +24,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.{LeiosClosureCheck, LeiosTxCache, NodeSetup, VerificationCache}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, MempoolEnv}
-import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, SnapshotTableStream}
@@ -44,12 +43,12 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, SnapshotTable
   * directory's in name order), and checked as an endorser block of the slot after the snapshot's.
   *
   * `cached` (0 to 1) is the fraction of the closure the cache holds as validated under the state's
-  * parity, spread evenly over it, as the transactions a voter's mempool held before the block:
-  * those are reapplied, the others applied in full. Each run prints one JSON line (`closureBench`):
-  * the verdict, how many were reapplied and applied, the wall time of the check and its
-  * milliseconds per transaction (none of the three for a closure that is not valid, which the check
-  * stops at its first refusal). The timed span is the voter's from the tick on: the state ticked to
-  * the slot and the closure checked.
+  * major protocol version, spread evenly over it, as the transactions a voter's mempool held before
+  * the block: those are reapplied, the others applied in full. Each run prints one JSON line
+  * (`closureBench`): the verdict, how many were reapplied and applied, the wall time of the check
+  * and its milliseconds per transaction (none of the three for a closure that is not valid, which
+  * the check stops at its first refusal). The timed span is the voter's from the tick on: the state
+  * ticked to the slot and the closure checked.
   *
   * What it is not: the live voter's latency. The closure is handed over in memory, not looked up in
   * the endorser-block store; the outputs are in the state, not read from the node's UTxO store; and
@@ -344,14 +343,14 @@ object ClosureBench extends IOApp:
       closure <- referenced(body, inputs).liftTo[IO]
       _ <- log("closure", "transactions" -> Json.fromInt(closure.length))
       slot = snapshotSlot + 1
-      plutus = PlutusBackend.default
+      plutus = PlutusReleases.unsized(setup.globals.referenceBuild)
       env = MempoolEnv(setup.globals, setup.geometry, plutus.interruptible, plutus.decoder)
       at <- SlotNo.fromBigInt(slot).leftMap(v => Problem.Tick(v.toString)).liftTo[IO]
       tick = IO
         .delay(LeiosClosureCheck.ticked(env.rules, nes, at))
         .flatMap(_.leftMap(e => Problem.Tick(e.toString)).liftTo[IO])
-      // the parity the cache is seeded under; each run ticks again inside its timed span
-      parityState <- tick
+      // the version the cache is seeded under; each run ticks again inside its timed span
+      versionState <- tick
       hashes = body.transactions.toVector.map(_._1)
       eb = EbHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(body.encoded))
       point = EbPoint(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(slot.toLong), eb)
@@ -370,36 +369,51 @@ object ClosureBench extends IOApp:
           slot
         )
       )
-      parity = LeiosClosureCheck.parityOf(parityState)
+      protVer = LeiosClosureCheck.protVerOf(versionState)
       // the announcing block's hash stands for no real block: any 32 bytes key the announcement
       announcing <- RbHash
         .fromBytes(eb.bytes)
         .toRight(Problem.Transactions("an endorser block hash is not 32 bytes"))
         .liftTo[IO]
+      // the state as the announcing block leaves it: its announcement of the endorser block, which
+      // the voter's re-build checks first (`LeiosClosureCheck.initChecks`)
+      announcedIn <- xyz.kd5ujc.scarab.ledger.state.Hash32
+        .fromBytes(eb.bytes)
+        .leftMap(v => Problem.Tick(v.toString))
+        .liftTo[IO]
+      announcement = xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+        xyz.kd5ujc.scarab.ledger.EbAnnouncement(eb, body.encoded.size.toLong),
+        at,
+        announcedIn,
+        isApplied = false
+      )
       runs <- (1 to options.runs).toVector.traverse { run =>
         VerificationCache.resource[IO](setup.layout).use { witnesses =>
           for
             cache <- LeiosTxCache.create[IO]
             _ <- cache.insertAnnouncement(snapshotSlot, announcing, eb)
             _ <- cache.insertBody(eb, body)
-            _ <- cache.insertApplied(cachedSet, parity)
+            _ <- cache.insertApplied(cachedSet, protVer)
             start <- IO.monotonic
             ticked <- tick
+            // the bench's closure check is never stopped, as a voter's current round goes on
             verdict <- Handle
               .allow[StorageError](
                 LeiosClosureCheck.validateEbClosure[IO](
+                  h => IO.pure(Option.when(h == eb)(body.encoded)),
                   h => IO.pure(Option.when(h == eb)(entries)),
                   None,
                   cache,
                   witnesses.warmWitnesses[IO],
                   point,
-                  ticked,
+                  ticked.withAnnouncement(announcement),
                   DijkstraPoolEnv
                     .of(env, slot)
                     .copy(
                       clock = setup.txClock.at(mirror, Era.Dijkstra, slot),
                       verdicts = witnesses
-                    )
+                    ),
+                  IO.pure(WhetherContinue.ContinueValidating)
                 )
               )
               .rescue(e => Raise[IO, Problem].raise(Problem.Storage(e)))
@@ -419,6 +433,8 @@ object ClosureBench extends IOApp:
                 Run(run, s"invalid: $reason", None, None, seconds, None)
               case EbClosureVerdict.Unreadable(defect) =>
                 Run(run, s"unreadable: $defect", None, None, seconds, None)
+              case EbClosureVerdict.Stopped =>
+                Run(run, "stopped", None, None, seconds, None)
             _ <- log(
               "run",
               "run" -> Json.fromInt(run),

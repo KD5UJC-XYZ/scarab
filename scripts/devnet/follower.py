@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 from .cluster import database_mounts, freeze_classes, scala_container
-from .consensus import configuration
+from .consensus import configuration, trusted_pools
 from .util import ENTRY, SINGLE_FOLLOWER, data_root, docker, read_log, stall_dump_arguments
 
 STOP_SECONDS = 30  # `docker stop -t`: SIGTERM, a kill after this long; the node ends far sooner (issue 89)
@@ -30,7 +30,10 @@ def follow(args):
     port = ports[str(args.node)]
     program = ["follow", "--genesis-dir", "/genesis", "--query-port", str(site.query_port)]
     if mode != "GenesisMode":
-        program += ["--peer", f"127.0.0.1:{port}"]
+        if getattr(args, "trust_node", False):
+            program += trusted_pools(root, [port])
+        else:
+            program += ["--peer", f"127.0.0.1:{port}"]
     program += configuration(root, mode, [port])
     build = getattr(args, "reference_build", None)
     if build is not None:

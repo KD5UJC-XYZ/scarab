@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.ledger.state.*
 
 /** The Leios committee a mark snapshot memoizes and its rotation into the set position, against the
   * native `mkMarkSnapShot` and `mkSetSnapShot` of the Leios testnet's build
-  * (`fixtures/reference/leios-committee`). Every acceptance verdict and every accepted byte is
+  * (`fixtures/reference/leios-committee-w49`). Every acceptance verdict and every accepted byte is
   * compared; no case is excluded.
   */
 class LeiosCommitteeReferenceSuite extends FunSuite:
@@ -19,7 +19,7 @@ class LeiosCommitteeReferenceSuite extends FunSuite:
     Bytes.fromHex(value).fold(e => fail(e.toString), identity)
 
   private val rows = Files
-    .readString(Path.of("fixtures/reference/leios-committee/cases.jsonl"))
+    .readString(Path.of("fixtures/reference/leios-committee-w49/cases.jsonl"))
     .linesIterator
     .filter(_.nonEmpty)
     .map(line => parse(line).fold(e => fail(e.toString), identity).hcursor)
@@ -140,25 +140,29 @@ class LeiosCommitteeReferenceSuite extends FunSuite:
     )
   }
 
-  test("a seated key the reference could not decode is a defect; an unseated one is not read") {
-    val (s, layout) = decoded("keys-seated-by-stake")
-    val last = byStake(s).last
-    val broken = withKeys(
-      s,
-      (id, k) =>
-        k match
-          case PoolBlsKey.Leios(Some(state)) if id == last =>
-            PoolBlsKey.Leios(
-              Some(state.copy(key = state.key.copy(key = Bytes.fromArray(new Array[Byte](96)))))
-            )
-          case other => other
+  test("a seated key is seated as the state holds it, neither decoded nor its possession checked") {
+    // `selectLeiosCommittee` seats `bksKey` straight (`State/Leios.hs:101, 116-120`,
+    // cardano-ledger cf400247): the key's possession was proven at registration (ledger#6226). A
+    // key no decoder admits (192 bytes of 1, off the curve) is seated as it is held
+    val held = Bytes.fromArray(Array.fill[Byte](192)(1))
+    val epoch = EpochNo.fromUnsigned(7L)
+    val pool = LeiosGen.stakePoolSnapShot
+      .pureApply(org.scalacheck.Gen.Parameters.default, org.scalacheck.rng.Seed(1573L))
+      .copy(blsKey = PoolBlsKey.Leios(Some(BlsKeyState(held, epoch))))
+    val id = KeyHash
+      .fromBytes[StakePool](Bytes.fromArray(Array.fill[Byte](28)(2)))
+      .fold(e => fail(e.toString), identity)
+    assertEquals(
+      LeiosCommitteeSelection
+        .select(
+          epoch,
+          EpochInterval.one,
+          LeiosCommitteeSize.fromBigInt(1).fold(e => fail(e.toString), identity),
+          Sorted.map(Vector(id -> pool))
+        )
+        .map(_.seats.map(_.verificationKey)),
+      Right(Vector(Some(held)))
     )
-    assert(
-      LeiosCommitteeSelection.ofMark(broken.mark, layout) match
-        case Left(LeiosCommitteeError.UndecodableKey(pool, _)) => pool == last
-        case _                                                 => false
-    )
-    assert(LeiosCommitteeSelection.ofMark(broken.mark, layout.copy(markCommitteeSize = 2)).isRight)
   }
 
   test("a selection parameter outside its word is a defect") {

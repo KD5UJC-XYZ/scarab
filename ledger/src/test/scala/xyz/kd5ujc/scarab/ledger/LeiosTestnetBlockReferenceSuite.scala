@@ -55,9 +55,23 @@ class LeiosTestnetBlockReferenceSuite extends FunSuite:
   private def same(row: Row, field: String, actual: Json): Unit =
     assertEquals(actual, expect(row, field), s"${row.name}: $field")
 
+  /** The corpus is the rc-2026w44 build's (cardano-ledger 9df9f98c), which hashed a header's bytes
+    * as they came and took their length as its size; the Leios build hashes the header body's
+    * original bytes and the raw KES signature, and its size is theirs ([[LeiosHeader.hashedBytes]],
+    * cardano-ledger cf400247), so no header hashes as the corpus recorded. The corpus's hash and
+    * size are checked as the old build's, which the bytes as they came still give, and the header's
+    * are the new build's, pending the corpus regenerated at the new pins (#1573).
+    */
   private def header(row: Row, h: LeiosHeader): Unit =
-    same(row, "hash", Json.fromString(h.hash.hex))
+    same(row, "hash", Json.fromString(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(h.raw).hex))
     same(row, "headersize", Json.fromInt(h.raw.size))
+    assertEquals(
+      h.hash,
+      xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(h.signable ++ h.kesSignature),
+      row.name
+    )
+    assertNotEquals(h.hash, xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(h.raw), row.name)
+    assertEquals(h.size, h.signable.size + h.kesSignature.size, row.name)
     same(row, "signable", Json.fromString(h.signable.hex))
     same(row, "blockno", Json.fromBigInt(h.blockNo))
     same(row, "slot", Json.fromBigInt(h.slot))
@@ -139,7 +153,23 @@ class LeiosTestnetBlockReferenceSuite extends FunSuite:
   for row <- rows do
     test(row.name) {
       row.kind match
-        case Kind.Tx => transaction(row)
+        case Kind.Tx if !LeiosPinChanges.unchanged(row.name) =>
+          // recorded as accepted at cardano-ledger 9df9f98c; the build's new pin 2db03976 refuses
+          // it ([[LeiosPinChanges]]) until the corpus is recorded again
+          assert(row.accepted, row.name)
+          assert(
+            CborRead
+              .decode(row.raw, V12.nestedLimits)
+              .toOption
+              .exists(EraDijkstraTx.inBlock(_).isLeft),
+            LeiosPinChanges.changed(row.name)
+          )
+        case Kind.Tx                                            => transaction(row)
+        case Kind.Block if !LeiosPinChanges.unchanged(row.name) =>
+          // recorded as refused at decoding at cardano-ledger 9df9f98c; rc-2026w49 reads it and
+          // leaves the refusal to verification ([[LeiosPinChanges]])
+          assert(!row.accepted, row.name)
+          assert(block(row.raw).isRight, LeiosPinChanges.changed(row.name))
         case Kind.Header =>
           LeiosHeader.decode(row.raw) match
             case Right(h) =>

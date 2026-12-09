@@ -7,7 +7,7 @@ import java.lang.management.ManagementFactory
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.uplc.ProtocolMajor
+import xyz.kd5ujc.scarab.uplc.{PlutusRelease, ProtocolMajor}
 import xyz.kd5ujc.scarab.uplc.ledger.LedgerEval
 
 /** The program cache of the own evaluator on a recorded run of script evaluations: what it keeps,
@@ -43,6 +43,9 @@ import xyz.kd5ujc.scarab.uplc.ledger.LedgerEval
   * weight.
   */
 object ProgramCacheTraceMain extends IOApp:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage this tool measures. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val heap = ManagementFactory.getMemoryMXBean
 
   private val settled: IO[Long] =
@@ -98,7 +101,12 @@ object ProgramCacheTraceMain extends IOApp:
   private def decoded(known: Map[String, Script]): IO[Unit] =
     val all = known.values.toVector
     def decode(s: Script) =
-      IO(LedgerEval.deserialiseScript(s.language, ProtocolMajor(8), s.bytes).map(_.withScope)).timed
+      val protocol = ProtocolMajor(8)
+      IO(
+        LedgerEval
+          .deserialiseScript(s.language, protocol, s.bytes)
+          .map(_.withScope(LedgerEval.scopeMode(protocol)))
+      ).timed
     for
       _ <- all.traverse_(decode)
       before <- settled

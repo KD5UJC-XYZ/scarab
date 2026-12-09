@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.storage.haskell.state
 import munit.ScalaCheckSuite
 import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
-import scala.collection.immutable.SortedMap
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.rules.Convert
@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
 import xyz.kd5ujc.scarab.models.runtime.{Codec, DecodeError}
 import xyz.kd5ujc.scarab.protocol.StateLayout
+import xyz.kd5ujc.scarab.storage.haskell.state.Wire.imap
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 
 /** `PState` 's future parameters at the state's types ([[StakePoolParams]]) keep the bytes the
@@ -22,8 +23,19 @@ import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
   * f649f975, `:701-772` at 9df9f98c).
   */
 class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
-  /** `PState` holding the node's parameters, as it was before the state's parameters. */
+  /** `PState` holding the node's parameters, as it was before the state's parameters, with the
+    * voting keys' hashes the Leios layout writes after the retiring pools.
+    */
   private final case class FlatPState(
+      vrfKeyHashes: SortedMap[VRFVerKeyHash, NonZero[Word64]],
+      stakePools: SortedMap[KeyHash[StakePool], StakePoolState],
+      future: SortedMap[KeyHash[StakePool], node.PoolParams],
+      retiring: SortedMap[KeyHash[StakePool], EpochNo],
+      blsKeyHashes: SortedSet[BlsVerKeyHash]
+  )
+
+  /** The four fields of [[FlatPState]] the 11.1 layout writes. */
+  private final case class FlatPStateFields(
       vrfKeyHashes: SortedMap[VRFVerKeyHash, NonZero[Word64]],
       stakePools: SortedMap[KeyHash[StakePool], StakePoolState],
       future: SortedMap[KeyHash[StakePool], node.PoolParams],
@@ -43,16 +55,32 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
 
   private def codecs(family: LedgerFileCodecs, major: Long): Codecs =
     given ProtVer = version(major)
+    val vrf = Wire.mapOf(family.vrfVerKeyHash, family.nonZero[Word64](using Wire.word64))
+    val pools = Wire.mapOf(family.keyHash[StakePool], family.stakePoolState)
+    val future = Wire.mapOf(family.keyHash[StakePool], family.poolParams)
+    val retiring = Wire.mapOf(family.keyHash[StakePool], family.epochNo)
+    // the Leios layout's `PState` has a fifth field, the voting keys' hashes (`encodeListLen 5`,
+    // cardano-ledger fa5547e6 `libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs:272-274`)
+    val flat: Codec[FlatPState] = family.stateLayout match
+      case StateLayout.Node11_1 =>
+        Record
+          .of[FlatPStateFields]((vrf, pools, future, retiring))
+          .imap(f =>
+            FlatPState(
+              f.vrfKeyHashes,
+              f.stakePools,
+              f.future,
+              f.retiring,
+              Sorted.emptySet[BlsVerKeyHash]
+            )
+          )(p => FlatPStateFields(p.vrfKeyHashes, p.stakePools, p.future, p.retiring))
+      case StateLayout.Leios =>
+        Record.of[FlatPState](
+          (vrf, pools, future, retiring, Wire.setOf(family.blsVerKeyHash))
+        )
     Codecs(
       family.stateLayout,
-      Record.of[FlatPState](
-        (
-          Wire.mapOf(family.vrfVerKeyHash, family.nonZero[Word64](using Wire.word64)),
-          Wire.mapOf(family.keyHash[StakePool], family.stakePoolState),
-          Wire.mapOf(family.keyHash[StakePool], family.poolParams),
-          Wire.mapOf(family.keyHash[StakePool], family.epochNo)
-        )
-      ),
+      flat,
       family.pState,
       family.stakePoolParams,
       family.poolParams
@@ -91,9 +119,10 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
             vrfs,
             current,
             flat.transform((_, p) => Build.stakePoolParams(p, PoolParamsBlsKey.certified(layout))),
-            retiring
+            retiring,
+            Sorted.emptySet[BlsVerKeyHash]
           ),
-          FlatPState(vrfs, current, flat, retiring)
+          FlatPState(vrfs, current, flat, retiring, Sorted.emptySet[BlsVerKeyHash])
         )
       }
 
@@ -180,7 +209,7 @@ class FuturePoolParamsCodecSuite extends ScalaCheckSuite:
       // the key is read as the reference reads it: a point the decoder refuses is refused
       val bad = StateGen.item { w =>
         w.arrayHead(2)
-        w.bytes(Bytes(Vector.fill(96)(6.toByte)))
+        w.bytes(Bytes(Vector.fill(192)(6.toByte)))
         w.bytes(key.proofOfPossession)
       }
       assert(c.params.decodeBytes(ten(nine, bad), HaskellState.limits) match {

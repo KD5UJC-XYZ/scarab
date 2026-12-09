@@ -14,12 +14,19 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 from cleanup import container_labels
 
+sys.path.insert(0, str(ROOT / "scripts/oracle/leios-testnet"))
+import conway_w49
+from project_pins import source_revisions
+
 HERE = Path(__file__).resolve().parent
-FIXTURE = ROOT / "fixtures/reference/leios-epoch"
-CONFIG = ROOT / "fixtures/leios/testnet/config"
-IMAGE = "scarab-leios-testnet:local"
-LEDGER = "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
-BASE = "c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c"
+W49 = "--w49" in sys.argv
+FIXTURE = ROOT / ("fixtures/reference/leios-epoch-w49" if W49 else "fixtures/reference/leios-epoch")
+CONFIG = ROOT / ("fixtures/leios/testnet-w49/config" if W49 else "fixtures/leios/testnet/config")
+PROJECT = conway_w49.PROJECT
+PINS = source_revisions(PROJECT) if W49 else {}
+IMAGE = "scarab-leios-testnet-w49:local" if W49 else "scarab-leios-testnet:local"
+LEDGER = PINS["https://github.com/IntersectMBO/cardano-ledger"] if W49 else "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
+BASE = PINS["https://github.com/IntersectMBO/cardano-base"] if W49 else "c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c"
 
 EPOCH = 21600
 # one tick to each boundary, and one in each epoch past the start of the reward update
@@ -27,9 +34,10 @@ EPOCH = 21600
 SLOTS = [EPOCH, EPOCH + 10800, 2 * EPOCH, 2 * EPOCH + 10800, 3 * EPOCH]
 
 
-POOL = "6f1b079433f84acb8e4cc5faebae582d2e3fd7eeb13ee7111be91c9b"
+POOL = "7fcc0a0422c57dcde8d93d0c1046fe8f7f32222e7c6f925ade0818d6" if W49 else "6f1b079433f84acb8e4cc5faebae582d2e3fd7eeb13ee7111be91c9b"
 # the first devnet pool's public voting key and proof of possession
-KEYS = [line.split("\t") for line in (ROOT / "fixtures/leios/bls/devnet-pools.tsv").read_text().splitlines()
+KEY_FILE = ROOT / ("fixtures/leios/bls/devnet-pools-w49.tsv" if W49 else "fixtures/leios/bls/devnet-pools.tsv")
+KEYS = [line.split("\t") for line in KEY_FILE.read_text().splitlines()
         if line and not line.startswith("#")]
 
 
@@ -63,7 +71,7 @@ def base(keyed):
     doc["protocolParams"]["protocolVersion"] = {"major": 10, "minor": 0}
     if keyed:
         doc["extraConfig"]["stakePools"]["data"][POOL]["blsKey"] = {
-            "blsPubKey": KEYS[0][2], "blsPossessionProof": KEYS[0][3]}
+            "blsPubKey": KEYS[0][-2], "blsPossessionProof": KEYS[0][-1]}
     return doc
 
 
@@ -97,6 +105,16 @@ SOURCES = {
     "Shelley/Rules/Rupd.hs": ("*/eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Rupd.hs",
                               "14b05f72dd1b1104239813e565a982b8990c033e07d029f9f30da1a3e9ef4bad"),
 }
+
+if W49:
+    SOURCES = conway_w49.sources(SOURCES, {
+        "Shelley/Rules/Tick.hs": "994e2a5238db7c710cb0cb3a428b1127d87095057425c006f04ebe97e2d14a47",
+        "Conway/Rules/NewEpoch.hs": "698369aaab77bd81cb287e94a2217ec9770187f3413d5d792cde412a8072fa4a",
+        "Conway/Rules/Epoch.hs": "619d9553cc57d6d62e46343e90ee2ceb0c85a3f86d7fa16a937f10057a33ca1e",
+        "Shelley/Rules/PoolReap.hs": "4d1e052ada703204f17ae40656afddd2db62116586d0a06dfc7b3212ce1b586c",
+        "Shelley/Rules/Snap.hs": "db5a8c25e50f0f64989212f8c6def5539cb779df44e97e26c4ea6d141b0b36b9",
+        "Shelley/Rules/Rupd.hs": "14b05f72dd1b1104239813e565a982b8990c033e07d029f9f30da1a3e9ef4bad",
+    })
 
 
 def source_hashes(name):
@@ -152,9 +170,15 @@ def native(rows, name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    global IMAGE
+    parser.add_argument("--w49", action="store_true", help="use the W49 source pins, public respin genesis and uncompressed BLS keys")
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--name", default="leios-epoch-reference")
     args = parser.parse_args()
+    image_tag = IMAGE
+    IMAGE = subprocess.check_output(["docker", "image", "inspect", image_tag, "--format", "{{.Id}}"], text=True).strip()
+    if W49:
+        conway_w49.authenticate(IMAGE, args.name)
     hashes = source_hashes(args.name)
     rows = native(cases(), args.name)
     path = FIXTURE / "cases.jsonl"
@@ -170,7 +194,7 @@ def main():
                      "of the reward update: each input state, and after each tick the SHA-256 of the state as a "
                      "ledger snapshot holds it (without its UTxO, which it is also ticked without), its snapshots "
                      "and its pool states. Not Dijkstra's EPOCH, blocks, or the consensus layer's parts.",
-            "build": "leios-rc-2026w47", "image": IMAGE, "ledgerSourceCommit": LEDGER, "cardanoBase": BASE,
+            "build": "leios-rc-2026w49" if W49 else "leios-rc-2026w47", "image": image_tag, "ledgerSourceCommit": LEDGER, "cardanoBase": BASE,
             "imageId": subprocess.check_output(["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"],
                                                text=True).strip(),
             "cases": len(rows),
@@ -180,6 +204,11 @@ def main():
             "harnessSha256": hashlib.sha256((HERE / "Main.hs").read_bytes()).hexdigest(),
             "casesSha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         }
+        if W49:
+            provenance["sourceCheckSha256"] = hashlib.sha256(Path(conway_w49.__file__).read_bytes()).hexdigest()
+            provenance["pubkeysSha256"] = hashlib.sha256(KEY_FILE.read_bytes()).hexdigest()
+            provenance["cabalProjectSha256"] = hashlib.sha256(PROJECT.read_bytes()).hexdigest()
+            provenance["runnerSha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         (FIXTURE / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     else:
         expected = [json.loads(line) for line in path.read_text().splitlines()]

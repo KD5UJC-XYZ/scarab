@@ -53,7 +53,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{
   *     metadata URL, which the state writes through
   *     [[xyz.kd5ujc.scarab.ledger.rules.Convert.poolParamsBack]] and reads with the URL's limit of
   *     its decoder version ([[PoolMetadata.read]]);
-  *   - in Dijkstra, the Leios build's `dijkstra-203` capture, a parameter-change proposal whose
+  *   - in Dijkstra, the Leios build's `dijkstra-207` capture, a parameter-change proposal whose
   *     update sets parameters Dijkstra adds beside one of Conway's
   *     ([[xyz.kd5ujc.scarab.ledger.era.PParamsUpdate]]): a number, a `NonZero`, a positive ratio, a
   *     `MaxPledgeLeverage`, an `ExUnits` and a null Peras round, in the three places a state holds
@@ -78,14 +78,14 @@ object V10BodyCases extends Assertions:
     case LeiosConway
         extends Case(
           "leios-conway.cbor",
-          "fixtures/leios/state/conway-195/state",
+          "fixtures/leios/state-w49/conway-197/state",
           ReferenceBuild.Leios,
           Edits.Conway(FutureParams.Absent)
         )
     case LeiosDijkstraParamProposal
         extends Case(
           "leios-dijkstra-param-proposal.cbor",
-          "fixtures/leios/state/dijkstra-203/state",
+          "fixtures/leios/state-w49/dijkstra-207/state",
           ReferenceBuild.Leios,
           Edits.DijkstraParamProposal
         )

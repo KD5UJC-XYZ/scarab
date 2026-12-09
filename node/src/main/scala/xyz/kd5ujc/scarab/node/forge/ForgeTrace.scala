@@ -154,6 +154,12 @@ enum ForgeTrace:
     */
   case ForgeTickedLedgerState(slot: BigInt, prev: ChainSync.Point)
 
+  /** W49's selection at signing (ouroboros-consensus d6856cd1 `NodeKernel/Forge.hs:161-172,215`).
+    */
+  case ForgePrepared(slot: BigInt, txs: Int)
+  case ForgePreparedPartial(slot: BigInt, txs: Int)
+  case ForgeUnprepared(slot: BigInt)
+
   /** The transactions of the block are taken (`TraceForgingMempoolSnapshot`, `NodeKernel.hs` 715).
     *
     * @param mempoolHash

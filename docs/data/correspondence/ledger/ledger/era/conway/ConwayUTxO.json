@@ -65,7 +65,7 @@
   },
   "def ledger.era.conway.ConwayUTxO.getConwayWitsVKeyNeeded": {
    "class": "Mirror",
-   "digest": "3841d8eda2cdae3b",
+   "digest": "e4aabd3010266bd0",
    "evidence": [
     "ConwayUtxowChecksSuite"
    ],
@@ -81,6 +81,36 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "getConwayWitsVKeyNeeded"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/UTxO.hs",
+     "lines": [
+      189,
+      195
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "getConwayWitsVKeyNeeded"
+    }
+   ]
+  },
+  "def ledger.era.conway.ConwayUTxO.getConwayWitsVKeyNeededWith": {
+   "class": "Mirror",
+   "digest": "78888c70f7b29a78",
+   "evidence": [
+    "ConwayUtxowChecksSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/UTxO.hs",
+     "lines": [
+      196,
+      206
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "getConwayWitsVKeyNeededWith"
     }
    ]
   },
@@ -128,7 +158,7 @@
   },
   "val ledger.era.conway.ConwayUTxO.instance": {
    "class": "Mirror",
-   "digest": "8c16ba26084a77ef",
+   "digest": "192f11ea5f2f9992",
    "evidence": [
     "ConwayUtxoChecksSuite",
     "ConwayUtxowChecksSuite",
@@ -156,6 +186,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "AlonzoEraUTxO ConwayEra"
+    },
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/UTxO.hs",
+     "lines": [
+      127,
+      148
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EraUTxO ConwayEra"
     }
    ]
   }

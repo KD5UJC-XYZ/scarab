@@ -32,8 +32,8 @@ import MemPack.{Failure, Feature, TagSite}
   *     `fixtures/reference/leios-testnet-blocks`, reference scripts of each Dijkstra language among
   *     them, packs with the script the era's output decoder read, and unpacks to the stored output
   *     the era's output gives;
-  *   - outputs carried from Conway pack the native script the reference's `upgradeTxOut` gives
-  *     (`fixtures/reference/dijkstra-translation`);
+  *   - outputs carried from Conway pack the native script they held in Conway, which w49's
+  *     `upgradeTxOut` keeps (`fixtures/reference/dijkstra-translation`, #1691);
   *   - a PlutusV4 script and a native script with a guard pack to bytes derived by hand from the
   *     pinned encoders, and the earlier eras still refuse PlutusV4.
   */
@@ -124,7 +124,8 @@ class DijkstraTxOutMemPackSuite extends FunSuite:
   private val outputs: Vector[(String, TxOut)] = lines(
     "fixtures/reference/leios-testnet-blocks/cases.jsonl"
   ).filter(r =>
-    string(r, "kind") == "tx" && field(r, "accepted").flatMap(_.asBoolean).contains(true)
+    string(r, "kind") == "tx" && field(r, "accepted").flatMap(_.asBoolean).contains(true) &&
+      xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(string(r, "name"))
   ).flatMap { r =>
     val tx = right(DijkstraTx.inBlock(node(hex(string(r, "bytes")))))
     DijkstraCorpus.outputItems(tx).map(o => string(r, "name") -> stored(o))
@@ -180,9 +181,12 @@ class DijkstraTxOutMemPackSuite extends FunSuite:
     given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Conway))
     right(ConwayTxOut.fromStored(right(TxOut.fromBytes(raw, Address.Mode.of(Era.Conway)))))
 
-  test("an output carried from Conway packs the native script the reference's upgrade gives") {
+  // The fixture's `dijkstraScript` column is w47's fresh encoding; w49 keeps the Conway script's
+  // bytes (`upgradeNativeScript`, cardano-ledger fa5547e6 `Dijkstra/Scripts.hs:437-446`), its
+  // `conwayScript` column, until the fixture is measured again at w49 (#1691).
+  test("an output carried from Conway packs the script it held in Conway, as w49's upgrade keeps") {
     val rows = lines("fixtures/reference/dijkstra-translation/cases.jsonl")
-      .filter(r => field(r, "reference", "dijkstraScript").exists(!_.isNull))
+      .filter(r => field(r, "reference", "conwayScript").exists(!_.isNull))
     assert(rows.nonEmpty)
     rows.foreach { row =>
       val name = string(row, "name")
@@ -192,7 +196,7 @@ class DijkstraTxOutMemPackSuite extends FunSuite:
       val packed = packChecked(name, out)
       assertEquals(
         right(TxOutMemPack.decodeParts[Dijkstra](packed)).script.map(_.bytes),
-        Some(hex(string(row, "reference", "dijkstraScript", "bytes"))),
+        Some(hex(string(row, "reference", "conwayScript", "bytes"))),
         name
       )
     }

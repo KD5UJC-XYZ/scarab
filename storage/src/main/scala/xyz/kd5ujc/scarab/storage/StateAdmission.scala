@@ -37,9 +37,10 @@ object StateAdmission:
       // from 11 (`Shelley/Era.hs:259-262`), so the rules take such a state to the reference's at
       // the fork; no layout of 11.2 is read yet, so no state is restored or imported under it
       case ReferenceBuild.Release11_2 => Right(())
-      // as 11.2 (cardano-ledger 9df9f98c: the same HARDFORK and POOL gate, `populateVRFKeyHashes`
-      // at `State/CertState.hs:528-538`); its snapshots are of its own layout, which no retired
-      // conversion wrote, and its rules do not run yet
+      // its HARDFORK adds the pools to the map it has on entering 11, as 11.1's does
+      // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976 `Conway/Rules/HardFork.hs:105-118`),
+      // but its snapshots are of its own layout, which no retired conversion wrote, so none holds
+      // a map below 11; whether to refuse one as 11.1 does is open (#1573)
       case ReferenceBuild.Leios => Right(())
 
   /** [[admit]] of a restored snapshot, as the snapshot format refuses it, named by the file the

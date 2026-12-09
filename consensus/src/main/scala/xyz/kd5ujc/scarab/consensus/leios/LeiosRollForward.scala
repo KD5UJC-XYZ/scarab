@@ -76,6 +76,27 @@ final case class LeiosAnnouncements[A](live: SortedMap[ElId, ElState[A]]):
       case Some(ElState.TwoAnnouncements(_, _)) => Left(AnnouncementRefused.Third)
     next.map(st => (st, LeiosAnnouncements(live.updated(el, st))))
 
+  /** The slot's contiguous range of elections, ordered by issuer, with both announcements of an
+    * equivocating issuer in arrival order (ouroboros-consensus d6856cd1, LeiosNotify client
+    * `Announcements.inSlot`). The empty byte string sorts before all issuer hashes.
+    */
+  def inSlot(slot: Word64): Iterator[A] =
+    live
+      .iteratorFrom(ElId(slot, Bytes.empty))
+      .takeWhile((el, _) => el.slot.toBigInt == slot.toBigInt)
+      .flatMap {
+        case (_, ElState.OneAnnouncement(a))     => Iterator.single(a)
+        case (_, ElState.TwoAnnouncements(a, b)) => Iterator(a, b)
+      }
+
+  /** Whether the node accepted this announcing RB in the election slot (ouroboros-consensus
+    * d6856cd1, `Leios/AnnounceState.hs:152-161`).
+    */
+  def hasAnnouncement(slot: Word64, headerHash: Bytes)(using
+      header: A <:< AnnouncingHeader
+  ): Boolean =
+    inSlot(slot).exists(a => header(a).headerHash == headerHash)
+
   /** `prunePeerState` (`Announcements.hs` 116-126): without the elections below the immutable tip's
     * slot; the tip's own is kept.
     */
@@ -139,11 +160,11 @@ object LeiosRollForward:
       case Some(already) if already != eb => Left(TwoCertificationClaims(el, already, eb))
       case Some(_) | None                 => Right(claimed.updated(el, eb))
 
-  /** `recordCertRbOffer` 's offer (`LeiosDemoLogic.hs` 1621-1643): the body at the size the
-    * announcement gave, the closure, and the bound on the closure of the predecessor's ledger view.
+  /** `recordLeiosCertOffer` (ouroboros-consensus d6856cd1, `LeiosFetch/Kernel.hs:349-355`). Offer
+    * both halves with the announced body size and the predecessor’s ledger bounds.
     */
-  def certRbOffer(fields: AnnouncementFields, maxEbTxsSize: BytesSize): PeerOffer =
-    PeerOffer(Some(maxEbTxsSize), Some(fields.ebBodySize), WhetherTxsClosureOffered.Offered)
+  def certRbOffer(fields: AnnouncementFields, bounds: EbBounds): PeerOffer =
+    PeerOffer(Some(bounds), Some(fields.ebBodySize), WhetherTxsClosureOffered.Offered)
 
   /** `recordOffer` 's update (`LeiosDemoLogic.hs` 1645-1650): `Map.insertWith (<>)`, the new offer
     * on the left.

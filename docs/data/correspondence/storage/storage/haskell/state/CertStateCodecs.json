@@ -23,6 +23,70 @@
   "trait storage.haskell.state.CertStateCodecs": null
  },
  "entries": {
+  "class storage.haskell.state.PStateFields": {
+   "class": "Mirror",
+   "digest": "5d6a62b6d0685ff2",
+   "note": "Release 11.1 and 11.2 PState encode VRF hashes, pools, future parameters and retirements, without a BLS hash index.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs",
+     "lines": [
+      253,
+      265
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "PState"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs",
+     "lines": [
+      259,
+      271
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "PState"
+    }
+   ]
+  },
+  "class storage.haskell.state.PStateFieldsLeios": {
+   "class": "Mirror",
+   "digest": "181123e285ad223f",
+   "note": "W49 adds the BLS verification key hash set as the fifth pool-state field.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs",
+     "lines": [
+      272,
+      286
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "PState"
+    }
+   ]
+  },
+  "given storage.haskell.state.CertStateCodecs#blsVerKeyHash": {
+   "class": "Mirror",
+   "digest": "f156a18140b72d8a",
+   "note": "CBOR-encoded BLS verification-key hash, a 32-byte hash value.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Hashes.hs",
+     "lines": [
+      237,
+      251
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "BlsVerKeyHash"
+    }
+   ]
+  },
   "given storage.haskell.state.CertStateCodecs#stakePoolParams": {
    "class": "Mirror",
    "digest": "5f865eb9fc59ee5a",

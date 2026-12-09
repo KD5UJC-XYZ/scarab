@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.uplc.flat
 
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.uplc.{Availability, PlutusLanguage, Program, ProtocolMajor}
+import xyz.kd5ujc.scarab.uplc.{Availability, PlutusLanguage, PlutusRelease, Program, ProtocolMajor}
 
 /** Why the ledger refuses to deserialise a script: the reference's `ScriptDecodeError`
   * (`PlutusLedgerApi/Common/SerialisedScript.hs:55-79`, plutus 1.70.0.0 `507cab8c`) with the
@@ -45,9 +45,11 @@ enum ScriptDecodeError:
   * `PlutusLedgerApi/Common/Eval.hs:107-130`).
   *
   * A script is deserialised for the language it is evaluated as ([[PlutusLanguage.evaluatedAs]]):
-  * the node of 1.70.0.0 hands a V4 script to plutus's V3 functions. Its builtins and the bytes it
-  * may carry after the CBOR item are therefore those of V3; only the protocol version from which
-  * the language exists ([[Availability.languageIntroducedIn]]) is its own.
+  * Scarab hands a V4 script to plutus's V3 functions, as cardano-ledger 9df9f98c did, where the
+  * re-cut Leios build's ledger (fa5547e6) hands it to V4's, a difference #1573 records as equal at
+  * protocol 12. Its builtins and the bytes it may carry after the CBOR item are therefore those of
+  * V3; only the protocol version from which the language exists
+  * ([[Availability.languageIntroducedIn]]) is its own.
   */
 object SerialisedScript:
 
@@ -58,13 +60,14 @@ object SerialisedScript:
     * language is V1 or V2 (`SerialisedScript.hs:262-264`).
     *
     * The program's version is not checked here: it is a failure of the evaluation, not of the
-    * decoding ([[forEvaluation]]).
+    * decoding ([[forEvaluation]]). The release decides the decoder's bounds
+    * ([[Availability.maxBounds]]); nothing else here differs between the releases.
     */
   def deserialiseScript(
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       script: Bytes
-  ): Either[ScriptDecodeError, Program] =
+  )(using PlutusRelease): Either[ScriptDecodeError, Program] =
     val introduced = Availability.languageIntroducedIn(language)
     for
       _ <- Either.cond(
@@ -88,7 +91,7 @@ object SerialisedScript:
     * (`Eval.hs:124-127`, plutus 1.70.0.0): its version must be one the language has at `protocol`
     * (`plcVersionsAvailableIn`, [[Availability.programVersions]]); otherwise
     * `PlutusCoreLanguageNotAvailableError`, a failure of phase 2. The scope check that follows it
-    * (`Eval.hs:129-130`) is [[xyz.kd5ujc.scarab.uplc.ledger.Scope.check]].
+    * (`Eval.hs:129-130`; `:130-134` at 1.72.0.0) is [[xyz.kd5ujc.scarab.uplc.ledger.Scope.check]].
     */
   def forEvaluation(
       language: PlutusLanguage,

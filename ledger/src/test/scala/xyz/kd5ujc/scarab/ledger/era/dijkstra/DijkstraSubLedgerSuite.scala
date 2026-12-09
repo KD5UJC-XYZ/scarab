@@ -287,7 +287,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       envOf(b, cert),
       subs,
       context(validation),
-      LedgerState(cert, storedState(b.utxo)),
+      LedgerState(cert, storedState(b.utxo), None),
       noProposals,
       Verdicts.Direct,
       ScarabEvaluator.defaultDecoder
@@ -366,17 +366,19 @@ class DijkstraSubLedgerSuite extends FunSuite:
     "SUBLEDGERS from the empty certificate state refuses the batches whose sub-transactions withdraw"
   ) {
     // from the empty state, as the reference did not judge them: each sub-transaction that
-    // withdraws is SUBENTITIES' refusal of its accounts, missing from the current and the original
-    // accounts; the root's blocks are in the reverse of their order, each SUBLEDGER's in its own
+    // withdraws is SUBENTITIES' refusal of its accounts, missing from the original and the current
+    // accounts (`Dijkstra/Rules/SubEntities.hs:265-266`, cardano-ledger 2db03976), in the order the
+    // Leios build emits them (dd6e99648): the sub-transactions in their order, each one's failures
+    // in theirs
     val empty = start.cert
     val judged = batches.map { (_, b) =>
-      val expected = b.subs.reverse.flatMap { sub =>
+      val expected = b.subs.flatMap { sub =>
         val w = withdrawalsOf(sub)
         if w.isEmpty then Nil
         else
           List(
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissing[Dijkstra](w),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal[Dijkstra](w)
+            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal[Dijkstra](w),
+            SubEntitiesPredFailure.SubWithdrawalAccountsMissing[Dijkstra](w)
           ).map(f => inSubLedgers(DijkstraSubLedgerPredFailure.SubEntitiesFailure(f)))
       }
       subLedgers(b, empty, b.subs) match
@@ -634,7 +636,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       bodies.currentTreasuryValue[TxLevel.Sub](subBody(sub))(using BothLevels.Sub),
       Some(Coin(100))
     )
-    val state = LedgerState(start.cert, storedState(b.utxo))
+    val state = LedgerState(start.cert, storedState(b.utxo), None)
     def judged(treasury: BigInt, flag: IsPhase2Valid, from: LedgerState[Dijkstra] = state) =
       subLedger(envOf(b, start.cert, flag, Coin(treasury)), sub, from, TxEnv.Validation.NonStatic)
         .map(_.left.map(_.toChain.toVector))
@@ -650,12 +652,17 @@ class DijkstraSubLedgerSuite extends FunSuite:
       judged(101, IsPhase2Valid.Phase2Invalid).map(_.map(_ => ())),
       Right(Left(Vector(mismatch)))
     )
-    // its inputs already spent: SUBUTXOW's block, the last recorded, is reported first at the root
+    // its inputs already spent: the treasury, checked first, then SUBUTXOW's block, in the order the
+    // Leios build emits them (cardano-ledger 2db03976, dd6e99648)
     val spent =
-      LedgerState[Dijkstra](start.cert, storedState(UTxO[Dijkstra](b.utxo.unUTxO -- inputsOf(sub))))
+      LedgerState[Dijkstra](
+        start.cert,
+        storedState(UTxO[Dijkstra](b.utxo.unUTxO -- inputsOf(sub))),
+        None
+      )
     assertEquals(
       judged(101, IsPhase2Valid.Phase2Valid, spent).map(_.map(_ => ())),
-      Right(Left(Vector(inputsFailure(sub), mismatch)))
+      Right(Left(Vector(mismatch, inputsFailure(sub))))
     )
     // the treasury the chain's and the top level flagged invalid: SUBUTXOW still checks the inputs
     // (`SubUtxo.hs:211-262`, cardano-ledger 9df9f98c)
@@ -670,7 +677,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       .flatMap((_, b) => b.subs.find(withdrawalsOf(_).nonEmpty).map(b -> _))
       .nextOption()
       .getOrElse(fail("no sub-transaction withdraws"))
-    val state = LedgerState(start.cert, storedState(b.utxo))
+    val state = LedgerState(start.cert, storedState(b.utxo), None)
     val w = withdrawalsOf(sub)
     // flagged valid: SUBENTITIES refuses the accounts it lacks; its block, one level below the
     // root, is in the order it was recorded
@@ -775,7 +782,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       subLedger(
         adjust(envOf(b, start.cert, flag)),
         sub,
-        LedgerState(start.cert, storedState(b.utxo)),
+        LedgerState(start.cert, storedState(b.utxo), None),
         TxEnv.Validation.NonStatic
       )
     )
@@ -886,10 +893,11 @@ class DijkstraSubLedgerSuite extends FunSuite:
       )
       .getOrElse(fail("no batch with two such sub-transactions"))
 
-  test("SUBLEDGERS reports the later sub-transaction's block first at the root") {
+  test("SUBLEDGERS reports the sub-transactions' blocks in their order at the root") {
     // two sub-transactions given twice: the second time each is refused for its spent inputs, the
-    // second's block reported before the first's, as the root's blocks are in the reverse of their
-    // order
+    // first's block reported before the second's, as the Leios build reports failures in the order
+    // they are emitted (cardano-ledger 2db03976, dd6e99648; 9df9f98c reported the root's blocks in
+    // the reverse of their order)
     val (_, b) = twoPlain
     val (s1, s2) = b.subs match
       case x :: y :: _ => (x, y)
@@ -898,7 +906,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
       subLedgers(b, start.cert, List(s1, s2, s1, s2))
         .map(_.left.map(_.toChain.toVector))
         .map(_.map(_ => ())),
-      Right(Left(Vector(inSubLedgers(inputsFailure(s2)), inSubLedgers(inputsFailure(s1)))))
+      Right(Left(Vector(inSubLedgers(inputsFailure(s1)), inSubLedgers(inputsFailure(s2)))))
     )
   }
 
@@ -966,7 +974,7 @@ class DijkstraSubLedgerSuite extends FunSuite:
         envOf(b, cert),
         subs,
         context(TxEnv.Validation.NonStatic),
-        LedgerState(cert, storedState(b.utxo)),
+        LedgerState(cert, storedState(b.utxo), None),
         noProposals,
         Verdicts.Direct,
         ScarabEvaluator.defaultDecoder

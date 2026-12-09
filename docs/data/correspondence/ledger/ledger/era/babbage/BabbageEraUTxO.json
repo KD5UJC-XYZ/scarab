@@ -24,7 +24,7 @@
   },
   "val ledger.era.babbage.BabbageEraUTxO.instance": {
    "class": "Mirror",
-   "digest": "3247d81b94150420",
+   "digest": "e3b2435c0622c785",
    "evidence": [
     "BabbagePlutusContextSuite",
     "BabbagePlutusContextRefusalsSuite"
@@ -51,6 +51,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "AlonzoEraUTxO BabbageEra"
+    },
+    {
+     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/UTxO.hs",
+     "lines": [
+      52,
+      74
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EraUTxO BabbageEra"
     }
    ]
   }

@@ -30,7 +30,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   UTxOState,
   UtxoTables,
   VocabError,
-  Word64,
   WithOrigin
 }
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -147,8 +146,9 @@ object MirrorStep:
     *
     * The fourth field of the ledger state is the one before the block, whatever its era (the
     * translations carry it, ouroboros-consensus 2416493b `Cardano/CanHardFork.hs:669,754`), or the
-    * origin's when the mirror leaves Byron, after the block ([[ShelleyLedgerState.Layout.after]]).
-    * It is of the layout of `nes`, or the step refuses ([[StateMirrorError.LayoutMismatch]]).
+    * origin's when the mirror leaves Byron, after the block
+    * ([[ShelleyLedgerState.Layout.afterBlock]]). It is of the layout of `nes`, or the step refuses
+    * ([[StateMirrorError.LayoutMismatch]]).
     */
   def block(
       m: MirrorState,
@@ -159,23 +159,19 @@ object MirrorStep:
       consensus: ConsensusExtras,
       plutus: PlutusStats
   ): Either[StateMirrorError, MirrorState] =
-    step(m, placement, block.header, _.after(block), nes, protocol, consensus, plutus)
+    step(m, placement, block.header, _.afterBlock, nes, protocol, consensus, plutus)
 
-  /** The mirror after a Dijkstra block whose header is `header`, as [[block]]: the fourth field
-    * gains `txBytes`, the bytes of the block's transactions and of its certified endorser block's
-    * closure ([[ShelleyLedgerState.Layout.afterBytes]]).
-    */
+  /** The mirror after a Dijkstra block whose header is `header`, as [[block]]. */
   def dijkstraBlock(
       m: MirrorState,
       placement: Placement,
       header: Header.Shelley,
-      txBytes: Word64,
       nes: EraNes,
       protocol: ProtocolState,
       consensus: ConsensusExtras,
       plutus: PlutusStats
   ): Either[StateMirrorError, MirrorState] =
-    step(m, placement, header, _.afterBytes(txBytes), nes, protocol, consensus, plutus)
+    step(m, placement, header, _.afterBlock, nes, protocol, consensus, plutus)
 
   private def step(
       m: MirrorState,

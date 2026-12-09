@@ -18,15 +18,11 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs}
 
-/** The public Leios testnet's endorser block of slot 1,455,869
-  * (`fixtures/leios/testnet/eb-1455869.tsv.gz`, 323 transactions, every one a key-witnessed
-  * payment) with the 345 outputs its closure spends that it does not make itself
-  * (`eb-1455869-utxo.tsv.gz`), on the testnet's ledger state of slot 2,168,639
-  * (`fixtures/leios/state/testnet-2168639`, a state file the reference wrote, whose UTxO set is in
-  * tables the fixture does not hold), the recorded outputs its UTxO set. The closure's transactions
-  * carry no validity interval and the parameters they meet are the testnet's (its two parameter
-  * changes are of the endorser-block limits), so the closure applies on that state at the slot
-  * after it.
+/** A cross-release payment replay. The 323 key-witnessed transactions and their 345 external inputs
+  * come from W44 endorser block 1,455,869. Apply those same transaction bytes to a W49 test context
+  * using the parameters from public block 24,189, substituting the captured spent outputs for its
+  * UTxO. This tests W49 handling of historical payment traffic. The EB point and adoption belong to
+  * the W44 chain.
   */
 object RecordedLeiosClosure extends munit.Assertions:
   private def right[E, A](e: Either[E, A]): A = e.fold(x => fail(x.toString), identity)
@@ -70,7 +66,7 @@ object RecordedLeiosClosure extends munit.Assertions:
 
   /** The node's setup of the testnet's configuration. */
   lazy val setup: NodeSetup =
-    val dir = testnet.resolve("config")
+    val dir = Path.of("fixtures/leios/testnet-w49/config")
     val config = right(
       NodeConfig
         .parse(ReferenceBuild.Leios)(Files.readString(dir.resolve("config.json")), true)
@@ -78,23 +74,21 @@ object RecordedLeiosClosure extends munit.Assertions:
         .map(_.message)
     )
     right(
-      NodeSetup.assemble(ReferenceBuild.Leios)(
-        config,
-        name => Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
-      )
+      RecordedLeiosSetup.assemble(config, dir)
     )
 
   private def items(n: Node): Vector[Node] = n.value match
     case Value.Arr(xs) => xs
     case other         => fail(s"not an array: $other")
 
-  /** The testnet's state of slot 2,168,639: the extended state's ledger telescope at its eighth
-    * era, `[start, [2, [tip, NewEpochState, transition, bytes]]]`.
+  /** The testnet's state of slot 505,431: the extended state's ledger telescope at its eighth era,
+    * `[start, [tip, NewEpochState, transition, bytes]]`.
     */
   lazy val recordedState: NewEpochState[Dijkstra] =
-    val raw = Bytes.wrap(Files.readAllBytes(Path.of("fixtures/leios/state/testnet-2168639/state")))
+    val raw =
+      Bytes.wrap(Files.readAllBytes(Path.of("fixtures/leios/state-w49/testnet-505431/state")))
     val root = right(Cbor.decode(raw, HaskellState.limits))
-    val nes = Vector(1, 0, 7, 1, 1, 1).foldLeft(root)((n, i) => items(n)(i))
+    val nes = Vector(1, 0, 7, 1, 1).foldLeft(root)((n, i) => items(n)(i))
     right(LeiosStateCodecs.newEpochState[Dijkstra].decode(nes).left.map(_.render))
 
   /** The recorded state with the spent outputs its UTxO set, their stake its instant stake. */
@@ -110,7 +104,7 @@ object RecordedLeiosClosure extends munit.Assertions:
     recordedState.copy[Dijkstra](es = recordedState.es.copy[Dijkstra](ls = seededLs))
 
   /** The slot the closure is applied at: the one after the state's. */
-  val slot: BigInt = BigInt(2168640)
+  val slot: BigInt = BigInt(505432)
 
   /** The pool's environment at [[slot]]. */
   lazy val env: DijkstraPoolEnv =

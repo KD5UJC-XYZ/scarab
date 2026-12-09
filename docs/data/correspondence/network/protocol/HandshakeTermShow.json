@@ -1,0 +1,123 @@
+{
+ "entries": {
+  "def protocol.HandshakeTermShow.isInt": {
+   "class": "Mirror",
+   "digest": "84d5b1a436231a87",
+   "evidence": [
+    "HandshakeTermShowSuite"
+   ],
+   "note": "cborg TInt on the reference 64-bit runtime uses the native Int bounds. Larger integers in diagnostic terms render as TInteger.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      116
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "decodeTerm"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      224,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "show l"
+    }
+   ]
+  },
+  "def protocol.HandshakeTermShow.list": {
+   "class": "Gap",
+   "digest": "5f43330766dff24b",
+   "note": "W49 builds its diagnostic with derived Show for an entire CBOR term or list. Tests cover constructor precedence, integers, strings, bytes, float spellings and deep nesting. Full differential coverage of malformed handshake terms remains part of the existing handshake diagnostic gap. HandshakeTermShowSuite supplies local regression coverage.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/796",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      116
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "decodeTerm"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      224,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "show l"
+    }
+   ]
+  },
+  "def protocol.HandshakeTermShow.term": {
+   "class": "Gap",
+   "digest": "7ace5741a1e75873",
+   "note": "W49 builds its diagnostic with derived Show for an entire CBOR term or list. Tests cover constructor precedence, integers, strings, bytes, float spellings and deep nesting. Full differential coverage of malformed handshake terms remains part of the existing handshake diagnostic gap. HandshakeTermShowSuite supplies local regression coverage.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/796",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      116
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "decodeTerm"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      224,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "show l"
+    }
+   ]
+  },
+  "object protocol.HandshakeTermShow": {
+   "class": "Gap",
+   "digest": "b637d2e72776aad4",
+   "note": "W49 builds its diagnostic with derived Show for an entire CBOR term or list. Tests cover constructor precedence, integers, strings, bytes, float spellings and deep nesting. Full differential coverage of malformed handshake terms remains part of the existing handshake diagnostic gap. HandshakeTermShowSuite supplies local regression coverage.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/796",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      100,
+      116
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "decodeTerm"
+    },
+    {
+     "file": "cardano-diffusion/api/lib/Cardano/Network/NodeToNode/Version.hs",
+     "lines": [
+      224,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "show l"
+    }
+   ]
+  }
+ },
+ "source": "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/HandshakeTermShow.scala"
+}

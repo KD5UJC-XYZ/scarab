@@ -47,7 +47,8 @@ private[network] object TxSubmission2Runtime:
         unacked: Vector[A],
         blocking: Boolean,
         ack: Int,
-        request: Int
+        request: Int,
+        version: TxSubmissionPolicy.OutboundVersion
     ): Either[RuleError, Vector[A]]
 
     /** The window after `ids` are asked for, with those advertisements marked. */
@@ -67,8 +68,14 @@ private[network] object TxSubmission2Runtime:
     * order, `HardFork/Combinator/AcrossEras.hs:167-181`, ouroboros-consensus 82ecba32).
     */
   val eraRules: Rules[TxSubmission2.EraTxId] = new Rules[TxSubmission2.EraTxId]:
-    def acknowledge[A](unacked: Vector[A], blocking: Boolean, ack: Int, request: Int) =
-      TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request)
+    def acknowledge[A](
+        unacked: Vector[A],
+        blocking: Boolean,
+        ack: Int,
+        request: Int,
+        version: TxSubmissionPolicy.OutboundVersion
+    ) =
+      TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request, version)
     def bodies(
         unacked: Vector[Advertised[TxSubmission2.EraTxId]],
         ids: Vector[TxSubmission2.EraTxId]
@@ -103,6 +110,9 @@ private[network] object TxSubmission2Runtime:
   private final case class Window[I](unacked: Vector[Offered[I]], cursor: Long)
 
   /** The side that offers transactions and serves their bodies.
+    * @param outbound
+    *   How a request for more ids than the window holds is answered
+    *   ([[TxSubmissionPolicy.OutboundVersion]]), by the connection's build and version.
     * @param served
     *   Told the bodies of each `MsgReplyTxs` once it is sent.
     */
@@ -113,6 +123,7 @@ private[network] object TxSubmission2Runtime:
       rules: Rules[I],
       finish: Option[F[Unit]],
       unexpected: Message[I, B] => NetworkError.Violation,
+      outbound: TxSubmissionPolicy.OutboundVersion,
       served: Option[Vector[B] => F[Unit]] = None
   )(using Raise[F, NetworkError]): F[Unit] =
     val F = Temporal[F]
@@ -158,11 +169,13 @@ private[network] object TxSubmission2Runtime:
         request: Int
     ): F[Option[Window[I]]] =
       rules
-        .acknowledge(window.unacked, blocking, ack, request)
+        .acknowledge(window.unacked, blocking, ack, request, outbound)
         .fold(error => illegal(error), F.pure)
         .flatMap { retained =>
-          // at most the ids asked for, however many (`take (fromIntegral reqNo) txs`,
-          // `TxSubmission/Outbound.hs:142, 164`, ouroboros-network c45735a5)
+          // at most the ids the request is answered with, however many
+          // (`take (fromIntegral reqNo) txs`, `TxSubmission/Outbound.hs:198, 226`,
+          // ouroboros-network 7732e7ec)
+          val limit = TxSubmissionPolicy.answered(outbound, retained.size, request)
           val fresh: F[Option[Vector[Held[I]]]] =
             if blocking then
               finish
@@ -171,9 +184,9 @@ private[network] object TxSubmission2Runtime:
                 )
                 .flatMap {
                   case Left(_)  => F.pure(None)
-                  case Right(_) => source.after(window.cursor, request).map(Some(_))
+                  case Right(_) => source.after(window.cursor, limit).map(Some(_))
                 }
-            else source.after(window.cursor, request).map(Some(_))
+            else source.after(window.cursor, limit).map(Some(_))
           fresh.flatMap {
             case None =>
               send(State.Ids(true), TxSubmission2Engine.Message.Done).as(None)
@@ -251,8 +264,8 @@ private[network] object TxSubmission2Runtime:
         .fold(read)(duration => Timed.within(duration, protocol, state.toString)(read))
     // the bodies of a reply in the order their ids were requested, which is the order the peer advertised
     // them, the last body of an id standing for it: the reference's V1 inbound keys a reply by id
-    // (`Map.fromList`, `TxSubmission/Inbound/V1.hs:263`) and submits the acknowledged ids' bodies in the order
-    // of the unacknowledged ids (`txsReady`, `:291-296`, ouroboros-network 2f1c154f), so a body sent twice is
+    // (`Map.fromList`, `TxSubmission/Inbound/V1.hs:333`) and submits the acknowledged ids' bodies in the order
+    // of the unacknowledged ids (`txsReady`, `:361-366`, ouroboros-network 7732e7ec), so a body sent twice is
     // taken once, its peer kept, and no transaction goes to the mempool ahead of one advertised before it
     def ordered(group: Vector[I], received: Vector[(I, B)]): Vector[B] =
       group.flatMap(wanted =>

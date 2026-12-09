@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger as flat
 import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxIn
 import xyz.kd5ujc.scarab.ledger.era.*
+import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.*
 import xyz.kd5ujc.scarab.ledger.era.rules.*
 import xyz.kd5ujc.scarab.ledger.rules.Globals
@@ -18,8 +19,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Network,
   SlotNo,
   TxIx,
-  UtxoTables,
-  Word64
+  UtxoTables
 }
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash, ReferenceBuild}
@@ -51,9 +51,17 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash, ReferenceBuild}
   *     block; the control: LEDGER with every check refuses each at the ranking block's slot as
   *     outside its validity interval, and not at the endorser block's;
   *   - the slot's epoch is the one the closure is applied in: a proposal the closure makes expires
-  *     by the epoch of the tip's slot, not the next epoch's.
+  *     by the epoch of the tip's slot, not the next epoch's;
+  *   - the endorser block applied without validation (`applyEndorserBlockNoValidation`,
+  *     cardano-ledger 2db03976 `Dijkstra/Block.hs:149-171`): the sample's transactions change the
+  *     state as the closure above did and the announcement is marked applied; none announced, and
+  *     each failure of the references (size limit, hash, size, applied before) in order, the slot
+  *     unchecked, are the node's defect; the references read as `EbReferences` decodes them.
   *
   * Incomplete (CNF-2):
+  *   - `EbSpec` 's cases under validation (cardano-ledger 2db03976): the EB rule here runs only
+  *     without validation, as consensus applies a certified endorser block; its slot check and
+  *     EBLEDGERS's limits are not judged;
   *   - the recorded endorser blocks' transactions have no sub-transactions, so a sub-transaction's
   *     members are shown unread on none;
   *   - no recording holds a whole closure with the state before its certifying block, so the state
@@ -421,11 +429,6 @@ class DijkstraClosureSuite extends FunSuite:
       appliedFrom(block.map(_.tx), holding(utxo), noProposals, tip),
       oneByOne(block.map(_.tx), holding(utxo), tip)
     )
-    assertEquals(
-      DijkstraClosure.closureTxBytes(block.map(_.tx)),
-      Word64.fromUnsigned(block.map(r => tx.sizeTxF[TxLevel.Top](r.tx)).sum)
-    )
-    assertEquals(DijkstraClosure.closureTxBytes(Vector.empty), Word64.fromUnsigned(0L))
   }
 
   private val B = DijkstraImpBatch
@@ -588,4 +591,200 @@ class DijkstraClosureSuite extends FunSuite:
     val lifetime = testnetStored.govActionLifetime
     assertEquals(expiries(lastSlot), Set(epoch + lifetime))
     assertEquals(expiries(lastSlot + 1), Set(epoch + 1 + lifetime))
+  }
+
+  // ---- the endorser block applied without validation (cardano-ledger 2db03976, `Dijkstra/Block.hs`)
+
+  private def cborNode(v: xyz.kd5ujc.scarab.codec.Value) =
+    xyz.kd5ujc.scarab.codec.Node(v, Bytes.empty)
+
+  /** The references of `txs` as a canonical map of each one's hash to its size. */
+  private def referencesBytes(txs: Vector[(Bytes, Long)]): Bytes =
+    ok(
+      xyz.kd5ujc.scarab.codec.Cbor.encode(
+        xyz.kd5ujc.scarab.codec.Value.Map(
+          txs.map((h, n) =>
+            cborNode(xyz.kd5ujc.scarab.codec.Value.ByteString(h)) ->
+              cborNode(xyz.kd5ujc.scarab.codec.Value.UInt(BigInt(n)))
+          )
+        )
+      )
+    )
+
+  /** The endorser block of `records`, each transaction's reference the hash of its bytes. */
+  private def endorserBlockOf(records: Vector[Recorded]): EndorserBlock =
+    EndorserBlock(
+      ok(
+        EbReferences.decode(
+          referencesBytes(
+            records.map(r =>
+              xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(r.raw) -> r.raw.size.toLong
+            )
+          )
+        )
+      ),
+      records.map(_.tx)
+    )
+
+  private val headerHash = ok(
+    xyz.kd5ujc.scarab.ledger.state.Hash32.fromBytes(Bytes.fromArray(Array.fill(32)(4)))
+  )
+
+  private def announcementOf(eb: EndorserBlock, slot: BigInt, applied: Boolean = false) =
+    xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+      flat.EbAnnouncement(eb.references.hash, eb.references.originalBytesSize),
+      SlotNo.fromUnsigned(slot.toLong),
+      headerHash,
+      isApplied = applied
+    )
+
+  private def appliedEb(
+      eb: EndorserBlock,
+      state: xyz.kd5ujc.scarab.ledger.state.LedgerState[Dijkstra],
+      tip: BigInt,
+      pp: PParams[Dijkstra] = testnetPParams
+  ) =
+    DijkstraBlockRun.endorserBlock(
+      globals,
+      SlotNo.fromUnsigned(tip.toLong),
+      pp,
+      account,
+      eb,
+      context(flat.TxEnv.Validation.All),
+      state,
+      noProposals,
+      refusing,
+      flat.Verdicts.Direct,
+      ScarabEvaluator.defaultDecoder,
+      slot => Right(slot * 1000)
+    )
+
+  private lazy val sampleBlock: Vector[Recorded] =
+    endorsed.groupBy(r => (r.ebSlot, r.slot)).maxBy(_._2.size)._2
+
+  test("an announced endorser block applies as rc-2026w47's closure did, and is marked applied") {
+    val utxo = UTxO[Dijkstra](sampleBlock.flatMap(_.utxo.unUTxO).toMap)
+    val tip = sampleBlock.head.ebSlot
+    val eb = endorserBlockOf(sampleBlock)
+    val before = holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(eb, tip)))
+    val (ls, proposals) = ok(ok(appliedEb(eb, before, tip)))
+    // the transactions' effect: the closure application's, which recorded no announcement
+    val (closure, closureProposals, _) = ok(ok(applied(sampleBlock.map(_.tx), utxo, tip)))
+    assertEquals(
+      (ls.copy[Dijkstra](lastEbAnnouncement = None), proposals),
+      (closure.ls, closureProposals)
+    )
+    // the announcement marked applied (`ebIsAppliedL .~ True`, `Eb.hs:226-229`, cardano-ledger 2db03976)
+    assertEquals(ls.lastEbAnnouncement, Some(announcementOf(eb, tip, applied = true)))
+  }
+
+  test(
+    "an endorser block applied without validation where none was announced is the node's defect"
+  ) {
+    val eb = endorserBlockOf(sampleBlock.take(1))
+    assertEquals(
+      appliedEb(eb, start, sampleBlock.head.ebSlot),
+      Left(
+        DijkstraRuleDefect.EndorserBlock(
+          InvalidEndorserBlockReferences(
+            cats.data.NonEmptyChain.one(EbPredFailure.EbWasNotAnnouncedInEB(eb.references.hash))
+          )
+        )
+      )
+    )
+  }
+
+  test(
+    "every failure of the references is the defect, in the reference's order, the slot unchecked"
+  ) {
+    val eb = endorserBlockOf(sampleBlock.take(2))
+    val size = eb.references.originalBytesSize
+    val otherHash = EbHash.fromBytes(Bytes.fromArray(Array.fill(32)(9)))
+    // another hash and size announced, applied before, in another slot than the last tick's
+    val announced = xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+      flat.EbAnnouncement(otherHash, size + 1),
+      SlotNo.fromUnsigned(5L),
+      headerHash,
+      isApplied = true
+    )
+    val dp = DijkstraEraPParams.dijkstra
+    val small = PParams
+      .lensHKD[Dijkstra]
+      .andThen(dp.hkdMaxEndorserBlockReferencesSizeL[Identity])
+      .replace(flat.Unsigned.wrapping[flat.Unsigned.Width.W32](BigInt(size - 1)))(testnetPParams)
+    assertEquals(
+      appliedEb(eb, start.copy[Dijkstra](lastEbAnnouncement = Some(announced)), BigInt(77), small),
+      Left(
+        DijkstraRuleDefect.EndorserBlock(
+          InvalidEndorserBlockReferences(
+            cats.data.NonEmptyChain(
+              EbPredFailure.EbReferencesSizeTooBigInEB(Mismatch[RelLTEQ, Long](size, size - 1)),
+              EbPredFailure.EbAnnouncementHashMismatchInEB(
+                Mismatch[RelEQ, EbHash](eb.references.hash, otherHash)
+              ),
+              EbPredFailure.EbAnnouncementSizeMismatchInEB(Mismatch[RelEQ, Long](size, size + 1)),
+              EbPredFailure.EbAlreadyAppliedInEB(otherHash)
+            )
+          )
+        )
+      )
+    )
+    // at the limit, the right hash and size, not applied: it applies, whatever the slot
+    val limit = PParams
+      .lensHKD[Dijkstra]
+      .andThen(dp.hkdMaxEndorserBlockReferencesSizeL[Identity])
+      .replace(flat.Unsigned.wrapping[flat.Unsigned.Width.W32](BigInt(size)))(testnetPParams)
+    val utxo = UTxO[Dijkstra](sampleBlock.take(2).flatMap(_.utxo.unUTxO).toMap)
+    assert(
+      appliedEb(
+        eb,
+        holding(utxo).copy[Dijkstra](lastEbAnnouncement = Some(announcementOf(eb, BigInt(5)))),
+        sampleBlock.head.ebSlot,
+        limit
+      ).exists(_.isRight)
+    )
+  }
+
+  test("EbReferences read as a non-empty map of 32-byte hashes to Word32 sizes, no hash twice") {
+    val h1 = Bytes.fromArray(Array.fill(32)(1))
+    val h2 = Bytes.fromArray(Array.fill(32)(2))
+    val definite = referencesBytes(Vector(h1 -> 10L, h2 -> 20L))
+    val read = ok(EbReferences.decode(definite))
+    assertEquals(read.txRefs.toVector.map(_._1.bytes), Vector(h1, h2))
+    assertEquals(read.originalBytesSize, definite.size.toLong)
+    assertEquals(read.hash.bytes, xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(definite))
+    // the order is the map's, not the hashes'
+    assertEquals(
+      ok(EbReferences.decode(referencesBytes(Vector(h2 -> 20L, h1 -> 10L)))).txRefs.toVector
+        .map(_._1.bytes),
+      Vector(h2, h1)
+    )
+    // an indefinite map: the same references, its own bytes' hash
+    val indefinite =
+      Bytes.fromArray(Array(0xbf.toByte)) ++ definite.drop(1) ++ Bytes.fromArray(Array(0xff.toByte))
+    val readIndefinite = ok(EbReferences.decode(indefinite))
+    assertEquals(readIndefinite.txRefs, read.txRefs)
+    assertNotEquals(readIndefinite.hash, read.hash)
+    // refused: empty, a hash twice, a hash of 31 bytes, a size past a Word32, rc-2026w47's list form
+    assert(EbReferences.decode(referencesBytes(Vector.empty)).isLeft)
+    assert(EbReferences.decode(referencesBytes(Vector(h1 -> 10L, h1 -> 20L))).isLeft)
+    assert(EbReferences.decode(referencesBytes(Vector(h1.drop(1) -> 10L))).isLeft)
+    assert(EbReferences.decode(referencesBytes(Vector(h1 -> 0x100000000L))).isLeft)
+    val asList = ok(
+      xyz.kd5ujc.scarab.codec.Cbor.encode(
+        xyz.kd5ujc.scarab.codec.Value.Arr(
+          Vector(
+            cborNode(
+              xyz.kd5ujc.scarab.codec.Value.Arr(
+                Vector(
+                  cborNode(xyz.kd5ujc.scarab.codec.Value.ByteString(h1)),
+                  cborNode(xyz.kd5ujc.scarab.codec.Value.UInt(BigInt(10)))
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+    assert(EbReferences.decode(asList).isLeft)
   }

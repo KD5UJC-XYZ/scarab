@@ -289,9 +289,12 @@ object DijkstraTxBody:
       mint <- d(f.get(9).traverse(MultiAsset.decode(_, DecodeField.Mint)(MultiAsset.minted)))
       integrity <- d(f.get(11).traverse(hash32(DecodeField.ScriptDataHash)))
       collateral <- d(f.get(13).traverse(FlatTxIn.nonEmptySet(_, DecodeField.Collateral)))
-      guardSet <- d(f.get(14).traverse(DijkstraBodyReaders.guards)).flatMap(gs =>
-        gs.orEmpty.traverse(guard)
-      )
+      // a set of guards that is present must not be empty (`failOnNull x $ emptyNamedFailure
+      // "Guards" "non-empty"`, `TxBody.hs:399-405`, cardano-ledger 2db03976, commit 3c1f6bbd0)
+      guardSet <- d(
+        f.get(14)
+          .traverse(DijkstraBodyReaders.guards(_).flatMap(V12.nonEmpty(_, DecodeField.Guards)))
+      ).flatMap(gs => gs.orEmpty.traverse(guard))
       network <- d(f.get(15).traverse(DijkstraBodyReaders.networkId)).flatMap(
         _.traverse(v =>
           // a `Word8` of 0 or 1, as read above

@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.ledger.CostModelProblem as P
 import xyz.kd5ujc.scarab.ledger.GenesisCostModels.Models
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The genesis cost models against the unchanged reference libraries (issue #369).
   *
@@ -17,6 +18,9 @@ import xyz.kd5ujc.scarab.ledger.GenesisCostModels.Models
   * [[GenesisCostModels]] and its verdict compared with the reference's, to the values.
   */
 class GenesisCostModelsSuite extends FunSuite:
+  // the reference measured, cardano-ledger f649f975, is the 11.1 build's
+  private given ReferenceBuild = ReferenceBuild.Release11_1
+
   private val directory = Path.of("fixtures/reference/genesis-cost-models")
   private def jsonOf(path: String): Json =
     parser.parse(Files.readString(Path.of(path))).fold(throw _, identity)

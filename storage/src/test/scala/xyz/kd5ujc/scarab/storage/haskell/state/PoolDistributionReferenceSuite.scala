@@ -14,7 +14,7 @@ class PoolDistributionReferenceSuite extends FunSuite:
     Bytes.fromHex(value).fold(e => fail(e.toString), identity)
 
   private val rows = Files
-    .readString(Path.of("fixtures/reference/pool-distribution/cases.jsonl"))
+    .readString(Path.of("fixtures/reference/pool-distribution-w49/cases.jsonl"))
     .linesIterator
     .filter(_.nonEmpty)
     .map(line => parse(line).fold(e => fail(e.toString), identity).hcursor)
@@ -89,7 +89,7 @@ class PoolDistributionReferenceSuite extends FunSuite:
       VRFVerKeyHash
         .fromBytes(Bytes.fromArray(Array.fill[Byte](32)(1)))
         .fold(e => fail(e.toString), identity),
-      LeiosGen.keys.headOption
+      LeiosGen.keys.headOption.map(_.key)
     )
     assert(stake.blsKey.nonEmpty)
     assert(HaskellStateCodecs.individualPoolStake.check(stake).nonEmpty)

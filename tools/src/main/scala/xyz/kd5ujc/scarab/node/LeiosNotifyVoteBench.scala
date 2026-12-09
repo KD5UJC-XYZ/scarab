@@ -9,7 +9,7 @@ import fs2.concurrent.SignallingRef
 import java.lang.management.ManagementFactory
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.leios.TipCommittee
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, TipCommittee}
 import xyz.kd5ujc.scarab.crypto.bls.{
   Committee,
   RbHash,
@@ -31,7 +31,8 @@ import xyz.kd5ujc.scarab.network.{
   NetworkError,
   Protocols
 }
-import xyz.kd5ujc.scarab.protocol.LeiosNotify
+import xyz.kd5ujc.scarab.ledger.LeiosHeader
+import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify}
 import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 
 /** The cost of a vote through the LeiosNotify plumbing (#1349): `votes` signed votes from the
@@ -56,6 +57,45 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
     case _                                              => None
 
   private def cpuNanos: IO[Long] = IO.delay(os.fold(0L)(_.getProcessCpuTime))
+
+  /** Every slot begins now, so nothing the bench relays is too old to relay. */
+  private val justBegun: BigInt => IO[BigInt] = _ =>
+    IO.realTimeInstant.map(LeiosNotifyHandling.picos)
+
+  /** No vote is due before the year 10,000. */
+  private val neverDue: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64 => IO[Option[BigInt]] =
+    _ => IO.pure(Some(BigInt(10).pow(30)))
+
+  /** The public Leios testnet's announcing header 64849
+    * (`fixtures/leios/testnet/headers-notable.tsv`, read from the repository's root), whose copies
+    * announce the votes' blocks.
+    */
+  private val announcingHeader: Either[Throwable, LeiosHeader] =
+    Either
+      .catchNonFatal(
+        java.nio.file.Files.readAllLines(
+          java.nio.file.Path.of("fixtures/leios/testnet/headers-notable.tsv")
+        )
+      )
+      .flatMap(lines =>
+        (0 until lines.size).iterator
+          .map(lines.get(_).split('\t'))
+          .collectFirst { case cols if cols(0) == "announcing" => cols(5) }
+          .toRight(new IllegalStateException("no announcing header"))
+      )
+      .flatMap(hex => Bytes.fromHex(hex).leftMap(e => new IllegalStateException(e.message)))
+      .flatMap(envelope =>
+        HfcHeader.decode(envelope) match
+          case Right(HfcHeader.Dijkstra(raw)) =>
+            LeiosHeader.decode(raw).leftMap(e => new IllegalStateException(e.message))
+          case other => Left(new IllegalStateException(s"unexpected header: $other"))
+      )
+
+  /** An announcement of the block `rb`, the `n` th, in an election of its own: the server relays a
+    * vote only for a block it announced to the peer ([[LeiosNotifyOutgoing.voting]]).
+    */
+  private def announcement(header: LeiosHeader, rb: RbHash, n: Int): Option[AnnouncingHeader] =
+    AnnouncingHeader.of(header.copy(hash = rb.bytes, slot = header.slot + n))
 
   private def bytes(n: Int, seed: Int): Bytes =
     Bytes.wrap(Array.tabulate(n)(i => (i * 31 + seed).toByte))
@@ -143,7 +183,8 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                 Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                 Resource.pure(acquired),
                 IO.pure(None),
-                LeiosMinOfferLead.Default
+                justBegun,
+                neverDue
               )
               server <- Fibers
                 .scoped[IO, NetworkError, Unit](NetworkError.Defect(_))(
@@ -175,7 +216,7 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                 case Taking.Adding =>
                   conversing(LeiosNotifyPipelined.Handling.inOrder[IO] {
                     case LeiosNotification.Votes(vs) =>
-                      undefective(vs.traverse_(state.add)) *> taken(vs.size)
+                      undefective(vs.traverse_(v => state.add(v))) *> taken(vs.size)
                     case _ => IO.unit
                   })
                 case Taking.CheckingAhead =>
@@ -189,9 +230,26 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                           )
                         case _ => LeiosNotifyPipelined.Prepared.Ready(Vector.empty)
                       },
-                      vs => undefective(vs.traverse_(state.commit)) *> taken(vs.size)
+                      vs => undefective(vs.traverse_(v => state.commit(v))) *> taken(vs.size)
                     )
                   )
+              // the votes' blocks announced first, each on a request the server counted, so that
+              // the server relays their votes; the client takes the announcements and counts none
+              header <- IO.fromEither(announcingHeader)
+              _ <- pool
+                .map(_.announcingRbHash)
+                .distinct
+                .zipWithIndex
+                .traverse_((rb, n) =>
+                  announcement(header, rb, n).traverse_(anc =>
+                    counted.acquire *> LeiosCentral.announced(
+                      central,
+                      ShouldRelay.DoRelay,
+                      anc,
+                      IO.unit
+                    )
+                  )
+                )
               (began, cpu) <- (IO.monotonic, cpuNanos).tupled
               producer <- produced(counted, ahead, acquired, pool, 0, votes).start
               _ <- stop.get.timeout(120.seconds)

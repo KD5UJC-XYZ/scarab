@@ -1,0 +1,538 @@
+{
+ "entries": {
+  "class consensus.leios.AcceptedAnnouncement": {
+   "class": "Gap",
+   "digest": "c56c1f32b5915a04",
+   "note": "the part of a ValidAnnouncement the voter reads: its election, its announcing block and when it was accepted, whose distance from the slot's onset is announcementAge; the rest of AnnounceState's announcement is the relay's (#1678)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1678",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs",
+     "lines": [
+      380,
+      393
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "ValidAnnouncement"
+    }
+   ]
+  },
+  "class consensus.leios.CurrentRound": {
+   "class": "Mirror",
+   "digest": "edc6225e8f0b7f4b",
+   "note": "the round the keeper and the voter share",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      627,
+      634
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "CurrentRound"
+    }
+   ]
+  },
+  "class consensus.leios.Election": {
+   "class": "Mirror",
+   "digest": "c4fd8687c53737e1",
+   "note": "the view, the vote window, the seats the node's keys hold, L_hdr and the end of the window to vote",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      604,
+      613
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "Election"
+    }
+   ]
+  },
+  "class consensus.leios.LeiosAnnounceState": {
+   "class": "Gap",
+   "digest": "d2be27c44db76dcf",
+   "note": "the read side of AnnounceState the voter needs, keyed by announcing block: the relay log and the age limits are LeiosCentral's until #1678 ports AnnounceState whole",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1678",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      71,
+      79
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "AnnounceState"
+    }
+   ]
+  },
+  "class consensus.leios.LeiosVoteRounds": {
+   "class": "Mirror",
+   "digest": "d55081fe2c151eaf",
+   "note": "the keeper's rounds and the slot below which no round becomes current",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      257,
+      287
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "go"
+    }
+   ]
+  },
+  "class consensus.leios.VoteRound": {
+   "class": "Mirror",
+   "digest": "16bd53783c97a037",
+   "note": "a round's election, whether its window closed and whether the voter concluded it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      617,
+      623
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "VoteRound"
+    }
+   ]
+  },
+  "def consensus.leios.CurrentRound#key": {
+   "class": "Mirror",
+   "digest": "f9a8fd44fc54951e",
+   "note": "the endorser block and its announcing block",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      637,
+      638
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "currentKey"
+    }
+   ]
+  },
+  "def consensus.leios.Election.make": {
+   "class": "Mirror",
+   "digest": "dd66b2f93df08c14",
+   "note": "the window leiosVoteWindow view onset, L_hdr, and the end L_vote after the window opens, with the seats held",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      563,
+      578
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "mkElection"
+    }
+   ]
+  },
+  "def consensus.leios.Election.seated": {
+   "class": "Mirror",
+   "digest": "ad7651e58cb5767e",
+   "note": "no Leios view NoLeiosLedgerView, no seat NotOnCommittee, else the election",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      548,
+      560
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "seatedElection"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosAnnounceState#accept": {
+   "class": "Gap",
+   "digest": "bfba85ffa638ba13",
+   "note": "onValidAnnouncement's write of a new announcement, the first acceptance kept and an election pruned refused; the repeat or third and the relay are LeiosCentral's (#1678)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1678",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      112,
+      145
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosAnnounceState#acceptedAge": {
+   "class": "Mirror",
+   "digest": "565e1df181ebdef3",
+   "note": "how long after its election slot's onset the node accepted the announcement of the block, if it did",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      178,
+      187
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "acceptedAnnouncementAge"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosAnnounceState#isAccepted": {
+   "class": "Mirror",
+   "digest": "088fc63e94f23cee",
+   "note": "acceptedAnnouncementAge's Just, as endedReason reads it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      308,
+      315
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "endedReason"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosAnnounceState#isEquivocated": {
+   "class": "Mirror",
+   "digest": "5fee13c9b7add982",
+   "note": "the block's announcement accepted and another of the same election",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      161,
+      176
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "isEquivocated"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosAnnounceState#pruned": {
+   "class": "Mirror",
+   "digest": "7033f4a125d8f981",
+   "note": "every election before the immutable tip's slot forgotten, and announcements of those ignored",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      193,
+      201
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "pruneAnnounceState"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#acquired": {
+   "class": "Mirror",
+   "digest": "7520e9f8580c5e63",
+   "note": "a round of the seated election, its window closed at once where its end passed",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      274,
+      285
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "EbTxsAcquired"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#changedTo": {
+   "class": "Mirror",
+   "digest": "308102884f33a666",
+   "note": "the floor raised to the slot of the round now current",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      286,
+      287
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "CurrentRoundChanged"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#closing": {
+   "class": "Mirror",
+   "digest": "ab445c00d8f5b20c",
+   "note": "voteRoundClosing turned true",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      617,
+      623
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "voteRoundClosing"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#concluded": {
+   "class": "Mirror",
+   "digest": "b8efd4fc29d62b73",
+   "note": "the round concluded, and the floor past its slot if the node voted in it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      266,
+      270
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "RoundConcluded"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#ended": {
+   "class": "Mirror",
+   "digest": "6d7f7d284663d956",
+   "note": "a round whose window closed, the first in the rounds' order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      299,
+      306
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "windowEnded"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#endedReason": {
+   "class": "Mirror",
+   "digest": "2673ec90dd56cbe7",
+   "note": "below the floor Superseded, else TipDoesNotAnnounce, NotAccepted or TooLate",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      308,
+      315
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "endedReason"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#has": {
+   "class": "Mirror",
+   "digest": "a7c15e3a2c100af4",
+   "note": "Map.member point rounds",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      274,
+      276
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "EbTxsAcquired"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#removed": {
+   "class": "Mirror",
+   "digest": "c4586093f3cf0d5a",
+   "note": "the ended round deleted",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      271,
+      273
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "WindowEnded"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds#wanted": {
+   "class": "Mirror",
+   "digest": "713539acaa5dc184",
+   "note": "the tip's round, kept, not concluded and not below the floor; a closed round is ended before, as windowEnded is tried first",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      318,
+      324
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "currentRoundChanged"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteRounds.announcementCheck": {
+   "class": "Mirror",
+   "digest": "e43f24ad5c99e39f",
+   "note": "accepted past L_hdr AnnouncedLate, else equivocated Equivocated",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      372,
+      389
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "voteIn"
+    }
+   ]
+  },
+  "object consensus.leios.Election": {
+   "class": "Mirror",
+   "digest": "818a739c3b0d5ec3",
+   "note": "seatedElection and mkElection",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      548,
+      560
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "seatedElection"
+    }
+   ]
+  },
+  "object consensus.leios.LeiosAnnounceState": {
+   "class": "Mirror",
+   "digest": "c5ad4cd5ebcbe7cd",
+   "note": "the empty state",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      81,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "newAnnounceState"
+    }
+   ]
+  },
+  "object consensus.leios.LeiosVoteRounds": {
+   "class": "Mirror",
+   "digest": "236ffc454b1197cc",
+   "note": "go Map.empty 0",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      246,
+      247
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "keepVoteRounds"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosAnnounceState.empty": {
+   "class": "Mirror",
+   "digest": "0623a42421b793a0",
+   "note": "nothing accepted, pruned to slot 0",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      81,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "newAnnounceState"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosVoteRounds.empty": {
+   "class": "Mirror",
+   "digest": "92d8b431afb15bd6",
+   "note": "no round, floor 0",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Voting.hs",
+     "lines": [
+      246,
+      247
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "keepVoteRounds"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def consensus.leios.LeiosAnnounceState.picosToNanos"
+   ],
+   "reason": "a distance in picoseconds, as the node keeps wall-clock times, to the nanosecond, as diffRelTime gives one: arithmetic with no counterpart of its own"
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteRounds.scala"
+}

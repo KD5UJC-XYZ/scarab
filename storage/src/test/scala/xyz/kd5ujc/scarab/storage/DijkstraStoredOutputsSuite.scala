@@ -65,16 +65,17 @@ class DijkstraStoredOutputsSuite extends FunSuite:
 
   private def key(n: Int): TxIn = TxIn(RewardPulserFixture.bytes(n, 32), 0)
 
+  // W49 keeps the Conway output and its script (#1691), recorded in the fixture's `conway*` columns.
   private val cases: Vector[Case] = rows.zipWithIndex.map { (row, i) =>
     Case(
       required(row, "name"),
       key(i),
       conwayOutput(hex(required(row, "txOut"))),
-      string(row, "reference", "dijkstraScript", "bytes").map(b =>
+      string(row, "reference", "conwayScript", "bytes").map(b =>
         (
           hex(b),
-          hex(required(row, "reference", "dijkstraScript", "hash")),
-          hex(required(row, "reference", "dijkstraTxOut"))
+          hex(required(row, "reference", "conwayScript", "hash")),
+          hex(required(row, "reference", "conwayTxOut"))
         )
       )
     )

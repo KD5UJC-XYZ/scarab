@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.builtin.extended
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.uplc.{Constant, DefaultFun}
 import xyz.kd5ujc.scarab.uplc.builtin.{BuiltinFailure, Outcome}
 import xyz.kd5ujc.scarab.uplc.builtin.core.{CoreDenotations, CoreUnlifting, CoreVariant, Probe}
@@ -36,7 +37,9 @@ enum TreeFailure:
   */
 final class BuiltinTree(variant: CoreVariant):
   private val unlifting = CoreUnlifting(variant)
-  private val denotations = CoreDenotations(variant) ++ ExtendedDenotations(variant)
+  // plutus 1.71.0.0's, as the corpora these trees read
+  private val denotations =
+    CoreDenotations(variant) ++ ExtendedDenotations(variant)(using PlutusRelease.Plutus1_71)
 
   def eval(term: CorpusTerm): Either[TreeStop, TreeValue] = term match
     case CorpusTerm.Con(c)            => Right(TreeValue.Con(c))

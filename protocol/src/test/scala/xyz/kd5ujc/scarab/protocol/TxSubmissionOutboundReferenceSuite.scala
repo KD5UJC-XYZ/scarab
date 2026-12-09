@@ -15,9 +15,10 @@ import TxSubmission2.{Message, State}
   * [[TxSubmissionPolicy.bodies]]) against a transcription of the reference's, made here apart from
   * the code under test: `recvMsgRequestTxIds` and `recvMsgRequestTxs` of `txSubmissionOutbound`
   * (`ouroboros-network/lib/Ouroboros/Network/TxSubmission/Outbound.hs:106-209`, ouroboros-network
-  * 4646039f, which cardano-node 11.2.1 links; the same at 2fb69829 and 2f1c154f), and the body
-  * check of c45735a5 (`:171-193`), which cardano-node 11.1.3 links. Over generated sequences of
-  * requests, each accepted or refused for the same reason, with two named exceptions, both approved
+  * 4646039f, which cardano-node 11.2.1 links; the same at 2fb69829 and 2f1c154f; and `:131-273` at
+  * 7732e7ec, the w49 build's, under `TxOutboundV_1` and `TxOutboundV_2`), and the body check of
+  * c45735a5 (`:171-193`), which cardano-node 11.1.3 links. Over generated sequences of requests,
+  * each accepted or refused for the same reason, with two named exceptions, both approved
   * deviations of ADR 0008: a body asked for again under the same advertisement
   * ([[TxSubmissionPolicy.Violation.AlreadyRequested]], amendment of 2026-11-14, requests for
   * transaction bodies) and, against c45735a5 alone, an id named twice in one request (D1).
@@ -41,26 +42,35 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
   private object Reference:
     val maxUnacked = 10
 
-    /** `recvMsgRequestTxIds` (`Outbound.hs:106-172` at 4646039f): the ids left unacknowledged. */
+    /** `recvMsgRequestTxIds` (`Outbound.hs:131-228` at 7732e7ec; `:106-172` at 4646039f, which has
+      * `TxOutboundV_1` 's rule alone): the ids left unacknowledged, and how many the reply takes.
+      */
     def requestTxIds(
         unackedSeq: Vector[Bytes],
         blocking: Boolean,
         ackNo: Int,
-        reqNo: Int
-    ): Either[Refusal, Vector[Bytes]] =
+        reqNo0: Int,
+        version: TxSubmissionPolicy.OutboundVersion
+    ): Either[Refusal, (Vector[Bytes], Int)] =
       val unackedNo = unackedSeq.size
       if ackNo > unackedNo then Left(Refusal.AckedTooManyTxids)
-      else if unackedNo - ackNo + reqNo > maxUnacked then
-        Left(Refusal.RequestedTooManyTxids(reqNo, unackedNo, maxUnacked))
       else
-        val unackedSeq1 = unackedSeq.drop(ackNo)
-        if blocking then
-          if reqNo == 0 then Left(Refusal.RequestedNothing)
-          else if unackedSeq1.nonEmpty then Left(Refusal.RequestBlocking)
-          else Right(unackedSeq1)
-        else if reqNo == 0 && ackNo == 0 then Left(Refusal.RequestedNothing)
-        else if unackedSeq1.isEmpty then Left(Refusal.RequestNonBlocking)
-        else Right(unackedSeq1)
+        val reqNo = version match
+          case TxSubmissionPolicy.OutboundVersion.V1 => reqNo0
+          case TxSubmissionPolicy.OutboundVersion.V2 => reqNo0.min(maxUnacked - (unackedNo - ackNo))
+        if unackedNo - ackNo + reqNo > maxUnacked then
+          Left(Refusal.RequestedTooManyTxids(reqNo, unackedNo, maxUnacked))
+        else
+          val unackedSeq1 = unackedSeq.drop(ackNo)
+          if blocking then
+            if reqNo0 == 0 then Left(Refusal.RequestedNothing)
+            else if unackedSeq1.nonEmpty then Left(Refusal.RequestBlocking)
+            else if reqNo == 0 then
+              Left(Refusal.RequestedTooManyTxids(reqNo0, unackedNo, maxUnacked))
+            else Right((unackedSeq1, reqNo))
+          else if reqNo0 == 0 && ackNo == 0 then Left(Refusal.RequestedNothing)
+          else if unackedSeq1.isEmpty then Left(Refusal.RequestNonBlocking)
+          else Right((unackedSeq1, reqNo))
 
     /** `recvMsgRequestTxs` (`Outbound.hs:179-209` at 4646039f): `foldr lookupTxIds`, from the last
       * id to the first, the first failure from the end the refusal.
@@ -130,7 +140,13 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
     * the window, ids never offered, and the same id twice.
     */
   private enum Step:
-    case Ids(blocking: Boolean, ack: Int, request: Int, offered: List[Int])
+    case Ids(
+        blocking: Boolean,
+        ack: Int,
+        request: Int,
+        offered: List[Int],
+        version: TxSubmissionPolicy.OutboundVersion
+    )
     case Txs(picks: List[Either[Int, Int]])
 
   // mostly the requests of an honest peer, so that sequences go on, and the counts of a hostile one
@@ -154,7 +170,8 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
       ack <- acknowledged
       request <- requested
       offered <- Gen.listOfN(12, Gen.choose(0, 5))
-    yield Step.Ids(blocking, ack, request, offered)),
+      version <- Gen.oneOf(TxSubmissionPolicy.OutboundVersion.values.toSeq)
+    yield Step.Ids(blocking, ack, request, offered, version)),
     2 -> Gen
       .choose(0, 6)
       .flatMap(
@@ -192,24 +209,27 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
     @scala.annotation.tailrec
     def go(rest: List[Step], window: Window, acc: Run): Run = rest match
       case Nil => acc
-      case Step.Ids(blocking, ack, request, alphabet) :: tail =>
-        val reference = Reference.requestTxIds(window.reference, blocking, ack, request)
-        val scarab = TxSubmissionPolicy.acknowledge(window.scarab, blocking, ack, request)
+      case Step.Ids(blocking, ack, request, alphabet, version) :: tail =>
+        val reference = Reference.requestTxIds(window.reference, blocking, ack, request, version)
+        val scarab = TxSubmissionPolicy.acknowledge(window.scarab, blocking, ack, request, version)
+        val answered =
+          scarab.toOption.map(r => TxSubmissionPolicy.answered(version, r.size, request))
         val same = reference.left.toOption == scarab.left.toOption.flatMap(asReference) &&
           reference.isRight == scarab.isRight &&
-          scarab.toOption.forall(_.map(_.id) == reference.getOrElse(Vector.empty))
+          scarab.toOption.forall(_.map(_.id) == reference.fold(_ => Vector.empty, _._1)) &&
+          answered == reference.toOption.map(_._2)
         val checked = acc.copy(
           reasons = acc.reasons :+ reference.left.toOption,
           held = acc.held && same,
-          failures =
-            if same then acc.failures
-            else acc.failures :+ s"ids($blocking, $ack, $request): $reference against $scarab"
+          failures = if same then acc.failures
+          else
+            acc.failures :+ s"ids($blocking, $ack, $request, $version): $reference against $scarab"
         )
         (reference, scarab) match
-          case (Right(kept), Right(retained)) =>
-            // the reply holds at most the ids asked for, never fewer than one when blocking
+          case (Right((kept, reqNo)), Right(retained)) =>
+            // the reply holds at most the ids it answers with, never fewer than one when blocking
             val offered =
-              alphabet.distinct.take(request.max(if blocking then 1 else 0)).map(id).toVector
+              alphabet.distinct.take(reqNo.max(if blocking then 1 else 0)).map(id).toVector
             go(
               tail,
               Window(
@@ -286,7 +306,7 @@ class TxSubmissionOutboundReferenceSuite extends ScalaCheckSuite:
     "a refusal of the reference's is never the approved rule's: an id asked twice, once already served"
   ):
     // after `a` was served once and stays unacknowledged, `[a, a]` is the reference's duplicate (`lookupTxIds`,
-    // `TxSubmission/Outbound.hs:189-208`, ouroboros-network 2f1c154f), never `AlreadyRequested`
+    // `TxSubmission/Outbound.hs:242-261`, ouroboros-network 7732e7ec), never `AlreadyRequested`
     val a = Bytes(Vector.fill(32)(1.toByte))
     val b = Bytes(Vector.fill(32)(2.toByte))
     val served = Vector(Advertised(a, requested = true), Advertised(b))

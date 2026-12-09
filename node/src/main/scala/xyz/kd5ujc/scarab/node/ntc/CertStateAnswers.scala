@@ -4,13 +4,26 @@ package xyz.kd5ujc.scarab.node.ntc
 import cats.syntax.all.*
 import scala.collection.immutable.{SortedSet, TreeMap}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Credential, PoolParams, ProtocolParams, RewardAccount}
+import xyz.kd5ujc.scarab.ledger.{
+  Credential,
+  DecoderVersion,
+  PoolParams,
+  ProtocolParams,
+  RewardAccount
+}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state as mirror
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, KeyHash, ProtVer, ShelleyBasedEra, StakePool}
 import xyz.kd5ujc.scarab.models.runtime.Codec
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.node.read.{EraRead, EraViews}
-import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Record, Versions, Wire}
+import xyz.kd5ujc.scarab.storage.haskell.state.{
+  HaskellStateCodecs,
+  LeiosStateCodecs,
+  Record,
+  Versions,
+  Wire
+}
 import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
 
 /** The answers of the queries that read the certificate state of a Shelley-based era, its pools and
@@ -25,11 +38,41 @@ import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
   * that a pool's owners are a set under tag 258 from Conway and a plain list before it, and
   * `GetStakePools` with `toCBOR` (`Query.hs:1024`).
   *
-  * A Dijkstra state answers none of them, as before: their answers there are not compared with the
-  * reference's yet.
+  * Dijkstra answers these queries in the Leios session table at its lowest version, 12. The future
+  * pool parameters in that era retain the voting keys stored in its ledger state.
   */
 object CertStateAnswers:
   private[ntc] type DelegationsAndRewards = (Map[Credential, Bytes], Map[Credential, BigInt])
+
+  /** The registered and future pool parameters a query returns, and their era's wire codec. */
+  private enum ParameterForm[P]:
+    case Earlier extends ParameterForm[PoolParams]
+    case Leios extends ParameterForm[mirror.StakePoolParams]
+
+    def current(network: Int, id: Bytes, pool: mirror.StakePoolState): Either[Unanswered, P] =
+      this match
+        case Earlier => Right(registered(network, id, pool))
+        case Leios   => withKey(network, id, pool)
+
+    def future(pool: mirror.StakePoolParams): Either[Unanswered, P] = this match
+      case Earlier => futureParams(pool)
+      case Leios   => Right(pool)
+
+    def codec(using ProtVer): Codec[P] = this match
+      case Earlier => HaskellStateCodecs.poolParams
+      case Leios   => LeiosStateCodecs.stakePoolParams
+
+  private def parameterForm[E <: EraTag](
+      era: ShelleyBasedEra[E]
+  ): ParameterForm[QueryPoolParams[E]] =
+    era match
+      case ShelleyBasedEra.SShelley  => ParameterForm.Earlier
+      case ShelleyBasedEra.SAllegra  => ParameterForm.Earlier
+      case ShelleyBasedEra.SMary     => ParameterForm.Earlier
+      case ShelleyBasedEra.SAlonzo   => ParameterForm.Earlier
+      case ShelleyBasedEra.SBabbage  => ParameterForm.Earlier
+      case ShelleyBasedEra.SConway   => ParameterForm.Earlier
+      case ShelleyBasedEra.SDijkstra => ParameterForm.Leios
 
   /** `GetFilteredDelegationsAndRewardAccounts`: `queryStakePoolDelegsAndRewards`, the accounts of
     * the credentials asked for (none for the empty set), the pool each delegates to and its reward
@@ -44,9 +87,10 @@ object CertStateAnswers:
 
   def evaluateDelegationsAndRewards[E <: EraTag](
       fx: EraFacts[E],
-      credentials: Set[Credential]
+      credentials: Set[Credential],
+      table: QueryTable = QueryTable.Node11_1
   ): Either[Unanswered, DelegationsAndRewards] =
-    supportedEra(fx.l.era).flatMap { _ =>
+    supportedEra(fx.l.era, table).flatMap { _ =>
       fx.cert.leftMap(Unanswered.Refused(_)).map { cert =>
         if credentials.isEmpty then (Map.empty, Map.empty)
         else
@@ -78,9 +122,10 @@ object CertStateAnswers:
     evaluateStakePools(EraFacts.ofEra(l.era, l)).flatMap(encodeStakePools(l.era, _))
 
   def evaluateStakePools[E <: EraTag](
-      fx: EraFacts[E]
+      fx: EraFacts[E],
+      table: QueryTable = QueryTable.Node11_1
   ): Either[Unanswered, SortedSet[KeyHash[StakePool]]] =
-    supportedEra(fx.l.era).flatMap { _ =>
+    supportedEra(fx.l.era, table).flatMap { _ =>
       fx.certPools.leftMap(Unanswered.Refused(_)).map(_.keySet)
     }
 
@@ -110,21 +155,25 @@ object CertStateAnswers:
   def evaluateStakePoolParams[E <: EraTag](
       fx: EraFacts[E],
       network: Int,
-      ids: Set[Bytes]
-  ): Either[Unanswered, Map[Bytes, PoolParams]] =
-    supportedEra(fx.l.era).flatMap { _ =>
-      fx.certPools.leftMap(Unanswered.Refused(_)).map { all =>
-        all.iterator.collect {
-          case (id, p) if ids(id.bytes) => id.bytes -> registered(network, id.bytes, p)
-        }.toMap
+      ids: Set[Bytes],
+      table: QueryTable = QueryTable.Node11_1
+  ): Either[Unanswered, Map[Bytes, QueryPoolParams[E]]] =
+    supportedEra(fx.l.era, table).flatMap { _ =>
+      fx.certPools.leftMap(Unanswered.Refused(_)).flatMap { all =>
+        val form = parameterForm(fx.l.era)
+        all.iterator
+          .collect { case (id, p) if ids(id.bytes) => id.bytes -> p }
+          .toVector
+          .traverse((id, p) => form.current(network, id, p).map(id -> _))
+          .map(_.toMap)
       }
     }
 
   def encodeStakePoolParams[E <: EraTag](
       era: ShelleyBasedEra[E],
-      result: Map[Bytes, PoolParams]
+      result: Map[Bytes, QueryPoolParams[E]]
   ): Either[Unanswered, Bytes] =
-    inEra(era)(Wire.sortedMapOf(poolId, HaskellStateCodecs.poolParams).answer(result))
+    inEra(era)(Wire.sortedMapOf(poolId, parameterForm(era).codec).answer(result))
 
   /** `GetPoolState`: `queryPoolState`, the registered pools' parameters, their future parameters,
     * their retirements and their deposits, of the pools asked for or of every pool
@@ -141,31 +190,33 @@ object CertStateAnswers:
   def evaluatePoolState[E <: EraTag](
       fx: EraFacts[E],
       network: Int,
-      ids: Option[Set[Bytes]]
-  ): Either[Unanswered, PoolStateAnswer] =
-    supportedEra(fx.l.era).flatMap { _ =>
-      def pick[V](m: Map[Bytes, V]): Map[Bytes, V] =
-        ids.fold(m)(keep => m.filter((id, _) => keep(id)))
+      ids: Option[Set[Bytes]],
+      table: QueryTable = QueryTable.Node11_1
+  ): Either[Unanswered, PoolStateAnswer[QueryPoolParams[E]]] =
+    supportedEra(fx.l.era, table).flatMap { _ =>
       fx.pState.leftMap(Unanswered.Refused(_)).flatMap { state =>
-        val registeredPools = pick(state.stakePools.iterator.map((id, p) => id.bytes -> p).toMap)
-        pick(state.future.iterator.map((id, p) => id.bytes -> p).toMap).toVector
-          .traverse((id, p) => futureParams(p).map(id -> _))
-          .map(future =>
-            (
-              registeredPools.map((id, p) => id -> registered(network, id, p)),
-              future.toMap,
-              pick(state.retiring.iterator.map((id, e) => id.bytes -> e.toBigInt).toMap),
-              registeredPools.map((id, p) => id -> p.deposit.toBigInt)
-            )
-          )
+        def selected[V](m: Map[KeyHash[StakePool], V]): Map[Bytes, V] =
+          m.iterator.collect {
+            case (id, value) if ids.forall(_(id.bytes)) => id.bytes -> value
+          }.toMap
+        val pools = selected(state.stakePools)
+        val future = selected(state.future)
+        val retiring = selected(state.retiring).map((id, epoch) => id -> epoch.toBigInt)
+        val deposits = pools.map((id, p) => id -> p.deposit.toBigInt)
+        val form = parameterForm(fx.l.era)
+        for
+          currentRows <- pools.toVector
+            .traverse((id, p) => form.current(network, id, p).map(id -> _))
+          futureRows <- future.toVector.traverse((id, p) => form.future(p).map(id -> _))
+        yield (currentRows.toMap, futureRows.toMap, retiring, deposits)
       }
     }
 
   def encodePoolState[E <: EraTag](
       era: ShelleyBasedEra[E],
-      result: PoolStateAnswer
+      result: PoolStateAnswer[QueryPoolParams[E]]
   ): Either[Unanswered, Bytes] =
-    inEra(era)(poolStateCodec.answer(result))
+    inEra(era)(poolStateCodec(parameterForm(era).codec).answer(result))
 
   /** `GetStakeSnapshots`: `queryStakeSnapshots`, each pool's stake in the mark, set and go
     * snapshots, and the snapshots' total active stakes (`Api/State/Query.hs:644-700`,
@@ -179,9 +230,10 @@ object CertStateAnswers:
 
   def evaluateStakeSnapshots[E <: EraTag](
       fx: EraFacts[E],
-      ids: Option[Set[Bytes]]
+      ids: Option[Set[Bytes]],
+      table: QueryTable = QueryTable.Node11_1
   ): Either[Unanswered, StakeSnapshotsAnswer] =
-    supportedEra(fx.l.era).flatMap { _ =>
+    supportedEra(fx.l.era, table).flatMap { _ =>
       fx.snapshots.leftMap(Unanswered.Refused(_)).map(stakeSnapshotsOf(fx.l.params, _, ids))
     }
 
@@ -204,9 +256,10 @@ object CertStateAnswers:
 
   def evaluateStakeDelegDeposits[E <: EraTag](
       fx: EraFacts[E],
-      credentials: Set[Credential]
+      credentials: Set[Credential],
+      table: QueryTable = QueryTable.Node11_1
   ): Either[Unanswered, Map[Credential, BigInt]] =
-    supportedEra(fx.l.era).flatMap { _ =>
+    supportedEra(fx.l.era, table).flatMap { _ =>
       fx.cert.leftMap(Unanswered.Refused(_)).map { cert =>
         given ShelleyBasedEra[E] = fx.l.era
         if credentials.isEmpty then
@@ -232,18 +285,24 @@ object CertStateAnswers:
   ): Either[Unanswered, Bytes] =
     inEra(era)(Wire.sortedMapOf(HaskellStateCodecs.nodeCredential, coin).answer(result))
 
-  private def supportedEra[E <: EraTag](era: ShelleyBasedEra[E]): Either[Unanswered, ProtVer] =
+  private def supportedEra[E <: EraTag](
+      era: ShelleyBasedEra[E],
+      table: QueryTable
+  ): Either[Unanswered, ProtVer] =
     era match
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         Right(Versions.eraLow(era))
-      case ShelleyBasedEra.SDijkstra => Left(Unanswered.Unsupported)
+      case ShelleyBasedEra.SDijkstra =>
+        table match
+          case QueryTable.Leios    => Right(Versions.eraLow(era))
+          case QueryTable.Node11_1 => Left(Unanswered.Unsupported)
 
   /** An answer of a query of `era`, written at the era's lowest version. */
   private def inEra[E <: EraTag](era: ShelleyBasedEra[E])(
       answer: ProtVer ?=> Either[Unanswered, Bytes]
   ): Either[Unanswered, Bytes] =
-    supportedEra(era).flatMap(v => answer(using v))
+    answer(using Versions.eraLow(era))
 
   /** The bytes of an answer, or why there are none: its value is outside what the Haskell type
     * holds, or the state cannot be read.
@@ -278,6 +337,30 @@ object CertStateAnswers:
       p.metadata
     )
 
+  /** `stakePoolStateToStakePoolParams` (`State/StakePool.hs:357-374`, cardano-ledger cf400247): a
+    * registered pool's parameters read back from its state ([[registered]]) with no voting key
+    * (`sppBlsKey = SNothing`, `:363`: the state keeps no proof of possession to give back, ledger
+    * #6226), as Dijkstra's answers write them. Its metadata is read as Dijkstra's decoder of the
+    * Leios build reads it, its URL text definite or chunked ([[mirror.PoolMetadata.read]] at
+    * version 12).
+    */
+  private[ntc] def withKey(
+      network: Int,
+      id: Bytes,
+      p: mirror.StakePoolState
+  ): Either[Unanswered, mirror.StakePoolParams] =
+    val key = p.blsKey match
+      case mirror.PoolBlsKey.Leios(_) => mirror.PoolParamsBlsKey.Leios(None)
+      case mirror.PoolBlsKey.Node11_1 => mirror.PoolParamsBlsKey.Node11_1
+    p.metadata
+      .traverse(mirror.PoolMetadata.read(_, DecoderVersion.of(Era.Dijkstra), StateLayout.Leios))
+      .leftMap(Unanswered.UnreadablePoolMetadata(_))
+      .flatMap(metadata =>
+        Convert
+          .stakePoolParams(registered(network, id, p), key, metadata)
+          .leftMap(e => Unanswered.Refused(mirror.MirrorError.Vocab(e)))
+      )
+
   private val coin = Wire.word(64)
   private val poolId = Wire.hash(28)
 
@@ -294,12 +377,12 @@ object CertStateAnswers:
   /** `QueryPoolStateResult`: the pools' parameters, their future parameters, their retirements and
     * their deposits.
     */
-  private[ntc] type PoolStateAnswer =
-    (Map[Bytes, PoolParams], Map[Bytes, PoolParams], Map[Bytes, BigInt], Map[Bytes, BigInt])
+  private[ntc] type PoolStateAnswer[P] =
+    (Map[Bytes, P], Map[Bytes, P], Map[Bytes, BigInt], Map[Bytes, BigInt])
 
-  private def poolStateCodec(using ProtVer): Codec[PoolStateAnswer] =
-    val params = Wire.sortedMapOf(poolId, HaskellStateCodecs.poolParams)
-    Record.of[PoolStateAnswer](
+  private def poolStateCodec[P](paramsOf: Codec[P])(using ProtVer): Codec[PoolStateAnswer[P]] =
+    val params = Wire.sortedMapOf(poolId, paramsOf)
+    Record.of[PoolStateAnswer[P]](
       (params, params, Wire.sortedMapOf(poolId, coin), Wire.sortedMapOf(poolId, coin))
     )
 

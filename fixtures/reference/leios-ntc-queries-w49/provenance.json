@@ -1,0 +1,53 @@
+{
+  "cases": 3,
+  "casesSha256": "60c4db8daf577de1b09ac7992b6a6353da62a2386eb0846c454cd929f3c30de4",
+  "consensusSourceCommit": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+  "image": "scarab-leios-ntc-queries-w49:local",
+  "imageId": "sha256:7f9ffaecd4c64f754503d3e479c6d72da18559e7374aad520ee65ab30de574ed",
+  "inputs": {
+    "fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json": "fd2af87fe6f9af289966ff8c797a1591d30d521f7446adce0c33234ac156cc8d",
+    "fixtures/leios/state-w49/conway-197/state": "54af67ca5c29e5e514efebb65b0ee398ae71d5dd247e04d1ea237c7fa23f4622",
+    "fixtures/leios/state-w49/dijkstra-207/state": "a47f0a104377c42a1e2946307ecf95cbfaca2a7b9df8cee38d9f6d3c29b6827a",
+    "fixtures/leios/state-w49/testnet-505431/state": "a6166dea389030739a03bf8d7621ca5d60ae24d19af335e32a38182b1818db35",
+    "fixtures/leios/testnet-w49/config/shelley-genesis.json": "37a396d6cd03f6083bd971f8e8495d07d1af25a513ee2e7a244900dbe5b49a68"
+  },
+  "ledger": {
+    "packages": [
+      "cardano-ledger-api 1.16.0.0",
+      "cardano-ledger-core 1.24.0.0"
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f"
+  },
+  "measuredAt": "2026-12-08",
+  "oracle": {
+    "imageFilesSha256": {
+      "/oracle/leios-testnet/cabal.project": "999116b3bca0f5d1045f2670e352701e965db2d22ce0b8980151b3df7399f38d",
+      "/oracle/leios-testnet/cabal.project.local": "0630f8a543617b078cf0022c6d58d1469b7baa099ea1dba05336d46ec72ed92b",
+      "/oracle/leios-testnet/leios-ntc-queries/Main.hs": "309249f0d88bf7a52bfdbd366dc1f943827b377188545eb3f0f52ec169b290e0",
+      "/oracle/leios-testnet/leios-ntc-queries/scarab-leios-ntc-queries.cabal": "61ca0f1b4db8814d121efac3ba4ad5ccb7feef48af5a4c217359d619c98750b2",
+      "/usr/local/bin/scarab-leios-ntc-queries": "a804bbc4f6ab7ac6ce759b0a0fe2141e41abc140717bf078266f998586da6038"
+    },
+    "network": "none",
+    "oracleBinarySha256": "a804bbc4f6ab7ac6ce759b0a0fe2141e41abc140717bf078266f998586da6038",
+    "pinnedSources": {
+      "3446787a29853c81fab4ae85e24d4beb71607aae": "unchanged",
+      "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f": "unchanged"
+    }
+  },
+  "packageSha256": "61ca0f1b4db8814d121efac3ba4ad5ccb7feef48af5a4c217359d619c98750b2",
+  "program": "scripts/oracle/leios-ntc-queries/Main.hs",
+  "programSha256": "309249f0d88bf7a52bfdbd366dc1f943827b377188545eb3f0f52ec169b290e0",
+  "schemaVersion": 1,
+  "scope": "The unchanged queryStakePoolState and queryLeiosCommittee of the Leios testnet build, which ouroboros-consensus answers GetStakePoolState (tag 40) and GetLeiosCommittee (tag 41) with, on the NewEpochState of three Leios-build state files (a devnet's last Conway state and first Dijkstra state, and the public Leios testnet at epoch 23), and GetStakePoolState for the smallest pool on each state derived with the ledger's own lenses so that pool retires at the next epoch and has future parameters (stakePoolStateToStakePoolParams, network Testnet); each answer written with encCBOR at the era's lowest version as consensus's toEraCBOR writes it. The era-level result only: not the hard-fork or node-to-client envelope, nor the query's dispatch, which consensus does",
+  "sourceSha256": {
+    "Api/State/Query.hs": "28c2e31284bbb784b923acb36446b4feecee90c724628841d4811c47a312890c",
+    "Binary/Encoding/EncCBOR.hs": "eacadf4d40a91477d1d450e3a684b4e4c5e82d388491fa335c6e652b7bd2e34e",
+    "Binary/Encoding/Encoder.hs": "3c6f222efddd43995afa425a18a748d35ca8f629799d5d2a362629db4bd50b47",
+    "Shelley/LedgerState/Types.hs": "05ce41ac408eed95138371644f0e8f286609b285a686701c591c3dccd269ed52",
+    "State/CertState.hs": "cd825a1a0034d6e731ddad95480187bb9fac144737d98864f289927d8c586c4f",
+    "State/Leios.hs": "90761a8248e8c8c25e5a13d3451a8a5cc594bd0bb78eabca079aced2764b73d1",
+    "State/SnapShots.hs": "a5c3af5b6879691afe0ebdce3c5a5a42ad7fea4abdb1c0dee7051311a7e5d40a",
+    "State/StakePool.hs": "3619faea79d05ac6f6180e0ce8e95366eca90468447497e1c931ad14cf89e415"
+  }
+}

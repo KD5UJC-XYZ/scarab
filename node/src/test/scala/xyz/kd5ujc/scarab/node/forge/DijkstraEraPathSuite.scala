@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
+import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+import xyz.kd5ujc.scarab.ledger.era.Version
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
@@ -51,7 +52,7 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
   * (`splitAfterTxSize`, ouroboros-consensus 2416493b
   * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/TxSeq.hs:211-231`), a
   * block body from its transactions' bytes, and an endorser block as `forgeLeiosEb` makes it
-  * (`LeiosDemoTypes.hs:1257-1279` at ouroboros-consensus d91b3557), its body `encodeLeiosEb` 's
+  * (`Leios/Types.hs:359-368` at ouroboros-consensus d6856cd1), its body `encodeEndorserBlock` 's
   * encoding. The header body and the block envelope are written by the node's encoders
   * (`LeiosHeaderBody.encode`, `LeiosBlock.encode`), which `LeiosEncodingSuite` checks on every
   * recorded Dijkstra header and block. The recorded block 64,853 and the endorser block it
@@ -168,19 +169,19 @@ class DijkstraEraPathSuite extends munit.FunSuite:
       */
     def ebMeasure(m: TxMeasure): EbMeasure = EbMeasure(m, 2 + 32 + intSize(m.bytes))
 
-    /** `encodeLeiosEb` (`Leios/Types.hs:247-254` at ouroboros-consensus 2416493b) of the
-      * transactions `txs`: a map of each one's hash (`hashTxBytes`, Blake2b-256 of its bytes) to
-      * its size.
+    /** W49 `endorserBlockFromTxBytes` (ouroboros-consensus d6856cd1) builds an ordered map. Each
+      * key takes its first position and size, while the closure keeps every input.
       */
     def ebBody(txs: Vector[Bytes]): Bytes =
+      val entries = txs.map(tx => Blake2b.hash256.hash(tx) -> tx.size.toLong).distinctBy(_._1)
       Bytes.wrap(
-        (head(5, txs.size.toLong) +: txs.flatMap(tx =>
-          Vector(head(2, 32), Blake2b.hash256.hash(tx).toArray, head(0, tx.size.toLong))
-        )).flatten.toArray
+        (head(5, entries.size.toLong) +: entries.flatMap { (hash, size) =>
+          Vector(head(2, 32), hash.toArray, head(0, size))
+        }).flatten.toArray
       )
 
-    /** `forgeLeiosEb` (`LeiosDemoTypes.hs:1257-1279` at ouroboros-consensus d91b3557): the slot and
-      * the hash of the body's encoding (`hashLeiosEb`, Blake2b-256), the body's encoding, and the
+    /** `forgeLeiosEb` (`Leios/Types.hs:359-368` at ouroboros-consensus d6856cd1): the slot and the
+      * hash of the body's encoding (`endorserBlockHash`, Blake2b-256), the body's encoding, and the
       * closure of the block forms by hash.
       */
     def forge(slot: BigInt, txs: Vector[Bytes]): (BigInt, Bytes, Bytes, Vector[(Bytes, Bytes)]) =
@@ -289,7 +290,6 @@ class DijkstraEraPathSuite extends munit.FunSuite:
             maxEndorserBlockReferencesSize = BigInt(308000)
           )
       )
-      .fold(e => fail(e.toString), identity)
 
   private lazy val certificate: Certificate =
     DijkstraCorpus.testnetBlocks
@@ -304,9 +304,10 @@ class DijkstraEraPathSuite extends munit.FunSuite:
     // the Dijkstra blocks' 104 (the Leios corpus's 63, the testnet's 40, the devnet's one), the
     // closure's 323, the Leios corpus's 273 alone, the script-context fixtures' 233 (11 written by
     // hand, the chain's 200, the context refusals' 22), the reference's 12 distinct UTXOW and 13
-    // ENTITIES transactions, and the 150 submitted
-    assertEquals(corpus.size, 104 + 323 + 273 + 233 + 12 + 13 + 150)
-    assertEquals(forms.size, 150)
+    // ENTITIES transactions, and the 150 submitted; less three historical ledger verdicts, the four historical compressed-key registrations, and the submitted
+    // one the build's new pin refuses (`xyz.kd5ujc.scarab.ledger.LeiosPinChanges`)
+    assertEquals(corpus.size, 104 + 323 + (273 - 3 - 4) + 233 + 12 + 13 + (150 - 1))
+    assertEquals(forms.size, 150 - 1)
     assert(corpus.exists(_.parts.aux.isDefined))
     assert(corpus.exists(_.parts.aux.isEmpty))
     assert(
@@ -388,8 +389,9 @@ class DijkstraEraPathSuite extends munit.FunSuite:
         case other => fail(s"$name: the flag false not refused as the reference refuses it: $other")
       parts.aux.isDefined
     }
-    // every submitted form the repository holds, four of them with auxiliary data
-    assertEquals((checked.size, checked.count(identity)), (150, 4))
+    // every submitted form the repository holds but the one the build's new pin refuses, four of
+    // them with auxiliary data
+    assertEquals((checked.size, checked.count(identity)), (150 - 1, 4))
   }
 
   /** The snapshot of `items` as the era's forger holds it, each measured with `refScriptBytes`. */
@@ -431,7 +433,7 @@ class DijkstraEraPathSuite extends munit.FunSuite:
       BlockBuilder.Assembly.dijkstra(
         split.ranking.transactions,
         cert,
-        split.endorsing(slot, ProtVerParity.Even)
+        split.endorsing(slot, VersionWord16.toVersionWord16(Version.lit(12)))
       )
     // the endorser block: its point, body, closure and announcement
     val expectedEb = Option.when(inEb.nonEmpty)(Expected.forge(slot, inEb.map(_.blockForm)))
@@ -514,7 +516,7 @@ class DijkstraEraPathSuite extends munit.FunSuite:
       BlockBuilder.Assembly.dijkstra(
         split.ranking.transactions,
         None,
-        split.endorsing(announcing.header.slot, ProtVerParity.Even)
+        split.endorsing(announcing.header.slot, VersionWord16.toVersionWord16(Version.lit(12)))
       )
     // the endorser block is the one the header announces
     val eb = assembly match

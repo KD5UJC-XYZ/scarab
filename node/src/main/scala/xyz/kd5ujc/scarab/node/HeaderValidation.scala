@@ -20,7 +20,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
 /** The header state after a Shelley-based header: the protocol's, and the Leios part of the ledger
   * view it was validated against ([[LeiosView]]).
@@ -103,22 +102,22 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
       .of(glob.referenceBuild)
       .fold(LeiosView.WithoutLeios)(_.viewOfTip(Globals(glob, geometry), ledger, anchor.tipSlot))
 
-  /** The bound on an endorser block's transactions forecast from the anchor for `slot`
-    * ([[Praos2Headers.maxEbTxsSize]]), in the geometry [[prepareShelley]] validates with.
+  /** The Leios ledger view forecast from the anchor for `slot` ([[Praos2Headers.leiosView]]), in
+    * the geometry [[prepareShelley]] validates with.
     */
-  private[node] def maxEbTxsSize[E <: EraTag](
+  private[node] def leiosView[E <: EraTag](
       rules: Praos2Headers,
       anchor: S,
       ledger: EraRead[E],
       afterVoting: Long,
       tip: Option[BlockRef],
       slot: BigInt
-  ): Either[Praos2Headers.Unforecast, Word32] =
+  ): Either[Praos2Headers.Unforecast, Option[Praos2.LedgerView]] =
     val firstShelley = anchor.consensus.byron.firstShelleyEpoch
     val cfg =
       firstShelley.fold(config)(first => config.copy(geometry = config.geometry.resolved(first)))
     val glob = firstShelley.fold(globals)(first => globals.copy(firstEpoch = first))
-    rules.maxEbTxsSize(cfg, Globals(glob, cfg.geometry), ledger, afterVoting, tip, slot)
+    rules.leiosView(cfg, Globals(glob, cfg.geometry), ledger, afterVoting, tip, slot)
 
   /** The announcement check of `header` against `anchor`, the immutable tip
     * ([[Praos2Headers.announcement]]), in the geometry [[prepareShelley]] validates with.
@@ -374,25 +373,27 @@ private[node] final class Praos2Headers private ():
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage =>
         Right(Forecast.WithoutLeios(viewEra, end))
 
-  /** The bound on an endorser block's transactions in the ledger view forecast from the anchor for
-    * `slot` (`getLeiosMaxEbTxsSizeFromView` of the view `forecastFor` gives, as the fetch logic
-    * reads it, `NodeKernel.hs:586-593` at ouroboros-consensus 2416493b): a Dijkstra view's
-    * `plvMaxEbTxsSize`, and 0 for the view of an era without it (`ResolveLeiosBlock`'s default,
-    * `Storage/LedgerDB/Forker.hs:975-987`), within its range; past the range none.
+  /** The Leios part of the ledger view forecast from the anchor for `slot` (`getLeiosLedgerView` of
+    * the view `forecastFor` gives): a Dijkstra view, and none for the view of an era without Leios,
+    * within its range; past the range none. The Leios fetch reads its bound on an endorser block's
+    * transactions of it (`getLeiosMaxEbTxsSizeFromView`, `NodeKernel.hs:586-593` at
+    * ouroboros-consensus 2416493b; [[NodeHeaderRules.leiosEbBounds]]), and `checkLeiosVotes` its
+    * committee, quorum and periods (ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:489-498`).
     */
-  def maxEbTxsSize[E <: EraTag](
+  def leiosView[E <: EraTag](
       cfg: PraosConfig,
       globals: Globals,
       ledger: EraRead[E],
       afterVoting: Long,
       tip: Option[BlockRef],
       slot: BigInt
-  ): Either[Praos2Headers.Unforecast, Word32] =
+  ): Either[Praos2Headers.Unforecast, Option[Praos2.LedgerView]] =
     forecast(cfg, globals, ledger, afterVoting, tip, slot).flatMap {
-      case Praos2Headers.Forecast.Leios(view) => Right(view.maxEbTxsSize)
+      case Praos2Headers.Forecast.Leios(view) => Right(Some(view))
       case Praos2Headers.Forecast.WithoutLeios(_, end) =>
         inRange(globals, tip, slot, end, None).flatMap(within =>
-          Either.cond(within, Word32.wrap(0L), Praos2Headers.Unforecast.Horizon)
+          Either.cond(within, None, Praos2Headers.Unforecast.Horizon)
         )
     }
 
@@ -585,17 +586,17 @@ private[node] final class Praos2Headers private ():
         // (`at = NotOrigin (cvsLastSlot st)`), so its bound is that slot + 1 + 2k there too
         (Era.Byron, ledger.lastSlot + 1 + 2 * k, slot / byron.ledger.epochSlots, None)
 
-  /** [[maxEbTxsSize]] from an anchor still in Byron: its view is Byron's or Shelley's, never
-    * Dijkstra's ([[fromByron]]), so 0 within the range.
+  /** [[leiosView]] from an anchor still in Byron: its view is Byron's or Shelley's, never
+    * Dijkstra's ([[fromByron]]), so none within the range.
     */
-  def maxEbTxsSizeFromByron(
+  def leiosViewFromByron(
       cfg: PraosConfig,
       byron: ByronRules.Config,
       ledger: ByronLedgerState,
       slot: BigInt
-  ): Either[Praos2Headers.Unforecast, Word32] =
+  ): Either[Praos2Headers.Unforecast, Option[Praos2.LedgerView]] =
     val (_, maxFor, _, _) = byronRange(cfg, byron, ledger, slot)
-    Either.cond(slot < maxFor, Word32.wrap(0L), Praos2Headers.Unforecast.Horizon)
+    Either.cond(slot < maxFor, None, Praos2Headers.Unforecast.Horizon)
 
   /** No view for `h`: past the range no verdict yet; a view the node cannot make, or a slot its
     * vocabulary cannot hold, a defect of its own; a ledger that cannot be read, a refusal.

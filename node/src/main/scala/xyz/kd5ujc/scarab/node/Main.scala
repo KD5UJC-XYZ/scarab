@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.ledger.{
   NativeLibraryError,
   NativeLibraryProblem,
   NodeError,
+  PlutusReleases,
   StorageError
 }
 import cats.data.EitherT
@@ -33,6 +34,7 @@ import xyz.kd5ujc.scarab.storage.{
   ChainStorage,
   ImmutableStore,
   LeiosStore,
+  LeiosStoreError,
   LeiosStoreLocks,
   NetworkIdentityFile,
   MemoryUtxoStore,
@@ -90,6 +92,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   ConwaySnapshots,
   EarlierSnapshots,
   DijkstraSnapshots,
+  ForgingSnapshot,
   ForgeEvent,
   ForgeEvents,
   Forger,
@@ -1464,7 +1467,6 @@ object Main extends IOApp:
                   admitted(
                     LeiosStorage.follows(
                       options.referenceBuild,
-                      setup.config.settings.leios.database,
                       options.db.map(fs2.io.file.Path.fromNioPath)
                     )
                   ).flatMap(leiosStore =>
@@ -1754,11 +1756,13 @@ object Main extends IOApp:
       leios: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
+      leiosElections: Option[LeiosVoteElections[IO]],
       voting: Resource[IO, Unit],
       leiosClaims: fs2.concurrent.SignallingRef[
         IO,
         xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
-      ]
+      ],
+      caughtUp: Ref[IO, Boolean]
   )
 
   /** The connections: the manager, the inbound governor, the outbound network and the listener. */
@@ -1803,8 +1807,12 @@ object Main extends IOApp:
     val setup = loaded.copy(praos = loaded.praos.copy(verdicts = cache))
     // the node's LeiosTxCache, before the chain database whose collections evict it
     // (`newHashTableLeiosTxCache`, `Node.hs:560-581` at ouroboros-consensus 2416493b)
-    // the Plutus backend of the run, its program cache bounded by the heap
-    (LeiosTxCache.create[IO], IO(Runtime.getRuntime.maxMemory).map(PlutusBackend.forHeap))
+    // the Plutus backend of the run, of the plutus release the build whose rules the ledger follows
+    // links, its program cache bounded by the heap
+    (
+      LeiosTxCache.create[IO],
+      IO(Runtime.getRuntime.maxMemory).map(PlutusReleases.backend(setup.globals.referenceBuild, _))
+    )
       .flatMapN { (txCache, plutus) =>
         val run =
           Startup(
@@ -1956,12 +1964,7 @@ object Main extends IOApp:
       // the results and collections of the scripts made ahead of the worker, which the rules'
       // evaluator and collections take from (#1499); the mempool and the forger keep their own
       scripts <- IO(ScriptsAhead.Results.create(ScriptsAhead.Bounds))
-      committees <- Ref.of[IO, Option[
-        (
-            (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational),
-            xyz.kd5ujc.scarab.consensus.leios.TipCommittee
-        )
-      ]](None)
+      committees <- Ref.of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
     yield Rules(
       praosConfig,
       raw => praosConfig.get.flatMap(cache.warm[IO](raw, _)),
@@ -2146,7 +2149,8 @@ object Main extends IOApp:
           globals,
           supply.leios,
           supply.leiosFetch,
-          supply.leiosVotes
+          supply.leiosVotes,
+          supply.caughtUp.get
         )
         ended <- ran(run, instruments, rules, chain, supply, connections, services, opened.received)
       yield ended
@@ -2255,7 +2259,7 @@ object Main extends IOApp:
         timeouts = Some(setup.config.settings.mempoolTimeouts)
       )
       credit <- W49FreshBytes.forChain(options.referenceBuild.egress, setup, ref.get)
-      _ <- collectors.add(Collectors.mempool(mempool))
+      _ <- collectors.add(Collectors.mempool(mempool, globals.referenceBuild))
       served = server.persistence[MirrorState]
       chainGate <- Mutex[IO]
       follower <- Follower.create[IO, MirrorState](
@@ -2485,8 +2489,56 @@ object Main extends IOApp:
         headers.slotClock.geometry.map(g =>
           Option(java.time.Duration.between(g.systemStart, g.slotStart(slot)).toNanos.nanos)
         )
+      // the same onset in picoseconds since the Unix epoch, which an announcement's age is read from
+      slotOnset = (slot: BigInt) =>
+        headers.slotClock.geometry.map(g => LeiosNotifyHandling.picos(g.slotStart(slot)))
+      // the end of an election slot's vote window, in picoseconds since the Unix epoch, as the
+      // immutable tip places it (`voteUntil` of `leiosVoteWindow`, ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:434-447`), which the
+      // LeiosNotify servers relay a vote until. A slot whose window the tip cannot place (beyond its
+      // forecast, an era without Leios, or its ledger unread) has none, and its votes are not
+      // relayed: a peer could not judge them either. A window placed is kept for its slot until the
+      // immutable tip passes it, as the forecast fixes it, so a slot's ledger view is built once,
+      // not once for each vote and peer.
+      deadlines <- IO.ref(scala.collection.immutable.SortedMap.empty[BigInt, BigInt])
+      voteDeadline = (slot: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64) =>
+        deadlines.get.map(_.get(slot.toBigInt)).flatMap {
+          case Some(until) => IO.pure(Option(until))
+          case None =>
+            chain.ref.get.flatMap { c =>
+              val until =
+                headers.rules.slotOnset(c.anchor.state, c.anchor.block, slot.toBigInt) match
+                  case xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Known(onsetPicos) =>
+                    headers.rules.leiosViews
+                      .flatMap(views =>
+                        LeiosVoteElections
+                          .ofView(views(c.anchor.state, c.anchor.block, slot.toBigInt))
+                          .toOption
+                      )
+                      .flatMap {
+                        case xyz.kd5ujc.scarab.consensus.leios.VoteElection.Leios(_, periods) =>
+                          Some(
+                            xyz.kd5ujc.scarab.consensus.leios.VoteWindow
+                              .of(periods, onsetPicos)
+                              .untilPicos
+                          )
+                        case xyz.kd5ujc.scarab.consensus.leios.VoteElection.WithoutLeios |
+                            xyz.kd5ujc.scarab.consensus.leios.VoteElection.OutsideHorizon =>
+                          None
+                      }
+                  case xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Unknown(_) |
+                      xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Invalid(_) =>
+                    None
+              val floor = c.anchor.block.fold(BigInt(0))(_.slot)
+              until
+                .traverse_(u =>
+                  deadlines.update(kept => kept.rangeFrom(floor).updated(slot.toBigInt, u))
+                )
+                .as(until)
+            }
+        }
       // the immutable tip's slot (`getImmTipSlot`, `NodeKernel.hs:1206-1215` at
-      // ouroboros-consensus 2416493b), which the LeiosNotify servers hold offers to the lead from
+      // ouroboros-consensus 2416493b), which the LeiosNotify servers prune what they announced to
       immutableTipSlot = chain.ref.get.map(
         _.anchor.block.map(b => xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(b.slot))
       )
@@ -2515,11 +2567,10 @@ object Main extends IOApp:
             e => fatalSink(Fatal.Storage(StorageError.LeiosStore(e))),
             cause => fatalSink(Fatal.Defect(cause)),
             onset,
-            blockPool.leios.notifications.subscribe,
+            slotOnset,
+            voteDeadline,
+            blockPool.leios.fetched.subscribe,
             immutableTipSlot,
-            setup.config.settings.leios.minOfferLead.fold(LeiosMinOfferLead.Default)(lead =>
-              LeiosMinOfferLead(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(lead.toBigInt))
-            ),
             LeiosMempoolPull.of(chain.mempool.leiosTxIndex),
             run.txCache,
             prevalidation.map(LeiosPrevalidation.offer[IO]),
@@ -2527,11 +2578,13 @@ object Main extends IOApp:
           )(using summon, LeiosStorage.lifted[IO])
         }
       }
-      // the vote state of the Leios build, of the committee of the selection's tip, read for each
-      // vote, taking votes only for the newest blocks of the selection (`newLeiosVoteState`,
-      // `withinVoteWindow`, `NodeKernel.hs:986-998` at ouroboros-consensus d91b3557); half the
-      // processors may check votes' signatures ahead of their turn at once, as the closures'
-      // pre-validation is bounded
+      // the vote state of the Leios build, of the committee of the selection's tip for the node's
+      // own votes, read for each vote, taking those only for the newest blocks of the selection
+      // (`newLeiosVoteState`, `withinVoteWindow`, `NodeKernel.hs:986-998` at ouroboros-consensus
+      // d91b3557), and of each election's committee for a peer's (`addVote`, ouroboros-consensus
+      // a65b396b `Ouroboros/Consensus/Leios/VoteState.hs:225-279`); half the processors may check
+      // votes' signatures ahead of their turn at once, as the closures' pre-validation is bounded;
+      // a certificate it cannot assemble is logged
       leiosVotes <- leiosFetch.traverse(_ =>
         LeiosVotes.create[IO](
           chain.ref.get
@@ -2545,16 +2598,36 @@ object Main extends IOApp:
                 .toVector
             )
           ),
-          math.max(1, VerificationCache.defaultParallelism / 2)
+          math.max(1, VerificationCache.defaultParallelism / 2),
+          Some(failed =>
+            Log[IO].emit(
+              NodeEvent.LeiosNotify(LeiosNotifyEvent.AggregationFailed(failed.rbHash, failed.cause))
+            )
+          )
         )
       )
+      // the elections the LeiosNotify clients judge votes by, forecast from the immutable tip, their
+      // committees seated as the node's other committees are (`checkLeiosVotes`,
+      // ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:489-499`)
+      leiosElections <- leiosFetch.traverse(_ => LeiosVoteElections.create[IO](rules.rules.seated))
       // the voting thread of a Leios build, over the node's one vote state, with the voting keys of the credentials read at
       // start-up, also for a node started as non-producing (`topLevelConfigVotingKeys`,
       // `Cardano/Node.hs:836-840` at ouroboros-consensus 2416493b, forked by the node kernel,
       // `NodeKernel.hs:655-671`): its failure stops the node, as the reference's is linked to it
-      voting = (leios, leiosVotes).tupled.fold(Resource.unit[IO]) { (store, vs) =>
+      // the node's own votes are judged as a peer's are, against their election's committee as the
+      // immutable tip forecasts it (`castVotes`, ouroboros-consensus a65b396b
+      // `Ouroboros/Consensus/Leios/Voting.hs:477-508`); the keeper and the voter read the chain as
+      // it is committed, its tip, its changes and the state a closure is checked on alike
+      voting = (
+        leios,
+        leiosVotes,
+        leiosFetch,
+        leiosElections,
+        headers.rules.announcementRules,
+        headers.rules.leiosViews
+      ).tupled.fold(Resource.unit[IO]) { (store, vs, fetch, elections, check, views) =>
         val keys = run.credentials.fold(Vector.empty)(_.voting)
-        val start = headers.slotClock.geometry.map(_.systemStart)
         Handle
           .allow[LeiosVotingFault] {
             val fault = summon[cats.mtl.Raise[IO, LeiosVotingFault]]
@@ -2562,23 +2635,17 @@ object Main extends IOApp:
               fault.contramap(LeiosVotingFault.Vote(_))
             given cats.mtl.Raise[IO, xyz.kd5ujc.scarab.storage.LeiosStoreError] =
               fault.contramap(e => LeiosVotingFault.Storage(StorageError.LeiosStore(e)))
-            val committee = (state: MirrorState) =>
-              rules.rules.committeeOf(state).flatMap {
-                case None              => IO.pure(None)
-                case Some(Right(seen)) => IO.pure(seen)
-                case Some(Left(defect)) =>
-                  fault.raise[LeiosVotingFault, Option[
-                    xyz.kd5ujc.scarab.consensus.leios.TipCommittee
-                  ]](
-                    LeiosVotingFault.Committee(defect)
-                  )
-              }
             LeiosVotingRun.run(
               LeiosVoter.env[IO](
-                start,
-                chain.ref.get,
-                committee,
+                chain.follower.committedChain,
+                chain.ref.get.map(c =>
+                  LeiosImmutableTip.of(headers.rules, check, views)(c.anchor.state, c.anchor.block)
+                ),
+                elections.of,
+                fetch.hasAnnouncement,
+                fetch.shared.announcements,
                 LeiosVoter.validateClosure[IO](
+                  store.lookupEbBody(_),
                   store.lookupEbClosure(_),
                   Some(run.store),
                   run.txCache,
@@ -2586,10 +2653,8 @@ object Main extends IOApp:
                   chain.mempoolEnvironment.ask[MempoolEnv],
                   chain.txClock
                 ),
-                vs,
-                event => Log[IO].emit(event)
+                vs
               ),
-              LeiosVoteSchedule(onset, LeiosVoter.timing[IO](chain.ref.get)),
               keys,
               blockPool.leios.notifications.subscribe,
               event => Log[IO].emit(event)
@@ -2617,15 +2682,34 @@ object Main extends IOApp:
                 math.max(1, VerificationCache.defaultParallelism / 2),
                 event =>
                   Log[IO].emit(
-                    event: LeiosKernelEvent[
-                      xyz.kd5ujc.scarab.node.mempool.Rejection,
-                      xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
-                    ]
+                    event: LeiosKernelEvent[LeiosVoter.Invalid]
                   )
               )
             ),
             queue
           )
+          .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
+          .background
+          .void
+      )
+      // the vote state's pruning (ouroboros-consensus a65b396b): the votes of every election whose
+      // deadline passed, every second (`leiosDeadlinePruner`, `leiosDeadlinePrunerInterval = 1`,
+      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1131-1149`),
+      // and the certificates below the immutable tip as it moves (`pruneCertificates` of
+      // `pruneLeiosNotifyToImmTip`, `Network/NodeToNode/LeiosNotify.hs:244-255`)
+      pruning = leiosVotes.fold(Resource.unit[IO])(vs =>
+        (
+          (IO.realTimeInstant.map(LeiosNotifyHandling.picos).flatMap(vs.pruneVotes) *>
+            IO.sleep(1.second)).foreverM,
+          blockPool.leios.immutableSlots
+            .evalMap(slot =>
+              vs.pruneCertificates(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot))
+            )
+            .compile
+            .drain
+        ).parTupled.void
+          // linked to the node, as the reference forks it (`forkLinkedThread`,
+          // `NodeKernel.hs:566-567` at a65b396b): an exception stops the node
           .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
           .background
           .void
@@ -2637,14 +2721,20 @@ object Main extends IOApp:
         IO,
         xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
       ](xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty)
+      // whether the GSM's state is CaughtUp, which the adaptive endorsements read
+      // (`(== GSM.CaughtUp) <$> readTVar varGsmState`, ouroboros-consensus d6856cd1
+      // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:690`)
+      caughtUp <- Ref.of[IO, Boolean](false)
     yield Supply(
       blockPool,
       genesisRuntime,
       leios,
       leiosFetch,
       leiosVotes,
-      voting.flatMap(_ => prevalidating),
-      leiosClaims
+      leiosElections,
+      voting.flatMap(_ => prevalidating).flatMap(_ => pruning),
+      leiosClaims,
+      caughtUp
     )
 
   /** The node's connections: the manager, the inbound governor, the outbound peer network and the
@@ -2666,7 +2756,7 @@ object Main extends IOApp:
     import run.{genesis, options, scheduling, setup}
     import instruments.{collectors, fatalSink, measured}
     import chain.{follower, mempool, ref, server}
-    import supply.{blockPool, genesisRuntime, leiosFetch, leiosVotes}
+    import supply.{blockPool, genesisRuntime, leiosElections, leiosFetch, leiosVotes}
     def fail[A](e: NodeError): IO[A] = Handle[IO, NodeError].raise(e)
     def logged(event: NodeEvent): IO[Unit] = Log[IO].emit(event)
     val genesisGovernor = genesisRuntime.map(_.governor)
@@ -2739,7 +2829,7 @@ object Main extends IOApp:
           genesis.networkMagic,
           NodeToNodeServer.Settings(
             offerPeerSharing = peerSharing,
-            maxVersion = setup.config.settings.maxNtnVersion,
+            maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
           )
         ),
@@ -2769,7 +2859,7 @@ object Main extends IOApp:
         network = NodeToNode
           .Settings(
             offerPeerSharing = peerSharing,
-            maxVersion = setup.config.settings.maxNtnVersion,
+            maxVersion = setup.config.settings.maxNtnVersion(bundle.versions),
             bundle = bundle
           )
           .pipelining(options.chainSyncWindow.high),
@@ -2796,20 +2886,22 @@ object Main extends IOApp:
         inboundGovernor = inboundGovernor,
         egress = registerEgress,
         leios = leiosFetch,
-        leiosNotify = (leiosVotes, headers.rules.announcementRules).mapN { (votes, check) =>
+        leiosNotify = (
+          leiosVotes,
+          leiosElections,
+          headers.rules.announcementRules,
+          headers.rules.leiosViews
+        ).mapN { (votes, elections, check, views) =>
           LeiosNotifyContext[IO](
             votes,
             new LeiosNotifyView[IO]:
               def immutable = ref.get.map(c =>
-                new LeiosImmutableTip:
-                  val slot = c.anchor.block.map(b =>
-                    xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(b.slot)
-                  )
-                  def onset(header: xyz.kd5ujc.scarab.ledger.LeiosHeader) =
-                    headers.rules.slotOnset(c.anchor.state, c.anchor.block, header.slot)
-                  def validate(header: xyz.kd5ujc.scarab.ledger.LeiosHeader) =
-                    check(c.anchor.state, c.anchor.block, header)
+                LeiosImmutableTip.of(headers.rules, check, views)(c.anchor.state, c.anchor.block)
               )
+              def election(
+                  imm: LeiosImmutableTip,
+                  at: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+              ) = elections.of(imm, at)
               def gate = leiosGate.gate
             ,
             headers.slotClock,
@@ -2916,11 +3008,16 @@ object Main extends IOApp:
             (phase, event) =>
               blockPool.fetchCoordinator.transitionGenesis(
                 genesisGovernor.traverse_(_.setPhase(phase))
-              ) *> measured.gsm(phase) *> logged(NodeEvent.GsmTransition(phase, event)),
+              ) *> supply.caughtUp
+                .set(phase == xyz.kd5ujc.scarab.network.selection.Gsm.Phase.CaughtUp) *>
+                measured.gsm(phase) *>
+                logged(NodeEvent.GsmTransition(phase, event)),
             phase =>
               blockPool.fetchCoordinator.transitionGenesis(
                 genesisGovernor.traverse_(_.setPhase(phase))
-              ) *> measured.gsm(phase),
+              ) *> supply.caughtUp
+                .set(phase == xyz.kd5ujc.scarab.network.selection.Gsm.Phase.CaughtUp) *>
+                measured.gsm(phase),
             mode =>
               blockPool.fetchCoordinator.setMode(mode) *>
                 measured.fetchMode(mode) *> logged(NodeEvent.FetchModeChanged(mode)),
@@ -2974,6 +3071,49 @@ object Main extends IOApp:
   /** The services beside the peer network: the node-to-client server, the forger with `--forge`,
     * the stall watchdog and the memory report.
     */
+  /** What the adaptive-endorsement controller reads ([[LeiosAdaptiveEndorsements.Env]]): whether
+    * the GSM's state is CaughtUp; what a state's tip announced (`getCertifiableLeiosAnnouncement`,
+    * its chain-dependent state's announcement, [[LeiosCertification.announcement]]); whether a
+    * block in a slot could certify it, as header validation decides it on the state ticked to the
+    * slot (`leiosAnnouncementToCertify`, ouroboros-consensus d6856cd1
+    * `Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:181-188`): an announcement of the slot's
+    * epoch (the tick across a boundary leaves none, `Praos2.State.newEpoch`) whose certification
+    * gap of the state's parameters has elapsed by the slot (`minCertificationSlot`, a gap that
+    * cannot be computed counting as not certifiable, as the reference's `either (const False)`);
+    * and whether the vote state holds the announcing block's certificate (`getCertificate`).
+    */
+  private def adaptiveEnv(
+      baseGeometry: xyz.kd5ujc.scarab.ledger.EpochGeometry,
+      votes: LeiosVotes[IO],
+      caught: IO[Boolean]
+  ): LeiosAdaptiveEndorsements.Env[IO, MirrorState] =
+    new LeiosAdaptiveEndorsements.Env[IO, MirrorState]:
+      def caughtUp: IO[Boolean] = caught
+      def announced(state: MirrorState): Option[xyz.kd5ujc.scarab.protocol.EbPoint] =
+        xyz.kd5ujc.scarab.consensus.leios.LeiosCertification.announcement(state.protocol.dep)
+      def certifiable(state: MirrorState, slot: BigInt): Boolean =
+        (
+          announced(state),
+          xyz.kd5ujc.scarab.consensus.state.MirrorStep
+            .nesOf(state)
+            .flatMap(MirrorDijkstra.inDijkstra)
+        ).tupled
+          .exists { (point, nes) =>
+            val geometry = state.geometry(baseGeometry)
+            val pp = xyz.kd5ujc.scarab.ledger.rules.EraLedger.curPParams(nes.es.ls.utxo.gov)
+            geometry.epochOf(slot) == geometry.epochOf(point.slot.toBigInt) &&
+            xyz.kd5ujc.scarab.consensus.leios.LeiosVoting
+              .minCertificationGap(
+                BigInt(geometry.slotLengthMillis),
+                pp.leiosAnnouncementPeriodLength,
+                pp.leiosVotePeriodLength,
+                pp.leiosDiffusionPeriodLength
+              )
+              .exists(gap => slot >= point.slot.toBigInt + gap)
+          }
+      def reached(announcer: xyz.kd5ujc.scarab.crypto.bls.RbHash): IO[Boolean] =
+        votes.certificate(announcer).map(_.isDefined)
+
   private def served(
       run: Startup,
       instruments: Instruments,
@@ -2981,7 +3121,8 @@ object Main extends IOApp:
       globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals,
       leiosStore: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
-      leiosVotes: Option[LeiosVotes[IO]]
+      leiosVotes: Option[LeiosVotes[IO]],
+      caughtUp: IO[Boolean]
   )(using
       Log[IO],
       Metrics[IO],
@@ -3025,18 +3166,45 @@ object Main extends IOApp:
     val local = (raise: Raise[IO, DiffusionFailure]) =>
       given Raise[IO, DiffusionFailure] = raise
       options.localSocket.fold(Resource.pure[IO, IO[DiffusionFailure]](IO.never))(path =>
-        localServer(LocalSockets.jdk[IO], path, genesis.networkMagic, logged)(ends =>
+        localServer(LocalSockets.jdk[IO], path, genesis.networkMagic, logged) { ends =>
+          // the Leios build sends a certifying block with its endorser block's transactions
+          // (consensus#2566, [[ntc.CertifiedEbTxs]]); a release build sends blocks as stored
+          val blocks = leiosStore.fold(server.blockSource(ends)) { leios =>
+            server
+              .blockSource(ends)
+              .evalMap(stored =>
+                ntc.CertifiedEbTxs.following[IO](
+                  stored,
+                  hash =>
+                    Handle
+                      .allow[LeiosStoreError](leios.lookupEbClosure(hash).map(_.map(_.map(_._2))))
+                      .rescue(e => ends(Fatal.Storage(StorageError.LeiosStore(e))) *> IO.never),
+                  point => StorageBoundary.run(ends)(server.blockAt(point)),
+                  reason => ends(Fatal.Internal(reason)) *> IO.never
+                )
+              )
+          }
           LocalBackends(
             LocalSubmission.handler(mempool, globals.referenceBuild)(ends),
             Some(
               StateQuerySource[IO, MirrorState](ref, queryEnv, store, chainGate, run.layout.layout)
             ),
-            Some(server.blockSource(ends)),
+            Some(blocks),
             Some(LocalMonitor.source(mempool))
           )
+        }
+      )
+    // adaptive endorsements (`readEbCapacityScale`, ouroboros-consensus d6856cd1
+    // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:678-692`):
+    // configured in the Leios build, a controller follows the selection and moves the share of the
+    // endorser-block capacity the forger forges with; else the forger forges at the whole capacity
+    val adaptive = (setup.config.settings.leios.adaptiveEndorsements, leiosVotes).tupled
+    for
+      adaptiveScale <- adaptive.traverse(_ =>
+        Ref.of[IO, xyz.kd5ujc.scarab.node.mempool.EbCapacityScale](
+          xyz.kd5ujc.scarab.node.mempool.EbCapacityScale.full
         )
       )
-    for
       // the credentials were read at start-up, before the sockets ([[follow]]), also for a node
       // started as non-producing, as the reference reads them (`Run.hs` 195-201)
       forging <- (options.forge, credentials).tupled.traverse { (files, pool) =>
@@ -3058,6 +3226,9 @@ object Main extends IOApp:
             // has downloaded the closure and the vote state holds a certificate for the parent
             // (`decideLeiosCertify`, `partitionMempool`, `NodeKernel/Forge.hs:324-396, 760-869`
             // at ouroboros-consensus 2416493b)
+            val snapshotLimit =
+              ForgingSnapshot.snapshotTimeLimit(Some(setup.config.settings.mempoolTimeouts))
+            val snapshotEvents = Some(Log.mempool[IO].alongside(measured.mempool))
             val certifying = (leiosStore, leiosVotes).tupled.map { (leios, votes) =>
               LeiosCertifier[IO](
                 leios,
@@ -3084,7 +3255,9 @@ object Main extends IOApp:
               DijkstraSnapshots.ofPool[IO](
                 mempool,
                 Some(store),
-                chain.mempoolEnvironment.ask[MempoolEnv]
+                chain.mempoolEnvironment.ask[MempoolEnv],
+                snapshotLimit,
+                snapshotEvents
               )
             ).flatMapN { (memoized, dijkstraSnapshots) =>
               Forger.create[IO, MirrorState](
@@ -3111,12 +3284,17 @@ object Main extends IOApp:
                   ConwaySnapshots.ofPool[IO](
                     mempool,
                     Some(store),
-                    chain.mempoolEnvironment.ask[MempoolEnv]
+                    chain.mempoolEnvironment.ask[MempoolEnv],
+                    snapshotLimit,
+                    snapshotEvents
                   )
                 ),
                 dijkstraSnapshots = Some(dijkstraSnapshots),
                 onForgedEb = leiosFetch.map(_.onForged),
-                certifying = memoized
+                ebCapacityScale = adaptiveScale.map(_.get),
+                certifying = memoized,
+                preparedForgingLeadSlots = setup.config.settings.leios.preparedForgingLeadSlots,
+                poolEnvironment = Some(chain.mempoolEnvironment.ask[MempoolEnv])
               )
             }
           }
@@ -3134,8 +3312,27 @@ object Main extends IOApp:
       // the chain we start from is progress made: the watchdog counts from here
       _ <- ref.get.flatMap(c => c.tipRef.traverse_(t => watchdog.extended(t.blockNo)))
     yield
+      // the adaptive-endorsement controller, forked with the node kernel whether or not it forges
+      // (`forkLinkedThread registry "NodeKernel.leiosAdaptiveEndorsements"`, `NodeKernel.hs:682-692`
+      // at ouroboros-consensus d6856cd1)
+      val adapting = (adaptive, adaptiveScale).tupled.fold(Resource.unit[IO]) {
+        case ((config, votes), scale) =>
+          LeiosAdaptiveEndorsements
+            .run[IO, MirrorState](
+              config,
+              adaptiveEnv(genesis.geometry, votes, caughtUp),
+              follower.committedChain.discrete.map(LeiosAdaptiveEndorsements.Tip.of),
+              scale,
+              sample =>
+                Log[IO].emit(
+                  LeiosKernelEvent.AdaptiveEb(sample): LeiosKernelEvent[LeiosVoter.Invalid]
+                )
+            )
+            .background
+            .void
+      }
       // The process owns the forger loop; SIGHUP is installed with the live network below.
-      val production = forging.fold(Resource.unit[IO])(f =>
+      val production = adapting *> forging.fold(Resource.unit[IO])(f =>
         f.run.flatMap(_.fold(fatalSink, _ => IO.unit)).background.void
       )
       val watching =
@@ -3207,7 +3404,12 @@ object Main extends IOApp:
             logged(
               NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, rb.bytes, size)
             )
-          case _ => IO.unit
+          case other =>
+            LeiosClaimCheck.Unrecorded
+              .of(other)
+              .traverse_((o: LeiosClaimCheck.Unrecorded) =>
+                logged(NodeEvent.LeiosClaimNotRecorded(header.slot, header.hash, o))
+              )
         }
     // the certifying blocks the start does not select are forgotten, once the start's chain
     // selection is done and under its lock, before any other selection

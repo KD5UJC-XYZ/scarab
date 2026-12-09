@@ -34,7 +34,6 @@
   "def node.mempool.MempoolState#at": null,
   "def node.mempool.MempoolState#capacity": null,
   "def node.mempool.MempoolState#contains": null,
-  "def node.mempool.MempoolState#dijkstraCached": null,
   "def node.mempool.MempoolState#era": null,
   "def node.mempool.MempoolState#forBlock": null,
   "def node.mempool.MempoolState#free": null,
@@ -42,7 +41,6 @@
   "def node.mempool.MempoolState#hold": null,
   "def node.mempool.MempoolState#holding": null,
   "def node.mempool.MempoolState#holds": null,
-  "def node.mempool.MempoolState#leiosParity": null,
   "def node.mempool.MempoolState#measure": null,
   "def node.mempool.MempoolState#remove": null,
   "def node.mempool.MempoolState#sync": null,
@@ -80,6 +78,26 @@
   "val node.mempool.Entry#raw": null
  },
  "entries": {
+  "class node.mempool.ConwayRevalidation": {
+   "class": "Mirror",
+   "digest": "77a51778ea44d5a1",
+   "evidence": [
+    "MempoolStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      536,
+      542
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "RevalidateTxsResult"
+    }
+   ]
+  },
   "class node.mempool.Held.AdmissionTables": {
    "class": "Mirror",
    "digest": "f833d899732eb9c1",
@@ -283,6 +301,34 @@
     }
    ]
   },
+  "def node.mempool.MempoolState#leiosProtVer": {
+   "class": "Mirror",
+   "digest": "3d204c9458903cb1",
+   "note": "Use the ticked ledger’s major protocol version for the EB transaction cache.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Init.hs",
+     "lines": [
+      123,
+      129
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "getLeiosTxIndex"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      252,
+      255
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "tickedLedgerMajorProtocolVersionWord16"
+    }
+   ]
+  },
   "def node.mempool.MempoolState#reapplyTickets": {
    "class": "Mirror",
    "digest": "c624ae81184e897e",
@@ -303,13 +349,36 @@
     }
    ]
   },
+  "def node.mempool.MempoolState#reportedBytes": {
+   "class": "Mirror",
+   "digest": "8b30a43a8b4e4105",
+   "evidence": [
+    "MempoolMeasureSuite"
+   ],
+   "note": "The W49 metric uses the low 32 bits of the bytes component of the cached sum of transaction measures; add and sync events use that same count. The release builds retain their existing encoded-byte telemetry.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      191,
+      196
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "isMempoolSize"
+    }
+   ]
+  },
   "def node.mempool.MempoolState#snapshotAt": {
    "class": "Mirror",
-   "digest": "dbaffc93d7d40a20",
+   "digest": "21f8650149189c10",
    "evidence": [
-    "EraMempoolSuite"
+    "DijkstraMempoolSuite",
+    "EraMempoolSuite",
+    "MempoolStoreSuite"
    ],
-   "note": "Check tickets in order on the ledger ticked to the requested forging slot.",
+   "note": "The stable path revalidates tickets in order against the ledger ticked to the forging slot. W49 checks both the tip hash and the slot before reusing its cached Dijkstra snapshot.",
    "structure": "same",
    "upstream": [
     {
@@ -321,6 +390,38 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
      "symbol": "implGetSnapshotFor"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      68,
+      76
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "computeSnapshot"
+    }
+   ]
+  },
+  "def node.mempool.MempoolState.conwayRevalidated": {
+   "class": "Mirror",
+   "digest": "e2a8e8d8cb600795",
+   "evidence": [
+    "ConwaySnapshotSuite",
+    "MempoolStoreSuite"
+   ],
+   "note": "Carry the validated ledger between chunks. Reapply admitted Conway entries and recheck entries admitted under a different era against the new Conway ledger.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      490,
+      529
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "revalidateTxsFor'"
     }
    ]
   },

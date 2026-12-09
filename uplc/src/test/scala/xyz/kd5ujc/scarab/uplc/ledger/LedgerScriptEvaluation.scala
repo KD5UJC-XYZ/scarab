@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.ledger
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{PlutusLanguage, ProtocolMajor}
 import xyz.kd5ujc.scarab.uplc.cek.BudgetMode
@@ -12,6 +13,9 @@ import xyz.kd5ujc.scarab.uplc.cost.{EvaluationContext, ExBudget, ScriptEvaluatio
   * recorded stage equals.
   */
 object LedgerScriptEvaluation extends ScriptEvaluation:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   def admits(language: PlutusLanguage, protocol: ProtocolMajor, script: Bytes): Boolean =
     LedgerEval.deserialiseScript(language, protocol, script).isRight
 

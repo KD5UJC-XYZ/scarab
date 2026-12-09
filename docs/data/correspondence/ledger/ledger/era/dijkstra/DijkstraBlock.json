@@ -223,24 +223,54 @@
     }
    ]
   },
+  "val ledger.era.dijkstra.DijkstraBlockHeader#hash": {
+   "class": "Mirror",
+   "digest": "4b38bdf25f8d6f74",
+   "evidence": [
+    "DijkstraHeaderRulesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
+     "lines": [
+      341,
+      342
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "blockHeaderHashBlockHeaderG"
+    }
+   ]
+  },
   "val ledger.era.dijkstra.DijkstraBlockHeader.instance": {
    "class": "Mirror",
-   "digest": "0e48de8f30d6c6b8",
+   "digest": "b968bccae9119215",
    "evidence": [
     "DijkstraBbodySuite"
    ],
-   "note": "the two instances of the build's Praos2 header (EraBlockHeader and LeiosEraBlockHeader of Header c), over the header the block decoder read with its fields read once in the classes' types",
+   "note": "The two reference typeclass instances share the validated header projection; the Scala implementation precomputes the same issuer, body, slot, hash and announcement fields.",
    "structure": "differs",
    "upstream": [
     {
      "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
      "lines": [
-      363,
-      379
+      338,
+      350
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "EraBlockHeader (Header c) era"
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EraBlockHeader"
+    },
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
+     "lines": [
+      352,
+      358
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "LeiosEraBlockHeader"
     }
    ]
   }

@@ -1,24 +1,165 @@
 {
  "entries": {
+  "class ledger.era.rules.DijkstraBbodyEnv": {
+   "class": "Mirror",
+   "digest": "8a3189386db0e046",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
+     "lines": [
+      101,
+      105
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "BbodyEnv"
+    }
+   ]
+  },
   "def ledger.era.rules.DijkstraBbody.dijkstraBbodyTransition": {
    "class": "Mirror",
-   "digest": "1d5d54231aea4a1e",
+   "digest": "f0ce8b5b1cbb20ef",
    "evidence": [
     "DijkstraBbodySuite",
     "DijkstraRulesOracleSuite"
    ],
-   "note": "the signal the block with its header's two classes as using clauses (LeiosBbodySignal); the proposals in their own capability beside the ledger state, as LEDGER's are; the UTxO set the reference scripts are measured against the stored outputs of the block's inputs and reference inputs before LEDGERS, read into the era; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO",
+   "note": "the signal the block with its header's two classes as using clauses (LeiosBbodySignal); the proposals in their own capability beside the ledger state, as LEDGER's are; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
      "lines": [
-      333,
-      402
+      380,
+      483
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "dijkstraBbodyTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraBbody.leiosAnnouncementPeriodLength": {
+   "class": "Mirror",
+   "digest": "1b806892cff9747d",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
+     "lines": [
+      1385,
+      1386
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ppLeiosAnnouncementPeriodLengthL"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraBbody.leiosDiffusionPeriodLength": {
+   "class": "Mirror",
+   "digest": "16f14b3844b4c5c0",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
+     "lines": [
+      1391,
+      1393
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ppLeiosDiffusionPeriodLengthL"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraBbody.leiosQuorumStakeThreshold": {
+   "class": "Mirror",
+   "digest": "274b7adba4acb20c",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
+     "lines": [
+      1398,
+      1399
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ppLeiosQuorumStakeThresholdL"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraBbody.leiosVotePeriodLength": {
+   "class": "Mirror",
+   "digest": "262c4c0281bf5787",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
+     "lines": [
+      1388,
+      1389
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ppLeiosVotePeriodLengthL"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraBbody.mkDijkstraBlockEnv": {
+   "class": "Mirror",
+   "digest": "0b7f6e8b4bd9ff79",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra.hs",
+     "lines": [
+      131,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "mkDijkstraBlockEnv"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraBbody.setCommittee": {
+   "class": "Mirror",
+   "digest": "4146479f820b36ff",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "note": "Selects the set snapshot's seated committee from the Leios layout. A release layout cannot supply a Leios block's environment.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra.hs",
+     "lines": [
+      135,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ssLeiosCommitteeL"
     }
    ]
   },
@@ -44,6 +185,13 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.DijkstraBbodyEnv.of",
+    "object ledger.era.rules.DijkstraBbodyEnv"
+   ],
+   "reason": "The Scala environment factory memoizes decoding the ledger committee for Haskell's non-strict field. The three values selected from the state are mapped by mkDijkstraBlockEnv."
+  },
   {
    "definitions": [
     "object ledger.era.rules.DijkstraBbody"

@@ -8,7 +8,6 @@
   "def ledger.mempack.TxOutMemPack.encodeParts": null,
   "def ledger.mempack.TxOutMemPack.parts": null,
   "def ledger.mempack.TxOutMemPack.toTxOut": null,
-  "def ledger.mempack.TxOutMemPack.withNativeReference": null,
   "object ledger.mempack.TxOutMemPack": null
  },
  "glue": [

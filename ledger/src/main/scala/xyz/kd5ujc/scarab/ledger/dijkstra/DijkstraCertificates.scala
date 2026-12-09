@@ -84,27 +84,31 @@ object DijkstraRelay:
     }
 
 /** A pool's voting key: a BLS12-381 MinSig verification key and its proof of possession, as their
-  * compressed encodings (the order of `Ord BlsKey`, `StakePool.hs:496-503`).
+  * uncompressed encodings (the order of `Ord BlsKey`, cardano-ledger cf400247
+  * `State/StakePool.hs:526-532`).
   */
 final case class DijkstraBlsKey(key: Bytes, proofOfPossession: Bytes)
 
 object DijkstraBlsKey:
-  /** `BlsKey` (`StakePool.hs:538-542`): `decodeRecordNamed` of two `decodeFixedSized`, a byte
-    * string (chunked or not) read by `rawDecodeFixedSized`: the key a compressed G2 point of the
-    * subgroup other than the identity, the proof a compressed G1 point of the subgroup other than
-    * the identity (cardano-base c1e1ed8d, `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/
-    * Internal.hs:441-458, 605-623`).
+  /** `BlsKey` (`State/StakePool.hs:584-588`, cardano-ledger cf400247): `decodeRecordNamed` of two
+    * `decodeFixedSized`, a byte string (chunked or not) read by `rawDecodeFixedSized`: the key 192
+    * bytes, a point of G2 on the curve other than the identity, the proof 96 bytes, a point of G1
+    * on the curve other than the identity, neither checked for the subgroup (cardano-base 3446787a,
+    * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:464-478, 654-665`). Each
+    * is kept as the point's own uncompressed encoding, the bytes the reference re-encodes it to.
     */
   def decode(n: Node): Result[DijkstraBlsKey] =
     V12
       .record(n, 2, DecodeField.BlsKey)
       .flatMap(xs =>
         for
-          key <- V12.bytes(xs(0), DecodeField.BlsKey)
-          _ <- VerificationKey.fromBytes(key).leftMap(LedgerDecodeError.LeiosCertificate(_))
-          proof <- V12.bytes(xs(1), DecodeField.BlsKey)
-          _ <- ProofOfPossession.fromBytes(proof).leftMap(LedgerDecodeError.LeiosCertificate(_))
-        yield DijkstraBlsKey(key, proof)
+          keyBytes <- V12.bytes(xs(0), DecodeField.BlsKey)
+          key <- VerificationKey.fromBytes(keyBytes).leftMap(LedgerDecodeError.LeiosCertificate(_))
+          proofBytes <- V12.bytes(xs(1), DecodeField.BlsKey)
+          proof <- ProofOfPossession
+            .fromBytes(proofBytes)
+            .leftMap(LedgerDecodeError.LeiosCertificate(_))
+        yield DijkstraBlsKey(key.bytes, proof.bytes)
       )
 
 /** The metadata of a pool registration: its URL and hash. */

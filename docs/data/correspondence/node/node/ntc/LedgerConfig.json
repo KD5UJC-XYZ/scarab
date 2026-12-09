@@ -3,7 +3,6 @@
   "class node.ntc.LedgerConfig.Source": null,
   "def node.ntc.LedgerConfig.Error#message": null,
   "def node.ntc.LedgerConfig.answer": null,
-  "def node.ntc.LedgerConfig.encode": null,
   "enum node.ntc.LedgerConfig.Error": null,
   "object node.ntc.LedgerConfig": [
    {
@@ -27,6 +26,61 @@
     "symbol": "partialLedgerConfigShelley"
    }
   ]
+ },
+ "entries": {
+  "def node.ntc.LedgerConfig.encode": {
+   "class": "Mirror",
+   "digest": "0e6bdef507ab18af",
+   "evidence": [
+    "W49ConsensusGoldenSuite",
+    "LedgerConfigSuite",
+    "LedgerConfigInputsSuite"
+   ],
+   "note": "The negotiated build selects the Dijkstra upgrade-parameter layout and transition out of Conway. The W49 example checks the entire encoded Dijkstra genesis, and released 11.1 configurations retain their reference bytes.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      723,
+      727
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "partialLedgerConfigConway"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      742,
+      745
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "partialLedgerConfigDijkstra"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Node.hs",
+     "lines": [
+      766,
+      780
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ledgerConfig"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
+     "lines": [
+      537,
+      564
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "encCBOR"
+    }
+   ]
+  }
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/LedgerConfig.scala"
 }

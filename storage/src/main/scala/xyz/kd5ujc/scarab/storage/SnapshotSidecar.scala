@@ -59,6 +59,14 @@ object SnapshotSidecar:
 
   import NodeCodecs.given
 
+  /** The part by family of era, with the chain-dependent state in the V10 schema
+    * ([[FrozenChainDepStateV10]]) rather than the live type's derived codec, so the sidecar's
+    * fingerprint stays the one V10 files are written with.
+    */
+  given chainCodec: Codec[Chain] =
+    given Codec[ChainDepState] = FrozenChainDepStateV10.codec
+    Codec.auto
+
   given codec: Codec[SnapshotSidecar] = Codec.auto
 
   /** Bytes of the fingerprint. */

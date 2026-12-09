@@ -11,9 +11,7 @@ import xyz.kd5ujc.scarab.ledger.{
   ByteStrings,
   CborRead,
   DecoderVersion,
-  NativeScript,
   PoolParams,
-  PreprodDeepTx,
   ProtocolParams,
   RewardAccount,
   ScriptKind,
@@ -21,7 +19,7 @@ import xyz.kd5ujc.scarab.ledger.{
   TxOut
 }
 import xyz.kd5ujc.scarab.ledger.GenesisState.InjectionSource
-import xyz.kd5ujc.scarab.ledger.dijkstra.{DijkstraFixture, DijkstraScript}
+import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraFixture
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraProposals
 import xyz.kd5ujc.scarab.ledger.era.{
@@ -38,9 +36,10 @@ import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild}
 
 /** The translation of a Conway new-epoch state into Dijkstra (`TranslateEra DijkstraEra`,
   * cardano-ledger 9df9f98c `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Translation.hs`):
-  * [[Translate.conwayToDijkstra]]. The outputs are compared with the reference's `upgradeTxOut` on
-  * the cases of `fixtures/reference/dijkstra-translation`; the other parts with what the
-  * reference's translation does to each field.
+  * [[Translate.conwayToDijkstra]]. The outputs are checked on the cases of
+  * `fixtures/reference/dijkstra-translation` against w49's `upgradeTxOut`, which keeps every
+  * output's bytes (#1691); the other parts with what the reference's translation does to each
+  * field.
   */
 class DijkstraTranslationSuite extends FunSuite:
   import RewardPulserFixture.*
@@ -86,43 +85,32 @@ class DijkstraTranslationSuite extends FunSuite:
     )
   }
 
+  // The fixture's `dijkstra*` columns are w47's measurement (cardano-ledger 9df9f98c), whose
+  // `upgradeTimelock` encoded a native script anew. w49 keeps the script's original bytes
+  // (`upgradeNativeScript`, cardano-ledger fa5547e6 `Dijkstra/Scripts.hs:437-446`): on these cases
+  // its upgraded output and script are the Conway ones, which its oracle run showed and the fixture's
+  // `conway*` columns, unchanged between the two builds, hold. The columns are read for w49 so until
+  // the fixture is measured again at w49 (#1691).
   for row <- rows do
     val name = string(row, "name")
-    test(s"$name: upgradeTxOut as the reference") {
+    test(s"$name: upgradeTxOut keeps the output, as w49's") {
       val out = conwayOutput(hex(string(row, "txOut")))
       val reference = row.hcursor.downField("reference")
       val upgraded = Translate.upgradeTxOut(out)
-      reference.downField("conwayScript").focus.filterNot(_.isNull) match
-        case None =>
-          assertEquals(upgraded, out)
-        case Some(conway) =>
-          // the Conway output reads as the reference reads it
-          assertEquals(out.scriptRef.map(_.hash), Some(hex(string(conway, "hash"))))
-          val dijkstra = reference.downField("dijkstraScript").focus.getOrElse(fail("no script"))
-          val bytes = hex(string(dijkstra, "bytes"))
-          assertEquals(upgraded.scriptRef.map(_.hash), Some(hex(string(dijkstra, "hash"))))
-          out.scriptRef.flatMap(_.native) match
-            case Some(native) =>
-              assertEquals(DijkstraScript.upgradeTimelock(native), bytes)
-              assertEquals(upgraded.raw, hex(string(row, "reference", "dijkstraTxOut")))
-              assertEquals(upgraded.referenceScriptSize, bytes.size.toLong)
-              assertEquals(upgraded.scriptRef.flatMap(_.native), Some(native))
-              assertEquals(upgraded.address, out.address)
-              assertEquals(upgraded.value, out.value)
-              assertEquals(upgraded.datum, out.datum)
-            case None => assertEquals(upgraded, out)
-          // `upgradeTxOut` of an upgraded output changes nothing more
-          assertEquals(Translate.upgradeTxOut(upgraded), upgraded)
+      assertEquals(upgraded, out)
+      assertEquals(upgraded.raw, hex(string(row, "reference", "conwayTxOut")))
+      reference.downField("conwayScript").focus.filterNot(_.isNull).foreach { conway =>
+        // the Conway output reads as the reference reads it, and keeps its script in Dijkstra
+        val bytes = hex(string(conway, "bytes"))
+        assertEquals(out.scriptRef.map(_.hash), Some(hex(string(conway, "hash"))))
+        assertEquals(upgraded.scriptRef.map(_.hash), Some(hex(string(conway, "hash"))))
+        out.scriptRef.flatMap(_.native).foreach { native =>
+          assertEquals(upgraded.referenceScript.flatMap(_.encoding), Some(bytes))
+          assertEquals(upgraded.referenceScriptSize, bytes.size.toLong)
+          assertEquals(upgraded.scriptRef.flatMap(_.native), Some(native))
+        }
+      }
     }
-
-  test("a native script nested 100,000 deep is encoded anew on a 256 KiB stack") {
-    val depth = 100000
-    val sig = NativeScript.Sig(Bytes(Vector.fill(28)(1.toByte)))
-    val deep = (1 to depth).foldLeft[NativeScript](sig)((s, _) => NativeScript.AllOf(Vector(s)))
-    val encoded = PreprodDeepTx.onSmallStack(DijkstraScript.upgradeTimelock(deep))
-    // each level `82 01 81`, then the signature `82 00 58 1c` and its 28 bytes
-    assertEquals(encoded.size, 3 * depth + 4 + 28)
-  }
 
   // ---- the pools
 
@@ -161,7 +149,8 @@ class DijkstraTranslationSuite extends FunSuite:
           pool(9) -> reRegistration(9, 9)
         )
       ),
-      Sorted.empty
+      Sorted.empty,
+      Sorted.emptySet[BlsVerKeyHash]
     )
     val counted = Translate.populateVRFKeyHashes(stale)
     assertEquals(
@@ -171,12 +160,13 @@ class DijkstraTranslationSuite extends FunSuite:
       )
     )
     assertEquals(counted.copy(vrfKeyHashes = stale.vrfKeyHashes), stale)
-    // the HARDFORK of 11.2 and the Leios build is the same; 11.1's (f649f975) counts pool 0's
-    // re-registration too and adds to what the map held
+    // the HARDFORK of 11.2 is the same; 11.1's (f649f975) and the Leios build's
+    // (`oldPopulateVRFKeyHashes`, cardano-ledger 2db03976, e752e5588) count pool 0's
+    // re-registration too and add to what the map held
     def hardFork(build: ReferenceBuild) =
       HardFork.populateVRFKeyHashes(build, stale).vrfKeyHashes
     assertEquals(hardFork(ReferenceBuild.Release11_2), counted.vrfKeyHashes)
-    assertEquals(hardFork(ReferenceBuild.Leios), counted.vrfKeyHashes)
+    assertEquals(hardFork(ReferenceBuild.Leios), hardFork(ReferenceBuild.Release11_1))
     assertEquals(
       hardFork(ReferenceBuild.Release11_1),
       Sorted.map(
@@ -189,6 +179,34 @@ class DijkstraTranslationSuite extends FunSuite:
         )
       )
     )
+  }
+
+  test("the translation collects the voting keys of the pools and of their waiting parameters") {
+    // `populateBlsKeyHashes . populateVRFKeyHashes` (`Dijkstra/Translation.hs:114-118`,
+    // `State/CertState.hs:557-570`, cardano-ledger 2db03976)
+    def key(n: Int) = BlsKey(bytes(n, 96), bytes(n, 48))
+    val c = before
+    val ps = c.es.ls.cert.pState
+    val keyed = ps.copy(
+      stakePools = ps.stakePools.transform((id, s) =>
+        s.copy(blsKey =
+          PoolBlsKey.Leios(
+            Option.when(id == pool(0))(BlsKeyState(key(1).key, ok(EpochNo.fromBigInt(5))))
+          )
+        )
+      ),
+      future = ps.future.transform((_, p) => p.copy(blsKey = PoolParamsBlsKey.Leios(Some(key(2)))))
+    )
+    assert(ps.future.contains(pool(0)))
+    val nes =
+      c.copy(es = c.es.copy(ls = c.es.ls.copy[Conway](cert = c.es.ls.cert.copy(pState = keyed))))
+    val after = Translate.conwayToDijkstra(withGenesis, nes).fold(e => fail(e.toString), identity)
+    assertEquals(
+      after.es.ls.cert.pState.blsKeyHashes.toSet,
+      Set(BlsKey.hash(key(1)), BlsKey.hash(key(2)))
+    )
+    // a Conway state holds none
+    assertEquals(keyed.blsKeyHashes.toSet, Set.empty[BlsVerKeyHash])
   }
 
   // ---- the state
@@ -348,10 +366,11 @@ class DijkstraTranslationSuite extends FunSuite:
     )
   }
 
-  test("the UTxO's native reference scripts are encoded anew, the totals unchanged") {
+  test("the UTxO keeps its outputs, a native reference script read in another form too") {
+    // w49 keeps a native script's original bytes (`upgradeNativeScript`, cardano-ledger fa5547e6
+    // `Dijkstra/Scripts.hs:437-446`); w47 encoded this indefinite list anew (#1691)
     val (b, a) = (before.es.ls.utxo.utxo.utxo, translated.es.ls.utxo.utxo.utxo)
-    assertEquals(a.get(TxIn(bytes(1, 32), 0)), Some(Translate.upgradeTxOut(nativeOut)))
-    assertNotEquals(a.get(TxIn(bytes(1, 32), 0)), Some(nativeOut))
+    assertEquals(a.get(TxIn(bytes(1, 32), 0)), Some(nativeOut))
     assertEquals(a.get(TxIn(bytes(2, 32), 1)), Some(plainOut))
     assertEquals((a.coin, a.count, a.stake, a.ptrStake), (b.coin, b.count, b.stake, b.ptrStake))
   }

@@ -6,7 +6,9 @@ import xyz.kd5ujc.scarab.codec.DomainError
 /** Why the LeiosFetch server ends the connection instead of answering a request
   * (`leiosFetchHandler`, `msgLeiosBlockRequest` and `msgLeiosBlockTxsRequest`, `LeiosDemoLogic.hs`
   * 246-307 of ouroboros-consensus 2416493b, which throw these and so end the mini-protocol, and
-  * with it the connection; the first two are `ExnLeiosInvalidRequest`, `:1950-1958`).
+  * with it the connection; the first two are `ExnLeiosInvalidRequest`, `:1950-1958`). A body is
+  * served as the store holds it, never decoded (`serveEb`, ouroboros-consensus e22007791
+  * `Network/NodeToNode/LeiosFetch.hs:112-126`), so a held body is never refused.
   */
 enum LeiosFetchRefusal:
   /** `ExnLeiosUnknownBlockRequested`: the store holds no body of the point's endorser block. */
@@ -17,14 +19,6 @@ enum LeiosFetchRefusal:
     */
   case UnknownTxsRequested(point: EbPoint, offsets: Vector[Int])
 
-  /** `throwLeiosDbException`: the stored body does not decode. */
-  case StoredBodyUndecodable(point: EbPoint, cause: DomainError)
-
-  /** The stored body names more transactions than an endorser block may (`maxTxsPerEb`): the
-    * reference's decoder of the body refuses it, as a database an older build wrote can hold.
-    */
-  case StoredBodyTooLarge(point: EbPoint, entries: Int)
-
   /** The store failed (the reference's `LeiosDbException`, traced as `TraceLeiosPeerDbException`).
     */
   case Store(cause: DomainError)
@@ -33,10 +27,6 @@ enum LeiosFetchRefusal:
     case UnknownBlockRequested(p) => s"the endorser block ${LeiosFetchRefusal.text(p)} is not held"
     case UnknownTxsRequested(p, offsets) =>
       s"the endorser block ${LeiosFetchRefusal.text(p)} has no transaction at ${offsets.mkString(", ")}"
-    case StoredBodyUndecodable(p, cause) =>
-      s"the stored body of ${LeiosFetchRefusal.text(p)} does not decode: $cause"
-    case StoredBodyTooLarge(p, n) =>
-      s"the stored body of ${LeiosFetchRefusal.text(p)} names $n transactions, more than an endorser block may"
     case Store(cause) => s"the endorser-block store failed: $cause"
 
 object LeiosFetchRefusal:

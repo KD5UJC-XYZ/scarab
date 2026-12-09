@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.txHashOrdering
 import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
-  ProtVerParity,
+  VersionWord16,
   LeiosFetchLogic,
   LeiosFetchRequest,
   LeiosFetchStaticEnv,
@@ -23,7 +23,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import xyz.kd5ujc.scarab.network.NetworkError
 import xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex
-import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosFetchFault, LeiosTxHash}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetchFault, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError}
 
@@ -76,66 +77,84 @@ final class LeiosFetchArrival[F[_], P](
     pull: LeiosMempoolPull[F],
     prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => F[Unit]] = None
 )(using F: Async[F]):
-  /** `processLeiosBlock` of a body `peer` sent for `request`. */
-  def block(peer: P, request: LeiosFetchRequest.Block, txs: Vector[(LeiosTxHash, Word32)])(using
+  /** `processLeiosBlock` of the bytes `peer` sent for `request` (ouroboros-consensus e22007791,
+    * `MiniProtocol/LeiosFetch/Client/Replies.hs:257-360`). "The hash is the whole of it": bytes
+    * that do not hash to the endorser block asked for end the connection before they are decoded
+    * (`ExnLeiosBlockWrongHash`). Then the verdict, before the state is touched: the bytes decoded
+    * as the ledger decodes an endorser block ([[LeiosEb.decode]], `deserialiseEndorserBlock`), and
+    * the transactions they reference within the closure's bound. Under the state the request is
+    * refunded; bytes the verdict refuses are held with nothing to fetch, never written, and then
+    * end the connection (`ExnLeiosBlockUndecodable`, `ExnLeiosClosureTooBig`), so that neither the
+    * body nor a resend of it costs anything more; a body it takes is written as before, the bytes
+    * as they came, which the store gives back to block application. Bytes of another size than the
+    * peer offered end the connection last, once the body is taken (`ExnLeiosBlockWrongSize`).
+    *
+    * W49 checks the request's body bound before decoding and its closure bound after decoding
+    * (`checkedEb`, ouroboros-consensus d6856cd1 `LeiosFetch/Client/Replies.hs:374-386`).
+    */
+  def block(peer: P, request: LeiosFetchRequest.Block, bytes: Bytes)(using
       Raise[F, NetworkError]
   ): F[Unit] =
     val point = request.point
     val h = point.hash
-    val encoded = LeiosEb.encode(txs)
-    // `encodeLeiosEbSize`, a `BytesSize`
-    val sent = BytesSize.wrap(encoded.size.toLong)
-    // a `Word64` sum of at most `maxTxsPerEb` 32-bit sizes, so it never wraps
-    val closure = txs.foldLeft(0L)(_ + _._2.toLong)
-    val tooBig = Option.when(closure > request.maxEbTxsSize.toLong)(request.maxEbTxsSize)
+    // `ebBytesSize`, a `BytesSize`
+    val sent = BytesSize.wrap(bytes.size.toLong)
     val wrongLength = sent != request.offeredSize
-    val received = LeiosEb.hashOf(txs)
-    val duplicates = LeiosFetchArrival.duplicateTxHashes(txs)
+    // `hashSerialisedEndorserBlock`: the bytes' own digest, before they are decoded
+    val received = EbHash.fromBytes(Blake2b.hash256.hash(bytes))
     for
-      _ <- fault(LeiosFetchFault.BodyHashMismatch(point, received))
-        .unlessA(received.bytes == h.bytes)
-      _ <- fault(LeiosFetchFault.DuplicateTxHashes(point, duplicates)).whenA(duplicates.nonEmpty)
-      eb <- NonEmptyVector
-        .fromVector(txs)
-        .toRight(LeiosEb.Error.Empty)
-        .flatMap(LeiosEb.from)
-        .fold(e => fault[LeiosEb](LeiosFetchFault.BodyNotStorable(point, e)), F.pure)
-      // the novelty check, under the state: a body too old, already held or over its closure's
-      // bound is not written; one over its bound is held with nothing to fetch. A novel body's
-      // transactions are looked up in the mempool there, as the reference pulls them under its lock
+      _ <- fault(LeiosFetchFault.BodyHashMismatch(point, received)).unlessA(received == h)
+      // `checkedEb`, once the hash holds: the body, or why it is refused
+      verdict =
+        if sent > request.bounds.body then
+          Left(LeiosFetchFault.BlockTooBig(point, word32(sent), word32(request.bounds.body)))
+        else
+          LeiosEb
+            .decode(bytes)
+            .leftMap(LeiosFetchFault.BlockUndecodable(point, _))
+            .flatMap { eb =>
+              // a `Word64` sum of at most `maxTxsPerEb` 32-bit sizes, so it never wraps
+              val closure = eb.transactions.foldLeft(0L)(_ + _._2.toLong)
+              Either.cond(
+                closure <= request.bounds.txs.toLong,
+                eb,
+                LeiosFetchFault.ClosureTooBig(point, closure, word32(request.bounds.txs))
+              )
+            }
+      // the novelty check, under the state: a body too old or already held is not written, and
+      // one the verdict refuses is held with nothing to fetch. A novel body's transactions are
+      // looked up in the mempool there, as the reference pulls them under its lock
       // (`LeiosDemoLogic.hs` 1026-1040)
       persist <- shared.outstanding.evalModify { o =>
         val tooOld = point.slot.toBigInt < o.outstandingPrunedSlot.toBigInt
         val novel = !o.ebState.get(h).exists(_.hasBody)
         val cleaned = LeiosFetchLogic.refundEbRequest(peer, h, request.offeredSize, o)
-        if tooOld || !novel || tooBig.isDefined then
-          F.pure(
-            (
-              tooBig.fold(cleaned)(_ => cleaned.acquireEbBody(h, LeiosJobPool.empty)),
-              Option.empty[LeiosFetchArrival.Pulled]
+        verdict match
+          case Left(_) =>
+            F.pure(
+              (cleaned.acquireEbBody(h, LeiosJobPool.empty), Option.empty[LeiosFetchArrival.Pulled])
             )
-          )
-        else
-          // the body's entries in the transaction cache, then the pull (`insertBody` and
-          // `pullFromMempool`, `LeiosDemoLogic.hs` 1003-1033)
-          shared.txCache.insertBody(h, eb) *>
-            pull(LeiosFetchArrival.txSet(eb)).map(p =>
-              (cleaned, Some(LeiosFetchArrival.pulled(eb, p)))
-            )
+          case Right(_) if tooOld || !novel =>
+            F.pure((cleaned, Option.empty[LeiosFetchArrival.Pulled]))
+          case Right(eb) =>
+            // the body's entries in the transaction cache, then the pull (`insertBody` and
+            // `pullFromMempool`, `LeiosDemoLogic.hs` 1003-1033)
+            shared.txCache.insertBody(h, eb) *>
+              pull(LeiosFetchArrival.txSet(eb)).map(p =>
+                (cleaned, Some(LeiosFetchArrival.pulled(eb, p)))
+              )
       }
       _ <- shared.wake
+      _ <- verdict.fold(fault[Unit], _ => F.unit)
       // the state is cleaned before the write is queued, as the reference's is (`LeiosDemoLogic.hs`
       // 1063-1098): the peer's bytes for the body are released even while the queue is full
-      _ <- persist.traverse_(p =>
+      _ <- (verdict.toOption, persist).tupled.traverse_((eb, p) =>
         submitted(p.writes)(landed => written(acquire(point, eb, sent, p, landed, shared.credit)))
       )
       // the body is accounted for: now the peer answers for what it offered
       _ <- fault(
         LeiosFetchFault.BlockWrongSize(point, word32(request.offeredSize), word32(sent))
       ).whenA(wrongLength)
-      _ <- tooBig.traverse_(bound =>
-        fault[Unit](LeiosFetchFault.ClosureTooBig(point, closure, word32(bound)))
-      )
     yield ()
 
   /** `processLeiosBlockTxs` of the transactions `peer` sent for `request`. */
@@ -226,14 +245,14 @@ final class LeiosFetchArrival[F[_], P](
   /** `processLeiosBlockTxs` of the closure the node forged (`ForgedTxs`, `LeiosDemoLogic.hs`
     * 1412-1426 and 1530-1546): every transaction written at its offset in the body, on one slot of
     * the writer's queue and awaited; no job is retired, as the forge holds none. Once the write has
-    * landed, every transaction is recorded in the transaction cache as applied under `parity`, the
-    * forge's (`insertApplied` of `ForgedTxs`, 1565-1566 and 1570-1573), so that the closure check
-    * of the node's own endorser block reapplies them.
+    * landed, every transaction is recorded in the transaction cache as applied under `protVer`, the
+    * forge's major protocol version (`insertApplied` of `ForgedTxs`, 1565-1566 and 1570-1573), so
+    * that the closure check of the node's own endorser block reapplies them.
     */
   def forgedTxs(
       point: EbPoint,
       closure: NonEmptyVector[(LeiosTxHash, Bytes)],
-      parity: ProtVerParity
+      protVer: VersionWord16
   )(using Raise[F, LeiosStoreError]): F[Unit] =
     val txs = closure.toVector.zipWithIndex.map { case ((_, bytes), offset) => offset -> bytes }
     // The local forge's declared lengths come from these exact transaction bytes. Publish its
@@ -244,7 +263,7 @@ final class LeiosFetchArrival[F[_], P](
           _.acquired(point, W49FreshBytes.Source.Forged, closure.foldLeft(0L)(_ + _._2.size.toLong))
         )
     ) *>
-      shared.txCache.insertApplied(closure.toVector.map(_._1), parity) *> shared.wake
+      shared.txCache.insertApplied(closure.toVector.map(_._1), protVer) *> shared.wake
 
   /** `jobs` writes on slots of the writer's queue, waiting while it is full, then run here: each
     * slot is given back as its write lands. A store's failure stops the node, so the slots of a
@@ -258,13 +277,13 @@ final class LeiosFetchArrival[F[_], P](
     * transactions neither the mempool nor the write holds (`settle`, `LeiosDemoLogic.hs`
     * 1099-1139), and last the transactions taken from the mempool, written at their offsets
     * (`ingestAcquiredTxs` of `MempoolTxs`, 1428-1437, which holds no job to retire), recorded in
-    * the transaction cache as applied under the mempool's parity (`insertApplied`, 1570-1572)
-    * before that write. That last write is the one that completes a closure the mempool held whole,
-    * so its completion reaches the store's subscribers, the voting thread among them, with the
-    * body, and a vote it wakes finds the transactions already tagged. The reference records them
-    * after it queues the write, so a vote its writer wakes first validates them in full; its own
-    * TODO at 1560 says to record them before, which this does (an Improvement, approved
-    * 2026-11-22).
+    * the transaction cache as applied under the mempool's major version (`insertApplied`,
+    * 1570-1572) before that write. That last write is the one that completes a closure the mempool
+    * held whole, so its completion reaches the store's subscribers, the voting thread among them,
+    * with the body, and a vote it wakes finds the transactions already tagged. The reference
+    * records them after it queues the write, so a vote its writer wakes first validates them in
+    * full; its own TODO at 1560 says to record them before, which this does (an Improvement,
+    * approved 2026-11-22).
     */
   private def acquire(
       point: EbPoint,
@@ -300,7 +319,7 @@ final class LeiosFetchArrival[F[_], P](
       _ <- shared.wake
       // the cache's update precedes the write that may complete the closure, as the reference's
       // TODO asks (`LeiosDemoLogic.hs` 1560; it updates after queueing the write, 1527-1572)
-      _ <- (pulled.parity.traverse_(
+      _ <- (pulled.protVer.traverse_(
         shared.txCache.insertApplied(pulled.ingest.values.map(_._1), _)
       ) *>
         store.writeTxs(point, pulled.ingest.view.mapValues(_._2).toVector) *> landed *>
@@ -332,33 +351,18 @@ final class LeiosFetchArrival[F[_], P](
 
 object LeiosFetchArrival:
   /** What the mempool gave a novel body: the transactions still to fetch, by offset, the hashes and
-    * bytes of the others at theirs, and the parity they were validated under (`missedBoth` and the
-    * ingest of `mbMempoolTxs`, `LeiosDemoLogic.hs` 1026-1040).
+    * bytes of the others at theirs, and the major version they were validated under (`missedBoth`
+    * and the ingest of `mbMempoolTxs`, `LeiosDemoLogic.hs` 1026-1040).
     */
   final case class Pulled(
       missed: SortedMap[Int, (LeiosTxHash, BytesSize)],
       ingest: SortedMap[Int, (LeiosTxHash, Bytes)],
-      parity: Option[ProtVerParity]
+      protVer: Option[VersionWord16]
   ):
     /** The writes it takes on the writer's queue: the point, the body and, if any, the mempool's
       * transactions.
       */
     def writes: Long = if ingest.isEmpty then 2 else 3
-
-  /** `duplicateTxHashes` (`LeiosDemoLogic.hs` 930-936 at ouroboros-consensus 2416493b): the hashes
-    * a body lists more than once, in their bytes' order, counted in a map ordered by `order`, as
-    * `Map.fromListWith` counts them. They are never hashed: a producer chooses them, and
-    * `Bytes.hashCode` collisions are cheap to make.
-    */
-  def duplicateTxHashes(txs: Vector[(LeiosTxHash, Word32)])(using
-      order: Ordering[LeiosTxHash]
-  ): Vector[LeiosTxHash] =
-    txs
-      .foldLeft(SortedMap.empty[LeiosTxHash, Int])((counts, entry) =>
-        counts.updatedWith(entry._1)(n => Some(n.fold(1)(_ + 1)))
-      )
-      .collect { case (hash, n) if n > 1 => hash }
-      .toVector
 
   /** The body's transactions by offset (`fullTxSet`, `LeiosDemoLogic.hs` 1028-1029). */
   def txSet(eb: LeiosEb): SortedMap[Int, (LeiosTxHash, BytesSize)] =
@@ -378,7 +382,7 @@ object LeiosFetchArrival:
           .flatMap(found.hits.get)
           .map(offset -> (hash, _))
       },
-      found.parity
+      found.protVer
     )
 
   /** `writerQueueDepth` (`Impl/SQLite/WriteQueue.hs` 214-231 at ouroboros-consensus 2416493b): a
@@ -389,18 +393,18 @@ object LeiosFetchArrival:
 
 /** `processLeiosBlock` 's pull from the node's mempool (`pullFromMempool`, `LeiosDemoLogic.hs`
   * 864-870 of ouroboros-consensus 2416493b): of a body's transactions by offset, those still to
-  * fetch from peers, the bytes, by hash, of those the mempool holds, and the parity of the protocol
-  * version they were validated under.
+  * fetch from peers, the bytes, by hash, of those the mempool holds, and the major protocol version
+  * they were validated under.
   */
 trait LeiosMempoolPull[F[_]]:
   def apply(misses: SortedMap[Int, (LeiosTxHash, BytesSize)]): F[LeiosMempoolPull.Found]
 
 object LeiosMempoolPull:
-  /** What a pull found: the misses still to fetch, the hits' bytes by hash, and their parity. */
+  /** What a pull found: the misses still to fetch, the hits' bytes by hash, and their version. */
   final case class Found(
       missed: SortedMap[Int, (LeiosTxHash, BytesSize)],
       hits: SortedMap[LeiosTxHash, Bytes],
-      parity: Option[ProtVerParity]
+      protVer: Option[VersionWord16]
   )
 
   /** `mkMempoolPull` (`LeiosDemoLogic.hs` 1186-1200): the pull from the index `readIndex` reads,
@@ -411,7 +415,7 @@ object LeiosMempoolPull:
     misses =>
       readIndex.map { index =>
         val (missed, hits) = LeiosFetchLogic.mempoolPull(index.txs, misses)
-        Found(missed, hits, index.parity)
+        Found(missed, hits, index.protVer)
       }
 
   /** `noMempoolPull` (`LeiosDemoLogic.hs` 1174-1178): every miss kept, nothing found. */

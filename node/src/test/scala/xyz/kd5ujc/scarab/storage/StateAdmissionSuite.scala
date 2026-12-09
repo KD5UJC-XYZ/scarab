@@ -35,8 +35,10 @@ import StorageTestKit.*
   * `Conway/Rules/HardFork.hs:77-78`), and one the retired flat conversion wrote, deriving the map
   * from 10. The 11.1 HARDFORK adds to the map it has (`HardFork.hs:107-125`), so such a state would
   * count a pool twice on entering 11: the 11.1 build refuses it where it is restored, a clean one
-  * restores and enters 11 with the reference's count. The 11.2 and Leios builds recompute the map
-  * on entering 11 and admit it.
+  * restores and enters 11 with the reference's count. The 11.2 build recomputes the map on entering
+  * 11 and admits it; the Leios build admits it too, though its HARDFORK adds to the map as 11.1's
+  * does (cardano-ledger 2db03976, e752e5588): its snapshots are of its own layout, which no retired
+  * conversion wrote.
   */
 class StateAdmissionSuite extends CatsEffectSuite:
   private val env: ConsensusMirrorEnv = NodeSetup
@@ -209,7 +211,7 @@ class StateAdmissionSuite extends CatsEffectSuite:
     }
   }
 
-  test("11.2 and the Leios build admit a state at 10 with VRF key hashes, which they recompute") {
+  test("11.2 and the Leios build admit a state at 10 with VRF key hashes; 11.2 recomputes them") {
     fixture.map { snapshot =>
       val contaminated = at(snapshot.state, 10, derived(snapshot.state))
       val clean = at(snapshot.state, 10, empty)
@@ -225,10 +227,19 @@ class StateAdmissionSuite extends CatsEffectSuite:
       )
       Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios).foreach { build =>
         assertEquals(StateAdmission.admit(build, state), Right(()), build.name)
-        // their HARDFORK counts from nothing, so it reaches the reference's counts either way
-        assertEquals(entered(build, contaminated), entered(build, clean), build.name)
         assertEquals(entered(build, clean), entered(ReferenceBuild.Release11_1, clean), build.name)
       }
+      // 11.2's HARDFORK counts from nothing, so it reaches the reference's counts either way; the
+      // Leios build's adds to the map as 11.1's does (cardano-ledger 2db03976, e752e5588), so from
+      // such a state it counts as 11.1 would
+      assertEquals(
+        entered(ReferenceBuild.Release11_2, contaminated),
+        entered(ReferenceBuild.Release11_2, clean)
+      )
+      assertEquals(
+        entered(ReferenceBuild.Leios, contaminated),
+        entered(ReferenceBuild.Release11_1, contaminated)
+      )
       // a clean state is admitted by every build
       ReferenceBuild.values.foreach(build =>
         assertEquals(

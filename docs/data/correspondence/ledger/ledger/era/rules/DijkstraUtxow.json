@@ -19,7 +19,7 @@
   },
   "def ledger.era.rules.DijkstraUtxow.dijkstraUtxowTransition": {
    "class": "Mirror",
-   "digest": "6dc9ee5aef029c03",
+   "digest": "8c95c9b7876a4b17",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraUtxowSuite"
@@ -30,12 +30,34 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Utxow.hs",
      "lines": [
-      216,
-      325
+      222,
+      363
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "dijkstraUtxowTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraUtxow.validateDijkstraNeededWitnesses": {
+   "class": "Mirror",
+   "digest": "009d59bf2390e4e8",
+   "evidence": [
+    "DijkstraUtxowSuite",
+    "DijkstraCertsSuite"
+   ],
+   "note": "The phase-2 validity flag selects the pool-owner witness predicate. The other required key witnesses are checked on either path.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Utxow.hs",
+     "lines": [
+      512,
+      527
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "validateDijkstraNeededWitnesses"
     }
    ]
   },

@@ -95,7 +95,7 @@ class LeiosSettingsSuite extends FunSuite:
   test("absent and null optional settings use reference defaults without unused-setting warnings") {
     val absent = read("{}")
     val nulled = read(
-      """{"EgressBudgetMbps":null,"LeiosDbConfig":null,"LeiosMinOfferLead":null,"LeiosAdaptiveEndorsements":null,"LedgerDB":null}"""
+      """{"EgressBudgetMbps":null,"LeiosDbConfig":null,"LeiosAdaptiveEndorsements":null,"LedgerDB":null}"""
     )
     assertEquals(absent, nulled)
     assertEquals(absent.leios, LeiosSettings())
@@ -178,14 +178,10 @@ class LeiosSettingsSuite extends FunSuite:
         )
   }
 
-  test("Leios backend requires its selector, while lead accepts zero and maximum Word64") {
+  test("the release backend parser requires its selector; W49 ignores the historical offer lead") {
     assertEquals(
       read("""{"LeiosDbConfig":{"Backend":"InMemory"},"LeiosMinOfferLead":0}""").leios.database,
       LeiosDbBackend.InMemory
-    )
-    assertEquals(
-      read("""{"LeiosMinOfferLead":18446744073709551615}""").leios.minOfferLead,
-      Some(Word64.max)
     )
     for value <- List("{}", "{\"Backend\":null}", "{\"Backend\":\"Other\"}", "\"SQLite\"") do
       assert(NodeConfig.parse(ReferenceBuild.Default)(s"""{"LeiosDbConfig":$value}""") match {
@@ -195,11 +191,13 @@ class LeiosSettingsSuite extends FunSuite:
           true
         case _ => false
       })
+    // rc-2026w49's node reads no `LeiosMinOfferLead` (cardano-node 78843ec2
+    // `cardano-node/src/Cardano/Node/Configuration/POM.hs`), so no value of it is refused
     for value <- List("-1", "18446744073709551616", "0.5", "\"1\"") do
-      assert(NodeConfig.parse(ReferenceBuild.Default)(s"""{"LeiosMinOfferLead":$value}""") match {
-        case Left(ConfigError(ConfigProblem.Ancillary(ConfigFieldError.Number(_, _, _)))) => true
-        case _                                                                            => false
-      })
+      val text = s"""{"LeiosMinOfferLead":$value}"""
+      assert(NodeConfig.parse(ReferenceBuild.Leios)(text).isRight)
+      assert(NodeConfig.parse(ReferenceBuild.Release11_1)(text).isLeft)
+      assert(NodeConfig.parse(ReferenceBuild.Release11_2)(text).isLeft)
   }
 
   test("Word64 and signed Int settings refuse normalization overflow as the reference does") {
@@ -210,10 +208,8 @@ class LeiosSettingsSuite extends FunSuite:
       )
     do
       for config <- List(
-          s"""{"LeiosMinOfferLead":$value}""",
           s"""{"ExperimentalHardForksEnabled":true,"TestDijkstraHardForkAtEpoch":$value}""",
-          s"""{"LedgerDB":{"QueryBatchSize":$value}}""",
-          s"""{"LeiosAdaptiveEndorsements":{"AliveWindow":$value}}"""
+          s"""{"LedgerDB":{"QueryBatchSize":$value}}"""
         )
       do
         assert(
@@ -237,27 +233,47 @@ class LeiosSettingsSuite extends FunSuite:
         )
   }
 
-  test("adaptive presence enables defaults and disabled settings still parse every field") {
+  test("release builds retain the historical adaptive configuration fields") {
+    for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
+      val w49Only = """{"LeiosAdaptiveEndorsements":{"Decrease":"auto","Increase":false}}"""
+      val settings = NodeConfig.parse(build)(w49Only).fold(e => fail(e.message), _.settings)
+      assert(settings.unsupported.contains("LeiosAdaptiveEndorsements: recognised but unused"))
+      for key <- List("GainP", "Attack", "Release", "MinScale", "AliveWindow") do
+        val malformed = s"""{"LeiosAdaptiveEndorsements":{"Enabled":false,"$key":"auto"}}"""
+        assert(NodeConfig.parse(build)(malformed).isLeft, s"${build.name}: $key")
+  }
+
+  test("adaptive presence enables w49's defaults, and disabled settings still parse every field") {
+    def readW49(text: String) =
+      NodeConfig.parse(ReferenceBuild.Leios)(text).fold(e => fail(e.message), _.settings)
+    // `FromJSON LeiosAdaptiveEndorsements`, cardano-node 2d43d1c5
+    // `cardano-node/src/Cardano/Node/Configuration/Leios.hs:30-38`
     assertEquals(
-      read("""{"LeiosAdaptiveEndorsements":{}}""").leios.adaptiveEndorsements,
-      Some(LeiosAdaptiveSettings())
+      readW49("""{"LeiosAdaptiveEndorsements":{}}""").leios.adaptiveEndorsements,
+      Some(LeiosAdaptiveEndorsements.Config.default)
     )
     assertEquals(
-      read(
-        """{"LeiosAdaptiveEndorsements":{"Enabled":false,"AliveWindow":-9223372036854775808}}"""
+      readW49(
+        """{"LeiosAdaptiveEndorsements":{"Enabled":false,"Decrease":0.5}}"""
       ).leios.adaptiveEndorsements,
       None
     )
+    // rc-2026w44's keys are no keys of w49's: read as any other key the reference does not know
+    assertEquals(
+      readW49(
+        """{"LeiosAdaptiveEndorsements":{"GainP":2,"AliveWindow":20}}"""
+      ).leios.adaptiveEndorsements,
+      Some(LeiosAdaptiveEndorsements.Config.default)
+    )
     for (key, value) <- List(
-        "GainP" -> "\"2\"",
-        "AliveWindow" -> "9223372036854775808",
-        "AliveWindow" -> "0.5",
+        "Decrease" -> "\"x\"",
+        "MinScale" -> "true",
         "Enabled" -> "0"
       )
     do
       assert(
         (NodeConfig
-          .parse(ReferenceBuild.Default)(
+          .parse(ReferenceBuild.Leios)(
             s"""{"LeiosAdaptiveEndorsements":{"Enabled":false,"$key":$value}}"""
           )) match {
           case Left(
@@ -276,10 +292,10 @@ class LeiosSettingsSuite extends FunSuite:
         }
       )
     assertEquals(
-      read(
-        """{"LeiosAdaptiveEndorsements":{"AliveWindow":4294967296}}"""
-      ).leios.adaptiveEndorsements.map(_.aliveWindow),
-      Some(4294967296L)
+      readW49(
+        """{"LeiosAdaptiveEndorsements":{"Decrease":0.5,"Increase":0.05,"MinScale":0.2}}"""
+      ).leios.adaptiveEndorsements,
+      Some(LeiosAdaptiveEndorsements.Config(0.5, 0.05, 0.2))
     )
   }
 
@@ -459,17 +475,41 @@ class LeiosSettingsSuite extends FunSuite:
     )
   }
 
-  test(
-    "LeiosDbConfig is used under the Leios build, which opens or refuses its store, else unused"
-  ) {
-    def unsupported(build: ReferenceBuild, backend: String): List[String] =
-      NodeConfig
-        .parse(build)(s"""{"LeiosDbConfig":{"Backend":"$backend"}}""")
-        .fold(e => fail(e.message), _.settings.unsupported)
-    val unused = List("LeiosDbConfig: recognised but unused")
-    assertEquals(unsupported(ReferenceBuild.Leios, "SQLite"), Nil)
-    // `follow` refuses the in-memory backend at its start (`LeiosStorage.follows`)
-    assertEquals(unsupported(ReferenceBuild.Leios, "InMemory"), Nil)
-    assertEquals(unsupported(ReferenceBuild.Release11_1, "SQLite"), unused)
-    assertEquals(unsupported(ReferenceBuild.Release11_2, "SQLite"), unused)
+  test("W49 ignores the removed LeiosDbConfig, including malformed former selectors") {
+    // cardano-node 2d43d1c5, run with the W49 testnet config and a deliberately absent Byron
+    // genesis: omitted, null, false, [], {Backend:3}, InMemory and SQLite reached the genesis
+    // open. PreparedForgingLeadSlots:false instead failed in the config parser.
+    for value <- List(
+        "null",
+        "false",
+        "[]",
+        "{}",
+        "\"SQLite\"",
+        """{"Backend":3}""",
+        """{"Backend":"Other"}""",
+        """{"Backend":"InMemory"}""",
+        """{"Backend":"SQLite"}"""
+      )
+    do
+      val config = NodeConfig
+        .parse(ReferenceBuild.Leios)(s"""{"LeiosDbConfig":$value}""")
+        .fold(e => fail(e.message), identity)
+      assertEquals(config.settings.leios, LeiosSettings(), value)
+      assertEquals(config.settings.unsupported, Nil, value)
+      assertEquals(config.ignoredKeys, List("LeiosDbConfig"), value)
+  }
+
+  test("both releases retain their legacy backend validation and unused-setting diagnostic") {
+    for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
+      for backend <- LeiosDbBackend.values do
+        val config = NodeConfig
+          .parse(build)(s"""{"LeiosDbConfig":{"Backend":"$backend"}}""")
+          .fold(e => fail(e.message), identity)
+        assertEquals(config.settings.leios.database, backend)
+        assertEquals(config.settings.unsupported, List("LeiosDbConfig: recognised but unused"))
+        assertEquals(config.ignoredKeys, Nil)
+      assert(NodeConfig.parse(build)("""{"LeiosDbConfig":false}""") match {
+        case Left(ConfigError(ConfigProblem.ExpectedObject(_, _))) => true
+        case _                                                     => false
+      })
   }

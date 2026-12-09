@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{IO, Resource}
 import cats.effect.std.AtomicCell
 import cats.mtl.Handle
@@ -30,39 +31,37 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 /** The Leios build's handling of a ChainSync client's accepted headers ([[LeiosChainSync]]),
-  * against `checkMsgRollForwardForLeiosOffers`, `noteCertificationClaim`,
-  * `processAnnouncementCentrally` and the jump callback (`LeiosDemoLogic.hs` 1628-1849 and
-  * 2097-2138, `NodeToNode.hs` 484-526 at ouroboros-consensus 2416493b), on the public Leios
-  * testnet's announcing header 64849 and the header 64850 that certifies its endorser block
-  * (`fixtures/leios/testnet/headers-notable.tsv`, provenance in its README).
+  * against `recordLeiosOffer`, `recordLeiosCertOffer`, `noteCertificationClaim` and the jump
+  * callback (Leios fetch `Kernel.hs`, lines 299-455 at ouroboros-consensus d6856cd1). Musashi block
+  * 24,192 announces an endorser block and block 24,193 certifies it.
   */
 class LeiosChainSyncSuite extends FailsOnUncaught:
   import LeiosStoreSuite.{ok, allowing}
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
-  private val source = Path.of("fixtures/leios/testnet")
+  private val source = Path.of("fixtures/leios/testnet-w49")
   private val setup = NodeSetup
     .fromConfigFile(ReferenceBuild.Leios)(source.resolve("config/config.json"))
     .fold(e => fail(e.message), identity)
 
-  private val notable: Map[String, LeiosHeader] = java.nio.file.Files
-    .readAllLines(source.resolve("headers-notable.tsv"))
+  private val headers: Map[BigInt, LeiosHeader] = java.nio.file.Files
+    .readAllLines(source.resolve("headers-after-505431.tsv"))
     .asScala
     .filter(l => l.nonEmpty && !l.startsWith("#"))
     .map(_.split('\t'))
     .map { cols =>
-      val envelope = Bytes.fromHex(cols(5)).fold(e => fail(e.message), identity)
-      cols(0) -> (HfcHeader.decode(envelope) match
+      val envelope = Bytes.fromHex(cols(4)).fold(e => fail(e.message), identity)
+      BigInt(cols(1)) -> (HfcHeader.decode(envelope) match
         case Right(HfcHeader.Dijkstra(raw)) =>
           LeiosHeader.decode(raw).fold(e => fail(e.message), identity)
         case other => fail(s"unexpected header: $other"))
     }
     .toMap
-  private val announcing = notable("announcing")
-  private val certifying = notable("certifying")
+  private val announcing = headers(BigInt(24192))
+  private val certifying = headers(BigInt(24193))
   private val announcement: EbAnnouncement =
     announcing.leios.announcement.getOrElse(fail("the announcing header announces nothing"))
-  private val bound = BytesSize.wrap(260000)
+  private val bound = EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000))
 
   /** The header state after `header`, as the gate leaves it: Praos2's state with the header's slot
     * last and its announcement, if it has one, by the hash of its issuer's key (`Praos2.reupdate`),
@@ -124,6 +123,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
             central,
             store,
             _ => IO.pure(None),
+            LeiosNotifyRelaySuite.justBegun,
             e => IO.raiseError(new AssertionError(e.toString))
           )
         yield Fixture(shared, vars, central, handling, store)
@@ -251,7 +251,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
   )
   private val jumpAnchor = elsewhere(announcing.slot - 1)
 
-  // `past` of `headersWithPredecessorStates` (`NodeToNode.hs` 2128-2144 at 2416493b): split after
+  // `past` of `headersWithPredecessorStates` (`Kernel.hs` at d6856cd1): split after
   // the anchor or the newest header at the accepted slot, or not at all where neither is there
   test("a jump's fragment is split at the accepted slot, after its anchor, or kept whole") {
     def past(through: Option[BigInt]) =

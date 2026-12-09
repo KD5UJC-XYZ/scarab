@@ -11,9 +11,11 @@ import xyz.kd5ujc.scarab.uplc.DefaultFun.*
   *
   * Plutus 1.71.0.0 (`261766ad`) changes only the program versions ([[versionIntroductions]]): the
   * builtins, the bounds and the decoders are 1.70.0.0's. A script's builtins and versions are those
-  * of the language it is evaluated as ([[PlutusLanguage.evaluatedAs]]): cardano-ledger 9df9f98c
-  * decodes a V4 script with plutus's V3 functions. Plutus's own V4 rows are transcribed too
-  * ([[introductions]]); from protocol 12, the first at which a V4 script decodes, they equal V3's.
+  * of the language it is evaluated as ([[PlutusLanguage.evaluatedAs]]): Scarab decodes a V4 script
+  * with plutus's V3 functions, as cardano-ledger 9df9f98c did, where fa5547e6 decodes it with V4's
+  * (`PV4.deserialiseScript`, `Plutus/Language.hs:597-598` at fa5547e6), a difference #1573 records
+  * as equal at protocol 12. Plutus's own V4 rows are transcribed too ([[introductions]]); from
+  * protocol 12, the first at which a V4 script decodes, they equal V3's.
   */
 object Availability:
 
@@ -155,7 +157,8 @@ object Availability:
           )
         )
 
-    /** Implemented but approved for no protocol version (`Versions.hs:311-313`, plutus 1.70.0.0).
+    /** Implemented but approved for no protocol version up to plutus 1.72.0.0
+      * (`Versions.hs:311-313`, plutus 1.70.0.0); from protocol 12 in 1.73.0.0 ([[introductions]]).
       */
     case Batch7
         extends Batch(Vector(MultiIndexArray, Policies, AssetCount, KeepPolicies, DropPolicies))
@@ -178,43 +181,51 @@ object Availability:
   import Arrival.*
 
   /** `builtinsIntroducedIn` (`Versions.hs:320-351`, plutus 1.70.0.0), for plutus's own ledger
-    * language.
+    * language, as the release has it: batch 7 at `futurePV` up to 1.72.0.0, and from protocol 12 in
+    * every language in 1.73.0.0 (`Versions.hs:322-349` at `88917934`, plutus #8006), PlutusV4's in
+    * the entry of protocol 12 with the other batches.
     */
-  def introductions(language: PlutusLanguage): Vector[(Arrival, Vector[Batch])] = language match
-    case PlutusLanguage.V1 =>
-      Vector(
-        At(ProtocolMajor.Alonzo) -> Vector(Batch1),
-        At(ProtocolMajor.VanRossem) -> Vector(Batch2, Batch3, Batch4a, Batch4b, Batch5, Batch6),
-        Future -> Vector(Batch7)
-      )
-    case PlutusLanguage.V2 =>
-      Vector(
-        At(ProtocolMajor.Vasil) -> Vector(Batch1, Batch2),
-        At(ProtocolMajor.Valentine) -> Vector(Batch3),
-        At(ProtocolMajor.Plomin) -> Vector(Batch4b),
-        At(ProtocolMajor.VanRossem) -> Vector(Batch4a, Batch5, Batch6),
-        Future -> Vector(Batch7)
-      )
-    case PlutusLanguage.V3 =>
-      Vector(
-        At(ProtocolMajor.Chang) -> Vector(Batch1, Batch2, Batch3, Batch4a, Batch4b),
-        At(ProtocolMajor.Plomin) -> Vector(Batch5),
-        At(ProtocolMajor.VanRossem) -> Vector(Batch6),
-        Future -> Vector(Batch7)
-      )
-    case PlutusLanguage.V4 =>
-      Vector(
-        At(ProtocolMajor.Dijkstra) -> Vector(
-          Batch1,
-          Batch2,
-          Batch3,
-          Batch4a,
-          Batch4b,
-          Batch5,
-          Batch6
-        ),
-        Future -> Vector(Batch7)
-      )
+  def introductions(
+      language: PlutusLanguage
+  )(using release: PlutusRelease): Vector[(Arrival, Vector[Batch])] =
+    val batch7: Arrival = release match
+      case PlutusRelease.Plutus1_71 | PlutusRelease.Plutus1_72 => Future
+      case PlutusRelease.Plutus1_73                            => At(ProtocolMajor.Dijkstra)
+    language match
+      case PlutusLanguage.V1 =>
+        Vector(
+          At(ProtocolMajor.Alonzo) -> Vector(Batch1),
+          At(ProtocolMajor.VanRossem) -> Vector(Batch2, Batch3, Batch4a, Batch4b, Batch5, Batch6),
+          batch7 -> Vector(Batch7)
+        )
+      case PlutusLanguage.V2 =>
+        Vector(
+          At(ProtocolMajor.Vasil) -> Vector(Batch1, Batch2),
+          At(ProtocolMajor.Valentine) -> Vector(Batch3),
+          At(ProtocolMajor.Plomin) -> Vector(Batch4b),
+          At(ProtocolMajor.VanRossem) -> Vector(Batch4a, Batch5, Batch6),
+          batch7 -> Vector(Batch7)
+        )
+      case PlutusLanguage.V3 =>
+        Vector(
+          At(ProtocolMajor.Chang) -> Vector(Batch1, Batch2, Batch3, Batch4a, Batch4b),
+          At(ProtocolMajor.Plomin) -> Vector(Batch5),
+          At(ProtocolMajor.VanRossem) -> Vector(Batch6),
+          batch7 -> Vector(Batch7)
+        )
+      case PlutusLanguage.V4 =>
+        Vector(
+          At(ProtocolMajor.Dijkstra) -> Vector(
+            Batch1,
+            Batch2,
+            Batch3,
+            Batch4a,
+            Batch4b,
+            Batch5,
+            Batch6
+          ),
+          batch7 -> Vector(Batch7)
+        )
 
   /** `plcVersionsIntroducedIn` (`Versions.hs:362-385`, plutus 1.71.0.0 `261766ad`), for plutus's
     * own ledger language. 1.71.0.0 adds version 1.2.0 to every language from protocol 12
@@ -257,14 +268,18 @@ object Availability:
   /** `builtinsAvailableIn` (`Versions.hs:355-356`, plutus 1.70.0.0) of the language a script of
     * `language` is evaluated as.
     */
-  def builtins(language: PlutusLanguage, protocol: ProtocolMajor): Set[DefaultFun] =
+  def builtins(language: PlutusLanguage, protocol: ProtocolMajor)(using
+      PlutusRelease
+  ): Set[DefaultFun] =
     introductions(language.evaluatedAs)
       .collect { case (arrival, batches) if arrival.reachedBy(protocol) => batches }
       .flatten
       .flatMap(_.builtins)
       .toSet
 
-  def allows(language: PlutusLanguage, protocol: ProtocolMajor, fun: DefaultFun): Boolean =
+  def allows(language: PlutusLanguage, protocol: ProtocolMajor, fun: DefaultFun)(using
+      PlutusRelease
+  ): Boolean =
     builtins(language, protocol).contains(fun)
 
   /** `plcVersionsAvailableIn` (`Versions.hs:386-387`, plutus 1.70.0.0) of the language a script is
@@ -276,15 +291,26 @@ object Availability:
       .flatten
       .toSet
 
-  /** The bounds of `maxBoundsByPV` (`Versions.hs:389-399`, plutus 1.70.0.0): the number of tags of
-    * a constant's type ([[DefaultUni.size]]) and of fields of a `constr`. Before protocol 11
-    * neither is bounded (the reference's `maxBound`, which no script reaches).
+  /** The bounds of the ledger's decoder on the number of tags of a constant's type
+    * ([[DefaultUni.size]]) and of fields of a `constr`: `maxBoundsByPV` (`Versions.hs:389-399`,
+    * plutus 1.70.0.0, the same in 1.71.0.0), or none where a release does not bound them at the
+    * protocol (the reference's `maxBound`, which no script reaches).
     */
   final case class MaxBounds(typeTags: Option[Int], constrFields: Option[Int])
 
-  def maxBounds(protocol: ProtocolMajor): MaxBounds =
-    if protocol.value >= ProtocolMajor.VanRossem.value then MaxBounds(Some(32), Some(1024))
-    else MaxBounds(None, None)
+  /** The bounds a release applies at `protocol`. Up to 1.71.0.0 they hold from protocol 11 only
+    * (`maxBoundsByPV`, `Versions.hs:389-399` at `507cab8c`, `:392-402` at `261766ad`); 1.72.0.0
+    * makes them constants that hold at every protocol (`maxHeaderSize`, `maxConstrFields`,
+    * `Versions.hs:391-395`, `SerialisedScript.hs:204-231`, plutus `152220ae`, #7973).
+    */
+  def maxBounds(protocol: ProtocolMajor)(using release: PlutusRelease): MaxBounds =
+    release match
+      case PlutusRelease.Plutus1_71 =>
+        if protocol.value >= ProtocolMajor.VanRossem.value then Bounded else MaxBounds(None, None)
+      case PlutusRelease.Plutus1_72 | PlutusRelease.Plutus1_73 => Bounded
+
+  /** 32 tags of a type and 1,024 fields of a `constr`. */
+  private val Bounded: MaxBounds = MaxBounds(Some(32), Some(1024))
 
   /** Why a script is refused before it runs. */
   enum Refusal:
@@ -298,12 +324,15 @@ object Availability:
     /** `checkBuiltin` (`SerialisedScript.hs:216-225`, plutus 1.70.0.0). */
     case BuiltinNotAvailable(fun: DefaultFun, language: PlutusLanguage, protocol: ProtocolMajor)
 
-    /** `checkConstant` (`SerialisedScript.hs:207-214`, plutus 1.70.0.0): a constant's type has more
-      * tags than allowed.
+    /** `checkConstant` (`SerialisedScript.hs:207-214`, plutus 1.70.0.0; `:204-211` at 1.72.0.0,
+      * whose text names the bound and not the protocol): a constant's type has more tags than
+      * allowed.
       */
     case ConstantTypeTooLarge(typeTags: Int, bound: Int, protocol: ProtocolMajor)
 
-    /** `checkConstr` (`SerialisedScript.hs:227-234`, plutus 1.70.0.0). */
+    /** `checkConstr` (`SerialisedScript.hs:227-234`, plutus 1.70.0.0; `:224-231` at 1.72.0.0, whose
+      * text names the bound and not the protocol).
+      */
     case ConstrTooManyFields(fields: Int, bound: Int, protocol: ProtocolMajor)
 
     /** `constr` in a program older than 1.1.0 (`Flat.hs:167-171`, plutus 1.70.0.0). */
@@ -333,19 +362,23 @@ object Availability:
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       fun: DefaultFun
-  ): Either[Refusal, Unit] =
+  )(using PlutusRelease): Either[Refusal, Unit] =
     Either.cond(
       allows(language, protocol, fun),
       (),
       Refusal.BuiltinNotAvailable(fun, language, protocol)
     )
 
-  def checkConstantType(protocol: ProtocolMajor, uni: DefaultUni): Either[Refusal, Unit] =
+  def checkConstantType(protocol: ProtocolMajor, uni: DefaultUni)(using
+      PlutusRelease
+  ): Either[Refusal, Unit] =
     maxBounds(protocol).typeTags.filter(bound => uni.size > bound) match
       case Some(bound) => Left(Refusal.ConstantTypeTooLarge(uni.size, bound, protocol))
       case None        => Right(())
 
-  def checkConstrFields(protocol: ProtocolMajor, fields: Int): Either[Refusal, Unit] =
+  def checkConstrFields(protocol: ProtocolMajor, fields: Int)(using
+      PlutusRelease
+  ): Either[Refusal, Unit] =
     maxBounds(protocol).constrFields.filter(bound => fields > bound) match
       case Some(bound) => Left(Refusal.ConstrTooManyFields(fields, bound, protocol))
       case None        => Right(())

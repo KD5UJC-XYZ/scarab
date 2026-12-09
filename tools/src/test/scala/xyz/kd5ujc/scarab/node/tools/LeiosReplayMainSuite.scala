@@ -13,10 +13,12 @@ import xyz.kd5ujc.scarab.ledger.{
   ChainError,
   DecodeSite,
   LedgerDecodeError,
-  OCertError,
   Praos2Error
 }
 import xyz.kd5ujc.scarab.consensus.BlockNoVerdict
+import xyz.kd5ujc.scarab.consensus.state.ChainDepState
+import xyz.kd5ujc.scarab.ledger.state.Word64
+import xyz.kd5ujc.scarab.storage.haskell.state.{SnapshotCrc, SnapshotMeta}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.ParallelPlutus
 import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet}
@@ -27,23 +29,20 @@ import xyz.kd5ujc.scarab.storage.haskell.HaskellDbKit.{Item, write}
 
 import LeiosReplayMain.{ByteDifference, Error, Located, Outcome, Window}
 
-/** The offline Leios replay on the devnet state of `fixtures/leios/state` with its tip moved to the
-  * first Dijkstra block of `fixtures/dijkstra-devnet` ([[LeiosStateFixture]]), whose chain is
-  * staged as a reference ImmutableDB: a window that applies no block is the start state again, byte
-  * for byte, through import, the node's start and export; a window with a block after the start is
-  * refused at that block, which is another run's than the state.
+/** Replay consecutive blocks from the W49 devnet. Compare all three exported snapshot files to
+  * independently captured states and exercise typed failures on controlled inputs.
   */
 class LeiosReplayMainSuite extends FailsOnUncaught:
   override def munitIOTimeout: Duration = 3.minutes
 
   private val setup = LeiosStateFixture.setup
-  private val config = JPath.of("fixtures/leios/state/genesis/config.json")
+  private val config = JPath.of("fixtures/dijkstra-devnet-w49/genesis/config.json")
   private val chunk: ChunkSlots = setup.immutableChunkSlots.getOrElse(fail("chunk size"))
 
   /** The devnet chain of `fixtures/dijkstra-devnet` up to `slot`, as a reference ImmutableDB. */
   private def reference(root: JPath, slot: BigInt): Unit =
     val items = JFiles
-      .readAllLines(JPath.of("fixtures/dijkstra-devnet/blocks.tsv"))
+      .readAllLines(JPath.of("fixtures/dijkstra-devnet-w49/blocks.tsv"))
       .toArray(Array.empty[String])
       .toVector
       .drop(1)
@@ -100,7 +99,7 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
   test("a window of no block is its start state again, state, tables and meta byte for byte") {
     tempDir.use { dir =>
       val root = dir.toNioPath
-      val files = LeiosStateFixture.movedFiles
+      val files = LeiosStateFixture.firstFiles
       for
         startDir <- IO.blocking(ledger(root.resolve("start"), start.slot, files))
         window <- windowOf(root, startDir, startDir, start.slot)
@@ -117,7 +116,7 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
   test("an end directory without tables and meta is not a pass: they are reported not compared") {
     tempDir.use { dir =>
       val root = dir.toNioPath
-      val files = LeiosStateFixture.movedFiles
+      val files = LeiosStateFixture.firstFiles
       for
         startDir <- IO.blocking(ledger(root.resolve("start"), start.slot, files))
         endDir <- IO.blocking(ledger(root.resolve("end"), start.slot, files.take(1)))
@@ -132,20 +131,61 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
     }
   }
 
-  test(
-    "a Dijkstra block the rules refuse after the start is reported with its slot, hash and failure"
-  ) {
-    // the fixture's start state is another run's than its blocks (`LeiosStateFixture`), so the
-    // first block's issuer has no operational certificate counter there: Praos2 refuses it
+  test("applying the next Dijkstra block reproduces the complete slot-208 reference snapshot") {
     tempDir.use { dir =>
       val root = dir.toNioPath
       for
         startDir <- IO.blocking(
-          ledger(root.resolve("start"), start.slot, LeiosStateFixture.movedFiles)
+          ledger(root.resolve("start"), start.slot, LeiosStateFixture.firstFiles)
+        )
+        endDir <- IO.blocking(
+          ledger(root.resolve("end"), next.point.slot, LeiosStateFixture.files("dijkstra-208"))
+        )
+        window <- windowOf(root, startDir, endDir, next.point.slot)
+        outcome <- run(window)
+      yield assertEquals(
+        outcome,
+        Right(Outcome.Matched(next.point, 1, LeiosReplayMain.Compared, Vector.empty))
+      )
+    }
+  }
+
+  test(
+    "a Dijkstra block the rules refuse after the start is reported with its slot, hash and failure"
+  ) {
+    // Move the three operational certificate counters past the captured block's sequence.
+    // This exercises an actual replay refusal while the unmodified fixture succeeds above.
+    val layout = LeiosStateFixture.layout
+    val captured = layout
+      .decode(LeiosStateFixture.read("dijkstra-207", "state"))
+      .fold(e => fail(e.render), identity)
+    val chain = captured.header.chainDep
+    val changed = chain.state match
+      case ChainDepState.Praos2(state) =>
+        val counters =
+          state.praos.ocertCounters.transform((_, _) => Word64.fromUnsigned(1))
+        chain.withState(
+          ChainDepState.Praos2(state.copy(praos = state.praos.copy(ocertCounters = counters)))
+        )
+      case other => fail(s"expected Praos2, got $other")
+    val state = layout
+      .encode(captured.copy(header = captured.header.copy(chainDep = changed)))
+      .fold(e => fail(e.violation.render), identity)
+    val tables = LeiosStateFixture.read("dijkstra-207", "tables")
+    val meta = SnapshotMeta
+      .encode(SnapshotMeta.fromCrcs(SnapshotCrc.of(state), SnapshotCrc.of(tables)))
+      .fold(e => fail(e.toString), identity)
+    val changedFiles =
+      Vector("state" -> state, "tables" -> tables, "meta" -> Bytes.wrap(meta.getBytes("UTF-8")))
+    tempDir.use { dir =>
+      val root = dir.toNioPath
+      for
+        startDir <- IO.blocking(
+          ledger(root.resolve("start"), start.slot, changedFiles)
         )
         // the end state's files are only recorded before the replay reaches it
         endDir <- IO.blocking(
-          ledger(root.resolve("end"), next.point.slot, LeiosStateFixture.movedFiles)
+          ledger(root.resolve("end"), next.point.slot, LeiosStateFixture.firstFiles)
         )
         window <- windowOf(root, startDir, endDir, next.point.slot)
         outcome <- run(window)
@@ -158,7 +198,7 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
           case Right(
                 refused @ Outcome.Refused(
                   `point`,
-                  BlockFailure.Praos2(Praos2Error.Certificate(OCertError.NoCounter(_))),
+                  BlockFailure.Praos2(Praos2Error.CounterTooSmall(_, _)),
                   0
                 )
               ) =>
@@ -173,7 +213,7 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
       val root = dir.toNioPath
       for
         startDir <- IO.blocking(
-          ledger(root.resolve("start"), start.slot, LeiosStateFixture.movedFiles)
+          ledger(root.resolve("start"), start.slot, LeiosStateFixture.firstFiles)
         )
         window <- windowOf(root, startDir, startDir, start.slot)
         _ <- IO.blocking(JFiles.createDirectories(window.db.resolve("immutable")))
@@ -191,12 +231,11 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
   test("a state that differs is located: the first byte, and the first difference as a state") {
     tempDir.use { dir =>
       val root = dir.toNioPath
-      // the moved state against the state it was moved from: the header's tip differs
-      val original =
-        Vector("state", "tables", "meta").map(n => n -> LeiosStateFixture.read("dijkstra-203", n))
+      // The adjacent reference states have different tips and checksums but identical tables.
+      val original = LeiosStateFixture.files("dijkstra-208")
       for
         expected <- IO.blocking(ledger(root.resolve("expected"), 203, original))
-        actual <- IO.blocking(ledger(root.resolve("actual"), 203, LeiosStateFixture.movedFiles))
+        actual <- IO.blocking(ledger(root.resolve("actual"), 203, LeiosStateFixture.firstFiles))
         outcome <- checked(
           LeiosReplayMain
             .reference(expected)
@@ -218,7 +257,7 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
       val root = dir.toNioPath
       for
         startDir <- IO.blocking(
-          ledger(root.resolve("start"), start.slot, LeiosStateFixture.movedFiles)
+          ledger(root.resolve("start"), start.slot, LeiosStateFixture.firstFiles)
         )
         window <- windowOf(root, startDir, startDir, start.slot)
         // the directory the export would write: <out>/<slot>_scarab
@@ -235,7 +274,7 @@ class LeiosReplayMainSuite extends FailsOnUncaught:
     tempDir.use { dir =>
       val root = dir.toNioPath
       for
-        expected <- IO.blocking(ledger(root.resolve("same"), 202, LeiosStateFixture.movedFiles))
+        expected <- IO.blocking(ledger(root.resolve("same"), 202, LeiosStateFixture.firstFiles))
         outcome <- checked(
           LeiosReplayMain
             .reference(expected)

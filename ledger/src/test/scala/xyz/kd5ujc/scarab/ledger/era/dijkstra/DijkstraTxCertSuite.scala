@@ -10,9 +10,9 @@ import xyz.kd5ujc.scarab.ledger.dijkstra.{
   DijkstraAnchor,
   DijkstraCert,
   DijkstraDelegatee,
-  DijkstraGenesis,
   DijkstraPoolMetadata,
   Params,
+  RecordedDijkstraGenesis,
   V12
 }
 import xyz.kd5ujc.scarab.ledger.era.{
@@ -40,7 +40,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   StakePool,
   Staking
 }
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's certificates on the era types ([[DijkstraTxCert]], cardano-ledger 9df9f98c
   * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxCert.hs`): each builder makes the certificate
@@ -51,8 +50,6 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * carried in as `upgradeTxCert` carries it.
   */
 class DijkstraTxCertSuite extends FunSuite:
-  private given ReferenceBuild = ReferenceBuild.Leios
-
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
   private def node(s: String): Node = CborRead.decode(hex(s)).fold(e => fail(e.toString), identity)
 
@@ -100,7 +97,7 @@ class DijkstraTxCertSuite extends FunSuite:
     val testnet = io.circe.parser
       .parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
       .fold(e => fail(e.message), identity)
-    val stored = DijkstraGenesis
+    val stored = RecordedDijkstraGenesis
       .read(testnet)
       .fold(e => fail(e.message), _.upgrade(Params.base))
       .copy(keyDeposit = 2000000, poolDeposit = 500000000, drepDeposit = 7)

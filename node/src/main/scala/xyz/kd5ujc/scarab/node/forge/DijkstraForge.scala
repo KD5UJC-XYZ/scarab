@@ -10,11 +10,12 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   CertifyDecision,
   CertifyDefect,
   LeiosVoting,
-  ProtVerParity
+  VersionWord16
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.ledger.{ForgeCertifyProblem, ForgeError, NodeError, PosixClock}
 import xyz.kd5ujc.scarab.ledger.StorageError
+import xyz.kd5ujc.scarab.ledger.era.EraPParams
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
@@ -35,16 +36,16 @@ final case class DijkstraParent[S](
     ticked: NewEpochState[Dijkstra],
     announced: Option[EbPoint]
 ):
-  /** `protVerParity` of the protocol version of the parameters of `ticked` (`mkEb`,
-    * ouroboros-consensus 2416493b
-    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Forge.hs:182-185`,
-    * of `fbCurrentTickedLedgerState`, the parent ticked to the slot whether the block certifies or
-    * not,
-    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:202-239`):
-    * the parity the transaction cache records the endorser block's transactions as validated under.
+  /** `validatedUnder`, `toVersionWord16 . pvMajor` of the protocol version of the parameters of
+    * `ticked` (`Shelley/Ledger/Forge.hs:112-115`, ouroboros-consensus a65b396b), of
+    * `fbCurrentTickedLedgerState`, the parent ticked to the slot whether the block certifies or
+    * not: the major version the transaction cache records the endorser block's transactions as
+    * validated under.
     */
-  def parity: ProtVerParity =
-    ProtVerParity.of(EraLedger.curPParams(ticked.es.ls.utxo.gov).protocolMajor)
+  def protVer: VersionWord16 =
+    VersionWord16.toVersionWord16(
+      EraPParams.dijkstra.ppProtocolVersionL.get(ticked.es.ls.utxo.gov.cgsCurPParams).pvMajor
+    )
 
 /** What the forge loop's partition of a slot comes to (`partitionMempool`): the ranking block's
   * body and the endorser block it announces, the pool's held transactions the rules had no verdict
@@ -77,6 +78,26 @@ object DijkstraForge:
       parent: DijkstraParent[S],
       certifying: LeiosCertifying[F, S]
   )(using storage: Raise[F, StorageError], fatal: Raise[F, Fatal]): F[CertifyDecision] =
+    decision(slot, slotMillis, parent, certifying, certifying.closureHeld(_))
+
+  /** The slot-time decision needs the certificate only. The fallback never reads the closure
+    * (ouroboros-consensus d6856cd1 `NodeKernel/Forge.hs:220-239`).
+    */
+  def decideUnprepared[F[_]: Monad, S](
+      slot: BigInt,
+      slotMillis: BigInt,
+      parent: DijkstraParent[S],
+      certifying: LeiosCertifying[F, S]
+  )(using Raise[F, Fatal]): F[CertifyDecision] =
+    decision(slot, slotMillis, parent, certifying, _ => Monad[F].pure(false))
+
+  private def decision[F[_]: Monad, S](
+      slot: BigInt,
+      slotMillis: BigInt,
+      parent: DijkstraParent[S],
+      certifying: LeiosCertifying[F, S],
+      closure: xyz.kd5ujc.scarab.protocol.EbHash => F[Boolean]
+  )(using fatal: Raise[F, Fatal]): F[CertifyDecision] =
     def stop[A](problem: ForgeCertifyProblem): F[A] =
       fatal.raise[Fatal, A](Fatal.Internal(ForgeError.Certify(problem)))
     val pp = EraLedger.curPParams(parent.unticked.es.ls.utxo.gov)
@@ -101,15 +122,51 @@ object DijkstraForge:
           parent.announced,
           Some(minGap),
           tipHash,
-          certifying.closureHeld(_),
+          closure,
           certifying.certificate
         )
+
+  /** W49's slot-time fallback (`NodeKernel/Forge.hs:228-241` at d6856cd1). Without a prepared
+    * selection an ordinary ranking block chooses only its own transactions. A certifying block
+    * skips the snapshot entirely, even if the certified closure is available.
+    */
+  def unprepared[F[_]: Monad, S](
+      slot: BigInt,
+      parent: DijkstraParent[S],
+      decision: CertifyDecision,
+      blockLimit: TxMeasure,
+      snapshots: DijkstraSnapshots[F],
+      clock: PosixClock
+  )(using Raise[F, StorageError]): F[DijkstraPartition] =
+    def certified(certificate: xyz.kd5ujc.scarab.crypto.bls.Certificate) =
+      Monad[F].pure(
+        DijkstraPartition(
+          BlockBuilder.Assembly.dijkstra(Vector.empty, Some(certificate)),
+          Map.empty,
+          decision
+        )
+      )
+    decision match
+      case CertifyDecision.Certify(certificate, _)               => certified(certificate)
+      case CertifyDecision.CertifyWithoutClosure(certificate, _) => certified(certificate)
+      case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
+          CertifyDecision.NoCertificate(_, _) =>
+        snapshots
+          .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
+          .map { snapshot =>
+            DijkstraPartition(
+              BlockBuilder.Assembly
+                .dijkstra(BlockBuilder.ranking(snapshot, blockLimit).transactions, None),
+              snapshot.withheld,
+              decision
+            )
+          }
 
   /** `partitionMempool` (`NodeKernel/Forge.hs:760-869`, ouroboros-consensus 2416493b) of the block
     * forged in `slot` on `parent`, by `decision`:
     *   - without a certificate, the pool's snapshot of the slot on the parent ticked to it
     *     (`getSnapshotFor`, `:792-797`), the pool's own transactions when the pool is at the parent
-    *     and the slot changes nothing they were judged by ([[SnapshotCachePolicy.UseCache]]), its
+    *     and the slot is the one they were judged at ([[SnapshotCachePolicy.UseCache]]), its
     *     longest prefix that fits the ranking block's `blockLimit` for the block and the run after
     *     it that fits `ebLimit` for its endorser block (`snapshotPartition snap rbCap ebCap`,
     *     `:799-803`);
@@ -124,6 +181,10 @@ object DijkstraForge:
     *     [[DijkstraSnapshots.certifyingFor]], kept by `Forger.warming`, #1380); the closure is
     *     applied and the pool revalidated here only when the view does not hold for the slot, the
     *     application then taken from the warm's ([[LeiosCertifying.memoized]]).
+    *   - with one whose closure the node does not hold, no transaction and no endorser block: the
+    *     pool is not read (`certifying` 's `Nothing`, ouroboros-consensus a65b396b
+    *     `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs:420-431,
+    *     484-485`, whose prepared transactions are then none, `:160-161`).
     *
     * The body carries the certificate and no transaction when it certifies (`mkBody`,
     * `Shelley/Ledger/Forge.hs:152-160`; [[BlockBuilder.Assembly.dijkstra]]), and announces the
@@ -150,7 +211,12 @@ object DijkstraForge:
             after <- closed
               .flatMap(tickAfter)
               .fold(e => fatal.raise[Fatal, NewEpochState[Dijkstra]](Fatal.of(e)), Monad[F].pure)
-            snapshot <- snapshots.forSlot(after, slot, clock, SnapshotCachePolicy.AlwaysRevalidate)
+            snapshot <- snapshots.forSlot(
+              after,
+              slot,
+              clock,
+              SnapshotCachePolicy.AlwaysRevalidate(parent.tip.map(_.hash))
+            )
           yield snapshot
         for
           view <- snapshots.certifyingFor(announced.hash, parent.tip.map(_.hash), slot)
@@ -159,39 +225,51 @@ object DijkstraForge:
           val split = BlockBuilder.partition(snapshot, TxMeasure.zero, ebLimit)
           DijkstraPartition(
             BlockBuilder.Assembly
-              .dijkstra(Vector.empty, Some(certificate), split.endorsing(slot, parent.parity)),
+              .dijkstra(Vector.empty, Some(certificate), split.endorsing(slot, parent.protVer)),
             snapshot.withheld,
             decision
           )
+      case CertifyDecision.CertifyWithoutClosure(certificate, _) =>
+        Monad[F].pure(
+          DijkstraPartition(
+            BlockBuilder.Assembly.dijkstra(Vector.empty, Some(certificate)),
+            Map.empty,
+            decision
+          )
+        )
       case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
-          CertifyDecision.ClosureNotDownloaded(_) | CertifyDecision.NoCertificate(_) =>
+          CertifyDecision.NoCertificate(_, _) =>
         snapshots
           .forSlot(parent.ticked, slot, clock, SnapshotCachePolicy.UseCache(parent.tip.map(_.hash)))
           .map { snapshot =>
             val split = BlockBuilder.partition(snapshot, blockLimit, ebLimit)
             DijkstraPartition(
               BlockBuilder.Assembly
-                .dijkstra(split.ranking.transactions, None, split.endorsing(slot, parent.parity)),
+                .dijkstra(split.ranking.transactions, None, split.endorsing(slot, parent.protVer)),
               snapshot.withheld,
               decision
             )
           }
 
-  /** The lines `decideLeiosCertify` traces of `decision` for the block of `slot`
-    * (`NodeKernel/Forge.hs:356-383`, ouroboros-consensus 2416493b): the two kernel messages and
-    * `TraceLeiosBlockCertified`.
+  /** The lines the forge traces of `decision` for the block of `slot`: no certificate
+    * (`TraceForgeNoLeiosCert`, ouroboros-consensus a65b396b `NodeKernel.hs:1081`), and a block that
+    * certifies, with its closure or without (`TraceLeiosBlockCertified`, `NodeKernel/Forge.hs:383`
+    * at 2416493b).
     */
   def decided(slot: BigInt, decision: CertifyDecision): Vector[LeiosForgeTrace] = decision match
-    case CertifyDecision.ClosureNotDownloaded(point) => Vector(LeiosForgeTrace.NotDownloaded(point))
-    case CertifyDecision.NoCertificate(point)        => Vector(LeiosForgeTrace.NoCertificate(point))
+    case CertifyDecision.NoCertificate(point, announcing) =>
+      Vector(LeiosForgeTrace.NoLeiosCert(point.slot.toBigInt, announcing.bytes))
     case CertifyDecision.Certify(_, point) => Vector(LeiosForgeTrace.BlockCertified(slot, point))
+    case CertifyDecision.CertifyWithoutClosure(_, point) =>
+      Vector(LeiosForgeTrace.BlockCertified(slot, point))
     case CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) => Vector.empty
 
   /** The lines `forgeShelleyBlock` traces of the block `rbHash` forged in `slot` with `body`
     * (`Shelley/Ledger/Forge.hs:124-138, 202-208`, ouroboros-consensus 2416493b): for an endorser
     * block forged with it, its `TraceLeiosBlockForged` and `TraceLeiosBlockAnnounced`, and
     * `TraceLeiosCertifiedAndAnnounced` when the block also certifies; nothing for a block that
-    * announces none.
+    * announces none. W49 takes both the count and the closure size from the body references
+    * (cardano-node 2d43d1c5, `Cardano/Node/Tracing/Tracers/LeiosKernel.hs:128-135`).
     */
   def forged(slot: BigInt, rbHash: Bytes, body: BlockBuilder.Assembly): Vector[LeiosForgeTrace] =
     body match
@@ -201,9 +279,9 @@ object DijkstraForge:
           LeiosForgeTrace.BlockForged(
             slot,
             eb.point,
-            eb.closure.length,
+            eb.body.size,
             eb.body.encodedSize,
-            eb.closure.toVector.map(_._2.size.toLong).sum
+            eb.body.transactions.toVector.map(_._2.toLong).sum
           ),
           LeiosForgeTrace.BlockAnnounced(rbHash, eb.point)
         ) ++ Option.when(b.leiosCertificate.isDefined)(

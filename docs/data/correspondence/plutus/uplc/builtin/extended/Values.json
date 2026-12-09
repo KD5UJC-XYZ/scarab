@@ -14,6 +14,24 @@
   "val uplc.builtin.extended.Values.ValueDataMaxSize": null
  },
  "entries": {
+  "val uplc.builtin.extended.Values.PolicyFilterMaxIds": {
+   "class": "Mirror",
+   "digest": "8147cd9d104cc54d",
+   "note": "plutus 1.73.0.0's limit on the list of keepPolicies and dropPolicies",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "plutus-core/plutus-core/src/PlutusCore/Value.hs",
+     "lines": [
+      468,
+      469
+     ],
+     "repository": "IntersectMBO/plutus",
+     "revision": "889179340895f53f3fbf00502d220fedfbb5b737",
+     "symbol": "policyFilterMaxIds"
+    }
+   ]
+  },
   "val uplc.builtin.extended.Values.PolicyFilterMaxSize": {
    "class": "Mirror",
    "digest": "57083b824a44384f",

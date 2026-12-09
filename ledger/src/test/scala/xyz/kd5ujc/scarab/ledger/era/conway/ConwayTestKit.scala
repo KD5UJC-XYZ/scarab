@@ -605,10 +605,10 @@ object ConwayTestKit extends munit.Assertions:
       failures: Vector[BbodyPredFailure[Conway]]
   ): Vector[xyz.kd5ujc.scarab.ledger.era.rules.LedgerPredFailure[Conway]] =
     failures.map {
-      case xyz.kd5ujc.scarab.ledger.era.rules.ConwayBbodyPredFailure.LedgersFailure(
-            xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgersPredFailure.LedgerFailure(f)
-          ) =>
-        f
+      case xyz.kd5ujc.scarab.ledger.era.rules.ConwayBbodyPredFailure.LedgersFailure(ledgers) =>
+        val conway: xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgersPredFailure[Conway] = ledgers
+        conway match
+          case xyz.kd5ujc.scarab.ledger.era.rules.ShelleyLedgersPredFailure.LedgerFailure(f) => f
       case other => fail(s"a failure of the block's own: $other")
     }
 

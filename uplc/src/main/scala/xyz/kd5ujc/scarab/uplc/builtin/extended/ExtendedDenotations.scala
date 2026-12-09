@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.uplc.builtin.extended
 import cats.syntax.either.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{
+  PlutusRelease,
   Constant,
   DefaultFun,
   DefaultUni,
@@ -42,21 +43,28 @@ import Lifted.*
   * Batch 7 (`multiIndexArray`, `policies`, `assetCount`, `keepPolicies`, `dropPolicies`) is not
   * available at any protocol version ([[xyz.kd5ujc.scarab.uplc.Availability]]); its denotations are
   * here all the same, as the reference has them in every variant. `keepPolicies` and `dropPolicies`
-  * are 1.71.0.0's, which refuses a `Value` of more than 8,191 currencies
-  * ([[Values.PolicyFilterMaxSize]]).
+  * refuse what the release refuses: up to 1.72.0.0 a `Value` of more than 8,191 currencies
+  * ([[Values.PolicyFilterMaxSize]]), in 1.73.0.0 a list of more than 256 policy ids
+  * ([[Values.PolicyFilterMaxIds]]), so the denotations are the release's ([[of]]).
   */
 object ExtendedDenotations:
 
-  /** The denotations of `variant`. */
-  def of(variant: SemanticsVariant): Map[DefaultFun, Denotation] = apply(CoreVariant.of(variant))
+  /** The denotations of `variant` in the release. */
+  def of(variant: SemanticsVariant)(using PlutusRelease): Map[DefaultFun, Denotation] =
+    apply(CoreVariant.of(variant))
 
-  def apply(variant: CoreVariant): Map[DefaultFun, Denotation] = tables(variant.ordinal)
+  def apply(variant: CoreVariant)(using release: PlutusRelease): Map[DefaultFun, Denotation] =
+    tables(release.ordinal)(variant.ordinal)
 
-  /** The builtins whose denotations are here. */
-  def functions: Set[DefaultFun] = tables(CoreVariant.E.ordinal).keySet
+  /** The builtins whose denotations are here, the same in every release. */
+  def functions: Set[DefaultFun] =
+    tables(PlutusRelease.Plutus1_71.ordinal)(CoreVariant.E.ordinal).keySet
 
-  private val tables: Vector[Map[DefaultFun, Denotation]] =
-    CoreVariant.values.toVector.map(table)
+  /** The tables by release and variant, made once. */
+  private val tables: Vector[Vector[Map[DefaultFun, Denotation]]] =
+    PlutusRelease.values.toVector.map(release =>
+      CoreVariant.values.toVector.map(table(_)(using release))
+    )
 
   private def integer(n: BigInt): Constant = Constant.Integer(n)
   private def bytes(b: Bytes): Constant = Constant.ByteString(b)
@@ -115,7 +123,7 @@ object ExtendedDenotations:
       )
     )
 
-  private def table(variant: CoreVariant): Map[DefaultFun, Denotation] =
+  private def table(variant: CoreVariant)(using PlutusRelease): Map[DefaultFun, Denotation] =
     import DefaultFun.*
     val ensurable = variant.ensurableByteString
     // Hashes (`Builtins.hs:1397-1441,2059-2092,2297-2313`, plutus 1.70.0.0).
