@@ -4,6 +4,7 @@ from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 import copy
+import hashlib
 import io
 import json
 import os
@@ -24,9 +25,14 @@ GOLDEN = 'node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotGoldenSuite.scal
 IDENTITY = 'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/NetworkIdentity.scala'
 UTXO = 'storage/src/main/scala/xyz/kd5ujc/scarab/storage/UtxoStore.scala'
 STORAGE = 'storage/src/main/scala/xyz/kd5ujc/scarab/storage'
-# A one-off exception as the guard holds one while its pull request is open: the committed `ONE_OFF_PATHS` is empty
-# once every such pull request has merged or closed, so the lookup is tested on this entry.
-ONE_OFF = {4242: ('consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/NodeState.scala', 'docs/leios.md')}
+SAMPLE_REFS = fmt.PullRequestRefs(31, 'example/project', 'format-change', 'main')
+SAMPLE_PATHS = ('docs/example.md', 'project/example.txt')
+
+
+def scoped_pull(number=4242, head='format-change', base='main', head_repo=31, base_repo=31,
+                head_name='example/project', base_name='example/project'):
+    return {'number': number, 'head': {'repo': {'id': head_repo, 'full_name': head_name}, 'ref': head},
+            'base': {'repo': {'id': base_repo, 'full_name': base_name}, 'ref': base}}
 
 
 def record(**changes):
@@ -441,35 +447,52 @@ class AllowlistTest(unittest.TestCase):
                 self.assertFalse(fmt.allowed(path))
         self.assertEqual(fmt.outside_format_change([fmt.MANIFEST, 'AGENTS.md', 'README.md']), ['AGENTS.md', 'README.md'])
 
-    @mock.patch.dict(fmt.ONE_OFF_PATHS, ONE_OFF, clear=True)
-    def test_a_one_off_exception_holds_for_its_pull_request_only(self):
-        self.assertEqual(fmt.ONE_OFF_PATHS, ONE_OFF)
-        for number, paths in fmt.ONE_OFF_PATHS.items():
-            with self.subTest(number=number):
-                self.assertFalse(any(fmt.allowed(p) for p in paths))
-                self.assertEqual(fmt.outside_format_change(list(paths), pull_request=number), [])
-                self.assertEqual(fmt.outside_format_change(list(paths), pull_request=number + 1), sorted(paths))
-                self.assertEqual(fmt.outside_format_change(['AGENTS.md', *paths], pull_request=number), ['AGENTS.md'])
+    def test_the_w49_exception_matches_its_reviewed_paths_and_repository(self):
+        paths = fmt.ONE_OFF_PATHS[1721]
+        self.assertEqual(len(set(paths)), 694)
+        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
+        self.assertEqual(hashlib.sha256(packed).hexdigest(),
+                         '9652f9b643de3e276ce60a5845b24cf48b3e6a283532eeca48c8786db8f3e723')
+        self.assertFalse(any(fmt.allowed(p) for p in paths))
+        promotion = scoped_pull(1721, 'feat/1573-w49', 'main', 1410796506, 1410796506,
+                                'KD5UJC-XYZ/scarab', 'KD5UJC-XYZ/scarab')
+        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], promotion), ['AGENTS.md'])
 
-    @mock.patch.dict(fmt.ONE_OFF_PATHS, ONE_OFF, clear=True)
+    @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: SAMPLE_PATHS}, clear=True)
+    @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
+    def test_a_one_off_requires_its_number_repositories_and_refs(self):
+        self.assertEqual(fmt.outside_format_change(SAMPLE_PATHS, scoped_pull()), [])
+        missing_name = scoped_pull()
+        del missing_name['head']['repo']['full_name']
+        for other in [missing_name, scoped_pull(number=4243), scoped_pull(base='dev'), scoped_pull(head='other'),
+                      scoped_pull(head_repo=42), scoped_pull(base_repo=42), scoped_pull(head_repo=42, base_repo=42),
+                      scoped_pull(head_name='fork/project'),
+                      scoped_pull(base_name=None), scoped_pull(head_name=None),
+                      scoped_pull(head_name='other/project', base_name='other/project'), {'number': 4242}]:
+            with self.subTest(pull=other):
+                self.assertEqual(fmt.outside_format_change(SAMPLE_PATHS, other), sorted(SAMPLE_PATHS))
+
+    @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: SAMPLE_PATHS}, clear=True)
+    @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
     def test_the_pull_request_is_read_from_the_events_and_none_on_a_doubt(self):
-        number, paths = next(iter(fmt.ONE_OFF_PATHS.items()))
+        number, paths = 4242, SAMPLE_PATHS
+        identity = fmt.pull_request_identity(scoped_pull())
         with tempfile.TemporaryDirectory() as tmp:
             def event(name, content):
                 path = Path(tmp) / name
                 path.write_text(content, encoding='utf-8')
                 return str(path)
-            this = event('this.json', json.dumps({'pull_request': {'number': number}}))
-            other = event('other.json', json.dumps({'pull_request': {'number': number + 1}}))
-            self.assertEqual(fmt.event_pull_request(this), number)
+            this = event('this.json', json.dumps({'pull_request': scoped_pull()}))
+            other = event('other.json', json.dumps({'pull_request': scoped_pull(base='dev')}))
+            self.assertEqual(fmt.event_pull_request(this), identity)
             self.assertIsNone(fmt.event_pull_request(event('broken.json', '{')))
             self.assertIsNone(fmt.event_pull_request(str(Path(tmp) / 'missing.json')))
             self.assertIsNone(fmt.event_pull_request(event('text.json', json.dumps({'pull_request': {'number': str(number)}}))))
             self.assertIsNone(fmt.event_pull_request(event('none.json', json.dumps({'action': 'opened'}))))
             # the environment's event, an --event argument, or both naming one pull request
-            self.assertEqual(fmt.policy_pull_request([], {'GITHUB_EVENT_PATH': this}), number)
-            self.assertEqual(fmt.policy_pull_request(['--event', this], {}), number)
-            self.assertEqual(fmt.policy_pull_request([f'--event={this}'], {'GITHUB_EVENT_PATH': this}), number)
+            self.assertEqual(fmt.policy_pull_request([], {'GITHUB_EVENT_PATH': this}), identity)
+            self.assertEqual(fmt.policy_pull_request(['--event', this], {}), identity)
+            self.assertEqual(fmt.policy_pull_request([f'--event={this}'], {'GITHUB_EVENT_PATH': this}), identity)
             # argparse's abbreviations of --event, as pr_policy.py accepts them
             for form in (['--e', other], ['--ev', other], ['--even', other], [f'--eve={other}']):
                 with self.subTest(form=form[0]):

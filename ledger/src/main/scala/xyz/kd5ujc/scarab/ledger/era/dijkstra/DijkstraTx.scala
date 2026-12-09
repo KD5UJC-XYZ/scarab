@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.ledger.{DecodeField, DecodeSite, LedgerDecodeError}
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoEraTx,
@@ -175,6 +175,59 @@ object DijkstraTx:
     * `Tx.hs:152-169`, cardano-ledger 9df9f98c).
     */
   def submitted(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+    submittedFor(ReferenceBuild.Leios)(n)
+
+  /** [[submitted]] with the body and witness decoders of `build`: the mempool form is the same in
+    * every build (`decodeDijkstraTopTx`, `Tx.hs:138-158` at cardano-ledger f649f975, release 11.1,
+    * whose `DecCBOR` passes `True` for the flag; `Tx.hs:152-169` at 29a7d656, release 11.2, and at
+    * 9df9f98c, Leios), its body and witness set those of the build's ledger. A release build's
+    * node-to-node codec reads it: its reference enables every era on the wire
+    * (`CardanoNodeToNodeVersion2`, `Cardano/Node.hs:279-292`, ouroboros-consensus 82ecba32).
+    */
+  def submittedFor(build: ReferenceBuild)(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+    submittedFrame(build)(n).flatten
+
+  // The set decoder checks repeated hashes in its annotator (Annotated.hs:257-273 at 048b78d2).
+  // For the sub-body's key 24, only the Leios pin checks empty maps and repeated keys there
+  // (TxBody.hs:472-475 and Annotated.hs:279-291 at 9df9f98c).
+  private[dijkstra] enum Annotations derives CanEqual:
+    case InBlock
+    case Submitted(build: ReferenceBuild)
+
+    private def deferred(e: LedgerDecodeError): Boolean = this match
+      case InBlock => false
+      case Submitted(build) =>
+        e match
+          case LedgerDecodeError.DuplicateElement(
+                DecodeField.Datums | DecodeField.NativeScripts | DecodeField.SubTransactions
+              ) =>
+            true
+          case LedgerDecodeError.Empty(DecodeField.RequiredTopLevelGuards) |
+              LedgerDecodeError.DuplicateElement(
+                DecodeSite.Within(DecodeField.RequiredTopLevelGuards, DecodeSite.Qualifier.Key)
+              ) =>
+            build == ReferenceBuild.Leios
+          case _ => false
+
+    def field[A](
+        r: Either[LedgerDecodeError, A]
+    ): Either[LedgerDecodeError, Either[LedgerDecodeError, A]] =
+      r match
+        case Left(e) if deferred(e) => Right(Left(e))
+        case other                  => other.map(Right(_))
+
+    def transaction[A](r: Either[EraTxError, A]): Either[EraTxError, Either[EraTxError, A]] =
+      r match
+        case Left(e @ EraTxError.Decode(cause)) if deferred(cause) => Right(Left(e))
+        case other                                                 => other.map(Right(_))
+
+  /** The two results of the submitted transaction reader. The inner result is the reference
+    * annotator, which the wire wrapper inspects after checking for leftover bytes.
+    */
+  def submittedFrame(
+      build: ReferenceBuild
+  )(n: Node): Either[EraTxError, Either[EraTxError, DijkstraTx[TxLevel.Top]]] =
+    val annotations = Annotations.Submitted(build)
     V12.list(n, DecodeField.Transaction).leftMap(EraTxError.Decode(_)).flatMap { xs =>
       val flagged = xs
         .lift(2)
@@ -182,23 +235,28 @@ object DijkstraTx:
           case Value.Bool(_) => true
           case _             => false)
       val size = if flagged then 4 else 3
+      val lengthError = EraTxError.Decode(
+        LedgerDecodeError.ArrayLength(DecodeField.Transaction, size, xs.size)
+      )
+      def member(i: Int) = xs.lift(i).toRight(lengthError)
       for
-        _ <- Either.cond(
-          xs.sizeIs == size,
-          (),
-          EraTxError.Decode(LedgerDecodeError.ArrayLength(DecodeField.Transaction, size, xs.size))
+        bodyNode <- member(0)
+        body <- annotations.transaction(
+          DijkstraTxBody.readTop(bodyNode, submittedSub(build), build, annotations)
+        )
+        witnessNode <- member(1)
+        witnesses <- annotations.transaction(
+          DijkstraTxWits.read(witnessNode, build, annotations)
         )
         _ <- Either.cond(
-          !flagged || xs(2).value == Value.Bool(true),
+          !flagged || xs.lift(2).exists(_.value == Value.Bool(true)),
           (),
           EraTxError.Decode(LedgerDecodeError.InvalidFlagSubmitted)
         )
-        tx <- (
-          DijkstraTxBody.readTop(xs(0), subTx),
-          DijkstraTxWits.read(xs(1)),
-          nullable(xs(size - 1))
-        ).mapN((body, wits, aux) => TopTx(body, wits, IsPhase2Valid.Phase2Valid, aux))
-      yield tx
+        auxNode <- member(size - 1)
+        aux <- nullable(auxNode)
+        _ <- Either.cond(xs.sizeIs == size, (), lengthError)
+      yield (body, witnesses).mapN(TopTx(_, _, IsPhase2Valid.Phase2Valid, aux))
     }
 
   // `decodeNullStrictMaybe` of auxiliary data.
@@ -216,13 +274,38 @@ object DijkstraTx:
   private def subTxFor(
       build: ReferenceBuild
   )(n: Node): Either[EraTxError, DijkstraTx[TxLevel.Sub]] =
-    V12
-      .record(n, 3, DecodeField.SubTransaction)
-      .leftMap(EraTxError.Decode(_))
-      .flatMap(xs =>
-        (DijkstraTxBody.readSub(xs(0), build), DijkstraTxWits.read(xs(1), build), nullable(xs(2)))
-          .mapN(SubTx(_, _, _))
-      )
+    V12.record(n, 3, DecodeField.SubTransaction).leftMap(EraTxError.Decode(_)).flatMap { xs =>
+      for
+        body <- DijkstraTxBody.readSub(xs(0), build)
+        witnesses <- DijkstraTxWits.read(xs(1), build)
+        aux <- nullable(xs(2))
+      yield SubTx(body, witnesses, aux)
+    }
+
+  // The submitted GenTx reads each field before checking the final count. Block decoding keeps
+  // its historical record check, covered by DijkstraOnePassSuite's fixed block corpus.
+  private def submittedSub(build: ReferenceBuild)(
+      n: Node
+  ): Either[EraTxError, DijkstraTx[TxLevel.Sub]] =
+    val annotations = Annotations.Submitted(build)
+    V12.list(n, DecodeField.SubTransaction).leftMap(EraTxError.Decode(_)).flatMap { xs =>
+      val lengthError =
+        EraTxError.Decode(LedgerDecodeError.ArrayLength(DecodeField.SubTransaction, 3, xs.size))
+      def member(i: Int) = xs.lift(i).toRight(lengthError)
+      for
+        bodyNode <- member(0)
+        body <- annotations.transaction(DijkstraTxBody.readSub(bodyNode, build, annotations))
+        witnessNode <- member(1)
+        witnesses <- annotations.transaction(
+          DijkstraTxWits.read(witnessNode, build, annotations)
+        )
+        auxNode <- member(2)
+        aux <- nullable(auxNode)
+        _ <- Either.cond(xs.sizeIs == 3, (), lengthError)
+        checkedBody <- body
+        checkedWitnesses <- witnesses
+      yield SubTx(checkedBody, checkedWitnesses, aux)
+    }
 
   /** The setter of `isPhase2ValidTxL` (`isPhase2ValidDijkstraTxL`, `Tx.hs:279-283`, cardano-ledger
     * 9df9f98c): the top-level transaction with its phase-two flag set to `isValid`, its body,

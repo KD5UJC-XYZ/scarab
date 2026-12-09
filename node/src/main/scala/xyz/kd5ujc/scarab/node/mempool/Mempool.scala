@@ -411,11 +411,9 @@ object Mempool:
       private val build = env.globals.referenceBuild
 
       def add(raw: Bytes, source: Source)(using Raise[F, StorageError]) =
-        // a transaction of the pool's own era, whichever it is when its turn comes
-        added(
-          s => MempoolState.read(Submission(s.era.fold(Era.Conway.index)(_.index), raw), build),
-          source
-        ).map(_.leftMap(_.rejection))
+        // a transaction of the pool's own era, whichever it is when its turn comes; without a
+        // ledger there is no era to read in, so report NoLedger rather than guessing one
+        added(_.readOwn(raw, build), source).map(_.leftMap(_.rejection))
 
       def submit(submission: Submission, source: Source)(using Raise[F, StorageError]) =
         added(_ => MempoolState.read(submission, build), source)
@@ -703,9 +701,19 @@ object Mempool:
               else version.waitUntil(_ > seenVersion) *> awaitAfter(ticket)
             }
           }
-        // the transaction as it is held now, in the era of the pool's ledger
-        def body(id: Bytes) =
-          state.get.map(_.entries.find(_.id == id).map(e => TxSubmission2.EraTx(e.era, e.raw)))
+        // resolve the whole ReplyTxs batch against one captured snapshot, omitting removed
+        // tickets even if the same hash was readmitted under a newer ticket
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          state.get.map { s =>
+            import scala.collection.Searching.{Found, InsertionPoint}
+            requests.flatMap { (id, ticket) =>
+              s.entries.view.map(_.ticket).search(ticket) match
+                case Found(at) =>
+                  val entry = s.entries(at)
+                  Option.when(entry.id == id)(TxSubmission2.EraTx(entry.era, entry.raw))
+                case InsertionPoint(_) => None
+            }
+          }
         def reader = RelayedTransactions.of(build)
 
       def sink(fatal: Fatal => F[Unit]): TxSubmissionServer.Sink[F] =

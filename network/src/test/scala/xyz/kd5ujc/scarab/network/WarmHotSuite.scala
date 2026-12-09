@@ -60,7 +60,8 @@ class WarmHotSuite extends FailsOnUncaught:
     def reader = TxSubmission2Fixtures.structural
     def after(ticket: Long, max: Int) = IO.pure(Vector.empty)
     def awaitAfter(ticket: Long) = IO.never
-    def body(id: Bytes) = IO.pure(None)
+    def bodies(requests: Vector[(Bytes, Long)]) =
+      TxSubmissionClient.immutableBodies[IO](_ => IO.pure(None))(requests)
 
   private def warm(duplex: Boolean = false, settings: NodeToNode.Settings = NodeToNode.Settings())(
       using Net

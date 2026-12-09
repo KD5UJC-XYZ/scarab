@@ -48,15 +48,15 @@ object LocalTxMonitorServer:
 
   /** A frozen view of the mempool. `has` answers membership for an era-wrapped transaction id item,
     * or refuses an item that is not an id as the reference's codec refuses it; `identity` is equal
-    * for two snapshots exactly when the protocol cannot tell them apart (same slot, same
-    * transactions in the same order).
+    * for two snapshots when the reference's `isSameSnapshot` treats them as equal (same slot, same
+    * ordered ticket numbers, `LocalTxMonitor/Server.hs:95-106`, ouroboros-consensus 82ecba32).
     */
   final case class Snapshot(
       slot: BigInt,
       txs: Vector[Held],
       has: Bytes => Either[ProtocolError, Boolean],
       capacity: TxMeasure,
-      identity: (BigInt, Vector[Bytes])
+      identity: (BigInt, Vector[Long])
   ):
     /** `GetSizes`: the whole snapshot, whatever `NextTx` has handed out. The capacity and the size
       * are `Word32` s on the wire (`MempoolSizeAndCapacity`, ouroboros-network c45735a5

@@ -23,6 +23,16 @@ trait IncrementalDecoder[A]:
   def resume(cursor: Cursor, input: Bytes): (Cursor, DecodeResult[A])
   final def decodePrefix(input: Bytes): DecodeResult[A] = resume(initial, input)._2
 
+  /** Resumes decoding for a multiplexer channel, distinguishing an incomplete outer-frame overrun
+    * (`Left(())`) from a completed message or protocol decode failure (`Right(result)`).
+    */
+  private[scarab] def resumeForMux(
+      cursor: Cursor,
+      input: Bytes
+  ): (Cursor, Either[Unit, DecodeResult[A]]) =
+    val (next, result) = resume(cursor, input)
+    (next, Right(result))
+
   /** This decoder with each of its verdicts on an input passed through `judge`, with the same
     * cursor.
     */
@@ -32,6 +42,12 @@ trait IncrementalDecoder[A]:
     val self = this
     new IncrementalDecoder[B]:
       type Cursor = self.Cursor
+      override private[scarab] def resumeForMux(
+          cursor: Cursor,
+          input: Bytes
+      ): (Cursor, Either[Unit, DecodeResult[B]]) =
+        val (next, outcome) = self.resumeForMux(cursor, input)
+        (next, outcome.map(judge(input, _)))
       def initial: Cursor = self.initial
       def resume(cursor: Cursor, input: Bytes): (Cursor, DecodeResult[B]) =
         val (next, result) = self.resume(cursor, input)

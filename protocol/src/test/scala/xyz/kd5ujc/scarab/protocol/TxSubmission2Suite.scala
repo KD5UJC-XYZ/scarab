@@ -330,3 +330,1464 @@ class TxSubmission2Suite extends munit.FunSuite:
     assertEquals(frames.map(_.payload.size), Vector.fill(38)(65535) :+ 9671)
     assertEquals(Bytes(frames.flatMap(_.payload.value)), bytes)
   }
+
+  test(
+    "eraCodec and eraBodyId carry every Shelley-based era (Shelley..Dijkstra) and reject Byron"
+  ) {
+    import TxSubmission2.{EraTx, EraTxId}
+    val shelleyBased = Vector(
+      Era.Shelley,
+      Era.Allegra,
+      Era.Mary,
+      Era.Alonzo,
+      Era.Babbage,
+      Era.Conway,
+      Era.Dijkstra
+    )
+    val reader = TxSubmission2.TransactionReader.of(
+      (original, era) =>
+        era match
+          case Era.Byron => Left(ProtocolError.ExpectedShelleyBasedGenTx)
+          case Era.Shelley | Era.Allegra | Era.Mary | Era.Dijkstra =>
+            // 3-member envelope [body, wits, aux]
+            TxSubmission2Fixtures.structural.body(original, era)
+          case Era.Alonzo | Era.Babbage | Era.Conway =>
+            TxSubmission2Fixtures.structural.body(original, era),
+      (original, era) => TxSubmission2Fixtures.structural.read(original, era)
+    )
+    val codec = TxSubmission2.eraCodec(reader)
+    val bodyMap = (n: Int) => Bytes(Vector(0xa1.toByte, n.toByte, 0x01.toByte))
+    val txFor: (Era, Int) => Bytes = (era, n) =>
+      era match
+        case Era.Shelley | Era.Allegra | Era.Mary | Era.Dijkstra =>
+          Bytes(Vector(0x83.toByte) ++ bodyMap(n).value ++ Vector(0xa0.toByte, 0xf6.toByte))
+        case Era.Byron | Era.Alonzo | Era.Babbage | Era.Conway =>
+          Bytes(
+            Vector(0x84.toByte) ++ bodyMap(n).value ++ Vector(0xa0.toByte, 0xf5.toByte, 0xf6.toByte)
+          )
+
+    val eraTxs = shelleyBased.zipWithIndex.map((e, i) => EraTx(e, txFor(e, i + 1)))
+    val eraIds =
+      eraTxs.map(t => TxSubmission2.eraBodyId(t)(using reader).fold(e => fail(e.message), identity))
+    assertEquals(eraIds.map(_.era), shelleyBased)
+
+    val offers = eraIds.zip(eraTxs).map { (tid, t) =>
+      val size = TxSubmission2.advertisedSize(t.original.size).fold(e => fail(e.message), identity)
+      TxSubmission2Engine.Offer(tid, size)
+    }
+
+    val multiMessages = Vector(
+      (TxSubmission2.State.Init, Role.Client, TxSubmission2Engine.Message.Init),
+      (
+        TxSubmission2.State.Idle,
+        Role.Server,
+        TxSubmission2Engine.Message.RequestIds(true, 0, 7)
+      ),
+      (
+        TxSubmission2.State.Ids(true),
+        Role.Client,
+        TxSubmission2Engine.Message.ReplyIds(offers)
+      ),
+      (
+        TxSubmission2.State.Idle,
+        Role.Server,
+        TxSubmission2Engine.Message.RequestTxs(eraIds)
+      ),
+      (
+        TxSubmission2.State.Txs,
+        Role.Client,
+        TxSubmission2Engine.Message.ReplyTxs(eraTxs)
+      ),
+      (TxSubmission2.State.Ids(true), Role.Client, TxSubmission2Engine.Message.Done)
+    )
+    multiMessages.foreach { case (st, role, msg) =>
+      val wire = codec.encode(st, role, msg).fold(e => fail(e.message), identity)
+      assertEquals(codec.decodePrefix(st, role, wire), DecodeResult.Decoded(msg, wire.size))
+      // Every prefix needs more; trailing byte leaves exact consumed length.
+      (0 until wire.size).foreach(n =>
+        assertEquals(codec.decodePrefix(st, role, wire.take(n)), DecodeResult.NeedMore)
+      )
+      assertEquals(
+        codec.decodePrefix(st, role, Bytes(wire.value :+ 0.toByte)),
+        DecodeResult.Decoded(msg, wire.size)
+      )
+    }
+
+    // Individual eras encode with their own HFC era index.
+    shelleyBased.zip(eraIds).zip(eraTxs).foreach { case ((era, tid), etx) =>
+      assertEquals(codec.bodyId(etx), Right(tid))
+      val idWire = codec
+        .encode(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          TxSubmission2Engine.Message.RequestTxs(Vector(tid))
+        )
+        .fold(e => fail(e.message), identity)
+      assertEquals(
+        idWire.value.slice(3, 5),
+        Vector(0x82.toByte, era.index.toByte),
+        s"RequestTxs encodes era index for $era"
+      )
+    }
+
+    // Byron and unknown era indices are rejected on both ID and GenTx.
+    assertEquals(
+      TxSubmission2.eraBodyId(EraTx(Era.Byron, tx))(using reader),
+      Left(ProtocolError.ExpectedShelleyBasedGenTx)
+    )
+    assertEquals(
+      codec.encode(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(Era.Byron, id)))
+      ),
+      Left(ProtocolError.ExpectedShelleyBasedTransactionID)
+    )
+    Vector("00", "08").foreach { idxHex =>
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          hex(s"82029f82${idxHex}5820" + id.hex + "ff")
+        ),
+        DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+      )
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Txs,
+          Role.Client,
+          hex(s"82039f82${idxHex}d8184584a0a0f5f6ff")
+        ),
+        DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedGenTx)
+      )
+    }
+
+    // Era-aware TransactionReader refusal is propagated for the exact era it came from.
+    val babbageOnlyRefusing = TxSubmission2.TransactionReader.of(
+      (original, era) =>
+        if era == Era.Babbage then Left(ProtocolError.TransactionBodyIsNotAMap)
+        else reader.body(original, era),
+      (original, era) =>
+        if era == Era.Babbage then Left(ProtocolError.TransactionBodyIsNotAMap)
+        else reader.read(original, era)
+    )
+    assertEquals(
+      TxSubmission2.eraBodyId(EraTx(Era.Babbage, txFor(Era.Babbage, 1)))(using babbageOnlyRefusing),
+      Left(ProtocolError.TransactionBodyIsNotAMap)
+    )
+    assertEquals(
+      TxSubmission2.eraBodyId(EraTx(Era.Dijkstra, txFor(Era.Dijkstra, 1)))(using
+        babbageOnlyRefusing
+      ),
+      Right(
+        EraTxId(
+          Era.Dijkstra,
+          xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(bodyMap(1))
+        )
+      )
+    )
+
+    // Dijkstra (DecoderVersion 12) accepts a chunked 32-byte GenTxId in both ReplyIds and
+    // RequestTxs; Conway refuses the same chunked encoding.
+    val chunkedHash = "5f50" + id.hex.take(32) + "50" + id.hex.drop(32) + "ff"
+    val chunkedDijkstraReplyIds = hex("82019f828207" + chunkedHash + "1864ff")
+    val chunkedConwayReplyIds = hex("82019f828206" + chunkedHash + "1864ff")
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, chunkedDijkstraReplyIds),
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.ReplyIds(
+          Vector(TxSubmission2Engine.Offer(EraTxId(Era.Dijkstra, id), 100L))
+        ),
+        chunkedDijkstraReplyIds.size
+      )
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, chunkedConwayReplyIds),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+
+    val chunkedDijkstraRequestTxs = hex("82029f8207" + chunkedHash + "ff")
+    val chunkedConwayRequestTxs = hex("82029f8206" + chunkedHash + "ff")
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, chunkedDijkstraRequestTxs),
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.RequestTxs(Vector(EraTxId(Era.Dijkstra, id))),
+        chunkedDijkstraRequestTxs.size
+      )
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, chunkedConwayRequestTxs),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+
+    // Oversized chunked Dijkstra ID consumes through `0xff` before failing with hash length.
+    val extraHex = "aabbccdd"
+    val oversizedChunkedHash =
+      "5f50" + id.hex.take(32) + "54" + id.hex.drop(32) + extraHex + "ff"
+    val oversizedReplyIds = hex("82019f828207" + oversizedChunkedHash + "1864ff")
+    val oversizedRequestTxs = hex("82029f8207" + oversizedChunkedHash + "ff")
+    assertEquals(
+      codec
+        .decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          oversizedReplyIds.take(oversizedReplyIds.size - 4)
+        ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, oversizedReplyIds),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(36))
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        oversizedRequestTxs.take(oversizedRequestTxs.size - 2)
+      ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, oversizedRequestTxs),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(36))
+    )
+    val shortChunkedRequestTxs = hex("82029f82075f50" + id.hex.take(32) + "ffff")
+    assertEquals(
+      codec
+        .decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          shortChunkedRequestTxs.take(shortChunkedRequestTxs.size - 2)
+        ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, shortChunkedRequestTxs),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(16))
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        hex("82029f82075f6161")
+      ),
+      DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+    )
+
+    // Chunk-level incremental resume preserves progress so many empty chunks decode in linear work.
+    val emptyChunkCount = 2000
+    val fragmentedHash =
+      "5f" + ("40" * (emptyChunkCount / 2)) + "50" + id.hex.take(32) +
+        ("40" * (emptyChunkCount / 2)) + "50" + id.hex.drop(32) + "ff"
+    val fragmentedReplyIds = hex("82019f828207" + fragmentedHash + "1864ff")
+    val inc = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
+    val (finalCursor, finalResult) =
+      (1 until fragmentedReplyIds.size).foldLeft(
+        (
+          inc.initial,
+          DecodeResult.NeedMore: DecodeResult[TxSubmission2Engine.Message[EraTxId, EraTx]]
+        )
+      ) { case ((cur, _), n) =>
+        inc.resume(cur, fragmentedReplyIds.take(n))
+      }
+    assertEquals(finalResult, DecodeResult.NeedMore)
+    val (_, completed) = inc.resume(finalCursor, fragmentedReplyIds)
+    assertEquals(
+      completed,
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.ReplyIds(
+          Vector(TxSubmission2Engine.Offer(EraTxId(Era.Dijkstra, id), 100L))
+        ),
+        fragmentedReplyIds.size
+      )
+    )
+
+    // Verify chunkedBytes Progress advances monotonically chunk-by-chunk across resumes.
+    val rawChunked = hex(fragmentedHash)
+    val wireLimits =
+      ProtocolWire.Limits(TxSubmission2.MaxMessageBytes, TxSubmission2.MaxOriginalBytes)
+    val chunkBoundaries = Vector(501, 1001, 1018, 1518, rawChunked.size - 1)
+    val (progressAfterChunks, retainedBytes, totalCount) = chunkBoundaries.foldLeft(
+      (ProtocolWire.Progress.none, Bytes.empty, 0L)
+    ) { case ((prevProgress, _, _), prefixLen) =>
+      val prefix = rawChunked.take(prefixLen)
+      val attempt = ProtocolWire.attempt {
+        val reader = ProtocolWire.Reader(prefix, wireLimits, prevProgress)
+        ProtocolWire.resumed[Unit, (Bytes, Long)](reader) {
+          DecodeResult.Decoded(reader.bytesOrChunked(32), reader.position)
+        }
+      }
+      attempt match
+        case Right(ProtocolWire.Attempt.Short(_, nextProg)) =>
+          val chunkProg =
+            nextProg.chunkedBytes.getOrElse(fail(s"expected ChunkedBytes progress at $prefixLen"))
+          assertEquals(chunkProg.at.position, prefixLen)
+          assertEquals(chunkProg.kept.size, chunkProg.kept.size.min(32))
+          prevProgress.chunkedBytes.foreach(prev =>
+            assert(chunkProg.at.position > prev.at.position)
+          )
+          (nextProg, chunkProg.kept, chunkProg.total)
+        case other => fail(s"unexpected chunked attempt at $prefixLen: $other")
+    }
+    assertEquals(totalCount, 32L)
+    assertEquals(retainedBytes, id)
+    val finishChunked = ProtocolWire.attempt {
+      val reader = ProtocolWire.Reader(rawChunked, wireLimits, progressAfterChunks)
+      reader.bytesOrChunked(32)
+    }
+    assertEquals(finishChunked, Right((id, 32L)))
+
+    // P2 #1: A single chunk (and definite string) above maxOriginalBytes (65,536) in ReplyIds
+    // waits for its end (`NeedMore`) and then fails with TransactionIDMustBe32Bytes(65537).
+    val largeChunkPayload = Bytes(id.value ++ Vector.fill(65537 - 32)(0xaa.toByte))
+    val largeChunkHeader = hex("5a00010001") // major 2, uint32 len 65537
+    val largeChunkedReplyIds =
+      hex("82019f8282075f") ++ largeChunkHeader ++ largeChunkPayload ++ hex("ff1864ff")
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        largeChunkedReplyIds.take(largeChunkedReplyIds.size - 4)
+      ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        largeChunkedReplyIds.take(largeChunkedReplyIds.size - 3)
+      ),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, largeChunkedReplyIds),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+    val largeDefiniteReplyIds =
+      hex("82019f828207") ++ largeChunkHeader ++ largeChunkPayload ++ hex("1864ff")
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        largeDefiniteReplyIds.take(largeDefiniteReplyIds.size - 4)
+      ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        largeDefiniteReplyIds.take(largeDefiniteReplyIds.size - 3)
+      ),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, largeDefiniteReplyIds),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537))
+    )
+
+    // Pre-Dijkstra Shelley-based eras reject chunked IDs immediately and check definite 33-byte
+    // and 65,537-byte IDs only once their full payload arrives.
+    val payload33 = Bytes(id.value :+ 0xaa.toByte)
+    shelleyBased.filter(_ != Era.Dijkstra).foreach { preDijkstra =>
+      val idx = f"${preDijkstra.index}%02x"
+      val definite33ReplyIds = hex("82019f8282" + idx + "5821") ++ payload33 ++ hex("1864ff")
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          definite33ReplyIds.take(definite33ReplyIds.size - 4)
+        ),
+        DecodeResult.NeedMore,
+        s"$preDijkstra 33-byte ID waits for full payload"
+      )
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          definite33ReplyIds.take(definite33ReplyIds.size - 3)
+        ),
+        DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(33)),
+        s"$preDijkstra 33-byte ID fails immediately at payload completion"
+      )
+      val largePreDijkstraReplyIds =
+        hex("82019f8282" + idx) ++ largeChunkHeader ++ largeChunkPayload ++ hex("1864ff")
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          largePreDijkstraReplyIds.take(largePreDijkstraReplyIds.size - 4)
+        ),
+        DecodeResult.NeedMore,
+        s"$preDijkstra 65,537-byte ID waits for full payload"
+      )
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Ids(false),
+          Role.Client,
+          largePreDijkstraReplyIds.take(largePreDijkstraReplyIds.size - 3)
+        ),
+        DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(65537)),
+        s"$preDijkstra 65,537-byte ID fails immediately at payload completion"
+      )
+    }
+
+    // Fragmented wrong-type CBOR headers (e.g. `0x19` = uint16) wait for argument bytes before
+    // failing, while 1-byte `0x5f` (pre-Dijkstra) and `0xff` / arg-0 headers refuse immediately.
+    val outerSplitRoles = Vector(
+      (TxSubmission2.State.Idle, Role.Server, "82029f82"),
+      (TxSubmission2.State.Ids(false), Role.Client, "82019f8282")
+    )
+    outerSplitRoles.foreach { case (st, role, prefix) =>
+      shelleyBased.foreach { era =>
+        val idx = f"${era.index}%02x"
+        assertEquals(codec.decodePrefix(st, role, hex(prefix + idx + "19")), DecodeResult.NeedMore)
+        assertEquals(
+          codec.decodePrefix(st, role, hex(prefix + idx + "1900")),
+          DecodeResult.NeedMore
+        )
+        assertEquals(
+          codec.decodePrefix(st, role, hex(prefix + idx + "190001")),
+          DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+        )
+        assertEquals(
+          codec.decodePrefix(st, role, hex(prefix + idx + "00")),
+          DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+        )
+        assertEquals(
+          codec.decodePrefix(st, role, hex(prefix + idx + "ff")),
+          DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+        )
+        if era != Era.Dijkstra then
+          assertEquals(
+            codec.decodePrefix(st, role, hex(prefix + idx + "5f")),
+            DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+          )
+        if era == Era.Conway || era == Era.Dijkstra then
+          Vector("5c", "5d", "5e").foreach { reservedOuter =>
+            assertEquals(
+              codec.decodePrefix(st, role, hex(prefix + idx + reservedOuter)),
+              DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString),
+              s"$era outer reserved header 0x$reservedOuter rejected as ExpectedDefiniteByteString"
+            )
+          }
+      }
+    }
+    Vector("82029f82075f", "82029f82075f4401020304").foreach { chunkPrefix =>
+      val fullBadChunk = hex(chunkPrefix + "190001")
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex(chunkPrefix + "19")),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex(chunkPrefix + "1900")),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, fullBadChunk),
+        DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+      )
+      val incChunk = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+      val (c1, r1) = incChunk.resume(incChunk.initial, hex(chunkPrefix + "19"))
+      assertEquals(r1, DecodeResult.NeedMore)
+      val (c2, r2) = incChunk.resume(c1, hex(chunkPrefix + "1900"))
+      assertEquals(r2, DecodeResult.NeedMore)
+      val (_, r3) = incChunk.resume(c2, fullBadChunk)
+      assertEquals(r3, DecodeResult.Failed(ProtocolError.InvalidStringChunk))
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex(chunkPrefix + "5f")),
+        DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex(chunkPrefix + "00")),
+        DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+      )
+      Vector("5c", "5d", "5e").foreach { reservedChunk =>
+        assertEquals(
+          codec.decodePrefix(
+            TxSubmission2.State.Idle,
+            Role.Server,
+            hex(chunkPrefix + reservedChunk)
+          ),
+          DecodeResult.Failed(ProtocolError.InvalidStringChunk),
+          s"reserved chunk header 0x$reservedChunk rejected as InvalidStringChunk"
+        )
+      }
+    }
+
+    // Near-limit fragmented wrong-type `0x19` at byte 65,534 in StIdle (1 budget byte left):
+    // yields NeedMore while the 2 header argument bytes have not arrived, then reports the
+    // token-type mismatch matching cborg once the 3-byte header completes at byte 65,536.
+    val conwayEntry = "82065820" + id.hex
+    val dijkstraPad44 = "82075f" + ("40" * 6) + "5820" + id.hex + "ff"
+    val nearLimitOuterBase = hex("82029f" + (conwayEntry * 1819) + dijkstraPad44)
+    Vector(Era.Conway, Era.Dijkstra).foreach { era =>
+      val idx = f"${era.index}%02x"
+      val at65534 = nearLimitOuterBase ++ hex(s"82${idx}19")
+      assertEquals(at65534.size, 65534)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534 ++ hex("00")),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534 ++ hex("0001")),
+        DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+      )
+      val incNear = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+      val (nc1, nr1) = incNear.resume(incNear.initial, at65534)
+      assertEquals(nr1, DecodeResult.NeedMore)
+      val (nc2, nr2) = incNear.resume(nc1, at65534 ++ hex("00"))
+      assertEquals(nr2, DecodeResult.NeedMore)
+      val (_, nr3) = incNear.resume(nc2, at65534 ++ hex("0001"))
+      assertEquals(nr3, DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString))
+    }
+    val dijkstraPad43 = "82075f" + ("40" * 5) + "5820" + id.hex + "ff"
+    val nearLimitChunk = hex("82029f" + (conwayEntry * 1819) + dijkstraPad43 + "82075f19")
+    assertEquals(nearLimitChunk.size, 65534)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, nearLimitChunk),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, nearLimitChunk ++ hex("00")),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, nearLimitChunk ++ hex("0001")),
+      DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+    )
+    val incNearChunk = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+    val (cc1, cr1) = incNearChunk.resume(incNearChunk.initial, nearLimitChunk)
+    assertEquals(cr1, DecodeResult.NeedMore)
+    val (cc2, cr2) = incNearChunk.resume(cc1, nearLimitChunk ++ hex("00"))
+    assertEquals(cr2, DecodeResult.NeedMore)
+    val (_, cr3) = incNearChunk.resume(cc2, nearLimitChunk ++ hex("0001"))
+    assertEquals(cr3, DecodeResult.Failed(ProtocolError.InvalidStringChunk))
+
+    // Unfinished Dijkstra chunked ID ending at exact StIdle limit (65,535 bytes) waits for the
+    // break/next chunk (`NeedMore`); when `0xff` arrives at byte 65,536, it closes the byte
+    // string and reports TransactionIDMustBe32Bytes(1) or (0).
+    val exactLimitChunk = hex("82029f" + (conwayEntry * 1819) + dijkstraPad43 + "82075f41aa")
+    val dijkstraPad45 = "82075f" + ("40" * 7) + "5820" + id.hex + "ff"
+    val exactLimitOpen = hex("82029f" + (conwayEntry * 1819) + dijkstraPad45 + "82075f")
+    Vector((exactLimitChunk, 1), (exactLimitOpen, 0)).foreach { case (at65535, expectedLen) =>
+      assertEquals(at65535.size, 65535)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65535),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65535 ++ hex("ff")),
+        DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(expectedLen))
+      )
+      val incExact = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+      val (ec1, er1) = incExact.resume(incExact.initial, at65535)
+      assertEquals(er1, DecodeResult.NeedMore)
+      val (_, er2) = incExact.resume(ec1, at65535 ++ hex("ff"))
+      assertEquals(er2, DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(expectedLen)))
+    }
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, exactLimitOpen ++ hex("40ff")),
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(0))
+    )
+    val incExactChunk40 = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+    val (c40, r40) = incExactChunk40.resume(incExactChunk40.initial, exactLimitOpen)
+    assertEquals(r40, DecodeResult.NeedMore)
+    assertEquals(
+      incExactChunk40.resume(c40, exactLimitOpen ++ hex("40ff"))._2,
+      DecodeResult.Failed(ProtocolError.TransactionIDMustBe32Bytes(0))
+    )
+
+    // StIdle request ending immediately after the era index at byte 65,535 waits (`NeedMore`)
+    // in both fresh and resumed decoding for Conway (definite) and Dijkstra (chunked).
+    val dijkstraPad46 = "82075f" + ("40" * 8) + "5820" + id.hex + "ff"
+    val exactEraBase = hex("82029f" + (conwayEntry * 1819) + dijkstraPad46)
+    Vector(Era.Conway, Era.Dijkstra).foreach { era =>
+      val idx = f"${era.index}%02x"
+      val afterEra = exactEraBase ++ hex(s"82$idx")
+      assertEquals(afterEra.size, 65535)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, afterEra),
+        DecodeResult.NeedMore
+      )
+      val incEra = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+      val (sc1, sr1) = incEra.resume(incEra.initial, afterEra.take(65533))
+      assertEquals(sr1, DecodeResult.NeedMore)
+      val (sc2, sr2) = incEra.resume(sc1, afterEra)
+      assertEquals(sr2, DecodeResult.NeedMore)
+      val (_, sr3) = incEra.resume(sc2, afterEra ++ hex("00"))
+      assertEquals(sr3, DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString))
+    }
+
+    // Incomplete multi-byte header overrun (`0x1a0000` at 65,534..65,536) reports
+    // MessageByteLimitExceeded even in standalone decodePrefix because input.size > 65,535.
+    Vector(
+      nearLimitOuterBase ++ hex("82061a"),
+      nearLimitOuterBase ++ hex("82071a"),
+      hex("82029f" + (conwayEntry * 1819) + dijkstraPad43 + "82075f1a")
+    ).foreach { at65534FourArg =>
+      assertEquals(at65534FourArg.size, 65534)
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534FourArg ++ hex("00")),
+        DecodeResult.NeedMore
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, at65534FourArg ++ hex("0000")),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+      val incOver = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+      val (oc1, or1) = incOver.resume(incOver.initial, at65534FourArg)
+      assertEquals(or1, DecodeResult.NeedMore)
+      val (_, or2) = incOver.resume(oc1, at65534FourArg ++ hex("0000"))
+      assertEquals(or2, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
+    }
+
+    // StIdle ending right after `0x82` before `era` at 65,535, and ReplyIds ending right after
+    // a 32-byte chunked Dijkstra ID at 2,500,000 before `offer.size`, both return NeedMore.
+    val dijkstraPad47 = "82075f" + ("40" * 9) + "5820" + id.hex + "ff"
+    val beforeEra65535 = hex("82029f" + (conwayEntry * 1819) + dijkstraPad47 + "82")
+    assertEquals(beforeEra65535.size, 65535)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, beforeEra65535),
+      DecodeResult.NeedMore
+    )
+    val incBeforeEra = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+    val (ecEra1, erEra1) = incBeforeEra.resume(incBeforeEra.initial, beforeEra65535.take(65533))
+    assertEquals(erEra1, DecodeResult.NeedMore)
+    val (ecEra2, erEra2) = incBeforeEra.resume(ecEra1, beforeEra65535)
+    assertEquals(erEra2, DecodeResult.NeedMore)
+    assertEquals(
+      incBeforeEra.resume(ecEra2, beforeEra65535 ++ hex("07"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, beforeEra65535 ++ hex("08")),
+      DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, beforeEra65535 ++ hex("20")),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+
+    // Valid 32-byte Dijkstra chunked ID whose `0xff` break lands at byte 65,536 fails with
+    // MessageByteLimitExceeded when the outer list break is missing after the limit.
+    val validChunkedEndsAt65535 =
+      hex("82029f" + (conwayEntry * 1819) + "82075f" + ("40" * 11) + "5820" + id.hex)
+    assertEquals(validChunkedEndsAt65535.size, 65535)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, validChunkedEndsAt65535),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec
+        .decodePrefix(TxSubmission2.State.Idle, Role.Server, validChunkedEndsAt65535 ++ hex("ff")),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    val incValid32 = codec.incremental(TxSubmission2.State.Idle, Role.Server)
+    val (vc1, vr1) = incValid32.resume(incValid32.initial, validChunkedEndsAt65535)
+    assertEquals(vr1, DecodeResult.NeedMore)
+    val (_, vr2) = incValid32.resume(vc1, validChunkedEndsAt65535 ++ hex("ff"))
+    assertEquals(vr2, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
+
+    val replyIdsAt2500000 =
+      hex("82019f8282075f") ++ Bytes(Vector.fill(2499958)(0x40.toByte)) ++ hex(
+        "5820" + id.hex + "ff"
+      )
+    assertEquals(replyIdsAt2500000.size, 2500000)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incReplySize = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
+    val (rc1, rr1) =
+      incReplySize.resume(incReplySize.initial, replyIdsAt2500000.take(2500000 - 35))
+    assertEquals(rr1, DecodeResult.NeedMore)
+    val (rc2, rr2) = incReplySize.resume(rc1, replyIdsAt2500000)
+    assertEquals(rr2, DecodeResult.NeedMore)
+    assertEquals(
+      incReplySize.resume(rc2, replyIdsAt2500000 ++ hex("0a"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec
+        .decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsAt2500000 ++ hex("00")),
+      DecodeResult.Failed(ProtocolError.SizeOutsideUint32)
+    )
+    assertEquals(
+      codec
+        .decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsAt2500000 ++ hex("f6")),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+
+    // ReplyIds next offer `0x82` header landing at exact 2,500,000 waits (`NeedMore`).
+    val replyIdsOfferAt2500000 =
+      hex("82019f8282075f") ++ Bytes(Vector.fill(2499956)(0x40.toByte)) ++ hex(
+        "5820" + id.hex + "ff0a82"
+      )
+    assertEquals(replyIdsOfferAt2500000.size, 2500000)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, replyIdsOfferAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incNextOffer = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
+    val (no1, nrOffer1) =
+      incNextOffer.resume(incNextOffer.initial, replyIdsOfferAt2500000.take(2500000 - 37))
+    assertEquals(nrOffer1, DecodeResult.NeedMore)
+    val (no2, nrOffer2) = incNextOffer.resume(no1, replyIdsOfferAt2500000)
+    assertEquals(nrOffer2, DecodeResult.NeedMore)
+    assertEquals(
+      incNextOffer.resume(no2, replyIdsOfferAt2500000 ++ hex("82"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        replyIdsOfferAt2500000 ++ hex("00")
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
+    )
+
+    // ReplyTxs `era` landing at exact 2,500,000 before `tag(24)` waits (`NeedMore`).
+    val tx65536 = hex("84a1005a0000fff5") ++ Bytes(Vector.fill(65525)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx65536.size, 65536)
+    val wrapped65545 = hex("8206d8185a00010000") ++ tx65536
+    assertEquals(wrapped65545.size, 65545)
+    val tx9278 = hex("84a100592435") ++ Bytes(Vector.fill(9269)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx9278.size, 9278)
+    val wrapped9285 = hex("8206d81859243e") ++ tx9278
+    assertEquals(wrapped9285.size, 9285)
+    val replyTxsAt2500000 =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9285 ++ hex("8206")
+    assertEquals(replyTxsAt2500000.size, 2500000)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incReplyTxs = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (rt1, rtx1) = incReplyTxs.resume(incReplyTxs.initial, replyTxsAt2500000.take(2500000 - 2))
+    assertEquals(rtx1, DecodeResult.NeedMore)
+    val (rt2, rtx2) = incReplyTxs.resume(rt1, replyTxsAt2500000)
+    assertEquals(rtx2, DecodeResult.NeedMore)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsAt2500000 ++ hex("00")),
+      DecodeResult.Failed(ProtocolError.ExpectedTag)
+    )
+    assertEquals(
+      incReplyTxs.resume(rt2, replyTxsAt2500000 ++ hex("d818"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+
+    // ReplyTxs `d818` tag(24) ending at exact 2,500,000 before body bytes header waits (`NeedMore`).
+    val tx9276 = hex("84a100592433") ++ Bytes(Vector.fill(9267)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx9276.size, 9276)
+    val wrapped9283 = hex("8206d81859243c") ++ tx9276
+    assertEquals(wrapped9283.size, 9283)
+    val replyTxsTagAt2500000 =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9283 ++ hex(
+        "8206d818"
+      )
+    assertEquals(replyTxsTagAt2500000.size, 2500000)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsTagAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incReplyTag = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (rtag1, rrtag1) =
+      incReplyTag.resume(incReplyTag.initial, replyTxsTagAt2500000.take(2500000 - 2))
+    assertEquals(rrtag1, DecodeResult.NeedMore)
+    val (rtag2, rrtag2) = incReplyTag.resume(rtag1, replyTxsTagAt2500000)
+    assertEquals(rrtag2, DecodeResult.NeedMore)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsTagAt2500000 ++ hex("00")),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+    assertEquals(
+      incReplyTag.resume(rtag2, replyTxsTagAt2500000 ++ hex("41"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+
+    // ReplyTxs body byte-string length header (`41`) ending at exact 2,500,000 waits (`NeedMore`);
+    // once complete body bytes arrive past 2,500,000, malformed bodies report their decode error
+    // (`UndecodableTransaction` / `ExpectedDefiniteArray`), while a valid crossing tx reaches
+    // MessageByteLimitExceeded at the outer list boundary.
+    val tx9275 = hex("84a100592432") ++ Bytes(Vector.fill(9266)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx9275.size, 9275)
+    val wrapped9282 = hex("8206d81859243b") ++ tx9275
+    assertEquals(wrapped9282.size, 9282)
+    val replyTxsBodyLenAt2500000 =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9282 ++ hex(
+        "8206d81841"
+      )
+    assertEquals(replyTxsBodyLenAt2500000.size, 2500000)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsBodyLenAt2500000),
+      DecodeResult.NeedMore
+    )
+    val incReplyBodyLen = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (rbl1, rrbl1) =
+      incReplyBodyLen.resume(incReplyBodyLen.initial, replyTxsBodyLenAt2500000.take(2500000 - 3))
+    assertEquals(rrbl1, DecodeResult.NeedMore)
+    val (rbl2, rrbl2) = incReplyBodyLen.resume(rbl1, replyTxsBodyLenAt2500000)
+    assertEquals(rrbl2, DecodeResult.NeedMore)
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        replyTxsBodyLenAt2500000 ++ hex("83")
+      ),
+      DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+    )
+    assertEquals(
+      incReplyBodyLen.resume(rbl2, replyTxsBodyLenAt2500000 ++ hex("83"))._2,
+      DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        replyTxsBodyLenAt2500000 ++ hex("aa")
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
+    )
+    assertEquals(
+      incReplyBodyLen.resume(rbl2, replyTxsBodyLenAt2500000 ++ hex("aa"))._2,
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
+    )
+    val replyTxsCrossValid =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9282 ++ hex(
+        "8206d8184584a0a0f5f6"
+      )
+    assertEquals(replyTxsCrossValid.size, 2500005)
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsCrossValid.take(2500000)),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsCrossValid),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, replyTxsCrossValid ++ hex("ff")),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    val incValidCross = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (vcCross1, vrCross1) =
+      incValidCross.resume(incValidCross.initial, replyTxsCrossValid.take(2500000))
+    assertEquals(vrCross1, DecodeResult.NeedMore)
+    assertEquals(
+      incValidCross.resume(vcCross1, replyTxsCrossValid)._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      incValidCross.resume(vcCross1, replyTxsCrossValid ++ hex("ff"))._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+
+    val tx9279 = hex("84a100592436") ++ Bytes(Vector.fill(9270)(0.toByte)) ++ hex("a0f5f6")
+    assertEquals(tx9279.size, 9279)
+    val wrapped9286 = hex("8206d81859243f") ++ tx9279
+    assertEquals(wrapped9286.size, 9286)
+    val replyTxsExact2500000 =
+      hex("82039f") ++ Vector.fill(38)(wrapped65545).reduce(_ ++ _) ++ wrapped9286 ++ hex("ff")
+    assertEquals(replyTxsExact2500000.size, 2500000)
+    val expectedExactReply = TxSubmission2Engine.Message.ReplyTxs(
+      Vector.fill(38)(EraTx(Era.Conway, tx65536)) :+ EraTx(Era.Conway, tx9279)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        replyTxsExact2500000 ++ hex("00")
+      ),
+      DecodeResult.Decoded(expectedExactReply, 2500000)
+    )
+    val incExactTxs = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+    val (et1, ert1) = incExactTxs.resume(incExactTxs.initial, replyTxsExact2500000.take(2499999))
+    assertEquals(ert1, DecodeResult.NeedMore)
+    assertEquals(
+      incExactTxs.resume(et1, replyTxsExact2500000 ++ hex("00"))._2,
+      DecodeResult.Decoded(expectedExactReply, 2500000)
+    )
+
+    // Truncated or empty embedded transaction bytes inside a complete ReplyTxs wrapper fail with
+    // UndecodableTransaction rather than leaking TruncatedCbor / NeedMore to the outer list.
+    Vector(hex("82039f8201d8184183ff"), hex("82039f8201d81840ff")).foreach { malformedReplyTxs =>
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Txs,
+          Role.Client,
+          malformedReplyTxs.take(malformedReplyTxs.size - 1)
+        ),
+        DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, malformedReplyTxs),
+        DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+      )
+      val incTruncBody = codec.incremental(TxSubmission2.State.Txs, Role.Client)
+      val (tb1, tbr1) = incTruncBody.resume(
+        incTruncBody.initial,
+        malformedReplyTxs.take(malformedReplyTxs.size - 2)
+      )
+      assertEquals(tbr1, DecodeResult.NeedMore)
+      assertEquals(
+        incTruncBody.resume(tb1, malformedReplyTxs)._2,
+        DecodeResult.Failed(ProtocolError.UndecodableTransaction(ProtocolError.TruncatedCbor))
+      )
+    }
+
+    // Reserved ai > 27 (`1c`, `9c`, `dc`) and oversized array arity (`9a00010000` = 65,536) in
+    // buffered readers retain field-specific diagnostics matching upstream `decodeListLenOf 2`.
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        hex("82019f8282065820" + id.hex + "1c")
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, hex("82019f9c")),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, hex("82039f8206dc")),
+      DecodeResult.Failed(ProtocolError.ExpectedTag)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, hex("82019f9a00010000")),
+      DecodeResult.Failed(ProtocolError.OfferArity)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex("82029f9a00010000")),
+      DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, hex("82039f9a00010000")),
+      DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedGenTx)
+    )
+    Vector("9a00010000", "9b7fffffffffffffff").foreach { maxArity =>
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, hex("82019f" + maxArity)),
+        DecodeResult.Failed(ProtocolError.OfferArity)
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Idle, Role.Server, hex("82029f" + maxArity)),
+        DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+      )
+      assertEquals(
+        codec.decodePrefix(TxSubmission2.State.Txs, Role.Client, hex("82039f" + maxArity)),
+        DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedGenTx)
+      )
+    }
+    Vector(
+      (TxSubmission2.State.Ids(false), Role.Client, "82019f"),
+      (TxSubmission2.State.Idle, Role.Server, "82029f"),
+      (TxSubmission2.State.Txs, Role.Client, "82039f")
+    ).foreach { case (st, role, prefix) =>
+      assertEquals(
+        codec.decodePrefix(st, role, hex(prefix + "9b8000000000000000")),
+        DecodeResult.Failed(ProtocolError.ExpectedDefiniteArray)
+      )
+    }
+
+    // Conway facade rejects `0x59` in offer-size position immediately with ExpectedUint64;
+    // multi-era `eraCodec` waits for the 2 header argument bytes before reporting ExpectedUint64.
+    val badOfferSizePrefix = hex("82019f8282065820" + id.hex + "59")
+    assertEquals(
+      TxSubmission2.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, badOfferSizePrefix),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      TxSubmission2.decode(TxSubmission2.State.Ids(false), Role.Client, badOfferSizePrefix),
+      Left(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      codec.decodePrefix(TxSubmission2.State.Ids(false), Role.Client, badOfferSizePrefix),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        badOfferSizePrefix ++ hex("00")
+      ),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        badOfferSizePrefix ++ hex("0001")
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    val incBadSize = codec.incremental(TxSubmission2.State.Ids(false), Role.Client)
+    val (bs1, bsr1) = incBadSize.resume(incBadSize.initial, badOfferSizePrefix)
+    assertEquals(bsr1, DecodeResult.NeedMore)
+    val (bs2, bsr2) = incBadSize.resume(bs1, badOfferSizePrefix ++ hex("00"))
+    assertEquals(bsr2, DecodeResult.NeedMore)
+    assertEquals(
+      incBadSize.resume(bs2, badOfferSizePrefix ++ hex("0001"))._2,
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+
+    // Header-only over-budget declarations fail immediately with MessageByteLimitExceeded in both
+    // definite and chunked GenTxId paths (distinct from reference Limits.hs byte counting).
+    Vector(Era.Conway, Era.Dijkstra).foreach { era =>
+      val idx = f"${era.index}%02x"
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          hex("82029f82" + idx + "5a00010000")
+        ),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+    }
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        hex("82029f82075f5a00010000")
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Ids(false),
+        Role.Client,
+        hex("82019f8282075f5a002625a0")
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    // Signed Int64 boundary for byte strings (`cborg` 2^63-1 vs 2^63) across definite IDs,
+    // Dijkstra chunks, and wrapped bodies, both standalone and crossing exact message limits.
+    val maxSignedLen = "5b7fffffffffffffff"
+    val overSignedLen = "5b8000000000000000"
+    Vector(Era.Conway, Era.Dijkstra).foreach { era =>
+      val idx = f"${era.index}%02x"
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          hex("82029f82" + idx + maxSignedLen)
+        ),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+      assertEquals(
+        codec.decodePrefix(
+          TxSubmission2.State.Idle,
+          Role.Server,
+          hex("82029f82" + idx + overSignedLen)
+        ),
+        DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+      )
+    }
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        exactEraBase ++ hex("8206" + maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        exactEraBase ++ hex("8206" + overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        hex("82029f82075f" + maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        hex("82029f82075f" + overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        exactLimitOpen ++ hex(maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Idle,
+        Role.Server,
+        exactLimitOpen ++ hex(overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.InvalidStringChunk)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        hex("82039f8206d818" + maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.StringLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        hex("82039f8206d818" + overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        replyTxsTagAt2500000 ++ hex(maxSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.StringLimitExceeded)
+    )
+    assertEquals(
+      codec.decodePrefix(
+        TxSubmission2.State.Txs,
+        Role.Client,
+        replyTxsTagAt2500000 ++ hex(overSignedLen)
+      ),
+      DecodeResult.Failed(ProtocolError.ExpectedDefiniteByteString)
+    )
+
+    // Pre-Alonzo Shelley..Mary fixture reader accepts definite and empty-indefinite (`0x9f 0xff`,
+    // `RecD`) 3-member envelopes, and refuses non-empty indefinite (`0x9f`) 3-member envelopes.
+    val preAlonzoDefinite =
+      Bytes(Vector(0x83.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte))
+    val preAlonzoIndefinite = Bytes(
+      Vector(0x9f.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte, 0xff.toByte)
+    )
+    Vector(Era.Shelley, Era.Allegra, Era.Mary).foreach { preAlonzo =>
+      assertEquals(
+        TxSubmission2Fixtures.structural.body(preAlonzoDefinite, preAlonzo),
+        Right(bodyMap(1)),
+        s"$preAlonzo definite 3-member envelope accepted"
+      )
+      assertEquals(
+        TxSubmission2Fixtures.structural.body(preAlonzoIndefinite, preAlonzo),
+        Left(ProtocolError.ExpectedDefiniteArray),
+        s"$preAlonzo non-empty indefinite 3-member envelope rejected"
+      )
+    }
+
+    // Recorded `shelley-transaction-detached`, `allegra-transaction-detached`, and
+    // `mary-transaction-detached` (accepted) vs `alonzo-`, `babbage-`, and
+    // `conway-transaction-detached` (rejected) `9f ff` envelopes
+    // (`fixtures/reference/tx-envelope/cases.jsonl` lines 5, 13, 22, 47, 68, 89).
+    val inputsHash = "11" * 32
+    val addrPayload = "22" * 28
+    val witsAndAux = hex("a10081825820" + ("90" * 32) + "5840" + ("a0" * 64) + "f6")
+    val witsFlagTrueAndAux = hex("a10081825820" + ("90" * 32) + "5840" + ("a0" * 64) + "f5f6")
+    val shelleyDetachedBody = hex(
+      "a40081825820" + inputsHash + "00018182581d61" + addrPayload +
+        "1a001e8480021a00030d40031903e8"
+    )
+    val allegraMaryDetachedBody = hex(
+      "a30081825820" + inputsHash + "00018182581d61" + addrPayload + "1a001e8480021a00030d40"
+    )
+    Vector(
+      Era.Shelley -> shelleyDetachedBody,
+      Era.Allegra -> allegraMaryDetachedBody,
+      Era.Mary -> allegraMaryDetachedBody
+    ).foreach { (era, expectedBody) =>
+      val recorded = hex("9fff") ++ expectedBody ++ witsAndAux
+      assertEquals(
+        TxSubmission2Fixtures.structural.body(recorded, era),
+        Right(expectedBody),
+        s"$era recorded 9f ff RecD envelope accepted"
+      )
+    }
+    val postMaryDetached = hex("9fff") ++ allegraMaryDetachedBody ++ witsFlagTrueAndAux
+    Vector(Era.Alonzo, Era.Babbage, Era.Conway).foreach { postMary =>
+      assertEquals(
+        TxSubmission2Fixtures.structural.body(postMaryDetached, postMary),
+        Left(ProtocolError.UnexpectedBreakOrReservedSimpleValue),
+        s"$postMary recorded 9f ff RecD envelope rejected"
+      )
+    }
+
+    // `eraCodec` standalone and mux paths both wait for `59`'s two argument bytes on RequestIds
+    // (`Read.hs:745-750`, cborg af8d40a7), while the Conway facade preserves immediate refusal.
+    val partialAckCount = hex("8400f559")
+    val invalidAckCount = hex("8400f5590000")
+    val eraCodec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    assertEquals(
+      eraCodec.decodePrefix(State.Idle, Role.Server, partialAckCount),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      eraCodec.muxIncremental(State.Idle, Role.Server).decodePrefix(partialAckCount),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      eraCodec.decodePrefix(State.Idle, Role.Server, invalidAckCount),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      eraCodec.muxIncremental(State.Idle, Role.Server).decodePrefix(invalidAckCount),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      TxSubmission2.decodePrefix(State.Idle, Role.Server, partialAckCount),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+
+    // Dijkstra fixture reader accepts omitted flag and explicit `true`, and rejects `false`.
+    val dijkstraOmitted =
+      Bytes(Vector(0x83.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte))
+    val dijkstraTrue = Bytes(
+      Vector(0x84.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf5.toByte, 0xf6.toByte)
+    )
+    val dijkstraFalse = Bytes(
+      Vector(0x84.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf4.toByte, 0xf6.toByte)
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(dijkstraOmitted, Era.Dijkstra),
+      Right(bodyMap(1))
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(dijkstraTrue, Era.Dijkstra),
+      Right(bodyMap(1))
+    )
+    assertEquals(
+      TxSubmission2Fixtures.structural.body(dijkstraFalse, Era.Dijkstra),
+      Left(ProtocolError.ExpectedConwayTransactionMembers)
+    )
+
+    // P3 #1: Poison consumed chunk bytes with Paced.Reserved: once consumed, neither subsequent
+    // chunks nor a split offer size field (`1a 00000100`) ever rescan consumed chunk headers.
+    val pacedReplyIds = hex("82019f828207" + fragmentedHash + "1a00000100ff")
+    val chunkStartOffset = 7 // right after `82 01 9f 82 82 07 5f`
+    val chunkCut = chunkStartOffset + 500
+    val poisonedInputs = Paced.poisoned(
+      pacedReplyIds,
+      head = chunkCut,
+      from = chunkStartOffset,
+      until = chunkCut,
+      whole = pacedReplyIds.size
+    )
+    val pacedResults = Paced.resumedOn(
+      codec.incremental(TxSubmission2.State.Ids(false), Role.Client),
+      poisonedInputs
+    )
+    assertEquals(pacedResults.init, Vector.fill(poisonedInputs.size - 1)(DecodeResult.NeedMore))
+    assertEquals(
+      pacedResults.last,
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.ReplyIds(
+          Vector(TxSubmission2Engine.Offer(EraTxId(Era.Dijkstra, id), 256L))
+        ),
+        pacedReplyIds.size
+      )
+    )
+  }
+
+  test("standalone decoding bounds list and chunk work past limit while preserving prefixes") {
+    val visitedIds = new java.util.concurrent.atomic.AtomicInteger(0)
+    val countingProfile = new TxSubmission2Engine.Profile[TxSubmission2.EraTxId, Bytes]:
+      def maxOriginalBytes: Int = TxSubmission2.MaxOriginalBytes
+      def maxAdvertisedSize: Long = TxSubmission2.MaxOriginalBytes.toLong + 16L
+      def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
+      def writeId(value: TxSubmission2.EraTxId, state: State, writer: ProtocolWire.Writer)(using
+          ProtocolWire.Scope
+      ): Unit =
+        writer.head(4, 2); writer.head(0, value.era.index)
+        writer.head(2, 32); writer.raw(value.id)
+      def readId(in: ProtocolWire.Reader)(using ProtocolWire.Scope): TxSubmission2.EraTxId =
+        visitedIds.incrementAndGet()
+        if in.arrayArityBuffered() != BigInt(2) then
+          ProtocolWire.bad(ProtocolError.ExpectedShelleyBasedTransactionID)
+        val era = Era
+          .fromIndex(in.uintBuffered().value)
+          .filter(_ != Era.Byron)
+          .getOrElse(ProtocolWire.bad(ProtocolError.ExpectedShelleyBasedTransactionID))
+        val (bytes, total) = in.bytesOrChunked(32)
+        if total != 32L then
+          ProtocolWire.bad(ProtocolError.TransactionIDMustBe32Bytes(total.min(Int.MaxValue).toInt))
+        TxSubmission2.EraTxId(era, bytes)
+      def validateOffer(offer: TxSubmission2Engine.Offer[TxSubmission2.EraTxId])(using
+          ProtocolWire.Scope
+      ): Unit = ()
+      def writeBody(value: Bytes, state: State, writer: ProtocolWire.Writer)(using
+          ProtocolWire.Scope
+      ): Unit =
+        writer.head(2, value.size); writer.raw(value)
+      def readBody(in: ProtocolWire.Reader)(using ProtocolWire.Scope): Bytes =
+        in.bytesBuffered(TxSubmission2.MaxOriginalBytes)
+    val countingCodec = TxSubmission2Engine.codec(
+      countingProfile,
+      n => Right(n.toLong),
+      _ => Right(TxSubmission2.EraTxId(Era.Conway, id))
+    )
+    val conwayEntry = "82065820" + id.hex
+    // Both 6,000-entry (216 KB) and 12,000-entry (432 KB) lists are capped by the `65,535 + 65,535`
+    // bounded standalone view (`3,640` entries fit in `131,070` bytes + 1 crossing = `3,641`).
+    val hugeRequestTxs = hex("82029f" + (conwayEntry * 6000) + "ff")
+    val largerRequestTxs = hex("82029f" + (conwayEntry * 12000) + "ff")
+    assert(hugeRequestTxs.size > 3 * 65535)
+    Vector(hugeRequestTxs, largerRequestTxs).foreach { oversized =>
+      visitedIds.set(0)
+      assertEquals(
+        countingCodec.decodePrefix(State.Idle, Role.Server, oversized),
+        DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+      )
+      assertEquals(visitedIds.get(), 3641)
+    }
+
+    visitedIds.set(0)
+    val incHuge = countingCodec.incremental(State.Idle, Role.Server)
+    val (ih1, ir1) = incHuge.resume(incHuge.initial, hugeRequestTxs.take(65523))
+    assertEquals(ir1, DecodeResult.NeedMore)
+    assertEquals(visitedIds.get(), 1820)
+    assertEquals(
+      incHuge.resume(ih1, hugeRequestTxs)._2,
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(visitedIds.get(), 3641)
+
+    // Declaring an unbuffered definite 32-byte ID at byte 65,527 (`65,527 + 32 > 65,535`) eagerly
+    // refuses with MessageByteLimitExceeded (`visitedIds == 1821`).
+    visitedIds.set(0)
+    assertEquals(
+      countingCodec.decodePrefix(State.Idle, Role.Server, hugeRequestTxs.take(65527)),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(visitedIds.get(), 1821)
+
+    // A short valid message followed by huge trailing bytes still succeeds cleanly.
+    val shortRequestTxs = hex("82029f" + conwayEntry + "ff")
+    val hugeTrailing = Bytes(Vector.fill(200000)(0.toByte))
+    visitedIds.set(0)
+    assertEquals(
+      countingCodec.decodePrefix(State.Idle, Role.Server, shortRequestTxs ++ hugeTrailing),
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.RequestTxs(Vector(TxSubmission2.EraTxId(Era.Conway, id))),
+        shortRequestTxs.size
+      )
+    )
+    assertEquals(visitedIds.get(), 1)
+
+    // Within the bounded final-SDU window (`limit + 65,535`), standalone decodePrefix, incremental
+    // resume, and muxIncremental all agree on a malformed element following a crossing element.
+    val prodCodec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    val dijkstraPad46 = "82075f" + ("40" * 8) + "5820" + id.hex + "ff"
+    val exactEraBase = hex("82029f" + (conwayEntry * 1819) + dijkstraPad46)
+    val crossingThenMalformed = exactEraBase ++ hex(conwayEntry + "82085820" + id.hex + "ff")
+    val expectedMismatch = DecodeResult.Failed(ProtocolError.ExpectedShelleyBasedTransactionID)
+    assertEquals(
+      prodCodec.decodePrefix(State.Idle, Role.Server, crossingThenMalformed),
+      expectedMismatch
+    )
+    val incCross = prodCodec.incremental(State.Idle, Role.Server)
+    val (ic1, icr1) = incCross.resume(incCross.initial, exactEraBase)
+    assertEquals(icr1, DecodeResult.NeedMore)
+    assertEquals(incCross.resume(ic1, crossingThenMalformed)._2, expectedMismatch)
+    val muxCross = prodCodec.muxIncremental(State.Idle, Role.Server)
+    assertEquals(muxCross.resume(muxCross.initial, crossingThenMalformed)._2, expectedMismatch)
+
+    // Production eraCodec bounds oversized ReplyTxs work identically.
+    val tx65536 = hex("84a1005a0000fff5") ++ Bytes(Vector.fill(65525)(0.toByte)) ++ hex("a0f5f6")
+    val wrapped65545 = hex("8206d8185a00010000") ++ tx65536
+    val bodyReads = new java.util.concurrent.atomic.AtomicInteger(0)
+    val countingReader = new TxSubmission2.TransactionReader:
+      def body(original: Bytes): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.body(original, Era.Conway)
+      def read(original: Bytes): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.read(original, Era.Conway)
+      override def body(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        TxSubmission2Fixtures.structural.body(original, era)
+      override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
+        bodyReads.incrementAndGet()
+        TxSubmission2Fixtures.structural.read(original, era)
+    val prodCounting = TxSubmission2.eraCodec(countingReader)
+    val oversizedReplyTxs =
+      hex("82039f") ++ Vector.fill(80)(wrapped65545).reduce(_ ++ _) ++ hex("ff")
+    bodyReads.set(0)
+    assertEquals(
+      prodCounting.decodePrefix(State.Txs, Role.Client, oversizedReplyTxs),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+    assertEquals(bodyReads.get(), 39)
+
+    // Short ReplyTxs followed by huge trailing bytes still succeeds with 1 body read.
+    val shortReplyTxs = hex("82039f") ++ wrapped65545 ++ hex("ff")
+    bodyReads.set(0)
+    assertEquals(
+      prodCounting.decodePrefix(State.Txs, Role.Client, shortReplyTxs ++ hugeTrailing),
+      DecodeResult.Decoded(
+        TxSubmission2Engine.Message.ReplyTxs(Vector(TxSubmission2.EraTx(Era.Conway, tx65536))),
+        shortReplyTxs.size
+      )
+    )
+    assertEquals(bodyReads.get(), 1)
+
+    // Adversarial chunk stream past StIdle limit stops at the `65,535 + 65,535` bounded view.
+    val dijkstraPad45 = "82075f" + ("40" * 7) + "5820" + id.hex + "ff"
+    val exactLimitOpen = hex("82029f" + (conwayEntry * 1819) + dijkstraPad45 + "82075f")
+    val hugeChunks = exactLimitOpen ++ Bytes(Vector.fill(100000)(0x40.toByte)) ++ hex("ff")
+    assertEquals(
+      prodCounting.decodePrefix(State.Idle, Role.Server, hugeChunks),
+      DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
+    )
+  }
+
+  test("a control token is judged once its whole header has arrived, standalone and in the mux") {
+    // cborg reads a token's header and argument before the decoder sees its type
+    // (`Codec/CBOR/Read.hs:745-750`, cborg af8d40a7; `TxSubmission2/Codec.hs:398-409`,
+    // ouroboros-network c45735a5): a uint16 header (`19`) where a Boolean or a list's opener belongs
+    // waits for its two argument bytes before the refusal
+    val codec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    Vector(
+      (State.Idle, Role.Server, "8400", ProtocolError.ExpectedBlockingBoolean),
+      (State.Ids(true), Role.Client, "8201", ProtocolError.ExpectedIndefiniteProtocolList)
+    ).foreach { case (state, sender, prefix, refusal) =>
+      def judged(wire: String): (DecodeResult[?], DecodeResult[?], Either[Unit, DecodeResult[?]]) =
+        val bytes = hex(prefix + wire)
+        val standalone = codec.incremental(state, sender)
+        val mux = codec.muxIncremental(state, sender)
+        (
+          codec.decodePrefix(state, sender, bytes),
+          standalone.resume(standalone.initial, bytes)._2,
+          mux.resumeForMux(mux.initial, bytes)._2
+        )
+      Vector("19", "1900").foreach { cut =>
+        assertEquals(
+          TxSubmission2.decodePrefix(state, sender, hex(prefix + cut)),
+          DecodeResult.Failed(refusal)
+        )
+        assertEquals(
+          judged(cut),
+          (DecodeResult.NeedMore, DecodeResult.NeedMore, Right(DecodeResult.NeedMore)),
+          s"$prefix$cut"
+        )
+      }
+      assertEquals(
+        judged("190000"),
+        (
+          DecodeResult.Failed(refusal),
+          DecodeResult.Failed(refusal),
+          Right(DecodeResult.Failed(refusal))
+        )
+      )
+    }
+  }

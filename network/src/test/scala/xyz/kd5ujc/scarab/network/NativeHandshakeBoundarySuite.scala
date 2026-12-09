@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network
 
-import cats.effect.{IO, Resource}
+import cats.effect.{IO, Outcome, Resource}
 import cats.effect.testkit.TestControl
+import cats.mtl.syntax.all.*
+import cats.syntax.all.*
 import fs2.Chunk
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.ChainSync.DecodeResult
 import xyz.kd5ujc.scarab.protocol.{Handshake, Mux as WireMux}
 
 /** Native bearerAsChannel ignores incoming SDU labels; runPeerWithLimits drops the final SDU's
@@ -17,6 +20,9 @@ class NativeHandshakeBoundarySuite extends FailsOnUncaught:
   private val application = NodeToNodeServer.applicationProtocols(false)
   private def checked[A](value: Either[?, A]): IO[A] =
     value.fold(error => IO.raiseError(new AssertionError(error.toString)), IO.pure)
+  private def exactly(n: Int)(bytes: Bytes): DecodeResult[Bytes] =
+    if bytes.size >= n then DecodeResult.Decoded(Bytes(bytes.value.take(n)), n)
+    else DecodeResult.NeedMore
   private def accepted: IO[Bytes] =
     for
       term <- checked(Handshake.dataTerm(Handshake.Suite.NodeToNode, 14, data))
@@ -50,6 +56,54 @@ class NativeHandshakeBoundarySuite extends FailsOnUncaught:
             closed <- mux.closed.map(Some(_)).timeoutTo(1.second, IO.pure(None))
           yield assertEquals(closed, None)
         }
+      })
+      .map(result => assertEquals(result, Right(())))
+  }
+
+  test(
+    "raw handshake drops final-SDU remainder when receiveBufferLimit lies below padded SDU length"
+  ) {
+    def boundedPair(limit: Long)(using Net): Resource[IO, (Mux[IO], Bearer[IO])] =
+      Resource.eval(Bearer.inMemory[IO]()).flatMap { (a, b) =>
+        Mux
+          .handshakeResource(
+            a,
+            NodeToNodeServer.Protocol,
+            Mux.Config(duplex = true, receiveBufferLimit = limit)
+          )
+          .map(_ -> b)
+      }
+    TestControl
+      .executeEmbed(typed {
+        for
+          reply <- accepted
+          limit = reply.size.toLong + 100L
+          _ <- boundedPair(limit).use { (mux, raw) =>
+            for
+              wire <- frame(reply ++ Bytes(Vector.fill(6000)(99.toByte)), Protocols.BlockFetch)
+              _ <- raw.write(Chunk.array(wire.toArray))
+              _ <- negotiate(mux)
+              _ <- install(mux)
+              closed <- mux.closed.map(Some(_)).timeoutTo(1.second, IO.pure(None))
+            yield assertEquals(closed, None)
+          }
+          _ <- boundedPair(limit).use { (mux, raw) =>
+            for
+              first <- frame(reply)
+              extra <- frame(Bytes(Vector(1.toByte)))
+              _ <- raw.write(Chunk.array((first ++ extra).toArray))
+              _ <- negotiate(mux)
+              _ <- install(mux)
+              ended <- mux.closed
+            yield assertEquals(
+              ended,
+              NetworkError.IllegalTransition(
+                Protocols.Handshake,
+                NetworkError.RuntimeViolation.UnexpectedProtocol(Protocols.Handshake)
+              )
+            )
+          }
+        yield ()
       })
       .map(result => assertEquals(result, Right(())))
   }
@@ -178,4 +232,43 @@ class NativeHandshakeBoundarySuite extends FailsOnUncaught:
         )
       )
     )
+  }
+
+  test("cancelling a raw handshake receive does not acknowledge before buffer insertion") {
+    val prepared = for
+      reply <- accepted
+      hsFrame <- frame(reply)
+      appFrame <- frame(Bytes(Vector(17.toByte)), Protocols.BlockFetch)
+    yield (reply, hsFrame, appFrame)
+    prepared.flatMap { case (reply, hsFrame, appFrame) =>
+      (1 to 48).toList.traverse_ { n =>
+        val seed = java.util.Base64.getEncoder.encodeToString(n.toString.getBytes)
+        Settled
+          .seeded(seed) { _ =>
+            typed {
+              pair.use { (mux, raw) =>
+                for
+                  hs <- mux.channel(Protocols.Handshake)
+                  waiting <- typed(hs.recvPrefix(65536)(exactly(reply.size))).start
+                  _ <- raw.write(Chunk.array((hsFrame ++ appFrame).toArray))
+                  outcome <- waiting.cancel *> waiting.join
+                  got <- outcome match
+                    case Outcome.Succeeded(fa) =>
+                      fa.flatMap(_.fold(_.raise[IO, Bytes], IO.pure))
+                    case Outcome.Canceled() =>
+                      hs.recvPrefix(65536)(exactly(reply.size))
+                    case Outcome.Errored(err) =>
+                      IO.raiseError(err)
+                  _ <- IO(assertEquals(got, reply))
+                  _ <- install(mux)
+                  blockFetch <- mux.channel(Protocols.BlockFetch, Mux.Role.Responder)
+                  appGot <- blockFetch.recvPrefix(10)(exactly(1))
+                  _ <- IO(assertEquals(appGot, Bytes(Vector(17.toByte))))
+                yield ()
+              }
+            }
+          }
+          .map(result => assertEquals(result, Right(())))
+      }
+    }
   }

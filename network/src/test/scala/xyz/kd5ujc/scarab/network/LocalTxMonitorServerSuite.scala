@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.network
 import xyz.kd5ujc.scarab.protocol.ProtocolError
 import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.protocol.{
   CardanoBlockFetch,
@@ -35,7 +36,7 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
       txs.map(n => Held(txItem(n), TxMeasure(10 + n, n * 2, n * 3, n))),
       item => Right(txs.exists(n => idItem(n) == item)),
       capacity,
-      (BigInt(slot), txs.map(txItem))
+      (BigInt(slot), txs.map(_.toLong))
     )
 
   /** The toy mempool: its current snapshot, replaced by the test. */
@@ -113,8 +114,8 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
             .map(_.message)
         )
         .rescue(e => IO.pure(e.message))
-        .start
-        .flatMap { server =>
+        .background
+        .use { _ =>
           Handle
             .allow[NetworkError] {
               Mux.resource(clientEnd, Set(0, 5, 6, 9), Mux.Config()).use { mux =>
@@ -142,7 +143,7 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
               }
             }
             .rescue(e => IO.raiseError[A](RuntimeException(e.message)))
-            .flatMap(out => server.cancel.as(out -> "client finished"))
+            .map(out => out -> "client finished")
         }
     }
 
@@ -427,6 +428,111 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
       )
     }
   }
+
+  test(
+    "LocalTxMonitorServer serves NextTx, HasTx, GetSizes, GetMeasures, AwaitAcquire across Shelley..Dijkstra"
+  ):
+    import xyz.kd5ujc.scarab.protocol.Era
+    val shelleyBased = Vector(
+      Era.Shelley,
+      Era.Allegra,
+      Era.Mary,
+      Era.Alonzo,
+      Era.Babbage,
+      Era.Conway,
+      Era.Dijkstra
+    )
+    def eraTxItem(era: Era, n: Int): Bytes =
+      Bytes(Vector(0x82, era.index, 0xd8, 0x18, 0x41, n & 255).map(_.toByte))
+    def eraIdItem(era: Era, n: Int): Bytes =
+      Bytes(Vector(0x82, era.index, 0x58, 0x20).map(_.toByte) ++ Vector.fill(32)(n.toByte))
+    def eraSnap(slot: Int, items: Vector[(Era, Int)]): Snapshot =
+      val held = items.map((e, n) => Held(eraTxItem(e, n), TxMeasure(20 + n, n * 10, n * 20, n)))
+      Snapshot(
+        slot,
+        held,
+        item =>
+          Right(
+            items.exists((_, n) => shelleyBased.exists(e => eraIdItem(e, n) == item))
+          ),
+        capacity,
+        (BigInt(slot), items.map((_, n) => n.toLong))
+      )
+    val initial = shelleyBased.zipWithIndex.map((e, i) => e -> (i + 1))
+    val next = Vector(Era.Dijkstra -> 1, Era.Dijkstra -> 99)
+    for
+      current <- SignallingRef[IO, Snapshot](eraSnap(100, initial))
+      source = new LocalTxMonitorServer.Source[IO]:
+        def acquire = current.get
+        def awaitChange(seen: Snapshot) =
+          current.discrete.find(_.identity != seen.identity).compile.lastOrError
+        def txIds = LocalTxMonitor.TxIdReader.whole
+      out <- connected(Some(source), None) { (ch, _) =>
+        for
+          _ <- monitorSend(ch, State.Idle, Message.Acquire)
+          a1 <- monitorReceive(ch, State.Acquiring)
+          _ <- monitorSend(ch, State.Acquired, Message.GetSizes)
+          sizes1 <- monitorReceive(ch, State.Busy(Kind.GetSizes))
+          nextReplies <- shelleyBased.traverse(_ =>
+            monitorSend(ch, State.Acquired, Message.NextTx) *>
+              monitorReceive(ch, State.Busy(Kind.NextTx))
+          )
+          _ <- monitorSend(ch, State.Acquired, Message.NextTx)
+          end1 <- monitorReceive(ch, State.Busy(Kind.NextTx))
+          _ <- monitorSend(ch, State.Acquired, Message.GetMeasures)
+          measuresAfterAll <- monitorReceive(ch, State.Busy(Kind.GetMeasures))
+          hasCrossEra <- shelleyBased.traverse { queryEra =>
+            monitorSend(ch, State.Acquired, Message.HasTx(eraIdItem(queryEra, 1))) *>
+              monitorReceive(ch, State.Busy(Kind.HasTx))
+          }
+          _ <- current.set(eraSnap(101, next))
+          _ <- monitorSend(ch, State.Acquired, Message.AwaitAcquire)
+          a2 <- monitorReceive(ch, State.Acquiring)
+          _ <- monitorSend(ch, State.Acquired, Message.GetMeasures)
+          measures2 <- monitorReceive(ch, State.Busy(Kind.GetMeasures))
+          _ <- monitorSend(ch, State.Acquired, Message.NextTx)
+          dijkstra1 <- monitorReceive(ch, State.Busy(Kind.NextTx))
+          _ <- monitorSend(ch, State.Acquired, Message.Release)
+          _ <- monitorSend(ch, State.Idle, Message.Done)
+        yield (
+          a1,
+          sizes1,
+          nextReplies,
+          end1,
+          measuresAfterAll,
+          hasCrossEra,
+          a2,
+          measures2,
+          dijkstra1
+        )
+      }
+    yield
+      val (
+        (a1, sizes1, nextReplies, end1, measuresAfterAll, hasCrossEra, a2, measures2, dijkstra1),
+        _
+      ) =
+        out
+      assertEquals(a1, Message.Acquired(100))
+      assertEquals(
+        sizes1,
+        Message.ReplyGetSizes(LocalTxMonitor.Sizes(1000, initial.map((_, n) => 20L + n).sum, 7))
+      )
+      assertEquals(
+        nextReplies,
+        initial.map((e, n) => Message.ReplyNextTx(Some(eraTxItem(e, n))))
+      )
+      assertEquals(end1, Message.ReplyNextTx(None))
+      measuresAfterAll match
+        case Message.ReplyGetMeasures(m) => assertEquals(m.txCount, 0L)
+        case other                       => fail(s"unexpected $other")
+      assertEquals(hasCrossEra, Vector.fill(shelleyBased.size)(Message.ReplyHasTx(true)))
+      assertEquals(a2, Message.Acquired(101))
+      measures2 match
+        case Message.ReplyGetMeasures(m) =>
+          assertEquals(m.txCount, 2L)
+          assertEquals(m.byName("transaction_bytes").size, BigInt(21 + 119))
+        case other => fail(s"unexpected $other")
+      assertEquals(dijkstra1, Message.ReplyNextTx(Some(eraTxItem(Era.Dijkstra, 1))))
 
 object LocalTxMonitorServerSuite:
   /** A refusal of a toy id decoder. */

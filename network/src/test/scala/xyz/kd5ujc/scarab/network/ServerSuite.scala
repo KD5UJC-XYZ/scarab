@@ -391,7 +391,7 @@ class ServerSuite extends FailsOnUncaught:
       received <- SignallingRef[IO, Vector[Bytes]](Vector.empty)
       held <- SignallingRef[IO, Vector[TxSubmissionClient.Held]](Vector.empty)
       emptied <- Deferred[IO, Unit]
-      bodies = txs.map(t => TxSubmission2.bodyId(t).toOption.get -> t).toMap
+      txBodies = txs.map(t => TxSubmission2.bodyId(t).toOption.get -> t).toMap
       source = new TxSubmissionClient.Source[IO]:
         def reader = TxSubmission2Fixtures.structural
         def after(ticket: Long, max: Int) =
@@ -401,14 +401,17 @@ class ServerSuite extends FailsOnUncaught:
             if h.exists(_.ticket > ticket) then IO.unit
             else emptied.complete(()) *> held.waitUntil(_.exists(_.ticket > ticket))
           )
-        def body(id: Bytes) = IO.pure(
-          bodies
-            .get(id)
-            .map(
-              xyz.kd5ujc.scarab.protocol.TxSubmission2
-                .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, _)
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          TxSubmissionClient.immutableBodies[IO](id =>
+            IO.pure(
+              txBodies
+                .get(id)
+                .map(
+                  xyz.kd5ujc.scarab.protocol.TxSubmission2
+                    .EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, _)
+                )
             )
-        )
+          )(requests)
       sink = new TxSubmissionServer.Sink[IO]:
         def reader = TxSubmission2Fixtures.structural
         def known(id: Bytes) = IO.pure(id == ids(1))
@@ -450,6 +453,86 @@ class ServerSuite extends FailsOnUncaught:
     yield
       assertEquals(outcome, Right(()))
       assertEquals(got, txs.patch(1, Nil, 1))
+
+  test("TxSubmission2: client and server relay transactions across every Shelley-based era"):
+    import xyz.kd5ujc.scarab.protocol.Era
+    import xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx
+    val shelleyBased = Vector(
+      Era.Shelley,
+      Era.Allegra,
+      Era.Mary,
+      Era.Alonzo,
+      Era.Babbage,
+      Era.Conway,
+      Era.Dijkstra
+    )
+    val txForEra: (Era, Int) => Bytes = (era, n) =>
+      era match
+        case Era.Shelley | Era.Allegra | Era.Mary | Era.Dijkstra =>
+          Bytes(Vector(0x83, 0xa1, n, 0x01, 0xa0, 0xf6).map(_.toByte))
+        case Era.Byron | Era.Alonzo | Era.Babbage | Era.Conway =>
+          Bytes(Vector(0x84, 0xa1, n, 0x01, 0xa0, 0xf5, 0xf6).map(_.toByte))
+    val eraTxs = shelleyBased.zipWithIndex.map((e, i) => EraTx(e, txForEra(e, i + 1)))
+    val eraIds = eraTxs.map(t =>
+      TxSubmission2
+        .eraBodyId(t)(using TxSubmission2Fixtures.structural)
+        .fold(e => fail(e.message), identity)
+    )
+    val knownId = eraIds(2).id // Mary tx known by hash
+    val byId = eraIds.map(_.id).zip(eraTxs).toMap
+    for
+      received <- SignallingRef[IO, Vector[EraTx]](Vector.empty)
+      held <- SignallingRef[IO, Vector[TxSubmissionClient.Held]](
+        eraIds.zip(eraTxs).zipWithIndex.map { case ((tid, etx), i) =>
+          TxSubmissionClient.Held(tid.id, etx.original.size, i + 1L, tid.era)
+        }
+      )
+      source = new TxSubmissionClient.Source[IO]:
+        def reader = TxSubmission2Fixtures.structural
+        def after(ticket: Long, max: Int) =
+          held.get.map(_.filter(_.ticket > ticket).take(max))
+        def awaitAfter(ticket: Long) =
+          held.waitUntil(_.exists(_.ticket > ticket))
+        def bodies(requests: Vector[(Bytes, Long)]) =
+          TxSubmissionClient.immutableBodies[IO](id => IO.pure(byId.get(id)))(requests)
+      sink = new TxSubmissionServer.Sink[IO]:
+        def reader = TxSubmission2Fixtures.structural
+        def known(id: Bytes) = IO.pure(id == knownId)
+        def submit(originals: Vector[EraTx])(using
+            cats.mtl.Raise[IO, NetworkError]
+        ) = received.update(_ ++ originals)
+      outcome <- typed {
+        linked(protocols = Set(4)).use { (client, server) =>
+          for
+            c <- client.channel(4)
+            s <- server.channel(4, Mux.Role.Responder)
+            _ <- (
+              Resource.make(typed(TxSubmissionClient.run(c, source)).start)(_.cancel),
+              Resource.make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+            ).tupled.use { (cFiber, sFiber) =>
+              val earlyExit = IO
+                .race(
+                  cFiber.joinWithNever.map("client" -> _),
+                  sFiber.joinWithNever.map("server" -> _)
+                )
+                .flatMap {
+                  case Left((who, Left(err)))  => IO.raiseError(RuntimeException(s"$who: $err"))
+                  case Right((who, Left(err))) => IO.raiseError(RuntimeException(s"$who: $err"))
+                  case Left((who, Right(()))) =>
+                    IO.raiseError(RuntimeException(s"$who exited early"))
+                  case Right((who, Right(()))) =>
+                    IO.raiseError(RuntimeException(s"$who exited early"))
+                }
+              IO.race(earlyExit, received.waitUntil(_.size >= eraTxs.size - 1).timeout(5.seconds))
+                .void
+            }
+          yield ()
+        }
+      }
+      got <- received.get
+    yield
+      assertEquals(outcome, Right(()))
+      assertEquals(got, eraTxs.patch(2, Nil, 1))
 
   test("an idle duplex TxSubmission2 responder keeps the bearer usable and cancels with its owner"):
     val chain = new Chain(Vector(1, 2, 3))

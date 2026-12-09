@@ -1,0 +1,44 @@
+{
+ "entries": {
+  "def node.mempool.DijkstraMetadata11.prefix": {
+   "class": "Mirror",
+   "digest": "552a9b3309bb614b",
+   "evidence": [
+    "EraMempoolSuite"
+   ],
+   "note": "The 11.1 metadata chunk loop calls decCBOR on each byte array. Walk only the enclosing top or subtransaction auxiliary fields to reach it, preserving their original byte spans. The native CLI supplies the build-specific verdicts and body hashes.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Metadata.hs",
+     "lines": [
+      224,
+      231
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "decodeBytesIndefLen"
+    },
+    {
+     "file": "libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Decoder.hs",
+     "lines": [
+      1429,
+      1447
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "048b78d2807ce9644dbe483c605625824f6be88f",
+     "symbol": "decodeByteArray"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.mempool.DijkstraMetadata11"
+   ],
+   "reason": "Namespaces the 11.1 metadata reader for the wire transaction path."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/DijkstraMetadata11.scala"
+}

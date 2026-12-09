@@ -161,7 +161,7 @@ class UpstreamLocalTxMonitorBehaviorSuite extends FailsOnUncaught:
           held,
           id => Right(ids.contains(id)),
           capacity,
-          (ordered.head.slot, txs)
+          (ordered.head.slot, txs.indices.map(_.toLong).toVector)
         )
         val source = new LocalTxMonitorServer.Source[IO]:
           def acquire: IO[Snapshot] = IO.pure(snapshot)
