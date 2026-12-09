@@ -44,26 +44,6 @@
     }
    ]
   },
-  "def ledger.era.rules.DijkstraClosure.closureTxBytes": {
-   "class": "Mirror",
-   "digest": "32db391cf3fa8faf",
-   "evidence": [
-    "DijkstraClosureSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Leios.hs",
-     "lines": [
-      223,
-      224
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "closureBytes"
-    }
-   ]
-  },
   "def ledger.era.rules.DijkstraClosure.deserializeTxForLeios": {
    "class": "Mirror",
    "digest": "9fecd5d7ccb7e34c",
@@ -103,6 +83,27 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "mkMempoolEnv"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraClosure.resolveEndorserBlock": {
+   "class": "Mirror",
+   "digest": "248edd553b10ea1f",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "The node reads the two store components, then decodes the references and each transaction in order, retaining typed lookup and decoder defects; the reference receives both in a SerialisedEndorserBlock.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      117,
+      129
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "decodeEndorserBlock"
     }
    ]
   },
@@ -149,22 +150,52 @@
   },
   "enum ledger.era.rules.LeiosClosureDefect": {
    "class": "Mirror",
-   "digest": "c008bf6fe1f7dfc8",
+   "digest": "b86c87276dee1ffb",
    "evidence": [
     "DijkstraClosureSuite"
    ],
-   "note": "the decoder's complaint the typed EraTxError where the reference renders it as Text; a defect of the node's own, which whoever applies the closure stops the node on, as the reference's error does",
+   "note": "Combines missing stored references or transactions, typed decoder errors, an unsupported era and the ledger's invalid-reference exception into the node's typed defects.",
    "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
      "lines": [
-      1828,
-      1835
+      158,
+      173
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "LeiosClosureError"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "applyEraEndorserBlock"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/SupportsLeios.hs",
+     "lines": [
+      104,
+      110
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ApplyEndorserBlockError"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Query.hs",
+     "lines": [
+      573,
+      577
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ChainDbMissingEndorserBlock"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block.hs",
+     "lines": [
+      173,
+      186
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "InvalidEndorserBlockReferences"
     }
    ]
   }

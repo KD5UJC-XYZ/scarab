@@ -1,0 +1,202 @@
+{
+ "entries": {
+  "class ledger.era.dijkstra.EbReferences": {
+   "class": "Mirror",
+   "digest": "0356176543606a2d",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "A NonEmptyVector checked for duplicate hashes at decode time and the original bytes implement the memoized ordered map on which the reference hashes and compares.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs",
+     "lines": [
+      60,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "DijkstraEbReferencesRaw"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs",
+     "lines": [
+      83,
+      94
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "DijkstraEbReferences"
+    }
+   ]
+  },
+  "class ledger.era.dijkstra.EndorserBlock": {
+   "class": "Mirror",
+   "digest": "9b6214475f87bb89",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs",
+     "lines": [
+      109,
+      113
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "DijkstraEndorserBlock"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.EbReferences#equals": {
+   "class": "Mirror",
+   "digest": "b856193983c4d1e4",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "MemoBytes checks both bytes and decoded value. The private Scala constructor accepts values only from the decoder, so equal original bytes determine both fields.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/MemoBytes/Internal.hs",
+     "lines": [
+      182,
+      184
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "mbBytes"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.EbReferences#originalBytesSize": {
+   "class": "Mirror",
+   "digest": "2622032da434d6eb",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/MemoBytes/Internal.hs",
+     "lines": [
+      199,
+      201
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "originalBytesSize"
+    }
+   ]
+  },
+  "def ledger.era.dijkstra.EbReferences.decode": {
+   "class": "Mirror",
+   "digest": "55c9b985f814f51c",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "The decoder checks uniqueness while scanning the ordered map and retains the original slice. The Haskell annotator constructs MemoBytes around the decoded OMap.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs",
+     "lines": [
+      65,
+      71
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "decCBOR"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs",
+     "lines": [
+      83,
+      89
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "DijkstraEbReferences"
+    },
+    {
+     "file": "libs/cardano-data/src/Data/SimpleOMap/Strict.hs",
+     "lines": [
+      375,
+      386
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "decodeOMap"
+    }
+   ]
+  },
+  "val ledger.era.dijkstra.EbReferences#hash": {
+   "class": "Mirror",
+   "digest": "e53b4ae054bf9474",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs",
+     "lines": [
+      91,
+      92
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "hashAnnotated"
+    }
+   ]
+  },
+  "val ledger.era.dijkstra.EbReferences#original": {
+   "class": "Mirror",
+   "digest": "9d8ac164f9a1f2b1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/MemoBytes/Internal.hs",
+     "lines": [
+      199,
+      201
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "originalBytes"
+    }
+   ]
+  },
+  "val ledger.era.dijkstra.EbReferences#txRefs": {
+   "class": "Mirror",
+   "digest": "b6d4b7e11b2b9557",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block/Endorser.hs",
+     "lines": [
+      60,
+      63
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "unDijkstraEbReferencesRaw"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.dijkstra.EbReferences#hashCode",
+    "def ledger.era.dijkstra.EbReferences#toString",
+    "object ledger.era.dijkstra.EbReferences"
+   ],
+   "reason": "Scala companion, JVM hashCode contract and diagnostic rendering of a decoded reference set."
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/DijkstraEndorserBlock.scala"
+}

@@ -688,6 +688,26 @@
     }
    ]
   },
+  "given ledger.era.rules.InjectBbodyFailure.dijkstraLeiosCert": {
+   "class": "Mirror",
+   "digest": "a41d1d6d0b6f1db5",
+   "evidence": [
+    "DijkstraBbodySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Bbody.hs",
+     "lines": [
+      195,
+      196
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "DijkstraLeiosCertPredFailure"
+    }
+   ]
+  },
   "given ledger.era.rules.InjectBbodyFailure.dijkstraShelley": {
    "class": "Mirror",
    "digest": "77a751746de0cfef",

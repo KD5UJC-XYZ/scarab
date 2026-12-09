@@ -37,5 +37,24 @@
   "val ledger.state.ConwayLedgerState.proposals": null,
   "val ledger.state.ConwayLedgerState.vState": null
  },
+ "entries": {
+  "def ledger.state.LedgerState.lastEbAnnouncement": {
+   "class": "Mirror",
+   "digest": "0ffd7e55b0b6b90a",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/LedgerState/Types.hs",
+     "lines": [
+      668,
+      671
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "lsLastEbAnnouncementL"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/LedgerState.scala"
 }

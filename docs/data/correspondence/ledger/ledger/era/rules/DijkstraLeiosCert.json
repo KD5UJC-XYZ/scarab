@@ -1,0 +1,145 @@
+{
+ "entries": {
+  "class ledger.era.rules.LeiosCertEnv": {
+   "class": "Mirror",
+   "digest": "02027ecbaa6e0070",
+   "evidence": [
+    "DijkstraLeiosCertSuite"
+   ],
+   "note": "The committee field is evaluated on the signature branch, as the reference's non-strict committee field is.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/LeiosCert.hs",
+     "lines": [
+      45,
+      54
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "LeiosCertEnv"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraLeiosCert.earliestSlot": {
+   "class": "Mirror",
+   "digest": "cc01b79fc957d0ad",
+   "evidence": [
+    "DijkstraLeiosCertSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/LeiosCert.hs",
+     "lines": [
+      110,
+      117
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "earliestSlot"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraLeiosCert.fromVerificationError": {
+   "class": "Mirror",
+   "digest": "ef7a5eb2cd8bcf18",
+   "evidence": [
+    "DijkstraLeiosCertSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/LeiosCert.hs",
+     "lines": [
+      125,
+      131
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "fromVerificationError"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraLeiosCert.leiosCertTransition": {
+   "class": "Mirror",
+   "digest": "0873ff42cc15054f",
+   "evidence": [
+    "DijkstraLeiosCertSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/LeiosCert.hs",
+     "lines": [
+      106,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "leiosCertTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraLeiosCert.message": {
+   "class": "Mirror",
+   "digest": "d963f2b4f545cafe",
+   "evidence": [
+    "DijkstraLeiosCertSuite"
+   ],
+   "note": "The message is the announcing header's raw hash bytes. The checked RbHash constructor witnesses their 32-byte width.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/LeiosCert.hs",
+     "lines": [
+      132,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "hashToBytes"
+    }
+   ]
+  },
+  "enum ledger.era.rules.DijkstraLeiosCertPredFailure": {
+   "class": "Mirror",
+   "digest": "4e7fc270d917c0a6",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/LeiosCert.hs",
+     "lines": [
+      57,
+      65
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "DijkstraLeiosCertPredFailure"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.era.rules.DijkstraLeiosCert.committee"
+   ],
+   "reason": "Decode the ledger's stored key bytes and assemble its ordered weighted seats in the verifier's types. The Haskell environment holds credential keys decoded already; selection determines eligibility before LEIOSCERT on both implementations."
+  },
+  {
+   "definitions": [
+    "given ledger.era.rules.DijkstraLeiosCertPredFailure.given_CanEqual_DijkstraLeiosCertPredFailure_E_DijkstraLeiosCertPredFailure_E",
+    "object ledger.era.rules.DijkstraLeiosCertPredFailure"
+   ],
+   "reason": "Scala failure companion and compiler witness for strict equality; the constructors are mapped separately."
+  },
+  {
+   "definitions": [
+    "object ledger.era.rules.DijkstraLeiosCert"
+   ],
+   "reason": "Scala namespace for the LEIOSCERT rule functions."
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/DijkstraLeiosCert.scala"
+}
