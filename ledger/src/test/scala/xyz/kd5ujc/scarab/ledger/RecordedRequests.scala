@@ -107,14 +107,12 @@ object RecordedRequests:
       ct: EraPlutusContext[E],
       needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E]
   ): Vector[Recorded] =
-    val top = u.txOf.bodyOf.top
+    given u.txOf.bodyOf.Level[TxLevel.Top] = u.txOf.bodyOf.top
     val protVer = p.ppProtocolVersionL.get(pp)
     val (_, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[E](
       protVer,
-      u.getScriptsProvided[TxLevel.Top](utxo, tx)(using top),
-      needed(
-        u.getScriptsNeeded[TxLevel.Top](utxo, u.txOf.body[TxLevel.Top](tx)(using top))(using top)
-      ),
+      u.getScriptsProvided(utxo, tx),
+      needed(u.getScriptsNeeded[TxLevel.Top](utxo, u.txOf.body[TxLevel.Top](tx))),
       Map.empty
     )
     AlonzoPlutusEvaluate
