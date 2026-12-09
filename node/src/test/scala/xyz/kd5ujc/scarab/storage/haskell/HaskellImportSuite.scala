@@ -303,36 +303,82 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
-  test("cancelling a completed import stage before publication drops the stage and its lock") {
-    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, hash, ok as leiosOk, point, word32}
+  test("cancelling import while another process holds the publication lock preserves the store") {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, tx}
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.{insertMarked, open, w49Schema}
+    import scala.util.Using
     tempDir.use { dir =>
-      val target = dir / "leios"
-      val stage = RocksLeiosStore.importStage(target.toNioPath)
-      for
-        _ <- leiosStore(target).use(s =>
-          leiosOk(
-            s.writeEbPoint(point(7, 1), word32(1)) *> s.writeEbBody(
-              point(7, 1),
-              body(1),
-              Vector.empty
+      val source = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      val target = db.resolve("leios")
+      val stage = RocksLeiosStore.importStage(target)
+      val lock = RocksLeiosStore.lockFile(target)
+      val run = attempt(importing(config(source, db, previewSetup, previewChunk), _ => IO.unit))
+
+      // A record lock belongs to the process. The pipe confirms that the other process holds it
+      // before the importer starts, and EOF releases it even if the test JVM exits.
+      val hold =
+        """import fcntl, sys
+          |with open(sys.argv[1], "rb+") as f:
+          |    fcntl.lockf(f, fcntl.LOCK_EX)
+          |    print("locked", flush=True)
+          |    sys.stdin.buffer.read(1)
+          |""".stripMargin
+      val holder = Resource.make(
+        IO.blocking(new ProcessBuilder("python3", "-c", hold, lock.toString).start())
+      )(p =>
+        IO.blocking {
+          p.getOutputStream.close()
+          p.destroyForcibly()
+          p.waitFor()
+          ()
+        }
+      )
+      // The importer opens the destination lock only after the stage and ranking-block import
+      // are complete. Wait for that descriptor, just as the other process still holds the lock.
+      def awaitingPublication: IO[Unit] =
+        IO.blocking {
+          Using.resource(JFiles.list(JPath.of("/proc/self/fd")))(
+            _.iterator.asScala.exists(fd =>
+              scala.util.Try(JFiles.readSymbolicLink(fd)).toOption.contains(lock.toAbsolutePath)
             )
           )
-        )
-        locks <- LeiosStoreLocks.make[IO]
-        ready <- IO.deferred[Unit]
-        staged = LeiosStoreSuite.allowing(
-          RocksLeiosStore.staging[IO, Unit](target, locks)(_ => IO.unit)
-        )
-        fiber <- staged.use(_ => ready.complete(()) *> IO.never[Unit]).start
-        _ <- ready.get
-        present <- IO.blocking(JFiles.isDirectory(stage))
-        _ <- fiber.cancel
-        outcome <- fiber.join
-        kept <- leiosStore(target).use(s => leiosOk(s.lookupEbBody(hash(1))))
+        }.flatMap(open => if open then IO.unit else IO.cede *> IO.defer(awaitingPublication))
+
+      for
+        _ <- IO.blocking {
+          JFiles.createDirectories(source.resolve("immutable"))
+          JFiles.copy(previewRoot.resolve("protocolMagicId"), source.resolve("protocolMagicId"))
+          Using.resource(open(fsPath(source.resolve("leios.vol.db"))))(w49Schema)
+          Using.resource(open(fsPath(source.resolve("leios.imm.db")))) { c =>
+            w49Schema(c)
+            insertMarked(c, 3L, body(1), Array[Byte](1), tx(0).toArray)
+          }
+        }
+        first <- run
+        _ = assertEquals(first.map(_.leios.map(_.bodies)), Right(Some(1L)))
+        before <- IO.blocking(fingerprint(target))
+        _ <- holder.use { p =>
+          for
+            ready <- IO.interruptibleMany(p.inputReader().readLine())
+            _ = assertEquals(ready, "locked")
+            joined <- run.background.use { join =>
+              IO.race(awaitingPublication, join).map {
+                case Left(_) =>
+                  assert(JFiles.isDirectory(stage))
+                  assert(JFiles.isRegularFile(RocksLeiosStore.lockFile(stage)))
+                  join
+                case Right(done) =>
+                  fail(s"import ended before it opened its publication lock: $done")
+              }
+            }
+            outcome <- joined
+          yield assert(outcome.isCanceled)
+        }
+        after <- IO.blocking(fingerprint(target))
       yield
-        assert(present)
-        assert(outcome.isCanceled)
-        assertEquals(kept, Some(body(1).encoded))
+        assert(before.nonEmpty)
+        assertEquals(after, before)
         assert(!JFiles.exists(stage))
         assert(!JFiles.exists(RocksLeiosStore.lockFile(stage)))
     }
