@@ -110,6 +110,25 @@ def main():
     scan(signing_envelope, {("cardano-text-envelope-signing-key", type_line)}, "keys/payment-control.json")
     scan(signing_envelope, {("cardano-text-envelope-signing-key", type_line), ("cardano-signing-key-file", 1)},
          "keys/payment-control.skey")
+    # The W49 Shelley genesis identifies reward accounts by their public key hashes.
+    w49_digest = "157d6a03fb93443f7d504307c4bc21406264cb842893812b2ad0ea8bba9c1100"
+    w49_path = f"fixtures/reference/refusals/genesis/{w49_digest}-shelley-genesis.json"
+    raw = (ROOT / w49_path).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == w49_digest
+    pools = json.loads(raw)["extraConfig"]["stakePools"]["data"].values()
+    hashes = {p["accountAddress"]["credential"]["keyHash"] for p in pools}
+    assert len(hashes) == 3 and all(len(bytes.fromhex(h)) == 28 for h in hashes)
+    genesis = raw.decode()
+    scan(genesis, set(), w49_path, git_history=True)
+    lines = [line for line in genesis.splitlines() if any(h in line for h in hashes)]
+    scan("\n".join(lines) + "\n", {("generic-api-key", i + 1) for i in range(len(lines))},
+         "fixtures/reference/refusals/control-w49-genesis.json", git_history=True)
+    changed = genesis
+    for h in hashes:
+        changed = changed.replace(h, api_token[:len(h)])
+    expected = {("generic-api-key", i) for i, line in enumerate(genesis.splitlines(), 1) if line in lines}
+    scan(changed, expected, w49_path, git_history=True)
+    scan(genesis.replace('"keyHash"', '"api_key"'), expected, w49_path, git_history=True)
     verification_envelope = text_envelope("PaymentVerificationKeyShelley_ed25519", "5820" + secrets.token_hex(32))
     scan(verification_envelope, set(), "keys/payment-verification.json")
     print("Secret scan controls passed: public CHaP root and verified inventory digests allowed; "

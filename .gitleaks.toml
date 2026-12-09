@@ -116,6 +116,13 @@ paths = ['''^scripts/oracle/network-mux/w49-egress/prepare\.py$''',
          '''^network/src/test/resources/upstream/w49-egress/pool-rule\.tsv\.manifest\.json$''']
 regexes = ['''^faa856efb4b2bc05e98ce1691b74203495baaad48d44c489cbfb7fad06e05403$''']
 
+[[rules.allowlists]]
+description = "W49 refusal genesis public reward credential hashes"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^fixtures/reference/refusals/genesis/157d6a03fb93443f7d504307c4bc21406264cb842893812b2ad0ea8bba9c1100-shelley-genesis\.json$''']
+regexes = ['''^\n?[ \t]*"keyHash":[ \t]*"(?:175b21a254c9f30b681020a29212164d2870e45a90d8682ca2f5b8cc|2c8d8da92d311e8945594926657b5b0b88585adb2ca2d7c68ad3c3b7|b3eb074b8e248d9e3d06ba9252d1ef6c87f9ce115267e41fd654b454)"[ \t]*$''']
+
 # The package name of the VRF prover's secret steps (#1418), once the value of SECRET_PACKAGE in the crypto guard: a
 # public name that the entropy check reads as a key beside "SECRET". The finding is in the guard's history (commit
 # 012ac482a, line 158); the guard now names its secret packages in SECRET_PACKAGES, which the scan does not flag, but
