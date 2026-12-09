@@ -29,7 +29,14 @@ import xyz.kd5ujc.scarab.consensus.state.ProtocolState
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, LedgerGlobals, PoolDistribution, ProtocolParams}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Conway,
+  Dijkstra,
+  EraTag,
+  NewEpochState,
+  ShelleyBasedEra,
+  SlotNo
+}
 import xyz.kd5ujc.scarab.node.read.{ChainRead, ConwayView, InEra, TxClock}
 import xyz.kd5ujc.scarab.node.read.MirrorEraRead
 import xyz.kd5ujc.scarab.node.mempool.{Capacity, ConwayPoolLedger, Mempool, MempoolEnv}
@@ -419,7 +426,8 @@ final class Forger[F[_]: Async, S](
               Globals(globals, geometry),
               config.forks.transition(geometry.k),
               crossed,
-              slot
+              slot,
+              base.state.afterVoting
             )
           )
           .flatMap(lift)
@@ -1741,7 +1749,8 @@ final class Forger[F[_]: Async, S](
               Globals(globals, geometry),
               config.forks.transition(geometry.k),
               crossed,
-              slot
+              slot,
+              context.base.state.afterVoting
             )
           ).flatMap(lift)
         )
@@ -2892,22 +2901,33 @@ object Forger:
       globals: Globals,
       transition: Hfc.Transition,
       crossed: Crossed,
-      slot: BigInt
+      slot: BigInt,
+      afterVoting: Long
   ): Either[NodeError, Ticked] =
-    tickedTo(globals, transition, crossed.ledger, slot).flatMap { t =>
-      (t, crossed.ledger) match
-        case (TipLedger.InConway(nes), _) =>
-          ConwayPoolLedger
-            .of(nes)
-            .bimap(
-              e => ForgeError.UnsupportedProtocol(ForgeProtocolProblem.ConwayParams(e)),
-              Ticked.InConway(_)
-            )
-        case (TipLedger.InDijkstra(nes), TipLedger.InDijkstra(parent)) =>
-          Right(Ticked.InDijkstra(nes, parent))
-        case (TipLedger.InDijkstra(_), TipLedger.InConway(_)) =>
-          Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
-    }
+    for
+      target <- SlotNo
+        .fromBigInt(slot)
+        .left
+        .map(e => ForgeError.LedgerViewUnavailable(slot, ForgeLedgerProblem.Vocabulary(e)))
+      ledger <- Hfc
+        .tickWithParent(globals, transition)(crossed.ledger.inEra, afterVoting, target)(
+          [E <: EraTag] =>
+            (era: ShelleyBasedEra[E], parent: NewEpochState[E], next: NewEpochState[E]) =>
+              era match
+                case ShelleyBasedEra.SConway =>
+                  ConwayPoolLedger
+                    .of(next)
+                    .bimap(
+                      e => ForgeError.UnsupportedProtocol(ForgeProtocolProblem.ConwayParams(e)),
+                      Ticked.InConway(_)
+                    )
+                case ShelleyBasedEra.SDijkstra => Right(Ticked.InDijkstra(next, parent))
+                case _ => Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
+        )
+        .left
+        .map(tickFault(slot, _))
+      result <- ledger
+    yield result
 
   /** The tip's ledger state, which a led slot's block is ticked from ([[crossed]]), and the ledger
     * view of the epoch's leader check.
@@ -3085,8 +3105,7 @@ object Forger:
 
   /** The state `ledger` at `slot`: the combinator's tick ([[Hfc.tick]]: the translation into the
     * slot's era, then the slot's own work), as the block rules would make it for a block in that
-    * slot. The state stays in its era: a Conway state is not carried into Dijkstra, nor a Dijkstra
-    * state out of it, so no transition reads the blocks after the voting deadline (zero here).
+    * slot. Used to tick an already-Dijkstra certified closure, whose era has no successor.
     */
   private[forge] def tickedTo(
       globals: Globals,
@@ -3103,16 +3122,12 @@ object Forger:
         .tick(globals, transition)(ledger.inEra, 0L, target)
         .left
         .map(Forger.tickFault(slot, _))
-      next <- (ledger, state) match
-        case (TipLedger.InConway(_), _) =>
-          ConwayView
-            .of(state)
-            .map(TipLedger.InConway(_))
-            .toRight(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
-        case (TipLedger.InDijkstra(_), i: EraNes.InEra[e]) =>
+      next <- state match
+        case i: EraNes.InEra[e] =>
           i.era match
+            case ShelleyBasedEra.SConway   => Right(TipLedger.InConway(i.nes))
             case ShelleyBasedEra.SDijkstra => Right(TipLedger.InDijkstra(i.nes))
-            case _ => Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftDijkstra))
+            case _ => Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
     yield next
 
   /** The ledger view of the leader check of `epoch` from the tip's state `ledger` and its
