@@ -56,7 +56,6 @@ object Targets:
       at: Option[DecoderVersion]
   ): Either[xyz.kd5ujc.scarab.ledger.era.EraTxError, Any] =
     val layout = StateLayout.Node11_1
-    val v = at.getOrElse(DecoderVersion.of(era))
     def checkBody[A](decoded: A)(rawBytes: A => Bytes, id: A => Bytes): A =
       req(rawBytes(decoded) == b, s"$era body did not retain original bytes")
       req(
@@ -66,28 +65,28 @@ object Targets:
       decoded
     era match
       case Era.Shelley =>
-        xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody
-          .decodeAt(b, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody
+        at.fold(ShelleyTxBody.decode(b, layout))(ShelleyTxBody.decodeAt(b, layout, _))
           .map(checkBody(_)(_.raw, _.id))
       case Era.Allegra =>
-        xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody
-          .decodeAt(b, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody
+        at.fold(AllegraTxBody.decode(b, layout))(AllegraTxBody.decodeAt(b, layout, _))
           .map(checkBody(_)(_.rep.raw, _.rep.id))
       case Era.Mary =>
-        xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody
-          .decodeAt(b, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody
+        at.fold(MaryTxBody.decode(b, layout))(MaryTxBody.decodeAt(b, layout, _))
           .map(checkBody(_)(_.rep.raw, _.rep.id))
       case Era.Alonzo =>
-        xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxBody
-          .decodeAt(b, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxBody
+        at.fold(AlonzoTxBody.decode(b, layout))(AlonzoTxBody.decodeAt(b, layout, _))
           .map(checkBody(_)(_.raw, _.id))
       case Era.Babbage =>
-        xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxBody
-          .decodeAt(b, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxBody
+        at.fold(BabbageTxBody.decode(b, layout))(BabbageTxBody.decodeAt(b, layout, _))
           .map(checkBody(_)(_.raw, _.id))
       case Era.Conway =>
-        xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxBody
-          .decodeAt(b, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxBody
+        at.fold(ConwayTxBody.decode(b, layout))(ConwayTxBody.decodeAt(b, layout, _))
           .map(checkBody(_)(_.raw, _.id))
       case Era.Byron | Era.Dijkstra =>
         Left(
@@ -101,34 +100,33 @@ object Targets:
       b: Bytes,
       at: Option[DecoderVersion]
   ): Either[xyz.kd5ujc.scarab.ledger.era.EraTxError, Any] =
-    val v = at.getOrElse(DecoderVersion.of(era))
     def checkWits[A](decoded: A)(rawBytes: A => Bytes): A =
       req(rawBytes(decoded) == b, s"$era witnesses did not retain original bytes")
       decoded
     era match
       case Era.Shelley =>
-        xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxWits
-          .decodeAt(b, v)
+        import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxWits
+        at.fold(ShelleyTxWits.decode(b))(ShelleyTxWits.decodeAt(b, _))
           .map(checkWits(_)(_.raw))
       case Era.Allegra =>
-        xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxWits
-          .decodeAt(b, v)
+        import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxWits
+        at.fold(AllegraTxWits.decode(b))(AllegraTxWits.decodeAt(b, _))
           .map(checkWits(_)(_.raw))
       case Era.Mary =>
-        xyz.kd5ujc.scarab.ledger.era.mary.MaryTxWits
-          .decodeAt(b, v)
+        import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxWits
+        at.fold(MaryTxWits.decode(b))(MaryTxWits.decodeAt(b, _))
           .map(checkWits(_)(_.raw))
       case Era.Alonzo =>
-        xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxWits
-          .decodeAt(b, v)
+        import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxWits
+        at.fold(AlonzoTxWits.decode(b))(AlonzoTxWits.decodeAt(b, _))
           .map(checkWits(_)(_.raw))
       case Era.Babbage =>
-        xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxWits
-          .decodeAt(b, v)
+        import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxWits
+        at.fold(BabbageTxWits.decode(b))(BabbageTxWits.decodeAt(b, _))
           .map(checkWits(_)(_.raw))
       case Era.Conway =>
-        xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxWits
-          .decodeAt(b, v)
+        import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxWits
+        at.fold(ConwayTxWits.decode(b))(ConwayTxWits.decodeAt(b, _))
           .map(checkWits(_)(_.raw))
       case Era.Byron | Era.Dijkstra =>
         Left(
@@ -143,7 +141,6 @@ object Targets:
       at: Option[DecoderVersion]
   ): Either[xyz.kd5ujc.scarab.ledger.era.EraTxError, Any] =
     val layout = StateLayout.Node11_1
-    val v = at.getOrElse(DecoderVersion.of(era))
     def checkTx[A](decoded: A)(
         id: A => Bytes,
         bodyRaw: A => Bytes,
@@ -160,28 +157,28 @@ object Targets:
       decoded
     era match
       case Era.Shelley =>
-        xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
-          .decodeAt(t, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
+        at.fold(ShelleyTx.decode(t, layout))(ShelleyTx.decodeAt(t, layout, _))
           .map(checkTx(_)(_.body.id, _.body.raw, _.wits.raw, _.auxData.map(_.raw)))
       case Era.Allegra =>
-        xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
-          .decodeAt(t, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
+        at.fold(AllegraTx.decode(t, layout))(AllegraTx.decodeAt(t, layout, _))
           .map(checkTx(_)(_.body.rep.id, _.body.rep.raw, _.wits.raw, _.auxData.map(_.rep.raw)))
       case Era.Mary =>
-        xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
-          .decodeAt(t, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+        at.fold(MaryTx.decode(t, layout))(MaryTx.decodeAt(t, layout, _))
           .map(checkTx(_)(_.body.rep.id, _.body.rep.raw, _.wits.raw, _.auxData.map(_.rep.raw)))
       case Era.Alonzo =>
-        xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
-          .decodeAt(t, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+        at.fold(AlonzoTx.decode(t, layout))(AlonzoTx.decodeAt(t, layout, _))
           .map(checkTx(_)(_.body.id, _.body.raw, _.wits.raw, _.auxData.map(_.raw)))
       case Era.Babbage =>
-        xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
-          .decodeAt(t, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+        at.fold(BabbageTx.decode(t, layout))(BabbageTx.decodeAt(t, layout, _))
           .map(checkTx(_)(_.body.id, _.body.raw, _.wits.raw, _.auxData.map(_.raw)))
       case Era.Conway =>
-        xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
-          .decodeAt(t, layout, v)
+        import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+        at.fold(ConwayTx.decode(t, layout))(ConwayTx.decodeAt(t, layout, _))
           .map(checkTx(_)(_.body.id, _.body.raw, _.wits.raw, _.auxData.map(_.raw)))
       case Era.Byron | Era.Dijkstra =>
         Left(
@@ -1208,10 +1205,8 @@ object Targets:
             in,
             perByte = 2500L * 4 * StateLayout.values.length
           ) {
-            // Conway's era decoders read a transaction in one pass as the two passes they replaced
-            // did (#85): the same transaction or the same refusal, in its mempool form and, when
-            // its bytes split into parts, in its block form, at every layout. Four decodes of the
-            // transaction at each layout, the two passes allocating most
+            // Compare the current envelope reader with the block-part reader whenever the
+            // envelope splits. ConwayOnePassSuite checks the historical fixed-mutant expectations.
             import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
             val b = raw(in)
             val parts = DetachedRecords
@@ -2197,13 +2192,13 @@ object Targets:
             .toOption
           val bodies = checkEraValues(name)(read(d, _))
           bodies.foreach(_.foreach { (layout, body) =>
-            segments.foreach { segs =>
-              val segHash = Blake2b.hash256.hash(
-                segs.map(Blake2b.hash256.hash).foldLeft(Bytes(Vector.empty[Byte]))(_ ++ _)
-              )
-              req(body.hash.bytes == segHash, "the body's hash is not its segments'")
-              req(body.size == segs.map(_.size.toLong).sum, "the body's size is not its segments'")
-            }
+            val segs =
+              segments.getOrElse(throw new Violation(s"$name: accepted block has no body segments"))
+            val segHash = Blake2b.hash256.hash(
+              segs.map(Blake2b.hash256.hash).foldLeft(Bytes(Vector.empty[Byte]))(_ ++ _)
+            )
+            req(body.hash.bytes == segHash, "the body's hash is not its segments'")
+            req(body.size == segs.map(_.size.toLong).sum, "the body's size is not its segments'")
             req(body.size == d.block.bodySize, "the body's size is not the block's")
             req(body.txs.size == d.block.transactions.size, "the transactions' count differs")
             body.txs.zip(d.block.transactions).zipWithIndex.foreach { case ((tx, part), i) =>

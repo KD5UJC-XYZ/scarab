@@ -344,6 +344,30 @@ class DecoderVersionSuite extends FunSuite:
       unwrap(ConwayTxWits.decode(raw)),
       Left(LedgerDecodeError.IndefiniteLength(DecodeField.ExUnits))
     )
+    def checkVersions[A](decode: (Bytes, DecoderVersion) => Either[EraTxError, A])(
+        rows: A => Vector[(Int, BigInt, Bytes, ExUnits)]
+    ): Unit =
+      assertEquals(
+        unwrap(decode(raw, at11)),
+        Left(LedgerDecodeError.IndefiniteLength(DecodeField.ExUnits))
+      )
+      assertEquals(
+        unwrap(decode(raw, at12)).map(rows),
+        Right(Vector((0, BigInt(0), hex("00"), ExUnits.zero)))
+      )
+      assertEquals(
+        unwrap(decode(hex("a105a182000082009f00ff"), at12)),
+        Left(LedgerDecodeError.ArrayLength(DecodeField.ExUnits, 2, 1))
+      )
+    checkVersions(AlonzoTxWits.decodeAt)(_.redeemers.entries.toVector.map { case (p, (d, u)) =>
+      (p.tag, p.ix.value, d.originalBytes, u)
+    })
+    checkVersions(BabbageTxWits.decodeAt)(_.redeemers.entries.toVector.map { case (p, (d, u)) =>
+      (p.tag, p.ix.value, d.originalBytes, u)
+    })
+    checkVersions(ConwayTxWits.decodeAt)(_.redeemers.entries.toVector.map { case (p, (d, u)) =>
+      (p.tag, p.ix.value, d.originalBytes, u)
+    })
     assertEquals(
       unwrap(DijkstraTxWits.decode(node(raw))).map(_.redeemers.entries.toVector.map {
         case (p, (d, u)) => (p.tag, p.ix.value, d.originalBytes, u)
