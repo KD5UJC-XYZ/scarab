@@ -285,9 +285,9 @@ or the import is refused with a typed `error`; the bytes go into the snapshot un
 build recorded beside them. Nothing is converted between builds. The command first prints a
 `referenceBuild` line with the build and its pins. Under `leios-rc-2026w49` the state is read in the
 Leios build's layout (every Shelley-based era, Dijkstra among them), and `11.1` refuses that
-layout's three-part extended state; a database imported so is not followed yet (#826). A Dijkstra
-snapshot needs its point's block in the database: import the blocks with
-`import-haskell-db --reference-build leios-rc-2026w49` first. The offline replay of the Leios testnet
+layout's three-part extended state. A Dijkstra snapshot requires its exact ranking block in the
+destination immutable DB. Snapshot import does not populate certified endorser-block closures.
+For the separate block and endorser-block import, see [the database import command](#import-haskell-db-start-from-a-haskell-nodes-blocks). The offline replay of the Leios testnet
 against the reference's states is in
 [the Leios note](../leios.md#13-offline-replay-against-the-references-ledger-states-g1-54).
 
