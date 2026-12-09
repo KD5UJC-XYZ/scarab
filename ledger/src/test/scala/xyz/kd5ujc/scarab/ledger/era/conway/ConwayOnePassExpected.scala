@@ -2,11 +2,12 @@
 package xyz.kd5ujc.scarab.ledger.era.conway
 
 /** The verdicts [[ConwayOnePassSuite]] expects of Conway's era decoders, originally the codes
-  * ([[ConwayOnePassCodes.code]]) that the two passes they replaced (the flat decoder at Conway
-  * and the projection of what it read, the `…ByFlat` decoders) gave on 2026-11-26 (#85), recorded
-  * so that the suite keeps its expected refusals when the two passes go (stage 6a): of the fixed
+  * ([[ConwayOnePassCodes.code]]) that the two passes they replaced (the flat decoder at Conway and
+  * the projection of what it read, the `…ByFlat` decoders) gave on 2026-11-26 (#85), recorded so
+  * that the suite keeps its expected refusals when the two passes go (stage 6a): of the fixed
   * mutants, in their mempool form, in order; of the competing refusals; and of the table of a fault
-  * at each key of each part, in order. The fixed-mutant table records its later wire-order corrections.
+  * at each key of each part, in order. The fixed-mutant table records its later wire-order
+  * corrections.
   */
 private[conway] object ConwayOnePassExpected:
   /** SHA-256 of the 739 accepted fixed mutants' body fields, read by `ConwayTx.fromEnvelopeByFlat`
