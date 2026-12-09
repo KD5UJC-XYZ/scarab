@@ -19,11 +19,12 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 }
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
 import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 /** An endorser block the node forged, handed to its fetch's handlers (`onForgedLeiosEb`,
   * ouroboros-consensus 2416493b `LeiosDemoLogic.hs` 2389-2460, [[LeiosFetchNode.onForged]]): the
@@ -133,7 +134,10 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
     dir =>
       rig(dir / "leios").use { (node, store, acquired) =>
         val point = forged.point
-        val txs = forged.closure.toVector
+        val txs = block.transactions.map { tx =>
+          val bytes = DijkstraTx.forBlockInclusion(tx)
+          LeiosEb.hashTx(bytes) -> bytes
+        }
         for
           _ <- ok(node.onForged.forged(announcing, forged))
           body <- ok(store.lookupEbBody(point.hash))

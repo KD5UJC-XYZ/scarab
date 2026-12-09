@@ -15,10 +15,10 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
 /** An endorser block the forger made, with its whole closure: `ForgedLeiosEb` (ouroboros-consensus
   * 2416493b `ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs:1262-1271`). The point
   * is the slot it was forged in and the body's hash; the closure is each transaction's hash and
-  * bytes, in the body's order; `txsProtVer` is the major protocol version of the ledger state the
-  * pool revalidated the transactions on, under which the transaction cache records them as
-  * validated (`forgedEbTxsProtVer`, ouroboros-consensus a65b396b `Leios/Types.hs:354`). Only
-  * [[ForgedLeiosEb.forge]] makes one, so the point, the body and the closure always agree.
+  * bytes in input order. The W49 forge keeps the whole input sequence and the body lists each hash
+  * once (ouroboros-consensus d6856cd1, `Leios/Types.hs:350-368`). `txsProtVer` is the major
+  * protocol version of the ledger state the pool revalidated the transactions on, under which the
+  * transaction cache records them as validated.
   */
 final case class ForgedLeiosEb private (
     point: EbPoint,

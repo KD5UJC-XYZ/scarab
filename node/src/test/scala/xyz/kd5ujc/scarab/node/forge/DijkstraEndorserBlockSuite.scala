@@ -128,14 +128,21 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
   test("a repeated forge input keeps the full transaction bytes and their own hashes") {
     val txs = NonEmptyVector(endorsed.head, endorsed.toVector)
     val bytes = txs.map(DijkstraTx.forBlockInclusion)
-    val forged = ForgedLeiosEb.forge(
-      announcing.header.slot,
-      VersionWord16.toVersionWord16(Version.lit(12)),
-      txs
-    )
+    val slot = announcing.header.slot
+    val endorsing =
+      BlockBuilder.Endorsing(slot, VersionWord16.toVersionWord16(Version.lit(12)), txs)
+    val forged = endorsing.forged
     assertEquals(forged.body.encoded, recorded.body)
     assertEquals(forged.point, recorded.point)
     assertEquals(forged.closure, bytes.map(tx => LeiosEb.hashTx(tx) -> tx))
+    val assembly = BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing))
+    val events = DijkstraForge.forged(slot, announcing.header.hash, assembly)
+    assertEquals(
+      events.collect { case LeiosForgeTrace.BlockForged(_, _, count, encoded, closure) =>
+        (count, encoded, closure)
+      },
+      Vector((recorded.closure.size, recorded.size, recorded.closure.map(_.size.toLong).sum))
+    )
   }
 
   test("the endorser block forged of the recorded closure is the reference's, byte for byte") {
@@ -399,10 +406,9 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     val endorsing = split
       .endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)))
       .getOrElse(fail("no endorser block"))
-    assert(
-      endorsing.forged.body.encodedSize <= LeiosFetch.MaxEbBytes,
-      endorsing.forged.body.encodedSize
-    )
+    // Each of these references is 36 bytes, plus the map's three-byte head.
+    assertEquals(split.endorsed.size, 16666)
+    assertEquals(endorsing.forged.body.encodedSize, 599979L)
     assertEquals(endorsing.forged.body.encodedSize, endorsing.forged.body.encoded.size.toLong)
     assertEquals(endorsing.forged.body.size, split.endorsed.size)
     assert(split.endorsed.size <= LeiosFetch.MaxTxsPerEb, split.endorsed.size)
