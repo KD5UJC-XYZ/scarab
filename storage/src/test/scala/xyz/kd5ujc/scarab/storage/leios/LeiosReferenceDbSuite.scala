@@ -80,6 +80,24 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
         assertEquals(i.closure.map(_.toMap), Some(Map(0 -> immTxs(0))))
   }
 
+  dirs.test("a slot past 2^63, bound as SQLite's signed integer, reads as its 64 bits") { dir =>
+    val from = dir / "ref"
+    val eb = body(1)
+    for
+      _ <- IO.blocking {
+        Using.resource(open(from / "leios.vol.db")) { c =>
+          w49Schema(c)
+          insertMarked(c, -2L, eb, Array[Byte](1), tx(0).toArray)
+        }
+        Using.resource(open(from / "leios.imm.db"))(w49Schema)
+      }
+      points <- store(dir / "result").use(s => imported(from, s) *> ok(s.scanEbPoints))
+    yield assertEquals(
+      points.map(_.slot.toBigInt),
+      Vector((BigInt(1) << 64) - 2)
+    )
+  }
+
   dirs.test("W49 refuses divergent point states sharing a hash, within and across partitions") {
     dir =>
       val txs = Vector(tx(0), tx(1))
@@ -474,8 +492,8 @@ object LeiosReferenceDbSuite:
       )
     }
 
-  /** The earlier, unsupported schema of rc-2026w47 (ouroboros-consensus 2416493b
-    * `Impl/SQLite/Schema.hs:16-52`): `ebs` without written markers, a `status` in the volatile
+  /** The earlier, unsupported schema of rc-2026w47 (ouroboros-consensus d91b3557
+    * `Impl/SQLite/Schema.hs:16-92`): `ebs` without written markers, a `status` in the volatile
     * file, and the bodies and closures in tables of their own.
     */
   def w47Schema(c: Connection, volatile: Boolean): Unit =

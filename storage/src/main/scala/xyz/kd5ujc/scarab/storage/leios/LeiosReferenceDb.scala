@@ -62,9 +62,6 @@ object LeiosReferenceDb:
     /** A hash of `found` bytes where the schema holds 32. */
     case BadHash(partition: Partition, found: Int)
 
-    /** A slot outside a 64-bit word. */
-    case BadSlot(partition: Partition, hash: EbHash, slot: BigInt)
-
     case MissingPointRow(partition: Partition, rowId: Long)
     case BadStorageClasses(partition: Partition, rowId: Long)
     case IncompleteImmutable(point: EbPoint, offset: Int)
@@ -92,8 +89,6 @@ object LeiosReferenceDb:
         s"${p.file}: its ebs table has no txWritten column, the written-transaction markers; " +
           "only the W49 LeiosDB schema (rc-2026w49) is supported, not rc-2026w47's"
       case BadHash(p, n) => s"${p.file}: an endorser-block hash of $n bytes, not 32"
-      case BadSlot(p, hash, slot) =>
-        s"${p.file}: ${hash.bytes.hex} at slot $slot, outside a 64-bit word"
       case BadStorageClasses(p, id) =>
         s"${p.file}: row $id must have an INTEGER slot and BLOB hash, markers, bounds, body and closure"
       case IncompleteImmutable(p, offset) =>
@@ -285,9 +280,8 @@ object LeiosReferenceDb:
   private def markedBody(row: MarkedRow): Either[Error, (EbPoint, LeiosEb, SortedMap[Int, Bytes])] =
     for
       hash <- hashOf(row.partition, row.hash.toArray)
-      unsigned = BigInt(row.slot) & ((BigInt(1) << 64) - 1)
-      slot <- Word64.from(unsigned).leftMap(_ => Error.BadSlot(row.partition, hash, unsigned))
-      point = EbPoint(slot, hash)
+      // the reference binds the slot's 64 bits as a signed integer (Insert.hs:146 at d6856cd1)
+      point = EbPoint(Word64.fromUnsigned(row.slot), hash)
       eb <- LeiosEb.decodeReferences(row.body).leftMap(Error.BadBody(row.partition, hash, _))
       _ <- Either.cond(eb.encoded == row.body, (), Error.BodyBytesChanged(point))
       _ <- Either.cond(
