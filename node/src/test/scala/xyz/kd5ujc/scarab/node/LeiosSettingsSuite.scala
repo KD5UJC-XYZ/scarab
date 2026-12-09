@@ -178,7 +178,7 @@ class LeiosSettingsSuite extends FunSuite:
         )
   }
 
-  test("the release backend parser requires its selector; the offer lead is ignored") {
+  test("the release backend parser requires its selector; W49 ignores the historical offer lead") {
     assertEquals(
       read("""{"LeiosDbConfig":{"Backend":"InMemory"},"LeiosMinOfferLead":0}""").leios.database,
       LeiosDbBackend.InMemory
@@ -194,7 +194,10 @@ class LeiosSettingsSuite extends FunSuite:
     // rc-2026w49's node reads no `LeiosMinOfferLead` (cardano-node 78843ec2
     // `cardano-node/src/Cardano/Node/Configuration/POM.hs`), so no value of it is refused
     for value <- List("-1", "18446744073709551616", "0.5", "\"1\"") do
-      assert(NodeConfig.parse(ReferenceBuild.Default)(s"""{"LeiosMinOfferLead":$value}""").isRight)
+      val text = s"""{"LeiosMinOfferLead":$value}"""
+      assert(NodeConfig.parse(ReferenceBuild.Leios)(text).isRight)
+      assert(NodeConfig.parse(ReferenceBuild.Release11_1)(text).isLeft)
+      assert(NodeConfig.parse(ReferenceBuild.Release11_2)(text).isLeft)
   }
 
   test("Word64 and signed Int settings refuse normalization overflow as the reference does") {
@@ -230,22 +233,34 @@ class LeiosSettingsSuite extends FunSuite:
         )
   }
 
+  test("release builds retain the historical adaptive configuration fields") {
+    for build <- List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2) do
+      val w49Only = """{"LeiosAdaptiveEndorsements":{"Decrease":"auto","Increase":false}}"""
+      val settings = NodeConfig.parse(build)(w49Only).fold(e => fail(e.message), _.settings)
+      assert(settings.unsupported.contains("LeiosAdaptiveEndorsements: recognised but unused"))
+      for key <- List("GainP", "Attack", "Release", "MinScale", "AliveWindow") do
+        val malformed = s"""{"LeiosAdaptiveEndorsements":{"Enabled":false,"$key":"auto"}}"""
+        assert(NodeConfig.parse(build)(malformed).isLeft, s"${build.name}: $key")
+  }
+
   test("adaptive presence enables w49's defaults, and disabled settings still parse every field") {
+    def readW49(text: String) =
+      NodeConfig.parse(ReferenceBuild.Leios)(text).fold(e => fail(e.message), _.settings)
     // `FromJSON LeiosAdaptiveEndorsements`, cardano-node 2d43d1c5
     // `cardano-node/src/Cardano/Node/Configuration/Leios.hs:30-38`
     assertEquals(
-      read("""{"LeiosAdaptiveEndorsements":{}}""").leios.adaptiveEndorsements,
+      readW49("""{"LeiosAdaptiveEndorsements":{}}""").leios.adaptiveEndorsements,
       Some(LeiosAdaptiveEndorsements.Config.default)
     )
     assertEquals(
-      read(
+      readW49(
         """{"LeiosAdaptiveEndorsements":{"Enabled":false,"Decrease":0.5}}"""
       ).leios.adaptiveEndorsements,
       None
     )
     // rc-2026w44's keys are no keys of w49's: read as any other key the reference does not know
     assertEquals(
-      read(
+      readW49(
         """{"LeiosAdaptiveEndorsements":{"GainP":2,"AliveWindow":20}}"""
       ).leios.adaptiveEndorsements,
       Some(LeiosAdaptiveEndorsements.Config.default)
@@ -258,7 +273,7 @@ class LeiosSettingsSuite extends FunSuite:
     do
       assert(
         (NodeConfig
-          .parse(ReferenceBuild.Default)(
+          .parse(ReferenceBuild.Leios)(
             s"""{"LeiosAdaptiveEndorsements":{"Enabled":false,"$key":$value}}"""
           )) match {
           case Left(
@@ -277,7 +292,7 @@ class LeiosSettingsSuite extends FunSuite:
         }
       )
     assertEquals(
-      read(
+      readW49(
         """{"LeiosAdaptiveEndorsements":{"Decrease":0.5,"Increase":0.05,"MinScale":0.2}}"""
       ).leios.adaptiveEndorsements,
       Some(LeiosAdaptiveEndorsements.Config(0.5, 0.05, 0.2))
