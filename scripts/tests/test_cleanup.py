@@ -156,6 +156,7 @@ class RunDirTest(unittest.TestCase):
             (self.OLD, with_facts(mounted=("/tmp/scarab/old/db",)), {}, "mounted by a container"),
             (self.OLD, with_facts(mount_points=("/", "/tmp/scarab/old/original")), {}, "something is mounted inside it"),
             (RunDir("/tmp/scarab/old", False, 10 * DAY, True), IDLE, {}, "holds another user's files"),
+            (RunDir("/tmp/scarab/old", False, 10 * DAY, False, True), IDLE, {}, "is or holds a git checkout"),
         ]
         for entry, facts, cited, reason in cases:
             with self.subTest(reason=reason):
@@ -228,7 +229,8 @@ class OwnerCleanupTest(WorktreeFixture):
         args = ["--data-dir", str(data), "--owner", "tree", "--owner", "second"]
         with mock.patch.object(cleanup, "ROOT", self.repo), \
              mock.patch.object(cleanup, "facts", return_value=(IDLE, boxes)), \
-             mock.patch.object(cleanup, "merge_state", return_value=merged), \
+             mock.patch.object(cleanup, "worktrees", side_effect=AssertionError("owner mode lists no worktree")), \
+             mock.patch.object(cleanup, "merge_state", side_effect=AssertionError("owner mode asks no merge state")), \
              mock.patch.object(cleanup, "remove_container") as remove:
             out = StringIO()
             with redirect_stdout(out):
@@ -244,6 +246,45 @@ class OwnerCleanupTest(WorktreeFixture):
         self.assertEqual(self.run_git("show-ref", "--heads").stdout, refs)
         for tree in (self.tree, other):
             self.assertEqual((tree / "file").read_text(), "one")
+
+    def test_owner_keeps_a_run_directory_that_is_or_holds_a_checkout_and_lists_no_file(self):
+        import os
+        from contextlib import redirect_stdout
+        from io import StringIO
+        data = self.repo.parent / "runs"
+        data.mkdir()
+        self.run_git("worktree", "add", "-q", str(data / "direct"))
+        (data / "nested" / "sources").mkdir(parents=True)
+        self.run_git("init", "-q", str(data / "nested" / "sources"))
+        (data / "plain").write_text("not a run directory")
+        (data / "done").mkdir()
+        checkouts = self.run_git("worktree", "list", "--porcelain").stdout
+        args = ["--data-dir", str(data)]
+        for owner in ("direct", "nested", "plain", "done"):
+            args += ["--owner", owner]
+        with mock.patch.object(cleanup, "ROOT", self.repo), \
+             mock.patch.object(cleanup, "facts", return_value=(IDLE, [])), \
+             mock.patch.object(cleanup, "worktrees", side_effect=AssertionError("owner mode lists no worktree")), \
+             mock.patch.object(cleanup, "merge_state", side_effect=AssertionError("owner mode asks no merge state")):
+            out = StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(cleanup.main(args), 0)
+            lines = out.getvalue().splitlines()
+            for name in ("direct", "nested"):
+                with self.subTest(kept=name):
+                    path = os.path.realpath(data / name)
+                    listed = [line for line in lines if f" {path} " in f"{line} "]
+                    self.assertEqual(len(listed), 1, f"one line for {name}: {lines}")
+                    self.assertTrue(listed[0].startswith("keep"), listed[0])
+                    self.assertIn("is or holds a git checkout", listed[0])
+            self.assertFalse([line for line in lines if "plain" in line], f"a file is not a run directory: {lines}")
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cleanup.main([*args, "--apply"]), 0)
+        self.assertEqual(sorted(p.name for p in data.iterdir()), ["direct", "nested", "plain"])
+        self.assertEqual((data / "plain").read_text(), "not a run directory")
+        self.assertTrue((data / "nested" / "sources" / ".git").is_dir(), "the nested checkout survives")
+        self.assertEqual((data / "direct" / "file").read_text(), "one")
+        self.assertEqual(self.run_git("worktree", "list", "--porcelain").stdout, checkouts)
 
     def test_owner_cannot_be_combined_with_a_machine_wide_sweep(self):
         from contextlib import redirect_stderr

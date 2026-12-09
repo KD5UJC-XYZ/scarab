@@ -25,7 +25,9 @@ Run directories (entries of `SCARAB_DATA_DIR`, default `/tmp/scarab`) and stoppe
 them: they are removed only for an owner named with `--owner` (a devnet's name is its owner), or, with
 `--stale-days`, when untouched for that long. Either way a run directory is kept while any tracked file cites it,
 a devnet container `<name>-ref` exists, a process works or holds a file in it, a container mounts it, something
-is mounted inside it or it holds another user's files. A symlink is removed as a link; its target is kept.
+is mounted inside it, it holds another user's files, or it is or holds a git checkout (a `.git` file or
+directory). An entry that is neither a directory nor a symlink is not listed. A symlink is removed as a link; its
+target is kept.
 Unlabelled and running containers, images and volumes are never touched. Evidence that must outlive a run
 belongs in a dated `.workspace/data/` directory, not here.
 
@@ -89,6 +91,7 @@ class RunDir:
     symlink: bool
     newest_write: float
     foreign: bool  # holds a file owned by another user
+    checkout: bool = False  # is or holds a git checkout (a `.git` file or directory)
 
 
 @dataclass(frozen=True)
@@ -198,6 +201,8 @@ def run_dir_verdict(entry: RunDir, facts: Facts, cited: Mapping[str, str], scope
         return False, busy
     if entry.foreign:
         return False, "holds another user's files"
+    if entry.checkout:
+        return False, "is or holds a git checkout"
     link = " (a symlink; its target is kept)" if entry.symlink else ""
     if name in scope.owners:
         return True, f"owner {name}{link}"
@@ -395,14 +400,16 @@ def same_device(path: str, device: int) -> bool:
         return False
 
 
-def scan(path: Path) -> tuple[float, bool]:
-    """The newest modification time under `path` and whether it holds anything owned by another user. The walk
-    does not follow symlinks or cross into other file systems."""
+def scan(path: Path) -> tuple[float, bool, bool]:
+    """The newest modification time under `path`, whether it holds anything owned by another user, and whether it
+    is or holds a git checkout (a `.git` file or directory). The walk does not follow symlinks or cross into other
+    file systems."""
     me = os.getuid()
     top = path.lstat()
-    newest, foreign = top.st_mtime, top.st_uid != me
+    newest, foreign, checkout = top.st_mtime, top.st_uid != me, False
     for base, dirs, files in os.walk(path):
         dirs[:] = [name for name in dirs if same_device(os.path.join(base, name), top.st_dev)]
+        checkout = checkout or ".git" in dirs or ".git" in files
         for name in dirs + files:
             try:
                 info = os.lstat(os.path.join(base, name))
@@ -410,7 +417,7 @@ def scan(path: Path) -> tuple[float, bool]:
                 continue
             newest = max(newest, info.st_mtime)
             foreign = foreign or info.st_uid != me
-    return newest, foreign
+    return newest, foreign, checkout
 
 
 def run_dirs(data: Path, only: Iterable[str] | None = None, owners: frozenset[str] = frozenset()) -> list[RunDir]:
@@ -427,9 +434,9 @@ def run_dirs(data: Path, only: Iterable[str] | None = None, owners: frozenset[st
         if entry.is_symlink():
             info = entry.lstat()
             rows.append(RunDir(canonical, True, info.st_mtime, info.st_uid != os.getuid()))
-        else:
-            newest, foreign = scan(entry)
-            rows.append(RunDir(canonical, False, newest, foreign))
+        elif entry.is_dir():
+            newest, foreign, checkout = scan(entry)
+            rows.append(RunDir(canonical, False, newest, foreign, checkout))
     return rows
 
 
