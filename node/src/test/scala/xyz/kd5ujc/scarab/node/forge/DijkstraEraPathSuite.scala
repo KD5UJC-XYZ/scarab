@@ -181,7 +181,7 @@ class DijkstraEraPathSuite extends munit.FunSuite:
       )
 
     /** `forgeLeiosEb` (`Leios/Types.hs:359-368` at ouroboros-consensus d6856cd1): the slot and the
-      * hash of the body's encoding (`hashLeiosEb`, Blake2b-256), the body's encoding, and the
+      * hash of the body's encoding (`endorserBlockHash`, Blake2b-256), the body's encoding, and the
       * closure of the block forms by hash.
       */
     def forge(slot: BigInt, txs: Vector[Bytes]): (BigInt, Bytes, Bytes, Vector[(Bytes, Bytes)]) =
