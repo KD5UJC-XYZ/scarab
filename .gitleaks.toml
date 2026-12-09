@@ -89,6 +89,20 @@ regexTarget = "secret"
 paths = ['''^fixtures/leios/testnet-w49/config/shelley-genesis\.json$''']
 regexes = ['''^(1debf68108e86ef9893e3cbb60018629e5b1bd16698201fa8e60589e)$''']
 
+[[rules.allowlists]]
+description = "Public W49 genesis reward credential hashes"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^fixtures/reference/dijkstra-epoch-w49/image-genesis/shelley-genesis\.json$''']
+regexes = ['''^(3fee4e5565080db996687d2f57c4b44e8ffe0870c4cbb2251fe26e15)$''']
+
+[[rules.allowlists]]
+description = "Public W49 delegator and DRep credential hashes"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^fixtures/reference/dijkstra-epoch-w49/governance\.json$''']
+regexes = ['''^(7f80cb6f4000c6a678a3e003e1fb8c3d0e6a59e2fe7919264a4bd11e|f96a0884d88eba83b28edf8c3466fd3405ab0b7ebf49a6b9726e17d3)$''']
+
 # Public payload SHA-256 entries, verified against original bytes by check_test_coverage.py.
 # v8.24.3 uses AND to require both this exact file and the complete JSON entry line.
 # Its line target includes the preceding newline (detect/location.go); no other prefix is allowed.
