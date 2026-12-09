@@ -71,6 +71,17 @@ class DijkstraCodecsSuite extends munit.FunSuite:
   private def item(v: Value): Node = Node(v, Bytes.empty)
   private def encode(v: Value): Bytes = Cbor.encode(v).fold(e => fail(e.toString), identity)
 
+  test("the W49 ledger example's submission has its published block-format transaction hash") {
+    val raw =
+      Bytes.fromArray(Files.readAllBytes(Path.of("fixtures/reference/dijkstra-tx-w49/tx.cbor")))
+    val tx = EraDijkstraTx.fromSubmission(raw).fold(e => fail(e.toString), identity)
+    val blockBytes = EraDijkstraTx.forBlockInclusion(tx)
+    assertEquals(
+      Blake2b.hash256.hash(blockBytes).hex,
+      "d23d5e799d52f05ded20cb7785ed10c49aa4c4e0ecce53a76559799fe814d8ab"
+    )
+  }
+
   test("every block of the devnet chain decodes, Conway's as Shelley blocks, Dijkstra's whole") {
     val (conway, later) = blocks.partition(_.tag == 7)
     assertEquals((conway.size, later.size), (33, 8))

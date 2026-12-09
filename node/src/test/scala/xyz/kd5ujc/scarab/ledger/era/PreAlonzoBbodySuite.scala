@@ -520,16 +520,17 @@ abstract class PreAlonzoBbodySuite[E <: EraTag](
           assertEquals(m.supplied.bytes, base.flat.bodyHash, hashed.what)
           assertEquals(m.expected.bytes, Bytes(Vector.fill(32)(7.toByte)), hashed.what)
         case other => fail(s"${hashed.what}: $other")
-      // both recorded, the size's first (`Shelley/Rules/Bbody.hs:222-224`, cardano-ledger
-      // f649f975), then LEDGERS, which admits the block; the reference reports the last first
+      // W49 small-steps reports failures in emission order. The release's result is reversed.
       judged(both) match
-        case Norm.Refused(
-              Vector(
-                ShelleyBbodyPredFailure.InvalidBodyHashBBODY(_),
-                ShelleyBbodyPredFailure.WrongBlockBodySizeBBODY(_)
-              )
-            ) =>
-          ()
+        case Norm.Refused(failures) =>
+          val emitted = if build == ReferenceBuild.Leios then failures else failures.reverse
+          emitted match
+            case Vector(
+                  ShelleyBbodyPredFailure.WrongBlockBodySizeBBODY(_),
+                  ShelleyBbodyPredFailure.InvalidBodyHashBBODY(_)
+                ) =>
+              ()
+            case _ => fail(s"${both.what}: $failures")
         case other => fail(s"${both.what}: $other")
       // the template itself is admitted
       assert(judged(base).isInstanceOf[Norm.Applied], base.what)
