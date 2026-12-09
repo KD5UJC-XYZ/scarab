@@ -198,6 +198,8 @@ class ConwayForgeTickSuite extends munit.FunSuite:
       w49Block(nes, forks, 207, count) match
         case Forger.Ticked.InDijkstra(_, _) => true
         case Forger.Ticked.InConway(_)      => false
+        case Forger.Ticked.InEarlier(_) =>
+          fail("a forecast from a Conway parent returned an earlier era")
     assert(!dijkstra(k - 1L, byVersion, parent))
     assert(dijkstra(k, byVersion, parent))
     assert(!dijkstra(k, byVersion, w49Parent))
