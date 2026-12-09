@@ -8,7 +8,6 @@
   "class node.forge.BlockBuilder.Ranking": null,
   "def node.forge.BlockBuilder.Assembly#block": null,
   "def node.forge.BlockBuilder.Assembly#endorsedIds": null,
-  "def node.forge.BlockBuilder.Assembly#endorserBlockOverWire": null,
   "def node.forge.BlockBuilder.Assembly#headerBody": null,
   "def node.forge.BlockBuilder.Assembly#ids": null,
   "def node.forge.BlockBuilder.Assembly#size": null,
@@ -77,5 +76,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.BlockBuilder.Assembly#rankingBodySizeDefect"
+   ],
+   "reason": "The local pre-signing check of the ranking body implements the existing forge-defect reporting decision (#987). EB selection and receive decoding each apply their own bounds."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/BlockBuilder.scala"
 }

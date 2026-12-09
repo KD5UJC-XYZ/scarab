@@ -2155,11 +2155,7 @@ final class Forger[F[_]: Async, S](
           else signedWith(c).map(signed => Some(signed -> generation))
         }
         .map(_.flatten)
-    val oversized = Option
-      .when(body.size > params.maxBlockBodySize)(
-        ForgeDefect.BodySize(body.size, params.maxBlockBodySize)
-      )
-      .orElse(body.endorserBlockOverWire)
+    val oversized = body.rankingBodySizeDefect(params.maxBlockBodySize)
     oversized.fold(
       assembled.flatMap(
         _.traverse((signed, generation) =>
@@ -2771,8 +2767,6 @@ object Forger:
       val detail = d.defect match
         case ForgeDefect.BodySize(actual, maximum) =>
           List("bodySize" -> actual.asJson, "maxBodySize" -> maximum.asJson)
-        case ForgeDefect.EndorserBlockSize(actual, maximum) =>
-          List("endorserBlockSize" -> actual.asJson, "maxEndorserBlockSize" -> maximum.asJson)
         case ForgeDefect.BlockDecode(cause) => List("cause" -> cause.message.asJson)
       JsonObject.fromIterable(
         List("slot" -> d.slot.asJson, "kind" -> d.defect.productPrefix.asJson) ++ detail

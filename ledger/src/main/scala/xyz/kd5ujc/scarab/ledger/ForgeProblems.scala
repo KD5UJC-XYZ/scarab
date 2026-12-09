@@ -69,12 +69,6 @@ enum ForgeDefect:
   /** The block just built does not decode. */
   case BlockDecode(cause: ChainError)
 
-  /** The endorser block forged with the block encodes to more bytes than a LeiosFetch message
-    * carries (`maxLeiosEbBytesSize`), though its capacity plans within them: the reference's
-    * `assert` in `mkEb` (ouroboros-consensus 2416493b `Shelley/Ledger/Forge.hs:189-197`).
-    */
-  case EndorserBlockSize(actual: Long, maximum: Int)
-
 /** Why the forger cannot carry out the certification it decided on: each is the reference's
   * `error`, a defect of the node's own that stops it, never a verdict on a block
   * (ouroboros-consensus 2416493b `NodeKernel/Forge.hs`).

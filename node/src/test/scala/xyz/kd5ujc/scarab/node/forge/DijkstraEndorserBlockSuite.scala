@@ -200,7 +200,6 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     )
     assertEquals(built.encode, announcing.header.signable)
     assertEquals(assembly.endorsedIds, endorsed.toVector.map(_.id))
-    assertEquals(assembly.endorserBlockOverWire, None)
     // refused by our own rules, the block takes only its ranking block's transactions out of the
     // pool, as rc-2026w49's `addBlockToChainDB` does with `fbTxs` (`NodeKernel/Forge.hs:306, 683`
     // at ouroboros-consensus d6856cd1); the endorser block's stay
@@ -413,7 +412,7 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
         val assembly =
           BlockBuilder.Assembly.dijkstra(split.ranking.transactions, None, Some(endorsing))
         assertEquals(assembly.ids, rankingTxs.map(_.id))
-        assertEquals(assembly.endorserBlockOverWire, None)
+        assertEquals(assembly.rankingBodySizeDefect(params.maxBlockBodySize), None)
         // Each reference occupies 36 bytes. Both maps have a three-byte head.
         assertEquals(split.endorsed.size, count)
         assertEquals(body.size, count)
@@ -423,13 +422,16 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     }
   }
 
-  test("an endorser block encoded past the wire's limit is a defect of the block just built") {
-    val over = wireLimitTxs
-    val endorsing = BlockBuilder.Endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)), over)
-    val size = endorsing.forged.body.encodedSize
-    assert(size > LeiosFetch.MaxEbBytes, size)
+  test("local forging checks the ranking body's size against its ledger maximum") {
+    val endorsing =
+      BlockBuilder.Endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)), wireLimitTxs)
+    val assembly = BlockBuilder.Assembly.dijkstra(rankingTxs, None, Some(endorsing))
+    assert(endorsing.forged.body.encodedSize > LeiosFetch.MaxEbBytes)
+    val size = BigInt(assembly.size)
+    assertEquals(assembly.rankingBodySizeDefect(size), None)
     assertEquals(
-      BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing)).endorserBlockOverWire,
-      Some(ForgeDefect.EndorserBlockSize(size, LeiosFetch.MaxEbBytes))
+      assembly.rankingBodySizeDefect(size - 1),
+      Option[ForgeDefect](ForgeDefect.BodySize(assembly.size, size - 1))
     )
+    assertEquals(assembly.ids, rankingTxs.map(_.id))
   }

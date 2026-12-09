@@ -17,7 +17,6 @@ import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.mempool.{Capacity, ConwayAdmitted, EbMeasure}
 import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, ForgeDefect}
-import xyz.kd5ujc.scarab.protocol.LeiosFetch
 import cats.data.NonEmptyVector
 
 /** Block assembly, pure: choose the transactions that fit the protocol limits, encode the body, the
@@ -274,15 +273,9 @@ object BlockBuilder:
       case InConway(_)      => Vector.empty
       case InDijkstra(_, e) => e.fold(Vector.empty[Bytes])(_.transactions.toVector.map(_.id))
 
-    /** Local forge guard inherited from the W47 `mkEb` assertion (ouroboros-consensus d91b3557,
-      * `Shelley/Ledger/Forge.hs:189-197`). In W49, `forgeLeiosEb` constructs the selected EB and
-      * the receive decoder enforces this limit (d6856cd1, `Leios/Types.hs:362-368,472-480`). With a
-      * sufficiently large reference budget this guard can also discard the ranking block.
-      */
-    def endorserBlockOverWire: Option[ForgeDefect] = this match
-      case InDijkstra(_, Some(e)) if e.forged.body.encodedSize > LeiosFetch.MaxEbBytes =>
-        Some(ForgeDefect.EndorserBlockSize(e.forged.body.encodedSize, LeiosFetch.MaxEbBytes))
-      case InDijkstra(_, _) | InConway(_) => None
+    /** Check the ranking body against its ledger maximum before signing. */
+    def rankingBodySizeDefect(maximum: BigInt): Option[ForgeDefect.BodySize] =
+      Option.when(size > maximum)(ForgeDefect.BodySize(size, maximum))
 
     /** The body size the header commits to. */
     def size: Long = this match

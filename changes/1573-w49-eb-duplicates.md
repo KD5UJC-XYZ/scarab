@@ -3,3 +3,5 @@
 - When a producer receives repeated transaction references, it keeps the first occurrence and its
   declared size, matching the W49 ledger's endorser block encoding. The forge trace reports that
   body's reference count and the total transaction bytes it declares.
+- The W49 producer checks the ranking body against its ledger maximum. An endorser block selected
+  under its own ledger budget no longer vetoes the ranking block at signing.
