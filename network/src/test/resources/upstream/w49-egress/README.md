@@ -4,7 +4,8 @@
 The [native observer](../../../../../../scripts/oracle/network-mux/w49-egress/Main.hs) generated
 [cases.tsv](cases.tsv) from public, synthetic inputs. It links the original `network-mux`
 library at ouroboros-network `7732e7ec55aebe14248b4958fd58050a7d723d71`.
-The six concurrent workloads run its STM bucket and timers under IOSim. Each worker makes
+The six workloads run its STM bucket and timers under IOSim. Four use two bearers and two use one.
+All six disable rotation. The 21 rank-key cases test rotation separately. Each worker makes
 its next request immediately after its previous grant. Start offsets break ties between
 workers. Direct byte charges create the specified initial debt. The trace records the worker,
 simulated time in picoseconds, batch bytes and the source returned by `awaitGrantWaited`.

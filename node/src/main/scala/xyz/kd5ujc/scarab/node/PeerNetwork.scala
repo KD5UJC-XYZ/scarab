@@ -408,7 +408,7 @@ object PeerNetwork:
       genesisReadings: Option[F[Vector[Gsm.PeerReading]]] = None,
       peerMetrics: Option[Ref[F, PeerMetrics[Addr]]] = None,
       egress: Option[W49NodeEgress[F]] = None,
-      own: NodeAddresses = NodeAddresses.none
+      listening: Option[NodeAddresses] = None
   )(using
       node: Handle[F, NodeError],
       dnsResource: Resource[F, PeerDns[F]],
@@ -567,7 +567,7 @@ object PeerNetwork:
         )
       )
       egressSetting <- Resource.eval(
-        egress.traverse(_ => fs2.concurrent.SignallingRef[F, UseLedgerPeers](settings.roots.ledger))
+        W49PoolRelays.configure(egress.map(_.allowances), listening, settings.roots.ledger)
       )
       outbound <- Resource.eval(
         OutboundPeers.create[F, Addr](
@@ -742,7 +742,7 @@ object PeerNetwork:
             case Event.RootsConfigured(_, _, Some(generation)) =>
               rootInstallAcks.get.flatMap(_.get(generation).traverse_ { (staged, _) =>
                 installRuntimeGeneration(runtime, staged).flatMap(installed =>
-                  egressSetting.traverse_(_.set(staged.roots.ledger)).whenA(installed)
+                  egressSetting.traverse_(_.setting.set(staged.roots.ledger)).whenA(installed)
                 )
               }) *> judgement.get.flatMap(verifySnapshot)
             case _ => F.unit
@@ -897,15 +897,15 @@ object PeerNetwork:
           }
         }
 
-      val governed = (egress, egressSetting)
-        .mapN { (schedule, observed) =>
+      val governed = egressSetting
+        .map { worker =>
           dnsResource.use(poolDns =>
             W49PoolRelays.run[F](
               runtime.get,
-              observed,
+              worker.setting,
               poolDns,
-              own,
-              schedule.allowances,
+              worker.local,
+              worker.allowances,
               cause => workerTrace.tell(LedgerPeersTrace.PoolRelaysResolveFailed(cause))
             )
           )

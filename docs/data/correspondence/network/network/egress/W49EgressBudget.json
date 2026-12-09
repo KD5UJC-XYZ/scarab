@@ -2,7 +2,7 @@
  "entries": {
   "class network.egress.W49EgressBudget": {
    "class": "Mirror",
-   "digest": "2aa34f39de21d0f3",
+   "digest": "398b4a66058485ef",
    "evidence": [
     "UpstreamW49EgressSuite"
    ],
@@ -39,13 +39,13 @@
     }
    ]
   },
-  "def network.egress.W49EgressBudget#register": {
+  "def network.egress.W49EgressBudget#registerRanked": {
    "class": "Mirror",
-   "digest": "0a1c0301f8369720",
+   "digest": "a060e3f2dd5325e7",
    "evidence": [
     "UpstreamW49EgressSuite"
    ],
-   "note": "Allocate the next bearer ID and bind its rank and charge callbacks to grants from this budget.",
+   "note": "The budget chooses one rank and debits its captured allowance reading before releasing the mutex. The native grant selects and charges in one STM transaction.",
    "structure": "differs",
    "upstream": [
     {
@@ -67,6 +67,16 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
      "symbol": "awaitGrantCharged"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      874,
+      895
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "takeOrBorrow"
     }
    ]
   },
@@ -199,6 +209,13 @@
     "class network.egress.W49EgressBudget.GrantEvent"
    ],
    "reason": "Scala observation of the ordered grant result with bearer identity and clock instant for native replay."
+  },
+  {
+   "definitions": [
+    "class network.egress.W49EgressBudget.Ranked",
+    "def network.egress.W49EgressBudget#register"
+   ],
+   "reason": "The Scala adapter binds a selected tier to its debit callback. Isolated budget clients can supply their own rank and charge functions."
   },
   {
    "definitions": [

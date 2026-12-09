@@ -29,6 +29,15 @@ final class W49EgressBudget[F[_]] private (
       charge: (FiniteDuration, Int, Map[Int, Int]) => F[Unit],
       onGrant: GrantEvent => F[Unit] = (_: GrantEvent) => F.unit
   ): Resource[F, EgressGrants[F]] =
+    registerRanked(
+      now => rankAt(now).map(t => Ranked(t, batch => charge(now, t, batch))),
+      onGrant
+    )
+
+  private[egress] def registerRanked(
+      select: FiniteDuration => F[Ranked[F]],
+      onGrant: GrantEvent => F[Unit]
+  ): Resource[F, EgressGrants[F]] =
     Resource
       .eval(
         lock.lock.surround(ref.modify(s => (s.copy(nextBearer = s.nextBearer + 1), s.nextBearer)))
@@ -47,7 +56,7 @@ final class W49EgressBudget[F[_]] private (
               val slice = other == EgressLane.Slice && config.sliceShare > 0
               val request =
                 Request(bearer, slice, wireBytes, bytesByProtocol, waitWritable, previousWrite)
-              acquire(request, rankAt, charge, onGrant)
+              acquire(request, select, onGrant)
 
           def afterWrite(lane: EgressLane, wireBytes: Int): F[Unit] = lane match
             case EgressLane.Direct =>
@@ -114,22 +123,25 @@ final class W49EgressBudget[F[_]] private (
 
   private def acquire(
       req: Request,
-      rankAt: FiniteDuration => F[Int],
-      charge: (FiniteDuration, Int, Map[Int, Int]) => F[Unit],
+      select: FiniteDuration => F[Ranked[F]],
       onGrant: GrantEvent => F[Unit]
   ): F[Unit] =
     F.uncancelable { poll =>
       F.monotonic.flatMap { asked =>
-        def tierAt(now: FiniteDuration): F[Int] = if req.isSlice then F.pure(255) else rankAt(now)
+        def selection(now: FiniteDuration): F[Ranked[F]] =
+          if req.isSlice then F.pure(Ranked(255, _ => F.unit)) else select(now)
         def finish(
             old: State[F],
             next: State[F],
             now: FiniteDuration,
-            tier: Int,
+            ranked: Ranked[F],
             source: Source
         ): F[Unit] =
-          val note = if req.isSlice then F.unit else charge(now, tier, req.byProtocol)
-          note *> publish(old, next.record(req, tier, source, now, asked)) *> onGrant(
+          val tier = ranked.tier
+          ranked.charge(req.byProtocol) *> publish(
+            old,
+            next.record(req, tier, source, now, asked)
+          ) *> onGrant(
             GrantEvent(now, req.bearer, tier, req.bytes, source)
           )
         def enqueue(now: FiniteDuration, st: State[F], tier: Int): F[Long] =
@@ -161,63 +173,72 @@ final class W49EgressBudget[F[_]] private (
             val oldTier = (oldRank >>> 24).toInt
             val tierCheck =
               due || queued.head.contains(ticket) || current.floorPick.contains(ticket)
-            (if tierCheck then tierAt(now) else F.pure(oldTier)).flatMap { tier =>
-              val rank =
-                if !due && oldTier == tier then oldRank
-                else
-                  EgressBucket.queueRank(
-                    if req.isSlice then None else config.rotation,
-                    req.bearer,
-                    tier,
-                    now
-                  )
-              val moved = oldRank != rank
-              val st = if moved then
-                val updated = current
-                  .left(req.isSlice, ticket, now)
-                  .joined(req.isSlice, ticket, rank, config.floorShare > 0, now)
-                if (tier < 4) == (oldTier < 4) then updated.copy(bursts = current.bursts)
-                else updated
-              else current
-              val head = st.queue(req.isSlice).head.contains(ticket)
-              val t = EgressBucket.picos(now)
-              val primary = if head then st.takePrimary(req, t) else Left(None)
-              val result = primary match
-                case ok @ Right(_) => ok
-                case Left(wake) if !req.isSlice && st.floorPick.contains(ticket) =>
-                  st.floor.grantAt(t, req.bytes) match
-                    case EgressBucket.Grant.Ready(full) =>
-                      val next =
-                        EgressFloor.forTier(tier).fold(st.round)(st.round.granted(_, req.bytes))
-                      Right(
-                        (
-                          st.copy(
-                            floor = st.floor.copy(full = full),
-                            budget = st.budget.charged(t, req.bytes),
-                            round = next
-                          ),
-                          Source.Floor
-                        )
-                      )
-                    case EgressBucket.Grant.NotReady(at) => Left(Some(wake.fold(at)(_.min(at))))
-                case wait => wait
-              result match
-                case Right((next, src)) =>
-                  // The reference records the grant while the bearer is still counted in the queue.
-                  val acted = next.record(req, tier, src, now, asked).left(req.isSlice, ticket, now)
-                  (if req.isSlice then F.unit else charge(now, tier, req.byProtocol)) *> publish(
-                    current,
-                    acted
-                  ) *> onGrant(GrantEvent(now, req.bearer, tier, req.bytes, src)).as(None)
-                case Left(wake) =>
-                  Deferred[F, Unit].flatMap { signal =>
-                    val parked = st.copy(sleepers = st.sleepers.updated(ticket, signal))
-                    val delay = wake.fold(nextRefresh - now)(at =>
-                      EgressBucket.waitFor(t, at).min(nextRefresh - now)
+            val t = EgressBucket.picos(now)
+            def park(
+                st: State[F],
+                wake: Option[BigInt]
+            ): F[Option[(Deferred[F, Unit], FiniteDuration, FiniteDuration)]] =
+              Deferred[F, Unit].flatMap { signal =>
+                val parked = st.copy(sleepers = st.sleepers.updated(ticket, signal))
+                val delay = wake.fold(nextRefresh - now)(at =>
+                  EgressBucket.waitFor(t, at).min(nextRefresh - now)
+                )
+                publish(current, parked).as(Some((signal, delay, nextRefresh)))
+              }
+            if !tierCheck then park(current, None)
+            else
+              selection(now).flatMap { ranked =>
+                val tier = ranked.tier
+                val rank =
+                  if !due && oldTier == tier then oldRank
+                  else
+                    EgressBucket.queueRank(
+                      if req.isSlice then None else config.rotation,
+                      req.bearer,
+                      tier,
+                      now
                     )
-                    publish(current, parked).as(Some((signal, delay, nextRefresh)))
-                  }
-            }
+                val moved = oldRank != rank
+                val st = if moved then
+                  val updated = current
+                    .left(req.isSlice, ticket, now)
+                    .joined(req.isSlice, ticket, rank, config.floorShare > 0, now)
+                  if (tier < 4) == (oldTier < 4) then updated.copy(bursts = current.bursts)
+                  else updated
+                else current
+                val head = st.queue(req.isSlice).head.contains(ticket)
+                val primary = if head then st.takePrimary(req, t) else Left(None)
+                val result = primary match
+                  case ok @ Right(_) => ok
+                  case Left(wake) if !req.isSlice && st.floorPick.contains(ticket) =>
+                    st.floor.grantAt(t, req.bytes) match
+                      case EgressBucket.Grant.Ready(full) =>
+                        val next =
+                          EgressFloor.forTier(tier).fold(st.round)(st.round.granted(_, req.bytes))
+                        Right(
+                          (
+                            st.copy(
+                              floor = st.floor.copy(full = full),
+                              budget = st.budget.charged(t, req.bytes),
+                              round = next
+                            ),
+                            Source.Floor
+                          )
+                        )
+                      case EgressBucket.Grant.NotReady(at) => Left(Some(wake.fold(at)(_.min(at))))
+                  case wait => wait
+                result match
+                  case Right((next, src)) =>
+                    // The reference records the grant while the bearer is still counted in the queue.
+                    val acted =
+                      next.record(req, tier, src, now, asked).left(req.isSlice, ticket, now)
+                    ranked.charge(req.byProtocol) *> publish(
+                      current,
+                      acted
+                    ) *> onGrant(GrantEvent(now, req.bearer, tier, req.bytes, src)).as(None)
+                  case Left(wake) =>
+                    park(st, wake)
+              }
           }
         }
         def wait(ticket: Long): F[Unit] = F.tailRecM(asked + Refresh) { refresh =>
@@ -228,10 +249,11 @@ final class W49EgressBudget[F[_]] private (
         }
         val start: F[Option[Long]] = lock.lock.surround {
           (ref.get, F.monotonic).tupled.flatMap { (s, now) =>
-            tierAt(now).flatMap { tier =>
+            selection(now).flatMap { ranked =>
+              val tier = ranked.tier
               if s.queue(req.isSlice).order.isEmpty then
                 s.takePrimary(req, EgressBucket.picos(now)) match
-                  case Right((next, src)) => finish(s, next, now, tier, src).as(None)
+                  case Right((next, src)) => finish(s, next, now, ranked, src).as(None)
                   case Left(_)            => enqueue(now, s, tier).map(Some(_))
               else enqueue(now, s, tier).map(Some(_))
             }
@@ -251,6 +273,10 @@ object W49EgressBudget:
   )
   enum Source:
     case Bucket, Borrow, Floor
+
+  /** A rank and its debit share the allowance observation made inside one grant attempt. */
+  private[egress] final case class Ranked[F[_]](tier: Int, charge: Map[Int, Int] => F[Unit])
+
   final case class GrantEvent(
       at: FiniteDuration,
       bearer: Long,

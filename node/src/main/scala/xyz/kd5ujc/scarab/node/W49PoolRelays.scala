@@ -20,6 +20,22 @@ import xyz.kd5ujc.scarab.network.selection.{LedgerPeersCache, UseLedgerPeers}
   * list, and publish each address answer while the remaining lookups are in flight.
   */
 private[node] object W49PoolRelays:
+  final case class Worker[F[_]](
+      allowances: W49PoolAllowances[F, IpAddress, LedgerRelay],
+      local: NodeAddresses,
+      setting: SignallingRef[F, UseLedgerPeers]
+  )
+
+  /** Diffusion.hs:689-704 starts pool relay discovery only in responder mode with a budget. */
+  def configure[F[_]: Async](
+      allowances: Option[W49PoolAllowances[F, IpAddress, LedgerRelay]],
+      listening: Option[NodeAddresses],
+      initial: UseLedgerPeers
+  ): F[Option[Worker[F]]] =
+    (allowances, listening).tupled.traverse { (meter, local) =>
+      SignallingRef[F, UseLedgerPeers](initial).map(Worker(meter, local, _))
+    }
+
   private type Pools = Vector[NonEmptyVector[LedgerRelay]]
   private type Targets = Map[DnsName, Vector[DnsName]]
   private type Addrs = Map[(DnsName, SocketFamily), Vector[IpAddress]]

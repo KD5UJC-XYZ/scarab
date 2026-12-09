@@ -25,10 +25,12 @@ class UpstreamW49PoolRuleSuite extends FailsOnUncaught:
   private def row(name: String, values: Vector[String]) = (name +: values).mkString("\t")
 
   private def sample(name: String, time: FiniteDuration, rules: Rule[IO]*) =
-    rules.toVector.traverse(_.rankAt(time)).map(tiers => row(name, tiers.map(_.toString)))
+    rules.toVector
+      .traverse(_.select(time).map(_.tier))
+      .map(tiers => row(name, tiers.map(_.toString)))
 
   private def charged(rule: Rule[IO], now: FiniteDuration, amounts: (Int, Int)*): IO[Unit] =
-    rule.rankAt(now).flatMap(rule.charge(now, _, amounts.toMap))
+    rule.select(now).flatMap(_.charge(amounts.toMap))
 
   private def grant(label: String, remapFirst: Boolean): IO[String] =
     for
@@ -41,14 +43,14 @@ class UpstreamW49PoolRuleSuite extends FailsOnUncaught:
       b <- allowances.rule(3, _ => IO.pure(Standing.Other), zero)
       seen <- Ref.of[IO, Vector[W49EgressBudget.GrantEvent]](Vector.empty)
       _ <- meter.set(Reading(6, 100))
-      _ <- budget.register(rule.rankAt, rule.charge, e => seen.update(_ :+ e)).use { handle =>
+      _ <- budget.registerRanked(rule.select, e => seen.update(_ :+ e)).use { handle =>
         val reindex = allowances.patchIndex(List(1 -> Vector(1)))
         val write =
           handle.beforeWrite(EgressLane.Scheduled, 10, Map(Protocols.BlockFetch -> 10), zero, zero)
         if remapFirst then reindex *> write else write *> reindex
       }
-      atA <- a.rankAt(zero)
-      atB <- b.rankAt(zero)
+      atA <- a.select(zero).map(_.tier)
+      atB <- b.select(zero).map(_.tier)
       event <- seen.get.map {
         case Vector(g) => g
         case other     => fail(s"expected one native-comparable grant, saw ${other.size}")

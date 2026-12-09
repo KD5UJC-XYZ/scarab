@@ -117,11 +117,11 @@
   },
   "def network.egress.W49PoolAllowances#rule": {
    "class": "Mirror",
-   "digest": "922702fd7de2ef5e",
+   "digest": "b8975c534d317df6",
    "evidence": [
     "UpstreamW49PoolRuleSuite"
    ],
-   "note": "The original W49 mkEgressRule, pool buckets and network-mux grant callback supply all 16 native rows, including both grant/reindex orders.",
+   "note": "A grant uses one reading and the pool keys observed at tier selection. The native observer covers 16 pool-rule rows, including both grant/reindex orders.",
    "structure": "differs",
    "upstream": [
     {

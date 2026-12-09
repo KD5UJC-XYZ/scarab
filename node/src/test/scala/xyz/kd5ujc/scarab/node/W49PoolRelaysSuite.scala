@@ -3,15 +3,37 @@ package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref}
+import cats.syntax.all.*
 import com.comcast.ip4s.IpAddress
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.ledger.{LedgerRelay, RelayPort}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NodeAddresses, SocketFamily}
+import xyz.kd5ujc.scarab.network.selection.UseLedgerPeers
 import xyz.kd5ujc.scarab.network.egress.{W49EgressBudget, W49PoolAllowances}
 
 /** Source-bound W49 PoolRelays.hs:137-246,318-442 (ouroboros-network 7732e7ec). */
 class W49PoolRelaysSuite extends FailsOnUncaught:
   private def ip(value: String) = IpAddress.fromString(value).getOrElse(fail(value))
+
+  test("pool relay discovery requires both a listening socket and an egress budget") {
+    val setting = UseLedgerPeers.Disabled
+    for
+      budget <- W49EgressBudget.create[IO](
+        W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+      )
+      meter <- W49PoolAllowances.create[IO, IpAddress, LedgerRelay](
+        budget,
+        IO.pure(W49PoolAllowances.Reading(0, 1000))
+      )
+      initiating <- W49PoolRelays.configure[IO](Some(meter), None, setting)
+      unbudgeted <- W49PoolRelays.configure[IO](None, Some(NodeAddresses.none), setting)
+      listening <- W49PoolRelays.configure[IO](Some(meter), Some(NodeAddresses.none), setting)
+      initial <- listening.traverse(_.setting.get)
+    yield
+      assertEquals(initiating.isEmpty, true)
+      assertEquals(unbudgeted.isEmpty, true)
+      assertEquals(initial, Some(setting))
+  }
 
   test("rounds select every pool's first address before a second; patches include crossings") {
     val a = ip("192.0.2.1")

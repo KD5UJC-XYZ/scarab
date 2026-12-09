@@ -55,7 +55,7 @@ final class W49PoolAllowances[F[_], K, R] private (
   ): cats.effect.Resource[F, EgressGrants[F]] =
     cats.effect.Resource
       .eval(F.monotonic.flatMap(now => rule(key, standingAt, now)))
-      .flatMap(r => budget.register(r.rankAt, r.charge))
+      .flatMap(r => budget.registerRanked(r.select, _ => F.unit))
 
   private[egress] def rule(
       key: K,
@@ -63,9 +63,10 @@ final class W49PoolAllowances[F[_], K, R] private (
       started: FiniteDuration
   ): F[Rule[F]] =
     Ref.of[F, Own](Own(None, Quota.full(started))).map { own =>
-      def rank(now: FiniteDuration): F[Int] = standingAt(now).flatMap {
-        case Standing.LocalRoot => F.pure(Tier.LocalRoot.ordinal)
-        case s =>
+      def select(now: FiniteDuration): F[W49EgressBudget.Ranked[F]] = standingAt(now).flatMap {
+        case Standing.LocalRoot =>
+          F.pure(W49EgressBudget.Ranked(Tier.LocalRoot.ordinal, batch => quota(now, batch).void))
+        case stance =>
           reading.flatMap { at =>
             own
               .modify { before =>
@@ -76,18 +77,38 @@ final class W49PoolAllowances[F[_], K, R] private (
               .flatMap { personal =>
                 pools.get.map { p =>
                   val held = p.buckets(key)
-                  rankFor(
-                    s,
+                  val tier = rankFor(
+                    stance,
                     personal,
                     Option
                       .when(held.nonEmpty)(held.exists(k => p.charges.get(k).exists(at.hasCredit)))
-                  ).ordinal
+                  )
+                  W49EgressBudget.Ranked(
+                    tier.ordinal,
+                    batch =>
+                      quota(now, batch).flatMap { bytes =>
+                        if bytes <= 0 then F.unit
+                        else
+                          tier match
+                            case Tier.Partner | Tier.Stranger =>
+                              own.update(a => a.copy(charged = a.charged.map(at.charge(_, bytes))))
+                            case Tier.Pool =>
+                              pools.update(current =>
+                                current.copy(charges =
+                                  held.foldLeft(current.charges)((cs, k) =>
+                                    cs.updatedWith(k)(_.map(at.charge(_, bytes)))
+                                  )
+                                )
+                              )
+                            case Tier.Rest | Tier.LocalRoot => F.unit
+                      }
+                  )
                 }
               }
           }
       }
 
-      def charge(now: FiniteDuration, rank: Int, batch: Map[Int, Int]): F[Unit] =
+      def quota(now: FiniteDuration, batch: Map[Int, Int]): F[Long] =
         val (free, billed) = batch.iterator.foldLeft((0L, 0L)) { case ((f, b), (num, bytes)) =>
           if W49EgressPolicy.uncharged(num) then (f + bytes, b) else (f, b + bytes)
         }
@@ -96,30 +117,12 @@ final class W49PoolAllowances[F[_], K, R] private (
             val (quota, excess) = before.quota.spend(now, free)
             (before.copy(quota = quota), billed + excess)
           }
-          .flatMap { bytes =>
-            if bytes <= 0 then F.unit
-            else if rank == Tier.Partner.ordinal || rank == Tier.Stranger.ordinal then
-              reading.flatMap(at =>
-                own.update(a => a.copy(charged = a.charged.map(at.charge(_, bytes))))
-              )
-            else if rank == Tier.Pool.ordinal then
-              reading.flatMap(at =>
-                pools.update { p =>
-                  p.copy(charges =
-                    p.buckets(key)
-                      .foldLeft(p.charges)((cs, k) => cs.updatedWith(k)(_.map(at.charge(_, bytes))))
-                  )
-                }
-              )
-            else F.unit
-          }
-      Rule(rank, charge)
+      Rule(select)
     }
 
 object W49PoolAllowances:
   private[egress] final case class Rule[F[_]](
-      rankAt: FiniteDuration => F[Int],
-      charge: (FiniteDuration, Int, Map[Int, Int]) => F[Unit]
+      select: FiniteDuration => F[W49EgressBudget.Ranked[F]]
   )
 
   enum Standing:
