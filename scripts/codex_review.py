@@ -25,23 +25,28 @@ entry at its root is refused before Codex starts: a project trusted by any confi
 ones included, would have Codex load that configuration, whose MCP servers and hooks run outside the sandbox, so the
 change under review cannot supply any.
 
-The Claude engine runs `claude --print` on the pinned Sonnet model at the effort, in the worktree, with no setting
-sources (no user, project or local settings, so neither the change under review nor the user's configuration can add
-hooks, plugins or permissions), no MCP servers, permission mode `dontAsk`, and the built-in tools `CLAUDE_TOOLS` only:
-reading, searching, the web, and a shell in which only the read-only git commands of `CLAUDE_GIT` are allowed; any
-other command is denied. Its run is accepted only when the JSON result reports success, a final message, and turns on
-the pinned model (with at most a Haiku model beside it, which Claude Code uses to read fetched pages); the effort is
-the one passed on the command line, which the result does not report.
+The Claude engine runs `claude --print --restricted` on the pinned Sonnet model at the effort, in the worktree.
+Restricted mode removes every tool that runs a command, loads no user, project or local settings (so neither the
+change under review nor the user's configuration can add hooks, plugins or permissions) and confines the file tools to
+the worktree and the directory the script adds. The script also loads no MCP servers, sets permission mode `dontAsk`,
+names the tools `CLAUDE_TOOLS` (reading, searching and the web, as the Codex engine has the network), turns off
+CLAUDE.md files and auto memory, and drops the variables that would override the model or the effort
+(`CLAUDE_ENV_DROP`). The reviewer cannot run git, so the script writes the scope's diff and commit list into a private
+directory it adds (`--add-dir`) and names them in the brief. Its run is accepted only when it ends within
+`CLAUDE_TIMEOUT`, the JSON result reports success, a final message and turns on the pinned model (with at most a Haiku
+model beside it, which Claude Code uses to read fetched pages), and the review names no e-mail address that is
+neither in the diff nor an example or no-reply address (Claude Code shows the reviewer the user's). The effort is the
+one passed on the command line, which the result does not report.
 
 The floor comes from the pull request's whole diff (`--pr-base`); `--base` sets the review's scope, which a second
 review narrows to the fix commits. The scope is resolved before the run, added to the brief as a `git diff` range,
 and recorded in the stamp for the reader as `from=<the commit it starts at>`, with `scope=full` when that is where
 the pull request's diff starts (its merge base) or `scope=fixes`; `pr_policy.py` judges the stamp's model and effort
 and follows `head=`, `from=` and `scope=` from the pull request's head down to a review of the whole diff.
-A Codex run is accepted only when the worktree is clean before it, Codex exits successfully with a completed turn and a
-final message and reports no reroute to another model, the session file Codex wrote records the model and effort in
-every turn, the read-only sandbox and the network; with either engine, the worktree's HEAD and status must be
-unchanged after the run. The output file, outside the worktree, starts with a stamp line (`<!-- codex-review model=... effort=... level=...
+With either engine the worktree must be clean before the run and its HEAD and status unchanged after it. A Codex run
+is accepted only when Codex exits successfully with a completed turn and a final message and reports no reroute to
+another model, and the session file Codex wrote records the model and effort in every turn, the read-only sandbox and
+the network. The output file, outside the worktree, starts with a stamp line (`<!-- codex-review model=... effort=... level=...
 head=... from=... scope=... -->`), then a line for the reader and the review; it is posted as it is, as a comment or
 as the body of a pull request review, never in the description, and `pr_policy.py` reads the stamp from the first line
 of either. Links to files in the worktree become `path:line`,
@@ -72,9 +77,15 @@ MODEL = CODEX_MODELS[0]
 CLAUDE_MODEL = CLAUDE_MODELS[0]
 ENGINES = ("codex", "claude")
 CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
-CLAUDE_TOOLS = ("Read", "Grep", "Glob", "Bash", "WebFetch", "WebSearch")
-CLAUDE_GIT = ("diff", "log", "show", "grep", "blame", "ls-files", "ls-tree", "rev-parse", "merge-base", "cat-file",
-              "status")
+CLAUDE_TOOLS = ("Read", "Grep", "Glob", "WebFetch", "WebSearch")
+CLAUDE_ENV_DROP = ("CLAUDE_CODE_EFFORT_LEVEL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                   "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+                   "CLAUDE_CODE_SUBAGENT_MODEL")
+CLAUDE_ENV_SET = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+CLAUDE_TIMEOUT = 3 * 3600
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+PUBLIC_EMAIL = re.compile(r"[^@]+@(?:example\.(?:com|org|net)|[A-Za-z0-9.-]*\.invalid|users\.noreply\.github\.com)"
+                          r"|noreply@[A-Za-z0-9.-]+")
 AUXILIARY = re.compile(r"claude-haiku-[0-9a-z.-]{1,40}")
 CLI_VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,39}")
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
@@ -170,12 +181,22 @@ def command(effort, workdir, last_message, codex="codex"):
             "-C", str(workdir), "-"]
 
 
-def claude_command(effort, claude="claude"):
-    """The Claude command line; the brief goes on standard input and the run's working directory is the worktree."""
-    return [claude, "--print", "--model", CLAUDE_MODEL, "--effort", effort, "--setting-sources", "",
-            "--strict-mcp-config", "--permission-mode", "dontAsk", "--disable-slash-commands",
-            "--no-session-persistence", "--output-format", "json", "--tools", ",".join(CLAUDE_TOOLS),
-            "--allowedTools", *(f"Bash(git {name}:*)" for name in CLAUDE_GIT), "WebFetch", "WebSearch"]
+def claude_command(effort, scope_dir, claude="claude"):
+    """The Claude command line; the brief goes on standard input and the run's working directory is the worktree.
+    Every option takes its value in one argument, so none of the variadic ones can swallow another."""
+    return [claude, "--print", "--restricted", f"--model={CLAUDE_MODEL}", f"--effort={effort}", "--strict-mcp-config",
+            "--permission-mode=dontAsk", "--disable-slash-commands", "--no-session-persistence",
+            "--output-format=json", f"--tools={','.join(CLAUDE_TOOLS)}", f"--add-dir={scope_dir}"]
+
+
+def claude_env(environ):
+    """The environment of a Claude run: CLAUDE.md files and auto memory off, no model or effort override."""
+    return {**{k: v for k, v in environ.items() if k not in CLAUDE_ENV_DROP}, **CLAUDE_ENV_SET}
+
+
+def private_emails(text, diff):
+    """The e-mail addresses in `text` that are neither in the reviewed diff nor example or no-reply addresses."""
+    return sorted({e for e in EMAIL.findall(text) if not PUBLIC_EMAIL.fullmatch(e) and e not in diff})
 
 
 def claude_message(stdout):
@@ -383,12 +404,29 @@ def main(argv=None):
         scope = "full" if start == whole else "fixes"
         if args.engine == "claude":
             cli = claude_version(args.claude)
-            run = subprocess.run(claude_command(effort, args.claude), input=brief, capture_output=True, text=True,
-                                 cwd=workdir)
+            diff = git(workdir, "diff", f"{start}...{head}")
+            with tempfile.TemporaryDirectory() as scratch:
+                scope_dir = Path(scratch).resolve()
+                (scope_dir / "scope.diff").write_text(diff, encoding="utf-8")
+                (scope_dir / "commits.txt").write_text(git(workdir, "log", "--format=%H %s", f"{start}..{head}"),
+                                                       encoding="utf-8")
+                prompt = (brief + f"You cannot run commands. The diff of that scope is in `{scope_dir}/scope.diff` and "
+                          f"its commits are in `{scope_dir}/commits.txt`; read them with the Read tool, and read the "
+                          f"worktree's files at the head directly.\n")
+                try:
+                    run = subprocess.run(claude_command(effort, scope_dir, args.claude), input=prompt,
+                                         capture_output=True, text=True, cwd=workdir, env=claude_env(os.environ),
+                                         timeout=CLAUDE_TIMEOUT)
+                except subprocess.TimeoutExpired as error:
+                    raise ReviewError(f"claude did not finish within {CLAUDE_TIMEOUT} seconds") from error
             if run.returncode != 0:
                 raise ReviewError(f"claude exited with {run.returncode}: {(run.stderr or run.stdout).strip()[-400:]}")
-            message = claude_message(run.stdout)
+            message = claude_message(run.stdout).replace(f"{scope_dir}/", "")
             unchanged(workdir, head)
+            private = private_emails(message, diff)
+            if private:
+                raise ReviewError(f"the review names {len(private)} e-mail address(es) that are not in the diff; "
+                                  "edit it before posting")
             model = CLAUDE_MODEL
             fields = {"model": model, "effort": effort, "level": args.level, "head": head, "from": start,
                       "scope": scope, "engine": "claude", "cli": cli, "tools": "read-only", "network": "on"}

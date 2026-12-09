@@ -66,29 +66,49 @@ FAKE = textwrap.dedent('''\
 ''')
 
 
-# A stand-in for `claude --print`: it answers `--version`, reads the brief and prints the JSON result Claude Code 2.1
-# prints. FAKE_* variables bend one part of it to test a refusal.
+# A stand-in for `claude --print`: it answers `--version`, reads the brief and the diff the script adds, and prints
+# the JSON result Claude Code 2.1 prints. FAKE_* variables bend one part of it to test a refusal.
 FAKE_CLAUDE = textwrap.dedent('''\
-    import json, os, sys, pathlib
+    import json, os, sys, pathlib, subprocess
     args = sys.argv[1:]
     if args == ["--version"]:
         print(os.environ.get("FAKE_VERSION", "2.1.341 (Claude Code)"))
         sys.exit(0)
     brief = sys.stdin.read()
-    pathlib.Path(os.environ["FAKE_ARGS"]).write_text(json.dumps(args))
+    options = dict(a[2:].split("=", 1) for a in args if a.startswith("--") and "=" in a)
+    pathlib.Path(os.environ["FAKE_ARGS"]).write_text(json.dumps({"args": args, "env": dict(os.environ)}))
+    diff = pathlib.Path(options["add-dir"], "scope.diff").read_text()
     if os.environ.get("FAKE_EDIT"):
         pathlib.Path("edited.txt").write_text("x")
+    if os.environ.get("FAKE_COMMIT"):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q",
+                        "--allow-empty", "-m", "moved"], check=True)
     if os.environ.get("FAKE_EXIT"):
         print("rate limited", file=sys.stderr)
         sys.exit(1)
-    model = args[args.index("--model") + 1]
+    if os.environ.get("FAKE_RAW"):
+        print(os.environ["FAKE_RAW"])
+        sys.exit(0)
+    model = options["model"]
     usage = {os.environ.get("FAKE_MODEL", model): {"inputTokens": 1}}
     if os.environ.get("FAKE_EXTRA_MODEL"):
         usage[os.environ["FAKE_EXTRA_MODEL"]] = {"inputTokens": 1}
-    message = os.environ.get("FAKE_MESSAGE", "P2 [Foo.scala](" + os.getcwd() + "/Foo.scala#L3): " + brief.strip().split("\\n")[-1])
-    print(json.dumps({"type": "result", "subtype": os.environ.get("FAKE_SUBTYPE", "success"),
-                      "is_error": bool(os.environ.get("FAKE_ERROR")), "result": message, "modelUsage": usage}))
+    seen = "the diff touches Foo.scala" if "Foo.scala" in diff else "no diff"
+    message = os.environ.get("FAKE_MESSAGE", "P2 [Foo.scala](" + os.getcwd() + "/Foo.scala#L3): " + seen + " in "
+                             + options["add-dir"] + "/scope.diff")
+    result = {"type": os.environ.get("FAKE_TYPE", "result"), "subtype": os.environ.get("FAKE_SUBTYPE", "success"),
+              "is_error": bool(os.environ.get("FAKE_ERROR")), "result": message, "modelUsage": usage}
+    if os.environ.get("FAKE_NO_IS_ERROR"):
+        del result["is_error"]
+    print(json.dumps(result))
 ''')
+
+# A result Claude Code 2.1.341 printed for a one-line answer (2026-12-09), cut to the fields the script reads and the
+# denial it recorded.
+REAL_CLAUDE_RESULT = json.dumps({
+    "type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "result": "ok",
+    "session_id": "7e38e8b0-231b-45c2-af79-5540521e75ac", "modelUsage": {"claude-sonnet-5-5": {"inputTokens": 3}},
+    "permission_denials": [{"tool_name": "Read", "tool_input": {"file_path": "/elsewhere/CLAUDE.md"}}]})
 
 
 class FloorAndStampTests(unittest.TestCase):
@@ -137,22 +157,31 @@ class FloorAndStampTests(unittest.TestCase):
         with self.assertRaisesRegex(review.ReviewError, "no review"):
             review.stamp_of(line + "\n" + review.ATTRIBUTIONS[1] + "`x` at effort `high`.\n")
 
-    def test_the_claude_command_pins_the_model_and_effort_loads_no_settings_and_allows_only_reading(self):
-        args = review.claude_command("xhigh")
-        self.assertEqual(args[args.index("--model") + 1], review.CLAUDE_MODEL)
-        self.assertEqual(args[args.index("--effort") + 1], "xhigh")
-        self.assertEqual(args[args.index("--setting-sources") + 1], "")
-        self.assertEqual(args[args.index("--permission-mode") + 1], "dontAsk")
-        self.assertEqual(args[args.index("--tools") + 1].split(","), list(review.CLAUDE_TOOLS))
-        for flag in ["--print", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]:
-            self.assertIn(flag, args)
-        allowed = args[args.index("--allowedTools") + 1:]
-        self.assertEqual([a for a in allowed if a.startswith("Bash(")],
-                         [f"Bash(git {name}:*)" for name in review.CLAUDE_GIT])
-        for tool in ["Edit", "Write", "NotebookEdit", "Bash", "Bash(*)"]:
-            self.assertNotIn(tool, allowed)
-            self.assertNotIn(tool, args[args.index("--tools") + 1].split(",")[:3])
-        self.assertNotIn("bypassPermissions", args)
+    def test_the_claude_command_runs_restricted_with_reading_tools_only_and_the_diff_directory(self):
+        self.assertEqual(review.CLAUDE_TOOLS, ("Read", "Grep", "Glob", "WebFetch", "WebSearch"))
+        args = review.claude_command("xhigh", Path("/s"))
+        self.assertEqual(args[:3], ["claude", "--print", "--restricted"])
+        for part in ["--model=claude-sonnet-5-5", "--effort=xhigh", "--strict-mcp-config", "--permission-mode=dontAsk",
+                     "--disable-slash-commands", "--no-session-persistence", "--output-format=json",
+                     "--tools=Read,Grep,Glob,WebFetch,WebSearch", "--add-dir=/s"]:
+            self.assertIn(part, args)
+        for word in ["Bash", "Edit", "Write", "allowedTools", "bypassPermissions", "dangerously", "setting-sources"]:
+            self.assertFalse([a for a in args if word in a], f"{word} in {args}")
+        self.assertTrue(all(a.startswith("-") and ("=" in a or a.count("-") >= 2) for a in args[1:]),
+                        "every option takes its value in one argument")
+
+    def test_the_claude_environment_turns_off_instructions_and_memory_and_drops_overrides(self):
+        env = review.claude_env({"PATH": "/bin", "CLAUDE_CODE_EFFORT_LEVEL": "low", "ANTHROPIC_MODEL": "x",
+                                 "ANTHROPIC_DEFAULT_SONNET_MODEL": "y", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "0"})
+        self.assertEqual(env, {"PATH": "/bin", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+                               "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"})
+
+    def test_a_recorded_claude_result_is_accepted_and_its_message_read(self):
+        self.assertEqual(review.claude_message(REAL_CLAUDE_RESULT), "ok")
+
+    def test_private_email_addresses_are_found_unless_in_the_diff_or_example_or_noreply(self):
+        text = "a@gmail.com b@example.org t@example.invalid noreply@anthropic.com 1+x@users.noreply.github.com c@corp.io"
+        self.assertEqual(review.private_emails(text, "diff names c@corp.io"), ["a@gmail.com"])
 
     def test_json_lines_split_on_newlines_only_and_refuse_a_bad_line_unless_lenient(self):
         text = '{"a": "x\u0085y"}\nnot json\n{"b": 1}\n'
@@ -239,7 +268,8 @@ class RunTests(unittest.TestCase):
         fake = Path(self.tmp.name) / "claude"
         fake.write_text(f"#!{sys.executable}\n" + FAKE_CLAUDE)
         fake.chmod(0o755)
-        environment = {"FAKE_ARGS": str(Path(self.tmp.name) / "claude-args.json"), **env}
+        self.recorded = Path(self.tmp.name) / "claude-args.json"
+        environment = {"FAKE_ARGS": str(self.recorded), "CLAUDE_CODE_EFFORT_LEVEL": "low", **env}
         with mock.patch.dict(os.environ, environment), mock.patch("sys.stderr"), mock.patch("sys.stdout"):
             return review.main(["--level", "1", "--brief", str(self.brief), "--out", str(self.out),
                                 "--pr-base", "base", "--base", "base", "--cd", str(self.work), "--engine", "claude",
@@ -253,30 +283,54 @@ class RunTests(unittest.TestCase):
                          {"model": review.CLAUDE_MODEL, "effort": "high", "level": "1", "engine": "claude",
                           "cli": "2.1.341", "tools": "read-only", "network": "on"})
         self.assertIn(review.ATTRIBUTIONS[1] + "`" + review.CLAUDE_MODEL + "` at effort `high`", text)
-        self.assertIn("P2 Foo.scala (`Foo.scala:3`): The review's scope is `git diff ", text)
+        self.assertIn("P2 Foo.scala (`Foo.scala:3`): the diff touches Foo.scala in scope.diff", text)
         self.assertNotIn(str(self.work), text)
         self.assertIsNone(review.stamp_problem(fields, 1))
+        seen = json.loads(self.recorded.read_text())
+        self.assertNotIn("CLAUDE_CODE_EFFORT_LEVEL", seen["env"])
+        self.assertEqual(seen["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1")
+        self.assertIn("--restricted", seen["args"])
 
     def test_a_claude_run_with_a_haiku_reader_beside_the_pinned_model_is_accepted(self):
         self.assertEqual(self.run_claude(FAKE_EXTRA_MODEL="claude-haiku-5-5"), 0)
 
     def test_a_claude_run_is_refused_unless_it_succeeded_on_the_pinned_model_and_left_the_worktree(self):
         cases = [({"FAKE_EXIT": "1"}, "claude exited with 1"),
+                 ({"FAKE_RAW": "not json"}, "no JSON result"),
+                 ({"FAKE_TYPE": "assistant"}, "no result object"),
+                 ({"FAKE_NO_IS_ERROR": "1"}, "did not succeed"),
                  ({"FAKE_ERROR": "1"}, "did not succeed"),
                  ({"FAKE_SUBTYPE": "error_max_turns"}, "did not succeed"),
                  ({"FAKE_MODEL": "claude-opus-5-5"}, "no turn on"),
                  ({"FAKE_EXTRA_MODEL": "claude-opus-5-5"}, "used claude-opus-5-5 besides"),
                  ({"FAKE_MESSAGE": " "}, "without a final message"),
+                 ({"FAKE_MESSAGE": "P3 write to someone@gmail.com"}, "e-mail address"),
                  ({"FAKE_EDIT": "1"}, "worktree changed"),
+                 ({"FAKE_COMMIT": "1"}, "worktree changed"),
                  ({"FAKE_VERSION": "unknown"}, "no version")]
+        head = subprocess.run(["git", "-C", str(self.work), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              check=True).stdout.strip()
         for env, message in cases:
             with self.subTest(env=env):
                 self.out.unlink(missing_ok=True)
                 (self.work / "edited.txt").unlink(missing_ok=True)
+                subprocess.run(["git", "-C", str(self.work), "reset", "-q", "--hard", head], check=True)
                 with mock.patch("builtins.print") as printed:
                     self.assertEqual(self.run_claude(**env), 1)
                 self.assertIn(message, str(printed.call_args))
                 self.assertFalse(self.out.exists())
+
+    def test_a_claude_run_past_its_time_limit_is_no_review(self):
+        real = subprocess.run
+
+        def slow(command, *args, **kwargs):
+            if "--print" in command:
+                raise subprocess.TimeoutExpired(command, review.CLAUDE_TIMEOUT)
+            return real(command, *args, **kwargs)
+
+        with mock.patch.object(review.subprocess, "run", side_effect=slow), mock.patch("builtins.print") as printed:
+            self.assertEqual(self.run_claude(), 1)
+        self.assertIn("did not finish within", str(printed.call_args))
 
     def test_claude_takes_no_effort_it_lacks(self):
         with mock.patch("builtins.print") as printed:

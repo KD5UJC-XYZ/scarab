@@ -198,9 +198,10 @@ posted. (Before the cutoff, the check read the section instead: a link to a comm
 or the review written there, at least 25 words of visible prose.)
 
 An agent's review runs through `scripts/codex_review.py`, which pins each engine's model. Codex runs with a read-only
-file system and the network, with live web search requested; Claude runs with read-only tools (reading, searching,
-the web and read-only git commands), and with no settings, hooks or MCP servers from the user's configuration or from
-the change under review. The review's reasoning effort follows the risk of the
+file system and the network, with live web search requested. Claude runs in Claude Code's restricted mode: it can read
+and search the worktree and the diff the script writes, and use the web, as Codex can, but can run no command; it
+loads no settings, CLAUDE.md files, memory, hooks or MCP servers, from the user's configuration or from the change
+under review. The review's reasoning effort follows the risk of the
 change; the script holds the model and these floors, and refuses an effort below them:
 
 | Change | Lowest effort |
