@@ -977,7 +977,62 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           )
         )
       )
-    )
+    ) *> {
+      import xyz.kd5ujc.scarab.protocol.TxSubmission2Engine
+      val decodedIds = new java.util.concurrent.atomic.AtomicInteger(0)
+      val countingCodec = TxSubmission2Engine
+        .fromCodecs[Bytes, Bytes](
+          maxOriginalBytes = TxSubmission2.MaxOriginalBytes,
+          maxAdvertisedSize = TxSubmission2.MaxOriginalBytes.toLong + 16L,
+          maxMessageBytes = TxSubmission2.maxMessageBytes,
+          encodeId = id => Right(id),
+          decodeId = bytes => {
+            val _ = decodedIds.incrementAndGet()
+            if bytes.byteOr(1)(-1)(_ & 255) == 8 then
+              Left(ProtocolError.ExpectedShelleyBasedTransactionID)
+            else Right(bytes)
+          },
+          encodeBody = b => Right(b),
+          decodeBody = b => Right(b),
+          checkOffer = _ => Right(()),
+          advertisedSize = n => Right(n.toLong),
+          bodyId = b => Right(b)
+        )
+        .toOption
+        .get
+      val countingDecoder =
+        countingCodec.muxIncremental(TxSubmission2Engine.State.Idle, ChainSync.Role.Server)
+      typed {
+        linked(
+          protocols = Set(TxSubmission2.MiniProtocolId, 2),
+          client = Mux.Config(sduSize = 40000),
+          server = Mux.Config(role = Mux.Role.Responder, sduSize = 40000)
+        ).use { (client, server) =>
+          for
+            c <- client.channel(TxSubmission2.MiniProtocolId)
+            s <- server.channel(TxSubmission2.MiniProtocolId)
+            c2 <- client.channel(2)
+            s2 <- server.channel(2)
+            _ <- c.send(queuedPast131070)
+            _ <- c.flush
+            _ <- c2.send(payload(1))
+            _ <- s2.recvPrefix(1)(exactly(1))
+            got <- s.recv(TxSubmission2.maxMessageBytes(TxSubmission2.State.Idle))(countingDecoder)
+          yield got
+        }
+      }.map { got =>
+        assertEquals(
+          got,
+          Left(
+            NetworkError.Decode(
+              TxSubmission2.MiniProtocolId,
+              ProtocolError.ExpectedShelleyBasedTransactionID
+            )
+          )
+        )
+        assertEquals(decodedIds.get(), 3642)
+      }
+    }
 
   test("MuxChannel.recv preserves BlockFetch MessageByteLimitExceeded when BatchDone is coalesced"):
     import xyz.kd5ujc.scarab.protocol.{
@@ -1177,7 +1232,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       .map(got => assertEquals(got, Left(NetworkError.IngressLimit(2, 5L))))
 
   test(
-    "MuxChannel.recv reports exact consumed bytes for fromCodecs RequestTxs and ReplyIds overrun"
+    "MuxChannel.recv reports exact bytes for fromCodecs RequestIds, RequestTxs and ReplyIds"
   ):
     import xyz.kd5ujc.scarab.protocol.{ChainSync, TxSubmission2, TxSubmission2Engine}
     def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
@@ -1201,16 +1256,24 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       (
         TxSubmission2Engine.State.Idle,
         ChainSync.Role.Server,
-        hex("82029f42abcdff")
+        hex("8400f5001818"),
+        6L
+      ),
+      (
+        TxSubmission2Engine.State.Idle,
+        ChainSync.Role.Server,
+        hex("82029f42abcdff"),
+        7L
       ),
       (
         TxSubmission2Engine.State.Ids(false),
         ChainSync.Role.Client,
-        hex("82019f820001ff")
+        hex("82019f820001ff"),
+        7L
       )
     )
-    cases.traverse_ { (state, role, overWire) =>
-      assertEquals(overWire.size, 7)
+    cases.traverse_ { (state, role, overWire, expectedBytes) =>
+      assertEquals(overWire.size.toLong, expectedBytes)
       val muxDecoder = codec.muxIncremental(state, role)
       Vector(overWire, overWire ++ hex("00")).traverse_ { payloadBytes =>
         typed {
@@ -1223,14 +1286,19 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
             yield got
           }
         }.map(got =>
-          assertEquals(got, Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, 7L)))
+          assertEquals(
+            got,
+            Left(NetworkError.IngressLimit(TxSubmission2.MiniProtocolId, expectedBytes))
+          )
         )
       }
     }
 
-  test("Mux.awaitResponderInput counts unread suffix alongside new arrivals against ingressLimit"):
+  test(
+    "Mux.awaitResponderInput restores unread suffix unconditionally and checks limit on offer"
+  ):
     def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
-    val underThenResume = typed {
+    val drainRestoredPastLimit = typed {
       linked(
         protocols = Set(1, 2),
         client = Mux.Config(sduSize = 10),
@@ -1243,16 +1311,16 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           s2 <- server.channel(2)
           _ <- c1.send(hex("010203"))
           m1 <- s1.recvPrefix(10)(exactly(1))
-          _ <- c1.send(hex("040506"))
+          _ <- c1.send(hex("04050607"))
           _ <- c2.send(hex("aa"))
           _ <- s2.recvPrefix(10)(exactly(1))
           _ <- server.awaitResponderInput(1)
-          m2 <- s1.recvPrefix(10)(exactly(5))
+          m2 <- s1.recvPrefix(10)(exactly(6))
         yield (m1, m2)
       }
-    }.map(res => assertEquals(res, Right((hex("01"), hex("0203040506")))))
+    }.map(res => assertEquals(res, Right((hex("01"), hex("020304050607")))))
 
-    val crossLimitOnRestart = typed {
+    val nextOfferCrossesLimit = typed {
       linked(
         protocols = Set(1, 2),
         client = Mux.Config(sduSize = 2),
@@ -1267,12 +1335,14 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           _ <- c2.send(hex("aa"))
           _ <- s2.recvPrefix(10)(exactly(1))
           m1 <- s1.recvPrefix(10)(exactly(1))
-          _ <- c1.send(hex("04050607"))
+          _ <- c1.send(hex("0405"))
           _ <- c2.send(hex("bb"))
           _ <- s2.recvPrefix(10)(exactly(1))
           _ <- server.awaitResponderInput(1)
-        yield m1
+          _ <- c1.send(hex("0607"))
+          ended <- server.closed
+        yield (m1, ended)
       }
-    }.map(res => assertEquals(res, Left(NetworkError.IngressLimit(1, 6L))))
+    }.map(res => assertEquals(res, Right((hex("01"), NetworkError.IngressLimit(1, 6L)))))
 
-    underThenResume *> crossLimitOnRestart
+    drainRestoredPastLimit *> nextOfferCrossesLimit

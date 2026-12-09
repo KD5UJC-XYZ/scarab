@@ -280,6 +280,7 @@ private[scarab] object TxSubmission2Engine:
 
   private enum AttemptOutcome[+I, +B]:
     case Protocol(attempt: ProtocolWire.Attempt[Kept[I, B], Message[I, B]])
+    case Overrun(kept: Option[Kept[I, B]], reader: ProtocolWire.Progress)
     case Embedded(error: ProtocolError)
 
   private def incrementalDecoder[I, B](
@@ -295,6 +296,8 @@ private[scarab] object TxSubmission2Engine:
         case AttemptOutcome.Embedded(err) => (initial, DecodeResult.Failed(err))
         case AttemptOutcome.Protocol(ProtocolWire.Attempt.Short(kept, progress)) =>
           ((kept, progress), DecodeResult.NeedMore)
+        case AttemptOutcome.Overrun(_, _) =>
+          (initial, DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
         case AttemptOutcome.Protocol(ProtocolWire.Attempt.Done(result)) => (initial, result)
 
     override private[scarab] def resumeForMux(
@@ -305,10 +308,12 @@ private[scarab] object TxSubmission2Engine:
         case AttemptOutcome.Embedded(err) => (initial, Right(DecodeResult.Failed(err)))
         case AttemptOutcome.Protocol(ProtocolWire.Attempt.Short(kept, progress)) =>
           ((kept, progress), Right(DecodeResult.NeedMore))
+        case AttemptOutcome.Overrun(kept, progress) =>
+          ((kept, progress), Left(()))
         case AttemptOutcome.Protocol(
               ProtocolWire.Attempt.Done(DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded))
             ) if !enforceCompletedLimit =>
-          (initial, Left(()))
+          (cursor, Left(()))
         case AttemptOutcome.Protocol(ProtocolWire.Attempt.Done(result)) =>
           (initial, Right(result))
 
@@ -363,21 +368,36 @@ private[scarab] object TxSubmission2Engine:
                   val at = r.mark
                   def short: Nothing =
                     ProtocolWire.keep(wrap(ProtocolWire.Listing(start, at, collected, -1L)), r)
+                  def overrun: Nothing =
+                    boundary.break(
+                      AttemptOutcome.Overrun(
+                        Some(wrap(ProtocolWire.Listing(start, at, collected, -1L))),
+                        r.progress
+                      )
+                    )(using embedded)
                   view.lift(r.position) match
                     case None =>
-                      if view.size > limit then bad(ProtocolError.MessageByteLimitExceeded)
+                      if view.size > limit then
+                        if !enforceCompletedLimit then overrun
+                        else bad(ProtocolError.MessageByteLimitExceeded)
                       else short
                     case Some(b) if b == 0xff.toByte =>
                       r.readBuffered(); collected
                     case Some(_) =>
-                      ProtocolWire.short(f) match
-                        case Some(value) =>
+                      ProtocolWire.attempt(f) match
+                        case Right(value) =>
                           r.settleChunked()
                           loop(collected :+ value)
-                        case None => short
+                        case Left(error) if error.incomplete => short
+                        case Left(ProtocolError.MessageByteLimitExceeded)
+                            if !enforceCompletedLimit =>
+                          overrun
+                        case Left(error) => bad(error)
                 loop(resumed.fold(Vector.empty[A])(_.collected))
               def uint16(): Int =
-                val n = r.uint().value
+                val n =
+                  if r.bufferedItems then r.uintBuffered().value
+                  else r.uint().value
                 if n > 65535 then bad(ProtocolError.CountOutsideUint16(n))
                 n.toInt
               val arity = r.arrayLength()
@@ -385,7 +405,9 @@ private[scarab] object TxSubmission2Engine:
               val message: Message[I, B] = (state, arity, tag.toInt) match
                 case (State.Init, 1, 6) if tag == 6 => Message.Init
                 case (State.Idle, 4, 0) if tag == 0 =>
-                  val blockingByte = r.read()
+                  val blockingByte =
+                    if r.bufferedItems then r.readBuffered()
+                    else r.read()
                   if blockingByte != 0xf4 && blockingByte != 0xf5 then
                     bad(ProtocolError.ExpectedBlockingBoolean)
                   val blocking = blockingByte == 0xf5

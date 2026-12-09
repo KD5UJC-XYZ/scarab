@@ -34,8 +34,10 @@ object TxSubmission2Fixtures:
       // Pre-Alonzo `RecD` envelopes accept `9f ff` and reject non-empty indefinite lists
       // (`tx-envelope/README.md`).
       val emptyIndefinite =
-        original.byteOr(0)(-1)(_ & 255) == 0x9f && original.byteOr(1)(-1)(_ & 255) == 0xff
-      val indefinite = !emptyIndefinite && allowFlagged && original.headOption.contains(0x9f.toByte)
+        flagPolicy == FlagPolicy.OmittedOnly &&
+          original.byteOr(0)(-1)(_ & 255) == 0x9f &&
+          original.byteOr(1)(-1)(_ & 255) == 0xff
+      val indefinite = allowFlagged && original.headOption.contains(0x9f.toByte)
       val declared =
         if emptyIndefinite then { r.read(); r.read(); None }
         else if indefinite then { r.read(); None }

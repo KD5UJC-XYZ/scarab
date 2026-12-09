@@ -1491,11 +1491,13 @@ class TxSubmission2Suite extends munit.FunSuite:
     }
 
     // Recorded `shelley-transaction-detached`, `allegra-transaction-detached`, and
-    // `mary-transaction-detached` `9f ff` envelopes (`fixtures/reference/tx-envelope/cases.jsonl`
-    // lines 5, 13, 22).
+    // `mary-transaction-detached` (accepted) vs `alonzo-`, `babbage-`, and
+    // `conway-transaction-detached` (rejected) `9f ff` envelopes
+    // (`fixtures/reference/tx-envelope/cases.jsonl` lines 5, 13, 22, 47, 68, 89).
     val inputsHash = "11" * 32
     val addrPayload = "22" * 28
     val witsAndAux = hex("a10081825820" + ("90" * 32) + "5840" + ("a0" * 64) + "f6")
+    val witsFlagTrueAndAux = hex("a10081825820" + ("90" * 32) + "5840" + ("a0" * 64) + "f5f6")
     val shelleyDetachedBody = hex(
       "a40081825820" + inputsHash + "00018182581d61" + addrPayload +
         "1a001e8480021a00030d40031903e8"
@@ -1513,6 +1515,14 @@ class TxSubmission2Suite extends munit.FunSuite:
         TxSubmission2Fixtures.structural.body(recorded, era),
         Right(expectedBody),
         s"$era recorded 9f ff RecD envelope accepted"
+      )
+    }
+    val postMaryDetached = hex("9fff") ++ allegraMaryDetachedBody ++ witsFlagTrueAndAux
+    Vector(Era.Alonzo, Era.Babbage, Era.Conway).foreach { postMary =>
+      assertEquals(
+        TxSubmission2Fixtures.structural.body(postMaryDetached, postMary),
+        Left(ProtocolError.UnexpectedBreakOrReservedSimpleValue),
+        s"$postMary recorded 9f ff RecD envelope rejected"
       )
     }
 
