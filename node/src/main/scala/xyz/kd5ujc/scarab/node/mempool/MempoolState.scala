@@ -15,7 +15,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, LeiosTxHash, ReferenceBuild, StateLayout
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraTx, DijkstraTxBody}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayLedgerPredFailure,
   DijkstraMempoolPredFailure,
@@ -23,7 +23,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra, EraTag}
 import xyz.kd5ujc.scarab.ledger.{DetachedRecords, EpochGeometry, PosixClock}
-import xyz.kd5ujc.scarab.ledger.{Credential, LedgerFailure, LedgerGlobals}
+import xyz.kd5ujc.scarab.ledger.{Credential, LedgerFailure, LedgerGlobals, TxIn, TxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.rules.Globals
 
 /** Why a transaction is not (or no longer) in the mempool. */
@@ -192,6 +192,38 @@ enum Held:
     case InConway(held)   => InEra.InConway(held.read)
     case InDijkstra(held) => InEra.InDijkstra(held.read)
 
+  def tableDiff: Held.TableDiff = this match
+    case InEarlier(held)  => held.tableDiff
+    case InConway(held)   => held.tableDiff
+    case InDijkstra(held) => held.tableDiff
+
+  private[mempool] def withTables(diff: Held.TableDiff): Held = this match
+    case InEarlier(held)  => InEarlier(held.copy(tableDiff = diff))
+    case InConway(held)   => InConway(held.copy(tableDiff = diff))
+    case InDijkstra(held) => InDijkstra(held.copy(tableDiff = diff))
+
+  /** Capture only this admission's writes. Ordinary output indices are followed by the possible
+    * collateral return. For Dijkstra, include every sub-transaction's outputs as well.
+    */
+  private[mempool] def admittedBetween(before: Utxo, after: Utxo): Held =
+    def outputs(id: Bytes, count: Int): Iterator[TxIn] =
+      (0 to count).iterator.map(index => TxIn(id, index))
+    val keys = this match
+      case InEarlier(held) =>
+        held.read.inputs.iterator ++ outputs(held.read.id, held.read.outputCount)
+      case InConway(held) =>
+        held.read.inputs.iterator ++ outputs(held.read.id, held.read.tx.body.outputs.size)
+      case InDijkstra(held) =>
+        val body = DijkstraTxBody.topBody(held.read.tx.body)
+        DijkstraLedger.readSet(Vector(held.read)).iterator ++ outputs(held.read.id, body.outputs.size) ++
+          body.subTransactions.toVector.iterator.flatMap(sub => outputs(sub.id, sub.body.outputs.size))
+    withTables(keys.flatMap { key =>
+      after.diff.get(key).filterNot(before.diff.get(key).contains).map(c => key -> c.out)
+    }.toMap)
+
+object Held:
+  type TableDiff = Map[TxIn, Option[TxOut]]
+
 /** A held transaction ([[Held]]). `ticket` grows with arrival order and is how peers are given each
   * transaction once. `refScriptBytes` is the size of the reference scripts the transaction names
   * (the union of its spent and reference inputs, each output once, as the ledger's
@@ -208,6 +240,12 @@ final case class Entry(
     refScriptBytes: Long,
     validation: FiniteDuration
 ):
+  /** A hard-fork rematch keeps the admission-time table writes with the ticket, even when it fully
+    * reapplies its transaction (consensus d6856cd1 HardFork/Combinator/Mempool.hs:198-222).
+    */
+  private[mempool] def rematched(result: Held): Entry =
+    copy(held = result.withTables(held.tableDiff))
+
   /** The era of the pool's ledger it is held in. */
   def era: Era = held.era
 
@@ -611,7 +649,13 @@ final case class MempoolState private (
             )
             admitted <- MempoolState
               .admit(measured.ledger, in, env, tipSlot + 1, source)
-              .map((next, held) => MempoolState.Admitted(next, held, refScriptBytes))
+              .map { (next, held) =>
+                val recorded =
+                  if env.globals.referenceBuild == ReferenceBuild.Leios then
+                    held.admittedBetween(measured.ledger.utxo, next.utxo)
+                  else held
+                MempoolState.Admitted(next, recorded, refScriptBytes)
+              }
           yield admitted
         )
 
@@ -1035,7 +1079,7 @@ object MempoolState:
         c.reapply(held, ConwayPoolEnv.of(env, slot)).map(_ -> entry)
       case (c: ConwayPoolLedger, _) =>
         rematchConway(entry, c, ConwayPoolEnv.of(env, slot))
-          .map((next, held) => next -> entry.copy(held = Held.InConway(held)))
+          .map((next, held) => next -> entry.rematched(Held.InConway(held)))
       case (d: DijkstraLedger, Held.InDijkstra(held)) =>
         d.reapply(held, DijkstraPoolEnv.of(env, slot)).map(_ -> entry)
       case _ =>
@@ -1048,13 +1092,13 @@ object MempoolState:
                 // held as validated ([[EarlierPoolLedger.reapplyTranslated]])
                 case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) =>
                   reapplyTranslatedEarlier(e, t, env, slot)
-                    .map((next, held) => next -> entry.copy(held = held))
+                    .map((next, held) => next -> entry.rematched(held))
                 // a transaction translated into Dijkstra: none is, [[EraInjection.Translate]]
                 // stops short of it
                 case (_, _) => Left(Rejection.WrongEra(entry.era.index, ledger.era))
             case EraInjection.Revalidation.Apply =>
               admit(current, in, env, slot, Source.Remote)
-                .map((next, held) => next -> entry.copy(held = held))
+                .map((next, held) => next -> entry.rematched(held))
         yield out
 
   /** Re-match a held transaction across a fork into Conway as the selected build does, on the
@@ -1184,7 +1228,7 @@ object MempoolState:
         case Held.InEarlier(_) | Held.InDijkstra(_) =>
           judging(rematchConway(entry, acc.ledger, env)) match
             case Right((next, admitted)) =>
-              val translated = entry.copy(held = Held.InConway(admitted))
+              val translated = entry.rematched(Held.InConway(admitted))
               acc.copy(ledger = next, kept = acc.kept :+ (translated -> admitted))
             case Left(
                   _: Rejection.WrongEra | _: Rejection.ConwayRefused | _: Rejection.Malformed
