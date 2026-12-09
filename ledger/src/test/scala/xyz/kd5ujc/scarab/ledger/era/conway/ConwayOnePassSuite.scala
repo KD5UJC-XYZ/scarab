@@ -39,8 +39,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * key, written with an indefinite length or as a detached record (`9f ff` and its fields after
   * it). Written cases fix what random mutants reach by chance: competing refusals, every form of
   * Plutus data, and a fault at each key of a body, an output, a witness set and auxiliary data. The
-  * refusals the two passes gave on the fixed mutants and on the fault table are recorded too
-  * ([[ConwayOnePassExpected]]), so the suite still checks the historical refusals.
+  * fault table retains the refusals from the two-pass reader. The fixed-mutant expectations in
+  * [[ConwayOnePassExpected]] include the later corrections for envelope fields read in wire order.
   */
 class ConwayOnePassSuite extends ScalaCheckSuite:
   override def scalaCheckTestParameters =
