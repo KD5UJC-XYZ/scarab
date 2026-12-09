@@ -470,8 +470,9 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
         w.tip.get.flatMap {
           case Some(t) if t == (p -> rb) =>
             w.validated.update(_ :+ (n.index -> p)) *> whetherContinue.map {
-              case WhetherContinue.StopValidating     => ValidationOutcome.NoLongerCurrent
-              case WhetherContinue.ContinueValidating => ValidationOutcome.Valid(0, 1)
+              case WhetherContinue.StopValidating => ValidationOutcome.NoLongerCurrent
+              case WhetherContinue.ContinueValidating =>
+                ValidationOutcome.Valid(0, 1, Duration.Zero)
             }
           case _ => IO.pure(ValidationOutcome.NoLongerCurrent)
         }

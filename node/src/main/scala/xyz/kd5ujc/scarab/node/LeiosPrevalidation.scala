@@ -134,9 +134,9 @@ object LeiosPrevalidation:
     }
 
   /** The slot a block's transactions are judged at, on a tip at `tip`: the block's own, or the
-    * tip's where that is later, the tip's state then ticked to its own slot as the closure check
-    * ticks the announcing block's; none ([[Skip.OtherEpoch]]) unless the tip and the block are in
-    * one epoch, whose parameters are then the ones the block is judged under.
+    * tip's where that is later, the tip's state then ticked to its own slot; none
+    * ([[Skip.OtherEpoch]]) unless the tip and the block are in one epoch, whose parameters are then
+    * the ones the block is judged under.
     */
   private[node] def slotFor(
       epochs: xyz.kd5ujc.scarab.ledger.EpochGeometry,

@@ -102,7 +102,8 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       Queue.unbounded[IO, LeiosEbNotification],
       SignallingRef[IO, Option[(EbPoint, RbHash)]](None),
       SignallingRef[IO, LeiosAnnounceState](LeiosAnnounceState.empty),
-      Ref.of[IO, ValidationOutcome[String]](ValidationOutcome.Valid(0, 0)),
+      // a valid closure, its check timed at 42 ms by `validate` itself
+      Ref.of[IO, ValidationOutcome[String]](ValidationOutcome.Valid(2, 3, 42.millis)),
       Ref.of[IO, Int](0),
       Queue.unbounded[IO, Unit]
     ).mapN(Run.apply)
@@ -202,9 +203,17 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       _ <- advance(control, 1.nano)
       voted <- run.voted
       voters <- run.votes.voters(announcing)
+      traced <- run.traces.get
     yield
       // validated as soon as the round is current, before the window opens
       assertEquals(validatedEarly, 1)
+      // `EbValidated` with the duration `validate` timed, not one the loop measures around it
+      // (`TraceLeiosEbValidated`, ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/
+      // Voting.hs:394-395`)
+      assertEquals(
+        traced.collect { case LeiosKernelEvent.EbValidated(p, r, a, took) => (p, r, a, took) },
+        Vector((point, 2, 3, 42.millis))
+      )
       assertEquals(early, Vector.empty)
       assertEquals(
         voted.map(v => (v.voter.index, v.announcingRbHash)),
@@ -394,7 +403,10 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       _ <- run.acquire(point) *> run.acquire(later) *> control.tick
       _ <- run.verdict
-        .set(ValidationOutcome.Valid(0, 0)) *> run.announces(point, announcing) *> control.tick
+        .set(ValidationOutcome.Valid(0, 0, Duration.Zero)) *> run.announces(
+        point,
+        announcing
+      ) *> control.tick
       _ <- advance(control, 10.seconds)
       reasons <- run.notVoted
       voted <- run.voted
@@ -542,35 +554,109 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
   }
 
-  test("the closure check's verdict as validate's outcome: no body, no closure, refused, stopped") {
+  /** What [[LeiosVoter.validate]] did, in order. */
+  private enum Did derives CanEqual:
+    case ReadBody, ReadClosure, ReadTip, Checked
+
+  /** [[LeiosVoter.validate]] over fakes on a clock that only they move, each read by `cost` and the
+    * check by `checkCost`: the body held or not, the closure held or not, the tip at the announcing
+    * block or not, and the check's verdict. What it did, and the outcome.
+    */
+  private def validating(
+      body: Boolean,
+      closure: Boolean,
+      atTip: Boolean,
+      verdict: xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict[String, Nothing],
+      cost: FiniteDuration = 3.millis,
+      checkCost: FiniteDuration = 7.millis
+  ): IO[(Vector[Did], ValidationOutcome[String])] =
+    (Ref.of[IO, FiniteDuration](Duration.Zero), Ref.of[IO, Vector[Did]](Vector.empty)).flatMapN {
+      (now, did) =>
+        val clock = new cats.effect.Clock[IO]:
+          def applicative: cats.Applicative[IO] = cats.Applicative[IO]
+          def monotonic: IO[FiniteDuration] = now.get
+          def realTime: IO[FiniteDuration] = now.get
+        def step[A](what: Did, by: FiniteDuration, a: A): IO[A] =
+          did.update(_ :+ what) *> now.update(_ + by).as(a)
+        val endorsement = Bytes.wrap(Array[Byte](1))
+        val txs =
+          Vector(xyz.kd5ujc.scarab.protocol.LeiosTxHash.fromBytes(rbHash(36).bytes) -> endorsement)
+        LeiosVoter
+          .validate[IO, Unit, String](
+            h =>
+              IO(assertEquals(h, point.hash)) *> step(
+                Did.ReadBody,
+                cost,
+                Option.when(body)(endorsement)
+              ),
+            h =>
+              IO(assertEquals(h, point.hash)) *> step(
+                Did.ReadClosure,
+                cost,
+                Option.when(closure)(txs)
+              ),
+            rb =>
+              IO(assertEquals(rb, announcing)) *> step(Did.ReadTip, cost, Option.when(atTip)(())),
+            (p, refs, closure, _, _) =>
+              IO(assertEquals(p, point)) *>
+                IO(assertEquals(refs -> closure, endorsement -> txs)) *>
+                step(Did.Checked, checkCost, verdict)
+          )(point, announcing, IO.pure(WhetherContinue.ContinueValidating))(using
+            cats.Monad[IO],
+            clock
+          )
+          .flatMap(outcome => did.get.map(_ -> outcome))
+    }
+
+  test("validate reads the body, the closure and the tip's state, then times the check alone") {
     import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
-    import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
-    import xyz.kd5ujc.scarab.node.mempool.Rejection
-    import xyz.kd5ujc.scarab.protocol.Era
-    val eb = point.hash
-    val refused = Rejection.WrongEra(6, Era.Dijkstra)
-    assertEquals(
-      LeiosVoter.outcome(EbClosureVerdict.Valid(3, 4)),
-      ValidationOutcome.Valid(3, 4)
-    )
-    // `lookupEbBody ... ?>= BodyUnavailable`, `lookupEbClosure ... ?>= TxsUnavailable`
-    // (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:427-428`)
-    assertEquals(
-      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(eb))),
-      ValidationOutcome.NotValid(LeiosNotVotedReason.BodyUnavailable)
-    )
-    assertEquals(
-      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(eb))),
-      ValidationOutcome.NotValid(LeiosNotVotedReason.TxsUnavailable)
-    )
-    // `Left err -> NotValid (EbInvalid err)`, `Left ValidationStopped -> NoLongerCurrent` (`:445-446`)
-    assertEquals(
-      LeiosVoter.outcome(EbClosureVerdict.Invalid(refused)),
-      ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(refused))
-    )
-    assertEquals(
-      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.NotSupported(eb))),
-      ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(LeiosClosureDefect.NotSupported(eb)))
-    )
-    assertEquals(LeiosVoter.outcome(EbClosureVerdict.Stopped), ValidationOutcome.NoLongerCurrent)
+    // `lookupEbBody`, `lookupEbClosure`, `withForkerAt`, then `start <- getMonotonicTime` around
+    // `validateEndorserBlock` (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Voting.hs:
+    // 427-447`): the reads' 9 ms are not the duration, the check's 7 ms are
+    validating(body = true, closure = true, atTip = true, EbClosureVerdict.Valid(3, 4)).map {
+      (did, outcome) =>
+        assertEquals(did, Vector(Did.ReadBody, Did.ReadClosure, Did.ReadTip, Did.Checked))
+        assertEquals(outcome, ValidationOutcome.Valid(3, 4, 7.millis))
+    }
+  }
+
+  test("validate: no body or closure is unavailable whatever the tip; no tip, no check") {
+    import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+    val valid = EbClosureVerdict.Valid(0, 1)
+    (
+      validating(body = false, closure = true, atTip = false, valid),
+      validating(body = true, closure = false, atTip = false, valid),
+      validating(body = true, closure = true, atTip = false, valid)
+    ).tupled.map { (noBody, noClosure, moved) =>
+      // `lookupEbBody ... ?>= BodyUnavailable` exits before the closure is read, and
+      // `lookupEbClosure ... ?>= TxsUnavailable` before the forker is taken (ouroboros-consensus
+      // d6856cd1 `Voting.hs:427-431`)
+      assertEquals(
+        noBody,
+        Vector(Did.ReadBody) -> ValidationOutcome.NotValid(LeiosNotVotedReason.BodyUnavailable)
+      )
+      assertEquals(
+        noClosure,
+        Vector(Did.ReadBody, Did.ReadClosure) ->
+          ValidationOutcome.NotValid(LeiosNotVotedReason.TxsUnavailable)
+      )
+      // no forker at the announcing block: `NoLongerCurrent`, and nothing checked (`:431`)
+      assertEquals(
+        moved,
+        Vector(Did.ReadBody, Did.ReadClosure, Did.ReadTip) -> ValidationOutcome.NoLongerCurrent
+      )
+    }
+  }
+
+  test("the closure check's verdict as validate's outcome: refused, stopped") {
+    import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+    // `Left err -> NotValid (EbInvalid err)`, `Left ValidationStopped -> NoLongerCurrent`
+    // (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Voting.hs:445-446`)
+    (
+      validating(body = true, closure = true, atTip = true, EbClosureVerdict.Invalid("refused")),
+      validating(body = true, closure = true, atTip = true, EbClosureVerdict.Stopped)
+    ).tupled.map { (refused, stopped) =>
+      assertEquals(refused._2, ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid("refused")))
+      assertEquals(stopped._2, ValidationOutcome.NoLongerCurrent)
+    }
   }
