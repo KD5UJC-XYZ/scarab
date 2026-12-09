@@ -220,18 +220,17 @@ object HaskellImport:
         def functor: Functor[F] = F
         def raise[E2 <: LeiosStoreError, A](e: E2): F[A] =
           outer.raise(HaskellImportError.Leios(LeiosReferenceDb.Error.Store(e)))
-      Resource.eval(LeiosReferenceDb.present[F](config.haskellDb)).flatMap {
-        case false => Resource.pure(None)
-        case true  =>
-          // a new store, as stored, in place of the previous one once both files are read: the
-          // reference's pending copies and sweeps are imported as they are, and the node's next
-          // open of the store resumes them
-          RocksLeiosStore
-            .staging[F, LeiosReferenceDb.Counts](config.db / "leios", leiosLocks)(
-              LeiosReferenceDb.importInto[F](config.haskellDb, _)
+      // a database of another schema is refused here, before anything is staged
+      Resource
+        .eval(LeiosReferenceDb.found[F](config.haskellDb))
+        .flatMap(
+          _.traverse(source =>
+            // a new store, as stored, in place of the previous one once both files are read
+            RocksLeiosStore.staging[F, LeiosReferenceDb.Counts](config.db / "leios", leiosLocks)(
+              LeiosReferenceDb.importInto[F](source, _)
             )
-            .map(Some(_))
-      }
+          )
+        )
 
     val admitted =
       for

@@ -10,12 +10,13 @@ import java.security.MessageDigest
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet, EbHash}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.storage.{
   FileImmutableStore,
   ImmutableStore,
+  LeiosEb,
   LeiosStoreLocks,
   LeiosStoreSuite,
   RocksLeiosStore
@@ -76,6 +77,26 @@ class HaskellImportSuite extends CatsEffectSuite:
         case other                        => fail(s"bad golden line $other"))
 
   private def fsPath(p: JPath) = Path.fromNioPath(p)
+
+  /** A W49 Leios database in `dir`: `eb` at slot 7 in `leios.vol.db` with every transaction written
+    * (`LeiosStoreSuite.tx`), and an empty `leios.imm.db`.
+    */
+  private def w49Db(dir: JPath, eb: LeiosEb): Unit =
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.tx
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.{insertMarked, open, w49Schema}
+    scala.util.Using.resource(open(fsPath(dir.resolve("leios.vol.db")))) { c =>
+      w49Schema(c)
+      insertMarked(
+        c,
+        7L,
+        eb,
+        Array.fill(eb.size)(1.toByte),
+        (0 until eb.size).flatMap(tx(_).toArray).toArray
+      )
+    }
+    scala.util.Using.resource(open(fsPath(dir.resolve("leios.imm.db"))))(w49Schema)
+
+  private def ebHash(eb: LeiosEb): EbHash = LeiosEb.hashOf(eb.transactions.toVector)
 
   private def copyDir(from: JPath, to: JPath): Unit =
     val walk = JFiles.walk(from)
@@ -303,6 +324,58 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
+  test("a Leios database without W49's written markers is refused before anything is staged") {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk, tx}
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.{open, w47Schema}
+    tempDir.use { dir =>
+      val source = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      val native = db.resolve("leios")
+      val stage = RocksLeiosStore.importStage(native)
+      val sentinel = stage.resolve("sentinel")
+      val run = attempt(importing(config(source, db, previewSetup, previewChunk), _ => IO.unit))
+      copyDir(previewRoot, source)
+      for
+        _ <- IO.blocking(w49Db(source, body(2)))
+        first <- run
+        before <- IO.blocking(fingerprint(native))
+        // rc-2026w47's files in place of the W49 ones
+        _ <- IO.blocking {
+          Vector("leios.vol.db", "leios.imm.db").foreach(f => JFiles.delete(source.resolve(f)))
+          scala.util.Using.resource(open(fsPath(source.resolve("leios.vol.db"))))(
+            w47Schema(_, volatile = true)
+          )
+          scala.util.Using.resource(open(fsPath(source.resolve("leios.imm.db"))))(
+            w47Schema(_, volatile = false)
+          )
+        }
+        refused <- run
+        after <- IO.blocking(fingerprint(native))
+        left <- IO.blocking(JFiles.exists(stage) || JFiles.exists(RocksLeiosStore.lockFile(stage)))
+        // staging removes what is at the stage first, so this survives only if it never began
+        _ <- IO.blocking {
+          JFiles.createDirectories(stage)
+          JFiles.writeString(sentinel, "kept")
+        }
+        again <- run
+        kept <- IO.blocking(JFiles.exists(sentinel))
+        closure <- leiosStore(fsPath(native)).use(s => leiosOk(s.lookupEbClosure(ebHash(body(2)))))
+      yield
+        val unsupported = HaskellImportError.Leios(
+          LeiosReferenceDb.Error.UnsupportedSchema(LeiosReferenceDb.Partition.Volatile)
+        )
+        assertEquals(first.map(_.leios.map(_.bodies)), Right(Some(1L)))
+        assertEquals(refused.map(_ => ()), Left(unsupported))
+        assertEquals(again.map(_ => ()), Left(unsupported))
+        assert(before.nonEmpty)
+        assertEquals(after, before)
+        assert(!left, "no stage or stage lock is left")
+        assert(kept, "staging never began")
+        assertEquals(closure.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
+    }
+  }
+
   test("cancelling import while another process holds the publication lock preserves the store") {
     import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, tx}
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.{insertMarked, open, w49Schema}
@@ -395,28 +468,18 @@ class HaskellImportSuite extends CatsEffectSuite:
 
   test("a Leios node's endorser-block database is read into the Leios store beside the blocks") {
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
-    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, hash, ok as leiosOk, point, tx, word32}
-    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.exported
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk, tx}
     tempDir.use { dir =>
       val haskell = dir.toNioPath.resolve("haskell")
       copyDir(previewRoot, haskell)
       val db = dir.toNioPath.resolve("scala-db")
       for
-        _ <- leiosStore(dir / "source").use { s =>
-          leiosOk(
-            s.writeEbPoint(point(7, 1), word32(1)) *> s.writeEbBody(
-              point(7, 1),
-              body(2),
-              Vector.empty
-            ) *>
-              s.writeTxs(point(7, 1), Vector(0 -> tx(0), 1 -> tx(1)))
-          ) *> exported(s, fsPath(haskell))
-        }
+        _ <- IO.blocking(w49Db(haskell, body(2)))
         report <- attempt(
           importing(config(haskell, db, previewSetup, previewChunk), _ => IO.unit)
         )
         closure <- leiosStore(fsPath(db.resolve("leios"))).use(s =>
-          leiosOk(s.lookupEbClosure(hash(1)))
+          leiosOk(s.lookupEbClosure(ebHash(body(2))))
         )
         plain <- attempt(
           importing(
@@ -439,21 +502,14 @@ class HaskellImportSuite extends CatsEffectSuite:
   test(
     "a retry from an older backup is refused before the target's endorser-block store is replaced"
   ) {
-    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, hash, ok as leiosOk, point, tx, word32}
-    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.exported
-    def eb(n: Int)(s: RocksLeiosStore[IO]) =
-      leiosOk(
-        s.writeEbPoint(point(7, n), word32(1)) *>
-          s.writeEbBody(point(7, n), body(2), Vector.empty) *>
-          s.writeTxs(point(7, n), Vector(0 -> tx(0), 1 -> tx(1)))
-      )
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk, tx}
     tempDir.use { dir =>
       val newer = dir.toNioPath.resolve("newer")
       val older = dir.toNioPath.resolve("older")
       val db = dir.toNioPath.resolve("scala-db")
       copyDir(previewRoot, newer)
       for
-        _ <- leiosStore(dir / "newer-leios").use(s => eb(1)(s) *> exported(s, fsPath(newer)))
+        _ <- IO.blocking(w49Db(newer, body(2)))
         first <- attempt(importing(config(newer, db, previewSetup, previewChunk), _ => IO.unit))
         // the backup: the first ten blocks of the same chain, and a Leios database of its own
         blocks <- stored(db)
@@ -476,10 +532,13 @@ class HaskellImportSuite extends CatsEffectSuite:
           }
           write(older, previewSetup.identity.magic, previewChunk, items)
         }
-        _ <- leiosStore(dir / "older-leios").use(s => eb(5)(s) *> exported(s, fsPath(older)))
+        _ <- IO.blocking(w49Db(older, body(1)))
         retry <- attempt(importing(config(older, db, previewSetup, previewChunk), _ => IO.unit))
         kept <- leiosStore(fsPath(db.resolve("leios"))).use(s =>
-          (leiosOk(s.lookupEbClosure(hash(1))), leiosOk(s.lookupEbClosure(hash(5)))).tupled
+          (
+            leiosOk(s.lookupEbClosure(ebHash(body(2)))),
+            leiosOk(s.lookupEbClosure(ebHash(body(1))))
+          ).tupled
         )
       yield
         assertEquals(first.map(_.appended), Right(golden.size.toLong))

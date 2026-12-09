@@ -41,9 +41,8 @@ final case class Held[P](
     closure: Option[SortedMap[Int, Bytes]]
 )
 
-/** What the store holds of one endorser block, in each partition: what the import from and the
-  * export to the reference's database exchange. A point of the volatile partition has its announced
-  * size and status, one of the immutable partition its announced size.
+/** What the store holds of one endorser block, in each partition. A point of the volatile partition
+  * has its announced size and status, one of the immutable partition its announced size.
   */
 final case class StoredEb(
     hash: EbHash,
@@ -700,7 +699,7 @@ final class RocksLeiosStore[F[_]] private (
       }
     )
 
-  // --- what the import from and the export to the reference's database exchange ---
+  // --- what the import from the reference's database writes ---
 
   /** Store rows read from the volatile partition of the reference's database, as read. */
   private[storage] def importVolatile(rows: Vector[(EbPoint, Long, EbStatus)])(using
@@ -1237,9 +1236,8 @@ object RocksLeiosStore:
     opening(dir, locks, channel => Async[F].blocking(Option(channel.tryLock())))(_.resume)
 
   /** [[resource]] without what the reference resumes when it starts ([[RocksLeiosStore#resume]]):
-    * the store as stored, so that an import from the reference's database or an export to it holds
-    * the reference's state as it is, a pin awaiting its copy and a mark awaiting its sweep
-    * included. The next open by [[resource]] resumes them.
+    * the store as stored, as an import from the reference's database fills it. The next open by
+    * [[resource]] resumes a pin awaiting its copy and a mark awaiting its sweep.
     */
   private[storage] def verbatim[F[_]: Async](dir: Path, locks: LeiosStoreLocks[F])(using
       Raise[F, LeiosStoreError]

@@ -1,74 +1,14 @@
 {
  "entries": {
-  "def storage.leios.LeiosReferenceDb.exportFrom": {
-   "class": "Mirror",
-   "digest": "dbae726f6b1c7ae2",
-   "evidence": [
-    "LeiosReferenceDbSuite"
-   ],
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Connection.hs",
-     "lines": [
-      62,
-      73
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "initialiseLeiosDbFiles"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      337,
-      343
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "allocateClosure"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Queries.hs",
-     "lines": [
-      142,
-      148
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sql_copy_insert_eb"
-    }
-   ]
-  },
   "def storage.leios.LeiosReferenceDb.importInto": {
    "class": "Mirror",
-   "digest": "d24349889ff9ed61",
+   "digest": "1a32a11d5a391cac",
    "evidence": [
     "LeiosReferenceDbSuite",
     "HaskellImportSuite"
    ],
    "structure": "differs",
    "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Completion.hs",
-     "lines": [
-      53,
-      72
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "scanMissing"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
-     "lines": [
-      136,
-      166
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlLookupEbClosure"
-    },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Schema.hs",
      "lines": [
@@ -88,56 +28,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "isWritten"
-    }
-   ]
-  },
-  "def storage.leios.LeiosReferenceDb.schema": {
-   "class": "Mirror",
-   "digest": "f6f11782dfba10e9",
-   "evidence": [
-    "LeiosReferenceDbSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Schema.hs",
-     "lines": [
-      16,
-      52
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sql_schema_vol"
-    }
-   ]
-  },
-  "val storage.leios.LeiosReferenceDb.Pragmas": {
-   "class": "Mirror",
-   "digest": "aca12c64feff9c09",
-   "evidence": [
-    "LeiosReferenceDbSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Connection.hs",
-     "lines": [
-      84,
-      113
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "connectionPragmas"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Connection.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
      "lines": [
-      117,
-      130
+      139,
+      153
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "creationPragmas"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "insertWithBody"
     }
    ]
   }
@@ -148,7 +48,7 @@
     "def storage.leios.LeiosReferenceDb.Error#message",
     "enum storage.leios.LeiosReferenceDb.Error"
    ],
-   "reason": "closed typed errors of the import and export and their messages, where the reference throws a LeiosDbException with a message (ERR-1)"
+   "reason": "closed typed errors of the import and their messages, where the reference throws a LeiosDbException with a message (ERR-1)"
   },
   {
    "definitions": [
@@ -160,13 +60,14 @@
    "definitions": [
     "class storage.leios.LeiosReferenceDb.Counts",
     "def storage.leios.LeiosReferenceDb.Counts#+",
-    "def storage.leios.LeiosReferenceDb.present",
+    "def storage.leios.LeiosReferenceDb.found",
     "enum storage.leios.LeiosReferenceDb.Partition",
     "object storage.leios.LeiosReferenceDb",
     "object storage.leios.LeiosReferenceDb.Counts",
+    "type storage.leios.LeiosReferenceDb.Source",
     "val storage.leios.LeiosReferenceDb.Counts.zero"
    ],
-   "reason": "the import and export of the reference's SQLite files, which the reference does not have: their files, counts and the check that a database has both"
+   "reason": "the import of the reference's SQLite files, which the reference does not have: their files, counts, and the finding of a database that has both in the W49 schema, refusing another schema before anything is staged"
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/leios/LeiosReferenceDb.scala"

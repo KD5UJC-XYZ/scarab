@@ -737,7 +737,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
       }
   }
 
-  dirs.test("an export reads the store at one moment, whatever a collection does meanwhile") {
+  dirs.test("a listing of the store reads it at one moment, whatever a collection does meanwhile") {
     dir =>
       store(dir / "leios").use { s =>
         ok(for
