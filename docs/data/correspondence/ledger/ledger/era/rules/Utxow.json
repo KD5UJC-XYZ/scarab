@@ -351,13 +351,13 @@
   },
   "def ledger.era.rules.ShelleyUtxow.transitionRulesUTXOW": {
    "class": "Mirror",
-   "digest": "2060d8388dffe23d",
+   "digest": "160f628962b83179",
    "evidence": [
     "ShelleyEraUtxowSuite",
     "AllegraEraUtxowSuite",
     "MaryEraUtxowSuite"
    ],
-   "note": "the environment, the annotated transaction, UtxoContext (Globals and the policy), the signature verdicts and the script decoder are arguments; the state, judgment, events, Globals (the quorum) and defects are capabilities, and so is the era's UTXO (UtxoRule, EraRule \"UTXO\" era); UTXO runs as a sub-rule (Judge.nest, trans), its failures and events embedded by EmbedUtxoInUtxow; the UTxO set the predicates read is the outputs of the body's inputs read from the store; the MIR certificates are read by ShelleyEraTxCertToBabbage where the reference asks for ShelleyEraTxBody; a signature check or a script decoding with no verdict is raised as the node's LedgerDefect; the predicates and what only they read (the spent outputs, the scripts provided and needed, the witnesses' key hashes) run under Sts.validating, as the reference's lazy bindings leave them unevaluated under ValidateNone",
+   "note": "The typed rule receives script, signature and metadata verdicts and applies the Shelley UTXOW conditions before embedding UTXO. W49 selects on-signal versus unconditional tests as in the pinned rule.",
    "structure": "differs",
    "upstream": [
     {
@@ -389,6 +389,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "STS (UTXOW era)"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Utxow.hs",
+     "lines": [
+      281,
+      336
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "transitionRulesUTXOW"
     }
    ]
   },

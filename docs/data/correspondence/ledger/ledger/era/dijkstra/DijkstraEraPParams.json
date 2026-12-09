@@ -2088,21 +2088,21 @@
   },
   "def ledger.era.dijkstra.DijkstraEraPParamsInstance.ppuWellFormed": {
    "class": "Mirror",
-   "digest": "179b58063092caa7",
+   "digest": "afc46749692a8907",
    "evidence": [
     "DijkstraPParamsSuite"
    ],
-   "note": "the version is ignored, as the reference ignores it",
+   "note": "W49 checks nonzero bounded fields, deposits and active parameters, excludes the empty update, and requires every updated maximum pledge leverage to be at least one.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
      "lines": [
-      1149,
-      1175
+      1150,
+      1177
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "ppuWellFormed"
     }
    ]
