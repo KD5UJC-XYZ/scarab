@@ -399,23 +399,28 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
       DijkstraTx.fromSubmission(raw).fold(e => fail(e.toString), identity)
     NonEmptyVector(tx(0), Vector.tabulate(19999)(i => tx(i + 1)))
 
-  test("an endorser block filled to the wire's references capacity encodes within the wire") {
-    val limit = EbMeasure(unbounded, LeiosEb.referencesCapacity(LeiosFetch.MaxEbBytes.toLong))
-    val many = DijkstraSnapshot(held(wireLimitTxs.toVector))
-    val split = BlockBuilder.partition(many, TxMeasure.zero, limit)
-    val endorsing = split
-      .endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)))
-      .getOrElse(fail("no endorser block"))
-    // Each of these references is 36 bytes, plus the map's three-byte head.
-    assertEquals(split.endorsed.size, 16666)
-    assertEquals(endorsing.forged.body.encodedSize, 599979L)
-    assertEquals(endorsing.forged.body.encodedSize, endorsing.forged.body.encoded.size.toLong)
-    assertEquals(endorsing.forged.body.size, split.endorsed.size)
-    assert(split.endorsed.size <= LeiosFetch.MaxTxsPerEb, split.endorsed.size)
-    assertEquals(
-      BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing)).endorserBlockOverWire,
-      None
-    )
+  test("the configured reference budget selects the endorser block alongside its ranking block") {
+    val many = DijkstraSnapshot(held(rankingTxs) ++ held(wireLimitTxs.toVector))
+    Vector((40000, 1110, 39963L), (LeiosFetch.MaxEbBytes, 16666, 599979L)).foreach {
+      case (budget, count, size) =>
+        val limit =
+          Capacity.endorserBlockCapacity(params.copy(maxEndorserBlockReferencesSize = budget))
+        val split = BlockBuilder.partition(many, rankingUsed, limit)
+        val endorsing = split
+          .endorsing(1, VersionWord16.toVersionWord16(Version.lit(12)))
+          .getOrElse(fail("no endorser block"))
+        val body = endorsing.forged.body
+        val assembly =
+          BlockBuilder.Assembly.dijkstra(split.ranking.transactions, None, Some(endorsing))
+        assertEquals(assembly.ids, rankingTxs.map(_.id))
+        assertEquals(assembly.endorserBlockOverWire, None)
+        // Each reference occupies 36 bytes. Both maps have a three-byte head.
+        assertEquals(split.endorsed.size, count)
+        assertEquals(body.size, count)
+        assertEquals(body.encodedSize, size)
+        assertEquals(body.encoded.size.toLong, size)
+        assertEquals(LeiosEb.decode(body.encoded).map(_.transactions), Right(body.transactions))
+    }
   }
 
   test("an endorser block encoded past the wire's limit is a defect of the block just built") {
