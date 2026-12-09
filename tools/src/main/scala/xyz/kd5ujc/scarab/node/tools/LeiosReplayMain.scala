@@ -567,7 +567,7 @@ object LeiosReplayMain extends IOApp:
       _ <- DatabaseOwnership.resource[IO](dir)
       plan <- Resource.eval(
         LeiosStorage
-          .follows(Build, setup.config.settings.leios.database, Some(dir))
+          .follows(Build, Some(dir))
           .fold(_.raise[IO, LeiosStorage.Plan], IO.pure)
       )
       leios <- LeiosStorage.resource[IO](plan, locks)
