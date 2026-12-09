@@ -92,11 +92,20 @@
   "image": "scarab-genesis-fields497-oracle:local",
   "imageId": "sha256:5d4508fa6cee1967d19132ae2ed41cb0eb6683d6b93e82b6af256a853178543e",
   "ledger": {
-    "packages": [
-      "cardano-ledger-shelley",
-      "cardano-ledger-alonzo 1.16.0.0",
-      "cardano-ledger-conway 1.23.0.0"
-    ],
+    "packages": {
+      "cardano-ledger-alonzo": {
+        "revision": "f649f975",
+        "version": "1.16.0.0"
+      },
+      "cardano-ledger-conway": {
+        "revision": "f649f975",
+        "version": "1.23.0.0"
+      },
+      "cardano-ledger-shelley": {
+        "revision": "4c81e909",
+        "version": "1.19.0.1"
+      }
+    },
     "repository": "IntersectMBO/cardano-ledger",
     "revision": "f649f975"
   },

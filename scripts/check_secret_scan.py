@@ -120,8 +120,9 @@ def main():
     changed = genesis
     for h in hashes:
         changed = changed.replace(h, api_token[:len(h)])
-    scan(changed, {("generic-api-key", i) for i, line in enumerate(genesis.splitlines(), 1) if line in lines},
-         w49_path, git_history=True)
+    expected = {("generic-api-key", i) for i, line in enumerate(genesis.splitlines(), 1) if line in lines}
+    scan(changed, expected, w49_path, git_history=True)
+    scan(genesis.replace('"keyHash"', '"api_key"'), expected, w49_path, git_history=True)
     verification_envelope = text_envelope("PaymentVerificationKeyShelley_ed25519", "5820" + secrets.token_hex(32))
     scan(verification_envelope, set(), "keys/payment-verification.json")
     print("Secret scan controls passed: public CHaP root and verified inventory digests allowed; "

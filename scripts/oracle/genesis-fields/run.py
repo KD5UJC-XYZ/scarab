@@ -262,8 +262,11 @@ def main():
             "image": IMAGE,
             "imageId": image,
             "ledger": {"repository": "IntersectMBO/cardano-ledger", "revision": "f649f975",
-                       "packages": ["cardano-ledger-shelley", "cardano-ledger-alonzo 1.16.0.0",
-                                    "cardano-ledger-conway 1.23.0.0"]},
+                       "packages": {
+                           "cardano-ledger-shelley": {"version": "1.19.0.1", "revision": "4c81e909"},
+                           "cardano-ledger-alonzo": {"version": "1.16.0.0", "revision": "f649f975"},
+                           "cardano-ledger-conway": {"version": "1.23.0.0", "revision": "f649f975"},
+                       }},
             "program": "scripts/oracle/genesis-fields/Main.hs",
             "programSha256": sha256("scripts/oracle/genesis-fields/Main.hs"),
             "bases": bases_hashes(),
