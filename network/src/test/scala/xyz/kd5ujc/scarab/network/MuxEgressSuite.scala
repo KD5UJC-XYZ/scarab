@@ -368,6 +368,47 @@ class MuxEgressSuite extends FailsOnUncaught:
       assertEquals(after, Vector(9, 18))
   }
 
+  test("messages granted together during batch extraction share the next SDU and its charge") {
+    for
+      writing <- Deferred[IO, Unit]
+      resume <- Deferred[IO, Unit]
+      batches <- Ref.of[IO, Vector[Vector[Bytes]]](Vector.empty)
+      charges <- Ref.of[IO, Vector[Int]](Vector.empty)
+      held = transport { bytes =>
+        val frames = WireMux.Decoder
+          .create()
+          .flatMap(_.feed(Bytes.wrap(bytes.toArray)))
+          .fold(error => fail(error.message), _._2.map(_.payload))
+        batches.update(_ :+ frames) *> writing.complete(()) *> resume.get
+      }
+      policy = scheduling(_ => IO.unit, (_, size) => charges.update(_ :+ size))
+      clock <- TestControl.execute(Peers.typed {
+        Mux.resource(held, Set(2), Mux.Config(egressBufferBytes = 2), Some(policy)).use { mux =>
+          for
+            channel <- mux.channel(2)
+            _ <- channel.send(hex("00")) *> writing.get
+            _ <- channel.send(hex("1122"))
+            _ <- (
+              Peers.typed(channel.send(hex("fe"))),
+              Peers.typed(channel.send(hex("fe")))
+            ).parTupled
+            _ <- channel.drain(channel.flush)
+          yield ()
+        }
+      })
+      _ <- clock.tick
+      initial <- batches.get
+      _ <- IO(assertEquals(initial, Vector(Vector(hex("00")))))
+      _ <- resume.complete(()) *> clock.tickAll
+      result <- finished(clock)
+      written <- batches.get
+      charged <- charges.get
+    yield
+      assertEquals(result, Right(()))
+      assertEquals(written, Vector(Vector(hex("00")), Vector(hex("1122"), hex("fefe"))))
+      assertEquals(charged, Vector(9, 20))
+  }
+
   test("W49 admits another message while the extracted batch still holds its flush fence"):
     for
       out <- MuxEgress.create[IO](1, 1)

@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.protocol.Mux.Direction
   */
 final class NegotiatedEgress[F[_]] private (
     val scheduling: Mux.BatchPolicy[F],
-    val agreed: DataFlow => Resource[F, Unit]
+    val agreed: (DataFlow, F[Boolean]) => Resource[F, Unit]
 )
 
 object NegotiatedEgress:
@@ -22,12 +22,12 @@ object NegotiatedEgress:
   final case class Unscheduled[F[_]](pollInterval: FiniteDuration) extends Writer[F]
   final case class Register[F[_]](
       pollInterval: FiniteDuration,
-      grants: DataFlow => Resource[F, EgressGrants[F]]
+      grants: (DataFlow, F[Boolean]) => Resource[F, EgressGrants[F]]
   ) extends Writer[F]
 
   def prepare[F[_]: Async](writer: Writer[F]): F[NegotiatedEgress[F]] = writer match
     case Unscheduled(interval) =>
-      Async[F].pure(new NegotiatedEgress(Mux.Unscheduled(interval), _ => Resource.unit[F]))
+      Async[F].pure(new NegotiatedEgress(Mux.Unscheduled(interval), (_, _) => Resource.unit[F]))
     case register: Register[F] => scheduled(register)
 
   private def scheduled[F[_]: Async](register: Register[F]): F[NegotiatedEgress[F]] =
@@ -50,6 +50,7 @@ object NegotiatedEgress:
         case Mux.Role.Responder => W49EgressPolicy.lane(num, Direction.Responder)
       new NegotiatedEgress(
         Mux.Scheduling(grants, lane, sliceEnabled = true, pollInterval = register.pollInterval),
-        flow => register.grants(flow).evalMap(handle.complete(_).void)
+        (flow, hotResponders) =>
+          register.grants(flow, hotResponders).evalMap(handle.complete(_).void)
       )
     }

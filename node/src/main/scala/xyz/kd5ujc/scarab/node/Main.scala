@@ -2714,7 +2714,7 @@ object Main extends IOApp:
       registerEgress = W49NodeEgress.writers(
         options.referenceBuild.egress,
         setup.config.settings.leios.egressPollInterval,
-        egress.map(_.connections(manager))
+        egress.map(_.connections)
       )
       _ <- collectors.add(Collectors.connections(manager))
       fetchModeRef <- Ref.of[IO, FetchMode](FetchMode.BulkSync)

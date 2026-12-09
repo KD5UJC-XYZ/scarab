@@ -146,7 +146,7 @@ class AcceptPublicationSuite extends FailsOnUncaught:
       )
       register = NegotiatedEgress.Register[IO](
         Duration.Zero,
-        flow =>
+        (flow, _) =>
           Resource.make(calls.update(_ :+ flow))(_ => ended.update(_ + 1)) *>
             budget.register(_ => IO.pure(4), (_, _, _) => IO.unit)
       )

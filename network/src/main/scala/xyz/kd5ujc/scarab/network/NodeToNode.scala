@@ -529,11 +529,10 @@ object NodeToNode:
           )
       )
       handle = Negotiated(mux, agreed)
-      _ <- writer.traverse_(_.agreed(handle.dataFlow))
       _ <- serve
         .filter(_ => !agreed.data.initiatorOnly)
         .fold(
-          Resource.eval(
+          writer.traverse_(_.agreed(handle.dataFlow, Async[F].pure(false))) *> Resource.eval(
             mux.installApplication(
               NodeToNodeServer.applicationProtocols(agreed.data.peerSharing, settings.bundle),
               Set.empty
@@ -541,7 +540,7 @@ object NodeToNode:
           ) *> NodeToNodeServer.published(connection, handle).void
         ) { handlers =>
           Resource.eval(NodeToNodeServer.Responders.create[F]).flatMap { responders =>
-            NodeToNodeServer.start(
+            writer.traverse_(_.agreed(handle.dataFlow, responders.hot)) *> NodeToNodeServer.start(
               mux,
               handlers,
               server.copy(bundle = settings.bundle),

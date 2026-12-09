@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{Ref, Temporal}
 import com.comcast.ip4s.{Host, IpAddress, Ipv4Address, SocketAddress}
 import xyz.kd5ujc.scarab.ledger.LedgerRelay
-import xyz.kd5ujc.scarab.network.{ConnectionManager, RemoteSt}
 import xyz.kd5ujc.scarab.network.selection.GovernorState
 import cats.syntax.all.*
 import scala.concurrent.duration.*
@@ -31,10 +30,10 @@ final class W49NodeEgress[F[_]] private (
   def publish(state: GovernorState[PeerNetwork.Addr], now: FiniteDuration): F[Unit] =
     peers.update(_.observe(state, now))
 
-  def connections(manager: ConnectionManager[F]): ForConnection[F] = connection =>
+  def connections: ForConnection[F] = connection =>
     NegotiatedEgress.Register(
       pollInterval,
-      flow =>
+      (flow, hotResponders) =>
         val remote = connection.remote
         val endpoint = SocketAddress[Host](remote.host, remote.port)
         allowances.register(
@@ -45,16 +44,7 @@ final class W49NodeEgress[F[_]] private (
               else
                 val since = snapshot.hotSince.get(endpoint)
                 if eligible(flow, since, now, tenure) then
-                  manager.remoteStates.map(states =>
-                    standing(
-                      false,
-                      flow,
-                      since,
-                      states.get(connection.id).contains(RemoteSt.Hot),
-                      now,
-                      tenure
-                    )
-                  )
+                  hotResponders.map(hot => standing(false, flow, since, hot, now, tenure))
                 else F.pure(W49PoolAllowances.Standing.Other)
             }
         )

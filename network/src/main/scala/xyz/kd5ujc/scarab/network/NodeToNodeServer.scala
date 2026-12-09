@@ -349,6 +349,11 @@ object NodeToNodeServer:
         case _                         => lock.lock.surround(count.set(None))
       }
 
+    /** W49 ranks a grant from this connection's current responders, independently of the governor
+      * consuming their activity notifications.
+      */
+    def hot: F[Boolean] = count.get.map(_.exists(_.hot > 0))
+
     /** Completes once an activity is waiting; it takes none. */
     def awaitActivity: F[Unit] = pending.waitUntil(_.nonEmpty)
 
@@ -514,7 +519,7 @@ object NodeToNodeServer:
           )
         responders <- Responders.create[F]
         reason <- (
-          writer.traverse_(_.agreed(Negotiated(mux, agreed).dataFlow)) *> start(
+          writer.traverse_(_.agreed(Negotiated(mux, agreed).dataFlow, responders.hot)) *> start(
             mux,
             handlers,
             settings,

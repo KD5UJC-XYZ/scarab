@@ -242,6 +242,23 @@ private[network] object MuxEgress:
         }
     }
 
+    // Import the finite prefix already admitted when this SDU turn begins. A fence leaves all
+    // later commands in the inbox. New arrivals cannot postpone a turn indefinitely.
+    private def admitted(initial: Schedule[F]): F[Schedule[F]] =
+      if initial.fence.nonEmpty then F.pure(initial)
+      else
+        inbox.size.flatMap { size =>
+          F.tailRecM((initial, size)) { (state, left) =>
+            if left == 0 then F.pure(Right(state))
+            else
+              inbox.tryTake.map {
+                case Some(Command.Send(lane, bytes)) => Left((state.append(lane, bytes), left - 1))
+                case Some(Command.Flush(ack))        => Right(state.copy(fence = Some(ack)))
+                case None                            => Right(state)
+              }
+          }
+        }
+
     def run(write: (Lane, Bytes) => F[Either[NetworkError, Unit]]): F[NetworkError] =
       F.tailRecM(Schedule[F](Vector.empty, None)) { state =>
         fill(state).flatMap { ready =>
@@ -283,17 +300,7 @@ private[network] object MuxEgress:
             release(part.lane, part.bytes.size, intoBatch = true) *> (
               if updated.sizeIs >= 100 || count >= batchBytes || next.fence.nonEmpty && next.active.isEmpty
               then F.pure(updated -> next)
-              else
-                // Only the first SDU of a batch blocks on the queue.
-                if next.fence.nonEmpty then build(next, updated, count)
-                else
-                  inbox.tryTake.flatMap {
-                    case Some(Command.Send(lane, data)) =>
-                      build(next.append(lane, data), updated, count)
-                    case Some(Command.Flush(ack)) =>
-                      build(next.copy(fence = Some(ack)), updated, count)
-                    case None => build(next, updated, count)
-                  }
+              else admitted(next).flatMap(build(_, updated, count))
             )
       def oneBatch(
           state: Schedule[F],

@@ -54,7 +54,7 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         UseLedgerPeers.Disabled
       )
       funded = W49NodeEgress
-        .writers[IO](ReferenceBuild.Egress.W49, interval, budget.map(_.connections(manager)))
+        .writers[IO](ReferenceBuild.Egress.W49, interval, budget.map(_.connections))
         .getOrElse(fail("missing budgeted writer"))
       _ <- Handle
         .allow[ConnectionError](

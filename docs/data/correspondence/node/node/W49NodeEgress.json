@@ -40,8 +40,8 @@
   },
   "def node.W49NodeEgress#connections": {
    "class": "Gap",
-   "digest": "96a5a15b8cadd9df",
-   "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
+   "digest": "5ab375ad7490ad15",
+   "note": "Ranks read the registered connection’s running hot responders at grant time, independently of the governor processing its activity notifications. The native grant and pool-rule corpora supply standing and resolved pools; the node assembly comparison is source-bound.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [

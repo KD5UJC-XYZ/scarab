@@ -73,11 +73,11 @@
   },
   "def network.MuxEgress.Outbox#runBatches": {
    "class": "Mirror",
-   "digest": "2727f3c980953e10",
+   "digest": "89520b76cfaed889",
    "evidence": [
     "MuxEgressSuite"
    ],
-   "note": "The byte limit includes SDU headers and is tested after adding a part. Extraction frees buffered space. The writer retains the batch until the write succeeds.",
+   "note": "Each SDU turn sees the commands admitted before that turn, up to a flush fence. Multiple queued messages on one direction share the SDU and header charge when they fit. Extraction frees buffered space, and a successful physical write releases the batch.",
    "structure": "same",
    "upstream": [
     {
