@@ -61,5 +61,7 @@ private[forge] object PreparedTxs:
     case InEb(used: EbMeasure)
     case Full
 
-  /** `chunkSize`, NodeKernel/Forge.hs:495-498. The last started chunk finishes at slot onset. */
+  /** The last started chunk finishes at slot onset (`chunkSize`, ouroboros-consensus d6856cd1
+    * `NodeKernel/Forge.hs:495-498`).
+    */
   val chunkSize: Int = 256
