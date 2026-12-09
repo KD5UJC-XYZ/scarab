@@ -28,6 +28,7 @@ import xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayUtxosPredFailure,
   DijkstraClosure,
+  EbPredFailure,
   DijkstraLedgerPredFailure,
   DijkstraUtxoPredFailure,
   DijkstraUtxowPredFailure,
@@ -72,9 +73,9 @@ import xyz.kd5ujc.scarab.plutus.PlutusLanguage
 
 /** The closure check a voter runs before it votes (`validateEbClosure`, ouroboros-consensus
   * 2416493b `LeiosVoting.hs:446-565`), on the devnet's recorded Dijkstra transaction
-  * (`fixtures/dijkstra-devnet`, the transaction of its block 37) as an endorser block's closure on
-  * the state before that block, its tip the announcing block: it applies, ticked to the tip's own
-  * slot; a closure that spends its inputs twice, an altered transaction and a transaction whose
+  * (`fixtures/dijkstra-devnet-w49`, the transaction of its block 40) as an endorser block's closure
+  * on the state before that block, its tip the announcing block: it applies, ticked to the tip's
+  * own slot; a closure that spends its inputs twice, an altered transaction and a transaction whose
   * validity flag its scripts contradict (`Intervene`) are refused with the ledger's refusal, as the
   * reference's `EbClosureInvalid`; a missing or undecodable closure is no verdict
   * (`EbClosureUnreadable`).
@@ -88,11 +89,11 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
-  private val devnet = Path.of("fixtures", "dijkstra-devnet")
+  private val devnet = Path.of("fixtures", "dijkstra-devnet-w49")
 
   private lazy val setup: NodeSetup =
-    RecordedLeiosSetup
-      .fromDirectory(devnet.resolve("genesis"))
+    NodeSetup
+      .fromDirectory(ReferenceBuild.Leios)(devnet.resolve("genesis"))
       .fold(e => fail(e.message), identity)
 
   private def geometry = setup.praos.geometry
@@ -105,13 +106,13 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .drop(1)
       .filter(_.nonEmpty)
       .map(_.split('\t'))
-      .take(37)
+      .take(40)
       .map { r =>
         val raw = hex(r(4))
         Block.decode(raw, geometry.byron.epochSlots).fold(e => fail(e.message), _.header) -> raw
       }
 
-  /** The state before block 37: block 36 its tip, the announcing block here. */
+  /** The state before block 40: block 39 its tip, the announcing block here. */
   private lazy val announcing: IO[MirrorState] =
     val rules = new MirrorRules[IO](
       setup.praos,
@@ -137,12 +138,57 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .flatMap(MirrorDijkstra.inDijkstra)
       .getOrElse(fail("not in Dijkstra"))
 
-  /** The endorser block's point: the announcing block's slot (`announcementLeiosPoint`). */
-  private def point(hash: Int): EbPoint =
-    EbPoint(
-      Word64.fromUnsigned(tip.slot.toLong),
-      EbHash.fromBytes(Bytes(Vector.fill(32)(hash.toByte)))
+  /** The announcement of the endorser block whose closure is `closure`: its references' hash and
+    * size, as an announcing header names them.
+    */
+  private def announcementOf(
+      closure: Vector[(LeiosTxHash, Bytes)]
+  ): xyz.kd5ujc.scarab.ledger.EbAnnouncement =
+    val references = EbReferencesOf(closure)
+    xyz.kd5ujc.scarab.ledger.EbAnnouncement(
+      EbHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(references)),
+      references.size.toLong
     )
+
+  /** `nes` with the last announcement the announcing block, the tip, made of the endorser block of
+    * `closure`, unapplied, as BBODY records one (cardano-ledger 2db03976 `Bbody.hs:490-502`): the
+    * state a voter's closure check starts from, whose announcement the rebuilder's first checks
+    * read (`mkInitEbReBuilderStateDijkstra`, cardano-ledger cf400247 `ReBuilder.hs:203-251`).
+    */
+  private def announced(
+      nes: NewEpochState[Dijkstra],
+      closure: Vector[(LeiosTxHash, Bytes)]
+  ): NewEpochState[Dijkstra] =
+    NewEpochState
+      .es[Dijkstra]
+      .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[Dijkstra])
+      .andThen(xyz.kd5ujc.scarab.ledger.state.LedgerState.lastEbAnnouncement[Dijkstra])
+      .replace(
+        Some(
+          xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+            announcementOf(closure),
+            SlotNo.fromUnsigned(tip.slot.toLong),
+            xyz.kd5ujc.scarab.ledger.state.Hash32
+              .fromBytes(tip.hash)
+              .fold(e => fail(e.toString), identity),
+            isApplied = false
+          )
+        )
+      )(nes)
+
+  /** A closure of the transactions `txs` as an endorser block holds them, each under its own hash,
+    * the Blake2b-256 of its bytes, which the rebuilder checks each reference against
+    * (`validateClaimedSizeAndHash`: `hashAnnotated tx` against the claimed hash,
+    * `ReBuilder.hs:370-389`, cardano-ledger cf400247; [[LeiosClosureCheck.snoc]]).
+    */
+  private def closureOf(txs: Bytes*): Vector[(LeiosTxHash, Bytes)] =
+    txs.toVector.map(b => xyz.kd5ujc.scarab.storage.LeiosEb.hashTx(b) -> b)
+
+  /** The endorser block's point: the announcing block's slot (`announcementLeiosPoint`) and the
+    * hash `closure` 's announcement names.
+    */
+  private def pointOf(closure: Vector[(LeiosTxHash, Bytes)]): EbPoint =
+    EbPoint(Word64.fromUnsigned(tip.slot.toLong), announcementOf(closure).hash)
 
   private def envOf(state: MirrorState): DijkstraPoolEnv =
     DijkstraPoolEnv
@@ -264,41 +310,66 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("the closure is read from the store, decoded as an endorser block holds it, and applied") {
-    val p = point(7)
-    val stored = Vector(LeiosTxHash.fromBytes(tx.id) -> inBlock(valid = true))
+    val stored = closureOf(inBlock(valid = true))
+    val garbled = closureOf(hex("8200"))
     assertEquals(DijkstraClosure.deserializeTxForLeios(stored.head._2).map(_.id), Right(tx.id))
     announcing.flatMap { s =>
       val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
-      val state =
-        LeiosClosureCheck.ticked(envOf(s).rules, nesOf(s), at).fold(e => fail(e.toString), identity)
-      def lookup(answer: Option[Vector[(LeiosTxHash, Bytes)]]) =
+      def stateOf(nes: NewEpochState[Dijkstra]) =
+        LeiosClosureCheck.ticked(envOf(s).rules, nes, at).fold(e => fail(e.toString), identity)
+      // the endorser block of `closure`, its references and transactions held or not, checked on
+      // the state that announced it or, `announced` off, on one that announced none
+      def lookup(
+          closure: Vector[(LeiosTxHash, Bytes)],
+          references: Boolean = true,
+          held: Boolean = true,
+          announcedIt: Boolean = true
+      ) =
+        val p = pointOf(closure)
+        val from = stateOf(if announcedIt then announced(nesOf(s), closure) else nesOf(s))
         LeiosTxCache
           .create[IO]
           .flatMap(cache =>
             LeiosClosureCheck.validateEbClosure[IO](
-              h => IO(assertEquals(h, p.hash)).as(answer.map(EbReferencesOf(_))),
-              h => IO(assertEquals(h, p.hash)).as(answer),
+              h => IO(assertEquals(h, p.hash)).as(Option.when(references)(EbReferencesOf(closure))),
+              h => IO(assertEquals(h, p.hash)).as(Option.when(held)(closure)),
               None,
               cache,
               (_: Vector[WitnessCheck]) => IO.unit,
               p,
-              state,
+              from,
               envOf(s),
               IO.pure(WhetherContinue.ContinueValidating)
             )
           )
-      val garbled = Vector(LeiosTxHash.fromBytes(tx.id) -> hex("8200"))
-      (lookup(Some(stored)), lookup(None), lookup(Some(garbled))).tupled.map {
-        (valid, missing, undecodable) =>
-          assertEquals(valid, EbClosureVerdict.Valid(0, 1))
-          assertEquals(missing, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
-          // a transaction that does not decode: no block to vote for (`EbInvalid` of
-          // `InvalidEndorserBlock`, ouroboros-consensus a65b396b
-          // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:196-198`)
-          undecodable match
-            case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(txh, _)) =>
-              assertEquals(txh, garbled.head._1)
-            case other => fail(s"not undecodable: $other")
+      val p = pointOf(stored)
+      (
+        lookup(stored),
+        lookup(stored, held = false),
+        lookup(stored, references = false, held = false),
+        lookup(garbled),
+        lookup(stored, announcedIt = false)
+      ).tupled.map { (valid, missing, noReferences, undecodable, unannounced) =>
+        assertEquals(valid, EbClosureVerdict.Valid(0, 1))
+        // the voter reads the endorser block's body, then its closure, each unavailable apart
+        // (`BodyUnavailable`, `TxsUnavailable`, `Leios/Voting.hs:427-428`, ouroboros-consensus a65b396b)
+        assertEquals(missing, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
+        assertEquals(
+          noReferences,
+          EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(p.hash))
+        )
+        undecodable match
+          case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(txh, _)) =>
+            assertEquals(txh, garbled.head._1)
+          case other => fail(s"not undecodable: $other")
+        // a state that announced no endorser block: the rebuilder's first check refuses it
+        // (`EbReBuilderInitNoAnnouncement`, `ReBuilder.hs:214-217`, cardano-ledger cf400247)
+        assertEquals(
+          unannounced,
+          EbClosureVerdict.Invalid(
+            EbRefusal.Announcement(EbPredFailure.EbWasNotAnnouncedInEB(p.hash))
+          )
+        )
       }
     }
   }
@@ -346,12 +417,13 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("the outputs a closure spends are read from the store when the state does not hold them") {
-    val p = point(8)
-    val stored = Vector(LeiosTxHash.fromBytes(tx.id) -> inBlock(valid = true))
+    val stored = closureOf(inBlock(valid = true))
+    val p = pointOf(stored)
     announcing.flatMap { s =>
       val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
-      val state =
-        LeiosClosureCheck.ticked(envOf(s).rules, nesOf(s), at).fold(e => fail(e.toString), identity)
+      val state = LeiosClosureCheck
+        .ticked(envOf(s).rules, announced(nesOf(s), stored), at)
+        .fold(e => fail(e.toString), identity)
       val inputs = MirrorDijkstra.inputs(Vector(tx))
       val held = state.utxo
       val spent = inputs.iterator.flatMap(i => held.get(i).map(i -> _)).toMap
