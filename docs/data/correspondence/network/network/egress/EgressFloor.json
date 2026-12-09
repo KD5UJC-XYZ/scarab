@@ -1,0 +1,121 @@
+{
+ "entries": {
+  "class network.egress.EgressFloor.State": {
+   "class": "Mirror",
+   "digest": "9ddc40ce4edcb954",
+   "note": "Virtual start and finish tags in integer bytes.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Floor.hs",
+     "lines": [
+      90,
+      94
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "FloorState"
+    }
+   ]
+  },
+  "def network.egress.EgressFloor.State#granted": {
+   "class": "Mirror",
+   "digest": "e6b9d416ca19c0d1",
+   "note": "Set virtual time to the grant start and advance that class by its bytes.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Floor.hs",
+     "lines": [
+      122,
+      129
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "floorGranted"
+    }
+   ]
+  },
+  "def network.egress.EgressFloor.State#pick": {
+   "class": "Mirror",
+   "digest": "26a97b0155ddfaaf",
+   "note": "Select the class head with smallest virtual start, then class.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Floor.hs",
+     "lines": [
+      110,
+      118
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "floorPick"
+    }
+   ]
+  },
+  "def network.egress.EgressFloor.forTier": {
+   "class": "Mirror",
+   "digest": "01af3216bcc1674b",
+   "note": "Map only partner, pool and stranger tiers to the floor.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Floor.hs",
+     "lines": [
+      67,
+      73
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "floorClass"
+    }
+   ]
+  },
+  "enum network.egress.EgressFloor.Class": {
+   "class": "Mirror",
+   "digest": "0f6c4cf5de794059",
+   "note": "Three credited classes in service tie-break order.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Floor.hs",
+     "lines": [
+      62,
+      65
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "FloorClass"
+    }
+   ]
+  },
+  "val network.egress.EgressFloor.empty": {
+   "class": "Mirror",
+   "digest": "f791bf28647a1276",
+   "note": "Start with zero virtual time and no class finishes.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Floor.hs",
+     "lines": [
+      96,
+      97
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "newFloorState"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object network.egress.EgressFloor"
+   ],
+   "reason": "Scala namespace for the pinned network-mux pure functions and values."
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/EgressFloor.scala"
+}

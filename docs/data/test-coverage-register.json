@@ -2085,6 +2085,23 @@
         "fixtures/reference/script-results/README.md"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "w49-mux-egress-grants",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Ten token/debt cases, 21 seeded queue ranks, 18 Cardano lane/quota cases, and six competing-bearer IOSim workloads on W49.",
+      "assertion": "Require every native result, including all 24 grants in order with exact time, bearer, byte count and source.",
+      "rationale": "These small deterministic schedules isolate W49 admission decisions independently of transport and OS timing.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+      "resolution": "Keep the pinned native comparison alongside scheduler changes.",
+      "evidence": [
+        "network/src/test/scala/xyz/kd5ujc/scarab/network/UpstreamW49EgressSuite.scala",
+        "network/src/test/resources/upstream/w49-egress/cases.tsv",
+        "scripts/oracle/network-mux/w49-egress/Main.hs"
+      ],
+      "candidateRequired": false
     }
   ]
 }
