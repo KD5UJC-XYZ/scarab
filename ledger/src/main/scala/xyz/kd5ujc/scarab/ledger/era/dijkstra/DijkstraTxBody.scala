@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import scala.annotation.unused
 import scala.collection.immutable.{SortedMap, SortedSet}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Node}
+import xyz.kd5ujc.scarab.codec.{Bytes, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
   Credential as FlatCredential,
   DecodeField,
@@ -345,8 +345,15 @@ object DijkstraTxBody:
             )
           )
       )
-      subs <- subAnnotation
-      requiredGuards <- guardAnnotation
+      (subs, requiredGuards) <- (subAnnotation, guardAnnotation) match
+        case (Left(subError), Left(guardError)) =>
+          // decodeAccA runs the latest field's annotator first (Decoder.hs:1289-1303 at
+          // 9df9f98c). Sparse.read has already checked that each key occurs once.
+          val first = n.entries.iterator.flatten.map(_._1.value).find { key =>
+            key == Value.UInt(23) || key == Value.UInt(24)
+          }
+          Left(if first.contains(Value.UInt(23)) then guardError else subError)
+        case results => results.tupled
     // the decoder refused a repeated certificate, proposal or guard (`decodeOSet`), a repeated
     // voter or action (`decodeMapByKey`) and a repeated key of each map, so the ordered sets and the
     // maps below hold what it read

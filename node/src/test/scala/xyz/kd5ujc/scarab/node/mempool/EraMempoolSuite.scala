@@ -1172,7 +1172,15 @@ class EraMempoolSuite
       val datum = refused(LedgerDecodeError.DuplicateElement(DecodeField.Datums))
       val trailing = ProtocolError.Codec(Cbor.Error.TrailingBytes)
       val credential = "8200581c" + "00" * 28 + "f6"
+      val top = "83a5008001800200"
+      val subField = "1781" + first
+      val guardField = "1818a0"
       val guards = Vector(
+        (top + subField + guardField + "a0f6", empty),
+        (
+          top + guardField + subField + "a0f6",
+          if build == ReferenceBuild.Leios then datum else empty
+        ),
         (
           pair + first + guarded("a0") + "a0f6",
           if build == ReferenceBuild.Leios then datum else empty
