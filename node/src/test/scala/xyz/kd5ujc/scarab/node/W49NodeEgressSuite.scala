@@ -112,3 +112,24 @@ class W49NodeEgressSuite extends munit.FunSuite:
         Right(List(key))
       )
   }
+
+  test(
+    "a resolved configured local root retains W49 priority while the peer governor clamps its active group"
+  ) {
+    import xyz.kd5ujc.scarab.network.selection.*
+    import com.comcast.ip4s.*
+    import PeerNetwork.given
+    val address = SocketAddress[Host](ipv4"192.0.2.11", port"3001")
+    val cfg = RootConfig(
+      false,
+      DiffusionMode.InitiatorAndResponder,
+      ConnectionState.Provenance.Outbound,
+      false
+    )
+    val roots = LocalRoots.fromGroups(List(RootGroupSpec(1L, 1L, List(address -> cfg))))
+    val state =
+      GovernorState.initial(1L, roots, Targets.zero, Sensitivity.initial(BootstrapPeers.DontUse))
+    assert(!state.localRoots.contains(address))
+    val read = W49NodeEgress.Peers(Set.empty, Map.empty).observe(state, Duration.Zero)
+    assert(read.local.contains(address))
+  }

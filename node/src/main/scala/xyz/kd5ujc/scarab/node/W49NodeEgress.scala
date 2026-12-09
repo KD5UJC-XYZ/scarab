@@ -61,13 +61,15 @@ final class W49NodeEgress[F[_]] private (
     )
 
 object W49NodeEgress:
-  private final case class Peers(
+  private[node] final case class Peers(
       local: Set[PeerNetwork.Addr],
       hotSince: Map[PeerNetwork.Addr, FiniteDuration]
   ):
     def observe(state: GovernorState[PeerNetwork.Addr], now: FiniteDuration): Peers =
+      // Diffusion reads the resolved local-root provider before the peer governor clamps its
+      // active population to its known-peer target (ouroboros-network 7732e7ec, Diffusion.hs:515,751).
       Peers(
-        state.localRoots.keys,
+        state.configuredRoots.keys,
         state.peers.iterator.collect {
           case (address, record) if record.status.active =>
             address -> hotSince.getOrElse(address, now)
