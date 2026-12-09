@@ -25,7 +25,6 @@ private[scarab] object TxSubmission2Engine:
   final case class Offer[+I](transactionId: I, advertisedSize: Long)
 
   trait Profile[I, B]:
-    def maxBatch: Int
     def maxOriginalBytes: Int
     def maxAdvertisedSize: Long
     def maxMessageBytes(state: State): Int
@@ -38,7 +37,6 @@ private[scarab] object TxSubmission2Engine:
     def readBody(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): B
 
   trait Codec[I, B]:
-    def maxBatch: Int
     def maxOriginalBytes: Int
     def maxAdvertisedSize: Long
     def maxMessageBytes(state: State): Int
@@ -64,7 +62,6 @@ private[scarab] object TxSubmission2Engine:
       size: Int => Either[ProtocolError, Long],
       identity: B => Either[ProtocolError, I]
   ): Codec[I, B] = new Codec[I, B]:
-    def maxBatch: Int = profile.maxBatch
     def maxOriginalBytes: Int = profile.maxOriginalBytes
     def maxAdvertisedSize: Long = profile.maxAdvertisedSize
     def maxMessageBytes(state: State): Int = profile.maxMessageBytes(state)
@@ -94,7 +91,6 @@ private[scarab] object TxSubmission2Engine:
     * envelope and enforces the current protocol state's byte bounds around each encoded item.
     */
   def fromCodecs[I, B](
-      maxBatch: Int,
       maxOriginalBytes: Int,
       maxAdvertisedSize: Long,
       maxMessageBytes: State => Int,
@@ -112,16 +108,14 @@ private[scarab] object TxSubmission2Engine:
     val validMessageLimits = stateLimits.forall { case (state, limit) =>
       if state == State.Done then limit >= 0 else limit > 0
     }
-    if maxBatch <= 0 || maxBatch > 65535 || maxOriginalBytes <= 0 || maxAdvertisedSize <= 0 ||
-      maxAdvertisedSize > 0xffffffffL || !validMessageLimits
+    if maxOriginalBytes <= 0 || maxAdvertisedSize <= 0 || maxAdvertisedSize > 0xffffffffL ||
+      !validMessageLimits
     then Left(ProtocolError.InvalidTxSubmission2Limits)
     else
-      val batchLimit = maxBatch
       val originalLimit = maxOriginalBytes
       val relayLimit = maxAdvertisedSize
       val messageLimit = maxMessageBytes
       val profile = new Profile[I, B]:
-        val maxBatch = batchLimit
         val maxOriginalBytes = originalLimit
         val maxAdvertisedSize = relayLimit
         def maxMessageBytes(state: State): Int = messageLimit(state)
@@ -184,11 +178,12 @@ private[scarab] object TxSubmission2Engine:
     )
     def count(n: Int): Unit =
       if n < 0 || n > 65535 then bad(ProtocolError.CountOutsideUint16(BigInt(n)))
-    def batch(n: Int): Unit =
-      if n > profile.maxBatch then bad(ProtocolError.BatchLimitExceeded(n, profile.maxBatch))
     def outer(n: Int, tag: Int): Unit = { w.head(4, n); w.head(0, tag) }
+    // the lists are written whole, with no bound on their length but the state's byte limit
+    // (`encodeTxSubmission2`, `TxSubmission2/Codec.hs:329-356`, ouroboros-network c45735a5 and
+    // 4646039f)
     def list[A](items: Vector[A])(f: A => Unit): Unit =
-      batch(items.size); w.byte(0x9f); items.foreach(f); w.byte(0xff)
+      w.byte(0x9f); items.foreach(f); w.byte(0xff)
     message match
       case Message.Init => outer(1, 6)
       case Message.Done => outer(1, 4)
@@ -263,6 +258,9 @@ private[scarab] object TxSubmission2Engine:
       error => ProtocolWire.Attempt.Done(DecodeResult.Failed(error)),
       r =>
         ProtocolWire.resumed[Kept[I, B], Message[I, B]](r) {
+          // a list is read to its break whatever its length: the reference's codec bounds it by
+          // nothing but the state's byte limit (`decodeSequenceLenIndef`,
+          // `TxSubmission2/Codec.hs:407-436`, ouroboros-network c45735a5 and 4646039f)
           def list[A](listed: Option[ProtocolWire.Listing[A]])(
               wrap: ProtocolWire.Listing[A] => Kept[I, B]
           )(f: ProtocolWire.Scope ?=> A): Vector[A] =
@@ -279,8 +277,6 @@ private[scarab] object TxSubmission2Engine:
                 case None => short
                 case Some(b) if b == 0xff.toByte =>
                   r.read(); collected
-                case Some(_) if collected.sizeIs >= profile.maxBatch =>
-                  bad(ProtocolError.BatchLimitExceeded(collected.size, profile.maxBatch))
                 case Some(_) =>
                   ProtocolWire.short(f) match
                     case Some(value) => loop(collected :+ value)

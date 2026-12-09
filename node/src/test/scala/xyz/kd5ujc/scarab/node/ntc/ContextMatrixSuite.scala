@@ -9,17 +9,20 @@ import munit.FunSuite
 import scala.util.chaining.*
 import xyz.kd5ujc.scarab.codec.{Cbor, Value}
 import xyz.kd5ujc.scarab.ledger.*
+import xyz.kd5ujc.scarab.ledger.era.{AlonzoPlutusEvaluate, PParams, UTxOs}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoPParams, AlonzoTx}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTx}
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTestKit, ConwayUTxO}
-import xyz.kd5ujc.scarab.ledger.era.rules.ConwayUtxosPredFailure
-import xyz.kd5ujc.scarab.ledger.state.{Conway, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.era.rules.{AlonzoUtxosPredFailure, ConwayUtxosPredFailure}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.plutus.ScarabEvaluator
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Independent Haskell era-specific API evidence. API derivations are not signed admissions. A
-  * refused collection's bytes are written by the era's encoder: Alonzo's and Babbage's by
-  * [[ContextFailureCbor]] from the flat collection, Conway's by [[ConwayFailureCbor]] from Conway's
-  * era collection (`collectPlutusScriptsWithContext`, `Alonzo/Plutus/Evaluate.hs:83-118`,
-  * cardano-ledger f649f975), on the same outputs, parameters and clock.
+  * refused collection's bytes are written by the era's encoder from its era collection
+  * (`collectPlutusScriptsWithContext`, `Alonzo/Plutus/Evaluate.hs:83-118`, cardano-ledger
+  * f649f975), on the same outputs, parameters and clock: Alonzo's and Babbage's by
+  * [[LedgerFailureCbor]] and Conway's by [[ConwayFailureCbor]].
   */
 class ContextMatrixSuite extends FunSuite:
   import ContextReferenceCases.{field, hex}
@@ -55,7 +58,7 @@ class ContextMatrixSuite extends FunSuite:
         case "Babbage" => Era.Babbage
         case "Conway"  => Era.Conway
         case other     => fail(s"unsupported era: $other")
-      val tx = Cbor
+      val parts = Cbor
         .decode(hex(field[String](row, "transaction")))
         .fold(error => fail(error.toString), identity)
         .value match
@@ -63,16 +66,14 @@ class ContextMatrixSuite extends FunSuite:
           val valid = flag.value match
             case Value.Bool(value) => value
             case _                 => fail("not a validity flag")
-          Tx.fromBlock(
-            Block.Transaction(
-              body.original,
-              witnesses.original,
-              Option.unless(auxiliary.value == Value.Null)(auxiliary.original),
-              valid
-            ),
-            era
-          ).fold(error => fail(error.toString), identity)
+          Block.Transaction(
+            body.original,
+            witnesses.original,
+            Option.unless(auxiliary.value == Value.Null)(auxiliary.original),
+            valid
+          )
         case _ => fail("not a complete transaction")
+      val tx = Tx.fromBlock(parts, era).fold(error => fail(error.toString), identity)
       val known = field[Vector[Json]](row, "utxo").map { entry =>
         val input = Cbor
           .decode(hex(field[String](entry, "input")))
@@ -126,17 +127,59 @@ class ContextMatrixSuite extends FunSuite:
           )
           val encoded = era match
             case Era.Alonzo =>
-              ContextFailureCbor.utxos(ContextFailureCbor.ContextEra.Alonzo, errors)
+              val pp = PParams[Alonzo](
+                AlonzoPParams.fromStored(params).fold(e => fail(s"$name: $e"), identity)
+              )
+              val utxo = UTxOs.fromStored[Alonzo](known).fold(e => fail(s"$name: $e"), identity)
+              val eraTx =
+                AlonzoTx.decode(parts, StateLayout.Node11_1).fold(e => fail(s"$name: $e"), identity)
+              AlonzoPlutusEvaluate
+                .collectPlutusScriptsWithContext[Alonzo](
+                  slot => Right(start + slot * length),
+                  pp,
+                  eraTx,
+                  utxo
+                )
+                .swap
+                .fold(_ => fail(s"$name: Alonzo's era collection succeeded"), identity)
+                .pipe(eraErrors =>
+                  LedgerFailureCbor.utxosAlonzo(
+                    AlonzoUtxosPredFailure.CollectErrors[Alonzo](eraErrors)
+                  )
+                )
+                .toOption
             case Era.Babbage =>
-              ContextFailureCbor.utxos(ContextFailureCbor.ContextEra.Babbage, errors)
+              val pp = PParams[Babbage](
+                BabbagePParams.fromStored(params).fold(e => fail(s"$name: $e"), identity)
+              )
+              val utxo = UTxOs.fromStored[Babbage](known).fold(e => fail(s"$name: $e"), identity)
+              val eraTx =
+                BabbageTx
+                  .decode(parts, StateLayout.Node11_1)
+                  .fold(e => fail(s"$name: $e"), identity)
+              AlonzoPlutusEvaluate
+                .collectPlutusScriptsWithContext[Babbage](
+                  slot => Right(start + slot * length),
+                  pp,
+                  eraTx,
+                  utxo
+                )
+                .swap
+                .fold(_ => fail(s"$name: Babbage's era collection succeeded"), identity)
+                .pipe(eraErrors =>
+                  LedgerFailureCbor.utxosBabbage(
+                    AlonzoUtxosPredFailure.CollectErrors[Babbage](eraErrors)
+                  )
+                )
+                .toOption
             case Era.Conway =>
               // Conway's era collection on the row's outputs, parameters and clock refuses too,
               // and its era encoder writes the reference's bytes
-              val pp = xyz.kd5ujc.scarab.ledger.era.PParams[Conway](
+              val pp = PParams[Conway](
                 ConwayPParams.fromStored(params).fold(e => fail(s"$name: $e"), identity)
               )
               val utxo = ConwayUTxO.fromStored(known).fold(e => fail(s"$name: $e"), identity)
-              xyz.kd5ujc.scarab.ledger.era.AlonzoPlutusEvaluate
+              AlonzoPlutusEvaluate
                 .collectPlutusScriptsWithContext[Conway](
                   slot => Right(start + slot * length),
                   pp,

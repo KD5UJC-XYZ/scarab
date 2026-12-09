@@ -12,12 +12,12 @@ from pr_policy import require
 BRANCHES = ["main", "dev", "release/alpha", "release/beta", "release/preprod", "release/prod"]
 # "release proposal controls" is left out while release PR preparation runs only by hand, as it would never report
 # on a pull request; it comes back with that workflow's triggers (docs/design/releases.md, "Release checks paused
-# until releases start from main").
+# until releases start from main"). Every name is a job that always reports on a pull request and on a merge group
+# (scripts/tests/test_required_checks.py): a required name that no job reports leaves the merge pending for ever.
 CHECKS = ["PR title and promotion source", "scalafmt, compile and test",
           "scripts (compile, unit tests, help)", "workflow lint", "secret scan (gitleaks, full history)",
           "dependency review", "crypto guard (variable-time math stays in the vrf package)",
-          "semgrep (crypto rules, WARNING-gated)", "portable Linux amd64 native byte comparison",
-          "decoder fuzz gate", "CDDL comparison gate"]
+          "semgrep (crypto rules, WARNING-gated)", "decoder fuzz gate", "CDDL comparison gate"]
 ACTIONS_APP_ID = 15368
 
 

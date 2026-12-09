@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import cats.data.{NonEmptyChain, NonEmptyList}
 import io.circe.{Decoder, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{ByteStrings, PredicateFailure, TxOut, UtxoFailure}
+import xyz.kd5ujc.scarab.ledger.{ByteStrings, TxIn, TxOut}
+import xyz.kd5ujc.scarab.ledger.era.{StoredTxOut, UTxOs}
+import xyz.kd5ujc.scarab.ledger.era.rules.*
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, EraTag, Mary}
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** A refusal's answer that holds an output writes it as the reference writes it, the output as
@@ -84,6 +88,65 @@ class DetachedOutputFailureSuite extends FunSuite:
       )
     )
 
+  private val dummyIn = TxIn(Bytes(Vector.fill(32)(0.toByte)), 0)
+
+  private def eraOut[E <: EraTag](
+      out: TxOut
+  )(using StoredTxOut[E]): xyz.kd5ujc.scarab.ledger.era.TxOut[E] =
+    UTxOs
+      .fromStored[E](Map(dummyIn -> out))
+      .fold(e => fail(s"output: $e"), _.unUTxO.getOrElse(dummyIn, fail("no output")))
+
+  private def refusal(era: Era, out: TxOut): Bytes = era match
+    case Era.Mary =>
+      val o = eraOut[Mary](out)
+      LedgerFailureCbor
+        .applyTxError(
+          LedgerMempoolEra.SMary,
+          NonEmptyChain.one(
+            ShelleyLedgerPredFailure.UtxowFailure[Mary](
+              ShelleyUtxowPredFailure.UtxoFailure(
+                AllegraUtxoPredFailure.OutputTooSmallUTxO(NonEmptyList.one(o))
+              )
+            )
+          )
+        )
+        .fold(e => fail(s"$e"), identity)
+    case Era.Alonzo =>
+      val o = eraOut[Alonzo](out)
+      LedgerFailureCbor
+        .applyTxError(
+          LedgerMempoolEra.SAlonzo,
+          NonEmptyChain.one(
+            ShelleyLedgerPredFailure.UtxowFailure[Alonzo](
+              AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+                ShelleyUtxowPredFailure.UtxoFailure(
+                  AlonzoUtxoPredFailure.OutputTooSmallUTxO(NonEmptyList.one(o))
+                )
+              )
+            )
+          )
+        )
+        .fold(e => fail(s"$e"), identity)
+    case Era.Babbage =>
+      val o = eraOut[Babbage](out)
+      LedgerFailureCbor
+        .applyTxError(
+          LedgerMempoolEra.SBabbage,
+          NonEmptyChain.one(
+            ShelleyLedgerPredFailure.UtxowFailure[Babbage](
+              BabbageUtxowPredFailure.UtxoFailure(
+                BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+                  AlonzoUtxoPredFailure.OutputTooSmallUTxO(NonEmptyList.one(o))
+                )
+              )
+            )
+          )
+        )
+        .fold(e => fail(s"$e"), identity)
+    case Era.Conway => conwayRefusal(out)
+    case other      => fail(s"unexpected era $other")
+
   test("the corpus has detached values from Mary to Conway") {
     assertEquals(rows.map(_.era).toSet, eras.keySet)
   }
@@ -94,16 +157,7 @@ class DetachedOutputFailureSuite extends FunSuite:
       val expected = written(row)
       assertNotEquals(expected, original)
       val era = eras.getOrElse(row.era, fail(row.era))
-      val answer =
-        if era == Era.Conway then Some(conwayRefusal(out))
-        else
-          PreConwayFailureCbor
-            .applyTxError(
-              era,
-              Vector(PredicateFailure.utxo(UtxoFailure.OutputTooSmall(Vector(out))))
-            )
-            .fold(error => fail(error.message), identity)
-      val hex = answer.map(_.hex).getOrElse(fail(s"${row.name}: no encoding"))
+      val hex = refusal(era, out).hex
       assert(hex.contains(expected.hex), hex)
       assert(!hex.contains(original.hex), hex)
     }

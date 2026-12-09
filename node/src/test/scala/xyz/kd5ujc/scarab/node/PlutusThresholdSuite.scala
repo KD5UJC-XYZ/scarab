@@ -5,13 +5,7 @@ import cats.Id
 import cats.effect.IO
 import cats.syntax.all.*
 import java.util.concurrent.atomic.{AtomicInteger, AtomicReference}
-import xyz.kd5ujc.scarab.ledger.{
-  LedgerFailure,
-  Phase2,
-  PreparedBlockFixture,
-  ScriptLocation,
-  TestLedger
-}
+import xyz.kd5ujc.scarab.ledger.{LedgerFailure, Phase2, ScriptLocation}
 import xyz.kd5ujc.scarab.ledger.era.PlutusLoop
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayScriptedBlocks
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraRecordedBlocks, DijkstraScriptedBlocks}
@@ -203,12 +197,4 @@ class PlutusThresholdSuite extends FailsOnUncaught:
           () => heavy.program(unjudged)
         )
       }
-  }
-
-  test("the flat rules' body: three cheap scripts may be prepared but are run serially") {
-    val body = PreparedBlockFixture.body(TestLedger.scripted(true))
-    assert(body.preparable)
-    assertEquals(body.declared, ExUnits(30000, 30000000))
-    assert(!body.worthwhile)
-    scheduled("the flat body", () => PreparedBlockFixture.body(TestLedger.scripted(true)))
   }

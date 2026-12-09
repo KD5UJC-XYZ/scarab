@@ -5,12 +5,9 @@ import xyz.kd5ujc.scarab.ledger.TestGeometry
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.{
   EpochGeometry,
-  LedgerFailure,
   LedgerGlobals,
-  PlutusStats,
   ProtocolParams,
   TestLedger,
-  Tx,
   TxEnv,
   TxIn,
   TxOut
@@ -18,10 +15,10 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.Era
 
-/** The era-indexed rules as the rule suites run them, on the native state they build: the LEDGER
-  * rules on a transaction, and the tick (with the epoch boundaries and the era translations on the
-  * way) to a slot. A refusal is the typed [[LedgerFailure]] of the rules; a tick never fails on the
-  * small states of a suite, so its failure is a broken test.
+/** The era-indexed rules as the rule suites run them, on the native state they build: the tick
+  * (with the epoch boundaries and the era translations on the way) to a slot. A tick never fails on
+  * the small states of a suite, so its failure is a broken test. A transaction is judged by its
+  * era's LEDGER ([[xyz.kd5ujc.scarab.ledger.era.PreConwayPool]], Conway's `ConwayTestKit`).
   *
   * The era a state is in is the one its protocol version names, as the hard-fork configuration of
   * the suites says ([[transition]]).
@@ -85,58 +82,6 @@ object NativeRules:
           .getOrElse(munit.Assertions.fail(s"network ${ctx.network}")),
         updateQuorum = ctx.updateQuorum
       )
-    )
-
-  /** The LEDGER rules of the era on one transaction: the state after it, or its refusal. */
-  def tx(
-      e: EraNes,
-      t: Tx,
-      ctx: TxEnv,
-      plutus: PlutusStats = PlutusStats.zero
-  ): Either[LedgerFailure, Counted[EraNes]] =
-    e match
-      case i: EraNes.InEra[x] =>
-        given ShelleyBasedEra[x] = i.era
-        txIn[x](i.nes, t, ctx, plutus).map(c => Counted(EraNes.InEra(i.era, c.state), c.plutus))
-
-  /** [[tx]] in the era `E`. */
-  def txIn[E <: EraTag](
-      nes: NewEpochState[E],
-      t: Tx,
-      ctx: TxEnv,
-      plutus: PlutusStats = PlutusStats.zero
-  )(using era: ShelleyBasedEra[E]): Either[LedgerFailure, Counted[NewEpochState[E]]] =
-    val globals = globalsOf(ctx)
-    def after(c: Counted[LedgerState[E]]) =
-      Counted(nes.copy(es = nes.es.copy(ls = c.state)), c.plutus)
-    era match
-      // Conway's LEDGER runs on the era types alone, on a transaction's bytes
-      // (`era.conway.ConwayTestKit.judge`, #85)
-      case ShelleyBasedEra.SConway => broken("no LEDGER on the flat Conway transaction (#85)")
-      case ShelleyBasedEra.SShelley =>
-        shelley[E](nes, t, ctx, plutus, globals)(using summon[PreConway[Shelley]]).map(after)
-      case ShelleyBasedEra.SAllegra =>
-        shelley[E](nes, t, ctx, plutus, globals)(using summon[PreConway[Allegra]]).map(after)
-      case ShelleyBasedEra.SMary =>
-        shelley[E](nes, t, ctx, plutus, globals)(using summon[PreConway[Mary]]).map(after)
-      case ShelleyBasedEra.SAlonzo =>
-        shelley[E](nes, t, ctx, plutus, globals)(using summon[PreConway[Alonzo]]).map(after)
-      case ShelleyBasedEra.SBabbage =>
-        shelley[E](nes, t, ctx, plutus, globals)(using summon[PreConway[Babbage]]).map(after)
-      case ShelleyBasedEra.SDijkstra => broken("the node has no Dijkstra rules (#54)")
-
-  private def shelley[E <: EraTag](
-      nes: NewEpochState[E],
-      t: Tx,
-      ctx: TxEnv,
-      plutus: PlutusStats,
-      globals: Globals
-  )(using PreConway[E]): Either[LedgerFailure, Counted[LedgerState[E]]] =
-    JudgedSts(ShelleyLedger.sts[E])(LedgerFailure.Rejected(t.body.id, _))(
-      globals,
-      ShelleyLedgerEnv(ctx, nes.es.chainAccount),
-      Counted(nes.es.ls, plutus),
-      t
     )
 
   /** The rules' constants with the epoch length and the reward window of `g`: the security

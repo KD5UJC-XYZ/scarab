@@ -6,7 +6,7 @@ import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, CborOrder, Node, Unique, Value}
 import xyz.kd5ujc.scarab.ledger.state.Word64
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** A block as fetched over node-to-node BlockFetch (`[tag, block]`). Every component keeps its
   * original encoding: hashes and ledger rules are computed over these bytes, never over a
@@ -34,8 +34,18 @@ object Block:
       transactions: Vector[Transaction],
       bodySize: Long,
       bodyHash: Bytes,
-      segments: Vector[Bytes] = Vector.empty
+      segments: Vector[Bytes] = Vector.empty,
+      unread: Vector[LeiosBlock.Unread] = Vector.empty,
+      outsideEra: Vector[LeiosBlock.OutsideEra] = Vector.empty
   ) extends Block:
+    /** The first transaction, in the order of the items, that Dijkstra's types do not hold: the
+      * failure retained by release Dijkstra decoding when deferred past CBOR decode checks.
+      */
+    def firstUnheld: Option[xyz.kd5ujc.scarab.ledger.era.EraTxError] =
+      (unread.map(u => u.index -> u.cause.error) ++
+        outsideEra.map(o => o.index -> xyz.kd5ujc.scarab.ledger.era.EraTxError.NotInEra(o.field)))
+        .minByOption(_._1)
+        .map(_._2)
 
     /** `before` with the bytes of every transaction of the body added, valid or not: the ledger
       * state's `shelleyCumulativeTxBytes` after the block (`applyHelper`, ouroboros-consensus
@@ -96,7 +106,21 @@ object Block:
 
   /** Decode a block; `byronEpochSlots` (10k of the Byron genesis) only matters for Byron blocks. */
   def decode(raw: Bytes, byronEpochSlots: BigInt): Either[ChainError, Block] =
-    decodeWith(raw, Some(byronEpochSlots), DecoderVersion.of, DetachedRecords.Shapes.block)
+    decodeWith(raw, Some(byronEpochSlots), DecoderVersion.of, DetachedRecords.Shapes.block, None)
+
+  /** [[decode]] for `build`. */
+  def decode(
+      raw: Bytes,
+      byronEpochSlots: BigInt,
+      build: ReferenceBuild
+  ): Either[ChainError, Block] =
+    decodeWith(
+      raw,
+      Some(byronEpochSlots),
+      DecoderVersion.of,
+      DetachedRecords.Shapes.blockAt(DecoderVersion.of, build),
+      Some(build)
+    )
 
   /** [[decode]] with the block read at the decoder version `version` names for its era, as given.
     */
@@ -105,17 +129,50 @@ object Block:
       byronEpochSlots: BigInt,
       version: Era => DecoderVersion
   ): Either[ChainError, Block] =
-    decodeWith(raw, Some(byronEpochSlots), version, DetachedRecords.Shapes.blockAt(version))
+    decodeWith(raw, Some(byronEpochSlots), version, DetachedRecords.Shapes.blockAt(version), None)
+
+  /** [[decode]] with explicit `version` and `build`. */
+  def decode(
+      raw: Bytes,
+      byronEpochSlots: BigInt,
+      version: Era => DecoderVersion,
+      build: ReferenceBuild
+  ): Either[ChainError, Block] =
+    decodeWith(
+      raw,
+      Some(byronEpochSlots),
+      version,
+      DetachedRecords.Shapes.blockAt(version, build),
+      Some(build)
+    )
 
   /** Decode a block of a Shelley-based era; a Byron block is an error. */
   def decodeShelley(raw: Bytes): Either[ChainError, Block] =
-    decodeWith(raw, None, DecoderVersion.of, DetachedRecords.Shapes.block)
+    decodeWith(raw, None, DecoderVersion.of, DetachedRecords.Shapes.block, None)
+
+  /** [[decodeShelley]] for `build`. */
+  def decodeShelley(raw: Bytes, build: ReferenceBuild): Either[ChainError, Block] =
+    decodeWith(
+      raw,
+      None,
+      DecoderVersion.of,
+      DetachedRecords.Shapes.blockAt(DecoderVersion.of, build),
+      Some(build)
+    )
 
   /** [[decodeShelley]] with the block read at the decoder version `version` names for its era, as
     * given.
     */
   def decodeShelley(raw: Bytes, version: Era => DecoderVersion): Either[ChainError, Block] =
-    decodeWith(raw, None, version, DetachedRecords.Shapes.blockAt(version))
+    decodeWith(raw, None, version, DetachedRecords.Shapes.blockAt(version), None)
+
+  /** [[decodeShelley]] with explicit `version` and `build`. */
+  def decodeShelley(
+      raw: Bytes,
+      version: Era => DecoderVersion,
+      build: ReferenceBuild
+  ): Either[ChainError, Block] =
+    decodeWith(raw, None, version, DetachedRecords.Shapes.blockAt(version, build), Some(build))
 
   /** The header of a block, read as [[decode]] reads it: the whole block parsed as CBOR, the
     * envelope, then the header of the era its tag names; the body's contents (transactions,
@@ -128,7 +185,17 @@ object Block:
     */
   def decodeHeader(raw: Bytes, byronEpochSlots: BigInt): Either[ChainError, Header] =
     decodeWith(raw, DetachedRecords.Shapes.block)(
-      readHeader(_, Some(byronEpochSlots), DecoderVersion.of)
+      readHeader(_, Some(byronEpochSlots), DecoderVersion.of, None)
+    )
+
+  /** [[decodeHeader]] for `build`. */
+  def decodeHeader(
+      raw: Bytes,
+      byronEpochSlots: BigInt,
+      build: ReferenceBuild
+  ): Either[ChainError, Header] =
+    decodeWith(raw, DetachedRecords.Shapes.blockAt(DecoderVersion.of, build))(
+      readHeader(_, Some(byronEpochSlots), DecoderVersion.of, Some(build))
     )
 
   /** A block whose transactions hold a `RecD` record written as an empty indefinite list is read as
@@ -138,9 +205,10 @@ object Block:
       raw: Bytes,
       byronEpochSlots: Option[BigInt],
       version: Era => DecoderVersion,
-      shape: DetachedRecords.Shape
+      shape: DetachedRecords.Shape,
+      explicitBuild: Option[ReferenceBuild]
   ): Either[ChainError, Block] =
-    decodeWith(raw, shape)(read(_, byronEpochSlots, version))
+    decodeWith(raw, shape)(read(_, byronEpochSlots, version, explicitBuild))
 
   private def decodeWith[A](raw: Bytes, shape: DetachedRecords.Shape)(
       reader: Node => Either[ChainError, A]
@@ -161,7 +229,8 @@ object Block:
     */
   private def envelope(
       root: Node,
-      byronEpochSlots: Option[BigInt]
+      byronEpochSlots: Option[BigInt],
+      explicitBuild: Option[ReferenceBuild]
   ): Either[ChainError, Enveloped] =
     for
       outer <- enforceSize(root, 2)
@@ -185,25 +254,34 @@ object Block:
           byronEpochSlots
             .toRight(fail(LedgerDecodeError.ByronBlockUnexpected))
             .map(Enveloped.Byron(tag == 0, outer(1), _))
-        // `[header, [txs, leios_cert / nil, peras_cert / nil]]`, read as the Leios testnet's build
-        // reads it: the envelope again, then the block at decoder version 12
-        case Era.Dijkstra => Right(Enveloped.Dijkstra)
-        case _            => Right(Enveloped.Shelley(era, outer(1)))
+        // `[header, [txs, leios_cert / nil, peras_cert / nil]]` in the Leios build, or
+        // `[header, DijkstraBlockBody]` in release 11.1 / 11.2
+        case Era.Dijkstra =>
+          explicitBuild match
+            case None | Some(ReferenceBuild.Leios) => Right(Enveloped.Dijkstra)
+            case Some(ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2) =>
+              Right(Enveloped.Shelley(Era.Dijkstra, outer(1)))
+        case _ => Right(Enveloped.Shelley(era, outer(1)))
     yield inside
 
   private def read(
       root: Node,
       byronEpochSlots: Option[BigInt],
-      at: Era => DecoderVersion
+      at: Era => DecoderVersion,
+      explicitBuild: Option[ReferenceBuild]
   ): Either[ChainError, Block] =
-    envelope(root, byronEpochSlots).flatMap {
+    envelope(root, byronEpochSlots, explicitBuild).flatMap {
       case Enveloped.Byron(boundary, n, epochSlots) =>
         byron(boundary, n, epochSlots).map((header, parts) =>
           Byron(header, parts(1).original, parts(2).original, n.original.size)
         )
+      case Enveloped.Shelley(Era.Dijkstra, n) =>
+        val build = explicitBuild.getOrElse(Header.defaultBuildFor(Era.Dijkstra))
+        dijkstraRelease(at(Era.Dijkstra), n, build)
       case Enveloped.Shelley(era, n) =>
+        val build = explicitBuild.getOrElse(Header.defaultBuildFor(era))
         for
-          (header, parts) <- shelley(era, at(era), n)
+          (header, parts) <- shelley(era, at(era), n, build)
           body <- segregated(parts, era, at(era))
         yield Shelley(era, header, body.transactions, body.size, body.hash, body.segments)
       case Enveloped.Dijkstra => LeiosBlock.read(root).map(Dijkstra(_))
@@ -213,13 +291,225 @@ object Block:
   private def readHeader(
       root: Node,
       byronEpochSlots: Option[BigInt],
-      at: Era => DecoderVersion
+      at: Era => DecoderVersion,
+      explicitBuild: Option[ReferenceBuild]
   ): Either[ChainError, Header] =
-    envelope(root, byronEpochSlots).flatMap {
+    envelope(root, byronEpochSlots, explicitBuild).flatMap {
       case Enveloped.Byron(boundary, n, epochSlots) => byron(boundary, n, epochSlots).map(_._1)
-      case Enveloped.Shelley(era, n)                => shelley(era, at(era), n).map(_._1)
-      case Enveloped.Dijkstra                       => LeiosBlock.header(root).map(_.dijkstraView)
+      case Enveloped.Shelley(Era.Dijkstra, n) =>
+        val build = explicitBuild.getOrElse(Header.defaultBuildFor(Era.Dijkstra))
+        array(n, 2).flatMap(parts =>
+          Header.fromRaw(Era.Dijkstra, parts(0).original, at(Era.Dijkstra), build)
+        )
+      case Enveloped.Shelley(era, n) =>
+        val build = explicitBuild.getOrElse(Header.defaultBuildFor(era))
+        shelley(era, at(era), n, build).map(_._1)
+      case Enveloped.Dijkstra => LeiosBlock.header(root).map(_.dijkstraView)
     }
+
+  /** A Dijkstra block under release 11.1 (`f649f975`: `[header, [invalid_txs / nil, txs, leios_cert
+    * / nil, peras_cert / nil]]`) or release 11.2 (`29a7d656`: `[header, [txs, leios_cert / nil,
+    * peras_cert / nil]]`). `bodyHash` is Blake2b-256 of the memoized body node
+    * (`Dijkstra/BlockBody/Internal.hs:119-123`).
+    */
+  private def dijkstraRelease(
+      version: DecoderVersion,
+      n: Node,
+      build: ReferenceBuild
+  ): Either[ChainError, Block] =
+    dijkstraReleaseWith(
+      version,
+      n,
+      build,
+      if build == ReferenceBuild.Release11_1 then era.dijkstra.DijkstraTx.inRelease11_1Block
+      else era.dijkstra.DijkstraTx.inBlock
+    )
+
+  private[ledger] def dijkstraReleaseWith(
+      version: DecoderVersion,
+      n: Node,
+      build: ReferenceBuild,
+      reader: Node => Either[era.EraTxError, era.dijkstra.DijkstraTx[era.TxLevel.Top]]
+  ): Either[ChainError, Block] =
+    enum DecodedTx:
+      case Parsed(tx: (Bytes, Bytes, Option[Bytes], Boolean))
+      case DeferredOutside(
+          tx: (Bytes, Bytes, Option[Bytes], Boolean),
+          outside: LeiosBlock.OutsideEra
+      )
+      case DeferredUnread(
+          tx: (Bytes, Bytes, Option[Bytes], Boolean),
+          unread: LeiosBlock.Unread
+      )
+    def deferredParts(
+        txNode: Node,
+        release11_1: Boolean
+    ): Either[ChainError, (Bytes, Bytes, Option[Bytes], Boolean)] =
+      val expectedLen = if release11_1 then 3 else 4
+      CborRead.arrayN(txNode, expectedLen, DecodeField.Transaction).leftMap(fail).flatMap { xs =>
+        val aux = xs(2).value match
+          case Value.Null => None
+          case _          => Some(xs(2).original)
+        val valid =
+          if release11_1 then Right(true)
+          else CborRead.bool(xs(3), DecodeField.IsValid).leftMap(fail)
+        valid.map(v => (xs(0).original, xs(1).original, aux, v))
+      }
+    def decodeTx(txNode: Node, index: Int, release11_1: Boolean): Either[ChainError, DecodedTx] =
+      reader(txNode) match
+        case Right(t: era.dijkstra.DijkstraTx.TopTx) =>
+          Right(
+            DecodedTx.Parsed(
+              (
+                t.body.raw,
+                t.wits.raw,
+                t.auxData.map(_.raw),
+                t.isValid == era.IsPhase2Valid.Phase2Valid
+              )
+            )
+          )
+        case Left(err) =>
+          LeiosBlock
+            .classifyTxError(index, err, e => ChainError.Decode(DecodeField.Transaction, e))
+            .flatMap {
+              case Left(outside) =>
+                deferredParts(txNode, release11_1).map(DecodedTx.DeferredOutside(_, outside))
+              case Right(unread) =>
+                deferredParts(txNode, release11_1).map(DecodedTx.DeferredUnread(_, unread))
+            }
+    def nullable[A](node: Node)(f: Node => Either[ChainError, A]): Either[ChainError, Option[A]] =
+      node.value match
+        case Value.Null => Right(None)
+        case _          => f(node).map(Some(_))
+    def invalidSet(node: Node): Either[ChainError, Vector[Int]] =
+      node.value match
+        case Value.Null => Right(Vector.empty)
+        case _ =>
+          val inner = node.value match
+            case Value.Tag(258, wrapped) => wrapped
+            case _                       => node
+          for
+            items <- list(inner)
+            _ <- Either.cond(
+              items.nonEmpty,
+              (),
+              fail(LedgerDecodeError.ArrayLength(DecodeField.Block, 1, 0))
+            )
+            indices <- items.traverse { item =>
+              item.value match
+                case Value.UInt(i) if i >= 0 && i <= 65535 => Right(i.toInt)
+                case _ =>
+                  Left(
+                    fail(
+                      LedgerDecodeError.Expected(
+                        DecodeField.Block,
+                        LedgerDecodeError.Shape.Unsigned,
+                        item.value
+                      )
+                    )
+                  )
+            }
+            _ <- indices.foldLeftM(Set.empty[Int]) { (acc, idx) =>
+              Either.cond(
+                !acc.contains(idx),
+                acc + idx,
+                fail(LedgerDecodeError.DuplicateKey(DecodeField.Block))
+              )
+            }
+          yield indices
+    for
+      parts <- array(n, 2)
+      header <- Header.fromRaw(Era.Dijkstra, parts(0).original, version, build)
+      bodyNode = parts(1)
+      (transactions, unread, outsideEra) <- build match
+        case ReferenceBuild.Release11_1 =>
+          for
+            xs <- list(bodyNode)
+            invalid <- xs
+              .lift(0)
+              .toRight(fail(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, xs.size)))
+              .flatMap(invalidSet)
+            txNodes <- xs
+              .lift(1)
+              .toRight(fail(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, xs.size)))
+              .flatMap(list)
+            decodedTxs <- txNodes.zipWithIndex.traverse((txNode, idx) =>
+              decodeTx(txNode, idx, release11_1 = true)
+            )
+            _ <- xs
+              .lift(2)
+              .toRight(fail(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, xs.size)))
+              .flatMap(nullable(_)(LeiosBlock.certificate(_, build)))
+            _ <- xs
+              .lift(3)
+              .toRight(fail(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, xs.size)))
+              .flatMap(
+                nullable(_)(c =>
+                  CborRead
+                    .bytes(c, DecodeField.PerasCertificate)(using ByteStrings.Chunked)
+                    .leftMap(fail)
+                )
+              )
+            // `f649f975` `Dijkstra/BlockBody/Internal.hs:225-229`: `forM_ (IntSet.toList invalidTxs)`
+            // checks out-of-range indices in ascending order after duplicate detection, before excess
+            // element rejection (`048b78d2` `Decoder.hs:700-708`).
+            _ <- invalid.sorted.traverse_(idx =>
+              Either.cond(
+                idx < decodedTxs.size,
+                (),
+                fail(LedgerDecodeError.TransactionIndex(Value.UInt(idx), decodedTxs.size))
+              )
+            )
+            _ <- Either.cond(
+              xs.sizeIs == 4,
+              (),
+              fail(LedgerDecodeError.ArrayLength(DecodeField.Block, 4, xs.size))
+            )
+            invalidLookup = invalid.toSet
+            txs = decodedTxs.zipWithIndex.map { case (d, idx) =>
+              val (b, w, a, _) = d match
+                case DecodedTx.Parsed(p)             => p
+                case DecodedTx.DeferredOutside(p, _) => p
+                case DecodedTx.DeferredUnread(p, _)  => p
+              Transaction(b, w, a, !invalidLookup.contains(idx))
+            }
+            unreads = decodedTxs.collect { case DecodedTx.DeferredUnread(_, u) => u }
+            outsides = decodedTxs.collect { case DecodedTx.DeferredOutside(_, o) => o }
+          yield (txs, unreads, outsides)
+        case ReferenceBuild.Release11_2 =>
+          for
+            xs <- array(bodyNode, 3)
+            txNodes <- list(xs(0))
+            decodedTxs <- txNodes.zipWithIndex.traverse((txNode, idx) =>
+              decodeTx(txNode, idx, release11_1 = false)
+            )
+            _ <- nullable(xs(1))(LeiosBlock.certificate(_, build))
+            _ <- nullable(xs(2))(c =>
+              CborRead
+                .bytes(c, DecodeField.PerasCertificate)(using ByteStrings.Chunked)
+                .leftMap(fail)
+            )
+            txs = decodedTxs.map {
+              case DecodedTx.Parsed((b, w, a, v))             => Transaction(b, w, a, v)
+              case DecodedTx.DeferredOutside((b, w, a, v), _) => Transaction(b, w, a, v)
+              case DecodedTx.DeferredUnread((b, w, a, v), _)  => Transaction(b, w, a, v)
+            }
+            unreads = decodedTxs.collect { case DecodedTx.DeferredUnread(_, u) => u }
+            outsides = decodedTxs.collect { case DecodedTx.DeferredOutside(_, o) => o }
+          yield (txs, unreads, outsides)
+        case ReferenceBuild.Leios =>
+          Left(fail(LedgerDecodeError.UnknownTag(DecodeField.BlockEra, Era.Dijkstra.blockTag)))
+      bodyBytes = bodyNode.original
+    yield Shelley(
+      Era.Dijkstra,
+      header,
+      transactions,
+      bodyBytes.size.toLong,
+      Blake2b.hash256.hash(bodyBytes),
+      Vector.empty,
+      unread,
+      outsideEra
+    )
 
   /** A Byron block's header, with its size hint, and its three parts. */
   private def byron(
@@ -241,13 +531,14 @@ object Block:
   private def shelley(
       era: Era,
       version: DecoderVersion,
-      n: Node
+      n: Node,
+      build: ReferenceBuild
   ): Either[ChainError, (Header.Shelley, Vector[Node])] =
     for
       // `decodeRecordNamed "Block"` (`libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs:106`,
       // cardano-ledger f649f975): a definite list or an indefinite one, unlike the envelope
       parts <- array(n, if era.hasInvalidTransactions then 5 else 4)
-      header <- Header.fromRaw(era, parts(0).original, version)
+      header <- Header.fromRaw(era, parts(0).original, version, build)
     yield (header, parts)
 
   /** The transactions of a block body in the segregated layout of Shelley to Conway (`[header,
@@ -389,13 +680,13 @@ object Block:
     */
   private[ledger] def decodeSegments(raw: Bytes): Either[ChainError, Either[Era, Segments]] =
     decodeWith(raw, DetachedRecords.Shapes.block)(root =>
-      envelope(root, None).flatMap {
+      envelope(root, None, None).flatMap {
         case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions =>
           segmentsOf(era, n).map(Right(_))
         // a block of an era with invalid transactions, read up to its header as the block
         // decoder reads it
         case Enveloped.Shelley(era, n) =>
-          shelley(era, DecoderVersion.of(era), n).map(_ => Left(era))
+          shelley(era, DecoderVersion.of(era), n, Header.defaultBuildFor(era)).map(_ => Left(era))
         case Enveloped.Dijkstra => LeiosBlock.read(root).map(_ => Left(Era.Dijkstra))
         // no epoch slots are given, so the envelope refuses a Byron block before this
         case Enveloped.Byron(_, _, _) => Left(fail(LedgerDecodeError.ByronBlockUnexpected))
@@ -411,12 +702,26 @@ object Block:
     * `Ouroboros/Consensus/Cardano/Node.hs:174-196`, ouroboros-consensus 2416493b).
     */
   private[ledger] def decodeByEra(raw: Bytes): Either[ChainError, Either[Block, Segments]] =
-    decodeWith(raw, DetachedRecords.Shapes.block)(root =>
-      envelope(root, None).flatMap {
-        case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions =>
+    decodeByEraWith(raw, DetachedRecords.Shapes.block, None)
+
+  /** [[decodeByEra]] for `build`. */
+  private[ledger] def decodeByEra(
+      raw: Bytes,
+      build: ReferenceBuild
+  ): Either[ChainError, Either[Block, Segments]] =
+    decodeByEraWith(raw, DetachedRecords.Shapes.blockAt(DecoderVersion.of, build), Some(build))
+
+  private def decodeByEraWith(
+      raw: Bytes,
+      shape: DetachedRecords.Shape,
+      explicitBuild: Option[ReferenceBuild]
+  ): Either[ChainError, Either[Block, Segments]] =
+    decodeWith(raw, shape)(root =>
+      envelope(root, None, explicitBuild).flatMap {
+        case Enveloped.Shelley(era, n) if !era.hasInvalidTransactions && era != Era.Dijkstra =>
           segmentsOf(era, n).map(Right(_))
         case Enveloped.Shelley(_, _) | Enveloped.Dijkstra | Enveloped.Byron(_, _, _) =>
-          read(root, None, DecoderVersion.of).map(Left(_))
+          read(root, None, DecoderVersion.of, explicitBuild).map(Left(_))
       }
     )
 

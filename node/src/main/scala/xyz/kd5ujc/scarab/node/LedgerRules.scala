@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.ledger.StakeView
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.ledger.byron.{ByronLedger, ByronLedgerState}
-import xyz.kd5ujc.scarab.consensus.state.ProtocolState
+import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.node.read.{ChainRead, InEra}
 
 /** What the block rules of the node share: decoding a block for the rules, the events a block makes
@@ -26,8 +26,7 @@ object NodeRules:
     * pool parameters' `layout` (the chain state's); `None` when it does not decode (the rules then
     * report the error). One the verification cache decoded is taken ([[Verdicts.takePrepared]])
     * where it is a reading of the announced era's rules in the layout asked; otherwise the block is
-    * decoded here. A block the flat decoder read ([[Prepared.Flat]]) is not taken: no era's rules
-    * apply one (#85).
+    * decoded here.
     */
   def prepare(
       header: Header.Shelley,
@@ -36,7 +35,6 @@ object NodeRules:
       layout: StateLayout
   ): Option[Prepared] =
     def fits(p: Prepared): Boolean = p match
-      case Prepared.Flat(_, _)    => false
       case Prepared.Shelley(read) => header.era == Era.Shelley && read.layout == layout
       case Prepared.Allegra(read) => header.era == Era.Allegra && read.layout == layout
       case Prepared.Mary(read)    => header.era == Era.Mary && read.layout == layout
@@ -260,10 +258,6 @@ object NodeRules:
   ): Either[BlockFailure, (ProtocolState, LeaderCheck)] =
     val geometry = config.geometry
     val epoch = geometry.epochOf(header.slot)
-    val nonceWindow =
-      if header.era.ordinal >= Era.Conway.ordinal then
-        geometry.randomnessStabilisationWindow.toBigInt
-      else geometry.stabilityWindow.toBigInt
     for
       _ <- config.forks
         .check(
@@ -279,33 +273,50 @@ object NodeRules:
           mainnet = globals.network == xyz.kd5ujc.scarab.ledger.state.Network.Mainnet
         )
         .leftMap(BlockFailure.Envelope(_))
-      validated <-
-        if header.era.usesTPraos then
+      protocolHeader <- ShelleyProtocolHeader
+        .fromShelley(header)
+        .leftMap(BlockFailure.HeaderStructure(_))
+      validated <- protocolHeader match
+        case ShelleyProtocolHeader.TPraos(tpraosHeader) =>
           // TPraos runs through Alonzo, whose `ppDG` is the parameter at every version
           // (`Alonzo/PParams.hs:338`, cardano-ledger f649f975); Babbage runs Praos.
-          TPraos
-            .update(
-              Praos.tick(protocol, header.era, epoch, params.extraEntropy),
-              header,
-              LedgerView(params.d, params.extraEntropy, genDelegs, pools),
-              config
-            )
-            .map(v => v.state -> v.leader)
-            .leftMap {
-              case defect: ProviderDefect => BlockFailure.Unverifiable(BlockRule.TPraos, defect)
-              case error: TPraosError     => BlockFailure.TPraos(error)
-            }
-        else
-          Praos
-            .validate(
-              Praos.tick(protocol, header.era, epoch),
-              header,
-              StakeView.Known(pools),
-              config,
-              nonceWindow
-            )
-            .leftMap {
-              case defect: ProviderDefect => BlockFailure.Unverifiable(BlockRule.Praos, defect)
-              case error: PraosError      => BlockFailure.Praos(error)
-            }
+          val ticked = Praos.tick(protocol, header.era, epoch, params.extraEntropy)
+          ticked.dep match
+            case ChainDepState.TPraos(tpraosState) =>
+              TPraos
+                .update(
+                  tpraosState,
+                  tpraosHeader,
+                  LedgerView(params.d, params.extraEntropy, genDelegs, pools),
+                  config
+                )
+                .map(v => ProtocolState(ChainDepState.TPraos(v.state), ticked.extras) -> v.leader)
+                .leftMap {
+                  case defect: ProviderDefect => BlockFailure.Unverifiable(BlockRule.TPraos, defect)
+                  case error: TPraosError     => BlockFailure.TPraos(error)
+                }
+            case ChainDepState.PBft(_) | ChainDepState.Praos(_) | ChainDepState.Praos2(_) =>
+              Left(BlockFailure.TPraos(TPraosError.WrongState(header.era)))
+        case ShelleyProtocolHeader.Praos(praosHeader: PraosHeader[e]) =>
+          given EraConsensusConfig[e] =
+            EraConsensusConfig.forEra(using praosHeader.eraWitness, globals.referenceBuild)
+          val ticked = Praos.tick(protocol, header.era, epoch)
+          ticked.dep match
+            case ChainDepState.Praos(praosState) =>
+              Praos
+                .validate(
+                  praosState,
+                  praosHeader,
+                  StakeView.Known(pools),
+                  config
+                )
+                .map((next, leader) =>
+                  ProtocolState(ChainDepState.Praos(next), ticked.extras) -> leader
+                )
+                .leftMap {
+                  case defect: ProviderDefect => BlockFailure.Unverifiable(BlockRule.Praos, defect)
+                  case error: PraosError      => BlockFailure.Praos(error)
+                }
+            case ChainDepState.PBft(_) | ChainDepState.TPraos(_) | ChainDepState.Praos2(_) =>
+              Left(BlockFailure.Praos(PraosError.WrongState(header.era)))
     yield validated

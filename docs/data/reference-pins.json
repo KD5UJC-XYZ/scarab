@@ -78,6 +78,7 @@
    "name": "cardano-node",
    "repository": "IntersectMBO/cardano-node",
    "version": "11.1.3",
+   "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
    "urlPattern": "https://github.com/IntersectMBO/cardano-node/releases/tag/{version}",
    "role": "Reference node: checksum-pinned release archive behind the reference image (db-analyser, oracles, devnet comparison).",
    "dependents": [
@@ -169,8 +170,7 @@
    "role": "The ledger of cardano-node 11.2.1 and the 11.2 reference build's ledger and cardano-ledger-binary pin, the reference target since the owner's decision of 2026-11-14 (ADR 0001 amendment); an area keeps its cardano-node 11.1.3 pins until its stage of the re-pin lands. CHaP builds the ledger packages 11.2.1 links from 54e24ba4858b5f5cb4c5f6f0adfa3d7cae669b7a (master, 2026-10-01; cardano-ledger-api 1.15.0.0, cardano-ledger-allegra 1.10.2.0 and others) and the release-branch commits after it: 36e72ca413863854c7c6b72fb0d45fd4d74359b7 (cardano-ledger-binary 1.10.1.0), 95b369053fd32422695a81fb7d5289d6dd35eee2 (cardano-ledger-conway 1.24.0.1, cardano-ledger-core 1.23.0.0 and others) and this commit (cardano-ledger-mary 1.11.1.1); cardano-ledger-byron 1.3.0.0, unchanged since 11.1.3, from 30a3e666b84f9d056f464b3a00c56ab0c5bccacd. Each of those packages has the same library source (`src`) here as at its own commit, so this one revision is cited for all; other files of a package (its cabal file, changelog, goldens) can differ.",
    "dependents": [
     "docs/adr/0001-haskell-node-as-reference.md",
-    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala",
-    "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/UtxoTests.scala"
+    "protocol/src/main/scala/xyz/kd5ujc/scarab/protocol/ReferenceBuild.scala"
    ]
   },
   {
@@ -646,6 +646,36 @@
     "scripts/conformance/pins.json",
     "scripts/conformance/score.py",
     "docs/running/conformance.md"
+   ]
+  },
+  {
+   "name": "scarab",
+   "repository": "KD5UJC-XYZ/scarab",
+   "revision": "5f1d7d1cb03590d1500a7fe8f2413157639579e5",
+   "urlPattern": "https://github.com/KD5UJC-XYZ/scarab/commit/{revision}",
+   "role": "Scarab pool build in the dated Musashi Dojo W49 vote-time EB validation measurement.",
+   "dependents": [
+    "docs/performance/leios-voting.md"
+   ]
+  },
+  {
+   "name": "cardano-node",
+   "repository": "IntersectMBO/cardano-node",
+   "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-node/commit/{revision}",
+   "role": "Reference pool build in the dated Musashi Dojo W49 vote-time EB validation measurement.",
+   "dependents": [
+    "docs/performance/leios-voting.md"
+   ]
+  },
+  {
+   "name": "ouroboros-consensus",
+   "repository": "IntersectMBO/ouroboros-consensus",
+   "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-consensus/commit/{revision}",
+   "role": "Voting timer in the reference pool build in the dated Musashi Dojo W49 vote-time EB validation measurement.",
+   "dependents": [
+    "docs/performance/leios-voting.md"
    ]
   }
  ]

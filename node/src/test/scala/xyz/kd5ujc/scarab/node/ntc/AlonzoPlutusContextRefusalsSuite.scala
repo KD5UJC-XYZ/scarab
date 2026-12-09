@@ -6,7 +6,6 @@ import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
-import cats.data.NonEmptyVector
 import cats.syntax.all.*
 import scala.util.chaining.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
@@ -28,7 +27,6 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.ContextReferenceCases.{field, hex}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTestKit, AlonzoTx}
-import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
 import xyz.kd5ujc.scarab.ledger.rules.StAnnTx as FlatStAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
@@ -56,7 +54,10 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   *     encodes to the reference's `PlutusWithContext` bytes whole.
   * The refusal corpora carry no era history, so slot `s` is the time `s` seconds for both paths.
   */
-class AlonzoPlutusContextRefusalsSuite extends FunSuite:
+class AlonzoPlutusContextRefusalsSuite
+    extends FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "alonzo-plutus-context-refusals.jsonl"
   private given ShelleyBasedEra[Alonzo] = ShelleyBasedEra.SAlonzo
   private val t = EraTx.alonzo
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
@@ -202,7 +203,33 @@ class AlonzoPlutusContextRefusalsSuite extends FunSuite:
     assertEquals(v1, ScriptContexts.txInfo(PlutusLanguage.V1, s.flat, s.env), s.label)
     v1
 
-  test(
+  /** The recording of the keys asked to sign, which the flat UTXOW gave too. */
+  private val witsRecording =
+    xyz.kd5ujc.scarab.ledger.FlatChecks("alonzo-plutus-context-refusals.jsonl")
+  override protected def recordings: Vector[xyz.kd5ujc.scarab.ledger.Recording] =
+    Vector(recording, witsRecording)
+
+  recordedTestIn(witsRecording)(
+    "corpora-wits",
+    "every Alonzo case of the refusal corpora: the keys that must sign are the flat path's, recorded"
+  ) {
+    assertEquals(refused.size, 1 + 4 + 8)
+    refused.foreach { s =>
+      val empty: ShelleyCertState = Empty.certState[Alonzo]
+      val certState = empty.copy(dState =
+        empty.dState.copy(genDelegs =
+          empty.dState.genDelegs ++ s.genDelegs.map((g, pair) =>
+            right("genesis key")(KeyHash.fromBytes[Genesis](g)) -> pair
+          )
+        )
+      )
+      val ours = u.getWitsVKeyNeeded[TxLevel.Top](certState, s.utxo, t.body[TxLevel.Top](s.era))
+      recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(ours)))
+    }
+  }
+
+  recordedTest(
+    "corpora",
     "every Alonzo case of the refusal corpora: TxInfos, contexts, scripts and keys are the flat path's"
   ) {
     // the Alonzo cases of the corpora: a loader that loses one fails here
@@ -216,21 +243,9 @@ class AlonzoPlutusContextRefusalsSuite extends FunSuite:
         ann.needed[Alonzo].map((p, h) => (p.tag, BigInt(p.index), h)),
         s.label
       )
-      val empty: ShelleyCertState = Empty.certState[Alonzo]
-      val certState = empty.copy(dState =
-        empty.dState.copy(genDelegs =
-          empty.dState.genDelegs ++ s.genDelegs.map((g, pair) =>
-            right("genesis key")(KeyHash.fromBytes[Genesis](g)) -> pair
-          )
-        )
-      )
-      assertEquals(
-        u.getWitsVKeyNeeded[TxLevel.Top](certState, s.utxo, t.body[TxLevel.Top](s.era)),
-        BabbageTestKit.flatWitsNeeded(s.flat, s.known, s.genDelegs),
-        s.label
-      )
       val balance =
-        AlonzoTestKit.sameBalance(s.era, s.flat, s.known, s.params, s.cert, s.label)
+        AlonzoTestKit.sameBalance(s.era, s.known, s.params, s.cert, s.label)
+      recordedAs(s.label, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(balance)))
       (info, collected, needed(s).size, balance)
     }
     // what the cases reach: 13 TxInfos, every one built; three requests, no failure to collect, and
@@ -464,19 +479,6 @@ class AlonzoPlutusContextRefusalsSuite extends FunSuite:
         )
       }
 
-  /** The flat path's failures to collect `s` 's scripts, none where it collects them. */
-  private def flatCollectErrors(s: Seen): Vector[FlatCollectError] =
-    Phase2
-      .collect[Alonzo](
-        s.flat,
-        s.params,
-        s.flat.witnesses.scriptsByHash,
-        s.spent,
-        Map.empty,
-        s.posix
-      )
-      .fold(_.toVector, _ => Vector.empty)
-
   test(
     "the recorded redeemer-index transactions: the collections are the flat path's, and the reference's failures"
   ) {
@@ -484,17 +486,23 @@ class AlonzoPlutusContextRefusalsSuite extends FunSuite:
       val collected = sameCollection(r.seen)
       sameTxInfo(r.seen)
       // a failure to collect is among the reference's failures, as UTXOS's `CollectErrors`, byte for
-      // byte
-      NonEmptyVector.fromVector(flatCollectErrors(r.seen)).foreach { errors =>
-        val utxos = ContextFailureCbor
-          .utxos(ContextFailureCbor.ContextEra.Alonzo, errors)
-          .getOrElse(fail(s"${r.kind}: no encoding"))
-        val reason = r.reason.getOrElse(fail(s"${r.kind}: accepted, though not collected"))
-        assert(
-          reason.hex.sliding(utxos.hex.length, 2).contains(utxos.hex),
-          s"${r.kind}: ${utxos.hex} not in ${reason.hex}"
-        )
-      }
+      // byte, written by Alonzo's era encoder (`LedgerFailureCbor.utxosAlonzo`)
+      AlonzoPlutusEvaluate
+        .collectPlutusScriptsWithContext[Alonzo](r.seen.posix, r.seen.pp, r.seen.era, r.seen.utxo)
+        .left
+        .foreach { errors =>
+          val utxos = LedgerFailureCbor
+            .utxosAlonzo(
+              xyz.kd5ujc.scarab.ledger.era.rules.AlonzoUtxosPredFailure
+                .CollectErrors[Alonzo](errors)
+            )
+            .fold(e => fail(s"${r.kind}: no encoding: $e"), identity)
+          val reason = r.reason.getOrElse(fail(s"${r.kind}: accepted, though not collected"))
+          assert(
+            reason.hex.sliding(utxos.hex.length, 2).contains(utxos.hex),
+            s"${r.kind}: ${utxos.hex} not in ${reason.hex}"
+          )
+        }
       r.kind -> collected.fold(
         _.map {
           case Collected.NoRedeemer(tag, ix) => (tag, ix)

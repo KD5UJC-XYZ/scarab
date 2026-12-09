@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import xyz.kd5ujc.scarab.ledger.{Block, Genesis, Header, HeaderVrf, TestGeometry}
+import xyz.kd5ujc.scarab.ledger.{Block, Genesis, TestGeometry}
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.*
-import xyz.kd5ujc.scarab.consensus.state.ProtocolState
+import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState, TPraosState}
 import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.ledger.LeaderCheck
-import xyz.kd5ujc.scarab.ledger.LedgerView
-import xyz.kd5ujc.scarab.ledger.Nonce
-import xyz.kd5ujc.scarab.ledger.TPraosError
+import xyz.kd5ujc.scarab.ledger.{Header, LeaderCheck, LedgerView, Nonce, TPraosError, TPraosHeader}
 import xyz.kd5ujc.scarab.ledger.{GenesisFile, GenesisSchema, GenesisState, PoolDistribution}
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
@@ -54,7 +51,11 @@ class TPraosSuite extends FunSuite:
   private val initial =
     ProtocolState.initial(Era.Shelley, Blake2b.hash256.hash(Bytes.fromArray(genesisBytes)))
 
-  private val headers: Vector[Header.Shelley] =
+  private val initialTPraos: TPraosState = initial.dep match
+    case ChainDepState.TPraos(t) => t
+    case other                   => fail(s"expected TPraosState, got $other")
+
+  private val headers: Vector[TPraosHeader] =
     Files
       .readAllLines(Path.of("fixtures/preview/alonzo-first-20.hex"))
       .asScala
@@ -62,7 +63,12 @@ class TPraosSuite extends FunSuite:
       .filter(_.nonEmpty)
       .map(l => Bytes.fromHex(l).fold(e => fail(e.toString), identity))
       .map(Block.decodeShelley(_).fold(e => fail(e.message), identity))
-      .collect { case b: Block.Shelley => b.header }
+      .collect { case b: Block.Shelley =>
+        TPraosHeader.fromShelley(b.header).getOrElse(fail(s"not TPraos header: ${b.header.era}"))
+      }
+
+  private def toTPraos(h: Header.Shelley): TPraosHeader =
+    TPraosHeader.fromShelley(h).getOrElse(fail(s"not TPraos header: ${h.era}"))
 
   test("initial nonce is the Shelley genesis hash from the node config") {
     assertEquals(
@@ -77,7 +83,7 @@ class TPraosSuite extends FunSuite:
   }
 
   test("the first 20 Preview headers validate as active overlay slots") {
-    val (last, leaders) = headers.foldLeft((initial, Vector.empty[LeaderCheck])) {
+    val (last, leaders) = headers.foldLeft((initialTPraos, Vector.empty[LeaderCheck])) {
       case ((s, acc), h) =>
         TPraos.update(s, h, view, config) match
           case Right(v) => (v.state, acc :+ v.leader)
@@ -85,21 +91,30 @@ class TPraosSuite extends FunSuite:
     }
     assertEquals(leaders.size, 20)
     assert(leaders.forall(_.isInstanceOf[LeaderCheck.Overlay]), leaders.toString)
-    assertEquals(last.view.evolvingNonce == initial.view.evolvingNonce, false)
-    assert(last.counters.nonEmpty)
-    assertEquals(last.view.labNonce, Nonce.Hash(headers.last.prevHash.get))
+    assertEquals(
+      last.chainDep.protocol.evolvingNonce == initialTPraos.chainDep.protocol.evolvingNonce,
+      false
+    )
+    assert(last.chainDep.protocol.ocertCounters.nonEmpty)
+    assertEquals(last.chainDep.labNonce, Nonce.Hash(headers.last.prevHash.get))
   }
 
-  private def firstError(h: Header.Shelley, ledger: LedgerView = view) =
-    TPraos.update(initial, h, ledger, config).left.toOption
+  private def firstError(h: TPraosHeader, ledger: LedgerView = view) =
+    TPraos.update(initialTPraos, h, ledger, config).left.toOption
 
   private def flip(b: Bytes, i: Int): Bytes =
     Bytes(b.value.updated(i, (b.value(i) ^ 1).toByte))
 
   test("flipping a leader VRF proof byte is a typed leader-VRF error") {
     val h = headers.head
-    val vrf = h.vrf.asInstanceOf[HeaderVrf.TPraos]
-    val bad = h.copy(vrf = vrf.copy(leader = vrf.leader.copy(proof = flip(vrf.leader.proof, 40))))
+    val bad = toTPraos(
+      h.header.copy(vrf =
+        xyz.kd5ujc.scarab.ledger.HeaderVrf.TPraos(
+          h.nonceCert,
+          h.leaderCert.copy(proof = flip(h.leaderCert.proof, 40))
+        )
+      )
+    )
     assert(
       firstError(bad).exists(_.isInstanceOf[TPraosError.BadLeaderVrf]),
       firstError(bad).toString
@@ -108,8 +123,14 @@ class TPraosSuite extends FunSuite:
 
   test("flipping a nonce VRF output byte is a typed nonce-VRF error") {
     val h = headers.head
-    val vrf = h.vrf.asInstanceOf[HeaderVrf.TPraos]
-    val bad = h.copy(vrf = vrf.copy(nonce = vrf.nonce.copy(output = flip(vrf.nonce.output, 3))))
+    val bad = toTPraos(
+      h.header.copy(vrf =
+        xyz.kd5ujc.scarab.ledger.HeaderVrf.TPraos(
+          h.nonceCert.copy(output = flip(h.nonceCert.output, 3)),
+          h.leaderCert
+        )
+      )
+    )
     assertEquals(firstError(bad), Some(TPraosError.BadNonceVrf(Vrf.Result.OutputMismatch)))
   }
 
@@ -118,15 +139,20 @@ class TPraosSuite extends FunSuite:
   // certificate before the leader one.
   test("a VRF output of another length is refused by the VRF checks, nonce first") {
     val h = headers.head
-    val vrf = h.vrf.asInstanceOf[HeaderVrf.TPraos]
-    val empty = vrf.nonce.copy(output = Bytes.empty)
-    val longer = vrf.leader.copy(output = vrf.leader.output ++ Bytes(Vector(0.toByte)))
+    val empty = h.nonceCert.copy(output = Bytes.empty)
+    val longer = h.leaderCert.copy(output = h.leaderCert.output ++ Bytes(Vector(0.toByte)))
     assertEquals(
-      firstError(h.copy(vrf = vrf.copy(nonce = empty, leader = longer))),
+      firstError(
+        toTPraos(h.header.copy(vrf = xyz.kd5ujc.scarab.ledger.HeaderVrf.TPraos(empty, longer)))
+      ),
       Some(TPraosError.BadNonceVrf(Vrf.Result.Malformed(Vrf.Failure.ClaimedOutputLength(0))))
     )
     assertEquals(
-      firstError(h.copy(vrf = vrf.copy(leader = longer))),
+      firstError(
+        toTPraos(
+          h.header.copy(vrf = xyz.kd5ujc.scarab.ledger.HeaderVrf.TPraos(h.nonceCert, longer))
+        )
+      ),
       Some(TPraosError.BadLeaderVrf(Vrf.Result.Malformed(Vrf.Failure.ClaimedOutputLength(65))))
     )
   }
@@ -144,13 +170,13 @@ class TPraosSuite extends FunSuite:
   }
 
   test("a block in a non-active overlay slot is rejected") {
-    val h = headers.head.copy(slot = BigInt(7))
+    val h = toTPraos(headers.head.header.copy(slot = BigInt(7)))
     assertEquals(firstError(h), Some(TPraosError.NotActiveOverlaySlot(7)))
   }
 
   test("a tampered KES signature is a typed opcert error") {
     val h = headers.head
-    val bad = h.copy(kesSignature = flip(h.kesSignature, 10))
+    val bad = toTPraos(h.header.copy(kesSignature = flip(h.kesSignature, 10)))
     assert(firstError(bad).exists(_.isInstanceOf[TPraosError.OCert]), firstError(bad).toString)
   }
 
@@ -163,7 +189,7 @@ class TPraosSuite extends FunSuite:
       def tpraosVrf(alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
         Vrf.Result.InternalFailure(boom)
     assertEquals(
-      TPraos.update(initial, headers.head, view, config.copy(verdicts = vrfDefect)),
+      TPraos.update(initialTPraos, headers.head, view, config.copy(verdicts = vrfDefect)),
       Left(ProviderDefect.VrfVerifier(Vrf.Result.InternalFailure(boom)))
     )
     val kesDefect = new Verdicts:
@@ -175,7 +201,7 @@ class TPraosSuite extends FunSuite:
       ): Either[OCertError | ProviderDefect, Unit] =
         Left(ProviderDefect.Kes(Sum6Kes.Failure.Defect(boom)))
     assertEquals(
-      TPraos.update(initial, headers.head, view, config.copy(verdicts = kesDefect)),
+      TPraos.update(initialTPraos, headers.head, view, config.copy(verdicts = kesDefect)),
       Left(ProviderDefect.Kes(Sum6Kes.Failure.Defect(boom)))
     )
   }
@@ -235,25 +261,37 @@ class TPraosSuite extends FunSuite:
     val staked = view.copy(d = Rational.zero, pools = pools)
     val active = Leader.Fraction.checked(0, 1).fold(e => fail(e.message), identity)
     assertEquals(
-      TPraos.update(initial, h, staked, config.copy(activeSlotsCoeff = active)),
+      TPraos.update(initialTPraos, h, staked, config.copy(activeSlotsCoeff = active)),
       Left(TPraosError.LeaderThreshold(Leader.Error.NonPositiveActiveSlotsCoefficient(0, 1)))
     )
     val invalid = staked.copy(pools = pools.copy(stake = Map(issuer -> BigInt(-1))))
     assertEquals(
-      TPraos.update(initial, h, invalid, config),
+      TPraos.update(initialTPraos, h, invalid, config),
       Left(TPraosError.LeaderThreshold(Leader.Error.InvalidFraction(-1, -1)))
     )
   }
 
-  test("wrong protocol state and header family have distinct TPraos cases") {
-    val h = headers.head
-    assertEquals(
-      TPraos.update(initial.in(Era.Conway), h, view, config),
-      Left(TPraosError.WrongState(h.era))
+  test("wrong protocol state and header family fail to compile on TPraos.update") {
+    val wrongStateCompile = compileErrors(
+      """
+      def check(
+          p: xyz.kd5ujc.scarab.consensus.state.PraosState,
+          h: xyz.kd5ujc.scarab.ledger.TPraosHeader,
+          v: LedgerView,
+          c: PraosConfig
+      ) = TPraos.update(p, h, v, c)
+      """
     )
-    val praos = h.copy(vrf = HeaderVrf.Praos(h.vrf.asInstanceOf[HeaderVrf.TPraos].leader))
-    assertEquals(
-      TPraos.update(initial, praos, view, config),
-      Left(TPraosError.PraosHeader(h.era))
+    assert(wrongStateCompile.contains("Found:"), wrongStateCompile)
+    val wrongHeaderCompile = compileErrors(
+      """
+      def check(
+          t: xyz.kd5ujc.scarab.consensus.state.TPraosState,
+          h: xyz.kd5ujc.scarab.ledger.PraosHeader[xyz.kd5ujc.scarab.ledger.state.Conway],
+          v: LedgerView,
+          c: PraosConfig
+      ) = TPraos.update(t, h, v, c)
+      """
     )
+    assert(wrongHeaderCompile.contains("Found:"), wrongHeaderCompile)
   }

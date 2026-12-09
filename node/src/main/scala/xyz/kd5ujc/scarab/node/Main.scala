@@ -260,8 +260,11 @@ object Main extends IOApp:
               chain.blocks.takeRight(MempoolSync.unseen(previous, pool.tipHash, identities))
             for
               raws <- fresh.traverse(b => bytesOf(b._1.hash)).map(_.flatten)
+              environment <- Ask[IO, MempoolEnv].ask
               decoded <- scheduling.compute.within(
-                IO.delay(raws.traverse(Block.decode(_, epochSlots)))
+                IO.delay(
+                  raws.traverse(Block.decode(_, epochSlots, environment.globals.referenceBuild))
+                )
               )
               blocks <- decoded.fold(error => summon[Raise[IO, NodeError]].raise(error), IO.pure)
               // a ranking block's own transactions; a certifying block's closure is not read here
@@ -271,7 +274,6 @@ object Main extends IOApp:
                 case block: Block.Dijkstra => block.block.transactions.map(_.id)
                 case _                     => Vector.empty
               }.toSet
-              environment <- Ask[IO, MempoolEnv].ask
               ledger <- scheduling.compute
                 .within(
                   IO.delay(
@@ -303,13 +305,31 @@ object Main extends IOApp:
       resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
       epochSlots: BigInt
   )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
+    restoreReceivedWith(received, resumed, epochSlots, None)
+
+  private[node] def restoreReceived(
+      received: ReceivedBlocks[IO],
+      resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
+      epochSlots: BigInt,
+      build: ReferenceBuild
+  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
+    restoreReceivedWith(received, resumed, epochSlots, Some(build))
+
+  private def restoreReceivedWith(
+      received: ReceivedBlocks[IO],
+      resumed: Vector[(BlockRef, xyz.kd5ujc.scarab.codec.Bytes)],
+      epochSlots: BigInt,
+      build: Option[ReferenceBuild]
+  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
     received.holds.flatMap(held =>
       resumed.traverse_ { (ref, raw) =>
         val restore = received.restoreSelected(ref, raw)
         if held(ref.hash) then restore
         else
-          ReceivedBlockRecovery
-            .checked(ref, raw, epochSlots)
+          build
+            .fold(ReceivedBlockRecovery.checked(ref, raw, epochSlots))(
+              ReceivedBlockRecovery.checked(ref, raw, epochSlots, _)
+            )
             .fold(
               error => Log[IO].emit(NodeEvent.ReceivedBlockDiscarded(ref.hash, error)),
               _ => restore
@@ -321,6 +341,22 @@ object Main extends IOApp:
       pool: BlockPool[IO],
       received: Option[ReceivedBlocks[IO]],
       epochSlots: BigInt
+  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
+    seedReceivedWith(pool, received, epochSlots, None)
+
+  private[node] def seedReceived(
+      pool: BlockPool[IO],
+      received: Option[ReceivedBlocks[IO]],
+      epochSlots: BigInt,
+      build: ReferenceBuild
+  )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
+    seedReceivedWith(pool, received, epochSlots, Some(build))
+
+  private def seedReceivedWith(
+      pool: BlockPool[IO],
+      received: Option[ReceivedBlocks[IO]],
+      epochSlots: BigInt,
+      build: Option[ReferenceBuild]
   )(using Raise[IO, NodeError], Log[IO]): IO[Unit] =
     received.traverse_(cache =>
       cache.refs.flatMap { refs =>
@@ -335,7 +371,9 @@ object Main extends IOApp:
             cache.get(ref.hash).flatMap {
               case None => IO.pure(None)
               case Some((_, raw)) =>
-                ReceivedBlockRecovery.seeded(raw, epochSlots) match
+                build.fold(ReceivedBlockRecovery.seeded(raw, epochSlots))(
+                  ReceivedBlockRecovery.seeded(raw, epochSlots, _)
+                ) match
                   case Right(metadata) => IO.pure(Some(metadata))
                   case Left(error) =>
                     Log[IO].emit(NodeEvent.ReceivedBlockDiscarded(ref.hash, error)).as(None)
@@ -1507,7 +1545,8 @@ object Main extends IOApp:
             fs2.io.file.Path.fromNioPath(db),
             Some(setup.identity),
             options.adoptLegacyNetworkIdentity,
-            setup.genesis.geometry.byron.epochSlots
+            setup.genesis.geometry.byron.epochSlots,
+            referenceBuild = Some(options.referenceBuild)
           )
           .flatMap(admission =>
             NetworkIdentityFile.admit[IO](
@@ -1991,7 +2030,8 @@ object Main extends IOApp:
             options.keepSnapshots,
             byronEpochSlots = genesis.geometry.byron.epochSlots,
             identity = Some(setup.identity),
-            adoptLegacyNetworkIdentity = options.adoptLegacyNetworkIdentity
+            adoptLegacyNetworkIdentity = options.adoptLegacyNetworkIdentity,
+            referenceBuild = Some(options.referenceBuild)
           ),
           rules.rules,
           setup.mirrorStart,
@@ -2003,7 +2043,7 @@ object Main extends IOApp:
           Some(TransitionRecount.reopen[IO](genesis.geometry)),
           run.leios,
           run.leios.as(run.txCache.evictOlderThan)
-        )(ReceivedBlockRecovery.startUp(genesis.geometry.byron.epochSlots))
+        )(ReceivedBlockRecovery.startUp(genesis.geometry.byron.epochSlots, options.referenceBuild))
         // a failed copy to the immutable store or collection of the received log stops the node,
         // as the failure of the reference's copy runner or collection ends the thread it is linked
         // to (consensus 82ecba329 Storage/ChainDB/Impl/Background.hs:116-125,140-142)
@@ -2036,7 +2076,8 @@ object Main extends IOApp:
                   storageEvents,
                   rules.warm,
                   acquired,
-                  Some(scheduling.compute)
+                  Some(scheduling.compute),
+                  referenceBuild = Some(options.referenceBuild)
                 )
                 .map(resumed =>
                   Storage(
@@ -2131,7 +2172,8 @@ object Main extends IOApp:
         restoreReceived(
           received,
           resumed.map(block => block.ref -> block.raw),
-          genesis.geometry.byron.epochSlots
+          genesis.geometry.byron.epochSlots,
+          options.referenceBuild
         )
       )
       // the stores are open and the stored blocks applied
@@ -2151,7 +2193,7 @@ object Main extends IOApp:
       server <- ChainServer.open[IO](
         opened.immutable,
         anchor,
-        ChainServer.headerOfBlock(genesis.geometry.byron.epochSlots),
+        ChainServer.headerOfBlock(genesis.geometry.byron.epochSlots, options.referenceBuild),
         fatalSink,
         ChainServer.Held(opened.received, setup.origin)
       )
@@ -2409,7 +2451,12 @@ object Main extends IOApp:
           blockPool.admissions,
           blockPool.noVerdictBlocks
         )
-      ) *> seedReceived(blockPool, receivedBlocks, genesis.geometry.byron.epochSlots) *>
+      ) *> seedReceived(
+        blockPool,
+        receivedBlocks,
+        genesis.geometry.byron.epochSlots,
+        run.options.referenceBuild
+      ) *>
         follower.installFetchCoordinator(blockPool.fetchCoordinator) *>
         follower.installInvalidBlocks(blockPool.invalidBlocks) *>
         collectors.add(Collectors.pool(blockPool)) *>
@@ -2710,7 +2757,8 @@ object Main extends IOApp:
           readAhead = options.readAhead,
           network = NodeToNode.Settings().pipelining(options.chainSyncWindow.high),
           byronEpochSlots = genesis.geometry.byron.epochSlots,
-          pipelineWindow = options.chainSyncWindow
+          pipelineWindow = options.chainSyncWindow,
+          referenceBuild = Some(options.referenceBuild)
         ),
         follow = (peer, track) => scheduling.compute.within(follower.session(peer, track)),
         heightSnapshot = chainSyncHeights,
@@ -2743,7 +2791,7 @@ object Main extends IOApp:
             ,
             headers.slotClock,
             event => logged(NodeEvent.LeiosNotify(event)),
-            AnnouncedHeaders(genesis.geometry.byron.epochSlots)
+            AnnouncedHeaders(genesis.geometry.byron.epochSlots, options.referenceBuild)
           )
         }
       )

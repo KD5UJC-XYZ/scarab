@@ -36,23 +36,25 @@ class NtcQuerySuite extends FunSuite:
   }
 
   test("Conway queries without arguments, in the QueryIfCurrent envelope") {
-    val cases = Vector(
-      0 -> LedgerQuery.GetLedgerTip,
-      1 -> LedgerQuery.GetEpochNo,
-      3 -> LedgerQuery.GetCurrentPParams,
-      7 -> LedgerQuery.GetUTxOWhole,
-      16 -> LedgerQuery.GetStakePools,
-      23 -> LedgerQuery.GetConstitution,
-      24 -> LedgerQuery.GetGovState,
-      29 -> LedgerQuery.GetAccountState,
-      32 -> LedgerQuery.GetRatifyState,
-      37 -> LedgerQuery.GetStakeDistribution2,
-      38 -> LedgerQuery.GetMaxMajorProtocolVersion
+    val cases = Vector[(Int, BlockQuery[xyz.kd5ujc.scarab.ledger.state.Conway, ?])](
+      0 -> BlockQuery.GetLedgerTip(),
+      1 -> BlockQuery.GetEpochNo(),
+      3 -> BlockQuery.GetCurrentPParams(),
+      7 -> BlockQuery.GetUTxOWhole(),
+      16 -> BlockQuery.GetStakePools(),
+      23 -> BlockQuery.GetConstitution(),
+      24 -> BlockQuery.GetGovState(),
+      29 -> BlockQuery.GetAccountState(),
+      32 -> BlockQuery.GetRatifyState(),
+      37 -> BlockQuery.GetStakeDistribution2(),
+      38 -> BlockQuery.GetMaxMajorProtocolVersion()
     )
     cases.foreach { (tag, query) =>
       assertEquals(
         decode(conway(_.array(1).uint(tag))),
-        Right(NtcQuery.IfCurrent(QueryEra.Conway, query)),
+        Right(
+          NtcQuery.IfCurrent(xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway, query)
+        ),
         tag.toString
       )
     }
@@ -62,7 +64,12 @@ class NtcQuerySuite extends FunSuite:
     // GetStakeDelegDeposits reads its set with `fromCBOR`, GetFilteredDelegationsAndRewardAccounts
     // with the ledger's decoder (`fixtures/reference/ntc-query-arguments`)
     val expected =
-      Right(NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetStakeDelegDeposits(Set(key))))
+      Right(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetStakeDelegDeposits(Set(key))
+        )
+      )
     assertEquals(
       decode(conway { w =>
         w.array(2).uint(22).set(1); credential(w)
@@ -81,14 +88,19 @@ class NtcQuerySuite extends FunSuite:
       }),
       Right(
         NtcQuery.IfCurrent(
-          QueryEra.Conway,
-          LedgerQuery.GetFilteredDelegationsAndRewardAccounts(Set(key))
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetFilteredDelegationsAndRewardAccounts(Set(key))
         )
       )
     )
     assertEquals(
       decode(conway { w => w.array(2).uint(22).set(0) }),
-      Right(NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetStakeDelegDeposits(Set.empty)))
+      Right(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetStakeDelegDeposits(Set.empty)
+        )
+      )
     )
   }
 
@@ -96,7 +108,12 @@ class NtcQuerySuite extends FunSuite:
     val txid = Bytes(Vector.fill(32)(0x11.toByte))
     assertEquals(
       decode(conway { w => w.array(2).uint(15).set(1).array(2).bytes(txid).uint(2) }),
-      Right(NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetUTxOByTxIn(Set(TxIn(txid, 2)))))
+      Right(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetUTxOByTxIn(Set(TxIn(txid, 2)))
+        )
+      )
     )
     assertEquals(
       decode(conway { w =>
@@ -105,8 +122,8 @@ class NtcQuerySuite extends FunSuite:
       }),
       Right(
         NtcQuery.IfCurrent(
-          QueryEra.Conway,
-          LedgerQuery.GetDRepDelegations(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetDRepDelegations(
             Set(DRep.AlwaysAbstain, DRep.AlwaysNoConfidence, DRep.Registered(key))
           )
         )
@@ -114,11 +131,21 @@ class NtcQuerySuite extends FunSuite:
     )
     assertEquals(
       decode(conway(_.array(2).uint(19).array(0))),
-      Right(NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetPoolState(None)))
+      Right(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetPoolState(None)
+        )
+      )
     )
     assertEquals(
       decode(conway { w => w.array(2).uint(19).array(1).set(1).bytes(hash28) }),
-      Right(NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetPoolState(Some(Set(hash28)))))
+      Right(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetPoolState(Some(Set(hash28)))
+        )
+      )
     )
     assertEquals(
       decode(conway { w =>
@@ -126,8 +153,8 @@ class NtcQuerySuite extends FunSuite:
       }),
       Right(
         NtcQuery.IfCurrent(
-          QueryEra.Conway,
-          LedgerQuery.GetCommitteeMembersState(Set.empty, Set.empty, Set(0))
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetCommitteeMembersState(Set.empty, Set.empty, Set(0))
         )
       )
     )
@@ -137,7 +164,10 @@ class NtcQuerySuite extends FunSuite:
     assertEquals(
       decode(conway(_.array(2).uint(9).array(1).uint(37))),
       Right(
-        NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetCBOR(LedgerQuery.GetStakeDistribution2))
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+          BlockQuery.GetCBOR(BlockQuery.GetStakeDistribution2())
+        )
       )
     )
     assert(decode(CborOut.build(_.array(1).uint(9))) match {
@@ -204,7 +234,12 @@ class NtcQuerySuite extends FunSuite:
     )
     assertEquals(
       decode(inEra(7)(_.array(1).uint(1))),
-      Right(NtcQuery.IfCurrent(QueryEra.Dijkstra, LedgerQuery.GetEpochNo))
+      Right(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SDijkstra,
+          BlockQuery.GetEpochNo()
+        )
+      )
     )
     assertEquals(decode(inEra(8)(_.array(1).uint(1))), Left(NtcQuery.Error.UnknownEra(8)))
     assertEquals(
@@ -214,6 +249,27 @@ class NtcQuerySuite extends FunSuite:
     assertEquals(decode(anytime(7)), Right(NtcQuery.EraStart(QueryEra.Dijkstra)))
     assertEquals(decode(anytime(8)), Left(NtcQuery.Error.UnknownEra(8)))
     assertEquals(decode(anytime(0)), Right(NtcQuery.EraStart(QueryEra.Byron)))
+  }
+
+  test("Conway governance BlockQuery cases cannot be constructed for pre-Conway eras") {
+    val shelleyConstitution = compileErrors(
+      """
+      NtcQuery.IfCurrent(
+        xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SShelley,
+        BlockQuery.GetConstitution()
+      )
+      """
+    )
+    val babbageRatify = compileErrors(
+      """
+      NtcQuery.IfCurrent(
+        xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SBabbage,
+        BlockQuery.GetRatifyState()
+      )
+      """
+    )
+    assert(shelleyConstitution.contains("No given instance"), shelleyConstitution)
+    assert(babbageRatify.contains("No given instance"), babbageRatify)
   }
 
   test("hard-fork queries reject empty, unknown, extra and missing constructor fields") {
@@ -253,4 +309,362 @@ class NtcQuerySuite extends FunSuite:
         raw
       )
     }
+  }
+
+  test("semantic result types prevent cross-query answer mixing at compile time") {
+    val wrongCommittee = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.{BlockQuery, LeiosCommitteeResult, PoolDelegators}
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, LeiosCommitteeResult] =
+        BlockQuery.GetStakePoolState[Conway](None, PoolDelegators.Omitted)
+      """
+    )
+    val wrongPeerKind = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.{BlockQuery, LedgerPeerKind, PeerSnapshotQueries}
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, PeerSnapshotQueries.LegacyPeerSnapshot] =
+        BlockQuery.GetLedgerPeerSnapshot[Conway](LedgerPeerKind.All)
+      """
+    )
+    val wrongReward = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.{BlockQuery, RewardQueries}
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, RewardQueries.NonMyopicMemberRewardsResult] =
+        BlockQuery.GetRewardInfoPools[Conway]()
+      """
+    )
+    val wrongEraPParams = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.BlockQuery
+      import xyz.kd5ujc.scarab.ledger.era.PParams
+      import xyz.kd5ujc.scarab.ledger.state.{Babbage, Conway}
+      def wrong: BlockQuery[Conway, PParams[Babbage]] =
+        BlockQuery.GetCurrentPParams[Conway]()
+      """
+    )
+    val wrongProposed = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.BlockQuery
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, Unit] =
+        BlockQuery.GetProposedPParamsUpdates[Conway]()
+      """
+    )
+    val wrongLegacyPoolDistr = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.{BlockQuery, QueryAnswers}
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, QueryAnswers.PoolShares] =
+        BlockQuery.GetPoolDistr[Conway](None)
+      """
+    )
+    val wrongLegacyStakeDistr = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.{BlockQuery, QueryAnswers}
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, QueryAnswers.PoolShares] =
+        BlockQuery.GetStakeDistribution[Conway]()
+      """
+    )
+    val wrongCurrentPoolDistr = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.{BlockQuery, QueryAnswers}
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, QueryAnswers.LegacyPoolDistribution] =
+        BlockQuery.GetPoolDistr2[Conway](None)
+      """
+    )
+    val wrongChainDepTPraos = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.BlockQuery
+      import xyz.kd5ujc.scarab.consensus.state.TPraosState
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, TPraosState] =
+        BlockQuery.DebugChainDepState[Conway]()
+      """
+    )
+    val wrongChainDepPraos = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.BlockQuery
+      import xyz.kd5ujc.scarab.consensus.state.PraosState
+      import xyz.kd5ujc.scarab.ledger.state.Alonzo
+      def wrong: BlockQuery[Alonzo, PraosState] =
+        BlockQuery.DebugChainDepState[Alonzo]()
+      """
+    )
+    val wrongChainDepPraos2 = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.node.ntc.BlockQuery
+      import xyz.kd5ujc.scarab.consensus.Praos2
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, Praos2.State] =
+        BlockQuery.DebugChainDepState[Conway]()
+      """
+    )
+    val wrongStakePools = compileErrors(
+      """
+      import xyz.kd5ujc.scarab.codec.Bytes
+      import xyz.kd5ujc.scarab.node.ntc.BlockQuery
+      import xyz.kd5ujc.scarab.ledger.state.Conway
+      def wrong: BlockQuery[Conway, Vector[Bytes]] =
+        BlockQuery.GetStakePools[Conway]()
+      """
+    )
+    assert(wrongCommittee.contains("Found:"), wrongCommittee)
+    assert(wrongPeerKind.contains("Found:"), wrongPeerKind)
+    assert(wrongReward.contains("Found:"), wrongReward)
+    assert(wrongEraPParams.contains("Found:"), wrongEraPParams)
+    assert(wrongProposed.contains("Found:"), wrongProposed)
+    assert(wrongLegacyPoolDistr.contains("Found:"), wrongLegacyPoolDistr)
+    assert(wrongLegacyStakeDistr.contains("Found:"), wrongLegacyStakeDistr)
+    assert(wrongCurrentPoolDistr.contains("Found:"), wrongCurrentPoolDistr)
+    assert(wrongChainDepTPraos.contains("Found:"), wrongChainDepTPraos)
+    assert(wrongChainDepPraos.contains("Found:"), wrongChainDepPraos)
+    assert(wrongChainDepPraos2.contains("Found:"), wrongChainDepPraos2)
+    assert(wrongStakePools.contains("Found:"), wrongStakePools)
+  }
+
+  test("repeated local-state queries on one QueryView reuse cached EraFacts derivations") {
+    import java.util.concurrent.atomic.AtomicInteger
+    import cats.data.NonEmptyVector
+    import xyz.kd5ujc.scarab.consensus.{BlockRef, ConsensusExtras}
+    import xyz.kd5ujc.scarab.consensus.state.{
+      EraSummary,
+      MirrorProvenance,
+      Placement,
+      ProtocolState
+    }
+    import xyz.kd5ujc.scarab.ledger.{PlutusStats, Utxo}
+    import xyz.kd5ujc.scarab.ledger.state.{
+      Conway,
+      ConwayCertState,
+      ConwayGovState,
+      LedgerScalars,
+      NewEpochState,
+      PoolDistr,
+      ShelleyBasedEra,
+      SlotNo,
+      SnapShots,
+      WithOrigin
+    }
+    import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead, InEra, Read}
+    import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion}
+
+    val (_, baseState, point, blockNo) =
+      NtcGolden.subjects.find(_._1 == "rich").getOrElse(fail("no rich subject"))
+    val baseRead = ChainRead[xyz.kd5ujc.scarab.consensus.state.MirrorState]
+    val innerInEra = baseRead
+      .ledger(baseState)(None)
+      .toOption
+      .flatten
+      .getOrElse(fail("expected Shelley ledger state"))
+    val innerConway: EraRead[Conway] = innerInEra match
+      case InEra.Of(ShelleyBasedEra.SConway, l) => l
+      case other                                => fail(s"expected Conway ledger state, got $other")
+
+    val certReads = new AtomicInteger(0)
+    val nesReads = new AtomicInteger(0)
+    val pdReads = new AtomicInteger(0)
+    val govReads = new AtomicInteger(0)
+    val countingEraRead = new EraRead[Conway]:
+      def era: ShelleyBasedEra[Conway] = innerConway.era
+      def epoch = innerConway.epoch
+      def scalars: Read[LedgerScalars] = innerConway.scalars
+      def params = innerConway.params
+      def utxo = innerConway.utxo
+      def accountCount = innerConway.accountCount
+      def poolCount = innerConway.poolCount
+      def leaderPools(nextEpoch: Boolean) = innerConway.leaderPools(nextEpoch)
+      def paramsNextEpoch(globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals) =
+        innerConway.paramsNextEpoch(globals)
+      def definiteUpdateMajor = innerConway.definiteUpdateMajor
+      def genDelegsAt(slot: BigInt) = innerConway.genDelegsAt(slot)
+      def cert: Read[ConwayCertState] =
+        certReads.incrementAndGet()
+        innerConway.cert
+      def gov: Read[ConwayGovState] =
+        govReads.incrementAndGet()
+        innerConway.gov
+      def instantStake = innerConway.instantStake
+      def ppup = innerConway.ppup
+      def pulsed = innerConway.pulsed
+      def rewardsDue = innerConway.rewardsDue
+      def nes: Read[NewEpochState[Conway]] =
+        nesReads.incrementAndGet()
+        innerConway.nes
+      def snapshots: Read[SnapShots] = innerConway.snapshots
+      def pd: Read[PoolDistr] =
+        pdReads.incrementAndGet()
+        innerConway.pd
+
+    final case class CountingState(underlying: xyz.kd5ujc.scarab.consensus.state.MirrorState)
+    given ChainRead[CountingState] with
+      extension (s: CountingState)
+        def era: Era = baseRead.era(s.underlying)
+        def provenance: MirrorProvenance = baseRead.provenance(s.underlying)
+        def ledgerEpoch: BigInt = baseRead.ledgerEpoch(s.underlying)
+        def tipSlot: WithOrigin[SlotNo] = baseRead.tipSlot(s.underlying)
+        def protocol: ProtocolState = baseRead.protocol(s.underlying)
+        def afterVoting: Long = baseRead.afterVoting(s.underlying)
+        def consensus: ConsensusExtras = baseRead.consensus(s.underlying)
+        def plutus: PlutusStats = baseRead.plutus(s.underlying)
+        def utxo: Utxo = baseRead.utxo(s.underlying)
+        def ledger(at: Option[BlockRef]): Read[Option[InEra]] =
+          Right(Some(InEra.Of(ShelleyBasedEra.SConway, countingEraRead)))
+        def summary(placement: Placement): NonEmptyVector[EraSummary] =
+          baseRead.summary(s.underlying)(placement)
+
+    val view = QueryView(point, blockNo, CountingState(baseState))
+    val qDeleg = NtcQuery.IfCurrent(
+      ShelleyBasedEra.SConway,
+      BlockQuery.GetFilteredDelegationsAndRewardAccounts(Set.empty)
+    )
+    val qDeposits = NtcQuery.IfCurrent(
+      ShelleyBasedEra.SConway,
+      BlockQuery.GetStakeDelegDeposits(Set.empty)
+    )
+    assert(
+      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qDeleg, NtcVersion.V23).isRight
+    )
+    assert(
+      QueryAnswers
+        .answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qDeposits, NtcVersion.V23)
+        .isRight
+    )
+    assertEquals(certReads.get(), 1)
+
+    val qDist = NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetStakeDistribution2())
+    val qInfo = NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetRewardInfoPools())
+    assert(
+      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qDist, NtcVersion.V23).isRight
+    )
+    assert(
+      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qInfo, NtcVersion.V23).isRight
+    )
+    assertEquals(nesReads.get(), 1)
+
+    val qPeerLegacy =
+      NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetLedgerPeerSnapshotLegacy())
+    val qPeerSnapshot = NtcQuery.IfCurrent(
+      ShelleyBasedEra.SConway,
+      BlockQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All)
+    )
+    assert(
+      QueryAnswers
+        .answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qPeerLegacy, NtcVersion.V23)
+        .isRight
+    )
+    assert(
+      QueryAnswers
+        .answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qPeerSnapshot, NtcVersion.V23)
+        .isRight
+    )
+    assertEquals(pdReads.get(), 1)
+    assertEquals(certReads.get(), 1)
+
+    val qCurrentPParams =
+      NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetCurrentPParams())
+    val qGov = NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetGovState())
+    val qConst = NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetConstitution())
+    assert(
+      QueryAnswers
+        .answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qCurrentPParams, NtcVersion.V23)
+        .isRight
+    )
+    assert(
+      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qGov, NtcVersion.V23).isRight
+    )
+    assert(
+      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, qConst, NtcVersion.V23).isRight
+    )
+    assertEquals(govReads.get(), 1)
+  }
+
+  test("GetCurrentPParams retains typed PParamsError cause when stored parameters are invalid") {
+    import cats.data.NonEmptyVector
+    import xyz.kd5ujc.scarab.consensus.{BlockRef, ConsensusExtras}
+    import xyz.kd5ujc.scarab.consensus.state.{
+      EraSummary,
+      MirrorProvenance,
+      Placement,
+      ProtocolState
+    }
+    import xyz.kd5ujc.scarab.ledger.{DecodeField, PlutusStats, Utxo}
+    import xyz.kd5ujc.scarab.ledger.era.PParamsError
+    import xyz.kd5ujc.scarab.ledger.state.{
+      Conway,
+      ConwayCertState,
+      ConwayGovState,
+      LedgerScalars,
+      NewEpochState,
+      PoolDistr,
+      ShelleyBasedEra,
+      SlotNo,
+      SnapShots,
+      WithOrigin
+    }
+    import xyz.kd5ujc.scarab.node.read.{ChainRead, EraRead, InEra, Read}
+    import xyz.kd5ujc.scarab.protocol.{Era, NtcVersion}
+
+    val (_, baseState, point, blockNo) =
+      NtcGolden.subjects.find(_._1 == "rich").getOrElse(fail("no rich subject"))
+    val baseRead = ChainRead[xyz.kd5ujc.scarab.consensus.state.MirrorState]
+    val innerConway: EraRead[Conway] = baseRead
+      .ledger(baseState)(None)
+      .toOption
+      .flatten
+      .getOrElse(fail("expected Shelley ledger state")) match
+      case InEra.Of(ShelleyBasedEra.SConway, l) => l
+      case other                                => fail(s"expected Conway ledger state, got $other")
+
+    val invalidEraRead = new EraRead[Conway]:
+      def era: ShelleyBasedEra[Conway] = innerConway.era
+      def epoch = innerConway.epoch
+      def scalars: Read[LedgerScalars] = innerConway.scalars
+      def params = innerConway.params.copy(minFeeA = BigInt(-1))
+      def utxo = innerConway.utxo
+      def accountCount = innerConway.accountCount
+      def poolCount = innerConway.poolCount
+      def leaderPools(nextEpoch: Boolean) = innerConway.leaderPools(nextEpoch)
+      def paramsNextEpoch(globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals) =
+        innerConway.paramsNextEpoch(globals)
+      def definiteUpdateMajor = innerConway.definiteUpdateMajor
+      def genDelegsAt(slot: BigInt) = innerConway.genDelegsAt(slot)
+      def cert: Read[ConwayCertState] = innerConway.cert
+      def gov: Read[ConwayGovState] =
+        innerConway.gov.map(g => g.copy(curPParams = g.curPParams.copy(minFeeA = BigInt(-1))))
+      def instantStake = innerConway.instantStake
+      def ppup = innerConway.ppup
+      def pulsed = innerConway.pulsed
+      def rewardsDue = innerConway.rewardsDue
+      def nes: Read[NewEpochState[Conway]] = innerConway.nes
+      def snapshots: Read[SnapShots] = innerConway.snapshots
+      def pd: Read[PoolDistr] = innerConway.pd
+
+    final case class InvalidState(underlying: xyz.kd5ujc.scarab.consensus.state.MirrorState)
+    given ChainRead[InvalidState] with
+      extension (s: InvalidState)
+        def era: Era = baseRead.era(s.underlying)
+        def provenance: MirrorProvenance = baseRead.provenance(s.underlying)
+        def ledgerEpoch: BigInt = baseRead.ledgerEpoch(s.underlying)
+        def tipSlot: WithOrigin[SlotNo] = baseRead.tipSlot(s.underlying)
+        def protocol: ProtocolState = baseRead.protocol(s.underlying)
+        def afterVoting: Long = baseRead.afterVoting(s.underlying)
+        def consensus: ConsensusExtras = baseRead.consensus(s.underlying)
+        def plutus: PlutusStats = baseRead.plutus(s.underlying)
+        def utxo: Utxo = baseRead.utxo(s.underlying)
+        def ledger(at: Option[BlockRef]): Read[Option[InEra]] =
+          Right(Some(InEra.Of(ShelleyBasedEra.SConway, invalidEraRead)))
+        def summary(placement: Placement): NonEmptyVector[EraSummary] =
+          baseRead.summary(s.underlying)(placement)
+
+    val view = QueryView(point, blockNo, InvalidState(baseState))
+    val q = NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetCurrentPParams())
+    assertEquals(
+      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, q, NtcVersion.V23),
+      Left(Unanswered.InvalidPParams(PParamsError.OutOfRange(DecodeField.MinFeeA, BigInt(-1))))
+    )
   }

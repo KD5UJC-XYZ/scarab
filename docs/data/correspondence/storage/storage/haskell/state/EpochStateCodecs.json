@@ -21,7 +21,7 @@
  "entries": {
   "def storage.haskell.state.EpochStateCodecs#stashedAvvm": {
    "class": "Gap",
-   "digest": "a3c8148f88b748a3",
+   "digest": "a27c72093163ed1c",
    "evidence": [
     "ShelleyAvvmStashSuite",
     "AllegraRedeemMirrorSuite"

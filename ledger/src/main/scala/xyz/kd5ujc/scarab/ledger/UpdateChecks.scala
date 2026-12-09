@@ -19,11 +19,6 @@ object UpdateChecks:
     case Failed(failure: PpupFailure)
     case Unreadable
 
-    /** The refusal of transaction `id` as the ledger's failure for it. */
-    def inTx(id: Bytes): LedgerFailure = this match
-      case Failed(f)  => LedgerFailure.Rejected(id, PredicateFailure.utxo(UtxoFailure.Update(f)))
-      case Unreadable => LedgerFailure.Undecodable(id, TxDefect.UnreadableProtocolVersion)
-
   /** `hasLegalProtVerUpdate` (`eras/shelley/impl/src/Cardano/Ledger/Shelley/PParams.hs:311-316`,
     * cardano-ledger f649f975): an update without a protocol version is legal, and one with a
     * version must follow the version in force by `pvCanFollow` (`:299-307`), which

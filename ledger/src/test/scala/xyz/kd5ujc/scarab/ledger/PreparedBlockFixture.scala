@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import cats.Id
 import java.nio.file.Path
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.ledger.rules.EraBlock
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.plutus.*
 import xyz.kd5ujc.scarab.protocol.Era
 
-/** Full BBODY fixture with independent, funded script spends and real script admission/context
-  * collection, on the flat body of Babbage (`EraBlock.Body`, the eras before Conway; Conway's
-  * blocks are the era run's, `ConwayBlockRun`). The injected evaluator controls only phase 2, not
-  * the ordinary ledger checks.
+/** Independent, funded script spends of Babbage's flat transactions, with their state and a Babbage
+  * header, for the suites of the scripts made ahead of the rules and of the node's tools. The flat
+  * body these were a block of (`EraBlock.Body`) was deleted (#85); the era runs' blocks of scripts
+  * are `ConwayScriptedBlocks`.
   */
 object PreparedBlockFixture:
   private val recorded = PlutusCase.load(Path.of("fixtures/preprod/plutus/tx-2edd684f.json"))
-  private val script = (recorded.tx.witnesses.scripts ++
+  val script: Script = (recorded.tx.witnesses.scripts ++
     (recorded.spent.values ++ recorded.references.values).flatMap(_.referenceScript))
     .find(_.kind.isPlutus)
     .getOrElse(sys.error("fixture script absent"))
@@ -60,22 +58,6 @@ object PreparedBlockFixture:
       tx.isValid
     )
 
-  val dependent: Vector[Tx] =
-    val first = resign(
-      txs(0).copy(body =
-        txs(0).body.copy(outputs = Vector(scriptOutput.copy(value = Value.coin(9000000))))
-      )
-    )
-    val second = resign(
-      txs(1).copy(body =
-        txs(1).body.copy(
-          inputs = Vector(TxIn(first.body.id, 0)),
-          outputs = Vector(TestLedger.out(owner.address(), 8000000))
-        )
-      )
-    )
-    Vector(first, second, txs(2))
-
   /** [[txs]] with a validity interval ending at slot 5,000 (the block is at 1,000), so that their
     * contexts read the clock.
     */
@@ -117,46 +99,3 @@ object PreparedBlockFixture:
 
   /** A Babbage block's header, of the fixture's version. */
   val babbageHeader: Header.Shelley = header.copy(era = Era.Babbage, protocolVersion = (8, 0))
-
-  def body(
-      evaluator: ScriptEvaluator[Id],
-      transactions: Vector[Tx] = txs,
-      observer: Option[Phase2.Observation => Unit] = None,
-      verdicts: Verdicts = Verdicts.Direct,
-      decoder: xyz.kd5ujc.scarab.plutus.ScriptDecoder[Id] =
-        xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder,
-      maxBlockExUnits: ExUnits = params.maxBlockExUnits
-  ): EraBlock.Body[Babbage] =
-    val block = Block.Shelley(
-      Era.Babbage,
-      babbageHeader,
-      transactions.map(tx => Block.Transaction(tx.body.raw, Bytes.empty, None, tx.isValid)),
-      100,
-      empty
-    )
-    val ctx = EraBlock.Context(
-      TestLedger.globals,
-      _ => None,
-      0L,
-      evaluator = evaluator,
-      observer = observer,
-      decoder = decoder,
-      verdicts = verdicts
-    )
-    EraBlock.program(ctx)(
-      babbageState(params.copy(maxBlockExUnits = maxBlockExUnits)),
-      babbageHeader,
-      block,
-      transactions.map(Right(_)),
-      PlutusStats.zero
-    )
-
-  val collectionFailure: Vector[Tx] = txs.updated(
-    1,
-    resign(
-      txs(1).copy(witnesses =
-        txs(1).witnesses
-          .copy(redeemers = txs(1).witnesses.redeemers.map(_.copy(data = Bytes.empty)))
-      )
-    )
-  )

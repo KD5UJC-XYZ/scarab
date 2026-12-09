@@ -23,10 +23,11 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 class QueryVersionSuite extends FunSuite:
   private given ReferenceBuild = ReferenceBuild.Release11_1
 
-  import LedgerQuery.*
+  import BlockQuery.*
   import NtcVersion.*
 
-  private def query(q: LedgerQuery): NtcQuery = NtcQuery.IfCurrent(QueryEra.Conway, q)
+  private def query(q: BlockQuery[xyz.kd5ujc.scarab.ledger.state.Conway, ?]): NtcQuery =
+    NtcQuery.IfCurrent(xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway, q)
 
   private def inEra(era: QueryEra)(ledger: CborOut => Unit): Bytes =
     CborOut.build { w =>
@@ -91,15 +92,16 @@ class QueryVersionSuite extends FunSuite:
       NtcGolden.subjects.find(_._1 == "rich").getOrElse(fail("no rich subject"))
     val view = QueryView(point, blockNo, state)
     val utxo = state.utxo.toMap
-    val retired = Vector(
-      "GetProposedPParamsUpdates" -> GetProposedPParamsUpdates,
-      "GetStakeDistribution" -> GetStakeDistribution,
+    val retired: Vector[(String, BlockQuery[xyz.kd5ujc.scarab.ledger.state.Conway, ?])] = Vector(
+      "GetProposedPParamsUpdates" -> GetProposedPParamsUpdates(),
+      "GetStakeDistribution" -> GetStakeDistribution(),
       "GetPoolDistr" -> GetPoolDistr(None)
     )
     (NtcGolden.battery(NtcGolden.drawn(state)) ++ retired).foreach { (label, q) =>
       // the genesis configuration's own encoding is the version's (the next test); in `GetCBOR` it
       // is the latest at every version too
-      val forms = if q == GetGenesisConfig then Vector(GetCBOR(q)) else Vector(q, GetCBOR(q))
+      val forms: Vector[BlockQuery[xyz.kd5ujc.scarab.ledger.state.Conway, ?]] =
+        if q == GetGenesisConfig() then Vector(GetCBOR(q)) else Vector(q, GetCBOR(q))
       forms.foreach { inner =>
         val latest = QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, utxo, query(inner), V23)
         assert(latest.isRight, s"$label / $inner at V23: $latest")
@@ -130,7 +132,7 @@ class QueryVersionSuite extends FunSuite:
     NtcVersion.All.foreach { v =>
       val expected = if v.number < 21 then legacy else current
       assertEquals(
-        QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, query(GetGenesisConfig), v),
+        QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, query(GetGenesisConfig()), v),
         Right(CborOut.build(_.array(1).raw(expected))),
         s"$v"
       )
@@ -178,9 +180,9 @@ class QueryVersionSuite extends FunSuite:
       state
     )
     val old =
-      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, query(GetCurrentPParams), V20)
+      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, query(GetCurrentPParams()), V20)
     val current =
-      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, query(GetCurrentPParams), V21)
+      QueryAnswers.answerOrWhy(NtcGolden.queryEnv, view, Map.empty, query(GetCurrentPParams()), V21)
     assert(old.isRight)
     assertEquals(old, current)
   }
@@ -226,7 +228,7 @@ class QueryVersionSuite extends FunSuite:
     val expected = CborOut.build(_.array(1).tag(24).bytes(latest))
     assertEquals(
       QueryAnswers
-        .answerOrWhy(NtcGolden.queryEnv, view, Map.empty, query(GetCBOR(GetGenesisConfig)), V20),
+        .answerOrWhy(NtcGolden.queryEnv, view, Map.empty, query(GetCBOR(GetGenesisConfig())), V20),
       Right(expected)
     )
   }

@@ -16,7 +16,8 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
   * small stack, a script nesting each kind of list 2,000 times and the preprod transaction whose
   * script nests 5,383 levels.
   */
-class AllegraTimelockSuite extends munit.FunSuite:
+class AllegraTimelockSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "allegra-timelock.jsonl"
   private def right[E, A](what: String)(e: Either[E, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
 
@@ -167,8 +168,9 @@ class AllegraTimelockSuite extends munit.FunSuite:
     }
   }
 
-  test(
-    "validateFailedBabbageScripts reports a needed native script that fails, as the flat check"
+  recordedTest(
+    "failed-scripts",
+    "validateFailedBabbageScripts reports a needed native script that fails, as the flat check did"
   ) {
     // on the preprod transaction, its signers and its interval: a script no witness signs fails,
     // one a witness signs holds; a failing script provided but not needed is no failure
@@ -190,73 +192,22 @@ class AllegraTimelockSuite extends munit.FunSuite:
       s.hashScript(s.fromNativeScript(native)) -> (s.fromNativeScript(native), rep)
     )
     val provided = ScriptsProvided[Conway](scripts.map((h, p) => h -> p._1).toMap)
-    val flatScripts = scripts
-      .map((h, p) =>
-        h -> xyz.kd5ujc.scarab.ledger.Script(
-          xyz.kd5ujc.scarab.ledger.ScriptKind.Native,
-          h,
-          Some(p._2.script)
-        )
-      )
-      .toMap
-    val signers = flatTx.witnesses.vkeys
-      .map(w => xyz.kd5ujc.scarab.ledger.Verdicts.Direct.keyHash(w._1))
-      .toSet
     val hashes = scripts.map(_._1)
     val verdicts = Vector(hashes.toSet, Set(hashes(1)), Set.empty[Bytes]).map { needed =>
-      // the failing scripts' hashes, in the flat check's vocabulary, which the eras before Conway run
-      val ours = rules.BabbageUtxow
+      val judged = rules.BabbageUtxow
         .validateFailedBabbageScripts[Conway, TxLevel.Top](conway, provided, needed)(using
           t,
           t.bodyOf.top
         )
-        .leftMap(
-          _.map(f =>
-            EraUtxoRun.shelleyW(f) match
-              case rules.ConwayUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(hs) =>
-                xyz.kd5ujc.scarab.ledger.PredicateFailure.utxow(
-                  xyz.kd5ujc.scarab.ledger.UtxowFailure
-                    .ScriptWitnessNotValidating(hs.toSortedSet.toSet)
-                )
-              case other => fail(s"not a failing script's failure: $other")
-          )
-        )
-      assertEquals(
-        Right(ours),
-        xyz.kd5ujc.scarab.ledger.TxChecks
-          .failedNativeScripts(flatTx, flatScripts, Some(needed), signers),
-        s"needed $needed"
+      recordedAs(
+        s"needed ${needed.toVector.map(_.hex).sorted.mkString(",")}",
+        Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(judged))
       )
-      ours
+      judged
     }
     assertEquals(
       verdicts.map(_.isValid),
       Vector(false, true, true),
       "only a needed failing script fails"
     )
-  }
-
-  test("the flat check takes no needed native script without a time-lock tree as holding") {
-    // a flat native script with no tree (a Dijkstra script with a guard, which only Dijkstra's
-    // era UTXOW evaluates) is the defect `NativeScriptUnread` when it is needed, never a pass;
-    // provided but not needed, it is not looked at
-    val flatTx = PreprodDeepTx.parsed
-    val hash = Bytes.fromArray(Array.fill(28)(0x55.toByte))
-    val treeless = Map(
-      hash -> xyz.kd5ujc.scarab.ledger
-        .Script(xyz.kd5ujc.scarab.ledger.ScriptKind.Native, hash, None)
-    )
-    val check =
-      xyz.kd5ujc.scarab.ledger.TxChecks.failedNativeScripts(flatTx, treeless, _, Set.empty)
-    assertEquals(
-      check(Some(Set(hash))),
-      Left(xyz.kd5ujc.scarab.ledger.LedgerFailure.NativeScriptUnread(flatTx.body.id, hash))
-    )
-    assertEquals(
-      check(None).left.toOption,
-      Some(
-        xyz.kd5ujc.scarab.ledger.LedgerFailure.NativeScriptUnread(flatTx.body.id, hash)
-      )
-    )
-    assertEquals(check(Some(Set.empty)).map(_.isValid), Right(true))
   }

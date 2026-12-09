@@ -519,12 +519,7 @@ object ConwayFailureCbor:
     * typed cause.
     */
   private[ntc] def described(failure: PlutusFailure): Result[(String, Bytes)] =
-    PlutusFailureCbor
-      .description(failure)
-      .leftMap(e => RefusalPresentationError.InvalidPlutusContext(failure, e))
-      .map(text =>
-        (text.getOrElse(failure.cause.message), PlutusFailureCbor.reconstruction(failure))
-      )
+    FailureCbor.described(failure)
 
   /** `EncCBOR (CollectError era)` (`Alonzo/Plutus/Context.hs:376-379`, cardano-ledger f649f975):
     * tags 0 to 3.

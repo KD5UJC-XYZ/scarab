@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import scala.annotation.tailrec
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** The `RecD` records of an input written as an empty indefinite list with their fields after it,
   * and the decode that reads them as the reference does (#687).
@@ -734,6 +734,16 @@ object DetachedRecords:
       else if since(era, Era.Babbage) then Record(List(Record(List.fill(10)(Item)), Item))
       else Item
 
+    /** [[header]] at `build`: release 11.1 uses `RecD` unconditionally for all Praos eras
+      * (`Cardano/Protocol/Praos/BlockHeader.hs:203-229`, cardano-ledger f649f975), while release
+      * 11.2 and Leios switch unconditionally to `decodeRecordNamed` (`Item`).
+      */
+    def header(era: Era, build: ReferenceBuild): Shape =
+      build match
+        case ReferenceBuild.Release11_1 if since(era, Era.Babbage) =>
+          Record(List(Record(List.fill(10)(Item)), Item))
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 | ReferenceBuild.Leios => Item
+
     /** A block as BlockFetch carries it, `[era tag, block]`: a block of a Shelley-based era is its
       * [[header]], then the bodies, the witness sets, the auxiliary data by index and the invalid
       * transactions (`Block.hs:98-110` (cardano-ledger f649f975),
@@ -741,18 +751,60 @@ object DetachedRecords:
       */
     val block: Shape = blockAt(DecoderVersion.of)
 
-    /** [[block]] with each era read at the decoder version `version` names for it. */
+    /** [[block]] with each era read at the decoder version `version` names for it, using each era's
+      * default build ([[Header.defaultBuildFor]]) for its header so [[Block.decode]] and
+      * [[Block.decodeShelley]] agree with [[Header.fromRaw]] even at explicit v12.
+      */
     def blockAt(version: Era => DecoderVersion): Shape = Sum(tag =>
       // A Dijkstra block, `[header, [txs, leios_cert / nil, peras_cert / nil]]`, is read at decoder
-      // version 12, where it holds no `RecD` record (above); a Byron block holds none either
+      // version 12 under its Leios default, where it holds no `RecD` record; Babbage and Conway
+      // headers default to release 11.1 (`RecD`) even at explicit v12 (`Header.defaultBuildFor`).
       Era
         .fromBlockTag(BigInt(tag))
-        .filter(e => e != Era.Byron && (recorded(version(e)) || allegraAuxiliary(e))) match
+        .filter { e =>
+          e != Era.Byron &&
+          (e != Era.Dijkstra) &&
+          (recorded(version(e)) || allegraAuxiliary(e) ||
+            (Header.defaultBuildFor(e) == ReferenceBuild.Release11_1 && since(e, Era.Babbage)))
+        } match
         case Some(era) =>
           List(
             Fields(
               List(
-                header(era, version(era)),
+                header(era, Header.defaultBuildFor(era)),
+                ListOf(body(era, version(era))),
+                ListOf(witnesses(era, version(era))),
+                MapOf(Item, auxiliaryDataAt(era, version(era).value))
+              ),
+              Item
+            )
+          )
+        case None => Nil
+    )
+
+    /** [[block]] with each era read at `version` and `build`. Release 11.1 uses `RecD` headers
+      * unconditionally for all Praos eras (`Babbage`, `Conway`, `Dijkstra`), while release 11.2 and
+      * Leios use `decodeRecordNamed` (`Item` detached header shape).
+      */
+    def blockAt(version: Era => DecoderVersion, build: ReferenceBuild): Shape = Sum(tag =>
+      // A Dijkstra block of the Leios or release 11.2 build uses `decodeRecordNamed` headers
+      // and holds no `RecD` record; release 11.1 keeps `RecD` on release Dijkstra headers inside
+      // `[header, DijkstraBlockBody]`.
+      Era
+        .fromBlockTag(BigInt(tag))
+        .filter { e =>
+          e != Era.Byron &&
+          (e != Era.Dijkstra || build == ReferenceBuild.Release11_1) &&
+          (recorded(version(e)) || allegraAuxiliary(e) ||
+            (build == ReferenceBuild.Release11_1 && since(e, Era.Babbage)))
+        } match
+        case Some(Era.Dijkstra) =>
+          List(Fields(List(header(Era.Dijkstra, build)), Item))
+        case Some(era) =>
+          List(
+            Fields(
+              List(
+                header(era, build),
                 ListOf(body(era, version(era))),
                 ListOf(witnesses(era, version(era))),
                 MapOf(Item, auxiliaryDataAt(era, version(era).value))

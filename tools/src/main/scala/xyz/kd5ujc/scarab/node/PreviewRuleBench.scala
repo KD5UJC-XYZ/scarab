@@ -96,9 +96,7 @@ object PreviewRuleBench extends IOApp.Simple with Assertions:
         val context = EraBlock.Context(
           globals,
           _ => None,
-          0L,
-          evaluator = xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
-          decoder = xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder
+          0L
         )
         val backend = PlutusBackend.default
         val name = "snapshot-00000000000125231955-4753556"

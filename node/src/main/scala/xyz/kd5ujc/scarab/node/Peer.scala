@@ -19,7 +19,7 @@ import cats.syntax.all.*
 import com.comcast.ip4s.{Host, SocketAddress}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.ChainSelection
-import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader}
+import xyz.kd5ujc.scarab.protocol.{ChainSync, NtNHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.network.{
   BlockFetchRuntime,
   ChainSyncClient,
@@ -364,7 +364,8 @@ object Peer:
       network: NodeToNode.Settings = NodeToNode.Settings(),
       readAhead: Int = 128,
       byronEpochSlots: BigInt,
-      pipelineWindow: ChainSyncPipelineDecision.Window = ChainSyncPipelineDecision.Window.Default
+      pipelineWindow: ChainSyncPipelineDecision.Window = ChainSyncPipelineDecision.Window.Default,
+      referenceBuild: Option[ReferenceBuild] = None
   )
 
   /** The points one FindIntersect offers from `candidates`, our chain's retained blocks newest
@@ -777,7 +778,9 @@ object Peer:
           ): F[SyncEvent] = update match
             case ChainSyncClient.Update.RollForward(h, tip) =>
               decodingInput(PeerError.InputSite.ChainSyncHeader)(
-                Header.fromNtN(h, settings.byronEpochSlots)
+                settings.referenceBuild.fold(Header.fromNtN(h, settings.byronEpochSlots))(
+                  Header.fromNtN(h, settings.byronEpochSlots, _)
+                )
               ).flatMap(
                 _.fold(
                   e => protocol(PeerError.ProtocolProblem.HeaderDecode(e)),
@@ -879,13 +882,12 @@ object Peer:
                           for
                             delivered <- decodingInput(
                               PeerError.InputSite.FetchedBlock(header.point)
-                            )(
-                              BlockPool.Delivered.checked(
-                                header,
-                                raw,
-                                BlockPool.Predecessor.matched(history, header)
-                              )
-                            )
+                            ) {
+                              val predecessor = BlockPool.Predecessor.matched(history, header)
+                              settings.referenceBuild.fold(
+                                BlockPool.Delivered.checked(header, raw, predecessor)
+                              )(BlockPool.Delivered.checked(header, raw, predecessor, _))
+                            }
                               .flatMap(_.fold(protocol[BlockPool.Delivered], F.pure))
                             // CompletedBlockFetch (Client.hs:286, ClientState.hs:579–615): the
                             // block's download is complete, so long after its range was sent.

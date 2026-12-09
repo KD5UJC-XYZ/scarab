@@ -9,7 +9,6 @@
   "def node.mempool.Capacity.exceeded": null,
   "def node.mempool.Capacity.fits": null,
   "def node.mempool.Capacity.measure": null,
-  "def node.mempool.Capacity.phase1": null,
   "enum node.mempool.Capacity.Shape": null,
   "object node.mempool.Capacity": null,
   "object node.mempool.Capacity.Shape": null

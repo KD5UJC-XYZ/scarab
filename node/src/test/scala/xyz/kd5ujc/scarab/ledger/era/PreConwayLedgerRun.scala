@@ -8,39 +8,16 @@ import cats.syntax.all.*
 import monocle.Lens
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{
-  Address,
-  Credential as FlatCredential,
-  LedgerDefect,
-  LedgerFailure,
-  PlutusStats,
-  PredicateFailure,
-  RewardAccount,
-  Tx as FlatTx,
-  TxEnv
-}
+import xyz.kd5ujc.scarab.ledger.{Address, Credential as FlatCredential, LedgerDefect, RewardAccount}
 import xyz.kd5ujc.scarab.ledger.era.rules.UtxoStateDefect
-import xyz.kd5ujc.scarab.ledger.rules.{
-  Counted,
-  Globals,
-  Judgment,
-  PreConway,
-  RuleT,
-  contramap,
-  ShelleyLedger as FlatLedger,
-  ShelleyLedgerEnv,
-  ShelleyLedgers as FlatLedgers,
-  Sts,
-  focus
-}
-import xyz.kd5ujc.scarab.ledger.state.{ChainAccountState, EraTag, LedgerState}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment, RuleT, contramap, focus}
+import xyz.kd5ujc.scarab.ledger.state.{EraTag, LedgerState}
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
 
 /** What the suites of Alonzo's and Babbage's LEDGER and LEDGERS on the era types share
   * (`AlonzoLedgerSuite`, `BabbageLedgerSuite`, `PreConwayLedgersBlocksSuite`): the era rules' run
-  * in one judgment, the flat rules' runs, and an always-true native script whose hash locks the
-  * crafted cases' inputs and names their accounts, so that a crafted transaction is accepted with
-  * no key witness.
+  * in one judgment, and an always-true native script whose hash locks the crafted cases' inputs and
+  * names their accounts, so that a crafted transaction is accepted with no key witness.
   */
 object PreConwayLedgerRun:
   /** The node's defects the era rules raise: a script with no verdict, a stored output the era
@@ -79,42 +56,6 @@ object PreConwayLedgerRun:
         program: F[Unit]
     ): Either[Defect, Either[NonEmptyChain[R], S]] =
       Judgment.judge(program, policy)(globals, start).map(_.map(_._1))
-
-  private type G[E <: EraTag] =
-    RuleT.Judged[PredicateFailure, LedgerFailure, Counted[LedgerState[E]]]
-
-  /** The flat LEDGER (`rules.ShelleyLedger`) at the root on `tx`, every failure recorded. */
-  def flatLedger[E <: EraTag](
-      globals: Globals,
-      ctx: TxEnv,
-      account: ChainAccountState,
-      state: LedgerState[E],
-      tx: FlatTx
-  )(using
-      PreConway[E]
-  ): RuleT.Outcome[PredicateFailure, LedgerFailure, Counted[LedgerState[E]], Unit] =
-    import RuleT.given
-    FlatLedger
-      .sts[E]
-      .transition[G[E]](ShelleyLedgerEnv(ctx, account), tx)
-      .judge(RuleT.Policy.Accumulate, globals, Counted(state, PlutusStats.zero))
-
-  /** The flat LEDGERS (`rules.ShelleyLedgers`) on `txs`: the first failure of the first refused
-    * transaction, raised as its refusal, or the state after.
-    */
-  def flatLedgers[E <: EraTag](
-      globals: Globals,
-      ctx: TxEnv,
-      account: ChainAccountState,
-      state: LedgerState[E],
-      txs: Vector[FlatTx]
-  )(using PreConway[E]): Either[LedgerFailure, Counted[LedgerState[E]]] =
-    Sts(FlatLedgers.sts[E])(
-      globals,
-      ShelleyLedgerEnv(ctx, account),
-      Counted(state, PlutusStats.zero),
-      txs
-    )
 
   // ---- an always-true native script, for crafted transactions with no key witness
 

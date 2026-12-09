@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Node, Rational}
 import xyz.kd5ujc.scarab.ledger.{DecodeField, DecodeSite, LedgerDecodeError}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 import V12.{Interval, Result}
 
@@ -162,16 +163,28 @@ object DijkstraParamUpdate:
     56 -> w64
   )
 
+  private val release11_1Decoders: Map[Int, Node => Result[DijkstraParamValue]] =
+    fieldDecoders.filter((k, _) => k <= 37)
+
   /** `PParamsUpdate` from version 12 (`libs/cardano-ledger-core/src/Cardano/Ledger/Core/PParams.hs:
-    * 265-300`): `decodeSparseKeyed` with no required key over the update keys, each value read by
-    * its field's decoder.
+    * 265-300`, 9df9f98c): `decodeSparseKeyed` with no required key over the update keys, each value
+    * read by its field's decoder.
     */
   def decode(n: Node): Result[DijkstraParamUpdate] =
+    decode(n, ReferenceBuild.Leios)
+
+  /** [[decode]] for `build`: release 11.1 (`f649f975` `Dijkstra/PParams.hs:423-515`) ends at key 37
+    * (`refScriptCostMultiplier`); release 11.2 (`29a7d656`) and Leios (`9df9f98c`) include keys
+    * 38–56 (`maxPledgeLeverage`, `minPoolMargin`, Leios and Peras parameters).
+    */
+  def decode(n: Node, build: ReferenceBuild): Result[DijkstraParamUpdate] =
+    val decoders =
+      if build == ReferenceBuild.Release11_1 then release11_1Decoders else fieldDecoders
     Sparse
-      .read(n, what, required = Set.empty)(fieldDecoders.keySet)
+      .read(n, what, required = Set.empty)(decoders.keySet)
       .flatMap(
         _.toVector.traverse((k, v) =>
-          fieldDecoders
+          decoders
             .get(k)
             .toRight(LedgerDecodeError.UnknownKey(what, k))
             .flatMap(_(v))

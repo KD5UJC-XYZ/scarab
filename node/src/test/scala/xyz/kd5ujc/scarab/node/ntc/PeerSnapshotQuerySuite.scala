@@ -7,6 +7,7 @@ import scala.jdk.CollectionConverters.*
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{Ipv4, Ipv6, LedgerRelay, RelayPort}
+import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
 import xyz.kd5ujc.scarab.network.selection.{LedgerPool, PoolStake}
 import xyz.kd5ujc.scarab.protocol.ChainSync.{Point, UInt64}
 
@@ -115,27 +116,33 @@ class PeerSnapshotQuerySuite extends FunSuite:
     )
     val view = QueryView(point, Some(BigInt(1)), WalletQueryCases.mirror(nes))
     val env = NtcGolden.queryEnv.copy(networkMagic = 42L)
-    def ask(q: LedgerQuery, version: NtcVersion): Bytes =
+    def ask(q: BlockQuery[Conway, ?], version: NtcVersion): Bytes =
       QueryAnswers
-        .answerOrWhy(env, view, Map.empty, NtcQuery.IfCurrent(QueryEra.Conway, q), version)
+        .answerOrWhy(
+          env,
+          view,
+          Map.empty,
+          NtcQuery.IfCurrent(ShelleyBasedEra.SConway, q),
+          version
+        )
         .fold(e => fail(e.toString), identity)
     def result(index: Int): Bytes = CborOut.build(
       _.array(1).raw(Bytes.fromHex(expected(index)).fold(e => fail(e.message), identity))
     )
-    assertEquals(ask(LedgerQuery.GetLedgerPeerSnapshotLegacy, NtcVersion.V21), result(0))
-    assertEquals(ask(LedgerQuery.GetLedgerPeerSnapshotLegacy, NtcVersion.V22), result(1))
-    assertEquals(ask(LedgerQuery.GetLedgerPeerSnapshotLegacy, NtcVersion.V23), result(1))
+    assertEquals(ask(BlockQuery.GetLedgerPeerSnapshotLegacy(), NtcVersion.V21), result(0))
+    assertEquals(ask(BlockQuery.GetLedgerPeerSnapshotLegacy(), NtcVersion.V22), result(1))
+    assertEquals(ask(BlockQuery.GetLedgerPeerSnapshotLegacy(), NtcVersion.V23), result(1))
     assertEquals(
-      ask(LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.Big), NtcVersion.V23),
+      ask(BlockQuery.GetLedgerPeerSnapshot(LedgerPeerKind.Big), NtcVersion.V23),
       result(2)
     )
     assertEquals(
-      ask(LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All), NtcVersion.V23),
+      ask(BlockQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All), NtcVersion.V23),
       result(3)
     )
     val latest = Bytes.fromHex(expected(1)).fold(e => fail(e.message), identity)
     assertEquals(
-      ask(LedgerQuery.GetCBOR(LedgerQuery.GetLedgerPeerSnapshotLegacy), NtcVersion.V21),
+      ask(BlockQuery.GetCBOR(BlockQuery.GetLedgerPeerSnapshotLegacy()), NtcVersion.V21),
       CborOut.build(_.array(1).tag(24).bytes(latest))
     )
   }
@@ -151,7 +158,7 @@ class PeerSnapshotQuerySuite extends FunSuite:
             NtcGolden.queryEnv.copy(networkMagic = magic),
             view,
             Map.empty,
-            NtcQuery.IfCurrent(QueryEra.Conway, LedgerQuery.GetLedgerPeerSnapshot(kind))
+            NtcQuery.IfCurrent(ShelleyBasedEra.SConway, BlockQuery.GetLedgerPeerSnapshot(kind))
           ),
           Left(Unanswered.Unwritable)
         )
@@ -181,17 +188,17 @@ class PeerSnapshotQuerySuite extends FunSuite:
     val expected = Unanswered.StoredRelays(
       NonEmptyVector.one(SkippedPool(id.bytes, PoolRelayError.NotASequence))
     )
-    Vector(
-      LedgerQuery.GetLedgerPeerSnapshotLegacy,
-      LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All),
-      LedgerQuery.GetLedgerPeerSnapshot(LedgerPeerKind.Big)
+    Vector[BlockQuery[Conway, ?]](
+      BlockQuery.GetLedgerPeerSnapshotLegacy(),
+      BlockQuery.GetLedgerPeerSnapshot(LedgerPeerKind.All),
+      BlockQuery.GetLedgerPeerSnapshot(LedgerPeerKind.Big)
     ).foreach { query =>
       assertEquals(
         QueryAnswers.answerOrWhy(
           NtcGolden.queryEnv,
           view,
           Map.empty,
-          NtcQuery.IfCurrent(QueryEra.Conway, query)
+          NtcQuery.IfCurrent(ShelleyBasedEra.SConway, query)
         ),
         Left(expected)
       )

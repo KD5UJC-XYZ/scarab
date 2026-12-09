@@ -21,7 +21,6 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   TranslationError,
   Tx as FlatTx,
-  TxChecks,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
@@ -31,7 +30,7 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoEraUTxO, AlonzoPParams, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
-import xyz.kd5ujc.scarab.ledger.rules.{Convert, ShelleyCertLens, ShelleyCertOps, ShelleyDeposits}
+import xyz.kd5ujc.scarab.ledger.rules.{Convert, ShelleyCertLens, ShelleyCertOps}
 import xyz.kd5ujc.scarab.ledger.rules.StAnnTx as FlatStAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
@@ -53,8 +52,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Alonzo's Plutus side on the era types (`EraPlutusTxInfo 'PlutusV1 AlonzoEra`, `EraPlutusContext
   * AlonzoEra`, `EraUTxO` and `AlonzoEraUTxO AlonzoEra`, `mkStAnnTx`) against the flat path the node
-  * runs for Alonzo (`ScriptContexts`, `Phase2.collect`, the flat `StAnnTx` and `TxChecks`, with the
-  * era `SAlonzo`) and the reference's requests of the context matrix field by field.
+  * runs for Alonzo (`ScriptContexts`, `Phase2.collect` and the flat `StAnnTx`, with the era
+  * `SAlonzo`) and the reference's requests of the context matrix field by field.
   *
   * The cases are every Alonzo transaction the repository holds: the Alonzo rows of the context
   * matrix (`fixtures/reference/context-matrix`, whose retained rows are the v1-context corpus's
@@ -65,7 +64,15 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * `AlonzoPlutusContextRefusalsSuite` (node) reads the refusal corpora against the UTxO set each
   * was refused on, and the matrix's requests against the reference's bytes.
   */
-class AlonzoPlutusContextSuite extends munit.FunSuite:
+class AlonzoPlutusContextSuite
+    extends munit.FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "alonzo-plutus-context.jsonl"
+
+  /** The recording of the keys asked to sign, which the flat UTXOW gave too. */
+  private val witsRecording = xyz.kd5ujc.scarab.ledger.FlatChecks("alonzo-plutus-context.jsonl")
+  override protected def recordings: Vector[xyz.kd5ujc.scarab.ledger.Recording] =
+    Vector(recording, witsRecording)
   private val t = EraTx.alonzo
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
   private val u = EraUTxO.alonzo
@@ -494,8 +501,15 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
 
   private def flatStAnnTx(c: Case): FlatStAnnTx = FlatStAnnTx(c.flat, Utxo(c.known))
 
-  private def flatWitsNeeded(c: Case, genDelegs: Map[Bytes, GenDelegPair]): Set[Bytes] =
-    BabbageTestKit.flatWitsNeeded(c.flat, c.known, genDelegs)
+  /** The keys `ours` the era asks to sign `c` under the genesis delegations `genDelegs`, held to
+    * the recording of what the flat UTXOW asked too (`fixtures/flat-tx-checks`).
+    */
+  private def sameWitsNeeded(c: Case, genDelegs: Map[Bytes, GenDelegPair], ours: Set[Bytes]): Unit =
+    val delegated = if genDelegs.isEmpty then "" else " delegated"
+    recordedAs(
+      s"wits ${c.name}$delegated",
+      Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(ours))
+    )
 
   private def certState(genDelegs: Map[KeyHash[Genesis], GenDelegPair]): ShelleyCertState =
     val empty: ShelleyCertState = Empty.certState[Alonzo]
@@ -518,7 +532,8 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
       )
       .map(args => Option.when(args.size == 3)(args.head))
 
-  test(
+  recordedTestIn(witsRecording)(
+    "needed",
     "scripts needed and provided, supplemental datums, spending datums and witnesses are the flat path's"
   ) {
     val counts = cases.map { c =>
@@ -540,7 +555,7 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
       // the supplemental datums: the body's outputs' alone
       assertEquals(
         u.getSupplementalDataHashes[TxLevel.Top](utxo, body),
-        TxChecks.supplementalDatumHashes[Alonzo](c.flat.body, ann.referenced),
+        outputDatumHashes(c),
         c.name
       )
       // each spent input's datum
@@ -560,10 +575,10 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
         }
       }
       // the keys that must sign, no genesis delegation in force
-      assertEquals(
-        u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxo, body),
-        flatWitsNeeded(c, Map.empty),
-        c.name
+      sameWitsNeeded(
+        c,
+        Map.empty,
+        u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxo, body)
       )
       (
         needed.size,
@@ -580,17 +595,16 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test("the value consumed and produced and the minimum fee are the flat UTXO's, on every case") {
+  recordedTest(
+    "balances",
+    "the value consumed and produced and the minimum fee are the flat UTXO's, on every case"
+  ) {
     val balances = cases.map(c =>
-      AlonzoTestKit.sameBalance(
-        c.era,
-        c.flat,
-        c.known,
-        flatParams(c),
-        Empty.certState[Alonzo],
-        c.name
-      )
+      AlonzoTestKit.sameBalance(c.era, c.known, flatParams(c), Empty.certState[Alonzo], c.name)
     )
+    cases
+      .zip(balances)
+      .foreach((c, b) => recordedAs(c.name, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(b))))
     // what the cases reach: 77 compared, 10 of them balanced (a stand-in case is not, as its inputs
     // spend stand-ins), 26 that mint or burn assets and 4 whose certificates take deposits
     assertEquals(
@@ -599,7 +613,9 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
         balances.count((consumed, produced, _) => consumed == produced),
         cases.count(_.flat.body.mint.nonEmpty),
         cases.count(c =>
-          ShelleyDeposits.of(flatParams(c), Empty.certState[Alonzo], c.flat.body)._1 > 0
+          t.bodyOf
+            .getTotalDepositsTxBody(eraParams(c), _ => false, t.body[TxLevel.Top](c.era))
+            .value > 0
         )
       ),
       (77, 10, 26, 4)
@@ -630,7 +646,10 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test("the first transaction of the golden block of issue 4228 has the minimum fee 1,006,053") {
+  recordedTest(
+    "issue-4228",
+    "the first transaction of the golden block of issue 4228 has the minimum fee 1,006,053"
+  ) {
     // the golden's parameters: a fee per byte of 44, a fixed fee of 155,381 and the prices of
     // 0.0577 (memory) and 0.0000721 (steps) (`fixtures/reference/alonzo-min-fee/README.md`)
     val c = cases
@@ -645,10 +664,10 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     val eraPp = PParams[Alonzo](AlonzoPParams.fromStored(pp).fold(e => fail(e.toString), identity))
     assertEquals(u.getMinFeeTxUtxo[TxLevel.Top](eraPp, c.era, utxoOf(c)).value, BigInt(1006053))
     assertEquals(t.bodyOf.fee(t.body[TxLevel.Top](c.era)).value, BigInt(1001829))
-    assertEquals(
-      AlonzoTestKit.sameBalance(c.era, c.flat, c.known, pp, Empty.certState[Alonzo], c.name)._3,
-      BigInt(1006053)
-    )
+    val balance =
+      AlonzoTestKit.sameBalance(c.era, c.known, pp, Empty.certState[Alonzo], c.name)
+    recordedAs(c.name, Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(balance)))
+    assertEquals(balance._3, BigInt(1006053))
   }
 
   test("the annotated transaction holds what its members compute, on every case") {
@@ -813,13 +832,21 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     val supplemental =
       u.getSupplementalDataHashes[TxLevel.Top](utxoOf(c), t.body[TxLevel.Top](c.era))
     assertEquals(supplemental, hashes.toSet)
-    assertEquals(
-      supplemental,
-      TxChecks.supplementalDatumHashes[Alonzo](c.flat.body, flatStAnnTx(c).referenced)
-    )
+    assertEquals(supplemental, outputDatumHashes(c))
   }
 
-  test(
+  /** The datum hashes of the body's outputs as the decoder read them, Alonzo's supplemental datums
+    * (`getAlonzoSupplementalDataHashes`, `Alonzo/UTxO.hs`, cardano-ledger f649f975), read apart
+    * from the era's function.
+    */
+  private def outputDatumHashes(c: Case): Set[Bytes] =
+    c.flat.body.outputs
+      .map(_.datum)
+      .collect { case xyz.kd5ujc.scarab.ledger.Datum.Hash(h) => h }
+      .toSet
+
+  recordedTest(
+    "deposits",
     "a refund of a registered credential and a pool registered again count as the flat UTXO counts them"
   ) {
     val staker = Bytes(Vector.fill(28)(11.toByte))
@@ -872,10 +899,28 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
       )
     )
     val pp = flatParams(c)
-    val (deposits, refunds) = ShelleyDeposits.of(pp, withPool, c.flat.body)
+    val body = t.body[TxLevel.Top](c.era)
+    val accounts = ShelleyCertLens.states.get(withPool)
+    val deposits =
+      t.bodyOf.getTotalDepositsTxBody(
+        eraParams(c),
+        ShelleyCertLens.pools.get(withPool).contains,
+        body
+      )
+    val refunds = t.bodyOf.getTotalRefundsTxBody[TxLevel.Top](
+      eraParams(c),
+      k => accounts.get(k).map(_.deposit.toCoin),
+      body
+    )(using t.bodyOf.top)
     // the state's deposit refunded, and one pool deposit, the other pool being registered already
-    assertEquals((deposits, refunds), (pp.poolDeposit, BigInt(2000000)))
-    AlonzoTestKit.sameBalance(c.era, c.flat, c.known, pp, withPool, c.name)
+    assertEquals((deposits.value, refunds.value), (pp.poolDeposit, BigInt(2000000)))
+    recordedAs(
+      c.name,
+      Vector(
+        xyz.kd5ujc.scarab.ledger.FlatRecording
+          .cell(AlonzoTestKit.sameBalance(c.era, c.known, pp, withPool, c.name))
+      )
+    )
   }
 
   test("an end alone is closed at its end, as Alonzo's is") {
@@ -944,7 +989,10 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test("the genesis delegates of a proposed update must sign, as the flat path asks") {
+  recordedTestIn(witsRecording)(
+    "genesis-delegates",
+    "the genesis delegates of a proposed update must sign, as the flat path asks"
+  ) {
     val genesis = Bytes(Vector.fill(28)(4.toByte))
     val delegate = Bytes(Vector.fill(28)(5.toByte))
     val proposed = xyz.kd5ujc.scarab.ledger.Update(
@@ -960,10 +1008,11 @@ class AlonzoPlutusContextSuite extends munit.FunSuite:
       t.body[TxLevel.Top](c.era)
     )
     assert(ours.contains(delegate))
-    assertEquals(ours, flatWitsNeeded(c, Map(genesis -> pair)))
-    assertEquals(
-      u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxoOf(c), t.body[TxLevel.Top](c.era)),
-      flatWitsNeeded(c, Map.empty)
+    sameWitsNeeded(c, Map(genesis -> pair), ours)
+    sameWitsNeeded(
+      c,
+      Map.empty,
+      u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxoOf(c), t.body[TxLevel.Top](c.era))
     )
   }
 

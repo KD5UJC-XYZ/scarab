@@ -263,7 +263,7 @@ consensus and the plutus modules; none in the flat rules J2.9 deleted, whose fra
 - `ScriptIntegrity` keeps the encoded language views for the cost models in force.
 - `Value.headSize` no longer builds `2^32` on each call.
 
-**Measured offline** (`ApplyBenchMain`, 400 consecutive mainnet blocks from epoch 320, 17,806 transactions; 4 CPUs, JIT-warm,
+**Measured offline** (the benchmark of the flat rules then, removed with them, #85; 400 consecutive mainnet blocks from epoch 320, 17,806 transactions; 4 CPUs, JIT-warm,
 about 10 to 15% noise). The capture does not carry the UTxO set it spends, so the inputs from before it are made up (an
 address of one of the witnesses, the value the transaction needs, ada only): of the transactions 9,788 pass the whole of
 `apply`, the others stop at a check after most of the predicates ran. The checks that are timed read none of the made-up
@@ -298,8 +298,8 @@ decisive measurement is a JFR of the follower after a deploy, with the same clas
 - A lagging peer's candidate is still never trimmed.
 
 **Repeat.** `jcmd 1 JFR.start name=p settings=profile duration=10m filename=/data/p.jfr` on the follower; `jfr print --events
-jdk.ExecutionSample --stack-depth 64` and `jdk.ThreadStart`; offline `xyz.kd5ujc.scarab.ledger.ApplyBenchMain <blocks.hex> 400 6`,
-`ApplyBenchMain plutus 40` and `xyz.kd5ujc.scarab.consensus.DecideBenchMain 50000 20` from the test classpath.
+jdk.ExecutionSample --stack-depth 64` and `jdk.ThreadStart`; offline `xyz.kd5ujc.scarab.consensus.DecideBenchMain 50000 20`
+from the test classpath (the flat rules' benchmark went with them, #85).
 
 
 ## 64. Reading an endorser block's closure into Dijkstra's types in one pass (#85)

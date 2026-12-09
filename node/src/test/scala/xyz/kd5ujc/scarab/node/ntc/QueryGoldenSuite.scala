@@ -98,7 +98,12 @@ class QueryGoldenSuite extends FunSuite:
       "8282" + "00" + text("Byron") + "82" + conway
     )
     assertEquals(
-      answered(NtcQuery.IfCurrent(QueryEra.Dijkstra, LedgerQuery.GetEpochNo)),
+      answered(
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SDijkstra,
+          BlockQuery.GetEpochNo()
+        )
+      ),
       "8282" + "07" + text("Dijkstra") + "82" + conway
     )
     // GetEraStart of an era the chain has not reached: nothing

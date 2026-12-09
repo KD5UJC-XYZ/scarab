@@ -6,7 +6,7 @@ Measurements of syncing the public Preview testnet, what the profiles showed and
 These are one developer's measurements on one machine, not a benchmark suite; they are not
 reproducible bit for bit, but each section names its build and setup.
 
-Setup (all runs): multi-core host, Docker, JDK 21 Temurin, Preview via
+Default setup for the Preview sync runs: multi-core host, Docker, JDK 21 Temurin, Preview via
 `preview-node.play.dev.cardano.org:3001`. The node container had `--cpus 4` unless stated;
 `-Xmx6g` before and `-Xmx3g` after the changes below. Profiles are JFR (`settings=profile`) taken
 from the running node and aggregated over `jdk.ExecutionSample`; JFR samples a few threads per
@@ -102,4 +102,5 @@ One row per measurement section, in the order the sections were written; the sec
 | 71 | 2026-11-27 | The program cache against a cycle of 586 scripts: weight thrash from mainnet block 10,490,500 (#1529) | #1529, #1499 | [Rewards, parallel Plutus and script decoding](performance/rewards-and-evaluation.md#71-the-program-cache-against-a-cycle-of-586-scripts-weight-thrash-from-mainnet-block-10490500-1529) |
 | 72 | 2026-12-01 | multiplyInteger's product of large operands: pieces and a number-theoretic transform (#1475) | #1475 | [Rewards, parallel Plutus and script decoding](performance/rewards-and-evaluation.md#72-multiplyintegers-product-of-large-operands-pieces-and-a-number-theoretic-transform-1475) |
 | 73 | 2026-12-02 | Mainnet from genesis to the tip on one build, uninterrupted (#25) | #25, #1615 | [The mainnet follower and signature checks](performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25) |
+| 74 | 2026-12-08 | Vote-time endorser block validation on Musashi Dojo W49 | #79 | [Leios voting on Musashi Dojo](performance/leios-voting.md#74-vote-time-endorser-block-validation-on-musashi-dojo-w49) |
 <!-- /register -->

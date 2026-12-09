@@ -21,7 +21,6 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   TranslationError,
   Tx as FlatTx,
-  TxChecks,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
@@ -43,8 +42,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Babbage's Plutus side on the era types (`EraPlutusTxInfo 'PlutusV1` and `'PlutusV2 BabbageEra`,
   * `EraPlutusContext BabbageEra`, `EraUTxO` and `AlonzoEraUTxO BabbageEra`, `mkStAnnTx`) against
-  * the flat path the node runs for Babbage (`ScriptContexts`, `Phase2.collect`, the flat `StAnnTx`
-  * and `TxChecks`) and, where it recorded them, the reference's contexts byte for byte.
+  * the flat path the node runs for Babbage (`ScriptContexts`, `Phase2.collect` and the flat
+  * `StAnnTx`) and, where it recorded them, the reference's contexts byte for byte.
   *
   * The cases are every Babbage transaction the repository holds with what it spends: the Babbage
   * rows of the recorded contexts (`fixtures/reference/recorded-contexts`) and of the context matrix
@@ -55,7 +54,10 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
   * shows no spending script or datum of its own; `BabbagePlutusContextRefusalsSuite` (node) reads
   * the refusal corpora against the UTxO set each was refused on.
   */
-class BabbagePlutusContextSuite extends munit.FunSuite:
+class BabbagePlutusContextSuite
+    extends munit.FunSuite
+    with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "babbage-plutus-context.jsonl"
   private val t = EraTx.babbage
   private given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
   private val u = EraUTxO.babbage
@@ -578,8 +580,15 @@ class BabbagePlutusContextSuite extends munit.FunSuite:
 
   private def flatStAnnTx(c: Case): FlatStAnnTx = FlatStAnnTx(c.flat, Utxo(c.known))
 
-  private def flatWitsNeeded(c: Case, genDelegs: Map[Bytes, GenDelegPair]): Set[Bytes] =
-    BabbageTestKit.flatWitsNeeded(c.flat, c.known, genDelegs)
+  /** The keys `ours` the era asks to sign `c` under the genesis delegations `genDelegs`, held to
+    * the recording of what the flat UTXOW asked too (`fixtures/flat-tx-checks`).
+    */
+  private def sameWitsNeeded(c: Case, genDelegs: Map[Bytes, GenDelegPair], ours: Set[Bytes]): Unit =
+    val delegated = if genDelegs.isEmpty then "" else " delegated"
+    recordedAs(
+      s"wits ${c.name}$delegated",
+      Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(ours))
+    )
 
   private def certState(genDelegs: Map[KeyHash[Genesis], GenDelegPair]): ShelleyCertState =
     val empty: ShelleyCertState = Empty.certState[Babbage]
@@ -602,7 +611,8 @@ class BabbagePlutusContextSuite extends munit.FunSuite:
       )
       .map(args => Option.when(args.size == 3)(args.head))
 
-  test(
+  recordedTest(
+    "needed",
     "scripts needed and provided, supplemental datums, spending datums and witnesses are the flat path's"
   ) {
     val counts = cases.map { c =>
@@ -621,10 +631,16 @@ class BabbagePlutusContextSuite extends munit.FunSuite:
         c.name
       )
       assert(provided.forall((h, sc) => s.hashScript(sc) == h), c.name)
-      // the supplemental datums
+      // the supplemental datums: the datum hashes of every output of the body, its collateral
+      // return among them, and of the outputs its reference inputs resolve to
+      // (`getBabbageSupplementalDataHashes`, `Babbage/UTxO.hs`, cardano-ledger f649f975), read apart
+      // from the era's function
       assertEquals(
         u.getSupplementalDataHashes[TxLevel.Top](utxo, body),
-        TxChecks.supplementalDatumHashes[Babbage](c.flat.body, ann.referenced),
+        (c.flat.body.outputs ++ c.flat.body.collateralReturn ++ ann.referenced)
+          .map(_.datum)
+          .collect { case xyz.kd5ujc.scarab.ledger.Datum.Hash(h) => h }
+          .toSet,
         c.name
       )
       // each spent input's datum
@@ -645,10 +661,10 @@ class BabbagePlutusContextSuite extends munit.FunSuite:
         }
       }
       // the keys that must sign, no genesis delegation in force
-      assertEquals(
-        u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxo, body),
-        flatWitsNeeded(c, Map.empty),
-        c.name
+      sameWitsNeeded(
+        c,
+        Map.empty,
+        u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxo, body)
       )
       (needed.size, if c.standIn then 0 else datums.count(identity))
     }
@@ -894,7 +910,10 @@ class BabbagePlutusContextSuite extends munit.FunSuite:
     )
   }
 
-  test("the genesis delegates of a proposed update must sign, as the flat path asks") {
+  recordedTest(
+    "genesis-delegates",
+    "the genesis delegates of a proposed update must sign, as the flat path asks"
+  ) {
     val genesis = Bytes(Vector.fill(28)(4.toByte))
     val delegate = Bytes(Vector.fill(28)(5.toByte))
     val proposed = xyz.kd5ujc.scarab.ledger.Update(
@@ -910,11 +929,12 @@ class BabbagePlutusContextSuite extends munit.FunSuite:
       t.body[TxLevel.Top](c.era)
     )
     assert(ours.contains(delegate))
-    assertEquals(ours, flatWitsNeeded(c, Map(genesis -> pair)))
+    sameWitsNeeded(c, Map(genesis -> pair), ours)
     // a genesis key with no delegation needs no signature
-    assertEquals(
-      u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxoOf(c), t.body[TxLevel.Top](c.era)),
-      flatWitsNeeded(c, Map.empty)
+    sameWitsNeeded(
+      c,
+      Map.empty,
+      u.getWitsVKeyNeeded[TxLevel.Top](certState(Map.empty), utxoOf(c), t.body[TxLevel.Top](c.era))
     )
   }
 

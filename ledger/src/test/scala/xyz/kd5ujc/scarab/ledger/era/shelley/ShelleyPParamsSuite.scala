@@ -17,7 +17,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ReferenceCorpus,
   TestLedger,
   TxBody,
-  TxChecks,
   TxOut as FlatTxOut,
   Unsigned,
   Update as StoredUpdate
@@ -51,7 +50,8 @@ import xyz.kd5ujc.scarab.protocol.Era as ProtocolEra
   * the recorded reference corpora and the recorded blocks), the least coin of an output against the
   * flat path's, and Alonzo's upgrade from Mary and downgrade to it.
   */
-class ShelleyPParamsSuite extends ScalaCheckSuite:
+class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.FlatChecksRecorded:
+  protected def recordingName: String = "shelley-pparams.jsonl"
   private def right[E, A](what: String)(e: Either[E, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
 
@@ -538,7 +538,7 @@ class ShelleyPParamsSuite extends ScalaCheckSuite:
         b.transactions.flatMap(t => right("body")(TxBody.decode(t.body, b.era)).outputs)
       )
 
-  test("the least coin of Shelley and Allegra is the minimum UTxO value, as the flat path's"):
+  test("the least coin of Shelley and Allegra is the minimum UTxO value"):
     val ada = recordedOutputs.find(_.value.assets.isEmpty).getOrElse(fail("no ada-only output"))
     Vector(BigInt(0), BigInt(10), BigInt(1000000)).foreach { min =>
       val p = stored(2).copy(minUTxOValue = min)
@@ -550,11 +550,12 @@ class ShelleyPParamsSuite extends ScalaCheckSuite:
       )
       assertEquals(s, Coin(min))
       assertEquals(a, Coin(min))
-      assertEquals(s.value, TxChecks.minUTxO[Shelley](p, ada)(using ShelleyBasedEra.SShelley))
-      assertEquals(a.value, TxChecks.minUTxO[Allegra](p, ada)(using ShelleyBasedEra.SAllegra))
     }
 
-  test("Mary's least coin is the minimum UTxO value scaled to the value, as the flat path's"):
+  recordedTest(
+    "mary-least-coin",
+    "Mary's least coin is the minimum UTxO value scaled to the value, as the flat path's, recorded"
+  ):
     val base = recordedOutputs.headOption.getOrElse(fail("no output"))
     val p1 = Bytes(Vector.fill(28)(1.toByte))
     val p2 = Bytes(Vector.fill(28)(2.toByte))
@@ -576,14 +577,13 @@ class ShelleyPParamsSuite extends ScalaCheckSuite:
     // a minimum below 27 makes a cost per word of none, and a minimum of a million one of 37037
     val cases = for
       min <- Vector(BigInt(0), BigInt(10), BigInt(26), BigInt(27), BigInt(1000000))
-      out <- outputs
+      (out, i) <- outputs.zipWithIndex
     yield
       val p = stored(4).copy(minUTxOValue = min)
       val least = MaryTxOut.getMinCoinTxOut(mary.params(p), right("out")(MaryTxOut.fromStored(out)))
-      assertEquals(
-        least.value,
-        TxChecks.minUTxO[Mary](p, out)(using ShelleyBasedEra.SMary),
-        (min, out)
+      recordedAs(
+        s"minimum $min output $i",
+        Vector(xyz.kd5ujc.scarab.ledger.FlatRecording.cell(least))
       )
       (min, out.value.assets.isEmpty, least.value)
     // an ada-only value takes the minimum itself; a multi-asset one at least that much

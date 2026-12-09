@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import xyz.kd5ujc.scarab.ledger.{LeaderCheck, LedgerView, Nonce, OCertRules, TPraosError}
-import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState, TPraosState}
+import xyz.kd5ujc.scarab.consensus.state.TPraosState
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Header, HeaderVrf, ProviderDefect, Verdicts, VrfCert}
+import xyz.kd5ujc.scarab.ledger.{
+  LeaderCheck,
+  LedgerView,
+  Nonce,
+  OCertRules,
+  ProviderDefect,
+  TPraosError,
+  TPraosHeader,
+  Verdicts,
+  VrfCert
+}
 import xyz.kd5ujc.scarab.ledger.OCertRules.refusedAs
 import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.ledger.state.PositiveUnitInterval
+import xyz.kd5ujc.scarab.ledger.state.{PositiveUnitInterval, Shelley}
 import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCertificate as Vrf}
 
 /** TPraos header validation and chain-dependent state evolution: the Overlay, Prtcl, Updn, Tickn
@@ -17,7 +26,7 @@ import xyz.kd5ujc.scarab.crypto.vrf.{PraosLeaderThreshold as Leader, PraosVrfCer
   */
 object TPraos:
   /** The validated state and how leadership was established. */
-  final case class Validated(state: ProtocolState, leader: LeaderCheck)
+  final case class Validated(state: TPraosState, leader: LeaderCheck)
 
   /** The slot is reserved for the overlay schedule (`isOverlaySlot`). */
   def isOverlaySlot(firstSlot: BigInt, d: Rational, slot: BigInt): Boolean =
@@ -74,32 +83,16 @@ object TPraos:
     * that epoch, see [[Praos.tick]]).
     */
   def update(
-      state: ProtocolState,
-      header: Header,
+      state: TPraosState,
+      header: TPraosHeader,
       view: LedgerView,
       config: PraosConfig
   ): Either[TPraosError | ProviderDefect, Validated] =
-    header match
-      case h: Header.Shelley =>
-        h.vrf match
-          case HeaderVrf.TPraos(nonceCert, leaderCert) =>
-            state.dep match
-              case ChainDepState.TPraos(t) =>
-                run(t, h, nonceCert, leaderCert, view, config).map((next, leader) =>
-                  Validated(ProtocolState(ChainDepState.TPraos(next), state.extras), leader)
-                )
-              case ChainDepState.PBft(_) | ChainDepState.Praos(_) | ChainDepState.Praos2(_) =>
-                Left(
-                  TPraosError.WrongState(h.era)
-                )
-          case _: HeaderVrf.Praos => Left(TPraosError.PraosHeader(h.era))
-      case h => Left(TPraosError.NotTPraos(h.era))
+    run(state, header, view, config).map((next, leader) => Validated(next, leader))
 
   private def run(
       state: TPraosState,
-      header: Header.Shelley,
-      nonceCert: VrfCert,
-      leaderCert: VrfCert,
+      header: TPraosHeader,
       view: LedgerView,
       config: PraosConfig
   ): Either[TPraosError | ProviderDefect, (TPraosState, LeaderCheck)] =
@@ -111,6 +104,8 @@ object TPraos:
     val epochNonce = state.chainDep.tickn.epochNonce
     val nonceSeed = seed(SeedEta, slot, epochNonce)
     val leaderSeed = seed(SeedL, slot, epochNonce)
+    val nonceCert = header.nonceCert
+    val leaderCert = header.leaderCert
     def vrfChecks: Either[TPraosError | ProviderDefect, Unit] =
       for
         _ <- verifyVrf(config.verdicts, nonceSeed, header.vrfVkey, nonceCert)(
@@ -172,7 +167,7 @@ object TPraos:
             _ <- vrfChecks
           yield LeaderCheck.Overlay(gkey)
       _ <- config.verdicts
-        .opCert(header, config.slotsPerKesPeriod, config.maxKesEvolutions)
+        .opCert(header.header, config.slotsPerKesPeriod, config.maxKesEvolutions)
         .refusedAs(TPraosError.OCert(_))
       _ <- OCertRules
         .checkCounter(
@@ -187,6 +182,7 @@ object TPraos:
       val chain = state.chainDep
       val evolving = chain.protocol.evolvingNonce.combine(nonceValue(nonceCert.output))
       val nextEpoch = geometry.firstSlot(geometry.epochOf(slot) + 1)
+      val window = EraConsensusConfig[Shelley].candidateNonceWindow(geometry).windowValue.toBigInt
       TPraosState(
         lastSlot,
         chain.copy(
@@ -194,7 +190,7 @@ object TPraos:
             ocertCounters = chain.protocol.ocertCounters.updated(issuerKey, sequence),
             evolvingNonce = evolving,
             candidateNonce =
-              if slot + geometry.stabilityWindow.toBigInt < nextEpoch then evolving
+              if slot + window < nextEpoch then evolving
               else chain.protocol.candidateNonce
           ),
           labNonce = header.prevHash.fold(Nonce.Neutral)(Nonce.Hash(_))

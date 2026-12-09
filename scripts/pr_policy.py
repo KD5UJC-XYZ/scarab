@@ -21,8 +21,11 @@ the dispositions, stays. Given its comments (`--comments`) and reviews (`--revie
 `id`, `body`, `user` (`id`, `type`) and, for a review, `state`, the section also shows who reviewed it: it links a
 comment or a submitted review whose first line is the stamp of `scripts/codex_review.py`, or a submitted review by a
 person other than the author (by account id). Every stamp it links names a model `codex_review.MODELS` accepts at an
-effort no lower than the floor for the stated level and the changed files (CONTRIBUTING.md, "Independent review"). An
-older pull request keeps the rule of the paragraph above. A bot's pull request (a release
+effort no lower than the floor for the stated level and the changed files (CONTRIBUTING.md, "Independent review"). A
+rebase past changes that touch none of the pull request's files carries the review of the earlier head over
+(`check_posted_review`):
+`--print-carry-ranges` prints the ranges of commits to compare, `scripts/patch_series.py` reads their patch series in
+the workflow, and `--patch-series` hands them back. An older pull request keeps the rule of the paragraph above. A bot's pull request (a release
 proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these. The promotion controller
 (`promote_main.py`) calls `evaluate` only, never the body checks.
 
@@ -49,11 +52,18 @@ not have merged (`--one-off-states`, the states the workflow reads from the API,
 one may be reopened, so its entry may stay. A pull request
 that leaves the guard alone, and a promotion of `dev`, are not checked for this, so an entry that outlives its pull
 request never blocks other work. `--print-one-off-keys` prints the numbers the workflow asks the API for.
+
+A merge group (the merge queue's `merge_group` event) carries no pull request, so this program refuses it:
+`scripts/merge_group_policy.py` checks it, by the event's form (`check_merge_group`: the repository, the target
+branch, the queue's branch under `gh-readonly-queue/<target>/` and the full commits) and then by the checks above on
+every pull request the group's commit holds, read anew. An event that is neither a pull request nor a merge group
+fails.
 """
 import argparse
 import ast
 from datetime import datetime, timezone
 import hashlib
+import html
 import json
 import os
 from pathlib import Path
@@ -66,7 +76,8 @@ import codex_review  # noqa: E402
 
 
 MODES = ("transition", "dev-only-main")
-TITLE = re.compile(r"(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([^\s():!]+\))?!?: \S[^\r\n]*")
+COMMIT_TYPES = ("build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "revert", "style", "test")
+TITLE = re.compile(rf"(?:{'|'.join(COMMIT_TYPES)})(?:\([^\s():!]+\))?!?: \S[^\r\n]*")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 LEVEL = re.compile(r"^\s*(?:[-*]\s+)?\**Level\**:?\**\s*([0-4])\b", re.IGNORECASE | re.MULTILINE)
@@ -103,6 +114,21 @@ RECORD_FIELD = re.compile(r"^\s*(?:[-*]\s+)?\**(question|asked at|decision|decid
 
 class PolicyError(ValueError):
     """Metadata does not satisfy the repository's reviewed promotion policy."""
+
+
+def report_failure(message):
+    """End a policy CLI with the reason. The validation steps opt into an Actions annotation and job summary."""
+    summary = os.environ.get("GITHUB_STEP_SUMMARY") if os.environ.get("SCARAB_REPORT_POLICY_FAILURE") == "true" else None
+    if summary:
+        # Reasons can include paths from the PR. Keep each reason on one line and render it as literal text.
+        reason = "".join(char if char.isprintable() and char != "\\" else ascii(char)[1:-1] for char in str(message))
+        if len(reason) > 8000:
+            reason = reason[:8000] + "…"
+        print("::error title=PR policy failed::" + reason.replace("%", "%25"), file=sys.stderr)
+        with Path(summary).open("a", encoding="utf-8") as output:
+            print(f"## PR policy failed\n\n<pre><code>{html.escape(reason)}</code></pre>\n", file=output)
+        raise SystemExit(1)
+    raise SystemExit(f"PR policy failed: {message}")
 
 
 def require(condition, message):
@@ -263,15 +289,19 @@ def inline_review(text):
     return len(visible_prose(text)) >= INLINE_REVIEW_WORDS
 
 
-def check_review(pr, level=None, files=(), evidence=None):
+def check_review(pr, level=None, files=(), evidence=None, merge_base=None, series=None):
     """A pull request that is not a draft records the independent review of its final diff in its "Independent
     review" section, as `rendered_section` reads it: a link GitHub renders (`link_targets`: its destination, with
     reference definitions read from the whole body), outside code spans, to a comment or a review of that pull request
     (`review_link`), or, for a pull request created before `STAMP_CUTOFF`, the review written in the section itself
     (`inline_review`); that form ends at the cutoff. Another link, such as the attribution line a body ends with, which
     falls in its last section, is not a review. A pull request held to the stamp (`stamp_required`) must link its
-    review, beside any prose, and passes `check_stamps`, given its comments and reviews (`evidence`)."""
+    review, beside any prose, and passes `check_stamps`, given its comments and reviews (`evidence`). From
+    `POSTED_CUTOFF` the review is only posted: `check_posted_review`."""
     if pr.get("draft") is True:
+        return
+    if posted_review_required(pr):
+        check_posted_review(pr, level, files, evidence, merge_base, series)
         return
     text, link = rendered_section(pr.get("body"), REVIEW), review_link(pr)
     linked = [] if text is None or link is None else [
@@ -312,6 +342,207 @@ def stamp_required(pr):
         return True
     return created >= STAMP_CUTOFF
 
+
+POSTED_CUTOFF = STAMP_CUTOFF
+
+
+def posted_review_required(pr):
+    """Whether the pull request's review is only posted on it and judged from there (`check_posted_review`): one held
+    to the stamp (`stamp_required`) from `POSTED_CUTOFF`. On 2026-12-06 the owner set the rule: reviews are comments,
+    never the description; and a review must cover the final head (#1666 passed with its last commits unreviewed)."""
+    return stamp_required(pr)
+
+
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+SCOPES = ("full", "fixes")
+
+
+def check_posted_review(pr, level, files, evidence, merge_base, series=None):
+    """The independent review of a pull request held to `posted_review_required`: posted on it, as comments or pull
+    request reviews (`evidence`), never in its description, and covering its final head. The description has no
+    "Independent review" section. The review passes when a review submitted by a person other than the author
+    (`person_review`) names the final head as its commit (`commit_id`), or when the stamps of `codex_review.py` the
+    author posted (comments, and the author's submitted reviews; `posted_stamps`) form a chain: one names the pull
+    request's head (`head=`), each review of the fix commits (`scope=fixes`) starts at the head another stamp names
+    (`from=`), down to a review of the whole diff (`scope=full`) whose `from=` is the pull request's merge base
+    (`merge_base`). Every commit is named in full; a stamp without `scope` and both commits, or below the floor
+    (`codex_review.stamp_problem`), is not part of any chain, and any chain that reaches a whole-diff review passes. A
+    commit after the last reviewed head leaves the head uncovered.
+
+    A rebase carries a review over (`carried`): a commit of the chain is also covered when the commits from the merge
+    base to it have the same patch series (`series`, from `scripts/patch_series.py`: what each commit changes, every
+    touched path with its mode and blob before and after, in order) as the commits from the root of an earlier chain
+    to its reviewed head. Each commit then turns the same files into the same files, so only a rebase past changes
+    that touch none of them carries; a target that changed one of them, a changed hunk, a conflict resolved, a commit
+    added, dropped or reordered, or a series that was not read (missing, incomplete, empty) carries nothing. The new side is always the
+    commits from this pull request's merge base, so a review of a narrower range carries no more than it reviewed."""
+    require(rendered_section(pr.get("body"), REVIEW) is None,
+            'the independent review is posted on the pull request as comments or pull request reviews, never written '
+            'or linked in its description: remove the "## Independent review" section (CONTRIBUTING.md, '
+            '"Independent review")')
+    require(evidence is not None, "the comments and reviews of the pull request were not read (--comments, --reviews), "
+            "so its review cannot be checked")
+    comments, reviews = evidence
+    author = (pr.get("user") or {}).get("id")
+    head = (pr.get("head") or {}).get("sha")
+    if any(person_review(item, author) and item.get("commit_id") == head for item in reviews):
+        return
+    require(isinstance(merge_base, str) and FULL_SHA.fullmatch(merge_base),
+            "the merge base of the pull request was not read (--merge-base), so its review cannot be checked")
+    stamps, notes = posted_stamps(pr, level, files, evidence)
+    nodes, roots = chain(stamps, head)
+    if merge_base in roots:
+        return
+    for at in nodes:
+        for where, fields in stamps.get(at, []):
+            if fields["scope"] == "full" and fields["from"] != merge_base:
+                notes.append(f"{where} reviews the whole diff from {fields['from'][:9]}, not from the merge base "
+                             f"{merge_base[:9]}")
+    if any(carried(stamps, merge_base, at, series or {}, notes) for at in sorted(nodes)):
+        return
+    reviewed = ", ".join(sorted(h[:9] for h in stamps)) or "none"
+    raise PolicyError(
+        f"no review covers the final head {str(head)[:9]} down to a review of the whole diff from the merge base "
+        f"{merge_base[:9]}: keep the PR in draft. For a human contribution, ask another contributor to submit a GitHub "
+        "review of this head. For agent work, the PR author posts the independent read-only Codex review of the "
+        "head (scripts/codex_review.py; after commits since a "
+        "reviewed head that is still an ancestor, with the merge base unchanged, --base that head; otherwise a "
+        "review of the whole diff). A rebase past changes that touch none of the pull request's files carries the "
+        "earlier head's review over; one onto a change of those files, a changed hunk, or a commit added or dropped "
+        "does not "
+        f"(CONTRIBUTING.md, \"Independent review\"). Reviewed heads: {reviewed}"
+        + ("; " + "; ".join(notes) if notes else ""))
+
+
+def posted_stamps(pr, level, files, evidence):
+    """The stamps of `codex_review.py` that the pull request's author posted, in comments and in the author's
+    submitted reviews, keyed by the head each names, and notes on the stamps left out: one without `scope=full` or
+    `scope=fixes` and full commits in `head=` and `from=`, or below the floor (`codex_review.stamp_problem`)."""
+    comments, reviews = evidence
+    author = (pr.get("user") or {}).get("id")
+    stamps, notes = {}, []
+    for kind, group in (("comment", comments), ("review", reviews)):
+        for item in group:
+            if (item.get("user") or {}).get("id") != author or type(author) is not int:
+                continue
+            if kind == "review" and item.get("state") not in SUBMITTED:
+                continue
+            where = f"the {kind} {item.get('id')}"
+            try:
+                fields = codex_review.stamp_of(item.get("body"))
+            except codex_review.ReviewError as error:
+                notes.append(f"{where}: {error}")
+                continue
+            if fields is None:
+                continue
+            if fields.get("scope") not in SCOPES or not all(
+                    isinstance(fields.get(k), str) and FULL_SHA.fullmatch(fields[k]) for k in ("head", "from")):
+                notes.append(f"{where}: the stamp needs scope=full or scope=fixes and full commits in head= and from=")
+                continue
+            problem = codex_review.stamp_problem(fields, level, files)
+            if problem is not None:
+                notes.append(f"{where}: {problem}")
+                continue
+            stamps.setdefault(fields["head"], []).append((where, fields))
+    return stamps, notes
+
+
+def chain(stamps, head):
+    """The commits the reviews of fix commits lead to from `head` (`head` among them), and the commits the reviews of
+    the whole diff among them start from (their `from=`, the roots), read with a work list, never recursively."""
+    nodes, roots, todo = {head}, set(), [head]
+    while todo:
+        for _, fields in stamps.get(todo.pop(), []):
+            if fields["scope"] == "full":
+                roots.add(fields["from"])
+            elif fields["from"] not in nodes:
+                nodes.add(fields["from"])
+                todo.append(fields["from"])
+    return nodes, roots
+
+
+def reviewed_ranges(stamps):
+    """Each reviewed head with the root of a chain under it: the ranges of commits a chain of reviews covered."""
+    return {(root, at) for at in stamps for root in chain(stamps, at)[1]}
+
+
+def carried(stamps, merge_base, at, series, notes):
+    """Whether an earlier chain's review carries over to `at`: the commits from `merge_base` to `at` have a patch
+    series (`series`, keyed by base and tip; a list, or None when it was not read) equal, element by element and in
+    length, to that of the commits from a chain's root to its reviewed head. Every comparison that was made or could
+    not be made goes into `notes`."""
+    ranges = sorted(reviewed_ranges(stamps))
+    if not ranges:
+        return False
+    new = series.get((merge_base, at))
+    if not new:
+        notes.append(f"the patch series from the merge base {merge_base[:9]} to {at[:9]} was not read, so no review "
+                     "carries over to it")
+        return False
+    for root, reviewed in ranges:
+        old = series.get((root, reviewed))
+        if old and old == new:
+            return True
+        notes.append(f"the review of {reviewed[:9]} does not carry over to {at[:9]}: " + (
+            f"the patch series from {root[:9]} to {reviewed[:9]} was not read" if not old else
+            f"the commits from {root[:9]} to {reviewed[:9]} are not those from {merge_base[:9]} to {at[:9]} "
+            "with only the base changed (each commit turning the same files into the same files)"))
+    return False
+
+
+def carry_ranges(pr, files, evidence, merge_base):
+    """The ranges whose patch series `check_posted_review` compares, for the workflow to read with
+    `scripts/patch_series.py`: none when the policy reads no posted review for the pull request (a bot's, a promotion
+    of `dev`, a draft, or one created before `POSTED_CUTOFF`: the exemptions of `check_body` and `check_review`), or
+    when the review check passes without them (a person's review of the head, or a chain down to the merge base), so
+    no history is fetched then, or when what they would be read from is missing or malformed (the check itself then
+    says what is wrong); otherwise each reviewed range (`reviewed_ranges`) and the commits from the merge base to each
+    commit of the head's chain."""
+    if ((pr.get("user") or {}).get("type") == "Bot" or promotion(pr) or pr.get("draft") is True
+            or not posted_review_required(pr)):
+        return []
+    head = (pr.get("head") or {}).get("sha")
+    level = level_of(pr.get("body") or "")
+    if (evidence is None or level is None or not isinstance(head, str) or not FULL_SHA.fullmatch(head)
+            or not isinstance(merge_base, str) or not FULL_SHA.fullmatch(merge_base)):
+        return []
+    try:
+        check_posted_review(pr, level, files, evidence, merge_base, {})
+        return []
+    except PolicyError:
+        pass
+    try:
+        stamps, _ = posted_stamps(pr, level, files, evidence)
+    except codex_review.ReviewError:
+        return []
+    nodes, _ = chain(stamps, head)
+    old = reviewed_ranges(stamps)
+    return sorted(old | {(merge_base, at) for at in nodes}) if old else []
+
+
+SERIES_ID = re.compile(r"[0-9a-f]{64}")
+
+
+def patch_series(text):
+    """The patch series `scripts/patch_series.py` wrote, keyed by base and tip: a list of patch ids, or None for an
+    incomplete range; and a note for each line that is not a record, which then counts as not read."""
+    found, notes = {}, []
+    for number, line in enumerate((text or "").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            record = None
+        if not (isinstance(record, dict) and all(isinstance(record.get(k), str) and FULL_SHA.fullmatch(record[k])
+                                                 for k in ("base", "tip"))):
+            notes.append(f"the patch series, line {number}, is not a record")
+            continue
+        ids = record.get("series")
+        complete = (isinstance(ids, list) and ids and "incomplete" not in record
+                    and all(isinstance(i, str) and SERIES_ID.fullmatch(i) for i in ids))
+        found[(record["base"], record["tip"])] = list(ids) if complete else None
+    return found, notes
 
 def person_review(review, author):
     """Whether `review` is a submitted GitHub review by a person other than the pull request's `author` (account
@@ -553,17 +784,19 @@ def check_one_off(pr, files, head_guard, states):
     return keys
 
 
-def check_body(pr, files=(), evidence=None):
+def check_body(pr, files=(), evidence=None, merge_base=None, series=None):
     """The level the body states; None for a bot's pull request and for a promotion of `dev`, whose changes each
     passed this check as their own pull request (`promotion`: a fork's branch named `dev` is not one). `evidence` is
-    the pull request's comments and reviews, for `check_review`."""
+    the pull request's comments and reviews, `merge_base` the merge base of its base and head, and `series` the patch
+    series read for a rebase (`patch_series`), for `check_review`."""
     if (pr.get("user") or {}).get("type") == "Bot":
         return None
     if promotion(pr):
         return None
     body = pr.get("body") or ""
     level = level_of(body)
-    require(level is not None, "state the level of the change in the body (pull request template)")
+    require(level is not None, "state the level of the change in the PR description. Replace the template’s list with one line, "
+            "for example 'Level: 0' for documentation only. See CONTRIBUTING.md, Levels.")
     floor = level_floor(files)
     require(level >= floor, f"level {level} is below {floor}: " + (
         "the persisted-format register, the storage format manifest or its guard changed (CONTRIBUTING.md, Levels)"
@@ -573,7 +806,7 @@ def check_body(pr, files=(), evidence=None):
         found = sections(body)
         check_deviations(found.get(DEVIATIONS))
         check_gaps(found.get(GAPS))
-    check_review(pr, level, files, evidence)
+    check_review(pr, level, files, evidence, merge_base, series)
     return level
 
 
@@ -583,7 +816,8 @@ def evaluate(pr, repository, repository_id, mode):
     require(type(repository_id) is int and repository_id > 0, "repository ID must be a positive integer")
     require(type(pr.get("number")) is int and pr["number"] > 0, "missing pull-request number")
     require(type(pr.get("title")) is str and TITLE.fullmatch(pr["title"]),
-            "require a conventional PR title: type(scope): description")
+            "Edit the PR title to use a supported type, an optional scope, a colon and space, then a description. "
+            f"Example: docs(readme): shorten the navigation labels. Supported types: {', '.join(COMMIT_TYPES)}.")
     base, head = pr.get("base", {}), pr.get("head", {})
     require(base.get("repo", {}).get("id") == repository_id
             and base.get("repo", {}).get("full_name") == repository,
@@ -599,6 +833,34 @@ def evaluate(pr, repository, repository_id, mode):
             "pullRequest": pr["number"], "mode": mode, "base": base["ref"],
             "head": head["ref"], "headSha": head["sha"],
             "titleSha256": hashlib.sha256(pr["title"].encode()).hexdigest()}
+
+
+QUEUE_PREFIX = "refs/heads/gh-readonly-queue/"
+
+
+def check_merge_group(event, repository, repository_id, mode):
+    """The form of a merge group event (`merge_group`): the repository the runner trusts, the target branch
+    (`base_ref`, `refs/heads/<branch>`), the queue's branch for it (`head_ref`, under `gh-readonly-queue/<branch>/`) and
+    the full commits of both sides. `scripts/merge_group_policy.py` then checks the group's pull requests."""
+    require(mode in MODES, "unknown promotion policy mode")
+    require(isinstance(repository, str) and REPOSITORY.fullmatch(repository), "invalid repository identity")
+    require(type(repository_id) is int and repository_id > 0, "repository ID must be a positive integer")
+    require("pull_request" not in event, "an event is a pull request or a merge group, not both")
+    group = event.get("merge_group")
+    require(isinstance(group, dict), "the merge group event has no merge_group")
+    base, head = group.get("base_ref"), group.get("head_ref")
+    require(isinstance(base, str) and base.startswith("refs/heads/") and len(base) > len("refs/heads/"),
+            "the merge group names no target branch (base_ref)")
+    target = base.removeprefix("refs/heads/")
+    require(isinstance(head, str) and head.startswith(QUEUE_PREFIX + target + "/")
+            and len(head) > len(QUEUE_PREFIX + target + "/"),
+            f"the merge group's branch (head_ref) is not a queue branch of {target}")
+    for field in ("base_sha", "head_sha"):
+        require(isinstance(group.get(field), str) and COMMIT.fullmatch(group[field]),
+                f"the merge group names no full commit in {field}")
+    return {"schemaVersion": 1, "repository": repository, "repositoryId": repository_id, "mode": mode,
+            "mergeGroup": {"base": target, "baseSha": group["base_sha"], "head": head.removeprefix("refs/heads/"),
+                           "headSha": group["head_sha"]}}
 
 
 def review_evidence(path):
@@ -621,6 +883,12 @@ def main():
     parser.add_argument("--one-off-states", type=Path, help="the states of the pull requests its ONE_OFF_PATHS names")
     parser.add_argument("--comments", type=Path, help="the pull request's comments, one JSON object per line")
     parser.add_argument("--reviews", type=Path, help="the pull request's reviews, one JSON object per line")
+    parser.add_argument("--merge-base", type=Path, help="a file holding the merge base of the pull request's base and head")
+    parser.add_argument("--patch-series", type=Path,
+                        help="the patch series scripts/patch_series.py read for the ranges --print-carry-ranges named")
+    parser.add_argument("--print-carry-ranges", action="store_true",
+                        help="print the ranges whose patch series the review check compares, one '<base> <tip>' a "
+                             "line, and stop")
     parser.add_argument("--print-one-off-keys", type=Path, metavar="GUARD",
                         help="print the pull requests ONE_OFF_PATHS names in GUARD, one per line, and stop")
     args = parser.parse_args()
@@ -630,9 +898,24 @@ def main():
         return
     require(args.event is not None and args.repository is not None, "require event and repository identity")
     event = json.loads(args.event.read_text())
-    require(event.get("repository", {}).get("id") == args.repository_id,
+    require(isinstance(event, dict) and isinstance(event.get("repository"), dict)
+            and event["repository"].get("id") == args.repository_id,
             "event repository identity differs from the trusted runner")
+    require("merge_group" not in event, "a merge group carries no pull request: scripts/merge_group_policy.py checks "
+            "it, every pull request of the group read anew")
     pr = event.get("pull_request", {})
+    if args.print_carry_ranges:
+        files = changed_paths(args.files_nul.read_bytes()) if args.files_nul and args.files_nul.is_file() else []
+        merge_base = (args.merge_base.read_text(encoding="utf-8").strip()
+                      if args.merge_base and args.merge_base.is_file() else None)
+        try:
+            evidence = None if args.comments is None or args.reviews is None else (
+                review_evidence(args.comments), review_evidence(args.reviews))
+        except PolicyError:
+            evidence = None
+        for base, tip in carry_ranges(pr if isinstance(pr, dict) else {}, files, evidence, merge_base):
+            print(base, tip)
+        return
     result = evaluate(pr, args.repository, args.repository_id, args.mode)
     files = changed_paths(args.files_nul.read_bytes()) if args.files_nul else []
     check_file_list(pr, files)
@@ -641,11 +924,21 @@ def main():
                   if GUARD in files and args.head_guard is not None and args.head_guard.is_file() else None)
     states = one_off_states(args.one_off_states.read_text(encoding="utf-8")) if args.one_off_states else {}
     one_off = check_one_off(pr, files, head_guard, states)
+    merge_base = args.merge_base.read_text(encoding="utf-8").strip() if args.merge_base else None
     evidence = None if args.comments is None or args.reviews is None else (
         review_evidence(args.comments), review_evidence(args.reviews))
-    print(json.dumps(dict(result, level=check_body(pr, files, evidence), storageFormatChange=storage,
-                          oneOffPullRequests=one_off), sort_keys=True))
+    series, series_notes = (patch_series(args.patch_series.read_text(encoding="utf-8"))
+                            if args.patch_series is not None and args.patch_series.is_file() else ({}, []))
+    try:
+        level = check_body(pr, files, evidence, merge_base, series)
+    except PolicyError as error:
+        raise PolicyError("; ".join([str(error)] + series_notes)) from error
+    print(json.dumps(dict(result, level=level, storageFormatChange=storage, oneOffPullRequests=one_off),
+                     sort_keys=True))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except PolicyError as error:
+        report_failure(error)

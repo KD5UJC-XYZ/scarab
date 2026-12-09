@@ -15,8 +15,11 @@ import ProtocolWire.{attempt, bad, get}
 object TxSubmission2:
   val MiniProtocolId = 4
   val MaxOriginalBytes = 65536
-  val MaxBatch = 8
-  val MaxMessageBytes = 524400
+
+  /** The byte limit of a message in `StTxIds` and `StTxs`, the reference's `largeByteLimit`
+    * ([[maxMessageBytes]]).
+    */
+  val MaxMessageBytes = 2500000
   type State = TxSubmission2Engine.State
   val State = TxSubmission2Engine.State
   enum Message:
@@ -112,7 +115,6 @@ object TxSubmission2:
 
   private def eraProfile(reader: TransactionReader) =
     new TxSubmission2Engine.Profile[EraTxId, EraTx]:
-      def maxBatch: Int = MaxBatch
       def maxOriginalBytes: Int = MaxOriginalBytes
       def maxAdvertisedSize: Long = MaxOriginalBytes.toLong + 16L
       def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
@@ -184,7 +186,6 @@ object TxSubmission2:
       case TxSubmission2Engine.Message.Done => Message.Done
 
   private def profile(reader: TransactionReader) = new TxSubmission2Engine.Profile[Bytes, Bytes]:
-    def maxBatch: Int = MaxBatch
     def maxOriginalBytes: Int = MaxOriginalBytes
     def maxAdvertisedSize: Long = MaxOriginalBytes.toLong + 16L
     def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)
@@ -217,9 +218,11 @@ object TxSubmission2:
   private[scarab] def codec(reader: TransactionReader): TxSubmission2Engine.Codec[Bytes, Bytes] =
     TxSubmission2Engine.codec(profile(reader), advertisedSize, bodyId(_)(using reader))
 
-  /** TxSubmission2/Codec.hs:50-63 (ouroboros-network c45735a5): Init and Idle use smallByteLimit.
-    * The remaining active states retain the stricter local eight-transaction profile rather than
-    * upstream's 2500000 bytes.
+  /** The byte limit of a message in `state`, the reference's `byteLimitsTxSubmission2`
+    * (`TxSubmission2/Codec.hs:47-59`, ouroboros-network c45735a5 and 4646039f): `smallByteLimit`
+    * (65,535) in `StInit` and `StIdle`, `largeByteLimit` (2,500,000) in both `StTxIds` and in
+    * `StTxs` (`Protocol/Limits.hs:105-109`). No other bound applies to the length of a message's
+    * lists.
     */
   def maxMessageBytes(state: State): Int = state match
     case State.Init | State.Idle  => 65535
@@ -255,8 +258,6 @@ object TxSubmission2:
       bad(ProtocolError.SizeOutsideUint32)
   private def count(n: Int)(using ProtocolWire.Scope): Unit =
     if n < 0 || n > 65535 then bad(ProtocolError.CountOutsideUint16(BigInt(n)))
-  private def batch(n: Int)(using ProtocolWire.Scope): Unit =
-    if n > MaxBatch then bad(ProtocolError.BatchLimitExceeded(n, MaxBatch))
   private def original(bytes: Bytes, check: Bytes => Either[ProtocolError, Bytes])(using
       ProtocolWire.Scope
   ): Unit =
@@ -315,7 +316,6 @@ object TxSubmission2:
       )
     }
     def requestTxs(ids: Vector[Bytes]): Either[ProtocolError, Inventory] = attempt {
-      batch(ids.size)
       if ids.distinct.sizeIs != ids.size then bad(ProtocolError.DuplicateBodyRequest)
       val known = outstanding.map(_.transactionId).toSet
       if ids.exists(id => !known(id) || requested(id)) then
@@ -324,7 +324,7 @@ object TxSubmission2:
     }
   object Inventory:
     def create(offers: Vector[RelayOffer]): Either[ProtocolError, Inventory] = attempt {
-      batch(offers.size); offers.foreach(checkOffer)
+      offers.foreach(checkOffer)
       if offers.map(_.transactionId).distinct.sizeIs != offers.size then
         bad(ProtocolError.DuplicateOfferID)
       Inventory(offers, Vector.empty, Set.empty)

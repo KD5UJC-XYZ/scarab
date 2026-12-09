@@ -2,7 +2,6 @@
  "baseline": {
   "class node.ntc.NtcQuery.QueryReading": null,
   "class node.ntc.NtcQuery.Reading": null,
-  "def node.ntc.LedgerQuery.cborLayers": null,
   "def node.ntc.NtcQuery.Error#message": null,
   "def node.ntc.NtcQuery.Reading#strings": null,
   "def node.ntc.NtcQuery.Reading.of": null,
@@ -19,7 +18,6 @@
   "def node.ntc.QueryVersion.of": null,
   "enum node.ntc.HardForkQuery": null,
   "enum node.ntc.LedgerPeerKind": null,
-  "enum node.ntc.LedgerQuery": null,
   "enum node.ntc.NtcQuery": null,
   "enum node.ntc.NtcQuery.Error": null,
   "enum node.ntc.PoolDelegators": null,
@@ -36,15 +34,75 @@
     "symbol": "QueryVersion"
    }
   ],
-  "object node.ntc.LedgerQuery": null,
   "object node.ntc.NtcQuery": null,
   "object node.ntc.NtcQuery.Reading": null,
   "object node.ntc.QueryEra": null,
   "object node.ntc.QueryVersion": null,
-  "val node.ntc.NtcQuery.Reading.dijkstra": null,
   "val node.ntc.NtcQuery.governanceQueries": null,
   "val node.ntc.NtcQuery.reader": null,
   "val node.ntc.NtcQuery.shape": null
  },
+ "entries": {
+  "enum node.ntc.BlockQuery": {
+   "class": "Mirror",
+   "digest": "e4e363d6958d5b75",
+   "evidence": [
+    "QueryGoldenSuite",
+    "LeiosQueryAnswersSuite"
+   ],
+   "note": "Mirrors Haskell BlockQuery constructors, wire tags, arguments, and typed semantic results; omits Haskell's fp table-footprint type parameter (handled externally by QueryAnswers.utxoNeeds) and uses typed ProposedPPUpdates[E0] and default RewardProvenance (#85 Stage 6b)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs",
+     "lines": [
+      146,
+      375
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "BlockQuery"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Query.hs",
+     "lines": [
+      123,
+      341
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "symbol": "BlockQuery"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ntc.BlockQuery.cborLayers",
+    "def node.ntc.ConwayEraGov#era",
+    "def node.ntc.ConwayEraGov.forEra",
+    "def node.ntc.NtcQuery.supportsGovernance",
+    "def node.ntc.QueryEra.eraOf",
+    "def node.ntc.QueryEra.ofShelley",
+    "def node.ntc.SerialisedResult.apply",
+    "def node.ntc.SerialisedResult.bytes",
+    "enum node.ntc.BlockQuery.Layered",
+    "enum node.ntc.ConwayEraGov",
+    "enum node.ntc.DijkstraChainDepState",
+    "given node.ntc.ConwayEraGov.given_ConwayEraGov_Conway",
+    "given node.ntc.ConwayEraGov.given_ConwayEraGov_Dijkstra",
+    "object node.ntc.BlockQuery",
+    "object node.ntc.ConwayEraGov",
+    "object node.ntc.SerialisedResult",
+    "type node.ntc.ChainDepStateResult",
+    "type node.ntc.FuturePParamsResult",
+    "type node.ntc.RatifyStateResult",
+    "type node.ntc.SerialisedResult",
+    "val node.ntc.BlockQuery#gov"
+   ],
+   "reason": "Era-indexed BlockQuery GADT support types, ConwayEraGov constraint witness, stack-safe CBOR layer unwrapper, and ShelleyBasedEra/QueryEra witnesses replacing untyped LedgerQuery (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/NtcQuery.scala"
 }

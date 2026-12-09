@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Deploys the monitoring server or a worker's agent over ssh (see README.md).
 #
+#   deploy.sh leios-dashboard <ssh destination> <remote server dir>
 #   deploy.sh server <ssh destination> <remote dir> <bind address>
 #   deploy.sh agent  <ssh destination> <remote dir> <host name> <server address>
 #
@@ -60,6 +61,17 @@ if [ -n "$(git -C "$here" ls-files --deleted -- .)" ]; then
 fi
 
 case "${1:-}" in
+  leios-dashboard)
+    [ $# -eq 3 ] || { echo "usage: $0 leios-dashboard <dest> <server dir>" >&2; exit 2; }
+    dest=$2 dir=$3
+    valid "ssh destination" "$dest" "$dest_form"; valid "remote directory" "$dir" "$dir_form"
+    model=$(mktemp)
+    trap 'rm -f "$model"' EXIT
+    python3 "$here/leios/build_dashboard.py" --output "$model"
+    # The completed local model reaches Grafana in one rename, also on a redeploy.
+    ssh_ "$dest" "set -e; cd '$dir/grafana/dashboards'; tmp=\$(mktemp .leios.XXXXXXXX);
+      trap 'rm -f \"\$tmp\"' EXIT; cat > \"\$tmp\"; chmod 0644 \"\$tmp\"; mv -f \"\$tmp\" scarab-leios.json" < "$model"
+    ;;
   server)
     [ $# -eq 4 ] || { echo "usage: $0 server <dest> <dir> <bind address>" >&2; exit 2; }
     dest=$2 dir=$3 bind=$4

@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.dijkstra
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Rational}
 import xyz.kd5ujc.scarab.ledger.{Credential, DecodeField, LedgerDecodeError, RewardAccount, Vote}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import scala.collection.immutable.{SortedSet, TreeMap}
 
 import DijkstraOrder.given
@@ -68,11 +69,11 @@ object DijkstraVoting:
   /** `VotingProcedure` from version 12 (`Procedures.hs:495-505`, cardano-ledger 9df9f98c):
     * `decodeRecordNamed` of the vote and an anchor or null.
     */
-  private def procedure(n: Node): Result[DijkstraVotingProcedure] =
+  private def procedure(n: Node, build: ReferenceBuild): Result[DijkstraVotingProcedure] =
     V12
       .record(n, 2, DecodeField.VotingProcedure)
       .flatMap(xs =>
-        (vote(xs(0)), DijkstraAnchor.optional(xs(1))).mapN(DijkstraVotingProcedure(_, _))
+        (vote(xs(0)), DijkstraAnchor.optional(xs(1), build)).mapN(DijkstraVotingProcedure(_, _))
       )
 
   /** `VotingProcedures` (`Procedures.hs:447-455`, cardano-ledger 9df9f98c): a map of voters, none
@@ -82,9 +83,16 @@ object DijkstraVoting:
   def procedures(
       n: Node
   ): Result[Vector[(DijkstraVoter, Vector[(DijkstraGovActionId, DijkstraVotingProcedure)])]] =
+    procedures(n, ReferenceBuild.Leios)
+
+  /** [[procedures]] for `build`. */
+  def procedures(
+      n: Node,
+      build: ReferenceBuild
+  ): Result[Vector[(DijkstraVoter, Vector[(DijkstraGovActionId, DijkstraVotingProcedure)])]] =
     V12.map(n, DecodeField.VotingProcedures)(voter)((_, votes) =>
       V12.nonEmptyMap(votes, DecodeField.VotesOfAVoter)(DijkstraGovActionId.decode)((_, p) =>
-        procedure(p)
+        procedure(p, build)
       )
     )
 
@@ -126,20 +134,28 @@ object DijkstraProposal:
     * `decodeRecordNamed` of the deposit (`Coin`), the return account, the action and the anchor.
     */
   def decode(n: Node): Result[DijkstraProposal] =
+    decode(n, ReferenceBuild.Leios)
+
+  /** [[decode]] for `build`. */
+  def decode(n: Node, build: ReferenceBuild): Result[DijkstraProposal] =
     V12
       .record(n, 4, DecodeField.ProposalProcedure)
       .flatMap(xs =>
         (
           V12.word64(xs(0), DecodeField.ProposalDeposit),
           Account.decode(xs(1), DecodeField.ProposalRewardAccount),
-          action(xs(2)),
-          DijkstraAnchor.decode(xs(3))
+          action(xs(2), build),
+          DijkstraAnchor.decode(xs(3), build)
         ).mapN(DijkstraProposal(_, _, _, _))
       )
 
   /** `OSet (ProposalProcedure era)`: the tag 258 allowed, no proposal twice by value. */
   def set(n: Node): Result[Vector[DijkstraProposal]] =
-    V12.set(n, DecodeField.ProposalProcedures)(decode)(identity)
+    set(n, ReferenceBuild.Leios)
+
+  /** [[set]] for `build`. */
+  def set(n: Node, build: ReferenceBuild): Result[Vector[DijkstraProposal]] =
+    V12.set(n, DecodeField.ProposalProcedures)(decode(_, build))(identity)
 
   private def previous(n: Node) = V12.nullable(n)(DijkstraGovActionId.decode)
   private def policy(n: Node) = V12.nullable(n)(V12.bytesN(_, 28, DecodeField.PolicyHash))
@@ -153,14 +169,14 @@ object DijkstraProposal:
     * constitution `[5, previous / null, [anchor, script hash / null]]` and an information action
     * `[6]`.
     */
-  private def action(n: Node): Result[DijkstraGovAction] =
+  private def action(n: Node, build: ReferenceBuild): Result[DijkstraGovAction] =
     import DijkstraGovAction.*
     V12.sum(n, DecodeField.GovernanceAction) {
       case t if t == 0 =>
         (
           4,
           xs =>
-            (previous(xs(1)), DijkstraParamUpdate.decode(xs(2)), policy(xs(3)))
+            (previous(xs(1)), DijkstraParamUpdate.decode(xs(2), build), policy(xs(3)))
               .mapN(ParameterChange(_, _, _))
         )
       case t if t == 1 =>
@@ -203,7 +219,7 @@ object DijkstraProposal:
               previous(xs(1)),
               V12
                 .record(xs(2), 2, DecodeField.Constitution)
-                .flatMap(c => (DijkstraAnchor.decode(c(0)), policy(c(1))).tupled)
+                .flatMap(c => (DijkstraAnchor.decode(c(0), build), policy(c(1))).tupled)
             ).mapN((p, c) => NewConstitution(p, c._1, c._2))
         )
       case t if t == 6 => (1, _ => Right(InfoAction))

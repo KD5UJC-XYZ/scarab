@@ -30,6 +30,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
 }
 import xyz.kd5ujc.scarab.ledger.state.Dijkstra
 import xyz.kd5ujc.scarab.plutus.ExUnits
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's witness set: `AlonzoTxWits DijkstraEra` (`type TxWits DijkstraEra = AlonzoTxWits
   * DijkstraEra`, `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/TxWits.hs:19`, cardano-ledger
@@ -49,8 +50,9 @@ object DijkstraTxWits
   def decode(n: Node): Either[EraTxError, DijkstraTxWits] = DijkstraTx.witsOf(n)
 
   // The keys of a witness set (`txWitnessField`, `Alonzo/TxWits.hs:668-700`, cardano-ledger
-  // 9df9f98c), made once.
+  // 9df9f98c; release 11.1 `f649f975` `Alonzo/TxWits.hs:637-647` ends at key 7).
   private val keys: Set[Int] = (0 to 8).toSet
+  private val release11_1Keys: Set[Int] = (0 to 7).toSet
 
   /** `DecCBOR (Annotator (AlonzoTxWitsRaw era))` at version 12 (`decodeSparseKeyed`,
     * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxWits.hs:620-700`, cardano-ledger 9df9f98c), read
@@ -59,16 +61,26 @@ object DijkstraTxWits
     * readers, and each datum and redeemer's data is decoded once, from the item ([[Data.read]]).
     */
   private[dijkstra] def read(n: Node)(using
+      proof: DijkstraTx.FromBytes
+  ): Either[EraTxError, DijkstraTxWits] =
+    read(n, ReferenceBuild.Leios)(using proof)
+
+  /** [[read]] for `build`: release 11.1 stops at witness key 7 (`f649f975`
+    * `Alonzo/TxWits.hs:637-647`) and requires a definite 2-element list on key-5 redeemer value
+    * pairs (`048b78d2` `DecCBOR.hs:238-245`).
+    */
+  private[dijkstra] def read(n: Node, build: ReferenceBuild)(using
       @unused proof: DijkstraTx.FromBytes
   ): Either[EraTxError, DijkstraTxWits] =
+    val permittedKeys = if build == ReferenceBuild.Release11_1 then release11_1Keys else keys
     (for
-      fields <- Sparse.read(n, DecodeField.WitnessSet, required = Set.empty)(keys)
+      fields <- Sparse.read(n, DecodeField.WitnessSet, required = Set.empty)(permittedKeys)
       vkeys <- fields.get(0).traverse(DijkstraWitnessReaders.vkeyWitnesses)
       native <- fields.get(1).traverse(nativeScripts)
       bootstraps <- fields.get(2).traverse(DijkstraWitnessReaders.bootstrapWitnesses)
       v1 <- fields.get(3).traverse(plutusScripts(_, FlatLanguage.PlutusV1))
       datums <- fields.get(4).traverse(datumSet)
-      redeemers <- fields.get(5).traverse(redeemerMap)
+      redeemers <- fields.get(5).traverse(redeemerMap(_, build))
       v2 <- fields.get(6).traverse(plutusScripts(_, FlatLanguage.PlutusV2))
       v3 <- fields.get(7).traverse(plutusScripts(_, FlatLanguage.PlutusV3))
       v4 <- fields.get(8).traverse(plutusScripts(_, FlatLanguage.PlutusV4))
@@ -128,19 +140,20 @@ object DijkstraTxWits
   // Key 5: `RedeemersRaw` from version 12 (`TxWits.hs:566-614`, cardano-ledger 9df9f98c), a map only,
   // not empty (the list form and a map whose length is written in eight bytes refused).
   private def redeemerMap(
-      n: Node
+      n: Node,
+      build: ReferenceBuild
   ): Either[LedgerDecodeError, Vector[(DijkstraPlutusPurpose[AsIx], (Data, ExUnits))]] =
     n.value match
       case Value.Map(_) if !CborRead.mapLength64(n) =>
         V12
           .entries(n, DecodeField.Redeemers)
-          .flatMap(_.traverse(redeemer))
+          .flatMap(_.traverse(redeemer(build)))
           .flatMap(V12.nonEmpty(_, DecodeField.Redeemers))
       case other =>
         Left(LedgerDecodeError.Expected(DecodeField.Redeemers, LedgerDecodeError.Shape.Map, other))
 
   // A redeemer: its purpose `[tag, index]` (a `Word8` of 0 to 6 and a `Word32`) and `[data, units]`.
-  private def redeemer(
+  private def redeemer(build: ReferenceBuild)(
       key: Node,
       value: Node
   ): Either[LedgerDecodeError, (DijkstraPlutusPurpose[AsIx], (Data, ExUnits))] =
@@ -152,7 +165,10 @@ object DijkstraTxWits
           Either.cond(t <= 6, t, LedgerDecodeError.UnknownTag(DecodeField.RedeemerTag, t))
         )
       index <- V12.word32(k(1), DecodeField.RedeemerIndex)
-      v <- V12.record(value, 2, DecodeField.RedeemerValue)
+      v <-
+        if build == ReferenceBuild.Release11_1 then
+          V12.definiteRecord(value, 2, DecodeField.RedeemerValue)
+        else V12.record(value, 2, DecodeField.RedeemerValue)
       data <- Data.read(v(0)).leftMap(LedgerDecodeError.PlutusData(DecodeField.Redeemer, _))
       units <- V12.record(v(1), 2, DecodeField.ExUnits)
       memory <- V12.word(units(0), DecodeField.ExUnits, V12.Int64Max)

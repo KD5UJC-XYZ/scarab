@@ -183,17 +183,16 @@ from a capture says so.
 
 Every pull request gets an independent review of its final diff before it is marked ready, whatever its level: by
 someone other than its author, and for agent work by a read-only Codex review. The reviewer makes no edits; the
-review is recorded with the disposition of each finding (fixed in which commit, or rejected and why), in one of two
-ways: posted on the pull request, as a comment or a pull request review, that the body's "Independent review" section
-links and summarises (the verdict and each finding's disposition), or, for a pull request created before the cutoff
-below, written in that section itself. A review by the agent that wrote
+review is posted on the pull request, as a comment or a pull request review, with the disposition of each finding
+(fixed in which commit, or rejected and why) in it or in a comment beside it. The description holds no review: no
+"Independent review" section, no summary and no link (a pull request created before the cutoff below recorded it in
+that section, linked or written there). A review by the agent that wrote
 the change does not replace it, and a failed, cancelled or empty run is no review. Fixes that change more than wording get a second review, scoped to the fix
 commits. The recipe is [Get an independent review](docs/playbooks/review-a-change.md). `scripts/pr_policy.py`
-refuses a pull request that is not a draft unless the section links a comment or a review of that pull request
-(`https://github.com/<repository>/pull/<number>#issuecomment-<id>`, or `#pullrequestreview-<id>`), or, before the
-cutoff, holds the review itself, written in the section (at least 25 words of visible prose, not counting code, link destinations, hidden reference definitions or the attribution line); another link, such as the
-attribution line a body ends with, does not count. A draft passes, so a pull request stays a draft until its review
-is posted.
+refuses a pull request that is not a draft unless a review posted on it covers its final head, and refuses one whose
+description has an "Independent review" section; a draft passes, so a pull request stays a draft until its review is
+posted. (Before the cutoff, the check read the section instead: a link to a comment or a review of that pull request,
+or the review written there, at least 25 words of visible prose.)
 
 An agent's review runs through `scripts/codex_review.py`, which pins the reviewer's model and runs it with a read-only
 file system and the network, with live web search requested. The review's reasoning effort follows the risk of the
@@ -209,21 +208,34 @@ change; the script holds the model and these floors, and refuses an effort below
 A higher effort is always allowed; use it where a change could split the chain from the reference. The script writes
 the review with a stamp on its first line: the model and the effort its session file records. Post it as it is
 written, stamp first, as a comment or as the body of a pull request review (a workspace fork of a security advisory
-takes no comments, so there the author's own pull request review carries it), and link it in the section, beside the
-verdict and the dispositions.
+takes no comments, so there the author's own pull request review carries it). Nothing about it goes in the
+description.
 
-For a pull request created at or after the cutoff that `scripts/pr_policy.py` sets (`STAMP_CUTOFF`), a review written
-in the section no longer counts: the section links the review, posted as a comment or a pull request review, and
-prose there, such as the summary and the dispositions, goes beside the link. The check also refuses a section that
-does not show who reviewed: it must link a comment or a submitted pull request review that starts with the stamp, or
-a GitHub review submitted by a person other than the author. Every stamp the section links names a model the script accepts (`MODELS`, the pinned
-one first, so that a change of the pin does not refuse the stamps already posted) at an effort no lower than the floor
-for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a
+For a pull request created at or after the cutoff that `scripts/pr_policy.py` sets (`STAMP_CUTOFF`), the check reads
+the review from the pull request's comments and reviews, never from its description, and requires that it covers the
+final head: a GitHub review submitted by a person other than the author, or the stamps of `scripts/codex_review.py`
+forming a chain, among the stamps the author posted. One stamp names the pull request's head (`head=`, the full
+commit); each review of fix commits (`scope=fixes`) starts at a head another stamp names (`from=`), down to a review of
+the whole diff (`scope=full`) whose `from=` is the pull request's merge base; any chain that gets there passes, and a
+GitHub review counts only for the commit it names. A commit after the last reviewed head leaves the head uncovered
+until a review of the commits since that head (`scripts/codex_review.py --base <that head>`) is posted, which holds
+while that head is still an ancestor of the new one and the merge base is unchanged; otherwise (an amended or
+force-pushed commit, a rebase, the target merged into the branch, a retarget) the whole diff is reviewed again. One
+exception: a rebase past changes of the target that touch none of the pull request's files carries the review of the
+earlier head over. The check compares the commits from the new merge base to the head with those from the reviewed
+chain's merge base to the reviewed head, in order, by what each changes: every touched path with its mode and blob
+before and after (`scripts/patch_series.py`). So each commit must turn the same files into the same files; a rebase
+onto a target that changed one of those files, even far from the pull request's hunks, a changed hunk, a resolved
+conflict, a commit added, dropped or reordered, or a merge commit needs a review again, of the commits since the
+reviewed head or of the whole diff. The check cannot see which base a person's review saw: after a retarget, ask for that review again. Every
+stamp of the chain names a model the script accepts
+(`MODELS`, the pinned one first, so that a change of the pin does not refuse the stamps already posted) at an effort no
+lower than the floor for the stated level and the changed files. The stamp guards against a mistaken run, such as a forgotten effort or a
 default model; it is not a signature. An older pull request keeps the rule of the paragraph before the table. The
 check runs on a push or a body edit, so after posting or correcting a review, edit the body or run the check again.
-The model, the floors and the stamp are the owner's decision of 2026-11-18; the check as it stands (the stamp on a
-linked comment or pull request review, no review written in the section from the cutoff, the list of accepted models,
-the cutoff, and no requirement that a linked review reach the head) is the owner's decision of 2026-12-02
+The model, the floors and the stamp are the owner's decision of 2026-11-18; the stamp, the list of accepted models
+and the cutoff are the owner's decision of 2026-12-02; reading the review from the pull request, never its
+description, and requiring that it covers the final head is the owner's decision of 2026-12-06
 ([decisions register](docs/decisions.md#process)).
 
 ### The one scenario per area
@@ -318,9 +330,32 @@ affect them. Recheck factual claims against the new base. Apply the rule for the
   ready without pushing a rebase. A target advance calls for fresh integration evidence.
   For a PR workflow that checks out the GitHub test merge, verify its parents from the passing run
   against the current head and base. A check attached only to the source commit cannot establish that pair.
+  Where the merge queue is on for the target, its run on the queue's commit is that evidence
+  (below).
 - **Promotion.** After cutover, the [controller](docs/promotion-cutover.md) also requires the approved
   head and base for `dev` to `main`. Refresh the promotion if either moves. Until cutover, PRs into
   `main` use the same integration rule above. For other targets use the ordinary change-level gates.
+
+<a id="merge-queue"></a>
+**The merge queue.** Turning GitHub's merge queue on for a branch is a repository setting, the owner's; this
+section says how a pull request lands where it is on. A pull request whose required checks passed on its head and
+whose review covers that head is added to the queue (its merge button, or `gh pr merge`) instead of being merged.
+The queue builds a commit of it on top of the target and of the pull requests ahead of it and runs the required
+checks there (the `merge_group` event); it merges only when they pass, so two pull requests that pass apart but fail
+together do not both land. One whose group fails leaves the queue: fix or rebase it, and add it again. Every
+workflow that reports a required check (`CHECKS` in `scripts/promotion_rules.py`) runs on `merge_group`, compares
+a group with its `base_sha` where it reads a diff, and always reports; `scripts/tests/test_required_checks.py`
+refuses a required name that no job reports, or that a merge group leaves out. On a merge group, the PR policy check
+(`scripts/merge_group_policy.py`) finds the pull requests the group's commit holds from the queue's entries (their
+order must be the chain of the queue's commits), checks that each entry's commit holds its pull request's head as it
+stands, squashed, and runs the policy again on each of them as it stands. The check binds the merged content, not
+the head's name: a head reworded with the same content passes, one whose content changed after queuing fails. A
+review deleted before the check reads it fails the group too, and so does anything it cannot read.
+The queue needs two settings for that: the squash merge method, one commit for each pull request (the policy binds
+each entry to its head through it, and the scripts job, which may not read the event, compares the commit with its
+first parent); and "Only merge non-failing pull requests", so that every entry of a group passes its own checks: with
+the other setting, a group merges when its last entry passes, and a later entry that changes only documentation can
+pass where an earlier one fails the checks its own change selects.
 
 Only the owner can waive an outstanding local gate, by explicitly confirming the particular case in
 the chat doing the work. A waiver ends with its stated scope and cannot waive a required GitHub check,
@@ -383,6 +418,9 @@ A claim of compatibility needs evidence a reader can check:
 
 ## Commits and pull requests
 
+- Give the PR a conventional title such as `docs(readme): shorten the navigation labels`. The scope in
+  parentheses is optional. Use `!` before the colon for a breaking change. Open the Actions run summary to see which PR policy rule failed.
+  If the workflow fails while fetching inputs, open the failed step’s log.
 - Small, logical commits. The subject says what changed in the imperative or as a statement, and
   names the evidence when the change was driven by data (for example "... (Preview slot 65493476)").
 - Describe the why in the body when it is not obvious; reference roadmap IDs.
@@ -399,7 +437,8 @@ A claim of compatibility needs evidence a reader can check:
   ([FMT-1](docs/design-rules.md#fmt-1)), a bot's pull request included; and, except for a bot's pull request and a
   promotion of `dev`, the level, its floor from the changed files (a file other than documentation makes it at
   least 1, the persisted-format register, the storage format manifest or its guard at least 3), both sections, and
-  the "Independent review" section of a pull request that is not a draft
+  the independent review of a pull request that is not a draft (from the cutoff, read from the pull request's
+  comments and reviews)
   (decided 2026-10-29, [#400](https://github.com/KD5UJC-XYZ/scarab/issues/400#issuecomment-6506671003); both
   sections required from level 1, owner decision 2026-11-04 — [decisions register](docs/decisions.md#process),
   [#778](https://github.com/KD5UJC-XYZ/scarab/pull/778)).

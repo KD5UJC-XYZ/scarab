@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.PreprodDeepTx.onSmallStack
 import xyz.kd5ujc.scarab.ledger.{Block, StorageError, TxIn}
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
+import xyz.kd5ujc.scarab.node.read.ChainRead
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.ChainSync.{DecodeResult, Point, Role}
 import xyz.kd5ujc.scarab.protocol.{Era, LocalStateQuery}
@@ -176,7 +177,10 @@ class DeepQuerySuite extends FailsOnUncaught:
           env,
           view,
           Map.empty,
-          NtcQuery.IfCurrent(QueryEra.of(view.era), LedgerQuery.GetUTxOWhole)
+          NtcQuery.IfCurrent(
+            xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway,
+            BlockQuery.GetUTxOWhole()
+          )
         )
         .fold(e => fail(e.toString), identity)
       assertEquals(leaf, result(plain))
@@ -186,19 +190,60 @@ class DeepQuerySuite extends FailsOnUncaught:
   test("unsupported and malformed deep queries return typed failures on a small stack") {
     onSmallStack {
       // Every block query the node decodes before Conway is answered there (#924), and those of
-      // Conway's governance are refused at decode there (`requireCG`), at any depth: so GetConstitution
-      // read as Conway's and asked of a state before Conway, which the answers refuse too
+      // Conway's governance are refused at decode there (`requireCG`), at any depth: GetConstitution
+      // read as Conway's and asked of an earlier era returns an era mismatch, and in Dijkstra
+      // returns Unanswered.Unsupported even at 20000 GetCBOR depth.
       val early = QueryView(Point.Origin, None, shelleyState)
       assert(NtcQuery.decode(nested(23, era = Era.Shelley)).left.exists {
         case NtcQuery.Error.ConwayOnly(23) => true
         case _                             => false
       })
-      val query = decoded(nested(23, era = Era.Conway)) match
-        case NtcQuery.IfCurrent(_, inner) => NtcQuery.IfCurrent(QueryEra.of(Era.Shelley), inner)
-        case other                        => fail(s"not a block query: $other")
-      assertEquals(QueryAnswers.utxoNeeds(early, query), QueryAnswers.UtxoNeeds.Nothing)
+      decoded(nested(23, era = Era.Conway)) match
+        case NtcQuery.IfCurrent(qEra, wrapped) =>
+          assert(
+            QueryAnswers.utxoNeeds(early, NtcQuery.IfCurrent(qEra, wrapped)) ==
+              QueryAnswers.UtxoNeeds.Nothing
+          )
+        case other => fail(s"not a block query: $other")
+      val dijkstraWrapped =
+        (0 until depth).foldLeft[BlockQuery[xyz.kd5ujc.scarab.ledger.state.Dijkstra, ?]](
+          BlockQuery.GetConstitution()
+        )((q, _) => BlockQuery.GetCBOR(q))
+      final case class DijkstraViewState(base: MirrorState)
+      given ChainRead[DijkstraViewState] with
+        private val baseRead = summon[ChainRead[MirrorState]]
+        extension (s: DijkstraViewState)
+          def era: Era = Era.Dijkstra
+          def provenance = baseRead.provenance(s.base)
+          def ledgerEpoch: BigInt = baseRead.ledgerEpoch(s.base)
+          def tipSlot = baseRead.tipSlot(s.base)
+          def protocol = baseRead.protocol(s.base)
+          def afterVoting: Long = baseRead.afterVoting(s.base)
+          def consensus = baseRead.consensus(s.base)
+          def plutus = baseRead.plutus(s.base)
+          def utxo = baseRead.utxo(s.base)
+          def ledger(at: Option[xyz.kd5ujc.scarab.consensus.BlockRef]) =
+            baseRead.ledger(s.base)(at)
+          def summary(placement: xyz.kd5ujc.scarab.consensus.state.Placement) =
+            baseRead.summary(s.base)(placement)
+      val dijkstraView =
+        QueryView(Point.Origin, None, DijkstraViewState(shelleyState))
+      val dijkstraQuery =
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SDijkstra,
+          dijkstraWrapped
+        )
       assertEquals(
-        QueryAnswers.answerOrWhy(env, early, Map.empty, query),
+        QueryAnswers.utxoNeeds(dijkstraView, dijkstraQuery),
+        QueryAnswers.UtxoNeeds.Nothing
+      )
+      assertEquals(
+        QueryAnswers.answerOrWhy(
+          env,
+          dijkstraView,
+          Map.empty,
+          dijkstraQuery
+        ),
         Left(Unanswered.Unsupported)
       )
       assert(NtcQuery.decode(nested(99)).left.exists {
@@ -212,23 +257,39 @@ class DeepQuerySuite extends FailsOnUncaught:
     val early = QueryView(Point.Origin, None, shelleyState)
     assertEquals(early.era, Era.Shelley)
     onSmallStack {
-      def wrapped(leaf: LedgerQuery): NtcQuery = NtcQuery.IfCurrent(
-        QueryEra.of(early.era),
-        (0 until depth).foldLeft(leaf)((q, _) => LedgerQuery.GetCBOR(q))
+      def wrapped[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
+          leaf: BlockQuery[E, ?]
+      ): BlockQuery[E, ?] =
+        (0 until depth).foldLeft(leaf)((q, _) => BlockQuery.GetCBOR(q))
+      val invalidShelley = compileErrors(
+        """
+        NtcQuery.IfCurrent(
+          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SShelley,
+          BlockQuery.GetConstitution()
+        )
+        """
       )
-      assertEquals(
-        QueryAnswers.answerOrWhy(env, early, Map.empty, wrapped(LedgerQuery.GetConstitution)),
-        Left(Unanswered.Unsupported)
-      )
+      assert(invalidShelley.contains("No given instance"), invalidShelley)
       val answer = QueryAnswers
-        .answerOrWhy(env, early, Map.empty, wrapped(LedgerQuery.DebugChainDepState))
+        .answerOrWhy(
+          env,
+          early,
+          Map.empty,
+          NtcQuery.IfCurrent(
+            xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SShelley,
+            wrapped(BlockQuery.DebugChainDepState[xyz.kd5ujc.scarab.ledger.state.Shelley]())
+          )
+        )
         .fold(e => fail(e.toString), identity)
       val plain = QueryAnswers
         .answerOrWhy(
           env,
           early,
           Map.empty,
-          NtcQuery.IfCurrent(QueryEra.of(early.era), LedgerQuery.DebugChainDepState)
+          NtcQuery.IfCurrent(
+            xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SShelley,
+            BlockQuery.DebugChainDepState()
+          )
         )
         .fold(e => fail(e.toString), identity)
       assertEquals(unwrap(result(answer), depth), result(plain))

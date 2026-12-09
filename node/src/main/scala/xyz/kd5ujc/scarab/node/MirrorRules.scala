@@ -108,7 +108,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.read.MirrorEraRead
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.storage.UtxoStore
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, LeiosTxHash, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, LeiosTxHash, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosStoreError
 import xyz.kd5ujc.scarab.consensus.leios.TipCommittee
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
@@ -399,12 +399,10 @@ final class MirrorRules[F[_]: Monad](
 object MirrorRules:
 
   /** What the node made ahead of the rules for its blocks' scripts (#1499, [[ScriptsAhead]]): the
-    * collections of the flat rules' transactions and the contexts of Alonzo's, Babbage's and
-    * Conway's, which the rules take only where one is their own collection (`Phase2.collected`,
-    * `ContextInputs.collected`).
+    * contexts of Alonzo's, Babbage's and Conway's transactions, which the rules take only where one
+    * is their own collection (`ContextInputs.collected`).
     */
   final case class Ahead(
-      flat: Phase2.Ahead,
       alonzo: ContextsAhead[Alonzo],
       babbage: ContextsAhead[Babbage],
       conway: ContextsAhead[Conway]
@@ -413,7 +411,6 @@ object MirrorRules:
   object Ahead:
     /** Nothing made ahead. */
     val none: Ahead = Ahead(
-      Phase2.Ahead.none,
       ContextsAhead.none[Alonzo],
       ContextsAhead.none[Babbage],
       ContextsAhead.none[Conway]
@@ -423,7 +420,7 @@ object MirrorRules:
     * of each transaction whose scripts the rules evaluate or could not collect: of Alonzo's,
     * Babbage's and Conway's era runs' observations, made from the era's transaction
     * (`EraPhase2.Observation`, #85). Each is given, so that an observer of one is an observer of
-    * the others. The blocks the flat rules still apply hold no Plutus script.
+    * the others.
     */
   final case class Phase2Observer(
       alonzo: EraPhase2.Observation[Alonzo] => Unit,
@@ -779,30 +776,18 @@ object MirrorRules:
   ): Ready =
     val geometry = config.geometry
     val placement = Placement(geometry, byronParams, config.forks)
-    // the context of the tick and the header checks: no observer, as they run no script
-    def context(clock: PosixClock): EraBlock.Context =
-      EraBlock.Context(
-        Globals(globals, geometry),
-        config.forks.transition(geometry.k),
-        MirrorStep.afterVotingOf(state),
-        verdicts = config.verdicts,
-        evaluator = backend.evaluator,
-        observer = None,
-        decoder = backend.decoder,
-        clock = Some(clock),
-        ahead = ahead.flat
-      )
+    // what the tick reads beyond the state
+    val ofEra = EraBlock.Context(
+      Globals(globals, geometry),
+      config.forks.transition(geometry.k),
+      MirrorStep.afterVotingOf(state)
+    )
     val front = Front(state, pre, announced, config, globals, placement)
     // the clock of the era rules' run, its epoch information as consensus gives it: Alonzo's
     // LEDGERS extends it from the block's slot itself (`AlonzoBlockRun`); Shelley's, Allegra's and
     // Mary's take it as it is (`ShelleyLedgers`)
     def forecast: PosixClock.Forecast =
       MirrorClock.forecast(globals.systemStart, state, placement, announced.era, announced.slot)
-    // the clock the tick and the header checks are given, the flat rules' (`MirrorClock.of`)
-    def ofEra: EraBlock.Context =
-      context(
-        MirrorClock.of(globals.systemStart, state, placement, announced.era, announced.slot)
-      )
     announced.era match
       case Era.Shelley =>
         shelleyBased(
@@ -868,13 +853,13 @@ object MirrorRules:
           front,
           raw,
           clock,
-          context(clock),
+          ofEra,
           backend,
           phase2Observer,
           prepared.collect { case Prepared.Conway(read) => read },
           ahead.conway
         )
-      case Era.Byron | Era.Dijkstra => notApplied(announced, raw)
+      case Era.Byron | Era.Dijkstra => notApplied(announced, raw, globals.referenceBuild)
 
   /** What the checks before a block's body read, and the state they lead to. */
   private final case class Front(
@@ -939,14 +924,14 @@ object MirrorRules:
     * the block decoder refuses are refused for its cause. Refused before the checks of the header,
     * as the block decoder's refusal is.
     */
-  private def notApplied(announced: Header.Shelley, raw: Bytes): Ready =
+  private def notApplied(announced: Header.Shelley, raw: Bytes, build: ReferenceBuild): Ready =
     Ready.refused(
       Block
-        .decodeShelley(raw)
+        .decodeShelley(raw, build)
         .fold(
           BlockFailure.Decode(_),
           {
-            case _: Block.Dijkstra if announced.era == Era.Dijkstra =>
+            case b if b.era == Era.Dijkstra && announced.era == Era.Dijkstra =>
               BlockFailure.NotYet(DijkstraNotYet.Rules)
             case b => BlockFailure.EraAnnounced(b.era, announced.era)
           }
@@ -1586,8 +1571,7 @@ object MirrorRules:
         Left(ChainError.StateOutOfRange(slot, error))
       // refused, as the flat rules refuse the block for them
       case refused @ (_: LedgerFailure.Vocab | _: LedgerFailure.Undecodable |
-          _: LedgerFailure.LayoutNotYet | _: LedgerFailure.PoolParamsLayout |
-          _: LedgerFailure.NativeScriptUnread) =>
+          _: LedgerFailure.LayoutNotYet | _: LedgerFailure.PoolParamsLayout) =>
         Right(BlockFailure.Tx(refused))
 
   /** The node's bookkeeping after `announced` 's block, whose leadership `leader` established: the

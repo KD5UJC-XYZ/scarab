@@ -9,15 +9,7 @@ import monocle.Lens
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{
-  LedgerDefect,
-  LedgerFailure,
-  PlutusStats,
-  PredicateFailure,
-  TxEnv,
-  Utxo,
-  UtxowFailure
-}
+import xyz.kd5ujc.scarab.ledger.{LedgerDefect, TxEnv, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoEvent,
   AlonzoUtxowEvent,
@@ -26,36 +18,28 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   BabbageUtxowPredFailure,
   EmbedUtxoInUtxow,
   InjectUtxowFailure,
+  LedgerMempoolEra,
+  ShelleyLedgerPredFailure,
   ShelleyUtxowEvent,
   ShelleyUtxowPredFailure,
   UtxoEnv,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  Counted,
-  Judge,
-  Judgment,
-  RuleT,
-  ShelleyUtxow as FlatUtxow,
-  StAnnTx as FlatStAnnTx,
-  UtxoEnv as FlatUtxoEnv,
-  contramap,
-  focus
-}
+import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, contramap, focus}
 import xyz.kd5ujc.scarab.ledger.state.{Babbage, UTxOState, UtxoTables, Word64}
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
-import xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
+import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
-import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Babbage's UTXOW on the era types whole (`BabbageUtxow.utxowTransition`, cardano-ledger f649f975
   * `Babbage/Rules/Utxow.hs:283-425`): the MIR quorum (`babbageUtxowMirTransition`), then
   * `babbageUtxowTransition` 's predicates and Babbage's UTXO as its sub-rule, with Babbage's
-  * failure family, its injections and the embedding of UTXO, held to the flat UTXOW (`ShelleyUtxow`
-  * at Babbage, with UTXO, UTXOS and PPUP under it) and to the reference's recorded verdicts. Both
-  * rules run one level below the root, where a submitted transaction's UTXOW runs (LEDGER, UTXOW),
-  * under each reference build and both validation policies:
+  * failure family, its injections and the embedding of UTXO, held to the recorded judgments
+  * (`fixtures/pre-conway-flat-rules`) of the flat UTXOW (`ShelleyUtxow` at Babbage, with UTXO,
+  * UTXOS and PPUP under it) and to the reference's recorded verdicts. Both rules run one level
+  * below the root, where a submitted transaction's UTXOW runs (LEDGER, UTXOW), under each reference
+  * build and both validation policies:
   *
   *   - the 22 Babbage V1-context submissions, the 32 Babbage cases of the refusal corpora with
   *     their states, the three of the forecast-horizon corpora and the 17 Babbage bodies of
@@ -67,7 +51,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
   * The failures of UTXO are compared as `BabbageUtxoSuite` compares them
   * ([[BabbageRecorded.Seen]]), the others as the flat failure they project to.
   */
-class BabbageUtxowSuite extends FunSuite:
+class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "babbage-utxow.jsonl"
   import BabbageRecorded.*
 
   private val t = EraTx.babbage
@@ -132,39 +117,11 @@ class BabbageUtxowSuite extends FunSuite:
 
   // ---- the flat rule, one level down
 
-  private type G = RuleT.Judged[PredicateFailure, LedgerFailure, Counted[UTxOState[Babbage]]]
-
-  private def flatRun(
-      j: Judged,
-      validation: TxEnv.Validation,
-      build: ReferenceBuild,
-      evaluator: ScriptEvaluator[Id]
-  ): RuleT.Outcome[PredicateFailure, LedgerFailure, Counted[UTxOState[Babbage]], Unit] =
-    import RuleT.given
-    val ctx = j.ctx.copy(validation = validation, referenceBuild = build, evaluator = evaluator)
-    summon[Judge[G, PredicateFailure]]
-      .nest(
-        FlatUtxow
-          .sts[Babbage]
-          .transition[G](FlatUtxoEnv(ctx, j.pp, j.cert), FlatStAnnTx(j.flat, Utxo(j.known)))
-      )
-      .judge(RuleT.Policy.Accumulate, j.globals, Counted(j.state, PlutusStats.zero))
-
-  // ---- one judgment of UTXOW both ways
+  // ---- one judgment of UTXOW
 
   private enum Outcome:
     case Refused(failures: List[WSeen])
     case Accepted(state: UTxOState[Babbage], counters: (Long, Long, Long))
-
-  private def flatOutcome(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
-    flatRun(j, validation, build, j.ctx.evaluator) match
-      case RuleT.Outcome.Refused(failures) => Outcome.Refused(failures.toList.map(flatWSeenOf))
-      case RuleT.Outcome.Passed(after, _) =>
-        Outcome.Accepted(
-          after.state,
-          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
-        )
-      case other => fail(s"${j.name}: flat defect $other")
 
   /** UTXO's events, out of UTXOW's, matched in two steps. */
   private def utxoEvents(events: Events): List[AlonzoUtxoEvent[Babbage]] =
@@ -215,19 +172,34 @@ class BabbageUtxowSuite extends FunSuite:
 
   /** The two outcomes under `build` and `validation`, compared whole, the state field by field. */
   private def same(j: Judged, validation: TxEnv.Validation, build: ReferenceBuild): Outcome =
-    val (flat, era) = (flatOutcome(j, validation, build), eraOutcome(j, validation, build))
-    (flat, era) match
-      case (Outcome.Accepted(f, fc), Outcome.Accepted(e, ec)) =>
-        assertEquals(e.utxo.utxo.toMap, f.utxo.utxo.toMap, s"${j.name}: UTxO")
-        assertEquals(e.utxo.utxo, f.utxo.utxo, s"${j.name}: UTxO record")
-        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
-        assertEquals(e.fees, f.fees, s"${j.name}: fees")
-        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
-        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
-        assertEquals(e.donation, f.donation, s"${j.name}: donation")
-        assertEquals(ec, fc, s"${j.name}: counters")
-      case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
+    val era = eraOutcome(j, validation, build)
+    recordedAs(
+      s"${j.name} ${build.name} $validation",
+      Vector(eraJudgment(j, validation, build) match
+        case Left(failures) =>
+          // and each missing redeemer's purpose as the reference's encoder writes it: its index,
+          // and a spending purpose's input with the output it resolves to
+          FlatRuleCells.refused(failures.toList) + ":" +
+            xyz.kd5ujc.scarab.ledger.FlatRecording
+              .cell(failures.toList.flatMap(missingRedeemers(j)))
+        case Right((_, _, events)) =>
+          era match
+            case Outcome.Accepted(state, counted) =>
+              FlatRuleCells.admittedValue(state, events.toList, counted)
+            case refused => fail(s"${j.name}: $refused"))
+    )
     era
+
+  /** The purposes of a `MissingRedeemers` failure in their stored form
+    * ([[AlonzoPlutusPurpose.toStored]]), each with its script hash; none of another failure.
+    */
+  private def missingRedeemers(j: Judged)(f: Rec): List[Any] =
+    f match
+      case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+            AlonzoUtxowPredFailure.MissingRedeemers(ps)
+          ) =>
+        ps.toList.map((p, h) => (BabbageRecorded.storedPurpose(j)(p), h))
+      case _ => Nil
 
   /** [[same]] under every build and both policies, each outcome by its build and policy. */
   private def everyOutcome(j: Judged): Vector[((ReferenceBuild, TxEnv.Validation), Outcome)] =
@@ -244,17 +216,25 @@ class BabbageUtxowSuite extends FunSuite:
       case Left(failures) => failures
       case Right(_)       => fail(s"${j.name}: not refused")
 
-  private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
-    xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, eraFailures(j).map(flatWOf(j)))),
-      Some(ProtocolEra.Babbage)
+  private def refusalItem(j: Judged): Either[LedgerFailureCbor.Unencodable, Bytes] =
+    LedgerFailureCbor.applyTxError(
+      LedgerMempoolEra.SBabbage,
+      eraFailures(j).map(ShelleyLedgerPredFailure.UtxowFailure[Babbage](_))
     )
+
+  private def ownName(f: Rec): String = f match
+    case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+          AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(s)
+        ) =>
+      s.productPrefix
+    case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(a) => a.productPrefix
+    case other                                                      => other.productPrefix
 
   /** The names of UTXOW's own failures, in their order, UTXO's as `UTXO`. */
   private def names(o: Outcome): List[String] = o match
     case Outcome.Refused(fs) =>
       fs.map {
-        case WSeen.Own(f)  => f.productPrefix
+        case WSeen.Own(f)  => ownName(f)
         case WSeen.Utxo(_) => "UTXO"
       }
     case Outcome.Accepted(_, _) => Nil
@@ -267,19 +247,20 @@ class BabbageUtxowSuite extends FunSuite:
   /** UTXOW's own failures the corpora reach, under 11.1 and `All`. */
   private val corporaReach = Vector(
     "ExtraRedeemers",
-    "ExtraneousScriptWitnesses",
-    "MIRInsufficientGenesisSigs",
+    "ExtraneousScriptWitnessesUTXOW",
+    "MIRInsufficientGenesisSigsUTXOW",
     "MalformedReferenceScripts",
     "MalformedScriptWitnesses",
     "MissingRedeemers",
     "MissingRequiredDatums",
-    "MissingScriptWitnesses",
-    "MissingVKeyWitnesses",
+    "MissingScriptWitnessesUTXOW",
+    "MissingVKeyWitnessesUTXOW",
     "NotAllowedSupplementalDatums",
     "PPViewHashesDontMatch"
   )
 
-  test(
+  recordedTest(
+    "v1-context-submissions",
     "the V1-context submissions: the flat UTXOW's judgment and state, and the reference's verdict"
   ) {
     val outcomes = v1.map((c, v) => (c, v, everyWay(v1Judged(c))))
@@ -294,7 +275,8 @@ class BabbageUtxowSuite extends FunSuite:
     assertEquals(outcomes.count(_._3.isInstanceOf[Outcome.Accepted]), 4)
   }
 
-  test(
+  recordedTest(
+    "refusal-corpora-babbage",
     "the refusal corpora's Babbage cases: the flat UTXOW's judgment and state, and the reference's bytes"
   ) {
     val outcomes = refusals.map(r => r -> everyWay(r.judged))
@@ -331,16 +313,19 @@ class BabbageUtxowSuite extends FunSuite:
     // a missing redeemer among them, its purpose in its flat form
     assert(
       alone.exists(r =>
-        eraFailures(r.judged).exists(f =>
-          flatUtxowOf(r.judged)(f) match
-            case Right(UtxowFailure.MissingRedeemers(_)) => true
-            case _                                       => false
-        )
+        eraFailures(r.judged).exists {
+          case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+                AlonzoUtxowPredFailure.MissingRedeemers(_)
+              ) =>
+            true
+          case _ => false
+        }
       )
     )
   }
 
-  test(
+  recordedTest(
+    "forecast-horizon-corpora",
     "the forecast-horizon corpora's Babbage cases: the flat UTXOW's judgment, the reference's bytes"
   ) {
     val outcomes = horizon.map((j, reason) => (j, reason, everyWay(j)))
@@ -354,18 +339,12 @@ class BabbageUtxowSuite extends FunSuite:
       )
     )
     outcomes.foreach { (j, reason, _) =>
-      reason.foreach(bytes =>
-        assertEquals(
-          PreConwayFailureCbor
-            .applyTxError(ProtocolEra.Babbage, eraFailures(j).toList.toVector.map(flatWOf(j))),
-          Right(Some(bytes)),
-          j.name
-        )
-      )
+      reason.foreach(bytes => assertEquals(refusalItem(j), Right(bytes), j.name))
     }
   }
 
-  test(
+  recordedTest(
+    "pre-conway-utxo",
     "the pre-Conway UTXO corpus's Babbage bodies: the flat UTXOW's failures, each build and policy"
   ) {
     assertEquals(measured.size, 17)
@@ -374,7 +353,7 @@ class BabbageUtxowSuite extends FunSuite:
     // policy, UTXO's failures after; UTXO's are compared with the flat rule's (`same`) and held to the
     // reference's measurements by `BabbageUtxoSuite`
     outcomes.foreach((n, os) =>
-      os.foreach((k, o) => assertEquals(own(o), List("MissingVKeyWitnesses"), s"$n $k"))
+      os.foreach((k, o) => assertEquals(own(o), List("MissingVKeyWitnessesUTXOW"), s"$n $k"))
     )
   }
 
@@ -390,12 +369,15 @@ class BabbageUtxowSuite extends FunSuite:
   private def ownByPolicy(j: Judged): Map[TxEnv.Validation, Set[List[String]]] =
     everyOutcome(j).groupMap(_._1._2)(o => own(o._2)).view.mapValues(_.toSet).toMap
 
-  test("the signatures: a body its witnesses do not sign, checked on the signal alone") {
+  recordedTest(
+    "signatures-body-witnesses",
+    "the signatures: a body its witnesses do not sign, checked on the signal alone"
+  ) {
     val j = withTx(plain)(put(15, uint(0)))
     assertEquals(
       ownByPolicy(j),
       Map(
-        TxEnv.Validation.All -> Set(List("InvalidWitnesses")),
+        TxEnv.Validation.All -> Set(List("InvalidWitnessesUTXOW")),
         TxEnv.Validation.NonStatic -> Set(Nil)
       )
     )
@@ -407,7 +389,10 @@ class BabbageUtxowSuite extends FunSuite:
     * signal alone. The case's own Plutus policy is then needed no more, its script and redeemer
     * extra.
     */
-  test("a needed native script that does not hold, under both policies") {
+  recordedTest(
+    "needed-native-script",
+    "a needed native script that does not hold, under both policies"
+  ) {
     val script = arr(uint(2), arr())
     val policy = Blake2b.hash224.hash(Bytes(Vector(0.toByte)) ++ encoded(script))
     val j = withTx(plain)(
@@ -419,10 +404,10 @@ class BabbageUtxowSuite extends FunSuite:
       byPolicy(TxEnv.Validation.All),
       Set(
         List(
-          "ScriptWitnessNotValidating",
-          "ExtraneousScriptWitnesses",
+          "ScriptWitnessNotValidatingUTXOW",
+          "ExtraneousScriptWitnessesUTXOW",
           "ExtraRedeemers",
-          "InvalidWitnesses",
+          "InvalidWitnessesUTXOW",
           "PPViewHashesDontMatch"
         )
       )
@@ -431,8 +416,8 @@ class BabbageUtxowSuite extends FunSuite:
       byPolicy(TxEnv.Validation.NonStatic),
       Set(
         List(
-          "ScriptWitnessNotValidating",
-          "ExtraneousScriptWitnesses",
+          "ScriptWitnessNotValidatingUTXOW",
+          "ExtraneousScriptWitnessesUTXOW",
           "ExtraRedeemers",
           "PPViewHashesDontMatch"
         )
@@ -445,7 +430,8 @@ class BabbageUtxowSuite extends FunSuite:
     * `Alonzo/TxAuxData.hs:363-373`), so a Plutus script that does not deserialise is
     * `InvalidMetadata`.
     */
-  test(
+  recordedTest(
+    "auxiliary-data-hash",
     "the auxiliary data: its hash missing, the data missing, a hash that differs, a bad script"
   ) {
     val empty = Bytes(Vector(0xa0.toByte))
@@ -469,7 +455,10 @@ class BabbageUtxowSuite extends FunSuite:
     }
   }
 
-  test("a spent Plutus output with no datum hash, and the script integrity hash from version 11") {
+  recordedTest(
+    "spent-plutus-output",
+    "a spent Plutus output with no datum hash, and the script integrity hash from version 11"
+  ) {
     def lockedOf(j: Judged) = j.flat.body.inputs.find(in =>
       j.known
         .get(in)
@@ -509,41 +498,45 @@ class BabbageUtxowSuite extends FunSuite:
     * move of rewards is signed by at least the quorum of the genesis delegates; the refusal names
     * those that signed, and comes before the failures of `babbageUtxowTransition`.
     */
-  test("the MIR quorum: met, and one short, the delegates that signed named first") {
+  recordedTest(
+    "mir-quorum-met",
+    "the MIR quorum: met, and one short, the delegates that signed named first"
+  ) {
     val base = refusals
       .find(_.judged.name.endsWith("/mir-signed-intermediate-reserves"))
       .getOrElse(fail("no case"))
       .judged
     def withQuorum(q: Word64): Judged =
       base.copy(globals = base.globals.copy(ledger = base.globals.ledger.copy(updateQuorum = q)))
+    def mirSigners(f: Rec): Option[Set[Bytes]] = f match
+      case BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+            AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+              ShelleyUtxowPredFailure.MIRInsufficientGenesisSigsUTXOW(s)
+            )
+          ) =>
+        Some(s)
+      case _ => None
     val signers = eraFailures(base).toList
-      .map(flatUtxowOf(base))
-      .collectFirst { case Right(UtxowFailure.MIRInsufficientGenesisSigs(s)) => s }
+      .collectFirst(Function.unlift(mirSigners))
       .getOrElse(fail("no MIR failure"))
-    assert(own(everyWay(base)).headOption.contains("MIRInsufficientGenesisSigs"))
+    assert(own(everyWay(base)).headOption.contains("MIRInsufficientGenesisSigsUTXOW"))
     assert(
       !own(everyWay(withQuorum(Word64.fromUnsigned(signers.size.toLong))))
-        .contains("MIRInsufficientGenesisSigs")
+        .contains("MIRInsufficientGenesisSigsUTXOW")
     )
     // the count is compared with the quorum narrowed to an Int (`Shelley/Rules/Utxow.hs:470`,
     // cardano-ledger f649f975; #1540): 2^63 - 1 is still short, and from 2^63 up the quorum wraps
     // to a negative Int that every count reaches
     assert(
       own(everyWay(withQuorum(Word64.fromUnsigned(Long.MaxValue)))).headOption
-        .contains("MIRInsufficientGenesisSigs")
+        .contains("MIRInsufficientGenesisSigsUTXOW")
     )
     Vector(Word64.fromUnsigned(Long.MinValue), Word64.max).foreach { q =>
-      assert(!own(everyWay(withQuorum(q))).contains("MIRInsufficientGenesisSigs"), q.decimal)
+      assert(!own(everyWay(withQuorum(q))).contains("MIRInsufficientGenesisSigsUTXOW"), q.decimal)
     }
     val short = withQuorum(Word64.fromUnsigned(signers.size.toLong + 1))
-    assert(own(everyWay(short)).headOption.contains("MIRInsufficientGenesisSigs"))
-    assert(
-      eraFailures(short).toList
-        .map(flatUtxowOf(short))
-        .contains(
-          Right(UtxowFailure.MIRInsufficientGenesisSigs(signers))
-        )
-    )
+    assert(own(everyWay(short)).headOption.contains("MIRInsufficientGenesisSigsUTXOW"))
+    assert(eraFailures(short).toList.flatMap(mirSigners).contains(signers))
     // with an input the set does not hold, UTXO's failure comes after the quorum's, as the flat
     // rule records them
     val in = short.flat.body.inputs.head
@@ -553,7 +546,7 @@ class BabbageUtxowSuite extends FunSuite:
       state = short.state.copy[Babbage](utxo = UtxoTables(Utxo.fromMap(known)))
     )
     val o = everyWay(lacking)
-    assertEquals(names(o).headOption, Some("MIRInsufficientGenesisSigs"))
+    assertEquals(names(o).headOption, Some("MIRInsufficientGenesisSigsUTXOW"))
     assert(names(o).contains("UTXO"), names(o).toString)
   }
 

@@ -2,11 +2,37 @@
 package xyz.kd5ujc.scarab.ledger
 
 import java.nio.file.{Files, Path}
-import cats.syntax.all.*
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.rules.{CertEnv, EraNes, JudgedSts, NativeRules, Pool, PoolCert}
-import xyz.kd5ujc.scarab.ledger.state.{LedgerState, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraCertsRun,
+  EraPParams,
+  Mismatch as EraMismatch,
+  PoolCert as EraPoolCert,
+  ShelleyGovStateRecord
+}
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  InjectPool,
+  PoolEnv,
+  PoolPredFailure,
+  ShelleyPoolPredFailure
+}
+import xyz.kd5ujc.scarab.ledger.rules.NativeRules
+import xyz.kd5ujc.scarab.ledger.state.{
+  Allegra,
+  Alonzo,
+  Babbage,
+  Build,
+  EpochNo,
+  EraTag,
+  KeyHash,
+  LedgerState,
+  Mary,
+  Network,
+  Shelley,
+  ShelleyBasedEra,
+  StakePool
+}
 
 import TestLedger.*
 
@@ -38,24 +64,55 @@ class MainnetPoolNetworkSuite extends FunSuite:
   private val registrations: Vector[Certificate.RegisterPool] =
     tx.body.certificates.collect { case c: Certificate.RegisterPool => c }
 
-  /** POOL on the registrations of the transaction, on mainnet, with the parameters of protocol
-    * version `pv` in force. The fixture holds one registration, so each is judged on the pool state
-    * of the empty ledger of that version.
+  /** POOL of the era of protocol version `pv` (Shelley's, which every era before Conway runs) on
+    * the registrations of the transaction, on mainnet, with the parameters of that version in
+    * force, each at the root and on the pool state of the empty ledger of that version: its
+    * failures, or none.
     */
-  private def register(pv: Int): Either[LedgerFailure, Unit] =
+  private def register[E <: EraTag](pv: Int)(using
+      ShelleyBasedEra[E],
+      ShelleyGovStateRecord[E],
+      EraPParams[E],
+      InjectPool[E]
+  ): Vector[PoolPredFailure[E]] =
     val ctx = env.copy(network = Mainnet)
-    NativeRules.state(pv, Vector.empty) match
-      case i: EraNes.InEra[x] =>
-        given ShelleyBasedEra[x] = i.era
-        val pools = LedgerState.pState[x].get(i.nes.es.ls)
-        registrations.traverse_ { cert =>
-          JudgedSts(Pool)(LedgerFailure.Rejected(tx.body.id, _))(
-            NativeRules.globalsOf(ctx),
-            CertEnv(tx.body.id, TestLedger.params(pv), ctx.epoch, None, Map.empty),
-            pools,
-            PoolCert.RegPool(cert.params)
-          )
-        }
+    val ls = NativeRules.stateIn[E](pv, Vector.empty).es.ls
+    val pools = LedgerState.pState[E].get(ls)
+    val pp = summon[ShelleyGovStateRecord[E]]
+      .pparams(TestLedger.params(pv))
+      .fold(e => fail(s"pv $pv parameters: $e"), identity)
+    val penv = PoolEnv[E](EpochNo.fromBigInt(ctx.epoch).fold(e => fail(s"$e"), identity), pp)
+    registrations.flatMap { cert =>
+      EraCertsRun.poolIn[E](
+        NativeRules.globalsOf(ctx),
+        penv,
+        pools,
+        EraPoolCert.RegPool(Build.stakePoolParams(cert.params))
+      ) match
+        case Right(Right(_))       => Vector.empty
+        case Right(Left(failures)) => failures.toChain.toVector
+        case Left(defect)          => fail(s"pv $pv defect: $defect")
+    }
+
+  /** The failures of each protocol version from 2 to 8 in its era. */
+  private def registerAt(pv: Int): Vector[Any] = pv match
+    case 2     => register[Shelley](pv)
+    case 3     => register[Allegra](pv)
+    case 4     => register[Mary](pv)
+    case 5 | 6 => register[Alonzo](pv)
+    case 7 | 8 => register[Babbage](pv)
+    case other => fail(s"no era before Conway at $other")
+
+  /** The failure the reference gives the registration: the account's network, the testnet, where
+    * mainnet is expected, and the pool's key hash.
+    */
+  private def wrongNetwork[E <: EraTag]: ShelleyPoolPredFailure[E] =
+    ShelleyPoolPredFailure.WrongNetworkPOOL[E](
+      EraMismatch(Network.Testnet, Network.Mainnet),
+      KeyHash
+        .fromBytes[StakePool](registrations.head.params.operator)
+        .fold(e => fail(s"$e"), identity)
+    )
 
   test(
     "the fixture is the block at slot 4,495,760 with a pool whose reward account is not mainnet"
@@ -67,24 +124,12 @@ class MainnetPoolNetworkSuite extends FunSuite:
   }
 
   test("protocol versions 2 to 4 accept the registration: the network is not checked") {
-    (2 to 4).foreach(pv => assertEquals(register(pv), Right(()), s"pv $pv"))
+    (2 to 4).foreach(pv => assertEquals(registerAt(pv), Vector.empty, s"pv $pv"))
   }
 
   test("protocol version 5 and later reject it with WrongNetworkPOOL") {
-    val operator = registrations.head.params.operator
-    List(5, 6, 7, 8).foreach { pv =>
-      register(pv) match
-        case Left(
-              LedgerFailure.Rejected.Single(
-                _,
-                PredicateFailure.Certs(
-                  CertsFailure.Cert(
-                    CertFailure.Pool(PoolFailure.WrongNetworkPool(Mismatch(0, Mainnet), pool))
-                  )
-                )
-              )
-            ) =>
-          assertEquals(pool, operator, s"pv $pv")
-        case other => fail(s"pv $pv: $other")
-    }
+    assertEquals(register[Alonzo](5), Vector(wrongNetwork[Alonzo]), "pv 5")
+    assertEquals(register[Alonzo](6), Vector(wrongNetwork[Alonzo]), "pv 6")
+    assertEquals(register[Babbage](7), Vector(wrongNetwork[Babbage]), "pv 7")
+    assertEquals(register[Babbage](8), Vector(wrongNetwork[Babbage]), "pv 8")
   }

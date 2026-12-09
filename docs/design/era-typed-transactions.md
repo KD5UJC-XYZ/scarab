@@ -339,6 +339,30 @@ How this is typed:
 Before the era comparison in `HeaderValidation` is deleted, a test checks that every era's given window
 equals what the comparison gives today. A wrong window splits the chain.
 
+**As built (Stage 6b):**
+
+- **Candidate-nonce windows & per-era consensus configuration:** `EpochGeometry` exposes distinct opaque types
+  `EpochGeometry.StabilityWindow` (`⌈3k/f⌉`) and `EpochGeometry.RandomnessWindow` (`⌈4k/f⌉`), plus
+  `CandidateNonceWindow = StabilityWindow | RandomnessWindow`. `EraConsensusConfig[E <: EraTag]` (with `given`
+  instances per Shelley-based era matching `Cardano/Node.hs:700-845` and `ConsensusParams[W]`) selects
+  `StabilityWindow` for `Shelley..Babbage` and `RandomnessWindow` for `Conway..Dijkstra`, dispatching Dijkstra's
+  protocol family by `ReferenceBuild` (`Praos` for `Release11_1`/`Release11_2` per `82ecba329`, `Praos2` for `Leios`
+  per `2416493b`). `EraConsensusConfigSuite` verifies equivalence with the legacy
+  `era.ordinal >= Era.Conway.ordinal` rule across `mainnet`, `preprod`, `preview`, and property-tested `(k, f)`
+  before removing the ordinal comparisons from `HeaderValidation`, `NodeRules.headerChecks`, `Praos2.reupdate`,
+  and the default `-1` window on `Praos.validate`.
+- **Protocol-typed consensus headers:** `Header.Byron` and `Header.Shelley` remain intact as wire/envelope ADTs,
+  while `PBftHeader`, `TPraosHeader`, `PraosHeader`, and `Praos2Header` (`LeiosHeader`) are unpacked at the
+  validation boundary (`ProtocolHeader.fromHeader(h, build)` and `ShelleyProtocolHeader` in `HeaderValidation`,
+  `NodeRules`, `NodeHeaderRules`, and `LeiosCheckMain`, with Dijkstra dispatched by `ReferenceBuild`: `Praos` on
+  `Release11_1`/`Release11_2`, `Praos2` on `Leios`) and consumed directly by `ByronRules`, `TPraos`, `Praos`,
+  `Praos2`, and `LeiosHeaderChain`. Mismatched protocol headers or states fail to compile
+  (`ProtocolHeaderTypesSuite`, `TPraosSuite`, `HeaderRulesSuite`, `EraDecodingSuite`).
+- **Typed `BlockQuery[E <: EraTag, Result]`:** `node/src/main/scala/xyz/kd5ujc/scarab/node/ntc` replaces untyped `LedgerQuery` with invariant
+  era-indexed `BlockQuery[E, Result]`, `ConwayEraGov[E]` (`Conway` and `Dijkstra` only), `SerialisedResult[A]` for
+  stack-safe `GetCBOR`, and exhaustive `ShelleyBasedEra[E]` dispatch across `NtcQuery`, `QueryAnswers`,
+  `CertStateAnswers`, `GovStateAnswers`, and `MirrorAnswers`.
+
 ## 6. Results
 
 Stage 1 and Conway's types, the first part of stage 2, are on `feat/era-types`
@@ -687,8 +711,8 @@ Conway's rules on the classes follow as the rest of stage 2.
       creates the return at `mkCollateralTxIn` with its value, pays the rest as fees and moves the instant
       stake by the return less the collateral.
   - Where the flat rule differs, no reachable case shows it:
-    - a transaction flagged invalid with no redeemer pays no collateral in the flat change
-      (`TxChecks.collateral`), where the reference's pays it, but UTXOS refuses every such transaction;
+    - a transaction flagged invalid with no redeemer paid no collateral in the flat change (its collateral
+      function, since removed), where the reference's pays it, but UTXOS refuses every such transaction;
     - the flat union of the outputs created with the UTxO set keeps the created output where both have
       one, the reference's keeps the set's, and both have one only for a transaction id already in the set.
   - Incomplete (CNF-2), the projections the comparison makes:
@@ -744,7 +768,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     under the reference's MEMPOOL, LEDGER and UTXOW, encode to the reference's refusal byte for byte. Three
     such cases are left out by name, `tx-too-large`, `tx-too-large-spent-inputs` and `utxo-mint-units-too-big`:
     the mempool's measure refuses them before the ledger, so their recorded refusal is the measure's, not a
-    refusal of UTXO whole. The suite asserts that the measure (`Capacity.phase1`) refuses these three cases and
+    refusal of UTXO whole. The suite asserts that the measure (`ConwayPoolLedger.phase1`) refuses these three cases and
     no other, so a case it comes to refuse fails the suite instead of leaving the comparison. Some cases are
     admitted under a policy, and UTXOS refuses some. The predicates' comparisons above keep their expected
     values, each failure injected into Conway's and put in the flat form.
@@ -1074,8 +1098,8 @@ Conway's rules on the classes follow as the rest of stage 2.
   - `EraPlutusContextSuite`: on the same 432 rows and 62 recorded block transactions, the annotated transaction
     holds what its members compute (the scripts provided and needed, the cache, the languages used and the
     scripts with their contexts), and a cached runnable is kept; `validateMetadata` and
-    `validateScriptsWellFormed` give the flat checks' verdicts (`TxChecks.auxiliaryChecks`,
-    `TxChecks.scriptsWellFormed`), and so they do on auxiliary data without its hash, a hash without its data,
+    `validateScriptsWellFormed` give the flat checks' verdicts (the flat `auxiliaryChecks` and
+    `scriptsWellFormed`, since removed; held to their recording, `fixtures/flat-tx-checks`), and so they do on auxiliary data without its hash, a hash without its data,
     another hash, a malformed auxiliary Plutus script, the last two together, a malformed witness script, a
     malformed reference script on an output and on the collateral return, a malformed witness and reference
     script together, and a Plutus V3 script at protocol 8 and 9. The reference's recorded refusal of a
@@ -1568,9 +1592,10 @@ Conway's rules on the classes follow as the rest of stage 2.
 - **Dijkstra's governance state stored on the era types** (#826, a storage format change of its own, FMT-1;
   `state/Eras.scala`, `era/StoredGov.scala`, `haskell/state/NodeTypeCodecs.scala`; `Dijkstra/Governance.hs:29` and
   `Core/PParams.hs:204-301`, cardano-ledger 9df9f98c). This supersedes the tick bullet's seam above:
-  - The ledger state's governance family of Dijkstra is the era's record, `ConwayGovState[Dijkstra]`
-    (`GovShape.Era`); Conway's is still the flat record, and the eras before it Shelley's. The setters of the flat
-    parameters take the proof that the record is a flat one (`FlatGov`); the readers that still take the flat
+  - The ledger state's governance family of Dijkstra is the era's record, `ConwayGovState[Dijkstra]`;
+    Conway's is still the flat record, and the eras before it Shelley's (historically distinguished via
+    the grouped governance-shape and flat-governance witnesses, removed in stage 5 slice 13d in favour of
+    exhaustive `ShelleyBasedEra[E]` matches and the per-era `EmptyGov[E]` type class). The readers that still take the flat
     parameters read Dijkstra's written over a record whose other eras' fields are zero (`GovStateRecord.view`), as
     the codec of the flat record read them. The tick's seam reads and writes nothing: the rules take the record out
     of the state and put back the one they leave (`StoredGov.onRecord`), the reward update and RUPD read the record
@@ -1973,8 +1998,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     datum hashes of its outputs and its reference inputs' outputs, each output read again by the output decoder, also
     where a sub-transaction's reference input names one (crafted) and with the sub-transactions taken out of the
     body, as UTXOW reads it in the legacy mode.
-  - The flat path had a minimum fee (the flat Dijkstra UTXO's, deleted with the flat rules), the keys needed (`TxChecks.neededWitnesses`) and the
-    supplemental datums (`TxChecks.supplementalDatumHashes`) for a transaction without Dijkstra's own fields, and the
+  - The flat path had a minimum fee (the flat Dijkstra UTXO's, deleted with the flat rules), the keys needed (the flat `neededWitnesses`) and the
+    supplemental datums (the flat `supplementalDatumHashes`, both since removed) for a transaction without Dijkstra's own fields, and the
     value consumed and produced only inline: no complete Dijkstra batch comparison. What the reference records stands in
     for it, as component checks under CNF-2, not the I1 verdict or the resulting state. On the 200 transactions recorded
     on the testnet's chain, which its ledger accepted (28 with sub-transactions, 15 with units in one, ten with
@@ -2738,7 +2763,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     script ran or one had no verdict. A transaction whose scripts UTXOS cannot collect with their contexts is told to
     the run by UTXOS before it records `CollectErrors`, with the era's collection's failures
     (`Phase2Deferral.uncollected`, Scarab's own; the mempool tells no one), and the run observes it as
-    `TxChecks.phase2` does: only where nothing failed before in the judgment, with those failures. The case files name
+    the removed flat UTXOS did: only where nothing failed before in the judgment, with those failures. The case files name
     them as they named the flat collection's, through a projection into the flat vocabulary
     (`ConwayPhase2.storedErrors`, glue for the case files' text, which keeps their bytes), so a Conway case is the one
     the flat observation of the same transaction writes. The judgment is
@@ -2806,8 +2831,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     (`BlockFailure.ConwayBbody`), the peer that served it treated as for any invalid block. A defect with no failure
     before it (`MirrorRules.conwayDefect`): a script named by its transaction, a phase-1 script the decoder cannot
     judge and a verifier's failure keep the flat routes, the block withheld; a quantity of the state out of range is
-    withheld as on the flat rules; the five transaction defects the flat rules refuse a block for (`Vocab`,
-    `Undecodable`, `LayoutNotYet`, `PoolParamsLayout`, `NativeScriptUnread`) stay refusals, so the switch
+    withheld as on the flat rules; the transaction defects the flat rules refuse a block for (`Vocab`,
+    `Undecodable`, `LayoutNotYet`, `PoolParamsLayout`; `NativeScriptUnread`, which nothing raised once the flat
+    checks went, was removed with them) stay refusals, so the switch
     reclassifies nothing; the rest, an unnamed script, the node's readings that disagree, parameters that are not
     Conway's, a stored output the era does not read, too many proposals and a record of the proposals that does not
     read or write, withhold the block and never stop the node (`ChainError.ConwayBlock`, `BlockNoVerdict.ofConway`,
@@ -4398,10 +4424,10 @@ Conway's rules on the classes follow as the rest of stage 2.
     parse), any other through the block decoder's reading as before (`DecodedBlock`). The verification cache reads
     it so ahead of the rules, its witness checks those the era's UTXOW asks for (`verifiedWitsAsked`), and the
     store's read set is the era transactions' (`AlonzoBlock.inputs`). A block these eras' readers refuse is not
-    prepared; the rules read it again. No block is prepared as `Prepared.Flat` any more: its one route left is an
+    prepared; the rules read it again. No block is prepared as `Prepared.Flat` any more: its one route left was an
     Alonzo, Babbage or Conway reader giving a block back as of another era, which the dispatch on the era rules out
     (a field their types refuse is in their reading), and the block decoder never gives a Byron or Dijkstra block as
-    `Block.Shelley`; the case goes with the flat rules (slice 13).
+    `Block.Shelley`; slice 13a deleted the case with the flat block path.
   - The run is slice 10's `ShelleyBbodyBlockRun` (`ShelleyBlockRun`, `AllegraBlockRun`, `MaryBlockRun`) over the
     generic `mkBbodyEnv`, `bbodyState` and `updateNewEpochState`, described once per era by
     `MirrorRules.ShelleyBodyRun` (the run, TPraos's header evidence, the era's reader, the reading of the parameters
@@ -4541,7 +4567,9 @@ Conway's rules on the classes follow as the rest of stage 2.
     Babbage cases go through the pool with the clock of the cluster's era history, the reference's bytes
     (`PastHorizonReferenceSuite`). Each era's measure refuses a transaction over the maximum size with the
     flat pool's bytes (`EraMempoolSuite`), and Babbage's over the maximum execution units with the
-    reference's nesting (`MempoolInterventionSuite`).
+    reference's nesting (`MempoolInterventionSuite`). Since slice 13b these suites, and the LEDGER, UTXOW,
+    UTXO, UTXOS, PPUP and DELEGS suites of these eras, no longer run the flat side: they hold the era rules
+    to its judgments, recorded once the two agreed (`fixtures/pre-conway-flat-rules`).
   - What differs from the flat pool, each the reference's, the bytes hand-derived from the instances
     (`LedgerFailureCborSuite`) where no recording holds them:
     - a wrong network's addresses, a `Set Addr`: in the derived `Ord Addr`'s order, a bootstrap address equal
@@ -4575,9 +4603,17 @@ Conway's rules on the classes follow as the rest of stage 2.
     reference-script bytes among them (`Mempool/Impl/Common.hs:517-518`, ouroboros-consensus 808e4005), so
     `GetMeasures` reports them and the next submission waits for room in that component, as the
     reference's does (`EraMempoolSuite`).
-  - The flat rules, `PreConway` and `PreConwayFailureCbor` remain for the block path's comparisons until the
+  - The flat rules, `PreConway` and `PreConwayFailureCbor` remained for the block path's comparisons until the
     removals (slice 13); no path of the pool or of local submission calls the flat LEDGER, `PreConway` or the
-    flat encoder. A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
+    flat encoder. Slice 13b removed the flat rules, `PreConway` (ADR 0007, amendment of 2026-12-06),
+    `PreConwayFailureCbor`, `ContextFailureCbor`, and the flat `PredicateFailure` hierarchy; only the
+    four shared types (`Mismatch`, `VotingPeriod`, `PpupFailure`, `PlutusFailure`) remain in
+    `FailureTypes.scala`. Slice 13c removed `ShelleyBasedEra.atLeast` (ADR 0007, amendment of
+    2026-12-07), replacing its last caller in `ProtocolParams.update` with an exhaustive match on
+    `ShelleyBasedEra[E]`. Slice 13d removed the grouped shape witnesses (`ShelleyShapes`, `ConwayShapes`,
+    `EraShape`, `GovShape`, `FlatGov`, and `ShelleyBasedEra.{shapes, cert, accounts, instantStake, gov,
+    stashedAvvm}`) after the separate byte-identical storage-format PR (#1714) replaced the five storage codec
+    calls with exhaustive `ShelleyBasedEra[E]` matches (ADR 0007 and ADR 0026 amendments of 2026-12-07). A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
     as Conway's is, and the governance state's write-back calls the flat `UpdateChecks.voted` for a record
     an earlier build stored as voted outside the era's record (`ShelleyGovState.scala`).
 - **Next, Conway's rules.** The first rule ported is one that needs no parameters, the second one that

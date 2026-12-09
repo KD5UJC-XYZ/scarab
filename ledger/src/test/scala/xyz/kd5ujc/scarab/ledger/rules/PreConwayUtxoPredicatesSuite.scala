@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.rules
 
+import cats.data.{Chain, NonEmptyList, NonEmptySet}
 import munit.FunSuite
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
@@ -8,16 +9,39 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.byron.{ByronAddress, ByronCbor}
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.ledger.era.{EraUtxoRun, PParams, StoredTxOut}
+import xyz.kd5ujc.scarab.ledger.era.{
+  AdaValue,
+  EraUtxoRun,
+  MultiAssetValue,
+  PParams,
+  StoredTxOut,
+  TxOut as EraTxOut
+}
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTestKit, ConwayUTxO}
-import xyz.kd5ujc.scarab.ledger.era.rules.{BabbageUtxo, ConwayUtxoPredFailure}
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  AllegraUtxoPredFailure,
+  AlonzoUtxoPredFailure,
+  AlonzoUtxosPredFailure,
+  AlonzoUtxowPredFailure,
+  BabbageUtxo,
+  BabbageUtxoPredFailure,
+  BabbageUtxowPredFailure,
+  ConwayUtxoPredFailure,
+  ShelleyLedgerPredFailure as L,
+  ShelleyUtxoPredFailure,
+  ShelleyUtxowPredFailure,
+  TagMismatchDescription,
+  UtxoPredFailure
+}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 
 /** Alonzo/Rules/Utxo.hs:551-571 and Babbage/Rules/Utxo.hs:392-412 at f649f975: bootstrap
   * attributes, output networks and collateral count are phase-1 predicates, independent of
-  * redeemers and the phase-2 validity flag. These tests call the production UTXO validation: the
-  * flat rules' of the eras before Conway, and Conway's on the era types (`babbageUtxoValidation`).
+  * redeemers and the phase-2 validity flag. These tests put each transaction, signed, to its era's
+  * LEDGER as the pool judges it, from Shelley to Babbage, and run Conway's UTXO predicates on the
+  * era types (`babbageUtxoValidation`); a transaction flagged invalid with no script to fail is
+  * also refused by UTXOS after them.
   */
 class PreConwayUtxoPredicatesSuite extends FunSuite:
   private val alice = TestLedger.key()
@@ -52,36 +76,26 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
     )
     Address.decode(raw).fold(e => fail(e.toString), identity)
 
-  /** What an era's UTXO reports under 11.1 for outputs whose bootstrap attributes are over 64
-    * bytes: Shelley its own `OutputBootAddrAttrsTooBig`, every later era (`injected`)
-    * `OutputTooBigUTxO` with sizes 0 and 0 (`Allegra/Rules/Utxo.hs:387`,
-    * `Alonzo/Rules/Utxo.hs:749`, `Conway/Rules/Utxo.hs:426`), by era and not by protocol version.
-    */
-  private def attrsTooBig(injected: Boolean, outs: Vector[TxOut]): UtxoFailure =
-    if injected then UtxoFailure.OutputTooBig(outs.map((0, 0, _)))
-    else UtxoFailure.OutputBootAddrAttrsTooBig(outs)
-
   private def transaction(
       outputs: Vector[TxOut],
       coll: Vector[TxIn] = Vector.empty,
       returned: Option[TxOut] = None,
       isValid: Boolean = true
   ): Tx =
+    // with a time to live, which Shelley's body requires
     TestLedger.tx(
       TestLedger.body(
         "pre-conway-utxo",
         Vector(input),
         outputs,
         fee,
+        ttl = Some(TestLedger.env.slot + 1000),
         collateral = coll,
         collateralReturn = returned
       ),
       Vector(alice),
       isValid = isValid
     )
-
-  private def toStored(o: xyz.kd5ujc.scarab.ledger.era.TxOut[Conway]): TxOut =
-    StoredTxOut.conway.toStored(o)
 
   /** Conway's UTXO predicates on the era types (`babbageUtxoValidation`) on `tx`, the UTxO set
     * `held`, with the parameters `pp`, under `ctx`: its failures in its order, or none.
@@ -105,31 +119,241 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       )
       .map(_.toChain.toList)
 
-  private def cases[E <: EraTag](name: String, major: Int)(using
-      era: ShelleyBasedEra[E],
-      pre: PreConway[E]
+  // ---- the eras before Conway, through their LEDGER as the pool judges a submitted transaction
+
+  /** What a case expects of an era: its failures at its own types, written out apart from the
+    * rules, and their lift into its LEDGER's.
+    */
+  private trait Fam[E <: EraTag]:
+    def name: String
+    def major: Int
+    def ledger(u: UtxoPredFailure[E]): L[E]
+
+    /** The attributes' failure of `outs` under `build`: from Allegra under 11.1 `OutputTooBigUTxO`
+      * (Alonzo's with sizes 0 and 0, `Allegra/Rules/Utxo.hs:374-387`, `Alonzo/Rules/Utxo.hs:749`,
+      * cardano-ledger f649f975), Shelley's own otherwise.
+      */
+    def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[E]]): UtxoPredFailure[E]
+    def wrongNetwork(n: Network, addresses: NonEmptySet[Address]): UtxoPredFailure[E]
+
+  private trait EarlyFam[E <: EraTag] extends Fam[E]:
+    def notConserved(consumed: BigInt, produced: BigInt): UtxoPredFailure[E]
+    def tooSmall(outs: NonEmptyList[EraTxOut[E]]): UtxoPredFailure[E]
+
+  private trait AlonzoFam[E <: EraTag] extends Fam[E]:
+    def tooBig(outs: NonEmptyList[(Int, Int, EraTxOut[E])]): UtxoPredFailure[E]
+    def tooManyCollateral(count: Long, max: Long): UtxoPredFailure[E]
+
+    /** UTXOS's refusal of a transaction flagged invalid whose scripts, none, pass. */
+    def passedUnexpectedly: L[E]
+
+    /** The era's `updateUTxOState` of `tx` from `state`, the certificate state empty. */
+    def updated(
+        pp: era.PParams[E],
+        tx: era.Tx[era.TxLevel.Top, E],
+        state: UTxOState[E]
+    ): UTxOState[E]
+
+  private type UpdateIn[E <: EraTag] =
+    [A] =>> RuleT[Nothing, era.rules.UtxoStateDefect, Chain[era.rules.AlonzoUtxoEvent[E]], A]
+
+  /** `program`, a change of the UTxO state told nothing outside, run to its end. */
+  private def ran[E <: EraTag](program: UpdateIn[E][UTxOState[E]]): UTxOState[E] =
+    Judgment.judge(program, RuleT.Policy.Accumulate)(TestLedger.globals, Chain.empty) match
+      case Right(Right((_, next))) => next
+      case other                   => fail(s"the change of the state: $other")
+
+  private def tellIn[E <: EraTag]: cats.mtl.Tell[UpdateIn[E], Chain[era.rules.AlonzoUtxoEvent[E]]] =
+    import RuleT.given
+    new cats.mtl.Tell[UpdateIn[E], Chain[era.rules.AlonzoUtxoEvent[E]]]:
+      val functor: cats.Functor[UpdateIn[E]] = summon[cats.Monad[UpdateIn[E]]]
+      def tell(l: Chain[era.rules.AlonzoUtxoEvent[E]]): UpdateIn[E][Unit] =
+        summon[cats.mtl.Stateful[UpdateIn[E], Chain[era.rules.AlonzoUtxoEvent[E]]]].modify(_ ++ l)
+
+  private given addressOrder: cats.Order[Address] = cats.Order.by(_.raw.hex)
+
+  private def w16(n: Long): Unsigned[Unsigned.Width.W16] =
+    Unsigned.from[Unsigned.Width.W16](BigInt(n)).getOrElse(fail(s"$n is no Word16"))
+
+  private def addresses(as: Address*): NonEmptySet[Address] = NonEmptySet.of(as.head, as.tail*)
+
+  private val shelleyFam: EarlyFam[Shelley] = new EarlyFam[Shelley]:
+    val name = "Shelley"
+    val major = 2
+    def ledger(u: UtxoPredFailure[Shelley]) =
+      L.UtxowFailure[Shelley](ShelleyUtxowPredFailure.UtxoFailure(u))
+    def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Shelley]]) =
+      ShelleyUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
+    def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
+      ShelleyUtxoPredFailure.WrongNetwork(n, as)
+    def notConserved(c: BigInt, p: BigInt) =
+      ShelleyUtxoPredFailure.ValueNotConservedUTxO(era.Mismatch(AdaValue(c), AdaValue(p)))
+    def tooSmall(outs: NonEmptyList[EraTxOut[Shelley]]) =
+      ShelleyUtxoPredFailure.OutputTooSmallUTxO(outs)
+
+  private val allegraFam: EarlyFam[Allegra] = new EarlyFam[Allegra]:
+    val name = "Allegra"
+    val major = 3
+    def ledger(u: UtxoPredFailure[Allegra]) =
+      L.UtxowFailure[Allegra](ShelleyUtxowPredFailure.UtxoFailure(u))
+    def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Allegra]]) = build match
+      case ReferenceBuild.Release11_1 => AllegraUtxoPredFailure.OutputTooBigUTxO(outs)
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
+    def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
+      AllegraUtxoPredFailure.WrongNetwork(n, as)
+    def notConserved(c: BigInt, p: BigInt) =
+      AllegraUtxoPredFailure.ValueNotConservedUTxO(era.Mismatch(AdaValue(c), AdaValue(p)))
+    def tooSmall(outs: NonEmptyList[EraTxOut[Allegra]]) =
+      AllegraUtxoPredFailure.OutputTooSmallUTxO(outs)
+
+  private val maryFam: EarlyFam[Mary] = new EarlyFam[Mary]:
+    val name = "Mary"
+    val major = 4
+    def ledger(u: UtxoPredFailure[Mary]) =
+      L.UtxowFailure[Mary](ShelleyUtxowPredFailure.UtxoFailure(u))
+    def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Mary]]) = build match
+      case ReferenceBuild.Release11_1 => AllegraUtxoPredFailure.OutputTooBigUTxO(outs)
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        AllegraUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
+    def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
+      AllegraUtxoPredFailure.WrongNetwork(n, as)
+    def notConserved(c: BigInt, p: BigInt) =
+      AllegraUtxoPredFailure.ValueNotConservedUTxO(
+        era.Mismatch(MultiAssetValue.ofAda(c), MultiAssetValue.ofAda(p))
+      )
+    def tooSmall(outs: NonEmptyList[EraTxOut[Mary]]) =
+      AllegraUtxoPredFailure.OutputTooSmallUTxO(outs)
+
+  private def mismatch[E <: EraTag] =
+    AlonzoUtxosPredFailure.ValidationTagMismatch[E](
+      era.IsPhase2Valid.Phase2Invalid,
+      TagMismatchDescription.PassedUnexpectedly
+    )
+
+  private val alonzoFam: AlonzoFam[Alonzo] = new AlonzoFam[Alonzo]:
+    val name = "Alonzo"
+    val major = 5
+    def ledger(u: UtxoPredFailure[Alonzo]) =
+      L.UtxowFailure[Alonzo](
+        AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+          ShelleyUtxowPredFailure.UtxoFailure(u)
+        )
+      )
+    def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Alonzo]]) = build match
+      case ReferenceBuild.Release11_1 => AlonzoUtxoPredFailure.OutputTooBigUTxO(outs.map((0, 0, _)))
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig(outs)
+    def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
+      AlonzoUtxoPredFailure.WrongNetwork(n, as)
+    def tooBig(outs: NonEmptyList[(Int, Int, EraTxOut[Alonzo])]) =
+      AlonzoUtxoPredFailure.OutputTooBigUTxO(outs)
+    def tooManyCollateral(count: Long, max: Long) =
+      AlonzoUtxoPredFailure.TooManyCollateralInputs(
+        era.Mismatch(w16(count), w16(max))
+      )
+    def passedUnexpectedly = ledger(AlonzoUtxoPredFailure.UtxosFailure(mismatch[Alonzo]))
+    def updated(
+        pp: era.PParams[Alonzo],
+        tx: era.Tx[era.TxLevel.Top, Alonzo],
+        state: UTxOState[Alonzo]
+    ) =
+      import RuleT.given
+      given cats.mtl.Tell[UpdateIn[Alonzo], Chain[era.rules.AlonzoUtxoEvent[Alonzo]]] =
+        tellIn[Alonzo]
+      ran(
+        era.rules.AlonzoUtxo
+          .updateUTxOState[UpdateIn[Alonzo], Alonzo](pp, Empty.certState[Alonzo], tx, state)
+      )
+
+  private val babbageFam: AlonzoFam[Babbage] = new AlonzoFam[Babbage]:
+    val name = "Babbage"
+    val major = 7
+    private def in(a: AlonzoUtxoPredFailure[Babbage]): UtxoPredFailure[Babbage] =
+      BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(a)
+    def ledger(u: UtxoPredFailure[Babbage]) =
+      L.UtxowFailure[Babbage](BabbageUtxowPredFailure.UtxoFailure(u))
+    def attrs(build: ReferenceBuild, outs: NonEmptyList[EraTxOut[Babbage]]) = in(build match
+      case ReferenceBuild.Release11_1 => AlonzoUtxoPredFailure.OutputTooBigUTxO(outs.map((0, 0, _)))
+      case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+        AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig(outs))
+    def wrongNetwork(n: Network, as: NonEmptySet[Address]) =
+      in(AlonzoUtxoPredFailure.WrongNetwork(n, as))
+    def tooBig(outs: NonEmptyList[(Int, Int, EraTxOut[Babbage])]) =
+      in(AlonzoUtxoPredFailure.OutputTooBigUTxO(outs))
+    def tooManyCollateral(count: Long, max: Long) =
+      in(
+        AlonzoUtxoPredFailure.TooManyCollateralInputs(
+          era.Mismatch(w16(count), w16(max))
+        )
+      )
+    def passedUnexpectedly = ledger(in(AlonzoUtxoPredFailure.UtxosFailure(mismatch[Babbage])))
+    def updated(
+        pp: era.PParams[Babbage],
+        tx: era.Tx[era.TxLevel.Top, Babbage],
+        state: UTxOState[Babbage]
+    ) =
+      import RuleT.given
+      given cats.mtl.Tell[UpdateIn[Babbage], Chain[era.rules.AlonzoUtxoEvent[Babbage]]] =
+        tellIn[Babbage]
+      ran(
+        BabbageUtxo
+          .updateUTxOState[UpdateIn[Babbage], Babbage](pp, Empty.certState[Babbage], tx, state)
+      )
+
+  /** The era's LEDGER on `tx` signed by alice, as the pool judges it ([[era.PreConwayPool]]), from
+    * a ledger holding [[utxo]], under the parameters of `pp` with no fee to pay (the cases' fee is
+    * not their bytes'), on `network` and under `build`: its failures, or none; and the transaction
+    * the era's decoder read.
+    */
+  private def judge[E <: EraTag](
+      tx: Tx,
+      pp: ProtocolParams,
+      network: Int = 0,
+      build: ReferenceBuild = ReferenceBuild.Release11_1
+  )(using
+      o: era.PreConwayPool.Of[E],
+      sbe: ShelleyBasedEra[E]
+  ): (Vector[L[E]], era.Tx[era.TxLevel.Top, E]) =
+    val free = pp.copy(minFeeA = 0, minFeeB = 0)
+    val parts = era.PreConwayPool.partsOf[E](tx, Vector(alice))
+    val decoded = o.decode(parts).fold(e => fail(s"$e"), identity)
+    val verdict = era.PreConwayPool.judge[E](
+      Build.funded(Build.nes[E](5, free), utxo.toMap),
+      free,
+      parts,
+      TestLedger.env.copy(network = network, referenceBuild = build)
+    )
+    (verdict.fold(identity, _ => Vector.empty), decoded)
+
+  /** The outputs of the body the era's decoder read, in their order. */
+  private def outs[E <: EraTag](tx: era.Tx[era.TxLevel.Top, E])(using
+      t: era.EraTx[E]
+  ): Vector[EraTxOut[E]] =
+    t.bodyOf.outputs[era.TxLevel.Top](t.body[era.TxLevel.Top](tx)(using t.bodyOf.top))(using
+      t.bodyOf.top
+    )
+
+  private def nel[A](as: Vector[A]): NonEmptyList[A] =
+    NonEmptyList.fromList(as.toList).getOrElse(fail("none"))
+
+  private def cases[E <: EraTag](f: AlonzoFam[E])(using
+      era.PreConwayPool.Of[E],
+      ShelleyBasedEra[E],
+      era.EraTx[E]
   ): Unit =
+    val name = f.name
+    val major = f.major
     val pp = TestLedger.params(major)
-    val cert = pre.cert.get(xyz.kd5ujc.scarab.ledger.state.Build.ledgerState[E](pp))
-    def validate(tx: Tx, network: Int = 0) =
-      ShelleyUtxo.validate[E](
-        UtxoEnv(TestLedger.env.copy(network = network), pp, cert),
-        StAnnTx(tx, utxo),
-        0,
-        0
-      )
-    // every failure UTXO records, in its order
-    def rejected(tx: Tx, failures: UtxoFailure*): Unit = rejectedOn(tx, 0, failures*)
-    def rejectedOn(tx: Tx, network: Int, failures: UtxoFailure*): Unit =
-      assertEquals(
-        Test.failures(validate(tx, network)).map(_.iterator.toList),
-        Some(failures.toList.map(PredicateFailure.utxo))
-      )
+    // UTXO's predicates' failures; where none fails, a transaction flagged invalid whose scripts,
+    // none, pass is refused by UTXOS
+    def flag(valid: Boolean, failures: Vector[L[E]] = Vector.empty): Vector[L[E]] =
+      if failures.nonEmpty || valid then failures else Vector(f.passedUnexpectedly)
     def paying(address: Address, isValid: Boolean) =
       transaction(Vector(TestLedger.out(address, funds - fee)), isValid = isValid)
 
     // Babbage's UTXO runs `validateTooManyCollateralInputs` (`Babbage/Rules/Utxo.hs:412`), Alonzo's
-    // does not (`Alonzo/Rules/Utxo.hs:570-572`)
+    // does not (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger f649f975)
     test(s"$name: collateral count is checked from Babbage, without redeemers, either flag") {
       for valid <- Vector(true, false) do
         val tx = transaction(
@@ -138,12 +362,107 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
           isValid = valid
         )
         assert(tx.witnesses.redeemers.isEmpty)
-        if major >= 7 then rejected(tx, UtxoFailure.TooManyCollateralInputs(Mismatch(4, 3)))
-        else assert(validate(tx).isValid)
-        assert(validate(tx.copy(body = tx.body.copy(collateral = collateral.take(3)))).isValid)
+        val counted =
+          if major >= 7 then Vector(f.ledger(f.tooManyCollateral(4, 3))) else Vector.empty
+        assertEquals(judge[E](tx, pp)._1, flag(valid, counted))
+        val three = tx.copy(body = tx.body.copy(collateral = collateral.take(3)))
+        assertEquals(judge[E](three, pp)._1, flag(valid))
     }
 
-    test(s"$name: semantic collateral inputs count and pay once, preserving original bytes") {
+    test(s"$name: bootstrap attribute payloads allow 64 bytes and refuse 65") {
+      for valid <- Vector(true, false); derivation <- Vector(false, true) do
+        assertEquals(
+          judge[E](paying(bootstrap(64, Some(42), derivation), valid), pp)._1,
+          flag(valid)
+        )
+        val tx = paying(bootstrap(65, Some(42), derivation), valid)
+        val original = tx.body.raw
+        val (failures, read) = judge[E](tx, pp)
+        assertEquals(
+          failures,
+          flag(valid, Vector(f.ledger(f.attrs(ReferenceBuild.Release11_1, nel(outs(read))))))
+        )
+        assertEquals(tx.body.raw, original)
+    }
+
+    test(s"$name: bootstrap network is mainnet without magic and testnet with any magic") {
+      for valid <- Vector(true, false) do
+        for magic <- Vector(1L, 42L) do
+          val tx = paying(bootstrap(0, Some(magic)), valid)
+          assertEquals(judge[E](tx, pp)._1, flag(valid))
+          assertEquals(
+            judge[E](tx, pp, network = 1)._1,
+            flag(
+              valid,
+              Vector(
+                f.ledger(f.wrongNetwork(Network.Mainnet, addresses(tx.body.outputs.head.address)))
+              )
+            )
+          )
+        val tx = paying(bootstrap(0, None), valid)
+        assertEquals(judge[E](tx, pp, network = 1)._1, flag(valid))
+        assertEquals(
+          judge[E](tx, pp)._1,
+          flag(
+            valid,
+            Vector(
+              f.ledger(f.wrongNetwork(Network.Testnet, addresses(tx.body.outputs.head.address)))
+            )
+          )
+        )
+    }
+
+    // the reference reports a rule's failures in reverse of the order it recorded them, a
+    // sub-rule's block reversed again at each level (`Extended.hs:708,720-722`, cardano-ledger
+    // f649f975; `Judgment.flatten`): UTXO's, two levels below LEDGER, last recorded first
+    test(s"$name: bootstrap attributes precede the combined output-network failure") {
+      val big = TestLedger.out(bootstrap(65, None), funds / 2)
+      val wrong = TestLedger.out(alice.address(1), funds / 2 - fee)
+      val (failures, read) = judge[E](transaction(Vector(big, wrong)), pp)
+      assertEquals(
+        failures,
+        Vector(
+          f.ledger(f.wrongNetwork(Network.Testnet, addresses(big.address, wrong.address))),
+          f.ledger(f.attrs(ReferenceBuild.Release11_1, NonEmptyList.one(outs(read).head)))
+        )
+      )
+      val byron = big.copy(address = bootstrap(64, None))
+      assertEquals(
+        judge[E](transaction(Vector(byron, wrong)), pp)._1,
+        Vector(f.ledger(f.wrongNetwork(Network.Testnet, addresses(byron.address, wrong.address))))
+      )
+    }
+
+    // the value sizes and the bootstrap attributes are two tests (`Alonzo/Rules/Utxo.hs:548-551`,
+    // `Babbage/Rules/Utxo.hs:389-392`, cardano-ledger f649f975), so two `OutputTooBigUTxO`
+    // failures: the first with the sizes and the last output first, the second with sizes 0 and 0
+    // and the outputs in their order
+    test(s"$name: bootstrap attributes are a second OutputTooBigUTxO after the value sizes") {
+      val big = TestLedger.out(bootstrap(65, Some(42)), funds / 2)
+      val other = TestLedger.out(bootstrap(66, Some(42)), funds / 2 - fee)
+      val (failures, read) = judge[E](transaction(Vector(big, other)), pp.copy(maxValueSize = 1))
+      val Vector(b, o) = outs(read): @unchecked
+      def size(out: TxOut) = out.value.serializedSize
+      assertEquals(
+        failures,
+        Vector(
+          f.ledger(f.attrs(ReferenceBuild.Release11_1, NonEmptyList.of(b, o))),
+          f.ledger(f.tooBig(NonEmptyList.of((size(other), 1, o), (size(big), 1, b))))
+        )
+      )
+    }
+
+  private def semantic[E <: EraTag](f: AlonzoFam[E])(using
+      o: era.PreConwayPool.Of[E],
+      sbe: ShelleyBasedEra[E],
+      t: era.EraTx[E],
+      b: era.AlonzoEraTxBody[E],
+      stake: InstantStake[E] =:= ShelleyInstantStake,
+      gov: EmptyGov[E]
+  ): Unit =
+    test(s"${f.name}: semantic collateral inputs count and pay once, preserving original bytes") {
+      val major = f.major
+      val pp = TestLedger.params(major)
       val rows =
         parse(Files.readString(Path.of("fixtures/reference/pre-conway-utxo/predicates.json")))
           .fold(e => fail(e.message), identity)
@@ -155,243 +474,205 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       def read[A: io.circe.Decoder](field: String): A =
         row.hcursor.get[A](field).fold(e => fail(e.message), identity)
       val raw = Bytes.fromHex(read[String]("body")).fold(e => fail(e.toString), identity)
-      val body = TxBody
+      // flagged invalid, with a redeemer of no script, which only the collateral's checks read
+      val tx = o
+        .decode(
+          Block.Transaction(
+            raw,
+            era.babbage.BabbageTestKit.witnessSet(
+              Vector.empty,
+              redeemers = Vector(Redeemer(0, 0, Bytes(Vector(0x01.toByte)), ExUnits.zero))
+            ),
+            None,
+            isValid = false
+          )
+        )
+        .fold(e => fail(s"$e"), identity)
+      val body = t.body[era.TxLevel.Top](tx)(using t.bodyOf.top)
+      // the four encodings of one input are one element once decoded, as in the reference's Set
+      val held = b.collateralInputs(body)
+      assertEquals(held.size, read[Int]("collateralCount"))
+      val flatBody = TxBody
         .decode(raw, if major == 5 then Era.Alonzo else Era.Babbage)
         .fold(e => fail(e.toString), identity)
-      // The four encodings of one input are one element once decoded, as in the reference's Set.
-      assertEquals(body.collateral.size, read[Int]("collateralCount"))
-      assertEquals(body.raw, raw)
-      val out = body.outputs.head.copy(address = alice.baseAddress(alice))
-      val inputs = Utxo.fromMap(body.collateral.map(_ -> out).toMap)
-      val witnesses =
-        Witnesses.empty.copy(redeemers = Vector(Redeemer(0, 0, Bytes.empty, ExUnits.zero)))
-      val tx = Tx(body, witnesses, 100, isValid = false, auxiliary = None)
-      val checked = TxChecks.collateral[E](inputs, tx)
-      assertEquals(checked.outputs, Vector(out))
-      assertEquals(checked.fee, read[BigInt]("collateralCoin"))
-      val empty = xyz.kd5ujc.scarab.ledger.state.Build.ledgerState[E](pp).utxo
-      val stake = ShelleyInstantStakeOps
-        .update(pre.instantStake.get(empty), Vector(out), Vector.empty)
+      val out = flatBody.outputs.head.copy(address = alice.baseAddress(alice))
+      val inputs = Utxo.fromMap(held.toVector.map(_ -> out).toMap)
+      val empty = Empty.ledgerState[E](pp).utxo
+      val staked = ShelleyInstantStakeOps
+        .update(stake(empty.instantStake), Vector(out), Vector.empty)
         .fold(e => fail(e.toString), identity)
-      val initial = pre.instantStake.replace(stake)(empty.copy[E](utxo = UtxoTables(inputs)))
-      val next = ShelleyUtxo
-        .update[E](initial, StAnnTx(tx, inputs), checked, 0, 0)
-        .fold(e => fail(e.toString), identity)
+      val initial = empty.copy[E](utxo = UtxoTables(inputs), instantStake = stake.flip(staked))
+      val next = f.updated(o.params(pp).fold(e => fail(s"$e"), identity), tx, initial)
+      // the collateral is spent once and paid once as the fees
       assertEquals(next.utxo.utxo.size, 0)
-      assertEquals(next.fees.value, checked.fee)
-      assertEquals(pre.instantStake.get(next), pre.instantStake.get(empty))
-      assertEquals(body.raw, raw)
-    }
-
-    test(s"$name: bootstrap attribute payloads allow 64 bytes and refuse 65") {
-      for valid <- Vector(true, false); derivation <- Vector(false, true) do
-        val allowed = paying(bootstrap(64, Some(42), derivation), valid)
-        assert(validate(allowed).isValid)
-        val tx = paying(bootstrap(65, Some(42), derivation), valid)
-        val original = tx.body.raw
-        rejected(tx, attrsTooBig(pre.atLeast(ShelleyBasedEra.SAllegra), tx.body.outputs))
-        assertEquals(tx.body.raw, original)
-    }
-
-    test(s"$name: bootstrap network is mainnet without magic and testnet with any magic") {
-      for valid <- Vector(true, false) do
-        for magic <- Vector(1L, 42L) do
-          val tx = paying(bootstrap(0, Some(magic)), valid)
-          assert(validate(tx).isValid)
-          rejectedOn(tx, 1, UtxoFailure.WrongNetwork(1, Set(tx.body.outputs.head.address.raw)))
-        val tx = paying(bootstrap(0, None), valid)
-        assert(validate(tx, 1).isValid)
-        rejected(tx, UtxoFailure.WrongNetwork(0, Set(tx.body.outputs.head.address.raw)))
-    }
-
-    test(s"$name: bootstrap attributes precede the combined output-network failure") {
-      val big = TestLedger.out(bootstrap(65, None), funds / 2)
-      val wrong = TestLedger.out(alice.address(1), funds / 2 - fee)
-      rejected(
-        transaction(Vector(big, wrong)),
-        attrsTooBig(pre.atLeast(ShelleyBasedEra.SAllegra), Vector(big)),
-        UtxoFailure.WrongNetwork(0, Set(big.address.raw, wrong.address.raw))
-      )
-      val byron = big.copy(address = bootstrap(64, None))
-      val tx = transaction(Vector(byron, wrong))
-      rejected(tx, UtxoFailure.WrongNetwork(0, Set(byron.address.raw, wrong.address.raw)))
-    }
-
-    // the value sizes and the bootstrap attributes are two tests (`Alonzo/Rules/Utxo.hs:548-551`,
-    // `Babbage/Rules/Utxo.hs:389-392`), so two `OutputTooBigUTxO` failures: the first with the sizes
-    // and the last output first, the second with sizes 0 and 0 and the outputs in their order
-    test(s"$name: bootstrap attributes are a second OutputTooBigUTxO after the value sizes") {
-      val tight = pp.copy(maxValueSize = 1)
-      val big = TestLedger.out(bootstrap(65, Some(42)), funds / 2)
-      val other = TestLedger.out(bootstrap(66, Some(42)), funds / 2 - fee)
-      val tx = transaction(Vector(big, other))
-      def size(o: TxOut) = o.value.serializedSize
+      assertEquals(next.fees.value, read[BigInt]("collateralCoin"))
+      assertEquals(stake(next.instantStake), stake(empty.instantStake))
+      // the era's decoder kept the four encodings as they arrived: the body it read hashes to the
+      // original bytes' hash
       assertEquals(
-        Test
-          .failures(
-            ShelleyUtxo.validate[E](UtxoEnv(TestLedger.env, tight, cert), StAnnTx(tx, utxo), 0, 0)
-          )
-          .map(_.iterator.toList),
-        Some(
-          List(
-            UtxoFailure.OutputTooBig(Vector((size(other), 1, other), (size(big), 1, big))),
-            UtxoFailure.OutputTooBig(Vector((0, 0, big), (0, 0, other)))
-          ).map(PredicateFailure.utxo)
+        t.bodyOf.id[era.TxLevel.Top](body)(using t.bodyOf.top),
+        xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(raw)
+      )
+    }
+
+  /** Babbage's collateral return, as its decoder read it, if the body has one. */
+  private def collateralReturn(tx: era.Tx[era.TxLevel.Top, Babbage]): Option[EraTxOut[Babbage]] =
+    val t = era.EraTx.babbage
+    era.EraTxBody.babbage.collateralReturn(t.body[era.TxLevel.Top](tx)(using t.bodyOf.top))
+
+  /** Babbage's collateral return, as its decoder read it. */
+  private def collateralReturnOf(
+      tx: era.Tx[era.TxLevel.Top, Babbage]
+  ): NonEmptyList[EraTxOut[Babbage]] =
+    val t = era.EraTx.babbage
+    NonEmptyList
+      .fromList(
+        era.EraTxBody.babbage
+          .collateralReturn(t.body[era.TxLevel.Top](tx)(using t.bodyOf.top))
+          .toList
+      )
+      .getOrElse(fail("no collateral return"))
+
+  // UTXO's predicates fail, so UTXOS does not judge the flag
+  test("Babbage: collateral return participates in bootstrap attribute and network checks") {
+    val pp = TestLedger.params(7)
+    val ordinary = Vector(TestLedger.out(alice.address(), funds - fee))
+    for valid <- Vector(true, false) do
+      val big = TestLedger.out(bootstrap(65, Some(42)), funds)
+      val (failures, read) =
+        judge[Babbage](transaction(ordinary, returned = Some(big), isValid = valid), pp)
+      assertEquals(
+        failures,
+        Vector(
+          babbageFam.ledger(babbageFam.attrs(ReferenceBuild.Release11_1, collateralReturnOf(read)))
         )
       )
-    }
-
-    if major >= 7 then
-      test(s"$name: collateral return participates in bootstrap attribute and network checks") {
-        val ordinary = Vector(TestLedger.out(alice.address(), funds - fee))
-        for valid <- Vector(true, false) do
-          val big = TestLedger.out(bootstrap(65, Some(42)), funds)
-          rejected(
-            transaction(ordinary, returned = Some(big), isValid = valid),
-            attrsTooBig(pre.atLeast(ShelleyBasedEra.SAllegra), Vector(big))
-          )
-          val wrong = TestLedger.out(bootstrap(64, None), funds)
-          rejected(
-            transaction(ordinary, returned = Some(wrong), isValid = valid),
-            UtxoFailure.WrongNetwork(0, Set(wrong.address.raw))
-          )
-      }
-
-  private def earlyCases[E <: EraTag](name: String, major: Int)(using
-      era: ShelleyBasedEra[E],
-      pre: PreConway[E]
-  ): Unit =
-    val pp = TestLedger.params(major)
-    val initial = xyz.kd5ujc.scarab.ledger.state.Build.ledgerState[E](pp)
-    val funded = initial.copy[E](utxo = initial.utxo.copy[E](utxo = UtxoTables(utxo)))
-    def admit(tx: Tx, network: Int = 0) =
-      JudgedSts(ShelleyLedger.sts[E])(LedgerFailure.Rejected(tx.body.id, _))(
-        TestLedger.globals.copy(ledger =
-          TestLedger.globals.ledger
-            .copy(network = Network.of(BigInt(network)).getOrElse(fail(s"network $network")))
-        ),
-        ShelleyLedgerEnv(
-          TestLedger.env.copy(network = network),
-          ChainAccountState(Coin.zero, Coin.zero)
-        ),
-        Counted(funded, PlutusStats.zero),
-        tx
-      )
-    def rejected(tx: Tx, expected: UtxoFailure, network: Int = 0): Unit =
+      val wrong = TestLedger.out(bootstrap(64, None), funds)
       assertEquals(
-        admit(tx, network),
-        Left(LedgerFailure.Rejected(tx.body.id, PredicateFailure.utxo(expected)))
+        judge[Babbage](transaction(ordinary, returned = Some(wrong), isValid = valid), pp)._1,
+        Vector(
+          babbageFam.ledger(babbageFam.wrongNetwork(Network.Testnet, addresses(wrong.address)))
+        )
       )
+  }
+
+  private def earlyCases[E <: EraTag](f: EarlyFam[E])(using
+      era.PreConwayPool.Of[E],
+      ShelleyBasedEra[E],
+      era.EraTx[E]
+  ): Unit =
+    val name = f.name
+    val pp = TestLedger.params(f.major)
 
     test(s"$name: signed LEDGER admission allows 64 bootstrap attribute bytes and refuses 65") {
       for derivation <- Vector(false, true) do
         val allowed =
           transaction(Vector(TestLedger.out(bootstrap(64, Some(42), derivation), funds - fee)))
-        assert(admit(allowed).isRight)
+        assertEquals(judge[E](allowed, pp)._1, Vector.empty)
         val tx =
           transaction(Vector(TestLedger.out(bootstrap(65, Some(42), derivation), funds - fee)))
         val original = tx.body.raw
-        rejected(tx, attrsTooBig(pre.atLeast(ShelleyBasedEra.SAllegra), tx.body.outputs))
+        val (failures, read) = judge[E](tx, pp)
+        assertEquals(
+          failures,
+          Vector(f.ledger(f.attrs(ReferenceBuild.Release11_1, nel(outs(read)))))
+        )
         assertEquals(tx.body.raw, original)
-        assertEquals(funded.utxo.utxo.utxo, utxo)
     }
 
+    // every failure of UTXO, recorded as network, value conservation, attributes
+    // (`Shelley/Rules/Utxo.hs:381-397`, `Allegra/Rules/Utxo.hs:190-214`, cardano-ledger f649f975),
+    // reported last recorded first (`Extended.hs:708,720-722`; `Judgment.flatten`)
     test(s"$name: bootstrap network precedes value conservation and attribute-size failures") {
       val out = TestLedger.out(bootstrap(65, None), funds - fee - 1)
-      val tx = transaction(Vector(out))
-      rejected(tx, UtxoFailure.WrongNetwork(0, Set(out.address.raw)))
-      // Once network agrees, value conservation still precedes attributes.
-      rejected(
-        tx,
-        UtxoFailure.ValueNotConserved(Mismatch(Value.coin(funds), Value.coin(funds - 1))),
-        1
-      )
+      val (failures, read) = judge[E](transaction(Vector(out)), pp)
+      val attrs = f.ledger(f.attrs(ReferenceBuild.Release11_1, nel(outs(read))))
+      val conserved = f.ledger(f.notConserved(funds, funds - 1))
+      val network = f.ledger(f.wrongNetwork(Network.Testnet, addresses(out.address)))
+      assertEquals(failures, Vector(attrs, conserved, network))
+      assertEquals(judge[E](transaction(Vector(out)), pp, network = 1)._1, Vector(attrs, conserved))
       val balanced = transaction(Vector(out.copy(value = Value.coin(funds - fee))))
-      rejected(
-        balanced,
-        attrsTooBig(pre.atLeast(ShelleyBasedEra.SAllegra), balanced.body.outputs),
-        1
+      val (balancedFailures, balancedRead) = judge[E](balanced, pp, network = 1)
+      assertEquals(
+        balancedFailures,
+        Vector(f.ledger(f.attrs(ReferenceBuild.Release11_1, nel(outs(balancedRead)))))
       )
       val allowed = transaction(Vector(TestLedger.out(bootstrap(64, None), funds - fee)))
-      assert(admit(allowed, 1).isRight)
+      assertEquals(judge[E](allowed, pp, network = 1)._1, Vector.empty)
     }
 
     test(s"$name: minimum output precedes bootstrap attribute size") {
       val big = TestLedger.out(bootstrap(65, Some(42)), 1)
       val change = TestLedger.out(alice.address(), funds - fee - 1)
-      rejected(transaction(Vector(big, change)), UtxoFailure.OutputTooSmall(Vector(big)))
+      val (failures, read) = judge[E](transaction(Vector(big, change)), pp)
+      val first = NonEmptyList.one(outs(read).head)
+      // recorded the minimum first, reported last
+      assertEquals(
+        failures,
+        Vector(f.ledger(f.attrs(ReferenceBuild.Release11_1, first)), f.ledger(f.tooSmall(first)))
+      )
     }
 
   test("bootstrap attributes over 64 bytes: the failure of each era under each build (#832)") {
     val tx = transaction(Vector(TestLedger.out(bootstrap(65, Some(42)), funds - fee)))
-    val big = tx.body.outputs
     def env(build: ReferenceBuild) = TestLedger.env.copy(referenceBuild = build)
-    def preConway[E <: EraTag](major: Int, build: ReferenceBuild)(using
-        ShelleyBasedEra[E],
-        PreConway[E]
-    ) =
-      val pp = TestLedger.params(major)
-      val cert =
-        summon[PreConway[E]].cert.get(xyz.kd5ujc.scarab.ledger.state.Build.ledgerState[E](pp))
-      Test.failures(ShelleyUtxo.validate[E](UtxoEnv(env(build), pp, cert), StAnnTx(tx, utxo), 0, 0))
-    // Conway's on the era types, of the same transaction written with its true bytes: its
-    // failures in the flat vocabulary of the others, field by field
+    // Conway's on the era types, of the same transaction written with its true bytes
     val conwayTx = ConwayTestKit.tx(
       ConwayTestKit
-        .Body(Vector(input), Vector(ConwayTestKit.out(big.head.address, funds - fee)), fee),
+        .Body(
+          Vector(input),
+          Vector(ConwayTestKit.out(tx.body.outputs.head.address, funds - fee)),
+          fee
+        ),
       Vector(alice)
     )
     def conway(build: ReferenceBuild) =
       // no fee per byte: the transaction pays the fee of the others, whose size is not its bytes'
       conwayUtxo(conwayTx, TestLedger.params(9).copy(minFeeA = 0), utxo.toMap, env(build))
-        .map(_.map {
-          case ConwayUtxoPredFailure.OutputTooBigUTxO(os) =>
-            PredicateFailure.utxo(
-              UtxoFailure.OutputTooBig(os.toList.toVector.map((a, b, o) => (a, b, toStored(o))))
-            )
-          case ConwayUtxoPredFailure.OutputBootAddrAttrsTooBig(os) =>
-            PredicateFailure.utxo(
-              UtxoFailure.OutputBootAddrAttrsTooBig(os.toList.toVector.map(toStored))
-            )
-          case other => fail(s"not a failure of an output's size: $other")
-        })
-    ReferenceBuild.values.foreach { build =>
-      // 11.1 injects Shelley's failure as `OutputTooBigUTxO` from Allegra; 11.2 and the Leios build
-      // keep it
-      def expected(injected: Boolean, outs: Vector[TxOut]) = build match
-        case ReferenceBuild.Release11_1 => attrsTooBig(injected, outs)
-        case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
-          UtxoFailure.OutputBootAddrAttrsTooBig(outs)
-      // the usual version of each era, then Shelley and Allegra each at the other's version: the
-      // injection follows the era (`Allegra/Rules/Utxo.hs:374-387`), and a chain whose eras are set
-      // by epoch keeps its genesis version across a hard fork
-      // Conway's outputs are its own transaction's, written with their bytes
-      val judged = Vector(
-        ("Shelley 2", false, big, preConway[Shelley](2, build).map(_.iterator.toList)),
-        ("Allegra 3", true, big, preConway[Allegra](3, build).map(_.iterator.toList)),
-        ("Mary 4", true, big, preConway[Mary](4, build).map(_.iterator.toList)),
-        ("Alonzo 5", true, big, preConway[Alonzo](5, build).map(_.iterator.toList)),
-        ("Babbage 7", true, big, preConway[Babbage](7, build).map(_.iterator.toList)),
-        ("Conway 9", true, conwayTx.flat.body.outputs, conway(build)),
-        ("Shelley 3", false, big, preConway[Shelley](3, build).map(_.iterator.toList)),
-        ("Allegra 2", true, big, preConway[Allegra](2, build).map(_.iterator.toList))
+    val conwayOuts = nel(outs[Conway](conwayTx.typed)(using era.EraTx.conway))
+    // each era judged at its usual version, then Shelley and Allegra each at the other's: the
+    // injection follows the era (`Allegra/Rules/Utxo.hs:374-387`, cardano-ledger f649f975), and a
+    // chain whose eras are set by epoch keeps its genesis version across a hard fork
+    def at[E <: EraTag](f: Fam[E], major: Int, build: ReferenceBuild)(using
+        era.PreConwayPool.Of[E],
+        ShelleyBasedEra[E],
+        era.EraTx[E]
+    ): Unit =
+      val (failures, read) = judge[E](tx, TestLedger.params(major), build = build)
+      assertEquals(
+        failures,
+        Vector(f.ledger(f.attrs(build, nel(outs(read))))),
+        s"$build ${f.name} $major"
       )
-      judged.foreach { (name, injected, outs, failures) =>
-        assertEquals(
-          failures,
-          Some(List(PredicateFailure.utxo(expected(injected, outs)))),
-          s"$build $name"
-        )
-      }
+    ReferenceBuild.values.foreach { build =>
+      at(shelleyFam, 2, build)
+      at(allegraFam, 3, build)
+      at(maryFam, 4, build)
+      at(alonzoFam, 5, build)
+      at(babbageFam, 7, build)
+      at(shelleyFam, 3, build)
+      at(allegraFam, 2, build)
+      // 11.1 injects Shelley's failure as `OutputTooBigUTxO` from Allegra, Conway's too
+      // (`Conway/Rules/Utxo.hs:426`, cardano-ledger f649f975); 11.2 and the Leios build keep it
+      assertEquals(
+        conway(build),
+        Some(List(build match
+          case ReferenceBuild.Release11_1 =>
+            ConwayUtxoPredFailure.OutputTooBigUTxO[Conway](conwayOuts.map((0, 0, _)))
+          case ReferenceBuild.Release11_2 | ReferenceBuild.Leios =>
+            ConwayUtxoPredFailure.OutputBootAddrAttrsTooBig[Conway](conwayOuts))),
+        s"$build Conway 9"
+      )
     }
   }
 
-  earlyCases[Shelley]("Shelley", 2)
-  earlyCases[Allegra]("Allegra", 3)
-  earlyCases[Mary]("Mary", 4)
-
-  cases[Alonzo]("Alonzo", 5)(using ShelleyBasedEra.SAlonzo, summon[PreConway[Alonzo]])
-  cases[Babbage]("Babbage", 7)(using ShelleyBasedEra.SBabbage, summon[PreConway[Babbage]])
+  earlyCases(shelleyFam)
+  earlyCases(allegraFam)
+  earlyCases(maryFam)
+  cases(alonzoFam)
+  cases(babbageFam)
+  semantic(alonzoFam)
+  semantic(babbageFam)
 
   test("Conway collateral predicates and failed-phase2 accounting share decoded set semantics") {
     val rows =
@@ -433,8 +714,21 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       )
       // no fee per byte: the body pays the fee it was recorded with, for a size not its Conway bytes'
       assertEquals(conwayUtxo(tx, pp.copy(minFeeA = 0), inputs.toMap, TestLedger.env), None)
-      val checked = TxChecks.collateral[Conway](inputs, tx.flat)
-      assertEquals(checked.fee, if redeemers then read[BigInt]("collateralCoin") else BigInt(0))
+      // the collateral's lovelace, as Babbage's rule Conway runs sums it over the decoded set
+      // (`collAdaBalance`); a transaction with no redeemer pays none, as its UTXOS judges it
+      if redeemers then
+        val conway = xyz.kd5ujc.scarab.ledger.era.EraTx.conway
+        val collateralUtxo = xyz.kd5ujc.scarab.ledger.era.UTxOs
+          .fromStored[Conway](coll)
+          .fold(e => fail(e.toString), identity)
+        assertEquals(
+          xyz.kd5ujc.scarab.ledger.era.rules.BabbageUtxo.collAdaBalance[Conway](
+            conway
+              .body[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](tx.typed)(using conway.bodyOf.top),
+            collateralUtxo.unUTxO
+          ),
+          read[BigInt]("collateralCoin")
+        )
       if !valid && redeemers then
         val stake = InstantStakeOps
           .update(empty.utxo.instantStake, Vector(out), Vector.empty)
@@ -468,68 +762,72 @@ class PreConwayUtxoPredicatesSuite extends FunSuite:
       val body = TxBody
         .decode(raw, if major == 5 then Era.Alonzo else Era.Babbage)
         .fold(e => fail(e.toString), identity)
-      val tx = Tx(body, Witnesses.empty, 100, isValid = true, auxiliary = None)
       val outputs = body.outputs ++ body.collateralReturn.toVector
-      val bootstrap = outputs.flatMap(out =>
+      val bootstrap = outputs.map(out =>
         out.address.kind match
           case Address.Kind.Byron(_) =>
             ByronAddress
               .decode(out.address.raw)
-              .fold(e => fail(e.toString), address => Some(out -> address))
+              .fold(e => fail(e.toString), address => Some(address))
           case _ => None
       )
       val network = read[Int]("network")
       val wrong = outputs
-        .filter(_.address.kind match
-          case Address.Kind.Shelley(n, _, _, _) => n != network
-          case _                                => false)
-        .map(_.address.raw)
-        .toSet ++
-        bootstrap.collect { case (out, address) if address.network != network => out.address.raw }
-      // every failing predicate, in the order of the rule; Alonzo's UTXO does not count the
-      // collateral inputs (`Alonzo/Rules/Utxo.hs:570-572`), Babbage's does last; both eras inject
-      // the attributes failure
-      val expected = Vector(
-        Option.when(!passed("attributes"))(
-          attrsTooBig(
-            true,
-            bootstrap.collect {
-              case (out, address) if address.attributesSize > 64 => out
-            }
-          )
-        ),
-        Option.when(!passed("addresses"))(UtxoFailure.WrongNetwork(network, wrong)),
-        Option.when(major >= 7 && !passed("collateral"))(
-          UtxoFailure.TooManyCollateralInputs(Mismatch(body.collateral.toSet.size, 3))
+        .zip(bootstrap)
+        .filter((out, byron) =>
+          out.address.kind match
+            case Address.Kind.Shelley(n, _, _, _) => n != network
+            case _                                => byron.exists(_.network != network)
         )
-      ).flatten
+        .map(_._1.address)
       assertEquals(body.inputs.size, 1)
       val spent = body.outputs.map(_.value.coin).sum + body.fee
-      val inputs = Utxo.fromMap(
-        body.collateral.map(_ -> TestLedger.out(alice.address(), funds)).toMap +
-          (body.inputs.head -> TestLedger.out(alice.address(), spent))
+      val held = body.collateral.map(_ -> TestLedger.out(alice.address(), funds)).toMap +
+        (body.inputs.head -> TestLedger.out(alice.address(), spent))
+      val parts = Block.Transaction(
+        raw,
+        era.babbage.BabbageTestKit.witnessSet(Vector(alice.witness(body.id))),
+        None,
+        isValid = true
       )
-      def validate[E <: EraTag](using era: ShelleyBasedEra[E], pre: PreConway[E]) =
-        val pp = TestLedger.params(major)
-        ShelleyUtxo.validate[E](
-          UtxoEnv(
-            TestLedger.env.copy(network = network),
-            pp,
-            pre.cert.get(xyz.kd5ujc.scarab.ledger.state.Build.ledgerState[E](pp))
+      // every failing predicate, in the order of the rule, reported last recorded first
+      // (`Judgment.flatten`); Alonzo's UTXO does not count the collateral inputs
+      // (`Alonzo/Rules/Utxo.hs:570-572`, cardano-ledger f649f975), Babbage's does last; both eras
+      // inject the attributes failure
+      def check[E <: EraTag](
+          f: AlonzoFam[E],
+          readOuts: era.Tx[era.TxLevel.Top, E] => Vector[EraTxOut[E]]
+      )(using
+          o: era.PreConwayPool.Of[E],
+          sbe: ShelleyBasedEra[E]
+      ): Unit =
+        val tx = o.decode(parts).fold(e => fail(s"$e"), identity)
+        val eraOuts = readOuts(tx)
+        val big = eraOuts.zip(bootstrap).collect { case (o, Some(b)) if b.attributesSize > 64 => o }
+        val expected = Vector(
+          Option.when(!passed("attributes"))(f.attrs(ReferenceBuild.Release11_1, nel(big))),
+          Option.when(!passed("addresses"))(
+            f.wrongNetwork(
+              Network.of(BigInt(network)).getOrElse(fail("network")),
+              addresses(wrong*)
+            )
           ),
-          StAnnTx(tx, inputs),
-          0,
-          0
-        )
-      val actual =
-        if major == 5 then
-          validate[Alonzo](using ShelleyBasedEra.SAlonzo, summon[PreConway[Alonzo]])
-        else validate[Babbage](using ShelleyBasedEra.SBabbage, summon[PreConway[Babbage]])
-      assertEquals(
-        Test.failures(actual).map(_.iterator.toList).getOrElse(Nil),
-        expected.toList.map(PredicateFailure.utxo),
-        read[String]("name")
-      )
+          Option.when(major >= 7 && !passed("collateral"))(
+            f.tooManyCollateral(body.collateral.toSet.size.toLong, 3)
+          )
+        ).flatten.map(f.ledger).reverse
+        val free = TestLedger.params(major).copy(minFeeA = 0, minFeeB = 0)
+        val actual = era.PreConwayPool
+          .judge[E](
+            Build.funded(Build.nes[E](5, free), held),
+            free,
+            parts,
+            TestLedger.env.copy(network = network)
+          )
+          .fold(identity, _ => Vector.empty)
+        assertEquals(actual, expected, read[String]("name"))
+      if major == 5 then check(alonzoFam, outs[Alonzo](_))
+      else check(babbageFam, tx => outs[Babbage](tx) ++ collateralReturn(tx).toVector)
       assertEquals(body.raw, raw)
     }
   }

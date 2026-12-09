@@ -88,13 +88,12 @@ object ScriptsTold:
       .stats
 
 /** The node's phase-2 observations of a block an era's rules apply ([[EraBlockRun]]): Scarab's own,
-  * which the reference has none of, and which the flat rules make from their evaluations
-  * (`TxChecks.phase2`, `EraBlock.Plan`). Generic in the era over the reference's classes of its
-  * transactions (`eraTx`), outputs, Plutus contexts, parameters and scripts; what the classes do
-  * not give is the era's own, glue as the rest: the parameters as the node records them
-  * ([[storedParams]]), a redeemer's key in the node's flat form ([[pointer]]), the reference inputs
-  * a body reads ([[referenceInputs]]) and the outputs a transaction flagged invalid makes
-  * ([[collateralCreated]]). Conway's is [[ConwayPhase2]].
+  * which the reference has none of, and which the removed flat rules made from their evaluations.
+  * Generic in the era over the reference's classes of its transactions (`eraTx`), outputs, Plutus
+  * contexts, parameters and scripts; what the classes do not give is the era's own, glue as the
+  * rest: the parameters as the node records them ([[storedParams]]), a redeemer's key in the node's
+  * flat form ([[pointer]]), the reference inputs a body reads ([[referenceInputs]]) and the outputs
+  * a transaction flagged invalid makes ([[collateralCreated]]). Conway's is [[ConwayPhase2]].
   */
 abstract class EraPhase2[E <: EraTag](val eraTx: AlonzoEraTx[E])(using
     u: AlonzoEraUTxO[E],
@@ -229,13 +228,13 @@ abstract class EraPhase2[E <: EraTag](val eraTx: AlonzoEraTx[E])(using
       .find(_.scripts.exists((_, pwc) => is(pwc)))
 
   /** The script `cause` the evaluator gave no verdict for, named as the flat rules name it
-    * ([[LedgerFailure.Unavailable]]: the transaction's id and its redeemer,
-    * `TxChecks.checkedPhase2`), among the block's transactions `txs`, from the ledger state `ls`
-    * the rules judged it in ([[locate]]): the script at `place` among its transaction's, as UTXOS
-    * runs them (`evalPlutusScripts`, `Alonzo/Plutus/Evaluate.hs:188-207`, cardano-ledger f649f975),
-    * which two scripts of one transaction with equal contexts are told apart by (a Plutus V1 or V2
-    * context names a certificate by its form, so two certificates of the same form have one). None
-    * where the script there is not it, which the script the rules ran never is.
+    * ([[LedgerFailure.Unavailable]]: the transaction's id and its redeemer, removed flat rules'
+    * check of the phase-2 verdict), among the block's transactions `txs`, from the ledger state
+    * `ls` the rules judged it in ([[locate]]): the script at `place` among its transaction's, as
+    * UTXOS runs them (`evalPlutusScripts`, `Alonzo/Plutus/Evaluate.hs:188-207`, cardano-ledger
+    * f649f975), which two scripts of one transaction with equal contexts are told apart by (a
+    * Plutus V1 or V2 context names a certificate by its form, so two certificates of the same form
+    * have one). None where the script there is not it, which the script the rules ran never is.
     */
   def named(
       txs: Vector[Tx[TxLevel.Top, E]],

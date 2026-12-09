@@ -127,12 +127,12 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
 
   private val states = Vector("dijkstra-203", "testnet-2168639").map(captured)
 
-  private def asked(env: QueryEnv, c: Captured, q: LedgerQuery, v: NtcVersion) =
+  private def asked(env: QueryEnv, c: Captured, q: BlockQuery[Dijkstra, ?], v: NtcVersion) =
     QueryAnswers.answerOrWhy(
       env,
       QueryView(Point.Origin, None, Native(c.nes)),
       Map.empty,
-      NtcQuery.IfCurrent(QueryEra.Dijkstra, q),
+      NtcQuery.IfCurrent(ShelleyBasedEra.SDijkstra, q),
       v
     )
 
@@ -146,10 +146,10 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
   test("the Leios build answers each with the reference's bytes, at every node-to-client version") {
     states.foreach { c =>
       val expected = Vector(
-        LedgerQuery.GetCurrentPParams -> c.current,
-        LedgerQuery.GetGovState -> c.gov,
-        LedgerQuery.GetRatifyState -> c.ratify,
-        LedgerQuery.GetFuturePParams -> c.future
+        BlockQuery.GetCurrentPParams[Dijkstra]() -> c.current,
+        BlockQuery.GetGovState[Dijkstra]() -> c.gov,
+        BlockQuery.GetRatifyState[Dijkstra]() -> c.ratify,
+        BlockQuery.GetFuturePParams[Dijkstra]() -> c.future
       )
       for
         v <- versions
@@ -157,7 +157,7 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
       do
         assertEquals(asked(leios, c, q, v), Right(result(bytes)), s"${c.name} $q at ${v.number}")
         assertEquals(
-          asked(leios, c, LedgerQuery.GetCBOR(q), v),
+          asked(leios, c, BlockQuery.GetCBOR(q), v),
           Right(wrapped(bytes)),
           s"${c.name} GetCBOR $q at ${v.number}"
         )
@@ -167,7 +167,7 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
   test("the answered parameters are Dijkstra's 54, the state's current ones") {
     val codec = Params.codecIn(StateLayout.Leios, ShelleyBasedEra.SDijkstra)
     states.foreach { c =>
-      val answer = asked(leios, c, LedgerQuery.GetCurrentPParams, NtcVersion.V16)
+      val answer = asked(leios, c, BlockQuery.GetCurrentPParams(), NtcVersion.V16)
         .fold(e => fail(s"${c.name}: $e"), identity)
       val params = at(Cbor.decode(answer).fold(e => fail(e.toString), identity), 0)
       assertEquals(items(params).size, 54, c.name)
@@ -191,7 +191,7 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
         val held =
           c.nes.copy[Dijkstra](es = c.nes.es.copy[Dijkstra](ls = ls.copy[Dijkstra](utxo = utxo)))
         assertEquals(
-          asked(leios, c.copy(nes = held), LedgerQuery.GetFuturePParams, NtcVersion.V23),
+          asked(leios, c.copy(nes = held), BlockQuery.GetFuturePParams(), NtcVersion.V23),
           Right(result(CborOut.build(_.array(1).raw(c.current)))),
           s"${c.name} $future"
         )
@@ -204,15 +204,15 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
       for
         v <- versions
         q <- Vector(
-          LedgerQuery.GetCurrentPParams,
-          LedgerQuery.GetGovState,
-          LedgerQuery.GetRatifyState,
-          LedgerQuery.GetFuturePParams
+          BlockQuery.GetCurrentPParams[Dijkstra](),
+          BlockQuery.GetGovState[Dijkstra](),
+          BlockQuery.GetRatifyState[Dijkstra](),
+          BlockQuery.GetFuturePParams[Dijkstra]()
         )
       do
         assertEquals(asked(eleven, c, q, v), Left(Unanswered.Unsupported), s"${c.name} $q")
         assertEquals(
-          asked(eleven, c, LedgerQuery.GetCBOR(q), v),
+          asked(eleven, c, BlockQuery.GetCBOR(q), v),
           Left(Unanswered.Unsupported),
           s"${c.name} GetCBOR $q"
         )
@@ -221,11 +221,11 @@ class DijkstraGovernanceAnswersSuite extends FunSuite:
 
   test("the other queries of Conway's governance are still not answered in Dijkstra") {
     states.foreach { c =>
-      Vector(
-        LedgerQuery.GetConstitution,
-        LedgerQuery.GetProposals(Set.empty),
-        LedgerQuery.GetDRepState(Set.empty),
-        LedgerQuery.GetDRepStakeDistr(Set.empty)
+      Vector[BlockQuery[Dijkstra, ?]](
+        BlockQuery.GetConstitution(),
+        BlockQuery.GetProposals(Set.empty),
+        BlockQuery.GetDRepState(Set.empty),
+        BlockQuery.GetDRepStakeDistr(Set.empty)
       ).foreach { q =>
         assertEquals(
           asked(leios, c, q, NtcVersion.V23),

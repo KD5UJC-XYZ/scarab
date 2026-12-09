@@ -323,4 +323,173 @@ class LeiosBlockSuite extends munit.FunSuite:
       Left(ChainError.Decode(DecodeField.Header, refusal))
     )
   }
+
+  test(
+    "release Dijkstra block decoding retains indexed Unread and OutsideEra causes exhaustively"
+  ) {
+    import xyz.kd5ujc.scarab.codec.{Cbor, Node, Value}
+    import xyz.kd5ujc.scarab.crypto.Blake2b
+    import xyz.kd5ujc.scarab.ledger.era.{EraField, EraTxError, TxLevel}
+    import xyz.kd5ujc.scarab.ledger.state.VocabError
+    import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+
+    def encoded(v: Value): Bytes =
+      Cbor.encode(v).fold(e => fail(e.message), identity)
+    val conwayHex = Files
+      .readAllLines(Path.of("fixtures/preview/conway.hex"))
+      .asScala
+      .find(_.nonEmpty)
+      .getOrElse(fail("missing conway fixture"))
+    val conwayRaw = hex(conwayHex)
+    val conwayRoot =
+      Cbor.decode(conwayRaw, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity)
+    val conwayHeader = conwayRoot.value match
+      case Value.Arr(xs) =>
+        xs(1).value match
+          case Value.Arr(parts) => parts(0)
+          case other            => fail(s"expected block array, got $other")
+      case other => fail(s"expected envelope array, got $other")
+    val headerParts = conwayHeader.value match
+      case Value.Arr(ps) => ps
+      case other         => fail(s"expected header array, got $other")
+    val headerBodyNodes = headerParts(0).value match
+      case Value.Arr(ns) => ns
+      case other         => fail(s"expected header body array, got $other")
+    val emptyTxBody = encoded(
+      Value.Map(
+        Vector(
+          Node(Value.UInt(0), Bytes.empty) -> Node(Value.Arr(Vector.empty), Bytes.empty),
+          Node(Value.UInt(1), Bytes.empty) -> Node(Value.Arr(Vector.empty), Bytes.empty),
+          Node(Value.UInt(2), Bytes.empty) -> Node(Value.UInt(0), Bytes.empty)
+        )
+      )
+    )
+    val emptyWits = encoded(Value.Map(Vector.empty))
+    val nullBytes = encoded(Value.Null)
+    val tx0 = Bytes.wrap(Array(0x83.toByte)) ++ emptyTxBody ++ emptyWits ++ nullBytes
+    val tx1 = Bytes.wrap(Array(0x83.toByte)) ++ emptyTxBody ++ emptyWits ++ nullBytes
+    val body11_1 =
+      Bytes.wrap(
+        Array(0x84.toByte, 0xf6.toByte, 0x82.toByte)
+      ) ++ tx0 ++ tx1 ++ nullBytes ++ nullBytes
+    val sizeNode = encoded(Value.UInt(body11_1.size))
+    val hashNode = encoded(Value.ByteString(Blake2b.hash256.hash(body11_1)))
+    val headerBytes = Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++
+      (headerBodyNodes.take(6).map(_.original) ++ Vector(sizeNode, hashNode) ++
+        headerBodyNodes.drop(8).map(_.original)).foldLeft(Bytes.empty)(_ ++ _) ++
+      headerParts(1).original
+    val innerBlock = Bytes.wrap(Array(0x82.toByte)) ++ headerBytes ++ body11_1
+    val innerNode =
+      Cbor.decode(innerBlock, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity)
+    val vocab = VocabError.OutOfRange(VocabError.Kind.Word32, BigInt(-1))
+    val outsideCause = EraTxError.NotInEra(EraField.Update)
+    val unreadCause = EraTxError.Vocab(vocab)
+    var seen = 0
+    def reader(unused: Node): Either[EraTxError, DijkstraTx[TxLevel.Top]] =
+      val idx = seen
+      seen += 1
+      assert(unused.original.nonEmpty)
+      if idx == 0 then Left(outsideCause) else Left(unreadCause)
+    val block = Block
+      .dijkstraReleaseWith(
+        DecoderVersion.of(Era.Dijkstra),
+        innerNode,
+        ReferenceBuild.Release11_1,
+        reader
+      )
+      .fold(e => fail(e.message), identity)
+    block match
+      case s: Block.Shelley =>
+        assertEquals(s.era, Era.Dijkstra)
+        assertEquals(s.transactions.size, 2)
+        assertEquals(s.outsideEra, Vector(LeiosBlock.OutsideEra(0, EraField.Update)))
+        assertEquals(s.unread, Vector(LeiosBlock.Unread(1, LeiosBlock.Defect.Vocab(vocab))))
+        assertEquals(s.firstUnheld, Some(outsideCause))
+      case other => fail(s"expected Block.Shelley, got $other")
+
+    // P3 #2 (`f649f975` Dijkstra/BlockBody/Internal.hs:225-229): out-of-range invalid_txs are checked
+    // in ascending IntSet order (`[7, 3]` on a 1-tx block reports index 3).
+    val bodyOutOfRange =
+      Bytes.wrap(Array(0x84.toByte, 0x82.toByte, 0x07.toByte, 0x03.toByte, 0x81.toByte)) ++
+        tx0 ++ nullBytes ++ nullBytes
+    val oorSize = encoded(Value.UInt(bodyOutOfRange.size))
+    val oorHash = encoded(Value.ByteString(Blake2b.hash256.hash(bodyOutOfRange)))
+    val oorHeader = Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++
+      (headerBodyNodes.take(6).map(_.original) ++ Vector(oorSize, oorHash) ++
+        headerBodyNodes.drop(8).map(_.original)).foldLeft(Bytes.empty)(_ ++ _) ++
+      headerParts(1).original
+    val oorRaw =
+      Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++ oorHeader ++ bodyOutOfRange
+    assertEquals(
+      Block.decodeShelley(oorRaw, ReferenceBuild.Release11_1),
+      Left(
+        ChainError.Decode(
+          DecodeField.Block,
+          LedgerDecodeError.TransactionIndex(Value.UInt(3), 1)
+        )
+      )
+    )
+
+    // P3 #2 (`f649f975` `Dijkstra/BlockBody/Internal.hs:212-229` & `Decoder.hs:700-708`):
+    // `[[3], [], null, null, null]` reports TransactionIndex(3, 0) before excess field length.
+    val dualBody = hex("85810380f6f6f6")
+    val dualSize = encoded(Value.UInt(dualBody.size))
+    val dualHash = encoded(Value.ByteString(Blake2b.hash256.hash(dualBody)))
+    val dualHeader = Bytes.wrap(Array(0x82.toByte, 0x8a.toByte)) ++
+      (headerBodyNodes.take(6).map(_.original) ++ Vector(dualSize, dualHash) ++
+        headerBodyNodes.drop(8).map(_.original)).foldLeft(Bytes.empty)(_ ++ _) ++
+      headerParts(1).original
+    val dualRaw = Bytes.wrap(Array(0x82.toByte, 0x08.toByte, 0x82.toByte)) ++ dualHeader ++ dualBody
+    assertEquals(
+      Block.decodeShelley(dualRaw, ReferenceBuild.Release11_1),
+      Left(
+        ChainError.Decode(
+          DecodeField.Block,
+          LedgerDecodeError.TransactionIndex(Value.UInt(3), 0)
+        )
+      )
+    )
+  }
+
+  test("bounded certificate enforces 8192-byte signer limit before reading the signature") {
+    import xyz.kd5ujc.scarab.codec.{Cbor, Node, Value}
+    import xyz.kd5ujc.scarab.crypto.bls.{BlsError, CborFault}
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    val signers8193 = Bytes(Vector.fill(8193)(0x00.toByte))
+    val badSig = Node(Value.UInt(0), Bytes.empty)
+    val certRaw = Cbor
+      .encode(
+        Value.Arr(Vector(Node(Value.ByteString(signers8193), Bytes.empty), badSig)),
+        Cbor.Limits.Unbounded
+      )
+      .fold(e => fail(e.message), identity)
+    val certNode =
+      Cbor.decode(certRaw, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity)
+    for build <- Vector(ReferenceBuild.Release11_2, ReferenceBuild.Leios) do
+      assertEquals(
+        LeiosBlock.certificate(certNode, build),
+        Left(
+          ChainError.Decode(
+            DecodeField.Header,
+            LedgerDecodeError.LeiosCertificate(
+              BlsError.MalformedCbor(CborFault.SignersTooLong(8193))
+            )
+          )
+        ),
+        build.name
+      )
+    assertEquals(
+      LeiosBlock.certificate(certNode, ReferenceBuild.Release11_1),
+      Left(
+        ChainError.Decode(
+          DecodeField.Header,
+          LedgerDecodeError.Expected(
+            DecodeField.LeiosCertificate,
+            LedgerDecodeError.Shape.Bytes,
+            Value.UInt(0)
+          )
+        )
+      )
+    )
+  }
 end LeiosBlockSuite

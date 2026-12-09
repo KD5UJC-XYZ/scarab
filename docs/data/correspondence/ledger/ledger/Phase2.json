@@ -1,56 +1,31 @@
 {
  "baseline": {
-  "class ledger.Phase2.Completed": null,
   "class ledger.Phase2.Defect": null,
   "class ledger.Phase2.Evaluation": null,
   "class ledger.Phase2.Failure": null,
-  "class ledger.Phase2.Job": null,
   "class ledger.Phase2.Observation": null,
   "class ledger.Phase2.Report": null,
   "def ledger.Phase2.Outcome#passed": null,
   "def ledger.Phase2.Report#logs": null,
   "def ledger.Phase2.Report#scripts": null,
   "def ledger.Phase2.Report#used": null,
-  "def ledger.Phase2.capture": null,
   "def ledger.Phase2.collect": null,
   "def ledger.Phase2.evaluate": null,
-  "def ledger.Phase2.execute": null,
-  "def ledger.Phase2.job": null,
   "def ledger.Phase2.languageOf": null,
   "def ledger.Phase2.run": null,
   "enum ledger.Phase2.Outcome": null,
   "object ledger.Phase2": null,
-  "type ledger.Phase2.Collected": null,
-  "val ledger.Phase2.Completed#job": null,
-  "val ledger.Phase2.Completed#outcome": null,
-  "val ledger.Phase2.Job#index": null,
-  "val ledger.Phase2.Job#observation": null,
-  "val ledger.Phase2.Job#requests": null
+  "type ledger.Phase2.Collected": null
  },
  "glue": [
   {
    "definitions": [
-    "class ledger.Phase2.Inputs",
-    "class ledger.Phase2.Kept",
-    "def ledger.Phase2.Ahead#flat",
-    "def ledger.Phase2.Inputs#collect",
-    "def ledger.Phase2.Inputs#ordered",
-    "def ledger.Phase2.Kept#answers",
-    "def ledger.Phase2.Kept.of",
     "def ledger.Phase2.answered",
     "def ledger.Phase2.asking",
-    "def ledger.Phase2.collected",
-    "object ledger.Phase2.Ahead",
-    "object ledger.Phase2.Kept",
-    "trait ledger.Phase2.Ahead",
     "type ledger.Phase2.Asked",
-    "type ledger.Phase2.Posix",
-    "val ledger.Phase2.Ahead.none",
-    "val ledger.Phase2.Kept#asked",
-    "val ledger.Phase2.Kept#inputs",
-    "val ledger.Phase2.Kept#requests"
+    "type ledger.Phase2.Posix"
    ],
-   "reason": "the collections of transactions' scripts the node makes ahead of the selection worker (#1499, an Optimisation, REF-6, approved for #1499 item 4; the reference collects a transaction's scripts where UTXOS reaches it): what a collection is made from but the clock (Phase2.Inputs and its collect), a collection kept with the clock's answers to the slots it asked (Phase2.Kept, asking, answered, Asked, Posix), the rules' taking of a kept collection only where it is their own collection and else their own (collected), and the capability that holds them (Phase2.Ahead)"
+   "reason": "the clock-answer recorder for script collections the node makes ahead of the selection worker (#1499, an Optimisation, REF-6, approved for #1499 item 4; the reference collects a transaction's scripts where UTXOS reaches it): the slot-to-POSIX answers recorded while collecting and checked before reusing a kept collection (asking, answered, Asked, Posix, used by the era rules' KeptContexts/ContextsAhead)"
   },
   {
    "definitions": [
@@ -71,10 +46,9 @@
     "trait ledger.Phase2.Program",
     "type ledger.Phase2.Plan#Completed",
     "type ledger.Phase2.Plan#Job",
-    "type ledger.Phase2.Preparation",
     "val ledger.Phase2.payingSteps"
    ],
-   "reason": "the contract of a block body whose Plutus scripts the node evaluates in bounded parallel workers after an ordered preparation (ADR 0018, Scarab's own: the reference evaluates them where it collects them): a body program and its plan (Phase2.Program, Phase2.Plan) that the node's one scheduler runs, each plan's completions of its own type so that another plan's do not type-check, the sealed recorder of a preparation's jobs (Phase2.Recorder, captured, the flat rules' Preparation), the dependency graph over transactions' footprints (TxDependencies.Footprint, levelsOf, scheduled), and the capability through which an era's UTXOS evaluates a transaction's collected scripts, now or deferred into a preparation with no verdict, and is told of a transaction whose scripts it could not collect (Phase2Deferral, uncollected, #85); and the floor of declared work below which the node runs a body serially, a performance choice that no verdict depends on (Phase2.pays, payingSteps, each body's preparable and declared, #85)"
+   "reason": "the contract of a block body whose Plutus scripts the node evaluates in bounded parallel workers after an ordered preparation (ADR 0018, Scarab's own: the reference evaluates them where it collects them): a body program and its plan (Phase2.Program, Phase2.Plan) that the node's one scheduler runs, each plan's completions of its own type so that another plan's do not type-check, the sealed recorder of a preparation's jobs (Phase2.Recorder, captured), the dependency graph over transactions' footprints (TxDependencies.Footprint, levelsOf, scheduled), and the capability through which an era's UTXOS evaluates a transaction's collected scripts, now or deferred into a preparation with no verdict, and is told of a transaction whose scripts it could not collect (Phase2Deferral, uncollected, #85); and the floor of declared work below which the node runs a body serially, a performance choice that no verdict depends on (Phase2.pays, payingSteps, each body's preparable and declared, #85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Phase2.scala"

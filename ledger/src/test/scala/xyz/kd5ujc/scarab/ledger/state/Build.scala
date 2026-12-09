@@ -29,10 +29,13 @@ object Build:
       era: ShelleyBasedEra[E]
   ): NewEpochState[E] =
     era match
+      case ShelleyBasedEra.SShelley  => NewEpochState.empty[Shelley](epoch, params)
+      case ShelleyBasedEra.SAllegra  => NewEpochState.empty[Allegra](epoch, params)
+      case ShelleyBasedEra.SMary     => NewEpochState.empty[Mary](epoch, params)
+      case ShelleyBasedEra.SAlonzo   => NewEpochState.empty[Alonzo](epoch, params)
+      case ShelleyBasedEra.SBabbage  => NewEpochState.empty[Babbage](epoch, params)
+      case ShelleyBasedEra.SConway   => NewEpochState.empty[Conway](epoch, params)
       case ShelleyBasedEra.SDijkstra => dijkstra(epoch, params)
-      case _ =>
-        given FlatGov[E] = era.gov.flat.getOrElse(fail("a flat governance record"))
-        NewEpochState.empty[E](epoch, params)
 
   /** The ledger state of [[nes]] (`Empty.ledgerState`). */
   def ledgerState[E <: EraTag](params: node.ProtocolParams)(using
@@ -76,20 +79,22 @@ object Build:
       era: ShelleyBasedEra[E]
   ): NewEpochState[E] =
     val ls = nes.es.ls
-    val stake: InstantStake[E] = era.instantStake.fold(
-      ev =>
-        ev.flip(
-          ShelleyInstantStakeOps
-            .update(ev(Empty.instantStake[E]), funds.values, Nil)
-            .fold(e => fail(s"$e"), identity)
-        ),
-      ev =>
-        ev.flip(
-          InstantStakeOps
-            .update(ev(Empty.instantStake[E]), funds.values, Nil)
-            .fold(e => fail(s"$e"), identity)
-        )
-    )
+    def shelleyStake: ShelleyInstantStake =
+      ShelleyInstantStakeOps
+        .update(Empty.instantStake[Shelley], funds.values, Nil)
+        .fold(e => fail(s"$e"), identity)
+    def conwayStake: ConwayInstantStake =
+      InstantStakeOps
+        .update(Empty.instantStake[Conway], funds.values, Nil)
+        .fold(e => fail(s"$e"), identity)
+    val stake: InstantStake[E] = era match
+      case ShelleyBasedEra.SShelley  => shelleyStake
+      case ShelleyBasedEra.SAllegra  => shelleyStake
+      case ShelleyBasedEra.SMary     => shelleyStake
+      case ShelleyBasedEra.SAlonzo   => shelleyStake
+      case ShelleyBasedEra.SBabbage  => shelleyStake
+      case ShelleyBasedEra.SConway   => conwayStake
+      case ShelleyBasedEra.SDijkstra => conwayStake
     nes.copy(es =
       nes.es.copy(ls =
         ls.copy[E](utxo =

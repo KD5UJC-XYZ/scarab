@@ -7,30 +7,39 @@ name: PR policy
 # the checkout, whose names `git diff` lists; nothing of the pull request is checked out or run.
 # When the pull request changes the storage format guard, its version of the guard is read as data, with the
 # states of the pull requests its one-off exceptions name (FMT-1). The pull request's comments and reviews are read
-# too, for the independent review stamp. The PR body and its GitHub-rendered HTML are read as data to check a
-# claimed local gate waiver against the triggering event. Bodies stay in files and never enter the shell.
+# too, for the independent review stamp, and after a rebase the patch series of the reviewed and the current commits,
+# from the whole history of commits and trees in a bare repository outside the checkout. The PR body and its
+# GitHub-rendered HTML are read as data to check a claimed local gate waiver against the triggering event. Bodies
+# stay in files and never enter the shell.
+#
+# In the merge queue (`merge_group`) the job reports the same check on the queue's commit: every pull request the
+# commit holds passes the policy again as it stands (scripts/merge_group_policy.py), since evidence can go after it
+# was queued without any event that runs this check. The workflow file is the queue commit's; the policy is checked
+# out from the target branch, as on a pull request, and nothing of the queue's commit is run.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize, edited, ready_for_review]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: pr-policy-${{ github.event.pull_request.number }}
+  group: pr-policy-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   metadata:
     name: PR title and promotion source
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Check out trusted default-branch policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_ref || github.sha }}
           persist-credentials: false
       # The changed paths are read from git at the event's own commits, never from the live pull request: the merge
       # base of the event's base and head SHAs (compare API) and the head, fetched with depth 1 and no blobs (commits
@@ -38,6 +47,7 @@ jobs:
       # which names both sides of a rename and keeps each path whole, NUL-delimited, into scripts/pr_policy.py.
       # Nothing of the pull request is checked out or run, and a read that fails fails the job.
       - name: Read the changed paths
+        if: github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -46,6 +56,7 @@ jobs:
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           base=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE_SHA}...${HEAD_SHA}" --jq '.merge_base_commit.sha')
           [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          printf '%s\n' "$base" > "$RUNNER_TEMP/merge-base.txt"
           repo="$RUNNER_TEMP/changed-paths.git"
           git init -q --bare "$repo"
           auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
@@ -57,6 +68,7 @@ jobs:
       # among the changed paths (files.nul, NUL-delimited, from the step before). A read that fails leaves no file, or
       # no state: the validation step refuses what it cannot read.
       - name: Read the one-off exceptions of the pull request's guard
+        if: github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -78,8 +90,9 @@ jobs:
             done < "$RUNNER_TEMP/one-off-keys.txt"
           fi
       # The comments and reviews of the pull request, one JSON object per line with the fields scripts/pr_policy.py
-      # reads (the review the "Independent review" section links, and its stamp). A read that fails fails the job.
+      # reads (the reviews' stamps, and a review's commit). A read that fails fails the job.
       - name: Read the comments and reviews
+        if: github.event_name == 'pull_request_target'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -88,9 +101,48 @@ jobs:
           gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
             --jq '.[] | {id, body, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/comments.jsonl"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
-            --jq '.[] | {id, state, body, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/reviews.jsonl"
-      - name: Check the preflight waiver in GitHub's rendered PR body
+            --jq '.[] | {id, state, body, commit_id, user: {id: .user.id, type: .user.type}}' > "$RUNNER_TEMP/reviews.jsonl"
+      # A rebase carries a review over when every commit's patch is unchanged (scripts/pr_policy.py,
+      # `check_posted_review`). The policy names the ranges it compares, only when the final head is not covered without
+      # them; their commits are fetched by name, old heads that no branch holds any more among them, with the whole
+      # history of commits and trees (never shallow, which would cut a range short) and blobs on demand from the
+      # promisor remote, into a bare repository outside the checkout, and scripts/patch_series.py reads each
+      # commit's patch there. Nothing of the pull request is checked out or run. A commit that cannot be fetched, or
+      # a read that fails, leaves no series, and no review carries over from it.
+      - name: Read the patch series of the reviewed heads
+        if: github.event_name == 'pull_request_target'
         env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          : > "$RUNNER_TEMP/patch-series.jsonl"
+          python3 scripts/pr_policy.py --print-carry-ranges --files-nul "$RUNNER_TEMP/files.nul" \
+            --comments "$RUNNER_TEMP/comments.jsonl" --reviews "$RUNNER_TEMP/reviews.jsonl" \
+            --merge-base "$RUNNER_TEMP/merge-base.txt" > "$RUNNER_TEMP/carry-ranges.txt"
+          if [ -s "$RUNNER_TEMP/carry-ranges.txt" ]; then
+            repo="$RUNNER_TEMP/carry.git"
+            git init -q --bare "$repo"
+            git -C "$repo" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+            git -C "$repo" config remote.origin.promisor true
+            git -C "$repo" config remote.origin.partialclonefilter blob:none
+            auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+            export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+            tr ' ' '\n' < "$RUNNER_TEMP/carry-ranges.txt" | sort -u | while read -r commit; do
+              [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || continue
+              git -C "$repo" fetch -q --no-tags --filter=blob:none origin "$commit" \
+                || echo "::warning::the commit $commit was not fetched: no review carries over from it"
+            done
+            if python3 scripts/patch_series.py --git-dir "$repo" < "$RUNNER_TEMP/carry-ranges.txt" \
+                > "$RUNNER_TEMP/patch-series.part"; then
+              mv "$RUNNER_TEMP/patch-series.part" "$RUNNER_TEMP/patch-series.jsonl"
+            else
+              echo "::warning::the patch series were not read: no review carries over"
+            fi
+          fi
+      - name: Check the preflight waiver in GitHub's rendered PR body
+        if: github.event_name == 'pull_request_target'
+        env:
+          SCARAB_REPORT_POLICY_FAILURE: "true"
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
@@ -99,9 +151,21 @@ jobs:
             --jq '{number, body, body_html}' > "$RUNNER_TEMP/rendered-pr.json"
           python3 scripts/check_preflight_waiver.py "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/rendered-pr.json"
       - name: Validate event metadata
+        if: github.event_name == 'pull_request_target'
         env:
+          SCARAB_REPORT_POLICY_FAILURE: "true"
           SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}
         run: |
           python3 scripts/pr_policy.py --files-nul "$RUNNER_TEMP/files.nul" --head-guard "$RUNNER_TEMP/head-guard.py" \
             --one-off-states "$RUNNER_TEMP/one-off-states.jsonl" --comments "$RUNNER_TEMP/comments.jsonl" \
-            --reviews "$RUNNER_TEMP/reviews.jsonl"
+            --reviews "$RUNNER_TEMP/reviews.jsonl" --merge-base "$RUNNER_TEMP/merge-base.txt" \
+            --patch-series "$RUNNER_TEMP/patch-series.jsonl"
+      # Every pull request the group's commit holds passes the policy again, read anew from the API and git
+      # (scripts/merge_group_policy.py); a read that fails fails the group.
+      - name: Validate the merge group
+        if: github.event_name == 'merge_group'
+        env:
+          SCARAB_REPORT_POLICY_FAILURE: "true"
+          GH_TOKEN: ${{ github.token }}
+          SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}
+        run: python3 scripts/merge_group_policy.py --git-dir "$RUNNER_TEMP/merge-group.git"

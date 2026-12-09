@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Reference watch
+
+# The upstream changes past each reference build's newest pins, on the branches its scope tracks
+# (docs/data/reference-inventory/scope.json), that no module rule decides, kept in one issue that is updated in place,
+# reopened when changes appear and closed when none are left (scripts/reference_inventory.py watch --apply). Read-only
+# on code; the only write is to that issue, with the workflow's own token.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 5 * * *'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: reference-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Check out the inventories and the watch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: List the unclassified upstream changes and update the watch issue
+        run: |
+          python3 scripts/reference_inventory.py watch --output "$RUNNER_TEMP/reference-watch.json" \
+            --summary "$GITHUB_STEP_SUMMARY" --apply
+      - name: Keep the full list
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: reference-watch
+          path: ${{ runner.temp }}/reference-watch.json
+          if-no-files-found: warn

@@ -66,22 +66,9 @@ class ScriptResultOracleSuite extends FunSuite:
         case other => fail(s"unexpected outcome: $other")
       // The released ledger's runPlutusScriptWithLogs uses Quiet, independently of verbose API logs.
       assertEquals(field[Vector[String]](recorded.oracle, "logs"), Vector.empty)
-      for valid <- Vector(true, false) do
-        val checked = TxChecks.checkedPhase2(
-          PlutusStats.zero,
-          recorded.tx.copy(isValid = valid),
-          Right(outcome)
-        )
-        if valid == outcome.passed then
-          val stats = checked.fold(e => fail(e.toString), identity)
-          assertEquals(stats.scripts, reference.size.toLong)
-          assertEquals(stats.succeeded, if valid then 1L else 0L)
-          assertEquals(stats.failed, if valid then 0L else 1L)
-        else
-          assert(checked match {
-            case Left(LedgerFailure.Rejected(_, _)) => true
-            case _                                  => false
-          })
+      // the verdict of each flag on these outcomes, the scripts told passed or failed in order or
+      // the flag's refusal, is UTXOS's: EraUtxosSuite "the reference's script results: each script
+      // passed or failed, in its order, both flags"
     }
   }
 

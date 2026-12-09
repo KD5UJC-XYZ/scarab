@@ -451,19 +451,6 @@ class AllowlistTest(unittest.TestCase):
                 self.assertEqual(fmt.outside_format_change(list(paths), pull_request=number + 1), sorted(paths))
                 self.assertEqual(fmt.outside_format_change(['AGENTS.md', *paths], pull_request=number), ['AGENTS.md'])
 
-    @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: ('consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/*.scala',
-                                                'docs/**.md')}, clear=True)
-    def test_a_one_off_entry_is_a_glob_for_its_pull_request_only(self):
-        leios = 'consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios'
-        inside = [f'{leios}/LeiosVoting.scala', 'docs/leios.md', 'docs/running/flags.md']
-        self.assertFalse(any(fmt.allowed(p) for p in inside))
-        self.assertEqual(fmt.outside_format_change(inside, pull_request=4242), [])
-        self.assertEqual(fmt.outside_format_change(inside, pull_request=4243), sorted(inside))
-        # `*` stays within its path segment, and a glob admits only what it matches
-        outside = [f'{leios}/sub/Deeper.scala', f'{leios}/LeiosVoting.java',
-                   'consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/NodeState.scala', 'docs/leios.txt']
-        self.assertEqual(fmt.outside_format_change([*inside, *outside], pull_request=4242), sorted(outside))
-
     @mock.patch.dict(fmt.ONE_OFF_PATHS, ONE_OFF, clear=True)
     def test_the_pull_request_is_read_from_the_events_and_none_on_a_doubt(self):
         number, paths = next(iter(fmt.ONE_OFF_PATHS.items()))

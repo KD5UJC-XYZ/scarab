@@ -8,18 +8,7 @@ import cats.syntax.all.*
 import monocle.Lens
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Value as CborValue}
-import xyz.kd5ujc.scarab.ledger.{
-  Horizon,
-  LedgerDefect,
-  LedgerFailure,
-  PlutusStats,
-  PredicateFailure,
-  TestLedger,
-  TxEnv,
-  TxOut as FlatTxOut,
-  Utxo,
-  UtxoFailure
-}
+import xyz.kd5ujc.scarab.ledger.{Horizon, LedgerDefect, TestLedger, TxEnv, TxOut as FlatTxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AllegraUtxoPredFailure,
   AlonzoUtxoEvent,
@@ -28,10 +17,13 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxosPredFailure,
   BabbageUtxo,
   BabbageUtxoPredFailure,
+  BabbageUtxowPredFailure,
   EmbedPpupInUtxos,
   EmbedUtxosInUtxo,
   InjectUtxoFailure,
   InjectUtxosFailure,
+  LedgerMempoolEra,
+  ShelleyLedgerPredFailure,
   ShelleyPpupPredFailure,
   ShelleyUtxoPredFailure,
   UtxoContext,
@@ -39,31 +31,21 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoPredFailure,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.{
-  Counted,
-  Judge,
-  Judgment,
-  RuleT,
-  ShelleyUtxo as FlatUtxo,
-  StAnnTx as FlatStAnnTx,
-  UtxoEnv as FlatUtxoEnv,
-  contramap,
-  focus
-}
+import xyz.kd5ujc.scarab.ledger.rules.{Judge, Judgment, RuleT, contramap, focus}
 import xyz.kd5ujc.scarab.ledger.state.{Babbage, UTxOState, UtxoTables}
-import xyz.kd5ujc.scarab.node.mempool.{LocalSubmission, Rejection}
-import xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor
+import xyz.kd5ujc.scarab.node.ntc.LedgerFailureCbor
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.Family
 import xyz.kd5ujc.scarab.plutus.ScriptEvaluator
-import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Babbage's UTXO on the era types whole (`BabbageUtxo.utxoTransition`, cardano-ledger f649f975
   * `Babbage/Rules/Utxo.hs:415-447`): Babbage's predicates (`babbageUtxoValidation`), Babbage's
   * UTXOS as its sub-rule and the change of the UTxO state, with Babbage's failure family and its
-  * injections, held to the flat UTXO (`ShelleyUtxo.sts` at Babbage, with UTXOS and PPUP under it)
-  * and to the reference's recorded verdicts. Both rules run two levels below the root, where a
-  * submitted transaction's UTXO runs (LEDGER, UTXOW, UTXO), so the failures are in the order the
-  * reference reports them ([[underLedger]]):
+  * injections, held to the recorded judgments (`fixtures/pre-conway-flat-rules`) of the flat UTXO
+  * (`ShelleyUtxo.sts` at Babbage, with UTXOS and PPUP under it) and to the reference's recorded
+  * verdicts. Both rules run two levels below the root, where a submitted transaction's UTXO runs
+  * (LEDGER, UTXOW, UTXO), so the failures are in the order the reference reports them
+  * ([[underLedger]]):
   *
   *   - the 22 Babbage V1-context submissions, the 32 Babbage cases of the refusal corpora with
   *     their states, under each reference build: the same verdict, the same failures whole and in
@@ -83,7 +65,8 @@ import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild}
   * forecast-horizon cases with their cluster's, and the predicate is held to the reference's
   * semantics on a crafted era history that ends before the slot.
   */
-class BabbageUtxoSuite extends FunSuite:
+class BabbageUtxoSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
+  protected def recordingName: String = "babbage-utxo.jsonl"
   import BabbageRecorded.*
 
   private val t = EraTx.babbage
@@ -168,45 +151,13 @@ class BabbageUtxoSuite extends FunSuite:
 
   // ---- the flat rule, one level down
 
-  private type G = RuleT.Judged[PredicateFailure, LedgerFailure, Counted[UTxOState[Babbage]]]
-
-  private def flatRun(
-      j: Judged,
-      validation: TxEnv.Validation,
-      build: ReferenceBuild,
-      evaluator: ScriptEvaluator[Id]
-  ): RuleT.Outcome[PredicateFailure, LedgerFailure, Counted[UTxOState[Babbage]], Unit] =
-    import RuleT.given
-    val ctx = j.ctx.copy(validation = validation, referenceBuild = build, evaluator = evaluator)
-    underLedger[G, PredicateFailure](
-      FlatUtxo
-        .sts[Babbage]
-        .transition[G](FlatUtxoEnv(ctx, j.pp, j.cert), FlatStAnnTx(j.flat, Utxo(j.known)))
-    )
-      .judge(RuleT.Policy.Accumulate, j.globals, Counted(j.state, PlutusStats.zero))
-
-  // ---- one judgment of UTXO both ways
+  // ---- one judgment of UTXO
 
   /** What a judgment came to: its failures in order, or the state after with the scripts' counters.
     */
   private enum Outcome:
     case Refused(failures: List[Seen])
     case Accepted(state: UTxOState[Babbage], counters: (Long, Long, Long))
-
-  private def flatOutcome(
-      j: Judged,
-      validation: TxEnv.Validation,
-      build: ReferenceBuild,
-      evaluator: ScriptEvaluator[Id]
-  ): Outcome =
-    flatRun(j, validation, build, evaluator) match
-      case RuleT.Outcome.Refused(failures) => Outcome.Refused(failures.toList.map(flatSeenOf))
-      case RuleT.Outcome.Passed(after, _) =>
-        Outcome.Accepted(
-          after.state,
-          (after.plutus.succeeded, after.plutus.failed, after.plutus.scripts)
-        )
-      case other => fail(s"${j.name}: flat defect $other")
 
   /** The counters the flat UTXOS keeps (`PlutusStats`), as UTXOS's events, in UTXO's, give them. */
   private def counters(valid: Boolean, events: Events): (Long, Long, Long) =
@@ -263,25 +214,17 @@ class BabbageUtxoSuite extends FunSuite:
       evaluator: Option[ScriptEvaluator[Id]] = None
   ): Outcome =
     val ev = evaluator.getOrElse(j.ctx.evaluator)
-    val flat = flatOutcome(j, validation, build, ev)
     val era = eraOutcome(j, validation, build, ev)
-    (flat, era) match
-      case (Outcome.Accepted(f, fc), Outcome.Accepted(e, ec)) =>
-        val (eu, fu) = (e.utxo.utxo, f.utxo.utxo)
-        assertEquals(eu.toMap, fu.toMap, s"${j.name}: UTxO")
-        assertEquals(
-          (eu.coin, eu.count, eu.stake, eu.ptrStake),
-          (fu.coin, fu.count, fu.stake, fu.ptrStake),
-          s"${j.name}: UTxO totals"
-        )
-        assertEquals(eu, fu, s"${j.name}: UTxO record")
-        assertEquals(e.deposited, f.deposited, s"${j.name}: deposits")
-        assertEquals(e.fees, f.fees, s"${j.name}: fees")
-        assertEquals(e.instantStake, f.instantStake, s"${j.name}: instant stake")
-        assertEquals(e.gov, f.gov, s"${j.name}: governance state")
-        assertEquals(e.donation, f.donation, s"${j.name}: donation")
-        assertEquals(ec, fc, s"${j.name}: counters")
-      case _ => assertEquals(era, flat, s"${j.name} ($validation, $build)")
+    recordedAs(
+      s"${j.name} ${build.name} $validation",
+      Vector(eraJudgment(j, validation, build, ev) match
+        case Left(failures) => FlatRuleCells.refused(failures.toList)
+        case Right((_, _, events)) =>
+          era match
+            case Outcome.Accepted(state, counted) =>
+              FlatRuleCells.admittedValue(state, events.toList, counted)
+            case refused => fail(s"${j.name}: $refused"))
+    )
     era
 
   /** [[same]] under every build and both policies; the outcome under 11.1 and `All`. */
@@ -298,15 +241,18 @@ class BabbageUtxoSuite extends FunSuite:
       case Left(failures) => failures
       case Right(_)       => fail(s"${j.name}: not refused")
 
-  private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
-    xyz.kd5ujc.scarab.node.ntc.FlatRefusal.reasonItem(
-      Rejection.Ledger(LedgerFailure.Rejected(j.flat.body.id, eraFailures(j).map(flatOf))),
-      Some(ProtocolEra.Babbage)
+  private def refusalItem(j: Judged): Either[LedgerFailureCbor.Unencodable, Bytes] =
+    LedgerFailureCbor.applyTxError(
+      LedgerMempoolEra.SBabbage,
+      eraFailures(j).map(f =>
+        ShelleyLedgerPredFailure.UtxowFailure[Babbage](BabbageUtxowPredFailure.UtxoFailure(f))
+      )
     )
 
   // ---- the recorded V1-context submissions
 
-  test(
+  recordedTest(
+    "v1-context-submissions",
     "the V1-context submissions: the flat UTXO's judgment and state, and the reference's verdict"
   ) {
     val outcomes = v1.map((c, v) => (c, v, everyWay(v1Judged(c))))
@@ -334,7 +280,8 @@ class BabbageUtxoSuite extends FunSuite:
 
   // ---- the refusal corpora's Babbage cases, with their recorded states
 
-  test(
+  recordedTest(
+    "refusal-corpora-babbage",
     "the refusal corpora's Babbage cases: the flat UTXO's judgment and state, and the reference's bytes"
   ) {
     val outcomes = refusals.map(r => r -> everyWay(r.judged))
@@ -376,7 +323,8 @@ class BabbageUtxoSuite extends FunSuite:
 
   // ---- the forecast-horizon corpora's Babbage cases
 
-  test(
+  recordedTest(
+    "forecast-horizon-corpora",
     "the forecast-horizon corpora's Babbage cases: the flat UTXO's judgment, and the reference's bytes"
   ) {
     val outcomes = horizon.map((j, reason) => (j, reason, everyWay(j)))
@@ -392,12 +340,7 @@ class BabbageUtxoSuite extends FunSuite:
       reason.foreach { bytes =>
         // the end past the horizon is the scripts' context's refusal, never OutsideForecast: the slot
         // judged at is inside the history the end is extended from
-        assertEquals(
-          PreConwayFailureCbor
-            .applyTxError(ProtocolEra.Babbage, eraFailures(j).toList.toVector.map(flatOf)),
-          Right(Some(bytes)),
-          j.name
-        )
+        assertEquals(refusalItem(j), Right(bytes), j.name)
         assert(j.epochInfo.timePs(j.slot).isDefined, s"${j.name}: the slot is in the history")
       }
     }
@@ -405,7 +348,8 @@ class BabbageUtxoSuite extends FunSuite:
 
   // ---- the pre-Conway UTXO predicate corpus's Babbage bodies
 
-  test(
+  recordedTest(
+    "pre-conway-utxo",
     "the pre-Conway UTXO corpus's Babbage bodies: the flat UTXO's failures, and the reference's verdicts"
   ) {
     assertEquals(measured.size, MeasuredCases)
@@ -420,16 +364,29 @@ class BabbageUtxoSuite extends FunSuite:
         case Outcome.Accepted(_, _) => Nil
       // each predicate the reference measured, as the era's UTXO reports it under the build
       val attributes = failures.exists {
-        case UtxoFailure.OutputTooBig(outs) =>
-          build == ReferenceBuild.Release11_1 && outs.forall((a, b, _) => a == 0 && b == 0)
-        case UtxoFailure.OutputBootAddrAttrsTooBig(_) => build != ReferenceBuild.Release11_1
-        case _                                        => false
+        case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+              AlonzoUtxoPredFailure.OutputTooBigUTxO(outs)
+            ) =>
+          build == ReferenceBuild.Release11_1 && outs.toList.forall((a, b, _) => a == 0 && b == 0)
+        case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+              AlonzoUtxoPredFailure.OutputBootAddrAttrsTooBig(_)
+            ) =>
+          build != ReferenceBuild.Release11_1
+        case _ => false
       }
       val addresses = failures.exists {
-        case UtxoFailure.WrongNetwork(_, _) => true; case _ => false
+        case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+              AlonzoUtxoPredFailure.WrongNetwork(_, _)
+            ) =>
+          true
+        case _ => false
       }
       val collateral = failures.exists {
-        case UtxoFailure.TooManyCollateralInputs(_) => true; case _ => false
+        case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+              AlonzoUtxoPredFailure.TooManyCollateralInputs(_)
+            ) =>
+          true
+        case _ => false
       }
       // the bootstrap attributes and the networks are checked on the signal alone
       // (`runTestOnSignal`, `Babbage/Rules/Utxo.hs:392, 397`, cardano-ledger f649f975), the number of
@@ -462,18 +419,29 @@ class BabbageUtxoSuite extends FunSuite:
   /** What an evaluator that must not be asked raises when it is. */
   private final class Asked extends RuntimeException("a script was evaluated")
 
+  private def utxoName(f: BabbageUtxoPredFailure[Babbage]): String = f match
+    case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+          AlonzoUtxoPredFailure.UtxosFailure(u)
+        ) =>
+      u.productPrefix
+    case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(a) => a.productPrefix
+    case other                                                    => other.productPrefix
+
   /** The names of the failures, in their order. */
   private def names(o: Outcome): List[String] = o match
     case Outcome.Refused(fs) =>
       fs.map {
-        case Seen.Utxo(f)                  => f.productPrefix
+        case Seen.Utxo(f)                  => utxoName(f)
         case Seen.Collected(_)             => "CollectErrors"
         case Seen.PassedUnexpectedly(_)    => "PassedUnexpectedly"
         case Seen.FailedUnexpectedly(_, _) => "FailedUnexpectedly"
       }
     case Outcome.Accepted(_, _) => Nil
 
-  test("every predicate of the parameters and the UTxO set at once, in the reference's order") {
+  recordedTest(
+    "predicate-parameters-utxo",
+    "every predicate of the parameters and the UTxO set at once, in the reference's order"
+  ) {
     val base = v1Judged(caseNamed(plain))
     val spent = base.flat.body.inputs.head
     val j = withParams(withKnown(base, base.known - spent))(
@@ -497,26 +465,29 @@ class BabbageUtxoSuite extends FunSuite:
     assertEquals(
       names(o),
       List(
-        "FeeTooSmall",
+        "FeeTooSmallUTxO",
         "InsufficientCollateral",
-        "BadInputs",
-        "ValueNotConserved",
-        "BabbageOutputTooSmall",
-        "OutputTooBig",
-        "MaxTxSize",
-        "ExUnitsTooBig",
+        "BadInputsUTxO",
+        "ValueNotConservedUTxO",
+        "BabbageOutputTooSmallUTxO",
+        "OutputTooBigUTxO",
+        "MaxTxSizeUTxO",
+        "ExUnitsTooBigUTxO",
         "TooManyCollateralInputs"
       ).reverse.prepended("CollectErrors")
     )
   }
 
-  test("a phase-1 failure beside a script that contradicts its flag: UTXOS evaluates no script") {
+  recordedTest(
+    "phase-1-failure",
+    "a phase-1 failure beside a script that contradicts its flag: UTXOS evaluates no script"
+  ) {
     val never: ScriptEvaluator[Id] = _ => throw new Asked
     Vector("babbage-pv8-v1-plain-fail-valid-tag", "babbage-pv8-v1-plain-pass-invalid-tag").foreach {
       name =>
         // under every build and both policies: the fee's failure alone, no script asked for
         val j = withParams(v1Judged(caseNamed(name)))(_.copy(minFeeA = BigInt(10).pow(9)))
-        assertEquals(names(everyWay(j, Some(never))), List("FeeTooSmall"), name)
+        assertEquals(names(everyWay(j, Some(never))), List("FeeTooSmallUTxO"), name)
         // without it, UTXOS's tag mismatch alone, as the flag says the scripts went: flagged valid,
         // they failed; flagged invalid, they passed
         val c = caseNamed(name)
@@ -528,7 +499,8 @@ class BabbageUtxoSuite extends FunSuite:
     }
   }
 
-  test(
+  recordedTest(
+    "collateral-locked-script",
     "the collateral: locked by a script, holding an asset, a declared total that differs, none"
   ) {
     val base = v1Judged(caseNamed(plain))
@@ -539,11 +511,11 @@ class BabbageUtxoSuite extends FunSuite:
     def withCollateral(out: FlatTxOut) = withKnown(base, base.known.updated(in, out))
     assertEquals(
       names(everyWay(withCollateral(output(scriptAddress(9), coin)))),
-      List("ScriptsNotPaid")
+      List("ScriptsNotPaidUTxO")
     )
     assertEquals(
       names(everyWay(withCollateral(output(keyAddress(1), coin, asset = true)))),
-      List("CollateralContainsNonAda")
+      List("CollateralContainsNonADA")
     )
     val declared = withBody(plain)(put(17, uint(coin + 1)))
     assertEquals(names(everyWay(declared)), List("IncorrectTotalCollateralField"))
@@ -554,19 +526,22 @@ class BabbageUtxoSuite extends FunSuite:
     )
   }
 
-  test("the validity interval, an empty input set and the reference inputs that are inputs too") {
+  recordedTest(
+    "validity-interval-empty",
+    "the validity interval, an empty input set and the reference inputs that are inputs too"
+  ) {
     val slot = TestLedger.env.slot
     assertEquals(
       names(everyWay(withBody(plain)(put(8, uint(slot + 1))))),
-      List("OutsideValidityInterval")
+      List("OutsideValidityIntervalUTxO")
     )
     assertEquals(
       names(everyWay(withBody(plain)(put(3, uint(slot))))),
-      List("OutsideValidityInterval")
+      List("OutsideValidityIntervalUTxO")
     )
     assert(
       names(everyWay(withBody(plain)(put(0, leaf(CborValue.Arr(Vector.empty))))))
-        .contains("InputSetEmpty")
+        .contains("InputSetEmptyUTxO")
     )
     // an input also a reference input: refused at protocol 9 and 10 only (`disjointRefInputs`,
     // `Babbage/Rules/Utxo.hs:200-214`, cardano-ledger f649f975)
@@ -578,7 +553,10 @@ class BabbageUtxoSuite extends FunSuite:
     }
   }
 
-  test("the network of the outputs, the body and the withdrawals, each predicate on its own") {
+  recordedTest(
+    "network-outputs-body",
+    "the network of the outputs, the body and the withdrawals, each predicate on its own"
+  ) {
     val base = withBody(plain)(put(15, uint(0)))
     val mainnet = base.copy(globals =
       base.globals.copy(ledger =
@@ -623,7 +601,12 @@ class BabbageUtxoSuite extends FunSuite:
     failures match
       case Left(fs) =>
         assertEquals(
-          fs.toList.map(flatUtxoOf).collect { case Right(UtxoFailure.OutsideForecast(s)) => s },
+          fs.toList.collect {
+            case BabbageUtxoPredFailure.AlonzoInBabbageUtxoPredFailure(
+                  AlonzoUtxoPredFailure.OutsideForecast(s)
+                ) =>
+              s
+          },
           List(end)
         )
       case Right(_) => fail("not refused")

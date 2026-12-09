@@ -7,10 +7,21 @@ import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Phase2, PosixClock, PreparedBlockFixture, TestLedger, TxIn, Utxo}
+import xyz.kd5ujc.scarab.ledger.{
+  Phase2,
+  PosixClock,
+  PreparedBlockFixture,
+  ProtocolParams,
+  TestLedger,
+  Tx,
+  TxIn,
+  TxOut
+}
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoEraPParams,
   AlonzoStAnnTx,
+  ContextInputs,
+  ContextsAhead,
   CostModels,
   EraBlockBody,
   EraTx,
@@ -18,170 +29,203 @@ import xyz.kd5ujc.scarab.ledger.era.{
   KeptContexts,
   PParams,
   PlutusWithContext,
+  PreConwayPool,
   TxLevel,
+  UTxOs,
   Version
 }
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTx}
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayImp, ConwayScriptedBlocks, ConwayUTxO}
-import xyz.kd5ujc.scarab.ledger.rules.StAnnTx
-import xyz.kd5ujc.scarab.ledger.state.{Conway, ShelleyBasedEra}
-import xyz.kd5ujc.scarab.plutus.{EvalRequest, ExUnits, ScriptEvaluator}
+import xyz.kd5ujc.scarab.ledger.state.{Babbage, Conway, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.plutus.{ExUnits, ScriptEvaluator}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** The collections of scripts made ahead of the rules and the rules' taking of them (#1499): a kept
   * collection is taken only where it is the collection the rules would make, by construction, so
-  * whatever is kept, what the rules get is their own collection. Its key is everything the
-  * collection reads: the era, the transaction, the parameters (and with them the cost models and
-  * the protocol version), the scripts it has, the outputs it spends and reads, and the clock's
-  * answers to the slots it asks for; for Conway's contexts the version, the outputs, the
-  * transaction, the scripts used as resolved and the cost models. Each part changed alone is not
-  * taken (and a mutation of the comparison that ignores the part fails here), and a property checks
-  * that for any changes the rules get their own collection.
+  * whatever is kept, what the rules get is their own collection. For both Babbage's and Conway's
+  * contexts the key is everything the collection reads: the version, the outputs, the transaction,
+  * the scripts used as resolved and the cost models, and the clock's answers to the slots it asks
+  * for. Each part changed alone is not taken, and properties check that for any changes the rules
+  * get their own collection. (The flat rules' own collections, `Phase2.Kept`, went with the flat
+  * rules, #85.)
   */
 class ScriptsAheadKeySuite extends ScalaCheckSuite:
   import ScriptsAheadSuite.{block, counting}
 
-  private val fixture = PreparedBlockFixture
-  private val tx = fixture.bounded(0)
-  private val clock: PosixClock =
+  // ---- Babbage's contexts (major 8, Plutus V2 spending) ------------------------------------
+
+  private final case class BabbageSpec(
+      tx: Tx,
+      outputs: Map[TxIn, TxOut],
+      pp: ProtocolParams
+  ):
+    def inputs: ContextInputs[Babbage] =
+      val decoded = BabbageTx
+        .decode(PreConwayPool.parts(tx, Vector.empty), StateLayout.Node11_1)
+        .fold(e => fail(s"Babbage tx not decoded: $e"), identity)
+      val params = PParams[Babbage](
+        BabbagePParams.fromStored(pp).getOrElse(fail("Babbage params not read"))
+      )
+      val utxo = UTxOs.fromStored[Babbage](outputs).getOrElse(fail("Babbage outputs not read"))
+      AlonzoStAnnTx.resolve[Babbage](params, utxo, Map.empty, decoded).inputs
+
+  private val babbageTx = PreparedBlockFixture.bounded(0)
+  private val babbageClock =
     PosixClock.total(TestLedger.globals.systemStart, TestLedger.globals.geometry)
-  private val posix: Phase2.Posix = slot => clock.posix(slot)
+  private val babbagePosix: Phase2.Posix = slot => babbageClock.posix(slot)
+  private val babbageFound: Map[TxIn, TxOut] =
+    (babbageTx.body.inputs ++ babbageTx.body.referenceInputs)
+      .map(in => in -> ScriptsAheadSuite.tipOutputs(in).getOrElse(fail(s"no output for $in")))
+      .toMap
+  private val babbageSpentIn = babbageTx.body.inputs.head
+  private val babbageBase = BabbageSpec(babbageTx, babbageFound, PreparedBlockFixture.params)
+  private val babbageBaseInputs = babbageBase.inputs
+  private val babbageBaseRequests =
+    babbageBaseInputs.collect(babbagePosix).map(_.map(PlutusWithContext.evalRequest))
 
-  private val read = (tx.body.inputs ++ tx.body.referenceInputs)
-    .map(in => in -> ScriptsAheadSuite.tipOutputs(in).getOrElse(fail(s"no output for $in")))
-    .toMap
-  private val ann = StAnnTx(tx, Utxo.fromMap(read))
-  private val inputs: Phase2.Inputs[?] = Phase2.Inputs(
-    ShelleyBasedEra.SBabbage,
-    tx,
-    fixture.params,
-    ann.scripts,
-    ann.spentByInput,
-    ann.referencedByInput
-  )
-  private val spentIn = tx.body.inputs.head
-
-  /** Each part of the collection's key changed alone, with the clock the rules collect with. */
-  private val changes: Vector[(String, Phase2.Inputs[?] => Phase2.Inputs[?], Phase2.Posix)] =
+  private val babbageChanges: Vector[(String, BabbageSpec => BabbageSpec, Phase2.Posix)] =
     Vector(
-      ("era", _.copy(era = ShelleyBasedEra.SAlonzo), posix),
-      ("transaction", _.copy(tx = fixture.bounded(1)), posix),
+      (
+        "transaction",
+        s => s.copy(tx = s.tx.copy(body = s.tx.body.copy(fee = s.tx.body.fee + 1))),
+        babbagePosix
+      ),
       (
         "redeemer",
-        i =>
-          i.copy(tx =
-            tx.copy(witnesses =
-              tx.witnesses
-                .copy(redeemers = tx.witnesses.redeemers.map(_.copy(data = Bytes(Vector(1)))))
+        s =>
+          s.copy(tx =
+            s.tx.copy(witnesses =
+              s.tx.witnesses
+                .copy(redeemers = s.tx.witnesses.redeemers.map(_.copy(data = Bytes(Vector(1)))))
             )
           ),
-        posix
+        babbagePosix
       ),
-      ("protocol version", i => i.copy(pp = i.pp.copy(protocolMajor = 9)), posix),
+      ("protocol version", s => s.copy(pp = s.pp.copy(protocolMajor = 7)), babbagePosix),
       (
         "cost models",
-        i =>
-          i.copy(pp =
-            i.pp.copy(costModels =
-              i.pp.costModels.map((k, v) =>
+        s =>
+          s.copy(pp =
+            s.pp.copy(costModels =
+              s.pp.costModels.map((k, v) =>
                 k -> v.updated(0, v.headOption.getOrElse(BigInt(0)) + 1)
               )
             )
           ),
-        posix
+        babbagePosix
       ),
-      ("scripts", _.copy(scripts = Map.empty), posix),
+      (
+        "scripts",
+        s => s.copy(tx = s.tx.copy(witnesses = s.tx.witnesses.copy(scripts = Vector.empty))),
+        babbagePosix
+      ),
       (
         "spent output",
-        i =>
-          i.copy(spent =
-            i.spent.updatedWith(spentIn)(
+        s =>
+          s.copy(outputs =
+            s.outputs.updatedWith(babbageSpentIn)(
               _.map(out => out.copy(value = out.value.copy(coin = out.value.coin + 1)))
             )
           ),
-        posix
+        babbagePosix
       ),
       (
         "reference outputs",
-        i => i.copy(references = i.references.updated(TxIn(block(9), 0), read(spentIn))),
-        posix
+        s => s.copy(outputs = s.outputs.updated(TxIn(block(9), 0), babbageFound(babbageSpentIn))),
+        babbagePosix
       ),
-      ("era history", identity, slot => clock.posix(slot).map(_ + 1000))
+      ("era history", identity, slot => babbageClock.posix(slot).map(_ + 1000))
     )
 
-  /** A collection kept for `inputs` with `posix`, held for the rules. */
-  private def holding: ScriptsAhead.Results =
-    val results = ScriptsAhead.Results.create(ScriptsAhead.Bounds)
-    val kept = Phase2.Kept.of(inputs, posix).getOrElse(fail("the fixture does not collect"))
-    assertEquals(results.collected(block(1), Vector(ScriptsAhead.Collection.Flat(kept))), 1)
-    results
-
-  /** Whether `got` is the collection `results` keeps for the fixture's transaction, its requests
-    * the very objects kept: the collection was taken.
+  /** Whether `got` holds the exact `EvalRequest` objects kept in `kept` (per-request identity, so a
+    * copied list carrying the kept requests still counts as reuse).
     */
-  private def taken(
-      results: ScriptsAhead.Results,
-      got: Phase2.Collected[Vector[(xyz.kd5ujc.scarab.ledger.Redeemer, EvalRequest)]]
+  private def reusedRequests[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
+      kept: KeptContexts[E],
+      got: Either[?, List[PlutusWithContext]]
   ): Boolean =
-    results.flat
-      .flat(inputs)
-      .exists(kept =>
-        got.toOption.exists(rs =>
-          rs.sizeIs == kept.requests.size && rs.zip(kept.requests).forall((a, b) => a._2 eq b._2)
-        )
-      )
+    got.toOption.exists(rs =>
+      rs.sizeIs == kept.scripts.size &&
+        rs.zip(kept.scripts)
+          .forall((a, b) => PlutusWithContext.evalRequest(a) eq PlutusWithContext.evalRequest(b))
+    )
 
-  test("a kept collection is taken for its own inputs and clock, its requests themselves") {
-    val results = holding
-    val again = inputs.copy(tx = tx.copy(), spent = inputs.spent.map(identity))
-    val got = collectedOf(again, posix, results.flat)
-    assertEquals(got, inputs.collect(posix))
-    assert(taken(results, got))
+  private def babbageHolding: (KeptContexts[Babbage], ContextsAhead[Babbage], AtomicInteger) =
+    val kept =
+      KeptContexts
+        .of(babbageBaseInputs, babbagePosix)
+        .getOrElse(fail("Babbage V2 fixture did not collect"))
+    val looked = new AtomicInteger()
+    val ahead = new ContextsAhead[Babbage]:
+      def contexts(inputs: ContextInputs[Babbage]): Option[KeptContexts[Babbage]] =
+        val _ = looked.incrementAndGet()
+        Some(kept)
+    (kept, ahead, looked)
+
+  test(
+    "Babbage: kept contexts are taken for their own inputs and clock, their requests themselves"
+  ) {
+    val (kept, ahead, looked) = babbageHolding
+    assertEquals(kept.asked.map(_._1), Vector(BigInt(5000)))
+    val again = babbageBase.inputs
+    val got = ContextInputs.collected(again, babbagePosix, ahead)
+    assertEquals(got.map(_.map(PlutusWithContext.evalRequest)), babbageBaseRequests)
+    assert(looked.get > 0, "ahead.contexts was not consulted")
+    assert(reusedRequests(kept, got))
   }
 
-  changes.foreach { (part, change, clocked) =>
-    test(s"a kept collection is not taken where its $part differs") {
-      val results = holding
-      val other = change(inputs)
-      val got = collectedOf(other, clocked, results.flat)
-      // the rules' own collection, which this change makes another
-      assertEquals(got, other.collect(clocked))
-      // a part the collection reads here gives another collection; the key is finer than what
-      // this transaction reads in two parts: it reads no reference input, so outputs added there
-      // are compared but not read, and its V2 context is the same in Alonzo as in Babbage
-      if !Set("reference outputs", "era")(part) then
-        assertNotEquals(got, inputs.collect(posix), s"the $part is not read")
-      assert(!taken(results, got), s"taken for another $part")
+  babbageChanges.foreach { (part, change, clocked) =>
+    test(s"Babbage: kept contexts are not taken where $part differs") {
+      val (kept, ahead, looked) = babbageHolding
+      val other = change(babbageBase).inputs
+      val got = ContextInputs.collected(other, clocked, ahead)
+      val gotRequests = got.map(_.map(PlutusWithContext.evalRequest))
+      val freshRequests = other.collect(clocked).map(_.map(PlutusWithContext.evalRequest))
+      assertEquals(gotRequests, freshRequests)
+      // removing the script witness resolves no Plutus scripts (empty-collection coverage:
+      // `ContextInputs.collected` short-circuits before calling `ahead.contexts`)
+      if part == "scripts" then assertEquals(freshRequests, Right(Nil))
+      else
+        assert(looked.get > 0, s"$part did not consult ahead.contexts")
+        assert(freshRequests.toOption.exists(_.nonEmpty), s"$part produced no request")
+      // this transaction has no reference input, so an extra output in the UTxO map is compared
+      // by the key without altering the collected request
+      if part != "reference outputs" then
+        assertNotEquals(gotRequests, babbageBaseRequests, s"$part did not alter the request")
+      assert(!reusedRequests(kept, got), s"taken for another $part")
     }
   }
 
-  test("a clock that answers otherwise only for slots the collection does not ask: taken") {
-    val results = holding
-    val apart: Phase2.Posix =
-      slot => if slot == BigInt(5000) then clock.posix(slot) else clock.posix(slot).map(_ + 1)
-    val got = collectedOf(inputs, apart, results.flat)
-    assertEquals(got, inputs.collect(apart))
-    assert(taken(results, got))
+  test(
+    "Babbage: a clock that answers otherwise only for slots the collection does not ask: taken"
+  ) {
+    val (kept, ahead, looked) = babbageHolding
+    val apart: Phase2.Posix = slot =>
+      if slot == BigInt(5000) then babbageClock.posix(slot)
+      else babbageClock.posix(slot).map(_ + 1)
+    val got = ContextInputs.collected(babbageBaseInputs, apart, ahead)
+    assertEquals(
+      got.map(_.map(PlutusWithContext.evalRequest)),
+      babbageBaseInputs.collect(apart).map(_.map(PlutusWithContext.evalRequest))
+    )
+    assert(looked.get > 0, "ahead.contexts was not consulted")
+    assert(reusedRequests(kept, got))
   }
 
-  property("whatever is kept, the rules get the collection of their own inputs and clock") {
-    forAll(Gen.someOf(changes.indices)) { picked =>
-      val results = holding
-      val chosen = picked.toVector.sorted.map(changes(_))
-      val other = chosen.foldLeft(inputs)((i, c) => c._2(i))
-      val clocked = chosen.find(_._1 == "era history").fold(posix)(_._3)
-      val got = collectedOf(other, clocked, results.flat)
-      (got == other.collect(clocked)) :| "the rules' own collection" &&
-      (taken(results, got) == chosen.isEmpty) :| "taken only where nothing changed"
+  property("whatever Babbage contexts are kept, the rules get the collection of their own inputs") {
+    val (kept, ahead, _) = babbageHolding
+    forAll(Gen.someOf(babbageChanges.indices)) { picked =>
+      val chosen = picked.toVector.sorted.map(babbageChanges(_))
+      val other = chosen.foldLeft(babbageBase)((s, c) => c._2(s)).inputs
+      val clocked = chosen.find(_._1 == "era history").fold(babbagePosix)(_._3)
+      val got = ContextInputs.collected(other, clocked, ahead)
+      val taken = reusedRequests(kept, got)
+      (got.map(_.map(PlutusWithContext.evalRequest)) ==
+        other.collect(clocked).map(_.map(PlutusWithContext.evalRequest))) :|
+        "the rules' own collection" &&
+        (taken == chosen.isEmpty) :| "taken only where nothing changed"
     }
   }
-
-  /** [[Phase2.collected]] of inputs of any era, as the rules call it with theirs. */
-  private def collectedOf(
-      in: Phase2.Inputs[?],
-      clocked: Phase2.Posix,
-      ahead: Phase2.Ahead
-  ): Phase2.Collected[Vector[(xyz.kd5ujc.scarab.ledger.Redeemer, EvalRequest)]] =
-    in match
-      case i: Phase2.Inputs[e] => Phase2.collected[e](i, clocked, ahead)
 
   // ---- Conway's contexts -------------------------------------------------------------------
 
@@ -284,21 +328,60 @@ class ScriptsAheadKeySuite extends ScalaCheckSuite:
     assert(kept.answers(own.inputs(), apart))
   }
 
-  test("a collection kept asks its clock nothing once made, its requests made with it") {
+  property(
+    "whatever Conway's contexts are kept, the rules get the collection of their own inputs"
+  ) {
+    val script = xyz.kd5ujc.scarab.ledger.era.PlutusLoop.script(20)
+    val units = ConwayScriptedBlocks.spent(script)
+    val own = Read(ConwayScriptedBlocks.declaring(1, script, units, ttl = Some(5000)))
+    val other =
+      Read(ConwayScriptedBlocks.declaring(1, script, units + ExUnits(1, 1), ttl = Some(5000)))
+    val kept = KeptContexts.of(own.inputs(), ConwayImp.slotToPosix).getOrElse(fail("not collected"))
+    // the contexts kept offered to the rules for any transaction: the key is the rules' own
+    // comparison (`ContextInputs.collected`)
+    val ahead = new xyz.kd5ujc.scarab.ledger.era.ContextsAhead[Conway]:
+      def contexts(
+          inputs: xyz.kd5ujc.scarab.ledger.era.ContextInputs[Conway]
+      ): Option[KeptContexts[Conway]] = Some(kept)
+    val (in0, out0) = own.found.head
+    val moved =
+      own.found.updated(in0, out0.copy(value = out0.value.copy(coin = out0.value.coin + 1)))
+    val p = summon[AlonzoEraPParams[Conway]]
+    val version: PParams[Conway] => PParams[Conway] = p.ppProtocolVersionL.modify(v =>
+      v.copy(pvMajor = if v.pvMajor == Version.lit(10) then Version.lit(11) else Version.lit(10))
+    )
+    val costs: PParams[Conway] => PParams[Conway] =
+      PParams.lensHKD[Conway].andThen(p.hkdCostModelsL[Identity]).replace(CostModels.empty)
+    val shifted: Phase2.Posix = s => ConwayImp.slotToPosix(s).map(_ + 1)
+    // each part of the key: the outputs, the transaction, the version, the cost models, the clock
+    forAll(Gen.someOf(0 to 4)) { picked =>
+      val changed = picked.toSet
+      val read = if changed(1) then other else own
+      val params0 = ConwayScriptedBlocks.params
+      val params1 = if changed(2) then version(params0) else params0
+      val inputs = read.inputs(
+        outputs = if changed(0) then moved else own.found,
+        pp = if changed(3) then costs(params1) else params1
+      )
+      val clocked = if changed(4) then shifted else ConwayImp.slotToPosix
+      val got = xyz.kd5ujc.scarab.ledger.era.ContextInputs.collected(inputs, clocked, ahead)
+      val taken = got.toOption.exists(_ eq kept.scripts)
+      (got.map(_.map(PlutusWithContext.evalRequest)) ==
+        inputs.collect(clocked).map(_.map(PlutusWithContext.evalRequest))) :|
+        "the rules' own collection" &&
+        (taken == changed.isEmpty) :| "taken only where nothing changed"
+    }
+  }
+
+  test("Conway's contexts kept ask their clock nothing once made, their requests made with them") {
     val calls = new AtomicInteger()
     def counted(clock: Phase2.Posix): Phase2.Posix = slot =>
       val _ = calls.incrementAndGet()
       clock(slot)
-    val flat = Phase2.Kept.of(inputs, counted(posix)).getOrElse(fail("not collected"))
-    val flatAsked = calls.get
-    assertEquals(flatAsked, flat.asked.size)
-    flat.requests.foreach((_, r) => assert(r.args.nonEmpty))
-    assertEquals(calls.get, flatAsked)
     val script = xyz.kd5ujc.scarab.ledger.era.PlutusLoop.script(20)
     val own = Read(
       ConwayScriptedBlocks.declaring(1, script, ConwayScriptedBlocks.spent(script), Some(5000))
     )
-    calls.set(0)
     val conway =
       KeptContexts.of(own.inputs(), counted(ConwayImp.slotToPosix)).getOrElse(fail("not collected"))
     val conwayAsked = calls.get

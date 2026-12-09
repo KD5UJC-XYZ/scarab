@@ -1,8 +1,20 @@
 {
  "baseline": {
-  "def node.ntc.PeerSnapshotQueries.answer": null,
   "def node.ntc.PeerSnapshotQueries.encode": null,
   "object node.ntc.PeerSnapshotQueries": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.ntc.PeerSnapshotQueries.LedgerPeerSnapshot",
+    "class node.ntc.PeerSnapshotQueries.LegacyPeerSnapshot",
+    "def node.ntc.PeerSnapshotQueries.encodeLegacy",
+    "def node.ntc.PeerSnapshotQueries.encodeSnapshot",
+    "def node.ntc.PeerSnapshotQueries.evaluateLegacy",
+    "def node.ntc.PeerSnapshotQueries.evaluateSnapshot"
+   ],
+   "reason": "Distinct semantic result ADTs and evaluate/encode split for legacy vs v2 ledger peer snapshot BlockQuery results (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/PeerSnapshotQueries.scala"
 }

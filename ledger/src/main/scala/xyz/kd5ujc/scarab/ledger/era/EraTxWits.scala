@@ -34,7 +34,7 @@ trait EraTxWits[E <: EraTag]:
 
   /** The hashes of [[scriptTxWits]] in the order the scripts arrived, each once: the node's own,
     * which no rule's verdict reads, only the choice of the first script a decoder gives no verdict
-    * for (the reference's decoding always gives one), as the flat checks choose it.
+    * for (the reference's decoding always gives one), as the removed flat checks chose it.
     */
   def scriptTxWitsArrival(wits: TxWits[E]): Vector[Bytes]
 

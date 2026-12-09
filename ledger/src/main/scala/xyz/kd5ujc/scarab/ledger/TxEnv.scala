@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
-import cats.syntax.show.*
 import xyz.kd5ujc.scarab.codec.DomainError
 import cats.Id
-import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.state.{VocabError, Word64}
-import xyz.kd5ujc.scarab.ledger.rules.Test
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, ReferenceBuildNotYet, StateLayout}
 
@@ -24,12 +21,6 @@ enum TxDefect:
   /** Votes, proposals or a donation in a transaction before Conway. */
   case GovernanceFieldsBeforeConway
 
-  /** Redeemers, datums or a script data hash in a transaction before Alonzo. */
-  case PlutusFieldsBeforeAlonzo
-
-  /** Auxiliary data is not admitted by the era's decoder. */
-  case AuxiliaryData(cause: LedgerDecodeError)
-
   /** The protocol version of an update proposal is not a pair of numbers. */
   case UnreadableProtocolVersion
 
@@ -38,8 +29,6 @@ enum TxDefect:
   def message: String = this match
     case ConwayCertificate(c)         => s"certificate $c before Conway"
     case GovernanceFieldsBeforeConway => "governance fields before Conway"
-    case PlutusFieldsBeforeAlonzo     => "Plutus fields before Alonzo"
-    case AuxiliaryData(cause)         => s"malformed auxiliary data: ${cause.show}"
     case UnreadableProtocolVersion    => "an update with an unreadable protocol version"
     case PoolMetadata(cause)          => s"invalid pool metadata: ${cause.message}"
 
@@ -58,14 +47,11 @@ enum ScriptLocation:
     */
   case SubPhase2(subTxId: Bytes, redeemer: Redeemer)
 
-/** Why the ledger refused a transaction: the predicate failures of the rules
-  * ([[LedgerFailure.Rejected]]), or a defect ([[LedgerDefect]]) that leaves no verdict of the
-  * rules.
+/** Why the ledger ended a transaction's judgment without a verdict of the rules: a defect
+  * ([[LedgerDefect]]). Predicate failures belong to each era's own `PredFailure` types.
   */
 sealed trait LedgerFailure extends DomainError:
   def message: String = this match
-    case LedgerFailure.Rejected(id, fs) =>
-      s"tx ${id.hex.take(16)} violates ${fs.iterator.map(_.detail).mkString("; ")}"
     case LedgerFailure.Undecodable(id, d) =>
       s"tx ${id.hex.take(16)} cannot be decoded: ${d.message}"
     case LedgerFailure.Unavailable(id, location, why) =>
@@ -82,8 +68,6 @@ sealed trait LedgerFailure extends DomainError:
     case LedgerFailure.LayoutNotYet(cause) => cause.message
     case LedgerFailure.PoolParamsLayout(pool, params, state) =>
       s"pool ${pool.hex.take(16)}: parameters of the $params layout for a state of the $state layout"
-    case LedgerFailure.NativeScriptUnread(id, hash) =>
-      s"tx ${id.hex.take(16)}: native script ${hash.hex.take(16)} has no tree to evaluate here"
 
 /** What ends a judgment of the rules without a verdict: the transaction cannot be what its era
   * decodes, a script cannot be evaluated here, a verifier failed, or a value is outside the state's
@@ -93,24 +77,6 @@ sealed trait LedgerFailure extends DomainError:
 sealed trait LedgerDefect extends LedgerFailure
 
 object LedgerFailure:
-  /** The rules refused the transaction; `failures` are the ledger's predicate failures for it, in
-    * the order the reference reports them (`ApplyTxError (NonEmpty …)`).
-    */
-  final case class Rejected(txId: Bytes, failures: NonEmptyChain[PredicateFailure])
-      extends LedgerFailure
-
-  object Rejected:
-    /** A refusal for one predicate failure. */
-    def apply(txId: Bytes, failure: PredicateFailure): Rejected =
-      Rejected(txId, NonEmptyChain.one(failure))
-
-    /** A refusal whose list is exactly one predicate failure. */
-    object Single:
-      def unapply(rejected: Rejected): Option[(Bytes, PredicateFailure)] =
-        rejected.failures.uncons match
-          case (failure, rest) if rest.isEmpty => Some((rejected.txId, failure))
-          case _                               => None
-
   /** The transaction holds what its era's decoder would not have admitted (see [[TxDefect]]). */
   final case class Undecodable(txId: Bytes, defect: TxDefect) extends LedgerDefect
 
@@ -157,13 +123,6 @@ object LedgerFailure:
   final case class PoolParamsLayout(pool: Bytes, params: StateLayout, state: StateLayout)
       extends LedgerDefect
 
-  /** A native script the transaction can use, among those it needs, whose time-lock tree the flat
-    * output does not hold: a Dijkstra native script with a guard, which the flat output keeps by
-    * its kind and hash only (`DijkstraTxOut.toStored`, #54). The flat rules cannot evaluate it, and
-    * do not take it as holding; Dijkstra's rule evaluates it in Dijkstra's form (#1126).
-    */
-  final case class NativeScriptUnread(txId: Bytes, hash: Bytes) extends LedgerDefect
-
 /** Block-level context of a transaction.
   *
   * @param clock
@@ -183,9 +142,6 @@ object LedgerFailure:
   *   Whether the static checks run ([[TxEnv.Validation]]).
   * @param referenceBuild
   *   The build whose rules the transaction is judged by ([[LedgerGlobals.referenceBuild]]).
-  * @param ahead
-  *   The collections of scripts made ahead of the rules (#1499), which UTXOS takes for a
-  *   transaction only where one is its own collection ([[Phase2.collected]]); none by default.
   */
 final case class TxEnv(
     slot: BigInt,
@@ -200,27 +156,9 @@ final case class TxEnv(
     decoder: ScriptDecoder[Id],
     observer: Option[Phase2.Observation => Unit] = None,
     verdicts: xyz.kd5ujc.scarab.ledger.Verdicts = xyz.kd5ujc.scarab.ledger.Verdicts.Direct,
-    private[ledger] val preparation: Option[Phase2.Preparation] = None,
     validation: TxEnv.Validation = TxEnv.Validation.All,
-    ahead: Phase2.Ahead = Phase2.Ahead.none,
     referenceBuild: ReferenceBuild = ReferenceBuild.Default
-):
-  /** `check` when the static checks run, and a pass otherwise: `runTestOnSignal`
-    * (`Cardano/Ledger/Rules/ValidationMode.hs`), which skips a test labelled static unless the
-    * policy validates it.
-    */
-  private[ledger] def static(
-      check: => Test[PredicateFailure]
-  ): Test[PredicateFailure] = validation match
-    case TxEnv.Validation.All       => check
-    case TxEnv.Validation.NonStatic => Test.pass
-
-  /** [[static]] of a check that may end in a defect: a skipped check meets no defect either. */
-  private[ledger] def staticOrDefect(
-      check: => Either[LedgerDefect, Test[PredicateFailure]]
-  ): Either[LedgerDefect, Test[PredicateFailure]] = validation match
-    case TxEnv.Validation.All       => check
-    case TxEnv.Validation.NonStatic => Right(Test.pass)
+)
 
 object TxEnv:
   type Result[A] = Either[LedgerFailure, A]

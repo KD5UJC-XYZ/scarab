@@ -2293,6 +2293,47 @@ class NtcLocalTest(unittest.TestCase):
         self.assertEqual(ntclocal.compare_snapshots(a, b), (True, [("measures", b"2", b"3")]))
 
 
+class FlaggedSubmissionTest(unittest.TestCase):
+    def test_both_ledgers_must_show_this_transactions_collateral_return(self):
+        applied = {"spend", "return"}
+        for other in ({"spend", "collateral"}, {"spend"}, {"spend", "collateral", "return"}):
+            for h, s in ((applied, other), (other, applied)):
+                self.assertEqual(ntc.collateral_effects({"h": h, "s": s}, "spend", "collateral", "return"),
+                                 {"collateralTaken": False, "spendKept": True})
+        self.assertEqual(ntc.collateral_effects({"h": applied, "s": applied}, "spend", "collateral", "return"),
+                         {"collateralTaken": True, "spendKept": True})
+        self.assertEqual(ntc.collateral_effects({"h": applied, "s": {"return"}}, "spend", "collateral", "return"),
+                         {"collateralTaken": True, "spendKept": False})
+
+    def test_query_failure_keeps_the_verdict_and_attempts_both_diagnostics(self):
+        args = types.SimpleNamespace(name="test")
+        for query_reply in [(1, "socket closed"), (0, "{"), (0, "[]"), subprocess.TimeoutExpired("query", 1)]:
+            with self.subTest(reply=query_reply):
+                calls = []
+
+                def submit(args, node, tx):
+                    calls.append(node)
+                    if node == "h":
+                        raise OSError("reference unavailable")
+                    return 0, "accepted"
+
+                def read_log(*args, **kwargs):
+                    calls.append("producer log")
+                    raise OSError("log unavailable")
+
+                with (patch.object(ntccases, "script_tx", return_value=(bytes.fromhex("84a0a0f4f6"), "collateral")),
+                      patch.object(ntc, "submit_cli", side_effect=submit),
+                      patch.object(ntc, "cli", side_effect=[(0, "{}"), query_reply]),
+                      patch.object(ntc, "in_ref", side_effect=read_log)):
+                    result = ntc.flagged_submission(args, {"txin": "spend"}, {})
+                self.assertTrue(result["acceptedByScala"])
+                self.assertFalse(result["collateralTaken"])
+                self.assertEqual(result["queryError"]["node"], "s")
+                self.assertEqual(result["referenceLogError"], "log unavailable")
+                self.assertEqual(result["referenceAfterFailure"], {"error": "reference unavailable"})
+                self.assertEqual(calls, ["s", "producer log", "h"])
+
+
 class UserCliVerdictTest(unittest.TestCase):
     """What `ntccli` makes of the results of `cardano-cli latest` against the Scala node."""
 

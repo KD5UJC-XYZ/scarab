@@ -181,7 +181,7 @@ object ConwayBlock:
     * `layout`; a block of another era as the decoder read it.
     */
   def read(raw: Bytes, layout: StateLayout): Either[ChainError, Either[FlatBlock, Read]] =
-    DecodedBlock.decode(raw).map(_.flatMap(of(_, layout)))
+    DecodedBlock.decode(raw, Header.buildFor(layout)).map(_.flatMap(of(_, layout)))
 
   /** The block the decoder read ([[DecodedBlock]]): a Conway block as [[Read]], each transaction
     * read in the pool parameters' `layout`; a block of another era as the decoder read it.

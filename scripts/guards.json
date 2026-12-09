@@ -11,6 +11,7 @@
   {"id": "ci-parity", "title": "a push to main runs nothing its pull request did not, and is never cancelled", "argv": ["scripts/check_ci_parity.py"]},
   {"id": "pinned-citations", "title": "no new unpinned upstream citations in comments", "argv": ["scripts/check_pinned_citations.py"]},
   {"id": "parameter-comments", "title": "no new comments in parameter and argument lists", "argv": ["scripts/check_parameter_comments.py"]},
+  {"id": "reference-inventory", "title": "every re-pin of a reference build has its inventory, each upstream change decided", "argv": ["scripts/check_reference_inventory.py"]},
   {"id": "correspondence", "title": "every definition of a mirrored area is mapped, glue or baselined, its entry is current, and the evidence suites of a differing entry are bound by their contracts or baselined", "argv": ["scripts/check_correspondence.py"]},
   {"id": "local-paths", "title": "no absolute home paths", "argv": ["scripts/check_local_paths.py"]},
   {"id": "top-level", "title": "no top-level directory that is not on the list", "argv": ["scripts/check_top_level.py"]},

@@ -390,8 +390,8 @@ object NtcGolden:
   // ---- the queries
 
   /** Every ledger query this node answers, with arguments drawn from the state. */
-  def battery(s: Drawn): Vector[(String, LedgerQuery)] =
-    import LedgerQuery.*
+  def battery(s: Drawn): Vector[(String, BlockQuery[Conway, ?])] =
+    import BlockQuery.*
     val credentials = s.credentials
     val pools = s.pools
     val firstPool = pools.toVector.sortBy(_.hex).take(1).toSet
@@ -400,25 +400,25 @@ object NtcGolden:
     val entries = s.utxo.toVector.sortBy(_._1.id.hex)
     // by hash, not by the order of the map, which is the order the state was built in
     val some = credentials.toVector.sortBy(_.hash.hex).take(2).toSet
-    Vector(
-      "GetLedgerTip" -> GetLedgerTip,
-      "GetEpochNo" -> GetEpochNo,
-      "GetCurrentPParams" -> GetCurrentPParams,
-      "GetGenesisConfig" -> GetGenesisConfig,
-      "DebugChainDepState" -> DebugChainDepState,
-      "DebugEpochState" -> DebugEpochState,
-      "DebugNewEpochState" -> DebugNewEpochState,
-      "GetUTxOWhole" -> GetUTxOWhole,
+    Vector[(String, BlockQuery[Conway, ?])](
+      "GetLedgerTip" -> GetLedgerTip(),
+      "GetEpochNo" -> GetEpochNo(),
+      "GetCurrentPParams" -> GetCurrentPParams(),
+      "GetGenesisConfig" -> GetGenesisConfig(),
+      "DebugChainDepState" -> DebugChainDepState(),
+      "DebugEpochState" -> DebugEpochState(),
+      "DebugNewEpochState" -> DebugNewEpochState(),
+      "GetUTxOWhole" -> GetUTxOWhole(),
       "GetUTxOByAddress" -> GetUTxOByAddress(entries.take(2).map(_._2.address.raw).toSet),
       "GetUTxOByTxIn" -> GetUTxOByTxIn(entries.take(3).map(_._1).toSet),
-      "GetCBOR(GetUTxOWhole)" -> GetCBOR(GetUTxOWhole),
+      "GetCBOR(GetUTxOWhole)" -> GetCBOR(GetUTxOWhole()),
       "GetFilteredDelegationsAndRewardAccounts all" ->
         GetFilteredDelegationsAndRewardAccounts(credentials),
       "GetFilteredDelegationsAndRewardAccounts some" ->
         GetFilteredDelegationsAndRewardAccounts(some),
       "GetFilteredDelegationsAndRewardAccounts none" ->
         GetFilteredDelegationsAndRewardAccounts(Set.empty),
-      "GetStakePools" -> GetStakePools,
+      "GetStakePools" -> GetStakePools(),
       "GetStakePoolParams all" -> GetStakePoolParams(pools),
       "GetStakePoolParams none" -> GetStakePoolParams(Set.empty),
       "GetPoolState all" -> GetPoolState(None),
@@ -428,8 +428,8 @@ object NtcGolden:
       "GetStakeSnapshots some" -> GetStakeSnapshots(Some(pools)),
       "GetStakeDelegDeposits all" -> GetStakeDelegDeposits(Set.empty),
       "GetStakeDelegDeposits some" -> GetStakeDelegDeposits(some),
-      "GetConstitution" -> GetConstitution,
-      "GetGovState" -> GetGovState,
+      "GetConstitution" -> GetConstitution(),
+      "GetGovState" -> GetGovState(),
       "GetDRepState all" -> GetDRepState(Set.empty),
       "GetDRepState some" -> GetDRepState(dreps.toVector.sortBy(_.hash.hex).take(2).toSet),
       "GetDRepStakeDistr all" -> GetDRepStakeDistr(Set.empty),
@@ -446,17 +446,17 @@ object NtcGolden:
         GetCommitteeMembersState(Set.empty, Set(keyA), Set.empty),
       "GetFilteredVoteDelegatees all" -> GetFilteredVoteDelegatees(Set.empty),
       "GetFilteredVoteDelegatees some" -> GetFilteredVoteDelegatees(some),
-      "GetAccountState" -> GetAccountState,
+      "GetAccountState" -> GetAccountState(),
       "GetSPOStakeDistr all" -> GetSPOStakeDistr(Set.empty),
       "GetSPOStakeDistr some" -> GetSPOStakeDistr(firstPool),
       "GetProposals all" -> GetProposals(Set.empty),
       "GetProposals some" -> GetProposals(Set(actionId(1), actionId(3))),
-      "GetRatifyState" -> GetRatifyState,
-      "GetFuturePParams" -> GetFuturePParams,
+      "GetRatifyState" -> GetRatifyState(),
+      "GetFuturePParams" -> GetFuturePParams(),
       "GetPoolDistr2 all" -> GetPoolDistr2(None),
       "GetPoolDistr2 some" -> GetPoolDistr2(Some(firstPool)),
-      "GetStakeDistribution2" -> GetStakeDistribution2,
-      "GetMaxMajorProtocolVersion" -> GetMaxMajorProtocolVersion,
+      "GetStakeDistribution2" -> GetStakeDistribution2(),
+      "GetMaxMajorProtocolVersion" -> GetMaxMajorProtocolVersion(),
       "GetDRepDelegations all" -> GetDRepDelegations(Set.empty),
       "GetDRepDelegations registered" -> GetDRepDelegations(registered),
       "GetDRepDelegations abstain" ->
@@ -480,7 +480,7 @@ object NtcGolden:
             queryEnv,
             QueryView(point, blockNo, state),
             utxo,
-            NtcQuery.IfCurrent(QueryEra.Conway, query)
+            NtcQuery.IfCurrent(ShelleyBasedEra.SConway, query)
           )
           .map(unwrap)
       )

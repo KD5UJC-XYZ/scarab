@@ -3,5 +3,15 @@
   "def node.tools.LeiosCheckMain.run": null,
   "object node.tools.LeiosCheckMain": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.tools.LeiosCheckMain.SetupError#message",
+    "def node.tools.LeiosCheckMain.check",
+    "enum node.tools.LeiosCheckMain.SetupError"
+   ],
+   "reason": "Typed setup validation ADT and testable entry point before gzip stream allocation in LeiosCheckMain (#85 Stage 6b)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/LeiosCheckMain.scala"
 }

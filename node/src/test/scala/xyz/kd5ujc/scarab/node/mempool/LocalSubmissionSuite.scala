@@ -443,8 +443,8 @@ class LocalSubmissionSuite extends FailsOnUncaught:
 
   test("the node's own refusals are Conway's free text under every ledger but Dijkstra's") {
     // `ConwayMempoolFailure` by Conway's era encoder, `[[6, [[7, text]]]]`, under every ledger
-    // before Dijkstra and with none: the eras before Conway have no free-text failure
-    // (`PreConwayFailureCbor` has no encoding of one), so Conway's is sent under them too
+    // before Dijkstra and with none: the eras before Conway have no free-text failure, so Conway's
+    // is sent under them too
     val id = Bytes(Vector.fill(32)(7.toByte))
     val problems = Vector(
       Rejection.AlreadyHeld(id) -> xyz.kd5ujc.scarab.ledger.MempoolProblem.AllInputsSpent,
@@ -475,42 +475,6 @@ class LocalSubmissionSuite extends FailsOnUncaught:
       assertEquals(
         xyz.kd5ujc.scarab.node.ntc.ConwayFailureCborCheck.freeText(sent),
         problem.message,
-        s"$era"
-      )
-      era.foreach(e =>
-        if e != Era.Byron && e != Era.Conway then
-          assertEquals(
-            xyz.kd5ujc.scarab.node.ntc.PreConwayFailureCbor.applyTxError(
-              e,
-              Vector(xyz.kd5ujc.scarab.ledger.PredicateFailure.Mempool(problem))
-            ),
-            Right(None),
-            s"$e has no free-text failure"
-          )
-      )
-  }
-
-  test(
-    "a flat refusal under a ledger whose rules refuse in their era's types, or none, has no reply"
-  ) {
-    // every pool's ledger refuses in its era's types: no flat refusal has an encoding
-    val id = Bytes(Vector.fill(32)(7.toByte))
-    val failure = xyz.kd5ujc.scarab.ledger.PredicateFailure.utxo(
-      xyz.kd5ujc.scarab.ledger.UtxoFailure.InputSetEmpty
-    )
-    val refusals = Vector(
-      Rejection.Ledger(
-        xyz.kd5ujc.scarab.ledger.LedgerFailure
-          .Rejected(id, cats.data.NonEmptyChain.one(failure))
-      )
-    )
-    for
-      rejection <- refusals
-      era <- None +: Era.values.toVector.map(Some(_))
-    do
-      assertEquals(
-        LocalSubmission.reasonItem(rejection, era),
-        Left(LocalSubmission.NoEncoding(era, Vector(failure))),
         s"$era"
       )
   }

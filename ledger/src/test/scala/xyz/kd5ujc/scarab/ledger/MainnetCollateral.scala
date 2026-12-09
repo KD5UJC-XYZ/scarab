@@ -14,7 +14,24 @@ import xyz.kd5ujc.scarab.protocol.Era
   * collateral inputs spent and the fee the chain charged it.
   */
 object MainnetCollateral:
-  final case class Case(name: String, tx: Tx, utxo: Utxo, fee: BigInt)
+  final case class Case(
+      name: String,
+      parts: Block.Transaction,
+      tx: Tx,
+      utxo: Utxo,
+      fee: BigInt
+  ):
+    /** The transaction as Babbage's decoder reads it. */
+    def babbage: era.babbage.BabbageTx =
+      era.babbage.BabbageTx
+        .decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .fold(e => fail(s"$name: Babbage's decoder: $e"), identity)
+
+    /** The outputs the collateral inputs spend, read as Babbage's. */
+    def collateral: Map[TxIn, era.TxOut[state.Babbage]] =
+      era.UTxOs
+        .fromStored[state.Babbage](utxo.resident)
+        .fold(e => fail(s"$name: the collateral: $e"), _.unUTxO)
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
@@ -47,5 +64,5 @@ object MainnetCollateral:
         val spent = field(j, "collateral").asArray.getOrElse(fail("no collateral")).map(output)
         val name = s"${text(j, "txId").take(16)} (slot ${field(j, "slot")})"
         assert(raw.id == hex(text(j, "txId")), s"$name: the body is not the transaction's")
-        Case(name, tx, Utxo.empty.copy(resident = spent.toMap), BigInt(text(j, "fee")))
+        Case(name, raw, tx, Utxo.empty.copy(resident = spent.toMap), BigInt(text(j, "fee")))
       }

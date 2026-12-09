@@ -143,6 +143,11 @@ def up(args):
     in_ref(args.name, f"cardano-testnet create-env --num-pool-nodes 3 --testnet-magic {MAGIC} "
                       f"--output {ENV} > /work/create-env.log 2>&1")
     adapt_reference_config(args.name, f"{ENV}/configuration.yaml")
+    logic = getattr(args, "tx_submission_logic", None)
+    if logic:
+        from .reference_tracing import with_tx_submission_logic
+        config = with_tx_submission_logic(read_json(args.name, f"{ENV}/configuration.yaml"), logic)
+        put_file(args.name, f"{ENV}/configuration.yaml", json.dumps(config, indent=2))
     ports = {n: int(in_ref(args.name, f"cat {ENV}/node-data/node{n}/port").stdout) for n in (1, 2, 3)}
     (root / "ports.json").write_text(json.dumps(ports))
     docker("exec", "-d", ref(args.name), "/bin/sh", "-c",

@@ -664,7 +664,7 @@
       "suites": [
         "TxDecodingSuite",
         "ProtocolParamsSuite",
-        "PreparedBlockSuite",
+        "ConwayPreparedBlockSuite",
         "RatifySuite",
         "VotingProceduresSuite",
         "WithdrawalContextsSuite"
@@ -944,7 +944,7 @@
     {
       "module": "ledger",
       "path": "ledger/era/rules",
-      "responsibility": "The reference's rule predicates on the era types, each generic in its era over the reference's classes, in objects named after the reference's Rules modules (among them RATIFY, ENACT and Dijkstra's TICK, NEWEPOCH and EPOCH, which the node's tick of a Dijkstra state runs); their verdicts were compared with the flat rules' (#85, stage 2), and are held to the flat rules' recorded judgments where those were deleted (stage 3), and Alonzo's and Babbage's UTXOS with their PPUP step, each era's UTXO over it, its UTXOW over that and its LEDGER and LEDGERS over those, compared with the flat rules while they run; Dijkstra's BBODY and closure application, run by the node on a block; the block run and its phase-2 observations generic in their era (EraBlockRun, EraPhase2), Conway's instances run by the node on a Conway block, and Alonzo's and Babbage's BBODY with their instances, which the node does not run yet",
+      "responsibility": "The reference's rule predicates on the era types, each generic in its era over the reference's classes, in objects named after the reference's Rules modules (among them RATIFY, ENACT and Dijkstra's TICK, NEWEPOCH and EPOCH, which the node's tick of a Dijkstra state runs); their verdicts were compared with the flat rules' (#85, stage 2), and are held to the flat rules' recorded judgments where those were deleted (stage 3), and Alonzo's and Babbage's UTXOS with their PPUP step, each era's UTXO over it, its UTXOW over that and its LEDGER and LEDGERS over those, held to the removed flat rules' recorded judgments (`fixtures/pre-conway-flat-rules`); Dijkstra's BBODY and closure application, run by the node on a block; the block run and its phase-2 observations generic in their era (EraBlockRun, EraPhase2), Conway's instances run by the node on a Conway block, and Alonzo's and Babbage's BBODY with their instances, which the node runs on those eras' blocks",
       "entryPoints": [
         "ShelleyUtxo",
         "AllegraUtxo",
@@ -1050,11 +1050,8 @@
     {
       "module": "ledger",
       "path": "ledger/rules",
-      "responsibility": "Shelley to Conway rule interpreter: LEDGER, UTXO, BBODY of the eras before Conway (Conway's blocks are the era run's, `era/rules`), epoch, tick, rewards (with `MuslMath`, the release node's musl `log`, `pow` and `exp`), governance; Dijkstra's BBODY, LEDGER, UTXOW, UTXO, CERT, POOL and GOV, reached from tests only",
+      "responsibility": "Shelley to Conway rule interpreter: the tick of a block to its slot (`EraBlock`), epoch, tick, rewards (with `MuslMath`, the release node's musl `log`, `pow` and `exp`), governance; Dijkstra's BBODY, LEDGER, UTXOW, UTXO, CERT, POOL and GOV, reached from tests only",
       "entryPoints": [
-        "ShelleyLedger",
-        "ShelleyUtxo",
-        "ShelleyBbody",
         "EraBlock",
         "NewEpoch",
         "Tick",
@@ -1067,7 +1064,6 @@
         "DijkstraSnap"
       ],
       "suites": [
-        "ShelleyBbodySuite",
         "StsSuite",
         "TickRulesSuite",
         "EpochBoundarySuite",
@@ -1694,7 +1690,6 @@
       "path": "ledger",
       "responsibility": "Hand-run benchmarks for the `ledger` package, and the ledger-rules report of node-diversity-conformance: the corpus's transaction fixtures judged by the mempool's decoder and rules (its package, for its package-private access)",
       "entryPoints": [
-        "ApplyBenchMain",
         "DetachedRecordsBench",
         "LedgerRulesMain",
         "RationalDecodeBench",

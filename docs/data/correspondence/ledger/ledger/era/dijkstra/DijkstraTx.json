@@ -159,6 +159,26 @@
     }
    ]
   },
+  "def ledger.era.dijkstra.DijkstraTx.inRelease11_1Block": {
+   "class": "Mirror",
+   "digest": "453ff9cf9999b700",
+   "evidence": [
+    "FetchedBlockIntegritySuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs",
+     "lines": [
+      138,
+      158
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "decodeDijkstraTopTx"
+    }
+   ]
+  },
   "def ledger.era.dijkstra.DijkstraTx.isValid": {
    "class": "Mirror",
    "digest": "f5c3da01f5c99651",

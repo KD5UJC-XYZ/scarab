@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import cats.{Eq, Show}
 import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.state.{NonZero, PositiveUnitInterval, Word64}
@@ -121,6 +122,16 @@ final case class EpochGeometry(
     */
   lazy val randomnessStabilisationWindow: Word64 = windowOf(4)
 
+  /** [[stabilityWindow]] as the opaque 3k/f window type, built only by [[EpochGeometry]]. */
+  lazy val tpraosStabilityWindow: EpochGeometry.StabilityWindow =
+    EpochGeometry.stabilityWindowOf(stabilityWindow)
+
+  /** [[randomnessStabilisationWindow]] as the opaque 4k/f window type, built only by
+    * [[EpochGeometry]].
+    */
+  lazy val praosRandomnessWindow: EpochGeometry.RandomnessWindow =
+    EpochGeometry.randomnessWindowOf(randomnessStabilisationWindow)
+
   /** The security parameter as a number, for the callers' slot arithmetic. */
   def k: BigInt = securityParam.value.toBigInt
 
@@ -130,6 +141,47 @@ final case class EpochGeometry(
     Word64.fromUnsigned((Rational(factor * k) / activeSlotsCoeff.rational).ceil.toLong)
 
 object EpochGeometry:
+  /** 3k/f candidate-nonce / stability window (`computeStabilityWindow`, cardano-ledger f649f975
+    * `eras/shelley/impl/src/Cardano/Ledger/Shelley/StabilityWindow.hs:14-21`). Built only by
+    * [[EpochGeometry]].
+    */
+  opaque type StabilityWindow = Word64
+
+  private def stabilityWindowOf(w: Word64): StabilityWindow = w
+
+  object StabilityWindow:
+    extension (w: StabilityWindow)
+      def value: Word64 = w
+      def toBigInt: BigInt = Word64.toBigInt(w)
+    given CanEqual[StabilityWindow, StabilityWindow] = CanEqual.derived
+    given Eq[StabilityWindow] = Eq.instance((a, b) => a.bits == b.bits)
+    given Show[StabilityWindow] = Show.show(w => s"StabilityWindow(${w.toBigInt})")
+
+  /** 4k/f candidate-nonce / randomness stabilisation window
+    * (`computeRandomnessStabilisationWindow`, cardano-ledger f649f975 `StabilityWindow.hs:28-35`).
+    * Built only by [[EpochGeometry]].
+    */
+  opaque type RandomnessWindow = Word64
+
+  private def randomnessWindowOf(w: Word64): RandomnessWindow = w
+
+  object RandomnessWindow:
+    extension (w: RandomnessWindow)
+      def value: Word64 = w
+      def toBigInt: BigInt = Word64.toBigInt(w)
+    given CanEqual[RandomnessWindow, RandomnessWindow] = CanEqual.derived
+    given Eq[RandomnessWindow] = Eq.instance((a, b) => a.bits == b.bits)
+    given Show[RandomnessWindow] = Show.show(w => s"RandomnessWindow(${w.toBigInt})")
+
+  /** Either candidate-nonce window built by [[EpochGeometry]]: 3k/f ([[StabilityWindow]]) or 4k/f
+    * ([[RandomnessWindow]]).
+    */
+  type CandidateNonceWindow = StabilityWindow | RandomnessWindow
+
+  extension (w: CandidateNonceWindow)
+    def windowValue: Word64 = w
+    def windowSlots: BigInt = w.toBigInt
+
   /** `firstSlotNextEpoch *- Duration (2 * stabilityWindow)` (cardano-ledger f649f975,
     * `Slot.hs:113`), computed exactly: `*-` is a monus that stops at slot 0 (`Slot.hs:62-64`). The
     * reference doubles the window as a `Word64`, which wraps from a window of 2^63; Scarab does not

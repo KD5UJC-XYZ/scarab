@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.ledger.Credential
 import xyz.kd5ujc.scarab.ledger.state.{
   Build,
   Coin,
+  Conway,
   KeyHash,
   LedgerState,
   PState,
@@ -59,13 +60,13 @@ class PoolNetworkQuerySuite extends FunSuite:
         )
       case _ => fail("the state is in Byron")
 
-  private def ask(state: MirrorState, query: LedgerQuery): Bytes =
+  private def ask(state: MirrorState, query: BlockQuery[Conway, ?]): Bytes =
     QueryAnswers
       .answer(
         NtcGolden.queryEnv,
         QueryView(point, blockNo, state),
         Map.empty,
-        NtcQuery.IfCurrent(QueryEra.Conway, query)
+        NtcQuery.IfCurrent(ShelleyBasedEra.SConway, query)
       )
       .getOrElse(fail(s"$query is not answered"))
 
@@ -80,13 +81,13 @@ class PoolNetworkQuerySuite extends FunSuite:
   }
 
   test("GetStakePoolParams reports the registered pool's account on the node's network") {
-    val answer = ask(base, LedgerQuery.GetStakePoolParams(Set(id)))
+    val answer = ask(base, BlockQuery.GetStakePoolParams(Set(id)))
     assertEquals(occurrences(answer, network), 1)
     assertEquals(occurrences(answer, foreign), 0)
   }
 
   test("GetPoolState reports the registered pool on the node's network, the future as registered") {
-    val answer = ask(withFuture, LedgerQuery.GetPoolState(Some(Set(id))))
+    val answer = ask(withFuture, BlockQuery.GetPoolState(Some(Set(id))))
     assertEquals(occurrences(answer, network), 1)
     assertEquals(occurrences(answer, foreign), 1)
   }
@@ -108,6 +109,6 @@ class PoolNetworkQuerySuite extends FunSuite:
       w.integer(cost)
       w.result
     def holds(in: Bytes): Boolean = in.value.containsSlice(coins.value)
-    assert(holds(ask(negative, LedgerQuery.GetStakePoolParams(Set(id)))), "GetStakePoolParams")
-    assert(holds(ask(negative, LedgerQuery.GetPoolState(Some(Set(id))))), "GetPoolState")
+    assert(holds(ask(negative, BlockQuery.GetStakePoolParams(Set(id)))), "GetStakePoolParams")
+    assert(holds(ask(negative, BlockQuery.GetPoolState(Some(Set(id))))), "GetPoolState")
   }

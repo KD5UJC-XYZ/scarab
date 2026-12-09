@@ -3,14 +3,18 @@ name: CDDL cross-check (cuddle)
 
 # The generated CDDL codecs against cuddle, upstream's independent CDDL tool (docs/models.md, section 13):
 # cuddle-generated terms must decode with the generated codecs, our sampler's terms must validate in cuddle,
-# and both tools must read the same rules from the vendored files. Runs on every pull request, every push to main
-# and nightly; documentation-only changes skip the comparison steps. The check reports on every pull request,
+# and both tools must read the same rules from the vendored files. Runs on every pull request, every merge group,
+# every push to main and nightly; documentation-only changes skip the comparison steps. The check reports on every pull request,
 # and a push to main runs nothing its pull request did not (scripts/check_ci_parity.py).
 on:
   pull_request:
     branches: [main, dev, release/alpha, release/beta, release/preprod, release/prod]
   push:
     branches: [main]
+  # A pull request in the merge queue: the queue's commit of it on top of the target and the pull requests ahead of
+  # it is checked as the pull request was (CONTRIBUTING.md, "Landing in parallel").
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: '41 4 * * *'
   workflow_dispatch:

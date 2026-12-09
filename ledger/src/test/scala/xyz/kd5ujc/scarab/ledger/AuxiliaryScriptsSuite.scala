@@ -8,7 +8,7 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraNes}
+import xyz.kd5ujc.scarab.ledger.era.rules.ShelleyUtxowPredFailure as UtxowF
 import xyz.kd5ujc.scarab.plutus.*
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -55,12 +55,40 @@ class AuxiliaryScriptsSuite extends FunSuite:
       bytes
     )
 
-  private def invalidMetadata(result: Either[LedgerFailure, Unit]): Unit = result match
-    case Left(
-          LedgerFailure.Rejected.Single(_, PredicateFailure.Utxow(UtxowFailure.InvalidMetadata))
-        ) =>
-      ()
-    case other => fail(s"not InvalidMetadata: $other")
+  /** The transaction `tx` the flat test vocabulary builds, its parts as its era's decoder reads
+    * them ([[era.PreConwayPool.parts]]: its body encoded), no witness.
+    */
+  private def parts(tx: Tx): era.EraTxChecks.Read =
+    era.EraTxChecks.Read.Parts(era.PreConwayPool.parts(tx, Vector.empty))
+
+  /** `validateMetadata` of the era of `major` on `tx` ([[era.EraTxChecks.metadata]]). */
+  private def metadata(
+      major: Int,
+      tx: Tx,
+      decoder: ScriptDecoder[Id] = TestLedger.env.decoder
+  ): Either[LedgerDefect, Vector[UtxowF[?]]] =
+    era.EraTxChecks.metadata(
+      era.EraTxChecks.eraAt(major),
+      parts(tx),
+      TestLedger.params(major),
+      decoder
+    )
+
+  /** The auxiliary data of `tx` does not read: its era's decoder refuses the transaction, and reads
+    * the same transaction (identical body including its auxiliary-data hash, and witnesses) without
+    * the auxiliary bytes, so that the refusal is strictly the auxiliary data's.
+    */
+  private def undecodable(major: Int, tx: Tx): Unit =
+    val at = era.EraTxChecks.eraAt(major)
+    val without = tx.copy(auxiliary = None)
+    assertEquals(
+      era.EraTxChecks.decoded(at, parts(without)),
+      Right(()),
+      "without the auxiliary data"
+    )
+    era.EraTxChecks.decoded(at, parts(tx)) match
+      case Left(_: era.EraTxError.Decode) => ()
+      case other                          => fail(s"not refused by the decoder: $other")
 
   rows.foreach { row =>
     test(s"${field[String](row, "name")}: independent auxiliary decoder and validity predicate") {
@@ -77,19 +105,17 @@ class AuxiliaryScriptsSuite extends FunSuite:
           .isRight,
         decoded
       )
+      // the era's UTXOW of the major, whose `validateMetadata` reads the data; data that does not
+      // read is refused by the era's decoder, before any rule
       for valid <- Vector(true, false) do
         val tx = synthetic(bytes, valid)
-        val checked = TxChecks
-          .auxiliaryChecks(TestLedger.params(major), tx, TestLedger.env)(using
-            TestLedger.usualEra(major)
-          )
-          .flatMap(TestLedger.verdict(tx.body.id, _))
-        if !decoded then
-          checked match
-            case Left(LedgerFailure.Undecodable(_, _: TxDefect.AuxiliaryData)) => ()
-            case other => fail(s"structural failure became a predicate: $other")
-        else if field[Boolean](reference, "valid") then assertEquals(checked, Right(()))
-        else invalidMetadata(checked)
+        if !decoded then undecodable(major, tx)
+        else if field[Boolean](reference, "valid") then
+          assertEquals(metadata(major, tx), Right(Vector.empty))
+        else
+          metadata(major, tx) match
+            case Right(Vector(_: UtxowF.InvalidMetadata[?])) => ()
+            case other                                       => fail(s"not InvalidMetadata: $other")
     }
   }
 
@@ -97,48 +123,34 @@ class AuxiliaryScriptsSuite extends FunSuite:
   // and the data, the hash and the well-formed scripts are both checked and both reported, the hash
   // first
   test(
-    "structural decoder failures are defects; a wrong hash and a malformed script are both reported"
+    "structural decoder failures are refusals; a wrong hash and a malformed script are both reported"
   ) {
+    // a hash of the right length that is not the data's
+    val wrong = Bytes(Vector.fill(32)(0.toByte))
     for valid <- Vector(true, false) do
       val malformedEnvelope = synthetic(auxiliary("v1-script-not-bytes"), valid)
       val badHash =
-        malformedEnvelope.copy(body = malformedEnvelope.body.copy(auxDataHash = Some(Bytes.empty)))
-      assert(
-        TxChecks
-          .auxiliaryChecks(TestLedger.params(10), badHash, TestLedger.env)(using
-            xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway
-          )
-          .left
-          .exists(_.isInstanceOf[LedgerFailure.Undecodable])
-      )
+        malformedEnvelope.copy(body = malformedEnvelope.body.copy(auxDataHash = Some(wrong)))
+      undecodable(10, badHash)
       val malformedFlat = synthetic(auxiliary("v1-malformed"), valid)
       val wrongHash =
-        malformedFlat.copy(body = malformedFlat.body.copy(auxDataHash = Some(Bytes.empty)))
-      TxChecks
-        .auxiliaryChecks(TestLedger.params(10), wrongHash, TestLedger.env)(using
-          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway
-        )
-        .flatMap(TestLedger.verdict(wrongHash.body.id, _)) match
-        case Left(LedgerFailure.Rejected(_, failures)) =>
-          failures.iterator.toList match
-            case List(
-                  PredicateFailure.Utxow(_: UtxowFailure.ConflictingMetadataHash),
-                  PredicateFailure.Utxow(UtxowFailure.InvalidMetadata)
-                ) =>
-              ()
-            case other => fail(s"not the hash and then the scripts: $other")
-        case other => fail(s"not refused: $other")
+        malformedFlat.copy(body = malformedFlat.body.copy(auxDataHash = Some(wrong)))
+      metadata(10, wrongHash) match
+        case Right(
+              Vector(
+                _: UtxowF.ConflictingMetadataHash[?],
+                _: UtxowF.InvalidMetadata[?]
+              )
+            ) =>
+          ()
+        case other => fail(s"not the hash and then the scripts: $other")
   }
 
   private val unavailable: ScriptDecoder[Id] = (_, _, _) =>
     Left(ScriptDecodeFailure.Unavailable(BackendFailure.StackExhausted))
   test("an auxiliary backend outage is unavailable for either validity tag") {
     for valid <- Vector(true, false) do
-      TxChecks.auxiliaryChecks(
-        TestLedger.params(10),
-        synthetic(auxiliary("v1-wellformed"), valid),
-        TestLedger.env.copy(decoder = unavailable)
-      )(using xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway) match
+      metadata(10, synthetic(auxiliary("v1-wellformed"), valid), unavailable) match
         case Left(
               LedgerFailure.Unavailable(
                 _,
@@ -159,79 +171,202 @@ class AuxiliaryScriptsSuite extends FunSuite:
     )
   }
 
-  private def body(
-      transactions: Vector[Tx],
-      valid: Boolean,
-      decoder: ScriptDecoder[Id]
-  ): EraBlock.Body[xyz.kd5ujc.scarab.ledger.state.Babbage] =
-    // the flat body is Babbage's (the eras before Conway); Conway's blocks are the era run's
-    val fixture = PreparedBlockFixture
-    val block = Block.Shelley(
-      Era.Babbage,
-      fixture.babbageHeader,
-      transactions.map(tx => Block.Transaction(tx.body.raw, Bytes.empty, tx.auxiliary, tx.isValid)),
-      100,
-      Bytes.empty
+  // ---- the auxiliary data in a block --------------------------------------------------------
+
+  /** The second transaction's auxiliary data, refused or giving no verdict, through a whole block's
+    * BBODY, serially and prepared, on Babbage's era run at protocol version 8 (as the flat body ran
+    * these checks until it was deleted, #85) and on Conway's at 11
+    * ([[era.conway.ConwayScriptedBlocks]] builds its blocks at 11; the auxiliary data's cases are
+    * recorded at 10).
+    */
+  private val passing = ContextReferenceCases
+    .Recorded(
+      parse(Files.readString(Path.of("fixtures/reference/script-results/aggregation.json")))
+        .fold(e => fail(e.message), identity)
+        .asArray
+        .flatMap(_.find(j => field[String](j, "name") == "api-v1-passpasspass"))
+        .getOrElse(fail("no api-v1-passpasspass"))
     )
-    EraBlock.program(
-      EraBlock.Context(
-        TestLedger.globals,
-        _ => None,
-        0L,
-        evaluator = TestLedger.scripted(valid),
-        decoder = decoder
+
+  /** The parameters of the Babbage blocks: the recorded case's at version 8, without fees. */
+  private val babbageParams = passing.params.copy(
+    protocolMajor = 8,
+    minFeeA = 0,
+    minFeeB = 0,
+    coinsPerUTxOByte = 0,
+    priceMem = xyz.kd5ujc.scarab.codec.Rational.zero,
+    priceSteps = xyz.kd5ujc.scarab.codec.Rational.zero
+  )
+
+  /** A Babbage block at 8 of two V1 minting transactions flagged `valid`, the second's auxiliary
+    * data `supplied`.
+    */
+  private def babbageBlock(supplied: Option[Bytes], valid: Boolean) =
+    era.babbage.BabbageScriptBlocks.minting(
+      passing.original,
+      passing.tx,
+      babbageParams,
+      valid,
+      supplied.fold(Map.empty[Int, Bytes])(a => Map(1 -> a))
+    )
+
+  private def babbageBody(
+      minted: era.babbage.BabbageScriptBlocks.Minted,
+      valid: Boolean,
+      decoder: ScriptDecoder[Id],
+      on: Option[state.LedgerState[state.Babbage]] = None
+  ): era.rules.BabbageBlockRun.Body =
+    era.babbage.BabbageScriptBlocks.program(
+      minted.raw,
+      on.getOrElse(minted.state),
+      minted.params,
+      TestLedger.scripted(valid),
+      decoder
+    )
+
+  /** A Conway block at 11 of three script transactions, each flagged `valid`, the second's
+    * auxiliary data `supplied`.
+    */
+  private def conwayBlock(supplied: Option[Bytes], valid: Boolean) =
+    import era.conway.ConwayScriptedBlocks
+    val script = era.PlutusLoop.script(2)
+    ConwayScriptedBlocks.shaped(
+      3,
+      script,
+      ConwayScriptedBlocks.spent(script),
+      auxiliary = supplied.fold(Map.empty[Int, Bytes])(a => Map(1 -> a))
+    )((i, _, spec) =>
+      spec.copy(
+        valid = valid,
+        auxiliaryHash = supplied.filter(_ => i == 1).map(Blake2b.hash256.hash(_))
       )
-    )(fixture.state, fixture.babbageHeader, block, transactions.map(Right(_)), PlutusStats.zero)
+    )
+
+  private val babbageMetadataRefused: era.rules.AlonzoBbodyPredFailure[state.Babbage] => Boolean =
+    case era.rules.AlonzoBbodyPredFailure.ShelleyInAlonzoBbodyPredFailure(
+          era.rules.ShelleyBbodyPredFailure.LedgersFailure(
+            era.rules.ShelleyLedgersPredFailure.LedgerFailure(
+              era.rules.ShelleyLedgerPredFailure.UtxowFailure(
+                era.rules.BabbageUtxowPredFailure.AlonzoInBabbageUtxowPredFailure(
+                  era.rules.AlonzoUtxowPredFailure.ShelleyInAlonzoUtxowPredFailure(
+                    UtxowF.InvalidMetadata()
+                  )
+                )
+              )
+            )
+          )
+        ) =>
+      true
+    case _ => false
+
+  private val metadataRefused: era.rules.BbodyPredFailure[state.Conway] => Boolean =
+    case era.rules.ConwayBbodyPredFailure.LedgersFailure(
+          era.rules.ShelleyLedgersPredFailure.LedgerFailure(
+            era.rules.ConwayLedgerPredFailure.ConwayUtxowFailure(
+              era.rules.ConwayUtxowPredFailure.InvalidMetadata()
+            )
+          )
+        ) =>
+      true
+    case _ => false
+
+  /** The decoder that has no verdict on the well-formed auxiliary script, the default's on any
+    * other.
+    */
+  private val auxiliaryOutage: ScriptDecoder[Id] =
+    val code = AuxiliaryScripts
+      .read(auxiliary("v1-wellformed"), Era.Conway, 10)
+      .fold(error => fail(error.toString), identity)
+      .headOption
+      .getOrElse(fail("no auxiliary script"))
+      .code
+    (language, major, script) =>
+      if script == code then unavailable.validate(language, major, script)
+      else ScarabEvaluator.defaultDecoder.validate(language, major, script)
+
+  /** The decoder's outage on the auxiliary script, named as phase 1 names it. */
+  private def auxiliaryUnavailable(failure: LedgerFailure): Boolean = failure match
+    case LedgerFailure.Unavailable(
+          _,
+          _: ScriptLocation.Phase1,
+          EvalFailure.Unsupported(BackendFailure.StackExhausted)
+        ) =>
+      true
+    case _ => false
 
   test(
-    "late auxiliary failure refuses full BBODY in serial/prepared paths without publishing its prefix"
+    "Babbage at 8: late auxiliary failure refuses full BBODY in serial/prepared paths without publishing its prefix"
   ) {
     for valid <- Vector(true, false) do
-      val initial = PreparedBlockFixture.state
-      val transactions = PreparedBlockFixture.txs.map(_.copy(isValid = valid))
-      val bad = transactions.updated(1, withAuxiliary(transactions(1), auxiliary("v1-malformed")))
-      val program = body(bad, valid, ScarabEvaluator.defaultDecoder)
+      val minted = babbageBlock(Some(auxiliary("v1-malformed")), valid)
+      val initial = minted.state
+      val program = babbageBody(minted, valid, ScarabEvaluator.defaultDecoder)
       val serial = program.serial
       val plan = program.prepare
-      assertEquals(plan.jobs.size, 1)
       assertEquals(plan.resolve(plan.jobs.map(plan.execute)), Right(serial))
       serial match
-        case EraBlock.Outcome.Refused(
-              BlockFailure.Tx(
-                LedgerFailure.Rejected
-                  .Single(_, PredicateFailure.Utxow(UtxowFailure.InvalidMetadata))
-              )
-            ) =>
-          ()
+        case Right(Left(era.rules.BabbageBlockRun.Refusal.Failed(failures))) =>
+          assert(failures.toChain.toVector.exists(babbageMetadataRefused), s"$failures")
         case other => fail(s"late auxiliary failure did not refuse BBODY: $other")
-      assertEquals(PreparedBlockFixture.state, initial)
-      body(transactions, valid, ScarabEvaluator.defaultDecoder).serial match
-        case EraBlock.Outcome.Applied(_: EraNes, _) => ()
-        case other => fail(s"refused block contaminated the reusable state: $other")
+      // the same block without the auxiliary data, on the state the refused block was judged on
+      val good = babbageBlock(None, valid)
+      babbageBody(good, valid, ScarabEvaluator.defaultDecoder, Some(initial)).serial match
+        case Right(Right(_)) => ()
+        case other           => fail(s"refused block contaminated the reusable state: $other")
   }
 
   test(
-    "late auxiliary backend outage remains unavailable through full BBODY and prepared landing"
+    "Babbage at 8: late auxiliary backend outage remains unavailable through full BBODY and prepared landing"
   ) {
     for valid <- Vector(true, false) do
-      val transactions = PreparedBlockFixture.txs.map(_.copy(isValid = valid))
-      val supplied = auxiliary("v1-wellformed")
-      val code = AuxiliaryScripts
-        .read(supplied, Era.Conway, 10)
-        .fold(error => fail(error.toString), identity)
-        .headOption
-        .getOrElse(fail("no auxiliary script"))
-        .code
-      val decoder: ScriptDecoder[Id] = (language, major, script) =>
-        if script == code then unavailable.validate(language, major, script)
-        else ScarabEvaluator.defaultDecoder.validate(language, major, script)
       val program =
-        body(transactions.updated(1, withAuxiliary(transactions(1), supplied)), valid, decoder)
+        babbageBody(babbageBlock(Some(auxiliary("v1-wellformed")), valid), valid, auxiliaryOutage)
       val serial = program.serial
       val plan = program.prepare
       assertEquals(plan.resolve(plan.jobs.map(plan.execute)), Right(serial))
       serial match
-        case EraBlock.Outcome.Refused(BlockFailure.Tx(_: LedgerFailure.Unavailable)) => ()
+        case Left(era.rules.AlonzoRuleDefect.Ledger(failure: LedgerFailure))
+            if auxiliaryUnavailable(failure) =>
+          ()
+        case other => fail(s"BBODY backend outage became consensus failure: $other")
+  }
+
+  test(
+    "Conway at 11: late auxiliary failure refuses full BBODY in serial/prepared paths without publishing its prefix"
+  ) {
+    for valid <- Vector(true, false) do
+      val scripted = conwayBlock(Some(auxiliary("v1-malformed")), valid)
+      val initial = scripted.state
+      val program = scripted.programWith(TestLedger.scripted(valid))
+      val serial = program.serial
+      val plan = program.prepare
+      assertEquals(plan.resolve(plan.jobs.map(plan.execute)), Right(serial))
+      serial match
+        case Right(Left(era.rules.ConwayBlockRun.Refusal.Failed(failures))) =>
+          assert(failures.toChain.toVector.exists(metadataRefused), s"$failures")
+        case other => fail(s"late auxiliary failure did not refuse BBODY: $other")
+      // the same block without the auxiliary data, on the state the refused block was judged on
+      conwayBlock(None, valid)
+        .copy(state = initial)
+        .programWith(TestLedger.scripted(valid))
+        .serial match
+        case Right(Right(_)) => ()
+        case other           => fail(s"refused block contaminated the reusable state: $other")
+  }
+
+  test(
+    "Conway at 11: late auxiliary backend outage remains unavailable through full BBODY and prepared landing"
+  ) {
+    for valid <- Vector(true, false) do
+      val program = conwayBlock(Some(auxiliary("v1-wellformed")), valid)
+        .programWith(TestLedger.scripted(valid), auxiliaryOutage)
+      val serial = program.serial
+      val plan = program.prepare
+      assertEquals(plan.resolve(plan.jobs.map(plan.execute)), Right(serial))
+      serial match
+        case Left(era.rules.ConwayRuleDefect.Ledger(failure: LedgerFailure))
+            if auxiliaryUnavailable(failure) =>
+          ()
         case other => fail(s"BBODY backend outage became consensus failure: $other")
   }
 
@@ -248,11 +383,7 @@ class AuxiliaryScriptsSuite extends FunSuite:
       else ScarabEvaluator.defaultDecoder.validate(language, major, script)
     for scripts <- Vector("41ff" + shortBytes, shortBytes + "41ff"); valid <- Vector(true, false) do
       val supplied = hex("d90103a10282" + scripts)
-      TxChecks.auxiliaryChecks(
-        TestLedger.params(10),
-        synthetic(supplied, valid),
-        TestLedger.env.copy(decoder = decoder)
-      )(using xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway) match
+      metadata(10, synthetic(supplied, valid), decoder) match
         case Left(_: LedgerFailure.Unavailable) => ()
         case other => fail(s"incomplete auxiliary result became a predicate: $other")
   }
