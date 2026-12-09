@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.network
 import cats.Monad
 import cats.effect.{Async, Clock, Deferred, Ref, Resource}
 import cats.effect.std.Mutex
-import scala.collection.immutable.Queue
+import cats.data.Chain
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -216,15 +216,26 @@ object Mux:
     case Overrun(bytes: Long)
 
   private final case class IngressState(
-      frames: Queue[(BigInt, Bytes)],
-      pending: List[PendingFrame],
+      frames: Chain[PendingFrame],
+      pending: Chain[PendingFrame],
+      pendingBytes: Long,
       bytes: Long,
       idleBufferBytes: Long,
       received: BigInt,
       consumed: BigInt
-  )
+  ):
+    def takeBatch: IngressState =
+      copy(
+        frames = Chain.empty,
+        pending = pending ++ frames,
+        pendingBytes = pendingBytes + bytes,
+        bytes = 0L,
+        idleBufferBytes = 0L
+      )
+
   private object IngressState:
-    val empty: IngressState = IngressState(Queue.empty, Nil, 0L, 0L, BigInt(0), BigInt(0))
+    val empty: IngressState =
+      IngressState(Chain.empty, Chain.empty, 0L, 0L, 0L, BigInt(0), BigInt(0))
 
   /** The unread bytes of one mini-protocol and side charged against its ingress limit: the payloads
     * the reader has queued and no receive has taken yet, plus, while the responder is idle, the
@@ -251,7 +262,7 @@ object Mux:
           if grown <= limit then
             (
               st.copy(
-                frames = st.frames.enqueue(sequence -> payload),
+                frames = st.frames.append(PendingFrame.Whole(sequence, payload)),
                 bytes = st.bytes + payload.size,
                 received = sequence
               ),
@@ -262,36 +273,29 @@ object Mux:
 
     def capturePending(single: Boolean): F[Option[Unit]] =
       state.modify { st =>
-        // a receive takes what an idle responder left unread, and with it its charge
-        if st.pending.nonEmpty then (st.copy(idleBufferBytes = 0L), Some(()))
+        if st.pending.nonEmpty then (st, Some(()))
         else if st.frames.isEmpty then (st, None)
         else if single then
-          st.frames.dequeueOption match
+          st.frames.uncons match
             case None => (st, None)
-            case Some(((seq, payload), rest)) =>
+            case Some((frame, remaining)) =>
+              val size = frame.bytes.size.toLong
               (
                 st.copy(
-                  frames = rest,
-                  pending = List(PendingFrame.Whole(seq, payload)),
-                  bytes = math.max(0L, st.bytes - payload.size.toLong),
-                  idleBufferBytes = 0L
+                  frames = remaining,
+                  pending = Chain.one(frame),
+                  pendingBytes = size,
+                  bytes = st.bytes - size
                 ),
                 Some(())
               )
-        else
-          val drained =
-            st.frames.iterator.map((seq, payload) => PendingFrame.Whole(seq, payload)).toList
-          val taken = st.frames.iterator.map(_._2.size.toLong).sum
-          (
-            st.copy(
-              frames = Queue.empty,
-              pending = drained,
-              bytes = math.max(0L, st.bytes - taken),
-              idleBufferBytes = 0L
-            ),
-            Some(())
-          )
+        else (st.takeBatch, Some(()))
       }
+
+    // A clean restart may decode immediately from the old buffer. Its first recv takes the
+    // queued batch at that point, just as when its first bytes come from the ingress queue.
+    def beginBufferedReceive: F[Unit] =
+      state.update(st => if st.idleBufferBytes > 0 then st.takeBatch else st)
 
     def headPending: F[Option[PendingFrame]] = state.get.map(_.pending.headOption)
 
@@ -300,38 +304,46 @@ object Mux:
     // the captured batch carries no charge: moving it into the channel buffer changes no count
     def advancePending(frameSeq: BigInt, rest: Bytes): F[Unit] =
       state.update { st =>
-        st.pending match
-          case Nil => st
-          case _ :: tail =>
+        st.pending.uncons match
+          case None => st
+          case Some((head, tail)) =>
             val updated =
-              if rest.isEmpty then tail else PendingFrame.Remainder(frameSeq, rest) :: tail
-            st.copy(pending = updated, consumed = st.consumed.max(frameSeq))
+              if rest.isEmpty then tail else tail.prepend(PendingFrame.Remainder(frameSeq, rest))
+            st.copy(
+              pending = updated,
+              pendingBytes = st.pendingBytes - (head.bytes.size - rest.size),
+              consumed = st.consumed.max(frameSeq)
+            )
       }
 
-    /** A responder ended cleanly: what it left unread, in the channel buffer (`bufBytes`) and in
-      * the captured batch, is charged again until the next receive takes it.
+    /** On a clean return the unread suffix precedes arrivals in the next responder's queue. Bytes
+      * already in its buffer stay in place and regain their ingress charge until recv.
       */
     def markIdle(bufBytes: Long): F[Unit] =
       state.update(st =>
-        st.copy(idleBufferBytes = bufBytes + st.pending.iterator.map(_.bytes.size.toLong).sum)
+        st.copy(
+          frames = st.pending ++ st.frames,
+          bytes = st.bytes + st.pendingBytes,
+          pending = Chain.empty,
+          pendingBytes = 0L,
+          idleBufferBytes = bufBytes
+        )
       )
-
-    def consumeBufferBytes(n: Int): F[Unit] =
-      state.update(st => st.copy(idleBufferBytes = math.max(0L, st.idleBufferBytes - n.toLong)))
-
-    def clearIdleBuffer: F[Unit] =
-      state.update(st => st.copy(idleBufferBytes = 0L))
 
     def clearHandshakeSuffix: F[Unit] =
       state.update { st =>
-        st.pending match
-          case PendingFrame.Remainder(seq, _) :: tail =>
-            st.copy(pending = tail, idleBufferBytes = 0L, consumed = st.consumed.max(seq))
-          case _ => st.copy(idleBufferBytes = 0L)
+        st.pending.uncons match
+          case Some((PendingFrame.Remainder(seq, rem), tail)) =>
+            st.copy(
+              pending = tail,
+              pendingBytes = st.pendingBytes - rem.size,
+              consumed = st.consumed.max(seq)
+            )
+          case _ => st
       }
 
     def pendingFrames: F[Boolean] =
-      state.get.map(st => st.received > st.consumed || st.pending.nonEmpty)
+      state.get.map(st => st.received > st.consumed || st.pending.nonEmpty || st.frames.nonEmpty)
 
     /** Wait until queued or pending bytes exist that the channel has not inserted. */
     def awaitBytes: F[Unit] = state.waitUntil(_.bytes > 0)
@@ -993,7 +1005,7 @@ object Mux:
                       }.as(value)
                     case None =>
                       F.uncancelable { _ =>
-                        F.delay(buffer.consume(consumed)) *> ingress.consumeBufferBytes(consumed)
+                        F.delay(buffer.consume(consumed))
                       }.as(value)
               case Right((_, Right(DecodeResult.Failed(reason)))) =>
                 NetworkError.Decode(id, reason).raise[F, A]
@@ -1004,8 +1016,7 @@ object Mux:
                     if held.size > maxBytes then
                       NetworkError.IngressLimit(id, held.size).raise[F, A]
                     else
-                      ingress.clearIdleBuffer *>
-                        handshakeInput.traverse_(_.continue) *>
+                      handshakeInput.traverse_(_.continue) *>
                         await(next)
                 }
           }
@@ -1064,7 +1075,7 @@ object Mux:
 
         F.delay(buffer.size > 0)
           .ifM(
-            ifTrue = decodeNow(initial),
+            ifTrue = permitted *> ingress.beginBufferedReceive *> decodeNow(initial),
             ifFalse = ingress.hasPending.ifM(
               ifTrue = await(initial),
               ifFalse = decodeNow(initial)

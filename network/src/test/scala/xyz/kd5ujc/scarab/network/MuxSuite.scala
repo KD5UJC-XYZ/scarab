@@ -1371,10 +1371,12 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
           s2 <- server.channel(2)
           _ <- c1.send(hex("0102"))
           _ <- c1.send(hex("0304"))
+          _ <- c1.flush
           _ <- c2.send(hex("aa"))
           _ <- s2.recvPrefix(10)(exactly(1))
           m1 <- s1.recvPrefix(10)(exactly(2))
           _ <- c1.send(hex("050607"))
+          _ <- c1.flush
           _ <- c2.send(hex("bb"))
           _ <- s2.recvPrefix(10)(exactly(1))
           m2 <- s1.recvPrefix(10)(exactly(2))
@@ -1383,6 +1385,38 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
         yield (m1, m2, m3, failure)
       }
     }.map(res => assertEquals(res, Right((hex("0102"), hex("0304"), hex("050607"), None))))
+
+  test("a restarted responder receives the restored suffix and newly queued frames as one batch"):
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    Vector(2, 4).traverse_ { sdu =>
+      typed {
+        linked(
+          protocols = Set(1, 2),
+          client = Mux.Config(sduSize = sdu),
+          server = Mux.Config(role = Mux.Role.Responder, ingressLimit = _ => 4L)
+        ).use { (client, server) =>
+          for
+            c1 <- client.channel(1)
+            c2 <- client.channel(2)
+            s1 <- server.channel(1)
+            s2 <- server.channel(2)
+            sendAndObserve = (bytes: Bytes) =>
+              c1.send(bytes) *> c1.flush *> c2.send(hex("aa")) *>
+                s2.recvPrefix(10)(exactly(1))
+            _ <- sendAndObserve(hex("01020304"))
+            first <- s1.recvPrefix(10)(exactly(2))
+            _ <- server.finishResponder(1)
+            _ <- sendAndObserve(hex("0506"))
+            second <- s1.recvPrefix(10)(exactly(2))
+            _ <- sendAndObserve(hex("070809"))
+            third <- s1.recvPrefix(10)(exactly(2))
+            fourth <- s1.recvPrefix(10)(exactly(3))
+          yield Vector(first, second, third, fourth)
+        }
+      }.map(r =>
+        assertEquals(r, Right(Vector("0102", "0304", "0506", "070809").map(hex)), s"sdu=$sdu")
+      )
+    }
 
   test("NodeToNodeServer with responders = None accounts unread suffix before restart arrival"):
     import xyz.kd5ujc.scarab.protocol.{
