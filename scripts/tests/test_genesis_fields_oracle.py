@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Guard the genesis-fields corpus: the generated cases, the base files and the verdicts' shape (#497)."""
+import hashlib
 import importlib.util
 import json
 import tempfile
@@ -18,23 +19,24 @@ class GenesisFieldsOracleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rows = RUN.recorded()
+        cls.inputs = RUN.GenesisInputs()
 
     def test_the_fixture_holds_the_generated_cases(self):
-        self.assertEqual([RUN.strip(r) for r in self.rows], RUN.generate())
+        self.assertEqual([RUN.strip(r) for r in self.rows], RUN.generate(self.inputs))
 
     def test_the_base_files_are_the_recorded_ones(self):
-        self.assertEqual(json.loads(RUN.PROVENANCE.read_text())['bases'], RUN.bases_hashes(RUN.base_contents()))
+        self.assertEqual(json.loads(RUN.PROVENANCE.read_text())['bases'], self.inputs.hashes)
 
     def test_every_whole_file_is_accepted(self):
         whole = [r for r in self.rows if r['op'] == 'none']
-        self.assertEqual(len(whole), len(RUN.bases()))
+        self.assertEqual(len(whole), len(self.inputs.paths))
         self.assertTrue(all(r['reference']['accepted'] for r in whole))
 
     def test_every_top_level_field_of_the_mutated_files_is_removed_once(self):
         for era in RUN.ERAS:
             removed = {tuple(r['path']) for r in self.rows
-                       if r['op'] == 'remove' and r['base'] == RUN.base_path(RUN.MUTATED, era)}
-            self.assertTrue({(k,) for k in RUN.load(RUN.MUTATED, era)} <= removed, era)
+                       if r['op'] == 'remove' and r['base'] == self.inputs.paths[RUN.MUTATED, era]}
+            self.assertTrue({(k,) for k in self.inputs.load(RUN.MUTATED, era)} <= removed, era)
 
     def test_only_the_optional_fields_may_be_removed(self):
         accepted = {(r['kind'], tuple(r['path'])) for r in self.rows
@@ -58,7 +60,7 @@ class GenesisFieldsOracleTests(unittest.TestCase):
                 else:
                     metadata[field] = '0' * 64
                 with self.assertRaisesRegex(ValueError, field):
-                    RUN.verify_recorded(metadata, len(self.rows), RUN.base_contents())
+                    RUN.verify_recorded(metadata, len(self.rows), self.inputs)
 
     def test_only_linked_libraries_with_the_pinned_archive_and_version_qualify(self):
         rows = [{'id': name + '-unit', 'pkg-name': name, 'pkg-version': version,
@@ -88,7 +90,7 @@ class GenesisFieldsOracleTests(unittest.TestCase):
         image = 'sha256:' + '1' * 64
         cases = [RUN.strip(self.rows[0])]
         digest = RUN.sha256(RUN.PROGRAM)
-        metadata = RUN.provenance(image, len(cases), 'local:original-tag', digest, RUN.base_contents())
+        metadata = RUN.provenance(image, len(cases), 'local:original-tag', digest, self.inputs)
         rows = [{'id': name, 'pkg-name': name, 'pkg-version': version,
                  'pkg-src-sha256': digest, 'component-name': 'lib'}
                 for name, (version, _, digest) in RUN.PACKAGES.items()]
@@ -117,8 +119,45 @@ class GenesisFieldsOracleTests(unittest.TestCase):
                 self.assertIn(image, command)
                 self.assertNotIn('local:original-tag', command)
 
+    def test_snapshot_rejects_colliding_input_labels(self):
+        first = RUN.bases()[0]
+        with patch.object(RUN, 'bases', return_value=[first, first]), self.assertRaisesRegex(ValueError, 'duplicate'):
+            RUN.GenesisInputs()
+
+    def test_generation_and_execution_use_the_captured_inventory_and_documents(self):
+        selected = self.inputs.paths[RUN.MUTATED, 'shelley']
+        with tempfile.TemporaryDirectory() as scratch:
+            # Add staking to the captured file, then remove it from disk before case generation.
+            root = Path(scratch)
+            base = root / selected
+            base.parent.mkdir(parents=True)
+            original = self.inputs.documents[selected]
+            changed = dict(original, staking={})
+            base.write_text(json.dumps(changed))
+            read_bytes = Path.read_bytes
+            with patch.object(Path, 'read_bytes', lambda p: read_bytes(base if p == ROOT / selected else p)):
+                inputs = RUN.GenesisInputs()
+            base.write_text(json.dumps(original))
+            with patch.object(RUN, 'bases', side_effect=AssertionError('inventory reread')), \
+                 patch.object(Path, 'read_bytes', side_effect=AssertionError('base reread')):
+                cases = RUN.generate(inputs)
+                self.assertEqual(len(cases), len(self.rows) + 2)
+                whole = next(c for c in cases if c['base'] == selected and c['op'] == 'none')
+                self.assertEqual(RUN.oracle_input(whole, inputs.documents)['input'], changed)
+                self.assertEqual(inputs.hashes[selected], hashlib.sha256(json.dumps(changed).encode()).hexdigest())
+
+    def test_replay_requires_the_image_program_digest_from_the_fixture(self):
+        with (
+            patch('sys.argv', ['run.py', '--replay']),
+            patch.object(RUN, 'verified_image', return_value=('sha256:' + '1' * 64, '0' * 64)),
+            patch.object(RUN, 'run_image') as run,
+            self.assertRaisesRegex(ValueError, 'replay image program digest'),
+        ):
+            RUN.main()
+        run.assert_not_called()
+
     def test_a_changed_case_is_detected(self):
-        changed = RUN.generate()
+        changed = RUN.generate(self.inputs)
         changed[0]['op'] = 'remove'
         self.assertNotEqual([RUN.strip(r) for r in self.rows], changed)
 

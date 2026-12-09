@@ -68,12 +68,30 @@ def bases():
     return out
 
 
-def base_path(label, era):
-    return next(p for b, e, p in bases() if b == label and e == era)
+class GenesisInputs:
+    """One inventory and one read of each input file for generation, execution and provenance."""
 
+    def __init__(self):
+        inventory = bases()
+        self.paths = {(label, era): path for label, era, path in inventory}
+        if len(self.paths) != len(inventory):
+            raise ValueError("duplicate genesis input label and era")
+        self.documents = {}
+        self.hashes = {}
+        for path in dict.fromkeys(self.paths.values()):
+            content = (ROOT / path).read_bytes()
+            self.documents[path] = json.loads(content)
+            self.hashes[path] = hashlib.sha256(content).hexdigest()
 
-def load(label, era):
-    return json.loads((ROOT / base_path(label, era)).read_text())
+    def load(self, label, era):
+        return self.documents[self.paths[label, era]]
+
+    def case(self, era, base, op, path, value=None, label=None):
+        name = f"{era}/{base}/{label or op}:{'.'.join(path) if path else '-'}"
+        c = {"name": name, "kind": ERAS[era], "base": self.paths[base, era], "op": op, "path": list(path)}
+        if op == "replace":
+            c["value"] = value
+        return c
 
 
 def wrong(value):
@@ -85,16 +103,9 @@ def wrong(value):
 MUTATED = "preview"
 
 
-def case(era, base, op, path, value=None, label=None):
-    name = f"{era}/{base}/{label or op}:{'.'.join(path) if path else '-'}"
-    c = {"name": name, "kind": ERAS[era], "base": base_path(base, era), "op": op, "path": list(path)}
-    if op == "replace":
-        c["value"] = value
-    return c
-
-
-def mutations(era, document, base):
+def mutations(inputs, era, document, base):
     """Each field removed and given the wrong type, one level into the objects the parsers read."""
+    case = inputs.case
     nested = {
         "shelley": ["protocolParams", "protocolParams.protocolVersion", "protocolParams.extraEntropy"],
         "alonzo": ["executionPrices", "maxTxExUnits", "maxBlockExUnits"],
@@ -114,10 +125,11 @@ def mutations(era, document, base):
     return out
 
 
-def specials():
+def specials(inputs):
     """Values the reference's types decide: the nonce tag, units within Word64 and the names they
     are read under, the ratios' object form, the quorum's width, the optional fields and the map
     entries."""
+    case = inputs.case
     half = {"numerator": 1, "denominator": 2}
     out = [
         case("shelley", MUTATED, "replace", ["protocolParams", "extraEntropy", "tag"], "Other", "otherTag"),
@@ -178,17 +190,17 @@ def specials():
         case("conway", MUTATED, "replace", ["initialDReps"], {}, "empty"),
         case("conway", MUTATED, "replace", ["initialDReps"], "x", "wrongType"),
     ]
-    delegate = next(iter(load(MUTATED, "shelley")["genDelegs"]))
+    delegate = next(iter(inputs.load(MUTATED, "shelley")["genDelegs"]))
     out += [
         case("shelley", MUTATED, "remove", ["genDelegs", delegate, "delegate"]),
         case("shelley", MUTATED, "replace", ["genDelegs", delegate, "vrf"], "00", "shortHash"),
-        case("shelley", MUTATED, "replace", ["genDelegs"], {"00": load(MUTATED, "shelley")["genDelegs"][delegate]}, "shortKey"),
+        case("shelley", MUTATED, "replace", ["genDelegs"], {"00": inputs.load(MUTATED, "shelley")["genDelegs"][delegate]}, "shortKey"),
         case("shelley", MUTATED, "replace", ["initialFunds"], {"00": 1}, "badAddress"),
         case("shelley", MUTATED, "replace", ["initialFunds"],
              {"60" + "11" * 28: "x"}, "coinWrongType"),
         case("shelley", MUTATED, "replace", ["initialFunds"], {"60" + "11" * 28: 5}, "oneFund"),
     ]
-    member = next(iter(load("leios-testnet", "conway")["committee"]["members"]))
+    member = next(iter(inputs.load("leios-testnet", "conway")["committee"]["members"]))
     out += [
         case("conway", "leios-testnet", "replace", ["committee", "members", member], "x", "wrongType"),
         case("conway", "leios-testnet", "replace", ["committee", "members"], {"keyHash-00": 5}, "badCredential"),
@@ -198,11 +210,11 @@ def specials():
     return out
 
 
-def generate():
-    cases = [case(era, label, "none", []) for label, era, _ in bases()]
+def generate(inputs):
+    cases = [inputs.case(era, label, "none", []) for label, era in inputs.paths]
     for era in ERAS:
-        cases.extend(mutations(era, load(MUTATED, era), MUTATED))
-    cases.extend(specials())
+        cases.extend(mutations(inputs, era, inputs.load(MUTATED, era), MUTATED))
+    cases.extend(specials(inputs))
     names = [c["name"] for c in cases]
     assert len(names) == len(set(names)), "case names must be unique"
     return cases
@@ -258,10 +270,9 @@ def verified_image(tag):
     return image, program_digest
 
 
-def run_image(cases, image, bases):
-    documents = {path: json.loads(content) for path, content in bases.items()}
+def run_image(cases, image, inputs):
     with tempfile.TemporaryDirectory() as scratch:
-        (Path(scratch) / "in.json").write_text(json.dumps([oracle_input(c, documents) for c in cases]))
+        (Path(scratch) / "in.json").write_text(json.dumps([oracle_input(c, inputs.documents) for c in cases]))
         output = subprocess.check_output([*DOCKER_RUN, "-v", f"{scratch}:/in:ro", "--entrypoint",
                                           "/usr/local/bin/scarab-genesis-fields", image, "/in/in.json"])
     results = []
@@ -276,14 +287,6 @@ def sha256(path):
     return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
 
 
-def base_contents():
-    return {path: (ROOT / path).read_bytes() for _, _, path in bases()}
-
-
-def bases_hashes(contents):
-    return {path: hashlib.sha256(content).hexdigest() for path, content in contents.items()}
-
-
 def recorded():
     return [json.loads(line) for line in CASES_FILE.read_text().splitlines() if line]
 
@@ -292,7 +295,7 @@ def strip(c):
     return {k: v for k, v in c.items() if k != "reference"}
 
 
-def provenance(image, count, tag, program_digest, bases):
+def provenance(image, count, tag, program_digest, inputs):
     return {
         "schemaVersion": 1,
         "scope": "Unchanged released FromJSON parsers of the Shelley, Alonzo and Conway genesis files: "
@@ -305,19 +308,19 @@ def provenance(image, count, tag, program_digest, bases):
                                 for name, (version, revision, _) in PACKAGES.items()}},
         "program": PROGRAM,
         "programSha256": program_digest,
-        "bases": bases_hashes(bases),
+        "bases": inputs.hashes,
         "cases": count,
     }
 
 
-def verify_recorded(metadata, count, bases):
+def verify_recorded(metadata, count, inputs):
     image = metadata.get("imageId")
     if not isinstance(image, str) or not IMAGE_ID.fullmatch(image):
         raise ValueError("invalid recorded Docker image ID")
     tag = metadata.get("image")
     if not isinstance(tag, str) or not tag:
         raise ValueError("missing recorded Docker image name")
-    for field, expected in provenance(image, count, tag, sha256(PROGRAM), bases).items():
+    for field, expected in provenance(image, count, tag, sha256(PROGRAM), inputs).items():
         if metadata.get(field) != expected:
             raise ValueError(f"recorded {field} differs from the pinned oracle or its inputs")
 
@@ -329,25 +332,29 @@ def main():
     mode.add_argument("--replay", action="store_true")
     parser.add_argument("--image", default=IMAGE, help="local oracle image to verify and use for replay or recording")
     args = parser.parse_args()
-    cases = generate()
-    bases = base_contents()
+    inputs = GenesisInputs()
+    cases = generate(inputs)
     if args.record:
         image, program_digest = verified_image(args.image)
-        results = run_image(cases, image, bases)
-        metadata = provenance(image, len(results), args.image, program_digest, bases)
+        results = run_image(cases, image, inputs)
+        metadata = provenance(image, len(results), args.image, program_digest, inputs)
         FIXTURE.mkdir(parents=True, exist_ok=True)
         CASES_FILE.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in results))
         PROVENANCE.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
         print(f"recorded {len(results)} cases")
         return 0
-    if [strip(c) for c in recorded()] != cases:
+    rows = recorded()
+    metadata = json.loads(PROVENANCE.read_text())
+    if [strip(c) for c in rows] != cases:
         print("the generated cases differ from the fixture: run --record", file=sys.stderr)
         return 1
-    verify_recorded(json.loads(PROVENANCE.read_text()), len(cases), bases)
+    verify_recorded(metadata, len(cases), inputs)
     if args.replay:
-        image, _ = verified_image(args.image)
-        fresh = run_image(cases, image, bases)
-        differing = [f["name"] for f, r in zip(fresh, recorded(), strict=True) if f["reference"] != r["reference"]]
+        image, program_digest = verified_image(args.image)
+        if program_digest != metadata["programSha256"]:
+            raise ValueError("replay image program digest differs from recorded provenance")
+        fresh = run_image(cases, image, inputs)
+        differing = [f["name"] for f, r in zip(fresh, rows, strict=True) if f["reference"] != r["reference"]]
         if differing:
             print(f"{len(differing)} verdicts differ: {differing[:5]}", file=sys.stderr)
             return 1
