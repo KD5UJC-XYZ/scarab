@@ -3,7 +3,10 @@ package xyz.kd5ujc.scarab.network
 
 import cats.effect.{Deferred, IO, Outcome, Ref, Resource}
 import cats.effect.testkit.TestControl
+import cats.syntax.all.*
 import fs2.{Chunk, Stream}
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.network.egress.{EgressGrants, EgressLane, NegotiatedEgress}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.Mux as WireMux
 
@@ -14,6 +17,214 @@ class MuxEgressSuite extends FailsOnUncaught:
   private def finished[A](clock: TestControl[A]): IO[A] = clock.results.map {
     case Some(Outcome.Succeeded(value)) => value
     case other                          => fail(s"controlled work did not succeed: $other")
+  }
+
+  private def transport(writeBytes: Chunk[Byte] => IO[Unit]): Bearer[IO] = new Bearer[IO]:
+    def reads = Stream.never[IO]
+    def close = IO.unit
+    def write(bytes: Chunk[Byte]) = writeBytes(bytes)
+
+  private def scheduling(before: EgressLane => IO[Unit], after: (EgressLane, Int) => IO[Unit]) =
+    val grants = new EgressGrants[IO]:
+      def beforeWrite(
+          lane: EgressLane,
+          bytes: Int,
+          protocols: Map[Int, Int],
+          waited: FiniteDuration,
+          wrote: FiniteDuration
+      ) = before(lane)
+      def afterWrite(lane: EgressLane, bytes: Int) = after(lane, bytes)
+    Mux.Scheduling(
+      grants,
+      (protocol, _) =>
+        if protocol == Protocols.KeepAlive then EgressLane.Direct else EgressLane.Scheduled,
+      sliceEnabled = false
+    )
+
+  test("W49 timestamps and times each write after the preceding batch releases the bearer") {
+    for
+      entered <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      waiting <- Deferred[IO, Unit]
+      actual <- Deferred[IO, WireMux.Sdu]
+      policy = scheduling(
+        lane => waiting.complete(()).void.whenA(lane == EgressLane.Direct),
+        (_, _) => IO.unit
+      )
+      bearer = transport { bytes =>
+        if bytes.size > WireMux.HeaderBytes + 1 then entered.complete(()) *> release.get
+        else actual.complete(frame(bytes)).void
+      }
+      clock <- TestControl.execute(Peers.typed {
+        Mux
+          .resource(bearer, Set(2, Protocols.KeepAlive), Mux.Config(sduSize = 1), Some(policy))
+          .use { mux =>
+            for
+              bulk <- mux.channel(2)
+              direct <- mux.channel(Protocols.KeepAlive)
+              _ <- bulk.send(hex("0102")) *> entered.get
+              _ <- direct.send(hex("03")) *> direct.drain(direct.flush)
+            yield ()
+          }
+      })
+      _ <- clock.tick
+      queued <- waiting.tryGet
+      _ <- IO(assertEquals(queued, Some(())))
+      _ <- clock.advanceAndTick(31.seconds)
+      _ <- release.complete(()) *> clock.tickAll
+      result <- finished(clock)
+      sent <- actual.tryGet
+    yield
+      assertEquals(result, Right(()))
+      assertEquals(
+        sent.map(sdu => (sdu.timestamp, sdu.payload)),
+        Some((31.seconds.toMicros, hex("03")))
+      )
+  }
+
+  test("W49 direct completion records a successful write before retirement cancels the lane") {
+    for
+      entered <- Deferred[IO, Int]
+      release <- Deferred[IO, Unit]
+      charged <- Deferred[IO, Int]
+      policy = scheduling(
+        _ => IO.unit,
+        (_, n) => entered.complete(n) *> release.get *> charged.complete(n).void
+      )
+      clock <- TestControl.execute(Peers.typed {
+        Mux
+          .resource(transport(_ => IO.unit), Set(Protocols.KeepAlive), scheduling = Some(policy))
+          .use { mux =>
+            mux.channel(Protocols.KeepAlive).flatMap(_.send(hex("01"))) *> entered.get.void
+          }
+      })
+      _ <- clock.tick
+      blocked <- clock.results
+      started <- entered.tryGet
+      _ <- IO { assertEquals(started, Some(9)); assertEquals(blocked, None) }
+      _ <- release.complete(()) *> clock.tickAll
+      result <- finished(clock)
+      bytes <- charged.tryGet
+    yield
+      assertEquals(result, Right(()))
+      assertEquals(bytes, Some(9))
+  }
+
+  test("W49 KeepAlive retires after its own Done while another protocol is held for credit") {
+    def run = for
+      parked <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      wire <- Ref.of[IO, Vector[Int]](Vector.empty)
+      policy = scheduling(
+        lane => (parked.complete(()) *> release.get).whenA(lane == EgressLane.Scheduled),
+        (_, _) => IO.unit
+      )
+      result <- Peers.typed {
+        Mux
+          .resource(
+            transport(b => wire.update(_ :+ frame(b).protocol)),
+            Set(2, Protocols.KeepAlive),
+            scheduling = Some(policy)
+          )
+          .use { mux =>
+            for
+              bulk <- mux.channel(2)
+              keep <- mux.channel(Protocols.KeepAlive).flatMap(KeepAliveClient[IO](_))
+              _ <- bulk.send(hex("31")) *> parked.get
+              _ <- keep.done
+              seen <- wire.get
+              _ <- release.complete(()) *> bulk.flush
+              all <- wire.get
+            yield (seen, all)
+          }
+      }
+    yield assertEquals(result, Right((Vector(Protocols.KeepAlive), Vector(Protocols.KeepAlive, 2))))
+    TestControl.executeEmbed(run)
+  }
+
+  test(
+    "two directions sharing one W49 writer drain independently after their held bytes are written"
+  ) {
+    val client = MuxEgress.Lane(2, Mux.Role.Initiator)
+    val server = MuxEgress.Lane(2, Mux.Role.Responder)
+    for
+      out <- MuxEgress.create[IO](64, 1)
+      clientWriting <- Deferred[IO, Unit]
+      releaseClient <- Deferred[IO, Unit]
+      clientDrained <- Deferred[IO, Unit]
+      serverWriting <- Deferred[IO, Unit]
+      releaseServer <- Deferred[IO, Unit]
+      clock <- TestControl.execute {
+        for
+          _ <- out.send(client.protocol, client.role, hex("01"), IO.never[Unit])
+          _ <- out.send(server.protocol, server.role, hex("02"), IO.never[Unit])
+          _ <- out
+            .runBatches(9) { parts =>
+              val write =
+                if parts.map(_.lane) == Vector(client) then
+                  clientWriting.complete(()) *> releaseClient.get
+                else serverWriting.complete(()) *> releaseServer.get
+              write.as(Right(()))
+            }
+            .background
+            .use { _ =>
+              out.drain(client) *> clientDrained.complete(()) *> out.drain(server)
+            }
+        yield ()
+      }
+      _ <- clock.tick
+      held <- clientWriting.tryGet
+      before <- clientDrained.tryGet
+      _ <- releaseClient.complete(()) *> clock.tick
+      own <- clientDrained.tryGet
+      other <- serverWriting.tryGet
+      blocked <- clock.results
+      _ <- releaseServer.complete(()) *> clock.tickAll
+      _ <- finished(clock)
+    yield
+      assertEquals(held, Some(()))
+      assertEquals(before, None)
+      assertEquals(own, Some(()))
+      assertEquals(other, Some(()))
+      assertEquals(blocked, None)
+  }
+
+  test("W49 without a budget polls one writer and combines queued SDUs in one batch") {
+    for
+      first <- Deferred[IO, Unit]
+      batches <- Ref.of[IO, Vector[Int]](Vector.empty)
+      resumed <- Deferred[IO, Unit]
+      writer <- NegotiatedEgress.prepare[IO](NegotiatedEgress.Unscheduled(100.millis))
+      muxRun = Peers.typed {
+        Mux
+          .resource(
+            transport(b => batches.update(_ :+ b.size) *> first.complete(()).void),
+            Set(2, 3),
+            Mux.Config(sduSize = 1),
+            Some(writer.scheduling)
+          )
+          .use { mux =>
+            for
+              a <- mux.channel(2)
+              b <- mux.channel(3)
+              _ <- a.send(hex("01")) *> first.get *> resumed.get
+              _ <- a.send(hex("02")) *> b.send(hex("03")) *> b.drain(b.flush)
+            yield ()
+          }
+      }
+      clock <- TestControl.execute(muxRun)
+      _ <- clock.tick *> resumed.complete(()) *> clock.tick
+      before <- batches.get
+      _ <- clock.advanceAndTick(99.millis)
+      waiting <- batches.get
+      _ <- clock.advanceAndTick(1.millis)
+      result <- finished(clock)
+      after <- batches.get
+    yield
+      assertEquals(result, Right(()))
+      assertEquals(before, Vector(9))
+      assertEquals(waiting, Vector(9))
+      assertEquals(after, Vector(9, 18))
   }
 
   test("W49 admits another message while the extracted batch still holds its flush fence"):

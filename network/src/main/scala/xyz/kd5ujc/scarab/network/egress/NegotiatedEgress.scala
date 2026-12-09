@@ -13,17 +13,24 @@ import xyz.kd5ujc.scarab.protocol.Mux.Direction
   * both phases. Its application writer receives the handle before the application is installed.
   */
 final class NegotiatedEgress[F[_]] private (
-    val scheduling: Mux.Scheduling[F],
+    val scheduling: Mux.BatchPolicy[F],
     val agreed: DataFlow => Resource[F, Unit]
 )
 
 object NegotiatedEgress:
+  sealed trait Writer[F[_]]
+  final case class Unscheduled[F[_]](pollInterval: FiniteDuration) extends Writer[F]
   final case class Register[F[_]](
       pollInterval: FiniteDuration,
       grants: DataFlow => Resource[F, EgressGrants[F]]
-  )
+  ) extends Writer[F]
 
-  def prepare[F[_]: Async](register: Register[F]): F[NegotiatedEgress[F]] =
+  def prepare[F[_]: Async](writer: Writer[F]): F[NegotiatedEgress[F]] = writer match
+    case Unscheduled(interval) =>
+      Async[F].pure(new NegotiatedEgress(Mux.Unscheduled(interval), _ => Resource.unit[F]))
+    case register: Register[F] => scheduled(register)
+
+  private def scheduled[F[_]: Async](register: Register[F]): F[NegotiatedEgress[F]] =
     Deferred[F, EgressGrants[F]].map { handle =>
       val grants = new EgressGrants[F]:
         def beforeWrite(

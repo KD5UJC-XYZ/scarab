@@ -137,8 +137,11 @@ object NodeToNodeServer:
     val installed = applicationProtocols(peerSharing, settings.bundle)
     // one run of a responder, started on demand by `trigger`: counted by its temperature while it
     // runs, when the connection counts its responders (for the peer's activity)
-    def episode(temperature: Temperature, trigger: F[Unit])(run: F[Unit]): F[Unit] =
-      responders.fold(run)(counted => trigger *> counted.running(temperature)(run))
+    def episode(temperature: Temperature, trigger: F[Unit], channel: MuxChannel[F])(run: F[Unit])(
+        using Raise[F, NetworkError]
+    ): F[Unit] =
+      val finished = run *> channel.drain(Async[F].unit)
+      responders.fold(finished)(counted => trigger *> counted.running(temperature)(finished))
     // `StartOnDemand`: the first byte of its mini-protocol starts a responder; `started` counts
     // the starts, for `StartOnDemandAny`. Both triggers raise in the scope of the responder's fiber
     def onDemand(started: SignallingRef[F, Long])(protocol: Int)(using
@@ -165,19 +168,19 @@ object NodeToNodeServer:
       txs <- channel(Protocols.TxSubmission2)
       keepAlive <- channel(Protocols.KeepAlive)
       _ <- guarded("chain-sync")(
-        episode(Temperature.Hot, onDemand(started)(Protocols.ChainSync))(
+        episode(Temperature.Hot, onDemand(started)(Protocols.ChainSync), chainSync)(
           handlers.chainSync
             .use(ChainSyncServer.run(chainSync, handlers.codec, _, settings.chainSync))
             .void
         ).foreverM[Unit]
       ).background
       _ <- guarded("block-fetch")(
-        episode(Temperature.Hot, onDemand(started)(Protocols.BlockFetch))(
+        episode(Temperature.Hot, onDemand(started)(Protocols.BlockFetch), blockFetch)(
           BlockFetchServer.run(blockFetch, handlers.blocks, settings.blockFetch).void
         ).foreverM[Unit]
       ).background
       _ <- guarded("tx-submission")(
-        episode(Temperature.Hot, onDemand(started)(Protocols.TxSubmission2))(
+        episode(Temperature.Hot, onDemand(started)(Protocols.TxSubmission2), txs)(
           TxSubmissionServer.run(txs, handlers.transactions, settings.transactions).void
         ).foreverM[Unit]
       ).background
@@ -190,10 +193,12 @@ object NodeToNodeServer:
       // 429-451)
       _ <- guarded("keep-alive")(
         responders.fold(
-          mux.awaitResponderActivity *> KeepAliveServer.run(keepAlive, settings.keepAlive).void
+          mux.awaitResponderActivity *> KeepAliveServer
+            .run(keepAlive, settings.keepAlive)
+            .void *> keepAlive.drain(Async[F].unit)
         )(_ =>
           Async[F].tailRecM(0L)(seen =>
-            episode(Temperature.Established, onDemandAny(started, seen))(
+            episode(Temperature.Established, onDemandAny(started, seen), keepAlive)(
               KeepAliveServer.run(keepAlive, settings.keepAlive).void
             ) *> started.get.map(Left(_))
           )
@@ -209,7 +214,7 @@ object NodeToNodeServer:
         .traverse_ { replies =>
           channel(Protocols.LeiosNotify).flatMap { notify =>
             guarded("leios-notify")(
-              episode(Temperature.Hot, onDemand(started)(Protocols.LeiosNotify))(
+              episode(Temperature.Hot, onDemand(started)(Protocols.LeiosNotify), notify)(
                 replies.use(LeiosNotifyServer.run(notify, _))
               ).foreverM[Unit]
             ).background
@@ -222,7 +227,7 @@ object NodeToNodeServer:
         .traverse_ { handler =>
           channel(Protocols.LeiosFetch).flatMap { fetch =>
             guarded("leios-fetch")(
-              episode(Temperature.Hot, onDemand(started)(Protocols.LeiosFetch))(
+              episode(Temperature.Hot, onDemand(started)(Protocols.LeiosFetch), fetch)(
                 LeiosFetchServer.run(fetch, handler)
               ).foreverM[Unit]
             ).background
@@ -233,7 +238,7 @@ object NodeToNodeServer:
         .traverse_ { source =>
           channel(Protocols.PeerSharing).flatMap { shared =>
             guarded("peer-sharing")(
-              episode(Temperature.Established, onDemand(started)(Protocols.PeerSharing))(
+              episode(Temperature.Established, onDemand(started)(Protocols.PeerSharing), shared)(
                 PeerSharingServer.run(shared, source, settings.peerSharing).void
               ).foreverM[Unit]
             ).background
@@ -475,7 +480,7 @@ object NodeToNodeServer:
       settings: Settings = Settings(),
       negotiated: (HandshakeClient.Agreed, Mux[F]) => Resource[F, Unit] = (_, _: Mux[F]) =>
         Resource.unit[F],
-      egress: Option[NegotiatedEgress.Register[F]] = None
+      egress: Option[NegotiatedEgress.Writer[F]] = None
   )(using Raise[F, NetworkError]): F[ConnectionEnd] =
     val config = settings.mux.copy(role = Mux.Role.Responder, duplex = settings.duplex)
     val opening = for

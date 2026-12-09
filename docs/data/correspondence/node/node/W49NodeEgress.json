@@ -195,6 +195,27 @@
     }
    ]
   },
+  "def node.W49NodeEgress.writers": {
+   "class": "Mirror",
+   "digest": "00431635ea0fdd72",
+   "evidence": [
+    "W49NodeEgressSuite"
+   ],
+   "note": "W49 installs the application batch writer after the raw handshake independently of whether a budget handle is registered.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/ConnectionHandler.hs",
+     "lines": [
+      304,
+      328
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "newMux"
+    }
+   ]
+  },
   "val node.W49NodeEgress#allowances": {
    "class": "Mirror",
    "digest": "da04b37502219464",

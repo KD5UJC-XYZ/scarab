@@ -42,7 +42,7 @@ the reference's 64-bit `Int` does):
 | `DijkstraGenesisFile`/`Hash` | read only when experimental hard forks are enabled: the file is then required, its listed hash is verified, and it is parsed as the reference's `FromJSON DijkstraGenesis` (a file that does not parse stops start-up with a `ConfigError` naming the field). Otherwise both fields are ignored. The node does not enter the Dijkstra era |
 | `TestDijkstraHardForkAtEpoch`/`Version` | read as unsigned 64-bit values only with experimental hard forks enabled; retained without activating Dijkstra |
 | `EgressBudgetMbps`, `LeiosDbConfig`, `LeiosMinOfferLead`, `LeiosAdaptiveEndorsements` | parsed with the public Leios testnet build's types and defaults; explicit settings are reported in `configUnsupported` as recognised and unused, except `LeiosDbConfig` under `--reference-build leios-rc-2026w47`, where the node's start opens the endorser-block store at `<db>/leios` with the backend `SQLite` (the default) ([persistence](../architecture/persistence.md)), and `LeiosMinOfferLead` with it, the slots past the immutable tip from which the node's LeiosNotify servers offer an endorser block (3,600 by default). `follow` refuses the backend `InMemory`, which the reference keeps in memory and Scarab has no store for, and a run with neither `--db` nor `DatabasePath`, at start under that build |
-| `EgressPollInterval` | The W49 scheduled writer reads seconds (default 0) and bounds the wait after an exhausted batch to 0–200 ms. The ordinary release and W47 writers retain their previous settings. |
+| `EgressPollInterval` | W49 reads seconds (default 0) and bounds the wait after an exhausted batch to 0–200 ms, including when the budget is disabled. The ordinary release and W47 writers retain their previous settings. |
 | `LedgerDB`, deprecated `SnapshotInterval`/`NumOfDiskSnapshots` | the reference's backend, query-batch and snapshot settings are parsed and retained; explicit settings are reported as recognised and unused, and do not configure Scarab's store |
 | `CheckpointsFile`/`Hash` | a configured file is required; its byte hash is verified before parsing. Unique block numbers, each a `BlockNo` read as the reference's `FromJSON Word64` reads it (any notation, never a numeric string), map to 32-byte header hashes, enforced during header and block validation across eras |
 | `TestShelleyHardForkAtEpoch` ... `TestConwayHardForkAtEpoch` | the first epoch of each era (`0` for all of them: the chain starts in that era, as Preview); absent for Shelley: the Byron ledger decides |
@@ -64,10 +64,10 @@ the reference's 64-bit `Int` does):
 
 The W49 node policy shares one egress budget across negotiated node-to-node connections. A
 positive `EgressBudgetMbps` sets its decimal megabit rate (250 by default). Zero or a negative
-value selects the ordinary writer. A bearer obtains its own allowance after the raw handshake.
+value uses a single W49 batch writer without grants. A bearer obtains its own allowance after the raw handshake.
 Local roots have first priority. Other peers draw credit from fresh chain traffic. Pool credit
 follows the full registered relay list across stake reordering and is shared by the pool's
-addresses, including connections from ephemeral ports. The independent DNS worker follows the
+addresses, including connections from ephemeral ports. Nodes serving inbound connections run a DNS worker that follows the
 big-ledger pool map and retains earlier answers on temporary lookup failures.
 [Node settings](https://github.com/IntersectMBO/cardano-node/blob/2d43d1c55d653dcdea665f638d24bc5a5349391a/cardano-node/src/Cardano/Node/Run.hs#L1034-L1045)
 and [pool allowances](https://github.com/IntersectMBO/ouroboros-network/blob/7732e7ec55aebe14248b4958fd58050a7d723d71/ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs#L259-L356).

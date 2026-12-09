@@ -19,6 +19,13 @@ class W49NodeEgressSuite extends munit.FunSuite:
     do assertEquals(W49NodeEgress.config(build.egress, rate(build, json), 7L), None)
   }
 
+  test("W49 installs an application batch writer even with no egress budget") {
+    import cats.effect.IO
+    val interval = 100.millis
+    assert(W49NodeEgress.writers[IO](ReferenceBuild.Egress.W49, interval, None).isDefined)
+    assert(W49NodeEgress.writers[IO](ReferenceBuild.Egress.Ordinary, interval, None).isEmpty)
+  }
+
   test("the Leios writer follows its build's selected mux policy") {
     val build = ReferenceBuild.Leios
     val default = W49NodeEgress.config(build.egress, rate(build, "{}"), 7L)

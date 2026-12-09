@@ -2710,7 +2710,11 @@ object Main extends IOApp:
           reading
         )
       )
-      registerEgress = egress.map(_.connections(manager))
+      registerEgress = W49NodeEgress.writers(
+        options.referenceBuild.egress,
+        setup.config.settings.leios.egressPollInterval,
+        egress.map(_.connections(manager))
+      )
       _ <- collectors.add(Collectors.connections(manager))
       fetchModeRef <- Ref.of[IO, FetchMode](FetchMode.BulkSync)
       peerMetrics <- Ref.of[IO, PeerMetrics[PeerNetwork.Addr]](PeerMetrics.empty())

@@ -184,7 +184,7 @@ object BlockFetchRuntime:
 
       new Client[F, P, B]:
         def done(using Raise[F, NetworkError]): F[Unit] =
-          lock.lock.surround(send(Message.ClientDone))
+          lock.lock.surround(send(Message.ClientDone) *> channel.drain(F.unit))
 
         def idle: F[Boolean] = state.get.map(_ == State.Idle)
 
@@ -407,8 +407,9 @@ object BlockFetchRuntime:
                   if p.nonEmpty then illegal(RuntimeViolation.ReplyNotExpected(State.Busy))
                   else
                     ended.get.flatMap {
-                      case true  => illegal(ProtocolError.BlockFetchIsTerminal)
-                      case false => send(Message.ClientDone) *> ended.set(true)
+                      case true => illegal(ProtocolError.BlockFetchIsTerminal)
+                      case false =>
+                        send(Message.ClientDone) *> channel.drain(F.unit) *> ended.set(true)
                     }
                 }
               }

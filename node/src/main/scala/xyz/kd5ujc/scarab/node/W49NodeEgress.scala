@@ -85,7 +85,16 @@ object W49NodeEgress:
 
   type ForConnection[F[_]] = xyz.kd5ujc.scarab.network.Connection[
     F
-  ] => xyz.kd5ujc.scarab.network.egress.NegotiatedEgress.Register[F]
+  ] => NegotiatedEgress.Writer[F]
+
+  def writers[F[_]](
+      mode: ReferenceBuild.Egress,
+      pollInterval: FiniteDuration,
+      budget: Option[ForConnection[F]]
+  ): Option[ForConnection[F]] = mode match
+    case ReferenceBuild.Egress.Ordinary => None
+    case ReferenceBuild.Egress.W49 =>
+      Some(budget.getOrElse(_ => NegotiatedEgress.Unscheduled(pollInterval)))
 
   /** `ncEgressBudgetMbps` is a decimal megabit rate (W49 cardano-node 2d43d1c5,
     * `Cardano/Node/Run.hs:1036-1045`). Capacity, shares and period are the W49 network defaults

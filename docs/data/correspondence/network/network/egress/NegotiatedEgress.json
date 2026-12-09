@@ -10,7 +10,9 @@
    "definitions": [
     "class network.egress.NegotiatedEgress",
     "class network.egress.NegotiatedEgress.Register",
+    "class network.egress.NegotiatedEgress.Unscheduled",
     "def network.egress.NegotiatedEgress.prepare",
+    "trait network.egress.NegotiatedEgress.Writer",
     "val network.egress.NegotiatedEgress#agreed",
     "val network.egress.NegotiatedEgress#scheduling"
    ],

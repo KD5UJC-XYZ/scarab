@@ -27,7 +27,7 @@
  "entries": {
   "class network.Mux.Scheduling": {
    "class": "Mirror",
-   "digest": "e808d137628cab4b",
+   "digest": "64739d5a0003fa49",
    "evidence": [
     "W49EgressTcpSuite"
    ],
@@ -42,6 +42,27 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
      "symbol": "EgressPolicy"
+    }
+   ]
+  },
+  "class network.Mux.Unscheduled": {
+   "class": "Mirror",
+   "digest": "9f70ba72d826c766",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "One batch writer serves every protocol when the W49 bearer has no budget handle.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      455,
+      463
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Unscheduled"
     }
    ]
   },
@@ -66,7 +87,37 @@
      "symbol": "muxChannel"
     }
    ]
+  },
+  "def network.MuxChannel#drain": {
+   "class": "Mirror",
+   "digest": "fbb71a93afa32d52",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "W49 job completion waits for its own protocol and direction. An ordinary bearer retains the completion action of its caller.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      545,
+      561
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "esHeld"
+    }
+   ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def network.Mux.BatchPolicy#pollInterval",
+    "trait network.Mux.BatchPolicy"
+   ],
+   "reason": "The Scala policy sum carries the bearer polling interval for both W49 application writer modes."
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/Mux.scala"
 }

@@ -50,9 +50,30 @@
     }
    ]
   },
+  "def network.MuxEgress.Outbox#drain": {
+   "class": "Mirror",
+   "digest": "25ae0ab8ae793355",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "A job waits until both its buffered bytes and the bytes its writer holds have drained.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      545,
+      561
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "esHeld"
+    }
+   ]
+  },
   "def network.MuxEgress.Outbox#runBatches": {
    "class": "Mirror",
-   "digest": "020dfe83ad066777",
+   "digest": "2727f3c980953e10",
    "evidence": [
     "MuxEgressSuite"
    ],
@@ -71,11 +92,32 @@
     }
    ]
   },
+  "def network.MuxEgress.Scheduled#drain": {
+   "class": "Mirror",
+   "digest": "33b75937a70a6270",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "Protocol and direction select the queue that owns the job’s buffered and held bytes.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      545,
+      561
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "laneQueue"
+    }
+   ]
+  },
   "def network.MuxEgress.Scheduled#flush": {
    "class": "Gap",
    "digest": "3c1890560375784d",
    "evidence": [],
-   "note": "The exported Scarab flush places a global fence on its queues. Native protocol job draining can wait on the held state of an individual protocol. A per-channel flush differential remains open. MuxEgressSuite checks the Scala fence locally.",
+   "note": "The exported connection-wide fence drains all queues. The native shutdown additionally enforces a two-second deadline. Protocol retirement uses its own buffered and held byte counts.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
    "upstream": [
@@ -155,6 +197,7 @@
  "glue": [
   {
    "definitions": [
+    "def network.MuxEgress.Output#drain",
     "def network.MuxEgress.Output#flush",
     "def network.MuxEgress.Output#send",
     "trait network.MuxEgress.Output"

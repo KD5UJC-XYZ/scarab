@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.effect.{Concurrent, Deferred, Temporal}
-import cats.effect.Ref
+import fs2.concurrent.SignallingRef
 import cats.effect.syntax.all.*
 import cats.effect.std.Queue
 import cats.syntax.all.*
@@ -94,20 +94,21 @@ private[network] object MuxEgress:
       admitted: Deferred[F, Unit]
   )
 
-  private final case class Budget[F[_]](held: Long, waiters: Fifo[Waiter[F]])
+  private final case class Budget[F[_]](held: Long, writing: Long, waiters: Fifo[Waiter[F]])
 
   trait Output[F[_]]:
     def send[A](protocol: Int, role: Mux.Role, bytes: Bytes, abandon: F[A]): F[Either[A, Unit]]
     def flush: F[Unit]
+    def drain(lane: Lane): F[Unit]
 
   final class Outbox[F[_]] private[MuxEgress] (
       inbox: Queue[F, Command[F]],
-      budgets: Ref[F, Map[Lane, Budget[F]]],
+      budgets: SignallingRef[F, Map[Lane, Budget[F]]],
       limit: Long,
       payloadLimit: Int
   )(using F: Concurrent[F])
       extends Output[F]:
-    private def empty: Budget[F] = Budget(0L, Fifo.empty)
+    private def empty: Budget[F] = Budget(0L, 0L, Fifo.empty)
 
     /** Admit `bytes` on the lane now, or park a waiter until the lane has room or `abandon`
       * completes. `Right` once the message is queued, `Left` with what `abandon` gave when it never
@@ -166,7 +167,7 @@ private[network] object MuxEgress:
     /** The bytes of one written SDU leave the lane's buffer; waiters that now fit are admitted in
       * arrival order.
       */
-    private def release(lane: Lane, written: Int): F[Unit] =
+    private def release(lane: Lane, written: Int, intoBatch: Boolean = false): F[Unit] =
       F.uncancelable { _ =>
         budgets
           .modify { all =>
@@ -183,13 +184,30 @@ private[network] object MuxEgress:
                 case _ => (held, waiters, granted)
             val (held, waiters, granted) =
               grant(budget.held - written, budget.waiters, Vector.empty)
+            val writing = if intoBatch then budget.writing + written else budget.writing
             val updated =
-              if held == 0L && waiters.isEmpty then all - lane
-              else all.updated(lane, Budget(held, waiters))
+              if held == 0L && writing == 0L && waiters.isEmpty then all - lane
+              else all.updated(lane, Budget(held, writing, waiters))
             (updated, granted)
           }
           .flatMap(_.traverse_(w => inbox.offer(w.command) *> w.admitted.complete(()).void))
       }
+
+    // A successful physical write releases the bytes held by this batch, grouped by protocol
+    // and direction. A failed write retains the holds until the connection closes.
+    private def complete(parts: Vector[Part]): F[Unit] =
+      val counts = parts.groupMapReduce(_.lane)(_.bytes.size.toLong)(_ + _)
+      budgets.update { all =>
+        counts.foldLeft(all) { case (rest, (lane, count)) =>
+          rest.updatedWith(lane)(_.flatMap { b =>
+            val writing = b.writing - count
+            Option
+              .unless(b.held == 0L && writing == 0L && b.waiters.isEmpty)(b.copy(writing = writing))
+          })
+        }
+      }
+
+    def drain(lane: Lane): F[Unit] = budgets.waitUntil(!_.contains(lane))
 
     // A flush is not byte-counted: it carries no payload and must reach the writer even while every
     // lane is full.
@@ -250,7 +268,7 @@ private[network] object MuxEgress:
             val count = bytes + WireMux.HeaderBytes + part.bytes.size
             // takeIntoBatch removes the bytes from the Wanton while the writer holds the batch.
             // Its flush fence runs on this writer only after the physical write succeeds.
-            release(part.lane, part.bytes.size) *> (
+            release(part.lane, part.bytes.size, intoBatch = true) *> (
               if updated.sizeIs >= 100 || count >= batchBytes || next.fence.nonEmpty && next.active.isEmpty
               then F.pure(updated -> next)
               else
@@ -271,7 +289,12 @@ private[network] object MuxEgress:
       ): F[Either[Schedule[F], NetworkError]] =
         fill(state).flatMap(ready => build(ready, Vector.empty, 0L)).flatMap {
           case (batch, next) if batch.nonEmpty =>
-            write(batch).flatMap {
+            F.uncancelable { poll =>
+              poll(write(batch)).flatTap {
+                case Right(_) => complete(batch)
+                case Left(_)  => F.unit
+              }
+            }.flatMap {
               case Left(reason) => F.pure(Right(reason))
               case Right(_) =>
                 val pause =
@@ -308,7 +331,7 @@ private[network] object MuxEgress:
         new IllegalArgumentException(s"egress buffer limit must be positive: $limit")
       )
     else
-      (Queue.unbounded[F, Command[F]], Ref.of[F, Map[Lane, Budget[F]]](Map.empty))
+      (Queue.unbounded[F, Command[F]], SignallingRef.of[F, Map[Lane, Budget[F]]](Map.empty))
         .mapN(new Outbox(_, _, limit, payloadLimit))
 
   /** One writer per active lane, as in Network/Mux.hs. A bearer waiting for a scheduled grant must
@@ -328,6 +351,8 @@ private[network] object MuxEgress:
 
     def send[A](protocol: Int, role: Mux.Role, bytes: Bytes, abandon: F[A]): F[Either[A, Unit]] =
       queue(laneOf(protocol, role)).send(protocol, role, bytes, abandon)
+
+    def drain(lane: Lane): F[Unit] = queue(laneOf(lane.protocol, lane.role)).drain(lane)
 
     def flush: F[Unit] =
       // Queue all fences before waiting for any one writer to clear its backlog.

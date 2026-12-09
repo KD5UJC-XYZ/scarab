@@ -178,7 +178,8 @@ final class WarmConnection[F[_], P, A] private[network] (
     ).tupled.flatMap { (channel, latch) =>
       val client = Fibers
         .scoped[F, NetworkError, Unit](NetworkError.fromThrowable(site, _))(
-          run(channel, stop => applications.onHotStop(stop) *> latch.register(stop))
+          run(channel, stop => applications.onHotStop(stop) *> latch.register(stop)) *> channel
+            .drain(F.unit)
         )
         .flatMap {
           case Right(_) => result.complete(Right(noInitiatorResult))
@@ -499,7 +500,7 @@ object NodeToNode:
       serve: Option[ServerHandlers[F, P]] = None,
       server: NodeToNodeServer.Settings = NodeToNodeServer.Settings(),
       announced: Negotiated[F] => Resource[F, Unit] = (_: Negotiated[F]) => Resource.unit[F],
-      egress: Option[NegotiatedEgress.Register[F]] = None
+      egress: Option[NegotiatedEgress.Writer[F]] = None
   )(using Raise[F, NetworkError]): Resource[F, Negotiated[F]] =
     val offers = Handshake.nodeToNodeOffers(
       settings.maxVersion,
