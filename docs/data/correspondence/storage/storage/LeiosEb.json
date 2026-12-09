@@ -102,7 +102,7 @@
   },
   "def storage.LeiosEb.decode": {
    "class": "Mirror",
-   "digest": "fd6ad0e807e73a28",
+   "digest": "42ab1af54051e9e4",
    "evidence": [
     "LeiosStoreSuite",
     "LeiosFetchArrivalSuite"
@@ -365,6 +365,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def storage.LeiosEb.decodeReferences"
+   ],
+   "reason": "Decode the ledger references shared by wire admission and native RocksDB, which derives closure offsets from its stored body. W49 SQLite keeps those offsets alongside the body."
+  },
   {
    "definitions": [
     "def storage.LeiosEb#equals",

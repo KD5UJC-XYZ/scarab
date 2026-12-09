@@ -21,8 +21,8 @@ import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
-import xyz.kd5ujc.scarab.node.forge.ForgedLeiosEb
-import xyz.kd5ujc.scarab.protocol.{HfcHeader, TxBitmaps}
+import xyz.kd5ujc.scarab.node.forge.{DijkstraEndorserBlockSuite, ForgedLeiosEb}
+import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosFetch, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
@@ -177,6 +177,36 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
           assertEquals(some, Right(Vector(0, 7, 39).map(txs(_)._2)))
           assertEquals(all, Right(txs.map(_._2)))
       }
+  }
+
+  dirs.test("a locally forged EB above the fetch limit completes its closure and survives reopen") {
+    dir =>
+      val path = dir / "leios"
+      val eb = ForgedLeiosEb.forge(
+        block.header.slot,
+        forged.txsProtVer,
+        DijkstraEndorserBlockSuite.wireLimitTxs
+      )
+      val header =
+        AnnouncingHeader.forged(block.header, eb.point.hash, BytesSize.wrap(eb.body.encodedSize))
+      assert(eb.body.encodedSize > LeiosFetch.MaxEbBytes)
+      for
+        _ <- rig(path).use { (node, _, acquired) =>
+          ok(node.onForged.forged(header, eb)) *> acquired.next.map(point =>
+            assertEquals(point, eb.point)
+          )
+        }
+        _ <- rig(path).use { (_, store, _) =>
+          ok(for
+            body <- store.lookupEbBody(eb.point.hash)
+            closure <- store.lookupEbClosure(eb.point.hash)
+            complete <- store.scanCompleteEbClosuresNotOlderThanSlot(slot(0))
+          yield
+            assertEquals(body, Some(eb.body.encoded))
+            assertEquals(closure, Some(eb.closure.toVector))
+            assertEquals(complete, Vector(eb.point)))
+        }
+      yield ()
   }
 
   dirs.test(

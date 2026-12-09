@@ -118,18 +118,23 @@ object LeiosEb:
 
   /** `deserialiseEndorserBlock` (ouroboros-consensus d6856cd1, `Leios/Types.hs:438-455`): check the
     * serialized size, then decode the references at Dijkstra's version and keep the original bytes.
-    * The limit also applies to bodies read directly from storage.
     */
   def decode(bytes: Bytes): Either[Error, LeiosEb] =
     if bytes.size > LeiosFetch.MaxEbBytes then Left(Error.TooLarge(bytes.size))
-    else
-      EbReferences
-        .decode(bytes)
-        .bimap(
-          Error.Undecodable(_),
-          refs =>
-            new LeiosEb(refs.txRefs.map((h, size) => h -> Word32.wrap(size.value.toLong)), bytes)
-        )
+    else decodeReferences(bytes)
+
+  /** Decode the ledger references and retain their original bytes. The native store also needs
+    * these references for closure offsets when a local producer used a large ledger budget. W49
+    * reads the stored body directly (ouroboros-consensus d6856cd1, SQLite/Read.hs:141-143).
+    */
+  private[storage] def decodeReferences(bytes: Bytes): Either[Error, LeiosEb] =
+    EbReferences
+      .decode(bytes)
+      .bimap(
+        Error.Undecodable(_),
+        refs =>
+          new LeiosEb(refs.txRefs.map((h, size) => h -> Word32.wrap(size.value.toLong)), bytes)
+      )
 
   /** The encoding of a body that lists these transactions, whatever their number and the lengths of
     * their hashes (`encodeLeiosEb`, `Types.hs:247-252` at 2416493b): a definite map of each hash, a

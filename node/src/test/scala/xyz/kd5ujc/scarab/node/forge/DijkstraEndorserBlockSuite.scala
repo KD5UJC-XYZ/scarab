@@ -30,6 +30,8 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
   * (`fixtures/leios/testnet/eb-1455869.tsv.gz`), and on measures and parameters made for each case.
   */
 class DijkstraEndorserBlockSuite extends munit.FunSuite:
+  import DijkstraEndorserBlockSuite.wireLimitTxs
+
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
   private val testnet = Path.of("fixtures", "leios", "testnet")
@@ -387,17 +389,6 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     assert(run.within(scaled), run)
   }
 
-  // A distinct fee gives every transaction its own body hash. A repeated transaction
-  // occupies one reference and cannot exercise either side of the wire size limit.
-  private lazy val wireLimitTxs =
-    val prefix = hex("83a300d9010281825820" + "00" * 32 + "0001800219")
-    val suffix = hex("a0f6")
-    def tx(i: Int): Tx[TxLevel.Top, Dijkstra] =
-      val fee = 1000 + i
-      val raw = prefix ++ Bytes(Vector((fee >> 8).toByte, fee.toByte)) ++ suffix
-      DijkstraTx.fromSubmission(raw).fold(e => fail(e.toString), identity)
-    NonEmptyVector(tx(0), Vector.tabulate(19999)(i => tx(i + 1)))
-
   test("the configured reference budget selects the endorser block alongside its ranking block") {
     val many = DijkstraSnapshot(held(rankingTxs) ++ held(wireLimitTxs.toVector))
     Vector((40000, 1110, 39963L), (LeiosFetch.MaxEbBytes, 16666, 599979L)).foreach {
@@ -434,3 +425,16 @@ class DijkstraEndorserBlockSuite extends munit.FunSuite:
     )
     assertEquals(assembly.ids, rankingTxs.map(_.id))
   }
+
+private[node] object DijkstraEndorserBlockSuite extends munit.Assertions:
+  // A distinct fee gives every transaction its own body hash. A repeated transaction
+  // occupies one reference and cannot exercise either side of the wire size limit.
+  lazy val wireLimitTxs =
+    def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
+    val prefix = hex("83a300d9010281825820" + "00" * 32 + "0001800219")
+    val suffix = hex("a0f6")
+    def tx(i: Int): Tx[TxLevel.Top, Dijkstra] =
+      val fee = 1000 + i
+      val raw = prefix ++ Bytes(Vector((fee >> 8).toByte, fee.toByte)) ++ suffix
+      DijkstraTx.fromSubmission(raw).fold(e => fail(e.toString), identity)
+    NonEmptyVector(tx(0), Vector.tabulate(19999)(i => tx(i + 1)))
