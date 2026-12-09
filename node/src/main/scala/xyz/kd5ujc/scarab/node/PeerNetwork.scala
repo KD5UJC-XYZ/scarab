@@ -513,7 +513,10 @@ object PeerNetwork:
         )
       )
       _ <- Resource.eval(
-        egress.traverse_(schedule => (state.get, Clock[F].monotonic).flatMapN(schedule.publish))
+        egress.traverse_(schedule =>
+          schedule.publishResolvedRoots(0, roots) *> (state.get, Clock[F].monotonic)
+            .flatMapN(schedule.publish)
+        )
       )
       initialCounters <- Resource.eval(
         (state.get, Clock[F].monotonic).mapN((st, now) => st.view(now).counters)
@@ -623,11 +626,13 @@ object PeerNetwork:
       def publishRootUpdate(staged: Runtime[F], local: List[RootGroupSpec[Addr]]): F[Unit] =
         (bootstrapPeersOf(staged.roots), Deferred[F, Unit]).flatMapN { (bootstrap, installed) =>
           F.uncancelable { _ =>
+            val resolved = LocalRoots.fromGroups(local)
             for
               _ <- rootInstallAcks.update(_ + (staged.generation -> (staged, installed)))
+              _ <- egress.traverse_(_.publishResolvedRoots(staged.generation, resolved))
               _ <- events.offer(
                 Event.RootsConfigured(
-                  LocalRoots.fromGroups(local),
+                  resolved,
                   bootstrap,
                   Some(staged.generation)
                 )

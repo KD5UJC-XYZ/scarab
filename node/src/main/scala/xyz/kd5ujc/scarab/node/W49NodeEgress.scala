@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{Ref, Temporal}
 import com.comcast.ip4s.{Host, IpAddress, Ipv4Address, SocketAddress}
 import xyz.kd5ujc.scarab.ledger.LedgerRelay
-import xyz.kd5ujc.scarab.network.selection.GovernorState
+import xyz.kd5ujc.scarab.network.selection.{GovernorState, LocalRoots}
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.egress.{
@@ -30,6 +30,30 @@ final class W49NodeEgress[F[_]] private (
   def publish(state: GovernorState[PeerNetwork.Addr], now: FiniteDuration): F[Unit] =
     peers.update(_.observe(state, now))
 
+  def publishResolvedRoots(generation: BigInt, roots: LocalRoots[PeerNetwork.Addr]): F[Unit] =
+    val next = Versioned[Set[PeerNetwork.Addr]](generation, roots.keys)
+    peers.update(snapshot =>
+      if generation >= snapshot.local.version then snapshot.copy(local = next) else snapshot
+    )
+
+  /** W49 (ouroboros-network 7732e7ec, `Ouroboros/Network/Diffusion.hs:511-525`) reads the
+    * provider's last published membership and the governor's hot tenure at grant time.
+    */
+  private[node] def standingOf(
+      endpoint: PeerNetwork.Addr,
+      flow: ConnectionState.DataFlow,
+      hotResponders: F[Boolean],
+      now: FiniteDuration
+  ): F[W49PoolAllowances.Standing] =
+    peers.get.flatMap { snapshot =>
+      if snapshot.local.value.contains(endpoint) then F.pure(W49PoolAllowances.Standing.LocalRoot)
+      else
+        val since = snapshot.hotSince.get(endpoint)
+        if eligible(flow, since, now, tenure) then
+          hotResponders.map(hot => standing(false, flow, since, hot, now, tenure))
+        else F.pure(W49PoolAllowances.Standing.Other)
+    }
+
   def connections: ForConnection[F] = connection =>
     NegotiatedEgress.Register(
       pollInterval,
@@ -38,33 +62,20 @@ final class W49NodeEgress[F[_]] private (
         val endpoint = SocketAddress[Host](remote.host, remote.port)
         allowances.register(
           addressKey(remote.host),
-          now =>
-            peers.get.flatMap { snapshot =>
-              if snapshot.local.contains(endpoint) then F.pure(W49PoolAllowances.Standing.LocalRoot)
-              else
-                val since = snapshot.hotSince.get(endpoint)
-                if eligible(flow, since, now, tenure) then
-                  hotResponders.map(hot => standing(false, flow, since, hot, now, tenure))
-                else F.pure(W49PoolAllowances.Standing.Other)
-            }
+          now => standingOf(endpoint, flow, hotResponders, now)
         )
     )
 
 object W49NodeEgress:
   private[node] final case class Peers(
-      local: Set[PeerNetwork.Addr],
+      local: Versioned[Set[PeerNetwork.Addr]],
       hotSince: Map[PeerNetwork.Addr, FiniteDuration]
   ):
     def observe(state: GovernorState[PeerNetwork.Addr], now: FiniteDuration): Peers =
-      // Diffusion reads the resolved local-root provider before the peer governor clamps its
-      // active population to its known-peer target (ouroboros-network 7732e7ec, Diffusion.hs:515,751).
-      Peers(
-        state.configuredRoots.keys,
-        state.peers.iterator.collect {
-          case (address, record) if record.status.active =>
-            address -> hotSince.getOrElse(address, now)
-        }.toMap
-      )
+      copy(hotSince = state.peers.iterator.collect {
+        case (address, record) if record.status.active =>
+          address -> hotSince.getOrElse(address, now)
+      }.toMap)
 
   /** `sockAddrWithoutPort` also collapses an IPv4-mapped IPv6 peer to the A-record address. */
   def addressKey(ip: IpAddress): IpAddress =
@@ -145,7 +156,7 @@ object W49NodeEgress:
       W49EgressBudget.create[F](cfg).flatMap { budget =>
         (
           W49PoolAllowances.create[F, IpAddress, LedgerRelay](budget, reading),
-          Ref.of[F, Peers](Peers(Set.empty, Map.empty))
+          Ref.of[F, Peers](Peers(Versioned(0, Set.empty), Map.empty))
         ).mapN(new W49NodeEgress(_, _, tenure, settings.egressPollInterval))
       }
     }

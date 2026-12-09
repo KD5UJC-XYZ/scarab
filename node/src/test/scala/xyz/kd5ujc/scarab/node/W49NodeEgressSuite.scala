@@ -188,6 +188,7 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val state =
       GovernorState.initial(1L, roots, Targets.zero, Sensitivity.initial(BootstrapPeers.DontUse))
     assert(!state.localRoots.contains(address))
-    val read = W49NodeEgress.Peers(Set.empty, Map.empty).observe(state, Duration.Zero)
-    assert(read.local.contains(address))
+    val read =
+      W49NodeEgress.Peers(Versioned(0, roots.keys), Map.empty).observe(state, Duration.Zero)
+    assert(read.local.value.contains(address))
   }

@@ -21,7 +21,7 @@
   },
   "class node.W49NodeEgress.Peers": {
    "class": "Gap",
-   "digest": "c559ed94e11311ec",
+   "digest": "caae1b0accb08dde",
    "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
@@ -35,12 +35,22 @@
      "repository": "IntersectMBO/ouroboros-network",
      "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
      "symbol": "hotUpstreamSince"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/LocalRootPeers.hs",
+     "lines": [
+      272,
+      284
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "publishGroups"
     }
    ]
   },
   "def node.W49NodeEgress#connections": {
    "class": "Gap",
-   "digest": "5ab375ad7490ad15",
+   "digest": "fd20a25a5c4e56a4",
    "note": "Ranks read the registered connection’s running hot responders at grant time, independently of the governor processing its activity notifications. The native grant and pool-rule corpora supply standing and resolved pools; the node assembly comparison is source-bound.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
@@ -86,9 +96,45 @@
     }
    ]
   },
+  "def node.W49NodeEgress#publishResolvedRoots": {
+   "class": "Gap",
+   "digest": "3117a567ee921d55",
+   "note": "Scarab versions the provider's published membership to exclude stale reload or lookup completions. NetworkConfigSuite queries the grant standing while the governor has not consumed the replacement.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/PeerSelection/RootPeersDNS/LocalRootPeers.hs",
+     "lines": [
+      272,
+      284
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "publishGroups"
+    }
+   ]
+  },
+  "def node.W49NodeEgress#standingOf": {
+   "class": "Mirror",
+   "digest": "64aafcf29f4216cc",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
+     "lines": [
+      511,
+      525
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "standingOf"
+    }
+   ]
+  },
   "def node.W49NodeEgress.Peers#observe": {
    "class": "Gap",
-   "digest": "25afb3a0f3777c28",
+   "digest": "1f5b904214c60ebf",
    "note": "The native grant and pool-rule corpora supply standing and resolved pools. Deployment-level governor membership, DNS and node assembly still have source-bound Scala coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",
@@ -163,7 +209,7 @@
   },
   "def node.W49NodeEgress.create": {
    "class": "Mirror",
-   "digest": "5f7f40f44a3acf55",
+   "digest": "b6c1a8c3a0f99974",
    "structure": "same",
    "upstream": [
     {

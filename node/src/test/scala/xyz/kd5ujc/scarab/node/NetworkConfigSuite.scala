@@ -712,7 +712,8 @@ class NetworkConfigSuite extends FailsOnUncaught:
       emit: Output[PeerNetwork.Addr] => IO[Unit],
       snapshot: Snapshot,
       consensus: ConsensusMode = ConsensusMode.PraosMode,
-      immutable: Option[xyz.kd5ujc.scarab.storage.ImmutableStore[IO]] = None
+      immutable: Option[xyz.kd5ujc.scarab.storage.ImmutableStore[IO]] = None,
+      egress: Option[W49NodeEgress[IO]] = None
   ): Resource[IO, PeerNetwork.Running[IO, PeerNetwork.Addr]] =
     given Assertions[IO] = Assertions.noop[IO]
     given Resource[IO, PeerDns[IO]] = Resource.pure[IO, PeerDns[IO]](new PeerDns[IO]:
@@ -769,7 +770,8 @@ class NetworkConfigSuite extends FailsOnUncaught:
           _ => IO.unit,
           GsmRunner.Marker.none[IO],
           LedgerPeersSource.none[IO],
-          immutable = immutable
+          immutable = immutable,
+          egress = egress
         )
       yield network
     }
@@ -956,6 +958,65 @@ class NetworkConfigSuite extends FailsOnUncaught:
     None,
     xyz.kd5ujc.scarab.network.selection.UseLedgerPeers.Disabled
   )
+
+  test("egress uses the provider's replacement roots while the governor event is queued") {
+    import scala.concurrent.duration.*
+    import xyz.kd5ujc.scarab.network.egress.W49PoolAllowances
+    import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, RootConfig}
+    import xyz.kd5ujc.scarab.protocol.ConnectionState
+    import W49PoolAllowances.Standing
+
+    val old = SocketAddress[Host](ipv4"192.0.2.11", port"3001")
+    val replacement = SocketAddress[Host](ipv4"192.0.2.12", port"3001")
+    val config = RootConfig(
+      false,
+      DiffusionMode.InitiatorAndResponder,
+      ConnectionState.Provenance.Outbound,
+      false
+    )
+    def roots(address: PeerNetwork.Addr) =
+      genesisRoots.copy(local = List(TestRoots.group(1, 1, List(address -> config))))
+
+    Settled { settle =>
+      W49NodeEgress
+        .create[IO](
+          ReferenceBuild.Egress.W49,
+          LeiosSettings(),
+          1L,
+          1.hour,
+          IO.pure(W49PoolAllowances.Reading(0, 1000))
+        )
+        .flatMap { budget =>
+          val schedule = budget.getOrElse(fail("expected a W49 egress budget"))
+          def standing(address: PeerNetwork.Addr) =
+            schedule.standingOf(
+              address,
+              ConnectionState.DataFlow.Unidirectional,
+              IO.pure(false),
+              Duration.Zero
+            )
+          running(roots(old), _ => IO.unit, None, egress = Some(schedule)).use { net =>
+            for
+              initial <- standing(old)
+              // The governor starts in net.run. Leave it stopped so reload waits for its acknowledgment.
+              seen <- net.reloadRoots(roots(replacement)).background.use { _ =>
+                for
+                  _ <- settle
+                  governor <- net.state.get
+                  previous <- standing(old)
+                  current <- standing(replacement)
+                  // A resolver which finished an older provider generation last cannot put its root back.
+                  _ <- schedule.publishResolvedRoots(0, governor.configuredRoots)
+                  afterStale <- standing(replacement)
+                yield (governor.configuredRoots.contains(old), previous, current, afterStale)
+              }
+            yield
+              assertEquals(initial, Standing.LocalRoot)
+              assertEquals(seen, (true, Standing.Other, Standing.LocalRoot, Standing.LocalRoot))
+          }
+        }
+    }
+  }
 
   private def verdicts(into: Ref[IO, Vector[Boolean]]) = (o: Output[PeerNetwork.Addr]) =>
     o match
