@@ -14,9 +14,9 @@ import xyz.kd5ujc.scarab.ledger.era
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayLedgerPredFailure, ConwayUtxoPredFailure}
 import xyz.kd5ujc.scarab.ledger.state.Conway
 import xyz.kd5ujc.scarab.plutus.ExUnits
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 import Capacity.{component, exceeded, fits}
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import TestLedger.txIn
 import TxKit.*
 
