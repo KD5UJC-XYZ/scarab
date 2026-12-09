@@ -14,6 +14,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,16 @@ FIXTURE = ROOT / "fixtures/reference/genesis-fields"
 CASES_FILE = FIXTURE / "cases.jsonl"
 PROVENANCE = FIXTURE / "provenance.json"
 IMAGE = "scarab-genesis-fields497-oracle:local"
+
+PROGRAM = "scripts/oracle/genesis-fields/Main.hs"
+# Release identities and CHaP source archive digests of the libraries used by node 11.1.3.
+PACKAGES = {
+    "cardano-ledger-shelley": ("1.19.0.1", "4c81e909", "cc9d5b415742bc188fb933fae305743a2c1ee6f3ad7fa06fcfa1ac5bd95b59ce"),
+    "cardano-ledger-alonzo": ("1.16.0.0", "f649f975", "195f1b9dac59bcdd8d4f499275f450bc37ee57169efee0fadf0d1676bc37cae5"),
+    "cardano-ledger-conway": ("1.23.0.0", "f649f975", "486831d3d94060fff90e5e85c74030c744008526aa83f4a18215da124720cf1a"),
+}
+IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
+DOCKER_RUN = ["docker", "run", "--rm", "--network", "none", "--read-only", "--pull=never"]
 
 ERAS = {"shelley": "shelleyGenesis", "alonzo": "alonzoGenesis", "conway": "conwayGenesis"}
 WORD64_MAX = 2**64 - 1
@@ -48,7 +59,7 @@ CORPUS = "fixtures/reference/refusals/genesis"
 
 
 def bases():
-    """Every Shelley, Alonzo and Conway genesis file of the repository: (label, era, path)."""
+    """The selected genesis sets and refusal corpus inputs as (label, era, path)."""
     out = [(label, era, f"{d}/{era}-genesis.json") for label, d in SETS.items() for era in ERAS]
     for path in sorted((ROOT / CORPUS).glob("*-genesis.json")):
         era = path.name.rsplit("-", 2)[1]
@@ -216,14 +227,46 @@ def oracle_input(c):
     return {"name": c["name"], "kind": c["kind"], "input": apply(json.loads((ROOT / c["base"]).read_text()), c)}
 
 
-def run_image(cases):
+def verify_packages(interface, plan):
+    # GHC records the packages used to compile Main. Match those unit IDs to Cabal's source archives.
+    deps = re.search(r"^direct package dependencies:([^\n]*(?:\n[ \t]+[^\n]*)*)", interface, re.MULTILINE)
+    if not deps:
+        raise ValueError("missing direct package dependencies in Main.hi")
+    units = set(deps[1].split())
+    for name, (version, _, digest) in PACKAGES.items():
+        actual = [(row.get("pkg-version"), row.get("pkg-src-sha256")) for row in plan["install-plan"]
+                  if row.get("id") in units and row.get("pkg-name") == name and row.get("component-name") == "lib"]
+        if actual != [(version, digest)]:
+            raise ValueError(f"oracle was not built against the pinned {name} source")
+
+
+def verified_image(tag):
+    image = subprocess.check_output(["docker", "image", "inspect", tag, "--format", "{{.Id}}"], text=True).strip()
+    if not IMAGE_ID.fullmatch(image):
+        raise ValueError(f"invalid Docker image ID for {tag}")
+
+    def read(entrypoint, *args):
+        return subprocess.check_output([*DOCKER_RUN, "--entrypoint", entrypoint, image, *args])
+
+    source = read("cat", "/oracle/genesis-fields/Main.hs")
+    if hashlib.sha256(source).hexdigest() != sha256(PROGRAM):
+        raise ValueError("image Main.hs differs from the checked-out oracle")
+    interface = read("ghc", "--show-iface", "/oracle/genesis-fields/Main.hi").decode()
+    plan = json.loads(read("cat", "/oracle/context/dist-newstyle/cache/plan.json"))
+    verify_packages(interface, plan)
+    return image
+
+
+def run_image(cases, image):
     with tempfile.TemporaryDirectory() as scratch:
         (Path(scratch) / "in.json").write_text(json.dumps([oracle_input(c) for c in cases]))
-        done = subprocess.run(
-            ["docker", "run", "--rm", "--network", "none", "--read-only", "-v", f"{scratch}:/in:ro", IMAGE, "/in/in.json"],
-            check=True, capture_output=True)
-    results = json.loads(done.stdout)
-    return [dict(c, reference=r["reference"]) for c, r in zip(cases, results, strict=True)]
+        output = subprocess.check_output([*DOCKER_RUN, "-v", f"{scratch}:/in:ro", image, "/in/in.json"])
+    results = []
+    for case, verdict in zip(cases, json.loads(output), strict=True):
+        if (case["name"], case["kind"]) != (verdict["name"], verdict["kind"]):
+            raise ValueError(f"oracle verdict does not match case {case['name']}")
+        results.append(dict(case, reference=verdict["reference"]))
+    return results
 
 
 def sha256(path):
@@ -242,46 +285,59 @@ def strip(c):
     return {k: v for k, v in c.items() if k != "reference"}
 
 
+def provenance(image, count, tag):
+    return {
+        "schemaVersion": 1,
+        "scope": "Unchanged released FromJSON parsers of the Shelley, Alonzo and Conway genesis files: "
+                 "whole repository genesis files, a single field removed or replaced, and values the types "
+                 "decide; parser verdicts only, no state or rule execution",
+        "image": tag,
+        "imageId": image,
+        "ledger": {"repository": "IntersectMBO/cardano-ledger", "revision": "f649f975",
+                   "packages": {name: {"version": version, "revision": revision}
+                                for name, (version, revision, _) in PACKAGES.items()}},
+        "program": PROGRAM,
+        "programSha256": sha256(PROGRAM),
+        "bases": bases_hashes(),
+        "cases": count,
+    }
+
+
+def verify_recorded(metadata, count):
+    image = metadata.get("imageId")
+    if not isinstance(image, str) or not IMAGE_ID.fullmatch(image):
+        raise ValueError("invalid recorded Docker image ID")
+    tag = metadata.get("image")
+    if not isinstance(tag, str) or not tag:
+        raise ValueError("missing recorded Docker image name")
+    for field, expected in provenance(image, count, tag).items():
+        if metadata.get(field) != expected:
+            raise ValueError(f"recorded {field} differs from the pinned oracle or its inputs")
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--record", action="store_true")
     mode.add_argument("--replay", action="store_true")
+    parser.add_argument("--image", default=IMAGE, help="local oracle image to verify and use for replay or recording")
     args = parser.parse_args()
     cases = generate()
     if args.record:
-        results = run_image(cases)
+        image = verified_image(args.image)
+        results = run_image(cases, image)
+        metadata = provenance(image, len(results), args.image)
         FIXTURE.mkdir(parents=True, exist_ok=True)
         CASES_FILE.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in results))
-        image = subprocess.check_output(["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"], text=True).strip()
-        PROVENANCE.write_text(json.dumps({
-            "schemaVersion": 1,
-            "scope": "Unchanged released FromJSON parsers of the Shelley, Alonzo and Conway genesis files: "
-                     "whole repository genesis files, a single field removed or replaced, and values the types "
-                     "decide; parser verdicts only, no state or rule execution",
-            "image": IMAGE,
-            "imageId": image,
-            "ledger": {"repository": "IntersectMBO/cardano-ledger", "revision": "f649f975",
-                       "packages": {
-                           "cardano-ledger-shelley": {"version": "1.19.0.1", "revision": "4c81e909"},
-                           "cardano-ledger-alonzo": {"version": "1.16.0.0", "revision": "f649f975"},
-                           "cardano-ledger-conway": {"version": "1.23.0.0", "revision": "f649f975"},
-                       }},
-            "program": "scripts/oracle/genesis-fields/Main.hs",
-            "programSha256": sha256("scripts/oracle/genesis-fields/Main.hs"),
-            "bases": bases_hashes(),
-            "cases": len(results),
-        }, indent=2, sort_keys=True) + "\n")
+        PROVENANCE.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
         print(f"recorded {len(results)} cases")
         return 0
     if [strip(c) for c in recorded()] != cases:
         print("the generated cases differ from the fixture: run --record", file=sys.stderr)
         return 1
-    if json.loads(PROVENANCE.read_text())["bases"] != bases_hashes():
-        print("a base genesis file changed: run --record", file=sys.stderr)
-        return 1
+    verify_recorded(json.loads(PROVENANCE.read_text()), len(cases))
     if args.replay:
-        fresh = run_image(cases)
+        fresh = run_image(cases, verified_image(args.image))
         differing = [f["name"] for f, r in zip(fresh, recorded(), strict=True) if f["reference"] != r["reference"]]
         if differing:
             print(f"{len(differing)} verdicts differ: {differing[:5]}", file=sys.stderr)
@@ -291,4 +347,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ValueError as error:
+        sys.exit(str(error))

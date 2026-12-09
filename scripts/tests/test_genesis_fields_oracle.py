@@ -2,8 +2,10 @@
 """Guard the genesis-fields corpus: the generated cases, the base files and the verdicts' shape (#497)."""
 import importlib.util
 import json
+import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / 'scripts/oracle/genesis-fields'
@@ -46,6 +48,69 @@ class GenesisFieldsOracleTests(unittest.TestCase):
             ('conwayGenesis', ('extraConfig',)),
             ('conwayGenesis', ('constitution', 'script')),
         })
+
+    def test_offline_check_rejects_changed_shelley_revision_and_program_digest(self):
+        for field in ('ledger', 'programSha256'):
+            with self.subTest(field=field):
+                metadata = json.loads(RUN.PROVENANCE.read_text())
+                if field == 'ledger':
+                    metadata[field]['packages']['cardano-ledger-shelley']['revision'] = 'f649f975'
+                else:
+                    metadata[field] = '0' * 64
+                with self.assertRaisesRegex(ValueError, field):
+                    RUN.verify_recorded(metadata, len(self.rows))
+
+    def test_only_linked_libraries_with_the_pinned_archive_and_version_qualify(self):
+        rows = [{'id': name + '-unit', 'pkg-name': name, 'pkg-version': version,
+                 'pkg-src-sha256': digest, 'component-name': 'lib'}
+                for name, (version, _, digest) in RUN.PACKAGES.items()]
+        interface = 'direct package dependencies: ' + '\n    '.join(row['id'] for row in rows) + '\nnext field:'
+        RUN.verify_packages(interface, {'install-plan': rows})
+        for field, wrong in [('id', 'other-unit'), ('pkg-version', '0.0'), ('pkg-src-sha256', '0' * 64)]:
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, rows[0]['pkg-name']):
+                RUN.verify_packages(interface, {'install-plan': [dict(rows[0], **{field: wrong}), *rows[1:]]})
+
+    def test_a_stale_image_fails_before_recording(self):
+        image = 'sha256:' + '2' * 64
+        with (
+            patch('sys.argv', ['run.py', '--record']),
+            patch.object(RUN, 'generate', return_value=[]),
+            patch.object(RUN.subprocess, 'check_output', side_effect=[image, b'stale program']) as docker,
+            patch.object(RUN, 'run_image') as run,
+            self.assertRaisesRegex(ValueError, 'Main.hs'),
+        ):
+            RUN.main()
+        self.assertEqual(docker.call_count, 2)
+        self.assertIn(image, docker.call_args.args[0])
+        run.assert_not_called()
+
+    def test_recording_runs_and_reports_the_same_resolved_image(self):
+        image = 'sha256:' + '1' * 64
+        cases = [RUN.strip(self.rows[0])]
+        metadata = RUN.provenance(image, len(cases), 'local:original-tag')
+        rows = [{'id': name, 'pkg-name': name, 'pkg-version': version,
+                 'pkg-src-sha256': digest, 'component-name': 'lib'}
+                for name, (version, _, digest) in RUN.PACKAGES.items()]
+        interface = 'direct package dependencies: ' + ' '.join(RUN.PACKAGES)
+        outputs = [image, (ROOT / RUN.PROGRAM).read_bytes(), interface.encode(), json.dumps({'install-plan': rows}),
+                   json.dumps([self.rows[0]])]
+        with tempfile.TemporaryDirectory() as scratch:
+            dest = Path(scratch)
+            with (
+                patch.object(RUN, 'FIXTURE', dest),
+                patch.object(RUN, 'CASES_FILE', dest / 'cases.jsonl'),
+                patch.object(RUN, 'PROVENANCE', dest / 'provenance.json'),
+                patch.object(RUN, 'generate', return_value=cases),
+                patch('sys.argv', ['run.py', '--record', '--image', 'local:original-tag']),
+                patch.object(RUN.subprocess, 'check_output', side_effect=outputs) as docker,
+            ):
+                self.assertEqual(RUN.main(), 0)
+                self.assertEqual(json.loads(RUN.PROVENANCE.read_text()), metadata)
+            inspect, *runs = (call.args[0] for call in docker.call_args_list)
+            self.assertIn('local:original-tag', inspect)
+            for command in runs:
+                self.assertIn(image, command)
+                self.assertNotIn('local:original-tag', command)
 
     def test_a_changed_case_is_detected(self):
         changed = RUN.generate()
