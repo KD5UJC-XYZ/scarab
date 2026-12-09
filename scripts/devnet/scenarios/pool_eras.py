@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Forge with the third pool's credentials while two reference pools walk the Shelley-based eras."""
+from contextlib import ExitStack
 import json
 import os
+import shutil
 import subprocess
 
 from .. import ntclocal
-from ..cluster import down, freeze_classes, scala_container, start_nodes, up_eras
-from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, read_log, ref
+from ..cluster import freeze_classes, start_reference, scala_container, start_nodes, up_eras
+from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, docker, in_ref, read_log, ref
 from .pool import pool_topology
 from .relay import SCALA_PORT
 
@@ -23,6 +25,19 @@ def pool_eras(args):
     required = args.check_era or ERAS[:-1]
     log = SINGLE_FOLLOWER.log(root)
     producer = None
+
+    cleanup = ExitStack()
+
+    def acquire(name, path):
+        path.mkdir(parents=True, exist_ok=False)
+        created = path.stat()
+        def remove_root():
+            if path.exists() and not path.is_symlink() and os.path.samestat(created, path.stat()):
+                shutil.rmtree(path)
+        cleanup.callback(remove_root)
+        (path / "genesis").mkdir()
+        ref_id = start_reference(name).stdout.strip()
+        cleanup.callback(docker, "rm", "-f", ref_id, check=False)
 
     def reference_pools(name):
         ports = {n: int(in_ref(name, f"cat {ENV}/node-data/node{n}/port").stdout) for n in (1, 2)}
@@ -45,15 +60,18 @@ def pool_eras(args):
         command = scala_container(args, root, freeze_classes(root), "xyz.kd5ujc.scarab.node.Main", program,
                                   mounts=[f"{root / 'genesis'}:/genesis:ro", f"{keys}:/keys"],
                                   name=SINGLE_FOLLOWER.container(args.name))
+        # Docker assigns the ID before start. A name collision never enrolls the other container in cleanup.
+        cid = docker("create", *command[1:]).stdout.strip()
+        cleanup.callback(docker, "rm", "-f", cid, check=False)
         with log.open("w") as out:
-            producer = subprocess.Popen(["docker", *command], stdout=out, stderr=subprocess.STDOUT)
+            producer = subprocess.Popen(["docker", "start", "--attach", cid], stdout=out, stderr=subprocess.STDOUT)
 
     def running(*_):
         if producer is not None and producer.poll() is not None:
             raise SystemExit(f"Scala producer exited with {producer.returncode}")
 
     try:
-        up_eras(args, on_nodes_up=nodes_up, on_tick=running, start_pools=reference_pools)
+        up_eras(args, on_nodes_up=nodes_up, on_tick=running, start_pools=reference_pools, acquire=acquire)
         running()
         with ntclocal.Session(ref(args.name), observer, MAGIC, deadline=180) as session:
             chain = ntclocal.chain_from_origin(session)
@@ -75,6 +93,6 @@ def pool_eras(args):
                 print(json.dumps(event), flush=True)
             raise SystemExit("per-era reference adoption gate failed")
     finally:
-        down(args, quiet=True)
+        cleanup.close()
         if producer is not None:
             producer.wait(timeout=30)

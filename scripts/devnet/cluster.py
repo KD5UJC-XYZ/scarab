@@ -28,7 +28,7 @@ def start_reference(name, node_bin=None):
     `CARDANO_NODE` is its dispatcher, so the pools it names run another release's node; the tools are the image's."""
     mount = [] if node_bin is None else ["-v", f"{node_bin}:{NODE_BIN}:ro"]
     node = OWN_NODE if node_bin is None else f"{NODE_BIN}/cardano-node"
-    docker("run", "-d", "--name", ref(name), "--pull=never", *container_labels("devnet", name),
+    return docker("run", "-d", "--name", ref(name), "--pull=never", *container_labels("devnet", name),
            "--cpus=3", "--memory=6g", "--user", USER,
            "--tmpfs", f"/work:rw,exec,size=2g,uid={os.getuid()},gid={os.getgid()}", *mount,
            "-e", "PATH=/opt/reference/bin:/usr/local/bin:/usr/bin:/bin",
@@ -531,15 +531,18 @@ def walk(args, driver, read_tip, bound, on_tick=None, clock=time.monotonic, paus
         pause(0.4)
 
 
-def up_eras(args, on_nodes_up=None, on_pools_ready=None, on_tick=None, start_pools=None):
+def up_eras(args, on_nodes_up=None, on_pools_ready=None, on_tick=None, start_pools=None, acquire=None):
     """Start the era-walking cluster and drive it to the first Conway block. `on_nodes_up(root)` runs
     once the nodes answer (the e2e starts its follower there) and `on_pools_ready(driver)` once the
     pools are registered (the e2e starts its load there)."""
     root = data_root(args.name)
-    if root.exists():
-        raise SystemExit(f"{root} exists; run `devnet.py down` first")
-    (root / "genesis").mkdir(parents=True)
-    start_reference(args.name)
+    if acquire is None:
+        if root.exists():
+            raise SystemExit(f"{root} exists; run `devnet.py down` first")
+        (root / "genesis").mkdir(parents=True)
+        start_reference(args.name)
+    else:
+        acquire(args.name, root)
     shelley = prepare_eras_env(args.name, args)
     ports = (start_pools or start_nodes)(args.name)
     (root / "ports.json").write_text(json.dumps(ports))

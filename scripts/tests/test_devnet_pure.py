@@ -24,7 +24,7 @@ from devnet import cbor, cluster, compare, encoding, eraload, eratx, eraview, fo
 from devnet.scenarios import e2e as e2e_scenario  # noqa: E402
 from devnet.scenarios import peercut
 from devnet.scenarios import ntc  # noqa: E402
-from devnet.scenarios import pool  # noqa: E402
+from devnet.scenarios import pool, pool_eras  # noqa: E402
 from devnet.scenarios import relay as relay_scenario  # noqa: E402
 
 RFC8032_SEED = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
@@ -1337,6 +1337,62 @@ class RestartScenarioTest(unittest.TestCase):
             cli.main()
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0].command, "restart")
+
+
+class PoolErasOwnershipTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name) / "same-name"
+        self.args = types.SimpleNamespace(name="same-name", byron_epochs=0, check_era=None)
+        patched = patch.object(pool_eras, "data_root", return_value=self.root)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_directory_created_after_precheck_survives(self):
+        def competing_run(args, *, acquire, **callbacks):
+            self.root.mkdir()
+            (self.root / "owner").write_text("another run")
+            acquire(args.name, self.root)
+
+        with patch.object(pool_eras, "up_eras", side_effect=competing_run), \
+                patch.object(pool_eras, "start_reference") as start, self.assertRaises(FileExistsError):
+            pool_eras.pool_eras(self.args)
+        start.assert_not_called()
+        self.assertEqual((self.root / "owner").read_text(), "another run")
+
+    def test_reference_name_collision_acquires_no_container(self):
+        def up(args, *, acquire, **callbacks):
+            acquire(args.name, self.root)
+
+        with patch.object(pool_eras, "up_eras", side_effect=up), \
+                patch.object(pool_eras, "start_reference", side_effect=SystemExit("name in use")), \
+                patch.object(pool_eras, "docker") as docker, self.assertRaisesRegex(SystemExit, "name in use"):
+            pool_eras.pool_eras(self.args)
+        docker.assert_not_called()
+        self.assertFalse(self.root.exists())
+
+    def test_producer_name_collision_releases_only_acquired_reference_id(self):
+        def up(args, *, acquire, on_nodes_up, **callbacks):
+            acquire(args.name, self.root)
+            (self.root / "ports.json").write_text("{}")
+            on_nodes_up(self.root)
+
+        removed = []
+        def docker(command, *args, **kwargs):
+            if command == "create":
+                raise SystemExit("producer name in use")
+            self.assertEqual(command, "rm")
+            removed.append(args)
+
+        with patch.object(pool_eras, "up_eras", side_effect=up), \
+                patch.object(pool_eras, "start_reference", return_value=types.SimpleNamespace(stdout="new-ref-id\n")), \
+                patch.object(pool_eras, "freeze_classes"), patch.object(pool_eras, "scala_container", return_value=["run"]), \
+                patch.object(pool_eras.subprocess, "run"), patch.object(pool_eras, "docker", side_effect=docker), \
+                self.assertRaisesRegex(SystemExit, "producer name in use"):
+            pool_eras.pool_eras(self.args)
+        self.assertEqual(removed, [("-f", "new-ref-id")])
+        self.assertFalse(self.root.exists())
 
 
 class PoolOracleTest(unittest.TestCase):
