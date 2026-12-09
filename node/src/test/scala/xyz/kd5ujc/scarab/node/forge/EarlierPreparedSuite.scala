@@ -35,14 +35,14 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
       NativeRules.stateIn[E](major, funds.map(_ -> TestLedger.out(alice.address(), 100 * ada)))
     )
 
-  private def spend(in: TxIn, child: Boolean = false): Block.Transaction =
+  private def spend(in: TxIn, child: Boolean = false, expires: BigInt = 100000): Block.Transaction =
     val (key, target, coin) = if child then (bob, alice, 98 * ada) else (alice, bob, 99 * ada)
     val (raw, _) = TxKit.tx(
       Vector(in),
       Vector(target.address() -> coin),
       ada,
       Vector(key),
-      expires = Some(100000)
+      expires = Some(expires)
     )
     TxEnvelope.parts(Cbor.decode(raw).toOption.get, Era.Conway).toOption.get
 
@@ -257,4 +257,39 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
     yield
       assertEquals(ready.get.transactions, Vector.empty)
       assertEquals(ready.get.lastTicket, 0L)
+  }
+
+  test(
+    "preparation reapplies the admission at the forging slot under its target era's expiry rule"
+  ) {
+    val expiry = BigInt(1002)
+    val payment = spend(input, expires = expiry)
+    for
+      pool <- Mempool.create[IO](Right(shelley), 1000, env, None, MempoolEvents.none)
+      _ <- offer(pool, payment)
+      snapshots = new EarlierSnapshots(pool, None, IO.pure(env))
+      prepareAt = (at: EarlierPoolLedger[?], slot: BigInt) =>
+        Ref
+          .of[IO, Boolean](false)
+          .flatMap(polls =>
+            snapshots
+              .prepare(
+                at,
+                slot,
+                clock,
+                polls.getAndSet(true).map(ended => Option.when(ended)(PreparedTxs.Boundary.Slot)),
+                IO.never
+              )
+              .map(_.get.transactions.map(_.id))
+          )
+      lastShelley <- prepareAt(shelley, expiry)
+      pastShelley <- prepareAt(shelley, expiry + 1)
+      allegra = ledger(LedgerMempoolEra.SAllegra, 3, Vector(input))
+      lastAllegra <- prepareAt(allegra, expiry - 1)
+      pastAllegra <- prepareAt(allegra, expiry)
+    yield
+      assertEquals(lastShelley, Vector(payment.id))
+      assertEquals(pastShelley, Vector.empty)
+      assertEquals(lastAllegra, Vector(payment.id))
+      assertEquals(pastAllegra, Vector.empty)
   }

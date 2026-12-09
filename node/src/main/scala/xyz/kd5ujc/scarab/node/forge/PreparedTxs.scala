@@ -54,7 +54,7 @@ private[forge] final case class PreparedTxs[S] private (
       case Some(last) =>
         reapply(state, prefix).map { (next, kept) =>
           // Reapplication may rematch the transaction into a different era. W49 retains `tz`
-          // from its admission ticket when charging a survivor (PreparedTxs.hs:119–143).
+          // from its admission ticket when charging a survivor (ouroboros-consensus d6856cd1, PreparedTxs.hs:119–143).
           val keptTickets = kept.iterator.map(_.ticket).toSet
           copy(
             state = next,
