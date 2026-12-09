@@ -169,15 +169,15 @@ class DijkstraEraPathSuite extends munit.FunSuite:
       */
     def ebMeasure(m: TxMeasure): EbMeasure = EbMeasure(m, 2 + 32 + intSize(m.bytes))
 
-    /** `encodeLeiosEb` (`Leios/Types.hs:247-254` at ouroboros-consensus 2416493b) of the
-      * transactions `txs`: a map of each one's hash (`hashTxBytes`, Blake2b-256 of its bytes) to
-      * its size.
+    /** W49 `endorserBlockFromTxBytes` (ouroboros-consensus d6856cd1) builds an ordered map. Each
+      * key takes its first position and size, while the closure keeps every input.
       */
     def ebBody(txs: Vector[Bytes]): Bytes =
+      val entries = txs.map(tx => Blake2b.hash256.hash(tx) -> tx.size.toLong).distinctBy(_._1)
       Bytes.wrap(
-        (head(5, txs.size.toLong) +: txs.flatMap(tx =>
-          Vector(head(2, 32), Blake2b.hash256.hash(tx).toArray, head(0, tx.size.toLong))
-        )).flatten.toArray
+        (head(5, entries.size.toLong) +: entries.flatMap { (hash, size) =>
+          Vector(head(2, 32), hash.toArray, head(0, size))
+        }).flatten.toArray
       )
 
     /** `forgeLeiosEb` (`LeiosDemoTypes.hs:1257-1279` at ouroboros-consensus d91b3557): the slot and

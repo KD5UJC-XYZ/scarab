@@ -97,22 +97,22 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   private def closure(eb: LeiosEb): BytesSize =
     BytesSize.wrap(eb.transactions.toVector.map(_._2.toLong).sum)
   // the endorser block's hash: its bytes' own (`hashSerialisedEndorserBlock`)
-  private def pointOf(eb: LeiosEb, at: Long): EbPoint =
-    EbPoint(slot(at), EbHash.fromBytes(Blake2b.hash256.hash(eb.encoded)))
+  private def pointOf(raw: Bytes, at: Long): EbPoint =
+    EbPoint(slot(at), EbHash.fromBytes(Blake2b.hash256.hash(raw)))
 
-  /** The state, from `from`, that has asked the peer for `eb` 's body announced at slot `at`,
+  /** The state, from `from`, that has asked the peer for the body `raw` announced at slot `at`,
     * offered at `offered` and bounded by `bound`, as the decision asks: an announcement focuses it
     * and the peer offers it.
     */
   private def asked(
-      eb: LeiosEb,
+      raw: Bytes,
       offered: BytesSize,
       bound: BytesSize,
       from: LeiosOutstanding[Int] = LeiosOutstanding.empty[Int](StdGen.mk(4), slot(0)),
       at: Long = 10,
       bodyBound: BytesSize = BytesSize.wrap(0xffffffffL)
   ): (LeiosOutstanding[Int], LeiosFetchRequest.Block) =
-    val p = pointOf(eb, at)
+    val p = pointOf(raw, at)
     val (announced, _) =
       from.announced(AnnouncementFields(ElId(p.slot, issuer), p.hash, offered), None)
     val decision = LeiosFetchLogic.iteration[Int, Unit](
@@ -214,7 +214,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     dir =>
       val txs = Vector.tabulate(70)(tx)
       val eb = body(txs)
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       val p = request.point
       stored(dir / "leios").use { store =>
         for
@@ -258,7 +258,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   ) { dir =>
     val txs = Vector.tabulate(70)(tx)
     val eb = body(txs)
-    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
     val p = request.point
     stored(dir / "leios").use { store =>
       for
@@ -328,7 +328,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     dir =>
       val txs = Vector.tabulate(70)(tx)
       val eb = body(txs)
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       val p = request.point
       stored(dir / "leios").use { rocks =>
         for
@@ -364,7 +364,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   ) { dir =>
     val txs = Vector.tabulate(5)(tx)
     val eb = body(txs)
-    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
     val p = request.point
     stored(dir / "leios").use { rocks =>
       for
@@ -406,7 +406,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   ) { dir =>
     val txs = Vector.tabulate(70)(tx)
     val eb = body(txs)
-    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
     val p = request.point
     val (inPool, missed) = txs.indices.toVector.partition(_ % 3 != 0)
     stored(dir / "leios").use { rocks =>
@@ -441,7 +441,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   dirs.test("a body that is not the one asked for is refused before anything is accounted") { dir =>
     val eb = body(Vector.tabulate(3)(tx))
     val other = body(Vector.tabulate(4)(tx))
-    val (asking, request) = asked(eb, size(eb), closure(eb), bodyBound = BytesSize.zero)
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb), bodyBound = BytesSize.zero)
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
@@ -468,12 +468,14 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       // `checkedEb`'s `deserialiseEndorserBlock` refuses it (`decodeListLikeEnforceNoDuplicates`),
       // and a refused body is held with nothing to fetch, never written (ouroboros-consensus
       // e22007791 `Client/Replies.hs:296-301, 353-354`)
-      val eb = body(Vector(tx(0), tx(1), tx(0), tx(2), tx(1)))
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val inputs = Vector(tx(0), tx(1), tx(0), tx(2), tx(1))
+      val raw = LeiosEb.encode(inputs.map(t => LeiosEb.hashTx(t) -> word32(t.size.toLong)))
+      val (asking, request) =
+        asked(raw, BytesSize.wrap(raw.size.toLong), BytesSize.wrap(inputs.map(_.size.toLong).sum))
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
-          result <- typed(r.arrival.block(peer, request, eb.encoded))
+          result <- typed(r.arrival.block(peer, request, raw))
           after <- r.shared.outstanding.get
           body <- ok(store.lookupEbBody(request.point.hash))
         yield
@@ -509,7 +511,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     val canonical = body(txs)
     val sent = Bytes(Vector(0xbf.toByte)) ++ canonical.encoded.drop(1) ++ Bytes(Vector(0xff.toByte))
     val eb = LeiosEb.decode(sent).fold(e => fail(e.toString), identity)
-    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
     val p = request.point
     stored(dir / "leios").use { store =>
       for
@@ -566,7 +568,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   dirs.test("a body of another size than offered is written and held, and then refused") { dir =>
     val eb = body(Vector.tabulate(3)(tx))
     val offered = size(eb) + BytesSize.wrap(1)
-    val (asking, request) = asked(eb, offered, closure(eb))
+    val (asking, request) = asked(eb.encoded, offered, closure(eb))
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
@@ -593,7 +595,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
 
   dirs.test("a serialized EB fits exactly at the request's ledger body bound") { dir =>
     val eb = body(Vector.tabulate(3)(tx))
-    val (asking, request) = asked(eb, size(eb), closure(eb), bodyBound = size(eb))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb), bodyBound = size(eb))
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
@@ -612,7 +614,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     // W49 test_bodyTooBig uses a body one byte above its limit and an incorrect offered size
     // (ouroboros-consensus d6856cd1, LeiosFetch/Replies.hs:575-589).
     val (asking, request) =
-      asked(eb, size(eb) + BytesSize.wrap(1), BytesSize.zero, bodyBound = maximum)
+      asked(eb.encoded, size(eb) + BytesSize.wrap(1), BytesSize.zero, bodyBound = maximum)
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
@@ -641,7 +643,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   dirs.test("a body over its closure's bound is held with nothing to fetch, never written") { dir =>
     val eb = body(Vector.tabulate(3)(tx))
     val bound = closure(eb) - BytesSize.wrap(1)
-    val (asking, request) = asked(eb, size(eb), bound)
+    val (asking, request) = asked(eb.encoded, size(eb), bound)
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
@@ -672,7 +674,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     val eb = body(Vector.tabulate(3)(tx))
     val offered = size(eb) + BytesSize.wrap(2)
     val bound = closure(eb) - BytesSize.wrap(1)
-    val (asking, request) = asked(eb, offered, bound)
+    val (asking, request) = asked(eb.encoded, offered, bound)
     stored(dir / "leios").use { store =>
       for
         r <- rig(store, asking)
@@ -712,7 +714,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     dir =>
       val txs = Vector.tabulate(5)(tx)
       val eb = body(txs)
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
@@ -744,7 +746,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     dir =>
       val txs = Vector.tabulate(5)(tx)
       val eb = body(txs)
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       val second = 2
       stored(dir / "leios").use { store =>
         for
@@ -800,7 +802,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     for
       _ <- r.shared.outstanding.update(_.prunedToImmTip(slot(11))._2)
       pruned <- r.shared.outstanding.get
-      (reasking, again) = asked(eb, size(eb), closure(eb), pruned, 20)
+      (reasking, again) = asked(eb.encoded, size(eb), closure(eb), pruned, 20)
       _ <- r.shared.outstanding.set(reasking)
       _ <- stock
       result <- typed(r.arrival.block(peer, again, eb.encoded)) <* r.settled.take
@@ -814,7 +816,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       // mempool now holds the first job's transactions, so the new pool's job 0 is the old job 1's
       val txs = Vector.tabulate(4)(tx)
       val eb = body(txs)
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       stored(dir / "leios").use { rocks =>
         TestControl.executeEmbed(
           for
@@ -881,7 +883,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     // before the late reply comes, so no new offer is needed once the decision drops this one
     val txs = Vector.tabulate(4)(tx)
     val eb = body(txs)
-    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
     stored(dir / "leios").use { rocks =>
       TestControl.executeEmbed(
         for
@@ -935,7 +937,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       // gate while the body is pruned, announced again and held with a new pool
       val txs = Vector.tabulate(4)(tx)
       val eb = body(txs)
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       stored(dir / "leios").use { rocks =>
         TestControl.executeEmbed(
           for
@@ -998,7 +1000,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           txs.zip(declared).map((t, n) => LeiosEb.hashTx(t) -> word32(n.toLong))
         )
       )
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       stored(dir / "leios").use { store =>
         for
           r <- rig(store, asking)
@@ -1024,7 +1026,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
 
   dirs.test("the store's failure stops the node and is never the peer's fault") { dir =>
     val eb = body(Vector.tabulate(3)(tx))
-    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
     stored(dir / "leios").use { store =>
       val failing = new Failing(store, LeiosStoreError.Closed)
       for
@@ -1045,7 +1047,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   dirs.test("a body is refused once its write is queued, and claimed once it lands") { dir =>
     val eb = body(Vector.tabulate(3)(tx))
     val offered = size(eb) + BytesSize.wrap(1)
-    val (asking, request) = asked(eb, offered, closure(eb))
+    val (asking, request) = asked(eb.encoded, offered, closure(eb))
     stored(dir / "leios").use { store =>
       Deferred[IO, Unit].flatMap { gate =>
         val held = new Gated(store, gate)
@@ -1080,7 +1082,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     // two slots: the first body takes both, its point's lands and frees one, and its body's waits
     // at the gate; a second body, which needs two, waits for a slot (`submitJob`'s backpressure)
     val eb = body(Vector.tabulate(3)(tx))
-    val (asking, request) = asked(eb, size(eb), closure(eb))
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
     stored(dir / "leios").use { store =>
       for
         gate <- Deferred[IO, Unit]
@@ -1127,7 +1129,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     dir =>
       val eb = body(Vector.tabulate(3)(tx))
       val other = body(Vector.tabulate(2)(tx))
-      val (asking, request) = asked(eb, size(eb), closure(eb))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
       val lying = new LeiosFetchRequestHandler[IO]:
         def block(point: EbPoint)(using Raise[IO, NetworkError]) =
           IO.pure(other.encoded)
