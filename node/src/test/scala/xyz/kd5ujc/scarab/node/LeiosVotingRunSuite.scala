@@ -629,7 +629,8 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       validating(body = true, closure = true, atTip = false, valid)
     ).tupled.map { (noBody, noClosure, moved) =>
       // `lookupEbBody ... ?>= BodyUnavailable` exits before the closure is read, and
-      // `lookupEbClosure ... ?>= TxsUnavailable` before the forker is taken (`Voting.hs:427-431`)
+      // `lookupEbClosure ... ?>= TxsUnavailable` before the forker is taken (ouroboros-consensus
+      // d6856cd1 `Voting.hs:427-431`)
       assertEquals(
         noBody,
         Vector(Did.ReadBody) -> ValidationOutcome.NotValid(LeiosNotVotedReason.BodyUnavailable)
