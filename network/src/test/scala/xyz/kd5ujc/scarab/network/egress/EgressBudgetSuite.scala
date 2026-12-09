@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.network.egress
 
-import cats.effect.{Deferred, IO, Ref}
+import cats.effect.{Deferred, IO, Outcome, Ref}
 import cats.effect.testkit.TestControl
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.{Bearer, FailsOnUncaught, Mux, Peers}
@@ -122,7 +122,6 @@ class EgressBudgetSuite extends FailsOnUncaught:
       held <- Deferred[IO, Unit]
       release <- Deferred[IO, Unit]
       recorded <- Deferred[IO, Unit]
-      result <- Deferred[IO, Double]
       clock <- TestControl.execute {
         for
           budget <- W49EgressBudget.create[IO](config)
@@ -160,16 +159,17 @@ class EgressBudgetSuite extends FailsOnUncaught:
             }
           }
           snapshot <- budget.snapshot
-          _ <- result.complete(snapshot.tokens)
-        yield ()
+        yield snapshot.tokens
       }
       _ <- clock.tick
       started <- recorded.tryGet
-      pending <- result.tryGet
+      pending <- clock.results
       _ <- IO { assertEquals(started, Some(())); assertEquals(pending, None) }
       _ <- clock.advanceAndTick(500.millis) *> release.complete(()) *> clock.tickAll
-      repaid <- result.get
-    yield assertEquals(repaid, 500d)
+      repaid <- clock.results
+    yield repaid match
+      case Some(Outcome.Succeeded(balance)) => assertEquals(balance, 500d)
+      case other                            => fail(s"controlled budget did not settle: $other")
   }
 
   test("cancelling a queued bearer releases its budget and floor tickets"):

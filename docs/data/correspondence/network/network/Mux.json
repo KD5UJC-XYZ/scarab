@@ -113,6 +113,12 @@
  "glue": [
   {
    "definitions": [
+    "def network.MuxChannel#sendTracked"
+   ],
+   "reason": "A Scala admission receipt makes a cancellable pipelined terminal send observe whether the outbox queued the message. The reference driver expresses termination in its protocol continuation."
+  },
+  {
+   "definitions": [
     "def network.Mux.BatchPolicy#pollInterval",
     "trait network.Mux.BatchPolicy"
    ],

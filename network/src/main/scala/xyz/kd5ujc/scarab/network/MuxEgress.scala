@@ -97,7 +97,13 @@ private[network] object MuxEgress:
   private final case class Budget[F[_]](held: Long, writing: Long, waiters: Fifo[Waiter[F]])
 
   trait Output[F[_]]:
-    def send[A](protocol: Int, role: Mux.Role, bytes: Bytes, abandon: F[A]): F[Either[A, Unit]]
+    def send[A](
+        protocol: Int,
+        role: Mux.Role,
+        bytes: Bytes,
+        abandon: F[A],
+        receipt: Option[Deferred[F, Unit]] = None
+    ): F[Either[A, Unit]]
     def flush: F[Unit]
     def drain(lane: Lane): F[Unit]
 
@@ -123,11 +129,17 @@ private[network] object MuxEgress:
       * is withdrawn while parked, and once granted its message is already queued (cancellation
       * after submission leaves work queued) and the writer releases its bytes.
       */
-    def send[A](protocol: Int, role: Mux.Role, bytes: Bytes, abandon: F[A]): F[Either[A, Unit]] =
+    def send[A](
+        protocol: Int,
+        role: Mux.Role,
+        bytes: Bytes,
+        abandon: F[A],
+        receipt: Option[Deferred[F, Unit]]
+    ): F[Either[A, Unit]] =
       val lane = Lane(protocol, role)
       val command: Command[F] = Command.Send(lane, bytes)
       F.uncancelable { poll =>
-        Deferred[F, Unit].flatMap { admitted =>
+        receipt.fold(Deferred[F, Unit])(F.pure).flatMap { admitted =>
           val waiter = Waiter[F](command, bytes.size.toLong, admitted)
           // true while the waiter was still parked, false once release has granted it
           val withdraw: F[Boolean] = budgets.modify { all =>
@@ -147,10 +159,10 @@ private[network] object MuxEgress:
               else (all.updated(lane, budget.copy(waiters = budget.waiters.enqueue(waiter))), false)
             }
             .flatMap {
-              case true => inbox.offer(command).as(Right(()))
+              case true => (inbox.offer(command) *> receipt.traverse_(_.complete(()))).as(Right(()))
               case false =>
                 poll(F.race(abandon, admitted.get))
-                  .onCancel(withdraw.void)
+                  .onCancel(withdraw.ifM(F.unit, admitted.get))
                   .flatMap {
                     case Right(_) => F.pure(().asRight[A])
                     // a granted waiter's message is queued by release before `admitted` completes
@@ -349,8 +361,14 @@ private[network] object MuxEgress:
       case EgressLane.Slice     => slice.getOrElse(scheduled)
       case EgressLane.Scheduled => scheduled
 
-    def send[A](protocol: Int, role: Mux.Role, bytes: Bytes, abandon: F[A]): F[Either[A, Unit]] =
-      queue(laneOf(protocol, role)).send(protocol, role, bytes, abandon)
+    def send[A](
+        protocol: Int,
+        role: Mux.Role,
+        bytes: Bytes,
+        abandon: F[A],
+        receipt: Option[Deferred[F, Unit]]
+    ): F[Either[A, Unit]] =
+      queue(laneOf(protocol, role)).send(protocol, role, bytes, abandon, receipt)
 
     def drain(lane: Lane): F[Unit] = queue(laneOf(lane.protocol, lane.role)).drain(lane)
 

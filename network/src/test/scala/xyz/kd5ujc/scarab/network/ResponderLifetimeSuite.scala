@@ -760,7 +760,7 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
     def channel(protocol: Int)(using Raise[IO, NetworkError]) =
       channel(protocol, Mux.Role.Responder)
     def channel(id: Int, role: Mux.Role)(using Raise[IO, NetworkError]) =
-      IO.pure(new MuxChannel[IO]:
+      IO.pure(new Peers.ScriptedChannel:
         def protocol = id
         def send(message: Bytes)(using Raise[IO, NetworkError]) = IO.unit
         def flush = IO.unit

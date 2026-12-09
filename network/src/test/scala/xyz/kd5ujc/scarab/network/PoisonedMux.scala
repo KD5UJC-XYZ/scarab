@@ -34,6 +34,11 @@ object PoisonedMux:
     new MuxChannel[IO]:
       def protocol: Int = underlying.protocol
       def send(message: Bytes)(using Raise[IO, NetworkError]): IO[Unit] = underlying.send(message)
+      private[network] def sendTracked(message: Bytes, admitted: cats.effect.Deferred[IO, Unit])(
+          using Raise[IO, NetworkError]
+      ): IO[Unit] = underlying.sendTracked(message, admitted)
+      override def drain(ordinary: => IO[Unit])(using Raise[IO, NetworkError]): IO[Unit] =
+        underlying.drain(ordinary)
       def flush: IO[Unit] = underlying.flush
       def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
           Raise[IO, NetworkError]

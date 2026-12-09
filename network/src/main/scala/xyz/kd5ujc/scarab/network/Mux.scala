@@ -32,6 +32,13 @@ trait MuxChannel[F[_]]:
     */
   def send(message: Bytes)(using Raise[F, NetworkError]): F[Unit]
 
+  /** Record terminal admission even if the sending fiber is cancelled. Buffered channels complete
+    * the receipt when the outbox grants the sender.
+    */
+  private[network] def sendTracked(message: Bytes, admitted: Deferred[F, Unit])(using
+      Raise[F, NetworkError]
+  ): F[Unit]
+
   /** Completes once everything queued on the connection so far has been written to the bearer (or
     * the connection has failed). Used before closing, so that a final message is not lost.
     */
@@ -973,7 +980,14 @@ object Mux:
     private def permitted(using Raise[F, NetworkError]): F[Unit] =
       dispatch.check((id, role)).flatMap(_.fold(F.unit)(_.raise[F, Unit]))
 
-    def send(message: Bytes)(using Raise[F, NetworkError]): F[Unit] = permitted *>
+    def send(message: Bytes)(using Raise[F, NetworkError]): F[Unit] = enqueue(message, None)
+    override private[network] def sendTracked(message: Bytes, admitted: Deferred[F, Unit])(using
+        Raise[F, NetworkError]
+    ): F[Unit] = enqueue(message, Some(admitted))
+
+    private def enqueue(message: Bytes, receipt: Option[Deferred[F, Unit]])(using
+        Raise[F, NetworkError]
+    ): F[Unit] = permitted *>
       (if message.size == 0 || message.size > config.sendLimit(id) then
          NetworkError
            .IllegalTransition(
@@ -989,7 +1003,9 @@ object Mux:
          closed.tryGet.flatMap {
            case Some(reason) => reason.raise[F, Unit]
            case None =>
-             outbound.send(id, role, message, closed.get).flatMap(_.fold(_.raise[F, Unit], F.pure))
+             outbound
+               .send(id, role, message, closed.get, receipt)
+               .flatMap(_.fold(_.raise[F, Unit], F.pure))
          })
 
     def flush: F[Unit] = F.race(closed.get, outbound.flush).void

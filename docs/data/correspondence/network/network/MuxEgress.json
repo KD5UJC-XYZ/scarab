@@ -155,10 +155,11 @@
   },
   "def network.MuxEgress.Scheduled#send": {
    "class": "Mirror",
-   "digest": "e79ce872102fdc02",
+   "digest": "de7643475825651f",
    "evidence": [
     "W49EgressTcpSuite"
    ],
+   "note": "Each mini-protocol and direction uses its selected lane queue. A terminal send passes its admission receipt to the same queue.",
    "structure": "same",
    "upstream": [
     {

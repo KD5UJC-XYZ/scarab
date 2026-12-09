@@ -14,6 +14,14 @@ import scala.concurrent.duration.*
 object Peers:
   type Net = Raise[IO, NetworkError]
 
+  /** A scripted channel has no buffered writer. Queue-backed wrappers forward the receipt directly
+    * to the underlying channel.
+    */
+  trait ScriptedChannel extends MuxChannel[IO]:
+    private[network] def sendTracked(message: Bytes, admitted: cats.effect.Deferred[IO, Unit])(using
+        Raise[IO, NetworkError]
+    ): IO[Unit] = IO.uncancelable(_ => send(message) *> admitted.complete(()).void)
+
   /** Run a program whose network failures are raised through `Raise`, and observe the first one. */
   def typed[A](body: Handle[IO, NetworkError] ?=> IO[A]): IO[Either[NetworkError, A]] =
     Handle

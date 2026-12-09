@@ -26,6 +26,9 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     import xyz.kd5ujc.scarab.network.{ConnectionError, ConnectionManager, Mux, NodeAddresses}
     import xyz.kd5ujc.scarab.network.egress.NegotiatedEgress
     import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, UseLedgerPeers}
+    val listener = NodeAddresses
+      .listening(SocketAddress[IpAddress](ip"127.0.0.1", port"3002"))
+      .fold(e => fail(e.toString), identity)
     val interval = 100.millis
     val regular = W49NodeEgress.writers[IO](ReferenceBuild.Egress.Ordinary, interval, None)
     val free = W49NodeEgress
@@ -47,7 +50,7 @@ class W49NodeEgressSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       resolver <- W49PoolRelays.configure(
         budget.map(_.allowances),
         mode,
-        Some(NodeAddresses.none),
+        Some(listener),
         UseLedgerPeers.Disabled
       )
       funded = W49NodeEgress

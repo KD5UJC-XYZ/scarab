@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref}
 import cats.syntax.all.*
-import com.comcast.ip4s.IpAddress
+import com.comcast.ip4s.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.ledger.{LedgerRelay, RelayPort}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, NodeAddresses, SocketFamily}
@@ -16,6 +16,9 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
   private def ip(value: String) = IpAddress.fromString(value).getOrElse(fail(value))
 
   test("pool relay discovery requires responder mode, a listening socket and an egress budget") {
+    val listener = NodeAddresses
+      .listening(SocketAddress[IpAddress](ip"127.0.0.1", port"3002"))
+      .fold(e => fail(e.toString), identity)
     val setting = UseLedgerPeers.Disabled
     for
       budget <- W49EgressBudget.create[IO](
@@ -28,11 +31,11 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
       initiating <- W49PoolRelays
         .configure[IO](Some(meter), DiffusionMode.InitiatorAndResponder, None, setting)
       unbudgeted <- W49PoolRelays
-        .configure[IO](None, DiffusionMode.InitiatorAndResponder, Some(NodeAddresses.none), setting)
+        .configure[IO](None, DiffusionMode.InitiatorAndResponder, Some(listener), setting)
       listening <- W49PoolRelays.configure[IO](
         Some(meter),
         DiffusionMode.InitiatorAndResponder,
-        Some(NodeAddresses.none),
+        Some(listener),
         setting
       )
       configured = NodeConfig
@@ -42,7 +45,7 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
         .fold(e => fail(e.message), identity)
       mode = configured.settings.diffusionMode.getOrElse(fail("missing node diffusion mode"))
       outboundOnly <- W49PoolRelays
-        .configure[IO](Some(meter), mode, Some(NodeAddresses.none), setting)
+        .configure[IO](Some(meter), mode, Some(listener), setting)
       initial <- listening.traverse(_.setting.get)
     yield
       assertEquals(initiating.isEmpty, true)

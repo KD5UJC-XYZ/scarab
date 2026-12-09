@@ -110,42 +110,107 @@ class MuxEgressSuite extends FailsOnUncaught:
       assertEquals(bytes, Some(9))
   }
 
-  test("cancelling a BlockFetch terminal drain preserves the admitted Done") {
+  test("cancelling a parked BlockFetch Done withdraws it and leaves the client usable") {
     for
-      held <- Deferred[IO, Unit]
+      busy <- Deferred[IO, Unit]
       release <- Deferred[IO, Unit]
-      outcome <- Peers.typed {
-        Mux
-          .resource(
-            transport(_ => held.complete(()) *> release.get),
-            Set(Protocols.BlockFetch),
-            scheduling = Some(Mux.Unscheduled(Duration.Zero))
-          )
-          .use { mux =>
+      cancel <- Deferred[IO, Unit]
+      withdrawn <- Deferred[IO, Boolean]
+      writes <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+      clock <- TestControl.execute(Peers.typed {
+        val pipe =
+          transport(b => writes.update(_ :+ frame(b).payload) *> busy.complete(()) *> release.get)
+        Mux.resource(pipe, Set(Protocols.BlockFetch), Mux.Config(egressBufferBytes = 1)).use {
+          mux =>
             mux.channel(Protocols.BlockFetch).flatMap { ch =>
               BlockFetchClient.resource(ch, mux.abort).use { client =>
                 for
+                  _ <- ch.send(hex("01")) *> busy.get
                   terminal <- Peers.typed(client.done).start
-                  _ <- held.get *> terminal.cancel
-                  rejected <- Peers.typed(client.requestRange(Peers.point(1), Peers.point(1)))
-                  _ <- release.complete(())
-                yield rejected
+                  _ <- cancel.get *> terminal.cancel
+                  outcome <- terminal.join
+                  idle <- client.idle
+                  _ <- withdrawn.complete(idle && outcome.isCanceled)
+                  _ <- release.get *> client.done *> ch.flush
+                yield ()
               }
             }
-          }
-      }
-    yield assertEquals(
-      outcome,
-      Right(
-        Left(
-          NetworkError.IllegalTransition(
-            Protocols.BlockFetch,
-            xyz.kd5ujc.scarab.protocol.ProtocolError.BlockFetchIsTerminal
+        }
+      })
+      _ <- clock.tick
+      entered <- busy.tryGet
+      _ <- IO(assertEquals(entered, Some(()))) *> cancel.complete(()) *> clock.tick
+      usable <- withdrawn.tryGet
+      _ <- IO(assertEquals(usable, Some(true))) *> release.complete(()) *> clock.tickAll
+      result <- finished(clock)
+      sent <- writes.get
+    yield
+      assertEquals(result, Right(()))
+      assertEquals(sent, Vector(hex("01"), hex("8101")))
+  }
+
+  for parked <- List(false, true) do
+    test(
+      s"cancelling a BlockFetch terminal drain preserves the admitted Done, initially parked=$parked"
+    ) {
+      for
+        first <- Deferred[IO, Unit]
+        releaseFirst <- Deferred[IO, Unit]
+        held <- Deferred[IO, Unit]
+        release <- Deferred[IO, Unit]
+        cancel <- Deferred[IO, Unit]
+        settled <- Deferred[IO, Boolean]
+        clock <- TestControl.execute(Peers.typed {
+          Mux
+            .resource(
+              transport(bytes =>
+                if bytes.size == WireMux.HeaderBytes + 1 && bytes.last.contains(0x11.toByte) then
+                  first.complete(()) *> releaseFirst.get
+                else held.complete(()) *> release.get
+              ),
+              Set(Protocols.BlockFetch),
+              Mux.Config(egressBufferBytes = 1),
+              scheduling = Some(Mux.Unscheduled(Duration.Zero))
+            )
+            .use { mux =>
+              mux.channel(Protocols.BlockFetch).flatMap { ch =>
+                BlockFetchClient.resource(ch, mux.abort).use { client =>
+                  for
+                    _ <- (ch.send(hex("11")) *> first.get *> ch.send(hex("22"))).whenA(parked)
+                    terminal <- Peers
+                      .typed(client.done)
+                      .guaranteeCase(o => settled.complete(o.isCanceled).void)
+                      .start
+                    _ <- cancel.get *> terminal.cancel
+                    outcome <- terminal.join
+                    rejected <- Peers.typed(client.requestRange(Peers.point(1), Peers.point(1)))
+                    _ <- release.complete(())
+                  yield outcome.isCanceled -> rejected
+                }
+              }
+            }
+        })
+        _ <- clock.tick
+        blocked <- first.tryGet
+        _ <- IO(assertEquals(blocked.isDefined, parked))
+        _ <- releaseFirst.complete(()) *> clock.tick
+        writing <- held.tryGet
+        returned <- settled.tryGet
+        _ <- IO { assertEquals(writing, Some(())); assertEquals(returned, None) }
+        _ <- cancel.complete(()) *> clock.tickAll
+        outcome <- finished(clock)
+      yield assertEquals(
+        outcome,
+        Right(
+          true -> Left(
+            NetworkError.IllegalTransition(
+              Protocols.BlockFetch,
+              xyz.kd5ujc.scarab.protocol.ProtocolError.BlockFetchIsTerminal
+            )
           )
         )
       )
-    )
-  }
+    }
 
   test("W49 KeepAlive retires after its own Done while another protocol is held for credit") {
     def run = for
