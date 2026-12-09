@@ -28,10 +28,14 @@ this is the order of work.
    else's change, run the base branch's copy (`git show origin/main:scripts/codex_review.py` into a scratch file)
    with `python3 -I` and `--cd` naming the worktree, so no code of the change runs before the sandbox does. A review takes minutes at `high` and longer at `xhigh`; run it in the background rather than block on it.
    Do not run the review through an agent tool's Codex integration: it cannot set the effort, and the model's default
-   effort is below every floor.
-4. The script accepts the run only if Codex completed its turn with a final message, its session file records the
-   pinned model and the effort in every turn with no reroute, the read-only sandbox and the network, and the
-   worktree's HEAD and status are unchanged; it then writes the review with its stamp on the first line. A refused,
+   effort is below every floor. When the reviewer order of CONTRIBUTING.md, "Independent review", reaches Claude
+   Sonnet, add `--engine claude`: the script runs `claude --print` on the pinned Sonnet model with read-only tools
+   (reading, searching, the web and read-only git commands), permission mode `dontAsk`, and no settings, hooks or MCP
+   servers, so neither your configuration nor the change can configure the reviewer.
+4. The script accepts a Codex run only if Codex completed its turn with a final message, its session file records the
+   pinned model and the effort in every turn with no reroute, the read-only sandbox and the network, and a Claude run
+   only if its JSON result reports success, a final message and turns on the pinned model; with either, the worktree's
+   HEAD and status must be unchanged. It then writes the review with its stamp on the first line. A refused,
    failed, cancelled or empty run is no review: run it again, and never report it as a clean one.
 5. Check each finding against the code before acting on it: the reviewer can be wrong. Fix the real findings and
    write down why each of the others is rejected.
