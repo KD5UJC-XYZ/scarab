@@ -274,11 +274,10 @@ object BlockBuilder:
       case InConway(_)      => Vector.empty
       case InDijkstra(_, e) => e.fold(Vector.empty[Bytes])(_.transactions.toVector.map(_.id))
 
-    /** `encodeLeiosEbSize` of the endorser block forged with the block within `maxLeiosEbBytesSize`
-      * ([[LeiosFetch.MaxEbBytes]]), the reference's `assert` in `mkEb`
-      * (`Shelley/Ledger/Forge.hs:189-197` of ouroboros-consensus-cardano at 2416493b): the capacity
-      * plans within it ([[Capacity.endorserBlockCapacity]]), so only a defect of the measure or of
-      * the encoder breaks it, a defect of the block just built ([[ForgeDefect.EndorserBlockSize]]).
+    /** Local forge guard inherited from the W47 `mkEb` assertion (ouroboros-consensus 2416493b,
+      * `Shelley/Ledger/Forge.hs:189-197`). In W49, `forgeLeiosEb` constructs the selected EB and
+      * the receive decoder enforces this limit (d6856cd1, `Leios/Types.hs:362-368,472-480`).
+      * With a sufficiently large reference budget this guard can also discard the ranking block.
       */
     def endorserBlockOverWire: Option[ForgeDefect] = this match
       case InDijkstra(_, Some(e)) if e.forged.body.encodedSize > LeiosFetch.MaxEbBytes =>
