@@ -1021,6 +1021,9 @@ object MempoolState:
         reapplyEarlier(e, held, env, slot).map(_ -> entry)
       case (c: ConwayPoolLedger, Held.InConway(held)) =>
         c.reapply(held, ConwayPoolEnv.of(env, slot)).map(_ -> entry)
+      case (c: ConwayPoolLedger, _) =>
+        rematchConway(entry, c, ConwayPoolEnv.of(env, slot))
+          .map((next, held) => next -> entry.copy(held = Held.InConway(held)))
       case (d: DijkstraLedger, Held.InDijkstra(held)) =>
         d.reapply(held, DijkstraPoolEnv.of(env, slot)).map(_ -> entry)
       case _ =>
@@ -1034,11 +1037,6 @@ object MempoolState:
                 case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) =>
                   reapplyTranslatedEarlier(e, t, env, slot)
                     .map((next, held) => next -> entry.copy(held = held))
-                // a transaction of the era before translated into Conway, still held as validated
-                // ([[ConwayPoolLedger.reapplyTranslated]])
-                case (c: ConwayPoolLedger, InEra.InConway(t)) =>
-                  c.reapplyTranslated(t, ConwayPoolEnv.of(env, slot))
-                    .map((next, held) => next -> entry.copy(held = Held.InConway(held)))
                 // a transaction translated into Dijkstra: none is, [[EraInjection.Translate]]
                 // stops short of it
                 case (_, _) => Left(Rejection.WrongEra(entry.era.index, ledger.era))
@@ -1046,6 +1044,23 @@ object MempoolState:
               admit(current, in, env, slot, Source.Remote)
                 .map((next, held) => next -> entry.copy(held = held))
         yield out
+
+  /** Re-match a held transaction across a fork into Conway as the selected build does, on the
+    * ledger left by the preceding tickets. This is shared by pool sync and getSnapshotFor.
+    */
+  private def rematchConway(
+      entry: Entry,
+      ledger: ConwayPoolLedger,
+      env: ConwayPoolEnv
+  ): Either[Rejection, (ConwayPoolLedger, ConwayAdmitted)] =
+    val injection = EraInjection.of(env.judging.globals.ledger.referenceBuild)
+    decoding(injection.into(entry.held.in, ledger)).flatMap {
+      case InEra.InConway(tx) =>
+        injection.revalidation match
+          case EraInjection.Revalidation.Reapply => ledger.reapplyTranslated(tx, env)
+          case EraInjection.Revalidation.Apply   => ledger.admit(tx, env, Source.Remote)
+      case other => Left(Rejection.WrongEra(other.era.index, ledger.era))
+    }
 
   /** A held transaction of the ledger's era from Shelley to Babbage applied again as the build's
     * consensus applies it ([[EarlierPoolLedger.reapply]]), judged at `slot`.
@@ -1121,7 +1136,8 @@ object MempoolState:
         case Held.InEarlier(_) | Held.InConway(_) => acc
     }
 
-  /** The held Conway transactions of `entries` that still apply on `ledger`, the ledger state
+  /** The held transactions of `entries` that still apply in Conway, rematched across a fork as in
+    * pool sync ([[rematchConway]]). They are checked on `ledger`, the ledger state
     * ticked to the slot being forged, in order, each applied again at that slot (`env`) as the
     * build's consensus applies it ([[ConwayPoolLedger.reapplied]]: 11.1's `reapplyTx`, 11.2's and
     * the Leios build's `reapplyValidatedTx`) on the state the ones before it left
@@ -1153,10 +1169,16 @@ object MempoolState:
               acc.copy(ledger = next, kept = acc.kept :+ (entry -> admitted))
             case Right(Left(_))  => acc
             case Left(noVerdict) => acc.copy(withheld = acc.withheld :+ (entry -> noVerdict))
-        // a Conway block takes Conway transactions: the pool's ledger is of the era of the slot
-        // after the tip, so a pool behind the crossing holds those of the era before, and one in
-        // Dijkstra (the Leios build) none of Conway
-        case Held.InEarlier(_) | Held.InDijkstra(_) => acc
+        case Held.InEarlier(_) | Held.InDijkstra(_) =>
+          judging(rematchConway(entry, acc.ledger, env)) match
+            case Right((next, admitted)) =>
+              val translated = entry.copy(held = Held.InConway(admitted))
+              acc.copy(ledger = next, kept = acc.kept :+ (translated -> admitted))
+            case Left(
+                  _: Rejection.WrongEra | _: Rejection.ConwayRefused | _: Rejection.Malformed
+                ) =>
+              acc
+            case Left(noVerdict) => acc.copy(withheld = acc.withheld :+ (entry -> noVerdict))
     }
     (done.kept, done.withheld)
 
