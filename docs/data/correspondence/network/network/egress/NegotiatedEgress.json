@@ -1,0 +1,21 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "object network.egress.NegotiatedEgress"
+   ],
+   "reason": "Scarab companion namespaces group the pinned functions and carry no additional runtime behavior."
+  },
+  {
+   "definitions": [
+    "class network.egress.NegotiatedEgress",
+    "class network.egress.NegotiatedEgress.Register",
+    "def network.egress.NegotiatedEgress.prepare",
+    "val network.egress.NegotiatedEgress#agreed",
+    "val network.egress.NegotiatedEgress#scheduling"
+   ],
+   "reason": "Scarab connects the raw handshake and application phase with one mux; its deferred grants become available only after successful negotiation (W49 ConnectionHandler.newMux)."
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/NegotiatedEgress.scala"
+}

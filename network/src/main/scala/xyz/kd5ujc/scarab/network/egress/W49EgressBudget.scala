@@ -19,6 +19,11 @@ final class W49EgressBudget[F[_]] private (
 )(using F: Temporal[F]):
   import W49EgressBudget.*
 
+  /** A pool reindex and a grant's rank/read/charge transition are separate STM transactions in W49
+    * (PoolAllowances.hs:144-174,286-355 at ouroboros-network 7732e7ec).
+    */
+  private[egress] def updatePoolIndex[A](change: F[A]): F[A] = lock.lock.surround(change)
+
   def register(
       rankAt: FiniteDuration => F[Int],
       charge: (FiniteDuration, Int, Map[Int, Int]) => F[Unit],

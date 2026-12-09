@@ -6,6 +6,8 @@ import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.network.egress.{NegotiatedEgress, W49EgressBudget}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
@@ -78,7 +80,11 @@ class AcceptPublicationSuite extends FailsOnUncaught:
     * was published to the manager, and how many times `accept` ran its `negotiated` resource;
     * `refuse` makes the manager refuse the publication.
     */
-  private def announced(refuse: Boolean): IO[(Int, Int)] =
+  private def announced(
+      refuse: Boolean,
+      egress: Option[NegotiatedEgress.Register[IO]] = None,
+      offeredMagic: Long = magic
+  ): IO[(Int, Int)] =
     TestControl.executeEmbed(
       (Ref.of[IO, Int](0), Ref.of[IO, Int](0)).flatMapN { (published, calls) =>
         typed {
@@ -94,14 +100,15 @@ class AcceptPublicationSuite extends FailsOnUncaught:
                     magic,
                     handlers,
                     Publishing(c, published, refuse),
-                    negotiated = (_, _) => Resource.eval(calls.update(_ + 1))
+                    negotiated = (_, _) => Resource.eval(calls.update(_ + 1)),
+                    egress = egress
                   )
                 }
               )
               .rescue(error => IO.pure(ConnectionEnd.Refused(error)))
             offers = Handshake.nodeToNodeOffers(
               NodeToNode.Settings().maxVersion,
-              Handshake.Data(magic, initiatorOnly = false, peerSharing = false)
+              Handshake.Data(offeredMagic, initiatorOnly = false, peerSharing = false)
             )
             client = Mux
               .handshakeResource(theirs, NodeToNodeServer.Protocol, Mux.Config(duplex = true))
@@ -126,4 +133,32 @@ class AcceptPublicationSuite extends FailsOnUncaught:
       assertEquals(published, 1, "the manager is asked to publish the handshake's handle")
       assertEquals(announcements, 0, "announced after a refused publication")
     }
+  }
+
+  test(
+    "W49's raw handshake registers exactly one duplex bearer after agreement and releases it on close"
+  ) {
+    for
+      calls <- Ref.of[IO, Vector[ConnectionState.DataFlow]](Vector.empty)
+      ended <- Ref.of[IO, Int](0)
+      budget <- W49EgressBudget.create[IO](
+        W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+      )
+      register = NegotiatedEgress.Register[IO](
+        Duration.Zero,
+        flow =>
+          Resource.make(calls.update(_ :+ flow))(_ => ended.update(_ + 1)) *>
+            budget.register(_ => IO.pure(4), (_, _, _) => IO.unit)
+      )
+      refused <- announced(refuse = false, egress = Some(register), offeredMagic = magic + 1)
+      before <- calls.get
+      accepted <- announced(refuse = false, egress = Some(register))
+      agreed <- calls.get
+      finalizers <- ended.get
+    yield
+      assertEquals(refused, (0, 0))
+      assertEquals(before, Vector.empty)
+      assertEquals(accepted, (1, 1))
+      assertEquals(agreed, Vector(ConnectionState.DataFlow.Duplex))
+      assertEquals(finalizers, 1)
   }

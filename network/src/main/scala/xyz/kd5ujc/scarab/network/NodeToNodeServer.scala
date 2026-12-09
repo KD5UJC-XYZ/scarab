@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.data.NonEmptySet
+import xyz.kd5ujc.scarab.network.egress.NegotiatedEgress
 import cats.effect.{Async, Outcome, Ref, Resource}
 import cats.effect.std.Mutex
 import fs2.concurrent.SignallingRef
@@ -473,10 +474,20 @@ object NodeToNodeServer:
       connection: Connection[F],
       settings: Settings = Settings(),
       negotiated: (HandshakeClient.Agreed, Mux[F]) => Resource[F, Unit] = (_, _: Mux[F]) =>
-        Resource.unit[F]
+        Resource.unit[F],
+      egress: Option[NegotiatedEgress.Register[F]] = None
   )(using Raise[F, NetworkError]): F[ConnectionEnd] =
     val config = settings.mux.copy(role = Mux.Role.Responder, duplex = settings.duplex)
-    val served = Mux.handshakeResource(bearer, protocols(settings.bundle), config).use { mux =>
+    val opening = for
+      writer <- Resource.eval(egress.traverse(NegotiatedEgress.prepare[F]))
+      mux <- Mux.handshakeResource(
+        bearer,
+        protocols(settings.bundle),
+        config,
+        scheduling = writer.map(_.scheduling)
+      )
+    yield (writer, mux)
+    val served = opening.use { case (writer, mux) =>
       for
         agreed <- mux
           .channel(Protocols.Handshake)
@@ -494,7 +505,7 @@ object NodeToNodeServer:
           )
         responders <- Responders.create[F]
         reason <- (
-          start(
+          writer.traverse_(_.agreed(Negotiated(mux, agreed).dataFlow)) *> start(
             mux,
             handlers,
             settings,

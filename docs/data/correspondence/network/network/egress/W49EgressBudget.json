@@ -199,6 +199,12 @@
     "class network.egress.W49EgressBudget.GrantEvent"
    ],
    "reason": "Scala observation of the ordered grant result with bearer identity and clock instant for native replay."
+  },
+  {
+   "definitions": [
+    "def network.egress.W49EgressBudget#updatePoolIndex"
+   ],
+   "reason": "The scheduler mutex serializes a pool-index write with the native STM grant and its charge. The interleaving test holds the grant at its rank read while a reindex waits."
   }
  ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/W49EgressBudget.scala"

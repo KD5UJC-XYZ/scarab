@@ -1,0 +1,47 @@
+{
+ "entries": {
+  "def network.egress.W49EgressPolicy.lane": {
+   "class": "Mirror",
+   "digest": "bbb923769ef3c07b",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-diffusion/lib/Cardano/Network/Diffusion/Configuration.hs",
+     "lines": [
+      64,
+      74
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "laneOf"
+    }
+   ]
+  },
+  "def network.egress.W49EgressPolicy.uncharged": {
+   "class": "Mirror",
+   "digest": "29aab827e915398f",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      1036,
+      1045
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+     "symbol": "esUnchargedProtocols"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object network.egress.W49EgressPolicy"
+   ],
+   "reason": "Scarab companion namespaces group the pinned functions and carry no additional runtime behavior."
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/W49EgressPolicy.scala"
+}

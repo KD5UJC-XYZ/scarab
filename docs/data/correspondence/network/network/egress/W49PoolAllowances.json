@@ -1,0 +1,262 @@
+{
+ "entries": {
+  "class network.egress.W49PoolAllowances": {
+   "class": "Gap",
+   "digest": "646b00aea42ea61c",
+   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      119,
+      133
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "PoolAllowances"
+    }
+   ]
+  },
+  "class network.egress.W49PoolAllowances.Reading": {
+   "class": "Gap",
+   "digest": "fe23c78b5e3ed8eb",
+   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      69,
+      73
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Allowance"
+    },
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      59,
+      63
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Fresh"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances#patchIndex": {
+   "class": "Mirror",
+   "digest": "9d378f1709840c2b",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      170,
+      174
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "patchIndex"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances#rebuild": {
+   "class": "Mirror",
+   "digest": "4d20e0db62fc677a",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      146,
+      163
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "rebuild"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances#reindex": {
+   "class": "Mirror",
+   "digest": "0592d2e9423664e2",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      165,
+      168
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "reindex"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances#rule": {
+   "class": "Gap",
+   "digest": "922702fd7de2ef5e",
+   "note": "Implemented from the pinned source with deterministic local tests. Native bucket and lane fixtures do not compare the complete peer/DNS/credit rule or its node wiring.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      286,
+      355
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "mkEgressRule"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances.Reading#charge": {
+   "class": "Mirror",
+   "digest": "824b6b36d9bf28df",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      88,
+      96
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "charge"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances.Reading#hasCredit": {
+   "class": "Mirror",
+   "digest": "3528cfb39b0970b7",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      81,
+      88
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "credit"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances.Reading#refilled": {
+   "class": "Mirror",
+   "digest": "aa8448264539725f",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      75,
+      78
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "kappa"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances.create": {
+   "class": "Mirror",
+   "digest": "922b4779cdda3ac7",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      134,
+      140
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "newPoolAllowances"
+    }
+   ]
+  },
+  "def network.egress.W49PoolAllowances.rankFor": {
+   "class": "Mirror",
+   "digest": "bbbcfee6c824292f",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      259,
+      273
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "rankFor"
+    }
+   ]
+  },
+  "enum network.egress.W49PoolAllowances.Standing": {
+   "class": "Mirror",
+   "digest": "2c7c9390eec01bff",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion/PoolAllowances.hs",
+     "lines": [
+      242,
+      246
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Standing"
+    }
+   ]
+  },
+  "enum network.egress.W49PoolAllowances.Tier": {
+   "class": "Mirror",
+   "digest": "129b61e3b475ce00",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Types.hs",
+     "lines": [
+      357,
+      362
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Tier"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def network.egress.W49PoolAllowances#register"
+   ],
+   "reason": "Acquires and releases a W49 bearer grant handle with rank and charge callbacks created at the negotiation time."
+  },
+  {
+   "definitions": [
+    "class network.egress.W49PoolAllowances.Rule"
+   ],
+   "reason": "Resource owning the two callbacks returned together by W49 mkEgressRule."
+  },
+  {
+   "definitions": [
+    "object network.egress.W49PoolAllowances"
+   ],
+   "reason": "Scarab companion namespaces group the pinned functions and carry no additional runtime behavior."
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/W49PoolAllowances.scala"
+}

@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.{Applicative, Monad}
+import xyz.kd5ujc.scarab.network.egress.NegotiatedEgress
 import cats.effect.{Async, Ref, Resource}
 import cats.effect.syntax.all.*
 import cats.mtl.Raise
@@ -497,7 +498,8 @@ object NodeToNode:
       settings: Settings = Settings(),
       serve: Option[ServerHandlers[F, P]] = None,
       server: NodeToNodeServer.Settings = NodeToNodeServer.Settings(),
-      announced: Negotiated[F] => Resource[F, Unit] = (_: Negotiated[F]) => Resource.unit[F]
+      announced: Negotiated[F] => Resource[F, Unit] = (_: Negotiated[F]) => Resource.unit[F],
+      egress: Option[NegotiatedEgress.Register[F]] = None
   )(using Raise[F, NetworkError]): Resource[F, Negotiated[F]] =
     val offers = Handshake.nodeToNodeOffers(
       settings.maxVersion,
@@ -508,10 +510,12 @@ object NodeToNode:
       )
     )
     for
+      writer <- Resource.eval(egress.traverse(NegotiatedEgress.prepare[F]))
       mux <- Mux.handshakeResource(
         bearer,
         NodeToNodeServer.protocols(settings.bundle),
-        settings.mux.copy(duplex = serve.isDefined)
+        settings.mux.copy(duplex = serve.isDefined),
+        scheduling = writer.map(_.scheduling)
       )
       agreed <- Resource.eval(
         mux
@@ -524,6 +528,7 @@ object NodeToNode:
           )
       )
       handle = Negotiated(mux, agreed)
+      _ <- writer.traverse_(_.agreed(handle.dataFlow))
       _ <- serve
         .filter(_ => !agreed.data.initiatorOnly)
         .fold(
