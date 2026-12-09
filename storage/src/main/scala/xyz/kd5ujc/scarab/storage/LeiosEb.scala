@@ -134,8 +134,7 @@ object LeiosEb:
     }
 
   /** Read W49's stored references without a peer-message size limit. Its ordered map rejects
-    * repeated hashes (cardano-ledger 7e72138b, Dijkstra/Block/Endorser.hs,
-    * DijkstraEbReferencesRaw).
+    * repeated hashes (ouroboros-consensus d6856cd1, Leios/Types.hs:432-437).
     */
   private[storage] def decodeReferences(bytes: Bytes): Either[Error, LeiosEb] =
     decode(bytes).flatMap(eb =>

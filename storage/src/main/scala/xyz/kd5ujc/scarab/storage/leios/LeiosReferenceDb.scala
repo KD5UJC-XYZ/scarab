@@ -85,6 +85,7 @@ object LeiosReferenceDb:
     case BadStatus(hash: EbHash, status: Long)
 
     case MixedSchemas
+    case MissingPointRow(partition: Partition, rowId: Long)
     case BodyBytesChanged(point: EbPoint)
     case BodyHashMismatch(point: EbPoint)
     case MarkerCount(point: EbPoint, expected: Int, found: Int)
@@ -114,8 +115,9 @@ object LeiosReferenceDb:
         s"${p.file}: ${hash.bytes.hex} at slot $slot, outside a 64-bit word"
       case BadSize(p, hash, size) =>
         s"${p.file}: ${hash.bytes.hex} announced at $size bytes, outside a 32-bit word"
-      case BadStatus(hash, n) => s"leios.vol.db: ${hash.bytes.hex} has status $n"
-      case MixedSchemas       => "the two Leios database partitions use different schemas"
+      case BadStatus(hash, n)     => s"leios.vol.db: ${hash.bytes.hex} has status $n"
+      case MissingPointRow(p, id) => s"${p.file}: point row $id is missing from its read snapshot"
+      case MixedSchemas           => "the two Leios database partitions use different schemas"
       case BodyBytesChanged(p) =>
         s"the native decoder cannot preserve the body bytes at ${p.slot.toBigInt}/${p.hash.bytes.hex}"
       case BodyHashMismatch(p) =>
@@ -275,21 +277,36 @@ object LeiosReferenceDb:
       Raise[F, Error],
       Raise[F, LeiosStoreError]
   ): F[Counts] =
-    def scan(c: Connection, partition: Partition) =
-      rows(
-        c,
-        partition,
-        "SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs FROM ebs ORDER BY ebHashBytes"
-      ) { r =>
-        MarkedRow(
-          partition,
-          r.getLong(1),
-          Bytes.wrap(blob(r, 2)),
-          Bytes.wrap(blob(r, 3)),
-          Bytes.wrap(blob(r, 4)),
-          Bytes.wrap(blob(r, 5)),
-          Bytes.wrap(blob(r, 6))
+    def scan(c: Connection, partition: Partition): Stream[F, MarkedRow] =
+      // The reference has an index by (slot, hash), not by hash. Sort only hash/rowid:
+      // including the closure in ORDER BY's projection makes SQLite spool every payload.
+      val byId = Resource.make(
+        blocking(partition)(
+          c.prepareStatement(
+            "SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs FROM ebs WHERE rowid = ?"
+          )
         )
+      )(statement => Async[F].blocking(statement.close()))
+      Stream.resource(byId).flatMap { statement =>
+        rows(c, partition, "SELECT rowid FROM ebs ORDER BY ebHashBytes")(_.getLong(1)).evalMap {
+          id =>
+            blocking(partition) {
+              statement.setLong(1, id)
+              scala.util.Using.resource(statement.executeQuery()) { r =>
+                Option.when(r.next()) {
+                  MarkedRow(
+                    partition,
+                    r.getLong(1),
+                    Bytes.wrap(blob(r, 2)),
+                    Bytes.wrap(blob(r, 3)),
+                    Bytes.wrap(blob(r, 4)),
+                    Bytes.wrap(blob(r, 5)),
+                    Bytes.wrap(blob(r, 6))
+                  )
+                }
+              }
+            }.flatMap(row => checked(row.toRight(Error.MissingPointRow(partition, id))))
+        }
       }
     given Order[MarkedRow] = Order.from((a, b) => a.hash.compareTo(b.hash))
     scan(vol, Partition.Volatile)
