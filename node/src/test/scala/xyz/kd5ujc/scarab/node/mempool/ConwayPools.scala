@@ -26,13 +26,17 @@ object ConwayPools:
       pp: xyz.kd5ujc.scarab.ledger.era.PParams[Conway]
   ): Either[Rejection, xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure] =
     val read = MempoolState
-      .parseParts(raw)
-      .flatMap(p =>
-        ConwayRead
-          .of(EraTx(p.parts, p.tx), xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
-          .leftMap(e => munit.Assertions.fail(s"Conway's decoder: $e"))
+      .read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
       )
-      .fold(r => munit.Assertions.fail(s"not read: $r"), identity)
+      .fold(
+        r => munit.Assertions.fail(s"not read: $r"),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) => r
+          case other => munit.Assertions.fail(s"unexpected read: $other")
+        }
+      )
     ConwayPoolLedger.phase1(pp, read)
 
   /** [[measured]] under the stored parameters `params`, which the suite knows to be Conway's. */
@@ -158,9 +162,17 @@ extension (l: ConwayPoolLedger)
   /** The raw transaction `raw` read as the pool reads it in this ledger. */
   def readOf(raw: xyz.kd5ujc.scarab.codec.Bytes): ConwayRead =
     MempoolState
-      .parseParts(raw)
-      .flatMap(p => l.read(EraTx(p.parts, p.tx)))
-      .fold(r => munit.Assertions.fail(r.message), identity)
+      .read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => munit.Assertions.fail(r.message),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) => r
+          case other => munit.Assertions.fail(s"unexpected read: $other")
+        }
+      )
 
 extension (e: Entry)
   /** The held Conway transaction of `e`, which the suite holds as one. */

@@ -9,7 +9,7 @@ implemented: field 18 of a pre-Conway update proposal (decoder version below 9) 
 
 ## Evidence
 
-`CostModelDecodeSuite`: 98 retained reference transactions replayed through `Tx.fromEnvelope` for both `Era.Alonzo` and `Era.Babbage` (supported languages, lengths, unsupported and non-`Language` keys, `Int64` bounds, duplicate-language collapse, malformed entries), plus the Conway cases through `Proposal.decode`; persisted parameters, snapshots and genesis files are read by their own codecs and unchanged
+`CostModelDecodeSuite`: 98 retained reference transactions replayed through `AlonzoTx.fromEnvelope` and `BabbageTx.fromEnvelope` (supported languages, lengths, unsupported and non-`Language` keys, `Int64` bounds, duplicate-language collapse, malformed entries), plus the Conway cases through `Proposal.decode`; persisted parameters, snapshots and genesis files are read by their own codecs and unchanged
 
 ## Explicitly unchecked or unconfirmed
 

@@ -5,7 +5,7 @@ import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, TxBody as FlatTxBody, TxChecks}
+import xyz.kd5ujc.scarab.ledger.{Block, EraDecodeRef, TxChecks}
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxOut
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxOut
 import xyz.kd5ujc.scarab.ledger.state.{Allegra, Coin, CompactCoin, Mary}
@@ -31,7 +31,7 @@ class EraValueSuite extends ScalaCheckSuite:
     blocks
       .filter(_.era == era)
       .flatMap(_.transactions.map(_.body))
-      .flatMap(FlatTxBody.decode(_, era).toOption.get.outputs)
+      .flatMap(EraDecodeRef.bodyOutputs(_, era).toOption.get._3)
 
   test("Allegra and Mary outputs read from the store, with the flat outputs' lovelace and bytes") {
     val allegra = outputsOf(Era.Allegra)

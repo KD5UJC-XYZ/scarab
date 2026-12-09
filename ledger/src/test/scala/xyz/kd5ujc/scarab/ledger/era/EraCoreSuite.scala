@@ -11,11 +11,10 @@ import xyz.kd5ujc.scarab.ledger.{
   NativeScript as FlatNativeScript,
   PreprodDeepTx,
   Script as FlatScript,
-  ScriptKind,
-  TxBody as FlatTxBody
+  ScriptKind
 }
-import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageScript
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayScript, ConwayTimelock, ConwayTxBody}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageScript, BabbageTxBody, BabbageTxOut}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayScript, ConwayTimelock, ConwayTxBody, ConwayTxOut}
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** The core of the era types (stage 1 of `docs/design/era-typed-transactions.md`): each era's
@@ -150,20 +149,20 @@ class EraCoreSuite extends munit.FunSuite:
     val conway = bodies(Era.Conway)
     assert(babbage.nonEmpty && conway.nonEmpty, (babbage.size, conway.size))
     val withScripts = babbage.map { raw =>
-      val flat = FlatTxBody.decode(raw, Era.Babbage).toOption.get.outputs
       val typed =
-        flat.map(xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxOut.fromStored(_).toOption.get)
-      assertEquals(typed.map(EraTxOut.babbage.raw), flat.map(_.raw))
+        BabbageTxBody.decode(raw, StateLayout.Node11_1).toOption.get.outputs.map(_.value)
+      val stored = typed.map(BabbageTxOut.toStored)
+      assertEquals(typed.map(EraTxOut.babbage.raw), stored.map(_.raw))
       val hashes = typed.map(EraTxOut.babbage.referenceScript(_).map(EraScript.babbage.hashScript))
-      assertEquals(hashes, flat.map(_.scriptRef.map(_.hash)))
+      assertEquals(hashes, stored.map(_.scriptRef.map(_.hash)))
       hashes.count(_.isDefined)
     }.sum + conway.map { raw =>
-      val flat = FlatTxBody.decode(raw, Era.Conway).toOption.get.outputs
       val typed = ConwayTxBody.decode(raw, StateLayout.Node11_1).toOption.get.outputs.map(_.value)
-      assertEquals(typed.map(EraTxOut.conway.raw), flat.map(_.raw))
+      val stored = typed.map(ConwayTxOut.toStored)
+      assertEquals(typed.map(EraTxOut.conway.raw), stored.map(_.raw))
       val hashes = typed.map(EraTxOut.conway.referenceScript(_).map(EraScript.conway.hashScript))
-      assertEquals(hashes, flat.map(_.scriptRef.map(_.hash)))
-      assertEquals(typed.map(o => Datum.toStored(EraTxOut.conway.datum(o))), flat.map(_.datum))
+      assertEquals(hashes, stored.map(_.scriptRef.map(_.hash)))
+      assertEquals(typed.map(o => Datum.toStored(EraTxOut.conway.datum(o))), stored.map(_.datum))
       hashes.count(_.isDefined)
     }.sum
     // the recorded blocks have no output with a reference script: those are the next test's

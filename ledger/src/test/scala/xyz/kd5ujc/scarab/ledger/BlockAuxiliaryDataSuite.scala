@@ -12,8 +12,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * `Alonzo/BlockBody/Internal.hs:227-229` at that pin). Every entry's value is read as the era's
   * auxiliary data before the map is built. Below decoder version 9 an index named twice keeps its
   * last entry, and an entry the later one overwrites is still refused when it is no auxiliary data
-  * of the era (#1562): the block decoder reads it, and the kept entry is left to [[Tx.fromBlock]],
-  * as it was. From 9 the index named twice is refused.
+  * of the era (#1562): the block decoder reads it, and the kept entry is left to the era's
+  * transaction decoder, as it was. From 9 the index named twice is refused.
   */
 class BlockAuxiliaryDataSuite extends FunSuite:
   import ContextReferenceCases.hex
@@ -54,8 +54,8 @@ class BlockAuxiliaryDataSuite extends FunSuite:
   ): Either[ChainError, Vector[Option[Bytes]]] =
     transactions(raw, version).map(_.map(_.auxiliaryData))
 
-  /** The refusal of `entry` as auxiliary data of `era` at `version`: the one [[Tx.fromBlock]] gives
-    * a transaction that keeps it.
+  /** The refusal of `entry` as auxiliary data of `era` at `version`: the one the era's transaction
+    * decoder gives a transaction that keeps it.
     */
   private def reason(era: Era, version: DecoderVersion, entry: String): LedgerDecodeError =
     given ByteStrings = ByteStrings.of(version)
@@ -95,21 +95,22 @@ class BlockAuxiliaryDataSuite extends FunSuite:
   }
 
   test("a kept entry is read by the transaction decoder, after the body, as before") {
-    for (era, version) <- versions(historical) do
+    for era <- historical do
+      val version = DecoderVersion.of(era)
       val refused = Left(reason(era, version, "00"))
       // kept after a valid entry the map drops, or named once
       for map <- Vector(twice(metadata, "00"), "a1" + "00" + "00") do
         val read = transactions(block(era, map), version)
         assertEquals(read.map(_.map(_.auxiliaryData)), Right(Vector(Some(hex("00")))), s"$era")
-        assertEquals(read.map(_.map(Tx.fromBlock(_, era, version).void)), Right(Vector(refused)))
+        assertEquals(read.map(_.map(EraDecodeRef.fromBlock(_, era).void)), Right(Vector(refused)))
       // a body that does not decode is refused before the auxiliary data, which the block decoder
       // left unread
       val malformed = transactions(block(era, "a1" + "00" + "00", "a0"), version)
         .fold(e => fail(s"$era: $e"), identity)
       malformed.foreach { t =>
-        val bodyFirst = Tx.fromBlock(t.copy(auxiliaryData = None), era, version).void
+        val bodyFirst = EraDecodeRef.fromBlock(t.copy(auxiliaryData = None), era).void
         assert(bodyFirst.isLeft, s"$era")
-        assertEquals(Tx.fromBlock(t, era, version).void, bodyFirst, s"$era")
+        assertEquals(EraDecodeRef.fromBlock(t, era).void, bodyFirst, s"$era")
       }
   }
 

@@ -3,8 +3,9 @@ package xyz.kd5ujc.scarab.ledger.era
 
 import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, TxBody as FlatTxBody}
-import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxOut
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.Block
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageTxBody, BabbageTxOut}
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTxBody, ConwayTxOut}
 import xyz.kd5ujc.scarab.ledger.state.Conway
 import xyz.kd5ujc.scarab.protocol.Era
@@ -31,22 +32,19 @@ class EraTxSuite extends munit.FunSuite:
 
   private def babbageOutputs: Vector[BabbageTxOut] =
     bodiesOf(Era.Babbage)
-      .flatMap(FlatTxBody.decode(_, Era.Babbage).toOption.get.outputs)
-      .map(BabbageTxOut.fromStored(_).toOption.get)
+      .flatMap(BabbageTxBody.decode(_, StateLayout.Node11_1).toOption.get.outputs.map(_.value))
 
-  test("Conway bodies decode to their own type with the flat decoder's fields") {
+  test("Conway bodies decode to their own type with the body bytes' hash") {
     val conway = bodiesOf(Era.Conway)
     assert(conway.nonEmpty)
     conway.foreach { raw =>
-      val flat = FlatTxBody.decode(raw, Era.Conway).toOption.get
       val c = ConwayTxBody.decode(raw, StateLayout.Node11_1).toOption.get
-      assertEquals(c.id, flat.id)
-      assertEquals(c.outputs.map(o => EraTxOut.conway.raw(o.value)), flat.outputs.map(_.raw))
+      assertEquals(c.id, Blake2b.hash256.hash(raw))
+      assertEquals(c.raw, raw)
       assertEquals(
         EraTxBody.conway
-          .currentTreasuryValue[TxLevel.Top](c)(using EraTxBody.conway.top)
-          .map(_.value),
-        flat.currentTreasury
+          .currentTreasuryValue[TxLevel.Top](c)(using EraTxBody.conway.top),
+        c.currentTreasuryValue
       )
     }
   }
@@ -64,12 +62,16 @@ class EraTxSuite extends munit.FunSuite:
     def run[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](bodies: Vector[TxBody[TxLevel.Top, E]])(
         using b: BabbageEraTxBody[E]
     ): Int = bodies.map(inlineDatums[E, TxLevel.Top](_)(using b, b.top).size).sum
-    val flat = bodiesOf(Era.Conway)
-      .flatMap(FlatTxBody.decode(_, Era.Conway).toOption.get.outputs)
-      .count(_.datum match
-        case xyz.kd5ujc.scarab.ledger.Datum.Inline(_) => true
-        case _                                        => false)
-    assertEquals(run[Conway](c)(using EraTxBody.conway), flat)
+    val inlineCount = c
+      .map(
+        _.outputs.count(o =>
+          EraTxOut.conway.datum(o.value) match
+            case Datum.Datum(_) => true
+            case _              => false
+        )
+      )
+      .sum
+    assertEquals(run[Conway](c)(using EraTxBody.conway), inlineCount)
   }
 
   test("a Babbage output carried into Conway keeps its bytes") {
@@ -129,10 +131,9 @@ class EraTxSuite extends munit.FunSuite:
     // body, of which some have required signers
     val conway = bodiesOf(Era.Conway)
     val withSigners = conway.count { raw =>
-      val flat = FlatTxBody.decode(raw, Era.Conway).fold(e => fail(e.toString), identity)
       val c = ConwayTxBody.decode(raw, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
       val b = EraTxBody.conway
-      val expected = flat.requiredSigners.sorted
+      val expected = c.reqSignerHashes.toVector
       assertEquals(b.reqSignerHashes[TxLevel.Top](c)(using b.top).toVector, expected)
       assertEquals(b.reqSignerHashesField[TxLevel.Top](c)(using b.top).toVector, expected)
       expected.nonEmpty

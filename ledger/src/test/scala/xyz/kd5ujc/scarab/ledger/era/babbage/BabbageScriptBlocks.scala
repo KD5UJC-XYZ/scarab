@@ -94,39 +94,50 @@ object BabbageScriptBlocks extends Assertions:
       observing
     )
 
-  /** The witness set's fields of the flat witnesses `w` in Babbage's forms but the key witnesses:
-    * its Plutus scripts by their language's key, its datums and its redeemers as arrays.
+  /** The witness set's fields of Conway's witnesses `w` in Babbage's forms (plutus scripts by
+    * language key, datums and array-form redeemers), without key witnesses.
     */
-  def witnessFields(w: flat.Witnesses): Vector[(Int, Node)] =
-    val plutus = w.scripts
-      .filter(_.kind.isPlutus)
-      .groupBy(s => ConwayImp.witnessKeyOf(languageOf(s)))
+  def witnessFields(w: conway.ConwayTxWits): Vector[(Int, Node)] =
+    val plutus = w.rep.scripts.values
+      .collect { case s => s.rep }
+      .collect { case AlonzoScriptRep.PlutusScript(p) => p }
+      .groupBy(_.kind)
       .toVector
-      .sortBy(_._1)
-      .map((k, ss) =>
-        k -> B.arr(ss.map(s => B.bytes(s.plutus.getOrElse(fail("no script bytes"))))*)
+      .sortBy(_._1.ordinal)
+      .map { (kind, ps) =>
+        val lang = kind match
+          case flat.ScriptKind.PlutusV1 => PlutusLanguage.V1
+          case flat.ScriptKind.PlutusV2 => PlutusLanguage.V2
+          case other                    => fail(s"not a Babbage Plutus script: $other")
+        ConwayImp.witnessKeyOf(lang) -> B.arr(ps.toVector.map(p => B.bytes(p.binary))*)
+      }
+    val datums = Option
+      .when(w.rep.datums.datums.nonEmpty)(
+        4 -> B.arr(w.rep.datums.datums.values.toVector.map(d => node(d.originalBytes))*)
       )
-    val datums = Option.when(w.datums.nonEmpty)(4 -> B.arr(w.datums.map(node)*)).toVector
+      .toVector
     val redeemers = Option
-      .when(w.redeemers.nonEmpty)(
+      .when(w.rep.redeemers.entries.nonEmpty)(
         5 -> B.arr(
-          w.redeemers.map(r =>
+          w.rep.redeemers.entries.toVector.map { case (purpose, (data, units)) =>
+            val (tag, ix) = purpose match
+              case conway.ConwayPlutusPurpose.ConwaySpending(a)    => (0, a.ix.value)
+              case conway.ConwayPlutusPurpose.ConwayMinting(a)     => (1, a.ix.value)
+              case conway.ConwayPlutusPurpose.ConwayCertifying(a)  => (2, a.ix.value)
+              case conway.ConwayPlutusPurpose.ConwayWithdrawing(a) => (3, a.ix.value)
+              case conway.ConwayPlutusPurpose.ConwayVoting(a)      => (4, a.ix.value)
+              case conway.ConwayPlutusPurpose.ConwayProposing(a)   => (5, a.ix.value)
             B.arr(
-              B.uint(r.tag),
-              B.uint(r.index),
-              node(r.data),
-              B.arr(B.uint(r.exUnits.mem), B.uint(r.exUnits.steps))
+              B.uint(tag),
+              B.uint(ix),
+              node(data.originalBytes),
+              B.arr(B.uint(units.mem), B.uint(units.steps))
             )
-          )*
+          }*
         )
       )
       .toVector
     (plutus ++ datums ++ redeemers).sortBy(_._1)
-
-  private def languageOf(s: flat.Script): PlutusLanguage = s.kind match
-    case flat.ScriptKind.PlutusV1 => PlutusLanguage.V1
-    case flat.ScriptKind.PlutusV2 => PlutusLanguage.V2
-    case other                    => fail(s"not a Babbage Plutus script: $other")
 
   /** A Babbage transaction of the body `fields` (field 11, the script integrity hash, computed here
     * over `languages`), its witnesses `more` and a signature by `key`, flagged `valid`.
@@ -173,7 +184,7 @@ object BabbageScriptBlocks extends Assertions:
     */
   def minting(
       original: Bytes,
-      recorded: flat.Tx,
+      recorded: conway.ConwayTx,
       stored: flat.ProtocolParams,
       valid: Boolean,
       auxiliary: Map[Int, Bytes] = Map.empty
@@ -190,7 +201,15 @@ object BabbageScriptBlocks extends Assertions:
       .collectFirst { case (k, v) if k.value == Value.UInt(9) => v }
       .getOrElse(fail("no mint"))
     val funds = Vector.tabulate(4)(i => TxIn(Bytes(Vector.fill(32)((i + 11).toByte)), 0))
-    val languages = recorded.witnesses.scripts.filter(_.kind.isPlutus).map(languageOf).toSet
+    val languages = recorded.wits.rep.scripts.values.toVector
+      .map(_.rep)
+      .collect { case AlonzoScriptRep.PlutusScript(p) =>
+        p.kind match
+          case flat.ScriptKind.PlutusV1 => PlutusLanguage.V1
+          case flat.ScriptKind.PlutusV2 => PlutusLanguage.V2
+          case other                    => fail(s"not a Babbage Plutus script: $other")
+      }
+      .toSet
     val txs = Vector.tabulate(2) { index =>
       signed(
         Vector(
@@ -202,7 +221,7 @@ object BabbageScriptBlocks extends Assertions:
         ) ++ auxiliary
           .get(index)
           .map(a => 7 -> B.bytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(a))),
-        witnessFields(recorded.witnesses),
+        witnessFields(recorded.wits),
         key,
         pp,
         languages,

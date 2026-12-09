@@ -816,13 +816,13 @@ object Block:
     * every value is read; so does the sorted map here, in the order of the keys, as the reference's
     * `IntMap` is ordered, so that keys of one hash code cost no more than others.
     *
-    * A kept entry is read by [[Tx.fromBlock]], with the reader and at the version used here
-    * ([[AuxiliaryScripts.read]]). So only the entries the map drops are read here: those whose key
-    * has the shape `decodeInt` reads and a later entry repeats. A block whose dropped entry is no
-    * auxiliary data of its era is refused, as the reference refuses it. Reading every entry here
+    * A kept entry is left to the era's transaction decoder, with the reader and at the version used
+    * here ([[AuxiliaryScripts.read]]). So only the entries the map drops are read here: those whose
+    * key has the shape `decodeInt` reads and a later entry repeats. A block whose dropped entry is
+    * no auxiliary data of its era is refused, as the reference refuses it. Reading every entry here
     * would move the refusal of an entry an index names once ahead of the refusals of the bodies and
-    * witness sets, which [[Tx.fromBlock]] reads before its auxiliary data. A key of another shape
-    * decides nothing here; the index check refuses it, as before.
+    * witness sets, which the era's block-body decoder reads before its auxiliary data. A key of
+    * another shape decides nothing here; the index check refuses it, as before.
     *
     * The reference raises each refusal of auxiliary data while the entry is decoded, not when its
     * `Annotator` runs, which only assembles what was decoded and slices its bytes (`Mem`,

@@ -10,8 +10,10 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
+import xyz.kd5ujc.scarab.ledger.era.{StoredTxOut, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, UtxoCodecs, Versions}
-import xyz.kd5ujc.scarab.protocol.Era
 
 /** The output of mainnet transaction 9a47e091709e4fe1 (slot 26,366,727, Mary), whose pointer
   * address names slot 16,292,793,057, transaction 1,011,302 and certificate 20 (B29,
@@ -20,7 +22,7 @@ import xyz.kd5ujc.scarab.protocol.Era
   * keeps the output with the address written again, `Ptr 0 0 0`.
   */
 class MainnetPointerStoreSuite extends FunSuite:
-  private val body: TxBody =
+  private val body: MaryTxBody =
     val hex = Files
       .readString(java.nio.file.Path.of("fixtures/mainnet/mary-pointer-tx-9a47e091.hex"))
       .trim
@@ -30,12 +32,15 @@ class MainnetPointerStoreSuite extends FunSuite:
     val parts = tx.value match
       case Value.Arr(xs) => xs
       case other         => fail(s"unexpected $other")
-    TxBody
-      .decode(parts.head.original, Era.Mary)
+    MaryTxBody
+      .decode(parts.head.original, StateLayout.Node11_1)
       .fold(e => fail(e.toString), identity)
 
-  private val input = TxIn(body.id, 0)
-  private val output = body.outputs.head
+  private val input =
+    TxIn(MaryTxBody.instance.id[TxLevel.Top](body)(using MaryTxBody.instance.top), 0)
+  private val output = StoredTxOut.mary.toStored(
+    MaryTxBody.instance.outputs[TxLevel.Top](body)(using MaryTxBody.instance.top).head
+  )
 
   private def orFail[A](program: Handle[IO, StorageError] ?=> IO[A]): A =
     Handle

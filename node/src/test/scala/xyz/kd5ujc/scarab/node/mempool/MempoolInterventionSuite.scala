@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import xyz.kd5ujc.scarab.node.mempool.FlatEntries.tx
 import xyz.kd5ujc.scarab.node.assertions.Assertions
 import cats.effect.IO
 import io.circe.parser.parse
@@ -9,6 +8,7 @@ import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.*
+import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
 import xyz.kd5ujc.scarab.ledger.state.{Build, Conway}
 import xyz.kd5ujc.scarab.node.forge.BlockBuilder
 
@@ -39,7 +39,7 @@ class MempoolInterventionSuite
       val funds = plutus.spent ++ plutus.references ++ plutus.collateral
       ConwayPools.of(Build.funded(Build.nes[Conway](5, plutus.params), funds))
     val tipSlot: BigInt = plutus.slot - 1
-    def raw(flag: Boolean): Bytes = Tx.envelope(parts.copy(isValid = flag))
+    def raw(flag: Boolean): Bytes = TxEnvelope.envelope(parts.copy(isValid = flag))
 
     /** `[body, witnesses, auxiliary_data / nil]`, without the flag (#699), definite or not. */
     def unflagged(indefinite: Boolean): Bytes =
@@ -71,7 +71,12 @@ class MempoolInterventionSuite
         val witnesses = hex(j, "witnesses").getOrElse(fail("a case has no witnesses"))
         plutus.name -> Case(
           plutus,
-          Block.Transaction(body, witnesses, hex(j, "auxiliary"), plutus.tx.isValid)
+          Block.Transaction(
+            body,
+            witnesses,
+            hex(j, "auxiliary"),
+            plutus.conwayTx.isValid == IsPhase2Valid.Phase2Valid
+          )
         )
       }
       .toMap
@@ -85,6 +90,11 @@ class MempoolInterventionSuite
 
   private def admittedAs(c: Case, raw: Bytes, source: Source): Entry =
     c.pool.add(raw, mempoolEnv, source).fold(r => fail(s"refused: ${r.message}"), _._2)
+
+  private def isValid(entry: Entry): Boolean = entry.held match
+    case Held.InEarlier(h)  => h.read.parts.isValid
+    case Held.InConway(h)   => h.read.parts.isValid
+    case Held.InDijkstra(_) => true
 
   private def flagByte(raw: Bytes): Option[Byte] = raw.lift(raw.size - 2)
 
@@ -148,7 +158,7 @@ class MempoolInterventionSuite
   ) {
     val received = failing.raw(true)
     val entry = admitted(failing, true, Source.Remote)
-    assert(!entry.tx.isValid, "the held transaction must carry is_valid = false")
+    assert(!isValid(entry), "the held transaction must carry is_valid = false")
     assertEquals(flagByte(entry.raw), Some(0xf4.toByte))
     assertEquals(entry.raw, failing.raw(false))
     assertEquals(entry.raw.size, received.size)
@@ -160,7 +170,7 @@ class MempoolInterventionSuite
 
   test("a remote transaction claiming invalid whose scripts pass is held as valid") {
     val entry = admitted(passing, false, Source.Remote)
-    assert(entry.tx.isValid, "the held transaction must carry is_valid = true")
+    assert(isValid(entry), "the held transaction must carry is_valid = true")
     assertEquals(entry.raw, passing.raw(true))
     assertEquals(entry.id, Blake2b.hash256.hash(passing.parts.body))
   }
@@ -170,7 +180,7 @@ class MempoolInterventionSuite
     val bad = scenario("raw-dst-fail-valid-false")
     assertEquals(admitted(ok, true, Source.Remote).raw, ok.raw(true))
     assertEquals(admitted(bad, false, Source.Remote).raw, bad.raw(false))
-    assert(!admitted(bad, false, Source.Remote).tx.isValid)
+    assert(!isValid(admitted(bad, false, Source.Remote)))
   }
 
   test("a local transaction with a wrong flag is refused as before") {
@@ -193,7 +203,7 @@ class MempoolInterventionSuite
       val entry = ok.pool
         .add(received, mempoolEnv, Source.Local)
         .fold(r => fail(s"refused: ${r.message}"), _._2)
-      assert(entry.tx.isValid)
+      assert(isValid(entry))
       assertEquals(entry.id, Blake2b.hash256.hash(ok.parts.body))
       assertEquals(entry.raw, ok.raw(true))
       assertEquals(entry.size, received.size + (if indefinite then 0 else 1))
@@ -208,7 +218,7 @@ class MempoolInterventionSuite
     "a transaction without its flag whose script fails: a peer's is held invalid, a client's refused"
   ) {
     val entry = admittedAs(failing, failing.unflagged(false), Source.Remote)
-    assert(!entry.tx.isValid)
+    assert(!isValid(entry))
     assertEquals(entry.raw, failing.raw(false))
     val local = failing.pool.add(failing.unflagged(false), mempoolEnv, Source.Local)
     assert(tagMismatch(true).applyOrElse(local, _ => false), local.toString)
@@ -231,7 +241,7 @@ class MempoolInterventionSuite
       .sync(Right(failing.ledger), failing.tipSlot, mempoolEnv)
     assertEquals(dropped, Vector.empty)
     assertEquals(synced.entries.map(_.raw), held.entries.map(_.raw))
-    assertEquals(synced.entries.map(_.tx.isValid), Vector(false))
+    assertEquals(synced.entries.map(isValid), Vector(false))
     val entry = synced.entries.head
     val piece = BlockBuilder.piece(entry.conwayAdmitted)
     assert(!piece.valid)
@@ -277,7 +287,7 @@ class MempoolInterventionSuite
       held <- pool.snapshot
     yield
       assert(tagMismatch(true).applyOrElse(local, _ => false), local.toString)
-      assertEquals(held.entries.map(_.tx.isValid), Vector(false))
+      assertEquals(held.entries.map(isValid), Vector(false))
   }
 
   test(
@@ -333,7 +343,12 @@ class MempoolInterventionSuite
     val plutus = PlutusCase.fromJson(j)
     val body = hex(j, "body").getOrElse(fail("no body"))
     val witnesses = hex(j, "witnesses").getOrElse(fail("no witnesses"))
-    plutus -> Block.Transaction(body, witnesses, hex(j, "auxiliary"), plutus.tx.isValid)
+    plutus -> Block.Transaction(
+      body,
+      witnesses,
+      hex(j, "auxiliary"),
+      plutus.babbageTx.isValid == IsPhase2Valid.Phase2Valid
+    )
 
   recordedTest(
     "max-ex-units",
@@ -429,7 +444,7 @@ class MempoolInterventionSuite
     )
     val entry =
       pool.add(claimed, mempoolEnv, Source.Remote).fold(r => fail(s"refused: ${r.message}"), _._2)
-    assert(!entry.tx.isValid, "the held transaction must carry is_valid = false")
+    assert(!isValid(entry), "the held transaction must carry is_valid = false")
     assertEquals(entry.raw, EraInjection.envelope(parts, xyz.kd5ujc.scarab.protocol.Era.Babbage))
     assert(
       tagMismatch(true)

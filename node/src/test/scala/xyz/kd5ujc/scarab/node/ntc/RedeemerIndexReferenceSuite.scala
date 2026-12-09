@@ -27,6 +27,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoStAnnTx,
+  ConwayDelegCert,
+  Delegatee,
   EraLedgerRun,
   EraTx,
   EraTxBody,
@@ -34,9 +36,13 @@ import xyz.kd5ujc.scarab.ledger.era.{
   IsPhase2Valid,
   Network,
   PParams,
+  ShelleyDelegCert,
+  ShelleyTxCertRep,
   TxLevel
 }
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayUTxO}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayTxCert, ConwayUTxO}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayLedgerPredFailure,
   ConwayUtxo,
@@ -44,7 +50,6 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   UtxoEnv as EraUtxoEnv
 }
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
-import xyz.kd5ujc.scarab.node.mempool.MempoolState
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** The redeemer index of a repeated certificate, and the missing redeemers of every purpose,
@@ -81,7 +86,13 @@ class RedeemerIndexReferenceSuite extends FunSuite:
     /** The case, without the era the label starts with. */
     def kind: String = label.stripPrefix(era.toString.toLowerCase + "-")
 
-    def tx: Tx = MempoolState.parseIn(raw, era).fold(r => fail(s"$label: ${r.message}"), _.tx)
+    def parts: Block.Transaction =
+      Cbor
+        .decode(raw)
+        .left
+        .map(e => fail(s"$label: $e"))
+        .flatMap(node => TxEnvelope.parts(node, era).left.map(e => fail(s"$label: $e")))
+        .merge
 
   private def bytes(hex: String): Bytes = Bytes.fromHex(hex).fold(e => fail(e.message), identity)
 
@@ -143,24 +154,47 @@ class RedeemerIndexReferenceSuite extends FunSuite:
     * the outputs it spends, the script credential its certificates delegate registered, the pools
     * they delegate to, and the recorded cost model of Plutus V1 (language 0).
     */
+  private def flatCred(c: xyz.kd5ujc.scarab.ledger.state.Credential[?]): Credential = c match
+    case xyz.kd5ujc.scarab.ledger.state.Credential.KeyHashObj(h)    => Credential.Key(h.bytes)
+    case xyz.kd5ujc.scarab.ledger.state.Credential.ScriptHashObj(h) => Credential.Script(h.bytes)
+
   private def judge[E <: EraTag](r: Record)(using
-      ShelleyBasedEra[E],
-      PreConwayPool.Of[E]
+      sbe: ShelleyBasedEra[E],
+      poolOf: PreConwayPool.Of[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], Long] =
-    val tx = r.tx
-    val delegations = tx.body.certificates.collect {
-      case Certificate.Delegate(credential, Some(pool), _, _) => credential -> pool
-    }
+    val delegations: Vector[(Credential, Bytes)] = sbe match
+      case ShelleyBasedEra.SAlonzo =>
+        AlonzoTx
+          .decode(r.parts, StateLayout.Node11_1)
+          .fold(e => fail(s"${r.label}: $e"), identity)
+          .body
+          .certs
+          .collect {
+            case ShelleyTxCertRep.ShelleyTxCertDelegCert(
+                  ShelleyDelegCert.ShelleyDelegCert(c, p)
+                ) =>
+              flatCred(c) -> p.bytes
+          }
+      case ShelleyBasedEra.SBabbage =>
+        BabbageTx
+          .decode(r.parts, StateLayout.Node11_1)
+          .fold(e => fail(s"${r.label}: $e"), identity)
+          .body
+          .certs
+          .collect {
+            case ShelleyTxCertRep.ShelleyTxCertDelegCert(
+                  ShelleyDelegCert.ShelleyDelegCert(c, p)
+                ) =>
+              flatCred(c) -> p.bytes
+          }
+      case other => fail(s"${r.label}: unexpected era $other")
     val credential = delegations.map(_._1).distinct match
       case Vector(one) => one
       case other       => fail(s"${r.label}: the certificates delegate $other")
     val pp = TestLedger.params(r.major).copy(costModels = Map(0 -> r.costModel))
     val nes =
       RedeemerIndexCases.chain[E](pp, r.spent, credential, delegations.map(_._2).distinct)
-    val witnesses = tx.witnesses.raw.getOrElse(fail(s"${r.label}: no witness bytes"))
-    RedeemerIndexCases.judged[E](nes, pp, TestLedger.env)(
-      Block.Transaction(tx.body.raw, witnesses, tx.auxiliary, tx.isValid)
-    )
+    RedeemerIndexCases.judged[E](nes, pp, TestLedger.env)(r.parts)
 
   /** The node's verdict on `r` and, for a refusal, the bytes the node's encoder writes for it
     * (`LedgerFailureCbor.applyTxError`, the era's `ApplyTxError`).
@@ -227,24 +261,23 @@ class RedeemerIndexReferenceSuite extends FunSuite:
   // below the root as under MEMPOOL and LEDGER, encode to the reference's refusal byte for byte
   records.filter(_.era == Era.Conway).foreach { r =>
     test(s"${r.era} ${r.kind}: the era-typed UTXOW's verdict is the reference's") {
-      val flatTx = r.tx
-      val credential = flatTx.body.certificates.collect {
-        case Certificate.Delegate(credential, Some(_), _, _) => credential
-      }.distinct match
+      val tx = ConwayTx
+        .fromEnvelope(r.raw, StateLayout.Node11_1)
+        .fold(e => fail(s"${r.label}: $e"), identity)
+      val delegations = tx.body.certs.toVector.collect {
+        case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayDelegCert(c, d)) =>
+          Delegatee.getStakePoolDelegatee(d).map(p => flatCred(c) -> p.bytes)
+      }.flatten
+      val credential = delegations.map(_._1).distinct match
         case Vector(one) => one
         case other       => fail(s"${r.label}: the certificates delegate $other")
-      val pools = flatTx.body.certificates.collect {
-        case Certificate.Delegate(_, Some(pool), _, _) => pool
-      }.distinct
+      val pools = delegations.map(_._2).distinct
       val flatPp = TestLedger.params(r.major).copy(costModels = Map(0 -> r.costModel))
       val nes = RedeemerIndexCases.chain[Conway](flatPp, r.spent, credential, pools)(using
         ShelleyBasedEra.SConway
       )
       val ls = ConwayNewEpochState.ls.get(nes)
       val pp = PParams[Conway](ConwayPParams.fromStored(flatPp).fold(e => fail(s"$e"), identity))
-      val tx = ConwayTx
-        .fromEnvelope(r.raw, StateLayout.Node11_1)
-        .fold(e => fail(s"${r.label}: $e"), identity)
       val utxo = ConwayUTxO.fromStored(r.spent.toMap).fold(e => fail(s"${r.label}: $e"), identity)
       val env = TestLedger.env
       val clock = env.clock.getOrElse(fail("the environment has no clock"))
@@ -289,24 +322,23 @@ class RedeemerIndexReferenceSuite extends FunSuite:
   // for byte
   records.filter(_.era == Era.Conway).foreach { r =>
     test(s"${r.era} ${r.kind}: the era-typed LEDGER's verdict is the reference's") {
-      val flatTx = r.tx
-      val credential = flatTx.body.certificates.collect {
-        case Certificate.Delegate(credential, Some(_), _, _) => credential
-      }.distinct match
+      val tx = ConwayTx
+        .fromEnvelope(r.raw, StateLayout.Node11_1)
+        .fold(e => fail(s"${r.label}: $e"), identity)
+      val delegations = tx.body.certs.toVector.collect {
+        case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayDelegCert(c, d)) =>
+          Delegatee.getStakePoolDelegatee(d).map(p => flatCred(c) -> p.bytes)
+      }.flatten
+      val credential = delegations.map(_._1).distinct match
         case Vector(one) => one
         case other       => fail(s"${r.label}: the certificates delegate $other")
-      val pools = flatTx.body.certificates.collect {
-        case Certificate.Delegate(_, Some(pool), _, _) => pool
-      }.distinct
+      val pools = delegations.map(_._2).distinct
       val flatPp = TestLedger.params(r.major).copy(costModels = Map(0 -> r.costModel))
       val nes = RedeemerIndexCases.chain[Conway](flatPp, r.spent, credential, pools)(using
         ShelleyBasedEra.SConway
       )
       val ls = ConwayNewEpochState.ls.get(nes)
       val pp = PParams[Conway](ConwayPParams.fromStored(flatPp).fold(e => fail(s"$e"), identity))
-      val tx = ConwayTx
-        .fromEnvelope(r.raw, StateLayout.Node11_1)
-        .fold(e => fail(s"${r.label}: $e"), identity)
       val utxo = ConwayUTxO.fromStored(r.spent.toMap).fold(e => fail(s"${r.label}: $e"), identity)
       val env = TestLedger.env
       val globals = xyz.kd5ujc.scarab.ledger.rules.NativeRules.globalsOf(env)
@@ -352,32 +384,32 @@ class RedeemerIndexReferenceSuite extends FunSuite:
           }
           val id = b.id[TxLevel.Top](body)(using b.top)
           // each output of the signed body at its index, as it was written
-          assertEquals(b.outputs[TxLevel.Top](body)(using b.top).size, flatTx.body.outputs.size)
-          flatTx.body.outputs.zipWithIndex.foreach { (out, ix) =>
+          val outs = b.outputs[TxLevel.Top](body)(using b.top)
+          outs.zipWithIndex.foreach { (out, ix) =>
             assertEquals(
               after.toMap.get(TxIn(id, BigInt(ix))),
-              Some(out),
+              Some(xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.toStored(out)),
               s"${r.label}: output $ix"
             )
           }
           // a valid transaction keeps its collateral: UTXOS's `babbageEvalScriptsTxValid` spends
           // only the inputs (`Babbage/Rules/Utxos.hs:172-190`, cardano-ledger f649f975)
-          assert(flatTx.body.collateral.nonEmpty, r.label)
-          flatTx.body.collateral.foreach { in =>
+          assert(tx.body.collateralInputs.nonEmpty, r.label)
+          tx.body.collateralInputs.foreach { in =>
             assert(after.contains(in), s"${r.label}: collateral $in is kept")
           }
           // the fee added to the fee pot (`utxosFeesL <>~ feeTxBodyL`,
           // `Shelley/Rules/Utxo.hs:600`, cardano-ledger f649f975)
           assertEquals(
             state.utxo.fees.value,
-            ls.utxo.fees.value + flatTx.body.fee,
+            ls.utxo.fees.value + tx.body.fee.value,
             s"${r.label}: the fee pot"
           )
           // the credential delegated to the pool of the last of its delegations: DELEG's
           // `delegStake` (`Conway/Rules/Deleg.hs:338-345`, cardano-ledger f649f975), in the order
           // of the body's certificates
-          val lastPool = flatTx.body.certificates
-            .collect { case Certificate.Delegate(`credential`, Some(pool), _, _) => pool }
+          val lastPool = delegations
+            .collect { case (`credential`, pool) => pool }
             .lastOption
             .getOrElse(fail(s"${r.label}: no delegation"))
           val staking = xyz.kd5ujc.scarab.ledger.rules.Convert
@@ -391,7 +423,7 @@ class RedeemerIndexReferenceSuite extends FunSuite:
           // one passing transaction, each redeemer's script run once: UTXOS's one
           // `SuccessfulPlutusScriptsEvent` with every script (`Babbage/Rules/Utxos.hs:155`,
           // cardano-ledger f649f975), through LEDGER's embedding
-          val redeemers = flatTx.witnesses.redeemers.size.toLong
+          val redeemers = tx.wits.redeemers.entries.size.toLong
           assert(redeemers > 0, r.label)
           assertEquals(
             EraLedgerRun.counters(t.isValid(tx) == IsPhase2Valid.Phase2Valid, events),

@@ -14,6 +14,27 @@
   "type node.ntc.ConwayFailureCbor.Unencodable": null
  },
  "entries": {
+  "def node.ntc.ConwayFailureCbor.certificate": {
+   "class": "Mirror",
+   "digest": "fef96ceb1d5a6a07",
+   "evidence": [
+    "ConwayFailureCborSuite"
+   ],
+   "note": "EncCBOR (ConwayTxCert era): delegation, pool registration/retire, and governance certificates",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/TxCert.hs",
+     "lines": [
+      737,
+      741
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EncCBOR (ConwayTxCert era)"
+    }
+   ]
+  },
   "val node.ntc.ConwayFailureCbor.addrOrder": {
    "class": "Mirror",
    "digest": "9454a745059af9e0",

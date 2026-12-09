@@ -61,7 +61,7 @@
   },
   "def ledger.era.allegra.AllegraTx.decode": {
    "class": "Mirror",
-   "digest": "6cd696c306301fc1",
+   "digest": "f46408ea5cbc6d6f",
    "evidence": [
     "AllegraMaryTxDifferentialSuite"
    ],
@@ -81,7 +81,7 @@
   },
   "def ledger.era.allegra.AllegraTx.fromEnvelope": {
    "class": "Mirror",
-   "digest": "c4b8af8eb984dc3a",
+   "digest": "2c479ec72bc0703c",
    "evidence": [
     "AllegraMaryTxDifferentialSuite"
    ],
@@ -228,6 +228,14 @@
     "object ledger.era.allegra.AllegraTx"
    ],
    "reason": "Allegra's and Mary's transactions on the era types (#85): the companions holding their decoders, instances and CanEqual; Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the whole transaction's reading uses); the shared representations read only in each era's files (rep); and the readers each era gives the shared decoders, with the decoder version they read at (Readers); and the bytes auxiliary data arrived as (originalBytes, the superclass SafeToHash)"
+  },
+  {
+   "definitions": [
+    "def ledger.era.allegra.AllegraTx.decodeAt",
+    "def ledger.era.allegra.AllegraTx.fromEnvelopeAt",
+    "def ledger.era.allegra.AllegraTx.fromEnvelopeNode"
+   ],
+   "reason": "explicit-decoder-version and wire-order envelope-node entry points used by DecoderVersionSuite, MempoolState, and fuzz Targets (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/allegra/AllegraTx.scala"

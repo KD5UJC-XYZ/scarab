@@ -2,8 +2,14 @@
 package xyz.kd5ujc.scarab.ledger.era.mary
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Block, CborRead, DecodeField, DetachedRecords, LedgerDecodeError}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  DecoderVersion,
+  DetachedRecords,
+  LedgerDecodeError,
+  TxEnvelope
+}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraTx as AllegraTxFunctions,
@@ -65,10 +71,18 @@ object MaryTx:
     * ([[xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody]]).
     */
   def decode(t: Block.Transaction, layout: StateLayout): Either[EraTxError, MaryTx] =
+    decodeAt(t, layout, DecoderVersion.of(Era.Mary))
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      t: Block.Transaction,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, MaryTx] =
     for
-      body <- MaryTxBody.decode(t.body, layout)
-      wits <- MaryTxWits.decode(t.witnesses)
-      aux <- t.auxiliaryData.traverse(MaryTxAuxData.decode)
+      body <- MaryTxBody.decodeAt(t.body, layout, version)
+      wits <- MaryTxWits.decodeAt(t.witnesses, version)
+      aux <- t.auxiliaryData.traverse(MaryTxAuxData.decodeAt(_, version))
     yield MaryTx(body, wits, aux)
 
   /** The transaction of parts each its era's decoder read, as a block's body assembles them
@@ -84,54 +98,50 @@ object MaryTx:
     * MaryEra))`, `Mary/Tx.hs:84-85`, cardano-ledger f649f975, over
     * `DecCBOR (Annotator (ShelleyTx l era))`, the `RecD` record of the body, the witness set and
     * the auxiliary data or null, `Shelley/Tx.hs:175-194`, cardano-ledger f649f975), read as the
-    * reference reads it ([[record]]). Bytes that hold no empty indefinite list hold no detached
-    * record ([[DetachedRecords.mayHold]]), and each part is then read from its item in the
-    * transaction's tree; otherwise each part is parsed again from its bytes, with the records its
-    * own walk finds, as the flat decoder reads it ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]).
+    * reference reads it ([[TxEnvelope.decodeRecordWithBodyId]]). Bytes that hold no empty
+    * indefinite list hold no detached record ([[DetachedRecords.mayHold]]), and each part is then
+    * read from its item in the transaction's tree; otherwise each part is parsed again from its
+    * bytes, with the records its own walk finds, as the flat decoder reads it
+    * ([[TxEnvelope.parts]]).
     */
   def fromEnvelope(bytes: Bytes, layout: StateLayout): Either[EraTxError, MaryTx] =
+    fromEnvelopeAt(bytes, layout, DecoderVersion.of(Era.Mary))
+
+  /** [[fromEnvelope]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[ledger] def fromEnvelopeAt(
+      bytes: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, MaryTx] =
     def syntax(e: Cbor.Error) = EraTxError.Decode(LedgerDecodeError.Syntax(e))
     if DetachedRecords.mayHold(bytes) then
       DetachedRecords
-        .read(bytes, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Mary))(
+        .read(bytes, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Mary, version))(
           syntax
-        )(
-          record(_)(
-            n => MaryTxBody.decode(n.original, layout),
-            n => MaryTxWits.decode(n.original),
-            n => MaryTxAuxData.decode(n.original)
-          )
-        )
+        )(n => fromEnvelopeNode(n, layout, version, detached = true).bimap(_._2, _._2))
     else
       Cbor
         .decode(bytes, Cbor.Limits.Unbounded)
         .leftMap(syntax)
-        .flatMap(
-          record(_)(
-            MaryTxBody.fromItem(_, layout),
-            MaryTxWits.fromItem,
-            MaryTxAuxData.fromItem
-          )
-        )
+        .flatMap(n => fromEnvelopeNode(n, layout, version, detached = false).bimap(_._2, _._2))
 
   /** `Ann (RecD ShelleyTx)` of a whole transaction's item (`Shelley/Tx.hs:184-191`, cardano-ledger
-    * f649f975): a record of three items, a definite list of three or the detached record of them
-    * ([[CborRead.record]], as the flat decoder reads it), and then the body, the witness set and
-    * the auxiliary data or null (`decodeNullStrictMaybe`) read in order.
+    * f649f975), decoded in wire order via [[TxEnvelope.decodeRecordWithBodyId]].
     */
-  private def record(node: Node)(
-      body: Node => Either[EraTxError, MaryTxBody],
-      wits: Node => Either[EraTxError, MaryTxWits],
-      aux: Node => Either[EraTxError, MaryTxAuxData]
-  ): Either[EraTxError, MaryTx] =
-    for
-      xs <- CborRead.record(node, 3, DecodeField.Transaction).leftMap(EraTxError.Decode(_))
-      b <- body(xs(0))
-      w <- wits(xs(1))
-      a <- xs(2).value match
-        case Value.Null => Right(None)
-        case _          => aux(xs(2)).map(Some(_))
-    yield MaryTx(b, w, a)
+  private[scarab] def fromEnvelopeNode(
+      node: Node,
+      layout: StateLayout,
+      version: DecoderVersion,
+      detached: Boolean
+  ): Either[(Option[Bytes], EraTxError), (Block.Transaction, MaryTx)] =
+    TxEnvelope.decodeRecordWithBodyId(node, Era.Mary)(
+      if detached then n => MaryTxBody.decodeAt(n.original, layout, version)
+      else MaryTxBody.fromItemAt(_, layout, version),
+      if detached then n => MaryTxWits.decodeAt(n.original, version)
+      else MaryTxWits.fromItemAt(_, version),
+      if detached then n => MaryTxAuxData.decodeAt(n.original, version)
+      else MaryTxAuxData.fromItemAt(_, version)
+    )((parts, b, w, _, a) => (parts, MaryTx(b, w, a)))
 
   /** `TranslateEra MaryEra (Tx TopTx)`
     * (`eras/mary/impl/src/Cardano/Ledger/Mary/Translation.hs:63-65`, cardano-ledger f649f975): an

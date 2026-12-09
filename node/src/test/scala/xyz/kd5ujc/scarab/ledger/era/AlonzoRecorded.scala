@@ -17,7 +17,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ProtocolParams,
   RewardAccount,
   TestLedger,
-  Tx as FlatTx,
   TxEnv,
   TxIn,
   TxOut as FlatTxOut,
@@ -80,7 +79,6 @@ object AlonzoRecorded extends munit.Assertions:
     */
   final case class Judged(
       name: String,
-      flat: FlatTx,
       typed: AlonzoTx,
       known: Map[TxIn, FlatTxOut],
       pp: ProtocolParams,
@@ -126,14 +124,12 @@ object AlonzoRecorded extends munit.Assertions:
     }
 
   def v1Judged(c: PlutusCase): Judged =
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val parts = Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid)
+    val parts = c.parts
     val known = c.spent ++ c.references ++ c.collateral
     val nes: NewEpochState[Alonzo] = Build.funded(Build.nes[Alonzo](5, c.params), known)
     val ls = nes.es.ls
     Judged(
       c.name,
-      c.tx,
       right(s"${c.name} typed")(AlonzoTx.decode(parts, StateLayout.Node11_1)),
       known,
       c.params,
@@ -183,7 +179,6 @@ object AlonzoRecorded extends munit.Assertions:
         Refused(
           Judged(
             what,
-            right(s"$what flat")(FlatTx.fromEnvelope(bytes, ProtocolEra.Alonzo)),
             right(s"$what typed")(AlonzoTx.fromEnvelope(bytes, StateLayout.Node11_1)),
             known,
             ls.utxo.gov.curPParams,
@@ -247,6 +242,12 @@ object AlonzoRecorded extends munit.Assertions:
       .unAlonzoScriptsNeeded
       .map(_._1)
 
+  def storedPurpose(
+      j: Judged
+  )(p: AlonzoPlutusPurpose[AsItem, Alonzo]): BabbageRecorded.StoredPurpose =
+    val u = eraUtxo(j)
+    BabbageRecorded.storedPurposeOf(needed(j, u), u, j.name)(p)(using StoredTxOut.alonzo)
+
   def utxosSeenOf(
       needed: Vector[AlonzoPlutusPurpose[AsIxItem, Alonzo]]
   )(u: AlonzoUtxosPredFailure[Alonzo]): Seen = u match
@@ -288,20 +289,6 @@ object AlonzoRecorded extends munit.Assertions:
   enum WSeen:
     case Own(failure: AlonzoUtxowPredFailure[Alonzo])
     case Utxo(seen: Seen)
-
-  /** The flat purpose of a missing redeemer's in `j`, of the needed purpose whose item it is
-    * ([[AlonzoPlutusPurpose.toStored]]).
-    */
-  def storedPurpose(j: Judged)(
-      p: AlonzoPlutusPurpose[AsItem, Alonzo]
-  ): xyz.kd5ujc.scarab.ledger.Purpose =
-    val toAsItem = EraScript.alonzo.hoistPlutusPurpose[AsIxItem, AsItem](
-      [ix, it] => (a: AsIxItem[ix, it]) => AsIxItem.toAsItem(a)
-    )
-    needed(j, eraUtxo(j))
-      .find(toAsItem(_) == p)
-      .flatMap(AlonzoPlutusPurpose.toStored(_, eraUtxo(j))(using stored))
-      .getOrElse(fail(s"${j.name}: $p is not a needed purpose with a flat form"))
 
   /** The UTXO failure wrapped inside an Alonzo UTXOW failure, if any. */
   def utxoOfUtxow(f: AlonzoUtxowPredFailure[Alonzo]): Option[AlonzoUtxoPredFailure[Alonzo]] =
@@ -397,7 +384,6 @@ object AlonzoRecorded extends munit.Assertions:
       val ls = ticked.es.ls
       Judged(
         label,
-        right(s"$label flat")(FlatTx.fromEnvelope(raw, ProtocolEra.Alonzo)),
         right(s"$label typed")(AlonzoTx.fromEnvelope(raw, StateLayout.Node11_1)),
         known,
         ls.utxo.gov.curPParams,
@@ -450,10 +436,16 @@ object AlonzoRecorded extends munit.Assertions:
     */
   def measuredJudged(m: Measured): Judged =
     val parts = Block.Transaction(m.body, hex("a0"), None, isValid = true)
-    val flat = right(s"${m.name} flat")(FlatTx.fromBlock(parts, ProtocolEra.Alonzo))
+    val typed = right(s"${m.name} typed")(AlonzoTx.decode(parts, StateLayout.Node11_1))
     val pp = TestLedger.params(5)
-    val inputs = (flat.body.inputs ++ flat.body.collateral).distinct
-    val total = flat.body.outputs.map(_.value.coin).sum + flat.body.fee
+    val inputs = (typed.body.spendInputs ++ typed.body.collateralInputs).toVector
+    val total = typed.body.outputs
+      .map(o =>
+        xyz.kd5ujc.scarab.ledger.era.EraTxOut.alonzo.valueOps
+          .coin(xyz.kd5ujc.scarab.ledger.era.EraTxOut.alonzo.value(o))
+          .value
+      )
+      .sum + typed.body.fee.value
     val known = inputs.zipWithIndex.map { (in, i) =>
       in -> output(keyAddress(1), if i == 0 then total else BigInt(5000000))
     }.toMap
@@ -465,8 +457,7 @@ object AlonzoRecorded extends munit.Assertions:
       TestLedger.globals.copy(ledger = TestLedger.globals.ledger.copy(network = network))
     Judged(
       m.name,
-      flat,
-      right(s"${m.name} typed")(AlonzoTx.decode(parts, StateLayout.Node11_1)),
+      typed,
       known,
       pp,
       ls.cert,
@@ -510,12 +501,11 @@ object AlonzoRecorded extends munit.Assertions:
   /** The parts of a V1-context case's transaction with its body's fields edited by `f`. */
   def editedParts(name: String)(f: Vector[(Node, Node)] => Vector[(Node, Node)]) =
     val c = caseNamed(name)
-    val body = right("body")(Cbor.decode(c.tx.body.raw)).value match
+    val body = right("body")(Cbor.decode(c.parts.body)).value match
       case CborValue.Map(fields) =>
         right("re-encode")(Cbor.encode(CborValue.Map(f(fields)), Cbor.Limits.Unbounded))
       case other => fail(s"a body that is not a map: $other")
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    Block.Transaction(body, witnesses, c.tx.auxiliary, c.tx.isValid)
+    Block.Transaction(body, c.parts.witnesses, c.parts.auxiliaryData, c.parts.isValid)
 
   /** A V1-context case's body with its fields edited by `f`, read both ways. UTXO reads no witness,
     * so a body its witnesses no longer sign still tells the rules apart.
@@ -547,7 +537,6 @@ object AlonzoRecorded extends munit.Assertions:
     )
     v1Judged(caseNamed(name)).copy(
       name = s"$name edited",
-      flat = right("flat")(FlatTx.fromBlock(parts, ProtocolEra.Alonzo)),
       typed = right("typed")(AlonzoTx.decode(parts, StateLayout.Node11_1))
     )
 

@@ -106,7 +106,7 @@ transactions, so a transaction may spend the output of one before it. Rejections
 `is_valid` forced to true and, when only that flag is wrong because a script fails, held with
 `is_valid` false (the submitter loses the collateral), from Alonzo on, as `applyAlonzoBasedTx` does
 ([IN-80](../implementer-notes.md)); before Alonzo a peer's transaction is validated as received. A transaction
-may come without its flag, and is then valid, as the reference reads it (`Tx.envelopeParts`, #699);
+may come without its flag, and is then valid, as the reference reads it (`TxEnvelope.parts`, #699);
 whatever its form, it is held and relayed as the reference relays it (`EraInjection.envelope`): from Alonzo a
 definite list of four with the flag of the verdict and the other parts' original bytes, before Alonzo the record of
 three. TxSubmission2 carries each transaction and id under its era's index (`TxSubmission2.eraCodec`): the pool

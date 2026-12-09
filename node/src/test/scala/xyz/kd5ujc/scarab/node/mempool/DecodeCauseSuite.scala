@@ -10,7 +10,10 @@ class DecodeCauseSuite extends FunSuite:
 
   test("mempool parsing retains the CBOR failure") {
     assertEquals(
-      MempoolState.parse(Bytes.empty),
+      MempoolState.read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, Bytes.empty),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      ),
       Left(Rejection.Malformed(TransactionDecodeProblem.Syntax(Cbor.Error.UnexpectedEnd)))
     )
   }
@@ -26,17 +29,20 @@ class DecodeCauseSuite extends FunSuite:
     )
   }
 
-  test("the validity flag is refused before transaction fields are decoded") {
+  test("the transaction body is refused before later envelope items") {
     val nil = Node(Value.Null, Bytes.empty)
     val value = Value.Arr(Vector(nil, nil, nil, nil))
     assertEquals(
-      MempoolState.parse(encoded(value)),
+      MempoolState.read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, encoded(value)),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      ),
       Left(
         Rejection.Malformed(
           TransactionDecodeProblem.Ledger(
             LedgerDecodeError.Expected(
-              DecodeField.IsValid,
-              LedgerDecodeError.Shape.Boolean,
+              DecodeField.TransactionBody,
+              LedgerDecodeError.Shape.Map,
               Value.Null
             )
           )
@@ -53,7 +59,18 @@ class DecodeCauseSuite extends FunSuite:
       "021a00030d40"
     val aux = "9fffa11902a2617880"
     val raw = Bytes.fromHex("84" + body + "a0f5" + aux).fold(e => fail(e.toString), identity)
-    val parsed = MempoolState.parseParts(raw).fold(e => fail(e.toString), identity)
+    val parsed = MempoolState
+      .read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        e => fail(e.toString),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) => r
+          case other                                        => fail(s"unexpected read: $other")
+        }
+      )
     val bodyBytes = Bytes.fromHex(body).fold(e => fail(e.toString), identity)
     assertEquals(parsed.parts.body, bodyBytes)
     assertEquals(parsed.parts.auxiliaryData.map(_.hex), Some(aux))

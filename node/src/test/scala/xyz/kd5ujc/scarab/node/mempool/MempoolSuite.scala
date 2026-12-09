@@ -242,7 +242,19 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
     assertEquals(ticked.account.treasury.value, BigInt(123))
     MempoolState.empty(Right(ticked), 5999, None).add(raw, env, Source.Local) match
       case refused @ Left(Rejection.ConwayRefused(id, _)) =>
-        val parsed = MempoolState.parse(raw).fold(e => fail(e.message), _._2)
+        val parsed = MempoolState
+          .read(
+            xyz.kd5ujc.scarab.node.mempool
+              .Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+            xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+          )
+          .fold(
+            e => fail(e.message),
+            {
+              case MempoolState.Read.Decoded(InEra.InConway(r)) => r
+              case other                                        => fail(s"unexpected read: $other")
+            }
+          )
         val expected = ConwayRefusals.refused(
           id,
           ConwayRefusals.utxo(
@@ -491,7 +503,20 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
   test("capacity is counted in the measure of a transaction and refuses what does not fit") {
     val (t1, _) = pay(1)
     val (t2, _) = pay(2)
-    val measure = (t: Bytes) => MempoolState.parse(t).fold(r => fail(r.message), _._2.size) + 4L
+    val measure = (t: Bytes) =>
+      MempoolState
+        .read(
+          xyz.kd5ujc.scarab.node.mempool
+            .Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, t),
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+        )
+        .fold(
+          r => fail(r.message),
+          {
+            case MempoolState.Read.Decoded(InEra.InConway(r)) => r.size
+            case other                                        => fail(s"unexpected read: $other")
+          }
+        ) + 4L
     // a block whose body leaves room for 3/4 of a transaction: the two blocks hold one
     val unit = measure(t1) * 3 / 4 + 1
     val s0 = pool(ledger(3).withParams(_.copy(maxBlockBodySize = 1024 + unit)))
@@ -798,8 +823,13 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
   test("an unavailable add is retried after decoder recovery; revalidation does not decode") {
     val fixture = xyz.kd5ujc.scarab.ledger.PlutusCase
       .load(java.nio.file.Path.of("fixtures/preprod/plutus/tx-2edd684f.json"))
+    val conwayTx = fixture.conwayTx
     val script =
-      (fixture.tx.witnesses.scripts ++ fixture.references.values.flatMap(_.referenceScript))
+      (conwayTx.wits.scripts.values.flatMap(s =>
+        xyz.kd5ujc.scarab.ledger.era.EraScript.conway
+          .toPlutusScript(s)
+          .map(p => xyz.kd5ujc.scarab.ledger.Script.plutus(p.kind, p.binary))
+      ) ++ fixture.references.values.flatMap(_.referenceScript))
         .find(_.kind.isPlutus)
         .getOrElse(fail("fixture has no Plutus script"))
     val code = script.plutus.getOrElse(fail("fixture discarded script bytes"))

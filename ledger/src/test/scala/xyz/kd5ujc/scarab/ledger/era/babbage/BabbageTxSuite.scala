@@ -7,23 +7,19 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   AuxiliaryScripts,
   ByteStrings,
-  Certificate,
   Credential,
   DecodeField,
   DecoderVersion,
   LedgerDecodeError,
   ParamUpdate,
   PoolParams,
-  Pot,
   Redeemer,
   RewardAccount,
   ScriptKind,
   TestLedger,
-  TxBody as FlatTxBody,
   TxIn,
   Unsigned,
-  Update as FlatUpdate,
-  Witnesses as FlatWitnesses
+  Update as FlatUpdate
 }
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoPlutusPurpose,
@@ -82,16 +78,17 @@ class BabbageTxSuite extends FunSuite:
   /** A certificate of each of Babbage's kinds, the pool's retirement twice: a repeat, which
     * Babbage's sequence of certificates keeps.
     */
-  private val certificates: Vector[Certificate] = Vector(
-    Certificate.Register(Credential.Key(owner), None),
-    Certificate.Unregister(Credential.Key(owner), None),
-    Certificate.Delegate(Credential.Script(script), Some(pool), None, None),
-    Certificate.RetirePool(pool, 300),
-    Certificate.GenesisDelegate(genesis, delegate, vrf),
-    Certificate.MoveRewards(Pot.Reserves, Right(Map(Credential.Key(owner) -> BigInt(-5)))),
-    Certificate.MoveRewards(Pot.Treasury, Left(1000)),
-    Certificate.RetirePool(pool, 300),
-    Certificate.RegisterPool(
+  private val certificates: Vector[TestLedger.Cert] = Vector(
+    TestLedger.Cert.Register(Credential.Key(owner), None),
+    TestLedger.Cert.Unregister(Credential.Key(owner), None),
+    TestLedger.Cert.Delegate(Credential.Script(script), Some(pool), None, None),
+    TestLedger.Cert.RetirePool(pool, 300),
+    TestLedger.Cert.GenesisDelegate(genesis, delegate, vrf),
+    TestLedger.Cert
+      .MoveRewards(TestLedger.Pot.Reserves, Right(Map(Credential.Key(owner) -> BigInt(-5)))),
+    TestLedger.Cert.MoveRewards(TestLedger.Pot.Treasury, Left(1000)),
+    TestLedger.Cert.RetirePool(pool, 300),
+    TestLedger.Cert.RegisterPool(
       PoolParams(
         pool,
         vrf,
@@ -111,7 +108,7 @@ class BabbageTxSuite extends FunSuite:
     5
   )
 
-  private val everyField: FlatTxBody =
+  private val everyField: TestLedger.Body =
     flatBody(Vector(in(0), in(1)), Vector(out), 200000).copy(
       ttl = Some(1000),
       validityStart = Some(10),
@@ -194,7 +191,7 @@ class BabbageTxSuite extends FunSuite:
       update.map(_.proposals.updates.keySet),
       Some(Sorted.set(Vector(keyHash[Genesis](genesis))))
     )
-    assertEquals(body.update.map(_.stored), Some(built.flat.body.update.get))
+    assertEquals(body.update.map(_.stored), Some(proposal))
     // the inputs and outputs of the classes
     assertEquals(b.allInputs(body), SortedSet(in(0), in(1), in(2), in(3)))
     assertEquals(b.spendableInputs[TxLevel.Top](body)(using b.top), SortedSet(in(0), in(1), in(2)))
@@ -214,7 +211,10 @@ class BabbageTxSuite extends FunSuite:
     )
     assertEquals(inverse(AlonzoPlutusPurpose.AlonzoSpending(AsIx(ix(2)))), None)
     assertEquals(EraTx.babbage.isValid(tx), IsPhase2Valid.Phase2Valid)
-    assertEquals(EraTx.babbage.sizeTxF[TxLevel.Top](tx)(using b.top), built.flat.size)
+    assertEquals(
+      EraTx.babbage.sizeTxF[TxLevel.Top](tx)(using b.top),
+      1L + built.parts.body.size + built.parts.witnesses.size + 1L
+    )
   }
 
   test("a body whose keys are written in another order reads as the same values") {
@@ -225,11 +225,8 @@ class BabbageTxSuite extends FunSuite:
     assertEquals(reversed.tx.body.withdrawals, ascending.tx.body.withdrawals)
   }
 
-  private def refusals(raw: Bytes): (Option[LedgerDecodeError], Option[EraTxError]) =
-    (
-      FlatTxBody.decode(raw, Era.Babbage).left.toOption,
-      BabbageTxBody.decode(raw, StateLayout.Node11_1).left.toOption
-    )
+  private def refusals(raw: Bytes): Option[EraTxError] =
+    BabbageTxBody.decode(raw, StateLayout.Node11_1).left.toOption
 
   private val base = Vector(0 -> arr(ConwayTestKit.txIn(in(0))), 1 -> arr(out.raw), 2 -> uint(1))
 
@@ -237,8 +234,7 @@ class BabbageTxSuite extends FunSuite:
 
   test("a body's keys are read as written: a value is refused before a later unknown key") {
     // the reference's `decodeSparse` reads key 3's slot before it meets key 12
-    val (flat, era) = refusals(bodyOf(base ++ Vector(3 -> text("x"), 12 -> uint(0))))
-    assertEquals(flat, Some(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(12))))
+    val era = refusals(bodyOf(base ++ Vector(3 -> text("x"), 12 -> uint(0))))
     assert(
       era.exists {
         case EraTxError.Decode(LedgerDecodeError.Expected(DecodeField.Ttl, _, _)) => true
@@ -246,30 +242,36 @@ class BabbageTxSuite extends FunSuite:
       },
       era.toString
     )
-    // an unknown key before it is refused first, both ways
-    val (flat2, era2) = refusals(bodyOf(base ++ Vector(12 -> uint(0), 3 -> text("x"))))
-    assertEquals(flat2, Some(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(12))))
-    assertEquals(era2, flat2.map(EraTxError.Decode(_)))
+    // an unknown key before it is refused first
+    val era2 = refusals(bodyOf(base ++ Vector(12 -> uint(0), 3 -> text("x"))))
+    assertEquals(
+      era2,
+      Some(EraTxError.Decode(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(12))))
+    )
   }
 
-  test("a repeated key, a missing fee and a certificate of Conway's are refused both ways") {
+  test("a repeated key, a missing fee and a certificate of Conway's are refused") {
     val repeated = refusals(bodyOf(base :+ (2 -> uint(2))))
-    assertEquals(repeated._1, Some(LedgerDecodeError.DuplicateKey(DecodeField.TransactionBody)))
-    assertEquals(repeated._2, repeated._1.map(EraTxError.Decode(_)))
+    assertEquals(
+      repeated,
+      Some(EraTxError.Decode(LedgerDecodeError.DuplicateKey(DecodeField.TransactionBody)))
+    )
     val noFee = refusals(bodyOf(base.take(2)))
     assertEquals(
-      noFee._1,
-      Some(LedgerDecodeError.MissingField(DecodeField.TransactionBody, DecodeField.Fee))
+      noFee,
+      Some(
+        EraTxError.Decode(
+          LedgerDecodeError.MissingField(DecodeField.TransactionBody, DecodeField.Fee)
+        )
+      )
     )
-    assertEquals(noFee._2, noFee._1.map(EraTxError.Decode(_)))
     // a registration with a deposit, tag 7, which Babbage's decoder does not read
     val conway = refusals(
       bodyOf(
         base :+ (4 -> arr(arr(uint(7), ConwayTestKit.credential(Credential.Key(owner)), uint(2))))
       )
     )
-    assert(conway._1.isDefined)
-    assertEquals(conway._2, conway._1.map(EraTxError.Decode(_)))
+    assert(conway.isDefined)
   }
 
   private def aux(raw: Bytes): (Option[LedgerDecodeError], Either[EraTxError, BabbageTxAuxData]) =
@@ -290,33 +292,28 @@ class BabbageTxSuite extends FunSuite:
     // PlutusV3's key, refused below version 9 both ways
     val v3 = aux(tag(259, map(uint(4) -> arr())))
     assertEquals(v3._2.left.toOption, v3._1.map(EraTxError.Decode(_)))
-    // PlutusV4's key: the reference knows it and refuses the language below version 12
-    // (`auxDataField 5`, `guardPlutus`), where the flat reader refuses the key as unknown
+    // PlutusV4's key: both readers know it and refuse the language below version 12
+    // (`auxDataField 5`, `guardPlutus`)
     val v4 = aux(tag(259, map(uint(5) -> arr())))
-    assertEquals(v4._1, Some(LedgerDecodeError.UnknownTag(DecodeField.AuxiliaryField, 5)))
+    val expectedV4 =
+      LedgerDecodeError.NumberOutOfRange(DecodeField.AuxiliaryScriptProtocol, 7, 12, 12)
+    assertEquals(v4._1, Some(expectedV4))
+    assertEquals(v4._2.left.toOption, Some(EraTxError.Decode(expectedV4)))
+  }
+
+  test("a witness set's PlutusV3 scripts are refused, an empty list of them read") {
+    def wits(raw: Bytes) =
+      BabbageTxWits.decode(raw).left.toOption
+    val held = wits(map(uint(7) -> arr(bytes(hash(1, 4)))))
     assertEquals(
-      v4._2.left.toOption,
+      held,
       Some(
         EraTxError.Decode(
-          LedgerDecodeError.NumberOutOfRange(DecodeField.AuxiliaryScriptProtocol, 7, 12, 12)
+          LedgerDecodeError.UnsupportedLanguage(ScriptKind.PlutusV3, ScriptKind.PlutusV2)
         )
       )
     )
-  }
-
-  test("a witness set's PlutusV3 scripts are refused, an empty list of them read, both ways") {
-    def wits(raw: Bytes) =
-      (
-        FlatWitnesses.decode(raw, Era.Babbage).left.toOption,
-        BabbageTxWits.decode(raw).left.toOption
-      )
-    val held = wits(map(uint(7) -> arr(bytes(hash(1, 4)))))
-    assertEquals(
-      held._1,
-      Some(LedgerDecodeError.UnsupportedLanguage(ScriptKind.PlutusV3, ScriptKind.PlutusV2))
-    )
-    assertEquals(held._2, held._1.map(EraTxError.Decode(_)))
-    assertEquals(wits(map(uint(7) -> arr())), (None, None))
+    assertEquals(wits(map(uint(7) -> arr())), None)
   }
 
   test("of the redeemers of one purpose the last is kept, keyed by Alonzo's purpose") {
@@ -344,9 +341,6 @@ class BabbageTxSuite extends FunSuite:
     val output = map(uint(1) -> text("x"), uint(0) -> bytes(hash(0, 1)))
     val outputs = refusals(bodyOf(Vector(0 -> base(0)._2, 1 -> arr(output), 2 -> uint(1))))
     val collateralReturn = refusals(bodyOf(base :+ (16 -> output)))
-    // the flat output reader reads the address first, and refuses it
-    val flatAddress =
-      Some(LedgerDecodeError.AddressLength(DecodeField.PaymentCredential, 29, 1))
     val eraValue = Some(
       EraTxError.Decode(
         LedgerDecodeError.Expected(
@@ -356,8 +350,8 @@ class BabbageTxSuite extends FunSuite:
         )
       )
     )
-    assertEquals(outputs, (flatAddress, eraValue))
-    assertEquals(collateralReturn, (flatAddress, eraValue))
+    assertEquals(outputs, eraValue)
+    assertEquals(collateralReturn, eraValue)
   }
 
   test("a witness set's PlutusV3 list is refused at its first script, before a later item") {
@@ -365,16 +359,6 @@ class BabbageTxSuite extends FunSuite:
     // cardano-ledger f649f975): the first item's bytes are read and refused as no Babbage script
     // before the second is read
     val raw = map(uint(7) -> arr(bytes(Bytes.empty), uint(0)))
-    assertEquals(
-      FlatWitnesses.decode(raw, Era.Babbage).left.toOption,
-      Some(
-        LedgerDecodeError.Expected(
-          DecodeField.PlutusScript,
-          LedgerDecodeError.Shape.Bytes,
-          xyz.kd5ujc.scarab.codec.Value.UInt(0)
-        )
-      )
-    )
     assertEquals(
       BabbageTxWits.decode(raw).left.toOption,
       Some(

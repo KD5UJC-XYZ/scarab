@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.rules
 import cats.data.NonEmptySet
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, TestLedger, Tx as FlatTx, TxIn}
+import xyz.kd5ujc.scarab.ledger.{Block, TestLedger, TxIn}
 import xyz.kd5ujc.scarab.ledger.era.{
   EraTxWits,
   EraUTxO,
@@ -59,7 +59,7 @@ class CollateralWitnessSuite extends FunSuite:
     collateral -> TestLedger.out(bob.address(), funds)
   )
 
-  private def transaction(coll: Vector[TxIn]): FlatTx =
+  private def transaction(coll: Vector[TxIn]): TestLedger.BuiltTx =
     TestLedger.tx(
       TestLedger.body(
         "collateral-witness",

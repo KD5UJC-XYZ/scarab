@@ -10,9 +10,12 @@ import xyz.kd5ujc.scarab.ledger.{
   ChainError,
   Header,
   LedgerDecodeError,
-  Prepared,
-  Tx
+  Prepared
 }
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AllegraBlockRun,
   MaryBlockRun,
@@ -21,7 +24,6 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.node.MirrorSteps.verdict
 import xyz.kd5ujc.scarab.node.read.ErasStates
-import xyz.kd5ujc.scarab.protocol.Era
 
 /** The node applies Shelley, Allegra and Mary blocks by their era rules (#85, stage 5's switch),
   * not by the flat rules: a recorded block of each era (`fixtures/eras`), applied by the node's
@@ -80,9 +82,41 @@ class ShelleySwitchSuite extends FunSuite:
     val prepared = NodeRules.decodeShelley(raw, before.ext.layout.stateLayout)
     assert(prepared.exists(isEra(era)), s"$prepared")
     assert(MirrorSteps.block(setup, before, header, raw).isRight, s"$era block $i admitted")
-    val spent = Tx
-      .fromBlock(block.transactions.head, block.era)
-      .fold(e => fail(e.toString), _.body.inputs.head)
+    val bodyBytes = block.transactions.head.body
+    val layout = StateLayout.Node11_1
+    val spent = (block.era match
+      case Era.Shelley =>
+        ShelleyTxBody
+          .decode(bodyBytes, layout)
+          .map(b =>
+            xyz.kd5ujc.scarab.ledger.era.EraTxBody.shelley
+              .inputs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](b)(using
+                xyz.kd5ujc.scarab.ledger.era.EraTxBody.shelley.top
+              )
+              .head
+          )
+      case Era.Allegra =>
+        AllegraTxBody
+          .decode(bodyBytes, layout)
+          .map(b =>
+            xyz.kd5ujc.scarab.ledger.era.EraTxBody.allegra
+              .inputs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](b)(using
+                xyz.kd5ujc.scarab.ledger.era.EraTxBody.allegra.top
+              )
+              .head
+          )
+      case Era.Mary =>
+        MaryTxBody
+          .decode(bodyBytes, layout)
+          .map(b =>
+            xyz.kd5ujc.scarab.ledger.era.EraTxBody.mary
+              .inputs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](b)(using
+                xyz.kd5ujc.scarab.ledger.era.EraTxBody.mary.top
+              )
+              .head
+          )
+      case other => fail(s"unexpected era: $other")
+    ).fold(e => fail(e.toString), identity)
     val missing = MirrorStep.mapUtxo(before)(_ -- Vector(spent))
     applied(missing, header, raw)
       .fold(identity, after => fail(s"$era block $i admitted without its input: $after"))

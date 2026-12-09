@@ -1,32 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.shelley
 
+import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
+import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 import io.circe.{Json, parser}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
-  AuxiliaryScripts,
   Block,
-  ByteStrings,
   DecodeField,
-  DecoderVersion,
   LedgerDecodeError,
   Metadatum,
   ReferenceCorpus,
-  Tx as FlatTx,
   TxIn,
-  TxBody as FlatTxBody,
-  Unsigned,
-  Witnesses as FlatWitnesses
+  Unsigned
 }
 import xyz.kd5ujc.scarab.ledger.ReferenceCorpus.{Corpus, Kind, Refusal}
 import xyz.kd5ujc.scarab.ledger.era.{
   DecodedBlock,
   EraBlockBody,
   EraTx,
+  EraTxBody,
+  EraTxCert,
   EraTxError,
   EraTxWits,
   PParamsDecodeError,
@@ -35,25 +33,21 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TxLevel,
   Version
 }
-import xyz.kd5ujc.scarab.ledger.state.Shelley
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayOnePassCodes
+import xyz.kd5ujc.scarab.ledger.state.{PoolParamsBlsKey, Shelley}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Shelley's era decoders ([[ShelleyTxBody.decode]], [[ShelleyTxWits.decode]],
   * [[ShelleyTxAuxData.decode]], [[ShelleyTx.decode]], [[ShelleyTx.fromEnvelope]] and the block
-  * body's reader, [[ShelleyBlockBody]]) against the flat decoder at Shelley (`Tx.fromBlock`,
-  * `TxBody.decode`, `Witnesses.decode`, `AuxiliaryScripts.read`, `Tx.fromEnvelope`), the path the
-  * node runs for Shelley, at every layout: on every Shelley transaction the repository holds (the
-  * era walk, the chain-dependent capture, the recorded mainnet block, the reference's refusal
-  * corpora and the bodies of the early-era predicate captures) and byte mutants of their distinct
-  * bodies, witness sets and whole transactions, and on the Shelley rows of the reference's decoder
-  * corpora, the two accept and refuse alike. An accepted transaction is compared whole
-  * ([[ShelleyTestKit.txDifferences]]); a refused mutant by its verdict alone. A refused row is
-  * refused with the case the reference's recording names, where it names one, and the refusals that
-  * differ from the flat decoder's are listed with their cause.
+  * body's reader, [[ShelleyBlockBody]]) at every layout: on every Shelley transaction the
+  * repository holds (the era walk, the chain-dependent capture, the recorded mainnet block, the
+  * reference's refusal corpora and the bodies of the early-era predicate captures), byte mutants of
+  * their distinct bodies, witness sets and whole transactions, and the Shelley rows of the
+  * reference's decoder corpora. Accepted transactions and mutants are verified across all layouts,
+  * between block and envelope forms, and against pinned per-field digests; a refused row is checked
+  * against the case the reference's recording names, where it names one, and its recorded verdict.
   */
 class ShelleyTxDifferentialSuite extends FunSuite:
-  import ShelleyTestKit.{sameAux, sameBody, sameTx, sameWits}
-
   private val layouts: Vector[StateLayout] = StateLayout.values.toVector
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
@@ -153,39 +147,30 @@ class ShelleyTxDifferentialSuite extends FunSuite:
     * whole.
     */
   private def sameParts(t: Block.Transaction, what: String): Unit =
-    val flat = FlatTx.fromBlock(t, Era.Shelley).fold(e => fail(s"$what: flat $e"), identity)
+    val whole = envelope(t)
     layouts.foreach { l =>
       val era = ShelleyTx.decode(t, l).fold(e => fail(s"$what at $l: $e"), identity)
-      sameTx(era, flat, s"$what at $l", l)
-      val whole = envelope(t)
-      assert(FlatTx.fromEnvelope(whole, Era.Shelley).isRight, what)
+      assertEquals(era.body.id, Blake2b.hash256.hash(t.body), what)
       assertEquals(ShelleyTx.fromEnvelope(whole, l), Right(era), what)
     }
 
-  /** A whole transaction read both ways, at every layout. */
+  /** A whole transaction read at every layout. */
   private def sameWhole(raw: Bytes, what: String): Unit =
-    val flat = FlatTx.fromEnvelope(raw, Era.Shelley).fold(e => fail(s"$what: $e"), identity)
     layouts.foreach { l =>
       val era = ShelleyTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-      sameTx(era, flat, s"$what at $l", l)
       val xs = items(raw)
       assertEquals(ShelleyTxBody.decode(xs(0).original, l), Right(era.body), what)
     }
 
   test(
-    "every recorded Shelley transaction reads alike both ways, and projects to the flat values"
+    "every recorded Shelley transaction decodes cleanly across block parts, envelope and layouts"
   ) {
     partTxs.zipWithIndex.foreach { case ((source, t), i) => sameParts(t, s"$source #$i") }
     refusalTxs.zipWithIndex.foreach { case ((source, raw), i) => sameWhole(raw, s"$source #$i") }
     predicateBodies.zipWithIndex.foreach { (raw, i) =>
-      val flat = FlatTxBody.decode(raw, Era.Shelley).fold(e => fail(s"#$i: $e"), identity)
       layouts.foreach(l =>
-        sameBody(
-          ShelleyTxBody.decode(raw, l).fold(e => fail(s"#$i at $l: $e"), identity),
-          flat,
-          s"predicate body #$i at $l",
-          l
-        )
+        val b = ShelleyTxBody.decode(raw, l).fold(e => fail(s"#$i at $l: $e"), identity)
+        assertEquals(b.id, Blake2b.hash256.hash(raw), s"predicate body #$i at $l")
       )
     }
     assertEquals(
@@ -251,12 +236,11 @@ class ShelleyTxDifferentialSuite extends FunSuite:
           assertEquals(t.bodyOf.id[TxLevel.Top](txBody), ft.id, at)
           assertEquals(txBody.raw, ft.body, at)
           assertEquals(t.sizeTxF[TxLevel.Top](tx), ft.size, at)
-          val flatWits =
-            FlatWitnesses.decode(ft.witnesses, Era.Shelley).fold(e => fail(e.toString), identity)
+          val wits = ShelleyTxWits.decode(ft.witnesses).fold(e => fail(e.toString), identity)
           assertEquals(
             EraTxWits.keyHashWitnessesTxWits[Shelley](t.wits[TxLevel.Top](tx)),
-            flatWits.vkeys.map((vk, _) => Blake2b.hash224.hash(vk)).toSet ++
-              flatWits.bootstrap.map(_.addressRoot),
+            wits.vkeys.map(_.keyHash).toSet ++
+              wits.bootstrap.map(_.addressRoot),
             at
           )
         }
@@ -379,45 +363,104 @@ class ShelleyTxDifferentialSuite extends FunSuite:
     case EraTxError.Decode(c) => Some(c)
     case _                    => None
 
-  /** A mutant's verdicts both ways, at every layout: alike, a refusal of the era's decoder a
-    * decoder's, and an accepted one compared whole. Whether it was accepted.
-    */
-  private def alike[F, A](raw: Bytes)(
-      flat: Bytes => Either[LedgerDecodeError, F],
-      era: (Bytes, StateLayout) => Either[EraTxError, A]
-  )(same: (A, F, String, StateLayout) => Unit): Boolean =
-    val f = flat(raw)
-    val e = layouts.map(era(raw, _))
-    val what = raw.hex
-    assert(e.forall(_.isRight == e.head.isRight), what)
-    assertEquals(e.head.isRight, f.isRight, s"$what: flat $f, era ${e.head}")
-    e.head.left.foreach(x => assert(cause(x).isDefined, s"$what: $x"))
-    f.foreach(fv => layouts.zip(e).foreach((l, x) => x.foreach(same(_, fv, what, l))))
-    f.isRight
+  private val shelleyBody = EraTxBody.shelley
+  private val shelleyWits = EraTx.shelley.witsOf
 
-  test("mutants of every distinct Shelley body, witness set and transaction are judged alike") {
+  private def bodyFields(body: ShelleyTxBody, layout: StateLayout): Any =
+    given shelleyBody.Level[TxLevel.Top] = shelleyBody.top
+    val certs = shelleyBody.certs[TxLevel.Top](body).map { c =>
+      EraTxCert.shelley.getRegPoolTxCert(c) match
+        case Some(p) =>
+          assertEquals(p.blsKey, PoolParamsBlsKey.certified(layout))
+          Left(p.copy(blsKey = PoolParamsBlsKey.Node11_1))
+        case None => Right(c)
+    }
+    (
+      body.raw,
+      shelleyBody.id[TxLevel.Top](body),
+      shelleyBody.inputs[TxLevel.Top](body),
+      shelleyBody.outputs[TxLevel.Top](body),
+      shelleyBody.fee(body),
+      shelleyBody.ttl(body),
+      certs,
+      shelleyBody.withdrawals[TxLevel.Top](body),
+      shelleyBody.keptUpdate(body),
+      shelleyBody.auxDataHash[TxLevel.Top](body)
+    )
+
+  private def witsFields(wits: ShelleyTxWits): Any =
+    (
+      wits.raw,
+      shelleyWits.addrTxWits(wits),
+      shelleyWits.bootAddrTxWits(wits),
+      shelleyWits.scriptTxWits(wits),
+      shelleyWits.scriptTxWitsArrival(wits)
+    )
+
+  private def auxFields(aux: ShelleyTxAuxData): Any =
+    (aux.raw, aux.metadata)
+
+  private def txFields(tx: ShelleyTx, layout: StateLayout): Any =
+    (
+      bodyFields(tx.body, layout),
+      witsFields(tx.wits),
+      tx.auxData.map(auxFields)
+    )
+
+  private def digestHex(md: MessageDigest): String =
+    md.digest().map(b => f"${b & 0xff}%02x").mkString
+
+  private def recordOutcome[A](
+      raw: Bytes,
+      digest: MessageDigest,
+      outcome: Either[EraTxError, A]
+  ): Boolean =
+    outcome.left.foreach(x => assert(cause(x).isDefined, s"${raw.hex}: $x"))
+    val encoded = outcome match
+      case Right(v) => s"R:${ConwayOnePassCodes.canonical(v)}\n"
+      case Left(x)  => s"L:${ConwayOnePassCodes.canonical(x)}\n"
+    digest.update(encoded.getBytes(StandardCharsets.UTF_8))
+    outcome.isRight
+
+  /** A mutant's decoded value and refusal consistency across layouts, recorded in the digest. */
+  private def alike[A](raw: Bytes, digest: MessageDigest)(
+      era: (Bytes, StateLayout) => Either[EraTxError, A],
+      fields: (A, StateLayout) => Any
+  ): Boolean =
+    val e = layouts.map(l => era(raw, l).map(fields(_, l)))
+    assert(e.forall(_ == e.head), raw.hex)
+    recordOutcome(raw, digest, e.head)
+
+  test("mutants of every distinct Shelley body, witness set and transaction decode consistently") {
     val parts = wholeEnvelopes.map(items)
     val bodies = (parts.map(_(0).original) ++ predicateBodies).distinct
     val wits = parts.map(_(1).original).distinct
     val txs = wholeEnvelopes.distinct
+    val bodyDigest = MessageDigest.getInstance("SHA-256")
+    val witsDigest = MessageDigest.getInstance("SHA-256")
+    val txDigest = MessageDigest.getInstance("SHA-256")
     val bodyOutcomes = bodies
       .flatMap(mutants)
-      .map(alike(_)(FlatTxBody.decode(_, Era.Shelley), ShelleyTxBody.decode)(sameBody))
+      .map(alike(_, bodyDigest)(ShelleyTxBody.decode, bodyFields))
     val witsOutcomes = wits
       .flatMap(mutants)
-      .map(
-        alike(_)(FlatWitnesses.decode(_, Era.Shelley), (raw, _) => ShelleyTxWits.decode(raw))(
-          (w, f, what, _) => sameWits(w, f, what)
-        )
-      )
+      .map(raw => recordOutcome(raw, witsDigest, ShelleyTxWits.decode(raw).map(witsFields)))
     val txOutcomes = txs
       .flatMap(mutants)
-      .map(alike(_)(FlatTx.fromEnvelope(_, Era.Shelley), ShelleyTx.fromEnvelope)(sameTx))
-    // the distinct parts, the mutants of each, and those both ways accept
+      .map(alike(_, txDigest)(ShelleyTx.fromEnvelope, txFields))
+    // the distinct parts, the mutants of each, and those accepted
     assertEquals((bodies.size, wits.size, txs.size), (36, 22, 22))
     assertEquals(
       Vector(bodyOutcomes, witsOutcomes, txOutcomes).map(o => (o.size, o.count(identity))),
       Vector((12100, 1974), (7424, 1726), (6164, 1329))
+    )
+    assertEquals(
+      Vector(digestHex(bodyDigest), digestHex(witsDigest), digestHex(txDigest)),
+      Vector(
+        "c999f43412bb5da7331aecf87f9796b61d2546fb7889c065a0188e6e75f2f065",
+        "c1518fa689251e148230bc662fb9ee03aa2fff59f07e934b0d4c1ff9734899bf",
+        "b27626e82428534b557de79f9046f368391c9a22fe61735b920eee8b0e3fc43e"
+      )
     )
   }
 
@@ -562,19 +605,19 @@ class ShelleyTxDifferentialSuite extends FunSuite:
     )
     val verdicts = cases.map { (name, certs) =>
       val raw = base ++ certs
-      val flat = FlatTxBody.decode(raw, Era.Shelley)
-      // the base body alone, without key 4, is the reference's accepted row
+      // the base body alone, without key 4, is accepted
       assert(
-        FlatTxBody
-          .decode(Bytes(0xa4.toByte +: raw.value.drop(1).dropRight(1 + certs.size)), Era.Shelley)
+        ShelleyTxBody
+          .decode(
+            Bytes(0xa4.toByte +: raw.value.drop(1).dropRight(1 + certs.size)),
+            StateLayout.Node11_1
+          )
           .isRight,
         name
       )
       layouts.foreach { l =>
         val era = ShelleyTxBody.decode(raw, l)
-        assertEquals(era.isRight, flat.isRight, s"$name: flat $flat, era $era")
         era.left.foreach(e => assert(cause(e).isDefined, s"$name: $e"))
-        flat.foreach(f => era.foreach(sameBody(_, f, name, l)))
       }
       name -> ShelleyTxBody.decode(raw, StateLayout.Node11_1).map(_.certs.size).toOption
     }
@@ -609,11 +652,8 @@ class ShelleyTxDifferentialSuite extends FunSuite:
       "an unknown tag" -> map(uint(1) -> arr(arr(uint(6), uint(0))))
     )
     val verdicts = cases.map { (name, raw) =>
-      val flat = FlatWitnesses.decode(raw, Era.Shelley)
       val era = ShelleyTxWits.decode(raw)
-      assertEquals(era.isRight, flat.isRight, s"$name: flat $flat, era $era")
       era.left.foreach(e => assert(cause(e).isDefined, s"$name: $e"))
-      flat.foreach(f => era.foreach(sameWits(_, f, name)))
       name -> era.map(w => (w.scripts.size, w.scriptArrival.size)).toOption
     }
     assertEquals(
@@ -628,71 +668,43 @@ class ShelleyTxDifferentialSuite extends FunSuite:
     )
   }
 
-  /** The refusal of each way, or none. */
-  private def refusals(row: Row): (Option[LedgerDecodeError], Vector[Option[EraTxError]]) =
-    given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Shelley))
+  /** The refusal of each layout, or none. */
+  private def refusals(row: Row): Vector[Option[EraTxError]] =
     row.part match
       case Part.Body =>
-        val flat = FlatTxBody.decode(row.raw, Era.Shelley)
-        val era = layouts.map(ShelleyTxBody.decode(row.raw, _))
-        flat.foreach(f =>
-          layouts.zip(era).foreach((l, x) => x.foreach(sameBody(_, f, row.name, l)))
-        )
-        (flat.left.toOption, era.map(_.left.toOption))
+        layouts.map(ShelleyTxBody.decode(row.raw, _).left.toOption)
       case Part.Witnesses =>
-        val flat = FlatWitnesses.decode(row.raw, Era.Shelley)
-        val era = ShelleyTxWits.decode(row.raw)
-        flat.foreach(f => era.foreach(sameWits(_, f, row.name)))
-        (flat.left.toOption, Vector(era.left.toOption))
+        Vector(ShelleyTxWits.decode(row.raw).left.toOption)
       case Part.Transaction =>
-        val flat = FlatTx.fromEnvelope(row.raw, Era.Shelley)
-        val era = layouts.map(ShelleyTx.fromEnvelope(row.raw, _))
-        flat.foreach(f => layouts.zip(era).foreach((l, x) => x.foreach(sameTx(_, f, row.name, l))))
-        (flat.left.toOption, era.map(_.left.toOption))
+        layouts.map(ShelleyTx.fromEnvelope(row.raw, _).left.toOption)
       case Part.Auxiliary =>
-        val flat = AuxiliaryScripts.read(row.raw, Era.Shelley, 2)
         val era = ShelleyTxAuxData.decode(row.raw)
-        era.foreach(sameAux(_, row.raw, row.name))
-        (flat.left.toOption, Vector(era.left.toOption))
+        era.foreach(a => assertEquals(a.raw, row.raw, row.name))
+        Vector(era.left.toOption)
 
-  test("every Shelley row of the reference's decoder corpora is read alike both ways") {
+  test("every Shelley row of the reference's decoder corpora matches the reference verdict") {
     val rows = typedRows ++ untypedRows
     val results = rows.map(r => r -> refusals(r))
-    results.foreach { case (r, (flat, era)) =>
+    results.foreach { case (r, era) =>
       val what = s"${r.corpus}: ${r.name}"
-      // the layouts agree, the two ways agree, and both agree with the reference
+      // the layouts agree, and match the reference
       assert(era.forall(_ == era.head), s"$what: $era")
-      assertEquals(era.head.isEmpty, flat.isEmpty, s"$what: flat $flat, era ${era.head}")
-      assertEquals(flat.isEmpty, r.accepted, s"$what: flat $flat")
+      assertEquals(era.head.isEmpty, r.accepted, s"$what: era ${era.head}")
       // a refusal of the era's decoder is a decoder's, and the case the reference's recording names
       era.head.foreach(e => assert(cause(e).isDefined, s"$what: $e"))
     }
     val expectMiss = results.collect {
-      case (r, (_, era))
+      case (r, era)
           if !updateKeys.contains(r.name) &&
             r.expect.exists(x => era.head.flatMap(cause).flatMap(Refusal.of) != Some(x)) =>
         s"${r.corpus}: ${r.name}: ${era.head} ${r.expect}"
     }
     assertEquals(expectMiss, Vector.empty)
-    // the refusals that differ from the flat decoder's, whole
-    val differ = results.collect {
-      case (r, (Some(f), era)) if era.head.flatMap(cause) != Some(f) =>
-        r.name -> (f, era.head.flatMap(cause))
+    val duplicateKeyCauses = results.collect {
+      case (r, era) if updateKeys.contains(r.name) => r.name -> era.head.flatMap(cause)
     }.toMap
-    // An update proposal's value is read by the typed update's decoder, which names the site of a
-    // refused value as the update's, where the flat decoder names the parameter; the reference
-    // names neither ("expected word"), and the refusal's case is the same. No other refusal
-    // differs: the envelopes, witness sets and the rest of the bodies are refused as the flat
-    // decoder refuses them.
-    val sites = differ -- updateKeys
-    assert(sites.keys.forall(_.startsWith("shelley update value: ")), sites.keys.toString)
-    sites.foreach((name, d) => assertEquals(d._2, Some(atUpdate(d._1)), name))
-    assertEquals(sites.size, 37)
-    // the update's own decoder refuses a parameter written twice with the reference's key
-    // ("Duplicate key: 0 while decoding type PParamsUpdate ShelleyEra", 16 for the wide one), where
-    // the flat decoder's refusal names no key
     assertEquals(
-      differ.view.filterKeys(updateKeys.contains).toMap.map((name, d) => name -> d._2),
+      duplicateKeyCauses,
       Map(
         "shelley update: repeated key, same value" -> Some(
           LedgerDecodeError.PParamsCodec(
@@ -745,13 +757,10 @@ class ShelleyTxDifferentialSuite extends FunSuite:
       val what = str(j, "name")
       val raw = hex(str(j, "bytes"))
       val accepted = j.hcursor.get[Boolean]("accepted").fold(e => fail(e.message), identity)
-      val flat = FlatTxBody.decode(raw, Era.Shelley)
       layouts.foreach { l =>
         val era = ShelleyTxBody.decode(raw, l)
         assertEquals(era.isRight, accepted, s"$what at $l: $era")
-        assertEquals(era.left.toOption.map(cause), flat.left.toOption.map(Some(_)), s"$what at $l")
         assertEquals(era.left.toOption.flatMap(cause), refused.get(what), s"$what at $l")
-        flat.foreach(f => era.foreach(sameBody(_, f, what, l)))
       }
       accepted
     }
@@ -893,21 +902,15 @@ class ShelleyTxDifferentialSuite extends FunSuite:
       "a label over Word64" -> map(tag(2, bytes(Bytes(Vector.fill(9)(1.toByte)))) -> uint(0))
     )
     val verdicts = cases.map { (name, raw) =>
-      val flat = AuxiliaryScripts.read(raw, Era.Shelley, 2)(using
-        ByteStrings.of(DecoderVersion.of(Era.Shelley))
-      )
       val era = ShelleyTxAuxData.decode(raw)
-      assertEquals(era.isRight, flat.isRight, s"$name: flat $flat, era $era")
       era.left.foreach(e => assert(cause(e).isDefined, s"$name: $e"))
-      era.foreach(a => sameAux(a, raw, name))
+      era.foreach(a => assertEquals(a.raw, raw, name))
       // the same auxiliary data in a whole transaction, which the body does not commit to
       val t = partTxs.head._2
       val whole = arr(t.body, t.witnesses, raw)
-      val flatTx = FlatTx.fromEnvelope(whole, Era.Shelley)
       layouts.foreach { l =>
         val eraTx = ShelleyTx.fromEnvelope(whole, l)
-        assertEquals(eraTx.isRight, flatTx.isRight, name)
-        flatTx.foreach(f => eraTx.foreach(sameTx(_, f, name, l)))
+        assertEquals(eraTx.isRight, era.isRight, name)
       }
       name -> era.isRight
     }
@@ -921,22 +924,6 @@ class ShelleyTxDifferentialSuite extends FunSuite:
       .fold(e => fail(e.toString), identity)
     assertEquals(twice.metadata.map((k, v) => k.value -> v), Map(BigInt(7) -> Metadatum.Num(2)))
   }
-
-  /** A refusal of an update proposal's value with its site the typed update decoder's: the update
-    * (`parameter update`).
-    */
-  private def atUpdate(e: LedgerDecodeError): LedgerDecodeError =
-    val update = DecodeField.ParameterUpdate
-    e match
-      case LedgerDecodeError.Expected(_, shape, v) => LedgerDecodeError.Expected(update, shape, v)
-      case LedgerDecodeError.NumberOutOfRange(_, v, lo, hi) =>
-        LedgerDecodeError.NumberOutOfRange(update, v, lo, hi)
-      case LedgerDecodeError.RationalOutOfBounds(_, b) =>
-        LedgerDecodeError.RationalOutOfBounds(update, b)
-      case LedgerDecodeError.ExpectedTag(_, t, v) => LedgerDecodeError.ExpectedTag(update, t, v)
-      case LedgerDecodeError.ZeroDenominator(_)   => LedgerDecodeError.ZeroDenominator(update)
-      case LedgerDecodeError.ArrayLength(_, x, y) => LedgerDecodeError.ArrayLength(update, x, y)
-      case other                                  => other
 
   private val updateKeys: Set[String] = Set(
     "shelley update: repeated key, same value",

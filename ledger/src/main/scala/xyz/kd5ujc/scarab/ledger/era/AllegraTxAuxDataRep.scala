@@ -5,7 +5,7 @@ import scala.annotation.unused
 import scala.collection.immutable.SortedMap
 import cats.Id
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique, Value}
 import xyz.kd5ujc.scarab.ledger.{
   ByteStrings,
   CborRead,
@@ -67,7 +67,11 @@ object AllegraTxAuxDataRep:
   def decode[S](raw: Bytes, era: ProtocolEra)(
       script: Node => ByteStrings ?=> Either[LedgerDecodeError, S]
   ): Either[EraTxError, AllegraTxAuxDataRep[S]] =
-    val version = DecoderVersion.of(era)
+    decodeAt(raw, era, DecoderVersion.of(era))(script)
+
+  def decodeAt[S](raw: Bytes, era: ProtocolEra, version: DecoderVersion)(
+      script: Node => ByteStrings ?=> Either[LedgerDecodeError, S]
+  ): Either[EraTxError, AllegraTxAuxDataRep[S]] =
     DetachedRecords
       .read(
         raw,
@@ -80,7 +84,12 @@ object AllegraTxAuxDataRep:
   def fromItem[S](n: Node, era: ProtocolEra)(
       script: Node => ByteStrings ?=> Either[LedgerDecodeError, S]
   ): Either[EraTxError, AllegraTxAuxDataRep[S]] =
-    read(n, DecoderVersion.of(era))(script)
+    fromItemAt(n, DecoderVersion.of(era))(script)
+
+  def fromItemAt[S](n: Node, version: DecoderVersion)(
+      script: Node => ByteStrings ?=> Either[LedgerDecodeError, S]
+  ): Either[EraTxError, AllegraTxAuxDataRep[S]] =
+    read(n, version)(script)
       .bimap(EraTxError.Decode(_), (m, s) => AllegraTxAuxDataRep(n.original, m, s))
 
   private def read[S](node: Node, version: DecoderVersion)(
@@ -101,7 +110,13 @@ object AllegraTxAuxDataRep:
             ).tupled
           )
         )
-        .map(SortedMap.from(_))
+        .flatMap(entries =>
+          Either.cond(
+            !version.atLeast(9) || !Unique.repeats(entries.map(_._1.value)),
+            SortedMap.from(entries),
+            LedgerDecodeError.DuplicateKey(DecodeField.MetadataLabels)
+          )
+        )
     node.value match
       case _: Value.Map => metadata(node).map(_ -> Vector.empty)
       case _: Value.Arr =>

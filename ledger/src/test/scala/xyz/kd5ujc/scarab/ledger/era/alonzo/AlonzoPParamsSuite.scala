@@ -17,12 +17,12 @@ import xyz.kd5ujc.scarab.ledger.{
   ParamUpdate,
   ProtocolParams,
   TestLedger,
-  TxBody,
   TxOut as FlatTxOut,
   Unsigned,
   Update as StoredUpdate,
   Value as FlatValue
 }
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, DowngradeBabbagePParams}
@@ -293,8 +293,18 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
   /** An Alonzo body with no input, no output, no fee and the update `update`. */
   private def body(update: String): Bytes = hex("a4" + "0080" + "0180" + "0200" + "06" + update)
 
-  private def flat(update: String): Either[LedgerDecodeError, StoredUpdate] =
-    TxBody.decode(body(update), ProtocolEra.Alonzo).map(_.update.getOrElse(fail("no update")))
+  private def fromBody(raw: Bytes): Either[LedgerDecodeError, Option[StoredUpdate]] =
+    AlonzoTxBody
+      .decode(raw, StateLayout.Node11_1)
+      .left
+      .map {
+        case EraTxError.Decode(e) => e
+        case other                => fail(s"unexpected decode error: $other")
+      }
+      .map(_.update.map(_.stored))
+
+  private def bodyUpdate(update: String): Either[LedgerDecodeError, StoredUpdate] =
+    fromBody(body(update)).map(_.getOrElse(fail("no update")))
 
   private def typed(update: String): Either[LedgerDecodeError, KeptUpdate[Alonzo]] =
     DetachedRecords.read(
@@ -314,10 +324,10 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
     )
 
   property(
-    "a body's update read the typed way is stored as the flat decoder stores it, byte for byte"
+    "a body's update read the typed way is stored identically via AlonzoTxBody and KeptUpdate"
   ):
     forAll(genAlonzoUpdate) { (update, fields) =>
-      val stored = right("flat")(flat(update))
+      val stored = right("AlonzoTxBody")(bodyUpdate(update))
       val kept = right("typed")(typed(update))
       assertEquals(kept.stored, stored)
       assertEquals(
@@ -347,11 +357,11 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
         )
       assertEquals(s.update, w.update, other)
       assertNotEquals(s.stored, w.stored, other)
-      assertEquals(w.stored, right("flat")(flat(one(uint(key) -> other))), other)
+      assertEquals(w.stored, right("AlonzoTxBody")(bodyUpdate(one(uint(key) -> other))), other)
       assertEquals(w.stored.proposals.values.headOption.map(_.fields(key)), Some(hex(other)))
     }
 
-  test("what the flat decoder refuses at Alonzo the typed decoder refuses, with the same refusal"):
+  test("AlonzoTxBody.decode and KeptUpdate.decode refuse the same malformed updates"):
     def one(fields: (String, String)*): String =
       array(Seq(map(Seq(genesisKey(2) -> map(fields))), uint(3)))
     Vector(
@@ -361,14 +371,15 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
       "a nonce hash of 31 bytes" -> one(uint(13) -> ("8201581f" + "00" * 31)),
       "a nonce of tag 2" -> one(uint(13) -> "8102")
     ).foreach { (what, u) =>
-      assert(flat(u).isLeft, s"$what: flat ${flat(u)}")
-      assertEquals(typed(u).map(_.stored), flat(u), what)
+      assert(bodyUpdate(u).isLeft, s"$what: body ${bodyUpdate(u)}")
+      assertEquals(typed(u).map(_.stored), bodyUpdate(u), what)
     }
-    // Known diagnostic gap (#85), as at Babbage: the shared decoder of an update names the update
-    // as the site of a ratio out of its interval, the flat one the parameter
     val above = one(uint(12) -> ratio(3, 2, false))
     val reduced = LedgerDecodeError.OutOfBounds.Reduced(xyz.kd5ujc.scarab.codec.Rational(3, 2))
-    assertEquals(flat(above), Left(LedgerDecodeError.RationalOutOfBounds(DecodeField.D, reduced)))
+    assertEquals(
+      bodyUpdate(above),
+      Left(LedgerDecodeError.RationalOutOfBounds(DecodeField.ParameterUpdate, reduced))
+    )
     assertEquals(
       typed(above).map(_.stored),
       Left(LedgerDecodeError.RationalOutOfBounds(DecodeField.ParameterUpdate, reduced))
@@ -378,7 +389,7 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
     def site(r: Either[LedgerDecodeError, StoredUpdate]) = r match
       case Left(LedgerDecodeError.Expected(at, LedgerDecodeError.Shape.Unsigned, _)) => Some(at)
       case _                                                                         => None
-    assertEquals(site(flat(bignum)), Some(DecodeField.CoinsPerUTxO))
+    assertEquals(site(bodyUpdate(bignum)), Some(DecodeField.ParameterUpdate))
     assertEquals(site(typed(bignum).map(_.stored)), Some(DecodeField.ParameterUpdate))
     // Alonzo's update reads a major up to 7, `succVersion (ProtVerHigh AlonzoEra)`
     assertEquals(
@@ -386,7 +397,7 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
       Right(1)
     )
 
-  test("the recorded Alonzo update proposals read the typed way as the flat decoder stores them"):
+  test("the recorded Alonzo update proposals read the typed way as AlonzoTx stores them"):
     val files = Vector(
       "fixtures/eras/blocks.hex",
       "fixtures/chain-dep/blocks.hex",
@@ -398,14 +409,16 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
       .filter(_.era == ProtocolEra.Alonzo)
       .flatMap(_.transactions)
       .flatMap { t =>
-        val flatTx =
-          right(s"${t.id.hex} flat")(xyz.kd5ujc.scarab.ledger.Tx.fromBlock(t, ProtocolEra.Alonzo))
+        val alonzoTx =
+          right(s"${t.id.hex} AlonzoTx")(
+            xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx.decode(t, StateLayout.Node11_1)
+          )
         val key6 = right("body")(CborRead.decode(t.body)).value match
           case Value.Map(kvs) => kvs.collectFirst { case (k, v) if k.value == Value.UInt(6) => v }
           case other          => fail(s"not a body: $other")
         key6.map { n =>
           val kept = right(s"${t.id.hex} typed")(KeptUpdate.decode[Alonzo](n))
-          assertEquals(Some(kept.stored), flatTx.body.update, t.id.hex)
+          assertEquals(alonzoTx.body.update.map(_.stored), Some(kept.stored), t.id.hex)
           assertEquals(KeptUpdate.fromStored[Alonzo](kept.stored).map(_.update), Right(kept.update))
           // a mutant of the proposal's first value, one bit of its last byte: read alike, and
           // a different proposal where it is read
@@ -418,13 +431,10 @@ class AlonzoPParamsSuite extends ScalaCheckSuite:
               .updated(at + value.size - 1, (n.original.toArray(at + value.size - 1) ^ 0x01).toByte)
           )
           val m = right("mutant")(CborRead.decode(mutant))
-          val mutantBody = TxBody.decode(
-            hex(t.body.hex.replace(n.original.hex, mutant.hex)),
-            ProtocolEra.Alonzo
-          )
+          val mutantBody = fromBody(hex(t.body.hex.replace(n.original.hex, mutant.hex)))
           val read = (KeptUpdate.decode[Alonzo](m), mutantBody) match
             case (Right(k), Right(b)) =>
-              assertEquals(b.update, Some(k.stored), t.id.hex)
+              assertEquals(b, Some(k.stored), t.id.hex)
               assertNotEquals(k.stored, kept.stored, t.id.hex)
               assertNotEquals(k.update, kept.update, t.id.hex)
               true

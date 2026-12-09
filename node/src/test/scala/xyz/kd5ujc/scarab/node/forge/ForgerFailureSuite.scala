@@ -666,8 +666,13 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     val fixture = xyz.kd5ujc.scarab.ledger.PlutusCase.load(
       java.nio.file.Path.of("fixtures/preprod/plutus/tx-2edd684f.json")
     )
+    val conwayTx = fixture.conwayTx
     val script =
-      (fixture.tx.witnesses.scripts ++ fixture.references.values.flatMap(_.referenceScript))
+      (conwayTx.wits.scripts.values.flatMap(s =>
+        xyz.kd5ujc.scarab.ledger.era.EraScript.conway
+          .toPlutusScript(s)
+          .map(p => xyz.kd5ujc.scarab.ledger.Script.plutus(p.kind, p.binary))
+      ) ++ fixture.references.values.flatMap(_.referenceScript))
         .find(_.kind.isPlutus)
         .getOrElse(fail("fixture has no Plutus script"))
     val code = script.plutus.getOrElse(fail("fixture discarded script bytes"))
@@ -680,8 +685,21 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
     )
     val parsed =
       xyz.kd5ujc.scarab.node.mempool.MempoolState
-        .parseParts(raw)
-        .fold(e => fail(e.message), identity)
+        .read(
+          xyz.kd5ujc.scarab.node.mempool
+            .Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+          xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+        )
+        .fold(
+          e => fail(e.message),
+          {
+            case xyz.kd5ujc.scarab.node.mempool.MempoolState.Read.Decoded(
+                  xyz.kd5ujc.scarab.node.mempool.InEra.InConway(r)
+                ) =>
+              r
+            case other => fail(s"unexpected read: $other")
+          }
+        )
     assertEquals(parsed.id, id)
     val entry = xyz.kd5ujc.scarab.node.mempool.ConwayEntries.held(raw, 0)
     val stopped = xyz.kd5ujc.scarab.plutus.BackendFailure.Uplc(

@@ -10,7 +10,7 @@ import xyz.kd5ujc.scarab.ledger.era.EraTxError
   * CBOR, `A` for an accepted read, and for a refusal the first four bytes of the SHA-256 of its
   * canonical form, which names it by its structure and is no message text.
   */
-private[conway] object ConwayOnePassCodes:
+private[era] object ConwayOnePassCodes:
   /** The canonical form of a typed value: its constructors, qualified by their enclosing types, and
     * their fields in order, as Scala would write them; a set's elements sorted.
     */

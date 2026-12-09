@@ -6,6 +6,21 @@ import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoPlutusEvaluate,
+  AsIxItem,
+  EraPlutusTxInfo,
+  EraTxBody,
+  LedgerLevelTxInfo,
+  LedgerTxInfo,
+  PParams,
+  ProtVer,
+  ToData,
+  TxLevel,
+  UTxOs,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayPlutusPurpose}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.plutus.{PlutusData, PlutusLanguage, ScarabEvaluator}
 
@@ -29,6 +44,7 @@ class SpendingDatumSuite extends FunSuite:
 
   private final case class Recorded(json: Json):
     val c = PlutusCase.fromJson(json)
+    val tx = c.conwayTx
     val datum = field[Json](json, "datumCase")
     val mode =
       Mode.values.find(_.wire == field[String](datum, "mode")).getOrElse(fail("datum mode"))
@@ -36,15 +52,13 @@ class SpendingDatumSuite extends FunSuite:
       .find(_.id + 1 == field[Int](datum, "language"))
       .getOrElse(fail("datum language"))
     val accepted = field[Boolean](field[Json](json, "reference"), "accepted")
-    val spent = c.tx.body.inputs.map(in => in -> c.spent(in)).toMap
-    val scripts = c.tx.witnesses.scriptsByHash
-    val needed =
-      TxChecks.scriptsNeeded(c.tx.body, spent)(using
-        TestLedger.usualEra(c.params.protocolMajor.toInt)
-      )
-    val redeemer = c.tx.witnesses.redeemers.headOption.getOrElse(fail("no spending redeemer"))
-    val purpose = Purpose
-      .resolve(c.tx.body, c.spent, redeemer.tag, redeemer.index)
+    val redeemerPtr =
+      tx.wits.redeemers.entries.headOption.getOrElse(fail("no spending redeemer"))._1
+    val redeemerData =
+      tx.wits.redeemers.entries.headOption.getOrElse(fail("no spending redeemer"))._2._1
+    given EraTxBody.conway.Level[TxLevel.Top] = EraTxBody.conway.top
+    val purpose = EraTxBody.conway
+      .redeemerPointerInverse[TxLevel.Top](tx.body, redeemerPtr)
       .getOrElse(fail("unresolved spending purpose"))
     val allInputs = c.spent ++ c.collateral
 
@@ -58,10 +72,10 @@ class SpendingDatumSuite extends FunSuite:
         Some(Phase1.MissingRequiredDatums(hashes, Set.empty))
       case Mode.None if language != PlutusLanguage.V3 =>
         purpose match
-          case Purpose.Spending(_, input, _) =>
+          case ConwayPlutusPurpose.ConwaySpending(AsIxItem(_, input)) =>
             Some(Phase1.UnspendableUTxONoDatumHash(Set(input)))
           case _ => fail("not spending")
-      case _ => None
+      case _ => scala.None
 
   private val cases =
     parse(Files.readString(Path.of("fixtures/reference/spending-datum/conway-pv10.json")))
@@ -73,7 +87,7 @@ class SpendingDatumSuite extends FunSuite:
   test("actual reference coverage includes every language, datum mode and validity flag") {
     assertEquals(cases.size, 18)
     assertEquals(
-      cases.map(r => (r.language, r.mode, r.c.tx.isValid)).toSet,
+      cases.map(r => (r.language, r.mode, r.c.parts.isValid)).toSet,
       (for
         l <- PlutusLanguage.values.filterNot(_ == PlutusLanguage.V4)
         m <- Mode.values
@@ -130,19 +144,61 @@ class SpendingDatumSuite extends FunSuite:
     val c = r.c
     test(s"${c.name}: original signed bytes, optional datum and phase-1 admission") {
       val original = "84" + field[String](r.json, "body") + field[String](r.json, "witnesses") +
-        (if c.tx.isValid then "f5" else "f4") + "f6"
+        (if c.parts.isValid then "f5" else "f4") + "f6"
       assertEquals(field[String](r.datum, "transaction"), original)
-      assertEquals(field[String](r.json, "txId"), c.tx.body.id.hex)
+      given EraTxBody.conway.Level[TxLevel.Top] = EraTxBody.conway.top
       assertEquals(
-        c.tx.witnesses.scripts.flatMap(_.plutus).map(_.hex),
+        field[String](r.json, "txId"),
+        EraTxBody.conway.id[TxLevel.Top](r.tx.body).hex
+      )
+      assertEquals(
+        r.tx.wits.scripts.values
+          .flatMap(era.EraScript.conway.toPlutusScript(_).map(_.binary))
+          .toVector
+          .map(_.hex),
         Vector(field[String](r.datum, "script"))
       )
-      val env =
-        ScriptContexts.Environment(TestLedger.usualEra(10), 10, c.spent, c.references, c.posix)
-      val info = ScriptContexts.txInfo(r.language, c.tx, env).fold(e => fail(e.message), identity)
-      val args = ScriptContexts
-        .arguments(r.language, info, c.tx, r.redeemer, r.purpose, 10)
-        .fold(e => fail(e.message), identity)
+      val pv = ProtVer(Version.mkVersion(10).get, Unsigned.lit[Unsigned.Width.W32](0))
+      val utxo = UTxOs.fromStored[Conway](c.spent ++ c.references).fold(e => fail(s"$e"), identity)
+      val lti = LedgerTxInfo[TxLevel.Top, Conway](
+        pv,
+        c.posix,
+        utxo,
+        r.tx,
+        Nil,
+        LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+      )
+      val args = r.language match
+        case PlutusLanguage.V1 =>
+          val t = EraPlutusTxInfo.conwayPlutusV1
+          t.toPlutusTxInfo(lti)
+            .unPlutusTxInfoResult
+            .flatMap(info => t.toPlutusArgs(lti, info, r.purpose, r.redeemerData))
+            .map(a =>
+              era.LegacyPlutusArgs.legacyPlutusArgsToData(a.unPlutusV1Args)(using
+                ToData[era.PV1.ScriptContext]
+              )
+            )
+            .fold(e => fail(e.toString), identity)
+        case PlutusLanguage.V2 =>
+          val t = EraPlutusTxInfo.conwayPlutusV2
+          t.toPlutusTxInfo(lti)
+            .unPlutusTxInfoResult
+            .flatMap(info => t.toPlutusArgs(lti, info, r.purpose, r.redeemerData))
+            .map(a =>
+              era.LegacyPlutusArgs.legacyPlutusArgsToData(a.unPlutusV2Args)(using
+                ToData[era.PV2.ScriptContext]
+              )
+            )
+            .fold(e => fail(e.toString), identity)
+        case PlutusLanguage.V3 =>
+          val t = EraPlutusTxInfo.conwayPlutusV3
+          t.toPlutusTxInfo(lti)
+            .unPlutusTxInfoResult
+            .flatMap(info => t.toPlutusArgs(lti, info, r.purpose, r.redeemerData))
+            .map(a => Vector(ToData[era.PV3.ScriptContext].toBuiltinData(a.unPlutusV3Args)))
+            .fold(e => fail(e.toString), identity)
+        case PlutusLanguage.V4 => fail("unexpected PlutusV4")
       val datum = Option.when(r.mode == Mode.Supplied)(PlutusData.I(42))
       if r.language == PlutusLanguage.V3 then
         args match
@@ -155,23 +211,17 @@ class SpendingDatumSuite extends FunSuite:
       else
         assertEquals(args.size, if datum.isDefined then 3 else 2)
         datum.foreach(d => assertEquals(args.headOption, Some(d)))
-      assertEquals(
-        Phase2
-          .evaluate[xyz.kd5ujc.scarab.ledger.state.Conway](
-            c.tx,
-            c.params,
-            r.scripts,
-            c.spent,
-            c.references,
-            c.posix,
-            ScarabEvaluator.default
-          )
-          .map {
-            case Phase2.Outcome.Passed(report) => report.scripts;
-            case other                         => fail(s"not passed: $other")
-          },
-        Right(1)
+      val pp = PParams[Conway](
+        ConwayPParams.fromStored(c.params).fold(e => fail(s"$e"), identity)
       )
+      val collected = AlonzoPlutusEvaluate
+        .collectPlutusScriptsWithContext[Conway](c.posix, pp, r.tx, utxo)
+        .fold(e => fail(s"$e"), identity)
+      val results = collected.map(pwc =>
+        ScarabEvaluator.default.evaluate(era.PlutusWithContext.evalRequest(pwc))
+      )
+      assertEquals(results.size, 1)
+      assert(results.headOption.exists(_.isInstanceOf[xyz.kd5ujc.scarab.plutus.EvalResult.Success]))
     }
 
     // the source's required-hash check is language- and flag-independent across the versions
@@ -184,7 +234,7 @@ class SpendingDatumSuite extends FunSuite:
           val params = c.params.copy(protocolMajor = BigInt(protocol))
           era.conway.ConwayTestKit.eraVerdict(
             Build.funded(Build.nes[Conway](5, params), r.allInputs),
-            era.conway.ConwayTestKit.typed(c.tx),
+            r.tx,
             TestLedger.env
           ) match
             case Left(failures) => eraRefusal(r, failures)
@@ -196,13 +246,13 @@ class SpendingDatumSuite extends FunSuite:
       def nes = Build.funded(Build.nes[Conway](5, c.params), r.allInputs)
       era.conway.ConwayTestKit.eraVerdict(
         nes,
-        era.conway.ConwayTestKit.typed(c.tx),
+        r.tx,
         TestLedger.env
       ) match
         case Right(after)   => assert(r.accepted); disposition(r, after.utxo.utxo.utxo)
         case Left(failures) => assert(!r.accepted); eraRefusal(r, failures)
       // a block of the transaction on Conway's era run, as the node applies Conway blocks
-      era.conway.ConwayTestKit.eraBbody(nes, c.tx, TestLedger.env) match
+      era.conway.ConwayTestKit.eraBbody(nes, r.tx, TestLedger.env) match
         case Right(after) => assert(r.accepted); disposition(r, after.utxo.utxo.utxo)
         case Left(failures) =>
           assert(!r.accepted); eraRefusal(r, era.conway.ConwayTestKit.ledgersFailures(failures))
@@ -240,8 +290,7 @@ class SpendingDatumSuite extends FunSuite:
       val tx = TestLedger.tx(
         era.babbage.BabbageTestKit.flatBody(Vector(spent), Vector.empty, 0),
         Vector.empty,
-        xyz.kd5ujc.scarab.ledger
-          .Witnesses(Vector.empty, scripts = Vector(script), redeemers = Vector(redeemer)),
+        TestLedger.Witnesses.empty.copy(scripts = Vector(script), redeemers = Vector(redeemer)),
         isValid = valid
       )
       val parts = era.PreConwayPool.parts(

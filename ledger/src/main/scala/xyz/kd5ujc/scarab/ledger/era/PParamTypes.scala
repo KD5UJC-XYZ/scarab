@@ -202,6 +202,19 @@ object ExUnits:
   def from(units: xyz.kd5ujc.scarab.plutus.ExUnits): Option[ExUnits] =
     Option.when(units.mem.signum >= 0 && units.steps.signum >= 0)(units)
 
+  /** A redeemer's units: `decCBOR` of `ExUnits` (`Alonzo/TxWits.hs:550-597`, cardano-ledger
+    * f649f975), the same reader as a parameter's ([[ConwayParam.exUnits]]).
+    */
+  private[ledger] def decode(
+      n: xyz.kd5ujc.scarab.codec.Node,
+      version: xyz.kd5ujc.scarab.ledger.DecoderVersion
+  ): Either[xyz.kd5ujc.scarab.ledger.LedgerDecodeError, xyz.kd5ujc.scarab.plutus.ExUnits] =
+    xyz.kd5ujc.scarab.ledger.ConwayParam.exUnits(
+      n,
+      xyz.kd5ujc.scarab.ledger.DecodeField.ExUnits,
+      xyz.kd5ujc.scarab.ledger.ConwayParam.Records.at(version)
+    )
+
   extension (e: ExUnits)
     /** The units as the node's evaluator takes them. */
     def units: xyz.kd5ujc.scarab.plutus.ExUnits = e

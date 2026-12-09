@@ -7,10 +7,32 @@ import java.nio.file.{Files, Path}
 import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoEraPParams,
+  AlonzoEraScript,
+  AlonzoEraTx,
+  AlonzoEraUTxO,
+  AlonzoPlutusEvaluate,
+  AlonzoPlutusPurpose,
+  AlonzoScriptsNeeded,
+  AsIx,
+  AsIxItem,
+  EraPlutusContext,
+  PParams,
+  PlutusPurpose,
+  PlutusWithContext,
+  ScriptsNeeded,
+  TxLevel,
+  UTxO
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoPParams, AlonzoTxOut}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTxOut}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayPlutusPurpose, ConwayTxOut}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, EraTag, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, PlutusLanguage}
 import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
 
-/** The script requests the ledger collects ([[Phase2.collect]]) for the recorded Preview and
+/** The script requests the ledger collects for the recorded Preview and preprod transactions
   * preprod transactions (`fixtures/preview/plutus`, `fixtures/preprod/plutus`), written as requests
   * of the pinned evaluator of `scripts/oracle/plutus/generated` (plutus 1.70.0.0): the script the
   * ledger holds, the `Data` arguments as CBOR, the cost-model list the ledger passes, the protocol,
@@ -54,34 +76,102 @@ object RecordedRequests:
       _.zipWithIndex.map((j, n) => s"$stem[$n]" -> PlutusCase.fromJson(j))
     )
 
-  private def scriptsOf(c: PlutusCase): Map[Bytes, Script] =
-    (c.spent.values ++ c.references.values)
-      .flatMap(_.referenceScript)
-      .map(s => s.hash -> s)
-      .toMap ++ c.tx.witnesses.scriptsByHash
-
   /** The reference's names of the redeemer tags (`PlutusPurpose`), in tag order. */
   private val tags = Vector("spend", "mint", "cert", "reward", "vote", "propose")
+
+  private def alonzoTagIndex[E <: EraTag](p: AlonzoPlutusPurpose[AsIxItem, E]): (Int, BigInt) =
+    val ix = AlonzoPlutusPurpose.hoistPlutusPurpose[AsIxItem, AsIx, E](
+      [ix, it] => (a: AsIxItem[ix, it]) => AsIxItem.toAsIx(a)
+    )(p)
+    (ix.tag, ix.ix.value)
+
+  private def conwayTagIndex(p: ConwayPlutusPurpose[AsIxItem]): (Int, BigInt) =
+    val ix = ConwayPlutusPurpose.hoistPlutusPurpose[AsIxItem, AsIx](
+      [ix, it] => (a: AsIxItem[ix, it]) => AsIxItem.toAsIx(a)
+    )(p)
+    (ix.tag, ix.ix.value)
+
+  private def collectEra[E <: EraTag](
+      id: String,
+      file: String,
+      c: PlutusCase,
+      tx: xyz.kd5ujc.scarab.ledger.era.Tx[TxLevel.Top, E],
+      pp: PParams[E],
+      utxo: UTxO[E],
+      tagIndex: PlutusPurpose[AsIxItem, E] => (Int, BigInt)
+  )(using
+      p: AlonzoEraPParams[E],
+      x: AlonzoEraTx[E],
+      u: AlonzoEraUTxO[E],
+      s: AlonzoEraScript[E],
+      ct: EraPlutusContext[E],
+      needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E]
+  ): Vector[Recorded] =
+    given u.txOf.bodyOf.Level[TxLevel.Top] = u.txOf.bodyOf.top
+    val protVer = p.ppProtocolVersionL.get(pp)
+    val (_, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[E](
+      protVer,
+      u.getScriptsProvided(utxo, tx),
+      needed(u.getScriptsNeeded[TxLevel.Top](utxo, u.txOf.body[TxLevel.Top](tx))),
+      Map.empty
+    )
+    AlonzoPlutusEvaluate
+      .collectPlutusScriptsWithContext[E](c.posix, pp, tx, utxo)
+      .fold(
+        errors => throw Malformed(s"$id: not collected: $errors"),
+        pwcs =>
+          pwcs.reverseIterator
+            .zip(used.iterator)
+            .toVector
+            .reverse
+            .map { case (pwc, (purpose, _)) =>
+              val (tag, ix) = tagIndex(purpose)
+              Recorded(
+                s"$id/${tags.lift(tag).getOrElse(tag.toString)}.$ix",
+                file,
+                PlutusWithContext.evalRequest(pwc)
+              )
+            }
+      )
 
   /** The requests of a case, in the order the ledger evaluates them. A case the ledger does not
     * collect is an error: none is dropped.
     */
   private def requestsOf(id: String, file: String, c: PlutusCase): Vector[Recorded] =
-    Phase2
-      .collect(c.tx, c.params, scriptsOf(c), c.spent, c.references, c.posix)(using
-        TestLedger.usualEra(c.protocolMajor)
-      )
-      .fold(
-        errors =>
-          throw Malformed(s"$id: not collected: ${errors.toVector.map(_.message).mkString("; ")}"),
-        _.map((redeemer, request) =>
-          Recorded(
-            s"$id/${tags.lift(redeemer.tag).getOrElse(redeemer.tag.toString)}.${redeemer.index}",
-            file,
-            request
-          )
+    val utxo = c.spent ++ c.references
+    TestLedger.usualEra(c.protocolMajor) match
+      case ShelleyBasedEra.SAlonzo =>
+        collectEra[Alonzo](
+          id,
+          file,
+          c,
+          c.alonzoTx,
+          PParams[Alonzo](AlonzoPParams.fromStored(c.params).toOption.get),
+          UTxO[Alonzo](utxo.view.mapValues(o => AlonzoTxOut.fromStored(o).toOption.get).toMap),
+          alonzoTagIndex[Alonzo]
         )
-      )
+      case ShelleyBasedEra.SBabbage =>
+        collectEra[Babbage](
+          id,
+          file,
+          c,
+          c.babbageTx,
+          PParams[Babbage](BabbagePParams.fromStored(c.params).toOption.get),
+          UTxO[Babbage](utxo.view.mapValues(o => BabbageTxOut.fromStored(o).toOption.get).toMap),
+          alonzoTagIndex[Babbage]
+        )
+      case ShelleyBasedEra.SConway =>
+        collectEra[Conway](
+          id,
+          file,
+          c,
+          c.conwayTx,
+          PParams[Conway](ConwayPParams.fromStored(c.params).toOption.get),
+          UTxO[Conway](utxo.view.mapValues(o => ConwayTxOut.fromStored(o).toOption.get).toMap),
+          conwayTagIndex
+        )
+      case other =>
+        throw Malformed(s"$id: unsupported era for recorded requests: $other")
 
   final case class Source(file: String, sha256: String, cases: Int, requests: Vector[Recorded])
 
@@ -95,9 +185,6 @@ object RecordedRequests:
     */
   def recordedCases: Vector[(String, PlutusCase)] =
     Sources.flatMap((network, directory) => files(directory).flatMap(cases(network, _)))
-
-  /** The scripts a case's transaction has: its witnesses' and its outputs' reference scripts. */
-  def scriptsFor(c: PlutusCase): Map[Bytes, Script] = scriptsOf(c)
 
   /** Every recorded case file, with its digest and the requests collected for it. */
   def sources: Vector[Source] =

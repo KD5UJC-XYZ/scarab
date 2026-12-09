@@ -8,7 +8,7 @@
    "definitions": [
     "def node.FetchedBlockIntegrity.checkWith"
    ],
-   "reason": "internal Option[ReferenceBuild] dispatch shared by FetchedBlockIntegrity.check overloads so no-build callers preserve absent build through BlockTransport.checkWith (#85)"
+   "reason": "internal Option[ReferenceBuild] dispatch and projection-failure test seam shared by FetchedBlockIntegrity.check overloads so no-build callers preserve absent build through BlockTransport.checkWith (#85)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/FetchedBlockIntegrity.scala"

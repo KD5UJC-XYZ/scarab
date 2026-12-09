@@ -352,6 +352,18 @@ enum EraTxError:
     */
   case TranslationReadBack(cause: LedgerDecodeError)
 
+object EraTxError:
+  /** Whether a failure is the node's own projection/decoder-bound defect (`true`) rather than a
+    * fault in the block's bytes (`false`, [[EraTxError.Decode]] or [[EraTxError.NotInEra]]).
+    * Exhaustive over [[EraTxError]] so every new case is explicitly classified once across block
+    * application and transport.
+    */
+  def isProjection(cause: EraTxError): Boolean = cause match
+    case Decode(_) | NotInEra(_) => false
+    case ScriptsReadAgain | WitnessDataReadAgain | OtherLevel | NoDelegatee | Vocab(_) |
+        PParams(_) | StoredOutputDiffers | TranslationReadBack(_) =>
+      true
+
 enum EraField:
   case Update, CurrentTreasury, MultiAsset, Datum, ReferenceScript, GenesisDelegation,
     InstantaneousRewards

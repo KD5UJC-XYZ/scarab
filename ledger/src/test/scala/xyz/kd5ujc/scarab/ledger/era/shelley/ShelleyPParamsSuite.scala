@@ -16,11 +16,11 @@ import xyz.kd5ujc.scarab.ledger.{
   ProtocolParams,
   ReferenceCorpus,
   TestLedger,
-  TxBody,
   TxOut as FlatTxOut,
   Unsigned,
   Update as StoredUpdate
 }
+import xyz.kd5ujc.scarab.ledger.EraDecodeRef
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxOut
@@ -92,7 +92,7 @@ class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.
       hex("a5" + "0080" + "0180" + "0200" + "0300" + "06" + update)
 
     def flat(update: String): Either[LedgerDecodeError, StoredUpdate] =
-      TxBody.decode(body(update), era).map(_.update.getOrElse(fail("no update")))
+      EraDecodeRef.bodyUpdateStored(body(update), era).map(_.getOrElse(fail("no update")))
 
     /** The key 6 of the body `raw` read the typed way, if it has one. */
     def typedOf(raw: Bytes): Option[Either[LedgerDecodeError, KeptUpdate[E]]] =
@@ -461,8 +461,8 @@ class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.
         val typed = c.typedOf(row.raw).getOrElse(fail(s"${row.name}: no update"))
         (row.expect, typed) match
           case (None, Right(kept)) =>
-            val flat = right(row.name)(TxBody.decode(row.raw, row.era))
-            assertEquals(flat.update, Some(kept.stored), row.name)
+            val flat = right(row.name)(EraDecodeRef.bodyUpdateStored(row.raw, row.era))
+            assertEquals(flat, Some(kept.stored), row.name)
             import c.given
             assertEquals(KeptUpdate.fromStored[E](kept.stored).map(_.update), Right(kept.update))
             true
@@ -484,9 +484,9 @@ class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.
     val compared = corpusRows(ReferenceCorpus.Corpus.EraForms).flatMap { row =>
       def check[E <: EraTag](c: EraCase[E]): Option[Boolean] =
         c.typedOf(row.raw).map { typed =>
-          (TxBody.decode(row.raw, row.era), typed) match
-            case (Right(flat), Right(kept)) =>
-              assertEquals(flat.update, Some(kept.stored), row.name)
+          (EraDecodeRef.bodyUpdateStored(row.raw, row.era), typed) match
+            case (Right(Some(flat)), Right(kept)) =>
+              assertEquals(flat, kept.stored, row.name)
               true
             case (flat, typed) =>
               assertEquals(typed.isRight, false, s"${row.name}: flat $flat")
@@ -514,8 +514,8 @@ class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.
         def check[E <: EraTag](c: EraCase[E]): Option[(ProtocolEra, Int)] =
           c.typedOf(t.body).map { typed =>
             val kept = right(s"${t.id.hex} typed")(typed)
-            val flat = right(s"${t.id.hex} flat")(TxBody.decode(t.body, era))
-            assertEquals(flat.update, Some(kept.stored), t.id.hex)
+            val flat = right(s"${t.id.hex} flat")(EraDecodeRef.bodyUpdateStored(t.body, era))
+            assertEquals(flat, Some(kept.stored), t.id.hex)
             era -> kept.update.proposals.updates.size
           }
         check(caseOf(era))
@@ -535,7 +535,7 @@ class ShelleyPParamsSuite extends ScalaCheckSuite with xyz.kd5ujc.scarab.ledger.
       .shelleyBlocks(Vector("fixtures/eras/blocks.hex"))
       .filter(b => eras.exists(_.era == b.era))
       .flatMap(b =>
-        b.transactions.flatMap(t => right("body")(TxBody.decode(t.body, b.era)).outputs)
+        b.transactions.flatMap(t => right("body")(EraDecodeRef.bodyOutputs(t.body, b.era))._3)
       )
 
   test("the least coin of Shelley and Allegra is the minimum UTxO value"):

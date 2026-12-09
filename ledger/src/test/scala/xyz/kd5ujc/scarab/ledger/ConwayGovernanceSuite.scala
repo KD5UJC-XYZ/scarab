@@ -278,7 +278,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
       w: World,
       st: Step,
       signers: Vector[Key],
-      certs: Vector[Certificate] = Vector.empty,
+      certs: Vector[TestLedger.Cert] = Vector.empty,
       proposals: Vector[Proposal] = Vector.empty,
       votes: Vector[(Voter, Vector[(GovActionId, Vote)])] = Vector.empty,
       donation: BigInt = 0,
@@ -746,7 +746,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     assertEquals(e7.gov.committee.map(_.threshold), Some(Rational(1, 2)))
     // hot key authorisation
     val auth = w.committeeCold.zip(w.committeeHot).map { case (c, h) =>
-      Certificate.CommitteeAuthorize(c.credential, h.credential)
+      TestLedger.Cert.CommitteeAuthorize(c.credential, h.credential)
     }
     val e7a = ok(submit(w, e7, w.committeeCold, certs = auth))
     assertEquals(
@@ -856,7 +856,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
         w,
         s0,
         Vector(newDRep),
-        certs = Vector(Certificate.RegisterDRep(newDRep.credential, 500 * ada, None)),
+        certs = Vector(TestLedger.Cert.RegisterDRep(newDRep.credential, 500 * ada, None)),
         deposits = 500 * ada
       )
     )
@@ -867,7 +867,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
         reg,
         Vector(voterStake),
         certs = Vector(
-          Certificate.Delegate(
+          TestLedger.Cert.Delegate(
             voterStake.credential,
             None,
             Some(DRep.Registered(newDRep.credential)),
@@ -884,7 +884,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
         w,
         del,
         Vector(newDRep),
-        certs = Vector(Certificate.UnregisterDRep(newDRep.credential, 500 * ada)),
+        certs = Vector(TestLedger.Cert.UnregisterDRep(newDRep.credential, 500 * ada)),
         refunds = 500 * ada
       )
     )
@@ -1026,7 +1026,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
               w,
               st,
               Vector(k),
-              certs = Vector(Certificate.RegisterDRep(k.credential, 500 * ada, None)),
+              certs = Vector(TestLedger.Cert.RegisterDRep(k.credential, 500 * ada, None)),
               deposits = 500 * ada
             )
             (ok(registered), extra :+ k)
@@ -1036,7 +1036,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
               w,
               st,
               Vector(k),
-              certs = Vector(Certificate.UnregisterDRep(k.credential, 500 * ada)),
+              certs = Vector(TestLedger.Cert.UnregisterDRep(k.credential, 500 * ada)),
               refunds = 500 * ada
             )
             (ok(retired), extra.filterNot(_ == k))
@@ -1048,7 +1048,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
               st,
               Vector(staker),
               certs = Vector(
-                Certificate.Delegate(
+                TestLedger.Cert.Delegate(
                   staker.credential,
                   None,
                   Some(DRep.Registered(target.credential)),
@@ -1063,14 +1063,19 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
               st,
               Vector(staker),
               certs = Vector(
-                Certificate.Delegate(staker.credential, None, Some(DRep.AlwaysAbstain), None)
+                TestLedger.Cert.Delegate(staker.credential, None, Some(DRep.AlwaysAbstain), None)
               )
             )
             (ok(abstained), extra)
           case _ if extra.nonEmpty =>
             val k = extra(pick(p, extra.size))
             val updated =
-              submit(w, st, Vector(k), certs = Vector(Certificate.UpdateDRep(k.credential, None)))
+              submit(
+                w,
+                st,
+                Vector(k),
+                certs = Vector(TestLedger.Cert.UpdateDRep(k.credential, None))
+              )
             (ok(updated), extra)
           case _ => (st, extra)
         assertEquals(next.total, Supply)
@@ -1114,7 +1119,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
           w,
           s1,
           Vector(member),
-          certs = Vector(Certificate.CommitteeAuthorize(member.credential, hot.credential))
+          certs = Vector(TestLedger.Cert.CommitteeAuthorize(member.credential, hot.credential))
         )
       )
       def vote(st: Step, id: GovActionId) =
@@ -1145,7 +1150,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
           w,
           elected,
           Vector(member),
-          certs = Vector(Certificate.CommitteeAuthorize(member.credential, hot.credential))
+          certs = Vector(TestLedger.Cert.CommitteeAuthorize(member.credential, hot.credential))
         )
       )
       val s4 = ok(
@@ -1194,7 +1199,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
         w,
         s1,
         Vector(member),
-        certs = Vector(Certificate.CommitteeAuthorize(member.credential, hot.credential))
+        certs = Vector(TestLedger.Cert.CommitteeAuthorize(member.credential, hot.credential))
       )
     )
     val refused = submit(
@@ -1218,7 +1223,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
         w,
         st,
         Vector(op, w.poolOwner),
-        certs = Vector(Certificate.RegisterPool(params)),
+        certs = Vector(TestLedger.Cert.RegisterPool(params)),
         deposits = if fresh then w.params.poolDeposit else 0
       )
     def taken(op: Key, vrf: Bytes) =
@@ -1289,7 +1294,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
           w,
           st,
           Vector(op, w.poolOwner),
-          certs = Vector(Certificate.RegisterPool(w.poolParams(op).copy(vrfKeyHash = reused))),
+          certs = Vector(TestLedger.Cert.RegisterPool(w.poolParams(op).copy(vrfKeyHash = reused))),
           deposits = w.params.poolDeposit
         )
       val s1 = ok(register(w.initial, b))
@@ -1323,7 +1328,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
           w,
           forked,
           Vector(b),
-          certs = Vector(Certificate.RetirePool(b.hash, forked.epoch + 1))
+          certs = Vector(TestLedger.Cert.RetirePool(b.hash, forked.epoch + 1))
         )
       )
       val reaped = boundaryUnder(g)(s4)
@@ -1373,7 +1378,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
         w,
         clean,
         Vector(b, w.poolOwner),
-        certs = Vector(Certificate.RegisterPool(w.poolParams(b))),
+        certs = Vector(TestLedger.Cert.RegisterPool(w.poolParams(b))),
         deposits = w.params.poolDeposit
       )
     )
@@ -1421,7 +1426,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
           w,
           forked,
           Vector(b),
-          certs = Vector(Certificate.RetirePool(b.hash, forked.epoch + 1))
+          certs = Vector(TestLedger.Cert.RetirePool(b.hash, forked.epoch + 1))
         )
       )
       val reaped = boundaryUnder(g)(s3)
@@ -1431,7 +1436,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
         reaped,
         Vector(c, w.poolOwner),
         certs = Vector(
-          Certificate.RegisterPool(
+          TestLedger.Cert.RegisterPool(
             w.poolParams(c).copy(vrfKeyHash = w.poolParams(b).vrfKeyHash)
           )
         ),
@@ -1462,7 +1467,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
         w,
         w.initial,
         Vector(a, w.poolOwner),
-        certs = Vector(Certificate.RegisterPool(params)),
+        certs = Vector(TestLedger.Cert.RegisterPool(params)),
         deposits = w.params.poolDeposit
       )
     )

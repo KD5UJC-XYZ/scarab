@@ -59,7 +59,19 @@ class ConwaySnapshotSuite extends FunSuite:
     val l3 = TxKit.ledger(3)
     val conway = held(l3, pay(1)._1)
     val (raw, _) = pay(2)
-    val parsed = MempoolState.parseParts(raw).fold(r => fail(r.message), identity)
+    val parts = MempoolState
+      .read(
+        xyz.kd5ujc.scarab.node.mempool
+          .Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(r.message),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) => r.parts
+          case other                                        => fail(s"unexpected read: $other")
+        }
+      )
     given xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra[xyz.kd5ujc.scarab.ledger.state.Babbage] =
       xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SBabbage
     val babbage = EarlierPools.entry(
@@ -70,7 +82,7 @@ class ConwaySnapshotSuite extends FunSuite:
           Vector.empty
         )
       )
-    )(parsed.parts, 2L, env, slot - 1)
+    )(parts, 2L, env, slot - 1)
     val (kept, withheld) =
       MempoolState.conwaySnapshot(Vector(babbage, conway), l3, ConwayPoolEnv.of(env, slot))
     assertEquals(ids(kept), Vector(conway.id))
@@ -143,7 +155,12 @@ class ConwaySnapshotSuite extends FunSuite:
     // not its bytes' (an output only a damaged store holds)
     val fixture = xyz.kd5ujc.scarab.ledger.PlutusCase
       .load(Path.of("fixtures/preprod/plutus/tx-2edd684f.json"))
-    val script = (fixture.tx.witnesses.scripts ++
+    val conwayTx = fixture.conwayTx
+    val script = (conwayTx.wits.scripts.values.flatMap(s =>
+      xyz.kd5ujc.scarab.ledger.era.EraScript.conway
+        .toPlutusScript(s)
+        .map(p => xyz.kd5ujc.scarab.ledger.Script.plutus(p.kind, p.binary))
+    ) ++
       fixture.references.values.flatMap(_.referenceScript))
       .find(_.kind.isPlutus)
       .getOrElse(fail("fixture has no Plutus script"))

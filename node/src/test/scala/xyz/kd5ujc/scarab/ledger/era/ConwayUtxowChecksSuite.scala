@@ -5,33 +5,22 @@ import xyz.kd5ujc.scarab.protocol.StateLayout
 import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{
-  Address,
-  Datum,
-  LedgerDefect,
-  ScriptKind,
-  Tx as FlatTx,
-  TxChecks,
-  TxIn,
-  TxOut as FlatTxOut,
-  Utxo as FlatUtxo,
-  Verdicts
-}
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayTxCert, ConwayUTxO}
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.{Address, Datum, LedgerDefect, TxIn, TxOut as FlatTxOut, Verdicts}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayPlutusScript, ConwayTx, ConwayUTxO}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxow,
   BabbageUtxow,
   ConwayUtxowPredFailure,
   ShelleyUtxow
 }
-import xyz.kd5ujc.scarab.ledger.rules.{StAnnTx, Test as Verdict}
+import xyz.kd5ujc.scarab.ledger.rules.Test as Verdict
 import xyz.kd5ujc.scarab.ledger.state.{Conway, ConwayNewEpochState, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
 import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.*
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage
-import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
 
 /** Conway's UTXOW predicates on the era types (`era/rules/Utxow.scala`) on every transaction of the
@@ -52,11 +41,10 @@ class ConwayUtxowChecksSuite extends FunSuite:
   private val tx = EraTx.conway
   private val top: tx.bodyOf.Level[TxLevel.Top] = tx.bodyOf.top
 
-  /** One Conway case as both paths see it. */
+  /** One Conway case as the era types see it. */
   private final case class Seen(
       label: String,
       bytes: Bytes,
-      flat: FlatTx,
       typed: ConwayTx,
       stored: Map[TxIn, FlatTxOut],
       utxo: UTxO[Conway],
@@ -67,8 +55,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
       cert: xyz.kd5ujc.scarab.ledger.state.ConwayCertState,
       families: Vector[Family],
       reason: Bytes
-  ):
-    lazy val ann: StAnnTx = StAnnTx(flat, FlatUtxo.fromMap(stored))
+  )
 
   private def right[E, A](what: String)(e: Either[E, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
@@ -91,7 +78,6 @@ class ConwayUtxowChecksSuite extends FunSuite:
         Seen(
           what,
           bytes,
-          right(s"$what flat")(FlatTx.fromEnvelope(bytes, Era.Conway)),
           right(s"$what typed")(ConwayTx.fromEnvelope(bytes, StateLayout.Node11_1)),
           stored,
           right(s"$what typed UTxO")(ConwayUTxO.fromStored(stored)),
@@ -108,15 +94,18 @@ class ConwayUtxowChecksSuite extends FunSuite:
       }
     }
 
-  /** The Plutus languages of the scripts the transaction needs and has
-    * (`plutusLanguagesUsedStAnnTx`), from the flat annotation.
-    */
+  /** The Plutus languages of the scripts the transaction needs and provides. */
   private def languages(s: Seen): Set[PlutusLanguage] =
-    s.ann.needed[Conway].map(_._2).toSet.flatMap(s.ann.scripts.get).map(_.kind).collect {
-      case ScriptKind.PlutusV1 => PlutusLanguage.V1
-      case ScriptKind.PlutusV2 => PlutusLanguage.V2
-      case ScriptKind.PlutusV3 => PlutusLanguage.V3
-    }
+    val provided = scriptsProvided(s).unScriptsProvided
+    scriptsNeeded(s).unAlonzoScriptsNeeded
+      .map(_._2)
+      .toSet
+      .flatMap(provided.get)
+      .flatMap(_.rep match
+        case AlonzoScriptRep.PlutusScript(ConwayPlutusScript.V1(_)) => Some(PlutusLanguage.V1)
+        case AlonzoScriptRep.PlutusScript(ConwayPlutusScript.V2(_)) => Some(PlutusLanguage.V2)
+        case AlonzoScriptRep.PlutusScript(ConwayPlutusScript.V3(_)) => Some(PlutusLanguage.V3)
+        case AlonzoScriptRep.NativeScript(_)                        => None)
 
   /** The scripts the body needs, by `EraUTxO`'s `getScriptsNeeded`. */
   private def scriptsNeeded(s: Seen): AlonzoScriptsNeeded[Conway] =
@@ -268,12 +257,6 @@ class ConwayUtxowChecksSuite extends FunSuite:
     assertEquals(c.cells, recorded(c.id), c.id)
     c.failures
 
-  /** A purpose as the flat path names it: its tag, index and script. */
-  private def flatNeeded(s: Seen): Vector[(Int, BigInt, Bytes)] =
-    xyz.kd5ujc.scarab.ledger.Purpose
-      .collection(s.flat.body, s.ann.spentByInput, ShelleyBasedEra.SConway)
-      .flatMap(p => p.scriptHash.map(h => (p.tag, BigInt(p.index), h)))
-
   private def typedNeeded(s: Seen): Vector[(Int, BigInt, Bytes)] =
     scriptsNeeded(s).unAlonzoScriptsNeeded.map { (purpose, hash) =>
       import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPlutusPurpose.*
@@ -303,9 +286,6 @@ class ConwayUtxowChecksSuite extends FunSuite:
   /** The cases the flat predicates judged. */
   private lazy val recordedSeen: Vector[Seen] =
     seen.filter(s => RecordedCorpora.exists(c => s.label.startsWith(s"$c/")))
-
-  test("getScriptsNeeded is the flat path's, in order with each purpose's index, on every case"):
-    recordedSeen.foreach(s => assertEquals(typedNeeded(s), flatNeeded(s), s.label))
 
   // what a wrong order or index would change: the corpus has a guardrails script; the recorded
   // blocks a script's withdrawal and a script voter (`EraUtxowSuite`); the crafted case below a
@@ -363,12 +343,10 @@ class ConwayUtxowChecksSuite extends FunSuite:
     }
     assert(compared.nonEmpty, "no case the datums alone refuse")
 
-  test("a certificate's flat form is the one the flat decoder read, on every case"):
+  test("every recorded certificate decodes into the era's certificate type"):
     val certs = recordedSeen.flatMap { s =>
-      val typed = EraTxBody.conway
+      EraTxBody.conway
         .certs[TxLevel.Top](tx.body[TxLevel.Top](s.typed)(using top))(using EraTxBody.conway.top)
-      assertEquals(typed.map(ConwayTxCert.toStored), s.flat.body.certificates, s.label)
-      typed
     }
     assert(certs.nonEmpty, "no certificate in the corpus")
 
@@ -442,7 +420,6 @@ class ConwayUtxowChecksSuite extends FunSuite:
     val stored = s1.stored + (first -> keyLocked)
     val s = s1.copy(stored = stored, utxo = right("crafted UTxO")(ConwayUTxO.fromStored(stored)))
     val needs = typedNeeded(s)
-    assertEquals(needs, flatNeeded(s))
     assert(needs.exists((tag, ix, _) => tag == 0 && ix > 0), s"a script input first: $needs")
     assertEquals(
       needs.filter(_._1 == 1).map(n => (n._2, n._3)),
@@ -456,28 +433,63 @@ class ConwayUtxowChecksSuite extends FunSuite:
       Vector((BigInt(1), Bytes(Vector.fill(28)(0x32.toByte))))
     )
 
-  test("getScriptsProvided is the flat path's scripts on every case: hashes, kinds and bytes"):
+  test("getScriptsProvided collects scripts and preserves original bytes on every case"):
+    def unwrapList(n: Node): Vector[Node] = n.value match
+      case Value.Tag(t, inner) if t == 258 => unwrapList(inner)
+      case Value.Arr(xs)                   => xs
+      case other                           => fail(s"expected script list, got $other")
+    def wireWitnessScripts(label: String, bytes: Bytes): Map[Bytes, (Int, Option[Bytes])] =
+      val root = right(s"$label envelope")(Cbor.decode(bytes))
+      val witsNode = root.value match
+        case Value.Arr(_ +: w +: _) => w
+        case other                  => fail(s"$label: expected tx array, got $other")
+      val fields = witsNode.value match
+        case Value.Map(kvs) => kvs
+        case other          => fail(s"$label: expected witness map, got $other")
+      def scriptHash(tag: Int, payload: Bytes): Bytes =
+        Blake2b.hash224.hash(Bytes(Vector(tag.toByte)) ++ payload)
+      val entries = fields.flatMap { (k, v) =>
+        k.value match
+          case Value.UInt(n) if n == 1 =>
+            unwrapList(v).map(sn => scriptHash(0, sn.original) -> (0, Some(sn.original)))
+          case Value.UInt(n) if n == 3 || n == 6 || n == 7 =>
+            val kind = if n == 3 then 1 else if n == 6 then 2 else 3
+            unwrapList(v).map(_.value match
+              case Value.ByteString(bs) => scriptHash(kind, bs) -> (kind, Some(bs))
+              case other                => fail(s"$label: expected plutus bytes, got $other"))
+          case _ => Vector.empty
+      }
+      entries.foldLeft(Map.empty[Bytes, (Int, Option[Bytes])])((acc, kv) =>
+        if acc.contains(kv._1) then acc else acc + kv
+      )
     val scripts = tx.witsOf.scriptsOf
+    val bodies = EraTxBody.conway
     val bytesCompared = recordedSeen.map { s =>
-      val body = s.flat.body
-      val outs = (body.inputs ++ body.referenceInputs).flatMap(s.stored.get)
-      val flat = TxChecks.providedScripts(s.flat.witnesses, outs.toVector)
+      val expectedWits = wireWitnessScripts(s.label, s.bytes)
+      val body = tx.body[TxLevel.Top](s.typed)(using top)
+      val ins = bodies.referenceInputs[TxLevel.Top](body)(using bodies.top) ++
+        bodies.inputs[TxLevel.Top](body)(using bodies.top)
+      val expectedRefs: Map[Bytes, (Int, Option[Bytes])] = ins.toVector
+        .flatMap(s.stored.get)
+        .flatMap(_.referenceScript)
+        .map(sr => sr.hash -> (sr.kind.tag, sr.plutus.orElse(sr.encoding)))
+        .toMap
+      val expected = expectedWits ++ expectedRefs
       val typed = EraUTxO.conway
         .getScriptsProvided(s.utxo, s.typed)
         .unScriptsProvided
-      assertEquals(typed.keySet, flat.keySet, s.label)
-      // each script's kind, and its bytes where the flat path keeps them (a witness script; an
-      // output's reference script keeps only its hash and tree)
+      assertEquals(typed.keySet, expected.keySet, s.label)
       typed.toVector.map { (h, script) =>
-        assertEquals(scripts.scriptPrefixTag(script).toInt, flat(h).kind.tag, s"${s.label}: $h")
-        flat(h).plutus.orElse(flat(h).encoding) match
+        val (expKind, expBytes) = expected(h)
+        assertEquals(scripts.scriptPrefixTag(script).toInt, expKind, s"${s.label}: $h")
+        expBytes match
           case Some(payload) =>
             assertEquals(scripts.originalBytes(script), payload, s"${s.label}: bytes of $h")
             1
           case None => 0
       }.sum
     }.sum
-    assert(bytesCompared > 0, "no script whose bytes both paths keep")
+    assert(bytesCompared > 0, "no script whose bytes the era path keeps")
 
   test("the corpus has Conway cases, each read by the era types, and the recorded corpora"):
     assert(clue(seen.size) > 0)
@@ -531,7 +543,6 @@ class ConwayUtxowChecksSuite extends FunSuite:
       case other => fail(s"an envelope that is not an array: $other")
     s.copy(
       bytes = again,
-      flat = right("edited flat")(FlatTx.fromEnvelope(again, Era.Conway)),
       typed = right("edited typed")(ConwayTx.fromEnvelope(again, StateLayout.Node11_1))
     )
 
@@ -550,7 +561,9 @@ class ConwayUtxowChecksSuite extends FunSuite:
     )
 
   private lazy val redeemed: Seen =
-    seen.find(c => c.flat.witnesses.redeemers.nonEmpty).getOrElse(fail("no case with redeemers"))
+    seen
+      .find(c => c.typed.wits.redeemers.entries.nonEmpty)
+      .getOrElse(fail("no case with redeemers"))
 
   private lazy val wrongHashBelow: Crafted =
     crafted("integrity-hash-v10", wrongHash(withMajor(redeemed, 10)), "checkScriptIntegrityHash")
@@ -587,7 +600,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
     crafted("datums-without-redeemers", wrongHash(noRedeemers), "checkScriptIntegrityHash")
 
   test("crafted: datums without redeemers, whose integrity is over Conway's empty redeemers"):
-    assertEquals(noRedeemers.flat.witnesses.redeemersRaw, None)
+    assertEquals(noRedeemers.typed.wits.redeemers.raw, None)
     val failures = holds(datumsWithoutRedeemers)
     assert(
       failures.exists {
@@ -734,7 +747,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
 
   /** The first input of `s` whose spent output a script's payment credential locks. */
   private def scriptLocked(s: Seen): (TxIn, FlatTxOut) =
-    s.flat.body.inputs.toVector
+    s.typed.body.spendInputs.toVector
       .flatMap(in => s.stored.get(in).map(in -> _))
       .find((_, out) =>
         out.address.kind match

@@ -4,15 +4,17 @@ package xyz.kd5ujc.scarab.node
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.consensus.{BlockRef, LeiosBlockInfo}
+import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.{
   Block,
+  BlockTransport,
   BlockTransportError,
   ChainError,
   Header,
   PeerError,
   StorageError
 }
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.{ReceivedBlocks, VolatileStore}
 
 /** Recover actual checked originals, without manufacturing a live adding client. */
@@ -25,21 +27,26 @@ private[scarab] object ReceivedBlockRecovery:
     * refusal told apart as a block that does not decode or one that decodes and is corrupt.
     */
   def startUp(byronEpochSlots: BigInt): ReceivedBlocks.Check =
-    (expected, raw) => refusing(expected, raw, byronEpochSlots, None).void
+    (expected, raw) =>
+      refusing(expected, raw, byronEpochSlots, None, BlockTransport.decodeEraTx).void
 
   /** [[startUp]] for `build`. */
   def startUp(byronEpochSlots: BigInt, build: ReferenceBuild): ReceivedBlocks.Check =
-    (expected, raw) => refusing(expected, raw, byronEpochSlots, Some(build)).void
+    (expected, raw) =>
+      refusing(expected, raw, byronEpochSlots, Some(build), BlockTransport.decodeEraTx).void
+
+  private[node] def startUpWith(
+      byronEpochSlots: BigInt,
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+  ): ReceivedBlocks.Check =
+    (expected, raw) => refusing(expected, raw, byronEpochSlots, None, readTx).void
 
   def checked(
       expected: BlockRef,
       raw: Bytes,
       byronEpochSlots: BigInt
   ): Either[StorageError, BlockPool.Delivered] =
-    refusing(expected, raw, byronEpochSlots, None).leftMap {
-      case VolatileStore.Refusal.Undecodable(error) => error
-      case VolatileStore.Refusal.Corrupt(_, error)  => error
-    }
+    checkedWith(expected, raw, byronEpochSlots, None, BlockTransport.decodeEraTx)
 
   /** [[checked]] for `build`. */
   def checked(
@@ -48,7 +55,24 @@ private[scarab] object ReceivedBlockRecovery:
       byronEpochSlots: BigInt,
       build: ReferenceBuild
   ): Either[StorageError, BlockPool.Delivered] =
-    refusing(expected, raw, byronEpochSlots, Some(build)).leftMap {
+    checkedWith(expected, raw, byronEpochSlots, Some(build), BlockTransport.decodeEraTx)
+
+  private[node] def checkedWith(
+      expected: BlockRef,
+      raw: Bytes,
+      byronEpochSlots: BigInt,
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+  ): Either[StorageError, BlockPool.Delivered] =
+    checkedWith(expected, raw, byronEpochSlots, None, readTx)
+
+  private def checkedWith(
+      expected: BlockRef,
+      raw: Bytes,
+      byronEpochSlots: BigInt,
+      build: Option[ReferenceBuild],
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
+  ): Either[StorageError, BlockPool.Delivered] =
+    refusing(expected, raw, byronEpochSlots, build, readTx).leftMap {
       case VolatileStore.Refusal.Undecodable(error) => error
       case VolatileStore.Refusal.Corrupt(_, error)  => error
     }
@@ -117,7 +141,8 @@ private[scarab] object ReceivedBlockRecovery:
       expected: BlockRef,
       raw: Bytes,
       byronEpochSlots: BigInt,
-      build: Option[ReferenceBuild]
+      build: Option[ReferenceBuild],
+      readTx: (Block.Transaction, Era, StateLayout) => Either[EraTxError, Unit]
   ): Either[VolatileStore.Refusal, BlockPool.Delivered] =
     for
       block <- build
@@ -136,10 +161,8 @@ private[scarab] object ReceivedBlockRecovery:
           )
         )
       )
-      delivered <- build
-        .fold(BlockPool.Delivered.checked(header, raw))(
-          BlockPool.Delivered.checked(header, raw, BlockPool.Predecessor.Unknown, _)
-        )
+      delivered <- BlockPool.Delivered
+        .checkedWith(header, raw, BlockPool.Predecessor.Unknown, build, readTx)
         .leftMap {
           case PeerError.ProtocolProblem.FetchedBlockIntegrity(cause) =>
             transport(cause, header.hash, StorageError.Corrupt("received block transport", cause))
@@ -166,7 +189,7 @@ private[scarab] object ReceivedBlockRecovery:
   ): VolatileStore.Refusal =
     cause match
       case BlockTransportError.Decode(_) | BlockTransportError.TransactionDecode(_, _) |
-          BlockTransportError.ByronBodyDecode(_) =>
+          BlockTransportError.TransactionEraDecode(_, _) | BlockTransportError.ByronBodyDecode(_) =>
         VolatileStore.Refusal.Undecodable(error)
       case BlockTransportError.WrongEra(_, _) | BlockTransportError.WrongHeader(_, _) |
           BlockTransportError.WrongBodyHash(_, _) | BlockTransportError.ByronBodyProof(_) |

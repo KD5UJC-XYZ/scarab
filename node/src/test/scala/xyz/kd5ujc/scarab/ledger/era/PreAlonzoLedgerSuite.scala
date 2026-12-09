@@ -15,8 +15,8 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   Ptr,
   TestLedger,
-  Tx as FlatTx,
   TxEnv,
+  TxEnvelope,
   TxOut as FlatTxOut,
   Utxo,
   Verdicts
@@ -132,10 +132,13 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     delegsOf: xyz.kd5ujc.scarab.ledger.era.rules.DelegsPredFailure[E] =:=
       ShelleyDelegsPredFailure[
         E
-      ]
+      ],
+    eraTx: EraTx[E]
 ) extends FunSuite
     with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   import PreAlonzoUtxoSuite.{leaf, put, right, uint}
+
+  private val txTop: eraTx.bodyOf.Level[TxLevel.Top] = eraTx.bodyOf.top
 
   protected def recordingName: String = s"pre-alonzo-ledger-${eraName.toLowerCase}.jsonl"
 
@@ -214,11 +217,10 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         referenceBuild = build
       )
 
-  /** A transaction both ways, with where it is judged. */
+  /** A transaction in the era's types, with where it is judged. */
   final case class Judged(
       name: String,
       parts: Block.Transaction,
-      flat: FlatTx,
       typed: Tx[TxLevel.Top, E],
       state: LedgerState[E],
       account: ChainAccountState,
@@ -227,6 +229,18 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   ):
     def at: At = At(name, state, account, globals, slot)
     def ctx(validation: TxEnv.Validation, build: ReferenceBuild): TxEnv = at.ctx(validation, build)
+    def body: TxBody[TxLevel.Top, E] = eraTx.body[TxLevel.Top](typed)(using txTop)
+    def bodyId: Bytes = eraTx.bodyOf.id[TxLevel.Top](body)(using txTop)
+    def inputs: Set[xyz.kd5ujc.scarab.ledger.TxIn] =
+      eraTx.bodyOf.inputs[TxLevel.Top](body)(using txTop).toSet
+    def fee: BigInt = eraTx.bodyOf.fee(body).value
+    def totalOutputCoins: BigInt =
+      eraTx.bodyOf
+        .outputs[TxLevel.Top](body)(using txTop)
+        .map(o => eraTx.bodyOf.outputsOf.valueOps.coin(eraTx.bodyOf.outputsOf.value(o)).value)
+        .sum
+    def vkeys: Vector[Bytes] =
+      eraTx.witsOf.addrTxWits(eraTx.wits[TxLevel.Top](typed)(using txTop)).toVector.map(_.vkey)
 
   protected def withTx(j: Judged)(
       body: Vector[(Node, Node)] => Vector[(Node, Node)] = identity,
@@ -242,7 +256,6 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     j.copy(
       name = s"${j.name} edited",
       parts = parts,
-      flat = right(s"${j.name} flat")(FlatTx.fromBlock(parts, protocolEra)),
       typed = right(s"${j.name} typed")(decode(parts))
     )
 
@@ -478,21 +491,20 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
   /** Check every historical LEDGERS row, then run both policies for each requested build. */
   protected def everySeq(
       j: At,
-      txs: Vector[(FlatTx, Tx[TxLevel.Top, E])],
+      txs: Vector[Tx[TxLevel.Top, E]],
       policy: RuleT.Policy,
       runtimeBuilds: Vector[ReferenceBuild] = builds
   ): Vector[Outcome] =
-    val typed = txs.map(_._2)
     // As for LEDGER, keep checking the original LEDGERS recording with its original globals.
     val cells = for
       build <- builds
       validation <- policies
-    yield eraSeqCell(j, typed, validation, build, policy)
+    yield eraSeqCell(j, txs, validation, build, policy)
     recordedAs(s"${j.name} LEDGERS of ${txs.size} $policy", cells)
     for
       build <- runtimeBuilds
       validation <- policies
-    yield eraSeq(j.copy(globals = atBuild(j.globals, build)), typed, validation, build, policy)
+    yield eraSeq(j.copy(globals = atBuild(j.globals, build)), txs, validation, build, policy)
 
   // ---- the recorded cases
 
@@ -525,13 +537,12 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         )
         val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
         val parts = right(s"$what parts")(
-          FlatTx.envelopeParts(right(s"$what CBOR")(Cbor.decode(bytes)), protocolEra)
+          TxEnvelope.parts(right(s"$what CBOR")(Cbor.decode(bytes)), protocolEra)
         )
         Recorded(
           Judged(
             what,
             parts,
-            right(s"$what flat")(FlatTx.fromBlock(parts, protocolEra)),
             right(s"$what typed")(decode(parts)),
             ticked.es.ls,
             ticked.es.chainAccount,
@@ -564,7 +575,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
           assertEquals(
             LocalSubmission.reasonItem(
               Rejection.EarlierRefused(
-                r.judged.flat.body.id,
+                r.judged.bodyId,
                 xyz.kd5ujc.scarab.node.mempool.EarlierRefusal(mempoolEra, failures)
               ),
               Some(protocolEra)
@@ -574,7 +585,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
           )
         case Right(_) => fail(s"${r.judged.name}: not refused")
       // LEDGERS on it alone: to its first failure, as the recording holds it
-      everySeq(r.judged.at, Vector(r.judged.flat -> r.judged.typed), RuleT.Policy.FirstFailure)
+      everySeq(r.judged.at, Vector(r.judged.typed), RuleT.Policy.FirstFailure)
         .foreach {
           case Outcome.Refused(fs) => assertEquals(fs.size, 1, r.judged.name)
           case other               => fail(s"${r.judged.name}: LEDGERS accepted: $other")
@@ -694,7 +705,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     */
   private def signed: Judged =
     val base = payment
-    val signer = base.flat.witnesses.vkeys.headOption.getOrElse(fail("no key witness"))._1
+    val signer = base.vkeys.headOption.getOrElse(fail("no key witness"))
     val hash = base.ctx(TxEnv.Validation.All, ReferenceBuild.Release11_1).verdicts.keyHash(signer)
     val known = base.state.utxo.utxo.utxo.toMap.map { (in, out) =>
       val raw = out.address.raw
@@ -749,7 +760,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     val script = right("script")(Cbor.decode(alwaysScript))
     val drained = withTx(base)(
       body = put(5, mapOf(bytesOf(Bytes(Vector((0xf0 | network).toByte)) ++ alwaysHash) -> uint(7)))
-        .andThen(put(2, uint(base.flat.body.fee + 7))),
+        .andThen(put(2, uint(base.fee + 7))),
       wits = put(1, arr(script))
     )
     (credential, base, script, drained)
@@ -771,7 +782,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
       case ((_, TxEnv.Validation.NonStatic), Outcome.Accepted(after)) =>
         val account = certOf(after.cert).dState.accounts.states.get(credential)
         assertEquals(account.map(_.balance.toBigInt), Some(BigInt(0)), drained.name)
-        assertEquals(after.utxo.fees.value, base.state.utxo.fees.value + base.flat.body.fee + 7)
+        assertEquals(after.utxo.fees.value, base.state.utxo.fees.value + base.fee + 7)
       case ((_, TxEnv.Validation.NonStatic), refused) => fail(s"refused: $refused")
       case ((_, TxEnv.Validation.All), o) =>
         assertEquals(kinds(o), List(Kind.Utxow), o.toString)
@@ -805,7 +816,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     val unregistered = withTx(paid)(
       body = put(5, mapOf(bytesOf(Bytes(Vector((0xf0 | network).toByte)) ++ alwaysHash) -> uint(7)))
         .andThen(put(4, arr(deregistration)))
-        .andThen(put(2, uint(paid.flat.body.fee + 7 + deposit))),
+        .andThen(put(2, uint(paid.fee + 7 + deposit))),
       wits = put(1, arr(script))
     )
     everyOutcome(unregistered).foreach {
@@ -814,7 +825,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         assertEquals(after.utxo.deposited, signed.state.utxo.deposited, unregistered.name)
         assertEquals(
           after.utxo.fees.value,
-          paid.state.utxo.fees.value + paid.flat.body.fee + 7 + deposit
+          paid.state.utxo.fees.value + paid.fee + 7 + deposit
         )
       case ((_, TxEnv.Validation.NonStatic), refused) => fail(s"refused: $refused")
       case ((_, TxEnv.Validation.All), o) =>
@@ -831,20 +842,20 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     s"$eraName: a registration in the second transaction of a block, at its pointer"
   ) {
     val s = signed
-    val address = s.flat.body.inputs.headOption
+    val address = s.inputs.headOption
       .flatMap(s.state.utxo.utxo.utxo.toMap.get)
       .getOrElse(fail("no spent output"))
       .address
       .raw
-    val total = s.flat.body.outputs.map(_.value.coin).sum
+    val total = s.totalOutputCoins
     // the first pays all its outputs' value to the address its inputs were at
     val first = withTx(s)(body = put(1, arr(arr(bytesOf(address), uint(total)))))
     // the second spends it, registers a key, and pays the rest back
     val deposit = govOf(s.state.utxo.gov).curPParams.keyDeposit
-    val fee = first.flat.body.fee + 1000
+    val fee = first.fee + 1000
     val registration = arr(uint(0), arr(uint(0), bytesOf(Bytes(Vector.fill(28)(11.toByte)))))
     val second = withTx(first)(body =
-      put(0, arr(arr(bytesOf(first.flat.body.id), uint(0))))
+      put(0, arr(arr(bytesOf(first.bodyId), uint(0))))
         .andThen(put(1, arr(arr(bytesOf(address), uint(total - fee - deposit)))))
         .andThen(put(2, uint(fee)))
         .andThen(put(4, arr(registration)))
@@ -852,7 +863,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
     // to the first failure, as the recording holds it: the signatures of the edited bodies are
     // checked only under `All`
     val outcomes =
-      everySeq(s.at, Vector(first, second).map(j => j.flat -> j.typed), RuleT.Policy.FirstFailure)
+      everySeq(s.at, Vector(first, second).map(_.typed), RuleT.Policy.FirstFailure)
     val accepted = outcomes.collect { case Outcome.Accepted(after) => after }
     assertEquals(accepted.size, builds.size, outcomes.toString)
     accepted.foreach { after =>
@@ -942,10 +953,7 @@ abstract class PreAlonzoLedgerSuite[E <: EraTag](
         )
         val ls = ticked.es.ls
         val txs = c.txs.zipWithIndex.map { (t, i) =>
-          (
-            right(s"$dir block ${c.block} tx $i flat")(FlatTx.fromBlock(t, protocolEra)),
-            right(s"$dir block ${c.block} tx $i typed")(decode(t))
-          )
+          right(s"$dir block ${c.block} tx $i typed")(decode(t))
         }
         val j = At(s"$dir block ${c.block}", ls, ticked.es.chainAccount, globals, c.slot)
         // the state after each transaction: LEDGERS on each prefix, both ways

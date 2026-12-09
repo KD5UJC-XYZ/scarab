@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import io.circe.Json
 import munit.Assertions
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.ledger.{Block, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, TxEnvelope}
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** The cases of `fixtures/reference/dijkstra-crossing` (cardano-ledger 9df9f98c,
@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.protocol.Era
   * carrying a Conway transaction into Dijkstra with it.
   */
 object DijkstraCrossingCases extends Assertions:
-  /** A case: its name, the Conway transaction's parts as the flat decoder splits them, and the
+  /** A case: its name, the Conway transaction's parts as the envelope reader splits them, and the
     * reference's record.
     */
   final case class Case(name: String, conway: Block.Transaction, reference: Json)
@@ -38,7 +38,7 @@ object DijkstraCrossingCases extends Assertions:
       .decode(raw, Cbor.Limits.Unbounded)
       .left
       .map(_.toString)
-      .flatMap(Tx.envelopeParts(_, Era.Conway).left.map(_.message))
+      .flatMap(TxEnvelope.parts(_, Era.Conway).left.map(_.message))
       .fold(e => fail(s"not a Conway transaction: $e"), identity)
 
   /** The first part the reference refuses alone, in the order the translation reads them. */

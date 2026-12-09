@@ -5,8 +5,11 @@ import io.circe.Json
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.ledger.Block
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import scala.jdk.CollectionConverters.*
 
 /** A recorded phase-2 evaluation (`follow --plutus-cases`): a Preview transaction with the outputs
@@ -20,13 +23,30 @@ final case class PlutusCase(
     kind: String,
     slot: BigInt,
     protocolMajor: Int,
-    tx: Tx,
+    parts: Block.Transaction,
     spent: Map[TxIn, TxOut],
     references: Map[TxIn, TxOut],
     costModels: Map[Int, Vector[BigInt]],
     clock: Map[BigInt, BigInt],
     collateral: Map[TxIn, TxOut] = Map.empty
 ):
+  lazy val txId: Bytes = Blake2b.hash256.hash(parts.body)
+
+  lazy val alonzoTx: AlonzoTx =
+    AlonzoTx
+      .decode(parts, StateLayout.Node11_1)
+      .fold(e => munit.Assertions.fail(s"$name Alonzo decode: $e"), identity)
+
+  lazy val babbageTx: BabbageTx =
+    BabbageTx
+      .decode(parts, StateLayout.Node11_1)
+      .fold(e => munit.Assertions.fail(s"$name Babbage decode: $e"), identity)
+
+  lazy val conwayTx: ConwayTx =
+    ConwayTx
+      .decode(parts, StateLayout.Node11_1)
+      .fold(e => munit.Assertions.fail(s"$name Conway decode: $e"), identity)
+
   def params: ProtocolParams =
     TestLedger.params(protocolMajor).copy(costModels = costModels)
 
@@ -83,11 +103,7 @@ object PlutusCase:
       text("kind"),
       BigInt(text("slot")),
       pv,
-      Tx.fromBlock(
-        block,
-        if pv >= 9 then Era.Conway else if pv >= 7 then Era.Babbage else Era.Alonzo
-      ).toOption
-        .get,
+      block,
       utxo("spent"),
       utxo("references"),
       c.downField("costModels").focus.get.asObject.get.toMap.map { case (k, v) =>

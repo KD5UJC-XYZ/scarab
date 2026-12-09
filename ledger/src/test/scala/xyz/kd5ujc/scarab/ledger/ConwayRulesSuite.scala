@@ -163,9 +163,9 @@ class ConwayRulesSuite extends FunSuite:
     * written with its true bytes ([[ConwayTestKit.encode]]).
     */
   private def tx(
-      b: TxBody,
+      b: TestLedger.Body,
       signers: Vector[Key],
-      witnesses: Witnesses = Witnesses.empty,
+      witnesses: TestLedger.Witnesses = TestLedger.Witnesses.empty,
       isValid: Boolean = true
   ): ConwayTestKit.Built =
     ConwayTestKit.encode(TestLedger.tx(b, Vector.empty, witnesses, isValid), signers)
@@ -211,7 +211,7 @@ class ConwayRulesSuite extends FunSuite:
         200,
         mint = token
       )
-      run(s, tx(b, signers, Witnesses(Vector.empty, scripts = scripts)))
+      run(s, tx(b, signers, TestLedger.Witnesses(Vector.empty, scripts = scripts)))
     admitted(tryMint(Vector(alice), Vector(policy)))
     refusedBy(tryMint(Vector(alice), Vector.empty)) {
       case Fails.Utxow(ConwayUtxowPredFailure.MissingScriptWitnessesUTXOW(_)) =>
@@ -243,7 +243,9 @@ class ConwayRulesSuite extends FunSuite:
       200,
       mint = burn
     )
-    admitted(run(s, tx(b, Vector(alice), Witnesses(Vector.empty, scripts = Vector(policy)))))
+    admitted(
+      run(s, tx(b, Vector(alice), TestLedger.Witnesses(Vector.empty, scripts = Vector(policy))))
+    )
     val unbalanced = body(
       "burn2",
       Vector(in),
@@ -252,7 +254,10 @@ class ConwayRulesSuite extends FunSuite:
       mint = burn
     )
     refusedBy(
-      run(s, tx(unbalanced, Vector(alice), Witnesses(Vector.empty, scripts = Vector(policy))))
+      run(
+        s,
+        tx(unbalanced, Vector(alice), TestLedger.Witnesses(Vector.empty, scripts = Vector(policy)))
+      )
     ) { case Fails.Utxo(ConwayUtxoPredFailure.ValueNotConservedUTxO(_)) => }
   }
 
@@ -380,7 +385,7 @@ class ConwayRulesSuite extends FunSuite:
     val s = conway(funds, pp)
     val units = ExUnits(1000, 1000000)
     // `{ [0, 0] : [1, [1000, 1000000]] }` and `[ 1 ]`
-    val wits = Witnesses(
+    val wits = TestLedger.Witnesses(
       Vector.empty,
       scripts = Vector(plutus),
       datums = Vector(datum),
@@ -404,16 +409,23 @@ class ConwayRulesSuite extends FunSuite:
         collateral = collateral,
         scriptDataHash = hash
       )
-    val hash = ScriptIntegrity.hash(
-      tx(bodyWith(None), Vector(alice), wits).flat,
-      pp,
-      Set(ScriptKind.PlutusV3)
-    )(using xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway)
+    def conwayIntegrity(
+        params: ProtocolParams,
+        built: ConwayTestKit.Built,
+        langs: Set[PlutusLanguage]
+    ): Option[era.ScriptIntegrity[Conway]] =
+      given era.EraTxBody.conway.Level[era.TxLevel.Top] = era.EraTxBody.conway.top
+      val ep = era.PParams[Conway](
+        era.conway.ConwayPParams.fromStored(params).fold(e => fail(e.toString), identity)
+      )
+      era.ScriptIntegrity.mkScriptIntegrity[Conway, era.TxLevel.Top](ep, built.typed, langs)
+    val hash = conwayIntegrity(pp, tx(bodyWith(None), Vector(alice), wits), Set(PlutusLanguage.V3))
+      .map(era.ScriptIntegrity.hashScriptIntegrity(_))
     val b = bodyWith(hash)
     def attempt(
         succeeds: Boolean,
         isValid: Boolean,
-        body: TxBody = b,
+        body: TestLedger.Body = b,
         state: Nes = s
     ) =
       run(
@@ -459,16 +471,10 @@ class ConwayRulesSuite extends FunSuite:
     val pp11 = pp.copy(protocolMajor = 11)
     val at11 = conway(funds, pp11)
     val wrong = Blake2b.hash256.hash(Bytes(Vector(1)))
-    val preimage = ScriptIntegrity.preimage(
-      tx(bodyWith(None), Vector(alice), wits).flat,
-      pp11,
-      Set(ScriptKind.PlutusV3)
-    )(using xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway)
-    val expected = ScriptIntegrity.hash(
-      tx(bodyWith(None), Vector(alice), wits).flat,
-      pp11,
-      Set(ScriptKind.PlutusV3)
-    )(using xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway)
+    val at11Built = tx(bodyWith(None), Vector(alice), wits)
+    val si11 = conwayIntegrity(pp11, at11Built, Set(PlutusLanguage.V3))
+    val preimage = si11.map(era.ScriptIntegrity.originalBytes(_))
+    val expected = si11.map(era.ScriptIntegrity.hashScriptIntegrity(_))
     assert(preimage.isDefined)
     assertEquals(
       attempt(succeeds = true, isValid = true, bodyWith(Some(wrong)), at11),
@@ -489,13 +495,11 @@ class ConwayRulesSuite extends FunSuite:
     // passes UTXOW and fails collection for want of a cost model (`NoCostModel`)
     val noV3 = pp.copy(costModels = pp.costModels - 2)
     val withoutModel = conway(funds, noV3)
-    val unsigned = tx(bodyWith(None), Vector(alice), wits).flat
-    val languageOmitted = ScriptIntegrity.hash(unsigned, noV3, Set.empty)(using
-      xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway
-    )
-    val nullView = ScriptIntegrity.hash(unsigned, noV3, Set(ScriptKind.PlutusV3))(using
-      xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway
-    )
+    val unsigned = tx(bodyWith(None), Vector(alice), wits)
+    val languageOmitted =
+      conwayIntegrity(noV3, unsigned, Set.empty).map(era.ScriptIntegrity.hashScriptIntegrity(_))
+    val nullView = conwayIntegrity(noV3, unsigned, Set(PlutusLanguage.V3))
+      .map(era.ScriptIntegrity.hashScriptIntegrity(_))
     assertNotEquals(languageOmitted, nullView)
     refusedBy(
       attempt(succeeds = true, isValid = true, bodyWith(languageOmitted), withoutModel)
@@ -535,7 +539,7 @@ class ConwayRulesSuite extends FunSuite:
       other -> out(alice.address(), 5 * ada)
     )
     val units = ExUnits(1000, 1000000)
-    val wits = Witnesses(
+    val wits = TestLedger.Witnesses(
       Vector.empty,
       scripts = Vector(plutus),
       redeemers = Vector(Redeemer(0, 0, Bytes(Vector(0x01)), units)),
@@ -558,11 +562,17 @@ class ConwayRulesSuite extends FunSuite:
         scriptDataHash = hash,
         referenceInputs = refs
       )
-    val hash = ScriptIntegrity.hash(
-      tx(bodyWith(None, Vector.empty), Vector(alice), wits).flat,
-      conwayParams,
-      Set(ScriptKind.PlutusV3)
-    )(using xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway)
+    val epConway = era.PParams[Conway](
+      era.conway.ConwayPParams.fromStored(conwayParams).fold(e => fail(e.toString), identity)
+    )
+    given era.EraTxBody.conway.Level[era.TxLevel.Top] = era.EraTxBody.conway.top
+    val hash = era.ScriptIntegrity
+      .mkScriptIntegrity[Conway, era.TxLevel.Top](
+        epConway,
+        tx(bodyWith(None, Vector.empty), Vector(alice), wits).typed,
+        Set(PlutusLanguage.V3)
+      )
+      .map(era.ScriptIntegrity.hashScriptIntegrity(_))
     def attempt(protocol: Int, refs: Vector[TxIn]) =
       // the placeholder script is not well-formed UPLC; this test is about reference inputs
       run(
@@ -603,7 +613,7 @@ class ConwayRulesSuite extends FunSuite:
         200,
         withdrawals = Map(account -> amount)
       )
-      run(state, tx(b, Vector(alice), Witnesses(Vector.empty, scripts = scripts)))
+      run(state, tx(b, Vector(alice), TestLedger.Witnesses(Vector.empty, scripts = scripts)))
     admitted(attempt(5 * ada, Vector(script)))
     refusedBy(attempt(5 * ada, Vector.empty)) {
       case Fails.Utxow(ConwayUtxowPredFailure.MissingScriptWitnessesUTXOW(_)) =>
@@ -704,7 +714,7 @@ class ConwayRulesSuite extends FunSuite:
     val coldCredential = ok(Convert.credential[ColdCommittee](cold.credential))
     val hotCredential = ok(Convert.credential[HotCommittee](hot.credential))
     def authorization(s: Nes) = s.es.ls.cert.vState.committeeState.creds.get(coldCredential)
-    def attempt(s: Nes, cert: Certificate, signer: Key) =
+    def attempt(s: Nes, cert: TestLedger.Cert, signer: Key) =
       val (spend, spent) = utxo(s).iterator.nextOption().getOrElse(fail("the UTxO is empty"))
       val b = body(
         "cc",
@@ -714,25 +724,28 @@ class ConwayRulesSuite extends FunSuite:
         certificates = Vector(cert)
       )
       run(s, tx(b, Vector(alice, signer)))
-    refusedBy(attempt(s0, Certificate.CommitteeAuthorize(cold.credential, hot.credential), cold)) {
-      case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeIsUnknown(_)) =>
+    refusedBy(
+      attempt(s0, TestLedger.Cert.CommitteeAuthorize(cold.credential, hot.credential), cold)
+    ) { case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeIsUnknown(_)) =>
     }
     val authorised =
       admitted(
-        attempt(member, Certificate.CommitteeAuthorize(cold.credential, hot.credential), cold)
+        attempt(member, TestLedger.Cert.CommitteeAuthorize(cold.credential, hot.credential), cold)
       ).nes
     assertEquals(
       authorization(authorised),
       Some(CommitteeAuthorization.CommitteeHotCredential(hotCredential))
     )
     val resigned =
-      admitted(attempt(authorised, Certificate.CommitteeResign(cold.credential, None), cold)).nes
+      admitted(
+        attempt(authorised, TestLedger.Cert.CommitteeResign(cold.credential, None), cold)
+      ).nes
     assertEquals(
       authorization(resigned),
       Some(CommitteeAuthorization.CommitteeMemberResigned(None))
     )
     refusedBy(
-      attempt(resigned, Certificate.CommitteeAuthorize(cold.credential, hot.credential), cold)
+      attempt(resigned, TestLedger.Cert.CommitteeAuthorize(cold.credential, hot.credential), cold)
     ) { case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeHasPreviouslyResigned(_)) => }
   }
 

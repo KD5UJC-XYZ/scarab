@@ -7,7 +7,7 @@ import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Field 18 of a protocol-parameter update, decoded by the rule of the era's decoder version
   * (`CostModels.hs:302-337,426-440`, cardano-ledger `f649f975`). The pre-Conway cases enter through
@@ -17,9 +17,10 @@ import xyz.kd5ujc.scarab.protocol.Era
   * The pre-Conway ("legacy") cases replay `fixtures/reference/cost-models/legacy-update.json`: 49
   * whole transactions, each measured in the Alonzo and in the Babbage era against the unchanged
   * released ledger decoders at those decoder versions (`scripts/oracle/cost-models`, provenance in
-  * the fixture directory). Every row is decoded here through `Tx.fromEnvelope` for both eras and
-  * must agree with the retained verdict, with the typed error its `expect` category and `detail`
-  * name, and, when accepted, with the cost models the reference kept.
+  * the fixture directory). Every row is decoded here through `AlonzoTx.fromEnvelope` /
+  * `BabbageTx.fromEnvelope` and must agree with the retained verdict, with the typed error its
+  * `expect` category and `detail` name, and, when accepted, with the cost models the reference
+  * kept.
   *
   * The Conway ("open") cases were run against the reference: each Conway transaction body wrapped
   * as `[body, {}, true, null]` in a `Tx ConwayEra` envelope and read by `cardano-cli debug
@@ -165,9 +166,23 @@ class CostModelDecodeSuite extends FunSuite:
     )
     selected.foreach(check.tupled)
 
-  private def replay(row: Row): Either[LedgerDecodeError, Tx] = Tx.fromEnvelope(row.tx, row.era)
+  private def replay(row: Row): Either[LedgerDecodeError, Option[Update]] =
+    (row.era match
+      case Era.Alonzo =>
+        era.alonzo.AlonzoTx
+          .fromEnvelope(row.tx, StateLayout.Node11_1)
+          .map(_.body.update.map(_.stored))
+      case Era.Babbage =>
+        era.babbage.BabbageTx
+          .fromEnvelope(row.tx, StateLayout.Node11_1)
+          .map(_.body.update.map(_.stored))
+      case other => fail(s"unexpected era $other")
+    ).left.map {
+      case era.EraTxError.Decode(cause) => cause
+      case other                        => fail(s"unexpected EraTxError: $other")
+    }
 
-  private def accepted(row: Row): Tx =
+  private def accepted(row: Row): Option[Update] =
     replay(row).fold(e => fail(s"${row.name}: ${e.message}"), identity)
 
   /** The cost models the reference kept, by language id (PlutusV1 0, PlutusV2 1). */
@@ -198,8 +213,8 @@ class CostModelDecodeSuite extends FunSuite:
       .toMap
 
   /** The field 18 bytes of the only proposal of the decoded transaction. */
-  private def field18(tx: Tx, name: String): Bytes =
-    val fields = tx.body.update.toVector.flatMap(_.proposals.values).map(_.fields)
+  private def field18(update: Option[Update], name: String): Bytes =
+    val fields = update.toVector.flatMap(_.proposals.values).map(_.fields)
     assertEquals(fields.size, 1, name)
     fields.head.getOrElse(18, fail(s"$name: no field 18"))
 
@@ -207,8 +222,8 @@ class CostModelDecodeSuite extends FunSuite:
     * reader of state), for the languages the reference kept; the legacy rule reads the same bytes
     * to the same map.
     */
-  private def keptModels(tx: Tx, row: Row): Map[Int, Vector[BigInt]] =
-    val bytes = field18(tx, row.name)
+  private def keptModels(update: Option[Update], row: Row): Map[Int, Vector[BigInt]] =
+    val bytes = field18(update, row.name)
     val decoded = CborRead
       .decode(bytes)
       .flatMap(CostModelDecode.decode(_, CostModelDecode.Format.Legacy))

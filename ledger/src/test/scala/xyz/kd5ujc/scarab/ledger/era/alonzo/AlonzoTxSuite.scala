@@ -7,23 +7,19 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   AuxiliaryScripts,
   ByteStrings,
-  Certificate,
   Credential,
   DecodeField,
   DecoderVersion,
   LedgerDecodeError,
   ParamUpdate,
   PoolParams,
-  Pot,
   Redeemer,
   RewardAccount,
   ScriptKind,
   TestLedger,
-  TxBody as FlatTxBody,
   TxIn,
   Unsigned,
-  Update as FlatUpdate,
-  Witnesses as FlatWitnesses
+  Update as FlatUpdate
 }
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoPlutusPurpose,
@@ -83,16 +79,17 @@ class AlonzoTxSuite extends FunSuite:
   /** A certificate of each of Alonzo's kinds, the pool's retirement twice: a repeat, which Alonzo's
     * sequence of certificates keeps.
     */
-  private val certificates: Vector[Certificate] = Vector(
-    Certificate.Register(Credential.Key(owner), None),
-    Certificate.Unregister(Credential.Key(owner), None),
-    Certificate.Delegate(Credential.Script(script), Some(pool), None, None),
-    Certificate.RetirePool(pool, 300),
-    Certificate.GenesisDelegate(genesis, delegate, vrf),
-    Certificate.MoveRewards(Pot.Reserves, Right(Map(Credential.Key(owner) -> BigInt(-5)))),
-    Certificate.MoveRewards(Pot.Treasury, Left(1000)),
-    Certificate.RetirePool(pool, 300),
-    Certificate.RegisterPool(
+  private val certificates: Vector[TestLedger.Cert] = Vector(
+    TestLedger.Cert.Register(Credential.Key(owner), None),
+    TestLedger.Cert.Unregister(Credential.Key(owner), None),
+    TestLedger.Cert.Delegate(Credential.Script(script), Some(pool), None, None),
+    TestLedger.Cert.RetirePool(pool, 300),
+    TestLedger.Cert.GenesisDelegate(genesis, delegate, vrf),
+    TestLedger.Cert
+      .MoveRewards(TestLedger.Pot.Reserves, Right(Map(Credential.Key(owner) -> BigInt(-5)))),
+    TestLedger.Cert.MoveRewards(TestLedger.Pot.Treasury, Left(1000)),
+    TestLedger.Cert.RetirePool(pool, 300),
+    TestLedger.Cert.RegisterPool(
       PoolParams(
         pool,
         vrf,
@@ -112,7 +109,7 @@ class AlonzoTxSuite extends FunSuite:
     5
   )
 
-  private val everyField: FlatTxBody =
+  private val everyField: TestLedger.Body =
     flatBody(Vector(in(0), in(1)), Vector(out), 200000).copy(
       ttl = Some(1000),
       validityStart = Some(10),
@@ -192,7 +189,7 @@ class AlonzoTxSuite extends FunSuite:
       update.map(_.proposals.updates.keySet),
       Some(Sorted.set(Vector(keyHash[Genesis](genesis))))
     )
-    assertEquals(body.update.map(_.stored), Some(built.flat.body.update.get))
+    assertEquals(body.update.map(_.stored), Some(proposal))
     // the inputs and outputs of the classes: every input the UTxO set must hold is spendable,
     // the spent and the collateral ones (`Alonzo/TxBody.hs:243-247`, cardano-ledger f649f975)
     assertEquals(b.allInputs(body), SortedSet(in(0), in(1), in(2)))
@@ -213,7 +210,10 @@ class AlonzoTxSuite extends FunSuite:
     )
     assertEquals(inverse(AlonzoPlutusPurpose.AlonzoSpending(AsIx(ix(2)))), None)
     assertEquals(EraTx.alonzo.isValid(tx), IsPhase2Valid.Phase2Valid)
-    assertEquals(EraTx.alonzo.sizeTxF[TxLevel.Top](tx)(using b.top), built.flat.size)
+    assertEquals(
+      EraTx.alonzo.sizeTxF[TxLevel.Top](tx)(using b.top),
+      1L + built.parts.body.size + built.parts.witnesses.size + 1L
+    )
   }
 
   test("a body whose keys are written in another order reads as the same values") {
@@ -224,11 +224,8 @@ class AlonzoTxSuite extends FunSuite:
     assertEquals(reversed.tx.body.withdrawals, ascending.tx.body.withdrawals)
   }
 
-  private def refusals(raw: Bytes): (Option[LedgerDecodeError], Option[EraTxError]) =
-    (
-      FlatTxBody.decode(raw, Era.Alonzo).left.toOption,
-      AlonzoTxBody.decode(raw, StateLayout.Node11_1).left.toOption
-    )
+  private def refusals(raw: Bytes): Option[EraTxError] =
+    AlonzoTxBody.decode(raw, StateLayout.Node11_1).left.toOption
 
   private val base = Vector(0 -> arr(ConwayTestKit.txIn(in(0))), 1 -> arr(out.raw), 2 -> uint(1))
 
@@ -236,8 +233,7 @@ class AlonzoTxSuite extends FunSuite:
 
   test("a body's keys are read as written: a value is refused before a later unknown key") {
     // the reference's `decodeSparse` reads key 3's slot before it meets key 12
-    val (flat, era) = refusals(bodyOf(base ++ Vector(3 -> text("x"), 12 -> uint(0))))
-    assertEquals(flat, Some(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(12))))
+    val era = refusals(bodyOf(base ++ Vector(3 -> text("x"), 12 -> uint(0))))
     assert(
       era.exists {
         case EraTxError.Decode(LedgerDecodeError.Expected(DecodeField.Ttl, _, _)) => true
@@ -245,39 +241,49 @@ class AlonzoTxSuite extends FunSuite:
       },
       era.toString
     )
-    // an unknown key before it is refused first, both ways
-    val (flat2, era2) = refusals(bodyOf(base ++ Vector(12 -> uint(0), 3 -> text("x"))))
-    assertEquals(flat2, Some(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(12))))
-    assertEquals(era2, flat2.map(EraTxError.Decode(_)))
+    // an unknown key before it is refused first
+    val era2 = refusals(bodyOf(base ++ Vector(12 -> uint(0), 3 -> text("x"))))
+    assertEquals(
+      era2,
+      Some(EraTxError.Decode(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(12))))
+    )
   }
 
-  test("a repeated key, a missing fee and a certificate of Conway's are refused both ways") {
+  test("a repeated key, a missing fee and a certificate of Conway's are refused") {
     val repeated = refusals(bodyOf(base :+ (2 -> uint(2))))
-    assertEquals(repeated._1, Some(LedgerDecodeError.DuplicateKey(DecodeField.TransactionBody)))
-    assertEquals(repeated._2, repeated._1.map(EraTxError.Decode(_)))
+    assertEquals(
+      repeated,
+      Some(EraTxError.Decode(LedgerDecodeError.DuplicateKey(DecodeField.TransactionBody)))
+    )
     val noFee = refusals(bodyOf(base.take(2)))
     assertEquals(
-      noFee._1,
-      Some(LedgerDecodeError.MissingField(DecodeField.TransactionBody, DecodeField.Fee))
+      noFee,
+      Some(
+        EraTxError.Decode(
+          LedgerDecodeError.MissingField(DecodeField.TransactionBody, DecodeField.Fee)
+        )
+      )
     )
-    assertEquals(noFee._2, noFee._1.map(EraTxError.Decode(_)))
     // a registration with a deposit, tag 7, which Alonzo's decoder does not read
     val conway = refusals(
       bodyOf(
         base :+ (4 -> arr(arr(uint(7), ConwayTestKit.credential(Credential.Key(owner)), uint(2))))
       )
     )
-    assert(conway._1.isDefined)
-    assertEquals(conway._2, conway._1.map(EraTxError.Decode(_)))
+    assert(conway.isDefined)
   }
 
   test("Babbage's keys are refused, as keys Alonzo does not know, before their values") {
     // `bodyFields n = invalidField n` (`Alonzo/TxBody.hs:485`, cardano-ledger f649f975): the
     // reference inputs, the collateral return and the total collateral are Babbage's
     Vector(16 -> text("x"), 17 -> text("x"), 18 -> text("x")).foreach { (k, v) =>
-      val (flat, era) = refusals(bodyOf(base :+ (k -> v)))
-      assertEquals(flat, Some(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(k))))
-      assertEquals(era, flat.map(EraTxError.Decode(_)))
+      val era = refusals(bodyOf(base :+ (k -> v)))
+      assertEquals(
+        era,
+        Some(
+          EraTxError.Decode(LedgerDecodeError.UnknownFields(DecodeField.TransactionBody, Set(k)))
+        )
+      )
     }
   }
 
@@ -308,41 +314,31 @@ class AlonzoTxSuite extends FunSuite:
     val v3 = aux(tag(259, map(uint(4) -> arr())))
     assertEquals(v3._1, guarded(9))
     assertEquals(v3._2.left.toOption, v3._1.map(EraTxError.Decode(_)))
-    // PlutusV4's key: the reference knows it and refuses the language below version 12
-    // (`auxDataField 5`, `Alonzo/TxAuxData.hs:299`, cardano-ledger f649f975), where the flat
-    // reader refuses the key as unknown
+    // PlutusV4's key: both readers know it and refuse the language below version 12
+    // (`auxDataField 5`, `Alonzo/TxAuxData.hs:299`, cardano-ledger 9df9f98c)
     val v4 = aux(tag(259, map(uint(5) -> arr())))
-    assertEquals(v4._1, Some(LedgerDecodeError.UnknownTag(DecodeField.AuxiliaryField, 5)))
-    assertEquals(
-      v4._2.left.toOption,
-      Some(
-        EraTxError.Decode(
-          LedgerDecodeError.NumberOutOfRange(DecodeField.AuxiliaryScriptProtocol, 5, 12, 12)
-        )
-      )
-    )
+    val expectedV4 =
+      LedgerDecodeError.NumberOutOfRange(DecodeField.AuxiliaryScriptProtocol, 5, 12, 12)
+    assertEquals(v4._1, Some(expectedV4))
+    assertEquals(v4._2.left.toOption, Some(EraTxError.Decode(expectedV4)))
   }
 
-  private def wits(raw: Bytes): (Option[LedgerDecodeError], Option[EraTxError]) =
-    (
-      FlatWitnesses.decode(raw, Era.Alonzo).left.toOption,
-      AlonzoTxWits.decode(raw).left.toOption
-    )
+  private def wits(raw: Bytes): Option[EraTxError] =
+    AlonzoTxWits.decode(raw).left.toOption
 
   private def unsupported(kind: ScriptKind): LedgerDecodeError =
     LedgerDecodeError.UnsupportedLanguage(kind, ScriptKind.PlutusV1)
 
-  test("a witness set's PlutusV2 and PlutusV3 scripts are refused, an empty list read, both ways") {
+  test("a witness set's PlutusV2 and PlutusV3 scripts are refused, an empty list read") {
     // `txWitnessField 6` and `7` (`Alonzo/TxWits.hs:673-674`, cardano-ledger f649f975): keys
     // Alonzo knows, of languages newer than its own
     Vector(6 -> ScriptKind.PlutusV2, 7 -> ScriptKind.PlutusV3).foreach { (k, kind) =>
       val held = wits(map(uint(k) -> arr(bytes(hash(1, 4)))))
-      assertEquals(held._1, Some(unsupported(kind)))
-      assertEquals(held._2, held._1.map(EraTxError.Decode(_)))
-      assertEquals(wits(map(uint(k) -> arr())), (None, None))
+      assertEquals(held, Some(EraTxError.Decode(unsupported(kind))))
+      assertEquals(wits(map(uint(k) -> arr())), None)
     }
     // PlutusV1's scripts are read
-    assertEquals(wits(map(uint(3) -> arr(bytes(hash(1, 4))))), (None, None))
+    assertEquals(wits(map(uint(3) -> arr(bytes(hash(1, 4))))), None)
   }
 
   test("a newer language's list is refused at its first script, the keys in the order written") {
@@ -352,34 +348,19 @@ class AlonzoTxSuite extends FunSuite:
     val raw = map(uint(6) -> arr(bytes(Bytes.empty), uint(0)))
     assertEquals(
       wits(raw),
-      (
-        Some(
-          LedgerDecodeError.Expected(
-            DecodeField.PlutusScript,
-            LedgerDecodeError.Shape.Bytes,
-            xyz.kd5ujc.scarab.codec.Value.UInt(0)
-          )
-        ),
-        Some(EraTxError.Decode(unsupported(ScriptKind.PlutusV2)))
-      )
+      Some(EraTxError.Decode(unsupported(ScriptKind.PlutusV2)))
     )
     // PlutusV3's key written before PlutusV2's: the era decoder refuses the first written, as
-    // `decodeSparse` reads them; the flat decoder reads key 6 first
+    // `decodeSparse` reads them
     val v3First = map(uint(7) -> arr(bytes(hash(1, 4))), uint(6) -> arr(bytes(hash(2, 4))))
     assertEquals(
       wits(v3First),
-      (
-        Some(unsupported(ScriptKind.PlutusV2)),
-        Some(EraTxError.Decode(unsupported(ScriptKind.PlutusV3)))
-      )
+      Some(EraTxError.Decode(unsupported(ScriptKind.PlutusV3)))
     )
     val v2First = map(uint(6) -> arr(bytes(hash(2, 4))), uint(7) -> arr(bytes(hash(1, 4))))
     assertEquals(
       wits(v2First),
-      (
-        Some(unsupported(ScriptKind.PlutusV2)),
-        Some(EraTxError.Decode(unsupported(ScriptKind.PlutusV2)))
-      )
+      Some(EraTxError.Decode(unsupported(ScriptKind.PlutusV2)))
     )
   }
 
@@ -412,36 +393,28 @@ class AlonzoTxSuite extends FunSuite:
     val update = xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit.update(
       FlatUpdate(Map(genesis -> ParamUpdate(Map(14 -> arr(uint(8), uint(0))))), 5)
     )
-    val (flat, era) = refusals(bodyOf(base :+ (6 -> update)))
+    val era = refusals(bodyOf(base :+ (6 -> update)))
     assert(
-      flat.exists {
-        case LedgerDecodeError.NumberOutOfRange(_, v, _, _) => v == BigInt(8)
-        case _                                              => false
+      era.exists {
+        case EraTxError.Decode(LedgerDecodeError.NumberOutOfRange(_, v, _, _)) => v == BigInt(8)
+        case _                                                                 => false
       },
-      flat.toString
+      era.toString
     )
-    assertEquals(era, flat.map(EraTxError.Decode(_)))
   }
 
-  test("a pool registration's voting key is compared at each layout, a wrong one named") {
-    // the field the flat certificate has no place for: the 11.1 build's parameters have none, the
-    // Leios build's none read below protocol version 12
+  test("a pool registration's voting key follows each layout") {
+    // the 11.1 build's parameters have no voting key field; the Leios build's read none below
+    // protocol version 12 (`PoolParamsBlsKey.Leios(None)` vs `PoolParamsBlsKey.Node11_1`)
     val built = encode(everyField.copy(update = None))
-    StateLayout.values.foreach { l =>
-      val body = built.alonzo(l).body
-      val keys = poolKeys(body)
-      assertEquals(keys.size, 1)
-      assertEquals(poolKeyDifferences(keys, built.flat.body, l), Vector.empty)
-    }
-    // the 11.1 build's key read at the Leios layout, and the Leios build's at the 11.1 layout
+    def votingKeys(body: AlonzoTxBody): Vector[xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey] =
+      body.certs.flatMap(c => EraTxCert.alonzo.getRegPoolTxCert(c).map(_.blsKey))
     assertEquals(
-      StateLayout.values.toVector.map(l =>
-        poolKeyDifferences(
-          poolKeys(built.alonzo(l).body),
-          built.flat.body,
-          StateLayout.values.find(_ != l).get
-        ).map(_.takeWhile(_ != ':'))
-      ),
-      Vector.fill(2)(Vector("pool registrations' voting keys"))
+      votingKeys(built.alonzo(StateLayout.Node11_1).body),
+      Vector(xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey.Node11_1)
+    )
+    assertEquals(
+      votingKeys(built.alonzo(StateLayout.Leios).body),
+      Vector(xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey.Leios(None))
     )
   }

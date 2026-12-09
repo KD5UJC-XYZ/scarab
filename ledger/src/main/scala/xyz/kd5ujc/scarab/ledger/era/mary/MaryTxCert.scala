@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.mary
 
-import xyz.kd5ujc.scarab.ledger.{Certificate, DecoderVersion}
+import xyz.kd5ujc.scarab.codec.Node
+import xyz.kd5ujc.scarab.ledger.DecoderVersion
 import xyz.kd5ujc.scarab.ledger.era.{
   EraTxError,
   IsShelleyTxCert,
@@ -14,8 +15,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A Mary certificate: `ShelleyTxCert MaryEra` (`type TxCert MaryEra = ShelleyTxCert MaryEra`,
   * cardano-ledger f649f975 `eras/mary/impl/src/Cardano/Ledger/Mary/TxCert.hs:26`), the
-  * representation the reference shares from Shelley ([[ShelleyTxCertRep]]), a type of its own. Made
-  * only by Mary's body decoder (through [[fromFlat]]) and the builders of its classes.
+  * representation the reference shares from Shelley ([[ShelleyTxCertRep]]), a type of its own.
   */
 opaque type MaryTxCert = ShelleyTxCertRep
 
@@ -28,16 +28,18 @@ object MaryTxCert:
     /** The shared representation, read only. */
     def rep: ShelleyTxCertRep = c
 
-  /** `TxCert MaryEra ~ ShelleyTxCert MaryEra`, which DELPL asks for: the representation, read only,
-    * of the equality the compiler proves here alone, where the opaque type is its representation.
-    */
+  /** `TxCert MaryEra ~ ShelleyTxCert MaryEra`, which DELPL asks for. */
   val isShelleyTxCert: IsShelleyTxCert[Mary] = IsShelleyTxCert.of[Mary]
 
-  /** The Mary certificate of a flat one the flat certificate reader read at Mary, at its decoder
-    * version ([[ShelleyTxCerts.fromFlat]]); a pool's parameters in `layout`.
-    */
-  private[era] def fromFlat(c: Certificate, layout: StateLayout): Either[EraTxError, MaryTxCert] =
-    ShelleyTxCerts.fromFlat(c, version, layout)
+  def decode(n: Node, layout: StateLayout): Either[EraTxError, MaryTxCert] =
+    ShelleyTxCerts.decode(n, version, layout)
+
+  private[era] def build(
+      c: ShelleyTxCerts.Parsed,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, MaryTxCert] =
+    ShelleyTxCerts.build(c, version, layout)
 
   /** `EraTxCert MaryEra` and `ShelleyEraTxCert MaryEra`: Shelley's, over Mary's certificates
     * ([[ShelleyTxCerts.Instance]]).

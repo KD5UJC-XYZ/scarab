@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.shelley
 
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
+import xyz.kd5ujc.scarab.ledger.DecoderVersion
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, EraTxWits, ShelleyTxWitsRep}
 import xyz.kd5ujc.scarab.ledger.state.Shelley
 import xyz.kd5ujc.scarab.protocol.Era
@@ -17,6 +18,14 @@ opaque type ShelleyTxWits = ShelleyTxWitsRep[ShelleyMultiSig]
 object ShelleyTxWits extends ShelleyTxWitsRep.Fields[ShelleyTxWits, ShelleyMultiSig]:
   given CanEqual[ShelleyTxWits, ShelleyTxWits] = CanEqual.derived
 
+  private def readersAt(version: DecoderVersion): ShelleyTxWitsRep.Readers[ShelleyMultiSig] =
+    ShelleyTxWitsRep.Readers(
+      Era.Shelley,
+      n => ShelleyMultiSig.read(n),
+      ShelleyMultiSig.instance.hashScript(_),
+      Some(version)
+    )
+
   private val readers: ShelleyTxWitsRep.Readers[ShelleyMultiSig] =
     ShelleyTxWitsRep.Readers(
       Era.Shelley,
@@ -30,11 +39,24 @@ object ShelleyTxWits extends ShelleyTxWitsRep.Fields[ShelleyTxWits, ShelleyMulti
   def decode(raw: Bytes): Either[EraTxError, ShelleyTxWits] =
     ShelleyTxWitsRep.decode(raw, readers)
 
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      raw: Bytes,
+      version: DecoderVersion
+  ): Either[EraTxError, ShelleyTxWits] =
+    ShelleyTxWitsRep.decode(raw, readersAt(version))
+
   /** [[decode]] of a witness set's item, parsed already with no detached record in it
     * ([[ShelleyTx.fromEnvelope]]).
     */
   private[shelley] def fromItem(n: Node): Either[EraTxError, ShelleyTxWits] =
     ShelleyTxWitsRep.fromItem(n, readers)
+
+  private[shelley] def fromItemAt(
+      n: Node,
+      version: DecoderVersion
+  ): Either[EraTxError, ShelleyTxWits] =
+    ShelleyTxWitsRep.fromItem(n, readersAt(version))
 
   /** `EraTxWits ShelleyEra` (`Shelley/TxWits.hs:161-173`, cardano-ledger f649f975): Shelley's
     * lenses.

@@ -9,18 +9,21 @@ import cats.Id
 import xyz.kd5ujc.scarab.network.{DiffTime, Word32}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
-import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.node.read.ConwayView
-import xyz.kd5ujc.scarab.protocol.{Era, LeiosTxHash, LeiosWord, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Era, LeiosTxHash, LeiosWord, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosEb
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
-import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayLedgerPredFailure, DijkstraMempoolPredFailure}
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  ConwayLedgerPredFailure,
+  DijkstraMempoolPredFailure,
+  LedgerMempoolEra
+}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra, EraTag}
-import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, EpochGeometry, PosixClock}
-import xyz.kd5ujc.scarab.ledger.{Credential, LedgerDecodeError, LedgerFailure, LedgerGlobals, Tx}
+import xyz.kd5ujc.scarab.ledger.{DetachedRecords, EpochGeometry, PosixClock}
+import xyz.kd5ujc.scarab.ledger.{Credential, LedgerFailure, LedgerGlobals}
 import xyz.kd5ujc.scarab.ledger.rules.Globals
 
 /** Why a transaction is not (or no longer) in the mempool. */
@@ -712,20 +715,17 @@ object MempoolState:
     case Credential.Script(h) => "ScriptHashObj (ScriptHash \"" + h.hex + "\")"
 
   /** The inputs whose stored outputs the rules of `txs` read, the pool fetching them from the UTxO
-    * store as the block path does: of a transaction as the flat decoders read it its spent,
-    * reference and collateral inputs ([[xyz.kd5ujc.scarab.storage.UtxoStore.readSet]]); of one of
-    * an era from Shelley to Babbage every input of its body ([[EarlierRead.inputs]]); of a Conway
-    * one every input of its body ([[ConwayRead.inputs]]); of a Dijkstra one every level's
-    * ([[DijkstraLedger.readSet]]).
+    * store as the block path does: of a transaction in an era from Shelley to Babbage every input
+    * of its body ([[EarlierRead.inputs]]); of a Conway one every input of its body
+    * ([[ConwayRead.inputs]]); of a Dijkstra one every level's ([[DijkstraLedger.readSet]]).
     */
   def readSet(txs: Iterable[InEra]): Vector[xyz.kd5ujc.scarab.ledger.TxIn] =
     val all = txs.toVector
-    val flat = all.collect { case InEra.Flat(_, t) => t.tx }
     val earlier = all.collect { case InEra.InEarlier(read) => read }
     val conway = all.collect { case InEra.InConway(read) => read }
     val dijkstra = all.collect { case InEra.InDijkstra(read) => read }
-    xyz.kd5ujc.scarab.storage.UtxoStore.readSet(flat) ++ earlier.iterator.flatMap(_.inputs) ++
-      conway.iterator.flatMap(_.inputs) ++ DijkstraLedger.readSet(dijkstra)
+    (earlier.iterator.flatMap(_.inputs) ++ conway.iterator.flatMap(_.inputs)).toVector ++
+      DijkstraLedger.readSet(dijkstra)
 
   def empty(
       ledger: Either[ConwayView.Unavailable, PoolLedger],
@@ -758,10 +758,10 @@ object MempoolState:
     case Foreign(index: Int)
 
   /** The submission read in the era it names under `build` ([[Read]]): a transaction of an era from
-    * Shelley to Conway by that era's decoders ([[parseIn]]), Dijkstra's by its mempool decoder in
-    * the Leios build (`decodeDijkstraTopTx`, [[DijkstraRead.submitted]]), and Byron's
-    * `MempoolPayload` whole by the decoder of its kind, as the reference's `decodeByronGenTx` reads
-    * it
+    * Shelley to Conway by that era's decoders ([[EarlierRead.fromNode]], [[ConwayRead.fromNode]]),
+    * Dijkstra's by its mempool decoder in the Leios build (`decodeDijkstraTopTx`,
+    * [[DijkstraRead.submitted]]), and Byron's `MempoolPayload` whole by the decoder of its kind, as
+    * the reference's `decodeByronGenTx` reads it
     * (`ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Mempool.hs:338-339`,
     * ouroboros-consensus 82ecba32; [[ByronTransport.mempoolPayload]]), a payload it refuses being
     * malformed. The release builds do not read a Dijkstra transaction: their node never enters the
@@ -772,7 +772,53 @@ object MempoolState:
       case Some(
             era @ (Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage | Era.Conway)
           ) =>
-        parseIn(submission.raw, era).map(p => Read.Decoded(InEra.Flat(era, EraTx(p.parts, p.tx))))
+        val layout = StateLayout.of(build).getOrElse(StateLayout.Node11_1)
+        val detached = DetachedRecords.mayHold(submission.raw)
+        decoding(
+          DetachedRecords.read(submission.raw, limits, DetachedRecords.Shapes.transaction(era))(e =>
+            Rejection.Malformed(TransactionDecodeProblem.Syntax(e))
+          )(root =>
+            LedgerMempoolEra.of(era) match
+              case Some(earlier) =>
+                EarlierRead
+                  .fromNode(earlier, root, layout, detached)
+                  .bimap(
+                    {
+                      case (_, EraTxError.Decode(e)) =>
+                        Rejection.Malformed(TransactionDecodeProblem.Ledger(e))
+                      case (
+                            id,
+                            other @ (EraTxError.NotInEra(_) | EraTxError.NoDelegatee |
+                            EraTxError.Vocab(_) | EraTxError.PParams(_) |
+                            EraTxError.ScriptsReadAgain | EraTxError.OtherLevel |
+                            EraTxError.WitnessDataReadAgain | EraTxError.StoredOutputDiffers |
+                            EraTxError.TranslationReadBack(_))
+                          ) =>
+                        Rejection.EarlierUnjudged(id, EarlierUnjudged.Projection(other))
+                    },
+                    r => Read.Decoded(InEra.InEarlier(r))
+                  )
+              case None =>
+                ConwayRead
+                  .fromNode(root, layout, detached)
+                  .bimap(
+                    {
+                      case (_, EraTxError.Decode(e)) =>
+                        Rejection.Malformed(TransactionDecodeProblem.Ledger(e))
+                      case (
+                            id,
+                            other @ (EraTxError.NotInEra(_) | EraTxError.NoDelegatee |
+                            EraTxError.Vocab(_) | EraTxError.PParams(_) |
+                            EraTxError.ScriptsReadAgain | EraTxError.OtherLevel |
+                            EraTxError.WitnessDataReadAgain | EraTxError.StoredOutputDiffers |
+                            EraTxError.TranslationReadBack(_))
+                          ) =>
+                        Rejection.ConwayUnjudged(id, ConwayUnjudged.Projection(other))
+                    },
+                    r => Read.Decoded(InEra.InConway(r))
+                  )
+          )
+        )
       case Some(Era.Byron) =>
         decoding(
           ByronTransport
@@ -831,9 +877,9 @@ object MempoolState:
         e.ofEra(t).toRight(Rejection.WrongEra(in.era.index, ledger.era)).flatMap(e.phase1)
       case (c: ConwayPoolLedger, InEra.InConway(t)) => c.phase1(t)
       case (d: DijkstraLedger, InEra.InDijkstra(t)) => d.phase1(t)
-      case (_: EarlierPoolLedger[?], InEra.Flat(_, _) | InEra.InDijkstra(_) | InEra.InConway(_)) |
-          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InDijkstra(_)) |
-          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InConway(_)) =>
+      case (_: EarlierPoolLedger[?], InEra.InDijkstra(_) | InEra.InConway(_)) |
+          (_: ConwayPoolLedger, InEra.InEarlier(_) | InEra.InDijkstra(_)) |
+          (_: DijkstraLedger, InEra.InEarlier(_) | InEra.InConway(_)) =>
         Left(Rejection.WrongEra(in.era.index, ledger.era))
 
   /** The second measure of `in` against `ledger`: the reference-script bytes in Conway
@@ -846,9 +892,9 @@ object MempoolState:
       case (_: EarlierPoolLedger[?], InEra.InEarlier(_)) => Right(0L)
       case (c: ConwayPoolLedger, InEra.InConway(t))      => c.phase2(t)
       case (d: DijkstraLedger, InEra.InDijkstra(t))      => d.phase2(t)
-      case (_: EarlierPoolLedger[?], InEra.Flat(_, _) | InEra.InDijkstra(_) | InEra.InConway(_)) |
-          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InDijkstra(_)) |
-          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InConway(_)) =>
+      case (_: EarlierPoolLedger[?], InEra.InDijkstra(_) | InEra.InConway(_)) |
+          (_: ConwayPoolLedger, InEra.InEarlier(_) | InEra.InDijkstra(_)) |
+          (_: DijkstraLedger, InEra.InEarlier(_) | InEra.InConway(_)) =>
         Left(Rejection.WrongEra(in.era.index, ledger.era))
 
   /** `in` admitted from `source` by `ledger` 's rule, judged at the successor of `tipSlot`, with
@@ -871,9 +917,9 @@ object MempoolState:
       case (d: DijkstraLedger, InEra.InDijkstra(t)) =>
         d.admit(t, DijkstraPoolEnv.of(env, tipSlot + 1), source)
           .map((next, held) => next -> Held.InDijkstra(held))
-      case (_: EarlierPoolLedger[?], InEra.Flat(_, _) | InEra.InDijkstra(_) | InEra.InConway(_)) |
-          (_: ConwayPoolLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InDijkstra(_)) |
-          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InConway(_)) =>
+      case (_: EarlierPoolLedger[?], InEra.InDijkstra(_) | InEra.InConway(_)) |
+          (_: ConwayPoolLedger, InEra.InEarlier(_) | InEra.InDijkstra(_)) |
+          (_: DijkstraLedger, InEra.InEarlier(_) | InEra.InConway(_)) =>
         Left(Rejection.WrongEra(in.era.index, ledger.era))
 
   /** [[admit]] of a transaction of an era from Shelley to Babbage by the ledger of that era. */
@@ -1102,22 +1148,6 @@ object MempoolState:
     */
   private val limits = Cbor.Limits.Unbounded
 
-  /** A parsed submission: its id (the hash of the original body), the decoded transaction and the
-    * original bytes of its parts with the flag it carried.
-    */
-  final case class Parsed(id: Bytes, tx: Tx, parts: Block.Transaction)
-
-  /** Split a whole Conway transaction ([[Tx.envelopeParts]]) keeping each component's original
-    * bytes.
-    */
-  def parse(raw: Bytes): Either[Rejection, (Bytes, Tx)] =
-    parseParts(raw).map(p => (p.id, p.tx))
-
-  def parseParts(raw: Bytes): Either[Rejection, Parsed] = parseIn(raw, Era.Conway)
-
-  /** [[parseParts]] of a transaction of `era`. */
-  def parseIn(raw: Bytes, era: Era): Either[Rejection, Parsed] = decoding(decodeParts(raw, era))
-
   /** `judge` with an exception of the rules as [[Rejection.RulesDefect]]: no verdict on the
     * transaction, the connection's end rather than the node's (issue 564).
     */
@@ -1129,21 +1159,3 @@ object MempoolState:
     */
   private[mempool] def decoding[A](decode: => Either[Rejection, A]): Either[Rejection, A] =
     Either.catchNonFatal(decode).fold(cause => Left(Rejection.InputDefect(cause)), identity)
-
-  /** [[parseIn]] with the decoders' own exceptions not yet caught. */
-  private def decodeParts(raw: Bytes, era: Era): Either[Rejection, Parsed] =
-    // a transaction holding a `RecD` record written as an empty indefinite list is read as the
-    // reference reads it, its parts spanning the fields after the list (`DetachedRecords`)
-    DetachedRecords.read(raw, limits, DetachedRecords.Shapes.transaction(era))(e =>
-      Rejection.Malformed(TransactionDecodeProblem.Syntax(e))
-    )(envelope(_, era))
-
-  /** The parts of the transaction `root` of `era`, and the transaction they make. */
-  private def envelope(root: Node, era: Era): Either[Rejection, Parsed] =
-    def malformed(cause: LedgerDecodeError) =
-      Rejection.Malformed(TransactionDecodeProblem.Ledger(cause))
-    // with or without its validity flag, as the reference reads it
-    for
-      transaction <- Tx.envelopeParts(root, era).leftMap(malformed)
-      tx <- Tx.fromBlock(transaction, era).leftMap(malformed)
-    yield Parsed(Blake2b.hash256.hash(transaction.body), tx, transaction)

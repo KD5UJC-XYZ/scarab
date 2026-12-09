@@ -63,7 +63,9 @@ class PlutusBackendProbeSuite extends FunSuite:
       .getOrElse(fail("no case raw-dst-pass-valid-true"))
     val c = PlutusCase.fromJson(j)
     val aux = j.hcursor.get[String]("auxiliary").toOption.map(_ => hex(j, "auxiliary"))
-    c -> Tx.envelope(Block.Transaction(hex(j, "body"), hex(j, "witnesses"), aux, c.tx.isValid))
+    c -> xyz.kd5ujc.scarab.ledger.TxEnvelope.envelope(
+      Block.Transaction(hex(j, "body"), hex(j, "witnesses"), aux, c.parts.isValid)
+    )
 
   private val ledger: ConwayPoolLedger =
     ConwayPools.of(

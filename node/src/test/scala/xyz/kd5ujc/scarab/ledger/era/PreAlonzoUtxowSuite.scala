@@ -17,8 +17,8 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
   ProtocolParams,
   TestLedger,
-  Tx as FlatTx,
   TxEnv,
+  TxEnvelope,
   TxIn,
   TxOut as FlatTxOut,
   Utxo,
@@ -125,10 +125,13 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     certOf: CertState[E] =:= ShelleyCertState,
     mirOf: MirSigners[E] =:= Set[Bytes],
     utxowOf: xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E],
-    storedOut: StoredTxOut[E]
+    storedOut: StoredTxOut[E],
+    eraTx: EraTx[E]
 ) extends FunSuite
     with xyz.kd5ujc.scarab.ledger.FlatRulesRecorded:
   import PreAlonzoUtxowSuite.*
+
+  private val txTop: eraTx.bodyOf.Level[TxLevel.Top] = eraTx.bodyOf.top
 
   protected def recordingName: String = s"pre-alonzo-utxow-${eraName.toLowerCase}.jsonl"
   import PreAlonzoUtxoSuite.{leaf, uint, put, isKey, right}
@@ -191,7 +194,6 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
   final case class Judged(
       name: String,
       parts: Block.Transaction,
-      flat: FlatTx,
       typed: Tx[TxLevel.Top, E],
       known: Map[TxIn, FlatTxOut],
       pp: ProtocolParams,
@@ -200,6 +202,15 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       globals: Globals,
       slot: BigInt
   ):
+    def body: TxBody[TxLevel.Top, E] = eraTx.body[TxLevel.Top](typed)(using txTop)
+    def bodyId: Bytes = eraTx.bodyOf.id[TxLevel.Top](body)(using txTop)
+    def inputs: Set[TxIn] = eraTx.bodyOf.inputs[TxLevel.Top](body)(using txTop).toSet
+    def outputCount: Int = eraTx.bodyOf.outputs[TxLevel.Top](body)(using txTop).size
+    def vkeys: Vector[Bytes] =
+      eraTx.witsOf.addrTxWits(eraTx.wits[TxLevel.Top](typed)(using txTop)).toVector.map(_.vkey)
+    def bootstrap: Vector[xyz.kd5ujc.scarab.ledger.BootstrapWitness] =
+      eraTx.witsOf.bootAddrTxWits(eraTx.wits[TxLevel.Top](typed)(using txTop))
+
     /** The flat rules' environment at `slot`, of the same geometry the era rules ask. */
     def ctx: TxEnv =
       val epoch = globals.epochOf(slot)
@@ -213,7 +224,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       )
 
   /** `j` with its transaction's body edited by `body`, its witnesses by `wits` and its auxiliary
-    * data by `aux`, read both ways.
+    * data by `aux`.
     */
   protected def withTx(j: Judged)(
       body: Vector[(Node, Node)] => Vector[(Node, Node)] = identity,
@@ -233,7 +244,6 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     j.copy(
       name = s"${j.name} edited",
       parts = parts,
-      flat = right(s"${j.name} flat")(FlatTx.fromBlock(parts, protocolEra)),
       typed = right(s"${j.name} typed")(decode(parts))
     )
 
@@ -325,7 +335,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         val tells = utxoEvents(events).map(told)
         assertEquals(
           tells.collect { case Told.Deposits(id, c) => (id, c.value) },
-          List((j.flat.body.id, after.deposited.value - j.state.deposited.value)),
+          List((j.bodyId, after.deposited.value - j.state.deposited.value)),
           s"${j.name}: the deposits told"
         )
         assertEquals(tells.count(_.isInstanceOf[Told.Diff]), 1, s"${j.name}: the diff told")
@@ -407,13 +417,12 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         val ls = ticked.es.ls
         val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
         val parts = right(s"$what parts")(
-          FlatTx.envelopeParts(right(s"$what CBOR")(Cbor.decode(bytes)), protocolEra)
+          TxEnvelope.parts(right(s"$what CBOR")(Cbor.decode(bytes)), protocolEra)
         )
         Recorded(
           Judged(
             what,
             parts,
-            right(s"$what flat")(FlatTx.fromBlock(parts, protocolEra)),
             right(s"$what typed")(decode(parts)),
             known,
             govOf(ls.utxo.gov).curPParams,
@@ -442,7 +451,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     */
   protected def signed: Judged =
     val base = payment
-    val signer = base.flat.witnesses.vkeys.headOption.getOrElse(fail("no key witness"))._1
+    val signer = base.vkeys.headOption.getOrElse(fail("no key witness"))
     val hash = base.ctx.verdicts.keyHash(signer)
     val known = base.known.map { (in, out) =>
       val raw = out.address.raw
@@ -562,8 +571,8 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         assertEquals(keys.toList.toVector, Vector(vkey))
       case other => fail(s"not the bootstrap key: $other")
     // its address root is a signer: made a genesis delegate, it meets a MIR quorum of one
-    val vkeyHashes = booted.flat.witnesses.vkeys.map(w => booted.ctx.verdicts.keyHash(w._1))
-    val root = (booted.flat.witnesses.bootstrap.map(_.addressRoot).toSet -- vkeyHashes).headOption
+    val vkeyHashes = booted.vkeys.map(w => booted.ctx.verdicts.keyHash(w))
+    val root = (booted.bootstrap.map(_.addressRoot).toSet -- vkeyHashes).headOption
       .getOrElse(fail("no bootstrap root"))
     val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
     val mir = arr(uint(6), arr(uint(0), mapOf(credential -> uint(1))))
@@ -701,7 +710,6 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
         )
       case other => fail(s"not a map: $other")
     val parts = hashed.copy(body = body)
-    assertEquals(FlatTx.fromBlock(parts, protocolEra).isRight, readsLongText, "the flat decoder")
     assertEquals(decode(parts).isRight, readsLongText, "the era decoder")
     if readsLongText then
       assertEquals(
@@ -727,7 +735,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
     val credential = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(4.toByte))))
     val mir = arr(uint(6), arr(uint(0), mapOf(credential -> uint(1))))
     val withMir = withTx(signed)(body = put(4, arr(mir)))
-    val signer = signed.flat.witnesses.vkeys.headOption.getOrElse(fail("no key witness"))._1
+    val signer = signed.vkeys.headOption.getOrElse(fail("no key witness"))
     val signerHash = signed.ctx.verdicts.keyHash(signer)
     // the signer made a genesis delegate
     val delegated = withCert(withMir)(
@@ -899,7 +907,6 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
             val j = Judged(
               s"$dir ${slot.toBigInt} $i",
               parts,
-              right("flat")(FlatTx.fromBlock(parts, protocolEra)),
               right("typed")(decode(parts)),
               known,
               govOf(utxo.gov).curPParams,
@@ -958,10 +965,10 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
           assertEquals(stored.readsAt.get, 0, s"$build $validation: spent outputs read")
           // UTXO's change of the state: the inputs spent, the outputs made
           val keys = after.utxo.utxo.toMap.keySet
-          val id = j.flat.body.id
-          assert(j.flat.body.inputs.forall(in => !keys.contains(in)), s"$build $validation")
+          val id = j.bodyId
+          assert(j.inputs.forall(in => !keys.contains(in)), s"$build $validation")
           assert(
-            j.flat.body.outputs.indices.forall(i => keys.contains(TxIn(id, BigInt(i)))),
+            (0 until j.outputCount).forall(i => keys.contains(TxIn(id, BigInt(i)))),
             s"$build $validation"
           )
         case other => fail(s"$build $validation: $other")
@@ -982,7 +989,7 @@ abstract class PreAlonzoUtxowSuite[E <: EraTag](
       RuleT.Policy.Accumulate
     )(j.globals, (j.state, gov, Chain.empty))
     assert(checked.exists(_.isLeft), checked.toString)
-    assertEquals(asked.get, j.flat.witnesses.vkeys.size)
+    assertEquals(asked.get, j.vkeys.size)
     assertEquals(stored.readsAt.get, 2)
   }
 
@@ -1135,7 +1142,7 @@ class ShelleyEraUtxowSuite
     "shelley-multisig-key",
     "Shelley: a MultiSig of the key that signed holds, of another key does not"
   ) {
-    val signer = signed.flat.witnesses.vkeys.headOption.getOrElse(fail("no key witness"))._1
+    val signer = signed.vkeys.headOption.getOrElse(fail("no key witness"))
     val ofSigner = arr(uint(0), bytesOf(signed.ctx.verdicts.keyHash(signer)))
     val ofOther = arr(uint(0), bytesOf(Bytes(Vector.fill(28)(5.toByte))))
     assertEquals(
@@ -1167,7 +1174,6 @@ class ShelleyEraUtxowSuite
       )
     )
     assert(decode(withTimelock).isLeft, "the era decoder read a Timelock in Shelley")
-    assert(FlatTx.fromBlock(withTimelock, ProtocolEra.Shelley).isLeft, "the flat decoder did")
   }
 
   test("Shelley: each injection into Shelley's UTXOW failure, and UTXO's embedding") {
@@ -1201,7 +1207,8 @@ abstract class AllegraStyleUtxowSuite[E <: EraTag](
     CertState[E] =:= ShelleyCertState,
     MirSigners[E] =:= Set[Bytes],
     xyz.kd5ujc.scarab.ledger.era.rules.UtxowPredFailure[E] =:= ShelleyUtxowPredFailure[E],
-    StoredTxOut[E]
+    StoredTxOut[E],
+    EraTx[E]
 ) extends PreAlonzoUtxowSuite[E](refusalEra, protocolEra, eraName):
   import PreAlonzoUtxoSuite.{drop, uint, put}
   import PreAlonzoUtxowSuite.*

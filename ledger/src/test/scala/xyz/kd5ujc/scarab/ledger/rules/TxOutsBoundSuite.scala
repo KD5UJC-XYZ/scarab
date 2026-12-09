@@ -112,7 +112,7 @@ class TxOutsBoundSuite extends FunSuite:
     )(TestLedger.globals, Chain.empty) match
       case Right(Right((_, after))) => after
       case other                    => fail(s"the change of the state: $other")
-    val id = tx.flat.body.id
+    val id = tx.tx.body.id
     val created = next.utxo.utxo.toMap.keySet.filter(_.id == id)
     assertEquals(created.size, 65536)
     assertEquals(created.map(_.index).max, BigInt(65535))

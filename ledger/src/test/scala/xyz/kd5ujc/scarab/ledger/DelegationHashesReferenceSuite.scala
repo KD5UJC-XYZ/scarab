@@ -7,7 +7,20 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.era.{ConwayDelegCert, Delegatee, EraTxError}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTx, ConwayTxCert}
+import xyz.kd5ujc.scarab.ledger.rules.Convert
+import xyz.kd5ujc.scarab.ledger.state.{
+  Coin,
+  Credential as StateCredential,
+  DRep as StateDRep,
+  DRepRole,
+  KeyHash,
+  ScriptHash,
+  StakePool,
+  Staking
+}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** The class of the November 2025 mainnet partition: a delegation certificate whose hash is not the
   * length of its type. The reference reads a stake credential's key or script hash, a pool id and a
@@ -57,14 +70,16 @@ class DelegationHashesReferenceSuite extends FunSuite:
 
   for row <- rows do
     test(row.name) {
-      (row.place, Tx.fromEnvelope(row.raw, Era.Conway)) match
+      (row.place, ConwayTx.fromEnvelope(row.raw, StateLayout.Node11_1)) match
         case (None, Right(tx)) =>
-          assertEquals(tx.body.certificates, Vector(expected(row)), "the certificate")
+          assertEquals(tx.body.certs.toVector, Vector(expected(row)), "the certificate")
         case (None, Left(e)) => fail(s"the reference accepts this transaction, Scarab gave $e")
         case (Some(_), Right(tx)) =>
           fail(s"the reference refuses this transaction (${row.failure}); Scarab read $tx")
-        case (Some(place), Left(e)) =>
+        case (Some(place), Left(EraTxError.Decode(e))) =>
           assertEquals(e, LedgerDecodeError.ByteLength(place.field, 28, row.length))
+        case (Some(_), Left(e)) =>
+          fail(s"expected decode error, got $e")
     }
 
 object DelegationHashesReferenceSuite:
@@ -120,14 +135,25 @@ object DelegationHashesReferenceSuite:
     case HashKind.Script => Credential.Script(hash(script))
 
   /** The certificate a control holds, as Scarab must read it. */
-  def expected(row: Row): Certificate =
+  def expected(row: Row): ConwayTxCert =
     val kind = row.hashes.getOrElse(HashKind.Key)
-    val pool = Option.when(Place.of(row.tag).contains(Place.PoolId))(hash(0x61))
-    val drep = Option.when(Place.of(row.tag).contains(Place.DRepKey))(
-      DRep.Registered(credential(kind, 0x68, 0x6c))
+    val pool = Option.when(Place.of(row.tag).contains(Place.PoolId))(
+      Convert.keyHash[StakePool](hash(0x61)).toOption.get
     )
-    val deposit = Option.when(row.tag >= 11)(BigInt(2000000))
-    Certificate.Delegate(credential(kind, 0x33, 0x3c), pool, drep, deposit)
+    val drep = Option.when(Place.of(row.tag).contains(Place.DRepKey))(
+      kind match
+        case HashKind.Key =>
+          StateDRep.DRepKeyHash(KeyHash.fromBytes[DRepRole](hash(0x68)).toOption.get)
+        case HashKind.Script =>
+          StateDRep.DRepScriptHash(ScriptHash.fromBytes(hash(0x6c)).toOption.get)
+    )
+    val deleg = Delegatee.mkDelegatee(pool, drep).getOrElse(sys.error("empty delegatee"))
+    val cred: StateCredential[Staking] =
+      Convert.credential[Staking](credential(kind, 0x33, 0x3c)).toOption.get
+    val cert =
+      if row.tag >= 11 then ConwayDelegCert.ConwayRegDelegCert(cred, deleg, Coin(BigInt(2000000)))
+      else ConwayDelegCert.ConwayDelegCert(cred, deleg)
+    ConwayTxCert.ConwayTxCertDeleg(cert)
 
   private given Decoder[Row] = Decoder.instance { c =>
     def unknown(what: String) = io.circe.DecodingFailure(s"unknown $what", c.history)

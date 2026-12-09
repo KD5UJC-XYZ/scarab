@@ -34,10 +34,26 @@ class LocalDecodeBoundsSuite extends CatsEffectSuite:
 
   test("a transaction of more than a mebibyte and 100,000 items is read whole") {
     assert(large.size > 1048576)
-    val parsed = onSmallStack(MempoolState.parse(large)).map(_._1)
+    val parsed = onSmallStack(
+      MempoolState.read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, large),
+        ReferenceBuild.Release11_1
+      )
+    ).map {
+      case MempoolState.Read.Decoded(t) => t.id
+      case other                        => fail(s"unexpected read: $other")
+    }
     assertEquals(
       parsed,
-      MempoolState.parse(TxKit.pay(1)._1).map(_._1)
+      MempoolState
+        .read(
+          Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, TxKit.pay(1)._1),
+          ReferenceBuild.Release11_1
+        )
+        .map {
+          case MempoolState.Read.Decoded(t) => t.id
+          case other                        => fail(s"unexpected read: $other")
+        }
     )
   }
 

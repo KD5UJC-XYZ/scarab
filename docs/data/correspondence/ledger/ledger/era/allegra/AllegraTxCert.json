@@ -1,8 +1,8 @@
 {
  "entries": {
-  "def ledger.era.allegra.AllegraTxCert.fromFlat": {
+  "def ledger.era.allegra.AllegraTxCert.decode": {
    "class": "Mirror",
-   "digest": "2d05f694ba2eb18f",
+   "digest": "68aeac0e41701865",
    "evidence": [
     "AllegraMaryTxDifferentialSuite"
    ],
@@ -84,6 +84,7 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.allegra.AllegraTxCert.build",
     "def ledger.era.allegra.AllegraTxCert.rep",
     "given ledger.era.allegra.AllegraTxCert.given_CanEqual_AllegraTxCert_AllegraTxCert",
     "object ledger.era.allegra.AllegraTxCert"

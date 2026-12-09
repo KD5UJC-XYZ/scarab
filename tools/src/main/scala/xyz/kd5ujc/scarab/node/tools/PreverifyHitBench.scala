@@ -9,11 +9,19 @@ import java.util.concurrent.ConcurrentHashMap
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.Praos
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
-import xyz.kd5ujc.scarab.ledger.{Block, HeaderVrf, Nonce, Prepared, Tx}
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlock
+import xyz.kd5ujc.scarab.ledger.{Block, HeaderVrf, Nonce, Prepared}
+import xyz.kd5ujc.scarab.ledger.era.{EraTx, Tx as EraLevelTx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayBlock, ConwayTx}
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
+import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.node.{NodeSetup, VerificationCache}
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** Development tool (#1499): where the selection worker's preparation of a block whose checks were
   * all made ahead spends its time, on captured blocks (`CaptureMain`).
@@ -24,14 +32,14 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     worker's `preverify` costs on a hit), with the cache's `<threads>`;
   *   - `holds`: `VerificationCache.holds` of the block (what skipping it costs);
   *   - its parts, outside the cache: the block's decode (`ConwayBlock.read`), its transactions'
-  *     decode (`Tx.fromBlock`), the hashing of their bodies (`TxBody.id`), the witness keys with
-  *     their `distinct`, the cache-key lookups those keys make, and the VRF alpha of the header.
+  *     decode (`EraTx` block decoders), the hashing of their bodies (`Blake2b.hash256`), the
+  *     witness keys with their `distinct`, the cache-key lookups those keys make, and the VRF alpha
+  *     of the header.
   *
   * Only the blocks the cache holds are timed (`VerificationCache.holds`, checked before each).
-  * Prints the mean milliseconds per block of each, and how many warmings were timed. The parts
-  * follow the flat decoder's path (blocks before Conway) and are measured one after another on one
-  * thread; `warm` less their sum is unattributed: mostly the scheduling (the blocking threads, the
-  * permits, the fibers), and the cache's own bookkeeping.
+  * Prints the mean milliseconds per block of each, and how many warmings were timed. The parts are
+  * measured one after another on one thread; `warm` less their sum is unattributed: mostly the
+  * scheduling (the blocking threads, the permits, the fibers), and the cache's own bookkeeping.
   *
   * With a fourth argument, `<ahead threads>`, it also measures the contention the checks made ahead
   * can cause: the decoding of every block on one thread (work of the kind the worker does), alone
@@ -74,12 +82,52 @@ object PreverifyHitBench:
         s"bytes/block=${raws.map(_.size).sum / raws.size.max(1)} threads=$threads"
     )
 
-    def keysOf(txs: Vector[Tx]): Vector[Key] =
-      txs.flatMap { tx =>
-        (tx.witnesses.vkeys ++ tx.witnesses.bootstrap.map(w => w.vkey -> w.signature)).map {
-          (vkey, signature) => Key(vkey, signature, tx.body.id)
-        }
-      }.distinct
+    final case class DecodedTx(bodyRaw: Bytes, keys: Vector[(Bytes, Bytes)])
+
+    def fromEra[E <: EraTag](bodyRaw: Bytes, t: EraLevelTx[TxLevel.Top, E])(using
+        x: EraTx[E]
+    ): DecodedTx =
+      given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
+      val wits = x.wits[TxLevel.Top](t)
+      val vkeys = x.witsOf.addrTxWits(wits).toVector.map(w => w.vkey -> w.signature)
+      val boot = x.witsOf.bootAddrTxWits(wits).map(w => w.vkey -> w.signature)
+      DecodedTx(bodyRaw, vkeys ++ boot)
+
+    def decodeTx(t: Block.Transaction, era: Era): Option[DecodedTx] = era match
+      case Era.Shelley =>
+        ShelleyTx
+          .decode(t, layout)
+          .toOption
+          .map(fromEra[xyz.kd5ujc.scarab.ledger.state.Shelley](t.body, _)(using EraTx.shelley))
+      case Era.Allegra =>
+        AllegraTx
+          .decode(t, layout)
+          .toOption
+          .map(fromEra[xyz.kd5ujc.scarab.ledger.state.Allegra](t.body, _)(using EraTx.allegra))
+      case Era.Mary =>
+        MaryTx
+          .decode(t, layout)
+          .toOption
+          .map(fromEra[xyz.kd5ujc.scarab.ledger.state.Mary](t.body, _)(using EraTx.mary))
+      case Era.Alonzo =>
+        AlonzoTx
+          .decode(t, layout)
+          .toOption
+          .map(fromEra[xyz.kd5ujc.scarab.ledger.state.Alonzo](t.body, _)(using EraTx.alonzo))
+      case Era.Babbage =>
+        BabbageTx
+          .decode(t, layout)
+          .toOption
+          .map(fromEra[xyz.kd5ujc.scarab.ledger.state.Babbage](t.body, _)(using EraTx.babbage))
+      case Era.Conway =>
+        ConwayTx
+          .decode(t, layout)
+          .toOption
+          .map(fromEra[xyz.kd5ujc.scarab.ledger.state.Conway](t.body, _)(using EraTx.conway))
+      case Era.Byron | Era.Dijkstra => None
+
+    def keysOf(hashed: Vector[(Bytes, Vector[(Bytes, Bytes)])]): Vector[Key] =
+      hashed.flatMap((id, keys) => keys.map((vkey, signature) => Key(vkey, signature, id))).distinct
 
     // the lookups of the keys, as `witnessJob` and `keyHash` make them on a hit
     val present = new ConcurrentHashMap[Key, java.lang.Boolean]()
@@ -87,7 +135,9 @@ object PreverifyHitBench:
     shelley.foreach { (raw, _, _) =>
       ConwayBlock.read(raw, layout).toOption.foreach {
         case Left(b: Block.Shelley) =>
-          keysOf(b.transactions.flatMap(t => Tx.fromBlock(t, b.era).toOption)).foreach { k =>
+          val dec = b.transactions.flatMap(decodeTx(_, b.era))
+          val hashed = dec.map(tx => Blake2b.hash256.hash(tx.bodyRaw) -> tx.keys)
+          keysOf(hashed).foreach { k =>
             present.put(k, true)
             hashes.put(k.vkey, k.vkey)
           }
@@ -114,10 +164,12 @@ object PreverifyHitBench:
         sums.time("block decode")(ConwayBlock.read(raw, layout)).toOption.foreach {
           case Left(b: Block.Shelley) =>
             val txs = sums.time("tx decode")(
-              b.transactions.flatMap(t => Tx.fromBlock(t, b.era).toOption)
+              b.transactions.flatMap(decodeTx(_, b.era))
             )
-            sums.time("tx body hashing")(txs.foreach(_.body.id: Unit))
-            val keys = sums.time("witness keys")(keysOf(txs))
+            val hashed = sums.time("tx body hashing")(
+              txs.map(tx => Blake2b.hash256.hash(tx.bodyRaw) -> tx.keys)
+            )
+            val keys = sums.time("witness keys")(keysOf(hashed))
             sums.time("key lookups")(keys.foreach { k =>
               present.containsKey(k): Unit
               hashes.get(k.vkey): Unit

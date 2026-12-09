@@ -767,10 +767,14 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
     val expected = hex(s"$prefix $relayOutput $metadataOutput")
     assertEquals(poolParams.write(params), Right(expected))
     assertEquals(poolParams.write(readOk(poolParams, expected)), Right(expected))
+    val certOut = new Writer
+    certOut.arrayHead(10)
+    certOut.uint(3L)
+    ConwayCodecs.poolFields(params, certOut)
     assertEquals(
-      ConwayCodecs.certificate.write(xyz.kd5ujc.scarab.ledger.Certificate.RegisterPool(params)),
-      Right(hex("8a03") ++ Bytes(expected.value.drop(1))),
-      "the state and transaction paths share the same pool field writers"
+      certOut.result,
+      hex("8a03") ++ Bytes(expected.value.drop(1)),
+      "poolFields writes the registered pool fields after the supplied certificate header"
     )
 
     val statePrefix = s"8a $vrf $common 8200581c$key28 $owners"
@@ -809,12 +813,6 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
     )
     val otherNetwork = params.copy(rewardAccount = params.rewardAccount.copy(network = 2))
     assertEquals(poolParams.check(otherNetwork), None)
-    assertEquals(
-      ConwayCodecs.certificate.write(
-        xyz.kd5ujc.scarab.ledger.Certificate.RegisterPool(otherNetwork)
-      ),
-      Left(ConstraintViolation("AccountAddress", "network 0 or 1", "2"))
-    )
   }
 
   test("golden: hard fork versions are written from values and refused outside ProtVer's types") {

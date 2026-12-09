@@ -3,10 +3,22 @@ package xyz.kd5ujc.scarab.node.mempool
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{DetachedRecords, Tx}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  DecoderVersion,
+  DetachedRecords,
+  LedgerDecodeError,
+  TxEnvelope
+}
 import xyz.kd5ujc.scarab.ledger.era.EraTxError
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx as EraDijkstraTx
-import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError, ReferenceBuild, TxSubmission2}
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
+import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError, ReferenceBuild, StateLayout, TxSubmission2}
 
 /** The transactions of each Shelley-based era as the node-to-node transaction submission reads
   * them, in the replies it takes and the ones it sends (#702, #934).
@@ -18,9 +30,9 @@ import xyz.kd5ujc.scarab.protocol.{Era, ProtocolError, ReferenceBuild, TxSubmiss
   * `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Decoding/Coders.hs:482`, cardano-ledger
   * f649f975), and its id is the hash of that span (`txIdTx`, `Shelley/Ledger/Mempool.hs:204-206`,
   * ouroboros-consensus 82ecba32). This reads the transaction as the mempool does
-  * ([[DetachedRecords]] and `Tx.envelopeParts`: three parts, or four with the validity flag, #699)
-  * and, for an id ([[body]]), checks them as far as it must, a body that is a map; a reply's
-  * transaction is read whole ([[read]]).
+  * ([[DetachedRecords]] and [[TxEnvelope]]: three parts, or four with the validity flag, #699) and,
+  * for an id ([[body]]), checks them as far as it must, a body that is a map; a reply's transaction
+  * is read whole ([[read]]).
   */
 object RelayedTransactions extends TxSubmission2.TransactionReader:
   // every item is at least a byte, so the size of the transaction bounds the items and the
@@ -45,7 +57,8 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
       DetachedRecords.read(original, limits, DetachedRecords.Shapes.transaction(era))(
         ProtocolError.Codec(_)
       ) { root =>
-        Tx.envelopeParts(root, era)
+        TxEnvelope
+          .parts(root, era)
           .leftMap(_ => ProtocolError.ExpectedConwayTransactionMembers)
           .flatMap(parts =>
             Either.cond(
@@ -59,11 +72,11 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
   def read(original: Bytes): Either[ProtocolError, Bytes] = read(original, Era.Conway)
 
   /** The transaction of `era` read whole, as the mempool reads one of that era
-    * (`MempoolState.parseIn`: the parts by `Tx.envelopeParts`, each by the era's decoders through
-    * `Tx.fromBlock`), so that the codec and the mempool give one verdict. A refusal is the codec's,
-    * as in the reference (#708), whose codec reads a `GenTx` with the decoder of the era it names
-    * (`dispatchDecoder`); a decoder that throws is not caught here, and the channel that runs the
-    * codec ends the connection with a decoder defect, not as the peer's fault.
+    * ([[MempoolState.read]]: the parts by [[TxEnvelope]], each by the era's decoders), so that the
+    * codec and the mempool give one verdict. A refusal is the codec's, as in the reference (#708),
+    * whose codec reads a `GenTx` with the decoder of the era it names (`dispatchDecoder`); a
+    * decoder that throws is not caught here, and the channel that runs the codec ends the
+    * connection with a decoder defect, not as the peer's fault.
     */
   override def read(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
     readFor(ReferenceBuild.Release11_1)(original, era)
@@ -73,13 +86,52 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
   )(original: Bytes, era: Era): Either[ProtocolError, Bytes] =
     if era == Era.Dijkstra then readDijkstra(build, original)
     else
+      val detached = DetachedRecords.mayHold(original)
       DetachedRecords.read(original, limits, DetachedRecords.Shapes.transaction(era))(
         ProtocolError.Codec(_)
       ) { root =>
-        Tx.envelopeParts(root, era)
-          .flatMap(parts => Tx.fromBlock(parts, era).as(parts.body))
-          .leftMap(ProtocolError.UndecodableTransaction(_))
+        decodeNode(root, era, detached, StateLayout.of(build).getOrElse(StateLayout.Node11_1)) match
+          case Right(parts) => Right(parts.body)
+          case Left((_, EraTxError.Decode(cause))) =>
+            Left(ProtocolError.UndecodableTransaction(cause))
+          case Left(
+                (
+                  _,
+                  EraTxError.NotInEra(_) | EraTxError.NoDelegatee | EraTxError.Vocab(_) |
+                  EraTxError.PParams(_) | EraTxError.ScriptsReadAgain | EraTxError.OtherLevel |
+                  EraTxError.WitnessDataReadAgain | EraTxError.StoredOutputDiffers |
+                  EraTxError.TranslationReadBack(_)
+                )
+              ) =>
+            bodyOf(root)
       }
+
+  private def decodeNode(
+      root: Node,
+      era: Era,
+      detached: Boolean,
+      layout: StateLayout
+  ): Either[(Option[Bytes], EraTxError), Block.Transaction] =
+    era match
+      case Era.Shelley =>
+        ShelleyTx.fromEnvelopeNode(root, layout, DecoderVersion.of(Era.Shelley), detached).map(_._1)
+      case Era.Allegra =>
+        AllegraTx.fromEnvelopeNode(root, layout, DecoderVersion.of(Era.Allegra), detached).map(_._1)
+      case Era.Mary =>
+        MaryTx.fromEnvelopeNode(root, layout, DecoderVersion.of(Era.Mary), detached).map(_._1)
+      case Era.Alonzo =>
+        AlonzoTx.fromEnvelopeNode(root, layout, DecoderVersion.of(Era.Alonzo), detached).map(_._1)
+      case Era.Babbage =>
+        BabbageTx.fromEnvelopeNode(root, layout, DecoderVersion.of(Era.Babbage), detached).map(_._1)
+      case Era.Conway =>
+        ConwayTx.fromEnvelopeNode(root, layout, DecoderVersion.of(Era.Conway), detached).map(_._1)
+      case Era.Byron | Era.Dijkstra =>
+        LedgerDecodeError
+          .implemented(era)
+          .fold(
+            e => Left((None, EraTxError.Decode(e))),
+            _ => TxEnvelope.parts(root, era).leftMap(e => (None, EraTxError.Decode(e)))
+          )
 
   /** The reference reads a Dijkstra GenTx with the selected ledger's mempool decoder even when the
     * build cannot enter Dijkstra on chain. Its id hashes the original body.
@@ -116,7 +168,9 @@ object RelayedTransactions extends TxSubmission2.TransactionReader:
   private def bodyOf(n: Node): Either[ProtocolError, Bytes] = n.value match
     case Value.Arr(xs) =>
       xs.headOption.map(_.original).toRight(ProtocolError.ExpectedConwayTransactionMembers)
-    case _ => Left(ProtocolError.ExpectedConwayTransactionMembers)
+    case Value.UInt(_) | Value.NInt(_) | Value.ByteString(_) | Value.Text(_) | Value.Map(_) |
+        Value.Tag(_, _) | Value.Bool(_) | Value.Null | Value.Simple(_) | Value.Float(_, _) =>
+      Left(ProtocolError.ExpectedConwayTransactionMembers)
 
   /** Read the transaction with the ledger decoder selected by the node's reference build. */
   def of(build: ReferenceBuild): TxSubmission2.TransactionReader =

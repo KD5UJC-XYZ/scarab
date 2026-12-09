@@ -94,7 +94,7 @@ class InstantStakeArithmeticSuite extends FunSuite:
     val (next, _) =
       xyz.kd5ujc.scarab.ledger.era.EraUtxoRun
         .update(tx.typed, TestLedger.params(10), ls.cert, initial)
-    assertEquals(tx.flat.body.inputs, Vector(second, first))
+    assertEquals(tx.typed.body.spendInputs.toVector, Vector(first, second))
     assertEquals(next.instantStake, cache(Some(2)))
     assertEquals(next.utxo.utxo.count, 0L)
   }

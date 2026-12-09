@@ -8,7 +8,7 @@
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisPoolFields.scala": 3,
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/PoolRelays.scala": 6,
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/ShelleyGenesisValidation.scala": 4,
-  "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala": 4,
+  "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/Tx.scala": 3,
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronLedger.scala": 3,
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronTransport.scala": 3,
   "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronUpdate.scala": 3,

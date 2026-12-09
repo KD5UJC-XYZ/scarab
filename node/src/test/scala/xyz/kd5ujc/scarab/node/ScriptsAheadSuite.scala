@@ -15,12 +15,26 @@ import xyz.kd5ujc.scarab.ledger.{
   Phase2,
   PreparedBlockFixture,
   TestLedger,
-  Tx,
   TxIn,
   TxOut
 }
-import xyz.kd5ujc.scarab.ledger.era.{ContextsAhead, EraBlockBody, PParams, PlutusLoop}
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayImp, ConwayPParams, ConwayScriptedBlocks}
+import xyz.kd5ujc.scarab.ledger.era.{
+  ContextsAhead,
+  EraBlockBody,
+  EraTx,
+  IsPhase2Valid,
+  PParams,
+  PlutusLoop,
+  TxLevel,
+  UTxOs
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.{
+  ConwayImp,
+  ConwayPParams,
+  ConwayScriptedBlocks,
+  ConwayTx,
+  ConwayTxOut
+}
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayBlockRun, ConwayPhase2}
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.{Conway, LedgerState, UtxoTables}
@@ -783,9 +797,28 @@ object ScriptsAheadSuite:
   def createdOf(scripted: ConwayScriptedBlocks.Scripted): Map[TxIn, TxOut] =
     Block.decodeShelley(scripted.raw) match
       case Right(b: Block.Shelley) =>
+        val t = EraTx.conway
         b.transactions
-          .flatMap(Tx.fromBlock(_, b.era).toOption)
-          .foldLeft(Map.empty[TxIn, TxOut])(_ ++ ScriptsAhead.created(_))
+          .flatMap(
+            ConwayTx.decode(_, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1).toOption
+          )
+          .foldLeft(Map.empty[TxIn, TxOut]) { (made, tx) =>
+            val body = tx.body
+            if t.isValid(tx) == IsPhase2Valid.Phase2Valid then
+              made ++ UTxOs
+                .txouts[Conway, TxLevel.Top](body)(using t.bodyOf, t.bodyOf.top)
+                .unUTxO
+                .view
+                .mapValues(xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.toStored)
+            else
+              val id = t.bodyOf.id[TxLevel.Top](body)(using t.bodyOf.top)
+              val coll = t.bodyOf.collateralReturn(body)
+              made ++ TxIn
+                .collOuts(id, body.outputs.size, coll)
+                .map((in, out) =>
+                  in -> xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.toStored(out)
+                )
+          }
       case other => throw new AssertionError(s"not a Shelley-based block: $other")
 
   /** The contexts of the scripts of the block of `scripted` collected as the speculator collects

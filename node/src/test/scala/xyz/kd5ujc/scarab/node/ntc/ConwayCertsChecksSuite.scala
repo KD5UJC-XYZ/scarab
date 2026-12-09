@@ -7,7 +7,6 @@ import java.nio.file.Path
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger.{
-  Certificate,
   Committee,
   GovAction,
   GovActionId,
@@ -15,7 +14,6 @@ import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
   Proposal,
   RewardAccount,
-  Tx,
   TxIn,
   TxOut,
   Utxo,
@@ -531,14 +529,9 @@ class ConwayCertsChecksSuite extends FunSuite:
   private def read(n: Node): Node =
     right("read")(Cbor.decode(right("encode")(Cbor.encode(n.value, Cbor.Limits.Unbounded))))
 
-  /** The crafted certificates as Conway's decoder reads them, each read by the flat decoder too,
-    * which still reads a relayed transaction's.
-    */
+  /** The crafted certificates as Conway's decoder reads them. */
   private def certsOf(certs: Vector[Node]): Vector[ConwayTxCert] =
-    certs.map(read).map { n =>
-      right("flat certificate")(Certificate.decode(n, Era.Conway))
-      right("certificate")(ConwayTxCert.decode(n, StateLayout.Node11_1))
-    }
+    certs.map(read).map(n => right("certificate")(ConwayTxCert.decode(n, StateLayout.Node11_1)))
 
   /** The recorded state to craft against, by its case's label: it has two pools, an account and a
     * DRep registered, so the crafted delegations have somewhere to move.
@@ -829,17 +822,7 @@ class ConwayCertsChecksSuite extends FunSuite:
             )
           case other => fail(s"a body that is not a map: $other")
       case other => fail(s"an envelope that is not an array: $other")
-    // the flat decoder, which still reads a relayed transaction, reads the edited envelope too,
-    // to the same body
-    val flat = right("edited flat")(Tx.fromEnvelope(again, Era.Conway))
     val typed = right("edited typed")(ConwayTx.fromEnvelope(again, StateLayout.Node11_1))
-    val tx = EraTx.conway
-    val body = EraTxBody.conway
-    assertEquals(
-      body.id[TxLevel.Top](tx.body[TxLevel.Top](typed)(using tx.bodyOf.top))(using body.top).hex,
-      flat.body.id.hex,
-      "the edited body's id by either decoder"
-    )
     s.copy(bytes = again, typed = typed)
 
   private def isKey(k: Int)(n: Node): Boolean = n.value == Value.UInt(k)
