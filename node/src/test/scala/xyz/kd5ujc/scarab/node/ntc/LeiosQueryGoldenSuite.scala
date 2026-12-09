@@ -3,6 +3,8 @@ package xyz.kd5ujc.scarab.node.ntc
 
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, ShelleyBasedEra}
 import munit.FunSuite
+import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.Credential
 import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
@@ -19,7 +21,8 @@ import xyz.kd5ujc.scarab.protocol.{NtcVersion, StateLayout}
   * [[LeiosQueryTableSuite]]'s. W49a removes that version guard for both queries
   * (ouroboros-consensus 9a86feebb6e95625f5f0acf8d60a82a989ead3a4,
   * `Shelley/Ledger/Query.hs:514-515`). This comparison is from source. The fixtures below come from
-  * w48. The W49a client comparison is recorded in docs/compatibility/node-to-client.md.
+  * W48. The separate W49 corpus at d6856cd1 includes standalone and hard-fork requests across eras.
+  * The W49a client comparison is recorded in docs/compatibility/node-to-client.md.
   */
 class LeiosQueryGoldenSuite extends FunSuite:
   import BlockQuery.*
@@ -125,5 +128,44 @@ class LeiosQueryGoldenSuite extends FunSuite:
       ("GetChainPoint", "8103", NtcQuery.ChainPoint)
     ).foreach { (file, bytes, query) =>
       assertEquals(leios(hex(bytes)), Right(query), s"TopLevelQuery_$file")
+    }
+  }
+
+  test("W49 QueryVersion3 requests decode under the negotiated Cardano19 era bindings") {
+    val directory = Path.of("fixtures", "reference", "consensus-w49-goldens")
+    val cases = Files.readAllLines(directory.resolve("queries.tsv")).asScala.toVector.drop(1)
+    val blockQueries = dijkstra.map((name, _, query) => name -> query).toMap
+    val topLevel = Map(
+      "GetSystemStart" -> NtcQuery.SystemStart,
+      "GetChainBlockNo" -> NtcQuery.ChainBlockNo,
+      "GetChainPoint" -> NtcQuery.ChainPoint
+    )
+    assertEquals(cases.size, 253)
+    cases.foreach { row =>
+      val columns = row.split('\t')
+      val path = Path.of(columns(0))
+      val file = path.getFileName.toString
+      val raw = hex(columns(1))
+      if file.startsWith("TopLevelQuery_") then
+        assertEquals(leios(raw), Right(topLevel(file.stripPrefix("TopLevelQuery_"))), path.toString)
+      else
+        val parts = file.split('_')
+        val wrapped = parts.length == 3
+        val era = if wrapped then parts(1) else "Shelley"
+        val query = blockQueries(parts.last)
+        // A standalone Shelley golden contains only the ledger query. On the Cardano wire its
+        // EraNodeToClientEnabled binding wraps it in QueryIfCurrent Shelley and BlockQuery.
+        val full = if wrapped then hex("8200") ++ raw else hex("820082008201") ++ raw
+        val predatesConway = Set("Shelley", "Allegra", "Mary", "Alonzo", "Babbage").contains(era)
+        // W49 publishes these pre-Conway encodings, but the server requires the Conway
+        // dictionary for tag 33 (ouroboros-consensus d6856cd1 Shelley/Ledger/Query.hs:845-848,886).
+        if parts.last == "GetFuturePParams" && predatesConway then
+          assertEquals(leios(full), Left(NtcQuery.Error.ConwayOnly(33)), path.toString)
+        else
+          leios(full) match
+            case Right(NtcQuery.IfCurrent(witness, decoded)) =>
+              assertEquals(QueryEra.ofShelley(witness).name, era, path.toString)
+              assertEquals[BlockQuery[?, ?], BlockQuery[?, ?]](decoded, query, path.toString)
+            case other => fail(s"$path: $other")
     }
   }

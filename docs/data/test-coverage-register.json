@@ -2085,6 +2085,27 @@
         "fixtures/reference/script-results/README.md"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "w49-consensus-wire-goldens",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "355 original W49 golden files for request decoding, block and header framing ledger-tip answers, disk states and the Dijkstra genesis of DebugLedgerConfig.",
+      "assertion": "Decode or refuse the original requests according to the Haskell decoder, compare block/header framing, ledger tips, native disk-state cases and the 24-field Dijkstra genesis. Assert the snapshot importer’s explicit refusal of inline UTxO maps in 16 raw disk cases.",
+      "rationale": "Network framing and era-specific bytes are independently versioned.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1689",
+      "resolution": "Retain the original Haskell paths and bytes so each comparison can be checked against the pinned consensus tree.",
+      "evidence": [
+        "fixtures/reference/consensus-w49-goldens/queries.tsv",
+        "fixtures/reference/consensus-w49-goldens/blocks-headers-tips.tsv.gz",
+        "fixtures/reference/consensus-w49-goldens/disk-states.tsv.gz",
+        "fixtures/reference/consensus-w49-goldens/ledger-config.cbor",
+        "fixtures/reference/consensus-w49-goldens/provenance.json",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LeiosQueryGoldenSuite.scala",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/W49ConsensusGoldenSuite.scala"
+      ],
+      "candidateRequired": false
     }
   ]
 }
