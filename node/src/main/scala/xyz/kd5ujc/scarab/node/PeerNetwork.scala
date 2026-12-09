@@ -410,7 +410,7 @@ object PeerNetwork:
       peerMetrics: Option[Ref[F, PeerMetrics[Addr]]] = None,
       egress: Option[W49NodeEgress[F]] = None,
       listening: Option[NodeAddresses] = None,
-      poolDns: Option[Resource[F, PeerDns[F]]] = None
+      poolDns: Option[Resource[F, Option[PeerDns[F]]]] = None
   )(using
       node: Handle[F, NodeError],
       dnsResource: Resource[F, PeerDns[F]],
@@ -914,7 +914,7 @@ object PeerNetwork:
           W49PoolRelays.run[F](
             runtime.get,
             worker.setting,
-            poolDns.getOrElse(dnsResource),
+            poolDns.getOrElse(dnsResource.map(Some(_))),
             worker.local,
             worker.allowances,
             cause => workerTrace.tell(LedgerPeersTrace.PoolRelaysResolveFailed(cause))

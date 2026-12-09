@@ -809,7 +809,8 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
         else if q.getName == target then
           answer.addRecord(new ARecord(target, DClass.IN, 90, ip), Section.ANSWER)
         CompletableFuture.completedFuture(answer)
-    PeerDns.w49Pools[IO](IO.pure(resolver)).use { dns =>
+    PeerDns.w49Pools[IO](IO.pure(Some(resolver))).use { configured =>
+      val dns = configured.getOrElse(fail("missing configured DNS"))
       for
         onlyAlias <- dns.forFamily(
           DnsName.fullyQualified(alias.toString),
@@ -826,6 +827,37 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
     }
   }
 
+  test("W49 preserves mapped AAAA bytes through the eight-address pool cutoff") {
+    val firstEight =
+      (1 to 8).map(n => com.comcast.ip4s.Ipv6Address.fromString(s"::$n").get).toVector
+    val mapped = com.comcast.ip4s.Ipv6Address.fromString("::ffff:192.0.2.1").get
+    val resolver = new PeerDnsSuite.Answering(InetAddress.getLoopbackAddress, 90L):
+      override def sendAsync(query: Message, executor: Executor): CompletionStage[Message] =
+        val question = query.getQuestion
+        val answer = new Message(query.getHeader.getID)
+        answer.addRecord(question, Section.QUESTION)
+        (mapped +: firstEight).foreach { ip =>
+          val address = java.net.Inet6Address.getByAddress(ip.toString, ip.toBytes, -1)
+          answer.addRecord(
+            new org.xbill.DNS.AAAARecord(question.getName, DClass.IN, 90, address),
+            Section.ANSWER
+          )
+        }
+        CompletableFuture.completedFuture(answer)
+    PeerDns.w49Pools[IO](IO.pure(Some(resolver))).use { configured =>
+      configured.get
+        .forFamily(
+          DnsName.fullyQualified("mapped.example."),
+          xyz.kd5ujc.scarab.network.SocketFamily.Inet6
+        )
+        .map { answer =>
+          val addresses = answer.records.map(_.address)
+          assertEquals(addresses.head.toBytes.length, 16)
+          assertEquals(addresses.sorted.take(8), firstEight)
+        }
+    }
+  }
+
   test("W49 reacquires the current nameserver after the old server becomes unavailable") {
     val loopback = InetAddress.getByAddress(Array[Byte](127, 0, 0, 1))
     val socket = Resource.make(IO.blocking(new DatagramSocket(new InetSocketAddress(loopback, 0))))(
@@ -835,7 +867,10 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       val path = file.toNioPath
       val poolDns = PeerDns.w49Pools(PeerDns.w49PoolResolver[IO](path, server.getLocalPort))
       val domain = DnsName.fullyQualified("replacement.pool.example.")
-      val lookup = poolDns.use(_.forFamily(domain, xyz.kd5ujc.scarab.network.SocketFamily.Inet))
+      val lookup = poolDns.use(
+        _.getOrElse(fail("missing configured DNS"))
+          .forFamily(domain, xyz.kd5ujc.scarab.network.SocketFamily.Inet)
+      )
       val serve = IO.blocking {
         server.setSoTimeout(5000)
         val packet = new DatagramPacket(new Array[Byte](2048), 2048)
@@ -860,6 +895,21 @@ class PeerDnsSuite extends munit.CatsEffectSuite:
       for
         _ <- IO.blocking(java.nio.file.Files.writeString(path, "nameserver 127.0.0.2\n"))
         old <- lookup
+        _ <- IO.blocking(
+          java.nio.file.Files.writeString(path, "nameserver fe80::1%lo\nnameserver 127.0.0.1\n")
+        )
+        scoped <- PeerDns.w49PoolResolver[IO](path, server.getLocalPort)
+        scopedServers = scoped.collect { case r: ExtendedResolver =>
+          r.getResolvers.toVector.collect { case simple: SimpleResolver => simple.getAddress }
+        }.get
+        _ <- IO {
+          assertEquals(scopedServers.size, 2)
+          val expected = java.net.NetworkInterface.getByName("lo").getIndex
+          assertEquals(
+            scopedServers.head.getAddress.asInstanceOf[java.net.Inet6Address].getScopeId,
+            expected
+          )
+        }
         _ <- IO.blocking(java.nio.file.Files.writeString(path, "nameserver 127.0.0.1\n"))
         next <- (lookup, serve).parMapN((answer, _) => answer)
       yield

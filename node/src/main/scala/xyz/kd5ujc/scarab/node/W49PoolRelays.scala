@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.data.NonEmptyVector
+import cats.data.{NonEmptyVector, OptionT}
 import cats.effect.{Async, Ref, Resource}
 import cats.effect.implicits.*
 import cats.effect.std.Mutex
@@ -149,37 +149,45 @@ private[node] object W49PoolRelays:
   private[node] def poll[F[_]: Async](
       pools: Pools,
       known: Ref[F, Known],
-      dns: Resource[F, PeerDns[F]],
+      dns: Resource[F, Option[PeerDns[F]]],
       own: NodeAddresses,
       pa: W49PoolAllowances[F, IpAddress, LedgerRelay],
       failed: Throwable => F[Unit]
   ): F[FiniteDuration] =
+    def retry(cause: Throwable): F[FiniteDuration] =
+      failed(cause) *> known.update(_.prune(pools)).as(61.seconds)
     for
       previous <- known.get
       _ <- pa.rebuild(
         pools,
         routesOf(entries(pools, previous.targets), previous.ips).index(indexLimit)
       )
-      delay <- resolvePools(pools, known, dns, own, pa).handleErrorWith(e =>
-        failed(e) *> known.update(_.prune(pools)).as(61.seconds)
-      )
+      delay <- resolvePools(pools, known, dns, own, pa)
+        .flatMap {
+          case Some(delay) => Async[F].pure(delay)
+          case None =>
+            retry(new java.io.IOException("BadConfiguration: no DNS nameservers configured"))
+        }
+        .handleErrorWith(retry)
     yield delay
 
   private def resolvePools[F[_]: Async](
       pools: Pools,
       known: Ref[F, Known],
-      dns: Resource[F, PeerDns[F]],
+      dns: Resource[F, Option[PeerDns[F]]],
       own: NodeAddresses,
       pa: W49PoolAllowances[F, IpAddress, LedgerRelay]
-  ): F[FiniteDuration] =
+  ): F[Option[FiniteDuration]] =
     val F = Async[F]
     val names = pools
       .flatMap(_.toVector.take(relayLimit).collect { case LedgerRelay.Srv(n) => service(n) })
       .distinct
       .sortBy(_.value)
-    for
-      answered <- Ref.of[F, Boolean](false)
-      _ <- dns.use { resolver =>
+    def withResolver[A](use: PeerDns[F] => F[A]): OptionT[F, A] =
+      OptionT(dns.use(_.traverse(use)))
+    (for
+      answered <- OptionT.liftF(Ref.of[F, Boolean](false))
+      _ <- withResolver { resolver =>
         names.parTraverseN(2) { name =>
           resolver.services(name).flatMap {
             case Right(rs) =>
@@ -203,7 +211,7 @@ private[node] object W49PoolRelays:
           }
         }
       }
-      srv <- known.get
+      srv <- OptionT.liftF(known.get)
       es = entries(pools, srv.targets)
       refs = es.zipWithIndex
         .flatMap((as, p) => as.collect { case Right(d) => d -> p })
@@ -212,11 +220,11 @@ private[node] object W49PoolRelays:
         .mapValues(_.distinct)
         .toMap
       initial = routesOf(es, srv.ips)
-      _ <- pa.reindex(initial.index(indexLimit))
-      table <- Ref.of[F, Routes](initial)
-      lock <- Mutex[F]
+      _ <- OptionT.liftF(pa.reindex(initial.index(indexLimit)))
+      table <- OptionT.liftF(Ref.of[F, Routes](initial))
+      lock <- OptionT.liftF(Mutex[F])
       fs = families(own)
-      _ <- dns.use { resolver =>
+      _ <- withResolver { resolver =>
         refs.toVector
           .sortBy((d, ps) => (ps.minOption.getOrElse(Int.MaxValue), d.value))
           .parTraverseN(2) { (d, positions) =>
@@ -262,21 +270,23 @@ private[node] object W49PoolRelays:
             }
           }
       }
-      _ <- known.update(k =>
-        Known(
-          k.targets.view.filterKeys(names.toSet).toMap,
-          k.ips.filter((key, _) => refs.contains(key._1))
+      _ <- OptionT.liftF(
+        known.update(k =>
+          Known(
+            k.targets.view.filterKeys(names.toSet).toMap,
+            k.ips.filter((key, _) => refs.contains(key._1))
+          )
         )
       )
-      got <- answered.get
+      got <- OptionT.liftF(answered.get)
     yield
       if pools.isEmpty || ((names.nonEmpty || refs.nonEmpty) && !got) then 61.seconds
-      else 4019.seconds
+      else 4019.seconds).value
 
   def run[F[_]: Async](
       runtime: F[PeerNetwork.Runtime[F]],
       setting: SignallingRef[F, UseLedgerPeers],
-      dns: Resource[F, PeerDns[F]],
+      dns: Resource[F, Option[PeerDns[F]]],
       own: NodeAddresses,
       pa: W49PoolAllowances[F, IpAddress, LedgerRelay],
       failed: Throwable => F[Unit]

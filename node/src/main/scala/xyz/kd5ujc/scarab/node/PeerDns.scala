@@ -6,7 +6,7 @@ import cats.effect.implicits.*
 import cats.effect.syntax.all.*
 import cats.syntax.all.*
 import com.comcast.ip4s.IpAddress
-import java.net.InetSocketAddress
+import java.net.{Inet6Address, InetAddress, InetSocketAddress, NetworkInterface}
 import java.nio.file.{FileSystems, Files, Path}
 import java.util.concurrent.{
   CompletionStage,
@@ -19,7 +19,6 @@ import java.util.function.BiConsumer
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import org.xbill.DNS.{
-  Address,
   DClass,
   Message,
   Rcode,
@@ -199,61 +198,80 @@ object PeerDns:
       )
     )
 
+  /** Numeric getaddrinfo permits a named interface even on a host without a link-local IPv6 address
+    * assigned to it. The JDK accepts a numeric scope ID in that case.
+    */
+  private def numericServer(value: String): InetAddress = value match
+    case s"$literal%$zone" =>
+      Option(NetworkInterface.getByName(zone)).fold(InetAddress.ofLiteral(value)) { nic =>
+        Inet6Address.getByAddress(literal, Inet6Address.ofLiteral(literal).getAddress, nic.getIndex)
+      }
+    case literal => InetAddress.ofLiteral(literal)
+
   /** PoolRelays.hs:443-451 at 7732e7ec acquires the resolver for each stage. On POSIX dns-4.2.0
     * reads the current nameserver lines and requires numeric hosts (Resolver/Internal.hs:46-50,
     * Resolver.hs:60-76). Keep the ordinary root resolver's configuration and session independent.
     */
-  private[node] def w49PoolResolver[F[_]: Async](path: Path, port: Int): F[Resolver] =
-    val F = Async[F]
-    F.blocking {
-      Files
+  private[node] def w49PoolResolver[F[_]: Async](path: Path, port: Int): F[Option[Resolver]] =
+    Async[F].blocking {
+      val servers = Files
         .readAllLines(path)
         .asScala
         .iterator
-        .filter(_.startsWith("nameserver"))
-        .map(line =>
+        .collect { case s"nameserver$rest" =>
           new SimpleResolver(
-            new InetSocketAddress(Address.getByAddress(line.drop(11).trim), port)
+            new InetSocketAddress(numericServer(rest.drop(1).trim), port)
           ): Resolver
-        )
+        }
         .toVector
-    }.flatMap { servers =>
-      if servers.isEmpty then F.raiseError(new java.io.IOException("no DNS nameservers configured"))
-      else F.delay(new ExtendedResolver(servers.asJava))
+      cats.data.NonEmptyVector
+        .fromVector(servers)
+        .map(nonempty => new ExtendedResolver(nonempty.toVector.asJava))
     }
 
-  private[node] def w49Pools[F[_]: Async](open: F[Resolver]): Resource[F, PeerDns[F]] =
-    Resource.eval(open).map { resolver =>
-      new DnsJava[F]((name, parsed, recordType, kind) =>
-        val q = Message.newQuery(Record.newRecord(parsed, kind, DClass.IN))
-        awaitLookup[F, Message, Message](name, recordType, resolver.sendAsync(q), identity).map(
-          _.flatMap { reply =>
-            reply.getRcode match
-              case Rcode.NOERROR => Right(reply.getSection(Section.ANSWER).asScala.toVector)
-              case Rcode.NXDOMAIN =>
-                Left(DnsLookupFailure(name, recordType, new NoSuchDomainException(parsed, kind)))
-              case code =>
-                Left(
-                  DnsLookupFailure(
-                    name,
-                    recordType,
-                    new LookupFailedException(Rcode.string(code), parsed, kind)
-                  )
-                )
-          }
+  private[node] def w49Pools[F[_]: Async](
+      open: F[Option[Resolver]]
+  ): Resource[F, Option[PeerDns[F]]] =
+    Resource
+      .eval(open)
+      .map(_.map { resolver =>
+        new DnsJava[F](
+          (name, parsed, recordType, kind) =>
+            val q = Message.newQuery(Record.newRecord(parsed, kind, DClass.IN))
+            awaitLookup[F, Message, Message](name, recordType, resolver.sendAsync(q), identity).map(
+              _.flatMap { reply =>
+                reply.getRcode match
+                  case Rcode.NOERROR => Right(reply.getSection(Section.ANSWER).asScala.toVector)
+                  case Rcode.NXDOMAIN =>
+                    Left(
+                      DnsLookupFailure(name, recordType, new NoSuchDomainException(parsed, kind))
+                    )
+                  case code =>
+                    Left(
+                      DnsLookupFailure(
+                        name,
+                        recordType,
+                        new LookupFailedException(Rcode.string(code), parsed, kind)
+                      )
+                    )
+              }
+            )
+          ,
+          _.rdataToWireCanonical
         )
-      )
-    }
+      })
 
-  def w49Pools[F[_]: Async]: Resource[F, PeerDns[F]] = w49Pools {
+  def w49Pools[F[_]: Async]: Resource[F, Option[PeerDns[F]]] = w49Pools {
     if FileSystems.getDefault.supportedFileAttributeViews.contains("posix") then
       w49PoolResolver[F](Path.of("/etc/resolv.conf"), SimpleResolver.DEFAULT_PORT)
     else
       Async[F].blocking(
-        new ExtendedResolver(
-          new ResolverConfig().servers.asScala.toVector
-            .map(server => new SimpleResolver(server): Resolver)
-            .asJava
+        Option[Resolver](
+          new ExtendedResolver(
+            new ResolverConfig().servers.asScala.toVector
+              .map(server => new SimpleResolver(server): Resolver)
+              .asJava
+          )
         )
       )
   }
@@ -351,7 +369,8 @@ object PeerDns:
         Right(selected -> next)
 
   private final class DnsJava[F[_]: Async](
-      records: (DnsName, Name, DnsRecordType, Int) => F[Either[DnsLookupFailure, Vector[Record]]]
+      records: (DnsName, Name, DnsRecordType, Int) => F[Either[DnsLookupFailure, Vector[Record]]],
+      ipv6Bytes: AAAARecord => Array[Byte] = _.getAddress.getAddress
   ) extends PeerDns[F]:
     private val F = Async[F]
 
@@ -384,9 +403,7 @@ object PeerDns:
     private def ipv6(name: DnsName) =
       lookup(name, DnsRecordType.AAAA, Type.AAAA) {
         _.collect { case record: AAAARecord => record }
-          .flatMap(record =>
-            address(record.getAddress.getAddress).map(DnsAddressRecord(_, ttl(record)))
-          )
+          .flatMap(record => address(ipv6Bytes(record)).map(DnsAddressRecord(_, ttl(record))))
       }
 
     def addresses(name: DnsName): F[DnsAddressAnswer] =

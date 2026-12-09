@@ -120,7 +120,7 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
         W49PoolRelays.poll(
           ps,
           known,
-          Resource.pure[IO, PeerDns[IO]](dns),
+          Resource.pure[IO, Option[PeerDns[IO]]](Some(dns)),
           NodeAddresses.none,
           meter,
           IO.raiseError[Unit]
@@ -187,7 +187,7 @@ class W49PoolRelaysSuite extends FailsOnUncaught:
         poll = W49PoolRelays.poll(
           pools,
           known,
-          resource,
+          resource.map(Some(_)),
           NodeAddresses.none,
           meter,
           e => errors.update(_ :+ e)
