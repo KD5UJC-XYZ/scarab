@@ -310,8 +310,78 @@ class DijkstraRulesOracleSuite extends FunSuite:
     case Right(Left(fs)) =>
       Verdict.Refused(fs.toChain.toVector.map(f => written(DijkstraEraFailureCbor.certs(f))))
 
+  /** Only the two identified W47 pool certificates carry a compressed key (96 bytes) and proof
+    * (48). W49's BlsKey decoder requires 192 and 96 uncompressed bytes (cardano-ledger 7e72138b
+    * StakePool.hs, cardano-base 3446787a BLS12381/Internal.hs). Preserve the original corpus and
+    * test its typed refusal before exercising the same underlying pool key through the current rule
+    * with the current proof domain.
+    */
+  private def currentPoolCertificate(c: Json, validProof: Boolean): Json =
+    import xyz.kd5ujc.scarab.crypto.bls.{BlsError, BlsFixtures, MinSig, Operand}
+    import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
+    import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraCert
+    val cert = node(hex(str(c.hcursor.downField("certs").downN(0))))
+    assertEquals(
+      DijkstraCert.decode(cert).left.toOption,
+      Some(
+        LedgerDecodeError.LeiosCertificate(BlsError.WrongLength(Operand.VerificationKey, 192, 96))
+      )
+    )
+    def encoded(value: Value): Node = node(ok(Cbor.encode(value)))
+    cert.value match
+      case Value.Arr(fields) =>
+        val previous = fields(3)
+        previous.value match
+          case Value.Arr(Vector(key, proof)) =>
+            (key.value, proof.value) match
+              case (Value.ByteString(vk), Value.ByteString(pop)) =>
+                assertEquals(pop.size, 48)
+                val pool = BlsFixtures.devnetPools
+                  .find(_.vk.compressed == vk)
+                  .getOrElse(fail("unknown fixture pool key"))
+                val proofBytes =
+                  if validProof then ok(MinSig.provePossession(pool.sk)).bytes
+                  else BlsFixtures.compressedProof(pop).bytes
+                val current = encoded(
+                  Value.Arr(
+                    Vector(
+                      encoded(Value.ByteString(pool.vk.bytes)),
+                      encoded(Value.ByteString(proofBytes))
+                    )
+                  )
+                )
+                val certNow = encoded(Value.Arr(fields.updated(3, current))).original
+                val updated = c.mapObject(_.add("certs", Json.arr(Json.fromString(certNow.hex))))
+                if validProof then updated
+                else
+                  // The pool refusal (tag 7) ends with the rejected BlsKey. Keep its injection
+                  // tags and pool id exactly as recorded; update only the encoded point pair.
+                  val oldFailure = hex(
+                    str(c.hcursor.downField("reference").downField("failures").downN(0))
+                  )
+                  val prefix = oldFailure.size - previous.original.size
+                  assertEquals(oldFailure.drop(prefix), previous.original)
+                  updated.deepMerge(
+                    Json.obj(
+                      "reference" -> Json.obj(
+                        "failures" -> Json.arr(
+                          Json.fromString((oldFailure.take(prefix) ++ current.original).hex)
+                        )
+                      )
+                    )
+                  )
+              case other => fail(s"expected encoded key and proof: $other")
+          case other => fail(s"expected a pool voting key and proof: $other")
+      case other => fail(s"expected a pool registration: $other")
+
   private lazy val certsCases: Vector[Json] =
-    cases.filter(c => str(c.hcursor.downField("kind")) == "certs")
+    cases.filter(c => str(c.hcursor.downField("kind")) == "certs").map { c =>
+      (recordedAt, str(c.hcursor.downField("name"))) match
+        case (RecordedAt.W47, "certs/pool-register-bls") => currentPoolCertificate(c, true)
+        case (RecordedAt.W47, "certs/pool-register-bls-other-proof") =>
+          currentPoolCertificate(c, false)
+        case _ => c
+    }
 
   /** The cases whose recorded refusal, the w47 build's, the Leios build's pin 2db03976 reports in
     * another order: its small-steps reports failures in the order they are emitted (4aa786fdf,
@@ -361,6 +431,23 @@ class DijkstraRulesOracleSuite extends FunSuite:
       Option.when(!sameVerdict(name, ours, expected))(s"$name: $ours, the reference $expected")
     }
     assertEquals(differing, Vector.empty[String])
+  }
+
+  test("a Dijkstra DRep registered at the required deposit holds exactly that amount") {
+    // cardano-node 2d43d1c5, cardano-testnet Gov/DRepDeposit.hs:80-101: its first DRep with
+    // too little is refused (the certs/drep-deposit-wrong oracle above); the second holds
+    // the parameter's value. The recorded certs/drep-register starts with no DReps.
+    val registered = certsCases
+      .find(c => str(c.hcursor.downField("name")) == "certs/drep-register")
+      .getOrElse(fail("no case certs/drep-register"))
+    val deposit = num(registered.hcursor.downField("params").downField("drepDeposit"))
+    eraCertsRun(registered, "certs") match
+      case Right(Right((state, _))) =>
+        assertEquals(
+          state.vState.dreps.valuesIterator.map(_.deposit.toBigInt).toList,
+          List(deposit)
+        )
+      case other => fail(s"the reference registration did not pass: $other")
   }
 
   test("a registration then its deregistration leave the whole starting certificate state") {
@@ -579,7 +666,11 @@ class DijkstraRulesOracleSuite extends FunSuite:
     * Dijkstra's era CERTS leaves after the case's setup and the default store of proposals, with no
     * guardrails script and no committee, on the testnet.
     */
-  private def eraGovRun(c: Json) =
+  private def eraGovRun(
+      c: Json,
+      proposals: xyz.kd5ujc.scarab.ledger.era.Proposals[Dijkstra] =
+        xyz.kd5ujc.scarab.ledger.era.EraGovRun.dijkstraEmpty
+  ) =
     import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus
     val cert = eraCertsRun(c, "setup") match
       case Right(Right((s, _))) => s
@@ -589,7 +680,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
         .GovEnv[Dijkstra](govTxId, epochOf(c), DijkstraCorpus.era(params(c)), None, cert, None),
       eraGovSignal(c),
       Network.Testnet,
-      xyz.kd5ujc.scarab.ledger.era.EraGovRun.dijkstraEmpty
+      proposals
     )
 
   private def eraGov(c: Json): Verdict = eraGovRun(c) match
@@ -697,6 +788,28 @@ class DijkstraRulesOracleSuite extends FunSuite:
     assertEquals(admitted.size, 27)
   }
 
+  test("a constitution proposal is admitted and the registered pool's later vote is refused") {
+    // cardano-node 2d43d1c5, cardano-testnet Gov/ProposeNewConstitutionSPO.hs:164-179.
+    val byName = govCases.map(c => str(c.hcursor.downField("name")) -> c).toMap
+    val constitution = byName.getOrElse("gov/constitution", fail("no constitution proposal"))
+    val pool = byName.getOrElse("gov/pool-vote-key-38", fail("no registered pool vote"))
+    val proposal = pool.mapObject(
+      _.remove("votes").add(
+        "proposals",
+        Json.fromString(str(constitution.hcursor.downField("proposals")))
+      )
+    )
+    val stored = eraGovRun(proposal) match
+      case Right(Right((next, _))) => next
+      case other                   => fail(s"constitution proposal refused: $other")
+    eraGovRun(pool.mapObject(_.remove("proposals")), stored) match
+      case Right(Left(failures)) =>
+        val bytes = failures.toChain.toVector.map(f => written(DijkstraEraFailureCbor.gov(f)))
+        // The Haskell refusal names the same registered pool and GovActionId as the pool oracle.
+        assertEquals(Verdict.Refused(bytes), reference(pool))
+      case other => fail(s"expected DisallowedVoters: $other")
+  }
+
   test("the era-typed GOV refuses a pool's vote on key 38 and admits one on key 47, as the build") {
     import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraGovPredFailure
     val byName = govCases.map(c => str(c.hcursor.downField("name")) -> c).toMap
@@ -779,6 +892,27 @@ class DijkstraRulesOracleSuite extends FunSuite:
       node(ledgers).value match
         case Value.Arr(Vector(tag, item)) if tag.value == Value.UInt(0) => item.original
         case other => fail(s"not LEDGERS's LedgerFailureInLedgers: $other")
+
+  /** The same LEDGER failure in W49's LEDGERS, which adds the tag-0 wrapper. */
+  private def currentLedgersFailure(ledgers: Bytes): Bytes =
+    encodedFailure(0, ledgerIn(ledgers))
+
+  private def encodedFailure(tag: Int, item: Bytes): Bytes =
+    ok(Cbor.encode(Value.Arr(Vector(node(ok(Cbor.encode(Value.UInt(tag)))), node(item)))))
+
+  private def currentBbodyFailure(bytes: Bytes): Bytes = recordedAt match
+    case RecordedAt.W49 => bytes
+    case RecordedAt.W47 =>
+      // EncCBOR in Dijkstra/Rules/Bbody.hs:121-130 at 9df9f98c and :157-167 at
+      // 7e72138b. Body size and hash keep their tags; HeaderProtVerTooLow moves from 6 to 4.
+      node(bytes).value match
+        case Value.Arr(Vector(tag, item)) =>
+          tag.value match
+            case Value.UInt(n) if n == 0 || n == 1 => bytes
+            case Value.UInt(n) if n == 2 => encodedFailure(2, currentLedgersFailure(item.original))
+            case Value.UInt(n) if n == 6 => encodedFailure(4, item.original)
+            case other                   => fail(s"unrecognised W47 BBODY failure case: $other")
+        case other => fail(s"not a W47 BBODY failure from the corpus: $other")
 
   /** Dijkstra's LEDGER on the era types (`era.rules.DijkstraLedger`, #85) on a `utxow` case at the
     * root: from the certificate state the era CERTS leaves after the case's setup, the case's UTxO
@@ -967,7 +1101,7 @@ class DijkstraRulesOracleSuite extends FunSuite:
           fs.toChain.toVector.map(l => written(DijkstraEraFailureCbor.ledgers(l)))
       val recorded = reference(c) match
         case Verdict.Accepted    => Vector.empty
-        case Verdict.Refused(bs) => bs.flatMap(inLedgers)
+        case Verdict.Refused(bs) => bs.flatMap(inLedgers).map(currentLedgersFailure)
       assert(sameFailures(name, ours, recorded), s"$name: $ours, the reference $recorded")
       name -> ours.nonEmpty
     }
@@ -1043,9 +1177,12 @@ class DijkstraRulesOracleSuite extends FunSuite:
           name -> false
         case Right(Left(fs)) =>
           val ours = fs.toChain.toVector.map(f => written(DijkstraEraFailureCbor.bbody(f)))
+          val expected = reference(c) match
+            case Verdict.Refused(bs) => Verdict.Refused(bs.map(currentBbodyFailure))
+            case accepted            => accepted
           assert(
-            sameVerdict(name, Verdict.Refused(ours), reference(c)),
-            s"$name: $ours, the reference ${reference(c)}"
+            sameVerdict(name, Verdict.Refused(ours), expected),
+            s"$name: $ours, expected $expected"
           )
           name -> true
     }
