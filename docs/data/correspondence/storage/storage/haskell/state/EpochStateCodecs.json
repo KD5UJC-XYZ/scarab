@@ -19,6 +19,34 @@
   "trait storage.haskell.state.EpochStateCodecs": null
  },
  "entries": {
+  "class storage.haskell.state.LedgerStateFields": {
+   "class": "Mirror",
+   "digest": "1bc896a031db5701",
+   "note": "Release 11.1 and 11.2 LedgerState encode certificate state then UTxO state, with no EB announcement field.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/LedgerState/Types.hs",
+     "lines": [
+      504,
+      530
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "LedgerState"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/LedgerState/Types.hs",
+     "lines": [
+      504,
+      530
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "symbol": "LedgerState"
+    }
+   ]
+  },
   "def storage.haskell.state.EpochStateCodecs#stashedAvvm": {
    "class": "Gap",
    "digest": "a27c72093163ed1c",
@@ -49,6 +77,24 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "EncCBOR (UTxO era)"
+    }
+   ]
+  },
+  "given storage.haskell.state.EpochStateCodecs#ebAnnouncementState": {
+   "class": "Mirror",
+   "digest": "0ffc3012e6361691",
+   "note": "W49 records the references announcement, slot, announcing header hash and applied flag.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/Leios.hs",
+     "lines": [
+      136,
+      164
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EbAnnouncement"
     }
    ]
   }
