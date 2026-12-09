@@ -223,8 +223,8 @@ def apply(document, c):
     return document
 
 
-def oracle_input(c):
-    return {"name": c["name"], "kind": c["kind"], "input": apply(json.loads((ROOT / c["base"]).read_text()), c)}
+def oracle_input(c, documents):
+    return {"name": c["name"], "kind": c["kind"], "input": apply(documents[c["base"]], c)}
 
 
 def verify_packages(interface, plan):
@@ -249,18 +249,21 @@ def verified_image(tag):
         return subprocess.check_output([*DOCKER_RUN, "--entrypoint", entrypoint, image, *args])
 
     source = read("cat", "/oracle/genesis-fields/Main.hs")
-    if hashlib.sha256(source).hexdigest() != sha256(PROGRAM):
+    program_digest = hashlib.sha256(source).hexdigest()
+    if program_digest != sha256(PROGRAM):
         raise ValueError("image Main.hs differs from the checked-out oracle")
     interface = read("ghc", "--show-iface", "/oracle/genesis-fields/Main.hi").decode()
     plan = json.loads(read("cat", "/oracle/context/dist-newstyle/cache/plan.json"))
     verify_packages(interface, plan)
-    return image
+    return image, program_digest
 
 
-def run_image(cases, image):
+def run_image(cases, image, bases):
+    documents = {path: json.loads(content) for path, content in bases.items()}
     with tempfile.TemporaryDirectory() as scratch:
-        (Path(scratch) / "in.json").write_text(json.dumps([oracle_input(c) for c in cases]))
-        output = subprocess.check_output([*DOCKER_RUN, "-v", f"{scratch}:/in:ro", image, "/in/in.json"])
+        (Path(scratch) / "in.json").write_text(json.dumps([oracle_input(c, documents) for c in cases]))
+        output = subprocess.check_output([*DOCKER_RUN, "-v", f"{scratch}:/in:ro", "--entrypoint",
+                                          "/usr/local/bin/scarab-genesis-fields", image, "/in/in.json"])
     results = []
     for case, verdict in zip(cases, json.loads(output), strict=True):
         if (case["name"], case["kind"]) != (verdict["name"], verdict["kind"]):
@@ -273,8 +276,12 @@ def sha256(path):
     return hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
 
 
-def bases_hashes():
-    return {path: sha256(path) for _, _, path in bases()}
+def base_contents():
+    return {path: (ROOT / path).read_bytes() for _, _, path in bases()}
+
+
+def bases_hashes(contents):
+    return {path: hashlib.sha256(content).hexdigest() for path, content in contents.items()}
 
 
 def recorded():
@@ -285,7 +292,7 @@ def strip(c):
     return {k: v for k, v in c.items() if k != "reference"}
 
 
-def provenance(image, count, tag):
+def provenance(image, count, tag, program_digest, bases):
     return {
         "schemaVersion": 1,
         "scope": "Unchanged released FromJSON parsers of the Shelley, Alonzo and Conway genesis files: "
@@ -297,20 +304,20 @@ def provenance(image, count, tag):
                    "packages": {name: {"version": version, "revision": revision}
                                 for name, (version, revision, _) in PACKAGES.items()}},
         "program": PROGRAM,
-        "programSha256": sha256(PROGRAM),
-        "bases": bases_hashes(),
+        "programSha256": program_digest,
+        "bases": bases_hashes(bases),
         "cases": count,
     }
 
 
-def verify_recorded(metadata, count):
+def verify_recorded(metadata, count, bases):
     image = metadata.get("imageId")
     if not isinstance(image, str) or not IMAGE_ID.fullmatch(image):
         raise ValueError("invalid recorded Docker image ID")
     tag = metadata.get("image")
     if not isinstance(tag, str) or not tag:
         raise ValueError("missing recorded Docker image name")
-    for field, expected in provenance(image, count, tag).items():
+    for field, expected in provenance(image, count, tag, sha256(PROGRAM), bases).items():
         if metadata.get(field) != expected:
             raise ValueError(f"recorded {field} differs from the pinned oracle or its inputs")
 
@@ -323,10 +330,11 @@ def main():
     parser.add_argument("--image", default=IMAGE, help="local oracle image to verify and use for replay or recording")
     args = parser.parse_args()
     cases = generate()
+    bases = base_contents()
     if args.record:
-        image = verified_image(args.image)
-        results = run_image(cases, image)
-        metadata = provenance(image, len(results), args.image)
+        image, program_digest = verified_image(args.image)
+        results = run_image(cases, image, bases)
+        metadata = provenance(image, len(results), args.image, program_digest, bases)
         FIXTURE.mkdir(parents=True, exist_ok=True)
         CASES_FILE.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in results))
         PROVENANCE.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
@@ -335,9 +343,10 @@ def main():
     if [strip(c) for c in recorded()] != cases:
         print("the generated cases differ from the fixture: run --record", file=sys.stderr)
         return 1
-    verify_recorded(json.loads(PROVENANCE.read_text()), len(cases))
+    verify_recorded(json.loads(PROVENANCE.read_text()), len(cases), bases)
     if args.replay:
-        fresh = run_image(cases, verified_image(args.image))
+        image, _ = verified_image(args.image)
+        fresh = run_image(cases, image, bases)
         differing = [f["name"] for f, r in zip(fresh, recorded(), strict=True) if f["reference"] != r["reference"]]
         if differing:
             print(f"{len(differing)} verdicts differ: {differing[:5]}", file=sys.stderr)

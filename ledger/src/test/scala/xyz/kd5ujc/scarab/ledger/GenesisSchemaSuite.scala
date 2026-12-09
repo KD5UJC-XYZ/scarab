@@ -16,8 +16,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * verdict of `FromJSON ShelleyGenesis`, `FromJSON AlonzoGenesis` or `FromJSON ConwayGenesis` at
   * the per-package revisions in `fixtures/reference/genesis-fields/provenance.json`. Each case is
   * rebuilt from its base file and read by [[GenesisSchema]], which must accept exactly what the
-  * reference accepts. A missing field or one of the wrong JSON type is refused at its own path.
-  * An accepted file is then read by every reader the node runs after the check, beside the other
+  * reference accepts. A missing field or one of the wrong JSON type is refused at its own path. An
+  * accepted file is then read by every reader the node runs after the check, beside the other
   * preview genesis files. For a Shelley file, the parameters and update quorum must match.
   */
 class GenesisSchemaSuite extends FunSuite:

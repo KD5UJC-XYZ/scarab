@@ -23,7 +23,7 @@ class GenesisFieldsOracleTests(unittest.TestCase):
         self.assertEqual([RUN.strip(r) for r in self.rows], RUN.generate())
 
     def test_the_base_files_are_the_recorded_ones(self):
-        self.assertEqual(json.loads(RUN.PROVENANCE.read_text())['bases'], RUN.bases_hashes())
+        self.assertEqual(json.loads(RUN.PROVENANCE.read_text())['bases'], RUN.bases_hashes(RUN.base_contents()))
 
     def test_every_whole_file_is_accepted(self):
         whole = [r for r in self.rows if r['op'] == 'none']
@@ -58,7 +58,7 @@ class GenesisFieldsOracleTests(unittest.TestCase):
                 else:
                     metadata[field] = '0' * 64
                 with self.assertRaisesRegex(ValueError, field):
-                    RUN.verify_recorded(metadata, len(self.rows))
+                    RUN.verify_recorded(metadata, len(self.rows), RUN.base_contents())
 
     def test_only_linked_libraries_with_the_pinned_archive_and_version_qualify(self):
         rows = [{'id': name + '-unit', 'pkg-name': name, 'pkg-version': version,
@@ -87,7 +87,8 @@ class GenesisFieldsOracleTests(unittest.TestCase):
     def test_recording_runs_and_reports_the_same_resolved_image(self):
         image = 'sha256:' + '1' * 64
         cases = [RUN.strip(self.rows[0])]
-        metadata = RUN.provenance(image, len(cases), 'local:original-tag')
+        digest = RUN.sha256(RUN.PROGRAM)
+        metadata = RUN.provenance(image, len(cases), 'local:original-tag', digest, RUN.base_contents())
         rows = [{'id': name, 'pkg-name': name, 'pkg-version': version,
                  'pkg-src-sha256': digest, 'component-name': 'lib'}
                 for name, (version, _, digest) in RUN.PACKAGES.items()]
@@ -101,6 +102,8 @@ class GenesisFieldsOracleTests(unittest.TestCase):
                 patch.object(RUN, 'CASES_FILE', dest / 'cases.jsonl'),
                 patch.object(RUN, 'PROVENANCE', dest / 'provenance.json'),
                 patch.object(RUN, 'generate', return_value=cases),
+                # A second checkout read during recording would see a different program.
+                patch.object(RUN, 'sha256', side_effect=[digest, '0' * 64]),
                 patch('sys.argv', ['run.py', '--record', '--image', 'local:original-tag']),
                 patch.object(RUN.subprocess, 'check_output', side_effect=outputs) as docker,
             ):
@@ -108,6 +111,8 @@ class GenesisFieldsOracleTests(unittest.TestCase):
                 self.assertEqual(json.loads(RUN.PROVENANCE.read_text()), metadata)
             inspect, *runs = (call.args[0] for call in docker.call_args_list)
             self.assertIn('local:original-tag', inspect)
+            verdict = runs[-1]
+            self.assertEqual(verdict[verdict.index('--entrypoint') + 1], '/usr/local/bin/scarab-genesis-fields')
             for command in runs:
                 self.assertIn(image, command)
                 self.assertNotIn('local:original-tag', command)
