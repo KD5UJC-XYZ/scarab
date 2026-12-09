@@ -15,9 +15,9 @@ private[mempool] object DijkstraRelayCapture extends munit.Assertions:
   private val (directory, captureRevision) = ReferenceBuild.Leios.pins.node match
     // W47 uses the W44 capture, whose ledger and Dijkstra transaction layout it shares.
     case "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13" =>
-      (Path.of("fixtures", "dijkstra-devnet"), "b004fe0c50913dcdaa827a98e68a43d0ccce152a")
+      (Path.of("fixtures/dijkstra-devnet"), "b004fe0c50913dcdaa827a98e68a43d0ccce152a")
     case "2d43d1c55d653dcdea665f638d24bc5a5349391a" =>
-      (Path.of("fixtures", "dijkstra-devnet-w49"), ReferenceBuild.Leios.pins.node)
+      (Path.of("fixtures/dijkstra-devnet-w49"), ReferenceBuild.Leios.pins.node)
     case other => fail(s"No Dijkstra relay capture for Leios node $other")
 
   private def readJson(name: String) =
