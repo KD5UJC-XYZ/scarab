@@ -13,5 +13,28 @@
   "trait node.forge.Leadership.Evaluator": null,
   "trait node.forge.Leadership.Keys": null
  },
+ "entries": {
+  "def node.forge.Leadership.proof": {
+   "class": "Mirror",
+   "digest": "18d6679d4dcf3e50",
+   "evidence": [
+    "TPraosLeadershipSuite"
+   ],
+   "note": "Certify the protocol-specific nonce or leader input with the issuer VRF.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/TPraos.hs",
+     "lines": [
+      348,
+      365
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "evalCertified"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Leadership.scala"
 }

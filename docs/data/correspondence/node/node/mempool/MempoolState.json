@@ -79,6 +79,29 @@
   "val node.mempool.Entry#measure": null,
   "val node.mempool.Entry#raw": null
  },
+ "entries": {
+  "def node.mempool.MempoolState#snapshotAt": {
+   "class": "Mirror",
+   "digest": "60e0c44ac5f355ef",
+   "evidence": [
+    "EraMempoolSuite"
+   ],
+   "note": "Check tickets in order on the ledger ticked to the requested forging slot.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs",
+     "lines": [
+      14,
+      55
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "implGetSnapshotFor"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

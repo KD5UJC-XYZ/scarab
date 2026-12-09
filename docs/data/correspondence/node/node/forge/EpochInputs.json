@@ -5,5 +5,54 @@
   "given node.forge.EpochInputs.given_Eq_EpochInputs": null,
   "object node.forge.EpochInputs": null
  },
+ "entries": {
+  "def node.forge.EpochInputs.Overlay#at": {
+   "class": "Mirror",
+   "digest": "5a567eac7b3b0530",
+   "evidence": [
+    "TPraosLeadershipSuite"
+   ],
+   "note": "Resolve the overlay slot, including the delegate in force at the requested slot.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/TPraos.hs",
+     "lines": [
+      314,
+      346
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "lookupInOverlaySchedule"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.forge.EpochInputs.Overlay"
+   ],
+   "reason": "Epoch cache of the genesis delegations and decentralisation parameter used by the approved leader scheduler."
+  },
+  {
+   "definitions": [
+    "def node.forge.EpochInputs.Overlay#counts"
+   ],
+   "reason": "Operator estimate for the approved ahead-of-slot leader schedule, including the active delegate slots."
+  },
+  {
+   "definitions": [
+    "enum node.forge.EpochInputs.Election"
+   ],
+   "reason": "Select the protocol of the cached leadership inputs for the approved leader scheduler."
+  },
+  {
+   "definitions": [
+    "enum node.forge.EpochInputs.OverlaySlot"
+   ],
+   "reason": "Typed result of resolving a cached overlay schedule and its effective delegation."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/EpochInputs.scala"
 }

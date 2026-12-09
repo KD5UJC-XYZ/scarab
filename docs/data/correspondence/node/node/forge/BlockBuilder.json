@@ -54,8 +54,54 @@
   "object node.forge.BlockBuilder.Limits": null,
   "object node.forge.BlockBuilder.Measure": null,
   "trait node.forge.BlockBuilder.Measure": null,
-  "val node.forge.BlockBuilder.Assembly.minimalDijkstra": null,
-  "val node.forge.BlockBuilder.ConwayEra": null
+  "val node.forge.BlockBuilder.Assembly.minimalDijkstra": null
  },
+ "entries": {
+  "def node.forge.BlockBuilder.Body#segments": {
+   "class": "Mirror",
+   "digest": "658dd0c06a19bc1e",
+   "evidence": [
+    "EraBlockBuilderSuite"
+   ],
+   "note": "The body group emits three encoded components before Alonzo and four from Alonzo.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs",
+     "lines": [
+      204,
+      208
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "encCBORGroup"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/BlockBody/Internal.hs",
+     "lines": [
+      181,
+      185
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "encCBORGroup"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "type node.forge.BlockBuilder.PraosEra"
+   ],
+   "reason": "Scala union constraining the era tag of a single-certificate Praos block."
+  },
+  {
+   "definitions": [
+    "type node.forge.BlockBuilder.TPraosEra"
+   ],
+   "reason": "Scala union constraining the era tag of a two-certificate TPraos block."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/BlockBuilder.scala"
 }

@@ -6,5 +6,19 @@
   "object node.read.TxClock": null,
   "trait node.read.TxClock": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.read.TxClock#eraAt"
+   ],
+   "reason": "Project a protocol era from the node’s era-history capability for the slot driver."
+  },
+  {
+   "definitions": [
+    "def node.read.TxClock#firstShelleyEpoch"
+   ],
+   "reason": "Project the first Shelley bound from the node’s era-history capability for the Byron handover."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/read/TxClock.scala"
 }
