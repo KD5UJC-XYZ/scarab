@@ -4,7 +4,6 @@ package xyz.kd5ujc.scarab.network
 import xyz.kd5ujc.scarab.protocol.IncrementalDecoder
 import cats.effect.IO
 import cats.mtl.Raise
-import xyz.kd5ujc.scarab.codec.Bytes
 
 /** A multiplexer whose decoder of one mini-protocol throws: `recv` on `poisoned` hands the bytes to
   * a decoder that throws `injected`. Everything else, `closed` and `abort` included, is the wrapped
@@ -31,15 +30,7 @@ final class PoisonedMux(underlying: Mux[IO], poisoned: Int, injected: Throwable)
 
 object PoisonedMux:
   def channel(underlying: MuxChannel[IO], injected: Throwable): MuxChannel[IO] =
-    new MuxChannel[IO]:
-      def protocol: Int = underlying.protocol
-      def send(message: Bytes)(using Raise[IO, NetworkError]): IO[Unit] = underlying.send(message)
-      private[network] def sendTracked(message: Bytes, admitted: cats.effect.Deferred[IO, Unit])(
-          using Raise[IO, NetworkError]
-      ): IO[Unit] = underlying.sendTracked(message, admitted)
-      override def drain(ordinary: => IO[Unit])(using Raise[IO, NetworkError]): IO[Unit] =
-        underlying.drain(ordinary)
-      def flush: IO[Unit] = underlying.flush
-      def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
+    new Peers.ForwardingChannel(underlying):
+      override def recv[A](maxBytes: Int)(decoder: IncrementalDecoder[A])(using
           Raise[IO, NetworkError]
       ): IO[A] = underlying.recv(maxBytes)(PrefixDecoders.restarting[A](_ => throw injected))

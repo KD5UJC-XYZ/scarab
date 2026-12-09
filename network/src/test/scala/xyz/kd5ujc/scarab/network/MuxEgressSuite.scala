@@ -149,15 +149,37 @@ class MuxEgressSuite extends FailsOnUncaught:
       assertEquals(sent, Vector(hex("01"), hex("8101")))
   }
 
-  for parked <- List(false, true) do
+  private def pauseAdmissionWake(
+      channel: MuxChannel[IO],
+      firstRead: Deferred[IO, Unit],
+      paused: Deferred[IO, Unit]
+  ): MuxChannel[IO] =
+    new Peers.ForwardingChannel(channel):
+      override private[network] def sendTracked(message: Bytes, admitted: Deferred[IO, Unit])(using
+          cats.mtl.Raise[IO, NetworkError]
+      ): IO[Unit] =
+        val receipt = new Deferred[IO, Unit]:
+          // Hold the parked sender after the writer signals, before the sender can resume.
+          // Cancellation cleanup can still observe that the grant won.
+          def get = firstRead.complete(()).flatMap {
+            case true  => admitted.get *> paused.complete(()) *> IO.never[Unit]
+            case false => admitted.get
+          }
+          def tryGet = admitted.tryGet
+          def complete(value: Unit) = admitted.complete(value)
+        channel.sendTracked(message, receipt)
+
+  for (parked, pauseWake) <- List((false, false), (true, false), (true, true)) do
     test(
-      s"cancelling a BlockFetch terminal drain preserves the admitted Done, initially parked=$parked"
+      s"cancelling a BlockFetch terminal drain preserves the admitted Done, initially parked=$parked, pause admission wake=$pauseWake"
     ) {
       for
         first <- Deferred[IO, Unit]
         releaseFirst <- Deferred[IO, Unit]
         held <- Deferred[IO, Unit]
         release <- Deferred[IO, Unit]
+        waitStarted <- Deferred[IO, Unit]
+        wakePaused <- Deferred[IO, Unit]
         cancel <- Deferred[IO, Unit]
         settled <- Deferred[IO, Boolean]
         clock <- TestControl.execute(Peers.typed {
@@ -174,15 +196,25 @@ class MuxEgressSuite extends FailsOnUncaught:
             )
             .use { mux =>
               mux.channel(Protocols.BlockFetch).flatMap { ch =>
-                BlockFetchClient.resource(ch, mux.abort).use { client =>
+                val observed =
+                  if pauseWake then pauseAdmissionWake(ch, waitStarted, wakePaused) else ch
+                BlockFetchClient.resource(observed, mux.abort).use { client =>
                   for
                     _ <- (ch.send(hex("11")) *> first.get *> ch.send(hex("22"))).whenA(parked)
                     terminal <- Peers
                       .typed(client.done)
                       .guaranteeCase(o => settled.complete(o.isCanceled).void)
                       .start
-                    _ <- cancel.get *> terminal.cancel
+                    _ <- cancel.get
+                    idle <- client.idle
+                    _ <- terminal.cancel
                     outcome <- terminal.join
+                    _ <- IO(
+                      assert(
+                        !idle,
+                        "admission must make the client terminal before the sender resumes"
+                      )
+                    )
                     rejected <- Peers.typed(client.requestRange(Peers.point(1), Peers.point(1)))
                     _ <- release.complete(())
                   yield outcome.isCanceled -> rejected
@@ -192,11 +224,18 @@ class MuxEgressSuite extends FailsOnUncaught:
         })
         _ <- clock.tick
         blocked <- first.tryGet
-        _ <- IO(assertEquals(blocked.isDefined, parked))
+        waiting <- waitStarted.tryGet
+        _ <- IO {
+          assertEquals(blocked.isDefined, parked); assertEquals(waiting.isDefined, pauseWake)
+        }
         _ <- releaseFirst.complete(()) *> clock.tick
         writing <- held.tryGet
+        paused <- wakePaused.tryGet
         returned <- settled.tryGet
-        _ <- IO { assertEquals(writing, Some(())); assertEquals(returned, None) }
+        _ <- IO {
+          assertEquals(writing, Some(())); assertEquals(paused.isDefined, pauseWake);
+          assertEquals(returned, None)
+        }
         _ <- cancel.complete(()) *> clock.tickAll
         outcome <- finished(clock)
       yield assertEquals(
