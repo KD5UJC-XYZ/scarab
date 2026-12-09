@@ -60,7 +60,7 @@ object Dependencies {
     val jblst = ("tech.pegasys" % "jblst" % V.jblst).exclude("com.google.guava", "guava")
     // The on-disk UTxO set (an embedded LSM tree; native library bundled in the jar).
     val rocksdb = "org.rocksdb" % "rocksdbjni" % V.rocksdb
-    // SQLite, only to read and write a Leios reference node's `leios.vol.db` and `leios.imm.db` in the
+    // SQLite, only to read a Leios reference node's `leios.vol.db` and `leios.imm.db` in the
     // offline import of its Leios database (native library bundled in the jar).
     val sqliteJdbc = "org.xerial" % "sqlite-jdbc" % V.sqliteJdbc
     // Declared by http4s-core but referenced by no class on the node's runtime classpath (#214);
