@@ -762,9 +762,13 @@ class StorageFormatTests(unittest.TestCase):
                 with redirect_stdout(StringIO()) as output:
                     policy.main()
                 self.assertTrue(json.loads(output.getvalue())["storageFormatChange"])
-                runner.write_text(json.dumps(dict(event, pull_request=dict(pr, number=9))), encoding="utf-8")
-                with self.assertRaisesRegex(policy.PolicyError, "gitleaks"):
-                    policy.main()
+                adjacent = dict(event, pull_request=dict(pr, number=9))
+                for selected_event, runner_event in [(event, adjacent), (adjacent, event)]:
+                    with self.subTest(selected=selected_event["pull_request"]["number"]):
+                        selected.write_text(json.dumps(selected_event), encoding="utf-8")
+                        runner.write_text(json.dumps(runner_event), encoding="utf-8")
+                        with self.assertRaisesRegex(policy.PolicyError, "gitleaks"):
+                            policy.main()
 
     def test_queued_storage_paths_are_checked_with_the_constituent_pr(self):
         approved = self.pr(head="feat/1573-w49")
