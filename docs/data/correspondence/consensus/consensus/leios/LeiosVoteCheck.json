@@ -1,0 +1,252 @@
+{
+ "entries": {
+  "class consensus.leios.AcceptedVote": {
+   "class": "Mirror",
+   "digest": "d22d95365536f8f8",
+   "note": "Carry the accepted vote, slot, seated committee with quorum, and relay window.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      408,
+      420
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "AcceptedVote"
+    }
+   ]
+  },
+  "class consensus.leios.LeiosPeriods": {
+   "class": "Mirror",
+   "digest": "3c2d482286577b84",
+   "note": "Announcement, voting and diffusion periods from the election view.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      128,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosLedgerView"
+    }
+   ]
+  },
+  "class consensus.leios.VoteWindow": {
+   "class": "Mirror",
+   "digest": "ae1afe35152953a0",
+   "note": "Retain the opening and closing times of the voting window.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      422,
+      432
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "VoteWindow"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteCheck.ImmutableTip#election": {
+   "class": "Mirror",
+   "digest": "a03aa55a28f0aa8d",
+   "note": "Read the election and committee at the requested immutable-ledger slot.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      499
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forecastFor"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteCheck.ImmutableTip#onset": {
+   "class": "Mirror",
+   "digest": "d0299ff12425295b",
+   "note": "Read the election slot onset from the immutable ledger history.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      480,
+      485
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "slotToWallclock"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteCheck.ImmutableTip#slot": {
+   "class": "Mirror",
+   "digest": "14f2fb96393bb75d",
+   "note": "Read the immutable tip slot when checking a vote.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      486,
+      488
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "getTipSlot"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteCheck.ageOf": {
+   "class": "Mirror",
+   "digest": "1ec89217091e847c",
+   "note": "Compute signed elapsed time from election slot onset.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      480,
+      488
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "diffRelTime"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteCheck.check": {
+   "class": "Mirror",
+   "digest": "c14d20a6e378c8c9",
+   "note": "Fold the message in order, recording each accepted seat for its slot; one failure refuses the message.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      456,
+      516
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "checkLeiosVotes"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteCheck.tooEarly": {
+   "class": "Mirror",
+   "digest": "23ac0c54f0c5067c",
+   "note": "The lower bound is open to the configured maximum clock skew.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      499,
+      502
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "voteFrom"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosVoteCheck.tooLate": {
+   "class": "Mirror",
+   "digest": "02c451f3bddef5b9",
+   "note": "Reject only after the vote window plus grace.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      499,
+      503
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "voteLateGrace"
+    }
+   ]
+  },
+  "def consensus.leios.VoteWindow.of": {
+   "class": "Mirror",
+   "digest": "a22c1ba9cd107771",
+   "note": "Vote after three announcement periods, relay until the end of the vote and diffusion windows.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      437,
+      449
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosVoteWindow"
+    }
+   ]
+  },
+  "enum consensus.leios.VoteElection": {
+   "class": "Mirror",
+   "digest": "c1b655cdb47ba95b",
+   "note": "Distinguish an unforecastable election slot, an era without Leios, and the election ledger view.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      489,
+      499
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "getLeiosLedgerView"
+    }
+   ]
+  },
+  "val consensus.leios.LeiosVoteCheck.VoteLateGrace": {
+   "class": "Mirror",
+   "digest": "ca22a066a32508ce",
+   "note": "Sixty seconds of grace for previously relayed votes.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      518,
+      525
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "voteLateGrace"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.LeiosVoteCheck",
+    "object consensus.leios.VoteWindow",
+    "trait consensus.leios.LeiosVoteCheck.ImmutableTip",
+    "val consensus.leios.LeiosVoteCheck.PicosPerMilli",
+    "val consensus.leios.LeiosVoteCheck.PicosPerNano",
+    "val consensus.leios.LeiosVoteCheck.PicosPerSecond"
+   ],
+   "reason": "Scala namespace, time unit conversion or typed immutable-ledger inputs for the vote checks."
+  }
+ ],
+ "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosVoteCheck.scala"
+}

@@ -8,14 +8,24 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, EbPoint, LeiosFetch, LeiosWord}
 
 class LeiosFetchClientSuite extends FailsOnUncaught:
-  test("block requests give the receiving driver the native 660000-byte state limit") {
+  test("block requests give the receiving driver the native 600010-byte state limit") {
     Peers
       .typed {
         for
           limits <- Ref.of[IO, Vector[Int]](Vector.empty)
           sent <- Ref.of[IO, Vector[Bytes]](Vector.empty)
           raw = Bytes.wrap(
-            Array[Byte](0x82.toByte, 2, 0xa1.toByte, 0x58, 0x20) ++ Array
+            Array[Byte](
+              0x82.toByte,
+              2,
+              0xd8.toByte,
+              0x18,
+              0x58,
+              0x24,
+              0xa1.toByte,
+              0x58,
+              0x20
+            ) ++ Array
               .fill[Byte](32)(1) :+ 0.toByte
           )
           channel = new Peers.ScriptedChannel:
@@ -40,7 +50,7 @@ class LeiosFetchClientSuite extends FailsOnUncaught:
           seen <- limits.get
           requests <- sent.get
         yield
-          assertEquals(seen, Vector(660000))
+          assertEquals(seen, Vector(600010))
           assertEquals(observed.raw, raw)
           assertEquals(
             Right(observed.message),

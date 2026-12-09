@@ -69,12 +69,6 @@ enum ForgeDefect:
   /** The block just built does not decode. */
   case BlockDecode(cause: ChainError)
 
-  /** The endorser block forged with the block encodes to more bytes than a LeiosFetch message
-    * carries (`maxLeiosEbBytesSize`), though its capacity plans within them: the reference's
-    * `assert` in `mkEb` (ouroboros-consensus 2416493b `Shelley/Ledger/Forge.hs:189-197`).
-    */
-  case EndorserBlockSize(actual: Long, maximum: Int)
-
 /** Why the forger cannot carry out the certification it decided on: each is the reference's
   * `error`, a defect of the node's own that stops it, never a verdict on a block
   * (ouroboros-consensus 2416493b `NodeKernel/Forge.hs`).
@@ -125,12 +119,6 @@ enum ForgeProtocolProblem:
     */
   case EarlierParams(era: Era, cause: xyz.kd5ujc.scarab.ledger.era.PParamsError)
   case ConwayParams(cause: xyz.kd5ujc.scarab.ledger.era.PParamsError)
-
-  /** The parameters' `maxEndorserBlockReferencesSize` is more than a LeiosFetch message carries
-    * (`wire`, `maxLeiosEbBytesSize`): `guardLeiosWireLimit` (ouroboros-consensus 2416493b
-    * `Shelley/Ledger/Mempool.hs:915-939`) fails hard on it, and the node stops.
-    */
-  case EndorserBlockReferencesOverWire(parameter: BigInt, wire: Int)
 
 /** Describe malformed key fields without retaining their contents. */
 enum KeyShape:

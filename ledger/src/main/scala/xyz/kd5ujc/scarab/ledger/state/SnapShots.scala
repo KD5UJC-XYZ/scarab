@@ -7,6 +7,7 @@ import cats.syntax.eq.*
 import monocle.{Focus, Lens}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{LayoutPart, StateLayout}
 
 // The stake snapshots of the epoch state (mark, set, go) and the pool distribution derived from
@@ -52,25 +53,43 @@ object ActiveStake:
       val sum = a.entries.valuesIterator.foldLeft(BigInt(0))(_ + _.stake.value.toBigInt)
       NonZero.from(Coin(sum)).getOrElse(Coin.oneNonZero)
 
-/** `BlsKey` (cardano-ledger 9df9f98c `State/StakePool.hs:490-494`, encoding `:532-542`): a pool's
-  * Leios voting key, a BLS12-381 MinSig verification key and its proof of possession, as their
-  * compressed encodings (96 and 48 bytes).
+/** `BlsKey` (cardano-ledger cf400247 `State/StakePool.hs:522-526`, encoding `:578-588`): a pool's
+  * Leios voting key as its registration parameters carry it, a BLS12-381 MinSig verification key
+  * and its proof of possession, as their uncompressed encodings (192 and 96 bytes, cardano-base
+  * 3446787a).
   */
 final case class BlsKey(key: Bytes, proofOfPossession: Bytes) derives Eq, Show, Diff
 
-/** `BlsKeyState` (9df9f98c `State/StakePool.hs:548-570`): a registered voting key and the epoch its
-  * registration took effect in.
+object BlsKey:
+  /** `hashBlsKey` (`State/StakePool.hs:543-544`, cardano-ledger cf400247): the hash of the key
+    * alone, `hashLeiosVerificationKey . blsPubKey`; the proof of possession is not hashed, so two
+    * keys that differ only in it hash alike.
+    */
+  def hash(k: BlsKey): BlsVerKeyHash = hashKey(k.key)
+
+  /** `hashLeiosVerificationKey` (`State/StakePool.hs:546-547`, cardano-ledger cf400247):
+    * `BlsVerKeyHash . hashVerKeyDSIGN`, Blake2b-256 of the key's uncompressed encoding (the bytes
+    * `rawEncodeFixedSized` writes, cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/
+    * DSIGN/BLS12381/Internal.hs:464-469`).
+    */
+  def hashKey(key: Bytes): BlsVerKeyHash = BlsVerKeyHash.ofDigest(Blake2b.hash256.hash(key))
+
+/** `BlsKeyState` (cardano-ledger cf400247 `State/StakePool.hs:593-617`): a registered voting key,
+  * its verification key alone (`LeiosVerificationKey ProvenPossession`, uncompressed, 192 bytes:
+  * the proof of possession was checked at registration and is not kept, ledger#6226), and the epoch
+  * its registration took effect in.
   */
-final case class BlsKeyState(key: BlsKey, registeredIn: EpochNo) derives Eq, Show, Diff
+final case class BlsKeyState(key: Bytes, registeredIn: EpochNo) derives Eq, Show, Diff
 
 object BlsKeyState:
-  /** `registerBlsKey` of `mkStakePoolState epoch current` (9df9f98c `State/StakePool.hs:299-320`):
-    * the state of `key` registered at `epoch` for a pool that holds `current`. The key the pool
-    * already holds keeps the epoch it was first registered in; any other starts its lifetime at
-    * `epoch`.
+  /** `registerBlsKey` of `mkStakePoolState epoch current` (cardano-ledger cf400247
+    * `State/StakePool.hs:314-348`): the state of `key` registered at `epoch` for a pool that holds
+    * `current`. A pool that already holds the key's public key keeps the epoch it was first
+    * registered in, whatever its proof; any other key starts its lifetime at `epoch`, its proof
+    * dropped (`unsafeProveLeiosVerificationKey`).
     */
   def register(epoch: EpochNo, current: Option[BlsKeyState])(key: BlsKey): BlsKeyState =
-    current.filter(_.key === key).getOrElse(BlsKeyState(key, epoch))
+    current.filter(_.key === key.key).getOrElse(BlsKeyState(key.key, epoch))
 
 /** The voting key of a pool, in its state and in a stake snapshot, by layout: the 11.1 layout has
   * no such field; the Leios layout has `spsBlsKey` /`spssBlsKey`, a `StrictMaybe BlsKeyState`,
@@ -202,14 +221,15 @@ object SnapShot:
 
 /** `IndividualPoolStake` (`State/PoolDistr.hs:54-62`, encoding `70-77`: `array(3)`): the stake of
   * one pool, as a ratio of the total and as an amount, and the hash of its VRF key. The Leios build
-  * also retains its voting key (9df9f98c `State/PoolDistr.hs:65-75`), without the epoch at which it
-  * was registered.
+  * also retains its voting key (cardano-ledger cf400247 `State/PoolDistr.hs:65-75`), its
+  * verification key alone (`LeiosVerificationKey ProvenPossession`, uncompressed), without the
+  * epoch at which it was registered.
   */
 final case class IndividualPoolStake(
     stake: Rational,
     totalPoolStake: CompactCoin,
     vrf: VRFVerKeyHash,
-    blsKey: Option[BlsKey] = None
+    blsKey: Option[Bytes] = None
 ) derives Eq,
       Show,
       Diff
@@ -219,7 +239,7 @@ object IndividualPoolStake:
   val totalPoolStake: Lens[IndividualPoolStake, CompactCoin] =
     Focus[IndividualPoolStake](_.totalPoolStake)
   val vrf: Lens[IndividualPoolStake, VRFVerKeyHash] = Focus[IndividualPoolStake](_.vrf)
-  val blsKey: Lens[IndividualPoolStake, Option[BlsKey]] = Focus[IndividualPoolStake](_.blsKey)
+  val blsKey: Lens[IndividualPoolStake, Option[Bytes]] = Focus[IndividualPoolStake](_.blsKey)
 
 /** `PoolDistr` (`State/PoolDistr.hs:98-104` (cardano-ledger f649f975), encoding `117-122`:
   * `array(2)[distribution, total]`).
@@ -257,10 +277,10 @@ object PoolDistr:
       snapshot.totalActiveStake
     )
 
-/** `LeiosSeat` (cardano-base c1e1ed8d `cardano-crypto-leios/src/Cardano/Crypto/Leios.hs:131-135`,
-  * encoding cardano-ledger 9df9f98c `Binary/Encoding/EncCBOR.hs:487-491`: `array(2)`): a seat of a
-  * Leios voting committee, its weight and, if it has one, its BLS12-381 MinSig verification key (96
-  * bytes, compressed).
+/** `LeiosSeat` (cardano-base 3446787a `cardano-crypto-leios/src/Cardano/Crypto/Leios.hs:181-189`,
+  * encoding cardano-ledger cf400247 `Binary/Encoding/EncCBOR.hs:496-500`: `array(2)`): a seat of a
+  * Leios voting committee, its weight and, if it has one, its BLS12-381 MinSig verification key
+  * (`LeiosVerificationKey ProvenPossession`, 192 bytes, uncompressed).
   */
 final case class LeiosSeat(weight: Rational, verificationKey: Option[Bytes]) derives Eq, Show, Diff
 

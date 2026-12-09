@@ -7,38 +7,18 @@
     "LeiosCertificateFixtureSuite",
     "LeiosCertificationSuite"
    ],
-   "note": "announcementLeiosPoint of protocolStateLeiosAnnouncement, composed: a Praos2 state's announcement at fromWithOrigin (SlotNo 0) praosStateLastSlot, none for the states of the other protocols; the election's issuer and the body size, which the point does not carry, are not kept",
+   "note": "A Praos2 predecessor’s certifiable announcement determines the EB point.",
    "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/Block.hs",
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
      "lines": [
-      1650,
-      1653
+      786,
+      796
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "protocolStateLeiosAnnouncement"
-    },
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Leios.hs",
-     "lines": [
-      327,
-      339
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "protocolStateLeiosAnnouncement"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      1768,
-      1771
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "announcementLeiosPoint"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "getCertifiableLeiosAnnouncementPolyPraos"
     }
    ]
   },
@@ -49,18 +29,28 @@
     "LeiosCertificateFixtureSuite",
     "LeiosCertificationSuite"
    ],
-   "note": "the CertRB path of applyBlock's ApplyVal up to the closure: the parent's announcement, announcingRbHash, leiosCommitteeOfTip and verifyLeiosCert in that order, each failing with its LeiosExtValidationError, all on the unticked parent; a pure function of those inputs returning the verdict, where the reference runs it inside its ExceptT before resolveAndApplyLeiosClosure, and a typed defect for what the reference cannot hold; the two FIXME checks are not run, as there. The fixture suite runs it on the testnet's certifying block 97,276 from its parent's state",
+   "note": "Scala’s standalone helper additionally checks the parent announcement. W49 separates the header’s certifiability check from constructing and validating its predecessor claim; its committee comes from the certifying slot’s ledger view.",
    "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LedgerDB/Forker.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Cert.hs",
      "lines": [
-      624,
-      666
+      50,
+      66
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "blockLeiosCert"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosClaim"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Cert.hs",
+     "lines": [
+      78,
+      91
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "verifyLeiosClaim"
     }
    ]
   },
@@ -71,38 +61,18 @@
     "LeiosCertificateFixtureSuite",
     "LeiosCertificationSuite"
    ],
-   "note": "the ledger view at the state's own tip reduced to the two fields getLeiosCommitteeFromView reads: the set snapshot's committee and unboundRational of the current ppLeiosQuorumStakeThreshold in Dijkstra, none in the eras before it; read from the NewEpochState directly rather than through ledgerViewOfTip's forecast, which at its own anchor projects the same state; a Dijkstra state of the 11.1 layout, which the Leios build cannot hold, is a defect. The fixture suite reads the testnet's committee of epoch 100 with it, under which block 97,276's certificate verifies",
+   "note": "Derive the committee and quorum from the anchor state’s current Dijkstra view. W49’s claim check reads the ledger view at the certifying slot; this helper by itself is only an anchor lookup.",
    "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/SupportsProtocol.hs",
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/Praos2.hs",
      "lines": [
-      51,
-      59
+      200,
+      212
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "leiosCommitteeOfTip"
-    },
-    {
-     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Ledger.hs",
-     "lines": [
-      990,
-      993
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "getLeiosCommitteeFromView"
-    },
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Forecast.hs",
-     "lines": [
-      128,
-      139
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "mkDijkstraForecast"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "llvCommittee"
     }
    ]
   }

@@ -3,7 +3,7 @@
 """Reference translation of a captured Conway ledger state into Dijkstra by the Leios testnet build (#826).
 
 The input is the Leios build's snapshot of the last Conway block of a local devnet
-(`fixtures/leios/state/conway-195`). This script takes the ledger's `NewEpochState` out of the snapshot's
+(`fixtures/leios/state-w49/conway-197`). This script takes the ledger's `NewEpochState` out of the snapshot's
 extended state and the oracle (`Main.hs`) decodes it at Conway's version, runs the unchanged
 `TranslateEra DijkstraEra NewEpochState` with the network's Dijkstra genesis as context, and writes the
 Dijkstra state at Dijkstra's version; it also reads the snapshot's UTxO table and upgrades each output as
@@ -50,17 +50,21 @@ def _chain():
 
 # The chain oracle's image resolution and cabal-project readers.
 CHAIN = _chain()
+sys.path.insert(0, str(HERE.parent / "leios-testnet"))
+import project_pins  # noqa: E402
 
-FIXTURE = ROOT / "fixtures/reference/dijkstra-state-translation"
+CABAL_PROJECT = HERE.parent / "leios-testnet/cabal.project.w49"
+
+FIXTURE = ROOT / "fixtures/reference/dijkstra-state-translation-w49"
 CASES_FILE = FIXTURE / "cases.jsonl"
 PROVENANCE = FIXTURE / "provenance.json"
-INPUTS = "fixtures/leios/state"
-CASE = "conway-195"
+INPUTS = "fixtures/leios/state-w49"
+CASE = "conway-197"
 STATE = f"{INPUTS}/{CASE}/state"
 TABLES = f"{INPUTS}/{CASE}/tables"
-GENESIS = f"{INPUTS}/genesis/dijkstra-genesis.json"
-CONFIG = f"{INPUTS}/genesis/config.json"
-IMAGE = "scarab-dijkstra-state-translation-oracle:local"
+GENESIS = "fixtures/dijkstra-devnet-w49/genesis/dijkstra-genesis.json"
+CONFIG = "fixtures/dijkstra-devnet-w49/genesis/config.json"
+IMAGE = "scarab-dijkstra-state-translation-w49:local"
 PROGRAM = "scripts/oracle/dijkstra-state-translation/Main.hs"
 PACKAGE = "scarab-dijkstra-state-translation"
 PROJECT = "/oracle/leios-testnet"
@@ -72,7 +76,7 @@ IMAGE_BUILD = (f"{PROJECT}/dijkstra-state-translation/{PACKAGE}.cabal", f"{PROJE
 REPOSITORY_FILES = {
     IMAGE_HARNESS: (HERE / "Main.hs").read_bytes(),
     IMAGE_BUILD[0]: (HERE / f"{PACKAGE}.cabal").read_bytes(),
-    IMAGE_BUILD[1]: (ROOT / "scripts/oracle/leios-testnet/cabal.project").read_bytes(),
+    IMAGE_BUILD[1]: CABAL_PROJECT.read_bytes(),
     IMAGE_BUILD[2]: b"packages: dijkstra-state-translation\n",
 }
 # Run in the image by bash, one key and value a line, as the chain oracle's measurement (its `MEASURE`): under
@@ -101,8 +105,8 @@ MEASURE = "\n".join([
     'echo "built ${line%% *}"',
     'echo "measured all"',
 ])
-LEDGER = "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
-CONSENSUS = "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b"
+LEDGER = "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f"
+CONSENSUS = "d6856cd1ef9bf303cd73798f5aff6032f555c5d6"
 
 # The ledger sources the result depends on, with the SHA-256 of each file at LEDGER. Replay and record
 # refuse an image whose copies differ.
@@ -122,18 +126,18 @@ SOURCES = {
     "Core/Translation.hs": "libs/cardano-ledger-core/src/Cardano/Ledger/Core/Translation.hs",
 }
 PINNED = {
-    "Dijkstra/Translation.hs": "17152a4b587514eb00a2bd36cbf7043daa814018c4a29795d6184252fbb76923",
+    "Dijkstra/Translation.hs": "92dadfbc12e03f0e3156d7a2d97015d6149fecf128a7468cc6e287a7bc887dca",
     "Dijkstra/Genesis.hs": "d8fa3a55eabd8407370d657532833c4b1fdca50f79428e86c7a4f15d4102b04a",
-    "Dijkstra/PParams.hs": "2342bd7fcc497dd9aa312ce13994205a6acb5eec278c9001df035d99d8dbc8cf",
-    "Dijkstra/TxBody.hs": "926751caf4d53d18defb467c2a8a00c96e98c3464c6a68c3a6b882c2df34a612",
+    "Dijkstra/PParams.hs": "10fadb8a540549b04fbb59d0ec8d31942c99071d3d88006068c32d24002f0f26",
+    "Dijkstra/TxBody.hs": "39bb50fa45747031149c203ac8bcc40443f2c13dc941c1e1aadc75c34a68b6ca",
     "Dijkstra/TxOut.hs": "802666de93f4d756e57ea176520c05d5fb42d624f53044f36f48e1232102694f",
-    "Dijkstra/Scripts.hs": "50c37164804f795343c7505446eb6f43117b93e24b7717a6940921d8f9c995a7",
+    "Dijkstra/Scripts.hs": "563b13d634b6a3f125948cc2e4be7dee63a2cdc606f9ac2e86b0fa3d077d3d58",
     "Conway/TxOut.hs": "48eae221ccc4665faf2a88ee10120691f4a14be4f1eeecab0d38d1ac6284a92b",
-    "Conway/Governance/Proposals.hs": "a7b56cacf6fb38a13291cde2914fb06e12549e82b52002e43e2d24e6fdfe4ebe",
-    "Conway/Governance/DRepPulser.hs": "4842168df798e28ae859504dc8de2bb287b74cceb125b745ff004e99a811ddee",
-    "Babbage/TxOut.hs": "8062da7b84f001fd7e4a390b1c1a11bff6082affa3a15cde3b43613b50eae114",
-    "Shelley/LedgerState/Types.hs": "3c0f5153c41cf428c4d1843529d6cea605f6a447c83711acb2858fb529abe7c6",
-    "State/CertState.hs": "d277d9ced2007b55a237a85133599a635ad571acf7fe7acd5e0082fa40023e86",
+    "Conway/Governance/Proposals.hs": "d014b5592a3e4d239c7ea60c96ac1aa2e23a7b6cffb9c2359fed7eeff345c41f",
+    "Conway/Governance/DRepPulser.hs": "6a7b926ceb0baef3aabdb725ee6ae61cefa186a26e6c045c30fa7ff1ab655b04",
+    "Babbage/TxOut.hs": "cd933ad1782ae2bf0a4cb511b9b3b2bd409fd1882a01c3046f3a253caf020cec",
+    "Shelley/LedgerState/Types.hs": "05ce41ac408eed95138371644f0e8f286609b285a686701c591c3dccd269ed52",
+    "State/CertState.hs": "cd825a1a0034d6e731ddad95480187bb9fac144737d98864f289927d8c586c4f",
     "Core/Translation.hs": "c1e35a92f7779e470b51060cbdb4044345897662f898c48a0829a2e003708912",
 }
 
@@ -190,20 +194,15 @@ def elements(buf, pos, length):
 def new_epoch_state(buf):
     """The span of the ledger's `NewEpochState` in a snapshot's `state` file of the Leios build at Conway.
 
-    The file is the versioned extended state `[1, [ledger, header, Peras state]]`; the ledger is the
-    hard-fork telescope, six past eras and the current one (`[bound, state]`); Conway's state is
-    `encodeShelleyLedgerState` (ouroboros-consensus 2416493b `Shelley/Ledger/Ledger.hs:885-903`):
-    `[2, [tip, NewEpochState, transition, cumulative transaction bytes]]`."""
+    The W49 version-2 extended state contains the hard-fork telescope. Its final entry is
+    [bound, [tip, NewEpochState, transition]], after the six past eras of this Conway snapshot."""
     outer = elements(buf, 0, 2)
-    if buf[outer[0][0]:outer[0][1]] != b"\x01" or outer[1][1] != len(buf):
-        raise SystemExit(f"{STATE}: the extended state of version 1 expected")
+    if buf[outer[0][0]:outer[0][1]] != b"\x02" or outer[1][1] != len(buf):
+        raise SystemExit(f"{STATE}: the extended state of version 2 expected")
     extended = elements(buf, outer[1][0], 3)
     telescope = elements(buf, extended[0][0], 7)
     current = elements(buf, telescope[6][0], 2)
-    versioned = elements(buf, current[1][0], 2)
-    if buf[versioned[0][0]:versioned[0][1]] != b"\x02":
-        raise SystemExit(f"{STATE}: the Shelley ledger state of format version 2 expected")
-    return elements(buf, versioned[1][0], 4)[1]
+    return elements(buf, current[1][0], 3)[1]
 
 
 def table_entries(buf):
@@ -281,8 +280,8 @@ def measure(image_id, name):
 def image_binding(image_id, name):
     """The image runs the build of the repository's oracle against the pinned, unchanged checkouts: the digests of
     its harness, build files and executable, and the checkouts' commits."""
-    if CHAIN.ledger_pin() != LEDGER:
-        raise SystemExit(f"the cabal project pins cardano-ledger {CHAIN.ledger_pin()}, not {LEDGER}")
+    if project_pins.ledger_pin(CABAL_PROJECT) != LEDGER:
+        raise SystemExit(f"the cabal project pins cardano-ledger {project_pins.ledger_pin(CABAL_PROJECT)}, not {LEDGER}")
     if CHAIN.entrypoint(image_id) != [IMAGE_BINARY]:
         raise SystemExit(f"{image_id} does not run {IMAGE_BINARY}")
     measured = measure(image_id, name)
@@ -298,7 +297,7 @@ def image_binding(image_id, name):
          "stale oracle: the image's Main.hs is not the repository's"),
         (all(files.get(path) == sha256(content) for path, content in REPOSITORY_FILES.items()),
          "the image's package or cabal project is not the repository's"),
-        (sorted(sources) == CHAIN.pinned(),
+        (sorted(sources) == project_pins.pinned(CABAL_PROJECT),
          f"the image's checkouts are not those the cabal project pins: {sorted(sources)}"),
         (all(values == ["unchanged"] for values in sources.values()), "a pinned checkout differs from its commit"),
         (measured.get("build") == ["current"], "stale executable: cabal would rebuild it from the image's sources"),
@@ -357,8 +356,9 @@ def run_image(image_id, name, nes):
         (Path(scratch) / "nes.cbor").write_bytes(nes)
         done = subprocess.run(
             [*container(name, "--cpus", "8", "--memory", "24g",
-                        "-v", f"{scratch}:/in:ro", "-v", f"{ROOT / INPUTS}:/inputs:ro"),
-             image_id, "/in/nes.cbor", f"/inputs/{CASE}/tables", "/inputs/genesis/dijkstra-genesis.json"],
+                        "-v", f"{scratch}:/in:ro", "-v", f"{ROOT / TABLES}:/tables:ro",
+                        "-v", f"{ROOT / GENESIS}:/genesis.json:ro"),
+             image_id, "/in/nes.cbor", "/tables", "/genesis.json"],
             capture_output=True, text=True)
     if done.returncode:
         raise SystemExit(f"the oracle failed: {done.stderr}")
@@ -391,7 +391,7 @@ PROVENANCE_FIELDS = {"cases", "casesSha256", "consensusSourceCommit", "image", "
                      "sourceSha256"}
 ORACLE_FIELDS = {"imageFilesSha256", "network", "oracleBinarySha256", "pinnedSources"}
 LEDGER_RECORD = {"repository": "IntersectMBO/cardano-ledger", "revision": LEDGER,
-                 "packages": ["cardano-ledger-dijkstra 0.5.0.0", "cardano-ledger-conway 1.25.0.0"]}
+                 "packages": ["cardano-ledger-dijkstra 0.6.0.0", "cardano-ledger-conway 1.25.0.0"]}
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -418,7 +418,7 @@ def validate(provenance, rows, cases_sha256, case):
     check(provenance["image"] == IMAGE, f"the image is not {IMAGE}")
     check(isinstance(provenance["imageId"], str) and CHAIN.IMAGE_ID.fullmatch(provenance["imageId"]) is not None,
           "imageId is not an immutable image ID")
-    check(LEDGER == CHAIN.ledger_pin(), f"the cabal project does not pin cardano-ledger {LEDGER}")
+    check(LEDGER == project_pins.ledger_pin(CABAL_PROJECT), f"the cabal project does not pin cardano-ledger {LEDGER}")
     check(provenance["ledger"] == LEDGER_RECORD, f"the ledger is not cardano-ledger {LEDGER}")
     check(provenance["consensusSourceCommit"] == CONSENSUS, f"the consensus revision is not {CONSENSUS}")
     check(provenance["sourceSha256"] == PINNED, "the ledger sources are not the pinned ones")
@@ -447,7 +447,7 @@ def validate(provenance, rows, cases_sha256, case):
     for path, content in REPOSITORY_FILES.items():
         check(files[path] == sha256(content), f"the accepted build's {path} is not the repository's")
     check(oracle["oracleBinarySha256"] == files[IMAGE_BINARY], "the executable's digest is not the accepted build's")
-    check(oracle["pinnedSources"] == {commit: "unchanged" for commit in CHAIN.pinned()},
+    check(oracle["pinnedSources"] == {commit: "unchanged" for commit in project_pins.pinned(CABAL_PROJECT)},
           "the accepted build's checkouts are not the cabal project's pins, unchanged")
     return problems
 
@@ -489,7 +489,7 @@ def main():
                        "oracleBinarySha256": binding["imageFilesSha256"][IMAGE_BINARY],
                        "pinnedSources": binding["pinnedSources"], "network": "none"},
             "ledger": {"repository": "IntersectMBO/cardano-ledger", "revision": LEDGER,
-                       "packages": ["cardano-ledger-dijkstra 0.5.0.0", "cardano-ledger-conway 1.25.0.0"]},
+                       "packages": ["cardano-ledger-dijkstra 0.6.0.0", "cardano-ledger-conway 1.25.0.0"]},
             "consensusSourceCommit": CONSENSUS,
             "sourceSha256": sources,
             "inputs": {STATE: case["stateSha256"], TABLES: case["tablesSha256"],

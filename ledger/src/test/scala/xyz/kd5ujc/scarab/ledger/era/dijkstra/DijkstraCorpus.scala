@@ -56,10 +56,19 @@ object DijkstraCorpus extends Assertions:
       .filterNot(l => l.startsWith("#") || l.isEmpty)
       .map(_.split('\t'))
 
-  /** The corpus of the Leios build's verdicts: its transactions alone and its blocks. */
-  lazy val leiosCorpus: Vector[Json] = jsonLines(
+  /** The corpus of the Leios build's verdicts as recorded: its transactions alone and its blocks.
+    */
+  lazy val leiosCorpusRecorded: Vector[Json] = jsonLines(
     "fixtures/reference/leios-testnet-blocks/cases.jsonl"
   )
+
+  /** [[leiosCorpusRecorded]] less the cases whose verdict the build's new pin changed
+    * ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]).
+    */
+  lazy val leiosCorpus: Vector[Json] =
+    leiosCorpusRecorded.filter(j =>
+      xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(str(j, "name"))
+    )
 
   /** The public Leios testnet's blocks: each row's name and bytes. */
   lazy val testnetBlocks: Vector[(String, Bytes)] =
@@ -95,9 +104,10 @@ object DijkstraCorpus extends Assertions:
       str(j, "kind") == "utxow"
     )
 
-  /** The Dijkstra mempool forms of the crossing corpus, distinct. */
-  lazy val crossingForms: Vector[Bytes] =
+  /** The Dijkstra mempool forms of the crossing corpus that `keep` holds by case name, distinct. */
+  private def crossingFormsOf(keep: String => Boolean): Vector[Bytes] =
     jsonLines("fixtures/reference/dijkstra-crossing/cases.jsonl")
+      .filter(c => keep(str(c, "name")))
       .flatMap(c =>
         Vector("rematch", "translateEra").flatMap(k =>
           c.hcursor.downField("reference").downField(k).get[String]("mempool").toOption
@@ -105,6 +115,15 @@ object DijkstraCorpus extends Assertions:
       )
       .distinct
       .map(hex)
+
+  /** The Dijkstra mempool forms of the crossing corpus as recorded, distinct. */
+  lazy val crossingFormsRecorded: Vector[Bytes] = crossingFormsOf(_ => true)
+
+  /** [[crossingFormsRecorded]] less the cases whose verdict the build's new pin changed
+    * ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]).
+    */
+  lazy val crossingForms: Vector[Bytes] =
+    crossingFormsOf(xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged)
 
   /** Bytes read as one item of CBOR, none for bytes that are not one. */
   /** The items of a Dijkstra block's transactions, each the bytes the block holds it as, read from

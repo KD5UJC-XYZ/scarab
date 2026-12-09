@@ -3,46 +3,45 @@ package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
+import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.EbReferences
+import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosFetch, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
-/** An endorser block's body: the hash and the size of each transaction it lists, in order
-  * (`LeiosEb`, ouroboros-consensus 2416493b `Ouroboros/Consensus/Leios/Types.hs:209-213`). A body
-  * lists at least one transaction: the reference refuses to store an empty one (`writeEbBody: empty
-  * EB body`, `Storage/LeiosDB/Impl/SQLite/Insert.hs:129-130`), and its wire decoder refuses one
-  * too. Every hash is 32 bytes, as the reference's `TxHash` (`PackedBytes 32`) is: a body is made
-  * by [[LeiosEb.from]] or [[LeiosEb.decode]], which refuse another length, so that what is stored
-  * reads back. It is not a case class: a case class's product mirror (`fromProduct`) would make one
-  * without either.
+/** An endorser block's body: the hash and the size of each transaction it lists, in order, with the
+  * bytes it is: those it was read from, or for a body this node made, its encoding
+  * (`EndorserBlock`, ouroboros-consensus e22007791 `Ouroboros/Consensus/Leios/Types.hs:405-421`,
+  * which keeps the references' `originalBytes`: "its hash and encoding are of the bytes received",
+  * `:438-439`). A body lists at least one transaction and no hash twice, each hash 32 bytes, as the
+  * ledger's references do ([[EbReferences]]): a body is made by [[LeiosEb.decode]], which reads
+  * bytes with the ledger's decoder, or by [[LeiosEb.of]] or [[LeiosEb.from]], which encode it, so
+  * that what is stored reads back and resolves at block application. It is not a case class: a case
+  * class's product mirror (`fromProduct`) would make one without either.
   */
-final class LeiosEb private (val transactions: NonEmptyVector[(LeiosTxHash, Word32)]):
+final class LeiosEb private (
+    val transactions: NonEmptyVector[(LeiosTxHash, Word32)],
+    val encoded: Bytes
+):
   def size: Int = transactions.length
 
+  // the bytes are the body: two bodies of one hash are the same bytes
   override def equals(that: Any): Boolean = that match
-    case other: LeiosEb => transactions == other.transactions
+    case other: LeiosEb => encoded == other.encoded
     case _              => false
 
-  override def hashCode: Int = transactions.hashCode
+  override def hashCode: Int = encoded.hashCode
 
   override def toString: String = s"LeiosEb(${transactions.toVector.mkString(", ")})"
 
   /** The declared size of the transaction at `offset`, if the body lists one there. */
   def declared(offset: Int): Option[Long] = transactions.get(offset).map(_._2.toLong)
 
-  /** The body's encoding, as the reference stores and serves it (`encodeLeiosEb`,
-    * `Types.hs:247-252` at 2416493b): a definite map of each transaction hash, a byte string, to
-    * its size, an unsigned integer in its shortest form.
+  /** The length of [[encoded]] (`encodeEndorserBlockSize`, `Types.hs:525-528` at e22007791: the
+    * `originalBytesSize` of the references).
     */
-  def encoded: Bytes = LeiosEb.encode(transactions.toVector)
-
-  /** The length of [[encoded]], as the reference computes it without encoding (`encodeLeiosEbSize`,
-    * `Types.hs:276-279` at 2416493b): the map's head and each transaction's [[LeiosEb.itemSize]].
-    */
-  def encodedSize: Long =
-    LeiosEb.cborIntBytesSize(size.toLong) +
-      transactions.foldLeft(0L)((sum, item) => sum + LeiosEb.itemSize(item._2.toLong))
+  def encodedSize: Long = encoded.size.toLong
 
   /** Where each transaction is in the closure: `n + 1` positions, each the sum of the sizes before
     * it (`encodeTxBounds`, `Storage/LeiosDB/Impl/SQLite/Read.hs:264-267` at 2416493b).
@@ -58,30 +57,38 @@ final class LeiosEb private (val transactions: NonEmptyVector[(LeiosTxHash, Word
     )
 
 object LeiosEb:
-  /** Why stored or imported body bytes are not an endorser block body. */
+  /** Why bytes are not an endorser block body, or transactions cannot make one. */
   enum Error extends DomainError:
-    case Syntax(cause: Cbor.Error)
-    case NotAMap
-    case Empty
+    /** The serialized body exceeds the W49 EB limit before its references are read. */
+    case TooLarge(size: Int)
 
-    /** Entry `index` is not a 32-byte hash mapped to a 32-bit size. */
+    /** The bytes are not the references of an endorser block, as the ledger decodes them. */
+    case Undecodable(cause: LedgerDecodeError)
+
+    /** Entry `index` is not a 32-byte hash. */
     case BadEntry(index: Int)
 
-  /** A body of these transactions, refused if a hash is not 32 bytes (`BadEntry` of its index): the
-    * wire's hashes keep any length (`LeiosTxHash`), the reference's are 32 bytes.
+  /** A body of these transactions, encoded ([[encode]]), refused if a hash is not 32 bytes
+    * (`BadEntry` of its index): the wire's hashes keep any length (`LeiosTxHash`), the reference's
+    * are 32 bytes.
     */
   def from(transactions: NonEmptyVector[(LeiosTxHash, Word32)]): Either[Error, LeiosEb] =
     transactions.toVector.indexWhere(_._1.bytes.size != HashBytes) match
-      case -1    => Right(new LeiosEb(transactions))
+      case -1    => Right(build(transactions))
       case index => Left(Error.BadEntry(index))
 
-  /** The body of the transactions `txs`, each as the bytes the closure holds, in order: the body
-    * part of `forgeLeiosEb` (`LeiosDemoTypes.hs:1273-1295` at 2416493b), each transaction's hash
-    * ([[hashTx]]) and its length. The hashes are Blake2b-256 digests, 32 bytes, so the body is one
-    * [[from]] accepts; a length is a JVM array's, which a `Word32` holds.
+  /** The body of the transactions `txs`, each as the bytes the closure holds, in order: the body of
+    * `endorserBlockFromTxBytes` (W49 ouroboros-consensus d6856cd1, Leios/Types.hs:318-324).
     */
   def of(txs: NonEmptyVector[Bytes]): LeiosEb =
-    new LeiosEb(txs.map(tx => hashTx(tx) -> Word32.wrap(tx.size.toLong)))
+    build(txs.map(tx => hashTx(tx) -> Word32.wrap(tx.size.toLong)))
+
+  /** W49's `mkEndorserBlock` builds a SimpleOMap with `fromList`. The first occurrence supplies
+    * both the position and the size, even when a later size differs.
+    */
+  private def build(transactions: NonEmptyVector[(LeiosTxHash, Word32)]): LeiosEb =
+    val first = transactions.toVector.distinctBy(_._1)
+    new LeiosEb(NonEmptyVector(transactions.head, first.drop(1)), encode(first))
 
   /** `encodeLeiosEbItemSize` (`Types.hs:229-232` at 2416493b): the bytes one reference takes in a
     * body, for a transaction of `txSize` bytes: the 32-byte hash under its head, and the size.
@@ -109,28 +116,25 @@ object LeiosEb:
     else if n < 0x10000L then 3
     else 5
 
-  /** The bytes of `hash` 's body, read back: the decoder of the reference's stored bodies
-    * (`decodeStoredTxHashes`, `Read.hs:186-198` at 2416493b), which reads 32-byte hashes and 32-bit
-    * sizes.
+  /** `deserialiseEndorserBlock` (ouroboros-consensus d6856cd1, `Leios/Types.hs:438-455`): check the
+    * serialized size, then decode the references at Dijkstra's version and keep the original bytes.
     */
   def decode(bytes: Bytes): Either[Error, LeiosEb] =
-    Cbor.decode(bytes, Cbor.Limits.Unbounded).leftMap(Error.Syntax(_)).flatMap { node =>
-      node.value match
-        case Value.Map(entries) =>
-          entries.zipWithIndex
-            .traverse { case ((key, value), index) =>
-              (key.value, value.value) match
-                case (Value.ByteString(hash), Value.UInt(size)) if hash.size == HashBytes =>
-                  Word32
-                    .from(size)
-                    .leftMap(_ => Error.BadEntry(index))
-                    .map(LeiosTxHash.fromBytes(hash) -> _)
-                case _ => Left(Error.BadEntry(index))
-            }
-            .flatMap(NonEmptyVector.fromVector(_).toRight(Error.Empty))
-            .flatMap(from)
-        case _ => Left(Error.NotAMap)
-    }
+    if bytes.size > LeiosFetch.MaxEbBytes then Left(Error.TooLarge(bytes.size))
+    else decodeReferences(bytes)
+
+  /** Decode the ledger references and retain their original bytes. The native store also needs
+    * these references for closure offsets when a local producer used a large ledger budget. W49
+    * reads the stored body directly (ouroboros-consensus d6856cd1, SQLite/Read.hs:141-143).
+    */
+  private[storage] def decodeReferences(bytes: Bytes): Either[Error, LeiosEb] =
+    EbReferences
+      .decode(bytes)
+      .bimap(
+        Error.Undecodable(_),
+        refs =>
+          new LeiosEb(refs.txRefs.map((h, size) => h -> Word32.wrap(size.value.toLong)), bytes)
+      )
 
   /** The encoding of a body that lists these transactions, whatever their number and the lengths of
     * their hashes (`encodeLeiosEb`, `Types.hs:247-252` at 2416493b): a definite map of each hash, a

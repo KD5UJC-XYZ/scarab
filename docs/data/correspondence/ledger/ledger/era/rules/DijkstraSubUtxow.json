@@ -65,7 +65,7 @@
   },
   "def ledger.era.rules.DijkstraSubUtxow.dijkstraSubUtxowTransition": {
    "class": "Mirror",
-   "digest": "6c6195a15bc44eb0",
+   "digest": "231ba7fdcd0d8e4a",
    "evidence": [
     "DijkstraSubUtxowSuite"
    ],
@@ -75,11 +75,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/SubUtxow.hs",
      "lines": [
-      215,
-      271
+      217,
+      285
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "dijkstraSubUtxowTransition"
     }
    ]

@@ -8,8 +8,8 @@ import xyz.kd5ujc.scarab.uplc.flat.FlatGen
 
 /** The scope check a program keeps ([[Scope.applied]], #1499) against the check of the term
   * `mkTermToEvaluate` builds, the program's term applied to constants ([[Scope.check]]): the same
-  * verdict and the same first free index, over open and closed terms, index 0, and variables under
-  * `constr` and `case`, which the check does not enter.
+  * verdict and the same first free index in each mode ([[ScopeCheckMode]]), over open and closed
+  * terms, index 0, and variables under `constr` and `case`, which only the full check enters.
   */
 final class ScopeAppliedSuite extends munit.ScalaCheckSuite:
   override def scalaCheckTestParameters =
@@ -52,9 +52,12 @@ final class ScopeAppliedSuite extends munit.ScalaCheckSuite:
       val applied =
         args.foldLeft(term)((t, c) => Term.app(t, Term.constant(c)))
       val program = Program(ProgramVersion.V1_1_0, term)
-      assertEquals(Scope.applied(program), Scope.check(applied), s"$term applied to $args")
-      // asked again, the kept verdict is the same
-      assertEquals(Scope.applied(program), Scope.check(applied))
+      ScopeCheckMode.values.foreach { mode =>
+        val checked = Scope.check(mode, applied)
+        assertEquals(Scope.applied(mode, program), checked, s"$mode: $term applied to $args")
+        // asked again, the kept verdict is the same
+        assertEquals(Scope.applied(mode, program), checked)
+      }
     }
   }
 
@@ -63,6 +66,6 @@ final class ScopeAppliedSuite extends munit.ScalaCheckSuite:
       .listOfN(500, terms(5))
       .apply(Gen.Parameters.default, org.scalacheck.rng.Seed(1499L))
       .getOrElse(Nil)
-      .map(t => Scope.check(t).isRight)
+      .map(t => Scope.check(ScopeCheckMode.NoCaseConstr, t).isRight)
     assert(verdicts.contains(true) && verdicts.contains(false), "closed and open terms")
   }

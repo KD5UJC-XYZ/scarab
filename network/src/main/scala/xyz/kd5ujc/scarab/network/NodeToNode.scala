@@ -9,7 +9,13 @@ import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import com.comcast.ip4s.{Host, SocketAddress}
-import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Handshake, NtnVersion}
+import xyz.kd5ujc.scarab.protocol.{
+  ChainSync,
+  ConnectionState,
+  Handshake,
+  NtnVersion,
+  TxSubmissionPolicy
+}
 import xyz.kd5ujc.scarab.network.selection.FetchGsv
 import scala.concurrent.duration.*
 
@@ -228,6 +234,10 @@ final class WarmConnection[F[_], P, A] private[network] (
         case Nil => None
         case finishes =>
           Some(finishes.sequence.map(_.sequence_))
+      // the build's rule for a request past the window, at the negotiated version
+      outbound = NtnVersion
+        .known(version)
+        .fold(TxSubmissionPolicy.OutboundVersion.V1)(settings.bundle.versions.txOutbound)
       running <- (transactions, results.transactions).tupled.traverse { (source, result) =>
         TxSubmissionClient.backgroundFinishing(
           mux,
@@ -235,7 +245,8 @@ final class WarmConnection[F[_], P, A] private[network] (
           role = Some(role),
           completed = Some(outcome => result.complete(outcome.as(noInitiatorResult))),
           termination = Some(applications.awaitTermination(ProtocolResults.Temperature.Hot)),
-          served = served
+          served = served,
+          outbound = outbound
         )
       }
       chainSyncChannel <- Resource.eval(mux.channel(Protocols.ChainSync, role))
@@ -448,7 +459,7 @@ object NodeToNode:
       agreed <- Resource.eval(
         mux
           .channel(Protocols.Handshake)
-          .flatMap(HandshakeClient.run(_, offers, settings.handshakeTimeout))
+          .flatMap(HandshakeClient.run(_, offers, settings.handshakeTimeout, settings.bundle.suite))
       )
       _ <- serve
         .filter(_ => !agreed.data.initiatorOnly)
@@ -522,7 +533,7 @@ object NodeToNode:
         mux
           .channel(Protocols.Handshake)
           .flatMap(
-            HandshakeClient.run(_, offers, settings.handshakeTimeout)(using
+            HandshakeClient.run(_, offers, settings.handshakeTimeout, settings.bundle.suite)(using
               summon,
               ConnectionManager.recordingRefusal(connection)
             )

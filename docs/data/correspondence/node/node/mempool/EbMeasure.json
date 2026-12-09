@@ -201,6 +201,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.mempool.EbCapacityScale.clamped"
+   ],
+   "reason": "Construct Scarab’s bounded scale from the adaptive controller’s factor in its [0,1] domain."
+  },
+  {
+   "definitions": [
     "object node.mempool.EbCapacityScale",
     "object node.mempool.EbMeasure"
    ],

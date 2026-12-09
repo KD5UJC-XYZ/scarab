@@ -87,7 +87,7 @@ object RewardPulserFixture extends Assertions:
     }))
     val cert = ConwayCertState(
       VState(Sorted.empty, CommitteeState(Sorted.empty), EpochNo.fromUnsigned(0L)),
-      PState(Sorted.empty, stakePools, Sorted.empty, Sorted.empty),
+      PState(Sorted.empty, stakePools, Sorted.empty, Sorted.empty, Sorted.emptySet[BlsVerKeyHash]),
       DState(
         ConwayAccounts(states),
         Sorted.empty,
@@ -106,7 +106,8 @@ object RewardPulserFixture extends Assertions:
         gov,
         instant,
         coin(0)
-      )
+      ),
+      None
     )
     val active = EraLedger.activeStake(ls)
     val go = StakeDistribution.snapshot(active, stakePools)
@@ -172,7 +173,8 @@ object RewardPulserFixture extends Assertions:
             ),
             ShelleyInstantStake(ls.utxo.instantStake.credentialStake, Sorted.empty),
             ls.utxo.donation
-          )
+          ),
+          None
         ),
         c.es.snapshots,
         c.es.nonMyopic

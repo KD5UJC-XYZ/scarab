@@ -55,10 +55,11 @@ object MaryEraUTxO:
         MaryUTxO.getProducedMaryValue[Mary](pp, isPoolRegistered, body)(using b)
 
       // `getScriptsProvided _ tx = ScriptsProvided (tx ^. witsTxL . scriptTxWitsL)`, `:46`
-      override def getScriptsProvided[L <: TxLevel](utxo: UTxO[Mary], tx: Tx[L, Mary])(using
-          l: txOf.bodyOf.Level[L]
+      override def getScriptsProvided(
+          utxo: UTxO[Mary],
+          tx: Tx[TxLevel.Top, Mary]
       ): ScriptsProvided[Mary] =
-        ScriptsProvided(txOf.witsOf.scriptTxWits(txOf.wits[L](tx)))
+        ScriptsProvided(txOf.witsOf.scriptTxWits(txOf.wits[TxLevel.Top](tx)(using txOf.bodyOf.top)))
 
       // `getScriptsNeeded = getMaryScriptsNeeded`, `:48`
       override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Mary], body: TxBody[L, Mary])(using

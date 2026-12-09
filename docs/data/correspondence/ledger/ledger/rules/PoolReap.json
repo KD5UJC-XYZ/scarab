@@ -70,6 +70,24 @@
      "symbol": "poolReapTransition"
     }
    ]
+  },
+  "val ledger.rules.PoolReap.shelleyReleaseBls": {
+   "class": "Mirror",
+   "digest": "f99f6fe5b9dbb34c",
+   "note": "Shelley POOLREAP updates pools and VRF counts but leaves the BLS hashes alone. Dijkstra has a separate rule.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/PoolReap.hs",
+     "lines": [
+      118,
+      217
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "poolReapTransition"
+    }
+   ]
   }
  },
  "glue": [
@@ -78,6 +96,12 @@
     "type ledger.rules.PoolReap.Release"
    ],
    "reason": "Function type parameterising PoolReap.step over how superseded and retired pools' VRF key hashes are released from psVRFKeyHashes ((counts, superseded, retired) => counts), separating the Shelley-through-Conway rule (shelleyRelease) from Dijkstra's rule; the reference shares Shelley's POOLREAP transition through Conway (cardano-ledger 9df9f98c Conway/Era.hs:245) and defines Dijkstra's own transition (Dijkstra/Era.hs:286), with no function-type seam"
+  },
+  {
+   "definitions": [
+    "type ledger.rules.PoolReap.ReleaseBls"
+   ],
+   "reason": "Scala function type shared by era-specific POOLREAP transitions to compute the post-reap BLS hash set."
   },
   {
    "definitions": [

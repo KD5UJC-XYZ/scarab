@@ -6,36 +6,39 @@ import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
 import cats.syntax.all.*
-import org.scalacheck.Gen
+import fs2.Stream
+import fs2.concurrent.{Signal, SignallingRef}
 import scala.concurrent.duration.*
-import xyz.kd5ujc.scarab.codec.Rational
-import xyz.kd5ujc.scarab.consensus.Praos2
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.leios.{
+  AcceptedAnnouncement,
+  AcceptedVote,
   AddVoteResult,
-  EbClosureVerdict,
+  ElId,
+  LeiosAnnounceState,
   LeiosNotVotedReason,
-  LeiosVoteTiming,
+  LeiosPeriods,
   LeiosVotingDefect,
-  LeiosVotingEnv,
-  SelectionView,
   TipCommittee,
-  VotingKey
+  ValidationOutcome,
+  VoteWindow,
+  VoterElection,
+  VotingKey,
+  WhetherContinue
 }
-import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, StateGen}
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, Committee, RbHash, Seat, SeatId, Vote, Weight}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
-import xyz.kd5ujc.scarab.ledger.state.{SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 
-/** The voting thread (`runLeiosVoting` and `newVoteTimers`, ouroboros-consensus 2416493b
-  * `LeiosVoting.hs:143-421`) on the virtual clock: a timer armed per acquired closure, fired when
-  * the window opens and not before, a vote per seat our keys hold when the selection's tip
-  * announces the block, none without keys, after the window or when the tip does not announce it; a
-  * point armed twice fires once, and a second vote of a seat is refused as known; a vote cast
-  * reaches the node's vote state, validated against the committee, and with a peer's vote assembles
-  * the certificate. Keys are throwaway keys made here.
+/** The voting thread as rc-2026w49 runs it (`runLeiosVoting`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:212-512`) on the virtual clock: a round kept per acquired
+  * closure until its window ends, made current while the tip announces its block, its block
+  * validated as soon as it is current and the node accepted its announcement, and its votes cast
+  * once its window opens; each reason the node does not vote met on both sides. One-second slots
+  * from the epoch, the testnet's periods: a slot's window opens 3 s after its onset, the vote ends
+  * 4 s later. Keys are throwaway keys made here.
   */
 class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   private lazy val keys = Vector.tabulate(4)(i => key(800 + i))
@@ -49,75 +52,122 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   /** Our keys: the first two seats'. */
   private lazy val ours = keys.take(2).map(k => right(VotingKey.of(k._1)))
 
+  private val periods = LeiosPeriods(Word32.wrap(1000L), Word32.wrap(4000L), Word32.wrap(7000L))
   private val announcing: RbHash = rbHash(31)
-  private val ebHash: EbHash = EbHash.fromBytes(rbHash(32).bytes)
+  private val rival: RbHash = rbHash(33)
   private val slot = 100L
-  private val point = EbPoint(Word64.fromUnsigned(slot), ebHash)
+  private val point = EbPoint(Word64.fromUnsigned(slot), EbHash.fromBytes(rbHash(32).bytes))
+  private val later = EbPoint(Word64.fromUnsigned(slot + 1), EbHash.fromBytes(rbHash(34).bytes))
+  private val laterAnnouncing: RbHash = rbHash(35)
 
-  /** One-second slots from the system start at the epoch; the window opens 3 s after the onset and
-    * shuts 4 s later.
-    */
-  private val schedule = LeiosVoteSchedule[IO](
-    s => IO.pure(Some(s.toLong.seconds)),
-    IO.pure(LeiosVoteTiming(3.seconds, 4.seconds))
-  )
+  private def picos(at: FiniteDuration): BigInt = BigInt(at.toNanos) * 1000
+  private def onsetOf(s: Word64): FiniteDuration = s.toBigInt.toLong.seconds
   private val opens = 103.seconds
+  private val ends = 107.seconds
 
-  /** A Praos2 state whose last header, at `slot`, announced `ebHash`, or announced nothing. */
-  private def chainDep(announces: Boolean): ChainDepState =
-    val fixed = org.scalacheck.rng.Seed(54L)
-    val praos = StateGen.praosState
-      .pureApply(Gen.Parameters.default, fixed)
-      .copy(lastSlot = WithOrigin.At(SlotNo.fromUnsigned(slot)))
-    val announced = StateGen.announcedBy.pureApply(Gen.Parameters.default, fixed)
-    ChainDepState.Praos2(
-      Praos2.State(
-        praos,
-        Option.when(announces)(
-          announced.copy(announcement = announced.announcement.copy(hash = ebHash))
-        )
-      )
-    )
+  private def election(of: Word64, pool: Int): ElId =
+    ElId(of, Bytes(Vector.fill(28)(pool.toByte)))
 
-  private type Event = LeiosKernelEvent[String, Int]
+  private type Event = LeiosKernelEvent[String]
 
-  /** What a run leaves to look at: its traces, the closures it validated, and the vote state. */
+  /** What a run is driven by and leaves to look at: its traces, the closures it validated, the vote
+    * state, the acquired closures, the tip's announcement, the accepted announcements, the verdict
+    * a check reaches and how many transactions it asks about first.
+    */
   private final case class Run(
       traces: Ref[IO, Vector[Event]],
       validated: Ref[IO, Int],
       votes: LeiosVotes[IO],
-      acquired: Queue[IO, LeiosEbNotification]
+      acquired: Queue[IO, LeiosEbNotification],
+      tip: SignallingRef[IO, Option[(EbPoint, RbHash)]],
+      accepted: SignallingRef[IO, LeiosAnnounceState],
+      verdict: Ref[IO, ValidationOutcome[String]],
+      txs: Ref[IO, Int],
+      applied: Queue[IO, Unit]
   ):
     def voted: IO[Vector[Vote]] =
       traces.get.map(_.collect { case LeiosKernelEvent.Voted(v, _) => v })
+    def notVoted: IO[Vector[(EbPoint, LeiosNotVotedReason[String])]] =
+      traces.get.map(_.collect { case LeiosKernelEvent.NotVoted(p, r) => p -> r })
+    def accept(rb: RbHash, at: FiniteDuration, pool: Int = 1, of: Word64 = point.slot): IO[Unit] =
+      accepted.update(_.accept(AcceptedAnnouncement(election(of, pool), rb, picos(at))))
+    def announces(p: EbPoint, rb: RbHash): IO[Unit] = tip.set(Some(p -> rb))
+    def acquire(p: EbPoint): IO[Unit] = acquired.offer(LeiosEbNotification.AcquiredEbTxs(p))
 
   private def created: IO[Run] =
     (
       Ref.of[IO, Vector[Event]](Vector.empty),
       Ref.of[IO, Int](0),
       LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true)),
-      Queue.unbounded[IO, LeiosEbNotification]
+      Queue.unbounded[IO, LeiosEbNotification],
+      SignallingRef[IO, Option[(EbPoint, RbHash)]](None),
+      SignallingRef[IO, LeiosAnnounceState](LeiosAnnounceState.empty),
+      Ref.of[IO, ValidationOutcome[String]](ValidationOutcome.Valid(0, 0)),
+      Ref.of[IO, Int](0),
+      Queue.unbounded[IO, Unit]
     ).mapN(Run.apply)
 
-  private def env(run: Run, announces: Boolean): LeiosVotingEnv[IO, Unit, String, Int] =
-    new LeiosVotingEnv[IO, Unit, String, Int]:
-      def now: IO[FiniteDuration] = IO.realTime
-      def selection: IO[Option[SelectionView[Unit]]] =
-        IO.pure(Some(SelectionView(chainDep(announces), Some(announcing), Some(committee), ())))
-      def validateClosure(p: EbPoint, ledger: Unit): IO[EbClosureVerdict[String, Int]] =
-        run.validated.update(_ + 1).as(EbClosureVerdict.Valid(0, 0))
-      def addVote(vote: Vote): IO[AddVoteResult] =
-        Handle
-          .allow[LeiosVotesDefect](run.votes.add(vote))
-          .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+  /** The node over `run`: its elections seated as `seated` says, the tip, the closure check and the
+    * vote state the run's.
+    */
+  private def env(
+      run: Run,
+      seated: Word64 => Option[VoterElection]
+  ): LeiosVoterEnv[IO, String] =
+    new LeiosVoterEnv[IO, String]:
+      def now: IO[BigInt] = IO.realTime.map(picos)
+      def election(s: Word64): IO[Option[VoterElection]] = IO.pure(seated(s))
+      def tipAnnouncement: IO[Option[(EbPoint, RbHash)]] = run.tip.get
+      def tipChanges: Stream[IO, Unit] = run.tip.discrete.void
+      def announcements: Signal[IO, LeiosAnnounceState] = run.accepted
+      def validate(
+          p: EbPoint,
+          rb: RbHash,
+          whetherContinue: IO[WhetherContinue]
+      ): IO[ValidationOutcome[String]] =
+        run.tip.get.flatMap {
+          case Some(tip) if tip == (p -> rb) =>
+            // the check asks before each transaction, and each is applied once the test says so
+            run.validated.update(_ + 1) *> run.txs.get.flatMap(n =>
+              cats.Monad[IO].tailRecM(n) { left =>
+                if left == 0 then run.verdict.get.map(Right(_))
+                else
+                  whetherContinue.flatMap {
+                    case WhetherContinue.StopValidating =>
+                      IO.pure(Right(ValidationOutcome.NoLongerCurrent))
+                    case WhetherContinue.ContinueValidating => run.applied.take.as(Left(left - 1))
+                  }
+              }
+            )
+          case _ => IO.pure(ValidationOutcome.NoLongerCurrent)
+        }
+      def addVote(vote: AcceptedVote[TipCommittee]): IO[AddVoteResult] =
+        IO.realTimeInstant.flatMap(now =>
+          Handle
+            .allow[LeiosVotesDefect](
+              run.votes.accepted(
+                vote,
+                LeiosVotes.Verified.unread(vote.vote),
+                LeiosNotifyHandling.picos(now),
+                IO.pure(true)
+              )
+            )
+            .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+        )
 
-  /** The thread over `run` with `keys`, the tip announcing the block or not. */
-  private def thread(run: Run, keys: Vector[VotingKey], announces: Boolean = true): IO[Unit] =
+  private val leios: Word64 => Option[VoterElection] =
+    s => Some(VoterElection(committee, periods, picos(onsetOf(s))))
+
+  /** The thread over `run` with `keys`. */
+  private def thread(
+      run: Run,
+      keys: Vector[VotingKey],
+      seated: Word64 => Option[VoterElection] = leios
+  ): IO[Unit] =
     Handle
       .allow[LeiosVotingDefect](
-        LeiosVotingRun.run[IO, Unit, String, Int](
-          env(run, announces),
-          schedule,
+        LeiosVotingRun.run[IO, String](
+          env(run, seated),
           keys,
           Resource.pure(run.acquired),
           e => run.traces.update(_ :+ e)
@@ -125,98 +175,344 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       .rescue(e => IO.raiseError(new AssertionError(e.toString)))
 
-  private val closure = LeiosEbNotification.AcquiredEbTxs(point)
+  /** `control` run on by `by`, each timer due meanwhile woken at its own time, in order. */
+  private def advance(control: TestControl[Unit], by: FiniteDuration): IO[Unit] =
+    control.tick *> control.nextInterval.flatMap { next =>
+      if by <= Duration.Zero then IO.unit
+      else if next > Duration.Zero && next <= by then
+        control.advanceAndTick(next) *> advance(control, by - next)
+      else control.advanceAndTick(by)
+    }
 
-  test("a vote per seat when the window opens, not before, and the votes reach the vote state") {
+  /** The usual round: the tip announces the block, the node accepted the announcement half a second
+    * after the onset, and the closure is acquired then.
+    */
+  private def usual(run: Run, acceptedAt: FiniteDuration = 100500.millis): IO[Unit] =
+    run.accept(announcing, acceptedAt) *> run.announces(point, announcing) *> run.acquire(point)
+
+  test("validated once current and accepted, a vote per seat when the window opens, not before") {
     for
       run <- created
-      _ <- run.acquired.offer(LeiosEbNotification.AcquiredEb(point, Word32.wrap(10)))
-      _ <- run.acquired.offer(closure)
       control <- TestControl.execute(thread(run, ours))
-      _ <- control.tick
-      scheduled <- run.traces.get
-      _ <- control.advanceAndTick(opens - 1.nano)
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick
+      validatedEarly <- run.validated.get
+      _ <- advance(control, opens - 100500.millis - 1.nano)
       early <- run.voted
-      _ <- control.advanceAndTick(1.nano)
+      _ <- advance(control, 1.nano)
       voted <- run.voted
-      validated <- run.validated.get
       voters <- run.votes.voters(announcing)
     yield
-      // the body's notification arms nothing; the closure's arms one timer, at the window
-      assertEquals(
-        scheduled,
-        Vector(LeiosKernelEvent.VoteScheduled(point, opens, opens + 4.seconds))
-      )
+      // validated as soon as the round is current, before the window opens
+      assertEquals(validatedEarly, 1)
       assertEquals(early, Vector.empty)
       assertEquals(
         voted.map(v => (v.voter.index, v.announcingRbHash)),
         Vector(0 -> announcing, 1 -> announcing)
       )
-      assertEquals(validated, 1)
       assertEquals(voters.keySet.map(_.index), Set(0, 1))
   }
 
-  test("a point armed twice fires once; armed again after its vote, each seat is known already") {
+  test(
+    "AnnouncedLate: accepted past L_hdr after the onset, no vote and no validation; at it, a vote"
+  ) {
     for
-      run <- created
-      _ <- run.acquired.offer(closure) *> run.acquired.offer(closure)
-      control <- TestControl.execute(thread(run, ours))
-      _ <- control.tick *> control.advanceAndTick(opens)
-      once <- run.voted
-      _ <- run.acquired.offer(closure) *> control.tick
-      traces <- run.traces.get
+      late <- created
+      control <- TestControl.execute(thread(late, ours))
+      _ <- control.tick *> advance(control, 101.seconds)
+      _ <- usual(late, acceptedAt = 101.seconds + 1.nano) *> control.tick
+      _ <- advance(control, 10.seconds)
+      lateNot <- late.notVoted
+      lateChecked <- late.validated.get
+      atLHdr <- created
+      control2 <- TestControl.execute(thread(atLHdr, ours))
+      _ <- control2.tick *> advance(control2, 101.seconds)
+      _ <- usual(atLHdr, acceptedAt = 101.seconds) *> control2.tick
+      _ <- advance(control2, 10.seconds)
+      atVoted <- atLHdr.voted
     yield
-      assertEquals(once.size, 2)
-      val last = traces.drop(traces.lastIndexWhere {
-        case LeiosKernelEvent.VoteScheduled(_, _, _) => true
-        case _                                       => false
-      })
-      last match
-        case Vector(
-              LeiosKernelEvent.VoteScheduled(_, _, _),
-              LeiosKernelEvent.SeatNotVoted(_, _, AddVoteResult.AlreadyKnown),
-              LeiosKernelEvent.SeatNotVoted(_, _, AddVoteResult.AlreadyKnown),
-              LeiosKernelEvent.NotVoted(p, LeiosNotVotedReason.VoteRejected(answers))
-            ) =>
-          assertEquals((p, answers.length), (point, 2))
-        case other => fail(s"not the refusals of known votes: $other")
+      assertEquals(lateNot, Vector(point -> LeiosNotVotedReason.AnnouncedLate(1.second + 1.nano)))
+      assertEquals(lateChecked, 0)
+      assertEquals(atVoted.size, 2)
   }
 
-  test("a closure acquired after its window shut is not voted for: too late, never validated") {
+  test(
+    "NotAccepted: the window ends with no announcement accepted; accepted before it ends, votes"
+  ) {
     for
       run <- created
       control <- TestControl.execute(thread(run, ours))
-      _ <- control.tick *> control.advanceAndTick(200.seconds)
-      _ <- run.acquired.offer(closure) *> control.tick
-      traces <- run.traces.get
-      validated <- run.validated.get
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- run.announces(point, announcing) *> run.acquire(point) *> control.tick
+      _ <- advance(control, ends - 100500.millis - 1.nano)
+      before <- run.notVoted
+      _ <- advance(control, 1.nano)
+      after <- run.notVoted
+      checked <- run.validated.get
+      late <- created
+      control2 <- TestControl.execute(thread(late, ours))
+      _ <- control2.tick *> advance(control2, 100500.millis)
+      _ <- late.announces(point, announcing) *> late.acquire(point) *> control2.tick
+      // accepted later, but with an age within L_hdr as stamped
+      _ <- advance(control2, 2.seconds)
+      _ <- late.accept(announcing, 100900.millis) *> control2.tick
+      _ <- advance(control2, 5.seconds)
+      votedLate <- late.voted
     yield
-      assertEquals(traces.last, LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.TooLate))
-      assertEquals(validated, 0)
+      assertEquals(before, Vector.empty)
+      assertEquals(after, Vector(point -> LeiosNotVotedReason.NotAccepted))
+      assertEquals(checked, 0)
+      assertEquals(votedLate.size, 2)
   }
 
-  test("no vote when the selection's tip does not announce the block") {
+  test("Equivocated: another announcement of the election accepted; another election's, a vote") {
     for
       run <- created
-      _ <- run.acquired.offer(closure)
-      control <- TestControl.execute(thread(run, ours, announces = false))
-      _ <- control.tick *> control.advanceAndTick(opens)
-      traces <- run.traces.get
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- run.accept(rival, 100400.millis) *> usual(run) *> control.tick
+      _ <- advance(control, 10.seconds)
+      equivocated <- run.notVoted
+      other <- created
+      control2 <- TestControl.execute(thread(other, ours))
+      _ <- control2.tick *> advance(control2, 100500.millis)
+      _ <- other.accept(rival, 100400.millis, pool = 2) *> usual(other) *> control2.tick
+      _ <- advance(control2, 10.seconds)
+      votedOther <- other.voted
+    yield
+      assertEquals(equivocated, Vector(point -> LeiosNotVotedReason.Equivocated))
+      assertEquals(votedOther.size, 2)
+  }
+
+  test(
+    "Equivocated at the cast: the second announcement accepted after the check, before the window"
+  ) {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick
       validated <- run.validated.get
+      _ <- run.accept(rival, 101.seconds) *> control.tick
+      _ <- advance(control, 5.seconds)
+      reasons <- run.notVoted
+      voted <- run.voted
+    yield
+      assertEquals(validated, 1)
+      assertEquals(reasons, Vector(point -> LeiosNotVotedReason.Equivocated))
+      assertEquals(voted, Vector.empty)
+  }
+
+  test(
+    "TipDoesNotAnnounce: a tip that never announces the block, no validation, at the window's end"
+  ) {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- run.accept(announcing, 100500.millis) *> run.acquire(point) *> control.tick
+      _ <- advance(control, 10.seconds)
+      reasons <- run.notVoted
+      checked <- run.validated.get
+    yield
+      assertEquals(reasons, Vector(point -> LeiosNotVotedReason.TipDoesNotAnnounce))
+      assertEquals(checked, 0)
+  }
+
+  test("the tip moving off stops the check; back before the window ends, revalidated and voted") {
+    for
+      run <- created
+      _ <- run.txs.set(3)
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick
+      // the tip moves off during the first transaction: the next ask stops the check
+      _ <- advance(control, 500.millis) *> run.tip.set(None) *> control.tick
+      _ <- run.applied.offer(()) *> control.tick
+      stopped <- run.voted
+      // back on the announcing block: the round is current again, and validated again
+      _ <- run.announces(point, announcing) *> control.tick
+      _ <- List.fill(3)(run.applied.offer(())).sequence_ *> control.tick
+      _ <- advance(control, 4.seconds)
+      checks <- run.validated.get
+      voted <- run.voted
+      seen <- run.traces.get
+      moved <- created
+      _ <- moved.txs.set(3)
+      control2 <- TestControl.execute(thread(moved, ours))
+      _ <- control2.tick *> advance(control2, 100500.millis)
+      _ <- usual(moved) *> control2.tick
+      _ <- advance(control2, 500.millis) *> moved.tip.set(None) *> control2.tick
+      _ <- moved.applied.offer(()) *> control2.tick
+      _ <- advance(control2, 10.seconds)
+      gone <- moved.notVoted
+      goneVoted <- moved.voted
+    yield
+      assertEquals(stopped, Vector.empty)
+      assertEquals(checks, 2, seen.mkString("\n"))
+      assertEquals(voted.size, 2)
+      assertEquals(gone, Vector(point -> LeiosNotVotedReason.TipDoesNotAnnounce))
+      assertEquals(goneVoted, Vector.empty)
+  }
+
+  test(
+    "TooLate: a closure acquired after its window's end, unvalidated; just before it, validated"
+  ) {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, ends)
+      _ <- usual(run) *> control.tick
+      reasons <- run.notVoted
+      checked <- run.validated.get
+      inTime <- created
+      control2 <- TestControl.execute(thread(inTime, ours))
+      _ <- control2.tick *> advance(control2, ends - 1.nano)
+      _ <- usual(inTime) *> control2.tick
+      inTimeChecked <- inTime.validated.get
+    yield
+      assertEquals(reasons, Vector(point -> LeiosNotVotedReason.TooLate))
+      assertEquals(checked, 0)
+      assertEquals(inTimeChecked, 1)
+  }
+
+  test("Superseded: a round below the floor a later current round raised; alone, it is voted in") {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 101500.millis)
+      _ <- run.accept(announcing, 100500.millis) *> run.accept(
+        laterAnnouncing,
+        101500.millis,
+        of = later.slot
+      )
+      // the later block's round is current first, then the tip goes back to the earlier block's
+      _ <- run.verdict
+        .set(ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid("refused"))) *> run.announces(
+        later,
+        laterAnnouncing
+      )
+      _ <- run.acquire(point) *> run.acquire(later) *> control.tick
+      _ <- run.verdict
+        .set(ValidationOutcome.Valid(0, 0)) *> run.announces(point, announcing) *> control.tick
+      _ <- advance(control, 10.seconds)
+      reasons <- run.notVoted
+      voted <- run.voted
     yield
       assertEquals(
-        traces.last,
-        LeiosKernelEvent.NotVoted(point, LeiosNotVotedReason.ChainTipDoesNotAnnounce)
+        reasons,
+        Vector(
+          later -> LeiosNotVotedReason.EbInvalid("refused"),
+          point -> LeiosNotVotedReason.Superseded(later.slot)
+        )
       )
-      assertEquals(validated, 0)
+      assertEquals(voted, Vector.empty)
+  }
+
+  test("a vote raises the floor: a competing block of the same election is not voted for") {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick *> advance(control, 3.seconds)
+      first <- run.voted
+      // another endorser block of the same slot, announced by another block the tip now is
+      other = point.copy(hash = EbHash.fromBytes(rbHash(36).bytes))
+      _ <- run.accept(rival, 100600.millis, pool = 2) *> run.announces(other, rival)
+      _ <- run.acquire(other) *> control.tick *> advance(control, 10.seconds)
+      all <- run.voted
+      reasons <- run.notVoted
+    yield
+      assertEquals(first.size, 2)
+      assertEquals(all.size, 2)
+      assertEquals(
+        reasons,
+        Vector(other -> LeiosNotVotedReason.Superseded(Word64.fromUnsigned(101)))
+      )
+  }
+
+  test("NoLeiosLedgerView and NotOnCommittee at the acquisition, before anything else") {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours, _ => None))
+      _ <- control.tick *> usual(run) *> control.tick
+      noView <- run.notVoted
+      seatless <- created
+      stranger = Vector(right(VotingKey.of(key(899)._1)))
+      control2 <- TestControl.execute(thread(seatless, stranger))
+      _ <- control2.tick *> usual(seatless) *> control2.tick
+      noSeat <- seatless.notVoted
+    yield
+      assertEquals(noView, Vector(point -> LeiosNotVotedReason.NoLeiosLedgerView))
+      assertEquals(noSeat, Vector(point -> LeiosNotVotedReason.NotOnCommittee))
+  }
+
+  test("an invalid closure is EbInvalid, an unavailable one TxsUnavailable: no vote") {
+    for
+      invalid <- created
+      _ <- invalid.verdict.set(ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid("spent")))
+      control <- TestControl.execute(thread(invalid, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(invalid) *> control.tick *> advance(control, 10.seconds)
+      invalidReasons <- invalid.notVoted
+      unreadable <- created
+      _ <- unreadable.verdict.set(ValidationOutcome.NotValid(LeiosNotVotedReason.TxsUnavailable))
+      control2 <- TestControl.execute(thread(unreadable, ours))
+      _ <- control2.tick *> advance(control2, 100500.millis)
+      _ <- usual(unreadable) *> control2.tick *> advance(control2, 10.seconds)
+      unreadableReasons <- unreadable.notVoted
+    yield
+      assertEquals(invalidReasons, Vector(point -> LeiosNotVotedReason.EbInvalid("spent")))
+      assertEquals(unreadableReasons, Vector(point -> LeiosNotVotedReason.TxsUnavailable))
+  }
+
+  /** Our votes of the seats `seats` counted already, before the round. */
+  private def known(run: Run, seats: Vector[Int]): IO[Unit] =
+    seats.traverse_ { i =>
+      val v = right(Vote.sign(ours(i).secret, right(SeatId.fromInt(i)), announcing))
+      Handle
+        .allow[LeiosVotesDefect](
+          run.votes.accepted(
+            AcceptedVote(v, point.slot, committee, VoteWindow.of(periods, 0)),
+            LeiosVotes.Verified.unread(v),
+            0,
+            IO.pure(true)
+          )
+        )
+        .rescue(e => IO.raiseError(new AssertionError(e.toString)))
+    }
+
+  test("every seat's vote known already is one VoteNotAdded; one seat's alone, the other's vote") {
+    for
+      run <- created
+      _ <- known(run, Vector(0, 1))
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick *> advance(control, 10.seconds)
+      reasons <- run.notVoted
+      partial <- created
+      _ <- known(partial, Vector(0))
+      control2 <- TestControl.execute(thread(partial, ours))
+      _ <- control2.tick *> advance(control2, 100500.millis)
+      _ <- usual(partial) *> control2.tick *> advance(control2, 10.seconds)
+      partialReasons <- partial.notVoted
+      partialVoted <- partial.voted
+    yield
+      reasons match
+        // told once, with the first answer (`castVotes`, `Voting.hs:504-508` at a65b396b)
+        case Vector((p, LeiosNotVotedReason.VoteNotAdded(answer))) =>
+          assertEquals((p, answer), (point, AddVoteResult.AlreadyKnown))
+        case other => fail(s"not the refusal of known votes: $other")
+      // one vote added: only it is told, and the round is no refusal
+      assertEquals(partialReasons, Vector.empty)
+      assertEquals(partialVoted.map(_.voter.index), Vector(1))
   }
 
   test("without voting keys the thread says it is disabled and ends, and nothing is voted") {
     for
       run <- created
-      _ <- run.acquired.offer(closure)
       control <- TestControl.execute(thread(run, Vector.empty))
-      _ <- control.tick *> control.advanceAndTick(opens)
+      _ <- control.tick *> usual(run) *> advance(control, opens)
       traces <- run.traces.get
       ended <- control.results
       voters <- run.votes.voters(announcing)
@@ -233,9 +529,9 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       _ <- Handle
         .allow[LeiosVotesDefect](run.votes.add(peer))
         .rescue(e => IO.raiseError(new AssertionError(e.toString)))
-      _ <- run.acquired.offer(closure)
       control <- TestControl.execute(thread(run, ours))
-      _ <- control.tick *> control.advanceAndTick(opens)
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick *> advance(control, opens - 100500.millis)
       traces <- run.traces.get
       cert <- run.votes.certificate(announcing)
     yield
@@ -244,4 +540,37 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         cert.map(Certificate.verify(committee.committee, committee.threshold, announcing, _)),
         Some(Right(Weight(Rational(3, 4))))
       )
+  }
+
+  test("the closure check's verdict as validate's outcome: no body, no closure, refused, stopped") {
+    import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+    import xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect
+    import xyz.kd5ujc.scarab.node.mempool.Rejection
+    import xyz.kd5ujc.scarab.protocol.Era
+    val eb = point.hash
+    val refused = Rejection.WrongEra(6, Era.Dijkstra)
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Valid(3, 4)),
+      ValidationOutcome.Valid(3, 4)
+    )
+    // `lookupEbBody ... ?>= BodyUnavailable`, `lookupEbClosure ... ?>= TxsUnavailable`
+    // (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:427-428`)
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.ReferencesMissing(eb))),
+      ValidationOutcome.NotValid(LeiosNotVotedReason.BodyUnavailable)
+    )
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(eb))),
+      ValidationOutcome.NotValid(LeiosNotVotedReason.TxsUnavailable)
+    )
+    // `Left err -> NotValid (EbInvalid err)`, `Left ValidationStopped -> NoLongerCurrent` (`:445-446`)
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Invalid(refused)),
+      ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(refused))
+    )
+    assertEquals(
+      LeiosVoter.outcome(EbClosureVerdict.Unreadable(LeiosClosureDefect.NotSupported(eb))),
+      ValidationOutcome.NotValid(LeiosNotVotedReason.EbInvalid(LeiosClosureDefect.NotSupported(eb)))
+    )
+    assertEquals(LeiosVoter.outcome(EbClosureVerdict.Stopped), ValidationOutcome.NoLongerCurrent)
   }

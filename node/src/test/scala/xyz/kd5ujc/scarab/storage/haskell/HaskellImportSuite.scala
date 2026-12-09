@@ -591,16 +591,18 @@ class HaskellImportSuite extends CatsEffectSuite:
 
   private val dijkstraSetup =
     NodeSetup
-      .fromDirectory(ReferenceBuild.Leios)(JPath.of("fixtures/dijkstra-devnet/genesis"))
+      .fromDirectory(ReferenceBuild.Leios)(JPath.of("fixtures/dijkstra-devnet-w49/genesis"))
       .fold(e => fail(e.message), identity)
   private val dijkstraChunk = ChunkSlots
     .fromSecurityParam(dijkstraSetup.geometry.k.toLong)
     .getOrElse(fail("chunk size"))
 
-  /** The devnet chain of `fixtures/dijkstra-devnet`: Conway blocks, then Dijkstra blocks. */
+  /** The devnet chain of `fixtures/dijkstra-devnet-w49` (rc-2026w49, whose Dijkstra headers' hashes
+    * the Leios build computes): Conway blocks, then Dijkstra blocks.
+    */
   private val dijkstraRaw: Vector[Bytes] =
     JFiles
-      .readAllLines(JPath.of("fixtures/dijkstra-devnet/blocks.tsv"))
+      .readAllLines(JPath.of("fixtures/dijkstra-devnet-w49/blocks.tsv"))
       .asScala
       .toVector
       .drop(1)
@@ -608,7 +610,7 @@ class HaskellImportSuite extends CatsEffectSuite:
       .map(hex => Bytes.fromHex(hex).fold(e => fail(e.message), identity))
 
   test(
-    "under leios-rc-2026w47 a chain into Dijkstra is stored whole, its Dijkstra blocks checked and kept as they are"
+    "under leios-rc-2026w49 a chain into Dijkstra is stored whole, its Dijkstra blocks checked and kept as they are"
   ) {
     val items = dijkstraRaw.map { raw =>
       val h = Block

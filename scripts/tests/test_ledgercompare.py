@@ -120,17 +120,14 @@ if __name__ == "__main__":
 
 
 class LeiosLayoutTest(unittest.TestCase):
-    def test_a_new_epoch_state_of_the_leios_layout_has_six_fields(self):
-        six = nes()[:6]  # the 11.1 layout's seven fields less the pool distribution
-        raw = answer(six)
+    def test_a_new_epoch_state_of_the_leios_layout_has_seven_fields(self):
+        seven = [4, *nes()[:6]]  # the last ticked slot, then the 11.1 layout's fields less the stashed snapshots
+        raw = answer(seven)
         leios = ledgercompare.compare("DebugNewEpochState", raw, raw,
                                       new_epoch_fields=ledgercompare.LEIOS_NEW_EPOCH_STATE_FIELDS)
         self.assertTrue(leios.equal, leios.problems)
-        eleven = ledgercompare.compare("DebugNewEpochState", raw, raw)
-        self.assertFalse(eleven.equal)
-        self.assertIn("expected arity", eleven.problems[0])
-        seven = answer(nes())
-        self.assertFalse(ledgercompare.compare("DebugNewEpochState", seven, seven,
+        six = answer(nes()[:6])
+        self.assertFalse(ledgercompare.compare("DebugNewEpochState", six, six,
                                                new_epoch_fields=ledgercompare.LEIOS_NEW_EPOCH_STATE_FIELDS).equal)
 
 

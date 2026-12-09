@@ -721,14 +721,16 @@
       "id": "leios-praos2-headers",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "Praos2 header verdict constructor and domain arguments, all accepted protocol-state fields, and certification-slot arithmetic under supplied forecast inputs. Native backend diagnostic rendering is retained but not compared in this bounded evidence; complete remaining presentation parity is required under #796; this is not ledger/body or forecast-production conformance.",
-      "assertion": "Praos2ReferenceSuite compares all 1100 recorded headers and 61 synthetic native results without exclusions, state-field masks or numeric tolerances.",
+      "scope": "Historical W44 Praos2 verdicts, domain arguments, accepted protocol-state fields and certification-slot arithmetic under supplied forecasts. Independent W49 coverage checks native additional envelope decisions and header identity on a final-W49 signed chain. Backend diagnostic rendering is tracked under #796.",
+      "assertion": "Check 1,100 W44 identities and accepted states, and all 61 native cases. For the changed header-size diagnostic, explicitly check both the W44 whole-encoding and W49 codec result on the same bytes. Independently verify every W49 size, hash, typed envelope verdict and numeric argument in the 57-row W49 corpus.",
       "rationale": "The captured chain has no announcement/certificate headers; deterministic native-signed synthetic headers and explicit state/forecast boundaries supply those cases.",
       "owner": "consensus",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/746",
       "resolution": "Keep the exact header-decision/state contract when refreshing the pinned build; node integration and its ledger forecast remain #73. Complete native diagnostic rendering/exposure remains required under #796 and the ADR0001 amendment.",
       "evidence": [
         "fixtures/reference/leios-praos2/provenance.json",
+        "fixtures/reference/leios-praos2-envelope-w49/cases.jsonl",
+        "scripts/oracle/leios-praos2/EnvelopeW49.hs",
         "node/src/test/scala/xyz/kd5ujc/scarab/consensus/Praos2ReferenceSuite.scala"
       ],
       "candidateRequired": false
@@ -1382,14 +1384,14 @@
       "id": "leios-genesis-injection",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "The genesis injection of a chain that starts in Conway as the Leios testnet's build makes it (cardano-ledger 9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c eras/conway/impl/src/Cardano/Ledger/Conway/Transition.hs:161-185, eras/shelley/impl/src/Cardano/Ledger/Shelley/Transition.hs:526-618): the pools' voting keys as the Leios build's StakePoolParams reads them (libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs:517-530, 604-619), registered in the state's epoch, and the stake distribution seeded into the mark, set and go snapshots, on the Leios testnet's genesis files and changes to its pool's voting key. Not the Byron to Conway translations before the injection, a Dijkstra start or the consensus layer's parts of the start state.",
+      "scope": "W49 Conway genesis injection and its voting-key JSON boundary on the public respin genesis. Across 27 inputs compare acceptance and each accepted full state digest, UTxO, snapshot and pool-state encodings.",
       "assertion": "LeiosGenesisReferenceSuite reads each case's genesis files with GenesisInjections.read in the Leios layout, injects them into the native start state with GenesisStart.inject and requires the native acceptance verdict and, for an accepted case, the SHA-256 of the resulting state without its UTxO and the complete bytes of its UTxO, snapshots and pool states; scripts/oracle/leios-genesis/run.py refuses an image whose ledger and cardano-base sources differ from the pinned files.",
       "rationale": "The genesis state is where the Leios testnet's pools first get their voting keys and leader-election stake; the corpus covers every refusal the voting key's reader has and the seeded set snapshot, so a change to either fails a case.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/826",
-      "resolution": "Refresh only by recording a new corpus with scripts/oracle/leios-genesis/run.py --record against the pinned Leios image.",
+      "resolution": "Run the pinned W49 replay with scripts/oracle/leios-genesis/run.py --w49. The historical W47 corpus retains a separate native replay without --w49.",
       "evidence": [
-        "fixtures/reference/leios-genesis/cases.jsonl",
+        "fixtures/reference/leios-genesis-w49/cases.jsonl",
         "scripts/oracle/leios-genesis/run.py",
         "scripts/oracle/leios-genesis/Main.hs",
         "node/src/test/scala/xyz/kd5ujc/scarab/node/LeiosGenesisReferenceSuite.scala"
@@ -1400,14 +1402,14 @@
       "id": "leios-epoch-tick",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "Conway's TICK on the Leios layout as the Leios testnet's build runs it (cardano-ledger 9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Tick.hs, eras/conway/impl/src/Cardano/Ledger/Conway/Rules/NewEpoch.hs:153-184, eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Epoch.hs, eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/PoolReap.hs:119-155): NEWEPOCH with no pool distribution, SNAP's mark, set and go with the committee, POOLREAP's keyless re-registration and retirement, and the pulsing reward update, from the state Conway's genesis injection gives for the Leios testnet's genesis files, the pool keyed or not, across three epoch boundaries. The seeded re-registrations and retirements are set directly, not by transactions. Not Dijkstra's EPOCH, POOL (unit-tested only), blocks or the consensus layer's parts.",
+      "scope": "W49 Conway TICK from six independent native inputs, including keyless re-registration and retirement, advancing each through five epoch and reward-pulse slots. Compare all 30 state digests and complete snapshot and pool-state encodings.",
       "assertion": "LeiosEpochReferenceSuite decodes each native input state in the Leios layout, checks it reads back to its bytes and the node's globals for the testnet's configuration against the native tick's, ticks it with Tick to each recorded slot and requires the complete bytes of the snapshots and pool states and the SHA-256 of the state as the Leios writer writes it after every tick; scripts/oracle/leios-epoch/run.py refuses an image whose ledger and cardano-base sources differ from the pinned files.",
       "rationale": "An epoch boundary is where a Leios-layout state could gain a part of the 11.1 layout (the pool distribution, a pool's voting key); the corpus fails when NEWEPOCH or POOLREAP writes one, or when the voting key a re-registration leaves differs from the native one.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/826",
-      "resolution": "Refresh only by recording a new corpus with scripts/oracle/leios-epoch/run.py --record against the pinned Leios image.",
+      "resolution": "Run the pinned W49 replay with scripts/oracle/leios-epoch/run.py --w49. The historical W47 corpus retains a separate native replay without --w49.",
       "evidence": [
-        "fixtures/reference/leios-epoch/cases.jsonl",
+        "fixtures/reference/leios-epoch-w49/cases.jsonl",
         "scripts/oracle/leios-epoch/run.py",
         "scripts/oracle/leios-epoch/Main.hs",
         "node/src/test/scala/xyz/kd5ujc/scarab/node/LeiosEpochReferenceSuite.scala"
@@ -1662,8 +1664,8 @@
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/EraMempoolSuite.scala",
         "node/src/test/scala/xyz/kd5ujc/scarab/node/mempool/DijkstraRelayCapture.scala",
-        "fixtures/dijkstra-devnet/transaction.json",
-        "fixtures/dijkstra-devnet/manifest.json"
+        "fixtures/dijkstra-devnet-w49/transaction.json",
+        "fixtures/dijkstra-devnet-w49/manifest.json"
       ],
       "candidateRequired": false
     },
@@ -1697,7 +1699,7 @@
       "resolution": "DijkstraEpochReferenceSuite compares every state on both paths; no case is excluded.",
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/node/DijkstraEpochReferenceSuite.scala",
-        "fixtures/reference/dijkstra-epoch/cases.json",
+        "fixtures/reference/dijkstra-epoch-w49/cases.json",
         "scripts/oracle/dijkstra-epoch/Main.hs"
       ],
       "candidateRequired": false
@@ -1763,8 +1765,8 @@
       "id": "dijkstra-headers-the-reference-adopted",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "The Dijkstra headers the reference adopted: the Conway-to-Dijkstra devnet chain of the Leios build and the public testnet's headers and certifying block after slot 2,168,639.",
-      "assertion": "Every header the reference adopted passes the header rules and Praos2 from the translated or captured state, its VRF and leader checks included; the certificate the reference adopted (block 97,276) passes certification.",
+      "scope": "The Dijkstra headers the reference adopted: the Conway-to-Dijkstra devnet chain of the Leios build and the W49 Musashi headers and certifying block after slot 505,431.",
+      "assertion": "Every header the reference adopted passes the header rules and Praos2 from the translated or captured state, its VRF and leader checks included; the certificate the reference adopted (block 24,193) passes certification.",
       "rationale": "The crossing, the header rules and the certification differ in structure from the reference; its adoption of these headers and this certificate is the comparison, on accepted cases only.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/54",
@@ -1773,11 +1775,11 @@
         "node/src/test/scala/xyz/kd5ujc/scarab/node/DijkstraHeaderRulesSuite.scala",
         "node/src/test/scala/xyz/kd5ujc/scarab/consensus/DijkstraCrossingSuite.scala",
         "node/src/test/scala/xyz/kd5ujc/scarab/node/LeiosCertificateFixtureSuite.scala",
-        "fixtures/dijkstra-devnet/manifest.json",
-        "fixtures/dijkstra-devnet/blocks.tsv",
-        "fixtures/dijkstra-devnet/headers.tsv",
-        "fixtures/leios/testnet/headers-after-2168639.tsv",
-        "fixtures/leios/testnet/blocks-after-2168639.tsv"
+        "fixtures/dijkstra-devnet-w49/manifest.json",
+        "fixtures/dijkstra-devnet-w49/blocks.tsv",
+        "fixtures/dijkstra-devnet-w49/headers.tsv",
+        "fixtures/leios/testnet-w49/headers-after-505431.tsv",
+        "fixtures/leios/testnet-w49/blocks.tsv"
       ],
       "candidateRequired": false
     },
@@ -1793,7 +1795,7 @@
       "resolution": "LeiosQueryAnswersSuite compares every state and query.",
       "evidence": [
         "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LeiosQueryAnswersSuite.scala",
-        "fixtures/reference/leios-ntc-queries/cases.jsonl",
+        "fixtures/reference/leios-ntc-queries-w49/cases.jsonl",
         "scripts/oracle/leios-ntc-queries/Main.hs"
       ],
       "candidateRequired": false
@@ -2105,19 +2107,23 @@
       "candidateRequired": false
     },
     {
-      "id": "tx-envelope-relayed-bytes",
+      "id": "w49-consensus-wire-goldens",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "Submitted-transaction envelopes across Shelley, Allegra, Mary, Alonzo, Babbage and Conway in fixtures/reference/tx-envelope, including TxEnvelope.parts splitting, TxEnvelope.decodeRecordWithBodyId arity/flag rules, and Alonzo-onward TxEnvelope.envelope serialization matching cardano-ledger's toCBORForMempoolSubmission.",
-      "assertion": "TxEnvelopeReferenceSuite decodes every row of fixtures/reference/tx-envelope/cases.jsonl with the reference's verdict and transaction id, and from Alonzo onward reproduces the reference's relayed encCBOR bytes byte-for-byte via TxEnvelope.envelope(parts).",
-      "rationale": "TxEnvelope.parts and TxEnvelope.envelope operate directly on retained CBOR part bytes rather than re-encoding decoded fields, so TxEnvelopeReferenceSuite holds them directly to the reference's recorded verdicts, ids and encCBOR wire bytes.",
+      "scope": "355 original W49 golden files for request decoding, block and header framing ledger-tip answers, disk states and the Dijkstra genesis of DebugLedgerConfig.",
+      "assertion": "Decode or refuse the original requests according to the Haskell decoder, compare block/header framing, ledger tips, native disk-state cases and the 24-field Dijkstra genesis. Assert the snapshot importer’s explicit refusal of inline UTxO maps in 16 raw disk cases.",
+      "rationale": "Network framing and era-specific bytes are independently versioned.",
       "owner": "Scarab maintainers",
-      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
-      "resolution": "Covered by TxEnvelopeReferenceSuite against fixtures/reference/tx-envelope/cases.jsonl.",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1689",
+      "resolution": "Retain the original Haskell paths and bytes so each comparison can be checked against the pinned consensus tree.",
       "evidence": [
-        "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/TxEnvelopeReferenceSuite.scala",
-        "fixtures/reference/tx-envelope/cases.jsonl",
-        "fixtures/reference/tx-envelope/README.md"
+        "fixtures/reference/consensus-w49-goldens/queries.tsv",
+        "fixtures/reference/consensus-w49-goldens/blocks-headers-tips.tsv.gz",
+        "fixtures/reference/consensus-w49-goldens/disk-states.tsv.gz",
+        "fixtures/reference/consensus-w49-goldens/ledger-config.cbor",
+        "fixtures/reference/consensus-w49-goldens/provenance.json",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/LeiosQueryGoldenSuite.scala",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/W49ConsensusGoldenSuite.scala"
       ],
       "candidateRequired": false
     },
@@ -2187,6 +2193,23 @@
         "docs/decisions/networking-and-local-clients.md"
       ],
       "candidateRequired": true
+    },
+    {
+      "id": "tx-envelope-relayed-bytes",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "Submitted-transaction envelopes across Shelley, Allegra, Mary, Alonzo, Babbage and Conway in fixtures/reference/tx-envelope, including TxEnvelope.parts splitting, TxEnvelope.decodeRecordWithBodyId arity/flag rules, and Alonzo-onward TxEnvelope.envelope serialization matching cardano-ledger's toCBORForMempoolSubmission.",
+      "assertion": "TxEnvelopeReferenceSuite decodes every row of fixtures/reference/tx-envelope/cases.jsonl with the reference's verdict and transaction id, and from Alonzo onward reproduces the reference's relayed encCBOR bytes byte-for-byte via TxEnvelope.envelope(parts).",
+      "rationale": "TxEnvelope.parts and TxEnvelope.envelope operate directly on retained CBOR part bytes rather than re-encoding decoded fields, so TxEnvelopeReferenceSuite holds them directly to the reference's recorded verdicts, ids and encCBOR wire bytes.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/85",
+      "resolution": "Covered by TxEnvelopeReferenceSuite against fixtures/reference/tx-envelope/cases.jsonl.",
+      "evidence": [
+        "ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/TxEnvelopeReferenceSuite.scala",
+        "fixtures/reference/tx-envelope/cases.jsonl",
+        "fixtures/reference/tx-envelope/README.md"
+      ],
+      "candidateRequired": false
     }
   ]
 }

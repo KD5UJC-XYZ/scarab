@@ -70,7 +70,44 @@
   "trait ledger.NodeError": null,
   "type ledger.PeerError.ProtocolFailure": null
  },
+ "entries": {
+  "enum ledger.CertRbWithoutEbTxs": {
+   "class": "Gap",
+   "digest": "97042be9369cef99",
+   "note": "The implementation distinguishes the pinned Haskell errors and its local framing failure. CertifiedEbTxsSuite checks them on historical W44 blocks; there is no W49 capture comparing the two servers on a certifying RB with a missing or undecodable closure.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs",
+     "lines": [
+      247,
+      264
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "CertRbWithoutEbTxsReason"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Query.hs",
+     "lines": [
+      571,
+      576
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ChainDbMissingEndorserBlock"
+    }
+   ]
+  }
+ },
  "glue": [
+  {
+   "definitions": [
+    "def ledger.CertRbWithoutEbTxs#message"
+   ],
+   "reason": "Human-readable renderings of typed local ChainSync serving errors."
+  },
   {
    "definitions": [
     "def ledger.LedgerStateSource#describe",

@@ -20,8 +20,8 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** What a LeiosNotify client remembers of its upstream peer ([[LeiosNotifyPeerState]]) against
   * `LeiosNotifyPeerState`, `checkLeiosBlockOffer`, `checkLeiosClosureOffer`, `announcedIt` and
-  * `pruneLeiosNotifyPeerStateToImmTip` (`LeiosDemoLogic.hs` 2140-2278 at ouroboros-consensus
-  * 2416493b), and the per-peer `onAnnouncement` (`LeiosDemoLogic/Announcements.hs` 201-232).
+  * `pruneLeiosNotifyPeerState` (ouroboros-consensus d6856cd1
+  * `MiniProtocol/LeiosNotify/Client/State.hs:109-279`), and the per-peer announcement checks.
   */
 class LeiosNotifyPeerStateSuite extends munit.FunSuite:
   private def bytes(n: Int, b: Int): Bytes = Bytes(Vector.fill(n)(b.toByte))
@@ -77,50 +77,73 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
     assert(withAnnounced(other).announcedIt(EbPoint(point.slot, eb(4))))
   }
 
-  test("a body offer is held to the announcement, offered once, and of 1 to 600000 bytes") {
+  private val forecastLimit = Right(Some(Word32.wrap(40000)))
+
+  test(
+    "a body offer is held to the announcement, offered once, and of 1 to the slot's forecast size bound"
+  ) {
     val st = withAnnounced(a)
-    val offered = st.blockOffer(point, size).fold(e => fail(e.toString), identity)
+    val offered = st.blockOffer(point, size)(forecastLimit).fold(e => fail(e.toString), identity)
     assertEquals(
       offered.offers(point),
       PeerOffer(None, Some(size), WhetherTxsClosureOffered.NotOffered)
     )
     assertEquals(
-      offered.blockOffer(point, size),
+      offered.blockOffer(point, size)(forecastLimit),
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Body))
     )
     assertEquals(
-      st.blockOffer(point, BytesSize.zero),
-      Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(0), Word32.wrap(600000)))
+      st.blockOffer(point, BytesSize.zero)(forecastLimit),
+      Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(0), Word32.wrap(40000)))
     )
-    assert(st.blockOffer(point, BytesSize.wrap(600000)).isRight)
+    assert(st.blockOffer(point, BytesSize.wrap(40000))(forecastLimit).isRight)
     assertEquals(
-      st.blockOffer(point, BytesSize.wrap(600001)),
-      Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(600001), Word32.wrap(600000)))
+      st.blockOffer(point, BytesSize.wrap(40001))(forecastLimit),
+      Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(40001), Word32.wrap(40000)))
     )
     // the size need not be the announced one
-    assert(st.blockOffer(point, BytesSize.wrap(99)).isRight)
+    assert(st.blockOffer(point, BytesSize.wrap(99))(forecastLimit).isRight)
     assertEquals(
-      LeiosNotifyPeerState.empty.blockOffer(point, size),
+      LeiosNotifyPeerState.empty.blockOffer(point, size)(forecastLimit),
       Left(InvalidOffer.BlockOfferWithoutAnnouncement(point, Word32.wrap(1234)))
     )
   }
 
   test("a body offer's guards run in the reference's order") {
-    // too old before repeat before size before the announcement
+    // Too old, repeated and unannounced offers are rejected before reading the ledger view.
     val pruned = withAnnounced(a).copy(pruneSlot = w64(101))
     assertEquals(
-      pruned.blockOffer(point, BytesSize.zero),
+      pruned.blockOffer(point, BytesSize.zero)(fail("pruned offer forecast")),
       Left(InvalidOffer.OfferTooOld(point, w64(101)))
     )
-    val offered = withAnnounced(a).blockOffer(point, size).fold(e => fail(e.toString), identity)
+    val offered =
+      withAnnounced(a).blockOffer(point, size)(forecastLimit).fold(e => fail(e.toString), identity)
     assertEquals(
-      offered.blockOffer(point, BytesSize.zero),
+      offered.blockOffer(point, BytesSize.zero)(fail("repeated offer forecast")),
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Body))
     )
     assertEquals(
-      LeiosNotifyPeerState.empty.blockOffer(point, BytesSize.zero),
-      Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(0), Word32.wrap(600000)))
+      LeiosNotifyPeerState.empty.blockOffer(point, BytesSize.zero)(
+        fail("unannounced offer forecast")
+      ),
+      Left(InvalidOffer.BlockOfferWithoutAnnouncement(point, Word32.wrap(0)))
     )
+  }
+
+  test(
+    "the offered slot's immutable forecast distinguishes horizon, no Leios and its own size limit"
+  ) {
+    val st = withAnnounced(a)
+    assertEquals(
+      st.blockOffer(point, BytesSize.zero)(Right(None)),
+      Left(InvalidOffer.BlockOfferOutsideHorizon(point))
+    )
+    assertEquals(
+      st.blockOffer(point, size)(Right(Some(Word32.wrap(0)))),
+      Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(size.toLong), Word32.wrap(0)))
+    )
+    val raised = Word32.wrap(650000)
+    assert(st.blockOffer(point, BytesSize.wrap(raised.toLong))(Right(Some(raised))).isRight)
   }
 
   test("a closure offer is held to the announcement and offered once, the body's aside") {
@@ -132,7 +155,7 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Closure))
     )
     // either may come first
-    assert(closure.blockOffer(point, size).isRight)
+    assert(closure.blockOffer(point, size)(forecastLimit).isRight)
     assertEquals(
       LeiosNotifyPeerState.empty.closureOffer(point),
       Left(InvalidOffer.ClosureOfferWithoutAnnouncement(point))
@@ -145,7 +168,7 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
 
   test("the state is pruned to an immutable tip above its slot, the tip's own slot kept") {
     val st = withAnnounced(a, announcing(101, ebHash = 2, hash = 2))
-      .blockOffer(point, size)
+      .blockOffer(point, size)(forecastLimit)
       .fold(e => fail(e.toString), identity)
     assertEquals(st.prunedToImmTip(None), st)
     val atTip = st.prunedToImmTip(Some(w64(100)))

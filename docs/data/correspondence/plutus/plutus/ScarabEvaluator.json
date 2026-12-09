@@ -30,6 +30,12 @@
     "val plutus.ScarabEvaluator.Programs"
    ],
    "reason": "Scarab's memoisation of the programs its own evaluator decodes, bounded by their number and by an estimate of the heap they hold, for the node a sixteenth of its heap (#1529): the least-recently-used map and its bounds, the weight of a decoded program, and the interpreter that holds the cache; internal to Scarab, it changes no result"
+  },
+  {
+   "definitions": [
+    "def plutus.ScarabEvaluator.forRelease"
+   ],
+   "reason": "Scarab's selection of the plutus release a reference build links (#1573): one binary of the reference links one release, and Scarab, which runs several builds, chooses the release by the build it mirrors; the reference has no counterpart"
   }
  ],
  "source": "plutus/src/main/scala/xyz/kd5ujc/scarab/plutus/ScarabEvaluator.scala"

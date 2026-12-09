@@ -47,18 +47,18 @@ import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
 /** The node's header rules ([[NodeHeaderRules]], which the header gate runs on every peer's
-  * headers) on Dijkstra headers the reference adopted, under `--reference-build leios-rc-2026w47`:
+  * headers) on Dijkstra headers the reference adopted, under `--reference-build leios-rc-2026w49`:
   * each header read from its ChainSync envelope as the peer path reads it ([[NtNHeader]],
   * [[Header.fromNtN]]) and validated by Praos2 against the ledger view forecast from the anchor, as
   * the reference's ChainSync client validates it (ouroboros-consensus 2416493b
   * `MiniProtocol/ChainSync/Client.hs:1934-1990`).
   *
-  *   - Across the boundary: the reference cluster's chain of `fixtures/dijkstra-devnet`
-  *     (cardano-node b004fe0c), whose Conway blocks 0 to 32 go through the node's rules, then its
-  *     Dijkstra headers 33 to 40 through the header rules with the Conway state as the anchor.
-  *   - Within Dijkstra: the public testnet's ledger state at slot 2,168,639
-  *     (`fixtures/leios/state/testnet-2168639`) as the anchor, and the eight headers that follow it
-  *     on that chain (`fixtures/leios/testnet/headers-after-2168639.tsv`), checked against the
+  *   - Across the boundary: the reference cluster's chain of `fixtures/dijkstra-devnet-w49`
+  *     (cardano-node 2d43d1c5), whose Conway blocks 0 to 35 go through the node's rules, then its
+  *     Dijkstra headers 36 to 48 through the header rules with the Conway state as the anchor.
+  *   - Within Dijkstra: the public testnet's ledger state at slot 505,431
+  *     (`fixtures/leios/state-w49/testnet-505431`) as the anchor, and the eight headers that follow
+  *     it on that chain (`fixtures/leios/testnet/headers-after-505431.tsv`), checked against the
   *     stake of 154 pools.
   *
   * Under the Leios build the node's maximum major version is the configured one, 12 on both chains
@@ -123,7 +123,7 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
 
   // --- across the boundary: the devnet ---------------------------------------------------------
 
-  private val devnet = Path.of("fixtures", "dijkstra-devnet")
+  private val devnet = Path.of("fixtures", "dijkstra-devnet-w49")
   private lazy val devnetSetup = NodeSetup
     .fromConfigFile(ReferenceBuild.Leios)(devnet.resolve("genesis/config.json"))
     .fold(e => fail(e.message), identity)
@@ -174,8 +174,8 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
 
   test("a peer's Dijkstra headers read from ChainSync as Dijkstra headers") {
     assertEquals(dijkstraHeaders.map(_.era).distinct, Vector(Era.Dijkstra))
-    assertEquals(dijkstraHeaders.map(_.blockNo), (33 to 40).map(BigInt(_)).toVector)
-    assertEquals(lastConway.blockNo, BigInt(32))
+    assertEquals(dijkstraHeaders.map(_.blockNo), (36 to 48).map(BigInt(_)).toVector)
+    assertEquals(lastConway.blockNo, BigInt(35))
   }
 
   test("every Dijkstra header the reference adopted passes from the Conway anchor") {
@@ -216,7 +216,7 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
     */
   private lazy val erasSetup = ErasStates.setup
 
-  /** The Byron header state whose last header is the devnet's block 32 (put at `slot`), which the
+  /** The Byron header state whose last header is the devnet's block 35 (put at `slot`), which the
     * first Dijkstra header extends: the envelope checks of every era hold, so the era match
     * decides.
     */
@@ -381,7 +381,7 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       val anchor = setup.mirrorStart
       assertEquals(anchor.era, Era.Babbage)
       val r = rules(setup, setup.praos, ReferenceBuild.Leios)
-      // the header extends the devnet's block 32, as the candidate chain it came on does
+      // the header extends the devnet's block 35, as the candidate chain it came on does
       val prev = r.at(anchor) match
         case s: NodeHeaderState.Shelley => s.copy(previous = Some(ref(lastConway)))
         case other                      => fail(s"not a Shelley header state: $other")
@@ -392,7 +392,7 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
         r.validate(anchor, None, prev, first),
         Outcome.Later(ForecastReason.Horizon(first.slot, -1))
       )
-      // the same anchor said to be at slot 199, a synthetic tip within the range
+      // the same anchor said to be at slot 197, a synthetic tip within the range
       r.validate(anchor, Some(ref(lastConway)), prev, first) match
         case Outcome.Invalid(
               HeaderError.Envelope(EnvelopeError.WrongEra(Era.Dijkstra, Era.Conway, epoch, _))
@@ -450,19 +450,19 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
         Word64.fromUnsigned(12),
         Praos2.EpochInfo.fromGeometry(devnetPraos.geometry)
       )
-      val tip = Praos2.Tip(lastConway.hash, BlockNo.fromUnsigned(blockNo), SlotNo.fromUnsigned(199))
+      val tip = Praos2.Tip(lastConway.hash, BlockNo.fromUnsigned(blockNo), SlotNo.fromUnsigned(197))
       val ticked = Praos2
         .tick(config, view, slot, Praos2.ChainState(Some(tip), state))
         .fold(e => fail(e.toString), identity)
       Praos2.validate(config, first, ticked) -> counting.asked
     // the right parent: the checks run, and pass
-    val (valid, checks) = run(32)
+    val (valid, checks) = run(35)
     assert(valid.isRight, valid)
     assert(checks > 0)
     // a parent one block short: refused by the envelope, before any signature or proof is checked
     assertEquals(
-      run(31),
-      (Left(Praos2Error.UnexpectedBlockNo(BlockNo.fromUnsigned(32), 33)), 0)
+      run(34),
+      (Left(Praos2Error.UnexpectedBlockNo(BlockNo.fromUnsigned(35), 36)), 0)
     )
   }
 
@@ -478,28 +478,28 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
   // --- within Dijkstra: the public testnet -------------------------------------------------------
 
   private val testnet = Path.of("fixtures", "leios")
-  private lazy val testnetSetup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(testnet.resolve("testnet/config/config.json"))
+  private lazy val testnetSetup = RecordedLeiosSetup
+    .fromConfigFile(testnet.resolve("testnet-w49/config/config.json"))
     .fold(e => fail(e.message), identity)
 
-  /** The testnet's state at slot 2,168,639 as the node's anchor: its ledger and header state read
-    * in the Leios layout, with the bookkeeping of the node's genesis state (the header rules read
-    * none of it on this chain).
+  /** The testnet's state at slot 505,431 as the node's anchor: its ledger and header state read in
+    * the Leios layout, with the bookkeeping of the node's genesis state (the header rules read none
+    * of it on this chain).
     */
   private lazy val testnetAnchor: MirrorState =
-    val raw = Bytes.wrap(Files.readAllBytes(testnet.resolve("state/testnet-2168639/state")))
+    val raw = Bytes.wrap(Files.readAllBytes(testnet.resolve("state-w49/testnet-505431/state")))
     val file =
       HaskellLedgerFile.decode(raw, StateLayout.Leios).fold(e => fail(e.render), identity)
     val ext = file.ext.getOrElse(fail("no Shelley-based ledger"))
     testnetSetup.mirrorStart.copy(ext = ext)
   private val anchorTip =
     BlockRef(
-      BigInt(2168639),
-      hex("aed73a1050263343a16d9a980b2f6dce1152c2e959b69987230a9e5f4844f619"),
-      BigInt(97273)
+      BigInt(505431),
+      hex("f84c073be19118a95d48bd7a9997e1f1b65fc68b144c7bf29eca510388cc5176"),
+      BigInt(24189)
     )
   private lazy val testnetHeaders: Vector[Header] =
-    rows(testnet.resolve("testnet/headers-after-2168639.tsv"))
+    rows(testnet.resolve("testnet-w49/headers-after-505431.tsv"))
       .map(r => received(testnetSetup, hex(r(4))))
   private lazy val testnetRules =
     rules(testnetSetup, testnetSetup.praos, ReferenceBuild.Leios)
@@ -510,16 +510,16 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       case s: NodeHeaderState.Shelley => s.copy(previous = Some(anchorTip))
       case other                      => fail(s"not a Shelley header state: $other")
 
-  test("the testnet's headers after slot 2,168,639 pass from its ledger state, leaders checked") {
+  test("the testnet's headers after slot 505,431 pass from its ledger state, leaders checked") {
     assertEquals(testnetAnchor.era, Era.Dijkstra)
     assertEquals(testnetHeaders.head.prevHash, Some(anchorTip.hash))
     val end = fold(testnetRules, testnetAnchor, Some(anchorTip), testnetStart, testnetHeaders)
     val state = praos2(end)
-    assertEquals(state.praos.lastSlot, WithOrigin.At(SlotNo.fromUnsigned(2168776)))
+    assertEquals(state.praos.lastSlot, WithOrigin.At(SlotNo.fromUnsigned(505510)))
     // the last header's announcement, by its issuer
     assertEquals(
       state.announcement.map(_.announcement.size),
-      Some(BigInt("16ca7", 16).toLong)
+      Some(BigInt("cbf2", 16).toLong)
     )
   }
 
@@ -532,16 +532,10 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
   }
 
   test("a certificate claimed too soon after the announcement is refused before the signatures") {
-    // the fourth header (slot 2,168,718) with its certificate flag set: its predecessor (slot
-    // 2,168,714) announced an endorser block, whose certificate may come 14 slots later at the
-    // earliest (3 * 1 s + 4 s + 7 s, slots of 1 s); the Leios checks run before the signature
-    // checks (`updateChainDepState` of Praos2, `Protocol/Praos2.hs:131-132`, ouroboros-consensus
-    // 2416493b), so the changed bytes
-    // are refused for the certificate, not the signature
+    // Block 24,190 announces an EB. Its successor one slot later cannot yet certify it.
     val before =
-      fold(testnetRules, testnetAnchor, Some(anchorTip), testnetStart, testnetHeaders.take(3))
-    val fourth = testnetHeaders(3)
-    val unflagged = fourth.raw.hex
+      fold(testnetRules, testnetAnchor, Some(anchorTip), testnetStart, testnetHeaders.take(1))
+    val unflagged = testnetHeaders(1).raw.hex
     assertEquals(unflagged.sliding(8).count(_ == "820c00f4"), 1)
     val flagged =
       received(testnetSetup, envelope(hex(unflagged.replace("820c00f4", "820c00f5"))))
@@ -550,9 +544,9 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       Outcome.Invalid(
         HeaderError.Praos2(
           Praos2Error.LeiosCertTooYoung(
-            SlotNo.fromUnsigned(2168714),
-            SlotNo.fromUnsigned(2168718),
-            SlotNo.fromUnsigned(2168728)
+            SlotNo.fromUnsigned(505464),
+            SlotNo.fromUnsigned(505465),
+            SlotNo.fromUnsigned(505478)
           )
         )
       )

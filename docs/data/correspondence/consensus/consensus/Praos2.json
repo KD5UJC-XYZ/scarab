@@ -35,42 +35,142 @@
   "type consensus.Praos2.Failure": null
  },
  "entries": {
+  "def consensus.Praos2.Certifiable#announcement": {
+   "class": "Mirror",
+   "digest": "423c93c589cc1153",
+   "note": "Project the announcement only when the state carries a certifiable announcement.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
+     "lines": [
+      786,
+      796
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "getCertifiableLeiosAnnouncementPolyPraos"
+    }
+   ]
+  },
+  "def consensus.Praos2.Certifiable.afterHeader": {
+   "class": "Mirror",
+   "digest": "46fb2aa39f7001c3",
+   "note": "Replace the prior announcement with the header’s; an absent announcement records NothingAnnounced.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
+     "lines": [
+      687,
+      720
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "reupdateChainDepStatePolyPraos"
+    }
+   ]
+  },
+  "def consensus.Praos2.Certifiable.markUncertifiable": {
+   "class": "Mirror",
+   "digest": "5b229549b0752ba0",
+   "note": "Crossing a boundary combines the new reason with an existing one by specificity.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
+     "lines": [
+      430,
+      434
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "markUncertifiable"
+    }
+   ]
+  },
+  "def consensus.Praos2.State#announcement": {
+   "class": "Mirror",
+   "digest": "fb6d1d31fde1018c",
+   "note": "Read the state’s certifiable announcement.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
+     "lines": [
+      786,
+      796
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "getCertifiableLeiosAnnouncementPolyPraos"
+    }
+   ]
+  },
+  "def consensus.Praos2.State.apply": {
+   "class": "Mirror",
+   "digest": "8d5e92c0cdf777b4",
+   "note": "Construct the protocol state from its nonces, counters, last slot and latest header announcement.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
+     "lines": [
+      330,
+      348
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "praosStateLeiosAnnouncement"
+    }
+   ]
+  },
   "def consensus.Praos2.State.newEpoch": {
    "class": "Mirror",
-   "digest": "54cbd7b635ee9528",
+   "digest": "c56333b0016a3110",
    "evidence": [
     "Praos2ReferenceSuite"
    ],
-   "note": "the new-epoch branch of tickChainDepStatePolyPraos: the epoch nonce, the previous epoch nonce and the last epoch block nonce as the reference updates them, and the announcement cleared; the isNewEpoch decision is its callers' (Praos2.tick, and Praos.tick for a Praos2 state)",
+   "note": "New epoch nonce and candidate updates mark the old announcement uncertifiable across the epoch boundary.",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
      "lines": [
-      558,
-      587
+      597,
+      637
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "tickChainDepStatePolyPraos"
     }
    ]
   },
   "def consensus.Praos2.additionalEnvelope": {
    "class": "Mirror",
-   "digest": "dff276c15ee81ad3",
-   "note": "the Shelley envelope checks a ledger view decides: the obsolete node, the header's size, the body's size; shared by validate",
+   "digest": "9c70f65be6005e28",
+   "note": "Refuse an obsolete protocol major version or oversized header/body before protocol validation.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Ledger.hs",
      "lines": [
-      802,
-      808
+      774,
+      775
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "additionalEnvelopeChecks"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Protocol/Praos.hs",
+     "lines": [
+      84,
+      108
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "envelopeChecksPolyPraos"
     }
    ]
   },
@@ -143,6 +243,24 @@
     }
    ]
   },
+  "enum consensus.Praos2.Certifiable": {
+   "class": "Mirror",
+   "digest": "be95de183639b60f",
+   "note": "Strict.Either preserves the reason the predecessor has no certifiable EB, or its announcement.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
+     "lines": [
+      330,
+      348
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "praosStateLeiosAnnouncement"
+    }
+   ]
+  },
   "enum consensus.Praos2.CommitteeSeats": {
    "class": "Mirror",
    "digest": "bb4d519f686b5d1b",
@@ -185,6 +303,14 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "given consensus.Praos2.Certifiable.given_Eq_Certifiable",
+    "given consensus.Praos2.Certifiable.given_Show_Certifiable",
+    "object consensus.Praos2.Certifiable"
+   ],
+   "reason": "Scala constructors, equality and display for the typed certifiable-announcement sum."
+  },
   {
    "definitions": [
     "def consensus.Praos2.CommitteeSeats#committee"

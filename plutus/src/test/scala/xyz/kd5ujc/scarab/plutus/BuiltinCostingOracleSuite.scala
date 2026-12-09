@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.plutus
 import io.circe.{Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
-import xyz.kd5ujc.scarab.uplc.{Availability, ProtocolMajor}
+import xyz.kd5ujc.scarab.uplc.{Availability, PlutusRelease, ProtocolMajor}
 import xyz.kd5ujc.scarab.codec.Bytes
 
 /** Exact ledger-API budgets produced by executing unchanged Plutus 1.70 with real crypto. */
@@ -66,10 +66,14 @@ class BuiltinCostingOracleSuite extends FunSuite:
 
   test("every released builtin has measured inputs; unreleased cost names remain explicit") {
     val names = BuiltinCostingCorpus.probes.flatMap(_.builtins).toSet
-    val released = Availability.builtins(PlutusLanguage.V3, ProtocolMajor(11)).map { builtin =>
-      val name = builtin.toString
-      name.head.toLower.toString + name.tail
-    }
+    // the corpus is of protocol 11, where every release has the same builtins
+    val released =
+      Availability
+        .builtins(PlutusLanguage.V3, ProtocolMajor(11))(using PlutusRelease.Plutus1_71)
+        .map { builtin =>
+          val name = builtin.toString
+          name.head.toLower.toString + name.tail
+        }
     assertEquals(names, released)
     assertEquals(released.size, 101)
     val costNames = PlutusConformance

@@ -1,21 +1,44 @@
 {
  "entries": {
+  "def ledger.rules.DijkstraPoolReap.step": {
+   "class": "Mirror",
+   "digest": "d1b309a24938019b",
+   "evidence": [
+    "DijkstraPoolReapSuite",
+    "DijkstraEpochPoolUpdateSuite"
+   ],
+   "note": "Shelley's step (PoolReap.step) on the future parameters of the pools retiring at the epoch alone (retiringFutureParams), every other pool's put back as they were (withoutKeys retired)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
+     "lines": [
+      96,
+      220
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "poolReapTransition"
+    }
+   ]
+  },
   "object ledger.rules.DijkstraPoolReap": {
    "class": "Mirror",
    "digest": "79b94a4c72768d8e",
    "evidence": [
-    "DijkstraEpochReferenceSuite"
+    "DijkstraPoolReapSuite",
+    "DijkstraEpochPoolUpdateSuite"
    ],
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
      "lines": [
-      104,
-      212
+      96,
+      220
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "poolReapTransition"
     }
    ]
@@ -33,11 +56,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
      "lines": [
-      104,
-      141
+      96,
+      220
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "poolReapTransition"
     }
    ]
@@ -53,31 +76,52 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
      "lines": [
-      104,
-      212
+      96,
+      220
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "poolReapTransition"
     }
    ]
   },
-  "val ledger.rules.DijkstraPoolReap.sts": {
+  "val ledger.rules.DijkstraPoolReap.releaseBls": {
    "class": "Mirror",
-   "digest": "99f5c5db9fd97b4e",
+   "digest": "13c5b655f679523a",
    "evidence": [
-    "DijkstraEpochReferenceSuite"
+    "DijkstraPoolReapSuite"
    ],
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
      "lines": [
-      104,
-      212
+      96,
+      220
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "poolReapTransition"
+    }
+   ]
+  },
+  "val ledger.rules.DijkstraPoolReap.sts": {
+   "class": "Mirror",
+   "digest": "d1f56b4add18009e",
+   "evidence": [
+    "DijkstraPoolReapSuite",
+    "DijkstraEpochPoolUpdateSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs",
+     "lines": [
+      96,
+      220
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "poolReapTransition"
     }
    ]

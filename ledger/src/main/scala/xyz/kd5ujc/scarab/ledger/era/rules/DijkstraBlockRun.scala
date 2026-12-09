@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
   Horizon,
   LedgerDefect,
+  LeiosCertificationDefect,
   Phase2,
   PlutusStats,
   ScriptLocation,
@@ -49,7 +50,8 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   contramap,
   focus
 }
-import xyz.kd5ujc.scarab.ledger.state.{BlocksMade, Dijkstra, LedgerState}
+import xyz.kd5ujc.scarab.ledger.state.{BlocksMade, ChainAccountState, Dijkstra, LedgerState, SlotNo}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.EndorserBlock
 import xyz.kd5ujc.scarab.plutus.{EvalRequest, EvalResult, ExUnits, ScriptDecoder, ScriptEvaluator}
 
 /** What ends a run of Dijkstra's rules on a block without a verdict: the defects the rules raise,
@@ -66,17 +68,27 @@ enum DijkstraRuleDefect:
   case Pool(cause: PoolDefect)
   case Gov(cause: GovDefect)
 
+  /** LEIOSCERT's: the committee's decoding, the announcing header's hash, the slot length, or the
+    * native BLS library ([[DijkstraLeiosCert.leiosCertTransition]]).
+    */
+  case Leios(cause: LeiosCertificationDefect)
+
+  /** The references of an endorser block applied without validation are not the announced ones, or
+    * it was applied before ([[DijkstraEb.applyEndorserBlockNoValidation]]).
+    */
+  case EndorserBlock(cause: InvalidEndorserBlockReferences)
+
 /** Dijkstra's rules on a block, run as the node applies the block (`applyBlockEither` with
   * `ValidateAll`, cardano-ledger 9df9f98c `Shelley/API/Validation.hs`): BBODY in one judgment,
   * every failure accumulated (`RuleT.Policy.Accumulate`), every check of its transactions validated
   * (`TxEnv.Validation.All`, the `ValidateAll` of `applyBlockEither`), and the application of an
-  * endorser block's closure, which records none ([[DijkstraClosure.applyLeiosClosure]]). The
-  * proposals are their own state beside the ledger's, as LEDGER keeps them ([[ProposalsRecord]]).
-  * Of the events, only what the node's phase-2 counters read is kept ([[ScriptsTold]],
-  * [[DijkstraPhase2.counted]]), and a script the evaluator gives no verdict for is named by its
-  * batch, its level and its redeemer ([[DijkstraPhase2.named]]), as Conway's run names one
-  * ([[ConwayBlockRun]]); given the node's phase-2 observer (`--plutus-cases`), each batch whose
-  * scripts it runs, or could not collect, is observed ([[DijkstraPhase2.Observation]]): all
+  * endorser block certified, which records none ([[DijkstraEb.applyEndorserBlockNoValidation]]).
+  * The proposals are their own state beside the ledger's, as LEDGER keeps them
+  * ([[ProposalsRecord]]). Of the events, only what the node's phase-2 counters read is kept
+  * ([[ScriptsTold]], [[DijkstraPhase2.counted]]), and a script the evaluator gives no verdict for
+  * is named by its batch, its level and its redeemer ([[DijkstraPhase2.named]]), as Conway's run
+  * names one ([[ConwayBlockRun]]); given the node's phase-2 observer (`--plutus-cases`), each batch
+  * whose scripts it runs, or could not collect, is observed ([[DijkstraPhase2.Observation]]): all
   * Scarab's own, which change no rule's result.
   *
   * The run is serial ([[bbody]]), the executable reference, or a body program ([[program]]) whose
@@ -181,6 +193,8 @@ object DijkstraBlockRun:
     summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Pool(_))
   private given Raise[F, GovDefect] =
     summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Gov(_))
+  private given Raise[F, LeiosCertificationDefect] =
+    summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Leios(_))
 
   /** The result of the script whose request is `request`: the next of the run's answers if it
     * answers that request, the evaluator's otherwise ([[Mode.Evaluating]]). A result evaluated
@@ -494,7 +508,7 @@ object DijkstraBlockRun:
     */
   def bbody[H](
       globals: Globals,
-      env: BbodyEnv[Dijkstra],
+      env: DijkstraBbodyEnv,
       block: Block[H, Dijkstra],
       systemStart: SystemStart,
       epochInfo: Horizon,
@@ -529,7 +543,7 @@ object DijkstraBlockRun:
     */
   def program[H](
       globals: Globals,
-      env: BbodyEnv[Dijkstra],
+      env: DijkstraBbodyEnv,
       block: Block[H, Dijkstra],
       systemStart: SystemStart,
       epochInfo: Horizon,
@@ -587,8 +601,10 @@ object DijkstraBlockRun:
           RuleT.Policy.Accumulate
         )(globals, S(state, proposals, Chain.empty, None, None, answers))
         .map(_.map { case (after, _) => (after.bbody, after.proposals, after.told) })
-    // BBODY's own check of the block's units (`validateExUnits`, after LEDGERS): a body past
-    // them is never prepared
+    // the block's units, which LEDGERS checks after each transaction (`TooManyExUnits`,
+    // `Conway/Rules/Ledgers.hs:223-226`, cardano-ledger cf400247): the units only add up, so a
+    // body within them in total is within them after every transaction, and a body past them is
+    // never prepared
     given BothLevels[TxLevel.Top] = BothLevels.Top
     val withinUnits = AlonzoBbody
       .validateExUnits[Dijkstra](txs, AlonzoEraPParams.ppMaxBlockExUnitsL.get(env.bbodyPp).units)
@@ -604,11 +620,15 @@ object DijkstraBlockRun:
     * ([[DijkstraPhase2.redeeming]]).
     *
     * A body whose transactions declare more execution units than the block may hold (`withinUnits`
-    * false: BBODY's `validateExUnits`, `TooManyExUnits`, which it checks only after LEDGERS) is
-    * never prepared: it is not [[worthwhile]], and its plan has no job, its result the serial
-    * run's. A prepared body evaluates its recorded scripts before the first verdict lands, some of
-    * which the serial run may never reach (`whenFailureFree` after a verdict that is not its
-    * flag's), so what it can evaluate ahead stays within the units an admissible block declares.
+    * false: LEDGERS's `TooManyExUnits` after some transaction, `Conway/Rules/Ledgers.hs:223-226`,
+    * cardano-ledger cf400247) is never prepared: it is not [[worthwhile]], and its plan has no job,
+    * its result the serial run's. A prepared body evaluates its recorded scripts before the first
+    * verdict lands, some of which the serial run may never reach (`whenFailureFree` after a verdict
+    * that is not its flag's, LEDGERS skipping the transactions after it among them), so what it can
+    * evaluate ahead stays within the units an admissible block declares. Within them, every
+    * transaction's units are within them too, so LEDGERS's units check fails in neither run, and
+    * every other check that stops LEDGERS reads what the preparation computes as the serial run
+    * does: the preparation goes as the serial run goes while every verdict is its flag's.
     *
     * Nor is a body whose redeemers declare fewer CPU steps, summed ([[declared]]), than preparing
     * needs to pay (`Phase2.pays`, #85): it is not [[worthwhile]] and runs serially, though it may
@@ -739,17 +759,20 @@ object DijkstraBlockRun:
           observe(landed.map((j, e, _) => j -> e))
           ran.map(settled(txs, _, landed.iterator.map((j, _, v) => j -> v).toMap))
 
-  /** The closure `txs` applied with `env` to `state` and `proposals`
-    * ([[DijkstraClosure.applyLeiosClosure]]): a defect, the refusal's failures, or the ledger state
-    * and the proposals after. Its judgment records nothing (`ValidateNone`), so a refusal does not
-    * come of it; the reference's would be the block's (`SL.BlockTransitionError . fmap
-    * injectFailure`, ouroboros-consensus 2416493b `Shelley/Ledger/Leios.hs:214-215`), which is the
-    * type of the failures here.
+  /** The endorser block `eb` applied to `state` and `proposals`, the ledger state and proposals the
+    * block that announced it left, unticked, without validation
+    * ([[DijkstraEb.applyEndorserBlockNoValidation]]) at `lastTickSlotNo`, that state's
+    * `nesLastTickSlotNo`, with its parameters `pp` and account `account`: a defect, the refusal's
+    * failures, or the ledger state and the proposals after. Its judgment records nothing
+    * (`ValidateNone`), so a refusal does not come of it; references that are not the announced ones
+    * are its defect ([[DijkstraRuleDefect.EndorserBlock]]).
     */
-  def closure(
+  def endorserBlock(
       globals: Globals,
-      env: LedgerEnv[Dijkstra],
-      txs: Vector[Tx[TxLevel.Top, Dijkstra]],
+      lastTickSlotNo: SlotNo,
+      pp: PParams[Dijkstra],
+      account: ChainAccountState,
+      eb: EndorserBlock,
       context: DijkstraUtxoContext,
       state: LedgerState[Dijkstra],
       proposals: Proposals[Dijkstra],
@@ -765,9 +788,20 @@ object DijkstraBlockRun:
     // no script is evaluated (`ValidateNone`): one raised is not named
     given Raise[F, ScriptVerdictUnavailable] =
       summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.Unavailable(_))
+    given Raise[F, InvalidEndorserBlockReferences] =
+      summon[Raise[F, DijkstraRuleDefect]].contramap(DijkstraRuleDefect.EndorserBlock(_))
     Judgment
       .judge(
-        DijkstraClosure.applyLeiosClosure[F](env, txs, context, verdicts, decoder, slotToPOSIXTime),
+        DijkstraEb.applyEndorserBlockNoValidation[F](
+          lastTickSlotNo,
+          pp,
+          account,
+          eb,
+          context,
+          verdicts,
+          decoder,
+          slotToPOSIXTime
+        ),
         RuleT.Policy.Accumulate
       )(
         globals,

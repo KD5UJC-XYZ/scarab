@@ -18,7 +18,6 @@
   "given node.log.Traced.given_Traced_ForgeEvent": null,
   "given node.log.Traced.given_Traced_ForgeTrace": null,
   "given node.log.Traced.given_Traced_LeiosForgeTrace": null,
-  "given node.log.Traced.given_Traced_LeiosKernelEvent_Rejection_LeiosClosureDefect": null,
   "given node.log.Traced.given_Traced_MempoolEvent": null,
   "given node.log.Traced.given_Traced_StorageEvent": null,
   "given node.log.Traced.given_Traced_xyz_kd5ujc_scarab_node_GenesisTrace": null,
@@ -29,6 +28,13 @@
   "type node.log.Traced.FollowerLine": null
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.log.Traced.notVotedReason",
+    "given node.log.Traced.given_Traced_LeiosKernelEvent_LeiosVoter_Invalid"
+   ],
+   "reason": "Scala selection and rendering of existing checked outcomes for local traces."
+  },
   {
    "definitions": [
     "def node.log.Traced.approvedDeviation"

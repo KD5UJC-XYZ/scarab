@@ -7,5 +7,13 @@
   "object storage.SnapshotSidecar": null,
   "val storage.SnapshotSidecar.FingerprintSize": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "given storage.SnapshotSidecar.chainCodec"
+   ],
+   "reason": "Scarab-native V10 sidecar schema and conversions. The fingerprint retains the original optional announcement shape; on-disk Byron handover uses TPraos, and the Haskell snapshot codec is separate."
+  }
+ ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/SnapshotSidecar.scala"
 }

@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node.forge
 
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
+import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.{Block, Header, VrfCert}
 import xyz.kd5ujc.scarab.ledger.{HeaderBodyEncoding, HeaderVersionInfo, HeaderVrf}
 import xyz.kd5ujc.scarab.ledger.{LeiosBlock, LeiosBlockBody, LeiosHeader}
@@ -17,7 +17,7 @@ import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.mempool.{Capacity, ConwayAdmitted, EbMeasure}
 import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, ForgeDefect}
-import xyz.kd5ujc.scarab.protocol.{Era, LeiosFetch}
+import xyz.kd5ujc.scarab.protocol.Era
 import cats.data.NonEmptyVector
 
 /** Block assembly, pure: choose the transactions that fit the protocol limits, encode the body, the
@@ -274,26 +274,25 @@ object BlockBuilder:
       case InPraos(_, b)     => b.ids
       case InDijkstra(b, _)  => b.transactions.map(_.id)
 
+    /** The ids of the transactions that leave the pool, valid or not, when the block is refused by
+      * the node's own rules or has no verdict: the ranking block's (`fbTxs`, `rankingBlockTxs`),
+      * which `addBlockToChainDB` removes (`NodeKernel/Forge.hs:283-292, 306, 679-684` of
+      * ouroboros-consensus-diffusion at d6856cd1). The endorser block's stay: rc-2026w44's forge
+      * removed both (`:543-592` at 2416493b).
+      */
+    def refusedIds: Vector[Bytes] = ids
+
     /** The ids of the transactions of the endorser block forged with the block, in order: the
-      * block's `fbEbTxs`, which leave the pool with its own when the block is refused
-      * (`addBlockToChainDB`, `NodeKernel/Forge.hs:543-592` of ouroboros-consensus-diffusion at
-      * 2416493b).
+      * block's `fbEbTxs` (`NodeKernel/Forge.hs:307` of ouroboros-consensus-diffusion at d6856cd1).
       */
     def endorsedIds: Vector[Bytes] = this match
       case InTPraos(_, _, _) => Vector.empty
       case InPraos(_, _)     => Vector.empty
       case InDijkstra(_, e)  => e.fold(Vector.empty[Bytes])(_.transactions.toVector.map(_.id))
 
-    /** `encodeLeiosEbSize` of the endorser block forged with the block within `maxLeiosEbBytesSize`
-      * ([[LeiosFetch.MaxEbBytes]]), the reference's `assert` in `mkEb`
-      * (`Shelley/Ledger/Forge.hs:189-197` of ouroboros-consensus-cardano at 2416493b): the capacity
-      * plans within it ([[Capacity.endorserBlockCapacity]]), so only a defect of the measure or of
-      * the encoder breaks it, a defect of the block just built ([[ForgeDefect.EndorserBlockSize]]).
-      */
-    def endorserBlockOverWire: Option[ForgeDefect] = this match
-      case InDijkstra(_, Some(e)) if e.forged.body.encodedSize > LeiosFetch.MaxEbBytes =>
-        Some(ForgeDefect.EndorserBlockSize(e.forged.body.encodedSize, LeiosFetch.MaxEbBytes))
-      case InDijkstra(_, _) | InPraos(_, _) | InTPraos(_, _, _) => None
+    /** Check the ranking body against its ledger maximum before signing. */
+    def rankingBodySizeDefect(maximum: BigInt): Option[ForgeDefect.BodySize] =
+      Option.when(size > maximum)(ForgeDefect.BodySize(size, maximum))
 
     /** The body size the header commits to. */
     def size: Long = this match
@@ -458,15 +457,15 @@ object BlockBuilder:
   )
 
   object Endorsing:
-    /** The endorser block of `transactions`, forged in `slot` and revalidated under a protocol
-      * version of parity `parity`.
+    /** The endorser block of `transactions`, forged in `slot` and revalidated under the major
+      * protocol version `protVer`.
       */
     def apply(
         slot: BigInt,
-        parity: ProtVerParity,
+        protVer: VersionWord16,
         transactions: NonEmptyVector[Tx[TxLevel.Top, Dijkstra]]
     ): Endorsing =
-      new Endorsing(transactions, ForgedLeiosEb.forge(slot, parity, transactions))
+      new Endorsing(transactions, ForgedLeiosEb.forge(slot, protVer, transactions))
 
   /** What a Dijkstra snapshot is partitioned into: the ranking block's transactions, and the run
     * after them an endorser block takes, oldest first, with what it counts for.
@@ -480,11 +479,12 @@ object BlockBuilder:
 
     /** `mkEb` 's endorser block of the run, forged in `slot` (`Shelley/Ledger/Forge.hs:172-212` of
       * ouroboros-consensus-cardano at 2416493b): none when the run is empty, so that a block with
-      * nothing left for an endorser block announces none. `parity` is that of the protocol version
-      * of the ticked state the pool revalidated the run on (`protVerParity`, `:182-185`).
+      * nothing left for an endorser block announces none. `protVer` is the major protocol version
+      * of the ticked state the pool revalidated the run on (`validatedUnder`,
+      * `Shelley/Ledger/Forge.hs:112-115` at ouroboros-consensus a65b396b).
       */
-    def endorsing(slot: BigInt, parity: ProtVerParity): Option[Endorsing] =
-      NonEmptyVector.fromVector(endorsedTransactions).map(Endorsing(slot, parity, _))
+    def endorsing(slot: BigInt, protVer: VersionWord16): Option[Endorsing] =
+      NonEmptyVector.fromVector(endorsedTransactions).map(Endorsing(slot, protVer, _))
 
   /** `snapshotPartition` (`implSnapshotPartition`, ouroboros-consensus 2416493b
     * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs:760-773`):

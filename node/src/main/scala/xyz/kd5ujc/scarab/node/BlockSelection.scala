@@ -211,9 +211,10 @@ private[node] final class BlockSelection[F[_]: Async] private (
         .traverse_(parked => selectLocked(BlockSelection.Cause.LeiosEbAcquired(eb, parked)))
     }
 
-  /** `leiosAcquiredEbsRunner` (ouroboros-consensus 2416493b `ChainDB/Impl/Background.hs:170-200`):
-    * each completion of the store joins the acquired set, before the reprocessing is queued, and a
-    * novel one queues the reprocessing of the ranking blocks parked on it.
+  /** `acquiredEbsRunner` (ouroboros-consensus a65b396b `Storage/ChainDB/Impl/Background.hs:
+    * 182-196`): each completion of the store joins the acquired set, before the reprocessing is
+    * queued, and one recorded, not older than the pruning, queues the reprocessing of the ranking
+    * blocks parked on its endorser block.
     */
   private def acquiring: F[Unit] =
     F.foreverM(
@@ -293,14 +294,20 @@ private[node] object BlockSelection:
     */
   def forest(bodies: ProcessedForest[BlockPool.Processed]): Map[Bytes, LeiosForestBlock] =
     bodies.byHash.view
-      .mapValues(p => LeiosForestBlock(p.delivered.header.prevHash, p.delivered.leios))
+      .mapValues(p =>
+        LeiosForestBlock(p.delivered.header.slot, p.delivered.header.prevHash, p.delivered.leios)
+      )
       .toMap
 
   /** The same, of one block: what the gate reads of a block a selection's walk reaches. */
   def leiosBlock(bodies: ProcessedForest[BlockPool.Processed])(
       hash: Bytes
   ): Option[LeiosForestBlock] =
-    bodies.get(hash).map(p => LeiosForestBlock(p.delivered.header.prevHash, p.delivered.leios))
+    bodies
+      .get(hash)
+      .map(p =>
+        LeiosForestBlock(p.delivered.header.slot, p.delivered.header.prevHash, p.delivered.leios)
+      )
 
   /** The worker's chain selection for a block this node forged, run by the follower under the
     * application lock it holds.

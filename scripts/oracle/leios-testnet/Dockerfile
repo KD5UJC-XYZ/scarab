@@ -4,7 +4,8 @@
 # cardano-node b004fe0c pins (cabal.project), not taken from the base image's store.
 FROM scarab-plutus176-context-reference:local
 WORKDIR /oracle/leios-testnet
-COPY scripts/oracle/leios-testnet/cabal.project ./
+ARG CABAL_PROJECT=cabal.project
+COPY scripts/oracle/leios-testnet/${CABAL_PROJECT} ./cabal.project
 COPY scripts/oracle/leios-testnet/scarab-leios-testnet-oracle.cabal harness/
 RUN cabal update \
  && cabal build scarab-leios-testnet-oracle --only-dependencies --jobs=8 --extra-lib-dirs=/usr/local/lib

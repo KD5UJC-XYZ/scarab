@@ -56,7 +56,8 @@ object NodeToNodeServer:
     *   The highest node-to-node version accepted: the latest release unless the configuration
     *   enables experimental protocols.
     * @param bundle
-    *   The hot mini-protocols the build adds ([[HotBundle]]).
+    *   The hot mini-protocols the build adds ([[HotBundle]]), and the build's node-to-node version
+    *   table, which the handshake reads versions by.
     */
   final case class Settings(
       handshakeTimeout: FiniteDuration = Handshake.DefaultPhaseTimeout,
@@ -514,7 +515,8 @@ object NodeToNodeServer:
                 settings.offerPeerSharing,
                 settings.maxVersion
               ),
-              ProtocolDeadline.After(settings.handshakeTimeout)
+              ProtocolDeadline.After(settings.handshakeTimeout),
+              settings.bundle.suite
             )(using summon, ConnectionManager.recordingRefusal(connection))
           )
         responders <- Responders.create[F]

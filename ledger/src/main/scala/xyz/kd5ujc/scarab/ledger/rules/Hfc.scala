@@ -52,6 +52,27 @@ object Hfc:
       afterVoting: Long,
       slot: SlotNo
   ): Either[TickFailure, EraNes] =
+    tickWithParent(globals, transition)(start, afterVoting, slot)(
+      [E <: EraTag] =>
+        (era: ShelleyBasedEra[E], _: NewEpochState[E], next: NewEpochState[E]) =>
+          EraNes.InEra(era, next)
+    )
+
+  /** The translated parent and the result of its single target-slot TICK share an era.
+    * HardFork/Combinator/Ledger.hs at d6856cd1 extends to the target era before tickOne.
+    */
+  def tickWithParent[A](globals: Globals, transition: Transition)(
+      start: EraNes,
+      afterVoting: Long,
+      slot: SlotNo
+  )(
+      use: [E <: EraTag] => (ShelleyBasedEra[E], NewEpochState[E], NewEpochState[E]) => A
+  ): Either[TickFailure, A] =
+    def finish(state: EraNes): Either[TickFailure, A] = state match
+      case i: EraNes.InEra[e] =>
+        given ShelleyBasedEra[e] = i.era
+        Sts(Tick.sts[e])(globals, (), i.nes, slot).map(next => use(i.era, i.nes, next))
+
     val target = globals.epochOf(slot.toBigInt)
     type Result[A] = Either[TickFailure, A]
     // one step: translate into the next era (the slot is past the end of the state's era, as
@@ -61,9 +82,9 @@ object Hfc:
       if epoch < target && transition(pending(current, afterVoting)).exists(_ <= target) then
         Translate.next(globals, current).flatMap {
           case Some(translated) => Right(Left(translated))
-          case None             => ticked(globals, current, slot).map(Right(_))
+          case None             => finish(current).map(Right(_))
         }
-      else ticked(globals, current, slot).map(Right(_))
+      else finish(current).map(Right(_))
     }
 
   /** What the combinator reads of `e`: the definite update only (`ShelleyHFC.hs:222`,
@@ -78,9 +99,3 @@ object Hfc:
         EraLedger.futurePParams(i.nes.es.ls.utxo.gov).definite.map(_.protocolMajor),
         afterVoting
       )
-
-  private def ticked(globals: Globals, e: EraNes, slot: SlotNo): Either[TickFailure, EraNes] =
-    e match
-      case i: EraNes.InEra[e] =>
-        given ShelleyBasedEra[e] = i.era
-        Sts(Tick.sts[e])(globals, (), i.nes, slot).map(EraNes.InEra(i.era, _))

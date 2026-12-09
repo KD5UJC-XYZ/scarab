@@ -90,7 +90,6 @@ import xyz.kd5ujc.scarab.ledger.rules.{
   Handover,
   TickFailure
 }
-import xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError
 import xyz.kd5ujc.scarab.ledger.state.{
   Allegra,
   Alonzo,
@@ -108,7 +107,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.read.MirrorEraRead
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.storage.UtxoStore
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, LeiosTxHash, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.LeiosStoreError
 import xyz.kd5ujc.scarab.consensus.leios.TipCommittee
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
@@ -276,7 +275,7 @@ final class MirrorRules[F[_]: Monad](
       yield MirrorStep.mapUtxo(next)(_.settled(flushed))
     header match
       case h: Header.Shelley if MirrorRules.runsDijkstra(globals, h) =>
-        dijkstraRead(state, h, raw).flatMap { (read, inputs) =>
+        dijkstraRead(state, raw).flatMap { (read, inputs) =>
           utxoStore.fold(run(state, None, read))(backed(_, inputs, None, read))
         }
       case h: Header.Shelley =>
@@ -314,14 +313,13 @@ final class MirrorRules[F[_]: Monad](
 
   /** What a Dijkstra block's rules read beyond the state, read before they run
     * ([[MirrorDijkstra.Read]]), and the inputs whose stored outputs they read
-    * ([[MirrorDijkstra.readSet]]): the block in the era's types; for a certifying block, its Leios
-    * checks with the committee of the state, kept for its basis, and only once they hold the
-    * closure the endorser-block store holds for the endorser block they verified, resolved once
-    * (`verifyLeiosCert`, then `lookupEbClosure` and `readTables`, `Forker.hs:660-682`, ouroboros-
-    * consensus 2416493b; [[MirrorDijkstra.certify]]). A block that does not decode reads nothing,
-    * and its failure is carried to the rules, so the bytes are decoded once.
+    * ([[MirrorDijkstra.readSet]]): the block in the era's types; for a block that carries a
+    * certificate on a state whose ledger holds an announcement, the endorser block announced as the
+    * endorser-block store holds it, resolved once (`applyEndorserBlockIfCertified`, `Forker.hs:
+    * 518-545`, ouroboros-consensus e22007791; [[MirrorDijkstra.resolve]]). A block that does not
+    * decode reads nothing, and its failure is carried to the rules, so the bytes are decoded once.
     */
-  private def dijkstraRead(state: MirrorState, header: Header.Shelley, raw: Bytes)(using
+  private def dijkstraRead(state: MirrorState, raw: Bytes)(using
       Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]
   ): F[(MirrorDijkstra.Read, Set[xyz.kd5ujc.scarab.ledger.TxIn])] =
     xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock.decode(raw) match
@@ -331,29 +329,27 @@ final class MirrorRules[F[_]: Monad](
           .pure[F]
       case Right(block) =>
         val txs = xyz.kd5ujc.scarab.ledger.era.EraBlockBody.dijkstra.txSeqBlockBody(block.blockBody)
-        val lookup: xyz.kd5ujc.scarab.protocol.EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]] =
+        // the endorser block's references and its closure (`ResolveEndorserBlock`,
+        // ouroboros-consensus e22007791 `Storage/LedgerDB/Forker.hs:639-644`)
+        val lookup: xyz.kd5ujc.scarab.protocol.EbHash => F[MirrorDijkstra.Stored] =
           hash =>
-            leios.fold(Option.empty[Vector[(LeiosTxHash, Bytes)]].pure[F]) { l =>
+            leios.fold[F[MirrorDijkstra.Stored]]((None, None).pure[F]) { l =>
               given Raise[F, LeiosStoreError] =
                 summon[Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]]
                   .contramap(xyz.kd5ujc.scarab.ledger.StorageError.LeiosStore(_))
-              l.store.lookupEbClosure(hash)
+              (l.store.lookupEbBody(hash), l.store.lookupEbClosure(hash)).tupled
             }
-        block.blockBody.leiosCert
-          .traverse(cert =>
-            MirrorDijkstra.certify[F](
-              header.slot,
-              state.protocol.dep,
-              header.prevHash,
-              ().pure[F].flatMap(_ => committeeOf(state)).map(_.getOrElse(Right(None))),
-              cert.certificate,
-              lookup
-            )
-          )
-          .map(certification =>
+        // the endorser block the block applies (`applyEndorserBlockIfCertified`,
+        // ouroboros-consensus e22007791 `Forker.hs:518-545`): the parent ledger state's
+        // announcement, where the block carries a certificate
+        MirrorStep
+          .nesOf(state)
+          .flatMap(MirrorDijkstra.announcedPoint(_, block.blockBody.leiosCert.isDefined))
+          .traverse(MirrorDijkstra.resolve[F](_, lookup))
+          .map(certified =>
             (
-              MirrorDijkstra.Read(Some(Right(block)), certification),
-              MirrorDijkstra.readSet(txs, certification)
+              MirrorDijkstra.Read(Some(Right(block)), certified),
+              MirrorDijkstra.readSet(txs, certified)
             )
           )
 
@@ -375,7 +371,10 @@ final class MirrorRules[F[_]: Monad](
     * ([[xyz.kd5ujc.scarab.consensus.leios.LeiosCertification.tipCommittee]]), the one kept for an
     * equal basis where there is one: of a state's ledger ([[committeeOf]]) or of a ledger view
     * (`getLeiosCommitteeFromView`, `Shelley/Ledger/Ledger.hs:980-993` at ouroboros-consensus
-    * 2416493b), whose committee is the same as the ledger's it was forecast from.
+    * 2416493b), whose committee is the same as the ledger's it was forecast from. The last
+    * [[MirrorRules.SeatedCommittees.Size]] are kept, so that the committees of two epochs read
+    * around their boundary, by the rules, the vote elections and the voter alike, are each seated
+    * once, as the reference's ledger state holds each epoch's committee once for every reader.
     */
   private[node] def seated(
       committee: xyz.kd5ujc.scarab.ledger.state.LeiosCommittee,
@@ -387,13 +386,13 @@ final class MirrorRules[F[_]: Monad](
         .tipCommittee(committee, quorum)
         .pure[F]
     ) { l =>
-      l.committees.get.flatMap {
-        case Some((kept, held)) if kept == key => Right(held).pure[F]
-        case _ =>
+      l.committees.get.flatMap(_.of(key) match
+        // used again, it becomes the newest kept
+        case Some(held) => l.committees.update(_.kept(key, held)).as(Right(held))
+        case None =>
           xyz.kd5ujc.scarab.consensus.leios.LeiosCertification
             .tipCommittee(committee, quorum)
-            .traverse(c => l.committees.set(Some((key, c))).as(c))
-      }
+            .traverse(c => l.committees.update(_.kept(key, c)).as(c)))
     }
 
 object MirrorRules:
@@ -428,19 +427,48 @@ object MirrorRules:
       conway: ConwayPhase2.Observation => Unit
   )
 
-  /** What a Leios build's node reads a certifying block's closure from, and keeps its committee in:
-    * the endorser-block store, and the last committee computed with its basis
+  /** What a Leios build's node reads a certifying block's closure from, and keeps its committees
+    * in: the endorser-block store, and the last committees seated with their basis
     * ([[MirrorDijkstra.committeeBasis]]), used again for an equal basis.
     */
   final case class Leios[F[_]](
       store: xyz.kd5ujc.scarab.storage.LeiosStore[F],
-      committees: cats.effect.Ref[F, Option[
+      committees: cats.effect.Ref[F, SeatedCommittees]
+  )
+
+  /** The committees seated last, each with its basis, the ledger committee and the quorum, newest
+    * first, at most [[SeatedCommittees.Size]].
+    */
+  final case class SeatedCommittees private (
+      held: Vector[
         (
             (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational),
             TipCommittee
         )
-      ]]
-  )
+      ]
+  ):
+    /** The committee seated for `basis`, if it is kept. */
+    def of(
+        basis: (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational)
+    ): Option[TipCommittee] =
+      held.collectFirst { case (b, c) if b == basis => c }
+
+    /** With `committee` seated for `basis` the newest, the oldest past the size let go. */
+    def kept(
+        basis: (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational),
+        committee: TipCommittee
+    ): SeatedCommittees =
+      SeatedCommittees(
+        ((basis, committee) +: held.filterNot(_._1 == basis)).take(SeatedCommittees.Size)
+      )
+
+  object SeatedCommittees:
+    /** Two: the committee of an epoch and of the one after it, which an epoch's boundary has the
+      * rules, the vote elections forecast from the immutable tip and the voter read at once.
+      */
+    val Size: Int = 2
+
+    val empty: SeatedCommittees = SeatedCommittees(Vector.empty)
 
   /** A block that took the chain into Dijkstra from an earlier era and that the rules accepted: the
     * tick, the header checks against the ticked state and the body all passed. Only
@@ -529,11 +557,6 @@ object MirrorRules:
       failure: BlockFailure
   ): Option[xyz.kd5ujc.scarab.ledger.ChainError] =
     failure match
-      // a failure of the BLS library is a provider defect (`ValidationError.unverifiable`)
-      case BlockFailure.Tick(
-            TickFailure.LeiosCommittee(LeiosCommitteeError.PossessionCheckFailed(_, _))
-          ) =>
-        None
       case BlockFailure.Tick(TickFailure.LeiosCommittee(cause)) =>
         Some(xyz.kd5ujc.scarab.ledger.ChainError.LeiosCommittee(header.slot, cause))
       case BlockFailure.Tick(TickFailure.GovRecord(cause)) =>

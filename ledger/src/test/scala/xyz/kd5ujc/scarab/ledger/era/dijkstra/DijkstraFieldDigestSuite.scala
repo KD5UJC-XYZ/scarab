@@ -60,6 +60,24 @@ class DijkstraFieldDigestSuite extends FunSuite:
       DijkstraTx.fromSubmission(raw).toOption
     )
 
+  /** The first 16 hex digits of the ids of the transactions whose verdict the build's new pin
+    * changed ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]]): read at cardano-ledger 9df9f98c, so
+    * recorded, and refused now. The id is the hash of the body, the transaction's first item.
+    */
+  private lazy val changedAtPin: Set[String] =
+    def changed(j: io.circe.Json) =
+      !xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(str(j, "name"))
+    def id(raw: Bytes): String =
+      DijkstraCorpus.node(raw).value match
+        case xyz.kd5ujc.scarab.codec.Value.Arr(body +: _) =>
+          xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(body.original).hex.take(16)
+        case other => fail(s"not a transaction: $other")
+    (DijkstraCorpus.leiosCorpusRecorded.filter(changed).map(j => id(hex(str(j, "bytes")))) ++
+      DijkstraCorpus
+        .jsonLines("fixtures/reference/dijkstra-crossing/cases.jsonl")
+        .filter(changed)
+        .map(c => id(hex(str(c, "tx"))))).toSet
+
   /** The recorded digests, by the first 16 hex digits of the transaction's id. */
   private lazy val recorded: Map[String, Vector[String]] =
     DijkstraCorpus
@@ -69,9 +87,12 @@ class DijkstraFieldDigestSuite extends FunSuite:
 
   test("every transaction's outputs, certificates, proposals and metadata are the flat decoder's") {
     val ours = read.distinctBy(_.id).map(t => t.id.hex.take(16) -> DijkstraFieldDigests.of(t)).toMap
-    // the same transactions, 911, and each the same fields
-    assertEquals(ours.keySet, recorded.keySet)
-    assertEquals(ours.size, 911)
+    // the same transactions, 911, but those of a body only the transactions the new pin refuses
+    // hold, and each the same fields
+    val missing = recorded.keySet -- ours.keySet
+    assert(missing.subsetOf(changedAtPin), s"missing $missing, changed $changedAtPin")
+    assertEquals(ours.keySet -- recorded.keySet, Set.empty[String])
+    assertEquals(ours.size, 911 - missing.size)
     ours.foreach((id, fields) => assertEquals(fields, recorded(id), s"transaction $id"))
   }
 

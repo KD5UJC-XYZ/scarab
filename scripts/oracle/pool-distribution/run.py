@@ -15,14 +15,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from cleanup import container_labels
 
 HERE = Path(__file__).resolve().parent
-FIXTURE = ROOT / "fixtures/reference/pool-distribution"
+FIXTURE = ROOT / "fixtures/reference/pool-distribution-w49"
 BUILDS = {
     "11.1": ("scarab-plutus176-context-reference:local", "f649f9751074d2ab3de033fc3912f29c9862c1f5"),
-    "leios-rc-2026w47": ("scarab-leios-testnet:local", "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"),
+    "leios-rc-2026w49": ("scarab-leios-testnet-w49:local", "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f"),
 }
-# Former names of a build, which the recorded corpus may carry (`ReferenceBuild.renamed`, #1365): a recorded row is
-# compared under the name its build has now, every input and native result still compared.
-RENAMED = {"leios-b004fe0c": "leios-rc-2026w47"}
 
 
 def head(major, n):
@@ -50,10 +47,13 @@ def cases(build):
     credential = array(b"\x00", bstr(bytes([2]) * 28))
     vrf = bstr(bytes([3]) * 32)
     ratio = b"\xd8\x1e" + array(b"\x01", b"\x03")
-    keys = [line.split("\t") for line in (ROOT / "fixtures/leios/bls/devnet-pools.tsv").read_text().splitlines()
+    # The stable refusal cases keep their original inputs, including the fourth field they refuse.
+    key_file = "devnet-pools-w49.tsv" if leios else "devnet-pools.tsv"
+    keys = [line.split("\t")[-2:] for line in (ROOT / "fixtures/leios/bls" / key_file).read_text().splitlines()
             if line and not line.startswith("#")]
-    key = array(bstr(bytes.fromhex(keys[0][2])), bstr(bytes.fromhex(keys[0][3])))
-    other_proof = array(bstr(bytes.fromhex(keys[0][2])), bstr(bytes.fromhex(keys[1][3])))
+    verification = bstr(bytes.fromhex(keys[0][0]))
+    key = verification if leios else array(verification, bstr(bytes.fromhex(keys[0][1])))
+    other_proof = array(bstr(bytes.fromhex(keys[0][0])), bstr(bytes.fromhex(keys[1][1])))
     rows = []
 
     def add(name, kind, raw):
@@ -63,7 +63,7 @@ def cases(build):
     variants = [("no-key", None, 1, 0), ("no-delegators", None, 0, 0), ("stored-ratio", None, 1, 0)]
     if leios:
         variants += [("key", key, 1, 0), ("old-key", key, 1, 123456),
-                     ("key-without-delegators", key, 0, 0), ("unverified-proof", other_proof, 1, 0)]
+                     ("key-without-delegators", key, 0, 0), ("pre-w49-key-and-proof-pair", other_proof, 1, 0)]
     for name, bls, count, epoch in variants:
         stored_ratio = b"\xd8\x1e" + array(b"\x01", b"\x02") if name == "stored-ratio" else ratio
         fields = [head(0, 70), stored_ratio, b"\xd9\x01\x02\x80", b"\x00", vrf]
@@ -125,7 +125,6 @@ def main():
         (FIXTURE / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     else:
         expected = [json.loads(line) for line in path.read_text().splitlines()]
-        expected = [dict(row, build=RENAMED.get(row["build"], row["build"])) for row in expected]
         if rows != expected:
             raise SystemExit("native pool distributions differ from the recorded corpus")
     print(f"Compared {len(rows)} native pool-distribution results across both builds")

@@ -27,5 +27,38 @@
   ],
   "object ledger.dijkstra.DijkstraGenesis": null
  },
+ "entries": {
+  "val ledger.dijkstra.DijkstraGenesis.emptyLeios": {
+   "class": "Mirror",
+   "digest": "f3c2be1da474f525",
+   "evidence": [
+    "W49ConsensusGoldenSuite"
+   ],
+   "note": "The no-file configuration uses the W49 built-in genesis including its 233 signed cost model parameters. The comparison checks the compact CBOR digest of that full vector, defaults and version transition.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Dijkstra.hs",
+     "lines": [
+      71,
+      106
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+     "symbol": "emptyDijkstraGenesis"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Protocol/Dijkstra.hs",
+     "lines": [
+      47,
+      69
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+     "symbol": "plutusV4ExampleValues"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/dijkstra/DijkstraGenesis.scala"
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.cek
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{
   Constant,
@@ -47,6 +48,9 @@ import xyz.kd5ujc.scarab.uplc.cek.Terms.*
   * result for a plain success and decline everything else.
   */
 final class FastApplicationCasesSuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the corpora and machines these cases use. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   import DefaultFun.*
 
   private val variants: Vector[SemanticsVariant] = SemanticsVariant.values.toVector

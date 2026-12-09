@@ -5,33 +5,26 @@ import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.DiffTime
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
-import xyz.kd5ujc.scarab.ledger.state.Word64
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.ledger.state.Word64
 
 enum LeiosDbBackend:
   case InMemory, SQLite
 
-/** LeiosAdaptiveEndorsements.hs:90-113 at consensus 2416493b. These are local forging settings, not
-  * ledger protocol parameters; the reference uses Double without range checks.
-  */
-final case class LeiosAdaptiveSettings(
-    gainP: Double = 2,
-    attack: Double = 0.1,
-    release: Double = 0.03,
-    minScale: Double = 0.1,
-    aliveWindow: Long = 20
-)
-
-/** Configuration/Leios.hs:24-131 and POM.hs:390,443-445,828,876 at cardano-node b004fe0c. The
-  * optional lead leaves the consensus default in force. `configured` names explicit keys so an
-  * unused-setting diagnostic does not report defaults the operator never requested.
+/** Configuration/Leios.hs:24-131 and POM.hs:390,443-445,828,876 at cardano-node b004fe0c.
+  * `LeiosMinOfferLead` is no key of the node's: the node of rc-2026w49 has no offer lead
+  * (cardano-node 78843ec2 `cardano-node/src/Cardano/Node/Configuration/POM.hs` reads no such key,
+  * nor does its re-tag 2d43d1c5, and ouroboros-consensus a65b396b offers by the notify log,
+  * `Ouroboros/Consensus/Leios/NotifyLog.hs:180-217`), so a configuration that sets it is read as
+  * one with any other key the node does not know (`ignoredKeys`). `configured` names explicit keys
+  * so an unused-setting diagnostic does not report defaults the operator never requested.
   */
 final case class LeiosSettings(
     egressBudgetMbps: Double = 250,
     database: LeiosDbBackend = LeiosDbBackend.SQLite,
-    minOfferLead: Option[Word64] = None,
-    adaptiveEndorsements: Option[LeiosAdaptiveSettings] = None,
+    adaptiveEndorsements: Option[LeiosAdaptiveEndorsements.Config] = None,
     configured: Set[String] = Set.empty,
+    preparedForgingLeadSlots: Word64 = Word64.fromUnsigned(1L),
     egressPollInterval: FiniteDuration = Duration.Zero
 ):
   def unused: List[String] = configured.toList.sorted.map(key => s"$key: recognised but unused")
@@ -45,20 +38,9 @@ object LeiosSettings:
       "LeiosAdaptiveEndorsements"
     )
 
-  /** The keys `build` 's node uses, which are not reported unused: `LeiosDbConfig` under the Leios
-    * build, where the node opens the store it keeps on disk, and `follow` refuses the in-memory one
-    * this build does not have ([[LeiosStorage]]), and `LeiosMinOfferLead` with it, which its
-    * LeiosNotify servers offer by ([[LeiosMinOfferLead]]).
+  /** Only the release parsers read the old backend selector. W49 opens its on-disk LeiosDB directly
+    * (ouroboros-consensus d6856cd1 `Node.hs:1315-1321`).
     */
-  private def used(build: ReferenceBuild): Set[NodeConfig.TopLevelKey] =
-    build match
-      case ReferenceBuild.Leios =>
-        val storeAndOffers = Set[NodeConfig.TopLevelKey]("LeiosDbConfig", "LeiosMinOfferLead")
-        build.egress match
-          case ReferenceBuild.Egress.Ordinary => storeAndOffers
-          case ReferenceBuild.Egress.W49      => storeAndOffers + "EgressBudgetMbps"
-      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Set.empty
-
   private[node] def parse(
       k: ConfigFields[NodeConfig.TopLevelKey],
       build: ReferenceBuild
@@ -66,33 +48,34 @@ object LeiosSettings:
     for
       poll <- pollInterval(k, build, build.egress)
       egress <- k.realFloat("EgressBudgetMbps")
-      database <- k
-        .obj("LeiosDbConfig")
-        .flatMap(_.traverse { db =>
-          db.required[String]("Backend").flatMap {
-            case "InMemory" => Right(LeiosDbBackend.InMemory)
-            case "SQLite"   => Right(LeiosDbBackend.SQLite)
-            case other =>
-              Left(
-                ConfigError(
-                  ConfigProblem.Selection("LeiosDbConfig.Backend", other, Set("InMemory", "SQLite"))
-                )
-              )
-          }
-        })
-      lead <- k.word64("LeiosMinOfferLead")
+      database <- build match
+        case ReferenceBuild.Leios                                    => Right(None)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => readReleaseBackend(k)
+      lead <- build match
+        case ReferenceBuild.Leios => k.machineWord("PreparedForgingLeadSlots")
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          k.word64("LeiosMinOfferLead").as(None)
       adaptive <- k
         .obj("LeiosAdaptiveEndorsements")
-        .flatMap(_.traverse(readAdaptive))
+        .flatMap(
+          _.traverse(fields =>
+            build match
+              case ReferenceBuild.Leios => readAdaptive(fields)
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+                validateReleaseAdaptive(fields).as(None)
+          )
+        )
         .map(_.flatten)
     yield
-      val backend = database.getOrElse(LeiosDbBackend.SQLite)
+      val unused = build match
+        case ReferenceBuild.Leios => List.empty[NodeConfig.TopLevelKey]
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => keys
       LeiosSettings(
         egress.getOrElse(250),
-        backend,
-        lead,
+        database.getOrElse(LeiosDbBackend.SQLite),
         adaptive,
-        keys.filter(key => k.value(key).nonEmpty && !used(build)(key)).toSet[String],
+        unused.filter(key => k.value(key).nonEmpty).toSet[String],
+        lead.getOrElse(Word64.fromUnsigned(1L)),
         poll
       )
 
@@ -111,22 +94,54 @@ object LeiosSettings:
         (picos / 1000).toLong.nanos
       }
 
+  private def readReleaseBackend(
+      k: ConfigFields[NodeConfig.TopLevelKey]
+  ): Either[ConfigError, Option[LeiosDbBackend]] =
+    k
+      .obj("LeiosDbConfig")
+      .flatMap(_.traverse { db =>
+        db.required[String]("Backend").flatMap {
+          case "InMemory" => Right(LeiosDbBackend.InMemory)
+          case "SQLite"   => Right(LeiosDbBackend.SQLite)
+          case other =>
+            Left(
+              ConfigError(
+                ConfigProblem.Selection("LeiosDbConfig.Backend", other, Set("InMemory", "SQLite"))
+              )
+            )
+        }
+      })
+
+  /** Release builds validate the historical keys before reporting this controller as unused. */
+  private def validateReleaseAdaptive(k: ConfigFields[String]): Either[ConfigError, Unit] =
+    for
+      _ <- k.optional[Boolean]("Enabled")
+      _ <- k.realFloat("GainP")
+      _ <- k.realFloat("Attack")
+      _ <- k.realFloat("Release")
+      _ <- k.realFloat("MinScale")
+      _ <- k.int("AliveWindow")
+    yield ()
+
+  /** `FromJSON LeiosAdaptiveEndorsements` (cardano-node 2d43d1c5
+    * `cardano-node/src/Cardano/Node/Configuration/Leios.hs:30-38`): `Enabled` (true when absent),
+    * and `Decrease`, `Increase` and `MinScale`, each defaulting to `defaultLeiosAdaptiveEbConfig`
+    * 's, read as the reference reads them, without range checks; disabled, no controller runs and
+    * the forger forges at the whole capacity.
+    */
   private def readAdaptive(
       k: ConfigFields[String]
-  ): Either[ConfigError, Option[LeiosAdaptiveSettings]] =
+  ): Either[ConfigError, Option[LeiosAdaptiveEndorsements.Config]] =
+    val defaults = LeiosAdaptiveEndorsements.Config.default
     for
       enabled <- k.optional[Boolean]("Enabled")
-      gain <- k.realFloat("GainP")
-      attack <- k.realFloat("Attack")
-      release <- k.realFloat("Release")
-      scale <- k.realFloat("MinScale")
-      alive <- k.int("AliveWindow")
+      decrease <- k.realFloat("Decrease")
+      increase <- k.realFloat("Increase")
+      minScale <- k.realFloat("MinScale")
     yield Option.when(enabled.getOrElse(true))(
-      LeiosAdaptiveSettings(
-        gain.getOrElse(2),
-        attack.getOrElse(0.1),
-        release.getOrElse(0.03),
-        scale.getOrElse(0.1),
-        alive.getOrElse(20)
+      LeiosAdaptiveEndorsements.Config(
+        decrease.getOrElse(defaults.decrease),
+        increase.getOrElse(defaults.increase),
+        minScale.getOrElse(defaults.minScale)
       )
     )

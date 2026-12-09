@@ -547,8 +547,12 @@ class LedgerConfigInputsSuite extends FunSuite:
     // `govActionDeposit` and `dRepDeposit` are `Coin` s (`Conway/PParams.hs:753-754`) and
     // `lovelacePerUTxOWord` a `CoinPerWord` (`Alonzo/PParams.hs:401-403`), cardano-ledger
     // f649f975, read with `parseIntegral`; aeson 2.2.5.1 refuses an exponent below -1024
-    val plain = LedgerConfig.encode(source)
-    assert(plain.isRight, s"$plain")
+    val base = source
+    val plain = ReferenceBuild.values.map { build =>
+      val encoded = LedgerConfig.encode(base)(using build)
+      assert(encoded.isRight, s"$build $encoded")
+      build -> encoded
+    }.toMap
     def respelled(json: Json, name: String, zeros: Int) =
       val n = json.hcursor.get[BigInt](name).fold(e => fail(e.message), identity)
       (json.mapObject(_.add(name, belowBound(n, zeros))), n)
@@ -565,10 +569,18 @@ class LedgerConfigInputsSuite extends FunSuite:
           val (j, n) = respelled(source.alonzo, name, zeros)
           (source.copy(alonzo = j), n)
       ReferenceBuild.values.foreach(build =>
-        assertEquals(LedgerConfig.encode(edited(1024)._1)(using build), plain, s"$name at -1024")
+        assertEquals(
+          LedgerConfig.encode(edited(1024)._1)(using build),
+          plain(build),
+          s"$name at -1024"
+        )
       )
       val (spelled, n) = edited(1025)
-      assertEquals(LedgerConfig.encode(spelled), plain, s"$name at -1025 under 11.1")
+      assertEquals(
+        LedgerConfig.encode(spelled),
+        plain(ReferenceBuild.Release11_1),
+        s"$name at -1025 under 11.1"
+      )
       laterBuilds.foreach(build =>
         assertEquals(
           LedgerConfig.encode(spelled)(using build).left.toOption,

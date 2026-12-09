@@ -65,6 +65,9 @@ object DijkstraEraFailureCbor:
     /** BBODY's `PerasCertValidationFailed`. */
     case PerasCertificate(failure: DijkstraBbodyPredFailure[Dijkstra])
 
+    /** BBODY's `LeiosCertFailure`: LEIOSCERT's failures (cardano-ledger 2db03976). */
+    case LeiosCertificate(failure: DijkstraBbodyPredFailure[Dijkstra])
+
     /** LEDGER's `DijkstraSubLedgersFailure`: the SUB rules' failures. */
     case SubLedgers(failure: DijkstraLedgerPredFailure[Dijkstra])
 
@@ -131,8 +134,9 @@ object DijkstraEraFailureCbor:
 
   // ---- BBODY and LEDGERS
 
-  /** `EncCBOR (DijkstraBbodyPredFailure era)` (`Dijkstra/Rules/Bbody.hs:113-128`, cardano-ledger
-    * 9df9f98c): tags 0 to 6, each mismatch `To mm`.
+  /** `EncCBOR (DijkstraBbodyPredFailure era)` (`Dijkstra/Rules/Bbody.hs:148-167`, cardano-ledger
+    * cf400247): tags 0 to 9, each mismatch `To mm`, the Leios certificate's failures but
+    * LEIOSCERT's a constructor alone.
     */
   def bbody(f: DijkstraBbodyPredFailure[Dijkstra]): Result[Bytes] =
     import DijkstraBbodyPredFailure.*
@@ -141,22 +145,26 @@ object DijkstraEraFailureCbor:
         Right(tagged(0)(mismatch(_, m)((k, n) => { k.int(n); () })))
       case InvalidBodyHashBBODY(m) =>
         Right(tagged(1)(mismatch(_, m)((k, h) => { k.bytes(h.bytes); () })))
-      case LedgersFailure(l) => ledgers(l).map(sum(2))
-      case TooManyExUnits(m) =>
-        Right(tagged(3)(mismatch(_, m)((k, u) => {
-          k.array(2).integer(u.mem).integer(u.steps); ()
-        })))
-      case BodyRefScriptsSizeTooBig(m) =>
-        Right(tagged(4)(mismatch(_, m)((k, n) => { k.int(n); () })))
+      case LedgersFailure(l)               => ledgers(l).map(sum(2))
       case PerasCertValidationFailed(_, _) => Left(NotEncoded.PerasCertificate(f))
       case HeaderProtVerTooLow(m) =>
-        Right(tagged(6)(mismatch(_, m)((k, v) => { k.uint(v.value); () })))
+        Right(tagged(4)(mismatch(_, m)((k, v) => { k.uint(v.value); () })))
+      case LeiosCertMissing()               => Right(build(_.array(1).uint(5)))
+      case LeiosCertBlockBodyHasTxs()       => Right(build(_.array(1).uint(6)))
+      case LeiosCertFailure(_)              => Left(NotEncoded.LeiosCertificate(f))
+      case LeiosCertWithoutEbAnnouncement() => Right(build(_.array(1).uint(8)))
+      case LeiosCertEbNotApplied()          => Right(build(_.array(1).uint(9)))
 
-  /** `EncCBOR (ShelleyLedgersPredFailure era)` (`eras/shelley/impl/src/Cardano/Ledger/Shelley/`
-    * `Rules/Ledgers.hs:158-164`, cardano-ledger 9df9f98c): LEDGER's failure itself.
+  /** `EncCBOR (ConwayLedgersPredFailure era)` (`Conway/Rules/Ledgers.hs:89-97`, cardano-ledger
+    * cf400247): LEDGER's failure, 0, the block's units, 1, and its reference scripts, 2, each
+    * mismatch `To mm`.
     */
-  def ledgers(f: ShelleyLedgersPredFailure[Dijkstra]): Result[Bytes] = f match
-    case ShelleyLedgersPredFailure.LedgerFailure(l) => ledger(l)
+  def ledgers(f: ConwayLedgersPredFailure[Dijkstra]): Result[Bytes] = f match
+    case ConwayLedgersPredFailure.LedgerFailureInLedgers(l) => ledger(l).map(sum(0))
+    case ConwayLedgersPredFailure.TooManyExUnits(m) =>
+      Right(tagged(1)(mismatch(_, m)((k, u) => { k.array(2).integer(u.mem).integer(u.steps); () })))
+    case ConwayLedgersPredFailure.BodyRefScriptsSizeTooBig(m) =>
+      Right(tagged(2)(mismatch(_, m)((k, n) => { k.int(n); () })))
 
   // ---- LEDGER
 
@@ -380,10 +388,10 @@ object DijkstraEraFailureCbor:
       .certs(ConwayCertsPredFailure.CertFailure(ConwayCertPredFailure.DelegFailure(conway)))
       .map(b => field(field(b)))
 
-  /** `EncCBOR (DijkstraPoolPredFailure era)` (`Dijkstra/Rules/Pool.hs:87-105`, cardano-ledger
-    * 9df9f98c): tags 0 to 7, 2 unused; each mismatch `To mm` (`encCBOR m`), the BLS key `[key,
-    * proof]` (`EncCBOR BlsKey`, `libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs:`
-    * `532-536`).
+  /** `EncCBOR (DijkstraPoolPredFailure era)` (`Dijkstra/Rules/Pool.hs:90-108`, cardano-ledger
+    * 2db03976): tags 0 to 8, 2 and 3 unused (3 the minimum cost's, gone at 992167eac); each
+    * mismatch `To mm` (`encCBOR m`), the BLS key `[key, proof]` (`EncCBOR BlsKey`,
+    * `libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs:532-536` at 9df9f98c).
     */
   private def pool(f: DijkstraPoolPredFailure[Dijkstra]): Bytes = build { w =>
     import DijkstraPoolPredFailure.*
@@ -391,13 +399,14 @@ object DijkstraEraFailureCbor:
       case StakePoolNotRegisteredOnKeyPOOL(p) => w.array(2).uint(0).bytes(p.bytes)
       case StakePoolRetirementWrongEpochPOOL(current, latest) =>
         w.array(3).uint(1); mismatch(w, current)(epoch); mismatch(w, latest)(epoch)
-      case StakePoolCostTooLowPOOL(m) => w.array(2).uint(3); mismatch(w, m)(coin)
       case WrongNetworkPOOL(m, p) =>
         w.array(3).uint(4); mismatch(w, m)((k, n) => { k.uint(n.wire); () }); w.bytes(p.bytes)
       case PoolMedataHashTooBig(p, size)     => w.array(3).uint(5).bytes(p.bytes).int(size)
       case VRFKeyHashAlreadyRegistered(p, v) => w.array(3).uint(6).bytes(p.bytes).bytes(v.bytes)
       case BlsKeyInvalidProofOfPossession(p, key) =>
         w.array(3).uint(7).bytes(p.bytes).array(2).bytes(key.key).bytes(key.proofOfPossession)
+      case BlsKeyAlreadyRegistered(p, key) =>
+        w.array(3).uint(8).bytes(p.bytes).array(2).bytes(key.key).bytes(key.proofOfPossession)
     ()
   }
 

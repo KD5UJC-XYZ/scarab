@@ -8,6 +8,7 @@ import cats.syntax.all.*
 import fs2.{Chunk, Stream}
 import fs2.io.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** A block of the Haskell ImmutableDB. `slot` is the absolute slot (an EBB takes the first slot of
   * its epoch, which is its chunk's first slot while chunks are Byron epochs).
@@ -50,14 +51,18 @@ trait HaskellImmutableReader[F[_]]:
 
 object HaskellImmutableReader:
   /** Chunk files sit in `immutableDir` (the `immutable` directory of the database). */
-  def apply[F[_]: Async](immutableDir: Path, chunkSlots: ChunkSlots)(using
+  def apply[F[_]: Async](
+      immutableDir: Path,
+      chunkSlots: ChunkSlots,
+      build: ReferenceBuild = ReferenceBuild.Leios
+  )(using
       Raise[F, HaskellImmutableError]
   ): HaskellImmutableReader[F] =
-    new Impl[F](immutableDir, chunkSlots)
+    new Impl[F](immutableDir, chunkSlots, build)
 
   private val FileName = """(\d{5,})\.(chunk|primary|secondary)""".r
 
-  private final class Impl[F[_]](dir: Path, chunkSlots: ChunkSlots)(using
+  private final class Impl[F[_]](dir: Path, chunkSlots: ChunkSlots, build: ReferenceBuild)(using
       F: Async[F],
       raise: Raise[F, HaskellImmutableError]
   ) extends HaskellImmutableReader[F]:
@@ -117,7 +122,7 @@ object HaskellImmutableReader:
           .parse(secondaryBytes, tolerateTornTail = mostRecent)
           .fold(invalid, F.pure)
         validated <- ChunkValidator
-          .validate(chunk, chunkSlots, primary, secondary, data, mostRecent)
+          .validate(chunk, chunkSlots, primary, secondary, data, mostRecent, build)
           .fold(invalid, F.pure)
       yield ChunkContents(
         chunk,

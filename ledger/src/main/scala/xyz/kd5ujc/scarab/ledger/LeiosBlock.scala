@@ -24,6 +24,14 @@ final case class HeaderVersionInfo(highestSupportedMajor: BigInt, softwareTag: B
   */
 final case class EbAnnouncement(hash: EbHash, size: Long)
 
+/** The reference's name of [[EbAnnouncement]]: `EbReferencesAnnouncement`
+  * (`libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs:181-189`, cardano-ledger 2db03976), the
+  * hash and the size of the endorser block's references a header announces. The ledger state's
+  * record of the last one, with the slot and header that made it, is
+  * [[xyz.kd5ujc.scarab.ledger.state.EbAnnouncement]] (`State/Leios.hs`).
+  */
+type EbReferencesAnnouncement = EbAnnouncement
+
 /** The two header fields Leios adds to the Praos header body, after the version info
   * (`cardano-protocol` `Cardano/Protocol/Leios/BlockHeader.hs`, `HeaderBodyRaw`).
   */
@@ -58,9 +66,11 @@ final case class LeiosHeaderBody(
   * The reference is the build of the public Leios testnet (cardano-node b004fe0c, cardano-ledger
   * 9df9f98c, `docs/leios.md` section 1), whose Dijkstra block holds it (`ShelleyProtocolHeader
   * (Praos2 c) = Leios.Header c`, ouroboros-consensus 2416493b
-  * `Ouroboros/Consensus/Protocol/Praos2.hs:57`). `raw` is the exact encoding; the block hash is its
-  * Blake2b-256 digest. The KES signature is over `signable`, the header body's original bytes: the
-  * body is memoized and `getSignableRepresentation = originalBytes`
+  * `Ouroboros/Consensus/Protocol/Praos2.hs:57`). `raw` is the exact encoding as it came; the block
+  * hash is the Blake2b-256 digest of the header body's original bytes and the raw KES signature
+  * ([[LeiosHeader.hashed]]), whatever the heads of the outer list and the signature. The KES
+  * signature is over `signable`, the header body's original bytes: the body is memoized and
+  * `getSignableRepresentation = originalBytes`
   * (`libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:164-165`).
   */
 final case class LeiosHeader(
@@ -120,6 +130,12 @@ final case class LeiosHeader(
   def point: ChainSync.Point =
     ChainSync.Point.Block(ChainSync.UInt64.saturating(slot), hash)
 
+  /** `headerSize = originalBytesSize` (`libs/cardano-protocol/src/Cardano/Protocol/Leios/
+    * BlockHeader.hs:245-246`, cardano-ledger cf400247): the length of the bytes whose digest is
+    * [[hash]] ([[LeiosHeader.hashedBytes]]), not of `raw`.
+    */
+  def size: Int = LeiosHeader.hashedBytes(signable, kesSignature).size
+
   /** The fields of the header body, without its bytes. */
   def body: LeiosHeaderBody =
     LeiosHeaderBody(
@@ -145,12 +161,37 @@ object LeiosHeader:
     * encoded again. For a header that was read, they are its [[LeiosHeader.signable]], which a
     * header body with a non-minimal head or an indefinite list holds as it came and an encoding of
     * its fields would not; for a block being forged, the [[LeiosHeaderBody.encode]] that was
-    * signed. The reference memoizes the header so (`mkHeader`, `:251-258`): these are its bytes,
-    * and their Blake2b-256 digest the block hash.
+    * signed. The block hash is not of these bytes but of [[hashedBytes]].
     */
   def signed(signable: Bytes, kesSignature: Bytes): Bytes =
     import HeaderBodyEncoding.{bytes as bstr, join, list}
     join(Vector(list(2), signable.toArray, bstr(kesSignature)))
+
+  /** The bytes a header's hash is the digest of, and whose length is its size: the header body's
+    * original bytes `signable` and the raw KES signature `kesSignature`, its 448 bytes without a
+    * CBOR head (`instance SafeToHash (Header crypto) where originalBytes h = originalBytes
+    * (headerBody h) <> rawEncodeFixedSized (KES.getSig $ headerSig h)`, `headerSize =
+    * originalBytesSize`, `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:235-246`,
+    * cardano-ledger 7e72138b, from 40ab7c158 and 07ee8e98a), so neither depends on how the
+    * enclosing list or the signature's byte string was written.
+    *
+    * The one place of this format. The build of rc-2026w48 hashed the whole header encoded again,
+    * `[body, signature]` ([[signed]]), only to stay compatible with the Leios prototype
+    * (cardano-ledger 2db039761, "Hash the whole encoded Leios header, as the prototype does",
+    * `originalBytes = Plain.serialize'`, `BlockHeader.hs:234-242` at 2db03976); rc-2026w47 hashed
+    * the bytes the header came as (`hashAnnotated = getMemoSafeHash`, `BlockHeader.hs:239-249`,
+    * cardano-ledger 9df9f98c).
+    */
+  def hashedBytes(signable: Bytes, kesSignature: Bytes): Bytes = signable ++ kesSignature
+
+  /** The block hash of a header whose body's original bytes are `signable` and whose KES signature
+    * is `kesSignature`: the Blake2b-256 digest of [[hashedBytes]] (`headerHash = extractHash .
+    * hashAnnotated`, `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:248-252`,
+    * cardano-ledger 7e72138b), which consensus takes as the block's hash (`pHeaderHash`,
+    * ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Shelley/Protocol/Praos.hs:221`).
+    */
+  def hashed(signable: Bytes, kesSignature: Bytes): Bytes =
+    Blake2b.hash256.hash(hashedBytes(signable, kesSignature))
 
   /** Decode `[header_body, body_signature]` with the 12-element body, as the Leios header of the
     * testnet's build reads it at decoder version 12 (`libs/cardano-protocol/src/Cardano/Protocol/
@@ -202,7 +243,7 @@ object LeiosHeader:
     yield LeiosHeader(
       raw,
       outer(0).original,
-      Blake2b.hash256.hash(raw),
+      hashed(outer(0).original, kes),
       blockNo,
       slot,
       prev,
@@ -475,6 +516,101 @@ object LeiosBlock:
     */
   def decode(raw: Bytes): Either[ChainError, LeiosBlock] = decodeWith(raw, EraDijkstraTx.inBlock)
 
+  /** The header of a block in the hard-fork envelope whose tag is Dijkstra's, 8, read alone, its
+    * body not read at all, as a chain database's follower reads a stored block's header from the
+    * header's own bytes (`GetHeader`, by the header's offset and size in the block,
+    * `BinaryBlockInfo`): so a block whose body does not decode still has its header. None for a
+    * block of another era's tag. Bytes whose envelope or header is not as a block's are read whole
+    * as [[decode]] reads them, for its refusal.
+    */
+  def dijkstraHeader(raw: Bytes): Either[ChainError, Option[LeiosHeader]] =
+    headerBytes(raw) match
+      case Some(Left(()))     => Right(None)
+      case Some(Right(bytes)) => LeiosHeader.decode(bytes).map(Some(_))
+      case None =>
+        for
+          root <- CborRead.decode(raw, limits).leftMap(fail)
+          outer <- CborRead.enforceSize(root, 2, DecodeField.LeiosBlock).leftMap(fail)
+          tag <- uint(outer(0))
+          read <-
+            if tag == HfcHeader.DijkstraBlockTag then header(root).map(Some(_)) else Right(None)
+        yield read
+
+  /** The bytes of the header of a stored block, `[tag, [header, body]]` (the inner record definite
+    * of any length or indefinite), found by the heads before it, the header item read alone:
+    * another era's tag on the left; none where a head is not as a block's or the header item does
+    * not read.
+    */
+  private def headerBytes(raw: Bytes): Option[Either[Unit, Bytes]] =
+    // a head's major type, its argument and its length, a definite one only
+    def head(at: Int): Option[(Int, BigInt, Int)] =
+      raw.lift(at).map(_ & 0xff).flatMap { first =>
+        val ai = first & 31
+        val width = if ai < 24 then 0 else if ai <= 27 then 1 << (ai - 24) else -1
+        Option.when(width >= 0 && at + 1 + width <= raw.size) {
+          val argument =
+            if ai < 24 then BigInt(ai)
+            else BigInt(1, raw.slice(at + 1, at + 1 + width).toArray)
+          (first >>> 5, argument, 1 + width)
+        }
+      }
+    for
+      (outer, two, outerLength) <- head(0)
+      if outer == 4 && two == 2
+      (major, tag, tagLength) <- head(outerLength)
+      if major == 0
+      read <-
+        if tag != BigInt(HfcHeader.DijkstraBlockTag) then Some(Left(()))
+        else
+          // the block's record, `[header, body]`, of a definite length or an indefinite one; the
+          // header is read at its place whatever length the record declares, as the follower reads
+          // it by its offset in the block (`BinaryBlockInfo`), and a record of another length
+          // fails only the block's decoding
+          val at = outerLength + tagLength
+          val innerLength =
+            if raw.lift(at).exists(b => (b & 0xff) == 0x9f) then Some(1)
+            else head(at).collect { case (4, parts, length) if parts >= 1 => length }
+          for
+            length <- innerLength
+            node <- Cbor.decodePrefix(raw.drop(at + length), limits).toOption
+          yield Right(node.original)
+    yield read
+
+  /** A block that certifies an endorser block, with the endorser block's transactions, `txs`, as
+    * its body's (`inlineEndorserBlockTxs`, ouroboros-consensus a65b396b
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:93-114`), as
+    * node-to-client ChainSync sends it (consensus#2566): each transaction decoded as a block's
+    * (`decCBOR` of a top-level transaction, `decodeDijkstraTopTxInBlock`, cardano-ledger cf400247
+    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Tx.hs:268-277`) and written as its bytes
+    * (`toCBORForBlockInclusion = encodePreEncoded . originalBytes`, `Tx.hs:595-596`) in place of
+    * the body's, the certificates written again from their values (the body re-memoized by
+    * `txSeqBlockBodyL`, `lensMemoRawType`, `Dijkstra/BlockBody/Internal.hs:119, 186-191`), and the
+    * header kept as it came, so that its body hash and size no longer match the body. The first
+    * transaction that does not decode refuses it, by its index.
+    */
+  def withEndorserBlockTxs(
+      block: LeiosBlock,
+      txs: Vector[Bytes]
+  ): Either[(Int, EraTxError), Bytes] =
+    txs.zipWithIndex
+      .traverse_((tx, index) =>
+        Cbor
+          .decode(tx, limits)
+          .leftMap(e => EraTxError.Decode(LedgerDecodeError.Syntax(e)))
+          .flatMap(EraDijkstraTx.inBlock)
+          .leftMap(index -> _)
+      )
+      .as(
+        encode(
+          block.header.raw,
+          LeiosBlockBody.encoded(
+            txs,
+            block.leiosCertificate.map(_.certificate),
+            block.perasCertificate
+          )
+        )
+      )
+
   /** [[decode]] with the transactions read by `reader`: the era's decoder, or a test's. */
   private[ledger] def decodeWith(
       raw: Bytes,
@@ -615,16 +751,10 @@ final case class LeiosBlockBody(
     * `Internal.hs:224`), each or null (`encodeNullStrictMaybe`).
     */
   lazy val encode: Bytes =
-    import HeaderBodyEncoding.{bytes as bstr, join, list, Null}
-    val txs = transactions.map(EraDijkstraTx.forBlockInclusion(_).toArray)
-    val seq =
-      if txs.sizeIs <= LeiosBlockBody.LengthThreshold then list(txs.size) +: txs
-      else (Array(LeiosBlockBody.IndefiniteList) +: txs) :+ Array(LeiosBlockBody.Break)
-    join(
-      Vector(list(3)) ++ seq ++ Vector(
-        leiosCertificate.fold(Null)(_.encode.toArray),
-        perasCertificate.fold(Null)(bstr)
-      )
+    LeiosBlockBody.encoded(
+      transactions.map(EraDijkstraTx.forBlockInclusion),
+      leiosCertificate,
+      perasCertificate
     )
 
   /** `hashBlockBody`: the Blake2b-256 digest of the memoized bytes (`Internal.hs:120`, 9df9f98c).
@@ -638,6 +768,26 @@ final case class LeiosBlockBody(
   def size: Long = encode.size.toLong
 
 object LeiosBlockBody:
+  /** The encoding of a body of transactions already in their block form, `transactions`, and the
+    * two certificates, as [[LeiosBlockBody.encode]] writes it.
+    */
+  private[ledger] def encoded(
+      transactions: Vector[Bytes],
+      leiosCertificate: Option[Certificate],
+      perasCertificate: Option[Bytes]
+  ): Bytes =
+    import HeaderBodyEncoding.{bytes as bstr, join, list, Null}
+    val txs = transactions.map(_.toArray)
+    val seq =
+      if txs.sizeIs <= LengthThreshold then list(txs.size) +: txs
+      else (Array(IndefiniteList) +: txs) :+ Array(Break)
+    join(
+      Vector(list(3)) ++ seq ++ Vector(
+        leiosCertificate.fold(Null)(_.encode.toArray),
+        perasCertificate.fold(Null)(bstr)
+      )
+    )
+
   /** `lengthThreshold` (`Encoder.hs:442-443`, cardano-ledger 9df9f98c): the most items a list is
     * written with a definite length.
     */

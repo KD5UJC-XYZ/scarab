@@ -126,6 +126,26 @@
     }
    ]
   },
+  "def ledger.era.dijkstra.DijkstraUTxO.getDijkstraMinFeeTxUtxo": {
+   "class": "Mirror",
+   "digest": "9c567337df752f50",
+   "evidence": [
+    "DijkstraUTxOSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
+     "lines": [
+      354,
+      368
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "getDijkstraMinFeeTxUtxo"
+    }
+   ]
+  },
   "def ledger.era.dijkstra.DijkstraUTxO.getDijkstraScriptsNeeded": {
    "class": "Mirror",
    "digest": "be9d228c98e07984",
@@ -149,23 +169,23 @@
   },
   "def ledger.era.dijkstra.DijkstraUTxO.getDijkstraScriptsProvided": {
    "class": "Mirror",
-   "digest": "3946655273d678dd",
+   "digest": "25eb5e5a242b6546",
    "evidence": [
     "DijkstraUTxOSuite",
     "DijkstraPlutusContextSuite",
     "DijkstraScriptsProvidedSuite"
    ],
-   "note": "written for Dijkstra, whose levels are both, as `conwayProducedValue` is for Conway; the reference's is generic in an era whose levels are both; on every Dijkstra transaction the repository records that the reference reads, its Plutus scripts by hash and language, at the top level and at each sub-transaction, are exactly the witness sets' and the recorded outputs' reference scripts the recorded bytes hold (`DijkstraScriptsProvidedSuite`); on the testnet's transactions and the reference's UTXOW cases its hashes are exactly the batch's witnesses' and its inputs' reference scripts', and the script of every context the reference recorded is the one it provides, with its language and bytes (`DijkstraPlutusContextSuite`)",
+   "note": "The W49 batch uses left-biased union: scripts from newly created outputs, then scripts of the top-level transaction, then those from each sub-transaction in order.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
      "lines": [
-      165,
-      186
+      207,
+      222
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "getDijkstraScriptsProvided"
     }
    ]
@@ -212,6 +232,26 @@
     }
    ]
   },
+  "def ledger.era.dijkstra.DijkstraUTxO.getRefScriptsFromCreatedTxOuts": {
+   "class": "Mirror",
+   "digest": "59bf325c14c947fd",
+   "evidence": [
+    "DijkstraScriptsProvidedSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
+     "lines": [
+      224,
+      232
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "getRefScriptsFromCreatedTxOuts"
+    }
+   ]
+  },
   "def ledger.era.dijkstra.DijkstraUTxO.localProducedValue": {
    "class": "Mirror",
    "digest": "32aad02a4f6dd61b",
@@ -233,9 +273,40 @@
     }
    ]
   },
+  "def ledger.era.dijkstra.DijkstraUTxO.poolOwnersWitnessRequired": {
+   "class": "Mirror",
+   "digest": "ec7c03c073e4f15a",
+   "evidence": [
+    "DijkstraCertsSuite"
+   ],
+   "note": "A new pool requires owner witnesses. Existing pools compare all non-BLS parameters against pending parameters if present, otherwise current parameters projected with the proposed network. The Scala projection represents exactly those fields.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
+     "lines": [
+      187,
+      203
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "poolOwnersWitnessRequired"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      353,
+      373
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "stakePoolStateToStakePoolParams"
+    }
+   ]
+  },
   "val ledger.era.dijkstra.DijkstraUTxO.instance": {
    "class": "Mirror",
-   "digest": "08b882e6fe29be0c",
+   "digest": "077bd8fd595dc2e5",
    "evidence": [
     "DijkstraUTxOSuite"
    ],
@@ -245,32 +316,12 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
      "lines": [
-      148,
-      163
+      157,
+      186
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "EraUTxO DijkstraEra"
-    },
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
-     "lines": [
-      200,
-      211
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "AlonzoEraUTxO DijkstraEra"
-    },
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/UTxO.hs",
-     "lines": [
-      291,
-      298
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "DijkstraEraUTxO DijkstraEra"
     }
    ]
   }

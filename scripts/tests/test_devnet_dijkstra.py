@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from devnet import cbor, cborspan, cli, dijkstra, util  # noqa: E402
 
-FIXTURE = util.REPO / "fixtures/dijkstra-devnet"
+FIXTURE = util.REPO / "fixtures/dijkstra-devnet-w49"
 
 
 def fixture_blocks():
@@ -168,6 +168,35 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(d["headerHash"], hashlib.blake2b(header, digest_size=32).hexdigest())
         self.assertEqual(d["txIds"], [hashlib.blake2b(cbor.enc(body), digest_size=32).hexdigest()])
 
+    def test_a_dijkstra_header_is_hashed_as_its_body_and_raw_signature(self):
+        """rc-2026w49 hashes a Leios header's body original bytes followed by its raw KES signature
+        (cardano-ledger 7e72138b `libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs:237-252`), so a
+        non-minimal head of the enclosing list or of the signature's byte string does not change it."""
+        body = cbor.enc([4, 9, b"p" * 32, b"i" * 32, b"v" * 32, [b"o" * 64, b"r" * 80], 0, b"h" * 32,
+                         [b"k" * 32, 0, 0, b"s" * 64], [12, 0], 0, [b"e" * 32, 7]])
+        signature = b"x" * 448
+        hashed = hashlib.blake2b(body + signature, digest_size=32).hexdigest()
+        minimal = b"\x82" + body + cbor.enc(signature)
+        # the same header with the list's and the signature's heads written in a longer form
+        wide = b"\x98\x02" + body + b"\x5a" + len(signature).to_bytes(4, "big") + signature
+        for header in (minimal, wide):
+            d = dijkstra.describe_block(b"\x82" + cbor.enc(8) + b"\x82" + header + cbor.enc([[], None, None]))
+            self.assertEqual((d["tag"], d["era"], d["blockNo"], d["slot"]), (8, "dijkstra", 4, 9))
+            self.assertEqual(d["header"], header.hex())
+            self.assertEqual(d["headerHash"], hashed)
+        self.assertNotEqual(hashlib.blake2b(minimal, digest_size=32).hexdigest(), hashed)
+
+    def test_each_captured_header_names_the_hash_of_the_one_before(self):
+        """The reference's own link: every header's previous hash (its body's third field) is the recorded hash
+        of the block before it, across the Conway to Dijkstra boundary; a check of the recorded hash column that
+        does not rest on the capture's own rule."""
+        rows, blocks = fixture_blocks()
+        for previous, row, raw in zip(rows, rows[1:], blocks[1:]):
+            (tag_span, block_span) = cborspan.children(raw, 0)
+            header = cborspan.resolve(raw, [0], block_span)[0]
+            prev_hash = cborspan.children(raw, cborspan.children(raw, header[0])[0][0])[2]
+            self.assertEqual(cborspan.payload(raw, prev_hash).hex(), previous[3], f"block {row[1]}")
+
     def test_another_era_is_refused(self):
         with self.assertRaises(ValueError):
             dijkstra.describe_block(cbor.enc([6, [[[0, 1], b""], [], [], {}, []]]))
@@ -185,14 +214,20 @@ class CaptureTest(unittest.TestCase):
         rows, blocks = fixture_blocks()
         txid = json.loads((FIXTURE / "manifest.json").read_text())["transaction"]["id"]
         kept, described, at = dijkstra.cut_chain(blocks + [blocks[-1]], txid, 3)
-        self.assertEqual(at, 37)
-        self.assertEqual(len(kept), 41)
+        self.assertEqual(at, 40)
+        self.assertEqual(len(kept), 44)
         with self.assertRaises(ValueError, msg="not enough blocks after the transaction"):
-            dijkstra.cut_chain(blocks, txid, 4)
+            dijkstra.cut_chain(blocks, txid, 9)
         with self.assertRaises(ValueError, msg="the transaction is not in the chain"):
             dijkstra.cut_chain(blocks, "00" * 32, 0)
         with self.assertRaises(ValueError, msg="a gap in the chain"):
             dijkstra.cut_chain(blocks[:10] + blocks[11:], txid, 3)
+        # A consecutive height with a different parent is equally unsuitable as a replay fixture.
+        changed = blocks[30].replace(bytes.fromhex(rows[29][3]), bytes(32), 1)
+        self.assertNotEqual(changed, blocks[30])
+        with self.assertRaisesRegex(ValueError, "not contiguous"):
+            dijkstra.cut_chain([*blocks[:30], changed, *blocks[31:]], txid, 3)
+
 
     def test_the_fixture_files_agree_with_the_capture_format(self):
         rows, blocks = fixture_blocks()

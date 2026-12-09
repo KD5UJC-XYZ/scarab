@@ -53,13 +53,17 @@ object IngressLimits:
   val KeepAliveBytes = 1280L
 
   /** LeiosNotify and LeiosFetch (protocols 18 and 19) come from the Leios build, not from
-    * ouroboros-network: `leiosNotifyProtocolLimits` and `leiosFetchProtocolLimits`
-    * (`Ouroboros/Consensus/Network/NodeToNode.hs` 2170-2186 of ouroboros-consensus 2416493b), the
-    * margin added to `maxLeiosNotifyIngressQueue` (1 MiB) and `maxLeiosFetchIngressQueue` (60 MiB)
-    * of `demoLeiosFetchStaticEnv` (`LeiosDemoTypes.hs` 1178-1195).
+    * ouroboros-network: `leiosNotifyProtocolLimits`, a reply to every request the client may leave
+    * outstanding, `leiosNotifyPipelineDepth` of them, each of `maxLeiosNotifyReplyBytes`
+    * (ouroboros-consensus a65b396b
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:267-277`),
+    * and `leiosFetchProtocolLimits`, `maxLeiosFetchIngressBytes`, the bytes of five closures of 12
+    * MB (`Network/NodeToNode/LeiosFetch.hs:181-184`, `Network/LeiosFetch.hs:39-40`), each with the
+    * margin added.
     */
-  val LeiosNotifyBytes: Long = 1L << 20
-  val LeiosFetchBytes: Long = 5L * 12L * (1L << 20)
+  val LeiosNotifyBytes: Long =
+    LeiosNotifyServer.PipelineDepth.toLong * xyz.kd5ujc.scarab.protocol.LeiosNotify.MaxReplyBytes
+  val LeiosFetchBytes: Long = 5L * 12L * 1000L * 1000L
 
   /** Byte budgets by mini-protocol number, with a small fallback for protocols without a dedicated
     * formula. This function does not register protocols: [[Mux]] separately rejects SDUs for

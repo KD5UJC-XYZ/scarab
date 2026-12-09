@@ -6,7 +6,7 @@ import cats.effect.kernel.Sync
 import cats.syntax.all.*
 import scala.util.control.NonFatal
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.uplc.{Program, ProtocolMajor}
+import xyz.kd5ujc.scarab.uplc.{PlutusRelease, Program, ProtocolMajor}
 import xyz.kd5ujc.scarab.uplc.cek.{CekError, Stop}
 import xyz.kd5ujc.scarab.uplc.cost.ExBudget
 import xyz.kd5ujc.scarab.uplc.ledger.{
@@ -41,6 +41,12 @@ import xyz.kd5ujc.scarab.uplc.ledger.{
   *     budget beyond 64 bits: [[EvalFailure.Unsupported]], and [[ScriptDecodeFailure.Unavailable]]
   *     from the decoder, never a failure of the script.
   *
+  * An interpreter implements one plutus release ([[PlutusRelease]]), as one binary of the reference
+  * links one: the node makes its own for the release of the build it mirrors
+  * ([[PlutusBackend.forHeap]]). The interpreters made here without a release ([[pure]], [[default]]
+  * and the others) are plutus 1.71.0.0's, the release of the mainnet lineage, for the tools and the
+  * suites; [[forRelease]] makes one of another release.
+  *
   * Evaluation is a deterministic function of the request, so [[pure]] is the interpreter the pure
   * ledger rules use. The two caches (the evaluation context of each language and cost-model list,
   * the program of each language, protocol and script an evaluation decoded, within [[Programs]])
@@ -73,16 +79,25 @@ object ScarabEvaluator:
   private[plutus] def programs(maxHeap: Long): Limits =
     Limits(Programs.entries, Weight.bytes(math.max(Programs.weight.toLong, maxHeap / 16)))
 
-  /** A fresh interpreter with its own caches. */
-  def pure: ScriptEvaluator[Id] = Interpreter()
+  /** The release of the interpreters made here without one: plutus 1.71.0.0's, the mainnet
+    * lineage's.
+    */
+  private val Mainnet: PlutusRelease = PlutusRelease.Plutus1_71
 
-  /** A fresh decoder with its own caches. */
-  def pureDecoder: ScriptDecoder[Id] = Interpreter()
+  /** A fresh interpreter with its own caches, of plutus 1.71.0.0. */
+  def pure: ScriptEvaluator[Id] = Interpreter()(using Mainnet)
 
-  /** A fresh evaluator and decoder that share their caches. */
-  def interpreter: ScriptEvaluator[Id] & ScriptDecoder[Id] = Interpreter()
+  /** A fresh decoder with its own caches, of plutus 1.71.0.0. */
+  def pureDecoder: ScriptDecoder[Id] = Interpreter()(using Mainnet)
 
-  private lazy val shared = Interpreter()
+  /** A fresh evaluator and decoder that share their caches, of plutus 1.71.0.0. */
+  def interpreter: ScriptEvaluator[Id] & ScriptDecoder[Id] = Interpreter()(using Mainnet)
+
+  /** A fresh evaluator and decoder of `release` that share their caches. */
+  def forRelease(release: PlutusRelease): ScriptEvaluator[Id] & ScriptDecoder[Id] =
+    Interpreter()(using release)
+
+  private lazy val shared = Interpreter()(using Mainnet)
 
   /** The shared interpreter, so that its caches persist. */
   lazy val default: ScriptEvaluator[Id] = shared
@@ -109,18 +124,24 @@ object ScarabEvaluator:
 
   /** The same interpreter suspended in `F`. */
   def suspended[F[_]: Sync]: ScriptEvaluator[F] =
-    val underlying = Interpreter()
+    val underlying = Interpreter()(using Mainnet)
     request => Sync[F].interruptible(underlying.evaluate(request))
 
   /** An evaluation context is made for the language a script is evaluated as. */
   private final case class ContextKey(language: PlutusLanguage, costModel: Vector[Long])
 
-  /** `deserialiseScript` depends on the protocol (the builtins and the language it admits). */
+  /** `deserialiseScript` depends on the protocol (the builtins and the language it admits, and the
+    * scope mode of the check its program is kept with); the release is the interpreter's.
+    */
   private final case class ProgramKey(language: PlutusLanguage, protocol: Int, script: Bytes)
 
   private type Admitted = Either[LedgerEval.NotAdmitted, Program]
 
-  private[plutus] final class Interpreter(limits: Limits = Programs)
+  /** An interpreter of `release`: its programs are decoded with the release's bounds and checked in
+    * the scope mode the release gives the protocol of their key ([[LedgerEval.scopeMode]]), so a
+    * program kept is good for every evaluation that finds it under that key.
+    */
+  private[plutus] final class Interpreter(limits: Limits = Programs)(using release: PlutusRelease)
       extends ScriptEvaluator[Id]
       with ScriptDecoder[Id]:
     // Instance-scoped caches: `evaluate` is a pure function of its request; a BoundedCache is safe
@@ -210,15 +231,18 @@ object ScarabEvaluator:
 
     /** The program of `script` for an evaluation, memoised. The key, and the program decoded from
       * it, own exactly the script's bytes ([[Bytes.compact]]), so an entry never holds a larger
-      * buffer the script was read from. A program is kept with its scope check made
-      * ([[Program.withScope]]), so that an evaluation on another thread reads the check and never
-      * waits for it.
+      * buffer the script was read from. A program is kept with the scope check that evaluations at
+      * its protocol make ([[LedgerEval.scopeMode]], [[Program.withScope]]), so that an evaluation
+      * on another thread reads the check and never waits for it.
       */
     private def admitted(language: PlutusLanguage, protocol: Int, script: Bytes): Admitted =
       val owned = script.compact
+      val major = ProtocolMajor(protocol)
       programs.getOrElseUpdate(
         ProgramKey(language, protocol, owned),
-        LedgerEval.deserialiseScript(language, ProtocolMajor(protocol), owned).map(_.withScope)
+        LedgerEval
+          .deserialiseScript(language, major, owned)
+          .map(_.withScope(LedgerEval.scopeMode(major)))
       )(retained)
 
     /** The evaluation context of the request's language and cost model, made once

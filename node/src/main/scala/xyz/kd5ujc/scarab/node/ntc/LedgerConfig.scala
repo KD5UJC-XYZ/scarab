@@ -58,8 +58,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Versions}
   *   - each Shelley-based era's, 13 items (`Shelley/Node/Serialisation.hs:270-331`): the compact
   *     genesis, the ten genesis fields of `Globals`, the era's translation context and its trigger.
   *     The trigger of each era is the next era's (`toTriggerHardFork`, `Node.hs:473-483`: the
-  *     configured epoch, or the next era's first major version); Conway's and Dijkstra's is
-  *     `TriggerHardForkNotDuringThisExecution` whatever the configuration (`Node.hs:820-843`).
+  *     configured epoch, or the next era's first major version). The release builds stop at Conway.
+  *     W49 also supplies the trigger into Dijkstra (ouroboros-consensus d6856cd1
+  *     `Cardano/Node.hs:727`).
   */
 object LedgerConfig:
   /** Why the answer cannot be written from the configuration. */
@@ -149,7 +150,13 @@ object LedgerConfig:
       fromByron <- GenesisConfig.fromByronContext(s.shelley).leftMap(Error.Shelley(_))
       alonzo <- alonzoGenesis(s.alonzo)
       conway <- conwayGenesis(s.conway, s.delegs, s.initialDReps)
-      dijkstra <- dijkstraGenesis(s.dijkstra)
+      dijkstra <- summon[ReferenceBuild] match
+        case ReferenceBuild.Leios => leiosGenesis(s.dijkstra.getOrElse(DijkstraGenesis.emptyLeios))
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => dijkstraGenesis(s.dijkstra)
+      intoDijkstra <- summon[ReferenceBuild] match
+        case ReferenceBuild.Leios => trigger(s, Era.Dijkstra)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          Right(notDuringThisExecution)
       triggers <- Vector(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage, Era.Conway)
         .traverse(trigger(s, _))
     yield
@@ -165,7 +172,7 @@ object LedgerConfig:
         w.raw(era(noGenesis, triggers(3)))
         w.raw(era(alonzo, triggers(4)))
         w.raw(era(noGenesis, triggers(5)))
-        w.raw(era(conway, notDuringThisExecution))
+        w.raw(era(conway, intoDijkstra))
         w.raw(era(dijkstra, notDuringThisExecution))
       }
 
@@ -597,4 +604,50 @@ object LedgerConfig:
       multiplierRatio <- ratio(multiplier)
     yield CborOut.build(
       _.array(1).array(4).word(blockLimit).word(txLimit).word(strideWord).ratio(multiplierRatio)
+    )
+
+  /** `EncCBOR (UpgradeDijkstraPParams Identity era)`, cardano-ledger 7e72138b
+    * `Dijkstra/PParams.hs:537-564`. The pledge leverage uses null, whereas a missing bootstrap
+    * round is the empty array of StrictMaybe. The V4 cost vector is signed.
+    */
+  private def leiosGenesis(g: DijkstraGenesis): R[Bytes] =
+    def word(n: BigInt, width: WordWidth): R[Bytes] =
+      bounded(n, width).map(v => CborOut.build(_.word(v)))
+    def w32(n: BigInt): R[Bytes] = word(n, WordWidth.W32)
+    def fraction(r: Rational): R[Bytes] = ratio(r).map(v => CborOut.build(_.ratio(v)))
+    val leverage = g.maxPledgeLeverage.fold[R[Bytes]](Right(CborOut.build(_.nul)))(fraction)
+    val bootstrap = g.perasBootstrapRound
+      .traverse(w32)
+      .map(opt => CborOut.array(opt.toVector)((w, b) => w.raw(b)))
+    val costModel = CborOut.array(g.plutusV4CostModel)((w, n) => w.int(n))
+    val units = Vector(g.maxEndorserBlockExUnits.mem, g.maxEndorserBlockExUnits.steps)
+      .traverse(word(_, WordWidth.W64))
+      .map(v => CborOut.array(v)((w, b) => w.raw(b)))
+    Vector(
+      w32(g.maxRefScriptSizePerBlock),
+      w32(g.maxRefScriptSizePerTx),
+      w32(g.refScriptCostStride),
+      fraction(g.refScriptCostMultiplier),
+      leverage,
+      fraction(g.minPoolMargin),
+      Right(costModel),
+      w32(g.leiosAnnouncementPeriodLength),
+      w32(g.leiosVotePeriodLength),
+      w32(g.leiosDiffusionPeriodLength),
+      word(g.leiosCommitteeSize, WordWidth.W16),
+      fraction(g.leiosQuorumStakeThreshold),
+      w32(g.maxEndorserBlockReferencesSize),
+      w32(g.maxEndorserBlockTxsSize),
+      units,
+      w32(g.maxRefScriptSizePerEndorserBlock),
+      w32(g.perasMinCandidateBlockAge),
+      fraction(g.perasHealingFactor),
+      word(g.perasCertBoost, WordWidth.W16),
+      word(g.perasTargetCommitteeSize, WordWidth.W16),
+      bootstrap,
+      fraction(g.perasQuorumThresholdSafetyMargin),
+      word(g.refInputsCostPerMultiAssetByte, WordWidth.W64),
+      word(g.refInputsCostPerDatumByte, WordWidth.W64)
+    ).sequence.map(fields =>
+      CborOut.build(_.array(1).raw(CborOut.array(fields)((w, b) => w.raw(b))))
     )

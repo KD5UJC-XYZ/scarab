@@ -352,7 +352,7 @@ object EraTxChecks:
     ): Vector[AlonzoUtxowPredFailure[?]] =
       val utxo = read("the spent outputs")(UTxOs.fromStored[E](spent))
       val top = t.bodyOf.top
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top)
+      val provided = u.getScriptsProvided(utxo, tx)
       failures(
         AlonzoUtxow.missingRequiredDatums[E, TxLevel.Top](provided, utxo, tx)(using
           t,
@@ -385,7 +385,7 @@ object EraTxChecks:
         needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E]
     ): Vector[AlonzoUtxowPredFailure[?]] =
       val utxo = read("the spent outputs")(UTxOs.fromStored[E](spent))
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top)
+      val provided = u.getScriptsProvided(utxo, tx)
       val scriptsNeeded =
         u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](tx)(using t.bodyOf.top))(using
           u.txOf.bodyOf.top

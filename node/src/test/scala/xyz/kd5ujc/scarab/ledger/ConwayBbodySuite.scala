@@ -511,8 +511,9 @@ class ConwayBbodySuite extends FailsOnUncaught:
       block: FlatBlock.Shelley
   ): Vector[Refused] =
     val all = fs.toChain.toVector
-    val ledgers = all.collect {
-      case ConwayBbodyPredFailure.LedgersFailure(ShelleyLedgersPredFailure.LedgerFailure(f)) => f
+    val ledgers = all.collect { case ConwayBbodyPredFailure.LedgersFailure(l) =>
+      (l: ShelleyLedgersPredFailure[Conway]) match
+        case ShelleyLedgersPredFailure.LedgerFailure(f) => f
     }
     // a block of more transactions has none here: the era's failures do not say which transaction
     // each is of

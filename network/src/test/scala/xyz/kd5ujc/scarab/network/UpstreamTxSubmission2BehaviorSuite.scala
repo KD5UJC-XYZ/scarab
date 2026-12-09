@@ -10,7 +10,12 @@ import java.security.MessageDigest
 import scala.io.Source
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.network.Peers.*
-import xyz.kd5ujc.scarab.protocol.{NetworkError, ProtocolError, TxSubmission2Engine}
+import xyz.kd5ujc.scarab.protocol.{
+  NetworkError,
+  ProtocolError,
+  TxSubmission2Engine,
+  TxSubmissionPolicy
+}
 import xyz.kd5ujc.scarab.protocol.TxSubmission2Engine.State
 import munit.CatsEffectSuite
 import scala.concurrent.duration.*
@@ -125,7 +130,14 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
 
   private def rules(maxUnacked: Int): TxSubmission2Runtime.Rules[Bytes] =
     new TxSubmission2Runtime.Rules[Bytes]:
-      def acknowledge[A](unacked: Vector[A], blocking: Boolean, ack: Int, request: Int) =
+      // the upstream rows are the shared window's (`TxOutboundV_1`)
+      def acknowledge[A](
+          unacked: Vector[A],
+          blocking: Boolean,
+          ack: Int,
+          request: Int,
+          version: TxSubmissionPolicy.OutboundVersion
+      ) =
         val retained = unacked.drop(ack)
         if ack < 0 || ack > 65535 then Left(ProtocolError.CountOutsideUint16(BigInt(ack)))
         else if request < 0 || request > 65535 then
@@ -207,7 +219,8 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
                       codec,
                       rules(row.maxUnacked),
                       Some(finished.get),
-                      _ => ProtocolError.UnknownTxSubmission2TagStateArity
+                      _ => ProtocolError.UnknownTxSubmission2TagStateArity,
+                      TxSubmissionPolicy.OutboundVersion.V1
                     )
                 }
                 .start

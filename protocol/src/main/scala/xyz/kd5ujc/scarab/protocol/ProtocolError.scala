@@ -86,13 +86,23 @@ enum ProtocolError extends DomainError:
   case NetworkMagicOutsideUint32
   case NtCDataArity
   case NtCHasNoNtNFeatures
-  case NtNDataArity
+
+  /** The refusals of node-to-node version data by `decodeTerm` of `nodeToNodeCodecCBORTerm`
+    * (ouroboros-network 7732e7ec `cardano-diffusion/api/lib/Cardano/Network/NodeToNode/
+    * Version.hs:202-241`), in its order: data that is not a definite list of an `Int` magic, a
+    * flag, an `Int` peer sharing and a flag, then any further items; a magic outside 32 bits; a
+    * peer sharing other than 0 or 1; the items after the four, which must be none before
+    * `minPerasVersion` and one flag from it on. Each is sent as the reference words it.
+    */
+  case NtNDataUnexpected(data: Handshake.Term)
+  case NtNMagicOutOfBound(value: BigInt)
+  case NtNPeerSharingOutOfBound(value: BigInt)
+  case NtNPerasEncoding(version: Int, rest: Vector[Handshake.Term])
   case OfferArity
   case OnlyByronHeadersCarryAWrapper
   case OriginIsNotAnAddressableCardanoBlock
   case OriginalSizeOutsidePolicy(actual: Int, maximum: Int)
   case OutsideUint64(value: BigInt)
-  case PeerSharingMustBe0Or1
   case PerasRequiresVersion16
   case PointArity
   case RawBlockByteLimitExceeded(actual: Int, maximum: Int)
@@ -278,16 +288,21 @@ enum ProtocolError extends DomainError:
     case NetworkMagicOutsideUint32               => "network magic outside uint32"
     case NtCDataArity                            => "NtC data arity"
     case NtCHasNoNtNFeatures                     => "NtC has no NtN features"
-    case NtNDataArity                            => "NtN data arity"
-    case OfferArity                              => "offer arity"
-    case OnlyByronHeadersCarryAWrapper           => "only Byron headers carry a wrapper"
-    case OriginIsNotAnAddressableCardanoBlock    => "Origin is not an addressable Cardano block"
-    case OriginalSizeOutsidePolicy(_, _)         => "original size outside policy"
-    case OutsideUint64(_)                        => "outside uint64"
-    case PeerSharingMustBe0Or1                   => "peer sharing must be 0 or 1"
-    case PerasRequiresVersion16                  => "Peras requires version 16"
-    case PointArity                              => "point arity"
-    case RawBlockByteLimitExceeded(_, _)         => "raw block byte limit exceeded"
+    case NtNDataUnexpected(data) =>
+      s"unexpected encoding when decoding NodeToNodeVersionData: ${HandshakeTermShow.term(data)}"
+    case NtNMagicOutOfBound(value)       => s"networkMagic out of bound: $value"
+    case NtNPeerSharingOutOfBound(value) => s"peerSharing is out of bound: $value"
+    case NtNPerasEncoding(version, rest) =>
+      s"invalid encoding for perasSupport given the version NodeToNodeV_$version: " +
+        HandshakeTermShow.list(rest)
+    case OfferArity                           => "offer arity"
+    case OnlyByronHeadersCarryAWrapper        => "only Byron headers carry a wrapper"
+    case OriginIsNotAnAddressableCardanoBlock => "Origin is not an addressable Cardano block"
+    case OriginalSizeOutsidePolicy(_, _)      => "original size outside policy"
+    case OutsideUint64(_)                     => "outside uint64"
+    case PerasRequiresVersion16               => "Peras requires version 16"
+    case PointArity                           => "point arity"
+    case RawBlockByteLimitExceeded(_, _)      => "raw block byte limit exceeded"
     case RecognizedVersionsMustBeDistinctAndIncreasing =>
       "recognized versions must be distinct and increasing"
     case RequestAlreadyCompleted          => "request already completed"

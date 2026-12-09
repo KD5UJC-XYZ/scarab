@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Outcome, Resource}
 import cats.effect.testkit.TestControl
@@ -176,8 +177,6 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
     val p = EbPoint(slot(10), LeiosEb.hashOf(eb.transactions.toVector))
     val size = BytesSize.wrap(eb.encoded.size.toLong)
     val closure = BytesSize.wrap(txs.map(_.size.toLong).sum)
-    // no lead, so that the endorser block of slot 10 is offered from the origin
-    val noLead = LeiosMinOfferLead(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(0L))
     (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
       (ours, theirs, settling) =>
         for
@@ -199,9 +198,10 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   e => IO.raiseError(new AssertionError(e.toString)),
                   IO.raiseError,
                   _ => IO.pure(None),
-                  acquired.notifications.subscribe,
+                  LeiosNotifyRelaySuite.justBegun,
+                  LeiosNotifyRelaySuite.neverDue,
+                  acquired.fetched.subscribe,
                   IO.pure(None),
-                  noLead,
                   LeiosMempoolPull.none[IO],
                   txCache
                 )
@@ -213,7 +213,13 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
           )
           vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
           _ <- vars.offerings.set(
-            SortedMap(p -> PeerOffer(Some(closure), Some(size), WhetherTxsClosureOffered.Offered))
+            SortedMap(
+              p -> PeerOffer(
+                Some(EbBounds(size, closure)),
+                Some(size),
+                WhetherTxsClosureOffered.Offered
+              )
+            )
           )
           _ <- node.shared.peers.update(_.updated(connection, vars))
           (a, b) <- Bearer.inMemory[IO](64)
@@ -285,9 +291,10 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                     e => IO.raiseError(new AssertionError(e.toString)),
                     IO.raiseError,
                     _ => IO.pure(None),
+                    LeiosNotifyRelaySuite.justBegun,
+                    LeiosNotifyRelaySuite.neverDue,
                     Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                     IO.pure(None),
-                    LeiosMinOfferLead.Default,
                     LeiosMempoolPull.none[IO],
                     txCache
                   )
@@ -336,9 +343,10 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   e => IO.raiseError(new AssertionError(e.toString)),
                   IO.raiseError,
                   _ => IO.pure(None),
+                  LeiosNotifyRelaySuite.justBegun,
+                  LeiosNotifyRelaySuite.neverDue,
                   Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                   IO.pure(None),
-                  LeiosMinOfferLead.Default,
                   LeiosMempoolPull.none[IO],
                   txCache
                 )
@@ -425,9 +433,10 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                     e => IO.raiseError(new AssertionError(e.toString)),
                     IO.raiseError,
                     _ => IO.pure(None),
+                    LeiosNotifyRelaySuite.justBegun,
+                    LeiosNotifyRelaySuite.neverDue,
                     Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
                     IO.pure(None),
-                    LeiosMinOfferLead.Default,
                     LeiosMempoolPull.none[IO],
                     txCache
                   )

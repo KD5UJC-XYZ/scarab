@@ -47,6 +47,13 @@ final class ChainServer[F[_]: Async] private (
     */
   def volatileBlock(hash: Bytes): F[Option[Bytes]] = state.get.map(_.raw(hash))
 
+  /** The bytes of the block at `point` this server holds: the volatile chain's, else the store's.
+    */
+  def blockAt(point: Point.Block)(using Raise[F, StorageError]): F[Option[Bytes]] =
+    volatileBlock(point.hash).flatMap(
+      _.fold(store.flatTraverse(_.get(point)))(raw => F.pure(Some(raw)))
+    )
+
   private[relay] def activeFollowers: F[Int] = state.get.map(_.followers.size)
 
   /** Whether a change of the chain can be published now, no read holding the lock it is published

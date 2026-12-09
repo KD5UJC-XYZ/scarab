@@ -25,11 +25,11 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.{W16, W32, W64}
 import xyz.kd5ujc.scarab.ledger.dijkstra.{
   DijkstraChangedParameters,
-  DijkstraGenesis,
   DijkstraParamUpdate,
   DijkstraParamValue,
   DijkstraParams,
-  Params
+  Params,
+  RecordedDijkstraGenesis
 }
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.conway.{
@@ -46,7 +46,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   NonZero,
   ShelleyBasedEra
 }
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** Dijkstra's protocol parameters (`DijkstraPParams`, cardano-ledger 9df9f98c) against the build
   * the Leios testnet runs: each update of `fixtures/reference/dijkstra-pparams` is decoded as the
@@ -54,8 +53,6 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * and `modifiedPPGroups` are the build's.
   */
 class DijkstraPParamsSuite extends DisciplineSuite:
-  private given ReferenceBuild = ReferenceBuild.Leios
-
   private val instance = summon[DijkstraEraPParams[Dijkstra]]
 
   private final case class Row(id: String, update: Bytes, reference: Json)
@@ -333,6 +330,14 @@ class DijkstraPParamsSuite extends DisciplineSuite:
       case StakePoolGroup.NoStakePool => "NoStakePoolGroup"
     List(drep, pool)
 
+  /** The cases of `fixtures/reference/dijkstra-pparams` that set a maximum pledge leverage below
+    * one (1/2): the w47 build recorded them well formed; cardano-ledger 2db03976 refuses them
+    * (d85f58814, `Dijkstra/PParams.hs:1168`). Their well-formedness is the w48 rule's until the
+    * oracle is regenerated at the w48 pins (#1573).
+    */
+  private val pledgeLeverageBelowOne: Set[String] =
+    Set("maxPledgeLeverage non-zero", "every field non-zero")
+
   private val v12 = ProtVer(Version.lit(12), Unsigned.lit[W32](0))
   private val v10 = ProtVer(Version.lit(10), Unsigned.lit[W32](0))
 
@@ -355,14 +360,20 @@ class DijkstraPParamsSuite extends DisciplineSuite:
         case Right(u) =>
           assert(!c.downField("refused").succeeded, "decoded, the build refused it")
           val ppu = PParamsUpdate[Dijkstra](record(row.id, u))
-          assertEquals(
-            instance.ppuWellFormed(v12, ppu),
-            c.get[Boolean]("wellFormed12").fold(e => fail(e.message), identity)
-          )
-          assertEquals(
-            instance.ppuWellFormed(v10, ppu),
-            c.get[Boolean]("wellFormed10").fold(e => fail(e.message), identity)
-          )
+          if pledgeLeverageBelowOne(row.id) then
+            // pending the oracle's regeneration at the w48 pins (#1573): recorded well formed by
+            // the w47 build, not well formed from cardano-ledger 2db03976 (d85f58814)
+            assert(!instance.ppuWellFormed(v12, ppu))
+            assert(!instance.ppuWellFormed(v10, ppu))
+          else
+            assertEquals(
+              instance.ppuWellFormed(v12, ppu),
+              c.get[Boolean]("wellFormed12").fold(e => fail(e.message), identity)
+            )
+            assertEquals(
+              instance.ppuWellFormed(v10, ppu),
+              c.get[Boolean]("wellFormed10").fold(e => fail(e.message), identity)
+            )
           assertEquals(
             instance.modifiedPPGroups(ppu).toList.map(groupName),
             c.get[List[List[String]]]("groups").fold(e => fail(e.message), identity)
@@ -401,6 +412,26 @@ class DijkstraPParamsSuite extends DisciplineSuite:
     assertEquals(instance.hkdMaxPledgeLeverageL[Identity].get(e.hkd), MaxPledgeLeverage.none)
     assertEquals(instance.hkdPerasBootstrapRoundL[Identity].get(e.hkd), None)
     assertEquals(instance.ppDG.get(e), UnitInterval.zero)
+
+  test("an update's maximum pledge leverage below one is not well formed, one or more or none is"):
+    // `all ((>= 1) . unboundRational) . unMaxPledgeLeverage` (`Dijkstra/PParams.hs:1168`,
+    // cardano-ledger 2db03976, d85f58814)
+    def leverage(r: Option[Rational]) = PParamsUpdate[Dijkstra](
+      DijkstraPParams.emptyUpdate.copy(maxPledgeLeverage =
+        THKD(
+          Some(
+            MaxPledgeLeverage(
+              r.map(x => NonNegativeInterval.boundRational(x).getOrElse(fail(s"$x unbounded")))
+            )
+          )
+        )
+      )
+    )
+    assert(!instance.ppuWellFormed(v12, leverage(Some(Rational(1, 2)))))
+    assert(!instance.ppuWellFormed(v12, leverage(Some(Rational.zero))))
+    assert(instance.ppuWellFormed(v12, leverage(Some(Rational.one))))
+    assert(instance.ppuWellFormed(v12, leverage(Some(Rational(5, 2)))))
+    assert(instance.ppuWellFormed(v12, leverage(None)))
 
   test("applying the empty update keeps the parameters; an update sets its fields and no others"):
     val e = instance.emptyPParams
@@ -622,7 +653,7 @@ class DijkstraPParamsSuite extends DisciplineSuite:
       .parse(Files.readString(Path.of("fixtures/leios/testnet/config/dijkstra-genesis.json")))
       .left
       .map(_.message)
-      .flatMap(j => DijkstraGenesis.read(j).left.map(_.message))
+      .flatMap(j => RecordedDijkstraGenesis.read(j).left.map(_.message))
       .fold(fail(_), _.upgrade(Params.base))
 
   private def stored(p: ProtocolParams): DijkstraPParams[Identity] =

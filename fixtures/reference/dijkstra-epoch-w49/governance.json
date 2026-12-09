@@ -1,0 +1,996 @@
+{
+ "deposit-credit": {
+  "control": {
+   "governance": {
+    "drepStake": 1000000000000,
+    "enacted": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+    ],
+    "expired": [],
+    "poolStake": 12586435087518,
+    "proposals": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+    ],
+    "roots": {
+     "committee": null,
+     "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+     "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+     "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+    }
+   },
+   "slot": 518400
+  },
+  "delegated": {
+   "account": {
+    "keyHash": "7f80cb6f4000c6a678a3e003e1fb8c3d0e6a59e2fe7919264a4bd11e"
+   },
+   "drep": {
+    "keyHash": "f96a0884d88eba83b28edf8c3466fd3405ab0b7ebf49a6b9726e17d3"
+   },
+   "pool": "51cecb58a490f51ef4d59f24b827e35a22049a53fef01cc8172fcd95"
+  },
+  "derivation": {
+   "bytes": 499575,
+   "changes": [
+    {
+     "change": "propose",
+     "committeeVotes": 3,
+     "drepVotes": 1,
+     "expiresAfter": 143,
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+     "proposal": "841b000000174876e800581de07f80cb6f4000c6a678a3e003e1fb8c3d0e6a59e2fe7919264a4bd11e8400825820faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d00a2182f821a08583b001b000000174876e80018301a00200000581ce8d81a081e3e04243ceccbce2e05721826a640d6cdc835b8ec502857827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+     "proposedIn": 23,
+     "stakePoolVotes": 140
+    }
+   ],
+   "facts": {
+    "accountBalances": 2049669159828,
+    "deposited": 171836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "file": null,
+   "governance": {
+    "drepStake": 1000000000000,
+    "enacted": [],
+    "expired": [],
+    "poolStake": 12586435087518,
+    "proposals": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+    ],
+    "roots": {
+     "committee": null,
+     "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+     "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+     "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+    }
+   },
+   "name": "deposit-credit",
+   "stateSha256": "bb7c6337776a404f92fb2e0e41ce644d2891b0e59c13ce27adfcc2b3f3e18c6a"
+  },
+  "inputDeposited": 71836000000,
+  "inputGovernance": {
+   "drepStake": 1000000000000,
+   "enacted": [],
+   "expired": [],
+   "poolStake": 12586435087518,
+   "proposals": [],
+   "roots": {
+    "committee": null,
+    "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+    "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+    "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+   }
+  },
+  "name": "testnet-505431",
+  "paths": [
+   {
+    "path": "boundaries",
+    "ticks": [
+     {
+      "bytes": 511096,
+      "crossedBoundary": true,
+      "facts": {
+       "accountBalances": 2049669159828,
+       "deposited": 171836000000,
+       "epoch": 24,
+       "fees": 612726250084,
+       "futurePParams": "potential",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 24,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14814010881491123,
+       "rewardUpdate": "absent",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 187633243487683,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1100000000000,
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [],
+       "poolStake": 12686435087518,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+       }
+      },
+      "removals": {
+       "enacted": [],
+       "expired": [],
+       "removedDueToEnactment": [],
+       "unclaimed": {}
+      },
+      "rewardUpdateApplied": false,
+      "slot": 518400,
+      "stateSha256": "4eb535bfdaff03a575cd916ece13d798d9f33879be56adcdb5fc173cd106ad0f"
+     },
+     {
+      "bytes": 489457,
+      "crossedBoundary": true,
+      "facts": {
+       "accountBalances": 2149669159828,
+       "deposited": 71836000000,
+       "epoch": 25,
+       "fees": 612726250084,
+       "futurePParams": "potential",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 25,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14814010881491123,
+       "rewardUpdate": "absent",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 187633243487683,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1100000000000,
+       "enacted": [],
+       "expired": [],
+       "poolStake": 12686435087518,
+       "proposals": [],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       }
+      },
+      "removals": {
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [],
+       "removedDueToEnactment": [],
+       "unclaimed": {}
+      },
+      "rewardUpdateApplied": false,
+      "slot": 540000,
+      "stateSha256": "20973018315c60c87787bb9e360c7a3be2cd02c724f67b48c9f6f7b66c8d59e6"
+     }
+    ]
+   },
+   {
+    "path": "rewards",
+    "ticks": [
+     {
+      "bytes": 750081,
+      "crossedBoundary": false,
+      "facts": {
+       "accountBalances": 2049669159828,
+       "deposited": 171836000000,
+       "epoch": 23,
+       "fees": 544296943812,
+       "futurePParams": "none",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 23,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14814010881491123,
+       "rewardUpdate": "pulsing",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 187633243487683,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1000000000000,
+       "enacted": [],
+       "expired": [],
+       "poolStake": 12586435087518,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+       }
+      },
+      "removals": null,
+      "rewardUpdateApplied": false,
+      "slot": 505441,
+      "stateSha256": "ddca9c17de9bfa7498e828a386ba7172f396090ffadfaedd7a72e2792579014c"
+     },
+     {
+      "bytes": 511580,
+      "crossedBoundary": true,
+      "facts": {
+       "accountBalances": 2198830452823,
+       "deposited": 171836000000,
+       "epoch": 24,
+       "fees": 68429306272,
+       "futurePParams": "potential",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 24,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14805672111417732,
+       "rewardUpdate": "absent",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 196367149211891,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1100000000000,
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [],
+       "poolStake": 12697561839522,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+       }
+      },
+      "removals": {
+       "enacted": [],
+       "expired": [],
+       "removedDueToEnactment": [],
+       "unclaimed": {}
+      },
+      "rewardUpdateApplied": true,
+      "slot": 518400,
+      "stateSha256": "4289b01c54994154fbf367260c58408a0bb3ba8cde73f5833665059f4f9a88fb"
+     },
+     {
+      "bytes": 757913,
+      "crossedBoundary": false,
+      "facts": {
+       "accountBalances": 2198830452823,
+       "deposited": 171836000000,
+       "epoch": 24,
+       "fees": 68429306272,
+       "futurePParams": "definite",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 24,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14805672111417732,
+       "rewardUpdate": "pulsing",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 196367149211891,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1100000000000,
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [],
+       "poolStake": 12697561839522,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+       }
+      },
+      "removals": null,
+      "rewardUpdateApplied": false,
+      "slot": 527041,
+      "stateSha256": "d870baf4b1c2dd18401a620d5d9316d1a039c559d477006b63649e6423fb7335"
+     },
+     {
+      "bytes": 491549,
+      "crossedBoundary": true,
+      "facts": {
+       "accountBalances": 2357705406554,
+       "deposited": 71836000000,
+       "epoch": 25,
+       "fees": 0,
+       "futurePParams": "potential",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 25,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14802279126070183,
+       "rewardUpdate": "absent",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 199769688911981,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1100000000000,
+       "enacted": [],
+       "expired": [],
+       "poolStake": 12702458184087,
+       "proposals": [],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       }
+      },
+      "removals": {
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [],
+       "removedDueToEnactment": [],
+       "unclaimed": {}
+      },
+      "rewardUpdateApplied": true,
+      "slot": 540000,
+      "stateSha256": "f7489379ae9f7f0502243c3f4062ff5bc2176be4fb826b55a272ab9221ecd1a6"
+     }
+    ]
+   }
+  ]
+ },
+ "remove-branches": {
+  "delegated": {
+   "account": {
+    "keyHash": "7f80cb6f4000c6a678a3e003e1fb8c3d0e6a59e2fe7919264a4bd11e"
+   },
+   "drep": {
+    "keyHash": "f96a0884d88eba83b28edf8c3466fd3405ab0b7ebf49a6b9726e17d3"
+   },
+   "pool": "51cecb58a490f51ef4d59f24b827e35a22049a53fef01cc8172fcd95"
+  },
+  "derivation": {
+   "bytes": 501321,
+   "changes": [
+    {
+     "change": "propose",
+     "committeeVotes": 3,
+     "drepVotes": 1,
+     "expiresAfter": 143,
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+     "proposal": "841b000000174876e800581df00eea3ce4a3d24f3346ca5b7e41d544ff04afd10e16be044fa64bbdf88400825820faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d00a2182f821a08583b001b000000174876e80018301a00200000581ce8d81a081e3e04243ceccbce2e05721826a640d6cdc835b8ec502857827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+     "proposedIn": 23,
+     "stakePoolVotes": 140
+    },
+    {
+     "change": "propose",
+     "committeeVotes": 0,
+     "drepVotes": 0,
+     "expiresAfter": 143,
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#1",
+     "proposal": "841b000000174876e800581df00eea3ce4a3d24f3346ca5b7e41d544ff04afd10e16be044fa64bbdf88400825820faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d00a2182f821a08583b001b000000174876e80018301a00200000581ce8d81a081e3e04243ceccbce2e05721826a640d6cdc835b8ec502857827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+     "proposedIn": 23,
+     "stakePoolVotes": 0
+    },
+    {
+     "change": "propose",
+     "committeeVotes": 0,
+     "drepVotes": 0,
+     "expiresAfter": 143,
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2",
+     "proposal": "841b000000174876e800581df00eea3ce4a3d24f3346ca5b7e41d544ff04afd10e16be044fa64bbdf88400825820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01a2182f821a08583b001b000000174876e80018301a00200000581ce8d81a081e3e04243ceccbce2e05721826a640d6cdc835b8ec502857827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+     "proposedIn": 23,
+     "stakePoolVotes": 0
+    },
+    {
+     "change": "propose",
+     "committeeVotes": 0,
+     "drepVotes": 0,
+     "expiresAfter": 23,
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3",
+     "proposal": "841b000000174876e800581df00eea3ce4a3d24f3346ca5b7e41d544ff04afd10e16be044fa64bbdf88305825820a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee0082827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931581ce8d81a081e3e04243ceccbce2e05721826a640d6cdc835b8ec502857827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+     "proposedIn": 23,
+     "stakePoolVotes": 0
+    },
+    {
+     "change": "propose",
+     "committeeVotes": 0,
+     "drepVotes": 0,
+     "expiresAfter": 143,
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#4",
+     "proposal": "841b000000174876e800581df00eea3ce4a3d24f3346ca5b7e41d544ff04afd10e16be044fa64bbdf88305825820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0382827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931581ce8d81a081e3e04243ceccbce2e05721826a640d6cdc835b8ec502857827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+     "proposedIn": 23,
+     "stakePoolVotes": 0
+    },
+    {
+     "change": "propose",
+     "committeeVotes": 0,
+     "drepVotes": 0,
+     "expiresAfter": 143,
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#5",
+     "proposal": "841b000000174876e800581df00eea3ce4a3d24f3346ca5b7e41d544ff04afd10e16be044fa64bbdf88400825820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa00a2182f821a08583b001b000000174876e80018301a00200000581ce8d81a081e3e04243ceccbce2e05721826a640d6cdc835b8ec502857827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+     "proposedIn": 23,
+     "stakePoolVotes": 0
+    },
+    {
+     "change": "propose",
+     "committeeVotes": 0,
+     "drepVotes": 0,
+     "expiresAfter": 143,
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#6",
+     "proposal": "841b000000174876e800581df00eea3ce4a3d24f3346ca5b7e41d544ff04afd10e16be044fa64bbdf88106827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+     "proposedIn": 23,
+     "stakePoolVotes": 0
+    }
+   ],
+   "facts": {
+    "accountBalances": 2049669159828,
+    "deposited": 771836000000,
+    "epoch": 23,
+    "fees": 544296943812,
+    "futurePParams": "potential",
+    "futurePools": 0,
+    "leiosCommitteeSize": 900,
+    "mark": {
+     "committeeSize": 900,
+     "epoch": 23,
+     "keyedSeats": 140,
+     "maxKeyAge": 374,
+     "seats": 140
+    },
+    "maxPledgeLeverage": null,
+    "pools": 140,
+    "poolsRetiring": 0,
+    "reserves": 14814010881491123,
+    "rewardUpdate": "absent",
+    "set": {
+     "keyedSeats": 140,
+     "seats": 140
+    },
+    "treasury": 187633243487683,
+    "vrfKeyHashes": 140
+   },
+   "file": null,
+   "governance": {
+    "drepStake": 1000000000000,
+    "enacted": [],
+    "expired": [],
+    "poolStake": 12586435087518,
+    "proposals": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#1",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#4",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#5",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#6"
+    ],
+    "roots": {
+     "committee": null,
+     "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+     "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+     "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+    }
+   },
+   "name": "remove-branches",
+   "stateSha256": "4d7f04c9af3c6dcc4c591a62fe6eeac719b973ec49ae77292d8257bcef1c1aec"
+  },
+  "inputDeposited": 71836000000,
+  "inputGovernance": {
+   "drepStake": 1000000000000,
+   "enacted": [],
+   "expired": [],
+   "poolStake": 12586435087518,
+   "proposals": [],
+   "roots": {
+    "committee": null,
+    "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+    "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+    "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+   }
+  },
+  "name": "testnet-505431",
+  "paths": [
+   {
+    "path": "boundaries",
+    "ticks": [
+     {
+      "bytes": 514624,
+      "crossedBoundary": true,
+      "facts": {
+       "accountBalances": 2049669159828,
+       "deposited": 771836000000,
+       "epoch": 24,
+       "fees": 612726250084,
+       "futurePParams": "potential",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 24,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14814010881491123,
+       "rewardUpdate": "absent",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 187633243487683,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1000000000000,
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3"
+       ],
+       "poolStake": 12586435087518,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#1",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#4",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#5",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#6"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+       }
+      },
+      "removals": {
+       "enacted": [],
+       "expired": [],
+       "removedDueToEnactment": [],
+       "unclaimed": {}
+      },
+      "rewardUpdateApplied": false,
+      "slot": 518400,
+      "stateSha256": "e19eaa72d1b8680a80faa839b374cc0cf896d2e3a7403e6d67dfc74e17d106ad"
+     },
+     {
+      "bytes": 490395,
+      "crossedBoundary": true,
+      "facts": {
+       "accountBalances": 2549669159828,
+       "deposited": 271836000000,
+       "epoch": 25,
+       "fees": 612726250084,
+       "futurePParams": "potential",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 25,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14814010881491123,
+       "rewardUpdate": "absent",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 187633243487683,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1000000000000,
+       "enacted": [],
+       "expired": [],
+       "poolStake": 12586435087518,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#5",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#6"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       }
+      },
+      "removals": {
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#4"
+       ],
+       "removedDueToEnactment": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#1",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2"
+       ],
+       "unclaimed": {}
+      },
+      "rewardUpdateApplied": false,
+      "slot": 540000,
+      "stateSha256": "a78b185c3b95070a2d26bb2e2bbc5f2075335f91b5bc01903e2af83fb1cdc4cf"
+     }
+    ]
+   },
+   {
+    "path": "rewards",
+    "ticks": [
+     {
+      "bytes": 751827,
+      "crossedBoundary": false,
+      "facts": {
+       "accountBalances": 2049669159828,
+       "deposited": 771836000000,
+       "epoch": 23,
+       "fees": 544296943812,
+       "futurePParams": "none",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 23,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14814010881491123,
+       "rewardUpdate": "pulsing",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 187633243487683,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1000000000000,
+       "enacted": [],
+       "expired": [],
+       "poolStake": 12586435087518,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#1",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#4",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#5",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#6"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+       }
+      },
+      "removals": null,
+      "rewardUpdateApplied": false,
+      "slot": 505441,
+      "stateSha256": "c4f53b9b1cac1b41dcec6edcf088c0121c5bb9e1aa9e2b3a973958a68613f3ce"
+     },
+     {
+      "bytes": 515108,
+      "crossedBoundary": true,
+      "facts": {
+       "accountBalances": 2198830452823,
+       "deposited": 771836000000,
+       "epoch": 24,
+       "fees": 68429306272,
+       "futurePParams": "potential",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 24,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14805672111417732,
+       "rewardUpdate": "absent",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 196367149211891,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1000000000000,
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3"
+       ],
+       "poolStake": 12597561839522,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#1",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#4",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#5",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#6"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+       }
+      },
+      "removals": {
+       "enacted": [],
+       "expired": [],
+       "removedDueToEnactment": [],
+       "unclaimed": {}
+      },
+      "rewardUpdateApplied": true,
+      "slot": 518400,
+      "stateSha256": "ec4c001834620192999950ec95eb61580a407b0e0b1d98b0016491732260dac7"
+     },
+     {
+      "bytes": 761441,
+      "crossedBoundary": false,
+      "facts": {
+       "accountBalances": 2198830452823,
+       "deposited": 771836000000,
+       "epoch": 24,
+       "fees": 68429306272,
+       "futurePParams": "definite",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 24,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14805672111417732,
+       "rewardUpdate": "pulsing",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 196367149211891,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1000000000000,
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3"
+       ],
+       "poolStake": 12597561839522,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#1",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#4",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#5",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#6"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0"
+       }
+      },
+      "removals": null,
+      "rewardUpdateApplied": false,
+      "slot": 527041,
+      "stateSha256": "444dcaeae59dcbef8c6058e75755cc732c5f835db53486c1f56d7539e3acbc4f"
+     },
+     {
+      "bytes": 492487,
+      "crossedBoundary": true,
+      "facts": {
+       "accountBalances": 2757705406554,
+       "deposited": 271836000000,
+       "epoch": 25,
+       "fees": 0,
+       "futurePParams": "potential",
+       "futurePools": 0,
+       "leiosCommitteeSize": 900,
+       "mark": {
+        "committeeSize": 900,
+        "epoch": 25,
+        "keyedSeats": 140,
+        "maxKeyAge": 374,
+        "seats": 140
+       },
+       "maxPledgeLeverage": null,
+       "pools": 140,
+       "poolsRetiring": 0,
+       "reserves": 14802279126070183,
+       "rewardUpdate": "absent",
+       "set": {
+        "keyedSeats": 140,
+        "seats": 140
+       },
+       "treasury": 199769688911981,
+       "vrfKeyHashes": 140
+      },
+      "file": null,
+      "governance": {
+       "drepStake": 1000000000000,
+       "enacted": [],
+       "expired": [],
+       "poolStake": 12602458184087,
+       "proposals": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#5",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#6"
+       ],
+       "roots": {
+        "committee": null,
+        "constitution": "a08008f37c94b8babd90aa84f589297b044f0138b93a6009b79067b83faea7ee#0",
+        "hardFork": "134d8d54c099705e5f3ff8b1c92b09008b4adb3d0fc44d3ac07d6cb593428a4e#0",
+        "pparamUpdate": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       }
+      },
+      "removals": {
+       "enacted": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+       ],
+       "expired": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#3",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#4"
+       ],
+       "removedDueToEnactment": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#1",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#2"
+       ],
+       "unclaimed": {}
+      },
+      "rewardUpdateApplied": true,
+      "slot": 540000,
+      "stateSha256": "b25b9f0fcd24a654b1c455fc4805cc461ce6d392ba7ce48d33d62ef67934b456"
+     }
+    ]
+   }
+  ]
+ }
+}

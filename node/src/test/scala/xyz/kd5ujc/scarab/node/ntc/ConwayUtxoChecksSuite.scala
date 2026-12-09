@@ -53,7 +53,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   StakePool,
   Staking
 }
-import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
@@ -108,7 +108,7 @@ class ConwayUtxoChecksSuite extends FunSuite:
     val loaded = right("the refusal corpus")(load(Path.of("fixtures/reference/refusals")))
     loaded.corpora.filter(_.era == RefusalEra.Conway).flatMap { c =>
       val setup = right(s"${c.path} genesis")(
-        NodeSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
+        RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
       val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
       val netId = setup.globals.network
@@ -152,7 +152,6 @@ class ConwayUtxoChecksSuite extends FunSuite:
     */
   private val RecordedCorpora: Set[String] = Set(
     "conway-bootstrap-attributes",
-    "conway-bootstrap-attributes-leios-b004fe0c",
     "conway-deleg-collateral",
     "conway-devnet",
     "conway-gov-proposals",
@@ -1150,7 +1149,10 @@ class ConwayUtxoChecksSuite extends FunSuite:
     assertEquals(ids.distinct.size, ids.size, "a judgment twice")
     assertEquals(
       ids.toSet,
-      FlatRecordings.utxoJudgments.keySet.filter(_.startsWith("utxo-checks/"))
+      FlatRecordings
+        .active(FlatRecordings.utxoJudgments)
+        .keySet
+        .filter(_.startsWith("utxo-checks/"))
     )
 
   /** A failure of a recorded predicate that carries an output. */

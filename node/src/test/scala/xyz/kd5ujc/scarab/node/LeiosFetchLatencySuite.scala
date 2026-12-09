@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.{AtomicCell, Semaphore}
@@ -112,7 +113,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
       client = vars.requestsToSend.take.flatMap {
         case LeiosRequestsToSend.Taken.Request(b: LeiosFetchRequest.Block) =>
           since.flatMap(at => asked.update(_ :+ Asked.Body(at))) *>
-            answered(typed(arrival.block(peer, b, eb.transactions.toVector)))
+            answered(typed(arrival.block(peer, b, eb.encoded)))
         case LeiosRequestsToSend.Taken.Request(t: LeiosFetchRequest.BlockTxs) =>
           since.flatMap(at => asked.update(_ :+ Asked.Txs(at, offsetsOf(t)))) *>
             answered(typed(arrival.blockTxs(peer, t, offsetsOf(t).map(txs))))
@@ -123,7 +124,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
         central,
         env,
         IO.pure(Some(point.slot)),
-        IO.pure((_: Word64) => Right(bound)),
+        IO.pure((_: Word64) => Right(EbBounds(bodySize, bound))),
         Stream.empty,
         IO.raiseError
       )
@@ -150,7 +151,10 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
                 IO.pure(
                   xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex(
                     txs.map(t => LeiosEb.hashTx(t) -> t).toMap,
-                    Some(xyz.kd5ujc.scarab.consensus.leios.ProtVerParity.Even)
+                    Some(
+                      xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+                        .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12))
+                    )
                   )
                 )
               )
@@ -195,7 +199,10 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
               IO.pure(
                 xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex(
                   inPool.map(txs).map(t => LeiosEb.hashTx(t) -> t).toMap,
-                  Some(xyz.kd5ujc.scarab.consensus.leios.ProtVerParity.Even)
+                  Some(
+                    xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+                      .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12))
+                  )
                 )
               )
             )

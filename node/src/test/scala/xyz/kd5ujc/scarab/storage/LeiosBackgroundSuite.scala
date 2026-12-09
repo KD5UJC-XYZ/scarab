@@ -16,14 +16,14 @@ import xyz.kd5ujc.scarab.ledger.{Block, ChainError, DijkstraBlockDefect, NodeErr
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.{ReceivedBlockRecovery, RecordedLeiosClosure}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, HfcHeader}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import fs2.io.file.Path
 
-/** The chain database drives the Leios store as ouroboros-consensus 2416493b's background drives
+/** The chain database drives the Leios store as ouroboros-consensus d6856cd1's background drives
   * its LeiosDB (`Storage/ChainDB/Impl/Background.hs`): a copy to the immutable store promotes the
   * endorser block that a copied ranking block certifies, the one its predecessor announced
-  * (`copyToImmutableDB` and `certifiedEb`, 230-310), and each collection of the received log
+  * (`copyToImmutableDB` and `certifiedEbs`, 221-310), and each collection of the received log
   * collects the store at its slot (`garbageCollectBlocks`, 547-559). The storage runs under
   * TestControl, as [[ReceivedCollectionSuite]] runs it; the store is read through its public
   * operations only.
@@ -43,7 +43,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   // no Byron block is read
   private val epochSlots = BigInt(21600)
 
-  private val testnet = JPath.of("fixtures", "leios", "testnet")
+  private val testnet = JPath.of("fixtures", "leios", "testnet-w49")
 
   private def rows(file: String): Vector[Array[String]] =
     JFiles
@@ -58,22 +58,9 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   private def labelled(file: String, label: String): Bytes =
     rows(file).find(_(0) == label).fold(fail(s"no $label in $file"))(r => hex(r(5)))
 
-  /** Block 64,850 of the Leios testnet, which certifies the endorser block block 64,849 announced
-    * (`fixtures/leios/testnet`, provenance in `fixtures/leios/README.md`).
-    */
-  private val certifying: Bytes = labelled("blocks-rc-2026w44.tsv", "certifying")
-
-  /** Block 64,849: its recorded header, which announces the endorser block, in a Dijkstra block
-    * `[8, [header, [transactions, leios_cert, peras_cert]]]` with an empty body, no transaction and
-    * no certificate. Only the header of that block is recorded; nothing checks the body against the
-    * header's body hash here, as the rules accept any block.
-    */
-  private val announcing: Bytes =
-    val header = HfcHeader.decode(labelled("headers-notable.tsv", "announcing")) match
-      case Right(HfcHeader.Dijkstra(raw)) => raw
-      case other                          => fail(s"not a Dijkstra header: $other")
-    Bytes(Vector(0x82, 0x08, 0x82).map(_.toByte)) ++ header ++
-      Bytes(Vector(0x83, 0x80, 0xf6, 0xf6).map(_.toByte))
+  /** Consecutive Musashi blocks. The second certifies the endorser block the first announced. */
+  private val announcing: Bytes = labelled("blocks.tsv", "block-24192")
+  private val certifying: Bytes = labelled("blocks.tsv", "block-24193")
 
   private def decoded(raw: Bytes): Block =
     Block.decode(raw, epochSlots).fold(e => fail(e.message), identity)
@@ -88,11 +75,11 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
 
   private def word64(n: BigInt): Word64 = Word64.from(n).fold(e => fail(e.toString), identity)
 
-  /** The endorser block block 64,850 certifies: block 64,849's announcement, at its slot. */
+  /** The endorser block block 24,193 certifies: block 24,192's announcement, at its slot. */
   private val certified: EbPoint =
     EbPoint(
       word64(announcerRef.slot),
-      LeiosBlockInfo.of(announcer).announced.getOrElse(fail("block 64,849 announces nothing"))
+      LeiosBlockInfo.of(announcer).announced.getOrElse(fail("block 24,192 announces nothing"))
     )
 
   /** An endorser block older than the collection's slot that nothing certifies. */
@@ -205,7 +192,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     held(leios).flatMap(h => into.set(Some(h)))
 
   test(
-    "the recorded blocks: block 64,850 certifies what its predecessor, block 64,849, announced"
+    "the recorded blocks: block 24,193 certifies what its predecessor, block 24,192, announced"
   ) {
     assertEquals(certifier.header.prevHash, Some(announcerRef.hash))
     assertEquals(LeiosBlockInfo.of(certifier).cert, LeiosCert.Carried)
@@ -255,7 +242,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       }
       collected <- after.get
     yield
-      // the collection at block 64,849's slot: its own announcement is not older than the slot
+      // the collection at block 24,192's slot: its own announcement is not older than the slot
       assertEquals(
         collected,
         Some(Held(Vector(certified, later), Vector(true, false, true), Vector(true, false, true)))

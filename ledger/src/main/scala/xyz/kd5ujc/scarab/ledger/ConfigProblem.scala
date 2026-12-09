@@ -176,10 +176,7 @@ enum ConfigProblem:
     * store, with no store to open (#54): this build has the on-disk store only, so chain selection
     * would park a certifying block for a closure nothing can acquire.
     */
-  case LeiosStoreRequired(
-      build: xyz.kd5ujc.scarab.protocol.ReferenceBuild,
-      missing: LeiosStoreMissing
-  )
+  case LeiosStoreRequired(build: xyz.kd5ujc.scarab.protocol.ReferenceBuild)
 
   def message: String = this match
     case ActiveSlotsCoefficient(e)    => e.message
@@ -233,10 +230,7 @@ enum ConfigProblem:
       s"byron genesis avvmDistr: $value is $n bytes, a redeem key is 32"
     case ReferenceBuildUnknown(cause) => s"--reference-build: ${cause.message}"
     case ReferenceBuildNotYet(cause)  => s"--reference-build: ${cause.message}"
-    case LeiosStoreRequired(build, LeiosStoreMissing.InMemoryBackend) =>
-      s"LeiosDbConfig.Backend InMemory: the build ${build.name} applies a certifying block from " +
-        "its endorser-block store, and this build has no in-memory store; use SQLite, with --db"
-    case LeiosStoreRequired(build, LeiosStoreMissing.NoDatabase) =>
+    case LeiosStoreRequired(build) =>
       s"--db: the build ${build.name} applies a certifying block from its endorser-block store, " +
         "which this build keeps in the database directory; give one with --db or the " +
         "configuration's DatabasePath"
@@ -355,15 +349,3 @@ enum GenesisNumberField:
     case MaxKESEvolutions  => "maxKESEvolutions"
     case SlotLength        => "slotLength"
     case MaxLovelaceSupply => "maxLovelaceSupply"
-
-/** Why a build that needs an endorser-block store has none to open
-  * ([[ConfigProblem.LeiosStoreRequired]]).
-  */
-enum LeiosStoreMissing:
-  /** `LeiosDbConfig.Backend` is `InMemory`, a store this build does not have. */
-  case InMemoryBackend
-
-  /** The store is on disk (`SQLite`, the default) and the run has no database directory: no `--db`,
-    * and no `DatabasePath` in its configuration.
-    */
-  case NoDatabase

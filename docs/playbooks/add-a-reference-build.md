@@ -26,7 +26,7 @@ and, later, rules.
   a full chain replay inside 10.x, because `TablesCodecVersion1` changed the on-disk serialisation
   of `LedgerState` and `ExtLedgerState`.
 - **The Leios testnet's build is one value, `ReferenceBuild.Leios`, named by the release it is pinned
-  at: `leios-<release tag>`, now `leios-rc-2026w47`** (the owner's decision of 2026-11-23, #1365). It
+  at: `leios-<release tag>`, `leios-rc-2026w49` since 2026-12-04** (the owner's decision of 2026-11-23, #1365; #1573). It
   is unstable: a prototype that can change or go away at any time, meant for use with
   `ExperimentalHardForksEnabled`; the node warns when it runs without it. Its docs say it is
   unstable. The testnet releases weekly, so it is re-pinned often; see "Re-pin the Leios build"

@@ -95,7 +95,7 @@ class PreAlonzoUTxOSuite extends FunSuite:
         Coin(u.getProducedValue(pp, _ => false, spend.body).lovelace),
         u.getScriptsHashesNeeded(u.getScriptsNeeded[TxLevel.Top](utxo, spend.body)),
         u.getScriptsNeeded[TxLevel.Top](UTxO[Shelley](Map.empty), spend.body).scriptHashes,
-        u.getScriptsProvided[TxLevel.Top](utxo, spend).unScriptsProvided.keySet
+        u.getScriptsProvided(utxo, spend).unScriptsProvided.keySet
       )
     }
     check("Allegra") {
@@ -112,7 +112,7 @@ class PreAlonzoUTxOSuite extends FunSuite:
         Coin(u.getProducedValue(pp, _ => false, spend.body).lovelace),
         u.getScriptsHashesNeeded(u.getScriptsNeeded[TxLevel.Top](utxo, spend.body)),
         u.getScriptsNeeded[TxLevel.Top](UTxO[Allegra](Map.empty), spend.body).scriptHashes,
-        u.getScriptsProvided[TxLevel.Top](utxo, spend).unScriptsProvided.keySet
+        u.getScriptsProvided(utxo, spend).unScriptsProvided.keySet
       )
     }
   }
@@ -190,7 +190,7 @@ class PreAlonzoUTxOSuite extends FunSuite:
       ShelleyScriptsNeeded[Mary](Set(policy))
     )
     assertEquals(
-      u.getScriptsProvided[TxLevel.Top](utxo, spend),
+      u.getScriptsProvided(utxo, spend),
       ScriptsProvided[Mary](Map.empty)
     )
   }

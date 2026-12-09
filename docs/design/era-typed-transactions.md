@@ -3166,7 +3166,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     recorded counter.
   - On the node's running path: the next bullet (D8c).
 - **Dijkstra blocks applied by the node** (D8c; `node/src/main/scala/xyz/kd5ujc/scarab/node/MirrorDijkstra.scala`, through `MirrorRules`; the rules' run,
-  `era/rules/DijkstraBlockRun.scala`): under `--reference-build leios-rc-2026w47` a Dijkstra block is applied on the era
+  `era/rules/DijkstraBlockRun.scala`): under `--reference-build leios-rc-2026w49` a Dijkstra block is applied on the era
   types in the order of `Forker.applyBlock` (ouroboros-consensus 2416493b `Storage/LedgerDB/Forker.hs:624-687`); the
   release builds keep refusing it (`BlockFailure.NotYet(DijkstraNotYet.Rules)`), and `follow` now runs the Leios build.
   - The order: the block in the era's types (`DijkstraBlock.decode`), its header and body hash against the announced
@@ -3186,7 +3186,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     checkpoints included, with
     the ledger view of the state ticked before BBODY (`applyHelper`, `Ledger/Extended.hs:297-311`; `protocolLedgerView`,
     `currentForecast`), and the state's cumulative transaction bytes gaining the closure's and the block's
-    (`Layout.afterBytes`, the Leios layout's existing field). The proposals are read from the state's record before the
+    (the Leios layout's field until rc-2026w47; rc-2026w49's state has none, so the field after a block is
+    `Layout.afterBlock`, #1573). The proposals are read from the state's record before the
     closure and BBODY and written back after each.
   - The header gate and the block path share Praos2's configuration, the chain-dependent state's translation and the
     tip (`Praos2Headers.config`, `translated`, `chainDep`, `tipOf`), and report differently where the reference's two
@@ -3214,9 +3215,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     node's own there (storage, the closure's read, a Dijkstra block's defect, an evaluator or provider that cannot
     judge a block an earlier run adopted) stops the start before the chain is adopted, and nothing is rolled back.
   - `follow` under the Leios build refuses at start a configuration with no endorser-block store to open
-    (`LeiosDbConfig.Backend: InMemory`, which this build has no store for, or no database directory, neither `--db` nor the configuration's
-    `DatabasePath`), which no certifying block
-    could pass (`LeiosStorage.follows`, `ConfigProblem.LeiosStoreRequired`); the in-memory store is #54's.
+    (neither `--db` nor `DatabasePath`) (`LeiosStorage.follows`,
+    `ConfigProblem.LeiosStoreRequired`). W49 opens the persistent store directly and ignores the legacy backend selector.
   - Evidence (`MirrorDijkstraSuite`, `SessionFailureSuite`): the devnet chain from Origin (33 Conway blocks, the
     crossing, 8 Dijkstra blocks, one with a transaction) and the public testnet's first two blocks from its genesis are
     adopted, the crossing at block 33 alone; the release builds refuse block 33 as before; on crafted certifying blocks

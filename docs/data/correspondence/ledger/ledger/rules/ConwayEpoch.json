@@ -11,22 +11,22 @@
  "entries": {
   "def ledger.rules.ConwayEpoch.enact": {
    "class": "Mirror",
-   "digest": "99d9ec3098a63bcc",
+   "digest": "cca97c3fd5108205",
    "evidence": [
     "LeiosEpochReferenceSuite",
     "UpstreamGovernanceFunctionalSuite"
    ],
-   "note": "Covers the enactment work between SNAP/POOLREAP and installing the fresh pulser, whereas upstream epochTransition runs SNAP, POOLREAP, enactment, and pulser setup together. LeiosEpochReferenceSuite verifies proposal-free full-state SHA-256 across ticks; UpstreamGovernanceFunctionalSuite seeds the pinned ratify-native-positive RATIFY capture across boundaries 902-903 and independently verifies enacted proposal removal, PrevIds roots against expected.enact.prevIds, governance fields (committee, constitution, curPParams) against expected.enact, deposit pot 582,000,000 after refund, and return-account/treasury refund",
+   "note": "Enactment phase of epochTransition after SNAP, POOLREAP and before the new pulser, including the protocol-version hard fork; helper scope is narrower than the entire epoch rule.",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Epoch.hs",
      "lines": [
       248,
-      376
+      375
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "epochTransition"
     }
    ]
@@ -55,13 +55,13 @@
   },
   "def ledger.rules.HardFork.populateVRFKeyHashes": {
    "class": "Mirror",
-   "digest": "e3d8966bf7587207",
+   "digest": "0e7a79ff7905d3d5",
    "evidence": [
     "ConwayGovernanceSuite",
     "ConwayLedgerSuite",
     "DijkstraTranslationSuite"
    ],
-   "note": "one counterpart per build, selected by the reference build: 11.1 (f649f975) adds the pools to the map it has; 11.2 (29a7d656) and the Leios build (9df9f98c) recompute it, through Translate.populateVRFKeyHashes. Under 11.1 the map it adds to is the reference's: a state below 11 whose map is not empty, which no chain of 11.1.3 reaches, is refused where it is restored or imported (storage.StateAdmission). Total: a waiting re-registration's VRF key hash is a VRFVerKeyHash of the state's parameters, so none is refused (#85 item 38)",
+   "note": "Release 11.1 and W49 add all registered and pending pools to the existing counts at major 11; release 11.2 recomputes distinct active and pending VRF uses into an empty map.",
    "structure": "same",
    "upstream": [
     {
@@ -85,14 +85,14 @@
      "symbol": "populateVRFKeyHashes"
     },
     {
-     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs",
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/HardFork.hs",
      "lines": [
-      528,
-      538
+      105,
+      118
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "populateVRFKeyHashes"
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "oldPopulateVRFKeyHashes"
     }
    ]
   }

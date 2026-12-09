@@ -28,5 +28,25 @@
   "val uplc.ledger.PlutusV2.language": null,
   "val uplc.ledger.PlutusV3.language": null
  },
+ "entries": {
+  "def uplc.ledger.LedgerEval.scopeMode": {
+   "class": "Mirror",
+   "digest": "d5f77d83d97c40b2",
+   "note": "the mode mkTermToEvaluate gives checkScope (`let mode`), under plutus 1.72.0.0 and 1.73.0.0 (the same lines at 88917934); under 1.71.0.0 the one mode its checkScope has",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "plutus-ledger-api/src/PlutusLedgerApi/Common/Eval.hs",
+     "lines": [
+      131,
+      134
+     ],
+     "repository": "IntersectMBO/plutus",
+     "revision": "152220ae3da8cd6ceaf2688094af541ac1245f58",
+     "symbol": "checkScope mode"
+    }
+   ]
+  }
+ },
  "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/ledger/LedgerEval.scala"
 }

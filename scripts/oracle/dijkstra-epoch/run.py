@@ -76,18 +76,47 @@ CHAIN = _load("leios_chain_run", ROOT / "scripts/oracle/leios-testnet/chain/run.
 NTC = _load("leios_ntc_queries_run", ROOT / "scripts/oracle/leios-ntc-queries/run.py")
 CBOR = CHAIN.CBOR
 
-FIXTURE = ROOT / "fixtures/reference/dijkstra-epoch"
+def options():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--record", action="store_true")
+    mode.add_argument("--replay", action="store_true")
+    parser.add_argument("--name", default="dijkstra-epoch",
+                        help="the container name and owner label of the oracle's runs")
+    parser.add_argument("--accept-build", action="store_true",
+                        help="with --record: accept the image's executable and build files anew")
+    parser.add_argument("--w49", action="store_true", help="use the final W49 build and W49 snapshots")
+    args = parser.parse_args()
+    if args.accept_build and not args.record:
+        parser.error("--accept-build only with --record")
+    return args
+
+
+OPTIONS = options() if __name__ == "__main__" else None
+W49 = OPTIONS is not None and OPTIONS.w49
+TESTNET_ORACLE = ROOT / "scripts/oracle/leios-testnet"
+sys.path.insert(0, str(TESTNET_ORACLE))
+from project_pins import ledger_pin, pinned  # noqa: E402
+CABAL_PROJECT = TESTNET_ORACLE / ("cabal.project.w49" if W49 else "cabal.project")
+FIXTURE = ROOT / ("fixtures/reference/dijkstra-epoch-w49" if W49 else "fixtures/reference/dijkstra-epoch")
 CASES_FILE = FIXTURE / "cases.json"
 RATIFICATION_FILE = FIXTURE / "ratification.json"
 GOVERNANCE_FILE = FIXTURE / "governance.json"
 PROVENANCE = FIXTURE / "provenance.json"
-INPUTS = "fixtures/leios/state"
+INPUTS = "fixtures/leios/state-w49" if W49 else "fixtures/leios/state"
 # Each state file: the Shelley genesis file of its network, whether the states a tick reaches inside an epoch are
 # kept as files too (the devnet's are 25 kB, the testnet's 0.8 MB), and whether the derived states are (the devnet's
 # are 20 kB, the testnet's 0.5 MB and more).
+PRIVATE_STATE = "dijkstra-207" if W49 else "dijkstra-203"
+PUBLIC_STATE = "testnet-505431" if W49 else "testnet-2168639"
+PUBLIC_GENESIS_DIR = "fixtures/leios/testnet-w49/config" if W49 else "fixtures/leios/testnet/config"
+# The W49 public respin starts in Conway. Only the image-default genesis starts in Dijkstra.
+GENESIS_DIR = "fixtures/reference/dijkstra-epoch-w49/image-genesis" if W49 else PUBLIC_GENESIS_DIR
+PRIVATE_GENESIS = ("fixtures/dijkstra-devnet-w49/genesis/shelley-genesis.json" if W49
+                   else f"{INPUTS}/genesis/shelley-genesis.json")
 STATES = {
-    "dijkstra-203": {"genesis": f"{INPUTS}/genesis/shelley-genesis.json", "keepInEpoch": True, "keepDerived": True},
-    "testnet-2168639": {"genesis": "fixtures/leios/testnet/config/shelley-genesis.json", "keepInEpoch": False,
+    PRIVATE_STATE: {"genesis": PRIVATE_GENESIS, "keepInEpoch": True, "keepDerived": True},
+    PUBLIC_STATE: {"genesis": f"{PUBLIC_GENESIS_DIR}/shelley-genesis.json", "keepInEpoch": False,
                         "keepDerived": False},
 }
 PATHS = ("boundaries", "rewards")
@@ -109,7 +138,7 @@ CHANGED_FACTS = {"pledge-cap": {"maxPledgeLeverage": PLEDGE_CAP}, "committee-siz
 # 0xaa, index 0), and the values its change gives keys 47 and 48 (`ratifyEndorserLimits`: the memory and steps of an
 # endorser block's scripts, its reference scripts' size).
 RATIFY = "ratify"
-RATIFY_STATE = "testnet-2168639"
+RATIFY_STATE = PUBLIC_STATE
 RATIFY_ID = "aa" * 32 + "#0"
 RATIFY_LIMITS = {"maxEndorserBlockExUnits": [140000000, 100000000000], "maxRefScriptSizePerEndorserBlock": 2097152}
 # The derivations of the testnet's state that propose actions and report their proposals (`Main.hs`'s
@@ -131,14 +160,13 @@ BRANCH_SHAPE = {"A": (PARAMETER_CHANGE, None, True), "B": (PARAMETER_CHANGE, Non
 BRANCH_REMOVALS = {"enacted": ["A"], "removedDueToEnactment": ["B", "C"], "expired": ["D", "E"], "unclaimed": {}}
 BRANCH_SURVIVORS = ["F", "G"]
 # The genesis files of the Dijkstra genesis case: the public Leios testnet's, which start every era at epoch 0.
-GENESIS_DIR = "fixtures/leios/testnet/config"
 GENESIS_FILES = ("shelley-genesis.json", "alonzo-genesis.json", "conway-genesis.json", "dijkstra-genesis.json")
-GENESIS_NAME = "testnet"
+GENESIS_NAME = "image-default" if W49 else "testnet"
 # The VRF key hash every derived re-registration takes (`newVrfBytes`).
 NEW_VRF = "ee" * 32
 CASE_ONLY = ("slots", "derivedSlots", "keepInEpoch", "keepDerived")
 VERSION = 12
-IMAGE = "scarab-dijkstra-epoch-oracle:local"
+IMAGE = "scarab-dijkstra-epoch-w49:local" if W49 else "scarab-dijkstra-epoch-oracle:local"
 PROGRAM = "scripts/oracle/dijkstra-epoch/Main.hs"
 PACKAGE = "scarab-dijkstra-epoch"
 PROJECT = "/oracle/leios-testnet"
@@ -150,7 +178,7 @@ IMAGE_BUILD = (f"{PROJECT}/dijkstra-epoch/{PACKAGE}.cabal", f"{PROJECT}/cabal.pr
 REPOSITORY_FILES = {
     IMAGE_HARNESS: (HERE / "Main.hs").read_bytes(),
     IMAGE_BUILD[0]: (HERE / f"{PACKAGE}.cabal").read_bytes(),
-    IMAGE_BUILD[1]: (ROOT / "scripts/oracle/leios-testnet/cabal.project").read_bytes(),
+    IMAGE_BUILD[1]: CABAL_PROJECT.read_bytes(),
     IMAGE_BUILD[2]: b"packages: dijkstra-epoch\n",
 }
 # Run in the image by bash, one key and value a line, as the node-to-client query oracle's measurement: under
@@ -179,11 +207,43 @@ MEASURE = "\n".join([
     'echo "built ${line%% *}"',
     'echo "measured all"',
 ])
-LEDGER = "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
-CONSENSUS = "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b"
+LEDGER = "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f" if W49 else "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
+CONSENSUS = "d6856cd1ef9bf303cd73798f5aff6032f555c5d6" if W49 else "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b"
 # The ledger sources the ticked states depend on, by their path in cardano-ledger, with the SHA-256 of each file at
 # LEDGER. Replay and record refuse an image whose copies differ.
 PINNED = {
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Validation.hs": "fe6260d1a241d22ac3c8320c3c693b97c2c17c2d39828bd9561dad5718a371e9",
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs": "27faa873822e63d45fa3db8ad660e4a4bfc465d31a2ef0d52824c8a537b831aa",
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/LedgerState/Types.hs": "05ce41ac408eed95138371644f0e8f286609b285a686701c591c3dccd269ed52",
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/RewardUpdate.hs": "ae2420c128817a95f73e108f2fbad733036a539702ab13a5afb1125ff38ffe83",
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Rupd.hs": "14b05f72dd1b1104239813e565a982b8990c033e07d029f9f30da1a3e9ef4bad",
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Tick.hs": "994e2a5238db7c710cb0cb3a428b1127d87095057425c006f04ebe97e2d14a47",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/NewEpoch.hs": "698369aaab77bd81cb287e94a2217ec9770187f3413d5d792cde412a8072fa4a",
+    "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Era.hs": "1d57dcb7e3d38d7aca0a38df394456c51c8f49f0cb62e4d65cd615a8e35391ea",
+    "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Epoch.hs": "a69355602129808ac9cde760ccfc8ffd9146cce456e93de335507666ccd49a57",
+    "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs": "37fc8961a19e0d201c4f0b374c9121b13dde036604b8510653f4859d1b622a17",
+    "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolReap.hs": "b0d87cbbbe793936f97723a9dff7300703cb3df49a92c6ac8f0688923dc4f90e",
+    "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Snap.hs": "bc3683e4d27268e3424c8b19c88d9eb4e2a7b5d1a719b00160bc4a6749e1f229",
+    "libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs": "cd825a1a0034d6e731ddad95480187bb9fac144737d98864f289927d8c586c4f",
+    "libs/cardano-ledger-core/src/Cardano/Ledger/State/SnapShots.hs": "a5c3af5b6879691afe0ebdce3c5a5a42ad7fea4abdb1c0dee7051311a7e5d40a",
+    "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs": "3619faea79d05ac6f6180e0ce8e95366eca90468447497e1c931ad14cf89e415",
+    "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Transition.hs": "b78142c40e83b789330b25b3e397e4a5dbd2065ff0391cf12404c84ea1870892",
+    "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Translation.hs": "92dadfbc12e03f0e3156d7a2d97015d6149fecf128a7468cc6e287a7bc887dca",
+    "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs": "10fadb8a540549b04fbb59d0ec8d31942c99071d3d88006068c32d24002f0f26",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Transition.hs": "f71c44727ba75ad5fc900c454c16abfa6008a63638a133f28e66c6934ca56ab1",
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/Transition.hs": "5c24dcfa392e9f5af9e4316fabd653730dd3a8e01c9c5248c28002a03706a649",
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/ByronTranslation.hs": "e92662d2c5fe7ec641c42281298b437376c6f919f66f4e80b6b6fea9747d4a9e",
+    "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rewards.hs": "f33ca3730fd7780a7ff76ecb14da7d7157ac49d5b527063bc4d5176194beeac2",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ratify.hs": "715376c04ae980e884d219f86f1ada893c98b84dedcea58f1a93085cefbd045a",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Enact.hs": "b3b5fd8d8d82372af7e1d0ebaa3c3b000f96ce77d87364342fc117b702123d05",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Epoch.hs": "619d9553cc57d6d62e46343e90ee2ceb0c85a3f86d7fa16a937f10057a33ca1e",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Certs.hs": "d52be44293f43b62525450042eeacb3b3e4b146736aff77b56d5e9e6e743b82f",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs": "5d16e0c0fd8ace00f7dc38d50dcb20bc49c72d04f39894acfc7596c0eada1c3f",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Governance/Proposals.hs": "d014b5592a3e4d239c7ea60c96ac1aa2e23a7b6cffb9c2359fed7eeff345c41f",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Governance/DRepPulser.hs": "6a7b926ceb0baef3aabdb725ee6ae61cefa186a26e6c045c30fa7ff1ab655b04",
+    "eras/conway/impl/src/Cardano/Ledger/Conway/Governance/Internal.hs": "c64a2a425cb7691304dd191a276b15fd100f4804f6ce2a6f415cae4a814d2ec4",
+    "libs/cardano-ledger-core/src/Cardano/Ledger/State/Governance.hs": "abcdf3895abb73eaaf5ee17b7f764e7415f946ae67456e0fa11be4f694216cd9"
+} if W49 else {
     "eras/shelley/impl/src/Cardano/Ledger/Shelley/API/Validation.hs":
         "2ed82b36bcda4ed24daaa2dc837f3c38c40ad0b9eda4533d42048a072a87e65e",
     "eras/shelley/impl/src/Cardano/Ledger/Shelley/Genesis.hs":
@@ -268,7 +328,7 @@ def tip_slot(path, buf):
     extended = CBOR.items(buf, outer[1][0])
     telescope = CBOR.items(buf, extended[0][0])
     current = CBOR.items(buf, telescope[-1][0])
-    shelley = CBOR.items(buf, CBOR.items(buf, current[1][0])[1][0])
+    shelley = CBOR.items(buf, current[1][0]) if W49 else CBOR.items(buf, CBOR.items(buf, current[1][0])[1][0])
     origin = CBOR.items(buf, shelley[0][0])
     if len(origin) != 1:
         raise SystemExit(f"{path}: a ledger state at a block expected, not at the origin")
@@ -309,11 +369,11 @@ def inputs():
     found = []
     for name, spec in STATES.items():
         state = (ROOT / state_path(name)).read_bytes()
-        era, (start, end) = NTC.new_epoch_state(state_path(name), state)
+        era, (start, end) = NTC.new_epoch_state(state_path(name), state, 2 if W49 else 1)
         if era != "dijkstra":
             raise SystemExit(f"{state_path(name)}: not a Dijkstra state")
         nes = state[start:end]
-        epoch = CBOR.value(nes, CBOR.items(nes, 0)[0][0])
+        epoch = CBOR.value(nes, CBOR.items(nes, 0)[1 if W49 else 0][0])
         slot = tip_slot(state_path(name), state)
         g = genesis(spec["genesis"])
         if not isinstance(epoch, int) or slot // g["epochLength"] != epoch:
@@ -374,8 +434,8 @@ def measure(image_id, name):
 def image_binding(image_id, name):
     """The image runs the build of the repository's oracle against the pinned, unchanged checkouts: the digests of
     its harness, build files and executable, and the checkouts' commits."""
-    if CHAIN.ledger_pin() != LEDGER:
-        raise SystemExit(f"the cabal project pins cardano-ledger {CHAIN.ledger_pin()}, not {LEDGER}")
+    if ledger_pin(CABAL_PROJECT) != LEDGER:
+        raise SystemExit(f"the cabal project pins cardano-ledger {ledger_pin(CABAL_PROJECT)}, not {LEDGER}")
     if CHAIN.entrypoint(image_id) != [IMAGE_BINARY]:
         raise SystemExit(f"{image_id} does not run {IMAGE_BINARY}")
     measured = measure(image_id, name)
@@ -391,7 +451,7 @@ def image_binding(image_id, name):
          "stale oracle: the image's Main.hs is not the repository's"),
         (all(files.get(path) == sha256(content) for path, content in REPOSITORY_FILES.items()),
          "the image's package or cabal project is not the repository's"),
-        (sorted(sources) == CHAIN.pinned(),
+        (sorted(sources) == pinned(CABAL_PROJECT),
          f"the image's checkouts are not those the cabal project pins: {sorted(sources)}"),
         (all(values == ["unchanged"] for values in sources.values()), "a pinned checkout differs from its commit"),
         (measured.get("build") == ["current"], "stale executable: cabal would rebuild it from the image's sources"),
@@ -654,10 +714,15 @@ def check(case, rows):
                for row in rows if row["path"] == "rewards"}
     capped = rewards["pledge-cap"]["ticks"][-1]
     uncapped = next(t for t in rewards["none"]["ticks"] if t["slot"] == capped["slot"])
+    before, after = uncapped["facts"], capped["facts"]
+    # The W49 devnet pays a smaller treasury share as well. Check the observed
+    # direction and exact coin conservation across the three accounts in both layouts.
+    treasury_delta = before["treasury"] - after["treasury"]
     if not (capped["rewardUpdateApplied"] and uncapped["rewardUpdateApplied"]
             and capped["facts"]["accountBalances"] < uncapped["facts"]["accountBalances"]
             and capped["facts"]["reserves"] > uncapped["facts"]["reserves"]
-            and capped["facts"]["treasury"] == uncapped["facts"]["treasury"]):
+            and (treasury_delta > 0 if W49 and case["name"] == PRIVATE_STATE else treasury_delta == 0)
+            and after["reserves"] - before["reserves"] == before["accountBalances"] - after["accountBalances"] + treasury_delta):
         refuse("pledge-cap: the capped reward update is not smaller than the uncapped one")
 
 
@@ -1081,12 +1146,12 @@ PROVENANCE_FIELDS = {"cases", "casesSha256", "consensusSourceCommit", "image", "
                      "schemaVersion", "scope", "sourceSha256", "stateFiles"}
 ORACLE_FIELDS = {"imageFilesSha256", "network", "oracleBinarySha256", "pinnedSources"}
 LEDGER_RECORD = {"repository": "IntersectMBO/cardano-ledger", "revision": LEDGER,
-                 "packages": ["cardano-ledger-dijkstra 0.5.0.0", "cardano-ledger-shelley 1.21.0.0",
-                              "cardano-ledger-core 1.23.0.0"]}
+                 "packages": ["cardano-ledger-dijkstra 0.6.0.0" if W49 else "cardano-ledger-dijkstra 0.5.0.0", "cardano-ledger-shelley 1.21.0.0",
+                              "cardano-ledger-core 1.24.0.0" if W49 else "cardano-ledger-core 1.23.0.0"]}
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 SCOPE = ("Dijkstra's unchanged TICK (applyTickNoEvents) of the Leios testnet build, with the globals mkShelleyGlobals "
          "makes of each network's Shelley genesis file and a fixed epoch size, applied to the NewEpochState of two "
-         "Leios-build state files (a devnet's first Dijkstra state, and the public Leios testnet at epoch 100) along "
+         f"Leios-build state files (a devnet's first Dijkstra state, and the public Leios testnet at epoch {23 if W49 else 100}) along "
          "two paths: the first slots of the next two epochs, and the same with a tick at each epoch's reward start "
          "point before its boundary; and, up to the first boundary, four states derived from each with the "
          "ledger's own lenses and functions (a pool retiring; a pool re-registering with another VRF key hash while "
@@ -1136,7 +1201,7 @@ def validate(provenance, rows, cases_sha256, cases, files, genesis_case, ratific
     require(provenance["image"] == IMAGE, f"the image is not {IMAGE}")
     require(isinstance(provenance["imageId"], str) and CHAIN.IMAGE_ID.fullmatch(provenance["imageId"]) is not None,
             "imageId is not an immutable image ID")
-    require(LEDGER == CHAIN.ledger_pin(), f"the cabal project does not pin cardano-ledger {LEDGER}")
+    require(LEDGER == ledger_pin(CABAL_PROJECT), f"the cabal project does not pin cardano-ledger {LEDGER}")
     require(provenance["ledger"] == LEDGER_RECORD, f"the ledger is not cardano-ledger {LEDGER}")
     require(provenance["consensusSourceCommit"] == CONSENSUS, f"the consensus revision is not {CONSENSUS}")
     require(provenance["sourceSha256"] == PINNED, "the ledger sources are not the pinned ones")
@@ -1206,7 +1271,7 @@ def validate(provenance, rows, cases_sha256, cases, files, genesis_case, ratific
         require(image_files[path] == sha256(content), f"the accepted build's {path} is not the repository's")
     require(oracle["oracleBinarySha256"] == image_files[IMAGE_BINARY],
             "the executable's digest is not the accepted build's")
-    require(oracle["pinnedSources"] == {commit: "unchanged" for commit in CHAIN.pinned()},
+    require(oracle["pinnedSources"] == {commit: "unchanged" for commit in pinned(CABAL_PROJECT)},
             "the accepted build's checkouts are not the cabal project's pins, unchanged")
     if not problems:
         for case in cases:
@@ -1226,18 +1291,7 @@ def offline(cases):
                     file_sha256(GOVERNANCE_FILE.relative_to(ROOT)))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--record", action="store_true")
-    mode.add_argument("--replay", action="store_true")
-    parser.add_argument("--name", default="dijkstra-epoch",
-                        help="the container name and owner label of the oracle's runs")
-    parser.add_argument("--accept-build", action="store_true",
-                        help="with --record: accept the image's executable and build files anew")
-    args = parser.parse_args()
-    if args.accept_build and not args.record:
-        parser.error("--accept-build only with --record")
+def main(args):
     states = inputs()
     cases = [case for case, _ in states]
     if args.record:
@@ -1312,4 +1366,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(OPTIONS))

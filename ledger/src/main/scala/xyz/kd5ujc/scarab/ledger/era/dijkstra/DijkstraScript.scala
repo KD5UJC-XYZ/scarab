@@ -99,9 +99,9 @@ object DijkstraScript:
       case t if t == 4 => (2, plutus(b => DijkstraPlutusScript.V4(Plutus(b))))
     }
 
-  /** A Conway script carried into Dijkstra (`upgradeScript`, `Scripts.hs:423-428`, cardano-ledger
-    * 9df9f98c): a native script rebuilt in Dijkstra's encoding
-    * ([[DijkstraNativeScript.translate]]), a Plutus script in the same language.
+  /** A Conway script carried into Dijkstra (`upgradeScript`, `Scripts.hs:424-428`, cardano-ledger
+    * fa5547e6): a native script with its original bytes ([[DijkstraNativeScript.translate]]), a
+    * Plutus script in the same language.
     */
   def translate(s: ConwayScript): Either[EraTxError, DijkstraScript] = s.rep match
     case AlonzoScriptRep.NativeScript(native) =>

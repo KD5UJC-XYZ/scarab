@@ -90,20 +90,33 @@ enum WhetherTxsClosureOffered derives CanEqual:
     case Offered    => Offered
     case NotOffered => other
 
+/** The serialized EB body and transaction closure bounds acquired together for its slot
+  * (ouroboros-consensus d6856cd1, `LeiosEbByteSizes SizeLimit` in `Leios/Types.hs`).
+  */
+final case class EbBounds(body: BytesSize, txs: BytesSize) derives CanEqual
+
+object EbBounds:
+  val zero: EbBounds = EbBounds(BytesSize.zero, BytesSize.zero)
+
+  def fromView(view: xyz.kd5ujc.scarab.consensus.Praos2.LedgerView): EbBounds =
+    EbBounds(
+      BytesSize.wrap(view.maxEbReferencesSize.toLong),
+      BytesSize.wrap(view.maxEbTxsSize.toLong)
+    )
+
 /** What one peer has offered for one point (`PeerOffer`, `LeiosDemoTypes.hs` 402-441 at 2416493b):
-  * the bound on the closure's size, which an offer of ChainSync brings and one of LeiosNotify does
-  * not; the size the peer offered the body at, if it offered the body; whether it offered the
-  * closure.
+  * the body and closure bounds, which an offer of ChainSync brings and one of LeiosNotify does not;
+  * the size the peer offered the body at, if it offered the body; whether it offered the closure.
   */
 final case class PeerOffer(
-    maxEbTxsSize: Option[BytesSize],
+    ebBounds: Option[EbBounds],
     offeredBody: Option[BytesSize],
     closure: WhetherTxsClosureOffered
 ) derives CanEqual:
   /** The `Semigroup`: each field on its own, the leftmost size winning. */
   def combine(older: PeerOffer): PeerOffer =
     PeerOffer(
-      maxEbTxsSize.orElse(older.maxEbTxsSize),
+      ebBounds.orElse(older.ebBounds),
       offeredBody.orElse(older.offeredBody),
       closure.combine(older.closure)
     )
@@ -150,10 +163,10 @@ final case class EbState(slot: Word64, onset: Option[FiniteDuration], fetch: EbF
   * 2416493b).
   */
 enum LeiosFetchRequest derives CanEqual:
-  /** A body, with the size the peer offered it at and the bound on its closure, neither sent but
-    * both checked on its arrival.
+  /** A body, its advertised size and both ledger bounds at the requested slot. Only the point is
+    * sent. The three sizes are checked when the peer answers.
     */
-  case Block(point: EbPoint, offeredSize: BytesSize, maxEbTxsSize: BytesSize)
+  case Block(point: EbPoint, offeredSize: BytesSize, bounds: EbBounds)
 
   /** Transactions of a body: the pool the jobs were picked from, and the jobs the request covers by
     * id, each with its commitment. Only the union of their offsets goes on the wire

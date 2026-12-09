@@ -42,6 +42,28 @@
   "def node.ntc.CertStateAnswers.stakeSnapshotsOf": null,
   "object node.ntc.CertStateAnswers": null
  },
+ "entries": {
+  "def node.ntc.CertStateAnswers.withKey": {
+   "class": "Mirror",
+   "digest": "97fb87e1e48e6556",
+   "evidence": [
+    "DijkstraPoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/StakePool.hs",
+     "lines": [
+      357,
+      374
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "stakePoolStateToStakePoolParams"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

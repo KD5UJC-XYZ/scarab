@@ -12,11 +12,61 @@
   "def node.LeiosFetchNode#notifyInitiator": null,
   "def node.LeiosFetchNode#responder": null,
   "def node.LeiosFetchNode.create": null,
-  "def node.LeiosFetchNode.forecast": null,
   "enum node.LeiosFetchNode.Unforecast": null,
   "object node.LeiosFetchNode": null,
   "val node.LeiosFetchNode#onForged": null,
   "val node.LeiosFetchNode#shared": null
+ },
+ "entries": {
+  "def node.LeiosFetchNode#hasAnnouncement": {
+   "class": "Mirror",
+   "digest": "2812b469310ae40f",
+   "note": "Look up the announcing RB at the election slot among accepted announcements.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      152,
+      161
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "hasAnnouncement"
+    }
+   ]
+  },
+  "def node.LeiosFetchNode.forecast": {
+   "class": "Mirror",
+   "digest": "748518e5232e1b35",
+   "evidence": [
+    "LeiosFetchForecastSuite"
+   ],
+   "note": "Forecast both byte limits from the immutable tip. The reference uses zero for a pre-Leios view and leaves an unavailable forecast unanswered. Stock releases have no Praos2 fetch.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      555,
+      567
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forecastEbBounds"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      161,
+      164
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosEbByteSizeBounds"
+    }
+   ]
+  }
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchNode.scala"
 }

@@ -2,67 +2,106 @@
  "entries": {
   "class consensus.leios.LeiosNotifyPeerState": {
    "class": "Mirror",
-   "digest": "6761fc69f4043a97",
-   "note": "the slot pruned to, the peer's announcements for dedup and equivocation counting, and the parts it offered of each point",
+   "digest": "783439ed60888bc9",
+   "evidence": [
+    "LeiosNotifyClientSuite"
+   ],
+   "note": "Peer-local prune slot, announcements, offered parts, ranking-block hashes and votes. A single point map also retains the claimed body size.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      109,
+      125
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosNotifyPeerState"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyPeerState#announcedBlock": {
+   "class": "Mirror",
+   "digest": "42ef78f3abf82b5b",
+   "note": "Record the announcing RB hash and its election slot.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      2145,
-      2157
+      336,
+      340
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "LeiosNotifyPeerState"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "lnpsAnnouncedRbHashes"
     }
    ]
   },
   "def consensus.leios.LeiosNotifyPeerState#announcedIt": {
    "class": "Mirror",
-   "digest": "cf094a08c81bcc5c",
-   "note": "an announcement of the peer's among the elections of the point's slot names its endorser block",
+   "digest": "dfbd458b25ce5859",
+   "note": "Match the EB hash among this peer’s announcements for the exact election slot.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      2244,
-      2250
+      273,
+      280
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "announcedIt"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic/Announcements.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements.hs",
      "lines": [
-      93,
-      108
+      75,
+      87
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "announcementsInSlot"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inSlot"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyPeerState#announcingSlot": {
+   "class": "Mirror",
+   "digest": "bb14ce4336f58fcb",
+   "note": "Resolve the vote’s announcing RB to its slot.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      474,
+      477
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "lnpsAnnouncedRbHashes"
     }
    ]
   },
   "def consensus.leios.LeiosNotifyPeerState#blockOffer": {
    "class": "Mirror",
-   "digest": "ec98c191465bcea5",
+   "digest": "b0de41055264f06b",
    "evidence": [
     "LeiosNotifyPeerStateSuite"
    ],
-   "note": "too old, a repeat, a size of 0 or above maxLeiosEbBytesSize, no announcement, in that order; otherwise the body recorded at the size claimed",
+   "note": "Prune, repeat, announcement, immutable slot forecast, then a nonzero size at most the predicted EB reference-bytes limit. Only an accepted offer enters the peer state.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      2207,
-      2241
+      224,
+      249
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "checkLeiosBlockOffer"
     }
    ]
@@ -70,36 +109,93 @@
   "def consensus.leios.LeiosNotifyPeerState#closureOffer": {
    "class": "Mirror",
    "digest": "2b74f02847bd55a4",
-   "note": "too old, a repeat, no announcement; otherwise the closure recorded",
+   "note": "Independent closure offer checked against pruning, repetition and the same peer’s announcement.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      2256,
-      2278
+      258,
+      270
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "checkLeiosClosureOffer"
     }
    ]
   },
   "def consensus.leios.LeiosNotifyPeerState#prunedToImmTip": {
    "class": "Mirror",
-   "digest": "a8b3f179c4a3ceaf",
-   "note": "to a NotOrigin immutable tip above the slot pruned to: the announcements by prunePeerState, the offers below the tip dropped",
+   "digest": "14536b47a786da6d",
+   "evidence": [
+    "LeiosNotifyClientSuite"
+   ],
+   "note": "Prune entries strictly before the immutable slot. Scala filters hash-to-slot pairs directly and drops the prefix of one ordered offer map.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      142,
+      168
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "pruneLeiosNotifyPeerState"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyPeerState#sentAnnouncingBlock": {
+   "class": "Mirror",
+   "digest": "8f76fb7886793a73",
+   "note": "Peer-local membership of the announcing RB hash.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      2166,
-      2187
+      474,
+      477
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "pruneLeiosNotifyPeerStateToImmTip"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "lnpsAnnouncedRbHashes"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyPeerState#voted": {
+   "class": "Mirror",
+   "digest": "48170ec13d7da13a",
+   "note": "Retain the accepted vote’s slot and seat.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      504,
+      507
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "lnpsVotes"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosNotifyPeerState#votedIn": {
+   "class": "Mirror",
+   "digest": "c847f5be90727f48",
+   "note": "Check membership of the slot and seat pair.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
+     "lines": [
+      478,
+      479
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "lnpsVotes"
     }
    ]
   },
@@ -157,38 +253,20 @@
     }
    ]
   },
-  "val consensus.leios.LeiosNotifyPeerState.MaxEbBytesSize": {
-   "class": "Mirror",
-   "digest": "d17610b26f1a5291",
-   "note": "600 * 1000",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoOnlyTestFetch.hs",
-     "lines": [
-      213,
-      215
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "maxLeiosEbBytesSize"
-    }
-   ]
-  },
   "val consensus.leios.LeiosNotifyPeerState.empty": {
    "class": "Mirror",
-   "digest": "1a614357b1f5e0cc",
-   "note": "pruned to slot 0, nothing announced or offered",
+   "digest": "4e9fba8db7a278e6",
+   "note": "Slot zero and empty peer-local collections.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs",
      "lines": [
-      2158,
-      2164
+      129,
+      138
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "emptyLeiosNotifyPeerState"
     }
    ]

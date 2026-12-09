@@ -769,12 +769,13 @@
     }
    ]
   },
-  "given ledger.era.rules.InjectCertFailure.dijkstraShelleyPool": {
+  "given ledger.era.rules.InjectCertFailure.given_dijkstraShelleyPool": {
    "class": "Mirror",
-   "digest": "2957a25b84fae072",
+   "digest": "526033a0461691ae",
    "evidence": [
     "DijkstraCertsSuite"
    ],
+   "note": "Dijkstra accepts the Shelley POOL failures for which the reference injection is defined. The input type excludes StakePoolCostTooLowPOOL.",
    "structure": "same",
    "upstream": [
     {
@@ -784,8 +785,18 @@
       40
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "InjectRuleFailure \"CERT\" Shelley.ShelleyPoolPredFailure DijkstraEra"
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ShelleyPoolPredFailure"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
+     "lines": [
+      150,
+      157
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "injectFailure"
     }
    ]
   },
@@ -1198,27 +1209,6 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "InjectRuleEvent \"POOL\" PoolEvent ShelleyEra"
-    }
-   ]
-  },
-  "given ledger.era.rules.InjectPool.dijkstra": {
-   "class": "Mirror",
-   "digest": "e70a12147bef03ca",
-   "evidence": [
-    "DijkstraCertsSuite"
-   ],
-   "note": "the reference's two classes InjectRuleFailure \"POOL\" and InjectRuleEvent \"POOL\" as one class with both methods; DijkstraCertsSuite passes each of Shelley's failures and both events through it and checks the result literally, against no recording (the oracle runs POOL through InjectDijkstraPool)",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
-     "lines": [
-      144,
-      153
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "InjectRuleFailure \"POOL\" Shelley.ShelleyPoolPredFailure DijkstraEra"
     }
    ]
   },

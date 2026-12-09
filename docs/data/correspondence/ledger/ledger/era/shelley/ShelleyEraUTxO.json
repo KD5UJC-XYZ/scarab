@@ -2,7 +2,7 @@
  "entries": {
   "val ledger.era.shelley.ShelleyEraUTxO.instance": {
    "class": "Mirror",
-   "digest": "22b89bc3ced21d78",
+   "digest": "95af86d90a596fdd",
    "evidence": [
     "PreAlonzoUTxOSuite"
    ],
@@ -16,6 +16,16 @@
      ],
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "EraUTxO ShelleyEra"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/UTxO.hs",
+     "lines": [
+      165,
+      184
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "EraUTxO ShelleyEra"
     }
    ]

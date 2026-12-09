@@ -6,7 +6,8 @@
 # --offline, as the chain harness's is not: offline, cabal refused to build cardano-ledger-api, whose
 # plan entry is that source-repository package, as a download (Cabal-7125). run.py measures the image it runs (the build files, the pinned
 # checkouts, cabal's verdict and the executable) and does not trust this tag.
-FROM scarab-leios-testnet:local
+ARG LEIOS_BASE=scarab-leios-testnet:local
+FROM ${LEIOS_BASE}
 WORKDIR /oracle/leios-testnet
 COPY scripts/oracle/leios-ntc-queries/scarab-leios-ntc-queries.cabal leios-ntc-queries/
 COPY scripts/oracle/leios-ntc-queries/Main.hs leios-ntc-queries/

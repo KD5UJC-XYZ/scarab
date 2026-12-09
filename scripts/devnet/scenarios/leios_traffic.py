@@ -12,11 +12,9 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   the signing key (`--shelley-bls-key`, cardano-node b004fe0c `Cardano/Node/Protocol/Shelley.hs:190-192`). Once the
   chain is in Dijkstra, one transaction re-registers every pool with a Dijkstra registration certificate built from
   that key (`stake-pool registration-certificate --bls-signing-key-file`, as cardano-node's
-  `LeiosStakePoolRegistration` test does, lines 106-152). A re-registration is a future parameter set, made active by
-  POOLREAP at the next boundary, before SNAP (cardano-ledger 9df9f98c `Dijkstra/Rules/Pool.hs:292-303`,
-  `Dijkstra/Rules/PoolReap.hs:122-140`, `Dijkstra/Rules/Epoch.hs:169-171, 234-239`); SNAP seats the committee in the fresh mark snapshot, which governs the
-  epoch after (`Dijkstra/Rules/Snap.hs:124-146`). So the committee holds the keys two boundaries after the
-  registration's epoch (`committee_epoch`), and the load starts then.
+  `LeiosStakePoolRegistration` test does, lines 106-152). On final W49 the next boundary runs SNAP before POOLUPDATE. The following mark takes
+  the new keys and then rotates into the committee's set position. The load starts at that third boundary
+  (`committee_delay`), or at the second boundary on the earlier ledger pins that updated the pools before SNAP.
 - **Overflow.** A forger puts the oldest mempool transactions that fit the RB in the RB and announces an EB for the
   ones after them that fit the EB (ouroboros-consensus 2416493b `NodeKernel/Forge.hs:784-801`,
   `Mempool/API.hs:455-466`), and announces none when that second part is empty (`Shelley/Ledger/Forge.hs:171-177`).
@@ -25,10 +23,12 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   transactions meet only the byte limit. The load is transactions padded with metadata to about 14 KB, built
   offline from chained fan-outs. Whenever the mempool holds less than `--overflow` (1.5) RBs, a wave tops it up to
   that (`wave_size`), until a node's log shows a certifying block forged.
-- **Diffusion.** A node offers an EB onward only when its slot is `LeiosMinOfferLead` or more past the node's
-  immutable tip (`LeiosDemoLogic.hs:2353-2363`). The testnet's 1,200 slots exceed this cluster's immutable lag of
-  about k/f slots, so no EB would leave its forger (cardano-node `Cardano/Node/Configuration/Leios.hs:45-57`); the
-  cluster sets a small lead, as consensus' own Leios tests do (`Test/Consensus/Leios/NodeUnderTest.hs:115`).
+- **Diffusion.** Before rc-2026w49 a node offered an EB onward only when its slot was `LeiosMinOfferLead` or more
+  past the node's immutable tip (`LeiosDemoLogic.hs:2353-2363` at ouroboros-consensus 2416493b); the testnet's
+  1,200 slots exceed this cluster's immutable lag of about k/f slots, so the cluster sets a small lead. The
+  rc-2026w49 node reads no such key and offers what it acquires while the announcement is relayed
+  (`leiosOfferRelay`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/NotifyLog.hs:184-217`), as the Scala
+  node does; the key is written for older images only.
 - **Timing.** A vote opens three announcement periods after the announcing slot and closes a vote period later, in
   wall-clock time (`LeiosDemoTypes.hs:2819-2826`; `LeiosVoting.hs:174-212`), and the voter's selection must still
   end in the announcing RB (`LeiosVoting.hs:338-341`). Only the RB's child can certify, and only when it is at least
@@ -54,9 +54,15 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   started at all. The reference nodes dial it as for `--follow-vote`, so they take its ranking blocks by ChainSync
   and BlockFetch, its endorser blocks by LeiosFetch and its votes by LeiosNotify. The load runs until it has forged a
   certifying block, as well as the reference's. The judge (`forging_verdict`) requires, on the chain every reference
-  node holds, one of its Dijkstra ranking blocks, one that announces an endorser block it forged whose closure every
-  reference node's LeiosDB holds, and one of its certifying blocks, besides a vote acquired; none forged of a kind
-  is incomplete, forged and not there fails.
+  node holds, one of its Dijkstra ranking blocks, one that announces an endorser block it forged, and one of its
+  certifying blocks, besides a vote acquired; none forged of a kind is incomplete, forged and not there fails. Each
+  endorser block it forged that the chain announces must be acquired, body and closure, by every reference node at
+  its point, and by each one with a BLS key either validated and voted for, as announced by the follower's block,
+  or not voted for for a reason of the node's own (`eb_outcomes`, `REFERENCE_REASONS`); the closure of each of them
+  the child of the follower's announcing block certifies must be in every reference node's LeiosDB, which drops an
+  uncertified endorser block's closure. None of them certified is
+  incomplete (CNF-2) where no reference node found any certifiable (`LeiosAdaptiveEb`'s `certifiable`: the next
+  block came inside the certification gap) or no voter held a seat yet, and fails where one was.
   The certifying blocks `--certificates` asks for are counted in the reference nodes' own logs
   (`reference_certifying`), so the follower's on the chain never stand in for them; fewer is incomplete.
 
@@ -76,8 +82,9 @@ import subprocess
 import tempfile
 import time
 from .. import cborspan
-from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, blake2b_256, dijkstra_plan, make_network,
-                        socket, split_chunk, start_nodes, start_reference, tip, tx_spent)
+from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, blake2b_256, dijkstra_plan,
+                        header_hashed_bytes, make_network, running_reference, socket, split_chunk, start_nodes,
+                        start_reference, tip, tx_spent)
 from ..load import submission_outcomes, submit_all_script
 from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_json, read_log, ref
 from . import leios_follow
@@ -99,6 +106,28 @@ FAN_OUT_PER_TX = 200
 # KIND names of the traces the judge counts (LeiosDemoTypes.hs:2037-2083, 2135)
 TRACE_KINDS = ("LeiosBlockForged", "LeiosBlockAnnounced", "LeiosVoted", "LeiosVoteAcquired", "LeiosCertified",
                "LeiosBlockCertified", "LeiosCertifiedAndAnnounced", "LeiosNotVoted", "LeiosInvalidCertificate")
+
+# The kinds of a reference node's traces of one endorser block (`ebHash` in the trace's data) that judge a forging
+# follower's (`eb_outcomes`): its body and its closure acquired, its closure validated, a vote for it or why none,
+# and the adaptive endorsements' sample of it (cardano-node 2d43d1c5's renderings of ouroboros-consensus a65b396b
+# `TraceLeiosVoting`, `Ouroboros/Consensus/Leios/Voting.hs:152-166`, and `TraceLeiosAdaptiveEb`,
+# `Ouroboros/Consensus/Leios/AdaptiveEndorsements.hs:92-101`).
+EB_TRACE_KINDS = ("LeiosBlockAcquired", "LeiosBlockTxsAcquired", "LeiosEbValidated", "LeiosVoted", "LeiosNotVoted",
+                  "LeiosAdaptiveEb")
+
+# Why a reference node did not vote for an endorser block (`NotVotedReason`, ouroboros-consensus a65b396b
+# `Ouroboros/Consensus/Leios/Voting.hs:168-198`, traced as its constructor's `show`), where the reason is the node's
+# own and says nothing against the endorser block or its forger: no ledger view or no seat, an announcement accepted
+# late or not at all, a tip that no longer announces it, a window that closed first, a vote the vote state did not
+# add, or a round moved on. The rest indict a forging follower's endorser block: `EbInvalid` (it does not apply),
+# `Equivocated` (its forger announced another in its election), `BodyUnavailable` and `TxsUnavailable` (its body or
+# closure did not reach the node in time to vote).
+REFERENCE_REASONS = ("NoLeiosLedgerView", "NotOnCommittee", "NotAccepted", "AnnouncedLate", "TipDoesNotAnnounce",
+                     "TooLate", "VoteNotAdded", "Superseded")
+
+# The reasons for no vote that say no committee was seated to vote at all: before the committee's epoch, a next block
+# late enough to certify an endorser block still makes no certificate.
+NO_COMMITTEE_REASONS = ("NoLeiosLedgerView", "NotOnCommittee")
 
 
 def dijkstra_spec(image_dijkstra, image_slot_length, slot_length):
@@ -122,11 +151,25 @@ def certifiable_share(active_slots_coeff, gap):
     return (1 - active_slots_coeff) ** (gap - 1)
 
 
-def committee_epoch(included_epoch):
-    """The first epoch whose committee holds a key registered by a certificate in `included_epoch`: the future
-    parameters become active at the next boundary, where SNAP seats them in the mark snapshot, which becomes the
-    set snapshot (the epoch's committee) at the boundary after (Snap.hs:148-152)."""
-    return included_epoch + 2
+# The cardano-node revisions of the devnet images and their pinned Dijkstra EPOCH order.
+# Before ledger 7e72138b the non-retiring pools adopt future parameters before SNAP
+# (e.g. fa5547e6 Dijkstra/Rules/Epoch.hs:169-171,234-239). Final W49 runs POOLUPDATE after SNAP
+# (7e72138b Epoch.hs:257-271). SNAP rotates the previous mark into set (Dijkstra/Rules/Snap.hs:140-146).
+REGISTRATION_TO_COMMITTEE = {
+    "b004fe0c50913dcdaa827a98e68a43d0ccce152a": 2,
+    "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13": 2,
+    "8a33f46f1a21b82190ddd90c566f47f668e03faf": 2,
+    "2570ee812fa2b9b604d09c09d0b75f2257ea2ae8": 2,
+    "78843ec2cf0b43fd323387224c60df66acc636c5": 2,
+    "2d43d1c55d653dcdea665f638d24bc5a5349391a": 3,
+}
+
+
+def committee_delay(revision):
+    """Epoch boundaries before an existing pool's fresh BLS key reaches the active committee."""
+    if not isinstance(revision, str) or revision not in REGISTRATION_TO_COMMITTEE:
+        raise SystemExit(f"INCOMPLETE: unknown committee seating order for reference node revision {revision!r}")
+    return REGISTRATION_TO_COMMITTEE[revision]
 
 
 def rb_capacity(protocol_parameters):
@@ -198,14 +241,14 @@ def fan_out_command(index, txin, value, address, outputs, fee):
             f"{CLI} transaction txid --output-text --tx-file {signed}"), change
 
 
-def load_txs_script(address, fee):
+def load_txs_script(address, fee, inputs=f"{LOAD}/inputs"):
     """A shell script that builds offline and signs one load transaction per line `<index> <txin>` of
-    `LOAD/inputs`: `LOAD/t<index>.tx` spends the fan-out output `txin`."""
+    `inputs` (`LOAD/inputs`): `LOAD/t<index>.tx` spends the fan-out output `txin`."""
     return (f"while read i txin; do {CLI} transaction build-raw --tx-in $txin "
             f"--tx-out {address}+{FAN_OUT_LOVELACE - fee} --fee {fee} --metadata-json-file {LOAD}/meta.json "
             f"--out-file {LOAD}/t$i.body && {CLI} transaction sign --tx-body-file {LOAD}/t$i.body "
             f"--signing-key-file {ENV}/utxo-keys/utxo1/utxo.skey --testnet-magic {MAGIC} --out-file {LOAD}/t$i.tx "
-            f"|| exit 1; done < {LOAD}/inputs")
+            f"|| exit 1; done < {inputs}")
 
 
 # ---------------------------------------------------------------- the chain
@@ -228,7 +271,9 @@ def describe_leios_block(raw):
     ImmutableDB. A Dijkstra header body has 12 fields, the last two `block_body_contains_leios_cert` and
     `eb_references_announcement = [eb_hash, eb_size] / nil`; its block body is
     `[transactions, leios_certificate / nil, peras_certificate / nil]` with `leios_certificate = [signers, signature]`
-    (cardano-ledger 9df9f98c `eras/dijkstra/impl/cddl/data/dijkstra.cddl:59-117, 940-945`). `signers` counts the
+    (cardano-ledger cf400247 `eras/dijkstra/impl/cddl/data/dijkstra.cddl:59-117, 942-947`). A Dijkstra block's hash
+    is the digest of its header body's original bytes and its raw KES signature, not of the whole header
+    (`header_hashed_bytes` of `devnet/dijkstra.py`, the capture's rule). `signers` counts the
     certificate's set signer bits, and `signerSeats` lists their seats: seat `i` is bit `7 - i mod 8` of byte
     `i / 8` (`bitFieldMembers`, cardano-base c1e1ed8d `cardano-crypto-leios/src/Cardano/Crypto/Leios.hs:332-340`)."""
     tag_span, block_span = cborspan.children(raw, 0)
@@ -237,7 +282,8 @@ def describe_leios_block(raw):
     if era is None:
         raise ValueError(f"block tag {tag} is neither Conway nor Dijkstra")
     header, body = cborspan.children(raw, block_span[0])[:2]
-    header_body = cborspan.children(raw, cborspan.children(raw, header[0])[0][0])
+    body_span = cborspan.children(raw, header[0])[0]
+    header_body = cborspan.children(raw, body_span[0])
     prev = None if _is_null(raw, header_body[2]) else cborspan.payload(raw, header_body[2]).hex()
     described = {"era": era, "blockNo": cborspan.head(raw, header_body[0][0])[1],
                  "slot": cborspan.head(raw, header_body[1][0])[1], "hash": blake2b_256(raw[header[0]:header[1]]),
@@ -247,6 +293,7 @@ def describe_leios_block(raw):
         return described
     if len(header_body) != 12:
         raise ValueError(f"a Dijkstra header body of {len(header_body)} fields, not 12")
+    described["hash"] = blake2b_256(header_hashed_bytes(raw, header, era))
     claims_cert = _simple(raw, header_body[10])
     if not _is_null(raw, header_body[11]):
         eb_hash, eb_size = cborspan.children(raw, header_body[11][0])
@@ -349,6 +396,67 @@ def trace_kinds(lines):
 # the reference nodes' `TraceLeiosBlockCertified` lines (`LeiosDemoTypes.hs:1660, 2042-2048` at ouroboros-consensus
 # 2416493b): the slot of each certifying block a node forged, and the endorser block it certifies
 CERTIFIED_COMMAND = "grep -h '\"LeiosBlockCertified\"' /work/node*.log || true"
+
+
+def eb_outcomes(lines):
+    """{(ebSlot, ebHash): outcome} of a reference node's traces of each endorser block, by its point
+    (`EB_TRACE_KINDS`), as the same body may be announced again at another slot: `acquired` and `txsAcquired`, its
+    body and its closure acquired; `validated`, its closure validated; `votedFor`, the announcing blocks it voted for
+    the endorser block of (`vote.rbHash`); `notVoted`, the constructors of the reasons it gave for no vote
+    (`REFERENCE_REASONS`); and `certifiable`, whether a sample of the adaptive endorsements found the next block late
+    enough to certify it. Lines that are not JSON objects are skipped."""
+    outcomes = {}
+    for line in lines:
+        try:
+            data = json.loads(line).get("data", {})
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if not isinstance(data, dict) or data.get("kind") not in EB_TRACE_KINDS or "ebHash" not in data:
+            continue
+        o = outcomes.setdefault((data.get("ebSlot"), data["ebHash"]),
+                                {"acquired": False, "txsAcquired": False, "validated": False, "votedFor": set(),
+                                 "notVoted": [], "certifiable": False})
+        kind = data["kind"]
+        if kind == "LeiosBlockAcquired":
+            o["acquired"] = True
+        elif kind == "LeiosBlockTxsAcquired":
+            o["txsAcquired"] = True
+        elif kind == "LeiosEbValidated":
+            o["validated"] = True
+        elif kind == "LeiosVoted" and isinstance(data.get("vote"), dict):
+            o["votedFor"].add(data["vote"].get("rbHash"))
+        elif kind == "LeiosNotVoted":
+            o["notVoted"].append(str(data.get("reason")).split(" ")[0])
+        elif kind == "LeiosAdaptiveEb":
+            o["certifiable"] = o["certifiable"] or data.get("certifiable") is True
+    return outcomes
+
+
+def eb_problems(block, outcomes, voters):
+    """Why the reference nodes' traces ({node: eb_outcomes}) fail the endorser block the follower's ranking block
+    `block` announces, at its point (the block's slot, its election's): a node that did not acquire its body or its
+    closure; or one of `voters`, the nodes that hold a BLS key, that gave a reason for no vote that indicts the
+    endorser block, or that neither validated it and voted for it, for this announcing block, nor gave a reason of
+    its own for no vote (`REFERENCE_REASONS`). A node with no key runs no voter, and traces neither."""
+    eb, point = block["announces"], (block["slot"], block["announces"])
+    problems = []
+    for n in sorted(outcomes):
+        o = outcomes[n].get(point)
+        if o is None or not (o["acquired"] and o["txsAcquired"]):
+            problems.append(f"reference node {n} did not acquire the body and the closure of the follower's endorser "
+                            f"block {eb[:16]}")
+            continue
+        if n not in voters:
+            continue
+        indicting = [r for r in o["notVoted"] if r not in REFERENCE_REASONS]
+        voted = o["validated"] and block["hash"] in o["votedFor"]
+        if indicting:
+            problems.append(f"reference node {n} did not vote for the follower's endorser block {eb[:16]}: "
+                            f"{indicting}")
+        elif not voted and not o["notVoted"]:
+            problems.append(f"reference node {n} neither validated and voted for the follower's endorser block "
+                            f"{eb[:16]} nor gave a reason of its own for no vote")
+    return problems
 
 
 def certified_blocks(lines):
@@ -525,35 +633,72 @@ def forging_severities(kinds):
     return {**kinds, "didntAdoptBlock": "Warning"}
 
 
-def forging_verdict(chains, closures, events):
+def forging_verdict(chains, closures, events, outcomes, voters=None):
     """The verdict on a forging follower: its ranking blocks (`forged` lines, by hash), the endorser blocks it forged
     (`leiosBlockForged`, by hash) and its certifying blocks, on the chain every reference node holds
-    (`common_chain`), each endorser block's closure in every reference node's LeiosDB. None forged of a kind is
-    incomplete (CNF-2); forged and none on every node's chain fails. Its votes are judged by `voting_verdict`."""
+    (`common_chain`). None forged of a kind is incomplete (CNF-2); forged and none on every node's chain fails. Each
+    of its endorser blocks the chain announces is judged by every reference node's traces of it (`outcomes`,
+    {node: eb_outcomes}; `eb_problems`), the vote by `voters`, the nodes with a BLS key, every node by default; the
+    closure of each of them a certifying block of the chain certifies, as the child of its announcing block, must be
+    in every reference node's LeiosDB (`closures`, {node: EB hashes}), which keeps no uncertified one's. None of them
+    certified is incomplete where no reference node found one certifiable, or where no voter held a seat to vote
+    for it (`NO_COMMITTEE_REASONS`), and fails where one was. Its votes are judged by `voting_verdict`."""
+    voters = set(outcomes) if voters is None else set(voters)
     common = common_chain(chains)
     ours = {e["hash"]: e["slot"] for e in events if e.get("event") == "forged" and "hash" in e}
     ebs = {e["hash"] for e in events if e.get("event") == "leiosBlockForged" and "hash" in e}
     certified_at = {e["atSlot"] for e in events if e.get("event") == "leiosBlockCertified" and "atSlot" in e}
     on_chain = [b for b in common if b["hash"] in ours]
     dijkstra = [b for b in on_chain if b["era"] == "dijkstra"]
-    announcing = [b for b in on_chain if b["announces"] in ebs]
-    everywhere = [b for b in announcing if all(b["announces"] in closures.get(n, set()) for n in chains)]
+    # every announcement of the follower's ranking blocks on the chain, whatever its forge traces name
+    announcing = [b for b in on_chain if b["announces"] is not None]
+    # a certifying block certifies the endorser block its parent announces: the follower's announcing blocks with a
+    # certifying child, each EB by the block that announced it, as the same body may be announced again
+    parents = {b["prevHash"] for b in common if b["certifies"]}
+    certified = {b["announces"] for b in announcing if b["hash"] in parents}
+    everywhere = [eb for eb in sorted(certified) if all(eb in closures.get(n, set()) for n in chains)]
+    def seated(point):
+        """Whether a voter could vote at `point`: one that voted, or gave a reason other than having no seat."""
+        return any(o.get(point) is not None and (o[point]["votedFor"] or
+                                                 any(r not in NO_COMMITTEE_REASONS for r in o[point]["notVoted"]))
+                   for n, o in outcomes.items() if n in voters)
+    # certifiable where a sample found the next block late enough, and a committee could vote
+    certifiable = sorted({b["announces"] for b in announcing
+                          if any(o.get((b["slot"], b["announces"]), {}).get("certifiable") for o in outcomes.values())
+                          and seated((b["slot"], b["announces"]))})
     certifying = [b for b in on_chain if b["certifies"]]
     first = min((b["slot"] for b in common if b["era"] == "dijkstra"), default=None)
     forged_dijkstra = [h for h, slot in ours.items() if first is not None and slot >= first]
     problems, incomplete = [], []
     for kind, made, held in (("Dijkstra ranking block", forged_dijkstra, dijkstra),
-                             ("endorser block", ebs, everywhere),
+                             ("endorser block", ebs, announcing),
                              ("certifying block", certified_at, certifying)):
         if not made:
             incomplete.append(f"the follower forged no {kind}")
         elif not held:
-            problems.append(f"none of the follower's {len(made)} {kind}s is on every reference node's chain"
-                            + (" with its closure in every LeiosDB" if kind == "endorser block" else ""))
+            problems.append(f"none of the follower's {len(made)} {kind}s is on every reference node's chain")
+    for b in announcing:
+        if b["announces"] not in ebs:
+            problems.append(f"the follower's block {b['blockNo']} announces endorser block {b['announces'][:16]}, "
+                            "which no endorser block it traced forging is")
+        problems += eb_problems(b, outcomes, voters)
+    for eb in sorted(certified - set(everywhere)):
+        missing = [n for n in sorted(chains) if eb not in closures.get(n, set())]
+        problems.append(f"the closure of the follower's certified endorser block {eb[:16]} is not in the LeiosDB of "
+                        f"reference nodes {missing}")
+    if announcing and not certified:
+        if certifiable:
+            problems.append(f"none of the follower's {len(announcing)} endorser blocks on the chain is certified, "
+                            f"though a reference node found {len(certifiable)} certifiable")
+        else:
+            incomplete.append(f"none of the follower's {len(announcing)} endorser blocks on the chain was "
+                              "certifiable: each next block came inside the certification gap")
     verdict = "failed" if problems else "incomplete" if incomplete else "passed"
     return {"verdict": verdict, "problems": problems + incomplete, "forged": len(ours),
             "onChain": len(on_chain), "dijkstraOnChain": len(dijkstra), "endorserBlocksForged": len(ebs),
-            "endorserBlocksEverywhere": len(everywhere), "certifyingForged": len(certified_at),
+            "endorserBlocksOnChain": len(announcing), "endorserBlocksCertified": len(certified),
+            "endorserBlocksCertifiable": len(certifiable), "endorserBlocksEverywhere": len(everywhere),
+            "certifyingForged": len(certified_at),
             "certifyingOnChain": len(certifying), "lines": scarab_counts(events),
             "certifying": [{"blockNo": b["blockNo"], "slot": b["slot"], "hash": b["hash"],
                             "signers": b["signers"]} for b in certifying]}
@@ -582,7 +727,10 @@ def immutable_chain(name, node):
 
 def leios_closures(name, node, into):
     """The EB hashes whose closure node `node`'s LeiosDB holds, in its volatile or immutable partition. The files
-    are copied into `into` with their write-ahead logs and read with Python's sqlite3."""
+    are copied into `into` with their write-ahead logs and read with Python's sqlite3. Each partition has one `ebs`
+    table, a row per announced point with a marker byte per transaction, set when that transaction is written
+    (ouroboros-consensus e22007791db8 `Storage/LeiosDB/Impl/SQLite/Schema.hs:21-47`): the closure is held when every
+    marker is set."""
     db = f"{ENV}/node-data/node{node}/db"
     hashes = set()
     for part in ("leios.vol.db", "leios.imm.db"):
@@ -594,7 +742,8 @@ def leios_closures(name, node, into):
                 (target / f"{part}{suffix}").write_bytes(r.stdout)
         if (target / part).exists():
             with sqlite3.connect(target / part) as connection:
-                hashes |= {bytes(h).hex() for (h,) in connection.execute("SELECT ebHashBytes FROM ebClosures")}
+                rows = connection.execute("SELECT ebHashBytes, txWritten FROM ebs")
+                hashes |= {bytes(h).hex() for (h, written) in rows if all(bytes(written))}
     return hashes
 
 
@@ -730,7 +879,8 @@ def _drive(args, root, started):
         raise SystemExit(f"the BLS registrations were refused: {(r.stderr or r.stdout).strip()[:800]}")
     register_txid = r.stdout.strip().splitlines()[-1]
     included = wait_for("the BLS registrations' inclusion", lambda t: t if tx_spent(args.name, address, txin) else None)
-    seated = committee_epoch(included["epoch"])
+    _, revision = running_reference(args.name)
+    seated = included["epoch"] + committee_delay(revision)
     pools_state = in_ref(args.name, f"{CLI} query pool-state --all-stake-pools {net} --output-json", check=False)
     log({"registered": register_txid, "includedByEpoch": included["epoch"], "committeeEpoch": seated,
          "poolState": (pools_state.stdout or pools_state.stderr).strip()[:3000]})
@@ -834,11 +984,12 @@ def _drive(args, root, started):
     chains = {n: immutable_chain(args.name, n) for n in ports}
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         closures = {n: leios_closures(args.name, n, pathlib.Path(scratch)) for n in ports}
-    kinds, reasons = {}, {}
+    kinds, reasons, outcomes = {}, {}, {}
     for n in ports:
         lines = subprocess.run(["docker", "exec", ref(args.name), "cat", f"/work/node{n}.log"],
                                capture_output=True, text=True, check=True).stdout.splitlines()
         kinds[n], reasons[n] = trace_kinds(lines)
+        outcomes[n] = eb_outcomes(lines)
     verdict = judge(chains, closures, kinds, certificates=args.certificates)
     # the certifying blocks the reference nodes forged, apart from the follower's: those on the chain may be all
     # a forging follower's
@@ -880,7 +1031,7 @@ def _drive(args, root, started):
                                 "acquiredByNode": acquired, "certificatesWithSeat": with_seat,
                                 "certificates": certificates, **voted}
             if forging is not None:
-                forged = forging_verdict(chains, closures, events)
+                forged = forging_verdict(chains, closures, events, outcomes, sorted(set(ports) - quiet))
                 follow["forging"] = {"pool": forging, **forged}
                 if forged["verdict"] == "failed":
                     voted = {"verdict": "failed", "problems": voted["problems"] + forged["problems"]}

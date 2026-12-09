@@ -128,11 +128,12 @@ class LeiosRollForwardSuite extends munit.FunSuite:
   ) {
     val fields =
       AnnouncementFields(ElId(Word64.clamped(40), bytes(28, 2)), eb(1), BytesSize.wrap(9))
-    val offer = LeiosRollForward.certRbOffer(fields, BytesSize.wrap(260000))
+    val offer =
+      LeiosRollForward.certRbOffer(fields, EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000)))
     assertEquals(
       offer,
       PeerOffer(
-        Some(BytesSize.wrap(260000)),
+        Some(EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000))),
         Some(BytesSize.wrap(9)),
         WhetherTxsClosureOffered.Offered
       )
@@ -163,6 +164,42 @@ class LeiosRollForwardSuite extends munit.FunSuite:
     assertEquals(two._2.extendLive(el, 3).map(_._1), Left(AnnouncementRefused.Third))
   }
 
+  test("the maximum election slot includes all issuers and both sides of an equivocation") {
+    val maximum = Word64.clamped(Word64.Max)
+    val before = Word64.clamped(maximum.toBigInt - 1)
+    val a = AnnouncingHeader.forged(
+      header(40, false, None, 1).copy(slot = maximum.toBigInt),
+      eb(1),
+      BytesSize.wrap(1)
+    )
+    val b = AnnouncingHeader.forged(
+      header(40, false, None, 2).copy(slot = maximum.toBigInt),
+      eb(2),
+      BytesSize.wrap(2)
+    )
+    val c = AnnouncingHeader.forged(
+      header(40, false, None, 3).copy(slot = maximum.toBigInt),
+      eb(3),
+      BytesSize.wrap(3)
+    )
+    val old = AnnouncingHeader.forged(
+      header(39, false, None, 4).copy(slot = before.toBigInt),
+      eb(4),
+      BytesSize.wrap(4)
+    )
+    val state = LeiosAnnouncements(
+      SortedMap(
+        ElId(before, bytes(28, 1)) -> ElState.OneAnnouncement(old),
+        ElId(maximum, bytes(28, 2)) -> ElState.OneAnnouncement(c),
+        ElId(maximum, bytes(28, 1)) -> ElState.TwoAnnouncements(a, b)
+      )
+    )
+    assertEquals(state.inSlot(maximum).toList, List(a, b, c))
+    assertEquals(state.inSlot(Word64.clamped(0)).toList, Nil)
+    assert(state.hasAnnouncement(maximum, b.headerHash))
+    assert(!state.hasAnnouncement(maximum, old.headerHash))
+  }
+
   test("the announcements are pruned below the immutable tip's slot, the tip's own kept") {
     import cats.Eq
     given Eq[Int] = Eq.fromUniversalEquals
@@ -174,4 +211,24 @@ class LeiosRollForwardSuite extends munit.FunSuite:
       counted.prunedToImmTip(Word64.clamped(40)).live.keySet.map(_.slot.toBigInt),
       Set(BigInt(40), BigInt(41))
     )
+  }
+
+  test("an announcement is the node's for a slot and announcing block only where it counted one") {
+    // `hasAnnouncement` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/AnnounceState.hs:152-159`)
+    def anc(slot: Long, hash: Int): AnnouncingHeader =
+      AnnouncingHeader
+        .of(header(slot, cert = false, Some(announcement), hash))
+        .getOrElse(fail("none"))
+    val a = anc(40, 1)
+    val b = anc(40, 2)
+    val counted = LeiosAnnouncements
+      .empty[AnnouncingHeader]
+      .extendLive(a.fields.election, a)
+      .flatMap(_._2.extendLive(b.fields.election, b))
+      .fold(e => fail(e.toString), _._2)
+    val slot = Word64.fromUnsigned(40L)
+    assert(counted.hasAnnouncement(slot, a.headerHash))
+    assert(counted.hasAnnouncement(slot, b.headerHash))
+    assert(!counted.hasAnnouncement(Word64.fromUnsigned(41L), a.headerHash))
+    assert(!counted.hasAnnouncement(slot, anc(40, 3).headerHash))
   }

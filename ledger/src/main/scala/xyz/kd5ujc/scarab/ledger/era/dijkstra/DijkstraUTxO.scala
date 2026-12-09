@@ -2,7 +2,9 @@
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import cats.data.NonEmptyList
-import xyz.kd5ujc.scarab.codec.Bytes
+import scala.collection.immutable.SortedSet
+import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.ledger.Semantic
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoScriptsNeeded,
   AlonzoUTxO,
@@ -20,6 +22,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   MultiAssetValue,
   PParams,
   PlutusWithContext,
+  Script,
   ScriptsProvided,
   SubOnly,
   Tx,
@@ -37,8 +40,13 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   Guard,
   KeyHash,
+  Network,
+  PState,
   StakePool,
-  Staking
+  StakePoolParams,
+  StakePoolState,
+  Staking,
+  VRFVerKeyHash
 }
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage as Lang
@@ -50,6 +58,69 @@ import xyz.kd5ujc.scarab.plutus.PlutusLanguage as Lang
   * is for Conway, and call the shared functions of the earlier eras.
   */
 object DijkstraUTxO:
+  /** `poolOwnersWitnessRequired` (`UTxO.hs:181-203`, cardano-ledger 2db03976, 7ec62bae0): whether
+    * the owners a pool registration names must witness the transaction. They need not where the
+    * certificate re-registers a registered pool with the parameters it has, its waiting ones if any
+    * or else its active ones, but for the voting key: an update of the voting key alone, a
+    * re-registration that changes nothing and a pool's un-retirement need no owner. The active
+    * parameters are read back from the pool's state on the certificate's network
+    * (`stakePoolStateToStakePoolParams`, `State/StakePool.hs:335-350`), so the account's network of
+    * the active parameters always matches; the waiting parameters keep their own. The fields are
+    * compared as the reference's derived `Eq` compares them: the relays and the metadata by what
+    * they mean ([[StakePoolParams]]).
+    */
+  def poolOwnersWitnessRequired(pState: PState)(params: StakePoolParams): Boolean =
+    pState.stakePools.get(params.id) match
+      // a new pool
+      case None => true
+      case Some(state) =>
+        val latest = pState.future.get(params.id) match
+          case Some(future) => OwnersView.of(future)
+          case None         => OwnersView.of(params.accountAddress.networkId, state)
+        OwnersView.of(params) != latest
+
+  /** The fields of `StakePoolParams` but its voting key (`withoutBlsKey`), as the reference's
+    * derived `Eq` compares them; the pool id is the certificate's on both sides.
+    */
+  private final case class OwnersView(
+      vrf: VRFVerKeyHash,
+      pledge: Coin,
+      cost: Coin,
+      margin: Rational,
+      network: Network,
+      account: Credential[Staking],
+      owners: SortedSet[KeyHash[Staking]],
+      relays: Semantic,
+      metadata: Option[Semantic]
+  )
+
+  private object OwnersView:
+    def of(p: StakePoolParams): OwnersView =
+      OwnersView(
+        p.vrf,
+        p.pledge,
+        p.cost,
+        p.margin.rational,
+        p.accountAddress.networkId,
+        p.accountAddress.id.credential,
+        p.owners,
+        Semantic.ofBytes(p.relays),
+        p.metadata.map(m => Semantic.ofBytes(m.bytes))
+      )
+
+    def of(network: Network, s: StakePoolState): OwnersView =
+      OwnersView(
+        s.vrf,
+        s.pledge,
+        s.cost,
+        s.margin,
+        network,
+        s.accountId,
+        s.owners,
+        Semantic.ofBytes(s.relays),
+        s.metadata.map(Semantic.ofBytes)
+      )
+
   private val t = EraTx.dijkstra
   private val b = EraTxBody.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top
@@ -170,24 +241,65 @@ object DijkstraUTxO:
   ): Set[Bytes] =
     BabbageUTxO.getBabbageSupplementalDataHashes[Dijkstra, TxLevel.Top](utxo, txBody)(using b)
 
-  /** `getDijkstraScriptsProvided` (`UTxO.hs:165-186`, cardano-ledger 9df9f98c): Babbage's scripts
-    * provided, and at the top level each sub-transaction's too, the top level's kept where both
-    * have a hash (`Map.unions`).
+  /** `getDijkstraScriptsProvided` (`UTxO.hs:205-219`, cardano-ledger 2db03976, commits 50b641b55
+    * and 8ad70261c): of a top-level transaction, the reference scripts of the outputs the batch
+    * creates ([[getRefScriptsFromCreatedTxOuts]], CIP-0172), then Babbage's scripts provided of the
+    * top level, then each sub-transaction's, the first kept where several have a hash
+    * (`Map.unions`). A sub-transaction uses the scripts of its batch.
     */
-  def getDijkstraScriptsProvided[L <: TxLevel](utxo: UTxO[Dijkstra], tx: Tx[L, Dijkstra])(using
-      l: BothLevels[L]
+  def getDijkstraScriptsProvided(
+      utxo: UTxO[Dijkstra],
+      tx: Tx[TxLevel.Top, Dijkstra]
   ): ScriptsProvided[Dijkstra] =
     def babbage[M <: TxLevel](x: Tx[M, Dijkstra])(using m: BothLevels[M]) =
       BabbageUTxO.getBabbageScriptsProvided[Dijkstra, M](utxo, x)(using t, b, m, m, b.outputsOf)
-    l match
-      case BothLevels.Top =>
-        ScriptsProvided(
-          b.subTransactions(tx.body)
-            .toVector
-            .map(sub => babbage[TxLevel.Sub](sub)(using BothLevels.Sub).unScriptsProvided)
-            .foldLeft(babbage[TxLevel.Top](tx).unScriptsProvided)((all, sub) => sub ++ all)
+    val levels =
+      getRefScriptsFromCreatedTxOuts(tx.body) +: babbage[TxLevel.Top](tx).unScriptsProvided +:
+        b.subTransactions(tx.body)
+          .toVector
+          .map(sub => babbage[TxLevel.Sub](sub)(using BothLevels.Sub).unScriptsProvided)
+    ScriptsProvided(levels.foldLeft(Map.empty[Bytes, Script[Dijkstra]])((all, one) => one ++ all))
+
+  /** `getRefScriptsFromCreatedTxOuts` (`UTxO.hs:221-233`, cardano-ledger 2db03976, commit
+    * 8ad70261c): the reference scripts of the outputs the batch creates, which any transaction of
+    * the batch can use (CIP-0172): the top level's outputs, its collateral return (its script is
+    * part of the transaction whether the output is created or not) and each sub-transaction's
+    * outputs, a later one of a hash kept within each and the earlier group kept across them (`<>`
+    * of maps).
+    */
+  def getRefScriptsFromCreatedTxOuts(
+      txBody: TxBody[TxLevel.Top, Dijkstra]
+  ): Map[Bytes, Script[Dijkstra]] =
+    given xyz.kd5ujc.scarab.ledger.era.BabbageEraTxOut[Dijkstra] = b.outputsOf
+    val groups =
+      BabbageUTxO.getTxOutsReferenceScripts[Dijkstra](b.outputs[TxLevel.Top](txBody)) +:
+        BabbageUTxO.getTxOutsReferenceScripts[Dijkstra](b.collateralReturn(txBody).toVector) +:
+        subBodies(txBody).map(sub =>
+          BabbageUTxO.getTxOutsReferenceScripts[Dijkstra](
+            b.outputs[TxLevel.Sub](sub)(using BothLevels.Sub)
+          )
         )
-      case BothLevels.Sub => babbage[TxLevel.Sub](tx)
+    groups.foldLeft(Map.empty[Bytes, Script[Dijkstra]])((all, one) => one ++ all)
+
+  /** `getDijkstraMinFeeTxUtxo` (`UTxO.hs:350-368`, cardano-ledger 2db03976, commit 0e6935f37): the
+    * minimum fee of a transaction, the reference scripts of a top-level transaction counted across
+    * its batch ([[batchNonDistinctRefScriptsSize]]), a sub-transaction's its own.
+    */
+  def getDijkstraMinFeeTxUtxo[L <: TxLevel](
+      pp: PParams[Dijkstra],
+      tx: Tx[L, Dijkstra],
+      utxo: UTxO[Dijkstra]
+  )(using l: BothLevels[L]): Coin =
+    val refScriptsSize = l match
+      case BothLevels.Top => batchNonDistinctRefScriptsSize(utxo, tx)
+      case BothLevels.Sub =>
+        ConwayUTxO.txNonDistinctRefScriptsSize[Dijkstra, TxLevel.Sub](utxo, tx)(using
+          t,
+          b,
+          BothLevels.Sub,
+          BothLevels.Sub
+        )
+    t.getMinFeeTx[L](pp, tx, refScriptsSize)
 
   /** `getDijkstraScriptsNeeded` (`UTxO.hs:188-198`, cardano-ledger 9df9f98c): Conway's scripts
     * needed, then each guard that is a script, by its position among the guards.
@@ -274,10 +386,11 @@ object DijkstraUTxO:
           isPoolRegistered: KeyHash[StakePool] => Boolean,
           body: TxBody[TxLevel.Top, Dijkstra]
       ): MultiAssetValue = dijkstraProducedValue(pp, isPoolRegistered, body)
-      // `getScriptsProvided = getDijkstraScriptsProvided`, `UTxO.hs:155`, cardano-ledger 9df9f98c
-      override def getScriptsProvided[L <: TxLevel](utxo: UTxO[Dijkstra], tx: Tx[L, Dijkstra])(using
-          l: BothLevels[L]
-      ): ScriptsProvided[Dijkstra] = getDijkstraScriptsProvided[L](utxo, tx)
+      // `getScriptsProvided = getDijkstraScriptsProvided`, `UTxO.hs:164`, cardano-ledger 2db03976
+      override def getScriptsProvided(
+          utxo: UTxO[Dijkstra],
+          tx: Tx[TxLevel.Top, Dijkstra]
+      ): ScriptsProvided[Dijkstra] = getDijkstraScriptsProvided(utxo, tx)
       // `getScriptsNeeded = getDijkstraScriptsNeeded`, `UTxO.hs:157`, cardano-ledger 9df9f98c
       override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Dijkstra], body: TxBody[L, Dijkstra])(
           using l: BothLevels[L]
@@ -287,20 +400,23 @@ object DijkstraUTxO:
           scriptsNeeded: AlonzoScriptsNeeded[Dijkstra]
       ): Set[Bytes] =
         AlonzoUTxO.getAlonzoScriptsHashesNeeded(scriptsNeeded)
-      // `getWitsVKeyNeeded _ = getConwayWitsVKeyNeeded`, `UTxO.hs:161`, cardano-ledger 9df9f98c
+      // `getWitsVKeyNeeded certState = getConwayWitsVKeyNeededWith (poolOwnersWitnessRequired
+      // (certState ^. certPStateL))`, `UTxO.hs:170-171`, cardano-ledger 2db03976 (7ec62bae0)
       override def getWitsVKeyNeeded[L <: TxLevel](
           certState: ConwayCertState,
           utxo: UTxO[Dijkstra],
           body: TxBody[L, Dijkstra]
       )(using l: BothLevels[L]): Set[Bytes] =
-        ConwayUTxO.getConwayWitsVKeyNeeded[Dijkstra, L](utxo, body)(using b, l)
-      // `getMinFeeTxUtxo = getConwayMinFeeTxUtxo`, `UTxO.hs:163`, cardano-ledger 9df9f98c
+        ConwayUTxO.getConwayWitsVKeyNeededWith[Dijkstra, L](
+          poolOwnersWitnessRequired(certState.pState)
+        )(utxo, body)(using b, l)
+      // `getMinFeeTxUtxo = getDijkstraMinFeeTxUtxo`, `UTxO.hs:173`, cardano-ledger 2db03976; the
+      // memoized `calcMinFeeStAnnTx` (`:175-179`) asserts it agrees with this and is not kept
       override def getMinFeeTxUtxo[L <: TxLevel](
           pp: PParams[Dijkstra],
           tx: Tx[L, Dijkstra],
           utxo: UTxO[Dijkstra]
-      )(using l: BothLevels[L]): Coin =
-        ConwayUTxO.getConwayMinFeeTxUtxo[Dijkstra, L](pp, tx, utxo)(using t, b, l, l)
+      )(using l: BothLevels[L]): Coin = getDijkstraMinFeeTxUtxo[L](pp, tx, utxo)
       // `getSupplementalDataHashes = getDijkstraSupplementalDataHashes`, `UTxO.hs:201`, cardano-ledger 9df9f98c
       override def getSupplementalDataHashes[L <: TxLevel](
           utxo: UTxO[Dijkstra],

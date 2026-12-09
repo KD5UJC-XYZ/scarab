@@ -148,12 +148,26 @@ enum EventKind(val area: Area, val severity: Severity):
   /** What the Leios build's LeiosNotify client received (ouroboros-consensus 2416493b
     * `NodeToNode.hs` 683-765): a peer's announcement taken as new and each offer, as the
     * reference's `TraceLeiosPeer` lines; each vote the vote state counted and the certificate it
-    * completed, as its `TraceLeiosVoteAcquired` and `TraceLeiosCertified`.
+    * completed, as its `TraceLeiosVoteAcquired` and `TraceLeiosCertified`; and each vote it
+    * accepted that the vote state had only after its deadline
+    * (`TraceLeiosNotifyClientVoteArrivedTooLate`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Trace.hs:10-14`); and each certificate the vote
+    * state could not assemble at the quorum (`TraceLeiosAggregationFailed`,
+    * `Ouroboros/Consensus/Leios/VoteState.hs:189-191`).
     */
   case LeiosNotifyAnnouncement extends EventKind(Area.Chain, Severity.Debug)
   case LeiosNotifyOffer extends EventKind(Area.Chain, Severity.Debug)
   case LeiosVoteAcquired extends EventKind(Area.Chain, Severity.Info)
   case LeiosCertified extends EventKind(Area.Chain, Severity.Info)
+
+  /** A sample of the adaptive-endorsement controller: the announcement, whether the next block
+    * could certify it, whether it missed its quorum, and the share of the endorser-block capacity
+    * the forger forges with now (`LeiosAdaptiveEb`, Info, cardano-node 2d43d1c5
+    * `cardano-node/src/Cardano/Node/Tracing/Tracers/LeiosKernel.hs:188-195, 289`).
+    */
+  case LeiosAdaptiveEb extends EventKind(Area.Chain, Severity.Info)
+  case LeiosVoteArrivedTooLate extends EventKind(Area.Chain, Severity.Info)
+  case LeiosAggregationFailed extends EventKind(Area.Chain, Severity.Warning)
 
   /** The Genesis traces (issue 1397), under the last part of the reference's namespace and with its
     * severity (cardano-node 11.1.3, `Cardano/Node/Tracing/Tracers/Consensus.hs`): the GDD's
@@ -218,6 +232,7 @@ enum EventKind(val area: Area, val severity: Severity):
   case MempoolAdopted extends EventKind(Area.Mempool, Severity.Info)
   case MempoolRemoved extends EventKind(Area.Mempool, Severity.Info)
   case MempoolSynced extends EventKind(Area.Mempool, Severity.Info)
+  case GetSnapshotFor extends EventKind(Area.Mempool, Severity.Debug)
 
   // forging
   case ForgeStarted extends EventKind(Area.Forge, Severity.Notice)
@@ -243,11 +258,19 @@ enum EventKind(val area: Area, val severity: Severity):
   case NodeNotLeader extends EventKind(Area.Forge, Severity.Info)
   case NodeIsLeader extends EventKind(Area.Forge, Severity.Info)
   case ForgeTickedLedgerState extends EventKind(Area.Forge, Severity.Debug)
+  case ForgePrepared extends EventKind(Area.Forge, Severity.Info)
+  case ForgePreparedPartial extends EventKind(Area.Forge, Severity.Warning)
+  case ForgeUnprepared extends EventKind(Area.Forge, Severity.Info)
   case ForgingMempoolSnapshot extends EventKind(Area.Forge, Severity.Debug)
   case ForgedBlock extends EventKind(Area.Forge, Severity.Info)
   case DidntAdoptBlock extends EventKind(Area.Forge, Severity.Error)
   case ForgedInvalidBlock extends EventKind(Area.Forge, Severity.Error)
   case AdoptedBlock extends EventKind(Area.Forge, Severity.Info)
+
+  /** No certificate to certify the endorser block the parent announced (`TraceForgeNoLeiosCert`,
+    * ouroboros-consensus a65b396b `tracing/Ouroboros/Consensus/Tracing/Consensus.hs:1948`, Info).
+    */
+  case ForgeNoLeiosCert extends EventKind(Area.Forge, Severity.Info)
 
   /** The blockchain time's traces (cardano-node 11.1.3 `BlockchainTime.*`, `Tracers/Consensus.hs`
     * 1841-1846).
@@ -342,10 +365,13 @@ enum EventKind(val area: Area, val severity: Severity):
   case ReplayFinished extends EventKind(Area.Storage, Severity.Info)
   case ShutdownSnapshot extends EventKind(Area.Storage, Severity.Info)
 
-  // Leios voting, `TraceLeiosKernel` 's cases with their `kind` s and severities
-  // (`LeiosDemoTypes.hs:1975-2090, 2335-2350` at ouroboros-consensus 2416493b)
+  // Leios voting, `TraceLeiosVoting` 's cases with their severities (ouroboros-consensus a65b396b
+  // `tracing/Ouroboros/Consensus/Tracing/LeiosVoting.hs:79-87`), and the lines Scarab keeps beside
+  // them
   case LeiosKernelMsg extends EventKind(Area.Chain, Severity.Info)
   case LeiosVoteScheduled extends EventKind(Area.Chain, Severity.Info)
+  case LeiosEbValidating extends EventKind(Area.Chain, Severity.Info)
+  case LeiosEbTxApplying extends EventKind(Area.Chain, Severity.Debug)
   case LeiosEbValidated extends EventKind(Area.Chain, Severity.Info)
   case LeiosTxsPrevalidated extends EventKind(Area.Chain, Severity.Info)
   case LeiosPrevalidationSkipped extends EventKind(Area.Chain, Severity.Info)
@@ -356,6 +382,13 @@ enum EventKind(val area: Area, val severity: Severity):
     * as the reference's, `LeiosDemoTypes.hs:2684-2687` at 2416493b).
     */
   case LeiosValidClaim extends EventKind(Area.Chain, Severity.Debug)
+
+  /** A certifying block's claim the certificate precheck did not record ([[LeiosClaimCheck]]):
+    * Scarab's own, so that a claim it rejects is seen before a rejection refuses the block at
+    * arrival, as `checkLeiosCert` does at ouroboros-consensus d6856cd1 (`ChainSel.hs:1505-1546`,
+    * issue 1589).
+    */
+  case LeiosClaimNotRecorded extends EventKind(Area.Chain, Severity.Info)
 
   /** The certifying blocks the start did not select, forgotten (`ForgotLeiosCertBlocks`, Info as
     * the reference's, `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs:3350` at 2416493b).

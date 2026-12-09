@@ -172,6 +172,25 @@ enum PeerError extends NodeError:
       cause: xyz.kd5ujc.scarab.crypto.bls.BlsError | LeiosCertificationDefect
   )
 
+  /** A local defect prevented reading the EB body size bound at the offered point. */
+  case LeiosOfferUndecided(
+      point: xyz.kd5ujc.scarab.protocol.EbPoint,
+      cause: HeaderDefect | HeaderError
+  )
+
+  /** The node could not read, of its own immutable tip, the onset or the ledger view of the
+    * election slot `slot` of a vote of this peer's, or not seat its committee, for a defect of its
+    * own, never a verdict on the vote: the connection ends, and the peer is not charged. The
+    * reference's `checkLeiosVotes` reads both of the immutable ledger and fails only past their
+    * horizon (`ExnLeiosVoteOutsideHorizon`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:480-493`), which is
+    * [[LeiosNotifyFault.VoteOutsideHorizon]].
+    */
+  case LeiosVoteElectionUndecided(
+      slot: xyz.kd5ujc.scarab.protocol.LeiosWord.Word64,
+      cause: HeaderDefect | HeaderError | LeiosCertificationDefect
+  )
+
   def message: String = this match
     case Handshake(r)   => s"handshake: ${r.message}"
     case Protocol(r)    => s"protocol: ${PeerError.protocolMessage(r)}"
@@ -211,6 +230,17 @@ enum PeerError extends NodeError:
         case d: LeiosCertificationDefect              => d.message
         case e: xyz.kd5ujc.scarab.crypto.bls.BlsError => e.toString
       s"no answer on a vote for ${rbHash.bytes.hex}: $why"
+    case LeiosOfferUndecided(point, cause) =>
+      val why = cause match
+        case d: HeaderDefect => d.message
+        case e: HeaderError  => e.message
+      s"no body size bound read for the offer of ${point.hash.bytes.hex} at slot ${point.slot.toBigInt}: $why"
+    case LeiosVoteElectionUndecided(slot, cause) =>
+      val why = cause match
+        case d: LeiosCertificationDefect => d.message
+        case d: HeaderDefect             => d.message
+        case e: HeaderError              => e.message
+      s"no election read of slot ${slot.toBigInt} for a vote: $why"
 
 object PeerError:
   enum GenesisProblem:
@@ -495,18 +525,6 @@ final case class ValidationError(point: ChainSync.Point, failure: BlockFailure) 
       Some(VerificationDefect(point, VerificationDefect.Site.Header, defect))
     case BlockFailure.Tx(LedgerFailure.Unverifiable(txId, defect)) =>
       Some(VerificationDefect(point, VerificationDefect.Site.Witness(txId), defect))
-    case BlockFailure.Tick(
-          rules.TickFailure.LeiosCommittee(
-            xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError.PossessionCheckFailed(pool, error)
-          )
-        ) =>
-      Some(
-        VerificationDefect(
-          point,
-          VerificationDefect.Site.LeiosCommittee(pool.bytes),
-          ProviderDefect.Bls(error)
-        )
-      )
     case _ => None
 
   /** Whether the rules refused the block. A script the evaluator could not judge
@@ -1010,3 +1028,45 @@ object Points:
   def show(point: ChainSync.Point): String = point match
     case ChainSync.Point.Origin            => "origin"
     case ChainSync.Point.Block(slot, hash) => s"${slot.value}@${hash.hex.take(16)}"
+
+/** Why node-to-client ChainSync cannot send a block that certifies an endorser block with that
+  * endorser block's transactions in its body (consensus#2566): `CertRbWithoutEbTxsReason`, and the
+  * resolver's `ChainDbMissingEndorserBlock` (`inlineCertifiedEbTxs`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs:144-265`;
+  * `Storage/ChainDB/Impl/Query.hs:575`). The reference's server thread throws it, which ends that
+  * client's connection.
+  */
+enum CertRbWithoutEbTxs extends NodeError:
+  /** No endorser block announcement was given for the certifying block at `point`
+    * (`NoAnnouncement`): the block before it announced none.
+    */
+  case NoAnnouncement(point: ChainSync.Point)
+
+  /** The stored block at `point` does not decode (`Undecodable`). */
+  case Undecodable(point: ChainSync.Point, cause: ChainError)
+
+  /** The endorser block `eb` the block before `point` announced is not in the node's store
+    * (`ChainDbMissingEndorserBlock`).
+    */
+  case MissingEndorserBlock(point: ChainSync.Point, eb: xyz.kd5ujc.scarab.protocol.EbPoint)
+
+  /** Transaction `index` of the endorser block does not decode as a block's (`EbTxsNotInlined`). */
+  case EbTxsNotInlined(
+      point: ChainSync.Point,
+      index: Int,
+      cause: xyz.kd5ujc.scarab.ledger.era.EraTxError
+  )
+
+  /** The block with the transactions is more than a node-to-client block may be here. */
+  case Unsendable(point: ChainSync.Point, cause: ProtocolError)
+
+  def message: String = this match
+    case NoAnnouncement(p) => s"the certifying block ${Points.show(p)} follows no announcement"
+    case Undecodable(p, cause) =>
+      s"the certifying block ${Points.show(p)} does not decode: ${cause.message}"
+    case MissingEndorserBlock(p, eb) =>
+      s"the endorser block ${eb.hash.bytes.hex} at slot ${eb.slot.toBigInt} that ${Points.show(p)} certifies is not stored"
+    case EbTxsNotInlined(p, index, cause) =>
+      s"transaction $index of the endorser block ${Points.show(p)} certifies does not decode: $cause"
+    case Unsendable(p, cause) =>
+      s"the certifying block ${Points.show(p)} with its transactions cannot be sent: ${cause.message}"

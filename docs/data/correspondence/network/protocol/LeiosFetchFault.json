@@ -2,42 +2,42 @@
  "entries": {
   "enum protocol.LeiosFetchFault": {
    "class": "Mirror",
-   "digest": "576f0fd2ff881034",
+   "digest": "efb5fccc9193f81f",
    "evidence": [
     "LeiosFetchArrivalSuite"
    ],
-   "note": "invalidReply's errors a case each, beside ExnLeiosWellHashedBodyRejected's two; BodyNotStorable has no counterpart: unreachable, it keeps LeiosEb's construction total",
+   "note": "The hash and serialized body size are checked before decoding. A ledger body-limit breach carries the point, actual size and limit. Closure bytes, wrong advertised size, transaction count and job size/commitment mismatches have separate refusal cases.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      849,
-      1172
+      171,
+      218
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "processLeiosBlock"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ExnLeiosFetchInvalidReply"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      1395,
-      1588
+      374,
+      386
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "processLeiosBlockTxs"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "checkedEb"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      1972,
-      1986
+      799,
+      831
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "ExnLeiosWellHashedBodyRejected"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "checkJobSize"
     }
    ]
   }

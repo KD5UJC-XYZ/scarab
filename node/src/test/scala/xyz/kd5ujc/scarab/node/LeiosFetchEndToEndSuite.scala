@@ -117,10 +117,8 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
   private val extras = ProtocolState
     .initial(
       xyz.kd5ujc.scarab.protocol.Era.Conway,
-      NodeSetup
-        .fromConfigFile(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)(
-          java.nio.file.Path.of("fixtures/leios/testnet/config/config.json")
-        )
+      RecordedLeiosSetup
+        .fromConfigFile(java.nio.file.Path.of("fixtures/leios/testnet/config/config.json"))
         .fold(e => fail(e.message), identity)
         .identity
         .shelleyGenesis
@@ -172,8 +170,13 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
 
   /** What A's chain selection reads of the two blocks (`BlockInfo`'s Leios fields). */
   private val forest = Map(
-    announcing.hash -> LeiosForestBlock(None, LeiosBlockInfo(LeiosCert.Absent, Some(ebHash))),
+    announcing.hash -> LeiosForestBlock(
+      announcing.slot,
+      None,
+      LeiosBlockInfo(LeiosCert.Absent, Some(ebHash))
+    ),
     certifying.hash -> LeiosForestBlock(
+      certifying.slot,
       Some(announcing.hash),
       LeiosBlockInfo(LeiosCert.Carried, None)
     )
@@ -204,9 +207,10 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
                   e => IO.raiseError(new AssertionError(e.toString)),
                   IO.raiseError,
                   _ => IO.pure(None),
-                  acquired.notifications.subscribe,
+                  LeiosNotifyRelaySuite.justBegun,
+                  LeiosNotifyRelaySuite.neverDue,
+                  acquired.fetched.subscribe,
                   IO.pure(None),
-                  LeiosMinOfferLead.Default,
                   LeiosMempoolPull.none[IO],
                   txCache
                 )

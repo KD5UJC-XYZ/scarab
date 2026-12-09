@@ -9,9 +9,9 @@ import cats.syntax.all.*
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.VolatileChain
-import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
+import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{StorageError, Verdicts}
+import xyz.kd5ujc.scarab.ledger.{StorageError, TxEnv, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.ledger.rules.TickFailure
@@ -34,23 +34,23 @@ import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
   * script integrity hash recomputed against its parameters' language views among them. The static
   * checks are a function of the transaction's bytes, the outputs its inputs resolve to and the
   * protocol parameters: an input names one output forever, and the parameters change only at an
-  * epoch boundary. So a transaction is tagged validated here, under the state's protocol-version
-  * parity, only when:
+  * epoch boundary. So a transaction is tagged validated here, under the state's major protocol
+  * version, only when:
   *   - it is independent: every input its rules read, of it and of its sub-transactions
   *     ([[MirrorDijkstra.inputs]]), resolves in the selection tip's UTxO set, none an output of a
   *     transaction not yet on the chain;
   *   - the endorser block's slot is in the tip's epoch, so the parameters it is judged under are
   *     those of the epoch the block belongs to;
-  *   - it passes the closure check's own full path ([[DijkstraState.applyIntervening]]) on the
-  *     tip's state at the block's slot (or at the tip's, if that is later).
+  *   - it passes the closure check's own full path ([[DijkstraState.rebuild]] with every check) on
+  *     the tip's state at the block's slot (or at the tip's, if that is later).
   *
-  * A tag, like the reference's own, is the transaction's hash and the parity alone: the reference's
-  * mempool and its votes tag a transaction validated under one epoch's parameters, and a closure of
-  * a later epoch of the same parity reapplies it. A tag of this one has the same reach, no more. A
-  * transaction that does not pass is not tagged, and its full check at vote time gives the verdict;
-  * no negative result is kept. The closure check, the cache's one reader of tags, still applies
-  * every transaction in order on the announcing block's state, so a closure's verdict does not
-  * change, only which of its transactions it reapplies.
+  * A tag, like the reference's own, is the transaction's hash and the major version alone: the
+  * reference's mempool and its votes tag a transaction validated under one epoch's parameters, and
+  * a closure of a later epoch of the same major version reapplies it. A tag of this one has the
+  * same reach, no more. A transaction that does not pass is not tagged, and its full check at vote
+  * time gives the verdict; no negative result is kept. The closure check, the cache's one reader of
+  * tags, still applies every transaction in order on the announcing block's state, so a closure's
+  * verdict does not change, only which of its transactions it reapplies.
   *
   * Independent transactions share no state, so they are validated in parallel, each on the same
   * immutable state. Their witness signatures are verified by the rules themselves
@@ -78,7 +78,7 @@ object LeiosPrevalidation:
     case Store(cause: StorageError)
 
   /** The state a reply's transactions are judged on: the tip's, ticked to `env`'s slot. */
-  final case class Base(state: DijkstraState, env: DijkstraPoolEnv, parity: ProtVerParity)
+  final case class Base(state: DijkstraState, env: DijkstraPoolEnv, protVer: VersionWord16)
 
   /** What judging a reply on a base uses: the store of the outputs the tip's state does not hold,
     * the transaction cache, how many transactions are validated at once, and the trace.
@@ -87,7 +87,7 @@ object LeiosPrevalidation:
       utxoStore: Option[UtxoReadView[F]],
       cache: LeiosTxCache[F],
       parallelism: Int,
-      trace: LeiosKernelEvent[Nothing, Nothing] => F[Unit]
+      trace: LeiosKernelEvent[Nothing] => F[Unit]
   )
 
   /** What pre-validation reads: the selection's chain, the mempool's environment, the clock of a
@@ -129,7 +129,7 @@ object LeiosPrevalidation:
             clock = env.txClock.at(chain.state, Era.Dijkstra, slot),
             verdicts = Verdicts.Direct
           ),
-        LeiosClosureCheck.parityOf(at)
+        LeiosClosureCheck.protVerOf(at)
       )
     }
 
@@ -169,9 +169,9 @@ object LeiosPrevalidation:
       }
     }
 
-  /** One reply pre-validated on the base `b`: the transactions not already tagged under its parity,
-    * decoded, their outputs read in one batch, the independent ones validated in parallel, those
-    * that pass tagged; traced with its counts.
+  /** One reply pre-validated on the base `b`: the transactions not already tagged under its major
+    * version, decoded, their outputs read in one batch, the independent ones validated in parallel,
+    * those that pass tagged; traced with its counts.
     */
   private[node] def prevalidateOn[F[_]: Async](
       env: Work[F],
@@ -181,11 +181,11 @@ object LeiosPrevalidation:
   ): F[Unit] =
     for
       cached <- env.cache.lookup
-      // only a transaction the cache tracks and does not yet hold validated under this parity: one
+      // only a transaction the cache tracks and does not yet hold validated under this version: one
       // whose endorser blocks were evicted while the reply waited would not be recorded; one that
       // does not decode is the closure check's to report
       decoded = arrived.txs
-        .filter((h, _) => cached(h).exists(_ != Right(b.parity)))
+        .filter((h, _) => cached(h).exists(_ != Right(b.protVer)))
         .flatMap((h, raw) => DijkstraClosure.deserializeTxForLeios(raw).toOption.map(h -> _))
       read <- Handle
         .allow[StorageError](
@@ -214,10 +214,15 @@ object LeiosPrevalidation:
       // check that meets the transaction meets it too
       passed <- ready.parTraverseN(env.parallelism.max(1))((h, tx) =>
         Async[F].blocking(
-          Either.catchNonFatal(on.applyIntervening(tx, b.env)).toOption.flatMap(_.toOption).as(h)
+          Either
+            .catchNonFatal(on.rebuild(tx, b.env, TxEnv.Validation.All))
+            .toOption
+            .flatMap(_.toOption)
+            .flatMap(_.toOption)
+            .as(h)
         )
       )
-      tagged <- env.cache.insertAppliedCounted(passed.flatten, b.parity)
+      tagged <- env.cache.insertAppliedCounted(passed.flatten, b.protVer)
       end <- Clock[F].monotonic
       _ <- env.trace(
         LeiosKernelEvent.TxsPrevalidated(

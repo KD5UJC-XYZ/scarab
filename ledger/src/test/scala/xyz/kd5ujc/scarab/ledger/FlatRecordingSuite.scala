@@ -53,6 +53,39 @@ class FlatRecordingSuite extends munit.FunSuite:
     differ("flushed")(u, u.copy(flushed = u.flushed + 1))
   }
 
+  test(
+    "the rule and block recordings keep the pre-W49 fields and distinguish populated additions"
+  ) {
+    val emptyPool = state.Empty.pState
+    assertEquals(FlatRecording.canonical(emptyPool), "P6:PState4(M0{}M0{}M0{}M0{})")
+    assertEquals(FlatRecording.canonicalOfBlocks(emptyPool), "PState({},{},{},{})")
+    val bytes = Bytes(Vector.fill(32)(7.toByte))
+    val key = state.BlsVerKeyHash.fromBytes(bytes).fold(e => fail(e.toString), identity)
+    val withKey = emptyPool.copy(blsKeyHashes = emptyPool.blsKeyHashes + key)
+    val ledger = state.Empty.ledgerState[Shelley](TestLedger.params(2))
+    val oldFields = FlatRecording.canonical(ledger.cert) + FlatRecording.canonical(ledger.utxo)
+    assertEquals(FlatRecording.canonical(ledger), s"P11:LedgerState2($oldFields)")
+    assertEquals(
+      FlatRecording.canonicalOfBlocks(ledger),
+      s"LedgerState(${FlatRecording.canonicalOfBlocks(ledger.cert)},${FlatRecording.canonicalOfBlocks(ledger.utxo)})"
+    )
+    val header = state.Hash32.fromBytes(bytes).fold(e => fail(e.toString), identity)
+    val announcement = state.EbAnnouncement(
+      EbAnnouncement(xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(bytes), 42L),
+      state.SlotNo.fromUnsigned(1),
+      header,
+      isApplied = false
+    )
+    val withAnnouncement = ledger.copy[Shelley](lastEbAnnouncement = Some(announcement))
+    for render <- List(FlatRecording.canonical, FlatRecording.canonicalOfBlocks) do
+      assertNotEquals(render(withKey), render(emptyPool))
+      assertNotEquals(render(withAnnouncement), render(ledger))
+      assertNotEquals(
+        render(withAnnouncement),
+        render(ledger.copy[Shelley](lastEbAnnouncement = Some(announcement.copy(isApplied = true))))
+      )
+  }
+
   test("equal maps and sets built in another order have one cell") {
     val a = Map(1 -> "a", 2 -> "b", 3 -> "c", 4 -> "d", 5 -> "e")
     val b = Map(5 -> "e", 4 -> "d", 3 -> "c", 2 -> "b", 1 -> "a")

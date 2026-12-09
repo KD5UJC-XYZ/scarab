@@ -58,10 +58,11 @@ object AllegraEraUTxO:
         ShelleyUTxO.shelleyProducedValue[Allegra](pp, isPoolRegistered, body)(using b)
 
       // `getScriptsProvided _ tx = ScriptsProvided (tx ^. witsTxL . scriptTxWitsL)`, `:30`
-      override def getScriptsProvided[L <: TxLevel](utxo: UTxO[Allegra], tx: Tx[L, Allegra])(using
-          l: txOf.bodyOf.Level[L]
+      override def getScriptsProvided(
+          utxo: UTxO[Allegra],
+          tx: Tx[TxLevel.Top, Allegra]
       ): ScriptsProvided[Allegra] =
-        ScriptsProvided(txOf.witsOf.scriptTxWits(txOf.wits[L](tx)))
+        ScriptsProvided(txOf.witsOf.scriptTxWits(txOf.wits[TxLevel.Top](tx)(using txOf.bodyOf.top)))
 
       // `getScriptsNeeded = getShelleyScriptsNeeded`, `:32`
       override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Allegra], body: TxBody[L, Allegra])(

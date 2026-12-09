@@ -54,9 +54,9 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
     val rewarded = ShelleyCertLens.states.modify(
       _.updatedWith(stake)(_.map(_.copy(balance = CompactCoin.fromUnsigned(reward.toLong))))
     )(registered)
-    LedgerState[E](
-      cert.flip(rewarded),
-      empty.utxo.copy[E](
+    empty.copy[E](
+      cert = cert.flip(rewarded),
+      utxo = empty.utxo.copy[E](
         utxo = UtxoTables(Utxo.empty ++ Vector(input -> out(alice.address(), funds))),
         deposited = Coin(deposit)
       )

@@ -15,18 +15,26 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 from cleanup import container_labels
 
+sys.path.insert(0, str(ROOT / "scripts/oracle/leios-testnet"))
+import conway_w49
+from project_pins import source_revisions
+
 HERE = Path(__file__).resolve().parent
-FIXTURE = ROOT / "fixtures/reference/leios-genesis"
-CONFIG = ROOT / "fixtures/leios/testnet/config"
-IMAGE = "scarab-leios-testnet:local"
-LEDGER = "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
-BASE = "c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c"
-POOL = "6f1b079433f84acb8e4cc5faebae582d2e3fd7eeb13ee7111be91c9b"
+W49 = "--w49" in sys.argv
+FIXTURE = ROOT / ("fixtures/reference/leios-genesis-w49" if W49 else "fixtures/reference/leios-genesis")
+CONFIG = ROOT / ("fixtures/leios/testnet-w49/config" if W49 else "fixtures/leios/testnet/config")
+PROJECT = conway_w49.PROJECT
+PINS = source_revisions(PROJECT) if W49 else {}
+IMAGE = "scarab-leios-testnet-w49:local" if W49 else "scarab-leios-testnet:local"
+LEDGER = PINS["https://github.com/IntersectMBO/cardano-ledger"] if W49 else "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c"
+BASE = PINS["https://github.com/IntersectMBO/cardano-base"] if W49 else "c1e1ed8d7ae39c111c73fc5f59ac37ce5933b83c"
+POOL = "7fcc0a0422c57dcde8d93d0c1046fe8f7f32222e7c6f925ade0818d6" if W49 else "6f1b079433f84acb8e4cc5faebae582d2e3fd7eeb13ee7111be91c9b"
 KEY = ["extraConfig", "stakePools", "data", POOL, "blsKey"]
 
-KEYS = [line.split("\t") for line in (ROOT / "fixtures/leios/bls/devnet-pools.tsv").read_text().splitlines()
+KEY_FILE = ROOT / ("fixtures/leios/bls/devnet-pools-w49.tsv" if W49 else "fixtures/leios/bls/devnet-pools.tsv")
+KEYS = [line.split("\t") for line in KEY_FILE.read_text().splitlines()
         if line and not line.startswith("#")]
-VK, POP = KEYS[0][2], KEYS[0][3]
+VK, POP = KEYS[0][-2], KEYS[0][-1]
 
 
 def flip_last(text):
@@ -50,10 +58,13 @@ def cases():
         rows.append(row)
 
     add("testnet-genesis")
-    add("bls-key-absent", "remove", KEY)
+    if W49:
+        add("bls-key-null", "replace", KEY, None)  # the public W49 file already omits the key
+    else:
+        add("bls-key-absent", "remove", KEY)
     add("bls-key-of-a-devnet-pool", "replace", KEY, bls())
     add("bls-key-upper-case-hex", "replace", KEY, bls(VK.upper(), POP.upper()))
-    add("bls-key-proof-of-another-key", "replace", KEY, bls(pop=KEYS[1][3]))
+    add("bls-key-proof-of-another-key", "replace", KEY, bls(pop=KEYS[1][-1]))
     add("bls-key-unknown-field", "replace", KEY, {**bls(), "registeredIn": 5})
     add("bls-key-not-an-object", "replace", KEY, 5)
     add("bls-key-a-string", "replace", KEY, VK)
@@ -68,11 +79,17 @@ def cases():
     add("bls-key-public-key-empty", "replace", KEY, bls(""))
     add("bls-key-public-key-short", "replace", KEY, bls(VK[:-2]))
     add("bls-key-public-key-long", "replace", KEY, bls(VK + "00"))
-    add("bls-key-public-key-infinity", "replace", KEY, bls("c0" + "00" * 95))
+    add("bls-key-public-key-infinity", "replace", KEY, bls(("40" + "00" * 191 if W49 else "c0" + "00" * 95)))
     add("bls-key-public-key-not-on-the-curve", "replace", KEY, bls(flip_last(VK)))
-    add("bls-key-public-key-not-compressed", "replace", KEY, bls(format(int(VK[:2], 16) & 0x7F, "02x") + VK[2:]))
+    if W49:
+        add("bls-key-public-key-compressed", "replace", KEY, bls(  # genuine compressed representation of the same pool key
+            next(line.split("\t")[2] for line in (ROOT / "fixtures/leios/bls/devnet-pools.tsv").read_text().splitlines()
+                 if line.startswith("pool1\t"))
+        ))
+    else:
+        add("bls-key-public-key-not-compressed", "replace", KEY, bls(format(int(VK[:2], 16) & 0x7F, "02x") + VK[2:]))
     add("bls-key-proof-short", "replace", KEY, bls(pop=POP[:-2]))
-    add("bls-key-proof-infinity", "replace", KEY, bls(pop="c0" + "00" * 47))
+    add("bls-key-proof-infinity", "replace", KEY, bls(pop=("40" + "00" * 95 if W49 else "c0" + "00" * 47)))
     add("bls-key-proof-not-on-the-curve", "replace", KEY, bls(pop=flip_last(POP)))
     add("bls-key-proof-a-verification-key", "replace", KEY, bls(pop=VK))
     # the testnet's pools moved to the genesis's legacy `staking.pools`, with the devnet pool's key
@@ -105,7 +122,7 @@ def changed(row):
     for step in path[:-1]:
         parent = parent[step]
     if row["op"] == "remove":
-        del parent[path[-1]]
+        parent.pop(path[-1], None)
     else:
         parent[path[-1]] = copy.deepcopy(row["value"])
     return doc
@@ -129,6 +146,9 @@ SOURCES = {
     "BLS12381/Internal.hs": ("*/cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs",
                              "9ac5419c5febe57d72c5673cb1b12802ce3787058dbfebcd83103e5105986025"),
 }
+
+if W49:
+    SOURCES = conway_w49.sources(SOURCES)
 
 
 def source_hashes(name):
@@ -187,9 +207,15 @@ def native(rows, name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    global IMAGE
+    parser.add_argument("--w49", action="store_true", help="use the W49 source pins, public respin genesis and uncompressed BLS keys")
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--name", default="leios-genesis-reference")
     args = parser.parse_args()
+    image_tag = IMAGE
+    IMAGE = subprocess.check_output(["docker", "image", "inspect", image_tag, "--format", "{{.Id}}"], text=True).strip()
+    if W49:
+        conway_w49.authenticate(IMAGE, args.name)
     hashes = source_hashes(args.name)
     rows = native(cases(), args.name)
     path = FIXTURE / "cases.jsonl"
@@ -205,7 +231,7 @@ def main():
                      "without its UTxO (as a ledger snapshot holds it, the UTxO in its tables), and its exact UTxO, "
                      "snapshots and pool states. Not the Byron to Conway translations the node "
                      "applies before the injection, nor the consensus layer's parts of the start state.",
-            "build": "leios-rc-2026w47", "image": IMAGE, "ledgerSourceCommit": LEDGER, "cardanoBase": BASE,
+            "build": "leios-rc-2026w49" if W49 else "leios-rc-2026w47", "image": image_tag, "ledgerSourceCommit": LEDGER, "cardanoBase": BASE,
             "imageId": subprocess.check_output(["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"],
                                                text=True).strip(),
             "cases": len(rows),
@@ -215,6 +241,12 @@ def main():
             "harnessSha256": hashlib.sha256((HERE / "Main.hs").read_bytes()).hexdigest(),
             "casesSha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         }
+        if W49:
+            provenance["sourceCheckSha256"] = hashlib.sha256(Path(conway_w49.__file__).read_bytes()).hexdigest()
+            provenance["compressedKeySourceSha256"] = hashlib.sha256((ROOT / "fixtures/leios/bls/devnet-pools.tsv").read_bytes()).hexdigest()
+            provenance["pubkeysSha256"] = hashlib.sha256(KEY_FILE.read_bytes()).hexdigest()
+            provenance["cabalProjectSha256"] = hashlib.sha256(PROJECT.read_bytes()).hexdigest()
+            provenance["runnerSha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
         (FIXTURE / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     else:
         expected = [json.loads(line) for line in path.read_text().splitlines()]

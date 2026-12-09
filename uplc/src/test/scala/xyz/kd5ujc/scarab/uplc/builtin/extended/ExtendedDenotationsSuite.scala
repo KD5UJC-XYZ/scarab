@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.builtin.extended
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.uplc.{DefaultFun, SemanticsVariant}
 import xyz.kd5ujc.scarab.uplc.builtin.core.{CoreDenotations, CoreVariant}
 
@@ -15,7 +16,15 @@ final class ExtendedDenotationsSuite extends munit.FunSuite:
 
   test("every variant, F and G included, has the same builtins") {
     for v <- CoreVariant.values do
-      assertEquals(ExtendedDenotations(v).keySet, ExtendedDenotations.functions, s"$v")
+      PlutusRelease.values.foreach(r =>
+        assertEquals(ExtendedDenotations(v)(using r).keySet, ExtendedDenotations.functions, s"$v")
+      )
     for v <- SemanticsVariant.values do
-      assertEquals(ExtendedDenotations.of(v).keySet, ExtendedDenotations.functions, s"$v")
+      PlutusRelease.values.foreach(r =>
+        assertEquals(
+          ExtendedDenotations.of(v)(using r).keySet,
+          ExtendedDenotations.functions,
+          s"$v"
+        )
+      )
   }

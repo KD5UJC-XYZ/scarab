@@ -179,8 +179,10 @@ class DijkstraUTxOSuite extends FunSuite:
     // its blocks' 63, the testnet's 40, the devnet's one, the contexts' 11 and 200, the reference's
     // 18 UTXOW cases (12 distinct transactions: the 17 earlier cases, and the collateral return to
     // a pointer address of the cases of 2026-11-24, `utxow/collateral-return-pointer`), the devnet's
-    // submitted one and the crossing corpus's 149
-    assertEquals(cases.size, 273 + 63 + 40 + 1 + 11 + 200 + (17 + 1) + 1 + 149)
+    // submitted one and the crossing corpus's 149; less the corpus's seven and the crossing corpus's
+    // one the build's new pins refuse (`DijkstraCorpus.leiosCorpus`, `DijkstraCorpus.crossingForms`;
+    // four of the seven are registrations with a compressed voting key, refused at cf400247)
+    assertEquals(cases.size, (273 - 7) + 63 + 40 + 1 + 11 + 200 + (17 + 1) + 1 + (149 - 1))
   }
 
   test("the scripts needed at each level are those the flat rules needed, by purpose") {
@@ -246,6 +248,30 @@ class DijkstraUTxOSuite extends FunSuite:
         .sum
       assertEquals(DijkstraUTxO.batchNonDistinctRefScriptsSize(u.era, c.era), expected, c.name)
     }
+  }
+
+  test(
+    "the minimum fee of a top-level transaction counts the reference scripts of its whole batch"
+  ) {
+    // `getDijkstraMinFeeTxUtxo` (`Dijkstra/UTxO.hs:350-368`, cardano-ledger 2db03976, commit
+    // 0e6935f37): `getMinFeeTx` of the batch's reference scripts' size, where 9df9f98c counted the
+    // top level's alone (`getConwayMinFeeTxUtxo`)
+    val pp = DijkstraCorpus.testnetPParams
+    val t = EraTx.dijkstra
+    val batchWide = cases.count { c =>
+      val u = utxosOf(c)
+      val batch = DijkstraUTxO.batchNonDistinctRefScriptsSize(u.era, c.era)
+      val top = xyz.kd5ujc.scarab.ledger.era.conway.ConwayUTxO
+        .txNonDistinctRefScriptsSize[Dijkstra, TxLevel.Top](u.era, c.era)(using t, bodies)
+      assertEquals(
+        utxos.getMinFeeTxUtxo[TxLevel.Top](pp, c.era, u.era),
+        t.getMinFeeTx[TxLevel.Top](pp, c.era, batch),
+        c.name
+      )
+      batch != top
+    }
+    // the corpus holds a batch whose sub-transactions read reference scripts
+    assert(batchWide > 0, "no batch whose sub-transactions read a reference script")
   }
 
   // ---- what the reference's acceptance of the testnet's transactions requires
@@ -337,7 +363,7 @@ class DijkstraUTxOSuite extends FunSuite:
     // inputs' outputs name (`getSupplementalDataHashes`)
     chainCases.foreach { c =>
       val u = utxosOf(c)
-      val provided = utxos.getScriptsProvided[TxLevel.Top](u.era, c.era)
+      val provided = utxos.getScriptsProvided(u.era, c.era)
       val (inputHashes, _) = AlonzoUTxO.getInputDataHashesTxBody[Dijkstra, TxLevel.Top](
         u.era,
         c.era.body,
@@ -483,7 +509,7 @@ class DijkstraUTxOSuite extends FunSuite:
     )
     val refScripts = BabbageUTxO.getReferenceScripts(u.era, inputs)(using bodies.outputsOf).keySet
     assertEquals(
-      utxos.getScriptsProvided[TxLevel.Top](u.era, c.era).unScriptsProvided.keySet.toSet,
+      utxos.getScriptsProvided(u.era, c.era).unScriptsProvided.keySet.toSet,
       refScripts ++ witnessScripts,
       s"${c.name}: the scripts provided"
     )
@@ -573,7 +599,7 @@ class DijkstraUTxOSuite extends FunSuite:
     // never looked up here
     val unforced =
       new DijkstraTxInfoResult(fail("forced"), fail("forced"), fail("forced"), fail("forced"))
-    val provided = utxos.getScriptsProvided[TxLevel.Top](u.era, c.era)
+    val provided = utxos.getScriptsProvided(u.era, c.era)
     val subNeeded = utxos.getScriptsNeeded[TxLevel.Sub](u.era, sub.body)(using BothLevels.Sub)
     val topNeeded = utxos.getScriptsNeeded[TxLevel.Top](u.era, c.era.body)
     val noCostModel = CollectError.NoCostModel[Dijkstra](PlutusLanguage.V4)

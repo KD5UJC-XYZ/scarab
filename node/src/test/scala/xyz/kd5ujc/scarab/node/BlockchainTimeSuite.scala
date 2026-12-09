@@ -13,7 +13,7 @@ import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.ClockProblem
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 
 /** The node's blockchain time ([[BlockchainTime]]), against `hardForkBlockchainTime` and
@@ -22,8 +22,8 @@ import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
   */
 class BlockchainTimeSuite extends FailsOnUncaught:
   private val start = Instant.parse("2026-01-01T00:00:00Z")
-  private val geometry = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(
+  private val geometry = RecordedLeiosSetup
+    .fromConfigFile(
       Path.of("fixtures", "dijkstra-devnet", "genesis", "config.json")
     )
     .fold(e => fail(e.message), identity)
@@ -166,28 +166,28 @@ class BlockchainTimeSuite extends FailsOnUncaught:
       assertEquals(kept, Some(expected))
   }
 
-  private lazy val testnet = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(
-      Path.of("fixtures", "leios", "testnet", "config", "config.json")
+  private lazy val testnet = RecordedLeiosSetup
+    .fromConfigFile(
+      Path.of("fixtures", "leios", "testnet-w49", "config", "config.json")
     )
     .fold(e => fail(e.message), identity)
 
-  /** The public testnet's selected chain at its captured ledger state of slot 2,168,639
-    * (`fixtures/leios/state/testnet-2168639`), in epoch 100 of Dijkstra, which the configuration
-    * starts at epoch 0 with every other Shelley-based era.
+  /** The public testnet's selected chain at its captured ledger state of slot 505,431
+    * (`fixtures/leios/state-w49/testnet-505431`), in epoch 23, after the public chain crossed into
+    * Dijkstra.
     */
   private lazy val caughtUp: VolatileChain[MirrorState] =
     val raw = Bytes.wrap(
-      java.nio.file.Files.readAllBytes(Path.of("fixtures/leios/state/testnet-2168639/state"))
+      java.nio.file.Files.readAllBytes(Path.of("fixtures/leios/state-w49/testnet-505431/state"))
     )
     val file = HaskellLedgerFile.decode(raw, StateLayout.Leios).fold(e => fail(e.render), identity)
     val state = testnet.mirrorStart.copy(ext = file.ext.getOrElse(fail("no Shelley-based ledger")))
     val tip = BlockRef(
-      BigInt(2168639),
+      BigInt(505431),
       Bytes
-        .fromHex("aed73a1050263343a16d9a980b2f6dce1152c2e959b69987230a9e5f4844f619")
+        .fromHex("f84c073be19118a95d48bd7a9997e1f1b65fc68b144c7bf29eca510388cc5176")
         .fold(e => fail(e.message), identity),
-      BigInt(97273)
+      BigInt(24189)
     )
     VolatileChain[MirrorState](testnet.geometry.k.toInt, Anchor(Some(tip), state), Vector.empty)
 
@@ -209,8 +209,8 @@ class BlockchainTimeSuite extends FailsOnUncaught:
           IO.raiseError
         )
         .use(_.currentSlot)
-    (published(BigInt(2168640)), published(BigInt(2268639))).tupled.map { (next, far) =>
-      assertEquals(next, Some(BigInt(2168640)))
+    (published(BigInt(505432)), published(BigInt(605431))).tupled.map { (next, far) =>
+      assertEquals(next, Some(BigInt(505432)))
       // far past the tip's safe zone, the slot is unknown
       assertEquals(far, None)
     }

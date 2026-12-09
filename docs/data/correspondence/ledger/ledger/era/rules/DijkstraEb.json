@@ -1,0 +1,276 @@
+{
+ "entries": {
+  "class ledger.era.rules.InvalidEndorserBlockReferences": {
+   "class": "Mirror",
+   "digest": "a9385bcbdac4b837",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "The Scala defect carries the nonempty reference-failure sequence. The Haskell exception also retains an implicit call stack; JVM diagnostics are supplied by the runtime.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block.hs",
+     "lines": [
+      173,
+      186
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "InvalidEndorserBlockReferences"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.applyEndorserBlockNoValidation": {
+   "class": "Gap",
+   "digest": "e7547cd5d9de8a97",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "note": "The node fuses the unchecked EB and EBLEDGERS steps and reads inputs eagerly. The reference runs both STS transitions under ValidateNone. The suite checks the recorded transaction samples and reference-validation failures. A full captured closure and independent post-state are outstanding.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/54",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block.hs",
+     "lines": [
+      149,
+      172
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "applyEndorserBlockNoValidation"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      200,
+      229
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "dijkstraEbTransition"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/EbLedgers.hs",
+     "lines": [
+      188,
+      211
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ebLedgersTransition"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.maxEndorserBlockReferencesSize": {
+   "class": "Mirror",
+   "digest": "c5a6d80957d03569",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/PParams.hs",
+     "lines": [
+      1401,
+      1402
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ppMaxEndorserBlockReferencesSizeL"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.referencesValidation": {
+   "class": "Mirror",
+   "digest": "77c2c58aff2b8ce6",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Block.hs",
+     "lines": [
+      161,
+      166
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "referencesValidation"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.validateEbAnnouncementHash": {
+   "class": "Mirror",
+   "digest": "bf2ecdc67156bdbc",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      271,
+      282
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "validateEbAnnouncementHash"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.validateEbAnnouncementSize": {
+   "class": "Mirror",
+   "digest": "12b62323c985dc5d",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      284,
+      295
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "validateEbAnnouncementSize"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.validateEbAnnouncementSlot": {
+   "class": "Mirror",
+   "digest": "c57f967c538e624c",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      261,
+      269
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "validateEbAnnouncementSlot"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.validateEbNotApplied": {
+   "class": "Mirror",
+   "digest": "d40fbf95c6044cbc",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      297,
+      301
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "validateEbNotApplied"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.validateEbReferences": {
+   "class": "Mirror",
+   "digest": "7b7d8e9140d4ed73",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      231,
+      244
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "validateEbReferences"
+    }
+   ]
+  },
+  "def ledger.era.rules.DijkstraEb.validateEbReferencesSize": {
+   "class": "Mirror",
+   "digest": "532c34fb2814eef5",
+   "evidence": [
+    "DijkstraClosureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      246,
+      259
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "validateEbReferencesSize"
+    }
+   ]
+  },
+  "enum ledger.era.rules.EbLedgersPredFailure": {
+   "class": "Mirror",
+   "digest": "750ca65bdd721cb4",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/EbLedgers.hs",
+     "lines": [
+      108,
+      113
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EbLedgersPredFailure"
+    }
+   ]
+  },
+  "enum ledger.era.rules.EbPredFailure": {
+   "class": "Mirror",
+   "digest": "19bf4fec572bffed",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Eb.hs",
+     "lines": [
+      114,
+      122
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EbPredFailure"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "given ledger.era.rules.EbLedgersPredFailure.given_CanEqual_EbLedgersPredFailure_E_EbLedgersPredFailure_E",
+    "given ledger.era.rules.EbPredFailure.given_CanEqual_EbPredFailure_E_EbPredFailure_E",
+    "object ledger.era.rules.EbLedgersPredFailure",
+    "object ledger.era.rules.EbPredFailure"
+   ],
+   "reason": "Scala failure companion and compiler witness for strict equality; the constructors are mapped separately."
+  },
+  {
+   "definitions": [
+    "object ledger.era.rules.DijkstraEb"
+   ],
+   "reason": "Scala namespace for the EB and EBLEDGERS rule functions."
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/DijkstraEb.scala"
+}

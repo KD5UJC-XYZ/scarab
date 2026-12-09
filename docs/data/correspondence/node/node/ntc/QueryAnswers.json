@@ -35,6 +35,68 @@
   "val node.ntc.QueryView#ledger": null,
   "val node.ntc.QueryView#read": null
  },
+ "entries": {
+  "def node.ntc.QueryAnswers.leiosPoolDistr": {
+   "class": "Mirror",
+   "digest": "4332ec44c2a9cdab",
+   "evidence": [
+    "DijkstraPoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/PoolDistr.hs",
+     "lines": [
+      86,
+      98
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EncCBOR IndividualPoolStake"
+    },
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/State/PoolDistr.hs",
+     "lines": [
+      144,
+      149
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EncCBOR PoolDistr"
+    }
+   ]
+  },
+  "val node.ntc.QueryAnswers.leiosSetDistribution": {
+   "class": "Mirror",
+   "digest": "f2138cac9034a3b2",
+   "evidence": [
+    "DijkstraPoolAnswersSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      919,
+      926
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EncCBOR QueryResultIndividualPoolStake"
+    },
+    {
+     "file": "libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs",
+     "lines": [
+      939,
+      943
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EncCBOR QueryResultPoolDistr"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.Test as Verdict
 import xyz.kd5ujc.scarab.ledger.state.{Conway, ConwayNewEpochState, ShelleyBasedEra}
-import xyz.kd5ujc.scarab.node.NodeSetup
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import xyz.kd5ujc.scarab.node.mempool.LocalSubmission
 import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
 import xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.*
@@ -64,7 +64,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
     val loaded = right("the refusal corpus")(load(Path.of("fixtures/reference/refusals")))
     loaded.corpora.filter(_.era == RefusalEra.Conway).flatMap { c =>
       val setup = right(s"${c.path} genesis")(
-        NodeSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
+        RecordedLeiosSetup.fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
       )
       val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
       c.cases.map { rc =>
@@ -117,7 +117,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
   /** The scripts the transaction provides, by `EraUTxO`'s `getScriptsProvided`. */
   private def scriptsProvided(s: Seen): ScriptsProvided[Conway] =
     EraUTxO.conway
-      .getScriptsProvided[TxLevel.Top](s.utxo, s.typed)(using EraUTxO.conway.txOf.bodyOf.top)
+      .getScriptsProvided(s.utxo, s.typed)
 
   /** `missingRequiredDatums`' failures on the era types. */
   private def typedDatums(s: Seen): Vector[ConwayUtxowPredFailure[Conway]] =
@@ -275,7 +275,6 @@ class ConwayUtxowChecksSuite extends FunSuite:
     */
   private val RecordedCorpora: Set[String] = Set(
     "conway-bootstrap-attributes",
-    "conway-bootstrap-attributes-leios-b004fe0c",
     "conway-deleg-collateral",
     "conway-devnet",
     "conway-gov-proposals",
@@ -477,7 +476,7 @@ class ConwayUtxowChecksSuite extends FunSuite:
         .toMap
       val expected = expectedWits ++ expectedRefs
       val typed = EraUTxO.conway
-        .getScriptsProvided[TxLevel.Top](s.utxo, s.typed)(using EraUTxO.conway.txOf.bodyOf.top)
+        .getScriptsProvided(s.utxo, s.typed)
         .unScriptsProvided
       assertEquals(typed.keySet, expected.keySet, s.label)
       typed.toVector.map { (h, script) =>
@@ -880,7 +879,10 @@ class ConwayUtxowChecksSuite extends FunSuite:
     assertEquals(ids.distinct.size, ids.size, "a judgment twice")
     assertEquals(
       ids.toSet,
-      FlatRecordings.utxoJudgments.keySet.filter(_.startsWith("utxow-checks/"))
+      FlatRecordings
+        .active(FlatRecordings.utxoJudgments)
+        .keySet
+        .filter(_.startsWith("utxow-checks/"))
     )
 
   test("the recording holds each prefix's judgments, as many as were recorded"):

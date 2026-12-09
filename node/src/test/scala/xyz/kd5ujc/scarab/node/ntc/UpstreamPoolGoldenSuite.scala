@@ -108,7 +108,13 @@ class UpstreamPoolGoldenSuite extends FunSuite:
         Sorted.map(
           Vector(vrfHash -> checked(NonZero.from(Word64.fromUnsigned(parameters.size.toLong))))
         )
-    val pools = PState(counts, Sorted.map(registered), Sorted.empty, Sorted.empty)
+    val pools = PState(
+      counts,
+      Sorted.map(registered),
+      Sorted.empty,
+      Sorted.empty,
+      Sorted.emptySet[BlsVerKeyHash]
+    )
     base.ext.ledgerState.state match
       case current: EraLedgerState.InShelleyEra[e] =>
         given ShelleyBasedEra[e] = current.era

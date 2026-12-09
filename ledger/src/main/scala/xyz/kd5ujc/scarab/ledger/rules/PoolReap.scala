@@ -5,7 +5,7 @@ import cats.Monad
 import cats.mtl.{Ask, Raise, Stateful}
 import cats.syntax.all.*
 import monocle.Lens
-import scala.collection.immutable.SortedMap
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.ledger.state.*
 
 /** `ShelleyPoolreapState` (`Shelley/Rules/PoolReap.hs:61`, cardano-ledger f649f975): the three
@@ -22,7 +22,9 @@ object PoolreapState:
   def lens[E <: EraTag]: Lens[EpochState[E], PoolreapState[E]] =
     Lens[EpochState[E], PoolreapState[E]](es =>
       PoolreapState(es.ls.utxo, es.chainAccount, es.ls.cert)
-    )(p => es => es.copy(chainAccount = p.chainAccount, ls = LedgerState[E](p.cert, p.utxo)))
+    )(p =>
+      es => es.copy(chainAccount = p.chainAccount, ls = es.ls.copy[E](cert = p.cert, utxo = p.utxo))
+    )
 
 /** POOLREAP (`Shelley/Rules/PoolReap.hs:131` (cardano-ledger f649f975), the same rule in Conway):
   * at the epoch boundary the pools' future parameters take effect, and the pools that retire at the
@@ -46,7 +48,7 @@ object PoolReap:
           failures: Raise[F, TickFailure]
       ): F[Unit] =
         Sts.modifyE[F, PoolreapState[E], TickFailure](
-          step(epoch, _, shelleyRelease, shelleyAdopt)
+          step(epoch, _, shelleyRelease, shelleyAdopt, shelleyReleaseBls)
         )
 
   /** The VRF key hashes a reap stops using, and how the count of each is released: `superseded`,
@@ -80,6 +82,17 @@ object PoolReap:
     */
   val shelleyAdopt: Adopt = (_, params, epoch) => Right(params.blsKey.registered(epoch))
 
+  /** The BLS key hashes a reap leaves (`psBlsKeyHashes`), from the pool state before it and the
+    * pools that retire at the epoch, in the state their future parameters give them.
+    */
+  type ReleaseBls =
+    (PState, SortedMap[KeyHash[StakePool], StakePoolState]) => SortedSet[BlsVerKeyHash]
+
+  /** Shelley's (the rule up to Conway, cardano-ledger 2db03976 `Shelley/Rules/PoolReap.hs`): the
+    * set as it is, which no era before Dijkstra maintains.
+    */
+  val shelleyReleaseBls: ReleaseBls = (ps0, _) => ps0.blsKeyHashes
+
   /** `removeVRFKeyHashOccurrence` over `vrfs` (`State/CertState.hs:515-519`, cardano-ledger
     * 9df9f98c): one decrement each, a count that reaches zero removed, a hash not counted
     * unchanged.
@@ -102,9 +115,10 @@ object PoolReap:
       epoch: EpochNo,
       st: PoolreapState[E],
       release: Release,
-      adopt: Adopt
+      adopt: Adopt,
+      releaseBls: ReleaseBls
   )(using ShelleyBasedEra[E]): Either[TickFailure, PoolreapState[E]] =
-    val ls0 = LedgerState[E](st.cert, st.utxo)
+    val ls0 = LedgerState[E](st.cert, st.utxo, None)
     val ps0 = EraLedger.pState(ls0)
     // the active VRF key hash of each pool re-registered with another key, in pool order
     val superseded: Vector[VRFVerKeyHash] =
@@ -143,7 +157,8 @@ object PoolReap:
         vrfKeyHashes = vrfs,
         stakePools = pools.filter((id, _) => !retired(id)),
         future = Sorted.empty,
-        retiring = ps0.retiring.filter((id, _) => !retired(id))
+        retiring = ps0.retiring.filter((id, _) => !retired(id)),
+        blsKeyHashes = releaseBls(ps0, retiring)
       )
       val credited = EraLedger.credit(ls0, refunds)
       val cleared = EraLedger.clearPoolDelegations(credited, clear)

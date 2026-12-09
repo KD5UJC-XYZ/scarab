@@ -2,6 +2,12 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.rules.DijkstraBlockRun.endorserBlock"
+   ],
+   "reason": "Runs the mapped ledger applyEndorserBlockNoValidation under the node's concrete rule capabilities and translates the resulting judgment into the block runner's typed result."
+  },
+  {
+   "definitions": [
     "class ledger.era.rules.DijkstraBlockRun.Applied",
     "class ledger.era.rules.DijkstraBlockRun.Body",
     "class ledger.era.rules.DijkstraBlockRun.Deferred",
@@ -17,7 +23,6 @@
     "def ledger.era.rules.DijkstraBlockRun.Plan#execute",
     "def ledger.era.rules.DijkstraBlockRun.Plan#resolve",
     "def ledger.era.rules.DijkstraBlockRun.bbody",
-    "def ledger.era.rules.DijkstraBlockRun.closure",
     "def ledger.era.rules.DijkstraBlockRun.program",
     "enum ledger.era.rules.DijkstraBlockRun.Recorded",
     "enum ledger.era.rules.DijkstraRuleDefect",

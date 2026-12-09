@@ -69,7 +69,8 @@ object EmptyGov:
 object Empty:
   import ShelleyBasedEra.*
 
-  val pState: PState = PState(Sorted.empty, Sorted.empty, Sorted.empty, Sorted.empty)
+  val pState: PState =
+    PState(Sorted.empty, Sorted.empty, Sorted.empty, Sorted.empty, Sorted.emptySet[BlsVerKeyHash])
 
   private val noRewards: InstantaneousRewards =
     InstantaneousRewards(Sorted.empty, Sorted.empty, DeltaCoin(BigInt(0)), DeltaCoin(BigInt(0)))
@@ -143,7 +144,8 @@ object Empty:
         govState[E](params),
         instantStake[E],
         Coin.zero
-      )
+      ),
+      None
     )
 
   def epochState[E <: EraTag](params: ProtocolParams)(using

@@ -93,21 +93,21 @@
   },
   "def ledger.era.dijkstra.DijkstraStAnnTx.mkDijkstraStAnnTopTx": {
    "class": "Mirror",
-   "digest": "cf65e580cb7de42c",
+   "digest": "3d2245b6a4619bbf",
    "evidence": [
     "DijkstraPlutusContextSuite"
    ],
-   "note": "the epoch information and the system start are the one clock function of `LedgerTxInfo`; written for Dijkstra, whose transaction family has sub-transactions; every member but the transaction deferred until read (`Eval.later`), as the reference's lazy fields",
+   "note": "Annotates the top-level transaction with its batch's provided scripts and annotates its sub-transactions using that common script set.",
    "structure": "same",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra.hs",
      "lines": [
-      111,
-      169
+      142,
+      211
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "mkDijkstraStAnnTopTx"
     }
    ]

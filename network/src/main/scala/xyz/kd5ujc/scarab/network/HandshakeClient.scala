@@ -13,7 +13,7 @@ import scala.concurrent.duration.*
 object HandshakeClient:
   final case class Agreed(version: Int, data: Handshake.Data):
     /** The agreed node-to-node version as the typed value (`None` for a node-to-client one). */
-    def ntnVersion: Option[NtnVersion] = NtnVersion.fromNumber(version)
+    def ntnVersion: Option[NtnVersion] = NtnVersion.known(version)
 
   def run[F[_]: Temporal](
       channel: MuxChannel[F],

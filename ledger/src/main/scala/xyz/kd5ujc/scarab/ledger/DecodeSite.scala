@@ -313,6 +313,7 @@ enum DecodeField(val label: String) extends DecodeSite:
   case BlockEra extends DecodeField("block era")
   case ByronBlockSignature extends DecodeField("Byron block signature")
   case EndorserBlockHash extends DecodeField("endorser block hash")
+  case EndorserBlockReferences extends DecodeField("endorser block references")
   case Header extends DecodeField("header")
   case LeiosBlock extends DecodeField("Leios block")
   case LeiosBlockTag extends DecodeField("Leios block tag")

@@ -111,32 +111,32 @@
   },
   "def ledger.era.rules.DijkstraLedgers.ledgersTransition": {
    "class": "Mirror",
-   "digest": "0724d590781b5a6f",
+   "digest": "a6542be3e81f0ace",
    "evidence": [
     "DijkstraLedgerSuite",
     "DijkstraRulesOracleSuite"
    ],
-   "note": "Babbage's LEDGERS at Dijkstra through the fold Conway's shares (ShelleyLedgers.ledgersFold); mkStAnnTx is DijkstraLedgers.mkStAnnTx, each annotation given the cache the one before left (cacheStAnnTxG), the first an empty one; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO",
+   "note": "Conway's LEDGERS at Dijkstra: each transaction while the judgment is failure-free (whenFailureFreeDefault), annotated by DijkstraLedgers.mkStAnnTx with the cache the one before left (cacheStAnnTxG), the first an empty one; the block's limits threaded beside the cache instead of in LEDGER's state (LedgerStateWithLimits), each transaction's units and reference scripts added after its LEDGER, as LEDGER adds them, and checked against the block's limits; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO",
    "structure": "differs",
    "upstream": [
     {
-     "file": "eras/babbage/impl/src/Cardano/Ledger/Babbage/Rules/Ledgers.hs",
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Ledgers.hs",
      "lines": [
-      124,
-      142
+      193,
+      234
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "ledgersTransition"
     },
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Era.hs",
      "lines": [
-      296,
-      296
+      292,
+      292
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "fa5547e6f32509839e725f82f8b4e7edd0d1be63",
      "symbol": "EraRule \"LEDGERS\" DijkstraEra"
     }
    ]

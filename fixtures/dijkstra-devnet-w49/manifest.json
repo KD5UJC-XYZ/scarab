@@ -1,0 +1,72 @@
+{
+  "capturedAt": "2026-12-08",
+  "referenceOnly": true,
+  "image": "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:40f490ff4620b437f104ec26690720bcb636883ffcbcb1a305e6e3ceb90f1be4",
+  "nodeRevision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+  "versions": {
+    "cardano-node": [
+      "cardano-node 11.3.0.164 - linux-x86_64 - ghc-9.6",
+      "git rev 2d43d1c55d653dcdea665f638d24bc5a5349391a"
+    ],
+    "cardano-cli": [
+      "cardano-cli 11.7.0.0 - linux-x86_64 - ghc-9.6",
+      "git rev 2d43d1c55d653dcdea665f638d24bc5a5349391a"
+    ]
+  },
+  "blocks": 49,
+  "blocksPerEra": {
+    "conway": 36,
+    "dijkstra": 13
+  },
+  "firstDijkstraBlock": {
+    "blockNo": 36,
+    "slot": 207,
+    "headerHash": "ca62ec534c4af70f3a974dd8d51a36bf63188e17965ff6b333a824c35a1a9695"
+  },
+  "transaction": {
+    "id": "b6454d1a6573593286aecb68010de746e7dd4649ac626fdfdd27a399fc109fe0",
+    "blockNo": 40,
+    "slot": 228
+  },
+  "plan": [
+    {
+      "era": "conway",
+      "epoch": 0,
+      "protocolMajor": 12
+    },
+    {
+      "era": "dijkstra",
+      "epoch": 1,
+      "protocolMajor": 12
+    }
+  ],
+  "eras": [
+    {
+      "era": "conway",
+      "epoch": 0,
+      "slot": 21,
+      "block": 1,
+      "hash": "c439d22fa99b7000a2b370267f459007107b677cec49aaf0c0a136c6db5f8fdf"
+    },
+    {
+      "era": "dijkstra",
+      "epoch": 1,
+      "slot": 208,
+      "block": 37,
+      "hash": "8e962e1c2bfe49310c1eceeb62fb31a606ddfef831b6b57d56d5e30a1770f2cd"
+    }
+  ],
+  "protocolMajorByEpoch": {
+    "0": 12,
+    "1": 12
+  },
+  "cluster": {
+    "pools": 3,
+    "epochLength": 200,
+    "slotLength": 0.1,
+    "activeSlotsCoeff": 0.2,
+    "securityParam": 5,
+    "networkMagic": 1082026
+  },
+  "blocksSha256": "fd0480444aade6e21d9a60e2065257e95770a5f3792f1237cc716c1df1570b09"
+}

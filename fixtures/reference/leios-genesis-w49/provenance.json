@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-09",
+  "scope": "The Leios testnet's genesis files and changes to its pool's voting key, read with the unchanged FromJSON instances; createInitialState of Conway from them; Conway's injectIntoTestState applied to that state: acceptance parity, the SHA-256 of the resulting NewEpochState without its UTxO (as a ledger snapshot holds it, the UTxO in its tables), and its exact UTxO, snapshots and pool states. Not the Byron to Conway translations the node applies before the injection, nor the consensus layer's parts of the start state.",
+  "build": "leios-rc-2026w49",
+  "image": "scarab-leios-testnet-w49:local",
+  "ledgerSourceCommit": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+  "cardanoBase": "3446787a29853c81fab4ae85e24d4beb71607aae",
+  "imageId": "sha256:f39867263033e1c51f62facbce3ed5b850baa472a83b9977676a3cd27f6e7019",
+  "cases": 28,
+  "genesisSha256": {
+    "shelley-genesis.json": "37a396d6cd03f6083bd971f8e8495d07d1af25a513ee2e7a244900dbe5b49a68",
+    "alonzo-genesis.json": "5e5b1f0776c6d84bcd15bc7df4f9368884b7c433296657e54722175ce71f1318",
+    "conway-genesis.json": "e2cb1e34a6e0ec07f06e7fcf5495271f5a24a162d2a988c46ddd4836e013bfea"
+  },
+  "sourceSha256": {
+    "Shelley/Transition.hs": "5c24dcfa392e9f5af9e4316fabd653730dd3a8e01c9c5248c28002a03706a649",
+    "Shelley/Genesis.hs": "27faa873822e63d45fa3db8ad660e4a4bfc465d31a2ef0d52824c8a537b831aa",
+    "Conway/Transition.hs": "f71c44727ba75ad5fc900c454c16abfa6008a63638a133f28e66c6934ca56ab1",
+    "StakePool.hs": "3619faea79d05ac6f6180e0ce8e95366eca90468447497e1c931ad14cf89e415",
+    "SnapShots.hs": "a5c3af5b6879691afe0ebdce3c5a5a42ad7fea4abdb1c0dee7051311a7e5d40a",
+    "BLS12381/Internal.hs": "6b7969bd6e95a41320799ec6701d720728201b906949a724941f9cd694d8fb8c",
+    "Leios.hs": "90761a8248e8c8c25e5a13d3451a8a5cc594bd0bb78eabca079aced2764b73d1"
+  },
+  "harnessSha256": "b8ccc98935ca8880b94f5471dc1727dd9321a1084b4d723f15dcbbc7e676faaa",
+  "casesSha256": "b29bbc2d35ca7f1c6cebe24b54551ebb8c592d16de3f12bf9286554801a1739f",
+  "sourceCheckSha256": "48905c841aeddb7b1e6d626b42a43d5c8b12cf9b4d6da64ba6659570f3fcc488",
+  "compressedKeySourceSha256": "b60bf7ced6af6e8b4ac841a4eb0ef7863b25eef3b221bea3c081fc5a6aa477b7",
+  "pubkeysSha256": "628443e2cacc490745632597beec26fc14c0494dacd55cf9d0de83b92c2dca09",
+  "cabalProjectSha256": "999116b3bca0f5d1045f2670e352701e965db2d22ce0b8980151b3df7399f38d",
+  "runnerSha256": "acad040820f2ffe8dd1d6318ef375dfc0eaf44c6b5733bb0d0750038a32699c3"
+}

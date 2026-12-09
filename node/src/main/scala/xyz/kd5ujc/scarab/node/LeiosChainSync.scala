@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.Async
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
+import cats.effect.{Async, Clock}
 import cats.effect.std.AtomicCell
 import cats.mtl.{Handle, Raise}
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.FiniteDuration
-import xyz.kd5ujc.scarab.consensus.leios.{
-  AnnouncementFields,
-  AnnouncingHeader,
-  BytesSize,
-  LeiosRollForward
-}
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, AnnouncingHeader, LeiosRollForward}
 import xyz.kd5ujc.scarab.consensus.state.ChainDepState
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
@@ -58,7 +54,9 @@ object LeiosChainSync:
 
   /** The handling of `vars` ' connection, over the fetch logic's `shared` state, the node's
     * `central` announcements and its store, whose failure goes to `fatal`; `onset` places a slot on
-    * the wall clock since the system start, for the age of the endorser blocks it announces.
+    * the wall clock since the system start, for the age of the endorser blocks it announces, and
+    * `slotOnset` in picoseconds since the Unix epoch, for the age of an announcement, which decides
+    * whether it is relayed.
     */
   def apply[F[_], P](
       shared: LeiosFetchShared[F, P],
@@ -66,6 +64,7 @@ object LeiosChainSync:
       central: Central[F],
       store: LeiosStore[F],
       onset: BigInt => F[Option[FiniteDuration]],
+      slotOnset: BigInt => F[BigInt],
       fatal: LeiosStoreError => F[Unit]
   )(using F: Async[F]): LeiosChainSync[F] = new LeiosChainSync[F]:
     def rolledForwardLeios(header: LeiosHeader, predecessor: NodeHeaderState)(using
@@ -103,9 +102,9 @@ object LeiosChainSync:
               case ChainDepState.Praos(_) | ChainDepState.TPraos(_) | ChainDepState.PBft(_) =>
                 None
             ,
-            maxEbTxsSize(leiosView)
+            ebBounds(leiosView)
           )
-        case _: NodeHeaderState.Byron => (None, Some(BytesSize.zero))
+        case _: NodeHeaderState.Byron => (None, Some(EbBounds.zero))
       state.flatMap(LeiosRollForward.certifiedAnnouncement(header, _)).traverse_ { fields =>
         // a bound the node could not forecast is its own defect: the claim is counted, and no
         // offer is recorded against a bound that is not the reference's
@@ -136,16 +135,33 @@ object LeiosChainSync:
       )
 
     /** `processAnnouncementCentrally` for an announcement received over ChainSync
-      * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b), always relayed (`Announcements.DoRelay`,
-      * `NodeToNode.hs` 488-510): counted once per election, at most twice, and relayed to the peers
-      * the node's LeiosNotify servers run for (`onAnnouncementCentral`, `Announcements.hs` 338-414;
-      * [[LeiosCentral.announced]]); a new one then records its endorser block as awaited
+      * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b): counted once per election, at most twice, and
+      * relayed to the peers the node's LeiosNotify servers run for (`onAnnouncementCentral`,
+      * `Announcements.hs` 338-414; [[LeiosCentral.announced]]) where it is at most
+      * `maxAnnouncementAgeSend` old by the clock once the header is validated, as rc-2026w49
+      * accepts the announcement of a header ChainSync validated as one from a LeiosNotify peer
+      * (`leiosMsgRollForwardCallback`'s `validHeaderAnnouncement` and `onValidAnnouncement`,
+      * ouroboros-consensus a65b396b
+      * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:479-490`;
+      * [[ShouldRelay.ofAge]]): a downstream peer disconnects one that relays an announcement older
+      * than its `maxAnnouncementAgeRecv`, or of a slot before its immutable tip, as a catching-up
+      * node's roll-forwards are; a new one then records its endorser block as awaited
       * (`recordAnnouncedEb`), in the transaction cache (`recordAnnouncementInTxCache`) and its
       * point in the store (`writeEbPoint`).
       */
     private def announced(header: LeiosHeader, anc: AnnouncingHeader): F[Unit] =
-      onset(header.slot).flatMap(at =>
-        processCentrally(shared, central, store, fatal)(ShouldRelay.DoRelay, anc, at)
+      // its age read once the header is validated (`validHeaderAnnouncement`, ouroboros-consensus
+      // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/
+      // Validation.hs:355-377`): one clock reading gives the relay decision's age and the time it
+      // is accepted at
+      (onset(header.slot), slotOnset(header.slot), Clock[F].realTimeInstant).flatMapN(
+        (at, slotAt, now) =>
+          processCentrally(shared, central, store, fatal)(
+            ShouldRelay.ofAge(LeiosNotifyHandling.age(slotAt, now)),
+            anc,
+            at,
+            LeiosNotifyHandling.picos(now)
+          )
       )
 
   /** `processAnnouncementCentrally` of an announcement a peer relayed, over ChainSync or
@@ -162,7 +178,7 @@ object LeiosChainSync:
       central: Central[F],
       store: LeiosStore[F],
       fatal: LeiosStoreError => F[Unit]
-  )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration])(using
+  )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration], acceptedAt: BigInt)(using
       F: Async[F]
   ): F[Unit] =
     val fields = anc.fields
@@ -181,12 +197,19 @@ object LeiosChainSync:
         )
         .rescue(e => F.pure(e.asLeft[Unit]))
         .flatMap(_.fold(fatal, F.pure))
+    // accepted at `acceptedAt`, the time its age was read at (`announcementAge`, ouroboros-consensus
+    // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:
+    // 335-346, 355-377`): a LeiosNotify announcement's before its header is validated, one over
+    // ChainSync once it is
     LeiosCentral.announced(
       central,
       relay,
       anc,
-      shared.credit.traverse_(m => at.traverse_(m.announced(fields.point, _))) *>
-        recordAnnounced *> shared.txCache.announced(anc) *> writePoint
+      shared.accepted(anc, acceptedAt) *>
+        shared.credit.traverse_(m =>
+          at.traverse_(m.announced(fields.point, _))
+        ) *> recordAnnounced *> shared.txCache.announced(anc) *>
+        writePoint
     )
 
   /** `past` of `headersWithPredecessorStates` (`NodeToNode.hs` 2128-2144 at 2416493b): the headers
@@ -228,11 +251,11 @@ object LeiosChainSync:
     case h: Header.Shelley if h.era == Era.Dijkstra => LeiosHeader.decode(h.raw).toOption
     case _: Header.Shelley | _: Header.Byron        => None
 
-  /** `getLeiosMaxEbTxsSizeFromView` (`Shelley/Ledger/Leios.hs` 161-163 at 2416493b): a Praos2
-    * view's bound, and 0 for the view of an era without Leios (`Storage/LedgerDB/Forker.hs`
-    * 975-987); none where the node could not make the view.
+  /** The predecessor's body and closure limits (ouroboros-consensus d6856cd1,
+    * `MiniProtocol/LeiosFetch/Kernel.hs:351`). Earlier eras use zero limits. An unknown view
+    * supplies neither.
     */
-  def maxEbTxsSize(bound: LeiosView): Option[BytesSize] = bound match
-    case LeiosView.Of(bound, _, _) => Some(BytesSize.wrap(bound.toLong))
-    case LeiosView.WithoutLeios    => Some(BytesSize.zero)
+  def ebBounds(bound: LeiosView): Option[EbBounds] = bound match
+    case LeiosView.Of(bound, _, _) => Some(bound)
+    case LeiosView.WithoutLeios    => Some(EbBounds.zero)
     case LeiosView.Unknown         => None

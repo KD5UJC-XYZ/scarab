@@ -41,8 +41,11 @@ enum LeiosWireError:
   /** The CBOR encoder refused the value of the message; `cause` retains its typed reason. */
   case Unencodable(cause: Cbor.Error)
 
-  /** An endorser block that names no transaction: `{ + hash => word32 }` needs at least one. */
-  case EmptyEndorserBlock
+  /** An endorser block of `size` bytes, as `MsgLeiosBlock` carries it, beyond
+    * `maxEndorserBlockBytesSize`, `limit` (`decodeSerialisedEndorserBlock`, ouroboros-consensus
+    * 3d046fb64e `Leios/Types.hs:472-480`).
+    */
+  case EndorserBlockTooLarge(size: Long, limit: Int)
 
   /** A list or map of `actual` entries where the message admits at most `limit`. */
   case TooMany(tag: Int, field: LeiosField, limit: Int, actual: BigInt)
@@ -52,6 +55,29 @@ enum LeiosWireError:
 
   /** A bitmap of window `window` is zero: a window that names no transaction is not sent. */
   case ZeroBitmap(tag: Int, window: Int)
+
+  /** The bitmap of window `window` is a byte string of `size` bytes, not the 8 of its 64 bits
+    * (`mkNonEmptyBitmap`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Util/NonEmptyBitmap.hs:80-98`).
+    */
+  case BitmapNotEightBytes(tag: Int, window: Int, size: Long)
+
+  /** A request's bitmaps name no window (`NoEntries` of `decodeSizedNEIntMap`, ouroboros-consensus
+    * a65b396b `Ouroboros/Consensus/Util/SparseBitmap.hs:256-293`): a request names at least one
+    * transaction.
+    */
+  case NoBitmaps(tag: Int)
+
+  /** `MsgLeiosBlockTxs` carries no transaction (`decodeLeiosFetch`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Type.hs:351-355`): a request names at least one,
+    * so a conforming answer carries at least one.
+    */
+  case NoTransactions
+
+  /** `MsgLeiosVotes` carries no vote (`decodeLeiosNotify`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:349-353`).
+    */
+  case NoVotes
 
   /** Window `window` is at or above `limit`, the number of windows `maxTxsPerEb` transactions need.
     */
@@ -66,8 +92,13 @@ enum LeiosWireError:
 /** A point on the Leios protocols: `[slot, eb_hash]`. */
 final case class EbPoint(slot: Word64, hash: EbHash)
 
-/** The window bitmaps of a transaction request or answer: 64-transaction window index (16 bits) to
-  * a 64-bit presence bitmap, in wire order.
+/** The window bitmaps of a transaction request: 64-transaction window index (16 bits) to a 64-bit
+  * presence bitmap, in wire order, the most significant bit naming the window's first transaction.
+  * On the wire each bitmap is its 8 bytes, most significant first (the `txs_bitmap` of
+  * ouroboros-consensus a65b396b `ouroboros-consensus-cardano/cddl/node-to-node/leiosfetch/
+  * leiosFetch.cddl:30-47`, a `NonEmptyBitmap` of 64 bits, index `i` bit `7 - i mod 8` of byte `i
+  * div 8`, `Ouroboros/Consensus/Util/NonEmptyBitmap.hs:7-14`): the same bits as the `Word64` in
+  * big-endian order.
   */
 final case class TxBitmaps(windows: Vector[(Word16, Word64)]):
 
@@ -130,20 +161,31 @@ private[protocol] object LeiosWire:
   def pointValue(p: EbPoint): Value =
     Value.Arr(Vector(nodeOf(Value.UInt(p.slot.toBigInt)), nodeOf(Value.ByteString(p.hash.bytes))))
 
-  /** encodeBitmaps (`Type.hs`, consensus `7b239a16`, lines 387 to 393) writes the entries as
-    * supplied. Collection and semantic checks belong to decodeBitmaps, not this encoder.
+  /** `encodeTxsBitmap` (ouroboros-consensus a65b396b `MiniProtocol/LeiosFetch/Type.hs:418-420`):
+    * `SparseBitmap.encodeCbor` (`Util/SparseBitmap.hs:176-183, 223-235`), an indefinite map of each
+    * window, `encodeWord16`, to its bitmap's 8 bytes (`encodeByteArray`), written as supplied.
+    * Collection and semantic checks belong to the decoder, not this encoder.
     */
   def bitmapsBytes(b: TxBitmaps, limits: Cbor.Limits): Either[LeiosWireError, Bytes] =
     all(b.windows) { case (w, bits) =>
       for
         k <- encode(Value.UInt(BigInt(w.toInt)), limits)
-        v <- encode(Value.UInt(bits.toBigInt), limits)
+        v <- encode(Value.ByteString(bitmapBytes(bits)), limits)
       yield k ++ v
     }.map(entries =>
       concatenate(
         Bytes.fromArray(Array(0xbf.toByte)) +: entries :+ Bytes.fromArray(Array(0xff.toByte))
       )
     )
+
+  /** A window's 64-bit bitmap as the wire's 8 bytes, most significant first. */
+  def bitmapBytes(bits: Word64): Bytes =
+    val n = bits.toBigInt
+    Bytes.wrap(Array.tabulate(8)(i => (n >> (8 * (7 - i))).toByte))
+
+  /** The window's 64-bit bitmap of the wire's 8 bytes, most significant first. */
+  def bitmapWord(bytes: Bytes): Word64 =
+    Word64.fromUnsigned(bytes.value.foldLeft(0L)((n, b) => (n << 8) | (b & 0xffL)))
 
   def encode(v: Value, limits: Cbor.Limits = EncodingLimits): Either[LeiosWireError, Bytes] =
     Cbor.encode(v, limits).left.map(LeiosWireError.Unencodable(_))

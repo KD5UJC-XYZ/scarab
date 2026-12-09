@@ -61,5 +61,25 @@
   "val ledger.state.ConwayNewEpochState.snapshots": null,
   "val ledger.state.ConwayNewEpochState.treasury": null
  },
+ "entries": {
+  "def ledger.state.NewEpochState.Layout#ticked": {
+   "class": "Mirror",
+   "digest": "6c9d9644c0a8e14b",
+   "note": "TICK records the supplied slot after processing the reward update in the W49 layout. The release 11.1 layout has no last-tick field.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rules/Tick.hs",
+     "lines": [
+      261,
+      279
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "nesLastTickSlotNo"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/EpochState.scala"
 }
