@@ -9,7 +9,13 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, VersionWord16, WhetherContinue}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash
-import xyz.kd5ujc.scarab.ledger.{StorageError, TxIn, TxOut, WitnessCheck}
+import xyz.kd5ujc.scarab.ledger.{
+  EbAnnouncement as ReferencesAnnouncement,
+  StorageError,
+  TxIn,
+  TxOut,
+  WitnessCheck
+}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   DijkstraClosure,
   DijkstraLedgerPredFailure,
@@ -17,9 +23,10 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   LeiosClosureDefect
 }
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, Tx, TxLevel, Version}
-import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EbAnnouncement, Hash32, SlotNo}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraState, Rejection}
-import xyz.kd5ujc.scarab.protocol.LeiosTxHash
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosEb, MemoryUtxoStore, UtxoReadView}
 
 /** The closure check with the node's LeiosTxCache (`validateEbClosure`, `LeiosVoting.hs:446-565` at
@@ -53,6 +60,15 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         SlotNo.fromBigInt(r.slot).fold(e => fail(e.toString), identity)
       )
       .fold(e => fail(e.toString), identity)
+
+  // The W49 state and W44 payments are independent captures. Each replay announces the
+  // exact test body, including a body whose witness a negative case deliberately alters.
+  private def announced(on: DijkstraState, refs: Bytes): (EbPoint, DijkstraState) =
+    val hash = EbHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(refs))
+    val slot = SlotNo.fromBigInt(r.slot).fold(e => fail(e.toString), identity)
+    val header = Hash32.fromBytes(rbHash(1).bytes).fold(e => fail(e.toString), identity)
+    val record = EbAnnouncement(ReferencesAnnouncement(hash, refs.size.toLong), slot, header, false)
+    EbPoint(Word64.clamped(r.slot), hash) -> on.withAnnouncement(record)
 
   private lazy val protVer: VersionWord16 = LeiosClosureCheck.protVerOf(state)
 
@@ -112,14 +128,16 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       witnesses: Option[VerificationCache] = None,
       whetherContinue: IO[WhetherContinue] = IO.pure(WhetherContinue.ContinueValidating)
   ): IO[EbClosureVerdict[Rejection | EbRefusal, LeiosClosureDefect]] =
+    val refs = EbReferencesOf(closure)
+    val (point, announcingState) = announced(state, refs)
     LeiosClosureCheck.validateEbClosure[IO](
-      _ => IO.pure(Some(EbReferencesOf(closure))),
+      _ => IO.pure(Some(refs)),
       _ => IO.pure(Some(closure)),
       None,
       cache,
       witnesses.fold((_: Vector[WitnessCheck]) => IO.unit)(_.warmWitnesses[IO]),
-      r.point,
-      state,
+      point,
+      announcingState,
       witnesses.fold(r.env)(w => r.env.copy(verdicts = w)),
       whetherContinue
     )
@@ -295,6 +313,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     "the steps are decided on the cache as it is once the outputs are read, as the reference reads it"
   ) {
     val (stripped, spent) = split
+    val (point, announcingState) = announced(stripped, EbReferencesOf(r.stored))
     VerificationCache.resource[IO](xyz.kd5ujc.scarab.protocol.StateLayout.Leios, 4).use {
       witnesses =>
         for
@@ -310,13 +329,17 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               Some(Gated(store, reading, release)),
               cache,
               witnesses.warmWitnesses[IO],
-              r.point,
-              stripped,
+              point,
+              announcingState,
               r.env.copy(verdicts = witnesses),
               IO.pure(WhetherContinue.ContinueValidating)
             )
             .start
-          _ <- reading.get
+          _ <- IO.race(reading.get, running.joinWithNever).flatMap {
+            case Left(()) => IO.unit
+            case Right(verdict) =>
+              IO(fail(s"closure check ended before reading the UTxO: $verdict"))
+          }
           // tagged while the outputs are read, after the warming chose what to verify ahead
           _ <- cache.insertApplied(Vector(r.stored(0)._1), protVer)
           _ <- release.complete(())
@@ -330,6 +353,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       def functor = cats.Functor[IO]
       def raise[E <: StorageError, A](error: E): IO[A] = IO.raiseError(Stopped(error))
     val (stripped, _) = split
+    val (point, announcingState) = announced(stripped, EbReferencesOf(r.stored))
     // the cache's one permit, whose waits trip a latch: a warming chunk has come to wait for it
     val waiting = new java.util.concurrent.CountDownLatch(1)
     val permits = new java.util.concurrent.Semaphore(1):
@@ -362,8 +386,8 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 Some(failing),
                 cache,
                 witnesses.warmWitnesses[IO],
-                r.point,
-                stripped,
+                point,
+                announcingState,
                 r.env.copy(verdicts = witnesses),
                 IO.pure(WhetherContinue.ContinueValidating)
               )
