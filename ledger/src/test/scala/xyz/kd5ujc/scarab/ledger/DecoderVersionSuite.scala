@@ -1406,6 +1406,16 @@ class DecoderVersionSuite extends FunSuite:
       )
   }
 
+  test("Shelley's outer detached transaction record still reads at version 12") {
+    val row = rows
+      .find(r =>
+        r.source == "recd-detached" && r.name == "shelley transaction detached transaction"
+      )
+      .getOrElse(fail("missing recorded detached Shelley transaction"))
+    assert(accepted(read(row, None)))
+    assert(accepted(read(row, Some(at12))))
+  }
+
   test("a body, a witness set and a transaction read detached records below 12 only") {
     for kind <- Vector(Kind.Body, Kind.Witnesses, Kind.Transaction) do
       val detached = rows.filter(r =>

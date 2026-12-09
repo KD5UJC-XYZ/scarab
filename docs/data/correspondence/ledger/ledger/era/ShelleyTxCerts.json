@@ -468,7 +468,7 @@
   },
   "def ledger.era.ShelleyTxCerts.readPoolParams": {
    "class": "Mirror",
-   "digest": "475a1816ef2efb66",
+   "digest": "5da548e9de1b086d",
    "evidence": [
     "ShelleyTxDifferentialSuite",
     "AllegraMaryTxDifferentialSuite",

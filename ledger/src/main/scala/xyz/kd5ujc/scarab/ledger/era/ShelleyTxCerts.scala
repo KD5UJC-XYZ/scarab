@@ -103,7 +103,7 @@ object ShelleyTxCerts:
           cost,
           margin,
           account,
-          owners.toSet,
+          scala.collection.immutable.SortedSet.from(owners),
           if relaysNode.original == Bytes(Vector(0x80.toByte)) then Bytes.empty
           else relaysNode.original,
           metadata

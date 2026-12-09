@@ -314,13 +314,19 @@ class TxDecodingSuite extends FunSuite:
       .map(l => Bytes.fromHex(l).fold(e => fail(e.toString), identity))
       .map(FlatBlock.decodeShelley(_).fold(e => fail(e.message), identity))
       .collect { case b: FlatBlock.Shelley => b }
-    val all = blocks.flatMap(b =>
-      b.transactions.map(t =>
-        ConwayTx.decode(t, StateLayout.Node11_1).fold(e => fail(s"conway tx: $e"), identity)
+    assertEquals(blocks.map(_.era).distinct, Vector(Era.Babbage))
+    val datums = blocks.flatMap(_.transactions).flatMap { parts =>
+      val tx = BabbageTx.decode(parts, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+      val inlineDatums = tx.body.outputs.flatMap(o =>
+        EraTxOut.babbage.data(o.value).fold(e => fail(e.toString), identity).map(_.originalBytes)
+      )
+      inlineDatums ++ tx.wits.datums.datums.values.map(_.originalBytes)
+    }
+    assert(
+      datums.exists(raw =>
+        Cbor.decode(raw, Cbor.Limits(maxDepth = 64)) == Left(Cbor.Error.DepthLimitExceeded)
       )
     )
-    assert(all.nonEmpty)
-    assert(all.exists(tx => tx.wits.datums.datums.nonEmpty || tx.body.outputs.nonEmpty))
   }
 
   test("CBOR nesting decodes on an ordinary thread to the depth a block holds, or to a set limit") {
