@@ -29,19 +29,18 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Conway's era decoders, which read a transaction's parts in one pass ([[ConwayTxBody.decode]],
   * [[ConwayTxWits.decode]], [[ConwayTxAuxData.decode]], [[ConwayTx.decode]] and
-  * [[ConwayTx.fromEnvelope]]), against the two passes they replaced, the flat decoder at Conway and
-  * the projection of what it read (the `…ByFlat` decoders, #85): on every input and at every
-  * layout, the same value, with the bytes, ids, sizes, stored outputs, native-script levels and
-  * arrival orders it keeps, or the same refusal. The inputs are every Conway transaction and part
-  * the repository holds (the recorded blocks, the preprod transactions, the decoding, refusal,
-  * envelope and detached-record corpora), each transaction in its block form and its mempool form,
-  * the Babbage transactions of the recorded blocks read as Conway's, and mutants of them: bytes
-  * cut, flipped or deleted, and items duplicated, dropped, emptied, retagged, widened, given an
-  * unknown key, written with an indefinite length or as a detached record (`9f ff` and its fields
-  * after it). Written cases fix what random mutants reach by chance: competing refusals, every form
-  * of Plutus data, and a fault at each key of a body, an output, a witness set and auxiliary data.
-  * The refusals the two passes gave on the fixed mutants and on the fault table are recorded too
-  * ([[ConwayOnePassExpected]]), so they keep their teeth when the two passes go.
+  * [[ConwayTx.fromEnvelope]]). The suite compares the envelope and block-part entry points and
+  * checks the original bytes, IDs and fields of accepted transactions against the historical
+  * fixed-mutant and fixture expectations. The inputs are every Conway transaction and part the
+  * repository holds (the recorded blocks, the preprod transactions, the decoding, refusal, envelope
+  * and detached-record corpora), each transaction in its block form and its mempool form, the
+  * Babbage transactions of the recorded blocks read as Conway's, and mutants of them: bytes cut,
+  * flipped or deleted, and items duplicated, dropped, emptied, retagged, widened, given an unknown
+  * key, written with an indefinite length or as a detached record (`9f ff` and its fields after
+  * it). Written cases fix what random mutants reach by chance: competing refusals, every form of
+  * Plutus data, and a fault at each key of a body, an output, a witness set and auxiliary data. The
+  * refusals the two passes gave on the fixed mutants and on the fault table are recorded too
+  * ([[ConwayOnePassExpected]]), so the suite still checks the historical refusals.
   */
 class ConwayOnePassSuite extends ScalaCheckSuite:
   override def scalaCheckTestParameters =
@@ -739,8 +738,7 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
       seed <- Gen.long
     yield mutant(propertySeeds(i % propertySeeds.size), seed)
 
-  property("a mutated transaction reads the same in one pass as in two, or is refused the same") {
-    // and the projection never refuses what the flat decoder accepts
+  property("mutated Conway transactions agree across the envelope and block-part entry points") {
     Prop.forAll(mutants) { (raw, what) =>
       val o = sameWhole(raw, what)
       Prop(o != Outcome.ProjectionRefused) :| s"$what: the projection refused"

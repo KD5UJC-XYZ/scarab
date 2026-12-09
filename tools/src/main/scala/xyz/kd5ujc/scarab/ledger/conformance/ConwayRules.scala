@@ -42,7 +42,7 @@ import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTx, ConwayTxBody, ConwayTxCert
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{Network, ProtVer, Word64}
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation}
-import xyz.kd5ujc.scarab.node.ntc.{CborOut, ConwayFailureCbor, RefusalPresentationError}
+import xyz.kd5ujc.scarab.node.ntc.{ConwayFailureCbor, RefusalPresentationError}
 import xyz.kd5ujc.scarab.plutus.PlutusData
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{ConwayCodecs, HaskellStateCodecs, UtxoCodecs, Wire}
@@ -551,10 +551,9 @@ object ConwayRules:
         eraLedger(ConwayTxCert.decodeAt(n, StateLayout.Node11_1, version))
       )
     )(writeCertificate),
-    "certificates" -> DatasetRule(
+    "certificates" -> DatasetRule.unwritten(
       "CborRead.oset of ConwayTxCert, non-empty",
-      Reach.Direct,
-      Writing.Encoder("ConwayFailureCbor.certificate (OSet)")
+      Reach.Direct
     )(b =>
       tree(At.certificates)(b).flatMap(n =>
         ledger(
@@ -567,7 +566,7 @@ object ConwayRules:
           eraLedger(ps.traverse(ConwayTxCert.build(_, version, StateLayout.Node11_1)))
         )
       )
-    )(writeCertificates),
+    ),
     "redeemer" -> DatasetRule(
       "ConwayTxWits.decode",
       Reach.Embedded("{5: [redeemer]}"),
@@ -868,24 +867,6 @@ object ConwayRules:
         case e: ConwayFailureCbor.NoReferenceEncoding => e.message
       }
       .leftMap(msg => Unwritten.Refused(ConstraintViolation("ConwayTxCert", msg, c.toString)))
-
-  private def writeCertificates(cs: Vector[ConwayTxCert]): Either[Unwritten, Bytes] =
-    cs.traverse(writeCertificate).flatMap { encoded =>
-      if encoded.distinct.sizeIs != encoded.size then
-        Left(
-          Unwritten.Refused(
-            ConstraintViolation("OSet ConwayTxCert", "each element once", "duplicate element")
-          )
-        )
-      else
-        Right(
-          CborOut.build { w =>
-            if encoded.size <= 23 then w.set(encoded.size) else w.tag(258).indefiniteArray
-            encoded.foreach(w.raw)
-            if encoded.size > 23 then w.break
-          }
-        )
-    }
 
   private def plutusScript(site: DecodeField) =
     DatasetRule(

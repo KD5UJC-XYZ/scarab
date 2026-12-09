@@ -493,7 +493,7 @@ class CborDatasetSuite extends FunSuite:
     ("cost_models", "a20181200081" + "00", "a200810001" + "8120")
   )
 
-  test("Conway certificate and certificates decode and re-encode valid samples") {
+  test("Conway writes one certificate and reports the absent collection encoder") {
     val certSample =
       "8a03581c" + "01" * 28 + "5820" + "02" * 32 + "011a1443fd00d81e820104581de0" + "03" * 28 +
         "82581c" + "05" * 28 + "581c" + "04" * 28 + "80f6"
@@ -504,15 +504,20 @@ class CborDatasetSuite extends FunSuite:
     def retireCert(i: Int) = "8304581c" + p28 + f"19${256 + i}%04x"
     val certs23 = (0 until 23).map(retireCert).mkString
     val certs24 = (0 until 24).map(retireCert).mkString
+    assertEquals(ran("certificate", certSample), Right(Right(hex(certExpected))))
+    assertEquals(conway("certificate", Kind.Valid, certSample, Some(certExpected)), Outcome.Met)
     val samples = Vector(
-      ("certificate", certSample, certExpected),
       ("certificates", "82" + certsBody, "d9010282" + certsBody),
       ("certificates", "97" + certs23, "d9010297" + certs23),
       ("certificates", "9818" + certs24, "d901029f" + certs24 + "ff")
     )
     for (rule, sample, expected) <- samples do
-      assertEquals(ran(rule, sample), Right(Right(hex(expected))), rule)
-      assertEquals(conway(rule, Kind.Valid, sample, Some(expected)), Outcome.Met, rule)
+      assertEquals(ran(rule, sample), Right(Left(Unwritten.NoEncoder)), rule)
+      assertEquals(
+        conway(rule, Kind.Valid, sample, Some(expected)),
+        Outcome.Failed(Category.Encode, Unwritten.NoEncoder.message),
+        rule
+      )
   }
 
   test("each rule written by a ConwayCodecs encoder meets a valid sample written by hand") {
