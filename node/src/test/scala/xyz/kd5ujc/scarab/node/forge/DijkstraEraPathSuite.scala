@@ -52,7 +52,7 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
   * (`splitAfterTxSize`, ouroboros-consensus 2416493b
   * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/TxSeq.hs:211-231`), a
   * block body from its transactions' bytes, and an endorser block as `forgeLeiosEb` makes it
-  * (`LeiosDemoTypes.hs:1257-1279` at ouroboros-consensus d91b3557), its body `encodeLeiosEb` 's
+  * (`Leios/Types.hs:359-368` at ouroboros-consensus d6856cd1), its body `encodeLeiosEb` 's
   * encoding. The header body and the block envelope are written by the node's encoders
   * (`LeiosHeaderBody.encode`, `LeiosBlock.encode`), which `LeiosEncodingSuite` checks on every
   * recorded Dijkstra header and block. The recorded block 64,853 and the endorser block it
@@ -180,8 +180,8 @@ class DijkstraEraPathSuite extends munit.FunSuite:
         }).flatten.toArray
       )
 
-    /** `forgeLeiosEb` (`LeiosDemoTypes.hs:1257-1279` at ouroboros-consensus d91b3557): the slot and
-      * the hash of the body's encoding (`hashLeiosEb`, Blake2b-256), the body's encoding, and the
+    /** `forgeLeiosEb` (`Leios/Types.hs:359-368` at ouroboros-consensus d6856cd1): the slot and the
+      * hash of the body's encoding (`hashLeiosEb`, Blake2b-256), the body's encoding, and the
       * closure of the block forms by hash.
       */
     def forge(slot: BigInt, txs: Vector[Bytes]): (BigInt, Bytes, Bytes, Vector[(Bytes, Bytes)]) =

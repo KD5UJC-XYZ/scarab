@@ -21,8 +21,8 @@ import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
-import xyz.kd5ujc.scarab.node.forge.{DijkstraEndorserBlockSuite, ForgedLeiosEb}
-import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosFetch, TxBitmaps}
+import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, DijkstraEndorserBlockSuite, ForgedLeiosEb}
+import xyz.kd5ujc.scarab.protocol.{HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
@@ -182,14 +182,20 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   dirs.test("a locally forged EB above the fetch limit completes its closure and survives reopen") {
     dir =>
       val path = dir / "leios"
-      val eb = ForgedLeiosEb.forge(
-        block.header.slot,
-        forged.txsProtVer,
-        DijkstraEndorserBlockSuite.wireLimitTxs
-      )
+      val split = DijkstraEndorserBlockSuite.largePartition(block.transactions, 720005)
+      val endorsing =
+        split.endorsing(block.header.slot, forged.txsProtVer).getOrElse(fail("no endorser block"))
+      val assembly =
+        BlockBuilder.Assembly.dijkstra(split.ranking.transactions, None, Some(endorsing))
+      assertEquals(block.transactions.size, 40)
+      assertEquals(assembly.ids, block.transactions.map(_.id))
+      assertEquals(assembly.rankingBodySizeDefect(BigInt(assembly.size)), None)
+      val eb = endorsing.forged
+      assertEquals(eb.body.size, 20000)
+      assertEquals(eb.body.encodedSize, 720003L)
+      assertEquals(LeiosEb.decode(eb.body.encoded), Left(LeiosEb.Error.TooLarge(720003)))
       val header =
         AnnouncingHeader.forged(block.header, eb.point.hash, BytesSize.wrap(eb.body.encodedSize))
-      assert(eb.body.encodedSize > LeiosFetch.MaxEbBytes)
       for
         _ <- rig(path).use { (node, _, acquired) =>
           ok(node.onForged.forged(header, eb)) *> acquired.next.map(point =>

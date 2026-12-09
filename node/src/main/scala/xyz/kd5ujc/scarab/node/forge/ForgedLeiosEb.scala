@@ -33,12 +33,12 @@ final case class ForgedLeiosEb private (
   def announcement: EbAnnouncement = EbAnnouncement(point.hash, body.encodedSize)
 
 object ForgedLeiosEb:
-  /** `forgeLeiosEb` (`LeiosDemoTypes.hs:1273-1295` at 2416493b, `:1257-1279` at d91b3557): the
-    * endorser block of the era's transactions `txs` (`NonEmpty (Tx TopTx DijkstraEra)`), forged in
-    * `slot` and revalidated under the major protocol version `protVer`. Each transaction is written
-    * as the block holds it (`serializeTxForLeios`, `toCBORForBlockInclusion`,
-    * [[DijkstraTx.forBlockInclusion]]), which the body lists by its hash and length
-    * ([[LeiosEb.of]]); the point's hash is the body's (`hashLeiosEb`).
+  /** W49 `forgeLeiosEb` (`Leios/Types.hs:359-368`, ouroboros-consensus d6856cd1) receives
+    * block-form bytes from the validated pool tickets. [[LeiosEb.of]] lists their hashes and sizes,
+    * keeping the first reference per hash. The point hashes that body; the closure keeps all input
+    * bytes and the major protocol version used for revalidation. [[DijkstraTx.forBlockInclusion]]
+    * reconstructs the outer envelope. Direct callers with block-decoded inputs can therefore differ
+    * from W49, which retains that envelope (#1573).
     */
   def forge(
       slot: BigInt,

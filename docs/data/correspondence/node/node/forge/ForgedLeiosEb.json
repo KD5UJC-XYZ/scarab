@@ -17,12 +17,11 @@
  },
  "entries": {
   "def node.forge.ForgedLeiosEb.forge": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "45ff773cf6c196c6",
-   "evidence": [
-    "DijkstraEndorserBlockSuite"
-   ],
-   "structure": "same",
+   "note": "Both producers hash full block-form transaction bytes and keep the first reference for each hash. W49 rebuilds the block-form envelope for mempool submissions and retains original bytes for a transaction decoded from a block (cardano-ledger 7e72138b, Dijkstra/Tx.hs:248–275,596). Scarab reconstructs a definite four-item envelope in both cases. DijkstraEndorserBlockSuite verifies that the recorded transactions reproduce the captured body. The tracked definite/indefinite input produces one reference from both submission decoders, two from W49 block-decoded bytes, and one from Scarab’s typed block decoder.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573#issuecomment-7558576253",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
