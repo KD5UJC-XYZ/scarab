@@ -23,7 +23,8 @@ import xyz.kd5ujc.scarab.node.mempool.{
   GenTxId,
   LocalSubmission,
   MempoolState,
-  RelayedTransactions
+  RelayedTransactions,
+  Submission
 }
 import xyz.kd5ujc.scarab.node.AnnouncedHeaders
 import xyz.kd5ujc.scarab.node.ntc.NtcQuery
@@ -48,6 +49,146 @@ object Targets:
   private given TxSubmission2.TransactionReader = RelayedTransactions
   private def raw(i: Input): Bytes = Bytes.fromArray(i.bytes)
   private def req(ok: Boolean, what: => String): Unit = if !ok then throw new Violation(what)
+
+  private def decodeEraBodyAt(
+      era: Era,
+      b: Bytes,
+      at: Option[DecoderVersion]
+  ): Either[xyz.kd5ujc.scarab.ledger.era.EraTxError, Any] =
+    val layout = StateLayout.Node11_1
+    val v = at.getOrElse(DecoderVersion.of(era))
+    def checkBody[A](decoded: A)(rawBytes: A => Bytes, id: A => Bytes): A =
+      req(rawBytes(decoded) == b, s"$era body did not retain original bytes")
+      req(
+        id(decoded) == Blake2b.hash256.hash(b),
+        s"$era body id is not Blake2b-256 of original bytes"
+      )
+      decoded
+    era match
+      case Era.Shelley =>
+        xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody
+          .decodeAt(b, layout, v)
+          .map(checkBody(_)(_.raw, _.id))
+      case Era.Allegra =>
+        xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody
+          .decodeAt(b, layout, v)
+          .map(checkBody(_)(_.rep.raw, _.rep.id))
+      case Era.Mary =>
+        xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody
+          .decodeAt(b, layout, v)
+          .map(checkBody(_)(_.rep.raw, _.rep.id))
+      case Era.Alonzo =>
+        xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxBody
+          .decodeAt(b, layout, v)
+          .map(checkBody(_)(_.raw, _.id))
+      case Era.Babbage =>
+        xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxBody
+          .decodeAt(b, layout, v)
+          .map(checkBody(_)(_.raw, _.id))
+      case Era.Conway =>
+        xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxBody
+          .decodeAt(b, layout, v)
+          .map(checkBody(_)(_.raw, _.id))
+      case Era.Byron | Era.Dijkstra =>
+        Left(
+          xyz.kd5ujc.scarab.ledger.era.EraTxError.Decode(
+            LedgerDecodeError.UnknownTag(DecodeField.Transaction, BigInt(era.index))
+          )
+        )
+
+  private def decodeEraWitsAt(
+      era: Era,
+      b: Bytes,
+      at: Option[DecoderVersion]
+  ): Either[xyz.kd5ujc.scarab.ledger.era.EraTxError, Any] =
+    val v = at.getOrElse(DecoderVersion.of(era))
+    def checkWits[A](decoded: A)(rawBytes: A => Bytes): A =
+      req(rawBytes(decoded) == b, s"$era witnesses did not retain original bytes")
+      decoded
+    era match
+      case Era.Shelley =>
+        xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxWits
+          .decodeAt(b, v)
+          .map(checkWits(_)(_.raw))
+      case Era.Allegra =>
+        xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxWits
+          .decodeAt(b, v)
+          .map(checkWits(_)(_.raw))
+      case Era.Mary =>
+        xyz.kd5ujc.scarab.ledger.era.mary.MaryTxWits
+          .decodeAt(b, v)
+          .map(checkWits(_)(_.raw))
+      case Era.Alonzo =>
+        xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxWits
+          .decodeAt(b, v)
+          .map(checkWits(_)(_.raw))
+      case Era.Babbage =>
+        xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxWits
+          .decodeAt(b, v)
+          .map(checkWits(_)(_.raw))
+      case Era.Conway =>
+        xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxWits
+          .decodeAt(b, v)
+          .map(checkWits(_)(_.raw))
+      case Era.Byron | Era.Dijkstra =>
+        Left(
+          xyz.kd5ujc.scarab.ledger.era.EraTxError.Decode(
+            LedgerDecodeError.UnknownTag(DecodeField.WitnessSet, BigInt(era.index))
+          )
+        )
+
+  private def decodeBlockTransactionAt(
+      era: Era,
+      t: Block.Transaction,
+      at: Option[DecoderVersion]
+  ): Either[xyz.kd5ujc.scarab.ledger.era.EraTxError, Any] =
+    val layout = StateLayout.Node11_1
+    val v = at.getOrElse(DecoderVersion.of(era))
+    def checkTx[A](decoded: A)(
+        id: A => Bytes,
+        bodyRaw: A => Bytes,
+        witsRaw: A => Bytes,
+        auxRaw: A => Option[Bytes]
+    ): A =
+      req(bodyRaw(decoded) == t.body, s"$era tx body did not retain block tx bytes")
+      req(id(decoded) == t.id, s"$era tx id mismatch")
+      req(witsRaw(decoded) == t.witnesses, s"$era tx witnesses did not retain block tx bytes")
+      req(
+        auxRaw(decoded) == t.auxiliaryData,
+        s"$era tx auxiliary data did not retain block tx bytes"
+      )
+      decoded
+    era match
+      case Era.Shelley =>
+        xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
+          .decodeAt(t, layout, v)
+          .map(checkTx(_)(_.body.id, _.body.raw, _.wits.raw, _.auxData.map(_.raw)))
+      case Era.Allegra =>
+        xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
+          .decodeAt(t, layout, v)
+          .map(checkTx(_)(_.body.rep.id, _.body.rep.raw, _.wits.raw, _.auxData.map(_.rep.raw)))
+      case Era.Mary =>
+        xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+          .decodeAt(t, layout, v)
+          .map(checkTx(_)(_.body.rep.id, _.body.rep.raw, _.wits.raw, _.auxData.map(_.rep.raw)))
+      case Era.Alonzo =>
+        xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+          .decodeAt(t, layout, v)
+          .map(checkTx(_)(_.body.id, _.body.raw, _.wits.raw, _.auxData.map(_.raw)))
+      case Era.Babbage =>
+        xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+          .decodeAt(t, layout, v)
+          .map(checkTx(_)(_.body.id, _.body.raw, _.wits.raw, _.auxData.map(_.raw)))
+      case Era.Conway =>
+        xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+          .decodeAt(t, layout, v)
+          .map(checkTx(_)(_.body.id, _.body.raw, _.wits.raw, _.auxData.map(_.raw)))
+      case Era.Byron | Era.Dijkstra =>
+        Left(
+          xyz.kd5ujc.scarab.ledger.era.EraTxError.Decode(
+            LedgerDecodeError.UnknownTag(DecodeField.Transaction, BigInt(era.index))
+          )
+        )
 
   /** Inputs each target accepted (decoded to a value): the seeds must be valid, or the fuzzing is
     * shallow.
@@ -1076,22 +1217,27 @@ object Targets:
             val parts = DetachedRecords
               .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Conway))(
                 LedgerDecodeError.Syntax(_)
-              )(Tx.envelopeParts(_, Era.Conway))
+              )(TxEnvelope.parts(_, Era.Conway))
               .toOption
-            StateLayout.values.foreach { layout =>
+            val verdicts = StateLayout.values.toVector.map { layout =>
               val submitted = ConwayTx.fromEnvelope(b, layout)
-              req(
-                submitted == ConwayTx.fromEnvelopeByFlat(b, layout),
-                "a mempool form reads otherwise in one pass"
-              )
-              parts.foreach(t =>
+              parts.foreach { t =>
+                val decoded = ConwayTx.decode(t, layout)
                 req(
-                  ConwayTx.decode(t, layout) == ConwayTx.decodeByFlat(t, layout),
-                  "a block form reads otherwise in one pass"
+                  submitted == decoded,
+                  s"conway-tx-one-pass at $layout: fromEnvelope=$submitted vs decode=$decoded"
                 )
-              )
-              seen("conway-tx-one-pass", submitted.isRight)
+              }
+              submitted.foreach { tx =>
+                req(
+                  tx.body.id == Blake2b.hash256.hash(tx.body.raw),
+                  "conway-tx-one-pass: body id mismatch"
+                )
+              }
+              submitted.isRight
             }
+            req(verdicts.distinct.size == 1, "conway-tx-one-pass: layouts disagree")
+            seen("conway-tx-one-pass", verdicts.head)
           }
       ),
       Target(
@@ -1117,19 +1263,64 @@ object Targets:
       )
     )
 
-  /** What the differential targets of Shelley's, Allegra's and Mary's era decoders (#85) share.
-    * Each holds an era's decoder to the flat decoder at that era, the path the node runs for it, at
-    * every layout: the two give the same verdict, a refusal of the era's decoder is a decoder's,
-    * and an accepted value is the flat value field by field (the era's test kit's differences). The
-    * refusal's case is not compared: the era's update decoder names its own site (the eras'
-    * differential suites). Each reads its input once in the flat decoder and once in the era's at
-    * each layout, within the allocation bound of those decoders (`perByte`).
+  /** What the early-era targets of Shelley, Allegra and Mary (#85) check. Each runs the era's
+    * decoder at every [[StateLayout]], verifying layouts agree, non-decode errors never arise,
+    * recorded reference verdicts match, and accepted bodies, witness sets, auxiliary data, whole
+    * transactions, and block bodies match independent CBOR reconstruction field by field, within
+    * the allocation bound (`perByte`).
     */
   private[fuzz] object EarlyEras:
-    import xyz.kd5ujc.scarab.codec.Value
-    import xyz.kd5ujc.scarab.ledger.era.{DecodedBlock, EraTxError, ShelleyBlockBody, TxLevel}
-    import xyz.kd5ujc.scarab.ledger.era.Tx as LevelTx
-    import xyz.kd5ujc.scarab.ledger.state.EraTag
+    import scala.collection.immutable.{SortedMap, SortedSet, TreeMap}
+    import xyz.kd5ujc.scarab.codec.{Node, Rational, Unique, Value}
+    import xyz.kd5ujc.scarab.ledger.{
+      Credential as FlatCredential,
+      TxOut as FlatTxOut,
+      Update as StoredUpdate,
+      Value as FlatValue
+    }
+    import xyz.kd5ujc.scarab.ledger.era.{
+      DecodedBlock,
+      Era as LedgerEra,
+      EraPParamsToBabbage,
+      EraTx,
+      EraTxAuxData,
+      EraTxError,
+      EraTxWits,
+      GenesisDelegCert,
+      KeptUpdate,
+      MIRCert,
+      MIRPot,
+      MIRTarget,
+      ShelleyBlockBody,
+      ShelleyEraTxBody,
+      ShelleyEraTxCertToBabbage,
+      Tx,
+      TxAuxData,
+      TxBody,
+      TxLevel,
+      TxWits,
+      Value as EraValue,
+      WitVKey
+    }
+    import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraMaryTestKit
+    import xyz.kd5ujc.scarab.ledger.rules.Convert
+    import xyz.kd5ujc.scarab.ledger.state.{
+      Coin,
+      DeltaCoin,
+      EpochNo,
+      EraTag,
+      Genesis,
+      GenesisDelegate,
+      KeyHash,
+      PoolMetadata,
+      PoolParamsBlsKey,
+      Sorted,
+      StakePool,
+      StakePoolParams,
+      Staking,
+      UnitInterval,
+      VRFVerKeyHash
+    }
 
     val layouts: Vector[StateLayout] = StateLayout.values.toVector
     val perByte: Long = 2500L * (1 + layouts.length)
@@ -1174,49 +1365,825 @@ object Targets:
     def certLists(bodies: Vector[Array[Byte]]): Vector[Array[Byte]] =
       Corpus.bodyField(bodies, 4) ++ Corpus.recordedUnregistrations
 
-    /** The verdicts both ways: alike, a refusal of the era's a decoder's, and an accepted value the
-      * flat one. Whether the era's decoder accepted.
+    /** Reads `era` across every [[StateLayout]], ensuring layouts agree and non-decode errors never
+      * arise; returns whether the era's decoder accepted.
       */
-    def alike[A, F](name: String)(
-        flat: Either[?, F],
-        era: StateLayout => Either[EraTxError, A]
-    )(differences: (A, F, StateLayout) => Vector[String]): Boolean =
-      layouts
-        .map { l =>
-          val e = era(l)
-          req(e.isRight == flat.isRight, s"$name: the flat decoder says $flat, the era's $e")
-          e.left.foreach {
-            case EraTxError.Decode(_) => ()
-            case other                => req(false, s"$name: refused by no decoder: $other")
-          }
-          for a <- e; f <- flat do
-            val d = differences(a, f, l)
-            req(d.isEmpty, s"$name at $l: ${d.mkString("; ")}")
-          e.isRight
+    def checkEra[A](name: String)(era: StateLayout => Either[EraTxError, A]): Boolean =
+      checkEraValues(name)(era).isDefined
+
+    private def checkEraValues[A](
+        name: String
+    )(era: StateLayout => Either[EraTxError, A]): Option[Vector[(StateLayout, A)]] =
+      val verdicts = layouts.map { l =>
+        val e = era(l)
+        e.left.foreach {
+          case EraTxError.Decode(_) => ()
+          case other                => req(false, s"$name: refused by non-decode error: $other")
         }
-        .forall(identity)
+        l -> e
+      }
+      req(
+        verdicts.map(_._2.isRight).distinct.size == 1,
+        s"$name: layouts disagree: ${verdicts.map((l, ok) => s"$l=${ok.isRight}").mkString(", ")}"
+      )
+      Option.when(verdicts.head._2.isRight)(verdicts.collect { case (l, Right(a)) => l -> a })
+
+    private def checkSingle[A](name: String)(read: Either[EraTxError, A]): Boolean =
+      read.left.foreach {
+        case EraTxError.Decode(_) => ()
+        case other                => req(false, s"$name: refused by non-decode error: $other")
+      }
+      read.isRight
+
+    def expectedBodies(era: Era): Map[Bytes, Boolean] =
+      AllegraMaryTestKit.referenceRows(era).bodyVerdicts ++
+        (Corpus
+          .referenceCases(era, Corpus.CaseKind.Body)
+          .map(c => Bytes.fromArray(c.bytes) -> c.accepted) ++
+          Corpus
+            .transactionsOf(era)
+            .flatMap(bs =>
+              Corpus.asTransaction(Bytes.fromArray(bs), era).map(_.body -> true)
+            )).toMap
+
+    def expectedWitnesses(era: Era): Map[Bytes, Boolean] =
+      AllegraMaryTestKit.referenceRows(era).witnessVerdicts ++
+        (Corpus
+          .referenceCases(era, Corpus.CaseKind.Witnesses)
+          .map(c => Bytes.fromArray(c.bytes) -> c.accepted) ++
+          Corpus.txWitnesses(era).map(Bytes.fromArray(_) -> true) ++
+          Corpus
+            .transactionsOf(era)
+            .flatMap(bs =>
+              Corpus.asTransaction(Bytes.fromArray(bs), era).map(_.witnesses -> true)
+            )).toMap
+
+    def expectedAux(era: Era): Map[Bytes, Boolean] =
+      val historical = Corpus
+        .auxiliaryDataCases(era)
+        .map { (bs, decoded, major) =>
+          req(
+            major == DecoderVersion.of(era).value,
+            s"$era historical aux version $major != ${DecoderVersion.of(era).value}"
+          )
+          Bytes.fromArray(bs) -> decoded
+        }
+        .toMap
+      (Corpus
+        .referenceCases(era, Corpus.CaseKind.Auxiliary)
+        .map(c => Bytes.fromArray(c.bytes) -> c.accepted) ++
+        Corpus.txAux(era).map(Bytes.fromArray(_) -> true) ++
+        Corpus
+          .transactionsOf(era)
+          .flatMap(bs =>
+            Corpus.asTransaction(Bytes.fromArray(bs), era).flatMap(_.auxiliaryData.map(_ -> true))
+          )).toMap ++ historical
+
+    def expectedTxs(era: Era): Map[Bytes, Boolean] =
+      AllegraMaryTestKit.referenceRows(era).transactionVerdicts ++
+        (Corpus
+          .referenceCases(era, Corpus.CaseKind.Transaction)
+          .map(c => Bytes.fromArray(c.bytes) -> c.accepted) ++
+          Corpus.transactionsOf(era).map(Bytes.fromArray(_) -> true)).toMap
+
+    def expectedBlockBodies(era: Era, blockTag: Byte): Map[Bytes, Boolean] =
+      Corpus
+        .referenceBlockCases(era, blockTag)
+        .map(c => Bytes.fromArray(c.bytes) -> c.accepted)
+        .toMap
+
+    private[fuzz] def optUInt(n: Option[Node]): Option[BigInt] =
+      n.flatMap(_.value match
+        case Value.UInt(v) => Some(v)
+        case _             => None)
+
+    private def readInteger(n: Node): Option[BigInt] = n.value match
+      case Value.UInt(v) => Some(v)
+      case Value.NInt(v) => Some(v)
+      case Value.Tag(t, inner)
+          if (t == BigInt(2) || t == BigInt(3)) &&
+            n.original.headOption.exists(h => h == 0xc2.toByte || h == 0xc3.toByte) &&
+            !inner.isIndefinite =>
+        inner.value match
+          case Value.ByteString(b) =>
+            val mag = BigInt(1, b.toArray)
+            Some(if t == BigInt(2) then mag else -1 - mag)
+          case _ => None
+      case _ => None
+
+    private def readCred(n: Node): Option[FlatCredential] = n.value match
+      case Value.Arr(Vector(tagNode, hashNode)) =>
+        (tagNode.value, hashNode.value) match
+          case (Value.UInt(t), Value.ByteString(h)) if t == BigInt(0) =>
+            Some(FlatCredential.Key(h))
+          case (Value.UInt(t), Value.ByteString(h)) if t == BigInt(1) =>
+            Some(FlatCredential.Script(h))
+          case _ => None
+      case _ => None
+
+    private def bytesOf(n: Node): Option[Bytes] = n.value match
+      case Value.ByteString(bs) => Some(bs)
+      case _                    => None
+
+    private[fuzz] def verifyBody[E <: EraTag](
+        name: String,
+        era: Era,
+        layout: StateLayout,
+        b: Bytes,
+        decoded: TxBody[TxLevel.Top, E],
+        rawBytes: TxBody[TxLevel.Top, E] => Bytes,
+        bodyOf: ShelleyEraTxBody[E],
+        certsOf: ShelleyEraTxCertToBabbage[E],
+        pp: EraPParamsToBabbage[E],
+        extractVal: EraValue[E] => (BigInt, Map[Bytes, Map[Bytes, BigInt]]),
+        extraCheck: (Map[BigInt, Node], TxBody[TxLevel.Top, E], DecoderVersion) => Unit
+    )(using LedgerEra[E]): Unit =
+      val version = DecoderVersion.of(era)
+      given ByteStrings = ByteStrings.of(version)
+      given bodyOf.Level[TxLevel.Top] = bodyOf.top
+      given EraPParamsToBabbage[E] = pp
+      req(rawBytes(decoded) == b, s"$name: body did not retain original bytes")
+      req(
+        bodyOf.id[TxLevel.Top](decoded) == Blake2b.hash256.hash(b),
+        s"$name: body id mismatch"
+      )
+      val root = DetachedRecords
+        .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.body(era, version))(identity)(
+          Right(_)
+        )
+        .fold(e => { req(false, s"$name: body re-parse failed: $e"); None }, Some(_))
+      root.foreach { r =>
+        r.value match
+          case Value.Map(kvs) =>
+            val fields = kvs.flatMap { (k, v) =>
+              k.value match
+                case Value.UInt(key) => Some(key -> v)
+                case _               => None
+            }.toMap
+            val expInputs = fields
+              .get(BigInt(0))
+              .flatMap(_.value match
+                case Value.Arr(xs) => xs.traverse(TxIn.decode(_).toOption)
+                case _             => None)
+              .map(SortedSet.from)
+              .getOrElse {
+                req(false, s"$name: inputs reconstruction failed")
+                SortedSet.empty[TxIn]
+              }
+            req(bodyOf.inputs[TxLevel.Top](decoded) == expInputs, s"$name: inputs mismatch")
+
+            val expOuts = fields
+              .get(BigInt(1))
+              .flatMap(_.value match
+                case Value.Arr(xs) => Some(xs)
+                case _             => None)
+              .getOrElse {
+                req(false, s"$name: outputs reconstruction failed")
+                Vector.empty[Node]
+              }
+            val actualOuts = bodyOf.outputs[TxLevel.Top](decoded)
+            req(actualOuts.size == expOuts.size, s"$name: outputs count mismatch")
+            val addrMode = Address.Mode.at(version)
+            val outForms = FlatTxOut.Forms.of(era)
+            val valDec = FlatValue.Decoding.of(era, version)
+            expOuts.zip(actualOuts).foreach { (outNode, actualOut) =>
+              req(
+                bodyOf.outputsOf.raw(actualOut) == outNode.original,
+                s"$name: output raw bytes mismatch"
+              )
+              FlatTxOut.decode(outNode, addrMode, outForms, ScriptKind.Native, valDec) match
+                case Right(expOut) =>
+                  req(
+                    bodyOf.outputsOf.address(actualOut) == expOut.address,
+                    s"$name: output address mismatch"
+                  )
+                  req(
+                    extractVal(bodyOf.outputsOf.value(actualOut)) ==
+                      (expOut.value.coin, expOut.value.assets),
+                    s"$name: output value mismatch"
+                  )
+                case Left(err) =>
+                  req(false, s"$name: output reconstruction failed: $err")
+            }
+
+            fields.get(BigInt(2)).map(_.value) match
+              case Some(Value.UInt(f)) =>
+                req(bodyOf.fee(decoded).value == f, s"$name: fee mismatch")
+              case other =>
+                req(false, s"$name: fee reconstruction failed: $other")
+
+            val actualCerts = bodyOf.certs[TxLevel.Top](decoded)
+            fields.get(BigInt(4)) match
+              case None => req(actualCerts.isEmpty, s"$name: expected empty certs")
+              case Some(cNode) =>
+                cNode.value match
+                  case Value.Arr(cs) =>
+                    req(actualCerts.size == cs.size, s"$name: certs count mismatch")
+                    cs.zip(actualCerts).foreach { (cn, cert) =>
+                      cn.value match
+                        case Value.Arr(items) =>
+                          items.headOption.map(_.value) match
+                            case Some(Value.UInt(tag)) if tag == 0 =>
+                              val exp = items
+                                .lift(1)
+                                .flatMap(readCred)
+                                .flatMap(Convert.credential[Staking](_).toOption)
+                              req(
+                                exp.isDefined && certsOf.getRegTxCert(cert) == exp,
+                                s"$name ($layout): reg cert mismatch"
+                              )
+                            case Some(Value.UInt(tag)) if tag == 1 =>
+                              val exp = items
+                                .lift(1)
+                                .flatMap(readCred)
+                                .flatMap(Convert.credential[Staking](_).toOption)
+                              req(
+                                exp.isDefined && certsOf.getUnRegTxCert(cert) == exp,
+                                s"$name ($layout): unreg cert mismatch"
+                              )
+                            case Some(Value.UInt(tag)) if tag == 2 =>
+                              val exp = for
+                                cn2 <- items.lift(1)
+                                fc <- readCred(cn2)
+                                cr <- Convert.credential[Staking](fc).toOption
+                                pn <- items.lift(2)
+                                pb <- bytesOf(pn)
+                                kh <- KeyHash.fromBytes[StakePool](pb).toOption
+                              yield (cr, kh)
+                              req(
+                                exp.isDefined && certsOf.getDelegStakeTxCert(cert) == exp,
+                                s"$name ($layout): deleg cert mismatch"
+                              )
+                            case Some(Value.UInt(tag)) if tag == 3 =>
+                              val exp = items match
+                                case Vector(
+                                      _,
+                                      opN,
+                                      vrfN,
+                                      pledgeN,
+                                      costN,
+                                      marginN,
+                                      acctN,
+                                      ownersN,
+                                      relaysN,
+                                      metaN
+                                    ) =>
+                                  for
+                                    opB <- bytesOf(opN)
+                                    id <- KeyHash.fromBytes[StakePool](opB).toOption
+                                    vrfB <- bytesOf(vrfN)
+                                    vrf <- VRFVerKeyHash.fromBytes(vrfB).toOption
+                                    pledge <- optUInt(Some(pledgeN))
+                                    cost <- optUInt(Some(costN))
+                                    margin <- marginN.value match
+                                      case Value.Tag(t, inner) if t == BigInt(30) =>
+                                        inner.value match
+                                          case Value.Arr(Vector(numN, denN)) =>
+                                            for
+                                              num <- readInteger(numN)
+                                              den <- readInteger(denN)
+                                              r <- Rational.within(num, den, 64)
+                                              u <- UnitInterval.boundRational(r)
+                                            yield u
+                                          case _ => None
+                                      case _ => None
+                                    acctB <- bytesOf(acctN)
+                                    ra <- RewardAccount.decode(acctB).toOption
+                                    acct <- Convert.accountAddress(ra).toOption
+                                    owners <- ownersN.value match
+                                      case Value.Arr(os) =>
+                                        os.traverse(o =>
+                                          bytesOf(o).flatMap(
+                                            KeyHash.fromBytes[Staking](_).toOption
+                                          )
+                                        ).map(Sorted.set)
+                                      case _ => None
+                                    _ <- PoolRelays.fromBody(relaysN, version).toOption
+                                    relays =
+                                      if relaysN.original == Bytes(Vector(0x80.toByte)) then
+                                        Bytes.empty
+                                      else relaysN.original
+                                    meta <-
+                                      if metaN.value == Value.Null then Some(None)
+                                      else
+                                        PoolMetadata
+                                          .read(metaN.original, version, layout)
+                                          .toOption
+                                          .map(Some(_))
+                                  yield StakePoolParams(
+                                    id,
+                                    vrf,
+                                    PoolParamsBlsKey.certified(layout),
+                                    Coin(pledge),
+                                    Coin(cost),
+                                    margin,
+                                    acct,
+                                    owners,
+                                    relays,
+                                    meta
+                                  )
+                                case _ => None
+                              req(
+                                exp.isDefined && certsOf.getRegPoolTxCert(cert) == exp,
+                                s"$name ($layout): reg pool cert mismatch"
+                              )
+                            case Some(Value.UInt(tag)) if tag == 4 =>
+                              val exp = for
+                                pn <- items.lift(1)
+                                pb <- bytesOf(pn)
+                                kh <- KeyHash.fromBytes[StakePool](pb).toOption
+                                ep <- optUInt(items.lift(2))
+                                en <- EpochNo.fromBigInt(ep).toOption
+                              yield (kh, en)
+                              req(
+                                exp.isDefined && certsOf.getRetirePoolTxCert(cert) == exp,
+                                s"$name ($layout): retire pool cert mismatch"
+                              )
+                            case Some(Value.UInt(tag)) if tag == 5 =>
+                              val exp = for
+                                gn <- items.lift(1)
+                                gb <- bytesOf(gn)
+                                gk <- KeyHash.fromBytes[Genesis](gb).toOption
+                                dn <- items.lift(2)
+                                db <- bytesOf(dn)
+                                dk <- KeyHash.fromBytes[GenesisDelegate](db).toOption
+                                vn <- items.lift(3)
+                                vb <- bytesOf(vn)
+                                vrf <- VRFVerKeyHash.fromBytes(vb).toOption
+                              yield GenesisDelegCert(gk, dk, vrf)
+                              req(
+                                exp.isDefined && certsOf.getGenesisDelegTxCert(cert) == exp,
+                                s"$name ($layout): genesis deleg cert mismatch"
+                              )
+                            case Some(Value.UInt(tag)) if tag == 6 =>
+                              val exp = items
+                                .lift(1)
+                                .flatMap(_.value match
+                                  case Value.Arr(Vector(potN, trN)) =>
+                                    for
+                                      pot <- optUInt(Some(potN)).flatMap {
+                                        case p if p == BigInt(0) => Some(MIRPot.ReservesMIR)
+                                        case p if p == BigInt(1) => Some(MIRPot.TreasuryMIR)
+                                        case _                   => None
+                                      }
+                                      target <- trN.value match
+                                        case Value.UInt(c) =>
+                                          Some(MIRTarget.SendToOppositePotMIR(Coin(c)))
+                                        case Value.Map(rs) =>
+                                          rs.traverse { (k, v) =>
+                                            (readCred(k), readInteger(v)).tupled
+                                          }.flatMap { pairs =>
+                                            TreeMap
+                                              .from(pairs)
+                                              .toVector
+                                              .traverse((fc, d) =>
+                                                Convert
+                                                  .credential[Staking](fc)
+                                                  .toOption
+                                                  .map(_ -> DeltaCoin(d))
+                                              )
+                                              .map(xs =>
+                                                MIRTarget.StakeAddressesMIR(Sorted.map(xs))
+                                              )
+                                          }
+                                        case _ => None
+                                    yield MIRCert(pot, target)
+                                  case _ => None)
+                              req(
+                                exp.isDefined && certsOf.getMirTxCert(cert) == exp,
+                                s"$name ($layout): MIR cert mismatch"
+                              )
+                            case other =>
+                              req(false, s"$name: unexpected cert tag: $other")
+                        case other => req(false, s"$name: unexpected cert shape: $other")
+                    }
+                  case other => req(false, s"$name: unexpected certs shape: $other")
+
+            val actualWs = bodyOf
+              .withdrawals[TxLevel.Top](decoded)
+              .unWithdrawals
+              .map((a, c) => Convert.rewardAccountBack(a) -> c.value)
+            fields.get(BigInt(5)) match
+              case None => req(actualWs.isEmpty, s"$name: expected empty withdrawals")
+              case Some(wNode) =>
+                wNode.value match
+                  case Value.Map(ws) =>
+                    val expWs = ws
+                      .traverse { (k, v) =>
+                        (k.value, v.value) match
+                          case (Value.ByteString(bs), Value.UInt(n)) =>
+                            RewardAccount.decode(bs).toOption.map(_ -> n)
+                          case _ => None
+                      }
+                      .map(_.toMap)
+                      .getOrElse {
+                        req(false, s"$name: withdrawals reconstruction failed")
+                        Map.empty[RewardAccount, BigInt]
+                      }
+                    req(actualWs == expWs, s"$name: withdrawals mismatch")
+                  case other => req(false, s"$name: unexpected withdrawals shape: $other")
+
+            fields.get(BigInt(6)) match
+              case None =>
+                req(bodyOf.keptUpdate(decoded).isEmpty, s"$name: expected empty update")
+              case Some(uNode) =>
+                val expStored = uNode.value match
+                  case Value.Arr(Vector(propsNode, epochNode)) =>
+                    for
+                      ps <- propsNode.value match
+                        case Value.Map(kvs) => Some(kvs)
+                        case _              => None
+                      decodedProps <- ps.traverse { (gk, pv) =>
+                        for
+                          gBytes <- bytesOf(gk)
+                          pFields <- pv.value match
+                            case Value.Map(pvs) => Some(pvs)
+                            case _              => None
+                          pu <- ParamUpdate.read(pFields, era, version).toOption
+                        yield gBytes -> pu
+                      }
+                      ep <- optUInt(Some(epochNode))
+                    yield StoredUpdate(TreeMap.from(decodedProps), ep)
+                  case _ => None
+                expStored match
+                  case Some(stored) =>
+                    val expKept = KeptUpdate.fromStored[E](stored)
+                    bodyOf.keptUpdate(decoded) match
+                      case Some(actual) =>
+                        req(
+                          actual.stored == stored,
+                          s"$name ($layout): update stored bytes mismatch"
+                        )
+                        req(
+                          Right(actual.update) == expKept.map(_.update),
+                          s"$name ($layout): update values mismatch"
+                        )
+                      case None => req(false, s"$name ($layout): missing decoded update")
+                  case None => req(false, s"$name ($layout): update reconstruction failed")
+
+            val expAuxHash = fields
+              .get(BigInt(7))
+              .flatMap(_.value match
+                case Value.ByteString(h) => Some(h)
+                case _                   => None)
+            req(
+              bodyOf.auxDataHash[TxLevel.Top](decoded) == expAuxHash,
+              s"$name: auxDataHash mismatch"
+            )
+            extraCheck(fields, decoded, version)
+          case _ => req(false, s"$name: expected map body")
+      }
+
+    def checkBody[E <: EraTag](
+        name: String,
+        era: Era,
+        expected: Map[Bytes, Boolean],
+        decode: (Bytes, StateLayout) => Either[EraTxError, TxBody[TxLevel.Top, E]],
+        rawBytes: TxBody[TxLevel.Top, E] => Bytes,
+        bodyOf: ShelleyEraTxBody[E],
+        certsOf: ShelleyEraTxCertToBabbage[E],
+        pp: EraPParamsToBabbage[E],
+        extractVal: EraValue[E] => (BigInt, Map[Bytes, Map[Bytes, BigInt]]),
+        extraCheck: (Map[BigInt, Node], TxBody[TxLevel.Top, E], DecoderVersion) => Unit
+    )(b: Bytes)(using LedgerEra[E]): Boolean =
+      val decoded = checkEraValues(name)(decode(b, _))
+      decoded.foreach(_.foreach { (layout, bd) =>
+        verifyBody(
+          name,
+          era,
+          layout,
+          b,
+          bd,
+          rawBytes,
+          bodyOf,
+          certsOf,
+          pp,
+          extractVal,
+          extraCheck
+        )
+      })
+      val ok = decoded.isDefined
+      expected.get(b).foreach(exp => req(ok == exp, s"$name: recorded verdict $ok != $exp"))
+      ok
+
+    private[fuzz] def verifyWits[E <: EraTag](
+        name: String,
+        era: Era,
+        b: Bytes,
+        decoded: TxWits[E]
+    )(using witsOf: EraTxWits[E]): Unit =
+      val arrived = witsOf.scriptTxWitsArrival(decoded)
+      val scripts = witsOf.scriptTxWits(decoded)
+      req(arrived.distinct == arrived, s"$name: duplicate script arrival hash")
+      req(scripts.keySet == arrived.toSet, s"$name: script arrival key mismatch")
+      req(
+        scripts.forall((h, s) => witsOf.scriptsOf.hashScript(s) == h),
+        s"$name: script hash mismatch"
+      )
+      val vkeys = witsOf.addrTxWits(decoded)
+      val boot = witsOf.bootAddrTxWits(decoded)
+      req(vkeys.forall(_.keyHash.size == 28), s"$name: vkey hash length != 28")
+      req(
+        boot.map(_.addressRoot).distinct == boot.map(_.addressRoot),
+        s"$name: duplicate bootstrap root"
+      )
+      req(
+        EraTxWits.keyHashWitnessesTxWits(decoded) ==
+          vkeys.map(_.keyHash).toSet ++ boot.map(_.addressRoot),
+        s"$name: keyHashWitnessesTxWits mismatch"
+      )
+      val version = DecoderVersion.of(era)
+      given ByteStrings = ByteStrings.of(version)
+      val root = DetachedRecords
+        .read(
+          b,
+          Cbor.Limits.Unbounded,
+          DetachedRecords.Shapes.witnesses(era, version)
+        )(identity)(Right(_))
+        .fold(e => { req(false, s"$name: witness CBOR re-parse failed: $e"); None }, Some(_))
+      root.foreach { r =>
+        r.value match
+          case Value.Map(kvs) =>
+            def arrItems(key: Int): Vector[Node] =
+              kvs
+                .collectFirst { case (k, v) if k.value == Value.UInt(BigInt(key)) => v }
+                .flatMap(_.value match
+                  case Value.Arr(xs) => Some(xs)
+                  case _             => None)
+                .getOrElse(Vector.empty)
+            val expVkeys = arrItems(0).traverse { w =>
+              w.value match
+                case Value.Arr(Vector(vk, sig)) =>
+                  (vk.value, sig.value) match
+                    case (Value.ByteString(v), Value.ByteString(s)) => Some(WitVKey(v, s))
+                    case _                                          => None
+                case _ => None
+            }
+            val vs = expVkeys.getOrElse {
+              req(false, s"$name: vkey reconstruction failed")
+              Vector.empty
+            }
+            req(vkeys == SortedSet.from(vs), s"$name: vkey witnesses mismatch")
+            val rawScripts = arrItems(1).map { s =>
+              val hash = Blake2b.hash224.hash(Bytes(Vector(0.toByte)) ++ s.original)
+              hash -> s.original
+            }
+            val expScripts = Unique.firstsBy(rawScripts)(_._1)
+            req(arrived == expScripts.map(_._1), s"$name: script arrival hashes mismatch")
+            req(
+              scripts.view.mapValues(witsOf.scriptsOf.originalBytes).toMap == expScripts.toMap,
+              s"$name: script bytes mismatch"
+            )
+            val expBoot = arrItems(2).traverse { w =>
+              w.value match
+                case Value.Arr(Vector(vk, sig, cc, attrs)) =>
+                  (vk.value, sig.value, attrs.value) match
+                    case (Value.ByteString(v), Value.ByteString(s), Value.ByteString(a)) =>
+                      BootstrapWitness
+                        .chainCode(cc, version)
+                        .toOption
+                        .map(BootstrapWitness(v, s, _, a))
+                    case _ => None
+                case _ => None
+            }
+            val bs = expBoot.getOrElse {
+              req(false, s"$name: bootstrap reconstruction failed")
+              Vector.empty
+            }
+            req(boot == BootstrapWitness.set(bs), s"$name: bootstrap witnesses mismatch")
+          case _ => req(false, s"$name: expected map witness set")
+      }
+
+    def checkWits[E <: EraTag](
+        name: String,
+        era: Era,
+        expected: Map[Bytes, Boolean],
+        decode: Bytes => Either[EraTxError, TxWits[E]],
+        rawBytes: TxWits[E] => Bytes
+    )(b: Bytes)(using witsOf: EraTxWits[E]): Boolean =
+      val ok = checkSingle(name)(
+        decode(b).map { decoded =>
+          val r = rawBytes(decoded)
+          req(r == b, s"$name: witnesses did not retain original bytes")
+          req(decode(r) == Right(decoded), s"$name: witnesses round-trip failed")
+          verifyWits(name, era, b, decoded)
+          decoded
+        }
+      )
+      expected.get(b).foreach(exp => req(ok == exp, s"$name: recorded verdict $ok != $exp"))
+      ok
+
+    private[fuzz] def verifyAux[E <: EraTag](
+        name: String,
+        era: Era,
+        b: Bytes,
+        decoded: TxAuxData[E],
+        nativeScripts: TxAuxData[E] => Vector[Bytes]
+    )(using auxOf: EraTxAuxData[E]): Unit =
+      val r = auxOf.originalBytes(decoded)
+      req(r == b, s"$name: aux did not retain original bytes")
+      req(
+        EraTxAuxData.hashTxAuxData(decoded) == Blake2b.hash256.hash(b),
+        s"$name: aux hash mismatch"
+      )
+      val version = DecoderVersion.of(era)
+      def decodeMeta(kvs: Vector[(Node, Node)]): SortedMap[BigInt, Metadatum] =
+        kvs
+          .traverse { (label, value) =>
+            for
+              u <- label.value match
+                case Value.UInt(v) => Some(v)
+                case _             => None
+              w <- Unsigned.from[Unsigned.Width.W64](u)
+              m <- Metadatum.decode(value, version).toOption
+            yield w.value -> m
+          }
+          .map(SortedMap.from)
+          .getOrElse {
+            req(false, s"$name: metadata reconstruction failed")
+            SortedMap.empty
+          }
+      def checkMeta(kvs: Vector[(Node, Node)], label: String): Unit =
+        val actual = auxOf.metadata(decoded).toVector.map((k, v) => k.value -> v)
+        req(actual == decodeMeta(kvs).toVector, s"$name: $label mismatch")
+      val root = DetachedRecords
+        .read(
+          b,
+          Cbor.Limits.Unbounded,
+          DetachedRecords.Shapes.auxiliaryDataAt(era, version.value)
+        )(identity)(Right(_))
+        .fold(e => { req(false, s"$name: aux CBOR re-parse failed: $e"); None }, Some(_))
+      root.foreach { node =>
+        node.value match
+          case Value.Map(kvs) =>
+            req(nativeScripts(decoded).isEmpty, s"$name: map aux had native scripts")
+            checkMeta(kvs, "metadata")
+          case Value.Arr(Vector(m, s)) if era != Era.Shelley =>
+            m.value match
+              case Value.Map(kvs) => checkMeta(kvs, "array metadata")
+              case _              => req(false, s"$name: expected metadata map in aux array")
+            s.value match
+              case Value.Arr(ss) =>
+                req(
+                  nativeScripts(decoded) == ss.map(_.original),
+                  s"$name: native script bytes mismatch"
+                )
+              case _ => req(false, s"$name: expected scripts array in aux array")
+          case _ => req(false, s"$name: expected aux map or array")
+      }
+
+    def checkAux[E <: EraTag](
+        name: String,
+        era: Era,
+        expected: Map[Bytes, Boolean],
+        decode: Bytes => Either[EraTxError, TxAuxData[E]],
+        nativeScripts: TxAuxData[E] => Vector[Bytes],
+        required: Set[Bytes] = Set.empty
+    )(b: Bytes)(using auxOf: EraTxAuxData[E]): Boolean =
+      val ok = checkSingle(name)(
+        decode(b).map { decoded =>
+          val r = auxOf.originalBytes(decoded)
+          req(decode(r) == Right(decoded), s"$name: aux round-trip failed")
+          verifyAux(name, era, b, decoded, nativeScripts)
+          decoded
+        }
+      )
+      expected.get(b) match
+        case Some(exp) => req(ok == exp, s"$name: recorded verdict $ok != $exp")
+        case None =>
+          req(!required.contains(b), s"$name: missing recorded verdict for historical aux seed")
+      ok
+
+    private def verifyTxParts[E <: EraTag](
+        name: String,
+        era: Era,
+        layout: StateLayout,
+        bodyBytes: Bytes,
+        witsBytes: Bytes,
+        auxBytes: Option[Bytes],
+        decoded: Tx[TxLevel.Top, E],
+        txOf: EraTx[E],
+        rawWits: TxWits[E] => Bytes,
+        nativeScripts: TxAuxData[E] => Vector[Bytes],
+        checkBodyFields: (String, StateLayout, Bytes, TxBody[TxLevel.Top, E]) => Unit
+    ): Unit =
+      given txOf.bodyOf.Level[TxLevel.Top] = txOf.bodyOf.top
+      val body = txOf.body[TxLevel.Top](decoded)
+      checkBodyFields(s"$name:body", layout, bodyBytes, body)
+      val wits = txOf.wits[TxLevel.Top](decoded)
+      req(rawWits(wits) == witsBytes, s"$name: tx witnesses did not retain original bytes")
+      verifyWits(s"$name:wits", era, witsBytes, wits)(using txOf.witsOf)
+      (auxBytes, txOf.auxData[TxLevel.Top](decoded)) match
+        case (None, None) => ()
+        case (Some(ab), Some(aux)) =>
+          verifyAux(s"$name:aux", era, ab, aux, nativeScripts)(using txOf.auxDataOf)
+        case other => req(false, s"$name: auxData presence mismatch: $other")
+
+    def checkWholeTx[E <: EraTag](
+        name: String,
+        era: Era,
+        expected: Map[Bytes, Boolean],
+        decode: (Bytes, StateLayout) => Either[EraTxError, Tx[TxLevel.Top, E]],
+        txOf: EraTx[E],
+        rawWits: TxWits[E] => Bytes,
+        nativeScripts: TxAuxData[E] => Vector[Bytes],
+        checkBodyFields: (String, StateLayout, Bytes, TxBody[TxLevel.Top, E]) => Unit
+    )(b: Bytes): Boolean =
+      val decoded = checkEraValues(name)(decode(b, _))
+      decoded.foreach { byLayout =>
+        val root = DetachedRecords
+          .read(
+            b,
+            Cbor.Limits.Unbounded,
+            DetachedRecords.Shapes.transaction(era)
+          )(identity)(Right(_))
+          .fold(e => { req(false, s"$name: tx CBOR re-parse failed: $e"); None }, Some(_))
+        root.foreach { r =>
+          r.value match
+            case Value.Arr(Vector(bn, wn, an)) =>
+              val auxOpt = Option.unless(an.value == Value.Null)(an.original)
+              byLayout.foreach { (layout, tx) =>
+                verifyTxParts(
+                  name,
+                  era,
+                  layout,
+                  bn.original,
+                  wn.original,
+                  auxOpt,
+                  tx,
+                  txOf,
+                  rawWits,
+                  nativeScripts,
+                  checkBodyFields
+                )
+              }
+            case _ => req(false, s"$name: expected 3-item transaction envelope")
+        }
+      }
+      val ok = decoded.isDefined
+      expected.get(b).foreach(exp => req(ok == exp, s"$name: recorded verdict $ok != $exp"))
+      ok
+
+    def checkInBlockTx[E <: EraTag](
+        name: String,
+        era: Era,
+        decode: (Block.Transaction, StateLayout) => Either[EraTxError, Tx[TxLevel.Top, E]],
+        fromEnvelope: (Bytes, StateLayout) => Either[EraTxError, Tx[TxLevel.Top, E]],
+        txOf: EraTx[E],
+        rawWits: TxWits[E] => Bytes,
+        nativeScripts: TxAuxData[E] => Vector[Bytes],
+        checkBodyFields: (String, StateLayout, Bytes, TxBody[TxLevel.Top, E]) => Unit
+    )(b: Bytes): Boolean =
+      Corpus
+        .asTransaction(b, era)
+        .exists { t =>
+          val decoded = checkEraValues(name)(decode(t, _))
+          decoded.foreach { byLayout =>
+            val env = Bytes.fromArray(Array(0x83.toByte)) ++ t.body ++ t.witnesses ++
+              t.auxiliaryData.getOrElse(Bytes.fromArray(Array(0xf6.toByte)))
+            byLayout.foreach { (layout, tx) =>
+              req(
+                fromEnvelope(env, layout) == Right(tx),
+                s"$name ($layout): block vs envelope decode mismatch"
+              )
+              verifyTxParts(
+                name,
+                era,
+                layout,
+                t.body,
+                t.witnesses,
+                t.auxiliaryData,
+                tx,
+                txOf,
+                rawWits,
+                nativeScripts,
+                checkBodyFields
+              )
+            }
+          }
+          decoded.isDefined
+        }
 
     def target(name: String, seeds: () => Vector[Array[Byte]])(check: Bytes => Boolean): Target =
       Target(name, seeds, in => Probe.run(name, in, perByte = perByte)(seen(name, check(raw(in)))))
 
-    /** A block of `era` read by the era's block body reader against the flat block's transactions:
-      * alike, with the body's hash and size computed from the input's own segments apart from both
-      * decoders, its size the flat block's, and each transaction the flat one field by field.
+    /** A block of `era` read by the era's block body reader, with the body's hash and size computed
+      * from the input's own segments apart from both decoders, and each transaction checked field
+      * by field.
       */
-    def blockBody[E <: EraTag](name: String, era: Era)(
-        read: (DecodedBlock, StateLayout) => Either[EraTxError, ShelleyBlockBody[E]],
-        txDifferences: (LevelTx[TxLevel.Top, E], Tx, StateLayout) => Vector[String]
+    def blockBody[E <: EraTag](
+        name: String,
+        era: Era,
+        expected: Map[Bytes, Boolean],
+        txOf: EraTx[E],
+        rawWits: TxWits[E] => Bytes,
+        nativeScripts: TxAuxData[E] => Vector[Bytes],
+        checkBodyFields: (String, StateLayout, Bytes, TxBody[TxLevel.Top, E]) => Unit
+    )(
+        read: (DecodedBlock, StateLayout) => Either[EraTxError, ShelleyBlockBody[E]]
     )(b: Bytes): Boolean =
-      DecodedBlock.decode(b) match
+      val ok = DecodedBlock.decode(b) match
         case Right(Right(d)) if d.block.era == era =>
-          val flat = d.block.transactions.traverse(Tx.fromBlock(_, era))
-          // the three segments after the header, from the input's own bytes (split as the
-          // reference reads a block, its detached records among them, by the production shape of
-          // a block, `DetachedRecords.Shapes.block`): the body's hash is the Blake2b-256 digest of
-          // their digests (`hashShelleySegWits`,
-          // `eras/shelley/impl/src/Cardano/Ledger/Shelley/BlockBody/Internal.hs:211-229`,
-          // cardano-ledger f649f975), and its size their bytes' length, computed here apart from
-          // both decoders
           val segments = DetachedRecords
             .read(b, Cbor.Limits.Unbounded, DetachedRecords.Shapes.block)(_ => ())(root =>
               root.value match
@@ -1228,38 +2195,45 @@ object Targets:
                 case _ => Left(())
             )
             .toOption
-          alike(name)(flat, read(d, _)) { (body, txs, l) =>
-            val hash = segments.fold(Vector("the block's segments are not read"))(segs =>
-              Option
-                .when(
-                  body.hash.bytes != Blake2b.hash256.hash(
-                    segs.map(Blake2b.hash256.hash).foldLeft(Bytes(Vector.empty[Byte]))(_ ++ _)
-                  )
-                )("the body's hash is not its segments'")
-                .toVector
-            )
-            val size = segments.fold(Vector.empty[String])(segs =>
-              Option
-                .when(body.size != segs.map(_.size.toLong).sum)(
-                  "the body's size is not its segments'"
-                )
-                .toVector
-            ) ++ Option
-              .when(body.size != d.block.bodySize)("the body's size is not the flat block's")
-              .toVector
-            val count = Option
-              .when(body.txs.size != txs.size)("the transactions' count differs")
-              .toVector
-            hash ++ size ++ count ++ body.txs.zip(txs).flatMap(txDifferences(_, _, l))
-          }
+          val bodies = checkEraValues(name)(read(d, _))
+          bodies.foreach(_.foreach { (layout, body) =>
+            segments.foreach { segs =>
+              val segHash = Blake2b.hash256.hash(
+                segs.map(Blake2b.hash256.hash).foldLeft(Bytes(Vector.empty[Byte]))(_ ++ _)
+              )
+              req(body.hash.bytes == segHash, "the body's hash is not its segments'")
+              req(body.size == segs.map(_.size.toLong).sum, "the body's size is not its segments'")
+            }
+            req(body.size == d.block.bodySize, "the body's size is not the block's")
+            req(body.txs.size == d.block.transactions.size, "the transactions' count differs")
+            body.txs.zip(d.block.transactions).zipWithIndex.foreach { case ((tx, part), i) =>
+              verifyTxParts(
+                s"$name#$i",
+                era,
+                layout,
+                part.body,
+                part.witnesses,
+                part.auxiliaryData,
+                tx,
+                txOf,
+                rawWits,
+                nativeScripts,
+                checkBodyFields
+              )
+            }
+          })
+          bodies.isDefined
         case _ => false
+      expected.get(b).foreach(exp => req(ok == exp, s"$name: recorded verdict $ok != $exp"))
+      ok
 
-  /** Shelley's era decoders (#85) against the flat decoder at Shelley ([[EarlyEras]]): its body,
-    * its certificates in a body, its witness set, its auxiliary data, its transaction in its
-    * submitted and its block form, and its block body.
+  /** Shelley's era decoders (#85): its body, its certificates in a body, its witness set, its
+    * auxiliary data, its transaction in its submitted and its block form, and its block body.
     */
   private val shelley: Vector[Target] =
     import EarlyEras.*
+    import xyz.kd5ujc.scarab.codec.Node
+    import xyz.kd5ujc.scarab.ledger.era.{EraPParamsToBabbage, EraTx, EraTxBody, EraTxCert}
     import xyz.kd5ujc.scarab.ledger.era.shelley.{
       ShelleyTestKit,
       ShelleyTx,
@@ -1267,10 +2241,53 @@ object Targets:
       ShelleyTxBody,
       ShelleyTxWits
     }
+    import xyz.kd5ujc.scarab.ledger.state.Shelley
     def tag(rule: String) = s"shelley:$rule"
-    // A whole transaction is read twice, as submitted and as a block carries it: two targets
-    // (`shelley-tx-whole` and `shelley-tx-whole-in-block`) share these seeds, so each pass has the
-    // allocation bound of the decoders it runs (`perByte`)
+    val bodyVerdicts = expectedBodies(Era.Shelley)
+    val witsVerdicts = expectedWitnesses(Era.Shelley)
+    val auxVerdicts = expectedAux(Era.Shelley)
+    val txVerdicts = expectedTxs(Era.Shelley)
+    val blockVerdicts = expectedBlockBodies(Era.Shelley, 0x02.toByte)
+    def checkShelleyTtl(name: String)(
+        fields: Map[BigInt, Node],
+        body: ShelleyTxBody,
+        @scala.annotation.unused v: DecoderVersion
+    ): Unit =
+      optUInt(fields.get(BigInt(3))) match
+        case Some(t) => req(EraTxBody.shelley.ttl(body).toBigInt == t, s"$name: ttl mismatch")
+        case None    => req(false, s"$name: missing ttl")
+    def verifyShelleyBody(
+        name: String,
+        layout: StateLayout,
+        b: Bytes,
+        body: ShelleyTxBody
+    ): Unit =
+      verifyBody[Shelley](
+        name,
+        Era.Shelley,
+        layout,
+        b,
+        body,
+        _.raw,
+        EraTxBody.shelley,
+        EraTxCert.shelley,
+        EraPParamsToBabbage.shelley,
+        v => (v.lovelace, Map.empty),
+        (fs, bd, v) => checkShelleyTtl(name)(fs, bd, v)
+      )
+    def body(name: String, verdicts: Map[Bytes, Boolean])(b: Bytes): Boolean =
+      checkBody[Shelley](
+        name,
+        Era.Shelley,
+        verdicts,
+        ShelleyTxBody.decode,
+        _.raw,
+        EraTxBody.shelley,
+        EraTxCert.shelley,
+        EraPParamsToBabbage.shelley,
+        v => (v.lovelace, Map.empty),
+        (fs, bd, v) => checkShelleyTtl(name)(fs, bd, v)
+      )(b)
     def wholeTxSeeds: Vector[Array[Byte]] =
       Corpus.transactionsOf(Era.Shelley) ++ Corpus.auxiliaryTransactions(Era.Shelley) ++
         cases(Era.Shelley, Corpus.CaseKind.Transaction) ++
@@ -1281,61 +2298,65 @@ object Targets:
         () =>
           Corpus.txBodies(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Body) ++
             Corpus.sampled(tag("transaction_body"), 60) ++ Corpus.tricky
-      )(b =>
-        alike("shelley-tx-body")(TxBody.decode(b, Era.Shelley), ShelleyTxBody.decode(b, _))(
-          ShelleyTestKit.bodyDifferences
-        )
-      ),
+      )(body("shelley-tx-body", bodyVerdicts)),
       target(
         "shelley-tx-certs",
         () =>
           certLists(Corpus.txBodies(Era.Shelley)) ++
             Corpus.sampled(tag("certificate"), 60).map(c => Array(0x81.toByte) ++ c) ++
             Corpus.tricky
-      ) { b =>
-        val body = base ++ b
-        alike("shelley-tx-certs")(TxBody.decode(body, Era.Shelley), ShelleyTxBody.decode(body, _))(
-          ShelleyTestKit.bodyDifferences
-        )
-      },
+      )(b => body("shelley-tx-certs", Map.empty)(base ++ b)),
       target(
         "shelley-tx-witnesses",
         () =>
           Corpus.txWitnesses(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Witnesses) ++
             Corpus.sampled(tag("transaction_witness_set"), 60) ++ Corpus.tricky
-      )(b =>
-        alike("shelley-tx-witnesses")(
-          Witnesses.decode(b, Era.Shelley),
-          _ => ShelleyTxWits.decode(b)
-        )((w, f, _) => ShelleyTestKit.witsDifferences(w, f))
+      )(
+        checkWits[Shelley](
+          "shelley-tx-witnesses",
+          Era.Shelley,
+          witsVerdicts,
+          ShelleyTxWits.decode,
+          _.raw
+        )
       ),
       target(
         "shelley-tx-aux",
         () =>
           Corpus.txAux(Era.Shelley) ++ cases(Era.Shelley, Corpus.CaseKind.Auxiliary) ++
             Corpus.sampled(tag("metadata"), 60) ++ Corpus.tricky
-      )(b =>
-        // the production flat reader's verdict; once both accept, the flat readers' projection
-        // must read it too and hold the era's fields (`auxDifferences` names its refusal)
-        alike("shelley-tx-aux")(
-          ShelleyTestKit.flatAuxVerdict(b),
-          _ => ShelleyTxAuxData.decode(b)
-        )((a, _, _) => ShelleyTestKit.auxDifferences(a, b))
-      ),
-      target("shelley-tx-whole", () => wholeTxSeeds)(b =>
-        alike("shelley-tx-whole")(Tx.fromEnvelope(b, Era.Shelley), ShelleyTx.fromEnvelope(b, _))(
-          ShelleyTestKit.txDifferences
+      )(
+        checkAux[Shelley](
+          "shelley-tx-aux",
+          Era.Shelley,
+          auxVerdicts,
+          ShelleyTxAuxData.decode,
+          _ => Vector.empty
         )
       ),
-      target("shelley-tx-whole-in-block", () => wholeTxSeeds)(b =>
-        Corpus
-          .asTransaction(b, Era.Shelley)
-          .exists(t =>
-            alike("shelley-tx-whole-in-block")(
-              Tx.fromBlock(t, Era.Shelley),
-              ShelleyTx.decode(t, _)
-            )(ShelleyTestKit.txDifferences)
-          )
+      target("shelley-tx-whole", () => wholeTxSeeds)(
+        checkWholeTx[Shelley](
+          "shelley-tx-whole",
+          Era.Shelley,
+          txVerdicts,
+          ShelleyTx.fromEnvelope,
+          EraTx.shelley,
+          _.raw,
+          _ => Vector.empty,
+          verifyShelleyBody
+        )
+      ),
+      target("shelley-tx-whole-in-block", () => wholeTxSeeds)(
+        checkInBlockTx[Shelley](
+          "shelley-tx-whole-in-block",
+          Era.Shelley,
+          ShelleyTx.decode,
+          ShelleyTx.fromEnvelope,
+          EraTx.shelley,
+          _.raw,
+          _ => Vector.empty,
+          verifyShelleyBody
+        )
       ),
       target(
         "shelley-block-body",
@@ -1344,10 +2365,15 @@ object Targets:
             Corpus.sampled(tag("block"), 20).map(b => Array(0x82.toByte, 0x02.toByte) ++ b) ++
             Corpus.tricky
       )(
-        blockBody("shelley-block-body", Era.Shelley)(
-          ShelleyTestKit.blockBody,
-          ShelleyTestKit.txDifferences
-        )
+        blockBody[Shelley](
+          "shelley-block-body",
+          Era.Shelley,
+          blockVerdicts,
+          EraTx.shelley,
+          _.raw,
+          _ => Vector.empty,
+          verifyShelleyBody
+        )(ShelleyTestKit.blockBody)
       )
     )
 
@@ -1395,13 +2421,18 @@ object Targets:
         Corpus.sampled(tag("block"), 20).map(b => Array(0x82.toByte, blockTag) ++ b) ++
         Corpus.tricky
 
-  /** Allegra's era decoders (#85) against the flat decoder at Allegra ([[EarlyEras]]): its body,
-    * its certificates in a body, its witness set with its time-lock scripts, its auxiliary data
-    * with the native scripts of its array form, its transaction in its submitted and its block
-    * form, and its block body.
-    */
+  /** Allegra's era decoders (#85). */
   private val allegra: Vector[Target] =
     import EarlyEras.*
+    import xyz.kd5ujc.scarab.codec.Node
+    import xyz.kd5ujc.scarab.ledger.era.{
+      EraPParamsToBabbage,
+      EraTx,
+      EraTxBody,
+      EraTxCert,
+      TxLevel,
+      ValidityInterval
+    }
     import xyz.kd5ujc.scarab.ledger.era.allegra.{
       AllegraMaryTestKit,
       AllegraTx,
@@ -1409,107 +2440,257 @@ object Targets:
       AllegraTxBody,
       AllegraTxWits
     }
+    import xyz.kd5ujc.scarab.ledger.state.Allegra
     val seeds = AllegraMarySeeds(Era.Allegra, "allegra", 0x03.toByte)
-    def body(name: String)(b: Bytes): Boolean =
-      alike(name)(TxBody.decode(b, Era.Allegra), AllegraTxBody.decode(b, _))(
-        AllegraMaryTestKit.allegraBodyDifferences
+    val bodyVerdicts = expectedBodies(Era.Allegra)
+    val witsVerdicts = expectedWitnesses(Era.Allegra)
+    val auxVerdicts = expectedAux(Era.Allegra)
+    val txVerdicts = expectedTxs(Era.Allegra)
+    val blockVerdicts = expectedBlockBodies(Era.Allegra, 0x03.toByte)
+    def checkAllegraVldt(name: String)(
+        fields: Map[BigInt, Node],
+        body: AllegraTxBody,
+        @scala.annotation.unused v: DecoderVersion
+    ): Unit =
+      val exp = ValidityInterval(optUInt(fields.get(BigInt(8))), optUInt(fields.get(BigInt(3))))
+      req(
+        EraTxBody.allegra.vldt[TxLevel.Top](body)(using EraTxBody.allegra.top) == exp,
+        s"$name: vldt mismatch"
       )
+    def verifyAllegraBody(
+        name: String,
+        layout: StateLayout,
+        b: Bytes,
+        body: AllegraTxBody
+    ): Unit =
+      verifyBody[Allegra](
+        name,
+        Era.Allegra,
+        layout,
+        b,
+        body,
+        _.rep.raw,
+        EraTxBody.allegra,
+        EraTxCert.allegra,
+        EraPParamsToBabbage.allegra,
+        v => (v.lovelace, Map.empty),
+        (fs, bd, v) => checkAllegraVldt(name)(fs, bd, v)
+      )
+    def body(name: String, verdicts: Map[Bytes, Boolean])(b: Bytes): Boolean =
+      checkBody[Allegra](
+        name,
+        Era.Allegra,
+        verdicts,
+        AllegraTxBody.decode,
+        _.rep.raw,
+        EraTxBody.allegra,
+        EraTxCert.allegra,
+        EraPParamsToBabbage.allegra,
+        v => (v.lovelace, Map.empty),
+        (fs, bd, v) => checkAllegraVldt(name)(fs, bd, v)
+      )(b)
     Vector(
-      target("allegra-tx-body", () => seeds.body)(body("allegra-tx-body")),
-      target("allegra-tx-certs", () => seeds.certs)(b => body("allegra-tx-certs")(base ++ b)),
-      target("allegra-tx-witnesses", () => seeds.witnesses)(b =>
-        alike("allegra-tx-witnesses")(
-          Witnesses.decode(b, Era.Allegra),
-          _ => AllegraTxWits.decode(b)
-        )((w, f, _) => AllegraMaryTestKit.allegraWitsDifferences(w, f))
+      target("allegra-tx-body", () => seeds.body)(body("allegra-tx-body", bodyVerdicts)),
+      target("allegra-tx-certs", () => seeds.certs)(b =>
+        body("allegra-tx-certs", Map.empty)(base ++ b)
       ),
-      target("allegra-tx-aux", () => seeds.aux)(b =>
-        // the production flat reader's verdict; once both accept, the flat readers' projection
-        // must read it too and hold the era's fields (`allegraAuxDifferences` names its refusal)
-        alike("allegra-tx-aux")(
-          AllegraMaryTestKit.flatAuxVerdict(b, Era.Allegra),
-          _ => AllegraTxAuxData.decode(b)
-        )((a, _, _) => AllegraMaryTestKit.allegraAuxDifferences(a, b))
-      ),
-      target("allegra-tx-whole", () => seeds.wholeTx)(b =>
-        alike("allegra-tx-whole")(Tx.fromEnvelope(b, Era.Allegra), AllegraTx.fromEnvelope(b, _))(
-          AllegraMaryTestKit.allegraTxDifferences
+      target("allegra-tx-witnesses", () => seeds.witnesses)(
+        checkWits[Allegra](
+          "allegra-tx-witnesses",
+          Era.Allegra,
+          witsVerdicts,
+          AllegraTxWits.decode,
+          _.raw
         )
       ),
-      target("allegra-tx-whole-in-block", () => seeds.wholeTx)(b =>
-        Corpus
-          .asTransaction(b, Era.Allegra)
-          .exists(t =>
-            alike("allegra-tx-whole-in-block")(
-              Tx.fromBlock(t, Era.Allegra),
-              AllegraTx.decode(t, _)
-            )(AllegraMaryTestKit.allegraTxDifferences)
-          )
+      target("allegra-tx-aux", () => seeds.aux) {
+        val historical = Corpus.auxiliaryData(Era.Allegra).map(Bytes.fromArray).toSet
+        req(
+          historical.size == 145 && historical.forall(auxVerdicts.contains),
+          s"allegra-tx-aux: missing historical verdicts (${historical.size})"
+        )
+        checkAux[Allegra](
+          "allegra-tx-aux",
+          Era.Allegra,
+          auxVerdicts,
+          AllegraTxAuxData.decode,
+          _.rep.nativeScripts.map(_.rep.raw),
+          historical
+        )
+      },
+      target("allegra-tx-whole", () => seeds.wholeTx)(
+        checkWholeTx[Allegra](
+          "allegra-tx-whole",
+          Era.Allegra,
+          txVerdicts,
+          AllegraTx.fromEnvelope,
+          EraTx.allegra,
+          _.raw,
+          _.rep.nativeScripts.map(_.rep.raw),
+          verifyAllegraBody
+        )
+      ),
+      target("allegra-tx-whole-in-block", () => seeds.wholeTx)(
+        checkInBlockTx[Allegra](
+          "allegra-tx-whole-in-block",
+          Era.Allegra,
+          AllegraTx.decode,
+          AllegraTx.fromEnvelope,
+          EraTx.allegra,
+          _.raw,
+          _.rep.nativeScripts.map(_.rep.raw),
+          verifyAllegraBody
+        )
       ),
       target("allegra-block-body", () => seeds.blocks)(
-        blockBody("allegra-block-body", Era.Allegra)(
-          AllegraMaryTestKit.allegraBlockBody,
-          AllegraMaryTestKit.allegraTxDifferences
-        )
+        blockBody[Allegra](
+          "allegra-block-body",
+          Era.Allegra,
+          blockVerdicts,
+          EraTx.allegra,
+          _.raw,
+          _.rep.nativeScripts.map(_.rep.raw),
+          verifyAllegraBody
+        )(AllegraMaryTestKit.allegraBlockBody)
       )
     )
 
-  /** Mary's era decoders (#85) against the flat decoder at Mary ([[EarlyEras]]): those of
-    * [[allegra]], and its multi-asset value, in an output of a body, and its mint, in a body.
-    */
+  /** Mary's era decoders (#85). */
   private val mary: Vector[Target] =
     import EarlyEras.*
+    import xyz.kd5ujc.scarab.codec.Node
+    import xyz.kd5ujc.scarab.ledger.Value as FlatValue
+    import xyz.kd5ujc.scarab.ledger.era.{
+      EraPParamsToBabbage,
+      EraTx,
+      EraTxBody,
+      EraTxCert,
+      TxLevel,
+      ValidityInterval
+    }
     import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraMaryTestKit
     import xyz.kd5ujc.scarab.ledger.era.mary.{MaryTx, MaryTxAuxData, MaryTxBody, MaryTxWits}
+    import xyz.kd5ujc.scarab.ledger.state.Mary
     val seeds = AllegraMarySeeds(Era.Mary, "mary", 0x04.toByte)
-    def body(name: String)(b: Bytes): Boolean =
-      alike(name)(TxBody.decode(b, Era.Mary), MaryTxBody.decode(b, _))(
-        AllegraMaryTestKit.maryBodyDifferences
+    val bodyVerdicts = expectedBodies(Era.Mary)
+    val witsVerdicts = expectedWitnesses(Era.Mary)
+    val auxVerdicts = expectedAux(Era.Mary)
+    val txVerdicts = expectedTxs(Era.Mary)
+    val blockVerdicts = expectedBlockBodies(Era.Mary, 0x04.toByte)
+    def checkMaryExtra(name: String)(
+        fields: Map[BigInt, Node],
+        body: MaryTxBody,
+        version: DecoderVersion
+    ): Unit =
+      given ByteStrings = ByteStrings.of(version)
+      val expVldt =
+        ValidityInterval(optUInt(fields.get(BigInt(8))), optUInt(fields.get(BigInt(3))))
+      req(
+        EraTxBody.mary.vldt[TxLevel.Top](body)(using EraTxBody.mary.top) == expVldt,
+        s"$name: vldt mismatch"
       )
+      val actualMint = EraTxBody.mary.mint[TxLevel.Top](body)(using EraTxBody.mary.top)
+      fields.get(BigInt(9)) match
+        case None => req(actualMint.isEmpty, s"$name: expected empty mint")
+        case Some(mn) =>
+          FlatValue.multiasset(
+            mn,
+            DecodeField.Mint,
+            signed = true,
+            FlatValue.Decoding.of(Era.Mary, version)
+          ) match
+            case Right(expMint) => req(actualMint == expMint, s"$name: mint mismatch")
+            case Left(err)      => req(false, s"$name: mint reconstruction failed: $err")
+    def verifyMaryBody(name: String, layout: StateLayout, b: Bytes, body: MaryTxBody): Unit =
+      verifyBody[Mary](
+        name,
+        Era.Mary,
+        layout,
+        b,
+        body,
+        _.rep.raw,
+        EraTxBody.mary,
+        EraTxCert.mary,
+        EraPParamsToBabbage.mary,
+        v => (v.lovelace, v.assets),
+        (fs, bd, v) => checkMaryExtra(name)(fs, bd, v)
+      )
+    def body(name: String, verdicts: Map[Bytes, Boolean])(b: Bytes): Boolean =
+      checkBody[Mary](
+        name,
+        Era.Mary,
+        verdicts,
+        MaryTxBody.decode,
+        _.rep.raw,
+        EraTxBody.mary,
+        EraTxCert.mary,
+        EraPParamsToBabbage.mary,
+        v => (v.lovelace, v.assets),
+        (fs, bd, v) => checkMaryExtra(name)(fs, bd, v)
+      )(b)
     Vector(
-      target("mary-tx-body", () => seeds.body)(body("mary-tx-body")),
-      target("mary-tx-certs", () => seeds.certs)(b => body("mary-tx-certs")(base ++ b)),
+      target("mary-tx-body", () => seeds.body)(body("mary-tx-body", bodyVerdicts)),
+      target("mary-tx-certs", () => seeds.certs)(b => body("mary-tx-certs", Map.empty)(base ++ b)),
       target(
         "mary-tx-value",
         () => Corpus.outputValues(seeds.bodies) ++ Corpus.sampled("mary:value", 60) ++ Corpus.tricky
-      )(b => body("mary-tx-value")(beforeValue ++ b ++ afterValue)),
+      )(b => body("mary-tx-value", Map.empty)(beforeValue ++ b ++ afterValue)),
       target(
         "mary-tx-mint",
         () => Corpus.bodyField(seeds.bodies, 9) ++ Corpus.sampled("mary:mint", 60) ++ Corpus.tricky
-      )(b => body("mary-tx-mint")(mintBase ++ b)),
-      target("mary-tx-witnesses", () => seeds.witnesses)(b =>
-        alike("mary-tx-witnesses")(
-          Witnesses.decode(b, Era.Mary),
-          _ => MaryTxWits.decode(b)
-        )((w, f, _) => AllegraMaryTestKit.maryWitsDifferences(w, f))
+      )(b => body("mary-tx-mint", Map.empty)(mintBase ++ b)),
+      target("mary-tx-witnesses", () => seeds.witnesses)(
+        checkWits[Mary]("mary-tx-witnesses", Era.Mary, witsVerdicts, MaryTxWits.decode, _.raw)
       ),
-      target("mary-tx-aux", () => seeds.aux)(b =>
-        // the production flat reader's verdict; once both accept, the flat readers' projection
-        // must read it too and hold the era's fields (`maryAuxDifferences` names its refusal)
-        alike("mary-tx-aux")(
-          AllegraMaryTestKit.flatAuxVerdict(b, Era.Mary),
-          _ => MaryTxAuxData.decode(b)
-        )((a, _, _) => AllegraMaryTestKit.maryAuxDifferences(a, b))
-      ),
-      target("mary-tx-whole", () => seeds.wholeTx)(b =>
-        alike("mary-tx-whole")(Tx.fromEnvelope(b, Era.Mary), MaryTx.fromEnvelope(b, _))(
-          AllegraMaryTestKit.maryTxDifferences
+      target("mary-tx-aux", () => seeds.aux) {
+        val historical = Corpus.auxiliaryData(Era.Mary).map(Bytes.fromArray).toSet
+        req(
+          historical.size == 145 && historical.forall(auxVerdicts.contains),
+          s"mary-tx-aux: missing historical verdicts (${historical.size})"
+        )
+        checkAux[Mary](
+          "mary-tx-aux",
+          Era.Mary,
+          auxVerdicts,
+          MaryTxAuxData.decode,
+          _.rep.nativeScripts.map(_.rep.raw),
+          historical
+        )
+      },
+      target("mary-tx-whole", () => seeds.wholeTx)(
+        checkWholeTx[Mary](
+          "mary-tx-whole",
+          Era.Mary,
+          txVerdicts,
+          MaryTx.fromEnvelope,
+          EraTx.mary,
+          _.raw,
+          _.rep.nativeScripts.map(_.rep.raw),
+          verifyMaryBody
         )
       ),
-      target("mary-tx-whole-in-block", () => seeds.wholeTx)(b =>
-        Corpus
-          .asTransaction(b, Era.Mary)
-          .exists(t =>
-            alike("mary-tx-whole-in-block")(Tx.fromBlock(t, Era.Mary), MaryTx.decode(t, _))(
-              AllegraMaryTestKit.maryTxDifferences
-            )
-          )
+      target("mary-tx-whole-in-block", () => seeds.wholeTx)(
+        checkInBlockTx[Mary](
+          "mary-tx-whole-in-block",
+          Era.Mary,
+          MaryTx.decode,
+          MaryTx.fromEnvelope,
+          EraTx.mary,
+          _.raw,
+          _.rep.nativeScripts.map(_.rep.raw),
+          verifyMaryBody
+        )
       ),
       target("mary-block-body", () => seeds.blocks)(
-        blockBody("mary-block-body", Era.Mary)(
-          AllegraMaryTestKit.maryBlockBody,
-          AllegraMaryTestKit.maryTxDifferences
-        )
+        blockBody[Mary](
+          "mary-block-body",
+          Era.Mary,
+          blockVerdicts,
+          EraTx.mary,
+          _.raw,
+          _.rep.nativeScripts.map(_.rep.raw),
+          verifyMaryBody
+        )(AllegraMaryTestKit.maryBlockBody)
       )
     )
 
@@ -1648,7 +2829,9 @@ object Targets:
                   Right(block.header),
                 "an explicit-version block and its header disagree"
               )
-              block.transactions.foreach(t => Tx.fromBlock(t, block.era, DecoderVersion.Dijkstra))
+              block.transactions.foreach(
+                decodeBlockTransactionAt(block.era, _, Some(DecoderVersion.Dijkstra))
+              )
             case _ => ()
           }
         }
@@ -1759,7 +2942,12 @@ object Targets:
       Target(
         "tx-submitted",
         () => Corpus.transactions ++ Corpus.sampled("conway:transaction", 40) ++ Corpus.tricky,
-        probe("tx-submitted") { b => seen("tx-submitted", MempoolState.parse(b).isRight) }
+        probe("tx-submitted") { b =>
+          seen(
+            "tx-submitted",
+            MempoolState.read(Submission(Era.Conway.index, b), ReferenceBuild.Release11_1).isRight
+          )
+        }
       ),
       Target(
         "tx-local-submission-unwrap",
@@ -1923,22 +3111,23 @@ object Targets:
       ): Input => Unit = in =>
         probe(name)(body)(in)
         alike(name, in)(read(raw(in), _))
+      def eraRefusal(e: xyz.kd5ujc.scarab.ledger.era.EraTxError): String = e match
+        case xyz.kd5ujc.scarab.ledger.era.EraTxError.Decode(cause) => refusal(cause)
+        case other                                                 => other.toString
       Vector(
         Target(
           s"tx-body-$tag",
           eraSeeds(Corpus.txBodies, "transaction_body")(era),
-          checked(s"tx-body-$tag")(b => seen(s"tx-body-$tag", TxBody.decode(b, era).isRight))(
-            (b, at) => at.fold(TxBody.decode(b, era))(TxBody.decode(b, era, _)).leftMap(refusal)
-          )
+          checked(s"tx-body-$tag")(b =>
+            seen(s"tx-body-$tag", decodeEraBodyAt(era, b, None).isRight)
+          )((b, at) => decodeEraBodyAt(era, b, at).leftMap(eraRefusal))
         ),
         Target(
           s"tx-witnesses-$tag",
           eraSeeds(Corpus.txWitnesses, "transaction_witness_set")(era),
           checked(s"tx-witnesses-$tag")(b =>
-            seen(s"tx-witnesses-$tag", Witnesses.decode(b, era).isRight)
-          )((b, at) =>
-            at.fold(Witnesses.decode(b, era))(Witnesses.decode(b, era, _)).leftMap(refusal)
-          )
+            seen(s"tx-witnesses-$tag", decodeEraWitsAt(era, b, None).isRight)
+          )((b, at) => decodeEraWitsAt(era, b, at).leftMap(eraRefusal))
         ),
         Target(
           s"tx-whole-$tag",
@@ -1946,11 +3135,11 @@ object Targets:
           checked(s"tx-whole-$tag") { b =>
             Corpus
               .asTransaction(b, era)
-              .foreach(t => seen(s"tx-whole-$tag", Tx.fromBlock(t, era).isRight))
+              .foreach(t => seen(s"tx-whole-$tag", decodeBlockTransactionAt(era, t, None).isRight))
           }((b, at) =>
             Corpus
               .asTransaction(b, era)
-              .map(t => at.fold(Tx.fromBlock(t, era))(Tx.fromBlock(t, era, _)).leftMap(refusal))
+              .map(t => decodeBlockTransactionAt(era, t, at).leftMap(eraRefusal))
           )
         ),
         Target(

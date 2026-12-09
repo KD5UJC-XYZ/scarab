@@ -71,7 +71,7 @@
   },
   "def ledger.era.alonzo.AlonzoTx.decode": {
    "class": "Mirror",
-   "digest": "36a609ed1a4f1763",
+   "digest": "ea17738a217f2192",
    "evidence": [
     "AlonzoTxDifferentialSuite",
     "AlonzoTxSuite"
@@ -103,7 +103,7 @@
   },
   "def ledger.era.alonzo.AlonzoTx.fromEnvelope": {
    "class": "Mirror",
-   "digest": "4907775ed221f927",
+   "digest": "c49b432b418e140d",
    "evidence": [
     "AlonzoTxDifferentialSuite",
     "AlonzoTxSuite"
@@ -268,6 +268,14 @@
     "object ledger.era.alonzo.AlonzoTx"
    ],
    "reason": "Alonzo's transaction on the era types (#85): the companions holding its decoders, instances and CanEqual, Scala's equality, hash and rendering of each part, which the reference derives; the read of an item already parsed with no detached record (fromItem, which the mempool form's reading uses); the certificate the flat certificate reader read made Alonzo's (fromFlat), and the certificate's representation read only in Alonzo's files. Scala containers and helpers with no counterpart of their own"
+  },
+  {
+   "definitions": [
+    "def ledger.era.alonzo.AlonzoTx.decodeAt",
+    "def ledger.era.alonzo.AlonzoTx.fromEnvelopeAt",
+    "def ledger.era.alonzo.AlonzoTx.fromEnvelopeNode"
+   ],
+   "reason": "explicit-decoder-version and wire-order envelope-node entry points used by DecoderVersionSuite, MempoolState, and fuzz Targets (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/alonzo/AlonzoTx.scala"

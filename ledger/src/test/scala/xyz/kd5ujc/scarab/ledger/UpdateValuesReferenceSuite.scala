@@ -91,11 +91,11 @@ class UpdateValuesReferenceSuite extends FunSuite:
 
   for row <- rows do
     test(s"${row.era}: ${row.name}") {
-      val body = TxBody.decode(row.raw, row.era)
+      val body = EraDecodeRef.bodyMeta(row.raw, row.era)
       (row.expect, body) match
-        case (None, Right(b)) =>
-          assertEquals(b.raw, row.raw, "the original bytes are retained")
-          assertEquals(b.id, Blake2b.hash256.hash(row.raw), "the id hashes the original bytes")
+        case (None, Right((raw, id))) =>
+          assertEquals(raw, row.raw, "the original bytes are retained")
+          assertEquals(id, Blake2b.hash256.hash(row.raw), "the id hashes the original bytes")
         case (None, Left(e))     => fail(s"the reference accepts this encoding: $e")
         case (Some(_), Right(_)) => fail(s"the reference refuses this encoding: ${row.failure}")
         case (Some(refusal), Left(e)) =>

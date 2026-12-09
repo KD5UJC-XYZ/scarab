@@ -37,7 +37,7 @@ import xyz.kd5ujc.scarab.node.{Disposition, FailurePolicy, Fault, Peer, SessionE
 import xyz.kd5ujc.scarab.node.forge.BlockBuilder
 import xyz.kd5ujc.scarab.node.metrics.RejectionLabel
 import xyz.kd5ujc.scarab.node.ntc.ConwayFailureCbor
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** A held Conway transaction in the era's types ([[Held.InConway]], [[ConwayRead]]) and the pool's
   * answers on Conway's rules ([[Rejection.ConwayRefused]], [[Rejection.ConwayUnjudged]]), each
@@ -54,10 +54,11 @@ class ConwayHeldSuite extends FunSuite:
   private val slot: BigInt = 5001
 
   private val (raw, id) = pay(1)
-  private val parsed = right("parts")(MempoolState.parseParts(raw))
-  private val read = right("Conway's reading")(
-    ConwayRead.of(EraTx(parsed.parts, parsed.tx), StateLayout.Node11_1)
-  )
+  private val read: ConwayRead = MempoolState
+    .read(Submission(Era.Conway.index, raw), ReferenceBuild.Release11_1) match
+    case Right(MempoolState.Read.Decoded(InEra.InConway(r))) => r
+    case other                                               => fail(s"Conway's reading: $other")
+  private val parts = read.parts
 
   /** `read` held as if validated in TxKit's ledger (`unsafeMakeValidatedTx`, which the reference
     * keeps for tests).
@@ -83,33 +84,31 @@ class ConwayHeldSuite extends FunSuite:
     assertEquals(flipped.parts.isValid, false)
     assertEquals(flipped.id, id)
     // the flag is the only byte of the relayed form that changes
-    assertEquals(flipped.raw, EraInjection.envelope(parsed.parts.copy(isValid = false), Era.Conway))
+    assertEquals(flipped.raw, EraInjection.envelope(parts.copy(isValid = false), Era.Conway))
   }
 
-  test("every reader takes of a held Conway transaction what it took of the flat one") {
+  test("every reader takes of a held Conway transaction its id, raw bytes, measure and read set") {
     val ledger = TxKit.ledger(2)
     val conway =
       Entry(Held.InConway(admitted(ledger)), 1L, 7L, scala.concurrent.duration.Duration.Zero)
-    val flat = InEra.Flat(Era.Conway, EraTx(parsed.parts, parsed.tx))
-    val units = parsed.tx.witnesses.totalExUnits
+    val body = read.tx.body
+    val expectedInputs = body.spendInputs ++ body.referenceInputs ++ body.collateralInputs
     assertEquals(conway.era, Era.Conway)
-    assertEquals(conway.id, flat.id)
-    assertEquals(conway.raw, flat.raw)
-    assertEquals(conway.size, flat.raw.size)
+    assertEquals(conway.id, id)
+    assertEquals(conway.raw, raw)
+    assertEquals(conway.size, raw.size)
     assertEquals(conway.leiosTx, None)
-    // the measure: `sizeTxF` and the redeemers' units of the era's transaction, as of the flat one
     assertEquals(
       Capacity.measure(conway),
-      TxMeasure(parsed.tx.size + Capacity.PerTxOverhead, units.mem, units.steps, 7L)
+      TxMeasure(read.size + Capacity.PerTxOverhead, read.units.mem, read.units.steps, 7L)
     )
-    // the read set: every input of the era's body, the flat one's spent, reference and collateral
     assertEquals(
       MempoolState.readSet(Vector(conway.held.in)).toSet,
-      MempoolState.readSet(Vector(flat)).toSet
+      expectedInputs.toSet
     )
     assertEquals(
       LocalMonitor.wrapTx(conway.era, conway.raw),
-      LocalMonitor.wrapTx(Era.Conway, flat.raw)
+      LocalMonitor.wrapTx(Era.Conway, raw)
     )
   }
 
@@ -136,9 +135,9 @@ class ConwayHeldSuite extends FunSuite:
         piece,
         BlockBuilder.Piece(
           id,
-          parsed.parts.body,
-          parsed.parts.witnesses,
-          parsed.parts.auxiliaryData,
+          read.parts.body,
+          read.parts.witnesses,
+          read.parts.auxiliaryData,
           valid
         ),
         flag
@@ -157,8 +156,8 @@ class ConwayHeldSuite extends FunSuite:
       // index of an invalid transaction
       val body = BlockBuilder.body(Vector(piece))
       val one = Bytes.fromArray(Array(0x81.toByte))
-      assertEquals(body.bodies, one ++ parsed.parts.body, flag)
-      assertEquals(body.witnesses, one ++ parsed.parts.witnesses, flag)
+      assertEquals(body.bodies, one ++ parts.body, flag)
+      assertEquals(body.witnesses, one ++ parts.witnesses, flag)
       assertEquals(
         body.invalid,
         if valid then Bytes.fromArray(Array(0x80.toByte))

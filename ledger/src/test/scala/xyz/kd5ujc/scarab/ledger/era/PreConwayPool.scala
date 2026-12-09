@@ -10,10 +10,7 @@ import xyz.kd5ujc.scarab.ledger.{
   ProtocolParams,
   ScriptKind,
   TestLedger,
-  Tx as FlatTx,
-  TxBody as FlatTxBody,
-  TxEnv,
-  Witnesses
+  TxEnv
 }
 import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoPParams, AlonzoTx}
 import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbagePParams, BabbageTestKit, BabbageTx}
@@ -185,9 +182,9 @@ object PreConwayPool:
     */
   def ledger[E <: EraTag](
       nes: NewEpochState[E],
-      body: FlatTxBody,
+      body: TestLedger.Body,
       signers: Vector[TestLedger.Key],
-      witnesses: Witnesses = Witnesses.empty,
+      witnesses: TestLedger.Witnesses = TestLedger.Witnesses.empty,
       isValid: Boolean = true,
       ctx: TxEnv = TestLedger.env,
       bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty,
@@ -197,7 +194,7 @@ object PreConwayPool:
       o: Of[E],
       era: ShelleyBasedEra[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], NewEpochState[E]] =
-    val tx = FlatTx(body, witnesses, 100, isValid, None)
+    val tx = TestLedger.BuiltTx(body, witnesses, 100, isValid, None)
     judge[E](
       nes,
       EraLedger.curPParams(nes.es.ls.utxo.gov),
@@ -207,24 +204,24 @@ object PreConwayPool:
       globals
     ).map((ls, _) => nes.copy(es = nes.es.copy(ls = ls)))
 
-  /** The id of the flat test body `body` as the era `E` reads it: the hash of its encoding. */
-  def idOf[E <: EraTag](body: FlatTxBody)(using o: Of[E]): Bytes =
+  /** The id of the test body `body` as the era `E` reads it: the hash of its encoding. */
+  def idOf[E <: EraTag](body: TestLedger.Body)(using o: Of[E]): Bytes =
     Blake2b.hash256.hash(BabbageTestKit.body(body, legacy = o.legacyOutputs))
 
   /** [[parts]] in the output form of the era `E`. */
-  def partsOf[E <: EraTag](tx: FlatTx, signers: Vector[TestLedger.Key])(using
+  def partsOf[E <: EraTag](tx: TestLedger.BuiltTx, signers: Vector[TestLedger.Key])(using
       o: Of[E]
   ): Block.Transaction = parts(tx, signers, o.legacyOutputs)
 
-  /** The parts of the flat test transaction `tx`: its body encoded ([[BabbageTestKit.body]]), the
-    * key witnesses of `signers` over that body's id in place of its own, the bootstrap witnesses
+  /** The parts of the test transaction `tx`: its body encoded ([[BabbageTestKit.body]]), the key
+    * witnesses of `signers` over that body's id in place of its own, the bootstrap witnesses
     * `bootstrap` makes of that id in place of its own, and its scripts, datums and redeemers. Its
     * native scripts must keep their encoding. A field these eras' forms cannot carry (a Plutus V3
     * or V4 script, votes, proposals, a donation or the treasury's amount) fails the test, rather
     * than leaving a different transaction for the decoder.
     */
   def parts(
-      tx: FlatTx,
+      tx: TestLedger.BuiltTx,
       signers: Vector[TestLedger.Key],
       legacyOutputs: Boolean = false,
       bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty

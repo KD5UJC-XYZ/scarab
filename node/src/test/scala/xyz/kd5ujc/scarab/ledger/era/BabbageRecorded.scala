@@ -17,7 +17,6 @@ import xyz.kd5ujc.scarab.ledger.{
   RewardAccount,
   TestLedger,
   TranslationError,
-  Tx as FlatTx,
   TxEnv,
   TxIn,
   TxOut as FlatTxOut,
@@ -106,7 +105,6 @@ object BabbageRecorded extends munit.Assertions:
     */
   final case class Judged(
       name: String,
-      flat: FlatTx,
       typed: BabbageTx,
       known: Map[TxIn, FlatTxOut],
       pp: ProtocolParams,
@@ -152,14 +150,12 @@ object BabbageRecorded extends munit.Assertions:
     }
 
   def v1Judged(c: PlutusCase): Judged =
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val parts = Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, c.tx.isValid)
+    val parts = c.parts
     val known = c.spent ++ c.references ++ c.collateral
     val nes: NewEpochState[Babbage] = Build.funded(Build.nes[Babbage](5, c.params), known)
     val ls = nes.es.ls
     Judged(
       c.name,
-      c.tx,
       right(s"${c.name} typed")(BabbageTx.decode(parts, StateLayout.Node11_1)),
       known,
       c.params,
@@ -209,7 +205,6 @@ object BabbageRecorded extends munit.Assertions:
         Refused(
           Judged(
             what,
-            right(s"$what flat")(FlatTx.fromEnvelope(bytes, ProtocolEra.Babbage)),
             right(s"$what typed")(BabbageTx.fromEnvelope(bytes, StateLayout.Node11_1)),
             known,
             ls.utxo.gov.curPParams,
@@ -294,6 +289,44 @@ object BabbageRecorded extends munit.Assertions:
   def rewardAccount(a: xyz.kd5ujc.scarab.ledger.state.AccountAddress): RewardAccount =
     RewardAccount(a.networkId.wire, FlatView.credBack(a.id.credential))
 
+  /** A missing redeemer's purpose in the flat `Purpose` shape `fixtures/pre-conway-flat-rules`
+    * recorded (`Spending`, `Minting`, `Rewarding`), preserving product prefix and resolved fields.
+    */
+  enum StoredPurpose:
+    case Spending(index: Int, input: TxIn, output: FlatTxOut)
+    case Minting(index: Int, policy: Bytes)
+    case Rewarding(index: Int, account: RewardAccount)
+
+  def storedPurposeOf[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
+      needed: Vector[AlonzoPlutusPurpose[AsIxItem, E]],
+      utxo: UTxO[E],
+      name: String
+  )(p: AlonzoPlutusPurpose[AsItem, E])(using s: StoredTxOut[E]): StoredPurpose =
+    val toAsItem = AlonzoPlutusPurpose.hoistPlutusPurpose[AsIxItem, AsItem, E](
+      [ix, it] => (a: AsIxItem[ix, it]) => AsIxItem.toAsItem(a)
+    )
+    val found = needed.find(toAsItem(_) == p).getOrElse(fail(s"$name: $p is not a needed purpose"))
+    def index(ix: xyz.kd5ujc.scarab.ledger.Unsigned[xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32]) =
+      if ix.value.isValidInt then ix.value.toInt else fail(s"$name: index out of Int: ${ix.value}")
+    found match
+      case AlonzoPlutusPurpose.AlonzoSpending(AsIxItem(ix, in)) =>
+        val out = utxo.unUTxO.getOrElse(in, fail(s"$name: missing spent input $in"))
+        StoredPurpose.Spending(index(ix), in, s.toStored(out))
+      case AlonzoPlutusPurpose.AlonzoMinting(AsIxItem(ix, policy)) =>
+        StoredPurpose.Minting(index(ix), policy)
+      case AlonzoPlutusPurpose.AlonzoWithdrawing(AsIxItem(ix, account)) =>
+        StoredPurpose.Rewarding(index(ix), rewardAccount(account))
+      case AlonzoPlutusPurpose.AlonzoCertifying(AsIxItem(ix, cert)) =>
+        fail(
+          s"$name: certifying purpose ${ix.value} ($cert) has no flat Purpose in BabbageRecorded"
+        )
+
+  def storedPurpose(
+      j: Judged
+  )(p: AlonzoPlutusPurpose[AsItem, Babbage]): StoredPurpose =
+    val u = eraUtxo(j)
+    storedPurposeOf(needed(j, u), u, j.name)(p)(using stored)
+
   def utxosSeenOf(
       needed: Vector[AlonzoPlutusPurpose[AsIxItem, Babbage]]
   )(u: AlonzoUtxosPredFailure[Babbage]): Seen = u match
@@ -336,20 +369,6 @@ object BabbageRecorded extends munit.Assertions:
   enum WSeen:
     case Own(failure: BabbageUtxowPredFailure[Babbage])
     case Utxo(seen: Seen)
-
-  /** The flat purpose of a missing redeemer's in `j`, of the needed purpose whose item it is
-    * ([[AlonzoPlutusPurpose.toStored]]).
-    */
-  def storedPurpose(j: Judged)(
-      p: AlonzoPlutusPurpose[AsItem, Babbage]
-  ): xyz.kd5ujc.scarab.ledger.Purpose =
-    val toAsItem = EraScript.babbage.hoistPlutusPurpose[AsIxItem, AsItem](
-      [ix, it] => (a: AsIxItem[ix, it]) => AsIxItem.toAsItem(a)
-    )
-    needed(j, eraUtxo(j))
-      .find(toAsItem(_) == p)
-      .flatMap(AlonzoPlutusPurpose.toStored(_, eraUtxo(j)))
-      .getOrElse(fail(s"${j.name}: $p is not a needed purpose with a flat form"))
 
   /** The UTXO failure wrapped inside a Babbage UTXOW failure, if any. */
   def utxoOfUtxow(f: BabbageUtxowPredFailure[Babbage]): Option[UtxoPredFailure[Babbage]] =
@@ -441,7 +460,6 @@ object BabbageRecorded extends munit.Assertions:
         val ls = ticked.es.ls
         Judged(
           label,
-          right(s"$label flat")(FlatTx.fromEnvelope(raw, ProtocolEra.Babbage)),
           right(s"$label typed")(BabbageTx.fromEnvelope(raw, StateLayout.Node11_1)),
           known,
           ls.utxo.gov.curPParams,
@@ -495,10 +513,18 @@ object BabbageRecorded extends munit.Assertions:
     */
   def measuredJudged(m: Measured): Judged =
     val parts = Block.Transaction(m.body, hex("a0"), None, isValid = true)
-    val flat = right(s"${m.name} flat")(FlatTx.fromBlock(parts, ProtocolEra.Babbage))
+    val typed = right(s"${m.name} typed")(BabbageTx.decode(parts, StateLayout.Node11_1))
     val pp = TestLedger.params(7)
-    val inputs = (flat.body.inputs ++ flat.body.collateral).distinct
-    val total = flat.body.outputs.map(_.value.coin).sum + flat.body.fee
+    val inputs = (typed.body.spendInputs ++ typed.body.collateralInputs).toVector
+    val total =
+      typed.body.outputs
+        .map(o =>
+          xyz.kd5ujc.scarab.ledger.era.EraTxOut.babbage.valueOps
+            .coin(xyz.kd5ujc.scarab.ledger.era.EraTxOut.babbage.value(o.value))
+            .value
+        )
+        .sum +
+        typed.body.fee.value
     val known = inputs.zipWithIndex.map { (in, i) =>
       in -> output(keyAddress(1), if i == 0 then total else BigInt(5000000))
     }.toMap
@@ -510,8 +536,7 @@ object BabbageRecorded extends munit.Assertions:
       TestLedger.globals.copy(ledger = TestLedger.globals.ledger.copy(network = network))
     Judged(
       m.name,
-      flat,
-      right(s"${m.name} typed")(BabbageTx.decode(parts, StateLayout.Node11_1)),
+      typed,
       known,
       pp,
       ls.cert,
@@ -575,16 +600,14 @@ object BabbageRecorded extends munit.Assertions:
         case CborValue.Map(fields) =>
           right("re-encode")(Cbor.encode(CborValue.Map(f(fields)), Cbor.Limits.Unbounded))
         case other => fail(s"$what that is not a map: $other")
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
     val parts = Block.Transaction(
-      edited("a body", c.tx.body.raw)(body),
-      wits.fold(witnesses)(edited("a witness set", witnesses)),
-      aux(c.tx.auxiliary),
-      valid.getOrElse(c.tx.isValid)
+      edited("a body", c.parts.body)(body),
+      wits.fold(c.parts.witnesses)(edited("a witness set", c.parts.witnesses)),
+      aux(c.parts.auxiliaryData),
+      valid.getOrElse(c.parts.isValid)
     )
     base.copy(
       name = s"${c.name} edited",
-      flat = right("flat")(FlatTx.fromBlock(parts, ProtocolEra.Babbage)),
       typed = right("typed")(BabbageTx.decode(parts, StateLayout.Node11_1))
     )
 

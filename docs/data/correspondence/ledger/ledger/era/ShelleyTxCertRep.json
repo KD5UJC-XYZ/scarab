@@ -336,12 +336,6 @@
     "object ledger.era.IsShelleyTxCert"
    ],
    "reason": "objects that hold an era's instances of the accounts and certificate-state classes, the reference's functions over those classes (each mapped by itself), or CanEqual; Scala containers with no counterpart (#85)"
-  },
-  {
-   "definitions": [
-    "def ledger.era.ShelleyTxCertRep.toStored"
-   ],
-   "reason": "the flat certificate of a certificate of Shelley's form, which the flat MissingRedeemers and NoRedeemer carry by their purpose (AlonzoPlutusPurpose.toStored): glue until each era's failures are its own types, not a function of the reference; the inverse of the eras' fromFlat (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/ShelleyTxCertRep.scala"

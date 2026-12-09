@@ -27,7 +27,12 @@ class FlatEndingSuite extends FunSuite:
     (c.spent.values ++ c.references.values)
       .flatMap(_.referenceScript)
       .map(script => script.hash -> script)
-      .toMap ++ c.tx.witnesses.scriptsByHash
+      .toMap ++ c.babbageTx.wits.scripts.map { (h, s) =>
+      val converted = s.rep match
+        case era.AlonzoScriptRep.PlutusScript(p) => Script.plutus(p.kind, p.binary)
+        case era.AlonzoScriptRep.NativeScript(n) => Script.nativeOf(n.rep.raw, n.rep.script)
+      h -> converted
+    }
   private val code =
     scripts.values
       .collectFirst { case Script(ScriptKind.PlutusV2, _, _, Some(bytes), _) => bytes }
@@ -53,12 +58,7 @@ class FlatEndingSuite extends FunSuite:
     */
   private def withScripts(witnesses: Script*): Block.Transaction =
     era.EraTxChecks.withWitnesses(
-      Block.Transaction(
-        c.tx.body.raw,
-        c.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
-        c.tx.auxiliary,
-        c.tx.isValid
-      ),
+      c.parts,
       Vector(ScriptKind.PlutusV1, ScriptKind.PlutusV2, ScriptKind.PlutusV3).map(kind =>
         era.EraTxChecks.witnessKey(kind) -> Option
           .when(witnesses.exists(_.kind == kind))(
@@ -125,7 +125,12 @@ class FlatEndingSuite extends FunSuite:
         s"protocol $protocol"
       )
       // the script as the only output's reference script, no Plutus witness
-      val address = c.tx.body.outputs.headOption.getOrElse(fail("fixture has no output")).address
+      val address = EraDecodeRef
+        .bodyOutputs(c.parts.body, xyz.kd5ujc.scarab.protocol.Era.Babbage)
+        .fold(e => fail(e.toString), _._3)
+        .headOption
+        .getOrElse(fail("fixture has no output"))
+        .address
       val referenced = era.EraTxChecks.withBody(
         withScripts(),
         1 -> Some(

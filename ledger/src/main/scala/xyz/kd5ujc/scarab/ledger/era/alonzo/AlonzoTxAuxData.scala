@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.alonzo
 import scala.collection.immutable.SortedMap
 import cats.data.NonEmptyVector
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique, Value}
 import xyz.kd5ujc.scarab.ledger.{
   ByteStrings,
   CborRead,
@@ -71,7 +71,7 @@ object AlonzoTxAuxData extends AlonzoTxAuxDataRep.Fields[AlonzoTxAuxData, Alonzo
     * type at any version: the reference's verdicts on auxiliary data at Alonzo's protocol version 6
     * are read at it. A block's and a submission's are read at 5 ([[decode]]).
     */
-  private[alonzo] def decodeAt(
+  private[ledger] def decodeAt(
       raw: Bytes,
       version: DecoderVersion
   ): Either[EraTxError, AlonzoTxAuxData] =
@@ -87,16 +87,22 @@ object AlonzoTxAuxData extends AlonzoTxAuxDataRep.Fields[AlonzoTxAuxData, Alonzo
     * ([[AlonzoTx.fromEnvelope]]).
     */
   private[alonzo] def fromItem(n: Node): Either[EraTxError, AlonzoTxAuxData] =
-    read(n, blockVersion).bimap(EraTxError.Decode(_), project(n.original, _))
+    fromItemAt(n, blockVersion)
+
+  private[alonzo] def fromItemAt(
+      n: Node,
+      version: DecoderVersion
+  ): Either[EraTxError, AlonzoTxAuxData] =
+    read(n, version).bimap(EraTxError.Decode(_), project(n.original, _))
 
   private def read(node: Node, version: DecoderVersion): Either[LedgerDecodeError, Fields] =
     given ByteStrings = ByteStrings.of(version)
     node.value match
-      case _: Value.Map => metadata(node).map(m => Fields(metadata = m))
+      case _: Value.Map => metadata(node, version).map(m => Fields(metadata = m))
       case _: Value.Arr =>
         CborRead
-          .record(node, 2, DecodeField.AuxiliaryData)
-          .flatMap(xs => (metadata(xs(0)), native(xs(1))).mapN((m, n) => Fields(m, n)))
+          .record(node, 2, DecodeField.AuxiliaryData, version)
+          .flatMap(xs => (metadata(xs(0), version), native(xs(1))).mapN((m, n) => Fields(m, n)))
       case Value.Tag(tag, contents) if tag == 259 =>
         CborRead
           .map(contents, DecodeField.AuxiliaryData)
@@ -118,44 +124,43 @@ object AlonzoTxAuxData extends AlonzoTxAuxDataRep.Fields[AlonzoTxAuxData, Alonzo
             .Expected(DecodeField.AuxiliaryData, LedgerDecodeError.Shape.ArrayOrMap, node.value)
         )
 
-  /** The value of `key` read into `fields` (`auxDataField`, `Alonzo/TxAuxData.hs:290-300`,
+  /** The value of `key` read into `fields` (`auxDataField`, `Alonzo/TxAuxData.hs:277-300`,
     * cardano-ledger f649f975).
     */
   private def field(key: BigInt, n: Node, fields: Fields, version: DecoderVersion)(using
       ByteStrings
   ): Either[LedgerDecodeError, Fields] =
-    def plutus(language: PlutusLanguage) =
-      CborRead
-        .array(n, DecodeField.AuxiliaryPlutusScripts)
-        .flatMap(_.traverse(CborRead.bytes(_, DecodeField.AuxiliaryPlutusScript)))
-        .map(scripts => fields.copy(plutus = fields.plutus :+ (language -> scripts)))
-    // `guardPlutus`: the language's first version, above Alonzo's, refused before the value is
-    // read, as the flat reader refuses PlutusV2 and PlutusV3 at version 5
-    def guard(minimum: Int, newest: Int) =
-      Left(
-        LedgerDecodeError.NumberOutOfRange(
-          DecodeField.AuxiliaryScriptProtocol,
-          version.value,
-          minimum,
-          newest
+    // `guardPlutus`: the language's first version (`Plutus/Language.hs:639-647`, f649f975)
+    def plutus(language: PlutusLanguage, minimum: Int, newest: Int = 11) =
+      if !version.atLeast(minimum) then
+        Left(
+          LedgerDecodeError.NumberOutOfRange(
+            DecodeField.AuxiliaryScriptProtocol,
+            version.value,
+            minimum,
+            newest
+          )
         )
-      )
+      else
+        CborRead
+          .array(n, DecodeField.AuxiliaryPlutusScripts)
+          .flatMap(_.traverse(CborRead.bytes(_, DecodeField.AuxiliaryPlutusScript)))
+          .map(scripts => fields.copy(plutus = fields.plutus :+ (language -> scripts)))
     key match
-      case k if k == 0 => metadata(n).map(m => fields.copy(metadata = m))
+      case k if k == 0 => metadata(n, version).map(m => fields.copy(metadata = m))
       case k if k == 1 => native(n).map(s => fields.copy(native = fields.native ++ s))
-      case k if k == 2 => plutus(PlutusLanguage.V1)
-      case k if k == 3 => guard(7, 11)
-      case k if k == 4 => guard(9, 11)
-      // the flat reader refuses key 5 as unknown below version 12 (#85); the reference knows it and
-      // refuses PlutusV4 there (`auxDataField 5`, `Alonzo/TxAuxData.hs:299`, cardano-ledger
-      // f649f975), as this does
-      case k if k == 5 => guard(12, 12)
+      case k if k == 2 => plutus(PlutusLanguage.V1, 5)
+      case k if k == 3 => plutus(PlutusLanguage.V2, 7)
+      case k if k == 4 => plutus(PlutusLanguage.V3, 9)
+      case k if k == 5 => plutus(PlutusLanguage.V4, 12, 12)
       case k           => Left(LedgerDecodeError.UnknownTag(DecodeField.AuxiliaryField, k))
 
-  // A metadata map: each label a `Word64` and its metadatum read; below version 9 a label written
-  // twice keeps its last metadatum (`Metadata.hs:153-222`, cardano-ledger f649f975).
+  // A metadata map: each label a `Word64` and its metadatum read (`Metadata.hs:153-222`,
+  // cardano-ledger f649f975): the 64-byte bound applies above version 2, and from version 9
+  // repeated labels are refused (below 9 the last metadatum wins).
   private def metadata(
-      node: Node
+      node: Node,
+      version: DecoderVersion
   ): Either[LedgerDecodeError, SortedMap[Unsigned[Unsigned.Width.W64], Metadatum]] =
     CborRead
       .map(node, DecodeField.Metadata)
@@ -163,11 +168,17 @@ object AlonzoTxAuxData extends AlonzoTxAuxDataRep.Fields[AlonzoTxAuxData, Alonzo
         _.traverse((label, value) =>
           (
             Unsigned.read[Unsigned.Width.W64](label, DecodeField.MetadataLabel),
-            Metadatum.read(value, true)
+            Metadatum.read(value, version.atLeast(3))
           ).tupled
         )
       )
-      .map(SortedMap.from(_))
+      .flatMap(entries =>
+        Either.cond(
+          !version.atLeast(9) || !Unique.repeats(entries.map(_._1.value)),
+          SortedMap.from(entries),
+          LedgerDecodeError.DuplicateKey(DecodeField.MetadataLabels)
+        )
+      )
 
   private def native(
       node: Node

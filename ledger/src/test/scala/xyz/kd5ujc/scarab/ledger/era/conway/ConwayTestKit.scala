@@ -5,30 +5,27 @@ import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
-  Datum,
-  NativeScript,
-  Script,
-  ScriptKind,
-  TxBody,
-  Value,
-  Witnesses,
   Anchor,
   Block,
   ByteStrings,
-  Certificate,
   Credential,
   DRep,
+  Datum,
   GovAction,
   GovActionId,
   Horizon,
+  NativeScript,
   PoolParams,
   Proposal,
   ProtocolParams,
   RewardAccount,
-  Tx,
+  Script,
+  ScriptKind,
+  TestLedger,
   TxEnv,
   TxIn,
   TxOut,
+  Value,
   Vote,
   Voter,
   VotingProcedure
@@ -36,13 +33,13 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.ledger.TestLedger.Key
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoStAnnTx,
-  ProposalProcedure,
   EraLedgerRun,
   EraTx,
   EraUTxO,
   IsPhase2Valid,
   Network,
-  PParams
+  PParams,
+  ProposalProcedure
 }
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   BbodyEnv,
@@ -59,14 +56,12 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 }
 import xyz.kd5ujc.scarab.ledger.rules.{NativeRules, RuleT}
 import xyz.kd5ujc.scarab.ledger.state.{Conway, EpochNo, LedgerState, NewEpochState, TxIx}
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** Builders for Conway transactions whose bytes are true: a body and its witnesses are written in
   * the forms of Conway's CDDL (the body's keys, the tags of its certificates, voters and actions),
   * sets under tag 258, the keys of the body's maps ascending and a treasury withdrawal's in the
-  * order given, then read by the node's flat decoder ([[Tx.fromBlock]]) and by Conway's
-  * ([[ConwayTx.decode]]), and the flat reading must give back every field the test asked for. The
-  * bytes are a form both decoders read, not checked against the reference's own encoder.
+  * order given, then read by Conway's decoder ([[ConwayTx.decode]]).
   *
   * [[judge]] judges such a transaction with Conway's LEDGER on the era types
   * (`ConwayLedger.conwayLedgerTransition`, through [[EraLedgerRun.ledger]]), and [[judgeBlock]] a
@@ -153,12 +148,12 @@ object ConwayTestKit extends munit.Assertions:
     )
 
   /** `certificate` of Conway's CDDL. */
-  def certificate(c: Certificate): Bytes = c match
-    case Certificate.Register(cred, None)      => arr(uint(0), credential(cred))
-    case Certificate.Register(cred, Some(d))   => arr(uint(7), credential(cred), uint(d))
-    case Certificate.Unregister(cred, None)    => arr(uint(1), credential(cred))
-    case Certificate.Unregister(cred, Some(d)) => arr(uint(8), credential(cred), uint(d))
-    case Certificate.Delegate(cred, pool, vote, deposit) =>
+  def certificate(c: TestLedger.Cert): Bytes = c match
+    case TestLedger.Cert.Register(cred, None)      => arr(uint(0), credential(cred))
+    case TestLedger.Cert.Register(cred, Some(d))   => arr(uint(7), credential(cred), uint(d))
+    case TestLedger.Cert.Unregister(cred, None)    => arr(uint(1), credential(cred))
+    case TestLedger.Cert.Unregister(cred, Some(d)) => arr(uint(8), credential(cred), uint(d))
+    case TestLedger.Cert.Delegate(cred, pool, vote, deposit) =>
       val (tag, fields) = (pool, vote, deposit) match
         case (Some(p), None, None)       => (2, Seq(bytes(p)))
         case (None, Some(d), None)       => (9, Seq(drep(d)))
@@ -168,17 +163,19 @@ object ConwayTestKit extends munit.Assertions:
         case (Some(p), Some(d), Some(c)) => (13, Seq(bytes(p), drep(d), uint(c)))
         case (None, None, _)             => fail(s"a delegation to nothing: $c")
       arr((uint(tag) +: credential(cred) +: fields)*)
-    case Certificate.RegisterPool(p)         => arr((uint(3) +: poolParams(p))*)
-    case Certificate.RetirePool(pool, epoch) => arr(uint(4), bytes(pool), uint(epoch))
-    case Certificate.CommitteeAuthorize(cold, hot) =>
+    case TestLedger.Cert.RegisterPool(p)         => arr((uint(3) +: poolParams(p))*)
+    case TestLedger.Cert.RetirePool(pool, epoch) => arr(uint(4), bytes(pool), uint(epoch))
+    case TestLedger.Cert.CommitteeAuthorize(cold, hot) =>
       arr(uint(14), credential(cold), credential(hot))
-    case Certificate.CommitteeResign(cold, a) =>
+    case TestLedger.Cert.CommitteeResign(cold, a) =>
       arr(uint(15), credential(cold), optional(a)(anchor))
-    case Certificate.RegisterDRep(cred, deposit, a) =>
+    case TestLedger.Cert.RegisterDRep(cred, deposit, a) =>
       arr(uint(16), credential(cred), uint(deposit), optional(a)(anchor))
-    case Certificate.UnregisterDRep(cred, refund) => arr(uint(17), credential(cred), uint(refund))
-    case Certificate.UpdateDRep(cred, a) => arr(uint(18), credential(cred), optional(a)(anchor))
-    case Certificate.GenesisDelegate(_, _, _) | Certificate.MoveRewards(_, _) =>
+    case TestLedger.Cert.UnregisterDRep(cred, refund) =>
+      arr(uint(17), credential(cred), uint(refund))
+    case TestLedger.Cert.UpdateDRep(cred, a) =>
+      arr(uint(18), credential(cred), optional(a)(anchor))
+    case TestLedger.Cert.GenesisDelegate(_, _, _) | TestLedger.Cert.MoveRewards(_, _) =>
       fail(s"no Conway certificate: $c")
 
   def govActionId(id: GovActionId): Bytes = arr(bytes(id.txId), uint(id.index))
@@ -260,7 +257,7 @@ object ConwayTestKit extends munit.Assertions:
       inputs: Vector[TxIn],
       outputs: Vector[TxOut],
       fee: BigInt,
-      certificates: Vector[Certificate] = Vector.empty,
+      certificates: Vector[TestLedger.Cert] = Vector.empty,
       withdrawals: Map[RewardAccount, BigInt] = Map.empty,
       votes: Vector[(Voter, Vector[(GovActionId, Vote)])] = Vector.empty,
       proposals: Vector[Proposal] = Vector.empty,
@@ -333,15 +330,18 @@ object ConwayTestKit extends munit.Assertions:
       ).flatten
       map(fields.map((k, v) => uint(k) -> v)*)
 
-  /** A transaction as both decoders read it from its parts. */
-  final case class Built(parts: Block.Transaction, flat: Tx, typed: ConwayTx):
-    def id: Bytes = flat.body.id
+  /** A transaction as Conway's decoder read it from its parts. */
+  final case class Built(parts: Block.Transaction, typed: ConwayTx):
+    def id: Bytes =
+      xyz.kd5ujc.scarab.ledger.era.EraTxBody.conway
+        .id[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](typed.body)(using
+          xyz.kd5ujc.scarab.ledger.era.EraTxBody.conway.top
+        )
 
   /** `body` signed by `signers` (each once), without auxiliary data, flagged `isValid`, with the
-    * redeemers `redeemers` (the witness set's key 5, as written) if given, read back by the flat
-    * decoder and by Conway's; the flat reading gives every field of `body`. With no signers the
-    * witness set has no key witnesses, as the CDDL holds no empty list of them, and LEDGER judges
-    * the missing witnesses.
+    * redeemers `redeemers` (the witness set's key 5, as written) if given, read back by Conway's
+    * decoder. With no signers the witness set has no key witnesses, as the CDDL holds no empty list
+    * of them, and LEDGER judges the missing witnesses.
     */
   def tx(
       body: Body,
@@ -356,44 +356,7 @@ object ConwayTestKit extends munit.Assertions:
       (Option.when(vkeys.nonEmpty)(uint(0) -> set(vkeys)).toVector ++
         redeemers.map(r => uint(5) -> r).toVector)*
     )
-    val parts = Block.Transaction(raw, witnesses, None, isValid)
-    val Built(_, flat, typed) = read(parts)
-    val b = flat.body
-    assertEquals(
-      (b.inputs.toSet, b.outputs, b.fee, b.certificates, b.withdrawals, b.proposals),
-      (
-        body.inputs.toSet,
-        body.outputs,
-        body.fee,
-        body.certificates,
-        body.withdrawals.view.mapValues(xyz.kd5ujc.scarab.ledger.state.Coin(_)).toMap,
-        body.proposals
-      ),
-      "the flat decoder reads the body as it was built"
-    )
-    // every vote asked for, each as many times as asked, read back on its own rather than through
-    // the form it was written from
-    def counted[A](as: Vector[A]): Map[A, Int] = as.groupMapReduce(identity)(_ => 1)(_ + _)
-    assertEquals(
-      counted(b.votes.flatMap((v, bs) => bs.map((id, p) => (v, id, p.vote, p.anchor)))),
-      counted(
-        body.votes.flatMap((v, bs) => bs.map((id, vote) => (v, id, vote, Option.empty[Anchor])))
-      ),
-      "the flat decoder reads the votes as they were cast"
-    )
-    assertEquals((b.donation, b.currentTreasury), (body.donation, body.currentTreasury))
-    assertEquals(
-      (b.ttl, b.mint, b.collateral.toSet, b.collateralReturn, b.referenceInputs.toSet),
-      (
-        body.ttl,
-        body.mint,
-        body.collateral.toSet,
-        body.collateralReturn,
-        body.referenceInputs.toSet
-      ),
-      "the flat decoder reads the body's validity, mint, collateral and reference inputs"
-    )
-    Built(parts, flat, typed)
+    read(Block.Transaction(raw, witnesses, None, isValid))
 
   // ---- the rules --------------------------------------------------------------------------------
 
@@ -550,20 +513,19 @@ object ConwayTestKit extends munit.Assertions:
           .getOrElse(fail(s"the events $events"))
         Right(Admitted(nes.copy(es = nes.es.copy(ls = after)), succeeded, failed, scripts))
 
-  /** The transaction `tx` the flat decoder read, read by Conway's decoder from the same original
-    * parts (its body, witnesses, auxiliary data and validity flag).
-    */
-  def typed(tx: Tx): ConwayTx =
+  /** A transaction's original parts from Conway's decoded transaction. */
+  def partsOf(tx: ConwayTx): Block.Transaction =
+    Block.Transaction(
+      tx.body.raw,
+      tx.wits.raw,
+      tx.auxData.map(_.raw),
+      tx.isValid == IsPhase2Valid.Phase2Valid
+    )
+
+  /** Conway's decoder on the original parts of a transaction. */
+  def decode(parts: Block.Transaction): ConwayTx =
     ConwayTx
-      .decode(
-        Block.Transaction(
-          tx.body.raw,
-          tx.witnesses.raw.getOrElse(fail("the transaction holds no original witness bytes")),
-          tx.auxiliary,
-          tx.isValid
-        ),
-        StateLayout.Node11_1
-      )
+      .decode(parts, StateLayout.Node11_1)
       .fold(e => fail(s"Conway's decoder: $e"), identity)
 
   /** Conway's LEDGER on the era types ([[eraLedger]]) on `tx` from `nes` under `ctx`, at the root,
@@ -592,10 +554,10 @@ object ConwayTestKit extends munit.Assertions:
     */
   def eraBbody(
       nes: NewEpochState[Conway],
-      tx: Tx,
+      tx: ConwayTx,
       ctx: TxEnv
   ): Either[Vector[BbodyPredFailure[Conway]], LedgerState[Conway]] =
-    assertEquals(tx.auxiliary, None, "a block of auxiliary data is not built here")
+    assertEquals(tx.auxData, None, "a block of auxiliary data is not built here")
     val globals = NativeRules.globalsOf(ctx)
     val ls = nes.es.ls
     val stored = ls.utxo.gov.curPParams
@@ -608,8 +570,8 @@ object ConwayTestKit extends munit.Assertions:
       Vector(
         ConwayImp.Built(
           tx.body.raw,
-          tx.witnesses.raw.getOrElse(fail("the transaction holds no original witness bytes")),
-          tx.isValid
+          tx.wits.raw,
+          tx.isValid == IsPhase2Valid.Phase2Valid
         )
       ),
       _.updated(1, ConwayImp.encoded(xyz.kd5ujc.scarab.codec.Value.UInt(ctx.slot)))
@@ -760,10 +722,10 @@ object ConwayTestKit extends munit.Assertions:
     given ByteStrings = ByteStrings.Chunked
     TxOut.fromBytes(output(o)).fold(e => fail(s"the output $o: ${e.message}"), identity)
 
-  /** `transaction_body` of the flat body `b`, its keys ascending and an empty optional field left
+  /** `transaction_body` of the test body `b`, its keys ascending and an empty optional field left
     * out. An update has no place in Conway's body.
     */
-  def body(b: TxBody): Bytes =
+  def body(b: TestLedger.Body): Bytes =
     if b.update.isDefined then fail("an update in a Conway body")
     def ins(xs: Vector[TxIn]): Bytes = set(xs.sortBy(i => (i.id, i.index)).map(txIn))
     val ballots = Body(
@@ -812,7 +774,7 @@ object ConwayTestKit extends munit.Assertions:
     * scripts, the Plutus scripts by language, the datums and the redeemers (the bytes they were
     * sent as, where `w` keeps them), each field present only where it holds something.
     */
-  def witnessSet(w: Witnesses, vkeys: Vector[(Bytes, Bytes)]): Bytes =
+  def witnessSet(w: TestLedger.Witnesses, vkeys: Vector[(Bytes, Bytes)]): Bytes =
     def scripts(kind: ScriptKind): Vector[Bytes] =
       w.scripts.filter(_.kind == kind).map(scriptBytes)
     def plutus(kind: ScriptKind): Vector[Bytes] = scripts(kind).map(bytes)
@@ -843,48 +805,45 @@ object ConwayTestKit extends munit.Assertions:
     ).flatten
     map(fields.map((k, v) => uint(k) -> v)*)
 
-  /** The transaction value `t` written in Conway's CDDL and read back by both decoders ([[read]]):
-    * its body ([[body]]), its witnesses ([[witnessSet]]) with a key witness of each of `signers`
-    * over the body's true hash beside those `t` holds, its auxiliary data and its flag. What a test
-    * built as a value with a label for its bytes is judged on bytes of its own.
+  /** The transaction value `t` written in Conway's CDDL and read back by Conway's decoder
+    * ([[read]]): its body ([[body]]), its witnesses ([[witnessSet]]) with a key witness of each of
+    * `signers` over the body's true hash beside those `t` holds, its auxiliary data and its flag.
+    * What a test built as a value with a label for its bytes is judged on bytes of its own.
     */
-  def encode(t: Tx, signers: Vector[Key]): Built =
+  def encode(t: TestLedger.BuiltTx, signers: Vector[Key]): Built =
     val raw = body(t.body)
     val id = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(raw)
     val vkeys = signers.map(k => k.vkey -> k.sign(id)) ++ t.witnesses.vkeys
     read(Block.Transaction(raw, witnessSet(t.witnesses, vkeys), t.auxiliary, t.isValid))
 
-  /** A transaction's parts read by the flat decoder and by Conway's. */
+  /** A transaction's parts read by Conway's decoder. */
   def read(parts: Block.Transaction): Built =
     Built(
       parts,
-      Tx.fromBlock(parts, Era.Conway).fold(e => fail(s"flat decoder: ${e.message}"), identity),
       ConwayTx
         .decode(parts, StateLayout.Node11_1)
         .fold(e => fail(s"Conway's decoder: $e"), identity)
     )
 
-  /** The original parts of a transaction the flat decoder read (its body, witnesses, auxiliary data
-    * and validity flag), read again by both decoders ([[read]]).
-    */
-  def built(tx: Tx): Built =
-    read(
-      Block.Transaction(
-        tx.body.raw,
-        tx.witnesses.raw.getOrElse(fail("the transaction holds no original witness bytes")),
-        tx.auxiliary,
-        tx.isValid
-      )
-    )
+  /** The original parts of a decoded transaction, packaged as a [[Built]]. */
+  def built(tx: ConwayTx): Built =
+    Built(partsOf(tx), tx)
 
   /** `tx` with a witness set of the key witnesses `vkeys` alone, each `(vkey, signature)`, read by
-    * both decoders; none is the empty witness set.
+    * Conway's decoder; none is the empty witness set.
     */
-  def withVKeys(tx: Tx, vkeys: Vector[(Bytes, Bytes)]): Built =
+  def withVKeys(tx: ConwayTx, vkeys: Vector[(Bytes, Bytes)]): Built =
     val witnesses =
       if vkeys.isEmpty then map()
       else map(uint(0) -> set(vkeys.map((vkey, signature) => arr(bytes(vkey), bytes(signature)))))
-    read(Block.Transaction(tx.body.raw, witnesses, tx.auxiliary, tx.isValid))
+    read(
+      Block.Transaction(
+        tx.body.raw,
+        witnesses,
+        tx.auxData.map(_.raw),
+        tx.isValid == IsPhase2Valid.Phase2Valid
+      )
+    )
 
   /** The era form of a proposal the flat decoder read, as a failure of GOV holds it. */
   def proposalProcedure(p: Proposal): ProposalProcedure[Conway] =

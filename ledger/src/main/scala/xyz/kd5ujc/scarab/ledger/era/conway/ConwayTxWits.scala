@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.conway
 
 import scala.collection.immutable.{SortedMap, SortedSet}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   BootstrapWitness,
@@ -14,8 +14,7 @@ import xyz.kd5ujc.scarab.ledger.{
   DetachedRecords,
   LedgerDecodeError,
   ScriptKind,
-  Unsigned,
-  Witnesses
+  Unsigned
 }
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoEraTxWits,
@@ -23,6 +22,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   AsIx,
   Data,
   EraTxError,
+  ExUnits as EraExUnits,
   Plutus,
   Redeemers,
   TxDats,
@@ -42,8 +42,6 @@ opaque type ConwayTxWits = AlonzoTxWitsRep[ConwayScript, ConwayPlutusPurpose[AsI
 
 object ConwayTxWits
     extends AlonzoTxWitsRep.Fields[ConwayTxWits, ConwayScript, ConwayPlutusPurpose[AsIx]]:
-  private val Word32Max = (BigInt(1) << 32) - 1
-
   given CanEqual[ConwayTxWits, ConwayTxWits] = CanEqual.derived
 
   private val version = DecoderVersion.of(Era.Conway)
@@ -57,7 +55,7 @@ object ConwayTxWits
     * ([[DetachedRecords.read]])): a native script by Conway's reader, each of its levels with its
     * own bytes, and each datum and redeemer's data decoded once, from its item ([[Data.read]]).
     *
-    * It refuses what the two passes it replaced refuse ([[decodeByFlat]]), with the same first
+    * It preserves the refusal order of the historical flat two-pass decoder, with the same first
     * refusal: the keys are read in the flat decoder's order (the keys a witness set has, then 0, 1,
     * 2, 3, 6, 7, 4 and 5), each with its leaf reader and refusal; Conway's native-script reader is
     * the flat one's (`NativeScript.decode` of the time locks, its refusal the same), and the data
@@ -65,18 +63,30 @@ object ConwayTxWits
     * reads the keys as written; it is kept here, and left to the decoder's order item of #85
     * (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7162357644).
     */
-  def decode(raw: Bytes): Either[EraTxError, ConwayTxWits] =
+  def decode(raw: Bytes): Either[EraTxError, ConwayTxWits] = decodeAt(raw, version)
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      raw: Bytes,
+      version: DecoderVersion
+  ): Either[EraTxError, ConwayTxWits] =
     DetachedRecords
       .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.witnesses(Era.Conway, version))(
         LedgerDecodeError.Syntax(_)
-      )(read(raw, _))
+      )(read(raw, _, version))
       .bimap(EraTxError.Decode(_), project)
 
   /** [[decode]] of a witness set's item, parsed already with no detached record in it
     * ([[ConwayTx.fromEnvelope]]).
     */
   private[conway] def fromItem(n: Node): Either[EraTxError, ConwayTxWits] =
-    read(n.original, n).bimap(EraTxError.Decode(_), project)
+    fromItemAt(n, version)
+
+  private[conway] def fromItemAt(
+      n: Node,
+      version: DecoderVersion
+  ): Either[EraTxError, ConwayTxWits] =
+    read(n.original, n, version).bimap(EraTxError.Decode(_), project)
 
   // The keys of a witness set (`txWitnessField`), made once.
   private val keys: Set[Int] = (0 to 7).toSet
@@ -100,20 +110,29 @@ object ConwayTxWits
       redeemerList: Vector[ReadRedeemer]
   )
 
-  /** The first phase: the flat decoder's reading of a witness set at Conway
-    * ([[xyz.kd5ujc.scarab.ledger.Witnesses.decode]] at version 9). From version 9 each of the key,
-    * bootstrap, native script, Plutus script and datum lists is optionally tagged and must not be
-    * empty, as the redeemers must not; of the key witnesses, native scripts and datums alike the
-    * first is kept, and of the bootstrap witnesses of one root the last ([[BootstrapWitness.set]]).
+  /** The first phase: Conway's reading of a witness set ([[ConwayTxWits.decode]] at version 9).
+    * From version 9 each of the key, bootstrap, native script, Plutus script and datum lists is
+    * optionally tagged and must not be empty, as the redeemers must not; of the key witnesses,
+    * native scripts and datums alike the first is kept, and of the bootstrap witnesses of one root
+    * the last ([[BootstrapWitness.set]]).
     */
-  private def read(raw: Bytes, root: Node): Either[LedgerDecodeError, Read] =
+  private def read(
+      raw: Bytes,
+      root: Node,
+      version: DecoderVersion
+  ): Either[LedgerDecodeError, Read] =
     given ByteStrings = ByteStrings.of(version)
     def list(n: Node, what: DecodeField): Either[LedgerDecodeError, Vector[Node]] =
-      CborRead.list(n, what, version).flatMap(CborRead.nonEmpty(_, what, true))
+      CborRead.list(n, what, version).flatMap(CborRead.nonEmpty(_, what, version.atLeast(9)))
     def witnessSet[A, K: Ordering](n: Node, what: DecodeField)(
         elem: Node => Either[LedgerDecodeError, A]
     )(identity: A => K): Either[LedgerDecodeError, Vector[A]] =
-      list(n, what).flatMap(_.traverse(elem)).map(Unique.firstsBy(_)(identity))
+      list(n, what)
+        .flatMap(_.traverse(elem))
+        .flatMap { xs =>
+          if version.atLeast(12) then CborRead.unique(xs.map(identity), what).as(xs)
+          else Right(Unique.firstsBy(xs)(identity))
+        }
     val newest = ScriptKind.newest(Era.Conway)
     def plutus(key: Int, kind: ScriptKind, make: Bytes => ConwayPlutusScript)(
         f: Map[Int, Node]
@@ -124,7 +143,7 @@ object ConwayTxWits
             .set(n, DecodeField.PlutusScripts, version)(
               CborRead.bytes(_, DecodeField.PlutusScript)
             )
-            .flatMap(CborRead.nonEmpty(_, DecodeField.PlutusScripts, true))
+            .flatMap(CborRead.nonEmpty(_, DecodeField.PlutusScripts, version.atLeast(9)))
             .flatMap(scripts =>
               Either.cond(
                 scripts.isEmpty || kind.tag <= newest.tag,
@@ -189,7 +208,7 @@ object ConwayTxWits
             Data.read(n).leftMap(LedgerDecodeError.PlutusData(DecodeField.Datums, _))
           )(d => Blake2b.hash256.hash(d.originalBytes))
         )
-      redeemers <- f.get(5).traverse(redeemerList)
+      redeemers <- f.get(5).traverse(redeemerList(_, version))
       // of the scripts with one hash, which are one script, the first read, native ones first
       scripts = (native.orEmpty ++ v1 ++ v2 ++ v3).distinctBy(_._1)
     yield Read(
@@ -213,34 +232,38 @@ object ConwayTxWits
     * empty either way; of the entries of one purpose the last read counts, in the order of the last
     * ones.
     */
-  private def redeemerList(n: Node): Either[LedgerDecodeError, Vector[ReadRedeemer]] =
+  private def redeemerList(
+      n: Node,
+      version: DecoderVersion
+  ): Either[LedgerDecodeError, Vector[ReadRedeemer]] =
     def data(x: Node) = Data.read(x).leftMap(LedgerDecodeError.PlutusData(DecodeField.Redeemer, _))
-    def units(x: Node) = Witnesses.exUnits(x, version)
-    val all: Either[LedgerDecodeError, Vector[ReadRedeemer]] = n.value match
-      case Value.Map(kvs) if !CborRead.mapLength64(n) =>
-        kvs.traverse { case (k, v) =>
+    def units(x: Node) = EraExUnits.decode(x, version)
+    def decodeMap(kvs: Vector[(Node, Node)]) =
+      kvs.traverse { case (k, v) =>
+        for
+          key <- CborRead.arrayN(k, 2, DecodeField.RedeemerKey)
+          p <- purpose(key(0), key(1))
+          value <- CborRead.definite(v, DecodeField.RedeemerValue) *>
+            CborRead.arrayN(v, 2, DecodeField.RedeemerValue)
+          d <- data(value(0))
+          u <- units(value(1))
+        yield ReadRedeemer(p, d, u)
+      }
+    def decodeList =
+      CborRead
+        .array(n, DecodeField.Redeemers)
+        .flatMap(_.traverse { r =>
           for
-            key <- CborRead.arrayN(k, 2, DecodeField.RedeemerKey)
-            p <- purpose(key(0), key(1))
-            value <- CborRead.definite(v, DecodeField.RedeemerValue) *>
-              CborRead.arrayN(v, 2, DecodeField.RedeemerValue)
-            d <- data(value(0))
-            u <- units(value(1))
+            xs <- CborRead.arrayN(r, 4, DecodeField.Redeemer)
+            p <- purpose(xs(0), xs(1))
+            d <- data(xs(2))
+            u <- units(xs(3))
           yield ReadRedeemer(p, d, u)
-        }
-      case _ =>
-        CborRead
-          .array(n, DecodeField.Redeemers)
-          .flatMap(_.traverse { r =>
-            for
-              xs <- CborRead.arrayN(r, 4, DecodeField.Redeemer)
-              p <- purpose(xs(0), xs(1))
-              d <- data(xs(2))
-              u <- units(xs(3))
-            yield ReadRedeemer(p, d, u)
-          })
+        })
+    val all: Either[LedgerDecodeError, Vector[ReadRedeemer]] =
+      CborRead.mapOrLegacyList(n, DecodeField.Redeemers, version)(decodeMap)(decodeList)
     all
-      .flatMap(CborRead.nonEmpty(_, DecodeField.Redeemers, true))
+      .flatMap(CborRead.nonEmpty(_, DecodeField.Redeemers, version.atLeast(9)))
       .map(_.reverse.distinctBy(_.purpose).reverse)
 
   /** A redeemer's purpose, as the flat decoder's `Redeemer.purpose` reads it at Conway: the tag a
@@ -275,86 +298,6 @@ object ConwayTxWits
         SortedMap.from(r.redeemerList.map(x => x.purpose -> (x.data, x.units)))
       )
     )
-
-  /** The two passes [[decode]] replaced (#85): Conway's decoder (the flat decoder at Conway) reads
-    * it and refuses what Conway refuses; its scripts are then read from the same bytes into
-    * Conway's script types, each level of a native script with its own bytes (the flat witness set
-    * keeps a native script's bytes whole, not by level), and must be the scripts the flat decoder
-    * read, by hash. Kept for the differential and the bench until the flat decoder goes (stage 6a).
-    */
-  def decodeByFlat(raw: Bytes): Either[EraTxError, ConwayTxWits] =
-    // a datum and a redeemer's data are read as the flat decoder read them, which refuses data
-    // that does not decode with this error; kept decoded here
-    def data(bytes: Bytes, site: DecodeField) =
-      Data.decode(bytes).leftMap(e => EraTxError.Decode(LedgerDecodeError.PlutusData(site, e)))
-    for
-      flat <- Witnesses.decode(raw, Era.Conway).leftMap(EraTxError.Decode(_))
-      scripts <- DetachedRecords
-        .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.witnesses(Era.Conway))(
-          LedgerDecodeError.Syntax(_)
-        )(scriptsOf)
-        .leftMap(EraTxError.Decode(_))
-      _ <- Either.cond(
-        scripts._1.keySet == flat.scriptsByHash.keySet,
-        (),
-        EraTxError.ScriptsReadAgain
-      )
-      // the flat decoder read the tag as one of Conway's and the index as a `Word32`
-      // (`Redeemer.purpose`), and refuses either otherwise with these errors
-      redeemers <- flat.redeemers.traverse(r =>
-        for
-          index <- Unsigned
-            .from[Unsigned.Width.W32](r.index)
-            .toRight(
-              EraTxError.Decode(
-                LedgerDecodeError.NumberOutOfRange(DecodeField.RedeemerIndex, r.index, 0, Word32Max)
-              )
-            )
-          purpose <- ConwayPlutusPurpose
-            .asIx(r.tag, index)
-            .toRight(
-              EraTxError.Decode(LedgerDecodeError.UnknownTag(DecodeField.RedeemerTag, r.tag))
-            )
-          redeemer <- data(r.data, DecodeField.Redeemer)
-        yield purpose -> (redeemer, r.exUnits)
-      )
-      datums <- flat.datums.traverse(data(_, DecodeField.Datums))
-    yield AlonzoTxWitsRep(
-      raw,
-      SortedSet.from(flat.vkeys.map(WitVKey(_, _))),
-      flat.bootstrap,
-      scripts._1,
-      scripts._2,
-      TxDats(flat.datumsRaw, SortedMap.from(datums.map(d => d.hashData -> d))),
-      Redeemers(flat.redeemersRaw, SortedMap.from(redeemers))
-    )
-
-  // The scripts of the witness set (keys 1, 3, 6 and 7), each read with its own bytes. Each list
-  // was read by the flat decoder before, so its form is one it read.
-  private def scriptsOf(
-      root: Node
-  ): Either[LedgerDecodeError, (SortedMap[Bytes, ConwayScript], Vector[Bytes])] =
-    val version = DecoderVersion.of(Era.Conway)
-    given ByteStrings = ByteStrings.of(version)
-    def items(key: Int, site: DecodeField)(fields: Map[Int, Node]) =
-      fields.get(key).traverse(CborRead.list(_, site, version)).map(_.orEmpty)
-    def plutus(key: Int, fields: Map[Int, Node])(make: Bytes => ConwayPlutusScript) =
-      items(key, DecodeField.PlutusScripts)(fields)
-        .flatMap(_.traverse(CborRead.bytes(_, DecodeField.PlutusScript)))
-        .map(_.map(b => ConwayScript.plutus(make(b))))
-    for
-      fields <- CborRead.fields(root, DecodeField.WitnessSet)
-      native <- items(1, DecodeField.NativeScripts)(fields)
-        .flatMap(_.traverse(ConwayTimelock.read(_)).map(_.map(ConwayScript.native)))
-      v1 <- plutus(3, fields)(b => ConwayPlutusScript.V1(Plutus(b)))
-      v2 <- plutus(6, fields)(b => ConwayPlutusScript.V2(Plutus(b)))
-      v3 <- plutus(7, fields)(b => ConwayPlutusScript.V3(Plutus(b)))
-    // of the scripts with one hash, which are one script, the first read, as the flat decoder keeps
-    yield
-      val arrived = (native ++ v1 ++ v2 ++ v3)
-        .map(s => ConwayScript.instance.hashScript(s) -> s)
-        .distinctBy(_._1)
-      (SortedMap.from(arrived), arrived.map(_._1))
 
   /** `EraTxWits ConwayEra` and `AlonzoEraTxWits ConwayEra` (`Conway/TxWits.hs:24-43`,
     * cardano-ledger f649f975): Alonzo's lenses.

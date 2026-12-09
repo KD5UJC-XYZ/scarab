@@ -61,7 +61,7 @@ class EraNotVersionUtxowSuite extends FunSuite:
       hash: Bytes,
       referenceInputs: Vector[TxIn] = Vector.empty,
       collateralReturn: Option[TxOut] = None
-  ): Tx =
+  ): TestLedger.BuiltTx =
     val body = TestLedger.body(
       "era-not-version-utxow",
       Vector(input),
@@ -74,7 +74,7 @@ class EraNotVersionUtxowSuite extends FunSuite:
     TestLedger.tx(
       body,
       Vector(alice),
-      Witnesses.empty.copy(datums = Vector(datum), datumsRaw = Some(datums))
+      TestLedger.Witnesses.empty.copy(datums = Vector(datum), datumsRaw = Some(datums))
     )
 
   /** The verdict of the era's LEDGER at protocol version `major` on `tx` signed by alice, as the
@@ -83,7 +83,7 @@ class EraNotVersionUtxowSuite extends FunSuite:
     */
   private def ledger[E <: EraTag](
       major: Int,
-      tx: Tx,
+      tx: TestLedger.BuiltTx,
       held: Vector[(TxIn, TxOut)] = Vector.empty
   )(using ShelleyBasedEra[E], PreConwayPool.Of[E]): Either[Vector[L[E]], Unit] =
     val pp = TestLedger.params(major)
@@ -163,7 +163,7 @@ class EraNotVersionUtxowSuite extends FunSuite:
     val tx = TestLedger.tx(
       TestLedger.body("era-not-version-native", Vector(input), Vector(out(funds - fee)), fee),
       Vector(alice),
-      Witnesses.empty.copy(scripts = Vector(unneeded))
+      TestLedger.Witnesses.empty.copy(scripts = Vector(unneeded))
     )
     // the second failure: the script not being needed, an extraneous witness
     // (`validateMissingScripts`, `Alonzo/Rules/Utxow.hs:331-336`, cardano-ledger f649f975)
@@ -232,7 +232,7 @@ class EraNotVersionUtxowSuite extends FunSuite:
       val t = TestLedger.tx(
         body,
         Vector.empty,
-        Witnesses.empty.copy(datums = Vector(datum), datumsRaw = Some(datums))
+        TestLedger.Witnesses.empty.copy(datums = Vector(datum), datumsRaw = Some(datums))
       )
       ConwayTestKit.ledger(
         state,

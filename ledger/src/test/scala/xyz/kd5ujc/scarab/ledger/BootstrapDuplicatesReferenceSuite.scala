@@ -108,21 +108,21 @@ class BootstrapDuplicatesReferenceSuite extends FunSuite:
                   fail(s"expected one InvalidWitnessesUTXOW failure, got: $other")
           }
           assertEquals(
-            read.witnesses.bootstrap.map(encoded),
+            read.bootstrap.map(encoded),
             row.keptBootstraps,
             "the bootstrap witnesses kept, in the order of the reference's set"
           )
           assertEquals(
-            read.witnesses.bootstrap.map(_.addressRoot),
+            read.bootstrap.map(_.addressRoot),
             row.keyHashes,
             "the address roots"
           )
           assertEquals(
-            read.witnesses.vkeys.map(encoded).toSet,
+            read.vkeys.map(encoded).toSet,
             row.keptVkeys.toSet,
             "the vkey witnesses kept"
           )
-          assertEquals(read.witnesses.vkeys.size, row.keptVkeys.size, "the vkey witnesses kept")
+          assertEquals(read.vkeys.size, row.keptVkeys.size, "the vkey witnesses kept")
     }
 
 object BootstrapDuplicatesReferenceSuite:
@@ -154,8 +154,12 @@ object BootstrapDuplicatesReferenceSuite:
       raw: Bytes
   )
 
-  /** What Scarab read from a line: the witness set, and the transaction for a whole one. */
-  final case class Read(witnesses: Witnesses, tx: Option[Tx])
+  /** What Scarab read from a line: the bootstrap and vkey witnesses, and whether a whole tx. */
+  final case class Read(
+      bootstrap: Vector[BootstrapWitness],
+      vkeys: Vector[(Bytes, Bytes)],
+      tx: Option[Unit]
+  )
 
   enum LoadError:
     case Unreadable(path: Path, cause: Throwable)
@@ -188,9 +192,15 @@ object BootstrapDuplicatesReferenceSuite:
   /** What Scarab reads from a line at its recorded `version`. */
   def scarab(row: Row, version: DecoderVersion): Either[LedgerDecodeError, Read] =
     row.kind match
-      case Kind.Witnesses => Witnesses.decode(row.raw, row.era, version).map(Read(_, None))
+      case Kind.Witnesses =>
+        EraDecodeRef.witsMetaAt(row.raw, row.era, version).map(m => Read(m._2, m._3, None))
       case Kind.Transaction =>
-        Tx.fromEnvelope(row.raw, row.era, version).map(t => Read(t.witnesses, Some(t)))
+        for
+          _ <- EraDecodeRef.fromEnvelope(row.raw, row.era)
+          n <- CborRead.decode(row.raw)
+          p <- TxEnvelope.parts(n, row.era)
+          m <- EraDecodeRef.witsMetaAt(p.witnesses, row.era, version)
+        yield Read(m._2, m._3, Some(()))
 
   private given Decoder[Row] = Decoder.instance { c =>
     def unknown(what: String) = io.circe.DecodingFailure(s"unknown $what", c.history)

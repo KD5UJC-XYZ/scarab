@@ -191,7 +191,7 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     era
 
   /** The purposes of a `MissingRedeemers` failure in their stored form
-    * ([[AlonzoPlutusPurpose.toStored]]), each with its script hash; none of another failure.
+    * ([[BabbageRecorded.storedPurpose]]), each with its script hash; none of another failure.
     */
   private def missingRedeemers(j: Judged)(f: Rec): List[Any] =
     f match
@@ -459,7 +459,7 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     "spent-plutus-output",
     "a spent Plutus output with no datum hash, and the script integrity hash from version 11"
   ) {
-    def lockedOf(j: Judged) = j.flat.body.inputs.find(in =>
+    def lockedOf(j: Judged) = j.typed.body.spendInputs.find(in =>
       j.known
         .get(in)
         .exists(out => out.address.raw.headOption.exists(h => (h >> 4 & 1) == 1) && out.hasDatum)
@@ -539,7 +539,7 @@ class BabbageUtxowSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     assert(eraFailures(short).toList.flatMap(mirSigners).contains(signers))
     // with an input the set does not hold, UTXO's failure comes after the quorum's, as the flat
     // rule records them
-    val in = short.flat.body.inputs.head
+    val in = short.typed.body.spendInputs.head
     val known = short.known - in
     val lacking = short.copy(
       known = known,

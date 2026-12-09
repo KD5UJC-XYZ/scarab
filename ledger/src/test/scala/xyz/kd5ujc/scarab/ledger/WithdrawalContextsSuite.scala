@@ -3,6 +3,38 @@ package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraPlutusTxInfo,
+  EraTxBody,
+  LedgerLevelTxInfo,
+  LedgerTxInfo,
+  PV1,
+  PV2,
+  PV3,
+  ProtVer,
+  ToData,
+  TxLevel,
+  UTxOs,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTestKit
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.state.{
+  AccountAddress,
+  AccountId,
+  Alonzo,
+  Babbage,
+  Coin,
+  Conway,
+  Credential as TypedCredential,
+  KeyHash,
+  Network,
+  ScriptHash,
+  Staking,
+  Withdrawals
+}
 import xyz.kd5ujc.scarab.plutus.{PlutusData, PlutusLanguage}
 
 /** Direct withdrawal-field translation checks, derived from cardano-ledger f649f975:
@@ -42,19 +74,123 @@ class WithdrawalContextsSuite extends FunSuite:
       Vector(7, 9, 10, 11).map(_ -> PlutusLanguage.V2) ++
       Vector(9, 10, 11).map(_ -> PlutusLanguage.V3)
 
+  private def pvOf(major: Int): ProtVer =
+    ProtVer(
+      Version.mkVersion(BigInt(major)).getOrElse(fail(s"major $major")),
+      Unsigned.lit[Unsigned.Width.W32](0)
+    )
+
+  private def txInfo(
+      body: TestLedger.Body,
+      protocol: Int,
+      language: PlutusLanguage
+  ): (PlutusData, Bytes, Bytes) =
+    val pv = pvOf(protocol)
+    val clock: BigInt => Either[TranslationError, BigInt] = n => Right(n)
+    TestLedger.usualEra(protocol) match
+      case state.ShelleyBasedEra.SAlonzo =>
+        val built = AlonzoTestKit.encode(body)
+        val tx = built.tx
+        val lti = LedgerTxInfo[TxLevel.Top, Alonzo](
+          pv,
+          clock,
+          UTxOs.fromStored[Alonzo](Map.empty).fold(e => fail(s"$e"), identity),
+          tx,
+          Nil,
+          LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+        )
+        val info = language match
+          case PlutusLanguage.V1 =>
+            ToData[PV1.TxInfo].toBuiltinData(
+              EraPlutusTxInfo.alonzoPlutusV1
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .fold(e => fail(e.toString), identity)
+            )
+          case other => fail(s"unexpected $other at $protocol")
+        (
+          info,
+          EraTxBody.alonzo.id[TxLevel.Top](tx.body)(using EraTxBody.alonzo.top),
+          Blake2b.hash256.hash(built.parts.body)
+        )
+      case state.ShelleyBasedEra.SBabbage =>
+        val built = BabbageTestKit.encode(body)
+        val tx = built.tx
+        val lti = LedgerTxInfo[TxLevel.Top, Babbage](
+          pv,
+          clock,
+          UTxOs.fromStored[Babbage](Map.empty).fold(e => fail(s"$e"), identity),
+          tx,
+          Nil,
+          LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+        )
+        val info = language match
+          case PlutusLanguage.V1 =>
+            ToData[PV1.TxInfo].toBuiltinData(
+              EraPlutusTxInfo.babbagePlutusV1
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .fold(e => fail(e.toString), identity)
+            )
+          case PlutusLanguage.V2 =>
+            ToData[PV2.TxInfo].toBuiltinData(
+              EraPlutusTxInfo.babbagePlutusV2
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .fold(e => fail(e.toString), identity)
+            )
+          case other => fail(s"unexpected $other at $protocol")
+        (
+          info,
+          EraTxBody.babbage.id[TxLevel.Top](tx.body)(using EraTxBody.babbage.top),
+          Blake2b.hash256.hash(built.parts.body)
+        )
+      case state.ShelleyBasedEra.SConway =>
+        val built = ConwayTestKit.encode(TestLedger.tx(body, Vector.empty), Vector.empty)
+        val tx = built.typed
+        val lti = LedgerTxInfo[TxLevel.Top, Conway](
+          pv,
+          clock,
+          UTxOs.fromStored[Conway](Map.empty).fold(e => fail(s"$e"), identity),
+          tx,
+          Nil,
+          LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+        )
+        val info = language match
+          case PlutusLanguage.V1 =>
+            ToData[PV1.TxInfo].toBuiltinData(
+              EraPlutusTxInfo.conwayPlutusV1
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .fold(e => fail(e.toString), identity)
+            )
+          case PlutusLanguage.V2 =>
+            ToData[PV2.TxInfo].toBuiltinData(
+              EraPlutusTxInfo.conwayPlutusV2
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .fold(e => fail(e.toString), identity)
+            )
+          case PlutusLanguage.V3 =>
+            ToData[PV3.TxInfo].toBuiltinData(
+              EraPlutusTxInfo.conwayPlutusV3
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .fold(e => fail(e.toString), identity)
+            )
+          case PlutusLanguage.V4 => fail("no PlutusV4 context before Dijkstra")
+        (
+          info,
+          EraTxBody.conway.id[TxLevel.Top](tx.body)(using EraTxBody.conway.top),
+          Blake2b.hash256.hash(built.parts.body)
+        )
+      case other => fail(s"unexpected era: $other")
+
   cases.foreach { (protocol, language) =>
     test(s"$language at protocol $protocol: credential collision follows the native translation") {
       val body =
         TestLedger.body("withdrawal context", Vector.empty, Vector.empty, 0, withdrawals = accounts)
-      val tx = Tx(body, Witnesses.empty, 0, true, None)
-      val env = ScriptContexts.Environment(
-        TestLedger.usualEra(protocol),
-        protocol,
-        Map.empty,
-        Map.empty,
-        n => Right(n)
-      )
-      val info = ScriptContexts.txInfo(language, tx, env).fold(e => fail(e.toString), identity)
+      val (info, txId, expectedId) = txInfo(body, protocol, language)
       val at = if language == PlutusLanguage.V1 then 5 else 6
       val obtained = info match
         case PlutusData.Constr(_, fields) => fields.lift(at).getOrElse(fail("missing withdrawals"))
@@ -74,8 +210,7 @@ class WithdrawalContextsSuite extends FunSuite:
             )
           )
       assertEquals(obtained, expected)
-      assertEquals(tx.body.raw, body.raw)
-      assertEquals(tx.body.id, body.id)
+      assertEquals(txId, expectedId)
     }
   }
 
@@ -101,14 +236,22 @@ class WithdrawalContextsSuite extends FunSuite:
   }
 
   test("a rewarding redeemer indexes the withdrawals with the script before both keys") {
-    val withdrawals = Map(
-      RewardAccount(0, highKey) -> state.Coin(6),
-      RewardAccount(0, script) -> state.Coin(123456),
-      RewardAccount(0, lowKey) -> state.Coin(5)
+    val tScript: TypedCredential[Staking] =
+      TypedCredential.ScriptHashObj[Staking](ScriptHash.fromBytes(scriptHash).toOption.get)
+    val tLow: TypedCredential[Staking] =
+      TypedCredential.KeyHashObj[Staking](KeyHash.fromBytes[Staking](lowKeyHash).toOption.get)
+    val tHigh: TypedCredential[Staking] =
+      TypedCredential.KeyHashObj[Staking](KeyHash.fromBytes[Staking](highKeyHash).toOption.get)
+    val withdrawals = Withdrawals(
+      scala.collection.immutable.SortedMap(
+        AccountAddress(Network.Testnet, AccountId(tHigh)) -> Coin(6),
+        AccountAddress(Network.Testnet, AccountId(tScript)) -> Coin(123456),
+        AccountAddress(Network.Testnet, AccountId(tLow)) -> Coin(5)
+      )(using AccountAddress.ordering)
     )
     assertEquals(
-      Purpose.sortedWithdrawals(withdrawals).map(_._1.credential),
-      Vector(script, lowKey, highKey)
+      withdrawals.unWithdrawals.keys.toVector.map(_.id.credential),
+      Vector(tScript, tLow, tHigh)
     )
   }
 
@@ -120,11 +263,7 @@ class WithdrawalContextsSuite extends FunSuite:
         RewardAccount(0, lowKey) -> BigInt(5)
       )
       val body = TestLedger.body("mixed kinds", Vector.empty, Vector.empty, 0, withdrawals = mixed)
-      val env =
-        ScriptContexts.Environment(TestLedger.usualEra(10), 10, Map.empty, Map.empty, n => Right(n))
-      val info = ScriptContexts
-        .txInfo(language, Tx(body, Witnesses.empty, 0, true, None), env)
-        .fold(e => fail(e.toString), identity)
+      val (info, _, _) = txInfo(body, 10, language)
       val plutusOrder =
         Vector(lowKeyData -> I(5), highKeyData -> I(6), scriptData -> I(123456))
       val expected = language match
@@ -153,11 +292,7 @@ class WithdrawalContextsSuite extends FunSuite:
     )
     val body =
       TestLedger.body("treasury", Vector.empty, Vector.empty, 0, proposals = Vector(proposal))
-    val env =
-      ScriptContexts.Environment(TestLedger.usualEra(10), 10, Map.empty, Map.empty, n => Right(n))
-    val info = ScriptContexts
-      .txInfo(PlutusLanguage.V3, Tx(body, Witnesses.empty, 0, true, None), env)
-      .fold(e => fail(e.toString), identity)
+    val (info, _, _) = txInfo(body, 10, PlutusLanguage.V3)
     val entries = field(info, 13) match
       case PlutusData.List(Vector(PlutusData.Constr(_, Vector(_, _, action)))) =>
         action match

@@ -305,9 +305,7 @@ object TranslationOrigin:
         TranslationError.ReferenceScriptsNotSupported(_) |
         TranslationError.ReferenceInputsNotSupported(_) |
         TranslationError.ReferenceInputsNotDisjointFromInputs(_) |
-        TranslationError.ByronTxOutInContext(_) | TranslationError.CertificateNotSupported(_) |
-        TranslationError.PlutusPurposeNotSupported(_) |
-        TranslationError.DelegationWithoutDelegatee |
+        TranslationError.ByronTxOutInContext(_) | TranslationError.DelegationWithoutDelegatee |
         TranslationError.VotingProceduresFieldNotSupported(_) |
         TranslationError.ProposalProceduresFieldNotSupported(_) |
         TranslationError.TreasuryDonationFieldNotSupported(_) |

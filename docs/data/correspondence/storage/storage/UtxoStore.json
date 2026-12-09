@@ -53,7 +53,6 @@
   "def storage.UtxoStore.materializePinned": null,
   "def storage.UtxoStore.materializePinnedAddresses": null,
   "def storage.UtxoStore.materializeWhere": null,
-  "def storage.UtxoStore.readSet": null,
   "enum storage.UtxoStore.Coding.ValueError": null,
   "object storage.MemoryUtxoStore": null,
   "object storage.UtxoStore": null,

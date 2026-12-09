@@ -4,11 +4,12 @@ package xyz.kd5ujc.scarab.ledger
 import io.circe.parser
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as C}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.ledger.Block
 import munit.FunSuite
 import cats.data.NonEmptySet
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTestKit, ConwayTx}
 import xyz.kd5ujc.scarab.ledger.era.rules.ConwayUtxowPredFailure
 import xyz.kd5ujc.scarab.ledger.state.{Build, Coin, Conway, ConwayNewEpochState, NewEpochState}
 
@@ -27,12 +28,12 @@ class PreprodByronKeyWitnessSuite extends FunSuite:
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
 
-  private val tx: Tx =
+  private val tx: ConwayTx =
     val root = Cbor.decode(hex(Files.readString(dir.resolve("tx-0c22edee.hex")).trim)).toOption.get
     root.value match
       case C.Arr(xs) =>
         val block = Block.Transaction(xs(0).original, xs(1).original, None, true)
-        Tx.fromBlock(block, Era.Babbage).fold(e => fail(e.toString), identity)
+        ConwayTx.decode(block, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
       case other => fail(s"not a transaction: $other")
 
   private val inputs: Map[TxIn, TxOut] =
@@ -93,20 +94,21 @@ class PreprodByronKeyWitnessSuite extends FunSuite:
     )
 
   test("the fixture is the recorded transaction: two Byron inputs, one vkey witness") {
+    given era.EraTxBody.conway.Level[era.TxLevel.Top] = era.EraTxBody.conway.top
     assertEquals(
-      tx.body.id.hex,
+      era.EraTxBody.conway.id[era.TxLevel.Top](tx.body).hex,
       "0c22edee0ffd7c8f32d2fe4da1f144e9ef78dfb51e1678d5198493a83d6cf8ec"
     )
-    assertEquals(tx.body.inputs.size, 2)
-    assertEquals(tx.witnesses.vkeys.size, 1)
-    assert(tx.witnesses.bootstrap.isEmpty)
+    assertEquals(era.EraTxBody.conway.inputs[era.TxLevel.Top](tx.body).size, 2)
+    assertEquals(tx.wits.vkeys.size, 1)
+    assert(tx.wits.bootstrap.isEmpty)
     val roots = inputs.values.map(_.address.kind).toSet
     assertEquals(roots.size, 1)
     roots.head match
       case Address.Kind.Byron(root) =>
         assertEquals(root, this.root)
         assertEquals(
-          xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(tx.witnesses.vkeys.head._1),
+          xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(tx.wits.vkeys.head.vkey),
           root
         )
       case other => fail(s"not Byron: $other")
@@ -124,15 +126,25 @@ class PreprodByronKeyWitnessSuite extends FunSuite:
     val other = key()
     // the recorded witness set with the key and the signature of another key in their places, so
     // that the transaction keeps its size and its fee
-    val (vkey, signature) = tx.witnesses.vkeys.head
-    val (otherKey, otherSignature) = other.witness(tx.body.id)
-    val recorded = tx.witnesses.raw.getOrElse(fail("no witness bytes")).value
+    val w = tx.wits.vkeys.head
+    val (vkey, signature) = (w.vkey, w.signature)
+    given era.EraTxBody.conway.Level[era.TxLevel.Top] = era.EraTxBody.conway.top
+    val (otherKey, otherSignature) =
+      other.witness(era.EraTxBody.conway.id[era.TxLevel.Top](tx.body))
+    val recorded = tx.wits.raw.value
     def replaced(in: Vector[Byte], from: Bytes, to: Bytes): Vector[Byte] =
       val at = in.indexOfSlice(from.value)
       assert(at >= 0, s"${from.hex} is not in the witness set")
       in.patch(at, to.value, from.size)
     val witnesses = Bytes(replaced(replaced(recorded, vkey, otherKey), signature, otherSignature))
     missingRoot(
-      ConwayTestKit.read(Block.Transaction(tx.body.raw, witnesses, tx.auxiliary, tx.isValid))
+      ConwayTestKit.read(
+        Block.Transaction(
+          tx.body.raw,
+          witnesses,
+          tx.auxData.map(_.raw),
+          tx.isValid == IsPhase2Valid.Phase2Valid
+        )
+      )
     )
   }

@@ -19,19 +19,30 @@ class AuxiliaryScriptsSuite extends FunSuite:
       .fold(error => fail(error.message), identity)
       .asArray
       .getOrElse(fail("not an array"))
-  private val base = Vector(5, 7, 9).map { pv =>
+  private val base: Map[String, Block.Transaction] = Vector(5, 7, 9).map { pv =>
     val era = if pv == 5 then "alonzo" else if pv == 7 then "babbage" else "conway"
     val json = parse(Files.readString(Path.of(s"fixtures/reference/v1-context/$era-pv$pv.json")))
       .fold(error => fail(error.message), identity)
       .asArray
       .flatMap(_.headOption)
       .getOrElse(fail("no base"))
-    era -> PlutusCase.fromJson(json).tx
+    era -> PlutusCase.fromJson(json).parts
   }.toMap
 
-  private def withAuxiliary(tx: Tx, bytes: Bytes): Tx =
+  private final case class AuxTx(
+      auxHash: Option[Bytes],
+      auxiliary: Option[Bytes],
+      isValid: Boolean
+  )
+
+  private def bodyBytes(auxHash: Option[Bytes]): Bytes =
+    val entries = Vector("0080", "0180", "0200") ++ auxHash.map(h => "075820" + h.hex).toVector
+    val head = f"${0xa0 + entries.size}%02x"
+    hex(head + entries.mkString)
+
+  private def withAuxiliary(tx: AuxTx, bytes: Bytes): AuxTx =
     tx.copy(
-      body = tx.body.copy(auxDataHash = Some(Blake2b.hash256.hash(bytes))),
+      auxHash = Some(Blake2b.hash256.hash(bytes)),
       auxiliary = Some(bytes)
     )
 
@@ -45,26 +56,19 @@ class AuxiliaryScriptsSuite extends FunSuite:
       )
     )
 
-  private def synthetic(bytes: Bytes, valid: Boolean): Tx =
-    withAuxiliary(
-      TestLedger.tx(
-        TestLedger.body("auxiliary-check", Vector.empty, Vector.empty, 0),
-        Vector.empty,
-        isValid = valid
-      ),
-      bytes
-    )
+  private def synthetic(bytes: Bytes, valid: Boolean): AuxTx =
+    withAuxiliary(AuxTx(None, None, valid), bytes)
 
-  /** The transaction `tx` the flat test vocabulary builds, its parts as its era's decoder reads
-    * them ([[era.PreConwayPool.parts]]: its body encoded), no witness.
-    */
-  private def parts(tx: Tx): era.EraTxChecks.Read =
-    era.EraTxChecks.Read.Parts(era.PreConwayPool.parts(tx, Vector.empty))
+  /** The transaction `tx` as its era's decoder reads it (minimal valid body + empty witnesses). */
+  private def parts(tx: AuxTx): era.EraTxChecks.Read =
+    era.EraTxChecks.Read.Parts(
+      Block.Transaction(bodyBytes(tx.auxHash), hex("a0"), tx.auxiliary, tx.isValid)
+    )
 
   /** `validateMetadata` of the era of `major` on `tx` ([[era.EraTxChecks.metadata]]). */
   private def metadata(
       major: Int,
-      tx: Tx,
+      tx: AuxTx,
       decoder: ScriptDecoder[Id] = TestLedger.env.decoder
   ): Either[LedgerDefect, Vector[UtxowF[?]]] =
     era.EraTxChecks.metadata(
@@ -78,7 +82,7 @@ class AuxiliaryScriptsSuite extends FunSuite:
     * the same transaction (identical body including its auxiliary-data hash, and witnesses) without
     * the auxiliary bytes, so that the refusal is strictly the auxiliary data's.
     */
-  private def undecodable(major: Int, tx: Tx): Unit =
+  private def undecodable(major: Int, tx: AuxTx): Unit =
     val at = era.EraTxChecks.eraAt(major)
     val without = tx.copy(auxiliary = None)
     assertEquals(
@@ -99,9 +103,9 @@ class AuxiliaryScriptsSuite extends FunSuite:
       val decoded = field[Boolean](reference, "decoded")
       assertEquals(AuxiliaryScripts.read(bytes, era, major).isRight, decoded)
       val original = base(era.toString.toLowerCase)
-      val witnesses = original.witnesses.raw.getOrElse(fail("no original witnesses"))
       assertEquals(
-        Tx.fromBlock(Block.Transaction(original.body.raw, witnesses, Some(bytes), true), era)
+        EraDecodeRef
+          .fromBlock(Block.Transaction(original.body, original.witnesses, Some(bytes), true), era)
           .isRight,
         decoded
       )
@@ -129,12 +133,10 @@ class AuxiliaryScriptsSuite extends FunSuite:
     val wrong = Bytes(Vector.fill(32)(0.toByte))
     for valid <- Vector(true, false) do
       val malformedEnvelope = synthetic(auxiliary("v1-script-not-bytes"), valid)
-      val badHash =
-        malformedEnvelope.copy(body = malformedEnvelope.body.copy(auxDataHash = Some(wrong)))
+      val badHash = malformedEnvelope.copy(auxHash = Some(wrong))
       undecodable(10, badHash)
       val malformedFlat = synthetic(auxiliary("v1-malformed"), valid)
-      val wrongHash =
-        malformedFlat.copy(body = malformedFlat.body.copy(auxDataHash = Some(wrong)))
+      val wrongHash = malformedFlat.copy(auxHash = Some(wrong))
       metadata(10, wrongHash) match
         case Right(
               Vector(

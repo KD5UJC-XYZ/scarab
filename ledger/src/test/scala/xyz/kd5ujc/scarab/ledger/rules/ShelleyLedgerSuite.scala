@@ -11,26 +11,22 @@ import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.{
   Address,
   BootstrapWitness,
-  Certificate,
   Datum,
   GenDelegPair,
   NativeScript,
   ParamUpdate,
   PoolParams,
-  Pot,
   Ptr,
   Redeemer,
   RewardAccount,
   Script,
-  ScriptIntegrity,
   ScriptKind,
   TestLedger,
   TxEnv,
   TxOut,
   Update,
   Value,
-  VotingPeriod,
-  Witnesses
+  VotingPeriod
 }
 import xyz.kd5ujc.scarab.ledger.era.{
   IsPhase2Valid,
@@ -180,9 +176,9 @@ class ShelleyLedgerSuite extends FunSuite:
 
   /** A transaction's body, its signers and its other witnesses. */
   private final case class Signed(
-      body: node.TxBody,
+      body: TestLedger.Body,
       signers: Vector[Key],
-      witnesses: Witnesses = Witnesses.empty,
+      witnesses: TestLedger.Witnesses = TestLedger.Witnesses.empty,
       isValid: Boolean = true,
       bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty
   )
@@ -303,7 +299,7 @@ class ShelleyLedgerSuite extends FunSuite:
       funds: BigInt = rich,
       fee: BigInt = 200,
       extra: BigInt = 0,
-      certificates: Vector[Certificate] = Vector.empty,
+      certificates: Vector[TestLedger.Cert] = Vector.empty,
       withdrawals: Map[RewardAccount, BigInt] = Map.empty,
       update: Option[Update] = None,
       signers: Vector[Key] = Vector.empty,
@@ -402,8 +398,8 @@ class ShelleyLedgerSuite extends FunSuite:
             alice,
             extra = 2 * ada,
             certificates = Vector(
-              Certificate.Register(bob.credential, None),
-              Certificate.Delegate(bob.credential, Some(pool.hash), None, None)
+              TestLedger.Cert.Register(bob.credential, None),
+              TestLedger.Cert.Delegate(bob.credential, Some(pool.hash), None, None)
             ),
             signers = Vector(bob)
           )
@@ -418,7 +414,7 @@ class ShelleyLedgerSuite extends FunSuite:
             "dereg",
             alice,
             extra = -2 * ada,
-            certificates = Vector(Certificate.Unregister(bob.credential, None)),
+            certificates = Vector(TestLedger.Cert.Unregister(bob.credential, None)),
             signers = Vector(bob)
           )
           val s2 = accepted(c, withUtxoOf(s1, s), dereg)
@@ -442,10 +438,10 @@ class ShelleyLedgerSuite extends FunSuite:
             held = Map(bob -> Held(0, 2 * ada)),
             operators = Vector(pool)
           )
-          def certify(cert: Certificate, who: Key, deposit: BigInt = 0) =
+          def certify(cert: TestLedger.Cert, who: Key, deposit: BigInt = 0) =
             pay("cert", alice, extra = deposit, certificates = Vector(cert), signers = Vector(who))
           assertEquals(
-            refused(c, s, certify(Certificate.Register(bob.credential, None), bob, 2 * ada)),
+            refused(c, s, certify(TestLedger.Cert.Register(bob.credential, None), bob, 2 * ada)),
             Vector(c.f.deleg(ShelleyDelegPredFailure.StakeKeyAlreadyRegisteredDELEG(staking(bob)))),
             c.name
           )
@@ -453,7 +449,10 @@ class ShelleyLedgerSuite extends FunSuite:
             refused(
               c,
               s,
-              certify(Certificate.Delegate(carol.credential, Some(pool.hash), None, None), carol)
+              certify(
+                TestLedger.Cert.Delegate(carol.credential, Some(pool.hash), None, None),
+                carol
+              )
             ),
             Vector(
               c.f.deleg(ShelleyDelegPredFailure.StakeDelegationImpossibleDELEG(staking(carol)))
@@ -464,7 +463,10 @@ class ShelleyLedgerSuite extends FunSuite:
             refused(
               c,
               s,
-              certify(Certificate.Delegate(bob.credential, Some(unknownPool.hash), None, None), bob)
+              certify(
+                TestLedger.Cert.Delegate(bob.credential, Some(unknownPool.hash), None, None),
+                bob
+              )
             ),
             Vector(
               c.f.deleg(ShelleyDelegPredFailure.DelegateeNotRegisteredDELEG(poolId(unknownPool)))
@@ -472,7 +474,7 @@ class ShelleyLedgerSuite extends FunSuite:
             c.name
           )
           assertEquals(
-            refused(c, s, certify(Certificate.Unregister(carol.credential, None), carol)),
+            refused(c, s, certify(TestLedger.Cert.Unregister(carol.credential, None), carol)),
             Vector(c.f.deleg(ShelleyDelegPredFailure.StakeKeyNotRegisteredDELEG(staking(carol)))),
             c.name
         )
@@ -496,7 +498,7 @@ class ShelleyLedgerSuite extends FunSuite:
                 "dereg",
                 alice,
                 extra = -2 * ada,
-                certificates = Vector(Certificate.Unregister(bob.credential, None)),
+                certificates = Vector(TestLedger.Cert.Unregister(bob.credential, None)),
                 signers = Vector(bob)
               )
             ),
@@ -508,7 +510,7 @@ class ShelleyLedgerSuite extends FunSuite:
             "refund",
             alice,
             extra = -3 * ada,
-            certificates = Vector(Certificate.Unregister(carol.credential, None)),
+            certificates = Vector(TestLedger.Cert.Unregister(carol.credential, None)),
             signers = Vector(carol)
           )
           val next = accepted(c, s, dereg)
@@ -579,7 +581,7 @@ class ShelleyLedgerSuite extends FunSuite:
               "new",
               alice,
               extra = 500 * ada,
-              certificates = Vector(Certificate.RegisterPool(poolParams(fresh))),
+              certificates = Vector(TestLedger.Cert.RegisterPool(poolParams(fresh))),
               signers = Vector(fresh)
             )
           )
@@ -592,7 +594,7 @@ class ShelleyLedgerSuite extends FunSuite:
             pay(
               "again",
               alice,
-              certificates = Vector(Certificate.RegisterPool(poolParams(op, cost = 340))),
+              certificates = Vector(TestLedger.Cert.RegisterPool(poolParams(op, cost = 340))),
               signers = Vector(op)
             )
           )
@@ -603,7 +605,7 @@ class ShelleyLedgerSuite extends FunSuite:
             pay(
               "retire",
               alice,
-              certificates = Vector(Certificate.RetirePool(op.hash, 7)),
+              certificates = Vector(TestLedger.Cert.RetirePool(op.hash, 7)),
               signers = Vector(op)
             )
           )
@@ -617,7 +619,7 @@ class ShelleyLedgerSuite extends FunSuite:
               pay(
                 "far",
                 alice,
-                certificates = Vector(Certificate.RetirePool(op.hash, 100)),
+                certificates = Vector(TestLedger.Cert.RetirePool(op.hash, 100)),
                 signers = Vector(op)
               )
             ),
@@ -638,7 +640,7 @@ class ShelleyLedgerSuite extends FunSuite:
               pay(
                 "none",
                 alice,
-                certificates = Vector(Certificate.RetirePool(fresh.hash, 7)),
+                certificates = Vector(TestLedger.Cert.RetirePool(fresh.hash, 7)),
                 signers = Vector(fresh)
               )
             ),
@@ -680,7 +682,8 @@ class ShelleyLedgerSuite extends FunSuite:
       [E <: EraTag] =>
         (c: Case[E]) =>
           val s = withGenesis(c)
-          val cert = Certificate.MoveRewards(Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
+          val cert = TestLedger.Cert
+            .MoveRewards(TestLedger.Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
           val signed = pay("mir", alice, certificates = Vector(cert), signers = delegates)
           val next = accepted(c, s, signed)
           assertEquals(reserves(iRewards(c, next), bob), Some(7 * ada), c.name)
@@ -705,7 +708,8 @@ class ShelleyLedgerSuite extends FunSuite:
   test("MIR: the quorum is narrowed to an Int, so from 2^63 up no signature is needed (#1540)") {
     // `Set.size genSig >= fromIntegral coreNodeQuorum` (`Shelley/Rules/Utxow.hs:470`,
     // cardano-ledger f649f975): the `Word64` quorum as a 64-bit `Int`, negative from 2^63 up
-    val cert = Certificate.MoveRewards(Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
+    val cert =
+      TestLedger.Cert.MoveRewards(TestLedger.Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
     val unsigned = pay("mir", alice, certificates = Vector(cert))
     def quorum(q: Word64): TxEnv = at.copy(updateQuorum = q)
     forEras(
@@ -742,7 +746,8 @@ class ShelleyLedgerSuite extends FunSuite:
       genesisKeys(0).hash -> GenDelegPair(delegates(0).hash, Bytes(Vector.fill(32)(0))),
       genesisKeys(1).hash -> GenDelegPair(root, Bytes(Vector.fill(32)(1)))
     )
-    val cert = Certificate.MoveRewards(Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
+    val cert =
+      TestLedger.Cert.MoveRewards(TestLedger.Pot.Reserves, Right(Map(bob.credential -> 7 * ada)))
     def withBootstrap(t: Signed): Signed =
       t.copy(bootstrap = id => Vector(unsignedWitness.copy(signature = spender.sign(id))))
     forEras(
@@ -774,11 +779,13 @@ class ShelleyLedgerSuite extends FunSuite:
       [E <: EraTag] =>
         (c: Case[E]) =>
           val s = withGenesis(c)
-          def mir(cert: Certificate) =
+          def mir(cert: TestLedger.Cert) =
             pay("mir", alice, certificates = Vector(cert), signers = delegates)
-          val transfer = mir(Certificate.MoveRewards(Pot.Reserves, Left(3 * ada)))
+          val transfer = mir(TestLedger.Cert.MoveRewards(TestLedger.Pot.Reserves, Left(3 * ada)))
           val negative =
-            mir(Certificate.MoveRewards(Pot.Treasury, Right(Map(bob.credential -> -1))))
+            mir(
+              TestLedger.Cert.MoveRewards(TestLedger.Pot.Treasury, Right(Map(bob.credential -> -1)))
+            )
           if c.pv >= 5 then
             val next = iRewards(c, accepted(c, s, transfer))
             assertEquals(next.deltaTreasury.value, 3 * ada, c.name)
@@ -811,8 +818,10 @@ class ShelleyLedgerSuite extends FunSuite:
             "twice",
             alice,
             certificates = Vector(
-              Certificate.MoveRewards(Pot.Reserves, Right(Map(bob.credential -> 3 * ada))),
-              Certificate.MoveRewards(Pot.Reserves, Right(Map(bob.credential -> 4 * ada)))
+              TestLedger.Cert
+                .MoveRewards(TestLedger.Pot.Reserves, Right(Map(bob.credential -> 3 * ada))),
+              TestLedger.Cert
+                .MoveRewards(TestLedger.Pot.Reserves, Right(Map(bob.credential -> 4 * ada)))
             ),
             signers = delegates
           )
@@ -838,7 +847,7 @@ class ShelleyLedgerSuite extends FunSuite:
             pay(
               "gen",
               alice,
-              certificates = Vector(Certificate.GenesisDelegate(g.hash, d, v)),
+              certificates = Vector(TestLedger.Cert.GenesisDelegate(g.hash, d, v)),
               signers = Vector(g)
             )
           val next = accepted(c, s, delegation(genesisKeys(0), delegate.hash, vrf))
@@ -1018,9 +1027,9 @@ class ShelleyLedgerSuite extends FunSuite:
       200,
       mint = Map(policy -> Map(asset -> BigInt(100)))
     )
-    val provided = Witnesses(Vector.empty, scripts = Vector(policyScript))
+    val provided = TestLedger.Witnesses(Vector.empty, scripts = Vector(policyScript))
     val unneeded = scriptOf(NativeScript.AllOf(Vector.empty))
-    val extra = Witnesses(Vector.empty, scripts = Vector(policyScript, unneeded))
+    val extra = TestLedger.Witnesses(Vector.empty, scripts = Vector(policyScript, unneeded))
     Vector(mary, alonzo, babbage).foreach { case c: Case[e] =>
       val s = base(c, fundedBy(alice))
       val next = accepted(c, s, Signed(b, Vector(alice, signer), provided))
@@ -1066,7 +1075,7 @@ class ShelleyLedgerSuite extends FunSuite:
       base(c, Vector(collateralIn -> out(alice.address(), 100 * ada), lockedIn -> locked))
     private val params = EraLedger.curPParams(s.es.ls.utxo.gov)
     private val units = ExUnits(1000, 1000000)
-    val wits: Witnesses = Witnesses(
+    val wits: TestLedger.Witnesses = TestLedger.Witnesses(
       Vector.empty,
       scripts = Vector(plutus),
       datums = Vector(datum),
@@ -1081,7 +1090,7 @@ class ShelleyLedgerSuite extends FunSuite:
     )
     private val fee = BigInt(200) + (params.priceMem * Rational(1000) +
       params.priceSteps * Rational(1000000)).ceil
-    def bodyWith(hash: Option[Bytes], returned: Option[TxOut]): node.TxBody =
+    def bodyWith(hash: Option[Bytes], returned: Option[TxOut]): TestLedger.Body =
       body(
         "plutus",
         Vector(lockedIn),
@@ -1092,11 +1101,54 @@ class ShelleyLedgerSuite extends FunSuite:
         collateralReturn = returned
       )
     val hash: Option[Bytes] =
-      ScriptIntegrity.hash(
+      val parts = PreConwayPool.partsOf[E](
         tx(bodyWith(None, None), Vector(alice), wits),
-        params,
-        Set(ScriptKind.PlutusV1)
-      )(using c.era)
+        Vector(alice)
+      )(using c.pool)
+      c.era match
+        case ShelleyBasedEra.SAlonzo =>
+          val alonzoTx = xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+            .decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+            .fold(e => fail(e.toString), identity)
+          val ep = xyz.kd5ujc.scarab.ledger.era.PParams[Alonzo](
+            xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
+              .fromStored(params)
+              .fold(e => fail(e.toString), identity)
+          )
+          xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity
+            .mkScriptIntegrity[Alonzo, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+              ep,
+              alonzoTx,
+              Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1)
+            )(using
+              xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo,
+              summon,
+              summon,
+              xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo.bodyOf.top
+            )
+            .map(xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity.hashScriptIntegrity(_))
+        case ShelleyBasedEra.SBabbage =>
+          val babbageTx = xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+            .decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+            .fold(e => fail(e.toString), identity)
+          val ep = xyz.kd5ujc.scarab.ledger.era.PParams[Babbage](
+            xyz.kd5ujc.scarab.ledger.era.babbage.BabbagePParams
+              .fromStored(params)
+              .fold(e => fail(e.toString), identity)
+          )
+          xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity
+            .mkScriptIntegrity[Babbage, xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](
+              ep,
+              babbageTx,
+              Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1)
+            )(using
+              xyz.kd5ujc.scarab.ledger.era.EraTx.babbage,
+              summon,
+              summon,
+              xyz.kd5ujc.scarab.ledger.era.EraTx.babbage.bodyOf.top
+            )
+            .map(xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity.hashScriptIntegrity(_))
+        case other => fail(s"unexpected Plutus era: $other")
 
   /** UTXOS's refusal of a transaction whose flag says `flag` and whose scripts did the other, in
     * the era of `c`.
@@ -1246,8 +1298,8 @@ class ShelleyLedgerSuite extends FunSuite:
     // Build the signed fixture once; each era validates it on its own small-stack thread.
     val others = Vector.fill(width)(key())
     val certificates =
-      others.map(k => Certificate.Register(k.credential, None)) ++
-        others.map(k => Certificate.Delegate(k.credential, Some(pool.hash), None, None))
+      others.map(k => TestLedger.Cert.Register(k.credential, None)) ++
+        others.map(k => TestLedger.Cert.Delegate(k.credential, Some(pool.hash), None, None))
     val t = pay(
       "wide",
       alice,

@@ -8,13 +8,11 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.ledger.{
-  Block,
+  Block as FlatBlock,
   ConwayParamUpdate,
-  ScriptContexts,
+  DRepGroup,
   DecodeField,
   GovAction,
-  Tx,
-  DRepGroup,
   GovChecks,
   ProtocolParams,
   Ratify,
@@ -22,8 +20,9 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   Unsigned
 }
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx}
 import xyz.kd5ujc.scarab.ledger.state.Conway
+import xyz.kd5ujc.scarab.protocol.StateLayout
 
 /** Conway's protocol parameters as higher-kinded data, against the flat parameters and update the
   * rules use now: the same parameters back, the same update applied, the same well-formedness and
@@ -127,16 +126,18 @@ class EraPParamsSuite extends ScalaCheckSuite:
       .toVector
       .filter(_.nonEmpty)
       .map(l => hex(l))
-      .map(Block.decodeShelley(_).fold(e => fail(e.message), identity))
+      .map(FlatBlock.decodeShelley(_).fold(e => fail(e.message), identity))
       .flatMap {
-        case b: Block.Shelley =>
+        case b: FlatBlock.Shelley =>
           b.transactions.map(t =>
-            Tx.fromBlock(t, b.era).fold(e => fail(s"tx ${t.id.hex}: $e"), identity)
+            ConwayTx
+              .decode(t, StateLayout.Node11_1)
+              .fold(e => fail(s"tx ${t.id.hex}: $e"), identity)
           )
         case other => fail(s"not a Shelley-based block: $other")
       }
-      .flatMap(_.body.proposals)
-      .map(_.action)
+      .flatMap(_.body.proposalProcedures.toVector)
+      .map(_.read.action)
       .collect { case GovAction.ParameterChange(_, update, _) => update }
 
   test(
@@ -268,21 +269,35 @@ class EraPParamsSuite extends ScalaCheckSuite:
     assert(compileErrors("summon[EraPParamsToBabbage[Conway]]").nonEmpty)
     assertEquals(compileErrors("summon[EraPParams[Conway]]"), "")
 
-  // The update as Plutus data (`ToPlutusData (PParamsUpdate era)`) against the flat path's, which
-  // builds the V3 script contexts now.
+  // The update as Plutus data (`ToPlutusData (PParamsUpdate era)`).
 
   private def plutus(u: ConwayParamUpdate): xyz.kd5ujc.scarab.plutus.PlutusData =
     ToPlutusData[PParamsUpdate[Conway]].toPlutusData(conwayUpdate(u))
 
-  property("an update as Plutus data is the flat path's"):
-    forAll(genUpdate)(u => assertEquals(plutus(u), ScriptContexts.changedParameters(u)))
+  property("an update's Plutus data preserves every set field in increasing key order"):
+    forAll(genUpdate) { u =>
+      plutus(u) match
+        case xyz.kd5ujc.scarab.plutus.PlutusData.Map(kvs) =>
+          val keys = kvs.collect { case (xyz.kd5ujc.scarab.plutus.PlutusData.I(k), _) => k }
+          assertEquals(keys.size, u.params.size)
+          assertEquals(keys, keys.sorted)
+        case other => fail(s"not a map: $other")
+    }
 
-  test("an update of every field that is not a word is the flat path's Plutus data"):
-    assertEquals(plutus(ratios), ScriptContexts.changedParameters(ratios))
+  test("an update of every field that is not a word translates into Plutus data"):
+    plutus(ratios) match
+      case xyz.kd5ujc.scarab.plutus.PlutusData.Map(kvs) =>
+        assertEquals(kvs.size, ratios.params.size)
+      case other => fail(s"not a map: $other")
 
-  test("the recorded Preview parameter changes are the flat path's Plutus data"):
+  test("the recorded Preview parameter changes translate into Plutus data"):
     assert(clue(previewUpdates.size) > 0)
-    previewUpdates.foreach(u => assertEquals(plutus(u), ScriptContexts.changedParameters(u)))
+    previewUpdates.foreach { u =>
+      plutus(u) match
+        case xyz.kd5ujc.scarab.plutus.PlutusData.Map(kvs) =>
+          assertEquals(kvs.size, u.params.size)
+        case other => fail(s"not a map: $other")
+    }
 
   test(
     "an update's fields are in the order of their tags, whatever the order they are given in"
@@ -292,7 +307,16 @@ class EraPParamsSuite extends ScalaCheckSuite:
       case xyz.kd5ujc.scarab.plutus.PlutusData.Map(kvs) => kvs.map(_._1)
       case other                                        => fail(s"not a map: $other")
     assertEquals(keys, Vector(0, 8, 30).map(k => xyz.kd5ujc.scarab.plutus.PlutusData.I(BigInt(k))))
-    assertEquals(plutus(u), ScriptContexts.changedParameters(u))
+    assertEquals(
+      plutus(u),
+      xyz.kd5ujc.scarab.plutus.PlutusData.Map(
+        Vector(
+          xyz.kd5ujc.scarab.plutus.PlutusData.I(0) -> xyz.kd5ujc.scarab.plutus.PlutusData.I(1),
+          xyz.kd5ujc.scarab.plutus.PlutusData.I(8) -> xyz.kd5ujc.scarab.plutus.PlutusData.I(7),
+          xyz.kd5ujc.scarab.plutus.PlutusData.I(30) -> xyz.kd5ujc.scarab.plutus.PlutusData.I(5)
+        )
+      )
+    )
     assertEquals(
       ToPlutusData[PParamsUpdate[Conway]].toPlutusData(era.emptyPParamsUpdate),
       xyz.kd5ujc.scarab.plutus.PlutusData.Map(Vector.empty)

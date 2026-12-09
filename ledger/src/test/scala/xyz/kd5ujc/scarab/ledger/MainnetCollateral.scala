@@ -7,7 +7,6 @@ import io.circe.Json
 import io.circe.parser.parse
 import munit.Assertions.fail
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.Era
 
 /** The phase-2-invalid Babbage transactions of the two mainnet blocks the node withheld for good
   * (`fixtures/mainnet/babbage-phase2-invalid-txs.jsonl`, #1521), each with the outputs its
@@ -17,15 +16,12 @@ object MainnetCollateral:
   final case class Case(
       name: String,
       parts: Block.Transaction,
-      tx: Tx,
+      tx: era.babbage.BabbageTx,
       utxo: Utxo,
       fee: BigInt
   ):
     /** The transaction as Babbage's decoder reads it. */
-    def babbage: era.babbage.BabbageTx =
-      era.babbage.BabbageTx
-        .decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
-        .fold(e => fail(s"$name: Babbage's decoder: $e"), identity)
+    def babbage: era.babbage.BabbageTx = tx
 
     /** The outputs the collateral inputs spend, read as Babbage's. */
     def collateral: Map[TxIn, era.TxOut[state.Babbage]] =
@@ -60,7 +56,9 @@ object MainnetCollateral:
           field(j, "auxiliaryData").asString.map(hex),
           field(j, "isValid").asBoolean.getOrElse(fail("no isValid"))
         )
-        val tx = Tx.fromBlock(raw, Era.Babbage).fold(e => fail(e.toString), identity)
+        val tx = era.babbage.BabbageTx
+          .decode(raw, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+          .fold(e => fail(e.toString), identity)
         val spent = field(j, "collateral").asArray.getOrElse(fail("no collateral")).map(output)
         val name = s"${text(j, "txId").take(16)} (slot ${field(j, "slot")})"
         assert(raw.id == hex(text(j, "txId")), s"$name: the body is not the transaction's")

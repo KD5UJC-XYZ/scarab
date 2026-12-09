@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import xyz.kd5ujc.scarab.ledger.{LedgerDecodeError, Tx}
+import xyz.kd5ujc.scarab.ledger.LedgerDecodeError
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, IsPhase2Valid}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCrossingCases
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -17,10 +17,7 @@ class DijkstraRematchSuite extends munit.FunSuite:
   import DijkstraCrossingCases.*
 
   private def held(c: Case): InEra =
-    val read = for
-      flat <- Tx.fromBlock(c.conway, Era.Conway).left.map(EraTxError.Decode(_))
-      read <- ConwayRead.of(EraTx(c.conway, flat), StateLayout.Leios)
-    yield read
+    val read = ConwayRead.of(c.conway, StateLayout.Leios)
     InEra.InConway(read.fold(e => fail(s"${c.name}: not a Conway transaction: $e"), identity))
 
   test("the hard-fork mempool's re-decode as the reference, case by case") {

@@ -285,15 +285,10 @@ enum AlonzoBlockError:
 
 object AlonzoBlockError:
   /** Whose a failure of the era's types on what the block decoder read is, as
-    * `conway.ConwayBlockError.of` places it. A total match, so a new case of [[EraTxError]] must be
-    * placed here.
+    * `conway.ConwayBlockError.of` places it (`EraTxError.isProjection`).
     */
-  def of(cause: EraTxError): AlonzoBlockError = cause match
-    case EraTxError.Decode(_) | EraTxError.NotInEra(_) => Era(cause)
-    case EraTxError.ScriptsReadAgain | EraTxError.WitnessDataReadAgain | EraTxError.OtherLevel |
-        EraTxError.NoDelegatee | EraTxError.Vocab(_) | EraTxError.PParams(_) |
-        EraTxError.StoredOutputDiffers | EraTxError.TranslationReadBack(_) =>
-      Projection(cause)
+  def of(cause: EraTxError): AlonzoBlockError =
+    if EraTxError.isProjection(cause) then Projection(cause) else Era(cause)
 
 /** The blocks of Alonzo and Babbage in the era's types, read from their bytes. */
 object AlonzoBlock:

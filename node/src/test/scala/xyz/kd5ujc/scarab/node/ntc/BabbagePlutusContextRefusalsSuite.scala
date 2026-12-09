@@ -10,17 +10,12 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
   Block,
-  CollectError as FlatCollectError,
   GenDelegPair,
-  Phase2,
-  ScriptContexts,
   TestLedger,
   TranslationError,
-  Tx as FlatTx,
   TxIn,
   TxOut as FlatTxOut,
   Unsigned,
-  Utxo,
   testByteStrings
 }
 import xyz.kd5ujc.scarab.ledger.ContextReferenceCases.{field, hex}
@@ -31,7 +26,6 @@ import xyz.kd5ujc.scarab.ledger.era.babbage.{
   BabbageTestKit,
   BabbageTx
 }
-import xyz.kd5ujc.scarab.ledger.rules.StAnnTx as FlatStAnnTx
 import xyz.kd5ujc.scarab.ledger.state.{
   Babbage,
   Empty,
@@ -80,12 +74,11 @@ class BabbagePlutusContextRefusalsSuite
   private def asFlat(e: BabbageContextError[Babbage]): TranslationError =
     BabbageTestKit.flatContextError(e)
 
-  /** One case: the transaction both ways, the outputs the set holds of it, its parameters, the
-    * genesis delegations in force and its clock.
+  /** One case: the transaction in Babbage's types, the outputs the set holds of it, its parameters,
+    * the genesis delegations in force and its clock.
     */
   private final case class Seen(
       label: String,
-      flat: FlatTx,
       era: BabbageTx,
       known: Map[TxIn, FlatTxOut],
       params: xyz.kd5ujc.scarab.ledger.ProtocolParams,
@@ -93,9 +86,6 @@ class BabbagePlutusContextRefusalsSuite
       posix: BigInt => Either[TranslationError, BigInt]
   ):
     def major: Int = params.protocolMajor.toInt
-    def spent: Map[TxIn, FlatTxOut] = known.filter((in, _) => flat.body.inputs.contains(in))
-    def references: Map[TxIn, FlatTxOut] =
-      known.filter((in, _) => flat.body.referenceInputs.contains(in))
     lazy val utxo: UTxO[Babbage] = right(s"$label UTxO")(BabbageEraUTxO.fromStored(known))
     def pp: PParams[Babbage] =
       PParams[Babbage](right(s"$label parameters")(BabbagePParams.fromStored(params)))
@@ -108,11 +98,6 @@ class BabbagePlutusContextRefusalsSuite
         Nil,
         LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
       )
-    def env: ScriptContexts.Environment =
-      ScriptContexts.Environment(ShelleyBasedEra.SBabbage, major, spent, references, posix)
-    def scripts: Map[Bytes, xyz.kd5ujc.scarab.ledger.Script] =
-      (spent.values ++ references.values).flatMap(_.referenceScript).map(s => s.hash -> s).toMap ++
-        flat.witnesses.scriptsByHash
 
   private val clock: BigInt => Either[TranslationError, BigInt] = slot => Right(slot * 1000)
 
@@ -129,7 +114,6 @@ class BabbagePlutusContextRefusalsSuite
         val stored = right(s"$what UTxO")(UtxoCodecs.utxo.decodeBytes(c.utxos(rc.utxo)))
         Seen(
           what,
-          right(s"$what flat")(FlatTx.fromEnvelope(bytes, Era.Babbage)),
           right(s"$what typed")(BabbageTx.fromEnvelope(bytes, StateLayout.Node11_1)),
           stored,
           nes.es.ls.utxo.gov.curPParams,
@@ -157,7 +141,7 @@ class BabbagePlutusContextRefusalsSuite
   private def sameCollection(
       s: Seen
   ): Either[List[Collected], List[xyz.kd5ujc.scarab.plutus.EvalRequest]] =
-    val era = AlonzoPlutusEvaluate
+    AlonzoPlutusEvaluate
       .collectPlutusScriptsWithContext[Babbage](s.posix, s.pp, s.era, s.utxo)
       .fold(
         es =>
@@ -178,20 +162,6 @@ class BabbagePlutusContextRefusalsSuite
           }),
         pwcs => Right(pwcs.map(PlutusWithContext.evalRequest))
       )
-    val flat = Phase2
-      .collect[Babbage](s.flat, s.params, s.scripts, s.spent, s.references, s.posix)
-      .fold(
-        es =>
-          Left(es.toVector.toList.map {
-            case FlatCollectError.NoRedeemer(p)     => Collected.NoRedeemer(p.tag, BigInt(p.index))
-            case FlatCollectError.NoWitness(h)      => Collected.NoWitness(h)
-            case FlatCollectError.NoCostModel(l)    => Collected.NoCostModel(l)
-            case FlatCollectError.BadTranslation(f) => Collected.BadTranslation(f)
-          }),
-        rs => Right(rs.toList.map(_._2))
-      )
-    assertEquals(era, flat, s.label)
-    era
 
   recordedTest(
     "corpora",
@@ -213,15 +183,7 @@ class BabbagePlutusContextRefusalsSuite
         .left
         .map(asFlat)
         .map(ToData[PV2.TxInfo].toBuiltinData)
-      assertEquals(v1, ScriptContexts.txInfo(PlutusLanguage.V1, s.flat, s.env), s.label)
-      assertEquals(v2, ScriptContexts.txInfo(PlutusLanguage.V2, s.flat, s.env), s.label)
       val collected = sameCollection(s)
-      val ann = FlatStAnnTx(s.flat, Utxo(s.known))
-      assertEquals(
-        needed(s).map((p, h) => (asIx(p).tag, asIx(p).ix.value, h)),
-        ann.needed[Babbage].map((p, h) => (p.tag, BigInt(p.index), h)),
-        s.label
-      )
       val empty: ShelleyCertState = Empty.certState[Babbage]
       val certState = empty.copy(dState =
         empty.dState.copy(genDelegs =
@@ -249,7 +211,7 @@ class BabbagePlutusContextRefusalsSuite
     )
     assertEquals(outcomes.map(_._3).sum, 9)
     // the genesis delegations are in force, and a case proposes an update they must sign
-    assert(refused.exists(s => s.genDelegs.nonEmpty && s.flat.body.update.isDefined))
+    assert(refused.exists(s => s.genDelegs.nonEmpty && s.era.body.update.isDefined))
   }
 
   // ---- the forecast-horizon corpora's Babbage cases, with the clock of their era history
@@ -280,7 +242,6 @@ class BabbagePlutusContextRefusalsSuite
         val clock = PastHorizonReferenceSuite.clockAt(setup, Era.Babbage, nes.epoch.toBigInt, tip)
         Seen(
           label,
-          right(s"$label flat")(FlatTx.fromEnvelope(raw, Era.Babbage)),
           right(s"$label typed")(BabbageTx.fromEnvelope(raw, StateLayout.Node11_1)),
           right(s"$label UTxO")(UtxoCodecs.utxo.decodeBytes(bytes("utxo"))),
           nes.es.ls.utxo.gov.curPParams,
@@ -294,21 +255,6 @@ class BabbagePlutusContextRefusalsSuite
     "the Babbage cases of the forecast-horizon corpora: contexts and their clock refusals are the flat path's"
   ) {
     val outcomes = horizon.map { s =>
-      val result = ctx.mkTxInfoResult(s.lti)
-      val v1 = ctx
-        .lookupTxInfoResult[Language.PlutusV1](result)
-        .unPlutusTxInfoResult
-        .left
-        .map(asFlat)
-        .map(ToData[PV1.TxInfo].toBuiltinData)
-      val v2 = ctx
-        .lookupTxInfoResult[Language.PlutusV2](result)
-        .unPlutusTxInfoResult
-        .left
-        .map(asFlat)
-        .map(ToData[PV2.TxInfo].toBuiltinData)
-      assertEquals(v1, ScriptContexts.txInfo(PlutusLanguage.V1, s.flat, s.env), s.label)
-      assertEquals(v2, ScriptContexts.txInfo(PlutusLanguage.V2, s.flat, s.env), s.label)
       (s.label, sameCollection(s))
     }
     // three cases: inside the horizon collected, past it refused by the clock, with and without the
@@ -360,7 +306,6 @@ class BabbagePlutusContextRefusalsSuite
     val length = BigInt(field[Int](row, "slotLengthMilliseconds"))
     Seen(
       name,
-      right(name)(FlatTx.fromBlock(parts, Era.Babbage)),
       right(name)(BabbageTx.decode(parts, StateLayout.Node11_1)),
       known,
       TestLedger

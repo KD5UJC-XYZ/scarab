@@ -4613,9 +4613,24 @@ Conway's rules on the classes follow as the rest of stage 2.
     `ShelleyBasedEra[E]`. Slice 13d removed the grouped shape witnesses (`ShelleyShapes`, `ConwayShapes`,
     `EraShape`, `GovShape`, `FlatGov`, and `ShelleyBasedEra.{shapes, cert, accounts, instantStake, gov,
     stashedAvvm}`) after the separate byte-identical storage-format PR (#1714) replaced the five storage codec
-    calls with exhaustive `ShelleyBasedEra[E]` matches (ADR 0007 and ADR 0026 amendments of 2026-12-07). A submission is still read first by the flat decoder (`Tx.fromBlock`), then by the era's,
-    as Conway's is, and the governance state's write-back calls the flat `UpdateChecks.voted` for a record
+    calls with exhaustive `ShelleyBasedEra[E]` matches (ADR 0007 and ADR 0026 amendments of 2026-12-07). The
+    governance state's write-back still calls `UpdateChecks.voted` for a record
     an earlier build stored as voted outside the era's record (`ShelleyGovState.scala`).
+  - **Stage 6a (as built):** removed the flat transaction types (`Tx`, `TxBody`, `Witnesses`), `Purpose`,
+    `ScriptContexts`, `CollectError`, flat `Phase2.{collect,evaluate,Observation}`, the flat `StAnnTx`
+    (`era.StAnnTx` remains), flat
+    `TxChecks.{scriptsNeeded,redeemersNeeded,providedScripts}`, `TxDependencies.{levels,Footprint.of}`,
+    `Conway*.{decodeByFlat,fromEnvelopeByFlat}`, `*TxCert.fromFlat`, `ToStored` certificate/purpose projections,
+    `MempoolState.parse{,In,Parts}`, the `Flat` case of `InEra`, `node.mempool.EraTx`, `UtxoStore.readSet`, and `FlatEntries`.
+    Wire transaction splitting (`TxEnvelope.{parts,envelope}`), `CborRead.networkId`, `ExUnits.decode`,
+    `TxChecks.{valueWords,representationWords}`, and `era.ScriptIntegrity.{languageViews,plutusLanguageViews}`
+    serve the era decoders and tests directly. Under FMT-1, `ConwayCodecs.scala`
+    keeps its frozen binary codecs intact until its separate storage-format PR (`Certificate` and `Pot` stay
+    in `Tx.scala` solely for `ConwayCodecs`, with zero callers left in rules, tools, fuzzers, or general
+    tests, exercised only by the frozen-codec compatibility suite `ConwayCertificateCodecCompatSuite`).
+    All rule, mempool, block, tool, fuzz, and test paths now read and judge transactions solely through the
+    per-era types (`ShelleyTx`..`DijkstraTx`).
+
 - **`TxSubmission2` and the local monitor in every Shelley-based era** (stage 6c; `protocol/.../TxSubmission2.scala`,
   `network/.../TxSubmission2Runtime.scala`, `network/.../TxSubmissionClient.scala`,
   `network/.../TxSubmissionServer.scala`, `network/.../LocalTxMonitorServer.scala`,
@@ -4630,7 +4645,7 @@ Conway's rules on the classes follow as the rest of stage 2.
     `decodeDijkstraTopTx`, including under 11.1.3 in an earlier era; 11.2.1 is covered at the codec entry point because `follow` refuses that profile at startup), while
     `TxSubmission2.codec`, `ProtocolError.ExpectedConwayGenTx`
     and `ProtocolError.ExpectedConwayTransactionID` stay intact as the Conway-only upstream-mock facade
-    until flat-transaction callers migrate (`ProtocolError.ExpectedConwayTransactionMembers` can still be
+    for the upstream protocol corpus (`ProtocolError.ExpectedConwayTransactionMembers` can still be
     returned for pre-Alonzo envelopes in `Allegra` and `Mary`).
   - `TxSubmission2Runtime.eraRules` matches received bodies against requested ids by hash across hard-fork era
     crossings (`OneEraGenTxId`), `TxSubmission2Runtime.client`/`TxSubmissionClient.Source`/`Mempool.source.bodies`

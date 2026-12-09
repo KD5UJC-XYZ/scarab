@@ -202,21 +202,22 @@ class ReplayContractSuite extends FunSuite:
 
   test("the shared observer releases each block before accepting the next one") {
     val c = PlutusCase.all.headOption.getOrElse(fail("recorded Plutus fixtures missing"))
-    val observation = Phase2.Observation(
-      c.tx,
-      c.params,
-      c.slot,
-      c.spent,
-      c.references,
-      None,
-      Right(Phase2.Outcome.Passed(Phase2.Report(Vector.empty)))
-    )
+    val observation = xyz.kd5ujc.scarab.ledger.era.rules.EraPhase2
+      .Observation[xyz.kd5ujc.scarab.ledger.state.Conway](
+        c.conwayTx,
+        c.params,
+        c.slot,
+        c.spent,
+        c.references,
+        None,
+        Right(Phase2.Outcome.Passed(Phase2.Report(Vector.empty)))
+      )
     val observer = new ReplayObservations
-    observer.observe(observation)
-    assertEquals(observer.drain().map(_.id), Vector(c.tx.body.id))
+    observer.observeConway(observation)
+    assertEquals(observer.drain().map(_.id), Vector(c.txId))
     assertEquals(observer.drain(), Vector.empty)
-    observer.observe(observation)
-    observer.observe(observation)
+    observer.observeConway(observation)
+    observer.observeConway(observation)
     assertEquals(observer.drain().size, 2)
   }
 

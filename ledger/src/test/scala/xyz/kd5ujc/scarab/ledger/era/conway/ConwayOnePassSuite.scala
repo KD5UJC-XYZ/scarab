@@ -3,23 +3,28 @@ package xyz.kd5ujc.scarab.ledger.era.conway
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
+import java.security.MessageDigest
 import scala.annotation.tailrec
 import scala.jdk.CollectionConverters.*
 import scala.util.Random
 import io.circe.{Json, parser}
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique, Value}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   Block,
+  ByteStrings,
+  CborRead,
+  DecodeField,
+  DecoderVersion,
   DetachedRecords,
   LedgerDecodeError,
   PreprodDeepTx,
-  Tx as FlatTx,
-  TxBody as FlatTxBody,
-  Witnesses as FlatWitnesses
+  TxEnvelope
 }
 import xyz.kd5ujc.scarab.ledger.era.{Datum, EraCorpus, EraTxError, Timelock}
+import xyz.kd5ujc.scarab.plutus.PlutusLanguage
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Conway's era decoders, which read a transaction's parts in one pass ([[ConwayTxBody.decode]],
@@ -60,14 +65,14 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
   private def str(j: Json, name: String): String =
     j.hcursor.get[String](name).fold(e => fail(s"$name: ${e.message}"), identity)
 
-  /** What the two ways gave, for the tallies. */
+  /** What the decoder gave, for the tallies. */
   private enum Outcome derives CanEqual:
     case Accepted, Refused, ProjectionRefused, NotCbor
 
-  private def outcome(one: Either[EraTxError, ?], flatAccepted: => Boolean): Outcome =
-    if one.isRight then Outcome.Accepted
-    else if flatAccepted then Outcome.ProjectionRefused
-    else Outcome.Refused
+  private def outcome(one: Either[EraTxError, ?]): Outcome = one match
+    case Right(_)                              => Outcome.Accepted
+    case Left(e) if EraTxError.isProjection(e) => Outcome.ProjectionRefused
+    case Left(_)                               => Outcome.Refused
 
   // ---- what equality leaves out
 
@@ -152,72 +157,185 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
   // ---- the two ways
 
   private def sameBody(raw: Bytes, what: String): Outcome =
-    layouts.map { l =>
-      val one = ConwayTxBody.decode(raw, l)
-      val two = ConwayTxBody.decodeByFlat(raw, l)
-      assertEquals(one, two, s"$what: body at $l")
-      one.foreach(a => two.foreach(sameBodyKept(a, _, s"$what: body at $l")))
-      outcome(one, FlatTxBody.decode(raw, Era.Conway).isRight)
-    }.head
+    val results = layouts.map(l => ConwayTxBody.decode(raw, l))
+    val outcomes = results.map(outcome)
+    outcomes.foreach(o => assertNotEquals(o, Outcome.ProjectionRefused, s"$what: body layouts"))
+    results.foreach(r => assertEquals(r.isRight, results.head.isRight, s"$what: body layouts"))
+    results.foreach(r => r.foreach(b => results.head.foreach(sameBodyKept(_, b, s"$what: body"))))
+    if outcomes.contains(Outcome.ProjectionRefused) then Outcome.ProjectionRefused
+    else outcomes.head
+
+  private def checkWitsFromWire(raw: Bytes, a: ConwayTxWits, what: String): Unit =
+    assertEquals(a.raw, raw, s"$what: raw")
+    a.scripts.values.toVector.flatMap(nativeLevels).foreach { (_, lvls) =>
+      assert(lvls.forall((off, _, _) => off >= 0), s"$what: native slice outside root")
+    }
+    val cv = DecoderVersion.of(Era.Conway)
+    given ByteStrings = ByteStrings.of(cv)
+    val node = DetachedRecords
+      .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.witnesses(Era.Conway, cv))(identity)(
+        Right(_)
+      )
+      .fold(e => fail(s"$what: witnesses CBOR re-parse failed: $e"), identity)
+    node.value match
+      case Value.Map(kvs) =>
+        val fields = kvs.flatMap { (k, v) =>
+          k.value match
+            case Value.UInt(i) if i.isValidInt => Some(i.toInt -> v)
+            case _                             => None
+        }.toMap
+        assertEquals(a.datums.raw, fields.get(4).map(_.original), s"$what: datums raw")
+        assertEquals(a.redeemers.raw, fields.get(5).map(_.original), s"$what: redeemers raw")
+        val expectedDatums: Vector[Bytes] = fields.get(4).toVector.flatMap { n =>
+          CborRead.list(n, DecodeField.Datums, cv).getOrElse(Vector.empty).map(_.original)
+        }
+        val expectedUniqueDatums = Unique.firstsBy(expectedDatums)(Blake2b.hash256.hash)
+        assertEquals(
+          a.datums.datums.size,
+          expectedUniqueDatums.distinct.size,
+          s"$what: datum count"
+        )
+        assertEquals(
+          expectedUniqueDatums.map(Blake2b.hash256.hash).toSet,
+          a.datums.datums.keySet,
+          s"$what: datum hashes"
+        )
+        def scriptHashes(key: Int, prefix: Byte): Vector[Bytes] =
+          fields.get(key).toVector.flatMap { n =>
+            CborRead
+              .list(n, DecodeField.PlutusScripts, cv)
+              .getOrElse(Vector.empty)
+              .flatMap(s => CborRead.bytes(s, DecodeField.PlutusScript).toOption)
+              .map(b => Blake2b.hash224.hash(Bytes(Vector(prefix)) ++ b))
+          }
+        val expectedNative: Vector[Bytes] = fields.get(1).toVector.flatMap { n =>
+          CborRead
+            .list(n, DecodeField.NativeScripts, cv)
+            .getOrElse(Vector.empty)
+            .map(s => Blake2b.hash224.hash(Bytes(Vector(0.toByte)) ++ s.original))
+        }
+        val expectedArrival = (
+          expectedNative.distinct ++
+            scriptHashes(3, 1.toByte).distinct ++
+            scriptHashes(6, 2.toByte).distinct ++
+            scriptHashes(7, 3.toByte).distinct
+        ).distinct
+        assertEquals(a.scriptArrival, expectedArrival, s"$what: scriptArrival")
+      case other => fail(s"$what: expected map witness set: $other")
+
+  private def checkAuxFromWire(raw: Bytes, a: ConwayTxAuxData, what: String): Unit =
+    assertEquals(a.raw, raw, s"$what: raw")
+    a.nativeScripts.foreach { t =>
+      assert(
+        levels(t.rep)._2.forall((off, len, _) => off >= 0 && off + len <= t.rep.raw.size),
+        s"$what: aux native slice"
+      )
+    }
+    val cv = DecoderVersion.of(Era.Conway)
+    val node = DetachedRecords
+      .read(
+        raw,
+        Cbor.Limits.Unbounded,
+        DetachedRecords.Shapes.auxiliaryDataAt(Era.Conway, cv.value)
+      )(identity)(Right(_))
+      .fold(e => fail(s"$what: aux CBOR re-parse failed: $e"), identity)
+    node.value match
+      case Value.Tag(259, inner) =>
+        inner.value match
+          case Value.Map(kvs) =>
+            val arrival = kvs.flatMap { case (k, v) =>
+              val lang = k.value match
+                case Value.UInt(n) if n == BigInt(2) => Some(PlutusLanguage.V1)
+                case Value.UInt(n) if n == BigInt(3) => Some(PlutusLanguage.V2)
+                case Value.UInt(n) if n == BigInt(4) => Some(PlutusLanguage.V3)
+                case _                               => None
+              lang.toVector.flatMap { l =>
+                v.value match
+                  case Value.Arr(xs) =>
+                    xs.flatMap(_.value match
+                      case Value.ByteString(b) => Some(l -> b)
+                      case _                   => None)
+                  case _ => Vector.empty
+              }
+            }
+            assertEquals(a.plutusArrival, arrival, s"$what: aux plutusArrival")
+          case _ => ()
+      case _ => assertEquals(a.plutusArrival, Vector.empty, s"$what: aux no plutus")
 
   private def sameWits(raw: Bytes, what: String): Outcome =
     val one = ConwayTxWits.decode(raw)
-    val two = ConwayTxWits.decodeByFlat(raw)
-    assertEquals(one, two, s"$what: witnesses")
-    one.foreach(a => two.foreach(sameWitsKept(a, _, s"$what: witnesses")))
-    outcome(one, FlatWitnesses.decode(raw, Era.Conway).isRight)
+    one.foreach(a => checkWitsFromWire(raw, a, s"$what: witnesses"))
+    outcome(one)
 
   private def sameAux(raw: Bytes, what: String): Outcome =
     val one = ConwayTxAuxData.decode(raw)
-    val two = ConwayTxAuxData.decodeByFlat(raw)
-    assertEquals(one, two, s"$what: auxiliary data")
-    one.foreach(a => two.foreach(sameAuxKept(a, _, s"$what: auxiliary data")))
-    outcome(
-      one,
-      xyz.kd5ujc.scarab.ledger.AuxiliaryScripts
-        .read(raw, Era.Conway, 9)(using
-          xyz.kd5ujc.scarab.ledger.ByteStrings
-            .of(xyz.kd5ujc.scarab.ledger.DecoderVersion.of(Era.Conway))
-        )
-        .isRight
-    )
+    one.foreach(a => checkAuxFromWire(raw, a, s"$what: auxiliary data"))
+    outcome(one)
 
   /** A transaction in its block form, its parts apart, and each part alone. */
   private def sameParts(t: Block.Transaction, what: String): Outcome =
-    sameBody(t.body, what)
-    sameWits(t.witnesses, what)
-    t.auxiliaryData.foreach(sameAux(_, what))
-    layouts.map { l =>
+    val bodyOutcome = sameBody(t.body, what)
+    val witsOutcome = sameWits(t.witnesses, what)
+    val auxOutcome = t.auxiliaryData.map(sameAux(_, what))
+    val whole = TxEnvelope.envelope(t)
+    val outcomes = layouts.map { l =>
       val one = ConwayTx.decode(t, l)
-      val two = ConwayTx.decodeByFlat(t, l)
-      assertEquals(one, two, s"$what at $l")
-      one.foreach(a => two.foreach(sameTxKept(a, _, s"$what at $l")))
-      outcome(one, FlatTx.fromBlock(t, Era.Conway).isRight)
-    }.head
+      val fromEnv = ConwayTx.fromEnvelope(whole, l)
+      assertEquals(fromEnv, one, s"$what at $l")
+      one.foreach(a => fromEnv.foreach(sameTxKept(a, _, s"$what at $l")))
+      val o1 = outcome(one)
+      val o2 = outcome(fromEnv)
+      assertNotEquals(o1, Outcome.ProjectionRefused, s"$what: decode at $l")
+      assertNotEquals(o2, Outcome.ProjectionRefused, s"$what: fromEnvelope at $l")
+      if o2 == Outcome.ProjectionRefused then o2 else o1
+    }
+    if bodyOutcome == Outcome.ProjectionRefused || witsOutcome == Outcome.ProjectionRefused ||
+      auxOutcome.contains(Outcome.ProjectionRefused) || outcomes.contains(Outcome.ProjectionRefused)
+    then Outcome.ProjectionRefused
+    else outcomes.head
 
   /** A whole transaction's bytes, as a client or a peer submits them. */
   private def sameEnvelope(raw: Bytes, what: String): Outcome =
-    layouts.map { l =>
-      val one = ConwayTx.fromEnvelope(raw, l)
-      val two = ConwayTx.fromEnvelopeByFlat(raw, l)
-      assertEquals(one, two, s"$what: mempool form at $l")
-      one.foreach(a => two.foreach(sameTxKept(a, _, s"$what: mempool form at $l")))
-      outcome(one, FlatTx.fromEnvelope(raw, Era.Conway).isRight)
-    }.head
+    val results = layouts.map(l => ConwayTx.fromEnvelope(raw, l))
+    val outcomes = results.map(outcome)
+    outcomes.foreach(o => assertNotEquals(o, Outcome.ProjectionRefused, s"$what: mempool layouts"))
+    results.foreach(r => assertEquals(r.isRight, results.head.isRight, s"$what: mempool layouts"))
+    results.foreach(r =>
+      r.foreach(a => results.head.foreach(sameTxKept(_, a, s"$what: mempool form")))
+    )
+    val partsOutcome = partsOf(raw).map { p =>
+      val fromParts = ConwayTx.decode(p, StateLayout.Node11_1)
+      assertEquals(results.head, fromParts, s"$what: fromEnvelope vs parts")
+      results.head.foreach { tx =>
+        assertEquals(tx.body.raw, p.body, s"$what: body raw")
+        assertEquals(tx.wits.raw, p.witnesses, s"$what: wits raw")
+        assertEquals(tx.auxData.map(_.raw), p.auxiliaryData, s"$what: aux raw")
+      }
+      val o = outcome(fromParts)
+      assertNotEquals(o, Outcome.ProjectionRefused, s"$what: parts")
+      o
+    }
+    if outcomes.contains(Outcome.ProjectionRefused) ||
+      partsOutcome.contains(Outcome.ProjectionRefused)
+    then Outcome.ProjectionRefused
+    else outcomes.head
 
-  /** The parts of a whole transaction, as the flat decoder splits them. */
+  /** The parts of a whole transaction, as `TxEnvelope.parts` splits them. */
   private def partsOf(raw: Bytes): Option[Block.Transaction] =
     DetachedRecords
       .read(raw, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Conway))(
         LedgerDecodeError.Syntax(_)
-      )(FlatTx.envelopeParts(_, Era.Conway))
+      )(TxEnvelope.parts(_, Era.Conway))
       .toOption
 
   /** A whole transaction both ways, and its parts in their block form when it splits. */
   private def sameWhole(raw: Bytes, what: String): Outcome =
     val whole = sameEnvelope(raw, what)
-    partsOf(raw).foreach(sameParts(_, s"$what, parts"))
-    if node(raw).isEmpty then Outcome.NotCbor else whole
+    val parts = partsOf(raw).map(sameParts(_, s"$what, parts"))
+    if whole == Outcome.ProjectionRefused || parts.contains(Outcome.ProjectionRefused) then
+      Outcome.ProjectionRefused
+    else if node(raw).isEmpty then Outcome.NotCbor
+    else whole
 
   private def tally(outcomes: Vector[Outcome]): Map[Outcome, Int] =
     outcomes.groupBy(identity).view.mapValues(_.size).toMap
@@ -306,8 +424,8 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
       .map(j => hex(str(j, "bytes")))
 
   private lazy val wholeSources: Vector[(String, Vector[Bytes])] = Vector(
-    "recorded blocks" -> conwayTxs.map(FlatTx.envelope),
-    "Babbage blocks read as Conway's" -> babbageTxs.map(FlatTx.envelope),
+    "recorded blocks" -> conwayTxs.map(TxEnvelope.envelope),
+    "Babbage blocks read as Conway's" -> babbageTxs.map(TxEnvelope.envelope),
     "preprod transactions" -> preprodTxs,
     "refusal corpora" -> refusalTxs,
     "conway-decoding transactions" ->
@@ -376,16 +494,52 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
     clue(counts)
   }
 
-  test("the deep preprod transaction reads the same both ways on a small stack") {
+  test("witnesses and auxiliary data with 9fff inside byte strings run wire checks") {
+    val v1Script = hex("9fff01")
+    val datum = hex("439fff02")
+    val witsRaw = hex("a20381439fff010481439fff02")
+    assert(DetachedRecords.mayHold(witsRaw))
+    val wits = ConwayTxWits.decode(witsRaw).fold(e => fail(e.toString), identity)
+    checkWitsFromWire(witsRaw, wits, "9fff wits")
+    assertEquals(
+      wits.scriptArrival,
+      Vector(Blake2b.hash224.hash(Bytes(Vector(1.toByte)) ++ v1Script))
+    )
+    assertEquals(wits.datums.datums.keySet, Set(Blake2b.hash256.hash(datum)))
+
+    val auxRaw = hex("d90103a200a100429fff0282439fff014102")
+    assert(DetachedRecords.mayHold(auxRaw))
+    val aux = ConwayTxAuxData.decode(auxRaw).fold(e => fail(e.toString), identity)
+    checkAuxFromWire(auxRaw, aux, "9fff aux")
+    assertEquals(
+      aux.plutusArrival,
+      Vector(PlutusLanguage.V1 -> hex("9fff01"), PlutusLanguage.V1 -> hex("02"))
+    )
+  }
+
+  test("the deep preprod transaction reads cleanly on a small stack") {
+    @tailrec def allOfDepth(s: xyz.kd5ujc.scarab.ledger.NativeScript, acc: Int = 0): Int = s match
+      case xyz.kd5ujc.scarab.ledger.NativeScript.AllOf(Vector(next)) => allOfDepth(next, acc + 1)
+      case _                                                         => acc
+    val expectedId = hex(PreprodDeepTx.Id)
+    val expectedScriptHash = hex("ff3efca65569f6b0b868a3d34abdb1ad8eccf745e0da71fa94fb4f18")
     val one = PreprodDeepTx.onSmallStack(
       layouts.map(l => (ConwayTx.fromEnvelope(PreprodDeepTx.bytes, l), l))
     )
-    one.foreach((r, l) =>
-      val two = ConwayTx.fromEnvelopeByFlat(PreprodDeepTx.bytes, l)
-      assertEquals(r, two, l.toString)
-      assert(r.isRight, r.toString)
-      r.foreach(a => two.foreach(sameTxKept(a, _, l.toString)))
-    )
+    val head = one.head._1.fold(e => fail(s"Node11_1: $e"), identity)
+    one.foreach { (r, l) =>
+      val a = r.fold(e => fail(s"$l: $e"), identity)
+      sameTxKept(head, a, l.toString)
+      assertEquals(a.body.id, expectedId, l.toString)
+      assertEquals(a.wits.scripts.size, 1, l.toString)
+      val (hash, eraScript) = a.wits.scripts.head
+      assertEquals(hash, expectedScriptHash, l.toString)
+      val native = ConwayScript.instance
+        .getNativeScript(eraScript)
+        .getOrElse(fail(s"$l: expected native script"))
+      assertEquals(PreprodDeepTx.onSmallStack(allOfDepth(native.rep.script)), 5383, l.toString)
+      assertEquals(PreprodDeepTx.onSmallStack(levels(native.rep)._2.size), 5384, l.toString)
+    }
   }
 
   // ---- mutants
@@ -577,7 +731,7 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
     val (small, large) = all.partition(_.size <= 4096)
     small ++ large.take(8)
 
-  private lazy val propertySeeds: Vector[Bytes] = seeds ++ scriptedOutputs.map(FlatTx.envelope)
+  private lazy val propertySeeds: Vector[Bytes] = seeds ++ scriptedOutputs.map(TxEnvelope.envelope)
 
   private val mutants: Gen[(Bytes, String)] =
     for
@@ -613,12 +767,36 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
     )
     Vector("part0:0", "part0:1", "part0:2", "part0:4", "part1:0", "part1:5", "part3:0")
       .foreach(k => assert(parts.contains(k), s"no mutant under $k: $parts"))
-    // as the two passes gave them, recorded: each mutant's code in its mempool form
+    // The historic flat decoder at 9a92dcc05 produced the accepted fields independently.
+    // Hash the mutant index and canonical fields in order so a changed fee or input cannot
+    // pass just because the body still has the same bytes and the same acceptance code.
+    val acceptedFields = MessageDigest.getInstance("SHA-256")
     read.indices.foreach { i =>
       val (raw, part) = fixedMutant(i)
-      val got = code(node(raw).map(_ => ConwayTx.fromEnvelope(raw, StateLayout.Node11_1)))
-      assertEquals(got, ConwayOnePassExpected.fixedMutants(i), s"mutant $i ($part)")
+      val decoded = node(raw).map(_ => ConwayTx.fromEnvelope(raw, StateLayout.Node11_1))
+      assertEquals(code(decoded), ConwayOnePassExpected.fixedMutants(i), s"mutant $i ($part)")
+      decoded.flatMap(_.toOption).foreach { tx =>
+        val b = tx.body
+        val fields = Vector[Any](
+          b.spendInputs,
+          b.collateralInputs,
+          b.referenceInputs,
+          b.fee,
+          b.validity,
+          b.totalCollateral,
+          b.reqSignerHashes,
+          b.mint,
+          b.withdrawals,
+          b.scriptIntegrityHash,
+          b.auxDataHash,
+          b.networkId,
+          b.currentTreasuryValue,
+          b.treasuryDonation
+        ).map(ConwayOnePassCodes.canonical).mkString("|")
+        acceptedFields.update(s"$i:$fields\n".getBytes(StandardCharsets.UTF_8))
+      }
     }
+    assertEquals(Bytes(acceptedFields.digest().toVector).hex, ConwayOnePassExpected.acceptedFields)
   }
 
   // ---- deterministic cases, written by hand
@@ -655,10 +833,10 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
     val auxiliary = if aux == nul then None else Some(aux)
     val t = Block.Transaction(b, w, auxiliary, true)
     sameParts(t, what)
-    sameEnvelope(FlatTx.envelope(t), s"$what, mempool form")
+    sameEnvelope(TxEnvelope.envelope(t), s"$what, mempool form")
     sameEnvelope(arr(b, w, aux), s"$what, mempool form of three")
     val read = ConwayTx.decode(t, StateLayout.Node11_1)
-    assertEquals(ConwayTx.fromEnvelope(FlatTx.envelope(t), StateLayout.Node11_1), read, what)
+    assertEquals(ConwayTx.fromEnvelope(TxEnvelope.envelope(t), StateLayout.Node11_1), read, what)
     read
 
   test("of competing refusals in a transaction, the first is the two passes' first") {
@@ -717,7 +895,7 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
       Expected(F.NativeScripts, Shape.Array, zero),
       Expected(F.PlutusScripts, Shape.Array, zero),
       Expected(F.AuxiliaryNativeScripts, Shape.Array, zero),
-      LedgerDecodeError.DuplicateKey(F.AuxiliaryData),
+      Expected(F.Metadata, Shape.Map, zero),
       Expected(F.AuxiliaryData, Shape.ArrayOrMap, item(tag(260, mp()))),
       LedgerDecodeError.PlutusData(
         F.InlineDatum,
@@ -905,7 +1083,7 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
         Outcome.Accepted,
         ConwayTx.decode(t, StateLayout.Node11_1).toString
       )
-      assertEquals(sameEnvelope(FlatTx.envelope(t), s"scripted outputs $i"), Outcome.Accepted)
+      assertEquals(sameEnvelope(TxEnvelope.envelope(t), s"scripted outputs $i"), Outcome.Accepted)
       val tx = ConwayTx.decode(t, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
       val outs = tx.body.outputs ++ tx.body.collateralReturn.toVector
       assert(
@@ -930,7 +1108,7 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
       None,
       true
     )
-    val whole = FlatTx.envelope(t)
+    val whole = TxEnvelope.envelope(t)
     def summary(r: Either[EraTxError, ConwayTx]) = r.map(tx =>
       (
         tx.body.id,
@@ -945,17 +1123,13 @@ class ConwayOnePassSuite extends ScalaCheckSuite:
       layouts.map(l =>
         (
           summary(ConwayTx.decode(t, l)),
-          summary(ConwayTx.decodeByFlat(t, l)),
-          summary(ConwayTx.fromEnvelope(whole, l)),
-          summary(ConwayTx.fromEnvelopeByFlat(whole, l))
+          summary(ConwayTx.fromEnvelope(whole, l))
         )
       )
     )
-    read.zip(layouts).foreach { case ((one, two, oneWhole, twoWhole), l) =>
+    read.zip(layouts).foreach { case ((one, oneWhole), l) =>
       assert(one.isRight, s"$l: $one")
-      assertEquals(one, two, l.toString)
       assertEquals(oneWhole, one, l.toString)
-      assertEquals(twoWhole, one, l.toString)
       one.foreach(x => assertEquals(x._4.map(_._2), Vector(deep)))
     }
   }

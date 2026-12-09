@@ -637,7 +637,7 @@ object ConwayFailureCbor:
     * `encodeShelleyDelegCert`, `Shelley/TxCert.hs:428-435`), a pool certificate (`encodePoolCert`,
     * `:437-448`) or a governance certificate (`EncCBOR ConwayGovCert`, `Conway/TxCert.hs:614-641`).
     */
-  private def certificate(c: ConwayTxCert): Result[Bytes] = c match
+  private[scarab] def certificate(c: ConwayTxCert): Result[Bytes] = c match
     case ConwayTxCert.ConwayTxCertDeleg(d) => Right(delegation(d))
     case ConwayTxCert.ConwayTxCertPool(PoolCert.RegPool(params)) =>
       registration(params).toRight(NoReferenceEncoding.PoolParameters(params))

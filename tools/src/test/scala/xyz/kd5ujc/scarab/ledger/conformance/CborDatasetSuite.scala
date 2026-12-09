@@ -462,18 +462,6 @@ class CborDatasetSuite extends FunSuite:
     * first) and the languages come out in the order of their keys.
     */
   private val encoded = Vector(
-    (
-      "certificate",
-      "8a03581c" + "01" * 28 + "5820" + "02" * 32 + "011a1443fd00d81e820104581de0" + "03" * 28
-        + "82581c" + "05" * 28 + "581c" + "04" * 28 + "80f6",
-      "8a03581c" + "01" * 28 + "5820" + "02" * 32 + "011a1443fd00d81e820104581de0" + "03" * 28
-        + "d9010282581c" + "04" * 28 + "581c" + "05" * 28 + "80f6"
-    ),
-    (
-      "certificates",
-      "82" + "82008200581c" + k28 + "8304581c" + p28 + "19012c",
-      "d9010282" + "82008200581c" + k28 + "8304581c" + p28 + "19012c"
-    ),
     ("voter", "8202581c" + k28, "8202581c" + k28),
     ("voting_procedure", "82028261615820" + "66" * 32, "82028261615820" + "66" * 32),
     (
@@ -504,6 +492,28 @@ class CborDatasetSuite extends FunSuite:
     ("metadatum", "bf015f41014102ff029f7f6161ffffff", "a20142010202816161"),
     ("cost_models", "a20181200081" + "00", "a200810001" + "8120")
   )
+
+  test("Conway certificate and certificates decode and re-encode valid samples") {
+    val certSample =
+      "8a03581c" + "01" * 28 + "5820" + "02" * 32 + "011a1443fd00d81e820104581de0" + "03" * 28 +
+        "82581c" + "05" * 28 + "581c" + "04" * 28 + "80f6"
+    val certExpected =
+      "8a03581c" + "01" * 28 + "5820" + "02" * 32 + "011a1443fd00d81e820104581de0" + "03" * 28 +
+        "d9010282581c" + "04" * 28 + "581c" + "05" * 28 + "80f6"
+    val certsBody = "82008200581c" + k28 + "8304581c" + p28 + "19012c"
+    def retireCert(i: Int) = "8304581c" + p28 + f"19${256 + i}%04x"
+    val certs23 = (0 until 23).map(retireCert).mkString
+    val certs24 = (0 until 24).map(retireCert).mkString
+    val samples = Vector(
+      ("certificate", certSample, certExpected),
+      ("certificates", "82" + certsBody, "d9010282" + certsBody),
+      ("certificates", "97" + certs23, "d9010297" + certs23),
+      ("certificates", "9818" + certs24, "d901029f" + certs24 + "ff")
+    )
+    for (rule, sample, expected) <- samples do
+      assertEquals(ran(rule, sample), Right(Right(hex(expected))), rule)
+      assertEquals(conway(rule, Kind.Valid, sample, Some(expected)), Outcome.Met, rule)
+  }
 
   test("each rule written by a ConwayCodecs encoder meets a valid sample written by hand") {
     for (rule, sample, expected) <- encoded do
@@ -582,10 +592,8 @@ class CborDatasetSuite extends FunSuite:
     )
   }
 
-  test("the encoder, not the sample's bytes, writes a set, voters and cost models") {
+  test("the encoder, not the sample's bytes, writes voters, proposals and cost models") {
     val rewritten = Set(
-      "certificate",
-      "certificates",
       "voting_procedures",
       "proposal_procedures",
       "cost_models"
@@ -621,6 +629,24 @@ class CborDatasetSuite extends FunSuite:
     val block = "85" + header + "81a3008001800200" + "81a0" + "a0" + "80"
     assertEquals(conway("block", Kind.Valid, block, Some(block)), Outcome.Met)
     assertEquals(ran("block", block).map(_.map(_.hex)), Right(Right(block)))
+  }
+
+  test("Conway dataset rules pass Conway's high decoder version (11) through every entry point") {
+    import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
+    val v4Aux = "d90103a10580"
+    val expected: Either[Refusal, Either[Unwritten, Unit]] = Left(
+      Refusal.Ledger(
+        LedgerDecodeError.NumberOutOfRange(DecodeField.AuxiliaryScriptProtocol, 11, 12, 12)
+      )
+    )
+    assertEquals(ran("auxiliary_data", v4Aux).map(_.void), expected)
+    assertEquals(
+      ran("transaction", "84a3008001800200a0f5" + v4Aux).map(_.void),
+      expected
+    )
+    val header = Embedding.headerAround(Embedding.headerBody(0, hex("00"))).hex
+    val block = "85" + header + "81a3008001800200" + "81a0" + "a100" + v4Aux + "80"
+    assertEquals(ran("block", block).map(_.void), expected)
   }
 
   test("a value the production encoder refuses is a typed refusal, never written") {

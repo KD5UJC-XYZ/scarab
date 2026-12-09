@@ -14,41 +14,45 @@ import xyz.kd5ujc.scarab.ledger.{
   Block,
   BootstrapWitness,
   ByteStrings,
-  Certificate,
   ConwayParamUpdate,
   CostModelDecode,
   Credential,
-  DRep,
   DecodeField,
   DecoderVersion,
   DetachedRecords,
   GovAction,
   GovActionId,
-  Ipv4,
-  Ipv6,
   LedgerDecodeError,
   Metadatum,
   NativeScript,
-  PoolParams,
-  PoolRelay,
-  PoolRelays,
   Proposal,
   Redeemer,
-  RelayPort,
   RewardAccount,
   Script,
   ScriptKind,
-  TxBody,
   Vote,
   Voter,
   VotingProcedure,
-  VotingProcedures,
-  Witnesses
+  VotingProcedures
+}
+import xyz.kd5ujc.scarab.ledger.era.{AlonzoPlutusPurpose, EraScript, EraTxError}
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxWits
+import xyz.kd5ujc.scarab.ledger.era.conway.{
+  ConwayPlutusPurpose,
+  ConwayScript,
+  ConwayTxBody,
+  ConwayTxWits
+}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
+  DijkstraNativeScript,
+  DijkstraPlutusScript,
+  DijkstraScript,
+  DijkstraTxWits
 }
 import xyz.kd5ujc.scarab.ledger.state.{ProtVer, Word64}
 import xyz.kd5ujc.scarab.models.runtime.{Codec, ConstraintViolation, Writer}
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** The reference's `EncCBOR` of the Conway values of [[ConwayCodecs]]. What a codec writes is read
   * back by the ledger's own decoder as the value written (a property over generated values, for
@@ -75,8 +79,48 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
 
   /** A Conway body of no inputs, outputs or fee with `item` under `key`, read by the body decoder.
     */
-  private def body(key: String, item: Bytes): Either[LedgerDecodeError, TxBody] =
-    TxBody.decode(hex(s"a4 00 80 01 80 02 00 $key") ++ item, Era.Conway)
+  private def body(key: String, item: Bytes): Either[LedgerDecodeError, ConwayTxBody] =
+    ConwayTxBody
+      .decode(hex(s"a4 00 80 01 80 02 00 $key") ++ item, StateLayout.Node11_1)
+      .left
+      .map {
+        case EraTxError.Decode(cause) => cause
+        case other                    => fail(s"unexpected era error: $other")
+      }
+
+  private def toFlatScript(s: ConwayScript): Script =
+    EraScript.conway.getNativeScript(s) match
+      case Some(t) => Script.nativeOf(t.rep.raw, t.rep.script)
+      case None =>
+        val p = EraScript.conway.toPlutusScript(s).get
+        Script.plutus(p.kind, p.binary)
+
+  private def toNativeTree(f: DijkstraNativeScript.Form): NativeScript = f match
+    case DijkstraNativeScript.Form.RequireSignature(h) => NativeScript.Sig(h)
+    case DijkstraNativeScript.Form.RequireAllOf(ss) =>
+      NativeScript.AllOf(ss.map(s => toNativeTree(s.form)))
+    case DijkstraNativeScript.Form.RequireAnyOf(ss) =>
+      NativeScript.AnyOf(ss.map(s => toNativeTree(s.form)))
+    case DijkstraNativeScript.Form.RequireMOf(m, ss) =>
+      NativeScript.NOfK(m, ss.map(s => toNativeTree(s.form)))
+    case DijkstraNativeScript.Form.TimeStart(s)  => NativeScript.InvalidBefore(s)
+    case DijkstraNativeScript.Form.TimeExpire(s) => NativeScript.InvalidHereafter(s)
+    case DijkstraNativeScript.Form.RequireGuard(_) =>
+      fail("unexpected RequireGuard in native script")
+
+  private def toFlatDijkstraScript(s: DijkstraScript): Script =
+    EraScript.dijkstra.getNativeScript(s) match
+      case Some(t) => Script.nativeOf(t.raw, toNativeTree(t.form))
+      case None =>
+        EraScript.dijkstra.toPlutusScript(s).get match
+          case DijkstraPlutusScript.V1(p) =>
+            Script.plutus(ScriptKind.PlutusV1, p.binary)
+          case DijkstraPlutusScript.V2(p) =>
+            Script.plutus(ScriptKind.PlutusV2, p.binary)
+          case DijkstraPlutusScript.V3(p) =>
+            Script.plutus(ScriptKind.PlutusV3, p.binary)
+          case DijkstraPlutusScript.V4(p) =>
+            Script.plutus(ScriptKind.PlutusV4, p.binary)
 
   private def written[A](codec: Codec[A])(a: A): Bytes =
     codec.write(a).fold(v => fail(s"refused: $v"), identity)
@@ -94,77 +138,12 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
   private val word64: Gen[BigInt] = Gen.choose(BigInt(0), (BigInt(1) << 64) - 1)
   private val credential: Gen[Credential] =
     Gen.oneOf(hash28.map(Credential.Key(_)), hash28.map(Credential.Script(_)))
-  private val drep: Gen[DRep] = Gen.oneOf(
-    credential.map(DRep.Registered(_)),
-    Gen.const(DRep.AlwaysAbstain),
-    Gen.const(DRep.AlwaysNoConfidence)
-  )
   private val text: Gen[String] = Gen.choose(0, 64).flatMap(Gen.stringOfN(_, Gen.alphaNumChar))
   private val anchor: Gen[Anchor] = Gen.zip(text, hash32).map(Anchor(_, _))
   private val account: Gen[RewardAccount] =
     Gen.zip(Gen.oneOf(0, 1), credential).map(RewardAccount(_, _))
   private val unit: Gen[Rational] =
     Gen.choose(1L, 1000000L).flatMap(d => Gen.choose(0L, d).map(n => Rational(n, d)))
-
-  private val relay: Gen[PoolRelay] =
-    val port = Gen.option(Gen.choose(0, 65535)).map(_.flatMap(RelayPort.fromInt))
-    val ipv4 = Arbitrary.arbitrary[Int].map(Ipv4(_))
-    val ipv6 = Gen.zip(Arbitrary.arbitrary[Long], Arbitrary.arbitrary[Long]).map(Ipv6(_, _))
-    Gen.oneOf(
-      Gen.zip(port, Gen.option(ipv4), Gen.option(ipv6)).map(PoolRelay.SingleHostAddr(_, _, _)),
-      Gen.zip(port, text.suchThat(_.nonEmpty)).map(PoolRelay.SingleHostName(_, _)),
-      text.suchThat(_.nonEmpty).map(PoolRelay.MultiHostName(_))
-    )
-
-  private val metadataItem = Record.of[(String, Bytes)]((Codec.text, Codec.bytes))
-
-  /** A registration as the body decoder gives it: the relays and the metadata as their bytes. */
-  private def pool(relays: Gen[Vector[PoolRelay]]): Gen[PoolParams] =
-    for
-      operator <- hash28
-      vrf <- hash32
-      pledge <- word64
-      cost <- word64
-      margin <- unit
-      reward <- account
-      owners <- Gen.listOf(hash28).map(_.take(4).toSet)
-      rs <- relays
-      metadata <- Gen.option(Gen.zip(text, hash32).map(metadataItem.encodeUnchecked))
-    yield PoolParams(
-      operator,
-      vrf,
-      pledge,
-      cost,
-      margin,
-      reward,
-      owners,
-      if rs.isEmpty then Bytes.empty else PoolRelays.encode(rs),
-      metadata
-    )
-
-  private val certificate: Gen[Certificate] =
-    import Certificate.*
-    Gen.oneOf(
-      credential.map(Register(_, None)),
-      credential.map(Unregister(_, None)),
-      Gen.zip(credential, hash28).map((c, p) => Delegate(c, Some(p), None, None)),
-      pool(Gen.choose(0, 3).flatMap(Gen.listOfN(_, relay)).map(_.toVector)).map(RegisterPool(_)),
-      Gen.zip(hash28, word64).map(RetirePool(_, _)),
-      Gen.zip(credential, word64).map((c, d) => Register(c, Some(d))),
-      Gen.zip(credential, word64).map((c, d) => Unregister(c, Some(d))),
-      Gen.zip(credential, drep).map((c, d) => Delegate(c, None, Some(d), None)),
-      Gen.zip(credential, hash28, drep).map((c, p, d) => Delegate(c, Some(p), Some(d), None)),
-      Gen.zip(credential, hash28, word64).map((c, p, d) => Delegate(c, Some(p), None, Some(d))),
-      Gen.zip(credential, drep, word64).map((c, v, d) => Delegate(c, None, Some(v), Some(d))),
-      Gen
-        .zip(credential, hash28, drep, word64)
-        .map((c, p, v, d) => Delegate(c, Some(p), Some(v), Some(d))),
-      Gen.zip(credential, credential).map(CommitteeAuthorize(_, _)),
-      Gen.zip(credential, Gen.option(anchor)).map(CommitteeResign(_, _)),
-      Gen.zip(credential, word64, Gen.option(anchor)).map(RegisterDRep(_, _, _)),
-      Gen.zip(credential, word64).map(UnregisterDRep(_, _)),
-      Gen.zip(credential, Gen.option(anchor)).map(UpdateDRep(_, _))
-    )
 
   private val voter: Gen[Voter] = Gen.oneOf(
     credential.map(Voter.CommitteeHot(_)),
@@ -348,18 +327,6 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
 
   // ---------------------------------------------------------------------- read back by the ledger
 
-  property("a certificate is read back by Conway's certificate decoder as itself") {
-    forAll(certificate) { c =>
-      Certificate.decode(node(written(ConwayCodecs.certificate)(c)), Era.Conway) == Right(c)
-    }
-  }
-
-  property("the certificates of a body are read back by the body decoder, in their order") {
-    forAll(Gen.nonEmptyListOf(certificate).map(_.toVector.distinct)) { cs =>
-      body("04", written(ConwayCodecs.certificates)(cs)).map(_.certificates) == Right(cs)
-    }
-  }
-
   property("a voter is read back as itself") {
     forAll(voter)(v => Voter.decode(node(written(ConwayCodecs.voter)(v))) == Right(v))
   }
@@ -371,14 +338,16 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
         .map((v, ps) => v -> ps.sortBy(_._1)(using NodeOrders.given_Order_GovActionId.toOrdering))
       VotingProcedures.decode(node(written(ConwayCodecs.votingProcedures)(vs)), version) ==
         Right(sorted) &&
-        (vs.isEmpty || body("13", written(ConwayCodecs.votingProcedures)(vs)).map(_.votes) ==
+        (vs.isEmpty || body("13", written(ConwayCodecs.votingProcedures)(vs))
+          .map(_.votingProcedures.unVotingProcedures.toVector.map((v, m) => v -> m.toVector)) ==
           Right(sorted))
     }
   }
 
   property("the proposal procedures of a body are read back by the body decoder, in their order") {
     forAll(Gen.nonEmptyListOf(proposal).map(_.toVector.distinct)) { ps =>
-      body("14", written(ConwayCodecs.proposalProcedures)(ps)).map(_.proposals) == Right(ps)
+      body("14", written(ConwayCodecs.proposalProcedures)(ps))
+        .map(_.proposalProcedures.toVector.map(_.read)) == Right(ps)
     }
   }
 
@@ -390,9 +359,13 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
 
   property("a redeemer is read back from a witness set's list as itself") {
     forAll(redeemer) { r =>
-      Witnesses
-        .decode(hex("a10581") ++ written(ConwayCodecs.redeemer)(r), Era.Conway)
-        .map(_.redeemers) == Right(Vector(r))
+      ConwayTxWits
+        .decode(hex("a10581") ++ written(ConwayCodecs.redeemer)(r))
+        .map(w =>
+          w.redeemers.entries.toVector.map { case (p, (d, u)) =>
+            Redeemer(p.tag, p.ix.value, d.originalBytes, u)
+          }
+        ) == Right(Vector(r))
     }
   }
 
@@ -401,11 +374,13 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
   ) {
     forAll(hash32, bytesOf(64), anyBytes, anyBytes) { (vkey, signature, chainCode, attributes) =>
       val boot = BootstrapWitness(vkey, signature, chainCode, attributes)
-      Witnesses
-        .decode(hex("a10081") ++ written(ConwayCodecs.vkeyWitness)((vkey, signature)), Era.Conway)
-        .map(_.vkeys) == Right(Vector((vkey, signature))) &&
-      Witnesses
-        .decode(hex("a10281") ++ written(ConwayCodecs.bootstrapWitness)(boot), Era.Conway)
+      ConwayTxWits
+        .decode(hex("a10081") ++ written(ConwayCodecs.vkeyWitness)((vkey, signature)))
+        .map(_.vkeys.toVector.map(w => (w.vkey, w.signature))) == Right(
+        Vector((vkey, signature))
+      ) &&
+      ConwayTxWits
+        .decode(hex("a10281") ++ written(ConwayCodecs.bootstrapWitness)(boot))
         .map(_.bootstrap) == Right(Vector(boot))
     }
   }
@@ -438,146 +413,14 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
   // ---------------------------------------------------------------------- framing, order, tags
 
   private val key = "11" * 28
-  private val cred = s"8200581c$key"
 
-  test("a certificate is its tag and fields in a definite array, as the reference writes each") {
-    import Certificate.*
+  test("an ordered set of proposals is tagged 258 and indefinite above 23 elements") {
     val c = Credential.Key(hex(key))
-    val pool = hex("22" * 28)
-    val a = Anchor("u", hex("33" * 32))
-    val cases = Vector(
-      Register(c, None) -> s"8200 $cred",
-      Unregister(c, None) -> s"8201 $cred",
-      Delegate(c, Some(pool), None, None) -> s"8302 $cred 581c${"22" * 28}",
-      RetirePool(pool, 300) -> s"8304 581c${"22" * 28} 19012c",
-      Register(c, Some(2000000)) -> s"8307 $cred 1a001e8480",
-      Unregister(c, Some(2000000)) -> s"8308 $cred 1a001e8480",
-      Delegate(c, None, Some(DRep.AlwaysAbstain), None) -> s"8309 $cred 8102",
-      Delegate(c, Some(pool), Some(DRep.AlwaysNoConfidence), None) ->
-        s"840a $cred 581c${"22" * 28} 8103",
-      Delegate(c, Some(pool), None, Some(5)) -> s"840b $cred 581c${"22" * 28} 05",
-      Delegate(c, None, Some(DRep.Registered(c)), Some(5)) -> s"840c $cred $cred 05",
-      Delegate(c, Some(pool), Some(DRep.AlwaysAbstain), Some(5)) ->
-        s"850d $cred 581c${"22" * 28} 8102 05",
-      CommitteeAuthorize(c, Credential.Script(hex(key))) -> s"830e $cred 8201581c$key",
-      CommitteeResign(c, None) -> s"830f $cred f6",
-      RegisterDRep(c, 7, Some(a)) -> s"8410 $cred 07 82 6175 5820${"33" * 32}",
-      UnregisterDRep(c, 7) -> s"8311 $cred 07",
-      UpdateDRep(c, None) -> s"8312 $cred f6"
-    )
-    cases.foreach((cert, bytes) => same(bytes)(written(ConwayCodecs.certificate)(cert)))
-  }
-
-  test("a certificate Conway has no constructor of is refused, never written") {
-    val c = Credential.Key(hex(key))
-    assert(ConwayCodecs.certificate.write(Certificate.Delegate(c, None, None, None)) match {
-      case Left(ConstraintViolation(_, _, _, _)) => true
-      case _                                     => false
-    })
-    assert(
-      (ConwayCodecs.certificate
-        .write(Certificate.GenesisDelegate(hex(key), hex(key), hex("00" * 32)))) match {
-        case Left(ConstraintViolation(_, _, _, _)) => true
-        case _                                     => false
-      }
-    )
-  }
-
-  test("a pool registration writes its owners as a tagged set and its relays as their values") {
-    // the relays kept indefinite and with a wide port head are written as the reference writes
-    // the values: a definite array and the shortest head
-    val relays = hex("9f 83 01 1a00000bb8 61 61 ff")
-    val metadata = hex("82 7f 6161 ff 4100")
-    val params = PoolParams(
-      hex("01" * 28),
-      hex("02" * 32),
-      BigInt(1),
-      BigInt(340000000),
-      Rational(1, 4),
-      RewardAccount(0, Credential.Key(hex("03" * 28))),
-      Set(hex("05" * 28), hex("04" * 28)),
-      relays,
-      Some(metadata)
-    )
-    same(
-      s"""8a 03 581c${"01" * 28} 5820${"02" * 32} 01 1a1443fd00 d81e 82 01 04
-          581d e0${"03" * 28} d9 0102 82 581c${"04" * 28} 581c${"05" * 28}
-          81 83 01 190bb8 6161 82 6161 4100"""
-    )(written(ConwayCodecs.certificate)(Certificate.RegisterPool(params)))
-  }
-
-  property("a registration of 24 relays writes them indefinite and is read back as itself") {
-    forAll(pool(Gen.listOfN(24, relay).map(_.toVector))) { p =>
-      val bytes = written(ConwayCodecs.certificate)(Certificate.RegisterPool(p))
-      val relays = node(bytes).value match
-        case CborValue.Arr(xs) => xs.lift(8).map(_.original.hex.take(2))
-        case _                 => None
-      relays == Some("9f") &&
-      Certificate.decode(node(bytes), Era.Conway) == Right(Certificate.RegisterPool(p))
-    }
-  }
-
-  test("an ordered set is tagged 258 and definite up to 23 elements, indefinite above") {
-    val c = Credential.Key(hex(key))
-    def certs(n: Int) = Vector.tabulate(n)(i => Certificate.RetirePool(hex(key), i))
-    assert(written(ConwayCodecs.certificates)(certs(23)).hex.startsWith("d9010297"))
-    val above = written(ConwayCodecs.certificates)(certs(24)).hex
-    assert(above.startsWith("d901029f") && above.endsWith("ff"), above.take(12))
     val proposals = Vector.tabulate(24)(i =>
       Proposal(i, RewardAccount(0, c), GovAction.Info, Anchor("", hex("00" * 32)))
     )
     val tagged = written(ConwayCodecs.proposalProcedures)(proposals).hex
     assert(tagged.startsWith("d901029f") && tagged.endsWith("ff"), tagged.take(12))
-    // the tag is written whatever the version: `OSet` does not ask it
-    assert(
-      ConwayCodecs
-        .certificates(using ProtVer(Word64.fromUnsigned(7), Word64.zero))
-        .encodeUnchecked(Vector(Certificate.Register(c, None)))
-        .hex
-        .startsWith("d9010281")
-    )
-  }
-
-  test("an ordered set refuses pool certificates equal after decoding relays and metadata") {
-    // cardano-ledger f649f975: Data/OSet/Strict.hs:109-116,170-174 compares decoded values;
-    // Shelley/TxCert.hs:437-449 and State/StakePool.hs:389-404,516-524,557-572 write them.
-    val prefix = s"8a03 581c$key 5820${"22" * 32} 01 02 d81e820104 581de0$key d9010280"
-    val relay = "818301190bb86161"
-    val metadata = s"8261615820${"33" * 32}"
-    val wideRelay = "9f 8301 1a00000bb8 6161 ff"
-    // Url requires definite text (cardano-ledger f649f975 BaseTypes.hs:659-685); a wider length
-    // head still reads as "a".
-    val wideMetadata = s"82 780161 5820${"33" * 32}"
-    val canonical = hex(prefix + relay + metadata)
-    val variants = Vector(
-      "relays" -> hex(prefix + wideRelay + metadata),
-      "metadata" -> hex(prefix + relay + wideMetadata),
-      "relays and metadata" -> hex(prefix + wideRelay + wideMetadata)
-    )
-    variants.foreach { (label, alternate) =>
-      val raw = Vector(canonical, alternate)
-      val certificates =
-        raw.map(b => Certificate.decode(node(b), Era.Conway).fold(e => fail(e.message), identity))
-      assertNotEquals(certificates(0), certificates(1), s"$label: kept bytes differ")
-      certificates.foreach { c =>
-        val encoded = written(ConwayCodecs.certificate)(c)
-        assertEquals(encoded, canonical, s"$label: reference certificate encoding")
-        assertEquals(Certificate.decode(node(encoded), Era.Conway), Right(certificates(0)))
-        val singleton = written(ConwayCodecs.certificates)(Vector(c))
-        assertEquals(singleton, hex("d9010281") ++ canonical, s"$label: reference OSet encoding")
-        assertEquals(body("04", singleton).map(_.certificates), Right(Vector(certificates(0))))
-      }
-      assertEquals(
-        ConwayCodecs.certificates.write(certificates),
-        Left(ConstraintViolation("certificates", "each element once", "1 repeated")),
-        label
-      )
-      assertEquals(
-        body("04", hex("d9010282") ++ canonical ++ alternate),
-        Left(LedgerDecodeError.DuplicateElement(DecodeField.Certificates)),
-        s"$label: the production decoder also refuses the repeated value"
-      )
-    }
   }
 
   test("an ordered set refuses proposals equal after decoding a parameter update") {
@@ -588,13 +431,17 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
     val canonical = proposal("a2 00 01 13 82 d81e820102 d81e820201")
     val alternate = proposal("bf 13 9802 d81e820204 d81e820603 00 1801 ff")
     val proposals = Vector(canonical, alternate).map(b =>
-      body("14", hex("d9010281") ++ b).fold(e => fail(e.message), _.proposals.head)
+      body("14", hex("d9010281") ++ b)
+        .fold(e => fail(e.message), _.proposalProcedures.toVector.map(_.read).head)
     )
     assertNotEquals(proposals(0), proposals(1), "the updates retain different field bytes")
     proposals.foreach { p =>
       val encoded = written(ConwayCodecs.proposalProcedures)(Vector(p))
       assertEquals(encoded, hex("d9010281") ++ canonical, "reference proposal OSet encoding")
-      assertEquals(body("14", encoded).map(_.proposals), Right(Vector(proposals(0))))
+      assertEquals(
+        body("14", encoded).map(_.proposalProcedures.toVector.map(_.read)),
+        Right(Vector(proposals(0)))
+      )
     }
     assertEquals(
       ConwayCodecs.proposalProcedures.write(proposals),
@@ -709,10 +556,12 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
     // an indefinite root and an `AllOf` whose list is indefinite.
     val scripts = Vector(s"9f 00 581c$key ff", s"82 01 9f 82 00 581c$key 82 04 1a00989680 ff")
     scripts.foreach { native =>
-      val read = Witnesses
-        .decode(hex(s"a1 01 81 $native"), Era.Conway)
-        .fold(e => fail(e.message), identity)
-      val script = read.scripts.headOption.getOrElse(fail("no native script was read"))
+      val read = ConwayTxWits
+        .decode(hex(s"a1 01 81 $native"))
+        .fold(e => fail(e.toString), identity)
+      val script = read.scripts.values.headOption
+        .map(toFlatScript)
+        .getOrElse(fail("no native script was read"))
       same(s"82 00 $native")(written(ConwayCodecs.script)(script))
       assertEquals(script.hash, Blake2b.hash224.hash(hex(s"00 $native")), "the hash over them")
     }
@@ -723,10 +572,12 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
     // @12)`, `ByteStrings.of`); the script keeps those bytes and is written as them
     val half = "11" * 14
     val native = s"82 00 5f 4e $half 4e $half ff"
-    val read = Witnesses
-      .decode(hex(s"a1 01 81 $native"), Era.Conway, DecoderVersion.of(Era.Dijkstra))
-      .fold(e => fail(e.message), identity)
-    val script = read.scripts.headOption.getOrElse(fail("no native script was read"))
+    val read = DijkstraTxWits
+      .decode(node(hex(s"a1 01 81 $native")))
+      .fold(e => fail(e.toString), identity)
+    val script = read.scripts.values.headOption
+      .map(toFlatDijkstraScript)
+      .getOrElse(fail("no native script was read"))
     same(s"82 00 $native")(written(ConwayCodecs.script)(script))
   }
 
@@ -751,9 +602,17 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
   ): Unit =
     val encoded = written(redeemerSet(v))(input)
     same(expectedHex)(encoded)
-    val decoded = Witnesses.decode(hex("a105") ++ encoded, Era.Conway, v)
-    assertEquals(decoded.map(_.redeemers), Right(expected))
-    assertEquals(decoded.map(_.redeemersRaw), Right(Some(hex(expectedHex))))
+    val raw = hex("a105") ++ encoded
+    val decoded = ConwayTxWits.decode(raw)
+    assertEquals(
+      decoded.map(w =>
+        w.redeemers.entries.toVector.map { case (p, (d, u)) =>
+          Redeemer(p.tag, p.ix.value, d.originalBytes, u)
+        }
+      ),
+      Right(expected)
+    )
+    assertEquals(decoded.map(_.redeemers.raw), Right(Some(hex(expectedHex))))
 
   test("redeemer sets switch from list to map at version 9, ordered by tag then index") {
     val spending = Redeemer(0, 1, hex("1800"), ExUnits(0, 1))
@@ -857,14 +716,20 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
     same("80")(written(redeemerSet(beforeRedeemerMap))(Vector.empty))
     same("a0")(written(redeemerSet(version))(Vector.empty))
     assertEquals(
-      Witnesses.decode(hex("a10580"), Era.Conway, beforeRedeemerMap).map(_.redeemers),
+      BabbageTxWits
+        .decode(hex("a10580"))
+        .map(w =>
+          w.redeemers.entries.toVector.map { case (p, (d, u)) =>
+            Redeemer(p.tag, p.ix.value, d.originalBytes, u)
+          }
+        ),
       Right(Vector.empty[Redeemer])
     )
     // RedeemersRaw can hold an empty Map (TxWits.hs:144-145, 229-230, cardano-ledger f649f975);
     // the witness decoder requires non-empty from version 9 (TxWits.hs:576-582), not the encoder.
     assertEquals(
-      Witnesses.decode(hex("a105a0"), Era.Conway, version),
-      Left(LedgerDecodeError.Empty(DecodeField.Redeemers))
+      ConwayTxWits.decode(hex("a105a0")),
+      Left(EraTxError.Decode(LedgerDecodeError.Empty(DecodeField.Redeemers)))
     )
   }
 
@@ -894,26 +759,20 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
 
   // ------------------------------------- written by hand after samples of the cardano-cbor-dataset
 
-  test("by hand, after dataset samples: an indefinite delegation is written definite") {
-    // the shape of a `certificate` sample: `[2, credential, pool]` in indefinite arrays
-    val read =
-      Certificate.decode(node(hex(s"9f02 9f01581c${key}ff 581c${"77" * 28} ff")), Era.Conway)
-    same(s"83 02 8201581c$key 581c${"77" * 28}")(
-      written(ConwayCodecs.certificate)(read.fold(e => fail(e.message), identity))
-    )
-  }
-
   test("by hand, after dataset samples: a vkey witness and a bootstrap witness") {
     val vkey = "88" * 32
     val sig = "99" * 64
-    val read = Witnesses.decode(hex(s"a1 00 81 9f 5820$vkey 5840$sig ff"), Era.Conway)
+    val read = ConwayTxWits.decode(hex(s"a1 00 81 9f 5820$vkey 5840$sig ff"))
     same(s"82 5820$vkey 5840$sig")(
       written(ConwayCodecs.vkeyWitness)(
-        read.toOption.flatMap(_.vkeys.headOption).getOrElse(fail("no vkey"))
+        read.toOption
+          .flatMap(_.vkeys.headOption)
+          .map(w => (w.vkey, w.signature))
+          .getOrElse(fail("no vkey"))
       )
     )
     val boot = s"84 5820$vkey 5840$sig 5820${"aa" * 32} 41a0"
-    val readBoot = Witnesses.decode(hex(s"a1 02 81 $boot"), Era.Conway)
+    val readBoot = ConwayTxWits.decode(hex(s"a1 02 81 $boot"))
     same(boot)(
       written(ConwayCodecs.bootstrapWitness)(
         readBoot.toOption.flatMap(_.bootstrap.headOption).getOrElse(fail("no witness"))
@@ -933,7 +792,8 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
   test("a parameter update is written from its values, definite whatever its size") {
     val proposal = s"84 00 581de0${"00" * 28} 84 00 f6 %s f6 82 60 5820${"00" * 32}"
     def read(update: String) =
-      body("14", hex("81" + proposal.format(update))).fold(e => fail(e.message), _.proposals)
+      body("14", hex("81" + proposal.format(update)))
+        .fold(e => fail(e.message), _.proposalProcedures.toVector.map(_.read))
     // a count read from a wider head than it needs is written with the shortest one
     same(s"d9010281 ${proposal.format("a1 00 01")}")(
       written(ConwayCodecs.proposalProcedures)(read("a1 00 18 01"))
@@ -986,20 +846,15 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
     val proposals = written(ConwayCodecs.proposalProcedures)(read(input))
     same(s"d9010281 ${proposal.format(expected)}")(proposals)
     assertEquals(
-      body("14", proposals).map(_.proposals),
+      body("14", proposals).map(_.proposalProcedures.toVector.map(_.read)),
       Right(read(expected)),
       "the body decoder reads the canonical proposal"
     )
   }
 
   test("a value outside the reference's type, or kept bytes that are not one item, are refused") {
-    val short = Credential.Key(Bytes.empty)
     val c = Credential.Key(hex(key))
     val refused = Vector(
-      ConwayCodecs.certificate.write(Certificate.Register(short, None)),
-      ConwayCodecs.certificate.write(Certificate.Delegate(c, Some(Bytes.empty), None, None)),
-      ConwayCodecs.certificate.write(Certificate.Register(c, Some(BigInt(-1)))),
-      ConwayCodecs.certificates.write(Vector.fill(2)(Certificate.Register(c, None))),
       ConwayCodecs.proposalProcedures.write(
         Vector(Proposal(0, RewardAccount(0, c), GovAction.HardFork(None, 10, BigInt(1) << 32)))
       ),
@@ -1160,7 +1015,7 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
     })
   }
 
-  test("the certificates, votes, proposals and vkey witnesses of Preview are written as on chain") {
+  test("the votes, proposals and vkey witnesses of Preview are written as on chain") {
     val txs = blocks("fixtures/preview/conway-governance.hex").flatMap(_._2.transactions)
     def fields(raw: Bytes): Map[CborValue, Node] = node(raw).value match
       case CborValue.Map(kvs) =>
@@ -1171,29 +1026,39 @@ class ConwayCodecsSuite extends ScalaCheckSuite:
       case CborValue.Arr(xs)       => xs
       case _                       => fail("an array")
     val seen = txs.map { t =>
-      val body = TxBody.decode(t.body, Era.Conway).fold(e => fail(e.message), identity)
-      val witnesses = Witnesses.decode(t.witnesses, Era.Conway).fold(e => fail(e.message), identity)
+      val body =
+        ConwayTxBody.decode(t.body, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+      val witnesses = ConwayTxWits.decode(t.witnesses).fold(e => fail(e.toString), identity)
       val inBody = fields(t.body)
       inBody
-        .get(CborValue.UInt(4))
-        .foreach(n =>
-          assertEquals(written(ConwayCodecs.certificates)(body.certificates), n.original)
-        )
-      inBody
         .get(CborValue.UInt(19))
-        .foreach(n => assertEquals(written(ConwayCodecs.votingProcedures)(body.votes), n.original))
+        .foreach(n =>
+          assertEquals(
+            written(ConwayCodecs.votingProcedures)(
+              body.votingProcedures.unVotingProcedures.toVector.map((v, m) => v -> m.toVector)
+            ),
+            n.original
+          )
+        )
       inBody
         .get(CborValue.UInt(20))
         .foreach(n =>
-          assertEquals(written(ConwayCodecs.proposalProcedures)(body.proposals), n.original)
+          assertEquals(
+            written(ConwayCodecs.proposalProcedures)(body.proposalProcedures.toVector.map(_.read)),
+            n.original
+          )
         )
       val vkeys = fields(t.witnesses).get(CborValue.UInt(0)).map(items).getOrElse(Vector.empty)
-      assertEquals(witnesses.vkeys.map(written(ConwayCodecs.vkeyWitness)), vkeys.map(_.original))
+      assertEquals(
+        witnesses.vkeys.toVector
+          .map(w => written(ConwayCodecs.vkeyWitness)((w.vkey, w.signature)))
+          .toSet,
+        vkeys.map(_.original).toSet
+      )
       (
-        inBody.contains(CborValue.UInt(4)),
         inBody.contains(CborValue.UInt(19)),
         inBody.contains(CborValue.UInt(20))
       )
     }
-    assert(seen.exists(_._1) && seen.exists(_._2) && seen.exists(_._3), seen)
+    assert(seen.exists(_._1) && seen.exists(_._2), seen)
   }

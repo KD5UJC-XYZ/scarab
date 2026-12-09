@@ -6,17 +6,18 @@ import cats.data.{NonEmptyChain, NonEmptyList, NonEmptySet, NonEmptyVector}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{
-  Horizon,
-  MempoolProblem,
-  PosixClock,
-  Tx as FlatTx,
-  TxIn,
-  TxOut,
-  Utxo
+import xyz.kd5ujc.scarab.ledger.{Horizon, MempoolProblem, PosixClock, TxIn, TxOut, Utxo}
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoScriptRep,
+  ConwayDelegCert,
+  EraUTxO,
+  Mismatch,
+  PParams,
+  TxLevel,
+  UTxO,
+  ValidityInterval
 }
-import xyz.kd5ujc.scarab.ledger.era.{EraUTxO, Mismatch, PParams, TxLevel, UTxO, ValidityInterval}
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayTxCert}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayApplyTxError,
   ConwayGovPredFailure,
@@ -39,7 +40,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.ntc.{ConwayFailureCborCheck, FlatRecordings, ReferenceRefusalSuite}
-import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LedgerFileCodecs, UtxoCodecs}
 import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given_Order_Bytes
 
@@ -61,11 +62,10 @@ class ConwayMempoolRunSuite extends FunSuite:
   private def right[E, A](what: String)(e: Either[E, A]): A =
     e.fold(x => fail(s"$what: $x"), identity)
 
-  /** A transaction as both decoders read it, the state Conway's rules judge it in, and how. */
+  /** A transaction as Conway's decoder reads it, the state Conway's rules judge it in, and how. */
   private final case class Seen(
       label: String,
       raw: Bytes,
-      flat: FlatTx,
       typed: ConwayTx,
       ledger: ConwayTicked,
       slot: BigInt,
@@ -149,7 +149,6 @@ class ConwayMempoolRunSuite extends FunSuite:
         Seen(
           what,
           bytes,
-          right(s"$what flat")(FlatTx.fromEnvelope(bytes, Era.Conway)),
           right(s"$what typed")(ConwayTx.fromEnvelope(bytes, StateLayout.Node11_1)),
           ledger,
           slot,
@@ -344,7 +343,6 @@ class ConwayMempoolRunSuite extends FunSuite:
     Seen(
       label,
       raw,
-      right(s"$label flat")(FlatTx.fromEnvelope(raw, Era.Conway)),
       right(s"$label typed")(ConwayTx.fromEnvelope(raw, StateLayout.Node11_1)),
       ledger,
       kitSlot,
@@ -384,11 +382,16 @@ class ConwayMempoolRunSuite extends FunSuite:
   private val plutusScript: (xyz.kd5ujc.scarab.ledger.ScriptKind, Bytes) =
     val fixture = xyz.kd5ujc.scarab.ledger.PlutusCase
       .load(Path.of("fixtures/preprod/plutus/tx-2edd684f.json"))
-    val script =
-      (fixture.tx.witnesses.scripts ++ fixture.references.values.flatMap(_.referenceScript))
-        .find(_.kind.isPlutus)
-        .getOrElse(fail("fixture has no Plutus script"))
-    script.kind -> script.plutus.getOrElse(fail("fixture discarded script bytes"))
+    val witScripts = fixture.conwayTx.wits.scripts.values.toVector.flatMap { s =>
+      s.rep match
+        case AlonzoScriptRep.PlutusScript(p) => Some(p.kind -> p.binary)
+        case _                               => None
+    }
+    val refScripts = fixture.references.values.toVector.flatMap(_.referenceScript).collect {
+      case s if s.kind.isPlutus =>
+        s.kind -> s.plutus.getOrElse(fail("fixture discarded script bytes"))
+    }
+    (witScripts ++ refScripts).headOption.getOrElse(fail("fixture has no Plutus script"))
 
   /** Alice pays bob from `txIn(1)` with her witness's signature not over the body: the static check
     * of the signatures (`validateVerifiedWits`, run on the signal only) refuses it.
@@ -521,19 +524,17 @@ class ConwayMempoolRunSuite extends FunSuite:
     * votes or proposes, so nothing else changes.
     */
   private def adopted(s: Seen, what: String)(after: LedgerState[Conway]): Unit =
-    val body = s.flat.body
+    val body = s.typed.body
     val before = s.ledger.ls
     assert(
-      body.withdrawals.isEmpty && body.votes.isEmpty && body.proposals.isEmpty,
+      body.withdrawals.unWithdrawals.isEmpty &&
+        body.votingProcedures.unVotingProcedures.isEmpty &&
+        body.proposalProcedures.toVector.isEmpty,
       s"$what: a case that withdraws, votes or proposes"
     )
-    val registered = body.certificates.map {
-      case xyz.kd5ujc.scarab.ledger.Certificate.Register(credential, None) =>
-        right(s"$what: credential")(
-          xyz.kd5ujc.scarab.ledger.rules.Convert.credential[xyz.kd5ujc.scarab.ledger.state.Staking](
-            credential
-          )
-        )
+    val registered = body.certs.toVector.map {
+      case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayRegCert(credential, None)) =>
+        credential
       case other => fail(s"$what: a certificate the suite does not derive: $other")
     }
     val keyDeposit = s.ledger.params.keyDeposit
@@ -544,8 +545,10 @@ class ConwayMempoolRunSuite extends FunSuite:
       None
     )
     val utxo =
-      s.ledger.utxo.toMap -- body.inputs ++
-        body.outputs.zipWithIndex.map((out, i) => TxIn(body.id, i) -> out)
+      s.ledger.utxo.toMap -- body.spendInputs ++
+        body.outputs.zipWithIndex.map((out, i) =>
+          TxIn(body.id, i) -> xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.toStored(out.value)
+        )
     val accounts = before.cert.dState.accounts
     val expected = before.copy[Conway](
       cert = before.cert.copy(dState =
@@ -554,7 +557,7 @@ class ConwayMempoolRunSuite extends FunSuite:
       ),
       utxo = before.utxo.copy(
         utxo = UtxoTables(Utxo.fromMap(utxo)),
-        fees = Coin(before.utxo.fees.value + body.fee),
+        fees = Coin(before.utxo.fees.value + body.fee.value),
         deposited = Coin(before.utxo.deposited.value + keyDeposit * registered.size)
       )
     )
@@ -935,8 +938,11 @@ class ConwayMempoolRunSuite extends FunSuite:
         xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2 -> Bytes(Vector.fill(1 << 16)(1.toByte))
       )
     )
-    val stored =
-      right("stored output")(FlatTx.fromEnvelope(scriptRaw, Era.Conway)).body.outputs.head
+    val stored = xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.toStored(
+      right("stored output")(
+        ConwayTx.fromEnvelope(scriptRaw, StateLayout.Node11_1)
+      ).body.outputs.head.value
+    )
     val inputs = Vector.tabulate(64)(i => TxIn(txIn(60).id, i))
     val base = kitState(1)
     val held = base.withUtxo(inputs.foldLeft(base.utxo)(_.updated(_, stored)))

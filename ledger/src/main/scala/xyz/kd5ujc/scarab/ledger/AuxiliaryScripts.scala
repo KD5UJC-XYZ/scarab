@@ -58,12 +58,13 @@ private[ledger] object AuxiliaryScripts:
       language: PlutusLanguage,
       minimum: Int,
       protocol: BigInt,
-      node: Node
+      node: Node,
+      maximum: Int = 11
   )(using ByteStrings): Either[LedgerDecodeError, Vector[Plutus]] =
     if protocol < minimum then
       Left(
         LedgerDecodeError
-          .NumberOutOfRange(DecodeField.AuxiliaryScriptProtocol, protocol, minimum, 11)
+          .NumberOutOfRange(DecodeField.AuxiliaryScriptProtocol, protocol, minimum, maximum)
       )
     else
       CborRead
@@ -149,35 +150,30 @@ private[ledger] object AuxiliaryScripts:
       case _: Value.Map => metadata(node, protocol).as(Vector.empty)
       case _: Value.Arr => record(node, protocol)
       case Value.Tag(tag, contents) if tag == 259 =>
-        CborRead.map(contents, DecodeField.AuxiliaryData).flatMap { fields =>
-          fields
-            .traverse { case (key, value) =>
-              CborRead.uint(key, DecodeField.AuxiliaryField).map(_ -> value)
-            }
-            .flatMap { keyed =>
-              if Unique.repeats(keyed.map(_._1)) then
-                Left(LedgerDecodeError.DuplicateKey(DecodeField.AuxiliaryData))
-              else
-                keyed
-                  .traverse {
-                    case (n, value) if n == 0 =>
-                      metadata(value, protocol).as(Vector.empty[Plutus])
-                    case (n, value) if n == 1 => native(value)
-                    case (n, value) if n == 2 =>
-                      plutus(PlutusLanguage.V1, 5, protocol, value)
-                    case (n, value) if n == 3 =>
-                      plutus(PlutusLanguage.V2, 7, protocol, value)
-                    case (n, value) if n == 4 =>
-                      plutus(PlutusLanguage.V3, 9, protocol, value)
-                    // `decoderByKey` and `guardPlutus` admit V4 from 12
-                    // (Alonzo/TxAuxData.hs:280-286; Plutus/Language.hs:639-647, f649f975).
-                    case (n, value) if n == 5 && protocol >= 12 =>
-                      plutus(PlutusLanguage.V4, 12, protocol, value)
-                    case (n, _) => Left(LedgerDecodeError.UnknownTag(DecodeField.AuxiliaryField, n))
-                  }
-                  .map(_.flatten)
-            }
-        }
+        CborRead
+          .map(contents, DecodeField.AuxiliaryData)
+          .flatMap(_.foldM((Vector.empty[Plutus], Set.empty[BigInt])) {
+            case ((scripts, seen), (key, value)) =>
+              for
+                n <- CborRead.uint(key, DecodeField.AuxiliaryField)
+                _ <- Either.cond(
+                  !seen.contains(n),
+                  (),
+                  LedgerDecodeError.DuplicateKey(DecodeField.AuxiliaryData)
+                )
+                more <- n match
+                  case _ if n == 0 => metadata(value, protocol).as(Vector.empty[Plutus])
+                  case _ if n == 1 => native(value)
+                  case _ if n == 2 => plutus(PlutusLanguage.V1, 5, protocol, value)
+                  case _ if n == 3 => plutus(PlutusLanguage.V2, 7, protocol, value)
+                  case _ if n == 4 => plutus(PlutusLanguage.V3, 9, protocol, value)
+                  // `decoderByKey` and `guardPlutus` admit V4 from 12
+                  // (Alonzo/TxAuxData.hs:280-286; Plutus/Language.hs:639-647, f649f975).
+                  case _ if n == 5 => plutus(PlutusLanguage.V4, 12, protocol, value, maximum = 12)
+                  case _ => Left(LedgerDecodeError.UnknownTag(DecodeField.AuxiliaryField, n))
+              yield (scripts ++ more, seen + n)
+          })
+          .map(_._1)
       case _ =>
         Left(
           LedgerDecodeError

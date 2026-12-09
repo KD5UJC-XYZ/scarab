@@ -20,8 +20,9 @@ enum TxOutSource:
   case TxOutFromInput(input: TxIn)
   case TxOutFromOutput(index: Int)
 
-/** A context translation failure, carried by [[CollectError.BadTranslation]]. The reference
-  * `ContextError` belongs to its era ( `Alonzo/Plutus/TxInfo.hs:213-216` (cardano-ledger f649f975),
+/** A context translation failure, carried by
+  * [[xyz.kd5ujc.scarab.ledger.era.CollectError.BadTranslation]]. The reference `ContextError`
+  * belongs to its era (`Alonzo/Plutus/TxInfo.hs:213-216` (cardano-ledger f649f975),
   * `Babbage/TxInfo.hs:253-260`, `Conway/TxInfo.hs:180-189`). It is a phase-1 failure.
   *
   * The cases the reference has no constructor for (it holds the data decoded and the cost models
@@ -51,12 +52,6 @@ enum TranslationError:
 
   /** A Byron address in an output of a context built from protocol version 7 on. */
   case ByronTxOutInContext(source: TxOutSource)
-
-  /** The language's context has no form for the certificate (`CertificateNotSupported`). */
-  case CertificateNotSupported(certificate: Certificate)
-
-  /** The language's context has no form for the purpose (`PlutusPurposeNotSupported`). */
-  case PlutusPurposeNotSupported(purpose: Purpose)
 
   /** A delegation certificate that names neither a pool nor a DRep. */
   case DelegationWithoutDelegatee
@@ -111,10 +106,8 @@ enum TranslationError:
       s"reference inputs are not supported in Plutus V1: ${inputs.toVector.sorted.map(_.render).mkString(", ")}"
     case ReferenceInputsNotDisjointFromInputs(inputs) =>
       s"reference inputs are also inputs: ${inputs.toVector.map(_.render).mkString(", ")}"
-    case ByronTxOutInContext(source)  => s"Byron address in a Plutus script context: $source"
-    case CertificateNotSupported(c)   => s"certificate $c in this language's script context"
-    case PlutusPurposeNotSupported(p) => s"purpose $p in this language's script context"
-    case DelegationWithoutDelegatee   => "delegation without a delegatee"
+    case ByronTxOutInContext(source) => s"Byron address in a Plutus script context: $source"
+    case DelegationWithoutDelegatee  => "delegation without a delegatee"
     case VotingProceduresFieldNotSupported(_) =>
       "voting procedures in a Plutus V1 or V2 script context"
     case ProposalProceduresFieldNotSupported(_) =>

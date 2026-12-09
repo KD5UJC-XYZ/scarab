@@ -51,7 +51,18 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     )
 
   private def cost(raw: Bytes): Long =
-    MempoolState.parse(raw).fold(r => fail(r.message), _._2.size) + Capacity.PerTxOverhead
+    MempoolState
+      .read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(r.message),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) => r.size
+          case other                                        => fail(s"unexpected read: $other")
+        }
+      ) + Capacity.PerTxOverhead
 
   private final class Probe(
       val mempool: Mempool[IO],
@@ -118,7 +129,18 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     assert(cost(wide) + cost(narrow) > capacity, "narrow must not fit beside wide")
     Sizes(held, wide, narrow, capacity)
 
-  private def idOf(raw: Bytes): Bytes = MempoolState.parse(raw).fold(r => fail(r.message), _._1)
+  private def idOf(raw: Bytes): Bytes = MempoolState
+    .read(
+      Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+    )
+    .fold(
+      r => fail(r.message),
+      {
+        case MempoolState.Read.Decoded(t) => t.id
+        case other                        => fail(s"unexpected read: $other")
+      }
+    )
 
   test("a full pool blocks add, and sync, awaitChange and the readers run while it waits") {
     val s = sizes

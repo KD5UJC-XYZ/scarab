@@ -71,10 +71,10 @@ class HistoricalAuxiliarySuite extends FunSuite:
         val valid = body(None)
         val block = Block.Transaction(valid, hex("a0"), Some(bytes), true)
         assertEquals(AuxiliaryScripts.read(bytes, era(row), major).isRight, decoded)
-        assertEquals(Tx.fromBlock(block, era(row)).isRight, decoded)
+        assertEquals(EraDecodeRef.fromBlock(block, era(row)).isRight, decoded)
         assertEquals(EraTxChecks.decoded(era(row), Read.Parts(block)).isRight, decoded)
         if decoded then
-          val tx = Tx
+          val tx = EraDecodeRef
             .fromBlock(
               block.copy(body = body(Some(Blake2b.hash256.hash(bytes)))),
               era(row)
@@ -82,7 +82,7 @@ class HistoricalAuxiliarySuite extends FunSuite:
             .fold(error => fail(error.toString), identity)
           assertEquals(
             field[String](row, "expectedAuxHash"),
-            Blake2b.hash256.hash(tx.auxiliary.getOrElse(fail("no auxiliary"))).hex
+            Blake2b.hash256.hash(tx.auxRaw.getOrElse(fail("no auxiliary"))).hex
           )
           // the era's UTXOW's `validateMetadata` on the transaction its decoder reads
           assertEquals(
@@ -91,7 +91,7 @@ class HistoricalAuxiliarySuite extends FunSuite:
           )
           assertEquals(reference(row, "valid"), Json.True)
       else
-        val parsed = Tx.fromEnvelope(bytes, era(row))
+        val parsed = EraDecodeRef.fromEnvelope(bytes, era(row))
         assertEquals(parsed.isRight, decoded)
         assertEquals(EraTxChecks.decoded(era(row), Read.Envelope(bytes)).isRight, decoded)
         parsed.foreach { tx =>
@@ -99,7 +99,7 @@ class HistoricalAuxiliarySuite extends FunSuite:
           val wanted = failures(row)
           // The auxiliary bytes reach the predicate exactly as supplied.
           assertEquals(
-            tx.auxiliary.map(_.hex),
+            tx.auxRaw.map(_.hex),
             field[Option[String]](row, "auxiliary")
           )
           wanted match
@@ -133,7 +133,7 @@ class HistoricalAuxiliarySuite extends FunSuite:
       100,
       Bytes.empty
     )
-    val decoded = block.transactions.map(Tx.fromBlock(_, block.era))
+    val decoded = block.transactions.map(EraDecodeRef.fromBlock(_, block.era))
     assert(decoded(0).isRight)
     assert(decoded(1).left.exists(_.isInstanceOf[LedgerDecodeError.Expected]))
   }

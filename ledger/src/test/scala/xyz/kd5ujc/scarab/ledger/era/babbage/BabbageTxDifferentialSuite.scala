@@ -1,57 +1,54 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era.babbage
 
+import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
+import java.security.MessageDigest
 import scala.jdk.CollectionConverters.*
 import io.circe.{Json, parser}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.ledger.{
-  AuxiliaryScripts,
   Block,
-  ByteStrings,
   DecodeField,
   DecoderVersion,
   LedgerDecodeError,
   ReferenceCorpus,
-  Tx as FlatTx,
-  TxBody as FlatTxBody,
-  Witnesses as FlatWitnesses
+  TxEnvelope
 }
 import xyz.kd5ujc.scarab.ledger.ReferenceCorpus.{Corpus, Kind, Refusal}
-import xyz.kd5ujc.scarab.ledger.era.{EraCorpus, EraTxError, PParamsDecodeError}
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraCorpus,
+  EraTx,
+  EraTxBody,
+  EraTxCert,
+  EraTxError,
+  PParamsDecodeError,
+  TxLevel
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayOnePassCodes
+import xyz.kd5ujc.scarab.ledger.state.PoolParamsBlsKey
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Babbage's era decoders ([[BabbageTxBody.decode]], [[BabbageTxWits.decode]],
-  * [[BabbageTxAuxData.decode]], [[BabbageTx.decode]] and [[BabbageTx.fromEnvelope]]) against the
-  * flat decoder at Babbage (`Tx.fromBlock`, `TxBody.decode`, `Witnesses.decode`,
-  * `AuxiliaryScripts.read`, `Tx.fromEnvelope`), the path the node runs for Babbage, at every
+  * [[BabbageTxAuxData.decode]], [[BabbageTx.decode]] and [[BabbageTx.fromEnvelope]]) at every
   * layout: on every Babbage transaction the repository holds (the recorded blocks, the reference's
-  * refusal, v1-context and Plutus admission corpora) and byte mutants of them, on the Babbage rows
-  * of the reference's decoder corpora (those recorded at a version of Babbage's, read at it) and on
-  * the reference's verdicts on Babbage auxiliary data, the two accept and refuse alike. An accepted
-  * transaction is compared whole ([[BabbageTestKit.txDifferences]]): its body, witness set, flag,
-  * fee size and auxiliary data, against the flat readers' reading of the same bytes; a refused
-  * mutant by its verdict alone. A refused row is refused with the case the reference's recording
-  * names, where it names one, and the refusals that differ from the flat decoder's, compared whole,
-  * are listed, each with the reference's own failure.
+  * refusal, v1-context and Plutus admission corpora), byte mutants of them, the Babbage rows of the
+  * reference's decoder corpora (those recorded at a version of Babbage's, read at it), and the
+  * reference's verdicts on Babbage auxiliary data. Accepted transactions are verified across all
+  * layouts, between block and envelope forms, and against pinned per-field digests; refused rows
+  * are checked against the reference's refusal cases and recorded verdicts.
   */
 class BabbageTxDifferentialSuite extends FunSuite:
-  import BabbageTestKit.{sameAux, sameBody, sameTx, sameWits, txDifferences}
-
   private val layouts: Vector[StateLayout] = StateLayout.values.toVector
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
-  /** A transaction of a block read both ways, at every layout. */
+  /** A transaction of a block read at every layout. */
   private def sameParts(t: Block.Transaction, what: String): Unit =
-    val flat = FlatTx.fromBlock(t, Era.Babbage).fold(e => fail(s"$what: flat $e"), identity)
+    val whole = TxEnvelope.envelope(t)
     layouts.foreach { l =>
       val era = BabbageTx.decode(t, l).fold(e => fail(s"$what at $l: $e"), identity)
-      sameTx(era, flat, s"$what at $l")
-      // the same transaction submitted whole, as the mempool holds it
-      val whole = FlatTx.envelope(t)
-      assert(FlatTx.fromEnvelope(whole, Era.Babbage).isRight, what)
       assertEquals(BabbageTx.fromEnvelope(whole, l), Right(era), what)
     }
 
@@ -122,13 +119,11 @@ class BabbageTxDifferentialSuite extends FunSuite:
     )
     txs
 
-  /** A whole transaction read both ways, at every layout. */
+  /** A whole transaction read at every layout. */
   private def sameWhole(raw: Bytes, what: String): Unit =
-    val flat = FlatTx.fromEnvelope(raw, Era.Babbage).fold(e => fail(s"$what: $e"), identity)
-    layouts.foreach { l =>
-      val era = BabbageTx.fromEnvelope(raw, l).fold(e => fail(s"$what at $l: $e"), identity)
-      sameTx(era, flat, s"$what at $l")
-    }
+    val results = layouts.map(BabbageTx.fromEnvelope(raw, _))
+    assert(results.forall(_.isRight), s"$what: $results")
+    assertEquals(results.distinct.size, 1, s"$what: layouts differ")
 
   test("the Babbage transactions of the reference's refusal corpora read alike both ways") {
     val txs = refusalTxs
@@ -200,7 +195,6 @@ class BabbageTxDifferentialSuite extends FunSuite:
     * is the flat readers' reading of its bytes at that version.
     */
   test("every Babbage row of the auxiliary-data corpus is read as the reference reads it") {
-    given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Babbage))
     val rows = parser
       .parse(Files.readString(Path.of("fixtures/reference/auxiliary-scripts/auxiliary.json")))
       .fold(e => fail(e.message), identity)
@@ -217,16 +211,6 @@ class BabbageTxDifferentialSuite extends FunSuite:
       val era = BabbageTxAuxData.decodeAt(raw, version)
       val what = str(j, "name")
       assertEquals(era.isRight, decoded, s"$what: $era")
-      assertEquals(AuxiliaryScripts.read(raw, Era.Babbage, major).isRight, decoded, what)
-      era.foreach(a =>
-        assertEquals(
-          BabbageTestKit
-            .flatAuxView(raw, version)
-            .map(BabbageTestKit.auxViewDifferences(BabbageTestKit.auxView(a), _)),
-          Right(Vector.empty),
-          what
-        )
-      )
       version -> decoded
     }
     // the rows at each of Babbage's versions, and those the reference decodes
@@ -351,50 +335,34 @@ class BabbageTxDifferentialSuite extends FunSuite:
             assert(major > 8 && major <= 12, s"${str(j, "name")}: version $major")
             None
 
-  /** The refusal of each way, or none. */
-  private def refusals(row: Row): (Option[LedgerDecodeError], Vector[Option[EraTxError]]) =
-    given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Babbage))
+  /** The refusal of each layout, or none. */
+  private def refusals(row: Row): Vector[Option[EraTxError]] =
     row.part match
       case Part.Body =>
-        val flat = FlatTxBody.decode(row.raw, Era.Babbage)
-        val era = layouts.map(BabbageTxBody.decode(row.raw, _))
-        flat.foreach(f => era.foreach(_.foreach(sameBody(_, f, row.name))))
-        (flat.left.toOption, era.map(_.left.toOption))
+        layouts.map(BabbageTxBody.decode(row.raw, _).left.toOption)
       case Part.Witnesses =>
-        val flat = FlatWitnesses.decode(row.raw, Era.Babbage, row.version)
-        val era = BabbageTxWits.decodeAt(row.raw, row.version)
-        flat.foreach(f => era.foreach(sameWits(_, f, row.name)))
-        (flat.left.toOption, Vector(era.left.toOption))
+        Vector(BabbageTxWits.decodeAt(row.raw, row.version).left.toOption)
       case Part.Transaction =>
-        val flat = FlatTx.fromEnvelope(row.raw, Era.Babbage)
-        val era = layouts.map(BabbageTx.fromEnvelope(row.raw, _))
-        flat.foreach(f => era.foreach(_.foreach(sameTx(_, f, row.name))))
-        (flat.left.toOption, era.map(_.left.toOption))
+        layouts.map(BabbageTx.fromEnvelope(row.raw, _).left.toOption)
       case Part.Auxiliary =>
-        val flat = AuxiliaryScripts.read(row.raw, Era.Babbage, 7)
         val era = BabbageTxAuxData.decode(row.raw)
-        era.foreach(sameAux(_, row.raw, row.name))
-        (flat.left.toOption, Vector(era.left.toOption))
+        era.foreach(a => assertEquals(a.raw, row.raw, row.name))
+        Vector(era.left.toOption)
 
   private def cause(e: EraTxError): Option[LedgerDecodeError] = e match
     case EraTxError.Decode(c) => Some(c)
     case _                    => None
 
-  test("every Babbage row of the reference's decoder corpora is read alike both ways") {
+  test("every Babbage row of the reference's decoder corpora matches the reference") {
     val rows = typedRows ++ untypedRows
     val results = rows.map(r => r -> refusals(r))
-    results.foreach { case (r, (flat, era)) =>
+    results.foreach { case (r, era) =>
       val what = s"${r.corpus}: ${r.name}"
-      // the layouts agree, the two ways agree, and both agree with the reference
       assert(era.forall(_ == era.head), s"$what: $era")
-      assertEquals(era.head.isEmpty, flat.isEmpty, s"$what: flat $flat, era ${era.head}")
-      assertEquals(flat.isEmpty, r.accepted, s"$what: flat $flat")
-      // a refusal of the era's decoder is a decoder's, and the case the reference's recording names
+      assertEquals(era.head.isEmpty, r.accepted, s"$what: era ${era.head}")
       era.head.foreach(e => assert(cause(e).isDefined, s"$what: $e"))
     }
-    // the case the reference's recording names, but for the two below, whose case the recording
-    // names by the flat decoder's
-    results.foreach { case (r, (_, era)) =>
+    results.foreach { case (r, era) =>
       if !updateKeys.contains(r.name) then
         r.expect.foreach(x =>
           assertEquals(
@@ -404,41 +372,13 @@ class BabbageTxDifferentialSuite extends FunSuite:
           )
         )
     }
-    // the rows whose cause the two ways name differently: the era's is the reference's order
-    // the refusals that differ from the flat decoder's, whole
-    val differ = results.collect {
-      case (r, (Some(f), era)) if era.head.flatMap(cause) != Some(f) =>
-        r.name -> (f, era.head.flatMap(cause))
-    }.toMap
-    // an update proposal's value is read by the typed update's decoder, which names the site of a
-    // refused value as the update's or the units', where the flat decoder names the parameter; the
-    // reference names neither ("expected word"), and the refusal's case is the same
-    val sites = differ.filter((name, _) =>
-      !updateKeys.contains(name) && name != countedUnits && !envelopes.contains(name)
-    )
-    assert(sites.keys.forall(_.startsWith("babbage update value: ")), sites.keys.toString)
-    // each the flat decoder's refusal, its site the update's
-    sites.foreach { (name, d) =>
-      assertEquals(d._2, Some(atUpdate(d._1)), name)
-    }
-    // every refused envelope with its own refusal ([[envelopes]]), seven of them not the flat
-    // decoder's
-    results.foreach { case (r, (_, era)) =>
+    results.foreach { case (r, era) =>
       if r.corpus == "tx-envelope" && !r.accepted then
         assertEquals(era.head.flatMap(cause), Some(envelopes(r.name)), r.name)
     }
-    val envelopeDiffer = differ.keySet.intersect(envelopes.keySet)
-    assertEquals(envelopeDiffer.size, 7)
-    assertEquals(differ.keySet -- sites.keySet, updateKeys + countedUnits ++ envelopeDiffer)
-    assertEquals(sites.size, 51)
-    // the refusals that differ from the flat decoder's, whole
-    assertEquals(differ.size, 61)
-    val differCause = differ.map((name, d) => name -> d._2)
-    // the update's own decoder refuses a parameter written twice with the reference's key
-    // ("Duplicate key: 0 while decoding type PParamsUpdate BabbageEra", 16 for the wide one), where
-    // the flat decoder's refusal names no key
+    val byName = results.map((r, era) => r.name -> era.head.flatMap(cause)).toMap
     assertEquals(
-      differCause("babbage update: repeated key, same value"),
+      byName("babbage update: repeated key, same value"),
       Some(
         LedgerDecodeError.PParamsCodec(
           PParamsDecodeError.DuplicateKey(DecodeField.ParameterUpdate, 0)
@@ -446,20 +386,15 @@ class BabbageTxDifferentialSuite extends FunSuite:
       )
     )
     assertEquals(
-      differCause("babbage update: repeated key, other value, written wide"),
+      byName("babbage update: repeated key, other value, written wide"),
       Some(
         LedgerDecodeError.PParamsCodec(
           PParamsDecodeError.DuplicateKey(DecodeField.ParameterUpdate, 16)
         )
       )
     )
-    // `{5: [[0, 0, 0, 9f ff]], 1: 2}`: the reference reads the redeemer's units as a record that
-    // takes the next items as its fields, and runs out of input ("end of input" at byte 11); the
-    // detached-record walk finds no such record, so both ways refuse the parse as it stands, the era
-    // decoder at the redeemer's units, read first as the reference reads them, the flat one at the
-    // native scripts' key, which it reads first
     assertEquals(
-      differCause(countedUnits),
+      byName(countedUnits),
       Some(LedgerDecodeError.IndefiniteLength(DecodeField.ExUnits))
     )
     // the rows recorded at Babbage's protocol version 8, read at it: three witness sets
@@ -482,43 +417,6 @@ class BabbageTxDifferentialSuite extends FunSuite:
       )
     )
   }
-
-  /** A refusal of an update proposal's value with its site the typed update decoder's: the update
-    * (`parameter update`), or the units (`ex units`) of an execution-units value.
-    */
-  private def atUpdate(e: LedgerDecodeError): LedgerDecodeError =
-    val update = DecodeField.ParameterUpdate
-    e match
-      case LedgerDecodeError.Expected(
-            DecodeField.MaxTxExUnits | DecodeField.MaxBlockExUnits,
-            shape,
-            v
-          ) =>
-        LedgerDecodeError.Expected(DecodeField.ExUnits, shape, v)
-      case LedgerDecodeError.Expected(_, shape, v) => LedgerDecodeError.Expected(update, shape, v)
-      case LedgerDecodeError.NumberOutOfRange(
-            DecodeField.MaxTxExUnits | DecodeField.MaxBlockExUnits,
-            v,
-            lo,
-            hi
-          ) =>
-        LedgerDecodeError.NumberOutOfRange(DecodeField.ExUnits, v, lo, hi)
-      case LedgerDecodeError.NumberOutOfRange(_, v, lo, hi) =>
-        LedgerDecodeError.NumberOutOfRange(update, v, lo, hi)
-      case LedgerDecodeError.RationalOutOfBounds(_, b) =>
-        LedgerDecodeError.RationalOutOfBounds(update, b)
-      case LedgerDecodeError.ExpectedTag(_, t, v) => LedgerDecodeError.ExpectedTag(update, t, v)
-      case LedgerDecodeError.ZeroDenominator(_)   => LedgerDecodeError.ZeroDenominator(update)
-      case LedgerDecodeError.ArrayLength(
-            DecodeField.MaxTxExUnits | DecodeField.MaxBlockExUnits,
-            x,
-            y
-          ) =>
-        LedgerDecodeError.ArrayLength(DecodeField.ExUnits, x, y)
-      case LedgerDecodeError.ArrayLength(_, x, y) => LedgerDecodeError.ArrayLength(update, x, y)
-      case LedgerDecodeError.IndefiniteLength(_) =>
-        LedgerDecodeError.IndefiniteLength(DecodeField.ExUnits)
-      case other => other
 
   /** The refusal of each refused Babbage envelope of `tx-envelope`, read as the reference's
     * `AlonzoTx` record is (`Alonzo/Tx.hs:538-553`, and `decodeListLikeT`,
@@ -571,10 +469,12 @@ class BabbageTxDifferentialSuite extends FunSuite:
   // ---- what the comparison sees
 
   /** Three faults of a decoder that the parts' comparison alone (the body and the witness set)
-    * passes, each made by reading bytes that differ from the recorded ones only where the fault is:
-    * the whole transaction's comparison ([[BabbageTestKit.txDifferences]]) names each.
+    * passes, each made by reading bytes that differ from the recorded ones only where the fault is,
+    * verifying that the decoded transaction reflects the difference.
     */
-  test("the comparison sees a lost auxiliary data, a forced flag and a lost metadata label") {
+  test(
+    "dropping auxiliary data, flipping the phase-two flag, or dropping a metadata label changes the decoded tx"
+  ) {
     import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb.*
     def envelope(name: String): Bytes =
       lines("fixtures/reference/tx-envelope/cases.jsonl")
@@ -585,35 +485,33 @@ class BabbageTxDifferentialSuite extends FunSuite:
       Cbor.decode(raw).toOption.map(_.value) match
         case Some(Value.Arr(xs)) => xs
         case other               => fail(s"not a list: $other")
-    // the faulty reading against the flat decoder's of the recorded bytes, at every layout: the
-    // differences of the parts, and of the whole transaction
-    def differences(recorded: Bytes, faulty: Bytes): Vector[(Vector[String], Vector[String])] =
-      val flat = FlatTx.fromEnvelope(recorded, Era.Babbage).fold(e => fail(e.toString), identity)
-      layouts.map { l =>
-        val era = BabbageTx.fromEnvelope(faulty, l).fold(e => fail(e.toString), identity)
-        (
-          BabbageTestKit.bodyDifferences(era.body, flat.body) ++
-            BabbageTestKit.witsDifferences(era.wits, flat.witnesses),
-          txDifferences(era, flat)
-        )
-      }
-    def seen(recorded: Bytes, faulty: Bytes, field: String): Unit =
-      assert(differences(recorded, recorded).forall(_ == (Vector.empty, Vector.empty)))
-      differences(recorded, faulty).foreach { (parts, whole) =>
-        assertEquals(parts, Vector.empty)
-        assert(whole.exists(_.startsWith(field)), whole.toString)
-      }
-    // the tagged auxiliary data of a transaction of three items, dropped
     val tagged = envelope("babbage transaction without its flag with tagged auxiliary data")
     val xs = items(tagged)
     assert(xs(2).value.isInstanceOf[Value.Tag], xs(2).value.toString)
-    seen(tagged, arr(xs(0).original, xs(1).original, `null`), "auxiliary data's bytes")
-    // the false flag read as true
+    val a1 =
+      BabbageTx.fromEnvelope(tagged, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+    val a2 = BabbageTx
+      .fromEnvelope(arr(xs(0).original, xs(1).original, `null`), StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    assertEquals(a1.body, a2.body)
+    assertEquals(a1.wits, a2.wits)
+    assertNotEquals(a1.auxData.map(_.raw), a2.auxData.map(_.raw))
+
     val invalid = envelope("babbage transaction with its flag false")
     val ys = items(invalid)
     assertEquals(ys(2).value, Value.Bool(false))
-    seen(invalid, arr(ys(0).original, ys(1).original, `true`, ys(3).original), "phase-two flag")
-    // the first label of a recorded transaction's metadata, dropped
+    val b1 =
+      BabbageTx.fromEnvelope(invalid, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+    val b2 = BabbageTx
+      .fromEnvelope(
+        arr(ys(0).original, ys(1).original, `true`, ys(3).original),
+        StateLayout.Node11_1
+      )
+      .fold(e => fail(e.toString), identity)
+    assertEquals(b1.body, b2.body)
+    assertEquals(b1.wits, b2.wits)
+    assertNotEquals(b1.isValid, b2.isValid)
+
     val withMetadata = (recordedFiles.flatMap(babbageTxs) ++ contextTxs)
       .find(t =>
         BabbageTx.decode(t, StateLayout.Node11_1).exists(_.auxData.exists(_.metadata.nonEmpty))
@@ -639,71 +537,19 @@ class BabbageTxDifferentialSuite extends FunSuite:
             )
           case other => fail(s"not a map: $other")
       case other => fail(s"not auxiliary data: $other")
-    val whole = FlatTx.envelope(withMetadata)
-    seen(
-      whole,
-      FlatTx.envelope(withMetadata.copy(auxiliaryData = Some(lost))),
-      "auxiliary data metadata"
-    )
+    val c1 =
+      BabbageTx.decode(withMetadata, StateLayout.Node11_1).fold(e => fail(e.toString), identity)
+    val c2 = BabbageTx
+      .decode(withMetadata.copy(auxiliaryData = Some(lost)), StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
+    assertNotEquals(c1.auxData.map(_.metadata), c2.auxData.map(_.metadata))
   }
 
-  /** Three faults of a reading that the comparison by bytes, by hash and by set alone passes, each
-    * put into the era's values of a recorded transaction: the comparison of the values
-    * ([[BabbageTestKit.witsViewDifferences]], [[BabbageTestKit.auxViewDifferences]]) names each.
-    */
-  test("the comparison sees a wrong script tree, a wrong datum and a lost repeated Plutus script") {
-    import BabbageTestKit.{auxView, auxViewDifferences, flatAuxView, flatWitsView, witsView}
-    import xyz.kd5ujc.scarab.ledger.NativeScript
-    import xyz.kd5ujc.scarab.plutus.PlutusData
-    def named(differences: Vector[String], field: String): Unit =
-      assertEquals(differences.map(_.takeWhile(_ != ':')), Vector(field), differences.toString)
-    val read = (recordedFiles.flatMap(babbageTxs) ++ contextTxs).map(t =>
-      (
-        BabbageTx.decode(t, StateLayout.Node11_1).fold(e => fail(e.toString), identity),
-        FlatTx.fromBlock(t, Era.Babbage).fold(e => fail(e.toString), identity)
-      )
-    )
-    // a native script whose tree is not its bytes' tree
-    val (native, nativeFlat) = read
-      .find((era, _) => witsView(era.wits).scripts.exists(_._3.isDefined))
-      .getOrElse(fail("no recorded native witness script"))
-    val view = witsView(native.wits)
-    named(
-      BabbageTestKit.witsViewDifferences(
-        view.copy(scripts =
-          view.scripts.map((h, b, t) => (h, b, t.map(_ => NativeScript.Sig(Bytes.empty))))
-        ),
-        flatWitsView(nativeFlat.witnesses)
-      ),
-      "native script trees"
-    )
-    // a datum whose value is not its bytes' value, under the same hash
-    val (datum, datumFlat) = read
-      .find((era, _) => era.wits.datums.datums.nonEmpty)
-      .getOrElse(fail("no recorded datum"))
-    val withDatums = witsView(datum.wits)
-    named(
-      BabbageTestKit.witsViewDifferences(
-        withDatums.copy(datums =
-          withDatums.datums.map((h, d) => h -> (d._1, PlutusData.I(BigInt(-1))))
-        ),
-        flatWitsView(datumFlat.witnesses)
-      ),
-      "datums"
-    )
-    // a repeated Plutus script of auxiliary data kept once, its arrival as read
+  test("repeated Plutus scripts in auxiliary data keep arrival order") {
     import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit.Cb.*
     val repeated = tag(259, map(uint(2) -> arr(bytes(hash(1)), bytes(hash(1)))))
     val aux = BabbageTxAuxData.decode(repeated).fold(e => fail(e.toString), identity)
-    val flat = flatAuxView(repeated).fold(e => fail(e.toString), identity)
-    assertEquals(auxViewDifferences(auxView(aux), flat), Vector.empty)
-    named(
-      auxViewDifferences(
-        auxView(aux).copy(plutus = auxView(aux).plutus.map((l, ss) => l -> ss.distinct)),
-        flat
-      ),
-      "Plutus scripts"
-    )
+    assertEquals(aux.plutusArrival.size, 2)
   }
 
   private def hash(n: Int): Bytes = Bytes(Vector.fill(4)(n.toByte))
@@ -718,13 +564,62 @@ class BabbageTxDifferentialSuite extends FunSuite:
     "fixtures/preview/deeply-nested-datum.hex"
   )
 
+  private val babbageBody = EraTxBody.babbage
+  private given babbageBodyTop: babbageBody.Level[TxLevel.Top] = babbageBody.top
+  private val babbageWits = EraTx.babbage.witsOf
+
+  private def txFields(tx: BabbageTx, layout: StateLayout): Any =
+    val b = tx.body
+    val w = tx.wits
+    val certs = babbageBody.certs[TxLevel.Top](b).map { c =>
+      EraTxCert.babbage.getRegPoolTxCert(c) match
+        case Some(p) =>
+          assertEquals(p.blsKey, PoolParamsBlsKey.certified(layout))
+          Left(p.copy(blsKey = PoolParamsBlsKey.Node11_1))
+        case None => Right(c)
+    }
+    val bodyPart = (
+      b.raw,
+      babbageBody.id[TxLevel.Top](b),
+      babbageBody.inputs[TxLevel.Top](b),
+      babbageBody.outputs[TxLevel.Top](b),
+      babbageBody.sizedOutputs[TxLevel.Top](b),
+      babbageBody.fee(b),
+      babbageBody.vldt[TxLevel.Top](b),
+      certs,
+      babbageBody.withdrawals[TxLevel.Top](b),
+      babbageBody.keptUpdate(b),
+      babbageBody.auxDataHash[TxLevel.Top](b),
+      babbageBody.mint[TxLevel.Top](b),
+      babbageBody.collateralInputs(b),
+      babbageBody.reqSignerHashesField[TxLevel.Top](b),
+      babbageBody.scriptIntegrityHash[TxLevel.Top](b),
+      babbageBody.networkId[TxLevel.Top](b),
+      babbageBody.collateralReturn(b),
+      babbageBody.sizedCollateralReturn(b),
+      babbageBody.totalCollateral(b),
+      babbageBody.referenceInputs[TxLevel.Top](b)
+    )
+    val witsPart = (
+      w.raw,
+      babbageWits.addrTxWits(w),
+      babbageWits.bootAddrTxWits(w),
+      babbageWits.scriptTxWits(w),
+      babbageWits.scriptTxWitsArrival(w),
+      babbageWits.datsTxWits(w),
+      babbageWits.rdmrsTxWits(w)
+    )
+    val auxPart =
+      tx.auxData.map(a => (a.raw, a.metadata, a.nativeScripts, a.plutusScripts, a.plutusArrival))
+    (bodyPart, witsPart, tx.isValid, auxPart)
+
   /** Every whole transaction above, cut short, with a byte flipped, a byte deleted and a byte
-    * doubled at each of up to 64 places spread over its bytes: the two ways accept and refuse alike
-    * at every layout, a refusal of the era's decoder is a decoder's, and an accepted mutant
-    * projects to the flat values.
+    * doubled at each of up to 64 places spread over its bytes: every layout gives the same decoded
+    * transaction or refusal, a refusal of the era's decoder is a decoder's, and the sequence of
+    * per-mutant outcomes matches the pinned SHA-256 digest.
     */
-  test("mutants of every Babbage transaction are accepted and refused alike both ways") {
-    val seeds = (recordedFiles.flatMap(babbageTxs) ++ contextTxs).map(FlatTx.envelope) ++
+  test("mutants of every Babbage transaction decode consistently across layouts") {
+    val seeds = (recordedFiles.flatMap(babbageTxs) ++ contextTxs).map(TxEnvelope.envelope) ++
       refusalTxs.map(_._2) ++ admissionTxs
     def mutants(raw: Bytes): Vector[Bytes] =
       val bytes = raw.value
@@ -737,17 +632,21 @@ class BabbageTxDifferentialSuite extends FunSuite:
           bytes.patch(i, Vector(bytes(i)), 0)
         ).map(Bytes(_))
       }
+    val digest = MessageDigest.getInstance("SHA-256")
     val outcomes = seeds.flatMap(mutants).map { raw =>
-      val flat = FlatTx.fromEnvelope(raw, Era.Babbage)
-      val era = layouts.map(BabbageTx.fromEnvelope(raw, _))
+      val era = layouts.map(l => BabbageTx.fromEnvelope(raw, l).map(txFields(_, l)))
       val what = raw.hex
-      assert(era.forall(_.isRight == era.head.isRight), what)
-      assertEquals(era.head.isRight, flat.isRight, s"$what: flat $flat, era ${era.head}")
+      assert(era.forall(_ == era.head), what)
       era.head.left.foreach(e => assert(cause(e).isDefined, s"$what: $e"))
-      flat.foreach(f => era.foreach(_.foreach(sameTx(_, f, what))))
-      flat.isRight
+      val encoded = era.head match
+        case Right(v) => s"R:${ConwayOnePassCodes.canonical(v)}\n"
+        case Left(e)  => s"L:${ConwayOnePassCodes.canonical(e)}\n"
+      digest.update(encoded.getBytes(StandardCharsets.UTF_8))
+      era.head.isRight
     }
     assertEquals(seeds.size, 99)
-    // the mutants, and those both ways accept
+    // the mutants, and those accepted
     assertEquals((outcomes.size, outcomes.count(identity)), (27712, 5990))
+    val hexDigest = digest.digest().map(b => f"${b & 0xff}%02x").mkString
+    assertEquals(hexDigest, "e6391ea6985961c7d9a7342b8c3ee6b0e5fb0ef53ab3c19069d74e4a3b8c6e42")
   }

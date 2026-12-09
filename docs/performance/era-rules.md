@@ -367,9 +367,9 @@ reference's verdicts on the recorded reference corpora.
 **Measured offline** (`ConwayDecodeBench`: the 72 recorded Conway transactions, the 65 of the recorded blocks and the 7
 preprod ones, 132,238 bytes, eight times a round, each read in three ways: in its block form from its parts
 (`ConwayTx.decode`, as a block's transactions are read); in its mempool form from its bytes (`ConwayTx.fromEnvelope`);
-and on the route the node's pool takes for a submitted transaction (`MempoolState.parseIn`, then `ConwayRead.of`): its
+and on the pool route recorded in the `173cddd8` build (before `MempoolState.read` replaced the two-pass parser in stage 6a): its
 bytes split into parts and read by the flat decoder, then its parts read by `ConwayTx.decode`. Docker, four pinned
-cores; five JVMs of the change's build over `d49a32255`, 30 rounds after 20 warm-up rounds each, the one pass and the
+cores; five JVMs of the change's build at `173cddd8e1d8e3f7ecb2960036fdedaea2645df7` (over `d49a32255`), 30 rounds after 20 warm-up rounds each, the one pass and the
 two passes alternated round by round in each JVM, the median of each JVM's rounds):
 
 <!-- register:table perf-75.t1 -->
@@ -394,4 +394,4 @@ and the certificates, proposals and votes are read by the flat decoder's readers
 types, which reads nothing again but allocates both.
 
 **Repeat.** `tools/runMain xyz.kd5ujc.scarab.ledger.era.conway.ConwayDecodeBench 30 20 8` from the checkout's root;
-the two passes are timed in the same build until the flat decoder goes (stage 6a).
+the two passes were timed together in the historical `perf-75.t1` build at `173cddd8e1d8e3f7ecb2960036fdedaea2645df7` (whose `ConwayDecodeBench` ran both passes before the flat decoder was retired in stage 6a), and the current benchmark times `ConwayTx.decode`, `ConwayTx.fromEnvelope` and the node's `ConwayRead.fromNode` pool route.

@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.babbage
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, TxEnvelope}
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, IsPhase2Valid, TranslationCorpus}
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -134,7 +134,7 @@ class BabbageTxTranslationSuite extends munit.FunSuite:
       val aux = xs.last.original
       val written = Bytes.fromArray(Array(0x84.toByte)) ++ xs(0).original ++ xs(1).original ++
         Bytes.fromArray(Array(0xf5.toByte)) ++ aux
-      assertEquals(Tx.envelope(partsOf(tx)), written, name)
+      assertEquals(TxEnvelope.envelope(partsOf(tx)), written, name)
       assertNotEquals(written, raw, name)
       assertEquals(tx.body.raw, xs(0).original, name)
     }

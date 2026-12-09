@@ -2,20 +2,24 @@
 package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, Tx as FlatTx}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError}
+import xyz.kd5ujc.scarab.protocol
 import xyz.kd5ujc.scarab.ledger.era.{
   BothLevels,
+  ConwayDelegCert,
   ConwayEraAccounts,
+  ConwayGovCert,
   Delegatee,
   EraAccounts,
   EraCertState,
   EraTxBody,
+  EraTxError,
   IsPhase2Valid,
   Obligations,
   PParams,
   TxLevel
 }
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTx, ConwayTxBody, ConwayTxCert}
 import xyz.kd5ujc.scarab.ledger.rules.NativeRewardFixture
 import xyz.kd5ujc.scarab.ledger.state.{
   Coin,
@@ -91,39 +95,47 @@ class DijkstraStateSuite extends FunSuite:
       str(c, "kind") == "entities"
     )
 
-  /** The transaction in its Conway form, the flat rules' reading of it, where it has no
+  /** The transaction in its Conway form, the Conway rules' reading of it, where it has no
     * sub-transaction: the Conway decoder's refusal where it reads a field Dijkstra adds, or none
     * for a transaction with sub-transactions.
     */
-  private def conwayForm(c: Case): Option[Either[LedgerDecodeError, FlatTx]] =
+  private def conwayForm(c: Case): Option[Either[LedgerDecodeError, ConwayTx]] =
     Option.when(bodies.subTransactions(c.tx.body).toVector.isEmpty)(c.tx).map { tx =>
-      FlatTx.fromBlock(
-        Block.Transaction(
-          tx.body.raw,
-          tx.wits.raw,
-          tx.auxData.map(_.raw),
-          DijkstraTx.isValid(tx) == IsPhase2Valid.Phase2Valid
-        ),
-        Era.Conway
-      )
+      ConwayTx
+        .decode(
+          Block.Transaction(
+            tx.body.raw,
+            tx.wits.raw,
+            tx.auxData.map(_.raw),
+            DijkstraTx.isValid(tx) == IsPhase2Valid.Phase2Valid
+          ),
+          protocol.StateLayout.Node11_1
+        )
+        .left
+        .map {
+          case EraTxError.Decode(e) => e
+          case other                => fail(s"${c.name}: unexpected Conway decode error: $other")
+        }
     }
 
   /** `dijkstraTotalRefundsTxCerts` (`Dijkstra/TxCert.hs:262-271`, cardano-ledger 9df9f98c) over the
-    * Conway form of the body: the refunds its certificates declare, as the flat Dijkstra UTXO read
+    * Conway form of the body: the refunds its certificates declare, as the Conway cert rules read
     * them.
     */
-  private def declaredRefunds(body: xyz.kd5ujc.scarab.ledger.TxBody): BigInt =
-    body.certificates.iterator.map {
-      case xyz.kd5ujc.scarab.ledger.Certificate.Unregister(_, refund) => refund.getOrElse(BigInt(0))
-      case xyz.kd5ujc.scarab.ledger.Certificate.UnregisterDRep(_, refund) => refund
-      case _                                                              => BigInt(0)
+  private def declaredRefunds(body: ConwayTxBody): BigInt =
+    body.certs.toVector.iterator.map {
+      case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayUnRegCert(_, refund)) =>
+        refund.fold(BigInt(0))(_.value)
+      case ConwayTxCert.ConwayTxCertGov(ConwayGovCert.ConwayUnRegDRep(_, refund)) =>
+        refund.value
+      case _ => BigInt(0)
     }.sum
 
   test(
     "the deposits and refunds of a transaction without sub-transactions are the flat rules' recorded ones"
   ) {
     val forms = cases.flatMap(c => conwayForm(c).map(c -> _))
-    val compared = forms.collect { case (c, Right(flat)) =>
+    val compared = forms.collect { case (c, Right(conwayTx)) =>
       val deposits =
         certStates.certsTotalDepositsTxBody(c.pp, LedgerStateGen.conwayCert, c.tx.body)(using
           bodies
@@ -141,7 +153,7 @@ class DijkstraStateSuite extends FunSuite:
           .getOrElse(id, fail(s"no recording of $id")),
         id
       )
-      assertEquals(refunds.value, declaredRefunds(flat.body), c.name)
+      assertEquals(refunds.value, declaredRefunds(conwayTx.body), c.name)
       (deposits.value, refunds.value)
     }
     // the recording holds the deposits of these transactions alone, each once

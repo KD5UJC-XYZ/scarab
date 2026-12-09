@@ -180,14 +180,25 @@ class MempoolSyncSuite extends FailsOnUncaught with ScalaCheckSuite:
   ) {
     import TxKit.applied
     val base = ledger(2)
-    def parsed(raw: Bytes) = MempoolState.parse(raw).fold(r => fail(r.message), identity)
+    def idOf(raw: Bytes): Bytes = MempoolState
+      .read(
+        Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(r.message),
+        {
+          case MempoolState.Read.Decoded(t) => t.id
+          case other                        => fail(s"unexpected read: $other")
+        }
+      )
     // the transaction admitted, one block's that spends its input, and one of a block beside it
     val (t, _) = pay(1)
     val (conflict, _) = pay(1, fee = 2 * TxKit.ada)
     val (other, _) = pay(2)
     val a = chainAt(10, 1000, Right(base))
-    val b = chainAt(11, 1001, Right(base.applied(conflict)), Set(parsed(conflict)._1))
-    val c = chainAt(12, 1001, Right(base.applied(other)), Set(parsed(other)._1))
+    val b = chainAt(11, 1001, Right(base.applied(conflict)), Set(idOf(conflict)))
+    val c = chainAt(12, 1001, Right(base.applied(other)), Set(idOf(other)))
     for
       log <- Ref.of[IO, Vector[MempoolEvent]](Vector.empty)
       armed <- Ref.of[IO, Option[(Deferred[IO, Unit], Deferred[IO, Unit])]](None)
@@ -245,7 +256,7 @@ class MempoolSyncSuite extends FailsOnUncaught with ScalaCheckSuite:
       seen <- looked.get
     yield
       val (admitted, synced) = outcome
-      val id = parsed(t)._1
+      val id = idOf(t)
       assertEquals(admitted, Right(id), "the transaction is admitted against a")
       synced match
         case Left(fatal) => fail(s"the watcher stopped the node: ${fatal.message}")

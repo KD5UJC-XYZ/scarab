@@ -361,6 +361,7 @@
     "def node.mempool.EarlierPoolEnv.of",
     "def node.mempool.EarlierRead#protocolEra",
     "def node.mempool.EarlierRead#withIsValid",
+    "def node.mempool.EarlierRead.fromNode",
     "def node.mempool.EarlierRead.of",
     "def node.mempool.EarlierRead.translated",
     "def node.mempool.EarlierUnjudged#message",

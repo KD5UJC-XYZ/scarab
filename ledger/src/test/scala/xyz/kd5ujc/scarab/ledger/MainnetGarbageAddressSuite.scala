@@ -34,11 +34,16 @@ class MainnetGarbageAddressSuite extends FunSuite:
   private val stake = "5ecf2d283418a60be5a848a2380eb721000da1e0bbf39733134beca4"
   private val garbage = "cb57afb0b35fc89c63061c9914e055001a518c7516"
 
-  private def tx(era: Era): Either[LedgerDecodeError, Tx] =
-    Tx.fromBlock(transaction, era)
+  private def tx(era: Era): Either[LedgerDecodeError, EraDecodeRef.Decoded] =
+    EraDecodeRef.fromBlock(transaction, era)
 
-  private val mary: Tx = tx(Era.Mary).fold(e => fail(e.toString), identity)
-  private val output: TxOut = mary.body.outputs.head
+  private def decodedBody(era: Era): Either[LedgerDecodeError, (Bytes, Bytes, Vector[TxOut])] =
+    EraDecodeRef.bodyOutputs(transaction.body, era)
+
+  private val mary: EraDecodeRef.Decoded = tx(Era.Mary).fold(e => fail(e.toString), identity)
+  private val maryOutputs: Vector[TxOut] =
+    decodedBody(Era.Mary).fold(e => fail(e.toString), identity)._3
+  private val output: TxOut = maryOutputs.head
 
   test("the fixture is the block at slot 39,249,764 in the Mary era") {
     assertEquals(block.header.slot, BigInt(39249764))
@@ -68,10 +73,10 @@ class MainnetGarbageAddressSuite extends FunSuite:
 
   test("the transaction id is the hash of the body as it came") {
     assertEquals(
-      mary.body.id.hex,
+      mary.id.hex,
       "369826b2f60b443d27966d222fa5bedc6b900326b77a09f15473d77f5ef2871c"
     )
-    assertEquals(mary.body.raw, transaction.body)
+    assertEquals(mary.bodyRaw, transaction.body)
     assertEquals(mary.size, 1L + transaction.body.size + transaction.witnesses.size + 1L)
   }
 
@@ -79,7 +84,7 @@ class MainnetGarbageAddressSuite extends FunSuite:
     "Shelley, Allegra and Mary read the address leniently, as the reference does for versions below 7"
   ) {
     List(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo).foreach { era =>
-      assertEquals(tx(era).map(_.body.outputs.head.address.raw.size), Right(57), era.toString)
+      assertEquals(decodedBody(era).map(_._3.head.address.raw.size), Right(57), era.toString)
     }
   }
 
@@ -155,12 +160,12 @@ class MainnetGarbageAddressSuite extends FunSuite:
   }
 
   test("the stake of the output is counted under the base address credential") {
-    val utxo = Utxo.empty ++ Map(TxIn(mary.body.id, 0) -> output)
+    val utxo = Utxo.empty ++ Map(TxIn(mary.id, 0) -> output)
     assertEquals(
       utxo.stake,
       Map[Credential, BigInt](Credential.Key(bytes(stake)) -> output.value.coin)
     )
-    assert(utxo.contains(TxIn(mary.body.id, 0)))
+    assert(utxo.contains(TxIn(mary.id, 0)))
   }
 
   test("the mode follows the era: below Babbage lenient, Babbage rigorous, Conway strict") {
@@ -179,5 +184,5 @@ class MainnetGarbageAddressSuite extends FunSuite:
   }
 
   test("every transaction of the block decodes in its era") {
-    block.transactions.foreach(t => assert(Tx.fromBlock(t, block.era).isRight))
+    block.transactions.foreach(t => assert(EraDecodeRef.fromBlock(t, block.era).isRight))
   }

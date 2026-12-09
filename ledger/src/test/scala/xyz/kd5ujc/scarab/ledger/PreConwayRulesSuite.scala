@@ -310,9 +310,9 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     */
   private def run[E <: EraTag](
       nes: NewEpochState[E],
-      b: TxBody,
+      b: TestLedger.Body,
       signers: Vector[Key],
-      witnesses: Witnesses = Witnesses.empty,
+      witnesses: TestLedger.Witnesses = TestLedger.Witnesses.empty,
       isValid: Boolean = true,
       ctx: TxEnv = at,
       bootstrap: Bytes => Vector[BootstrapWitness] = _ => Vector.empty
@@ -327,9 +327,9 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
   /** [[run]], which must accept the transaction. */
   private def accepted[E <: EraTag](
       nes: NewEpochState[E],
-      b: TxBody,
+      b: TestLedger.Body,
       signers: Vector[Key],
-      witnesses: Witnesses = Witnesses.empty,
+      witnesses: TestLedger.Witnesses = TestLedger.Witnesses.empty,
       isValid: Boolean = true,
       ctx: TxEnv = at
   )(using
@@ -341,11 +341,11 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     run[E](nes, b, signers, witnesses, isValid, ctx).fold(f => fail(s"refused: $f"), identity)
 
   /** The id of `b` as the era `E` reads it, which the outputs it creates are spent by. */
-  private def idOf[E <: EraTag](b: TxBody)(using PreConwayPool.Of[E]): Bytes =
+  private def idOf[E <: EraTag](b: TestLedger.Body)(using PreConwayPool.Of[E]): Bytes =
     PreConwayPool.idOf[E](b)
 
   /** The outputs of `b` as the era's decoder reads them, in their order. */
-  private def outputsOf[E <: EraTag](b: TxBody)(using
+  private def outputsOf[E <: EraTag](b: TestLedger.Body)(using
       o: PreConwayPool.Of[E],
       t: EraTx[E]
   ): Vector[EraOut[E]] =
@@ -407,7 +407,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
           val f = PreConwayFailures[E]
           val name = s"era ${c.pv}"
           val (s, in) = fundedIn[E](c.pv)
-          def attempt(b: TxBody, signers: Vector[Key] = Vector(alice)) =
+          def attempt(b: TestLedger.Body, signers: Vector[Key] = Vector(alice)) =
             run[E](s, b, signers).swap.toOption
           def notConserved(consumed: BigInt, produced: BigInt) =
             f.shelleyUtxo(
@@ -541,7 +541,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
             Vector(in),
             Vector(out(alice.address(), 100 * ada - deposit - 200)),
             200,
-            certificates = cred.map(k => Certificate.Register(k.credential, None)),
+            certificates = cred.map(k => TestLedger.Cert.Register(k.credential, None)),
             ttl = Some(1000)
           )
           val s1 = accepted[e](s0, reg, Vector(alice))
@@ -559,7 +559,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
               )
             ),
             200,
-            certificates = leaving.map(k => Certificate.Unregister(k.credential, None)),
+            certificates = leaving.map(k => TestLedger.Cert.Unregister(k.credential, None)),
             ttl = Some(1000)
           )
           val s2 = accepted[e](s1, dereg, Vector(alice) ++ leaving)
@@ -579,7 +579,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Vector(in),
       Vector(out(alice.address(), 100 * ada - 2 * ada - 200)),
       200,
-      certificates = Vector(Certificate.Register(stake.credential, None))
+      certificates = Vector(TestLedger.Cert.Register(stake.credential, None))
     )
     val s1 = accepted[Mary](s0, reg, Vector(alice))
     val dereg = body(
@@ -587,7 +587,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Vector(TxIn(idOf[Mary](reg), 0)),
       Vector(out(alice.address(), 100 * ada - 2 * ada - 400 + 2 * ada)),
       200,
-      certificates = Vector(Certificate.Unregister(stake.credential, None))
+      certificates = Vector(TestLedger.Cert.Unregister(stake.credential, None))
     )
     assertEquals(
       run[Mary](s1, dereg, Vector(alice)),
@@ -627,7 +627,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Vector(in),
       Vector(out(alice.address(), 1000 * ada - 500 * ada - 200)),
       200,
-      certificates = Vector(Certificate.RegisterPool(pool))
+      certificates = Vector(TestLedger.Cert.RegisterPool(pool))
     )
     assertEquals(
       run[Alonzo](rich, registration, Vector(alice, operator)),
@@ -641,7 +641,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Vector(TxIn(idOf[Alonzo](registration), 0)),
       Vector(out(alice.address(), 1000 * ada - 500 * ada - 400)),
       200,
-      certificates = Vector(Certificate.RegisterPool(pool.copy(pledge = 7)))
+      certificates = Vector(TestLedger.Cert.RegisterPool(pool.copy(pledge = 7)))
     )
     val s2 = accepted[Alonzo](s1, again, Vector(alice, operator, owner))
     assertEquals(s2.es.ls.utxo.deposited.value, poolDeposit)
@@ -671,7 +671,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       200,
       mint = mint
     )
-    val withScript = Witnesses(Vector.empty, scripts = Vector(policyScript))
+    val withScript = TestLedger.Witnesses(Vector.empty, scripts = Vector(policyScript))
     val burn = accepted[Mary](s, b, Vector(alice, signer), withScript)
     assertEquals(
       run[Mary](s, b, Vector(alice, signer)),
@@ -685,7 +685,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     // (`validateFailedNativeScripts`, `Shelley/Rules/Utxow.hs:365-373`, cardano-ledger f649f975),
     // and it is not needed
     val unneeded = scriptOf(NativeScript.AllOf(Vector.empty))
-    val extra = Witnesses(Vector.empty, scripts = Vector(policyScript, unneeded))
+    val extra = TestLedger.Witnesses(Vector.empty, scripts = Vector(policyScript, unneeded))
     assertEquals(
       run[Mary](s, b, Vector(alice, signer), extra),
       Left(
@@ -765,7 +765,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val redeemer = Redeemer(0, 0, Bytes(Vector(0x01)), units)
     // witness-set encodings, as the era's parts write them: `[ [0, 0, 1, [1000, 1000000]] ]` and
     // `[ 1 ]`
-    val wits = Witnesses(
+    val wits = TestLedger.Witnesses(
       Vector.empty,
       scripts = Vector(plutus),
       datums = Vector(datum),
@@ -790,13 +790,40 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
         collateral = Vector(collateralIn),
         scriptDataHash = hash
       )
-    def integrity(w: Witnesses) =
-      ScriptIntegrity.hash(tx(bodyWith(None), Vector(alice), w), pp, Set(ScriptKind.PlutusV1))(using
-        TestLedger.usualEra(pp.protocolMajor.toInt)
+    def integrity(w: TestLedger.Witnesses) =
+      val parts = PreConwayPool.parts(
+        tx(bodyWith(None), Vector(alice), w),
+        Vector(alice),
+        legacyOutputs = true
       )
+      val alonzo = xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+        .decode(parts, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .fold(e => fail(e.toString), identity)
+      val ep = PParams[Alonzo](
+        xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoPParams
+          .fromStored(pp)
+          .fold(e => fail(e.toString), identity)
+      )
+      xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity
+        .mkScriptIntegrity[Alonzo, TxLevel.Top](
+          ep,
+          alonzo,
+          Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1)
+        )(using
+          xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo,
+          summon,
+          summon,
+          xyz.kd5ujc.scarab.ledger.era.EraTx.alonzo.bodyOf.top
+        )
+        .map(xyz.kd5ujc.scarab.ledger.era.ScriptIntegrity.hashScriptIntegrity(_))
     val hash = integrity(wits)
     val b = bodyWith(hash)
-    def attempt(succeeds: Boolean, isValid: Boolean, body: TxBody = b, w: Witnesses = wits) =
+    def attempt(
+        succeeds: Boolean,
+        isValid: Boolean,
+        body: TestLedger.Body = b,
+        w: TestLedger.Witnesses = wits
+    ) =
       run[Alonzo](s, body, Vector(alice), w, isValid, at.copy(evaluator = scripted(succeeds)))
     val valid = attempt(succeeds = true, isValid = true).fold(e => fail(s"$e"), identity)
     assert(utxo(valid).contains(collateralIn) && !utxo(valid).contains(lockedIn))
@@ -915,7 +942,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val unsigned = tx(
       body("wf", Vector(txIn(1)), outputs, 200),
       Vector.empty,
-      Witnesses(Vector.empty, scripts = scripts)
+      TestLedger.Witnesses(Vector.empty, scripts = scripts)
     )
     def malformed[E <: EraTag](
         failures: Option[cats.data.NonEmptyChain[BabbageUtxow.WellFormedFailure[E]]]
@@ -1091,7 +1118,8 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val withGenesisKeys = withGenesis(s0, genesisKeys.zip(Vector(g1, g2)))
     val stake = key()
     val registered = withAccount(withGenesisKeys, stake.credential, 0, 2 * ada)
-    val cert = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake.credential -> 7 * ada)))
+    val cert =
+      TestLedger.Cert.MoveRewards(TestLedger.Pot.Reserves, Right(Map(stake.credential -> 7 * ada)))
     val b = body(
       "mir",
       Vector(in),
@@ -1243,7 +1271,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     withGenesis(s0, proposers)
 
   /** The body that proposes `update` for epoch 5 from every genesis key of [[proposers]]. */
-  private def proposal(update: ParamUpdate): TxBody =
+  private def proposal(update: ParamUpdate): TestLedger.Body =
     val u = Update(proposers.map(_._1.hash -> update).toMap, 5)
     body(
       "up",
@@ -1850,15 +1878,17 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val tx = Cbor.decode(bytes).fold(e => fail(e.toString), identity)
     val body = tx.value match
       case C.Arr(items) =>
-        TxBody
-          .decode(items.head.original, xyz.kd5ujc.scarab.protocol.Era.Babbage)
+        xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxBody
+          .decode(items.head.original, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
           .fold(e => fail(e.toString), identity)
       case other => fail(s"not a transaction: $other")
     assertEquals(
       Blake2b.hash256.hash(body.raw).hex,
       "06869a76132665a0667fd26edbc7adc6cd241a794416777e752829653f4a9c3c"
     )
-    val big = body.outputs.head
+    val storedOutputs =
+      body.outputs.map(s => xyz.kd5ujc.scarab.ledger.era.StoredTxOut.babbage.toStored(s.value))
+    val big = storedOutputs.head
     assertEquals(big.value.assets.values.map(_.size).toList.sorted, List(1, 500))
     // 500 names in one map: definite head 3 bytes, the ledger's indefinite form 2 bytes (+ break counted)
     assertEquals(big.value.serializedSize, 5000)
@@ -1874,7 +1904,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
         )
       )
     )
-    body.outputs.foreach(o => assert(o.value.serializedSize <= 5000, o.toString))
+    storedOutputs.foreach(o => assert(o.value.serializedSize <= 5000, o.toString))
   }
 
   test("output value size: 4000 bytes in Mary, maxValueSize from Alonzo, none in Shelley") {
@@ -1941,7 +1971,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       s: NewEpochState[E],
       in: TxIn,
       signers: Vector[Key],
-      certs: Vector[Certificate],
+      certs: Vector[TestLedger.Cert],
       e: TxEnv = at
   )(using
       ShelleyBasedEra[E],
@@ -1962,7 +1992,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val (s4, in4, stake4, d4) = mirState[Mary](4)
     val (s5, in5, stake5, d5) = mirState[Alonzo](5)
     val mary = PreConwayFailures[Mary]
-    val transfer = Certificate.MoveRewards(Pot.Reserves, Left(5 * ada))
+    val transfer = TestLedger.Cert.MoveRewards(TestLedger.Pot.Reserves, Left(5 * ada))
     assertEquals(
       mirTx(s4, in4, d4, Vector(transfer)),
       Left(Vector(mary.deleg(ShelleyDelegPredFailure.MIRTransferNotCurrentlyAllowed())))
@@ -1970,15 +2000,23 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     val moved = mirTx(s5, in5, d5, Vector(transfer)).fold(f => fail(s"refused: $f"), identity)
     assertEquals(mir(moved).deltaReserves.value, -5 * ada)
     assertEquals(mir(moved).deltaTreasury.value, 5 * ada)
-    val negative = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake4.credential -> -ada)))
+    val negative =
+      TestLedger.Cert.MoveRewards(TestLedger.Pot.Reserves, Right(Map(stake4.credential -> -ada)))
     assertEquals(
       mirTx(s4, in4, d4, Vector(negative)),
       Left(Vector(mary.deleg(ShelleyDelegPredFailure.MIRNegativesNotCurrentlyAllowed())))
     )
     // from Alonzo a negative entry may cancel an earlier one but not go below zero
-    val plus = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake5.credential -> 3 * ada)))
-    val minus = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake5.credential -> -(4 * ada))))
-    val cancel = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake5.credential -> -(3 * ada))))
+    val plus =
+      TestLedger.Cert.MoveRewards(TestLedger.Pot.Reserves, Right(Map(stake5.credential -> 3 * ada)))
+    val minus = TestLedger.Cert.MoveRewards(
+      TestLedger.Pot.Reserves,
+      Right(Map(stake5.credential -> -(4 * ada)))
+    )
+    val cancel = TestLedger.Cert.MoveRewards(
+      TestLedger.Pot.Reserves,
+      Right(Map(stake5.credential -> -(3 * ada)))
+    )
     assertEquals(
       mirTx(s5, in5, d5, Vector(plus, minus)),
       Left(
@@ -1999,8 +2037,14 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
         InstantStake[E] =:= ShelleyInstantStake
     ) =
       val (s, in, stake, d) = mirState[E](pv)
-      val first = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake.credential -> 7 * ada)))
-      val second = Certificate.MoveRewards(Pot.Reserves, Right(Map(stake.credential -> 3 * ada)))
+      val first = TestLedger.Cert.MoveRewards(
+        TestLedger.Pot.Reserves,
+        Right(Map(stake.credential -> 7 * ada))
+      )
+      val second = TestLedger.Cert.MoveRewards(
+        TestLedger.Pot.Reserves,
+        Right(Map(stake.credential -> 3 * ada))
+      )
       mirTx(s, in, d, Vector(first, second))
         .fold(
           f => fail(s"refused: $f"),
@@ -2013,7 +2057,9 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
   test("MIR is refused from the slot 3k/f before the next epoch") {
     val f = PreConwayFailures[Mary]
     val (s, in, stake, d) = mirState[Mary](4)
-    val cert = Vector(Certificate.MoveRewards(Pot.Treasury, Right(Map(stake.credential -> ada))))
+    val cert = Vector(
+      TestLedger.Cert.MoveRewards(TestLedger.Pot.Treasury, Right(Map(stake.credential -> ada)))
+    )
     // the treasury must hold the coin
     val pots = s.es.chainAccount
     val holding = s.copy(es =
@@ -2029,7 +2075,10 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
     )
     // more than the pot holds is refused whatever the slot
     val greedy =
-      Vector(Certificate.MoveRewards(Pot.Treasury, Right(Map(stake.credential -> 6 * ada))))
+      Vector(
+        TestLedger.Cert
+          .MoveRewards(TestLedger.Pot.Treasury, Right(Map(stake.credential -> 6 * ada)))
+      )
     assertEquals(
       mirTx(holding, in, d, greedy),
       Left(
@@ -2059,7 +2108,7 @@ class PreConwayRulesSuite extends ScalaCheckSuite:
       Vector(in),
       Vector(out(alice.address(), 100 * ada - 200 + 2 * ada)),
       200,
-      certificates = Vector(Certificate.Unregister(stake.credential, None))
+      certificates = Vector(TestLedger.Cert.Unregister(stake.credential, None))
     )
     val after = accepted[Mary](s, dereg, Vector(alice, stake))
     assert(!accounts(after).contains(staking(stake.credential)))

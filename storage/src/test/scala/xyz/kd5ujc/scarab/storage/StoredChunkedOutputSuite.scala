@@ -4,7 +4,12 @@ package xyz.kd5ujc.scarab.storage
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.ledger.era.EraTxError
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTxBody
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTxBody
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxBody
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** A block refuses a chunked byte string where the reference reads a definite one
   * ([[ByteStrings]]), and a value written as an indefinite list where the reference reads the
@@ -64,9 +69,15 @@ class StoredChunkedOutputSuite extends FunSuite:
 
     test(s"a body of ${eras.mkString(", ")} with $name in the same output is refused") {
       for era <- eras do
+        val decoded = era match
+          case Era.Mary    => MaryTxBody.decode(body(raw), StateLayout.Node11_1)
+          case Era.Alonzo  => AlonzoTxBody.decode(body(raw), StateLayout.Node11_1)
+          case Era.Babbage => BabbageTxBody.decode(body(raw), StateLayout.Node11_1)
+          case Era.Conway  => ConwayTxBody.decode(body(raw), StateLayout.Node11_1)
+          case other       => fail(s"unexpected era $other")
         assertEquals(
-          TxBody.decode(body(raw), era).left.toOption,
-          Some(LedgerDecodeError.IndefiniteLength(site)),
+          decoded.left.toOption,
+          Some(EraTxError.Decode(LedgerDecodeError.IndefiniteLength(site))),
           era.toString
         )
     }

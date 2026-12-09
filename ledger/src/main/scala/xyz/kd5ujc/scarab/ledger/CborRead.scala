@@ -208,6 +208,59 @@ private[ledger] object CborRead:
     case Value.Map(kvs) => Right(kvs)
     case _ => Left(LedgerDecodeError.Expected(what, LedgerDecodeError.Shape.Map, n.value))
 
+  /** Whether `v` is CBOR `null` (RFC 8949 simple value 22), matching every constructor explicitly.
+    */
+  def isNull(v: Value): Boolean = v match
+    case Value.Null => true
+    case Value.UInt(_) | Value.NInt(_) | Value.ByteString(_) | Value.Text(_) | Value.Arr(_) |
+        Value.Map(_) | Value.Tag(_, _) | Value.Bool(_) | Value.Simple(_) | Value.Float(_, _) =>
+      false
+
+  /** Dispatches on `n.value` being a CBOR map vs any other value, matching every constructor
+    * explicitly.
+    */
+  def mapOrElse[A](n: Node)(onMap: => Result[A])(onOther: => Result[A]): Result[A] =
+    n.value match
+      case Value.Map(_) => onMap
+      case Value.UInt(_) | Value.NInt(_) | Value.ByteString(_) | Value.Text(_) | Value.Arr(_) |
+          Value.Tag(_, _) | Value.Bool(_) | Value.Null | Value.Simple(_) | Value.Float(_, _) =>
+        onOther
+
+  /** Dispatches on `n.value` being a CBOR map, array, or `expectedTag`, matching every constructor
+    * explicitly.
+    */
+  def auxiliaryForm[A](n: Node, expectedTag: BigInt, what: DecodeSite)(
+      onMap: => Result[A],
+      onArr: => Result[A],
+      onTagged: Node => Result[A]
+  ): Result[A] = n.value match
+    case Value.Map(_)                            => onMap
+    case Value.Arr(_)                            => onArr
+    case Value.Tag(t, inner) if t == expectedTag => onTagged(inner)
+    case Value.Tag(_, _) | Value.UInt(_) | Value.NInt(_) | Value.ByteString(_) | Value.Text(_) |
+        Value.Bool(_) | Value.Null | Value.Simple(_) | Value.Float(_, _) =>
+      Left(LedgerDecodeError.Expected(what, LedgerDecodeError.Shape.ArrayOrMap, n.value))
+
+  /** Reads a map from decoder version 9 (refusing a 64-bit count), or falls back to `onLegacyList`
+    * below version 12; from version 12 only a non-64-bit map is accepted (`Expected(..., Map,
+    * ...)`).
+    */
+  def mapOrLegacyList[A](n: Node, what: DecodeSite, version: DecoderVersion)(
+      onMap: Vector[(Node, Node)] => Result[A]
+  )(onLegacyList: => Result[A]): Result[A] =
+    def expectedMap(other: Value): Result[A] =
+      Left(LedgerDecodeError.Expected(what, LedgerDecodeError.Shape.Map, other))
+    n.value match
+      case other @ Value.Map(kvs) =>
+        if version.atLeast(9) && !mapLength64(n) then onMap(kvs)
+        else if !version.atLeast(12) then onLegacyList
+        else expectedMap(other)
+      case other @ Value.Arr(_) =>
+        if !version.atLeast(12) then onLegacyList else expectedMap(other)
+      case other @ (Value.UInt(_) | Value.NInt(_) | Value.ByteString(_) | Value.Text(_) |
+          Value.Tag(_, _) | Value.Bool(_) | Value.Null | Value.Simple(_) | Value.Float(_, _)) =>
+        if !version.atLeast(12) then onLegacyList else expectedMap(other)
+
   /** The elements of a set-like list. From decoder version 9 the reference allows the tag 258 and
     * does not require it (`allowTag setTag`, `decodeSetLikeEnforceNoDuplicates`, Decoder.hs); below
     * it no tag is read (`decodeSet`, `decodeList`), so a tagged list is not an array there.
@@ -402,6 +455,20 @@ private[ledger] object CborRead:
         if t == 2 then magnitude else -1 - magnitude
       }
     case _ => Left(LedgerDecodeError.Expected(what, LedgerDecodeError.Shape.Integer, n.value))
+
+  /** The network id of key 15, Alonzo onward (`bodyFields 15` reads it with `From`:
+    * `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxBody.hs:484`, `Babbage/TxBody.hs:563`,
+    * `Conway/TxBody.hs:233`, cardano-ledger f649f975): `DecCBOR Network`, a `decodeWord8` that
+    * `word8ToNetwork` takes as `Testnet` (0) or `Mainnet` (1) and fails otherwise
+    * (`libs/cardano-ledger-core/src/Cardano/Ledger/BaseTypes.hs:886-907`).
+    */
+  private[ledger] def networkId(n: Node): Result[BigInt] =
+    Unsigned
+      .read[Unsigned.Width.W8](n, DecodeField.NetworkId)
+      .map(_.value)
+      .flatMap(v =>
+        Either.cond(v <= 1, v, LedgerDecodeError.NumberOutOfRange(DecodeField.NetworkId, v, 0, 1))
+      )
 
   /** The tag is the one-byte head `0xc2` / `0xc3` and its content a definite-length byte string. */
   private def bignumHead(tag: Node, content: Node): Boolean =

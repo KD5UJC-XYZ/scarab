@@ -2,8 +2,14 @@
 package xyz.kd5ujc.scarab.ledger.era.allegra
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.ledger.{Block, CborRead, DecodeField, DetachedRecords, LedgerDecodeError}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  DecoderVersion,
+  DetachedRecords,
+  LedgerDecodeError,
+  TxEnvelope
+}
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 import xyz.kd5ujc.scarab.ledger.era.{
   AllegraTx as AllegraTxFunctions,
@@ -66,10 +72,18 @@ object AllegraTx:
     * ([[xyz.kd5ujc.scarab.ledger.era.ShelleyBlockBody]]).
     */
   def decode(t: Block.Transaction, layout: StateLayout): Either[EraTxError, AllegraTx] =
+    decodeAt(t, layout, DecoderVersion.of(Era.Allegra))
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[scarab] def decodeAt(
+      t: Block.Transaction,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, AllegraTx] =
     for
-      body <- AllegraTxBody.decode(t.body, layout)
-      wits <- AllegraTxWits.decode(t.witnesses)
-      aux <- t.auxiliaryData.traverse(AllegraTxAuxData.decode)
+      body <- AllegraTxBody.decodeAt(t.body, layout, version)
+      wits <- AllegraTxWits.decodeAt(t.witnesses, version)
+      aux <- t.auxiliaryData.traverse(AllegraTxAuxData.decodeAt(_, version))
     yield AllegraTx(body, wits, aux)
 
   /** The transaction of parts each its era's decoder read, as a block's body assembles them
@@ -85,54 +99,54 @@ object AllegraTx:
     * AllegraEra))`, `Allegra/Tx.hs:93-94`, cardano-ledger f649f975, over
     * `DecCBOR (Annotator (ShelleyTx l era))`, the `RecD` record of the body, the witness set and
     * the auxiliary data or null, `Shelley/Tx.hs:175-194`, cardano-ledger f649f975), read as the
-    * reference reads it ([[record]]). Bytes that hold no empty indefinite list hold no detached
-    * record ([[DetachedRecords.mayHold]]), and each part is then read from its item in the
-    * transaction's tree; otherwise each part is parsed again from its bytes, with the records its
-    * own walk finds, as the flat decoder reads it ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]).
+    * reference reads it ([[TxEnvelope.decodeRecordWithBodyId]]). Bytes that hold no empty
+    * indefinite list hold no detached record ([[DetachedRecords.mayHold]]), and each part is then
+    * read from its item in the transaction's tree; otherwise each part is parsed again from its
+    * bytes, with the records its own walk finds, as the flat decoder reads it
+    * ([[TxEnvelope.parts]]).
     */
   def fromEnvelope(bytes: Bytes, layout: StateLayout): Either[EraTxError, AllegraTx] =
+    fromEnvelopeAt(bytes, layout, DecoderVersion.of(Era.Allegra))
+
+  /** [[fromEnvelope]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[ledger] def fromEnvelopeAt(
+      bytes: Bytes,
+      layout: StateLayout,
+      version: DecoderVersion
+  ): Either[EraTxError, AllegraTx] =
     def syntax(e: Cbor.Error) = EraTxError.Decode(LedgerDecodeError.Syntax(e))
     if DetachedRecords.mayHold(bytes) then
       DetachedRecords
-        .read(bytes, Cbor.Limits.Unbounded, DetachedRecords.Shapes.transaction(Era.Allegra))(
-          syntax
+        .read(
+          bytes,
+          Cbor.Limits.Unbounded,
+          DetachedRecords.Shapes.transaction(Era.Allegra, version)
         )(
-          record(_)(
-            n => AllegraTxBody.decode(n.original, layout),
-            n => AllegraTxWits.decode(n.original),
-            n => AllegraTxAuxData.decode(n.original)
-          )
-        )
+          syntax
+        )(n => fromEnvelopeNode(n, layout, version, detached = true).bimap(_._2, _._2))
     else
       Cbor
         .decode(bytes, Cbor.Limits.Unbounded)
         .leftMap(syntax)
-        .flatMap(
-          record(_)(
-            AllegraTxBody.fromItem(_, layout),
-            AllegraTxWits.fromItem,
-            AllegraTxAuxData.fromItem
-          )
-        )
+        .flatMap(n => fromEnvelopeNode(n, layout, version, detached = false).bimap(_._2, _._2))
 
   /** `Ann (RecD ShelleyTx)` of a whole transaction's item (`Shelley/Tx.hs:184-191`, cardano-ledger
-    * f649f975): a record of three items, a definite list of three or the detached record of them
-    * ([[CborRead.record]], as the flat decoder reads it), and then the body, the witness set and
-    * the auxiliary data or null (`decodeNullStrictMaybe`) read in order.
+    * f649f975), decoded in wire order via [[TxEnvelope.decodeRecordWithBodyId]].
     */
-  private def record(node: Node)(
-      body: Node => Either[EraTxError, AllegraTxBody],
-      wits: Node => Either[EraTxError, AllegraTxWits],
-      aux: Node => Either[EraTxError, AllegraTxAuxData]
-  ): Either[EraTxError, AllegraTx] =
-    for
-      xs <- CborRead.record(node, 3, DecodeField.Transaction).leftMap(EraTxError.Decode(_))
-      b <- body(xs(0))
-      w <- wits(xs(1))
-      a <- xs(2).value match
-        case Value.Null => Right(None)
-        case _          => aux(xs(2)).map(Some(_))
-    yield AllegraTx(b, w, a)
+  private[scarab] def fromEnvelopeNode(
+      node: Node,
+      layout: StateLayout,
+      version: DecoderVersion,
+      detached: Boolean
+  ): Either[(Option[Bytes], EraTxError), (Block.Transaction, AllegraTx)] =
+    TxEnvelope.decodeRecordWithBodyId(node, Era.Allegra)(
+      if detached then n => AllegraTxBody.decodeAt(n.original, layout, version)
+      else AllegraTxBody.fromItemAt(_, layout, version),
+      if detached then n => AllegraTxWits.decodeAt(n.original, version)
+      else AllegraTxWits.fromItemAt(_, version),
+      if detached then n => AllegraTxAuxData.decodeAt(n.original, version)
+      else AllegraTxAuxData.fromItemAt(_, version)
+    )((parts, b, w, _, a) => (parts, AllegraTx(b, w, a)))
 
   /** `TranslateEra AllegraEra (Tx TopTx)`
     * (`eras/allegra/impl/src/Cardano/Ledger/Allegra/Translation.hs:74-76`, cardano-ledger

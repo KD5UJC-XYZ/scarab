@@ -16,7 +16,12 @@ class Phase2UnavailableSuite extends FunSuite:
     (c.spent.values ++ c.references.values)
       .flatMap(_.referenceScript)
       .map(script => script.hash -> script)
-      .toMap ++ c.tx.witnesses.scriptsByHash
+      .toMap ++ c.conwayTx.wits.scripts.map { (h, s) =>
+      val converted = s.rep match
+        case era.AlonzoScriptRep.PlutusScript(p) => Script.plutus(p.kind, p.binary)
+        case era.AlonzoScriptRep.NativeScript(n) => Script.nativeOf(n.rep.raw, n.rep.script)
+      h -> converted
+    }
   private val limit = EvalFailure.Unsupported(BackendFailure.StackExhausted)
   private val unavailable: ScriptEvaluator[Id] = _ =>
     EvalResult.Failure(limit, ExUnits.zero, Vector.empty)
@@ -25,12 +30,7 @@ class Phase2UnavailableSuite extends FunSuite:
     * scripts replaced by `script` alone where given.
     */
   private def parts(valid: Boolean, script: Option[Script]): Block.Transaction =
-    val original = Block.Transaction(
-      c.tx.body.raw,
-      c.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
-      c.tx.auxiliary,
-      valid
-    )
+    val original = c.parts.copy(isValid = valid)
     script.fold(original)(s =>
       era.EraTxChecks.withWitnesses(
         original,
@@ -66,10 +66,13 @@ class Phase2UnavailableSuite extends FunSuite:
     */
   private def judged(valid: Boolean, evaluator: ScriptEvaluator[Id]) =
     val params = c.params.copy(maxTxExUnits = ExUnits(BigInt(1) << 40, BigInt(1) << 50))
+    val tx = era.conway.ConwayTx
+      .decode(c.parts.copy(isValid = valid), xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+      .fold(e => fail(e.toString), identity)
     era.conway.ConwayTestKit.eraLedger(
       state.Build
         .funded(state.Build.nes[state.Conway](5, params), c.spent ++ c.collateral ++ c.references),
-      era.conway.ConwayTestKit.typed(c.tx.copy(isValid = valid)),
+      tx,
       TestLedger.env.copy(slot = c.slot, evaluator = evaluator)
     )
 
@@ -98,21 +101,33 @@ class Phase2UnavailableSuite extends FunSuite:
     case _                                           => None
 
   test("implementation unavailability supplies no verdict for either transaction validity flag") {
+    import cats.mtl.Raise
     for valid <- Vector(true, false) do
-      val tx = c.tx.copy(isValid = valid)
-      val outcome = Phase2.evaluate(
-        tx,
-        c.params,
-        scripts,
-        c.spent,
-        c.references,
-        c.posix,
-        unavailable
-      )(using TestLedger.usualEra((c.params).protocolMajor.toInt))
-      outcome match
-        case Right(Phase2.Outcome.Unavailable(report, _, `limit`)) =>
-          assertEquals(report.scripts, 0)
-        case other => fail(s"unexpected phase-2 outcome: $other")
+      val tx = era.conway.ConwayTx
+        .decode(c.parts.copy(isValid = valid), xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+        .fold(e => fail(e.toString), identity)
+      val pp = era.PParams[state.Conway](
+        era.conway.ConwayPParams.fromStored(c.params).fold(e => fail(e.toString), identity)
+      )
+      val utxo = era.UTxOs
+        .fromStored[state.Conway](c.spent ++ c.references)
+        .fold(e => fail(s"$e"), identity)
+      val collected = era.AlonzoPlutusEvaluate
+        .collectPlutusScriptsWithContext[state.Conway](c.posix, pp, tx, utxo)
+        .fold(e => fail(s"$e"), identity)
+      var unavailableReason: Option[era.ScriptVerdictUnavailable] = None
+      given ScriptEvaluator[Id] = unavailable
+      given Raise[Id, era.ScriptVerdictUnavailable] = new Raise[Id, era.ScriptVerdictUnavailable]:
+        def functor: cats.Functor[Id] = cats.Functor[Id]
+        def raise[E2 <: era.ScriptVerdictUnavailable, A](e: E2): Id[A] =
+          unavailableReason = Some(e)
+          throw new RuntimeException("unavailable")
+      try
+        era.PlutusEvaluation.evalPlutusScripts[Id](collected)
+        fail("expected unavailable")
+      catch
+        case _: RuntimeException if unavailableReason.isDefined =>
+          assertEquals(unavailableReason.get.reason, limit)
       assertEquals(noVerdict(judged(valid, unavailable)), Some(limit), s"valid $valid")
   }
 
@@ -167,7 +182,11 @@ class Phase2UnavailableSuite extends FunSuite:
       val tx =
         if witness then parts(valid, Some(script))
         else
-          val address = c.tx.body.outputs.headOption.getOrElse(fail("fixture has no output"))
+          val address = EraDecodeRef
+            .bodyOutputs(c.parts.body, xyz.kd5ujc.scarab.protocol.Era.Conway)
+            .fold(e => fail(e.toString), _._3)
+            .headOption
+            .getOrElse(fail("fixture has no output"))
           era.EraTxChecks.withBody(
             era.EraTxChecks.withWitnesses(parts(valid, None), Vector(3, 6, 7).map(_ -> None)*),
             1 -> Some(

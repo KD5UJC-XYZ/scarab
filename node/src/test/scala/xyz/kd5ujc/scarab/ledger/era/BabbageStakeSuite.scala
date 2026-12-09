@@ -169,23 +169,31 @@ class BabbageStakeSuite extends FunSuite:
     }
     val compared = cases.map { (c, accepted) =>
       val what = c.name
-      val body = c.tx.body
+      val body = c.babbageTx.body
       val kind =
         if !accepted then Submission.Refused
-        else if c.tx.isValid then Submission.Phase2Valid
+        else if c.parts.isValid then Submission.Phase2Valid
         else Submission.Phase2Invalid
       val (produced, consumed) = kind match
         case Submission.Refused => (Vector.empty, Vector.empty)
         case Submission.Phase2Invalid =>
-          assertEquals(c.collateral.keySet, body.collateral.toSet, what)
+          assertEquals(c.collateral.keySet, body.collateralInputs.toSet, what)
           (
             body.collateralReturn.toVector
-              .map(TxIn.mkCollateralTxIn(body.id, body.outputs.size) -> _),
+              .map(o =>
+                TxIn.mkCollateralTxIn(body.id, body.outputs.size) ->
+                  xyz.kd5ujc.scarab.ledger.era.StoredTxOut.babbage.toStored(o.value)
+              ),
             c.collateral.toVector
           )
         case Submission.Phase2Valid =>
-          assertEquals(c.spent.keySet, body.inputs.toSet, what)
-          (body.outputs.zipWithIndex.map((o, i) => TxIn(body.id, i) -> o), c.spent.toVector)
+          assertEquals(c.spent.keySet, body.spendInputs.toSet, what)
+          (
+            body.outputs.zipWithIndex.map((o, i) =>
+              TxIn(body.id, i) -> xyz.kd5ujc.scarab.ledger.era.StoredTxOut.babbage.toStored(o.value)
+            ),
+            c.spent.toVector
+          )
       // the stake of the outputs the transaction may spend, which a deletion takes out
       val held = flat(
         what,

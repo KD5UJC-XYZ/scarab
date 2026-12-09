@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
+import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.state.{MirrorClock, MirrorState, Placement}
 import xyz.kd5ujc.scarab.ledger.{
   Header,
@@ -10,7 +10,6 @@ import xyz.kd5ujc.scarab.ledger.{
   Prepared,
   ProtocolParams,
   SystemStart,
-  Tx as FlatTx,
   TxIn,
   TxOut as FlatTxOut
 }
@@ -59,25 +58,25 @@ private[scarab] object ScriptsAheadEras:
               era[Alonzo, TPraosBlockHeader](
                 AlonzoBlockRun.clockOf(header.slot, start, horizon),
                 i.nes,
-                read.envelope,
                 read.block.toOption,
-                p => AlonzoPParams.fromStored(p).map(PParams[Alonzo](_))
+                p => AlonzoPParams.fromStored(p).map(PParams[Alonzo](_)),
+                _ => None
               )
             case (ShelleyBasedEra.SBabbage, Prepared.Babbage(read)) =>
               era[Babbage, PraosBlockHeader](
                 BabbageBlockRun.clockOf(header.slot, start, horizon),
                 i.nes,
-                read.envelope,
                 read.block.toOption,
-                p => BabbagePParams.fromStored(p).map(PParams[Babbage](_))
+                p => BabbagePParams.fromStored(p).map(PParams[Babbage](_)),
+                b => EraTxBody.babbage.collateralReturn(b)
               )
             case (ShelleyBasedEra.SConway, Prepared.Conway(read)) =>
               era[Conway, ConwayBlockHeader](
                 MirrorClock.conway(start, state, placement, header.slot),
                 i.nes,
-                read.envelope,
                 read.block.toOption,
-                p => ConwayPParams.fromStored(p).map(PParams[Conway](_))
+                p => ConwayPParams.fromStored(p).map(PParams[Conway](_)),
+                b => EraTxBody.conway.collateralReturn(b)
               )
             // Shelley, Allegra and Mary run no Plutus script; a block the era's types refuse is not
             // speculated
@@ -100,23 +99,25 @@ private[scarab] object ScriptsAheadEras:
       false
 
   /** Whether the units the transactions `txs` declare fit the block's limit of `pp`. */
-  private def fits(pp: ProtocolParams, txs: Vector[FlatTx]): Boolean =
+  private def fits[E <: EraTag](pp: ProtocolParams, txs: Vector[Tx[TxLevel.Top, E]])(using
+      x: AlonzoEraTx[E]
+  ): Boolean =
+    given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
     txs
-      .foldLeft(xyz.kd5ujc.scarab.plutus.ExUnits.zero)(_ + _.witnesses.totalExUnits)
+      .foldLeft(xyz.kd5ujc.scarab.plutus.ExUnits.zero)(_ + x.getTotalExUnits[TxLevel.Top](_))
       .fits(pp.maxBlockExUnits)
 
-  /** A block read into era `E` 's types (`block`, of the block decoder's reading `envelope`),
-    * speculated on the era's state `nes` with the clock `clock`: its transactions also read by the
-    * flat decoder for what they read and create, each transaction's requests collected by the era's
-    * collection, from the outputs read into the era ([[UTxOs.fromStored]]); a valid transaction
-    * creates its outputs as the era's rules store them.
+  /** A block read into era `E` 's types (`block`), speculated on the era's state `nes` with the
+    * clock `clock`: each transaction's requests collected by the era's collection, from the outputs
+    * read into the era ([[UTxOs.fromStored]]); a valid transaction creates its outputs as the era's
+    * rules store them, an invalid one its collateral return (if any).
     */
   private[scarab] def era[E <: EraTag, H](
       clock: PosixClock,
       nes: NewEpochState[E],
-      envelope: xyz.kd5ujc.scarab.ledger.Block.Shelley,
       block: Option[Block[H, E]],
-      pparams: ProtocolParams => Either[PParamsError, PParams[E]]
+      pparams: ProtocolParams => Either[PParamsError, PParams[E]],
+      collReturn: TxBody[TxLevel.Top, E] => Option[TxOut[E]]
   )(using
       sbe: ShelleyBasedEra[E],
       bb: EraBlockBody[E],
@@ -129,29 +130,32 @@ private[scarab] object ScriptsAheadEras:
       needed: ScriptsNeeded[E] =:= AlonzoScriptsNeeded[E]
   ): Option[ScriptsAhead.Scripts] =
     val current = EraLedger.curPParams[E](nes.es.ls.utxo.gov)
-    val t = bb.txOf
-    given t.bodyOf.Level[TxLevel.Top] = t.bodyOf.top
+    given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
     for
       b <- block
-      flat <- envelope.transactions.traverse(tx => FlatTx.fromBlock(tx, envelope.era).toOption)
       params <- pparams(current).toOption
       txs = bb.txSeqBlockBody(b.blockBody)
-      if txs.sizeIs == flat.size && fits(current, flat)
+      if fits(current, txs)
     yield
-      val pairs = flat.zip(txs)
-      val scripted = pairs.filter(_._1.witnesses.redeemers.nonEmpty)
-      val created = pairs.foldLeft(Map.empty[TxIn, FlatTxOut]) { case (made, (f, e)) =>
-        if f.isValid then
+      val scriptedTxs =
+        txs.filter(e => x.witsOf.rdmrsTxWits(x.wits[TxLevel.Top](e)).entries.nonEmpty)
+      val created = txs.foldLeft(Map.empty[TxIn, FlatTxOut]) { (made, e) =>
+        val body = x.body[TxLevel.Top](e)
+        if x.isValid(e) == IsPhase2Valid.Phase2Valid then
           made ++ UTxOs
-            .txouts[E, TxLevel.Top](t.body[TxLevel.Top](e))(using t.bodyOf, t.bodyOf.top)
+            .txouts[E, TxLevel.Top](body)(using x.bodyOf, x.bodyOf.top)
             .unUTxO
             .view
             .mapValues(stored.toStored)
-        else made ++ ScriptsAhead.created(f)
+        else
+          val id = x.bodyOf.id[TxLevel.Top](body)
+          val outputs = x.bodyOf.outputs[TxLevel.Top](body).size
+          made ++ TxIn
+            .collOuts(id, outputs, collReturn(body))
+            .map((in, out) => in -> stored.toStored(out))
       }
-      val scriptedTxs = scripted.map(_._2)
       ScriptsAhead.Scripts(
-        scripted.size,
+        scriptedTxs.size,
         created,
         SortedSet.from(scriptedTxs.iterator.flatMap(eraReads[E])),
         current.maxBlockExUnits,

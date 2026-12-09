@@ -148,10 +148,11 @@ the same unchanged-reference observations for Shelley, Allegra and Mary at proto
 rows): the 64-byte metadatum bound starts at protocol 3 (Shelley keeps accepting longer values),
 only Allegra and Mary read the definite `[metadata, native scripts]` list, tag 259 and Plutus
 fields are refused before Alonzo, structure precedes the hash check and the hash covers the
-original bytes. Scarab reads auxiliary data with one era-aware reader (`AuxiliaryScripts.read`,
-decoder versions 2/3/4 are `eraProtVerLow`, Core/Internal/Definition/Era.hs 95-109) from
-`Tx.fromBlock`; the era decoders read it with their own (Shelley's metadata reader, Allegra's and Mary's `AllegraTxAuxDataRep`), each era's `validateMetadata` judges it, and `HistoricalAuxiliarySuite` replays all 504 rows
-without exclusions.
+original bytes. Shelley reads the metadata with `ShelleyTxAuxData`; Allegra and Mary use
+`AllegraTxAuxDataRep`. Their decoder versions 2, 3 and 4 follow `eraProtVerLow`
+(`Core/Internal/Definition/Era.hs:95-109`). Each era's `validateMetadata` judges the decoded value.
+`Block.auxiliaryEntries` uses `AuxiliaryScripts.read` for duplicate entries discarded from the block's
+map. `HistoricalAuxiliarySuite` replays all 504 rows without exclusions.
 
 ## Independent costing and context matrix (2026-10-20)
 

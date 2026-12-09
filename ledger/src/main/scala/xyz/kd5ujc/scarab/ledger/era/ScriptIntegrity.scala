@@ -207,3 +207,52 @@ object ScriptIntegrity:
     Option.unless(txRedeemers.entries.isEmpty && langViews.isEmpty && txDats.datums.isEmpty)(
       ScriptIntegrity(txRedeemers, txDats, langViews)
     )
+
+  /** The encoded language views for the Plutus languages of `languages`: [[plutusLanguageViews]].
+    */
+  def languageViews(
+      pp: xyz.kd5ujc.scarab.ledger.ProtocolParams,
+      languages: Set[xyz.kd5ujc.scarab.ledger.ScriptKind]
+  ): Vector[Byte] =
+    val plutus = languages.flatMap {
+      case xyz.kd5ujc.scarab.ledger.ScriptKind.Native   => None
+      case xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV1 => Some(PlutusLanguage.V1)
+      case xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2 => Some(PlutusLanguage.V2)
+      case xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV3 => Some(PlutusLanguage.V3)
+      case xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV4 => Some(PlutusLanguage.V4)
+    }
+    plutusLanguageViews(pp, plutus)
+
+  /** The encoded language views for `languages` (`getLanguageView` and `encodeLangViews`,
+    * cardano-ledger f649f975, `eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs:566-598`).
+    */
+  def plutusLanguageViews(
+      pp: xyz.kd5ujc.scarab.ledger.ProtocolParams,
+      languages: Set[PlutusLanguage]
+  ): Vector[Byte] =
+    def head(major: Int, v: BigInt): Vector[Byte] =
+      if v < 24 then Vector(((major << 5) | v.toInt).toByte)
+      else if v < 256 then Vector(((major << 5) | 24).toByte, v.toByte)
+      else if v < 65536 then Vector(((major << 5) | 25).toByte, (v >> 8).toByte, v.toByte)
+      else if v < (BigInt(1) << 32) then
+        ((major << 5) | 26).toByte +: Vector(24, 16, 8, 0).map(s => (v >> s).toByte)
+      else
+        ((major << 5) | 27).toByte +: Vector(56, 48, 40, 32, 24, 16, 8, 0).map(s => (v >> s).toByte)
+    def int(n: BigInt): Vector[Byte] = if n >= 0 then head(0, n) else head(1, -1 - n)
+    val nullByte: Byte = 0xf6.toByte
+    val views = languages.map { language =>
+      val model = pp.costModels.get(language.id)
+      if language == PlutusLanguage.V1 then
+        val encoded =
+          model.fold(Vector(nullByte))(m => (0x9f.toByte +: m.flatMap(int)) :+ 0xff.toByte)
+        LangDepView(
+          Bytes(Vector(0x41.toByte, 0x00.toByte)),
+          Bytes(head(2, encoded.size) ++ encoded)
+        )
+      else
+        LangDepView(
+          Bytes(int(language.id)),
+          Bytes(model.fold(Vector(nullByte))(m => head(4, m.size) ++ m.flatMap(int)))
+        )
+    }
+    LangDepView.encodeLangViews(views).value

@@ -95,7 +95,7 @@ tests of the version.
 - **Decoder version** (`DecoderVersion`): the parts of an era are read at its
   `eraProtVerLow` by default, as consensus reads a block (a Byron era's Shelley-shaped parts at
   Shelley's 2). A reader may name another version, as cardano-ledger-binary's `decodeFull'` takes
-  any `Version`: `TxBody.decode`, `Witnesses.decode`, `Tx.fromEnvelope`, `Tx.fromBlock`,
+  any `Version`: `TxBody.decode`, `Witnesses.decode`, `Tx.fromEnvelope`, `ShelleyTx.decodeAt` (and the other era decoders),
   `Certificate.decode` and `Header.fromRaw` take it as an optional last argument, and
   `Block.decode` and `decodeShelley` as one per era, and read at it as given. `DecoderVersion.at`,
   `range` and `high` build a version of an era's range, `ProtVerLow` to `ProtVerHigh` (Byron 0 to

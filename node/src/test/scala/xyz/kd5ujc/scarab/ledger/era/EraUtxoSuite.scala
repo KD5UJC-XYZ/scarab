@@ -12,11 +12,11 @@ import xyz.kd5ujc.scarab.ledger.{
   PlutusCase,
   PosixClock,
   TestLedger,
-  Tx as FlatTx,
   TxEnv,
   TxIn,
   TxOut as FlatTxOut
 }
+import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayTxOut}
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayUtxo, UtxoContext, UtxoEnv}
 import xyz.kd5ujc.scarab.ledger.state.{
@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   UTxOState
 }
 import xyz.kd5ujc.scarab.plutus.{EvalFailure, ScarabEvaluator, ScriptEvaluator}
-import xyz.kd5ujc.scarab.protocol.{Era as ProtocolEra, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.node.ntc.FlatRecordings
 
 /** Conway's UTXO on the era types whole (`era/rules/Utxo.scala`, `conwayUtxoTransition`,
@@ -62,7 +62,6 @@ class EraUtxoSuite extends munit.FunSuite:
 
   private final case class Case(
       name: String,
-      flat: FlatTx,
       typed: ConwayTx,
       utxo: Map[TxIn, FlatTxOut],
       eraUtxo: UTxO[Conway],
@@ -78,12 +77,10 @@ class EraUtxoSuite extends munit.FunSuite:
     e.fold(x => fail(s"$what: $x"), identity)
 
   private def caseOf(name: String, c: PlutusCase, valid: Boolean, accepted: Boolean): Case =
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"$name: no witness bytes"))
-    val parts = Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, valid)
+    val parts = c.parts.copy(isValid = valid)
     val utxo = c.spent ++ c.references ++ c.collateral
     Case(
       name,
-      right(s"$name flat")(FlatTx.fromBlock(parts, ProtocolEra.Conway)),
       right(s"$name typed")(ConwayTx.decode(parts, StateLayout.Node11_1)),
       utxo,
       UTxO[Conway](
@@ -103,17 +100,17 @@ class EraUtxoSuite extends munit.FunSuite:
       val c = PlutusCase.fromJson(j)
       val accepted =
         right(s"$file ${c.name}")(j.hcursor.downField("reference").get[Boolean]("accepted"))
-      caseOf(s"$file/${c.name}", c, c.tx.isValid, accepted)
+      caseOf(s"$file/${c.name}", c, c.parts.isValid, accepted)
     }
   }
 
   private val flipped: Vector[Case] = recorded.map(c =>
-    val witnesses = c.flat.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val parts = Block.Transaction(c.flat.body.raw, witnesses, c.flat.auxiliary, !c.flat.isValid)
+    val nextValid =
+      if c.typed.isValid == IsPhase2Valid.Phase2Valid then IsPhase2Valid.Phase2Invalid
+      else IsPhase2Valid.Phase2Valid
     c.copy(
       name = s"${c.name} (flag flipped)",
-      flat = right(s"${c.name} flipped flat")(FlatTx.fromBlock(parts, ProtocolEra.Conway)),
-      typed = right(s"${c.name} flipped typed")(ConwayTx.decode(parts, StateLayout.Node11_1))
+      typed = c.typed.withIsValid(nextValid)
     )
   )
 
@@ -310,7 +307,7 @@ class EraUtxoSuite extends munit.FunSuite:
 
   /** Each case with scripts under a maximum transaction size of one byte, and its outcome. */
   private lazy val tooLarge: Vector[(String, Outcome[rules.ConwayUtxoPredFailure[Conway]])] =
-    everyCase.filter(_.flat.witnesses.redeemers.nonEmpty).map { c0 =>
+    everyCase.filter(_.typed.wits.redeemers.entries.nonEmpty).map { c0 =>
       val flatPp = c0.flatPp.copy(maxTxSize = 1)
       val c = c0.copy(
         flatPp = flatPp,
@@ -341,9 +338,9 @@ class EraUtxoSuite extends munit.FunSuite:
 
   // ---- UTXOW whole: its checks, then UTXO with UTXOS -------------------------------------------
 
-  /** `c` with its body's script integrity hash (key 11) taken out, read again by both paths. */
+  /** `c` with its body's script integrity hash (key 11) taken out. */
   private def withoutIntegrity(c: Case): Case =
-    val body = right(s"${c.name} body")(xyz.kd5ujc.scarab.codec.Cbor.decode(c.flat.body.raw))
+    val body = right(s"${c.name} body")(xyz.kd5ujc.scarab.codec.Cbor.decode(c.typed.body.raw))
     val edited = body.value match
       case xyz.kd5ujc.scarab.codec.Value.Map(fields) =>
         xyz.kd5ujc.scarab.codec.Value.Map(
@@ -353,11 +350,14 @@ class EraUtxoSuite extends munit.FunSuite:
     val raw = right(s"${c.name} re-encode")(
       xyz.kd5ujc.scarab.codec.Cbor.encode(edited, xyz.kd5ujc.scarab.codec.Cbor.Limits.Unbounded)
     )
-    val witnesses = c.flat.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val parts = Block.Transaction(raw, witnesses, c.flat.auxiliary, c.flat.isValid)
+    val parts = Block.Transaction(
+      raw,
+      c.typed.wits.raw,
+      c.typed.auxData.map(_.raw),
+      c.typed.isValid == IsPhase2Valid.Phase2Valid
+    )
     c.copy(
       name = s"${c.name} (no integrity hash)",
-      flat = right(s"${c.name} flat")(FlatTx.fromBlock(parts, ProtocolEra.Conway)),
       typed = right(s"${c.name} typed")(ConwayTx.decode(parts, StateLayout.Node11_1))
     )
 
@@ -430,7 +430,7 @@ class EraUtxoSuite extends munit.FunSuite:
 
   /** Each accepted case with scripts, its script integrity hash taken out, and its outcome. */
   private lazy val withoutHash: Vector[(String, Outcome[rules.ConwayUtxowPredFailure[Conway]])] =
-    recorded.filter(c => c.accepted && c.flat.witnesses.redeemers.nonEmpty).map { c =>
+    recorded.filter(c => c.accepted && c.typed.wits.redeemers.entries.nonEmpty).map { c =>
       val edited = withoutIntegrity(c)
       s"era-utxo/utxow-no-integrity/${edited.name}" ->
         utxowOutcome(edited, ReferenceBuild.Release11_1, TxEnv.Validation.All, never(c.name))

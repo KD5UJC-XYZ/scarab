@@ -8,6 +8,8 @@ import cats.mtl.{Ask, Handle, Raise}
 import fs2.io.file.Files as Fs2Files
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.era.{EraField, EraTxError, PParamsError}
+import xyz.kd5ujc.scarab.ledger.state.VocabError
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   BlockTransport,
@@ -1598,4 +1600,96 @@ class FetchedBlockIntegritySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaug
         )
       yield ()
     }
+  }
+
+  test(
+    "local projection failures withhold judgment on live fetch and recovery without hiding body hash"
+  ) {
+    val (block, raw) = originals
+      .find { (b, bytes) =>
+        b.era == Era.Conway && array(parts(bytes)(1)).nonEmpty
+      }
+      .orElse(originals.find { (b, bytes) =>
+        b.era == Era.Babbage && array(parts(bytes)(1)).nonEmpty
+      })
+      .getOrElse(fail("missing non-empty Conway or Babbage block"))
+    val ref =
+      BlockRef(block.header.slot, block.header.hash, block.header.blockNo, block.header.isBoundary)
+    val projections: Vector[EraTxError] = Vector(
+      EraTxError.WitnessDataReadAgain,
+      EraTxError.Vocab(VocabError.OutOfRange(VocabError.Kind.EpochNo, BigInt(-1))),
+      EraTxError.PParams(PParamsError.UnknownKey(999))
+    )
+    projections.foreach { cause =>
+      val readTx: (
+          Block.Transaction,
+          Era,
+          xyz.kd5ujc.scarab.protocol.StateLayout
+      ) => Either[EraTxError, Unit] =
+        (_, _, _) => Left(cause)
+      assertEquals(BlockTransport.checkWith(block.header, raw, readTx), Right(block))
+      assertEquals(FetchedBlockIntegrity.checkWith(block.header, raw, readTx), Right(block))
+      assert(ReceivedBlockRecovery.checkedWith(ref, raw, epochSlots, readTx).isRight)
+      assertEquals(ReceivedBlockRecovery.startUpWith(epochSlots, readTx)(ref, raw), Right(()))
+    }
+
+    val bodyHashField = array(array(parts(raw)(0))(0))(7)
+    val badHashRaw = replace(
+      raw,
+      bodyHashField,
+      encoded(Value.ByteString(Bytes(Vector.fill(32)(0xff.toByte))))
+    )
+    val badHashBlock = Block.decode(badHashRaw, epochSlots).fold(e => fail(e.message), identity)
+    val badHashRef = BlockRef(
+      badHashBlock.header.slot,
+      badHashBlock.header.hash,
+      badHashBlock.header.blockNo,
+      badHashBlock.header.isBoundary
+    )
+    val calls = new java.util.concurrent.atomic.AtomicInteger(0)
+    val projRead: (
+        Block.Transaction,
+        Era,
+        xyz.kd5ujc.scarab.protocol.StateLayout
+    ) => Either[EraTxError, Unit] = { (_, _, _) =>
+      calls.incrementAndGet()
+      Left(EraTxError.WitnessDataReadAgain)
+    }
+    BlockTransport.checkWith(badHashBlock.header, badHashRaw, projRead) match
+      case Left(BlockTransportError.WrongBodyHash(_, _)) => ()
+      case other => fail(s"expected WrongBodyHash with projection reader, got $other")
+    val afterTransport = calls.get()
+    assert(afterTransport > 0, "projection tx reader did not run before body-hash check")
+    FetchedBlockIntegrity.checkWith(badHashBlock.header, badHashRaw, projRead) match
+      case Left(
+            PeerError.ProtocolProblem.FetchedBlockIntegrity(BlockTransportError.WrongBodyHash(_, _))
+          ) =>
+        ()
+      case other => fail(s"expected FetchedBlockIntegrity WrongBodyHash, got $other")
+    assert(calls.get() > afterTransport, "projection tx reader did not run on live fetch")
+    val afterFetch = calls.get()
+    ReceivedBlockRecovery.checkedWith(badHashRef, badHashRaw, epochSlots, projRead) match
+      case Left(
+            StorageError.Corrupt(
+              "received block transport",
+              BlockTransportError.WrongBodyHash(_, _)
+            )
+          ) =>
+        ()
+      case other => fail(s"expected Corrupt WrongBodyHash on recovery, got $other")
+    assert(calls.get() > afterFetch, "projection tx reader did not run on recovery")
+
+    val eraFault: (
+        Block.Transaction,
+        Era,
+        xyz.kd5ujc.scarab.protocol.StateLayout
+    ) => Either[EraTxError, Unit] =
+      (_, _, _) => Left(EraTxError.NotInEra(EraField.Update))
+    BlockTransport.checkWith(block.header, raw, eraFault) match
+      case Left(
+            BlockTransportError.TransactionEraDecode(_, EraTxError.NotInEra(EraField.Update))
+          ) =>
+        ()
+      case other => fail(s"expected TransactionEraDecode for era fault, got $other")
+    assert(ReceivedBlockRecovery.checkedWith(ref, raw, epochSlots, eraFault).isLeft)
   }

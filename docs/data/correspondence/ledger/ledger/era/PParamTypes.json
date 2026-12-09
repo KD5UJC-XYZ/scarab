@@ -197,6 +197,27 @@
     }
    ]
   },
+  "def ledger.era.ExUnits.decode": {
+   "class": "Mirror",
+   "digest": "1667483ec882e3d5",
+   "evidence": [
+    "EraPParamsCborSuite",
+    "EraPParamsStoredSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Plutus/ExUnits.hs",
+     "lines": [
+      208,
+      230
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "symbol": "DecCBOR ExUnits"
+    }
+   ]
+  },
   "def ledger.era.NonNegativeInterval.boundRational": {
    "class": "Mirror",
    "digest": "d7f3961e25bfe387",

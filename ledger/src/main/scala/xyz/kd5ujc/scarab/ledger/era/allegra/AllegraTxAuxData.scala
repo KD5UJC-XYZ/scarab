@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.allegra
 
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
+import xyz.kd5ujc.scarab.ledger.DecoderVersion
 import xyz.kd5ujc.scarab.ledger.era.{AllegraEraTxAuxData, AllegraTxAuxDataRep, EraTxError}
 import xyz.kd5ujc.scarab.ledger.state.Allegra
 import xyz.kd5ujc.scarab.protocol.Era
@@ -27,9 +28,22 @@ object AllegraTxAuxData:
   def decode(raw: Bytes): Either[EraTxError, AllegraTxAuxData] =
     AllegraTxAuxDataRep.decode(raw, Era.Allegra)(n => AllegraTimelock.read(n))
 
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[ledger] def decodeAt(
+      raw: Bytes,
+      version: DecoderVersion
+  ): Either[EraTxError, AllegraTxAuxData] =
+    AllegraTxAuxDataRep.decodeAt(raw, Era.Allegra, version)(n => AllegraTimelock.read(n))
+
   /** [[decode]] of auxiliary data's item, parsed already with no detached record in it. */
   private[era] def fromItem(n: Node): Either[EraTxError, AllegraTxAuxData] =
     AllegraTxAuxDataRep.fromItem(n, Era.Allegra)(x => AllegraTimelock.read(x))
+
+  private[era] def fromItemAt(
+      n: Node,
+      version: DecoderVersion
+  ): Either[EraTxError, AllegraTxAuxData] =
+    AllegraTxAuxDataRep.fromItemAt(n, version)(x => AllegraTimelock.read(x))
 
   /** `EraTxAuxData AllegraEra` and `AllegraEraTxAuxData AllegraEra`
     * ([[AllegraTxAuxDataRep.Instance]]).

@@ -33,7 +33,7 @@ class CertificateRedeemerIndexSuite extends FunSuite:
     * `major` ([[RedeemerIndexCases.judged]]), with an evaluator that passes every script and counts
     * them: the refusal, or the scripts it ran, by outcome.
     */
-  private def runs[E <: EraTag](major: Int)(of: ProtocolParams => Tx)(using
+  private def runs[E <: EraTag](major: Int)(of: ProtocolParams => TestLedger.BuiltTx)(using
       ShelleyBasedEra[E],
       PreConwayPool.Of[E]
   ): Either[Vector[ShelleyLedgerPredFailure[E]], (Long, Long)] =
@@ -139,7 +139,7 @@ class CertificateRedeemerIndexSuite extends FunSuite:
         EraTxChecks.scriptList(script.plutus.getOrElse(fail("no script bytes")))
       )
     )
-    val governance = Vector(Purpose.Voting(0, voter), Purpose.Proposing(0, proposal))
+    val governanceTags = Vector(4, 5)
     // each purpose's item as Conway's decoder read it from this body: the locked input, the policy,
     // the body's one certificate, account, voter and proposal
     import xyz.kd5ujc.scarab.ledger.era.{AsItem, EraTx, TxLevel}
@@ -168,7 +168,9 @@ class CertificateRedeemerIndexSuite extends FunSuite:
         // the purposes whole, in order, each with its script's hash
         assertEquals(
           ps.toList.toVector: Vector[(Any, Bytes)],
-          (purposes ++ governance).map(p => (expected(p.tag), script.hash)): Vector[(Any, Bytes)]
+          (purposeTags ++ governanceTags).map(tag => (expected(tag), script.hash)): Vector[
+            (Any, Bytes)
+          ]
         )
       case other => fail(s"not the missing redeemers: $other")
   }

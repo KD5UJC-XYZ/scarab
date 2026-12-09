@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
-import xyz.kd5ujc.scarab.node.mempool.FlatEntries.tx
 import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
 import cats.syntax.all.*
@@ -21,7 +20,7 @@ import xyz.kd5ujc.scarab.protocol.{
 import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, DecodeSite, LedgerDecodeError, TestLedger}
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, DecodeSite, LedgerDecodeError, TestLedger, TxEnvelope}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.node.mempool.EarlierPools.{entry, readOf}
@@ -162,7 +161,7 @@ class EraMempoolSuite
 
   test("the capacity and the measure have the components of the ledger's era") {
     eras.foreach { era =>
-      val (raw, _) = payment(era)
+      val (raw, parts) = payment(era)
       val (state, entry) = held(submit(era, era, raw))
       val capacity = state.capacity
       val measure = Capacity.measure(entry)
@@ -178,7 +177,8 @@ class EraMempoolSuite
           assertEquals(capacity.refScriptsBytes, 0L, s"$era has no reference-script measure")
         case _ =>
           assert(capacity.refScriptsBytes > 0, s"$era measures reference scripts")
-      assertEquals(measure, TxMeasure(entry.tx.size + 4, BigInt(0), BigInt(0), 0L))
+      val sizeTx = 1 + parts.body.size + parts.witnesses.size + parts.auxiliaryData.fold(1)(_.size)
+      assertEquals(measure, TxMeasure(sizeTx + 4, BigInt(0), BigInt(0), 0L))
     }
   }
 
@@ -308,7 +308,7 @@ class EraMempoolSuite
       assertEquals(EraInjection.envelope(parts, e).value.head, 0x83.toByte)
     )
     Vector(Era.Alonzo, Era.Babbage, Era.Conway).foreach(e =>
-      assertEquals(EraInjection.envelope(parts, e), xyz.kd5ujc.scarab.ledger.Tx.envelope(parts))
+      assertEquals(EraInjection.envelope(parts, e), TxEnvelope.envelope(parts))
     )
   }
 
@@ -420,8 +420,6 @@ class EraMempoolSuite
     test(s"$era: a held transaction is applied again without the static checks") {
       // a signature over other bytes: the witness check, a static one, refuses it once
       val (_, parts) = payment(era, forged = true)
-      val tx =
-        xyz.kd5ujc.scarab.ledger.Tx.fromBlock(parts, era).fold(e => fail(e.message), identity)
       ledger(era) match
         // the era's LEDGER on the era's types: `applyTx` with every check, then the held
         // transaction applied again as each build's consensus does
@@ -431,7 +429,7 @@ class EraMempoolSuite
         // transaction applied again as the build's consensus does
         case c: ConwayPoolLedger =>
           val read = c
-            .read(xyz.kd5ujc.scarab.node.mempool.EraTx(parts, tx))
+            .read(parts)
             .fold(r => fail(r.message), identity)
           val env = ConwayPoolEnv.of(translating, 1001)
           assert(c.admit(read, env, Source.Local).isLeft, s"$era: every check refuses it")
@@ -641,7 +639,19 @@ class EraMempoolSuite
         xyz.kd5ujc.scarab.ledger.ScriptKind.PlutusV2 -> Bytes(Vector.fill(size)(1.toByte))
       )
     )
-    val script = MempoolState.parse(scriptOutput).fold(r => fail(r.message), _._2.body.outputs.head)
+    val script = MempoolState
+      .read(
+        Submission(Era.Conway.index, scriptOutput),
+        ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(r.message),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) =>
+            xyz.kd5ujc.scarab.ledger.era.StoredTxOut.conway.toStored(r.tx.body.outputs.head.value)
+          case other => fail(s"unexpected read: $other")
+        }
+      )
     val conway = TxKit.ledger(1)
     val withScript = conway.withUtxo(conway.utxo.updated(txIn(50), script))
     val (spend, id) =

@@ -52,14 +52,13 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
     "empty-redeemers.hex"
   )
 
-  private val byId: Map[Bytes, PlutusCase] = PlutusCase.all.map(c => c.tx.body.id -> c).toMap
+  private val byId: Map[Bytes, PlutusCase] = PlutusCase.all.map(c => c.txId -> c).toMap
 
-  /** A recorded Conway block, its transactions as both rules read them, and their cases. */
+  /** A recorded Conway block, its transactions as Conway's decoder reads them, and their cases. */
   private final case class Recorded(
       file: String,
       line: Int,
       block: Block.Shelley,
-      flat: Vector[Tx],
       typed: Vector[ConwayTx],
       cases: Vector[PlutusCase]
   ):
@@ -69,7 +68,8 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
     /** The ledger the block is judged in: its cases' world, and the committee their votes need. */
     def world: NewEpochState[Conway] =
       val built = PreviewConwayWorld.worldOf(cases)
-      if cases.exists(_.tx.body.votes.nonEmpty) then PreviewConwayWorld.withCommittee(built, cases)
+      if cases.exists(_.conwayTx.body.votingProcedures.unVotingProcedures.nonEmpty) then
+        PreviewConwayWorld.withCommittee(built, cases)
       else built
 
   private val conwayBlocks: Vector[(String, Int, Block.Shelley)] =
@@ -98,17 +98,14 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
         val cases = b.transactions.map(t => byId(t.id))
         b.transactions.zip(cases).foreach { (t, c) =>
           assertEquals(c.slot, b.header.slot, s"$what: ${c.name}'s slot")
-          assertEquals(c.tx.body.raw, t.body, s"$what: ${c.name}'s body")
-          assertEquals(c.tx.witnesses.raw, Some(t.witnesses), s"$what: ${c.name}'s witnesses")
-          assertEquals(c.tx.isValid, t.isValid, s"$what: ${c.name}'s flag")
+          assertEquals(c.parts.body, t.body, s"$what: ${c.name}'s body")
+          assertEquals(c.parts.witnesses, t.witnesses, s"$what: ${c.name}'s witnesses")
+          assertEquals(c.parts.isValid, t.isValid, s"$what: ${c.name}'s flag")
         }
         Recorded(
           name,
           i,
           b,
-          b.transactions.map(t =>
-            Tx.fromBlock(t, Era.Conway).fold(e => fail(s"$what ${t.id.hex}: $e"), identity)
-          ),
           b.transactions.map(t => PreviewConwayWorld.eraTx(s"$what ${t.id.hex}", t)),
           cases
         )
@@ -143,7 +140,7 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
     // conway-governance.hex: three committee votes at slot 117938233, a proposal and a spend at
     // 122335579, and at 122488843 a proposal spending the proposal's output
     assertEquals(
-      recorded.map(r => (r.file, r.line, r.slot, r.flat.size)),
+      recorded.map(r => (r.file, r.line, r.slot, r.typed.size)),
       Vector(
         ("conway-governance.hex", 4, BigInt(122335579), 2),
         ("conway-governance.hex", 5, BigInt(122488843), 1),
@@ -154,12 +151,12 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
 
   recorded.foreach { r =>
     test(
-      s"${r.label}: the era LEDGERS admits the block's transactions in sequence (${r.flat.size}), with the flat LEDGERS's state after each"
+      s"${r.label}: the era LEDGERS admits the block's transactions in sequence (${r.typed.size}), with the flat LEDGERS's state after each"
     ) {
       val world = r.world
       assertEquals(total(world), Supply, s"${r.label}: the supply before")
       val (_, scripts, afterBlock) =
-        (1 to r.flat.size).foldLeft(
+        (1 to r.typed.size).foldLeft(
           (Vector.empty[LedgerEvent[Conway]], (0L, 0L, 0L), world.es.ls)
         ) { case ((seen, counted, _), k) =>
           val what = s"${r.label}, its first $k transactions"
@@ -186,16 +183,24 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
         }
       // after the block: its fees collected, its inputs spent, its outputs held, the supply kept
       val after = ConwayNewEpochState.ls.replace(afterBlock)(world)
-      assertEquals(after.es.ls.utxo.fees.value, r.flat.map(_.body.fee).sum, s"${r.label}: fees")
-      r.flat.foreach { t =>
-        t.body.inputs.foreach(i => assert(!after.es.ls.utxo.utxo.utxo.contains(i), s"$i spent"))
+      assertEquals(
+        after.es.ls.utxo.fees.value,
+        r.typed.map(_.body.fee.value).sum,
+        s"${r.label}: fees"
+      )
+      r.typed.foreach { t =>
+        t.body.spendInputs.foreach(i =>
+          assert(!after.es.ls.utxo.utxo.utxo.contains(i), s"$i spent")
+        )
         t.body.outputs.indices.foreach(ix =>
           assert(after.es.ls.utxo.utxo.utxo.contains(TxIn(t.body.id, BigInt(ix))), s"output $ix")
         )
       }
       assertEquals(
         gov(after).proposals.actions.size,
-        gov(world).proposals.actions.size + r.flat.map(_.body.proposals.size).sum,
+        gov(world).proposals.actions.size + r.typed
+          .map(_.body.proposalProcedures.toVector.size)
+          .sum,
         s"${r.label}: the proposals"
       )
       assertEquals(total(after), Supply, s"${r.label}: the supply after")
@@ -206,7 +211,7 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
       s"${r.label}: the block with its first transaction again at its end is refused, for what the transactions before it spent"
     ) {
       val world = r.world
-      val n = r.flat.size
+      val n = r.typed.size
       val what = s"${r.label}, its first transaction again at index $n"
       val (before, _) = PreviewConwayWorld
         .eraLedgers(what, world, r.slot, r.typed)
@@ -219,7 +224,7 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
       val root = eraAlone(0)
       // refused for the inputs the block spent: exactly the transaction's own, and its scripts'
       // contexts cannot be built for them
-      val consumed = r.flat.head.body.inputs.toSet
+      val consumed = r.typed.head.body.spendInputs.toSet
       assertEquals(
         root.collect {
           case ConwayLedgerPredFailure.ConwayUtxowFailure(
@@ -275,7 +280,7 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
 
   /** The block of a proposal and a spend, the first of more than one transaction a proposal. */
   private lazy val proposing: Recorded = recorded
-    .find(r => r.flat.size > 1 && r.flat.head.body.proposals.nonEmpty)
+    .find(r => r.typed.size > 1 && r.typed.head.body.proposalProcedures.toVector.nonEmpty)
     .getOrElse(fail("no block of more than one transaction, a proposal first"))
 
   test(
@@ -283,7 +288,7 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
   ) {
     val r = proposing
     val world = r.world
-    val another = xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(r.flat.head.body.id)
+    val another = xyz.kd5ujc.scarab.crypto.Blake2b.hash224.hash(r.typed.head.body.id)
     val other = ConwayNewEpochState.gov.modify(g =>
       g.copy(constitution = g.constitution.copy(script = Some(another)))
     )(world)
@@ -304,7 +309,7 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
   test("the recording holds the judgments of these blocks, each once, and no other") {
     // the judgments the tests above make, of the blocks they judge
     val expected = recorded.flatMap(r =>
-      (1 to r.flat.size).map(k => idOf(r, k.toString)) :+ idOf(r, "repeated")
+      (1 to r.typed.size).map(k => idOf(r, k.toString)) :+ idOf(r, "repeated")
     ) :+ idOf(proposing, "guardrails")
     assertEquals(expected.toSet, recording.keySet)
     assertEquals(expected.size, recording.size)
