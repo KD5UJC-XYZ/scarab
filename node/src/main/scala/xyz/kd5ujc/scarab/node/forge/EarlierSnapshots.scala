@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import cats.effect.Sync
+import cats.effect.{Async, Sync}
 import cats.mtl.Raise
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -9,6 +9,8 @@ import xyz.kd5ujc.scarab.ledger.{Block, PosixClock, StorageError}
 import xyz.kd5ujc.scarab.node.mempool.{
   Capacity,
   EarlierPoolLedger,
+  EbMeasure,
+  Entry,
   Held,
   Mempool,
   MempoolEnv,
@@ -42,15 +44,67 @@ final class EarlierSnapshots[F[_]: Sync](
           snapshot.snapshotAt(ledger.withUtxo(utxo), slot, env.copy(clock = Some(_ => clock)))
         val capacity = Capacity.Shape.of(ledger.era).project(Capacity.blockUnit(ledger.params))
         val (prefix, _, _) = BlockBuilder.splitAfterSize(kept.entries, capacity)(_.measure)
-        val parts = prefix.map(_.held).collect { case Held.InEarlier(held) => held.read.parts }
-        val withheld = dropped.collect {
-          case (
-                entry,
-                why @ (Rejection.EarlierUnjudged(_, _) | Rejection.RulesDefect(_) |
-                Rejection.Ledger(_) | Rejection.InputDefect(_))
-              ) =>
-            entry.id -> why
-        }
-        parts -> withheld.toMap
+        parts(prefix) -> withholding(dropped)
       }
     yield selection
+
+  private def parts(entries: Vector[Entry]): Vector[Block.Transaction] =
+    entries.collect { case Entry(Held.InEarlier(held), _, _, _) => held.read.parts }
+
+  private def withholding(dropped: Vector[(Entry, Rejection)]): Map[Bytes, Rejection] =
+    dropped.collect {
+      case (
+            entry,
+            why @ (Rejection.EarlierUnjudged(_, _) | Rejection.RulesDefect(_) |
+            Rejection.Ledger(_) | Rejection.InputDefect(_))
+          ) =>
+        entry.id -> why
+    }.toMap
+
+  /** Before Conway the EB capacity is zero. The block keeps the fitting tickets in order, reapplied
+    * on the selected predecessor and target slot (consensus d6856cd1 NodeKernel/Forge.hs:401-453
+    * and Mempool/PreparedTxs.hs:99-168).
+    */
+  private[forge] def prepare(
+      ledger: EarlierPoolLedger[?],
+      slot: BigInt,
+      clock: PosixClock,
+      boundary: F[Option[PreparedTxs.Boundary]],
+      changed: F[PreparedTxs.Boundary]
+  )(using Async[F], Raise[F, StorageError]): F[Option[EarlierSnapshots.Prepared]] =
+    environment.flatMap { env =>
+      val poolEnv = env.copy(clock = Some(_ => clock))
+      val capacity = Capacity.Shape.of(ledger.era).project(Capacity.blockUnit(ledger.params))
+      val initial = MempoolState.empty(Right(ledger), slot, None) -> Map.empty[Bytes, Rejection]
+      PreparedTxs
+        .collect(PreparedTxs(initial, capacity, EbMeasure.zero), pool, boundary, changed) {
+          case ((state, withheld), entries) =>
+            val inputs = MempoolState.readSet(entries.map(_.held.in))
+            state.current
+              .traverse(current =>
+                UtxoStore.complete(store, current.utxo, inputs).map(current.withUtxo)
+              )
+              .flatMap { hydrated =>
+                Async[F].blocking {
+                  val (next, dropped) = hydrated
+                    .fold(_ => state, state.withCurrent)
+                    .reapplyTickets(entries, ledger, slot, poolEnv)
+                  (next -> (withheld ++ withholding(dropped))) -> next.entries.drop(
+                    state.entries.size
+                  )
+                }
+              }
+        }
+        .map(_.map { done =>
+          val (state, withheld) = done.state
+          EarlierSnapshots.Prepared(parts(state.entries), withheld, done.lastTicket, done.full)
+        })
+    }
+
+private[forge] object EarlierSnapshots:
+  final case class Prepared(
+      transactions: Vector[Block.Transaction],
+      withheld: Map[Bytes, Rejection],
+      lastTicket: Long,
+      full: Boolean
+  )

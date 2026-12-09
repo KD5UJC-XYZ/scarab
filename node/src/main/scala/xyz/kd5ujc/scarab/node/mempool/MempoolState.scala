@@ -667,8 +667,20 @@ final case class MempoolState private (
       judgedAt: BigInt,
       env: MempoolEnv
   ): (MempoolState, Vector[(Entry, Rejection)]) =
-    val start = cleared.copy(base = Right(ledger), current = Right(ledger))
-    entries.foldLeft((start, Vector.empty[(Entry, Rejection)])) { case ((state, dropped), entry) =>
+    cleared
+      .copy(base = Right(ledger), current = Right(ledger))
+      .reapplyTickets(entries, ledger, judgedAt, env)
+
+  /** Reapply the next tickets on top of what the preceding tickets left. A prepared selection
+    * retains that ledger between chunks (consensus d6856cd1, Mempool/PreparedTxs.hs:111-144).
+    */
+  private[node] def reapplyTickets(
+      tickets: Vector[Entry],
+      ledger: PoolLedger,
+      judgedAt: BigInt,
+      env: MempoolEnv
+  ): (MempoolState, Vector[(Entry, Rejection)]) =
+    tickets.foldLeft((this, Vector.empty[(Entry, Rejection)])) { case ((state, dropped), entry) =>
       MempoolState.judging(
         state.current
           .leftMap(Rejection.NoLedger(_))
