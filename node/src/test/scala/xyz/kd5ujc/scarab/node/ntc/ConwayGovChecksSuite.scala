@@ -122,7 +122,6 @@ class ConwayGovChecksSuite extends FunSuite:
     */
   private val RecordedCorpora: Set[String] = Set(
     "conway-bootstrap-attributes",
-    "conway-bootstrap-attributes-leios-b004fe0c",
     "conway-deleg-collateral",
     "conway-devnet",
     "conway-gov-proposals",
@@ -567,14 +566,14 @@ class ConwayGovChecksSuite extends FunSuite:
   test("the whole era-typed GOV gives the flat rule's recorded verdicts on every recorded case"):
     // the flat GOV, before it was deleted, judged each case at the root at its recorded protocol
     // version and at 9, 10 and 11, and the era GOV gave the same failures in the same order, or the
-    // same proposals after: 117 refusals and 219 admissions
+    // same proposals after. Four historical admissions belong to the archived W44 case.
     val cells = recordedSeen.flatMap { s =>
       val judged = versionsOf(s).map(wholeCell)
       assertEquals(judged, recorded(s"whole/${s.label}"), s.label)
       judged
     }
     assertEquals(cells.count(_.startsWith("R:")), 117, "the refusals compared")
-    assertEquals(cells.count(_.startsWith("A:")), 219, "the admissions compared")
+    assertEquals(cells.count(_.startsWith("A:")), 215, "the admissions compared")
 
   test("the recording of the flat GOV's judgments holds this suite's alone, each once"):
     val crafted = Set(
@@ -586,9 +585,9 @@ class ConwayGovChecksSuite extends FunSuite:
       "whole/crafted/committee-conflict-expiry"
     )
     val corpus = recordedSeen.map(_.label).toSet
-    assertEquals(corpus.size, 84, "the recorded cases")
+    assertEquals(corpus.size, 83, "the recorded cases")
     assertEquals(
-      FlatRecordings.govJudgments.keySet,
+      FlatRecordings.active(FlatRecordings.govJudgments).keySet,
       corpus.map(l => s"predicates/$l") ++ corpus.map(l => s"whole/$l") ++ crafted
     )
 

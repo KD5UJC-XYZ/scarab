@@ -32,7 +32,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, UtxoCodecs}
   * or the same failure. The corpora carry no era history, so slot `s` is the time `s` seconds for
   * both. The corpora recorded for the era rules alone
   * ([[xyz.kd5ujc.scarab.node.ntc.ReferenceRefusalSuite.EraOnly]]) are left out: stage 3 retires the
-  * flat comparison, and `ReferenceRefusalSuite` binds the era rules to them.
+  * flat comparison, and `ReferenceRefusalSuite` binds the era rules to them. The W49
+  * bootstrap-attribute case replaces its retired W44 counterpart for this live translation
+  * comparison.
   */
 class ConwayPlutusContextRefusalsSuite extends FunSuite:
   private def right[E, A](what: String)(e: Either[E, A]): A =
@@ -49,25 +51,27 @@ class ConwayPlutusContextRefusalsSuite extends FunSuite:
 
   private val seen: Vector[Seen] =
     val loaded = right("the refusal corpus")(load(Path.of("fixtures/reference/refusals")))
-    loaded.corpora.filter(c => c.era == RefusalEra.Conway && !EraOnly(c.path)).flatMap { c =>
-      val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
-      c.cases.map { rc =>
-        val what = s"${c.path}/${rc.label}"
-        val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
-        val nes = right(s"$what state")(
-          codecs.newEpochState[Conway].decodeBytes(c.states(rc.state), HaskellState.limits)
-        )
-        val stored = right(s"$what UTxO")(UtxoCodecs.utxo.decodeBytes(c.utxos(rc.utxo)))
-        Seen(
-          what,
-          right(s"$what flat")(FlatTx.fromEnvelope(bytes, Era.Conway)),
-          right(s"$what typed")(ConwayTx.fromEnvelope(bytes, StateLayout.Node11_1)),
-          stored,
-          right(s"$what typed UTxO")(ConwayUTxO.fromStored(stored)),
-          ConwayNewEpochState.gov.get(nes).curPParams.protocolMajor.toInt
-        )
+    loaded.corpora
+      .filter(c => c.era == RefusalEra.Conway && (!EraOnly(c.path) || c.path == W49Bootstrap))
+      .flatMap { c =>
+        val codecs = right(s"${c.path} layout")(stateCodecs(c.build))
+        c.cases.map { rc =>
+          val what = s"${c.path}/${rc.label}"
+          val bytes = right(s"$what item")(LocalSubmission.unwrap(rc.item)).raw
+          val nes = right(s"$what state")(
+            codecs.newEpochState[Conway].decodeBytes(c.states(rc.state), HaskellState.limits)
+          )
+          val stored = right(s"$what UTxO")(UtxoCodecs.utxo.decodeBytes(c.utxos(rc.utxo)))
+          Seen(
+            what,
+            right(s"$what flat")(FlatTx.fromEnvelope(bytes, Era.Conway)),
+            right(s"$what typed")(ConwayTx.fromEnvelope(bytes, StateLayout.Node11_1)),
+            stored,
+            right(s"$what typed UTxO")(ConwayUTxO.fromStored(stored)),
+            ConwayNewEpochState.gov.get(nes).curPParams.protocolMajor.toInt
+          )
+        }
       }
-    }
 
   private val clock: BigInt => Either[TranslationError, BigInt] = slot => Right(slot * 1000)
 

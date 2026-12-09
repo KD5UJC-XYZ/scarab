@@ -58,33 +58,26 @@ object RecordedLeiosSetup:
           .flatMap(assembleWith(_, read))
       case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => NodeSetup.fromFiles(of)(read)
 
-  /** The test-only counterpart of a recorded Dijkstra genesis file's bytes: its 251-parameter
-    * PlutusV4 model padded with zeros to 369, its fee under the new name. Bytes that are not JSON
-    * are kept as they are, for the build's reader to refuse.
+  /** The test-only replacement for a pre-W49 genesis. A current file keeps its original bytes and
+    * hash, including its JSON whitespace, throughout setup.
     */
-  def counterpart(recorded: Array[Byte]): Array[Byte] =
-    parser
-      .parse(new String(recorded, UTF_8))
-      .fold(
-        _ => recorded,
-        json =>
-          RecordedDijkstraGenesis
-            .renamedFee(json.mapObject { o =>
-              o("plutusV4CostModel")
-                .flatMap(_.asArray)
-                .filter(_.sizeIs == RecordedDijkstraGenesis.recordedCount)
-                .fold(o)(model =>
-                  o.add(
-                    "plutusV4CostModel",
-                    io.circe.Json.fromValues(
-                      model.padTo(RecordedDijkstraGenesis.leiosCount, io.circe.Json.fromInt(0))
-                    )
-                  )
-                )
-            })
-            .noSpaces
-            .getBytes(UTF_8)
-      )
+  private def counterpart(recorded: Array[Byte]): Option[Array[Byte]] =
+    parser.parse(new String(recorded, UTF_8)).toOption.flatMap { json =>
+      val updated = RecordedDijkstraGenesis.renamedFee(json.mapObject { o =>
+        o("plutusV4CostModel")
+          .flatMap(_.asArray)
+          .filter(_.sizeIs == RecordedDijkstraGenesis.recordedCount)
+          .fold(o)(model =>
+            o.add(
+              "plutusV4CostModel",
+              io.circe.Json.fromValues(
+                model.padTo(RecordedDijkstraGenesis.leiosCount, io.circe.Json.fromInt(0))
+              )
+            )
+          )
+      })
+      Option.when(updated != json)(updated.noSpaces.getBytes(UTF_8))
+    }
 
   /** The files of `dir` written into `target`, the Dijkstra genesis as its test-only counterpart
     * and the configuration's `DijkstraGenesisHash`, when it has one, that counterpart's: for a
@@ -99,7 +92,7 @@ object RecordedLeiosSetup:
     val dijkstra = configName
       .flatMap(n => NodeConfig.parse(build)(Files.readString(dir.resolve(n))).toOption)
       .flatMap(_.files.dijkstra)
-    val served = dijkstra.flatMap(file(dir, _)).map(counterpart)
+    val served = dijkstra.flatMap(file(dir, _)).flatMap(counterpart)
     Files.createDirectories(target)
     names.foreach { source =>
       val name = source.getFileName.toString
@@ -136,27 +129,32 @@ object RecordedLeiosSetup:
       config: NodeConfig,
       files: String => Option[Array[Byte]]
   ): Either[ConfigError, NodeSetup] =
-    val recorded = config.files.dijkstra.flatMap(files)
-    val served = recorded.map(counterpart)
+    config.files.dijkstra.flatMap(files).flatMap(b => counterpart(b).map(b -> _)) match
+      case None                     => NodeSetup.assemble(build)(config, files)
+      case Some((recorded, served)) => assembleLegacy(config, files, recorded, served)
+
+  private def assembleLegacy(
+      config: NodeConfig,
+      files: String => Option[Array[Byte]],
+      recorded: Array[Byte],
+      served: Array[Byte]
+  ): Either[ConfigError, NodeSetup] =
     def read(name: String): Option[Array[Byte]] =
-      if config.files.dijkstra.contains(name) then served else files(name)
+      if config.files.dijkstra.contains(name) then Some(served) else files(name)
     val hashed =
       config.copy(hashes =
-        config.hashes.copy(dijkstra = config.hashes.dijkstra *> served.map(hash))
+        config.hashes.copy(dijkstra = config.hashes.dijkstra.map(_ => hash(served)))
       )
     for
       setup <- NodeSetup.assemble(build)(hashed, read)
-      genesis <- recorded.traverse(bytes =>
-        parser
-          .parse(new String(bytes, UTF_8))
-          .leftMap(e => ConfigError(ConfigProblem.JsonSyntax("Dijkstra genesis", e)))
-          .flatMap(RecordedDijkstraGenesis.read)
-      )
+      genesis <- parser
+        .parse(new String(recorded, UTF_8))
+        .leftMap(e => ConfigError(ConfigProblem.JsonSyntax("Dijkstra genesis", e)))
+        .flatMap(RecordedDijkstraGenesis.read)
     yield setup
       .copy(
         config = config,
-        globals = setup.globals.copy(dijkstra = genesis),
-        identity =
-          setup.identity.copy(dijkstraGenesis = recorded.map(b => GenesisFileHash(hash(b))))
+        globals = setup.globals.copy(dijkstra = Some(genesis)),
+        identity = setup.identity.copy(dijkstraGenesis = Some(GenesisFileHash(hash(recorded))))
       )
       .mirroring(build)

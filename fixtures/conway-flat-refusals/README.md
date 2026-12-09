@@ -11,6 +11,31 @@ to them ran once more, and each recorded, for every judgment it compared, what t
 that the flat side gave the same. The era side that stays must keep giving it. A digest is the first 16 hex
 digits of the SHA-256 of the bytes it names.
 
+### Reading the historical Leios column
+
+For the 84 recorded Conway refusal cases the Leios column names the build that actually ran.
+One case used a W44 node state. Its twelve original flat rows in six files are retained under
+their original IDs and hash-checked. Current W49 replay uses an independently recorded
+[node-to-client refusal](../reference/refusals/conway-bootstrap-attributes-leios-w49/corpus.json).
+This W49 capture has no historical flat-rule judgment. A clean export of Scarab
+`bbfa5cbea60d1a6e51d64f689fa3d9a2e8b75949` replayed the original W44 state and W47
+judgments on 2026-12-09. All 379 tests passed with this command in the repository’s JDK image.
+
+```sh
+bash scripts/sbtw 'node/testOnly *ReferenceRefusalSuite *ConwayGovChecksSuite *ConwayCertsChecksSuite *ConwayUtxoChecksSuite *ConwayUtxowChecksSuite *ConwayLedgerChecksSuite *ConwayMempoolRunSuite *ConwayPlutusContextRefusalsSuite'
+```
+
+For the other 83 cases the 11.1 and 11.2 rule paths still replay against their exact recorded cells.
+Within these LEDGER and MEMPOOL comparisons the historical Leios cells also agree with the
+corresponding recorded 11.2 cells. W49 changed how nested small-steps failures are accumulated
+(`Control/State/Transition/Extended.hs`, ledger `7e72138b`, lines 717–738). The W49 run checks
+complete admissions and each refusal's encoded members with multiplicity. LEDGER also checks
+that W49 emits the same ordered list at both depths. Exact W49 wire order is bound to native
+response bytes only for inputs captured from a W49 node. The older flat digests describe the
+order at their original pins.
+
+### Recording contents
+
 - `ledger-checks.jsonl`: one line per Conway case of the refusal corpus (`fixtures/reference/refusals`), 84 in
   all: `case`, the case's label; and `r`, 48 cells separated by spaces, one for each judgment of the era-typed
   LEDGER one level below MEMPOOL: the protocol version the case was recorded at, then 9, 10 and 11; under each,

@@ -163,7 +163,6 @@ class ConwayCertsChecksSuite extends FunSuite:
     */
   private val RecordedCorpora: Set[String] = Set(
     "conway-bootstrap-attributes",
-    "conway-bootstrap-attributes-leios-b004fe0c",
     "conway-constructors",
     "conway-constructors-v11",
     "conway-deleg-collateral",
@@ -369,7 +368,7 @@ class ConwayCertsChecksSuite extends FunSuite:
     // the flat CERTS, before it was deleted, judged each case at its recorded protocol version and
     // at 9, 10 and 11, and the era CERTS gave the same failures in the same order, or the same
     // certificate state
-    assertEquals(corpusJudged.size, 112, "the recorded cases")
+    assertEquals(corpusJudged.size, 111, "the recorded cases")
 
   /** The corpus cases (at their recorded version) that record each failure. */
   private lazy val corpusReach: Map[Reached, Int] =
@@ -1082,12 +1081,12 @@ class ConwayCertsChecksSuite extends FunSuite:
   test("the recording of the flat CERTS's judgments holds this suite's alone, each once"):
     val ids = corpusJudged.map(_._1) ++ blocksJudged.map(_._1) ++ craftedJudged.map(_.id)
     assertEquals(ids.diff(ids.distinct), Vector.empty[String], "ids judged twice")
-    assertEquals(ids.toSet, FlatRecordings.certsJudgments.keySet)
+    assertEquals(ids.toSet, FlatRecordings.active(FlatRecordings.certsJudgments).keySet)
     val verdicts =
       corpusJudged.flatMap(_._2) ++ blocksJudged.flatMap(_._2) ++ craftedJudged.map(_.verdict)
     assertEquals(
       (verdicts.count(_.exists(_.isLeft)), verdicts.count(_.exists(_.isRight))),
-      (191, 736),
+      (191, 732),
       "the refusals and admissions compared"
     )
 

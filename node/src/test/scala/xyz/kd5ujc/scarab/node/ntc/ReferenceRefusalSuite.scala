@@ -139,6 +139,49 @@ class ReferenceRefusalSuite extends FunSuite:
           Retired.map((path, name) => path -> UnknownReferenceBuild(name))
         )
       }
+      test("the retired W44 case retains its original judgments across all six flat recordings") {
+        val originals = Vector(
+          (
+            "certs-judgments.jsonl",
+            1,
+            "c425e984f83f73ff59c94eb364b0f712adcdff017984b11ef63d040069b12093"
+          ),
+          (
+            "gov-judgments.jsonl",
+            2,
+            "7fd6bb47d7cec44ec5c3a309190119111a969f80863babdf5df3153bb1ca50f2"
+          ),
+          (
+            "ledger-checks.jsonl",
+            1,
+            "1336a1e5b47764046cf39e1e54514d77d8be2666e3e6c08f1686cd9359bc976f"
+          ),
+          (
+            "ledger-judgments.jsonl",
+            1,
+            "13946f9de12457488a6508b998ef4963b5a0b30e185422680d950d37b991e3bc"
+          ),
+          (
+            "mempool-run.jsonl",
+            1,
+            "279e430e080ca455d475bb37a342256607102cb4216dd71112dd1faaa6b60b6f"
+          ),
+          (
+            "utxo-judgments.jsonl",
+            6,
+            "dff11ecd69ab4f8853d498619f027221c1f782415beae179e88e85d08d4e3707"
+          )
+        )
+        originals.foreach { (file, count, digest) =>
+          val rows = FlatRecordings.archivedRows(file)
+          assertEquals(rows.size, count, file)
+          assertEquals(
+            sha256(rows.mkString("", "\n", "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+            digest,
+            file
+          )
+        }
+      }
       corpus.corpora.foreach { c =>
         test(s"${c.path}: recorded by the node of its build, ${c.build.describe}") {
           assert(
@@ -184,8 +227,18 @@ class ReferenceRefusalSuite extends FunSuite:
             case Some((c, rc)) =>
               assertNotEquals(b.other, c.build, "the other build is the corpus's own")
               replay(c, rc, b.other) match
-                case Left(problem)                    => fail(problem.show)
-                case Right(Judgement.Refused(reason)) => assertNotEquals(reason.hex, rc.reason.hex)
+                case Left(problem) => fail(problem.show)
+                case Right(Judgement.Refused(reason)) =>
+                  assertNotEquals(reason.hex, rc.reason.hex)
+                  // Both nodes have an independent capture of the same bootstrap-attribute
+                  // condition in Conway, so the complete alternate-build response is known.
+                  val bootstrap = Set(W49Bootstrap, "conway-bootstrap-attributes")
+                  if bootstrap(c.path) then
+                    val other = corpus.corpora
+                      .filter(o => o.build == b.other && bootstrap(o.path))
+                      .flatMap(_.cases)
+                      .filter(_.label == b.label)
+                    assertEquals(other.map(_.reason.hex), Vector(reason.hex), b.other.describe)
                 case Right(other) => fail(s"Scarab ${other.show}; the reference refused it")
         }
       }
@@ -314,7 +367,13 @@ object ReferenceRefusalSuite:
     * recorded state, so a suite judging one rule leaves those out too.
     */
   val EraOnly: Set[String] =
-    Set("conway-constructors", "conway-gov-order", "conway-mempool", "conway-constructors-v11")
+    Set(
+      "conway-constructors",
+      "conway-gov-order",
+      "conway-mempool",
+      "conway-constructors-v11",
+      W49Bootstrap
+    )
 
   /** Whether the case labelled `corpus/label` is of a corpus of [[EraOnly]]: the flat comparisons
     * leave it out, the era rules' own assertions keep it.
@@ -342,13 +401,14 @@ object ReferenceRefusalSuite:
   /** The bootstrap-attribute case (#832), refused as `OutputBootAddrAttrsTooBig` by the Leios build
     * and as `OutputTooBigUTxO` by 11.1 from Allegra on (the injection each era's LEDGER selects by
     * the build, `LedgerMempoolEra.injectShelley`): each corpus that holds it, against the other
-    * build. The Leios corpus was recorded under a former name ([[Retired]]) and is refused until it
-    * is recorded again (#1573).
+    * build. The W49 capture supplements the original W44 corpus, whose build name is retired.
     */
   val buildSensitive: Vector[BuildSensitive] =
     val label = "utxo-bootstrap-attributes-too-big"
     Vector("allegra", "mary", "alonzo", "babbage", "conway").map(era =>
       BuildSensitive(s"$era-bootstrap-attributes", label, ReferenceBuild.Leios)
+    ) ++ Vector(
+      BuildSensitive(W49Bootstrap, label, ReferenceBuild.Release11_1)
     ) ++ movedWithdrawals
 
   /** The build a corpus was recorded from: the one its `corpus.json` names (`referenceBuild`), and
@@ -363,6 +423,9 @@ object ReferenceRefusalSuite:
     * former names are of the layout before rc-2026w49's, which no build reads (#1573).
     */
   val formerCommits: Map[String, String] = Map.empty
+
+  /** The active W49 recording of the bootstrap-attribute case. */
+  final val W49Bootstrap = "conway-bootstrap-attributes-leios-w49"
 
   /** The corpora recorded under a name no build reads, by path, with that name: the Leios build's
     * former name `leios-b004fe0c` (rc-2026w44), whose layout rc-2026w49 changed (#1573). [[load]]
@@ -451,7 +514,7 @@ object ReferenceRefusalSuite:
   ): Either[ReplayProblem, Recorded[E]] =
     for
       setup <- RecordedLeiosSetup
-        .fromFiles(rules)(name => c.genesis.get(name).map(_.toArray))
+        .fromFiles(c.build)(name => c.genesis.get(name).map(_.toArray))
         .leftMap(ReplayProblem.Genesis(_))
       state <- c.states.get(rc.state).toRight(ReplayProblem.NoFile(rc.state))
       utxoBytes <- c.utxos.get(rc.utxo).toRight(ReplayProblem.NoFile(rc.utxo))
@@ -464,7 +527,7 @@ object ReferenceRefusalSuite:
     yield Recorded(
       withUtxo(nes, utxo),
       MempoolEnv(
-        setup.globals,
+        setup.mirroring(rules).globals,
         setup.geometry,
         xyz.kd5ujc.scarab.plutus.ScarabEvaluator.default,
         xyz.kd5ujc.scarab.plutus.ScarabEvaluator.defaultDecoder
@@ -658,7 +721,6 @@ object ReferenceRefusalSuite:
         (),
         CorpusProblem.UnsupportedFormat(meta, file.format)
       )
-      build <- recordedBuild(file.referenceBuild).leftMap(CorpusProblem.UnknownBuild(meta, _))
       // Genesis files are shared between corpora, stored once under their pinned hash.
       genesis <- file.genesis.toVector
         .traverse((name, h) =>
@@ -704,6 +766,15 @@ object ReferenceRefusalSuite:
         .map(_.flatten)
       states <- addressed(base, "states")
       utxos <- addressed(base, "utxo")
+      _ <- cases.traverse_ { c =>
+        Either.cond(
+          states.contains(c.state),
+          (),
+          CorpusProblem.Unreadable(base.resolve(c.state))
+        ) *>
+          Either.cond(utxos.contains(c.utxo), (), CorpusProblem.Unreadable(base.resolve(c.utxo)))
+      }
+      build <- recordedBuild(file.referenceBuild).leftMap(CorpusProblem.UnknownBuild(meta, _))
     yield Corpus(
       entry.path,
       file.era,

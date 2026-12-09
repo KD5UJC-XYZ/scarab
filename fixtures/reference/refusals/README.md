@@ -47,14 +47,20 @@ build `leios-b004fe0c` (release rc-2026w44, cardano-node `b004fe0c`, the pinned 
 cluster of that build held in Conway (`up-dijkstra --conway-only`, protocol version 12 as on its
 devnet). It holds the bootstrap-attribute transaction of the `<era>-bootstrap-attributes` corpora (below), which that build
 refuses with Conway's `OutputBootAddrAttrsTooBig` (UTXO tag 10), where 11.1 refuses it with
-`OutputTooBigUTxO` (tag 11). The suite also replays this case under the 11.1 rules, and each 11.1
-bootstrap-attribute case from Allegra on under the Leios build's, and requires a different refusal:
-the replay follows the corpus's build. The suite replays this corpus offline, not through a running
-node: `follow --reference-build leios-b004fe0c` still refuses to start (#826). No Dijkstra refusal is
-recorded: Scarab does not read a Dijkstra ledger state yet. It was judged under `leios-rc-2026w47` from the Leios re-pin to rc-2026w47 (#1365),
-whose layout was that of its former name. The re-pin to rc-2026w49 changed the layout (#1573): no build reads this corpus any more, so
-the suite refuses it by the name it was recorded under (`ReferenceRefusalSuite.Retired`) and replays none of its cases, until the
-Leios build's corpus is recorded again under `leios-rc-2026w49` (below).
+`OutputTooBigUTxO` (tag 11). Scarab's W47 reader replayed that capture under its original build name. W49 changed the state
+layout. The current suite verifies every file's digest and reports the W44 build name as retired
+before attempting to decode its state.
+
+`conway-bootstrap-attributes-leios-w49` was recorded independently on 2026-12-09 at 01:11:12 UTC
+against the W49 Haskell node at `2d43d1c55d653dcdea665f638d24bc5a5349391a`, at slot 42 on a
+synthetic cluster held in Conway. The generator submitted a 328-byte LocalTxSubmission item and
+captured its 137-byte refusal. The active W49 replay checks that complete response, including its
+`OutputBootAddrAttrsTooBig` payload, and round-trips the captured state and UTxO. Replaying this
+case with 11.1 rules, or an 11.1 bootstrap-attribute case from Allegra onward with W49 rules,
+must change the response. In Conway both configurations reproduce the other node’s complete reply
+when its rules are selected. The W49 reply matches the archived W44 reply byte for byte
+(SHA-256 `38379da30574c8ecd3bf05d2036c1c1b2e58181033e39bcf74e8a15b0869ec0d`). Each replay uses the genesis and state layout of the recording. The
+corpus records the image digest, input hashes and generator invocation in [its manifest](conway-bootstrap-attributes-leios-w49/corpus.json).
 
 ## What is compared
 
@@ -215,7 +221,7 @@ python3 scripts/devnet.py --name <yours> refusal-corpus --era babbage  # writes 
 python3 scripts/devnet.py --name <yours> down
 python3 scripts/devnet.py --name <yours> up-dijkstra --conway-only --dijkstra-epoch 1000   # the Leios build, in Conway
 python3 scripts/devnet.py --name <yours> refusal-corpus --reference-build leios-rc-2026w49 \
-    --corpus conway-bootstrap-attributes-leios-rc-2026w49 --cases refusalcases:leios_bootstrap_attributes
+    --corpus conway-bootstrap-attributes-leios-w49 --cases refusalcases:leios_bootstrap_attributes
 python3 scripts/devnet.py --name <yours> down
 python3 scripts/devnet.py --name <yours> up
 python3 scripts/devnet.py --name <yours> refusal-corpus --corpus conway-governance \

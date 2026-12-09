@@ -1,0 +1,35 @@
+{
+  "format": 2,
+  "era": "conway",
+  "referenceBuild": "leios-rc-2026w49",
+  "protocolVersion": [
+    12,
+    0
+  ],
+  "provenance": {
+    "reference": {
+      "node": "cardano-node 11.3.0.164 - linux-x86_64 - ghc-9.6",
+      "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",
+      "image": "ghcr.io/input-output-hk/ouroboros-leios/cardano-node-testnet@sha256:40f490ff4620b437f104ec26690720bcb636883ffcbcb1a305e6e3ceb90f1be4",
+      "imageId": "sha256:40f490ff4620b437f104ec26690720bcb636883ffcbcb1a305e6e3ceb90f1be4"
+    },
+    "command": "python3 scripts/devnet.py --name <devnet> refusal-corpus --era conway --corpus conway-bootstrap-attributes-leios-w49 --reference-build leios-rc-2026w49 --cases refusalcases:leios_bootstrap_attributes",
+    "scarabCommit": "eccc75f587b9cd6ea789915d5e56f24a4e59142e",
+    "scarabDirty": false,
+    "recorded": "2026-12-09T01:11:12Z"
+  },
+  "genesis": {
+    "byron-genesis.json": "8b34e7efb7fd95c65061ae91598e9cd08cdb8fabf900eaf8d8497c26260f82e4",
+    "shelley-genesis.json": "157d6a03fb93443f7d504307c4bc21406264cb842893812b2ad0ea8bba9c1100",
+    "alonzo-genesis.json": "74c6364c5013661196f9b1e31cb9df467516f24c7dae6306e65ea9f331fca47f",
+    "conway-genesis.json": "a61e28c53a64d52464464dd9446387d3bd18b0cf9d0fa4b822a50fe01931eb39",
+    "dijkstra-genesis.json": "ed22b3a9ec50a315c296f999d825fb21d6895e70857335bc83cad006e09d5990",
+    "config.json": "0a88bb898520093611f5fafecb89b7bc6e6de071057f3e54a7d1715c899457e9"
+  },
+  "cases": [
+    {
+      "file": "cases/cases.jsonl",
+      "sha256": "62d614b257d52e1b63957c49813158cc1d61149d71ef3d9c78b8820f698b0aa0"
+    }
+  ]
+}
