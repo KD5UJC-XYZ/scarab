@@ -74,17 +74,21 @@ object LeiosEb:
     */
   def from(transactions: NonEmptyVector[(LeiosTxHash, Word32)]): Either[Error, LeiosEb] =
     transactions.toVector.indexWhere(_._1.bytes.size != HashBytes) match
-      case -1    => Right(new LeiosEb(transactions, encode(transactions.toVector)))
+      case -1    => Right(build(transactions))
       case index => Left(Error.BadEntry(index))
 
-  /** The body of the transactions `txs`, each as the bytes the closure holds, in order: the body
-    * part of `forgeLeiosEb` (`LeiosDemoTypes.hs:1273-1295` at 2416493b), each transaction's hash
-    * ([[hashTx]]) and its length. The hashes are Blake2b-256 digests, 32 bytes, so the body is one
-    * [[from]] accepts; a length is a JVM array's, which a `Word32` holds.
+  /** The body of the transactions `txs`, each as the bytes the closure holds, in order: the body of
+    * `endorserBlockFromTxBytes` (W49 ouroboros-consensus d6856cd1, Leios/Types.hs:318-324).
     */
   def of(txs: NonEmptyVector[Bytes]): LeiosEb =
-    val transactions = txs.map(tx => hashTx(tx) -> Word32.wrap(tx.size.toLong))
-    new LeiosEb(transactions, encode(transactions.toVector))
+    build(txs.map(tx => hashTx(tx) -> Word32.wrap(tx.size.toLong)))
+
+  /** W49's `mkEndorserBlock` builds a SimpleOMap with `fromList`. The first occurrence supplies
+    * both the position and the size, even when a later size differs.
+    */
+  private def build(transactions: NonEmptyVector[(LeiosTxHash, Word32)]): LeiosEb =
+    val first = transactions.toVector.distinctBy(_._1)
+    new LeiosEb(NonEmptyVector(transactions.head, first.drop(1)), encode(first))
 
   /** `encodeLeiosEbItemSize` (`Types.hs:229-232` at 2416493b): the bytes one reference takes in a
     * body, for a transaction of `txSize` bytes: the 32-byte hash under its head, and the size.

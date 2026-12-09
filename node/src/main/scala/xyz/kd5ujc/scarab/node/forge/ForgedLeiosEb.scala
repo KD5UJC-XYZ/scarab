@@ -47,9 +47,14 @@ object ForgedLeiosEb:
   ): ForgedLeiosEb =
     val bytes = txs.map(DijkstraTx.forBlockInclusion)
     val body = LeiosEb.of(bytes)
+    // W49 forgeLeiosEb keeps the input byte sequence. With a repeated input the body's
+    // ordered map is shorter, so it cannot supply positional hashes for this sequence.
+    val closure =
+      if body.size == bytes.length then body.transactions.zipWith(bytes)((ref, tx) => ref._1 -> tx)
+      else bytes.map(tx => LeiosEb.hashTx(tx) -> tx)
     ForgedLeiosEb(
       EbPoint(Word64.clamped(slot), LeiosEb.hashOf(body.transactions.toVector)),
       body,
-      body.transactions.map(_._1).zipWith(bytes)((hash, tx) => hash -> tx),
+      closure,
       protVer
     )

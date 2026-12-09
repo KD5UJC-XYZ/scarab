@@ -1997,7 +1997,7 @@
       "id": "dijkstra",
       "component": "Dijkstra (next era)",
       "status": "partial",
-      "summary": "Named; refused by the release builds (OD-4); decoding, genesis, the Conway translation and the crossing pieces as the Leios testnet build, including stored-output upgrades; transactions on the era types, pool registrations with their voting key; the header gate's Praos2 rules under the Leios build; Dijkstra blocks applied by the node under the Leios build, the certified closure before the tick",
+      "summary": "Named; refused by the release builds (OD-4); decoding, genesis, the Conway translation and the crossing pieces as the Leios testnet build, including stored-output upgrades; transactions on the era types, pool registrations with their voting key; the header gate's Praos2 rules under the Leios build; Dijkstra blocks applied by the node under the Leios build, the certified closure before the tick. On construction, an endorser block keeps the first position and declared size of a repeated transaction reference",
       "evidence": {
         "suites": [
           "DijkstraNotYetSuite",

@@ -11,6 +11,7 @@ import org.rocksdb.{ColumnFamilyDescriptor, ColumnFamilyHandle, DBOptions, Optio
 import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetch, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -56,6 +57,39 @@ class LeiosStoreSuite extends CatsEffectSuite:
     assertEquals(one.encoded.hex, "a15820" + "11" * 32 + "19012c")
     assertEquals(LeiosEb.decode(one.encoded), Right(one))
     assertEquals(one.txBounds.map(_.hex), Some("00000000" + "0000012c"))
+  }
+
+  test("the W49 EB constructor keeps the first position and declared size of a repeated hash") {
+    def hash(byte: Int) = LeiosTxHash.fromBytes(Bytes(Vector.fill(32)(byte.toByte)))
+    val b = hash(0xbb) -> word32(24)
+    val a = hash(0xaa) -> word32(256)
+    val c = hash(0xcc) -> word32(0)
+    val input = NonEmptyVector.of(b, a, b._1 -> word32(3), c, a._1 -> word32(17))
+    val result = eb(input)
+    // Original bytes returned by the W49 ledger's mkEbReferences @DijkstraEra over fromList.
+    val reference = "a35820" + "bb" * 32 + "18185820" + "aa" * 32 + "1901005820" + "cc" * 32 + "00"
+    assertEquals(result.transactions, NonEmptyVector.of(b, a, c))
+    assertEquals(result.encoded.hex, reference)
+    assertEquals(LeiosEb.decode(result.encoded), Right(result))
+    assertEquals(
+      LeiosEb.decode(LeiosEb.encode(input.toVector)),
+      Left(
+        LeiosEb.Error.Undecodable(
+          LedgerDecodeError.DuplicateKey(DecodeField.EndorserBlockReferences)
+        )
+      )
+    )
+    val repeated = eb(NonEmptyVector.of(hash(0xff) -> word32(5), hash(0xff) -> word32(6)))
+    assertEquals(repeated.encoded.hex, "a15820" + "ff" * 32 + "05")
+  }
+
+  test("building a W49 EB from transaction bytes keeps each transaction once") {
+    val input = NonEmptyVector.of(tx(2), tx(1), tx(2), tx(0), tx(1))
+    val result = LeiosEb.of(input)
+    val expected = NonEmptyVector.of(tx(2), tx(1), tx(0)).map(entry)
+    assertEquals(result.transactions, expected)
+    assertEquals(result.encoded, eb(expected).encoded)
+    assertEquals(LeiosEb.decode(result.encoded), Right(result))
   }
 
   test("a body's encoding is the map MsgLeiosBlock carries inside tag 24, at every head width") {

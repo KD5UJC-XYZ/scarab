@@ -28,6 +28,11 @@ integration. The experimental protocol-version work in
 [#788](https://github.com/KD5UJC-XYZ/scarab/pull/788) follows an end-to-end crossing by Scarab;
 the reference-only devnet evidence below does not satisfy that condition.
 
+W49 builds its endorser block body from transaction references in input order. If a hash
+recurs, its first position and declared size determine its entry. The W49 ledger comparison
+in `LeiosStoreSuite` checks the resulting bytes. `DijkstraEndorserBlockSuite` also checks
+that the forger retains the full input transaction sequence and pairs each hash with its bytes.
+
 ## Evidence
 
 - **Unit tests:** `DijkstraNotYetSuite`, `DijkstraCodecsSuite`, `DijkstraGenesisSuite`, `DijkstraTranslationSuite`, `DijkstraTxTranslationSuite`, `DijkstraRematchSuite`, `DijkstraCrossingSuite`, `DijkstraStoredOutputsSuite`, `DijkstraStateTranslationSuite`, `DijkstraRulesOracleSuite`, `DijkstraNativeScriptEvalSuite`, `DijkstraHeaderRulesSuite`, `DijkstraHeaderGateSuite`, and for the closure read of an endorser block fetched again in part, `LeiosStoreSuite` and `LeiosBackgroundSuite`.
