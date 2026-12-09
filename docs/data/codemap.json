@@ -299,6 +299,26 @@
     },
     {
       "module": "network",
+      "path": "network/egress",
+      "responsibility": "W49 egress lane selection, shared byte budgets and ranked bearer grants backed by pool and connection credit",
+      "entryPoints": [
+        "W49EgressPolicy",
+        "W49EgressBudget",
+        "W49PoolAllowances",
+        "EgressBucket"
+      ],
+      "suites": [
+        "UpstreamW49EgressSuite",
+        "UpstreamW49PoolRuleSuite",
+        "W49PoolAllowancesSuite",
+        "W49EgressTcpSuite"
+      ],
+      "docs": [
+        "docs/running/configuration.md"
+      ]
+    },
+    {
+      "module": "network",
       "path": "network/genesis",
       "responsibility": "Genesis rate limiting primitives: leaky bucket, limit on patience, picosecond clock",
       "entryPoints": [
