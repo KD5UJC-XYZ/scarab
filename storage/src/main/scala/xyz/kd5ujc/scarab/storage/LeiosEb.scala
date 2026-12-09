@@ -133,8 +133,11 @@ object LeiosEb:
         case _ => Left(Error.NotAMap)
     }
 
-  /** Read W49's stored references without a peer-message size limit. Its ordered map rejects
-    * repeated hashes (ouroboros-consensus d6856cd1, Leios/Types.hs:432-437).
+  /** Read W49's stored references as voting and block application decode a stored body
+    * (`decodeEndorserBlock`, Shelley/Leios.hs:117-129 at ouroboros-consensus d6856cd1): without the
+    * size ceiling only the LeiosFetch client applies (`deserialiseEndorserBlock`,
+    * Leios/Types.hs:438-455 at d6856cd1), and refusing repeated hashes, as the ledger's map does
+    * (Leios/Types.hs:432-437 at d6856cd1).
     */
   private[storage] def decodeReferences(bytes: Bytes): Either[Error, LeiosEb] =
     decode(bytes).flatMap(eb =>
