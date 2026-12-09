@@ -20,12 +20,18 @@ class PreparedAdmissionOriginSuite extends munit.FunSuite:
   test("a second rematch still classifies an inserted payment row by its original admission era") {
     val cases = Path.of("scripts/oracle/prepared-table-diffs/transactions.hex")
     val payment = Bytes.fromHex(Files.readAllLines(cases).asScala(1)).toOption.get
-    val alonzo = EarlierPools.ledger(LedgerMempoolEra.SAlonzo, NativeRules.stateIn[Alonzo](6, funds))
-    val babbage = EarlierPools.ledger(LedgerMempoolEra.SBabbage, NativeRules.stateIn[Babbage](8, funds))
-    val env = TxKit.env.copy(globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios),
-      leiosPreparation = LeiosPreparation.W49)
-    val (pool, admission) = MempoolState.empty(Right(babbage), 1000, None)
-      .add(payment, env, Source.Local).fold(r => fail(r.message), identity)
+    val alonzo =
+      EarlierPools.ledger(LedgerMempoolEra.SAlonzo, NativeRules.stateIn[Alonzo](6, funds))
+    val babbage =
+      EarlierPools.ledger(LedgerMempoolEra.SBabbage, NativeRules.stateIn[Babbage](8, funds))
+    val env = TxKit.env.copy(
+      globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios),
+      leiosPreparation = LeiosPreparation.W49
+    )
+    val (pool, admission) = MempoolState
+      .empty(Right(babbage), 1000, None)
+      .add(payment, env, Source.Local)
+      .fold(r => fail(r.message), identity)
     val (first, dropped) = pool.snapshotAt(alonzo, 1002, env)
     val (second, droppedAgain) = first.snapshotAt(babbage, 1003, env)
     assertEquals(dropped, Vector.empty)
@@ -49,10 +55,20 @@ class PreparedAdmissionOriginSuite extends munit.FunSuite:
 
   List("slot1156258-842a18e8", "slot1613451-f42cda3f").foreach { name =>
     test(s"the Babbage-only fields of the captured payment $name fail Alonzo decoding") {
-      val capture = parse(Files.readString(Path.of(s"fixtures/preview/plutus/$name.json"))).toOption.get.hcursor
+      val capture =
+        parse(Files.readString(Path.of(s"fixtures/preview/plutus/$name.json"))).toOption.get.hcursor
       def field(key: String) = Bytes.fromHex(capture.get[String](key).toOption.get).toOption.get
-      val auxiliary = capture.get[Option[String]]("auxiliary").toOption.get.map(s => Bytes.fromHex(s).toOption.get)
-      val parts = Block.Transaction(field("body"), field("witnesses"), auxiliary, capture.get[Boolean]("isValid").toOption.get)
+      val auxiliary = capture
+        .get[Option[String]]("auxiliary")
+        .toOption
+        .get
+        .map(s => Bytes.fromHex(s).toOption.get)
+      val parts = Block.Transaction(
+        field("body"),
+        field("witnesses"),
+        auxiliary,
+        capture.get[Boolean]("isValid").toOption.get
+      )
       assert(EarlierRead.of(LedgerMempoolEra.SBabbage, parts, StateLayout.Leios).isRight)
       assert(EarlierRead.of(LedgerMempoolEra.SAlonzo, parts, StateLayout.Leios).isLeft)
     }

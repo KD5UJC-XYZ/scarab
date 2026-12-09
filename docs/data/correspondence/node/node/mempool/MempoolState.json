@@ -356,6 +356,12 @@
   },
   {
    "definitions": [
+    "enum node.mempool.LeiosPreparation"
+   ],
+   "reason": "Scarab build wiring for the Leios slot driver. The selected Leios build chooses its preparation mode while the stable profiles keep ordinary snapshots."
+  },
+  {
+   "definitions": [
     "def node.mempool.MempoolState#readOwn"
    ],
    "reason": "shared untagged-submission reader lookup used by both MempoolState.add and Mempool.add to reject ledger absence with NoLedger rather than falling back to Conway"
