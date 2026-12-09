@@ -88,6 +88,7 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.node.forge.{
   BlockForgingState,
   ConwaySnapshots,
+  EarlierSnapshots,
   DijkstraSnapshots,
   ForgeEvent,
   ForgeEvents,
@@ -3072,6 +3073,13 @@ object Main extends IOApp:
                 utxoStore = Some(store),
                 source = Some(source),
                 enabled = !options.startsNonProducing(setup.config.settings),
+                earlierSnapshots = Some(
+                  new EarlierSnapshots(
+                    mempool,
+                    Some(store),
+                    chain.mempoolEnvironment.ask[MempoolEnv]
+                  )
+                ),
                 conwaySnapshots = Some(
                   ConwaySnapshots.ofPool[IO](
                     mempool,

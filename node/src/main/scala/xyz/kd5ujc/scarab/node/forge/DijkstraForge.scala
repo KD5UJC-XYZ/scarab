@@ -209,5 +209,5 @@ object DijkstraForge:
         ) ++ Option.when(b.leiosCertificate.isDefined)(
           LeiosForgeTrace.CertifiedAndAnnounced(slot, rbHash)
         )
-      case BlockBuilder.Assembly.InDijkstra(_, None) | BlockBuilder.Assembly.InConway(_) =>
+      case BlockBuilder.Assembly.InDijkstra(_, None) | BlockBuilder.Assembly.InPraos(_, _) =>
         Vector.empty

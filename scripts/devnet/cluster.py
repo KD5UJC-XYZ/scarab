@@ -531,7 +531,7 @@ def walk(args, driver, read_tip, bound, on_tick=None, clock=time.monotonic, paus
         pause(0.4)
 
 
-def up_eras(args, on_nodes_up=None, on_pools_ready=None, on_tick=None):
+def up_eras(args, on_nodes_up=None, on_pools_ready=None, on_tick=None, start_pools=None):
     """Start the era-walking cluster and drive it to the first Conway block. `on_nodes_up(root)` runs
     once the nodes answer (the e2e starts its follower there) and `on_pools_ready(driver)` once the
     pools are registered (the e2e starts its load there)."""
@@ -541,7 +541,7 @@ def up_eras(args, on_nodes_up=None, on_pools_ready=None, on_tick=None):
     (root / "genesis").mkdir(parents=True)
     start_reference(args.name)
     shelley = prepare_eras_env(args.name, args)
-    ports = start_nodes(args.name)
+    ports = (start_pools or start_nodes)(args.name)
     (root / "ports.json").write_text(json.dumps(ports))
     deadline = time.monotonic() + 90
     while True:

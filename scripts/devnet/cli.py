@@ -86,6 +86,7 @@ from .scenarios.ntc import ntc
 from .scenarios.peercut import peercut
 from .scenarios.inbound_flood import inbound_flood
 from .scenarios.leios_traffic import leios_traffic
+from .scenarios.pool_eras import pool_eras
 from .scenarios.pool import dynamic_forging_scenario, kes_rotate_scenario, pool
 from .scenarios.relay import relay
 from .scenarios.peer_sharing import peer_sharing
@@ -97,7 +98,7 @@ from .util import GIB, REPO, data_root, free_space_shortfall, human_bytes, tree_
 
 # the subcommands that start containers and fill a run directory: the free-space check and the size report apply
 RUNS = frozenset({"up", "up-eras", "capture-eras", "up-dijkstra", "capture-dijkstra", "leios-traffic", "e2e", "follow", "soak", "relay", "peer-sharing", "peercut",
-                  "inbound-flood", "governor", "ntc", "pool", "solo", "kes-rotate", "dynamic-forging", "faults", "restart",
+                  "inbound-flood", "governor", "ntc", "pool", "pool-eras", "solo", "kes-rotate", "dynamic-forging", "faults", "restart",
                   "v1-context"})
 DEFAULT_MIN_FREE_GIB = 5.0
 RUN_MARKER = "SCARAB_DEVNET_RUN"
@@ -164,6 +165,11 @@ def main():
         eras.add_argument("--cross-rewards", action="store_true",
                            help="register the pools so reward accounts also delegate to other pools (e2e does)")
         return eras
+    pe = sub.add_parser("pool-eras", parents=[eras_options(), scala_options],
+                        help="start in Shelley and check Scala-forged blocks on a Haskell pool's chain by era")
+    pe.add_argument("--check-era", choices=["shelley", "allegra", "mary", "alonzo", "babbage"],
+                    action="append", help="require adopted blocks in this era (repeatable; default: all five)")
+    pe.set_defaults(run=pool_eras, byron_epochs=0)
     ue = sub.add_parser("up-eras", parents=[eras_options()],
                         help="start in Byron and walk Shelley..Conway (one epoch per era step)")
     ue.add_argument("--final-era", choices=["shelley", "allegra", "mary", "alonzo", "babbage"],
@@ -552,5 +558,5 @@ def main():
         scenario.add_argument("--consensus-mode", choices=["PraosMode", "GenesisMode"],
                               help="Scala consensus mode; reference pools retain their original configuration")
     args = p.parse_args()
-    args.name = args.name or ("scarab-dijkstra" if args.command in ("up-dijkstra", "capture-dijkstra") else "scarab-leios" if args.command == "leios-traffic" else "scarab-eras" if args.command in ("up-eras", "capture-eras", "e2e", "sample-chain-dep", "assemble-chain-dep") else "scarab-pool" if args.command == "pool" else "scarab-solo" if args.command == "solo" else "scarab-kes-rotate" if args.command == "kes-rotate" else "scarab-dynamic-forging" if args.command == "dynamic-forging" else "scarab-devnet")
+    args.name = args.name or ("scarab-dijkstra" if args.command in ("up-dijkstra", "capture-dijkstra") else "scarab-leios" if args.command == "leios-traffic" else "scarab-eras" if args.command in ("up-eras", "capture-eras", "e2e", "sample-chain-dep", "assemble-chain-dep") else "scarab-pool-eras" if args.command == "pool-eras" else "scarab-pool" if args.command == "pool" else "scarab-solo" if args.command == "solo" else "scarab-kes-rotate" if args.command == "kes-rotate" else "scarab-dynamic-forging" if args.command == "dynamic-forging" else "scarab-devnet")
     run(args)

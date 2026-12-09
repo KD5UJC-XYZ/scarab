@@ -29,10 +29,24 @@ import xyz.kd5ujc.scarab.consensus.state.ProtocolState
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, LedgerGlobals, PoolDistribution, ProtocolParams}
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo}
+import xyz.kd5ujc.scarab.ledger.state.{
+  Babbage,
+  Conway,
+  Dijkstra,
+  NewEpochState,
+  ShelleyBasedEra,
+  SlotNo
+}
 import xyz.kd5ujc.scarab.node.read.{ChainRead, ConwayView, InEra, TxClock}
+import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.node.read.MirrorEraRead
-import xyz.kd5ujc.scarab.node.mempool.{Capacity, ConwayPoolLedger, Mempool, MempoolEnv}
+import xyz.kd5ujc.scarab.node.mempool.{
+  Capacity,
+  ConwayPoolLedger,
+  EarlierPoolLedger,
+  Mempool,
+  MempoolEnv
+}
 import xyz.kd5ujc.scarab.node.mempool.{EbCapacityScale, EbMeasure, Rejection}
 import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
@@ -327,6 +341,7 @@ final class Forger[F[_]: Async, S](
     chains: Signal[F, VolatileChain[S]],
     shared: Forger.Shared[F],
     pause: Forger.Point => F[Unit],
+    earlierSnapshots: EarlierSnapshots[F],
     conwaySnapshots: ConwaySnapshots[F],
     dijkstraSnapshots: DijkstraSnapshots[F],
     onForgedEb: Option[OnForgedLeiosEb[F]],
@@ -456,7 +471,8 @@ final class Forger[F[_]: Async, S](
                         )
                     )
                     .rescue(_ => F.pure(false))
-                case (Forger.TipLedger.InDijkstra(_), None) | (Forger.TipLedger.InConway(_), _) =>
+                case (Forger.TipLedger.InDijkstra(_), None) | (Forger.TipLedger.InConway(_), _) |
+                    (Forger.TipLedger.InBabbage(_, _), _) =>
                   F.pure(false)
             }
           }
@@ -1562,7 +1578,9 @@ final class Forger[F[_]: Async, S](
       _ <- perform(
         lift(
           Either.cond(
-            ticked.params.protocolMajor >= 9,
+            ticked match
+              case Forger.Ticked.InBabbage(_) => true
+              case _                          => ticked.params.protocolMajor >= 9,
             (),
             ForgeError.UnsupportedProtocol(
               ForgeProtocolProblem.Version(ticked.params.protocolMajor)
@@ -1576,10 +1594,24 @@ final class Forger[F[_]: Async, S](
         // block's capacity takes (`getSnapshotFor` and `snapshotTake`, `NodeKernel.hs:697-707` at
         // ouroboros-consensus 82ecba32; `partitionMempool` with no endorser block for Conway,
         // `NodeKernel/Forge.hs:786-801` at 2416493b)
+        case Forger.Ticked.InBabbage(ledger) =>
+          perform(
+            earlierSnapshots.forSlot(ledger, slot, clock.at(context.base.state, Era.Babbage, slot))
+          ).map { (parts, withheld) =>
+            (
+              BlockBuilder.Assembly.InPraos(
+                Era.Babbage,
+                BlockBuilder.body(parts.map(BlockBuilder.piece))
+              ),
+              withheld,
+              Option.empty[CertifyDecision]
+            )
+          }
         case Forger.Ticked.InConway(ledger) =>
           perform(select(context.base, slot, ledger)).map((chosen, withheld) =>
             (
-              BlockBuilder.Assembly.InConway(
+              BlockBuilder.Assembly.InPraos(
+                Era.Conway,
                 BlockBuilder.body(chosen.map(h => BlockBuilder.piece(h.admitted)))
               ),
               withheld,
@@ -2000,7 +2032,7 @@ final class Forger[F[_]: Async, S](
   ): Either[NodeError, NewEpochState[Dijkstra]] =
     ticked(Forger.TipLedger.InDijkstra(nes), slot).flatMap {
       case Forger.TipLedger.InDijkstra(next) => Right(next)
-      case Forger.TipLedger.InConway(_) =>
+      case Forger.TipLedger.InConway(_) | Forger.TipLedger.InBabbage(_, _) =>
         Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftDijkstra))
     }
 
@@ -2712,6 +2744,10 @@ object Forger:
   ): Either[NodeError, Ticked] =
     tickedTo(globals, transition, crossed.ledger, slot).flatMap { t =>
       (t, crossed.ledger) match
+        case (TipLedger.InBabbage(nes, _), _) =>
+          EarlierPoolLedger
+            .of(LedgerMempoolEra.SBabbage, nes)
+            .bimap(unsupported, Ticked.InBabbage(_))
         case (TipLedger.InConway(nes), _) =>
           ConwayPoolLedger
             .of(nes)
@@ -2721,7 +2757,7 @@ object Forger:
             )
         case (TipLedger.InDijkstra(nes), TipLedger.InDijkstra(parent)) =>
           Right(Ticked.InDijkstra(nes, parent))
-        case (TipLedger.InDijkstra(_), TipLedger.InConway(_)) =>
+        case (TipLedger.InDijkstra(_), TipLedger.InConway(_) | TipLedger.InBabbage(_, _)) =>
           Left(ForgeError.UnsupportedProtocol(ForgeProtocolProblem.LeftConway))
     }
 
@@ -2740,24 +2776,30 @@ object Forger:
     * The release builds forge Conway's only, as before.
     */
   enum TipLedger:
+    case InBabbage(nes: NewEpochState[Babbage], afterVoting: Long)
     case InConway(nes: NewEpochState[Conway])
     case InDijkstra(nes: NewEpochState[Dijkstra])
 
     def epoch: BigInt = this match
-      case InConway(nes)   => nes.epoch.toBigInt
-      case InDijkstra(nes) => nes.epoch.toBigInt
+      case InBabbage(nes, _) => nes.epoch.toBigInt
+      case InConway(nes)     => nes.epoch.toBigInt
+      case InDijkstra(nes)   => nes.epoch.toBigInt
 
     def era: Era = this match
-      case InConway(_)   => Era.Conway
-      case InDijkstra(_) => Era.Dijkstra
+      case InBabbage(_, _) => Era.Babbage
+      case InConway(_)     => Era.Conway
+      case InDijkstra(_)   => Era.Dijkstra
 
     /** The state as the combinator's tick takes it. */
     def inEra: EraNes = this match
-      case InConway(nes)   => EraNes.InEra(ShelleyBasedEra.SConway, nes)
-      case InDijkstra(nes) => EraNes.InEra(ShelleyBasedEra.SDijkstra, nes)
+      case InBabbage(nes, _) => EraNes.InEra(ShelleyBasedEra.SBabbage, nes)
+      case InConway(nes)     => EraNes.InEra(ShelleyBasedEra.SConway, nes)
+      case InDijkstra(nes)   => EraNes.InEra(ShelleyBasedEra.SDijkstra, nes)
 
     /** The pool distribution of the leader check ([[leaderView]]). */
     def leaderPools(nextEpoch: Boolean): PoolDistribution = this match
+      case InBabbage(nes, _) =>
+        MirrorEraRead(nes)(using ShelleyBasedEra.SBabbage).leaderPools(nextEpoch)
       case InConway(nes) =>
         MirrorEraRead(nes)(using ShelleyBasedEra.SConway).leaderPools(nextEpoch)
       case InDijkstra(nes) =>
@@ -2767,6 +2809,7 @@ object Forger:
     * on and its limits read from ([[Forger.tickedTo]]).
     */
   enum Ticked:
+    case InBabbage(ledger: EarlierPoolLedger[Babbage])
     case InConway(ledger: ConwayPoolLedger)
 
     /** The Dijkstra state of the slot, `nes`, and the parent's it was ticked from, unticked, which
@@ -2776,6 +2819,7 @@ object Forger:
     case InDijkstra(nes: NewEpochState[Dijkstra], parent: NewEpochState[Dijkstra])
 
     def params: ProtocolParams = this match
+      case InBabbage(ledger)  => ledger.params
       case InConway(ledger)   => ledger.params
       case InDijkstra(nes, _) => MirrorEraRead(nes)(using ShelleyBasedEra.SDijkstra).params
 
@@ -2819,11 +2863,24 @@ object Forger:
       tip: Option[BlockRef],
       build: ReferenceBuild
   )(using ChainRead[S]): Either[NodeError, TipLedger] =
-    ConwayView(state, tip) match
-      case Right(nes) => Right(TipLedger.InConway(nes))
-      case Left(ConwayView.Unavailable.InEarlier(Era.Dijkstra)) if forgesDijkstra(build) =>
-        dijkstraAt(state, tip).map(TipLedger.InDijkstra(_))
-      case Left(why) => Left(unsupported(why))
+    state.ledger(tip) match
+      case Left(error) => Left(unsupported(ConwayView.Unavailable.Refused(error)))
+      case Right(None) => Left(unsupported(ConwayView.Unavailable.InByron))
+      case Right(Some(InEra.Of(era, read))) =>
+        era match
+          case ShelleyBasedEra.SBabbage =>
+            read.nes.left
+              .map(e => unsupported(ConwayView.Unavailable.Refused(e)))
+              .map(TipLedger.InBabbage(_, state.afterVoting))
+          case ShelleyBasedEra.SConway =>
+            read.nes.left
+              .map(e => unsupported(ConwayView.Unavailable.Refused(e)))
+              .map(TipLedger.InConway(_))
+          case ShelleyBasedEra.SDijkstra if forgesDijkstra(build) =>
+            read.nes.left
+              .map(e => unsupported(ConwayView.Unavailable.Refused(e)))
+              .map(TipLedger.InDijkstra(_))
+          case other => Left(unsupported(ConwayView.Unavailable.InEarlier(EraNes.eraOf(other))))
 
   /** The epochs whose leader schedule can be computed on the chain whose state is `state` and tip
     * `tip` (§2.3 of the leader-schedule design, #1101): that of the tip's ledger ([[tipLedger]]),
@@ -2872,19 +2929,6 @@ object Forger:
   private[forge] def freeze(geometry: EpochGeometry, epoch: BigInt): BigInt =
     geometry.firstSlot(epoch) - geometry.randomnessStabilisationWindow.toBigInt
 
-  /** The Dijkstra state of the chain at `tip`, which [[ConwayView]] found to be in Dijkstra. */
-  private def dijkstraAt[S](state: S, tip: Option[BlockRef])(using
-      read: ChainRead[S]
-  ): Either[NodeError, NewEpochState[Dijkstra]] =
-    state.ledger(tip) match
-      case Left(error) => Left(unsupported(ConwayView.Unavailable.Refused(error)))
-      case Right(None) => Left(unsupported(ConwayView.Unavailable.InByron))
-      case Right(Some(InEra.Of(era, read))) =>
-        era match
-          case ShelleyBasedEra.SDijkstra =>
-            read.nes.left.map(e => unsupported(ConwayView.Unavailable.Refused(e)))
-          case other => Left(unsupported(ConwayView.Unavailable.InEarlier(EraNes.eraOf(other))))
-
   private def unsupported(why: ConwayView.Unavailable): NodeError =
     ForgeError.UnsupportedProtocol(why match
       case ConwayView.Unavailable.InByron        => ForgeProtocolProblem.InByron
@@ -2915,11 +2959,19 @@ object Forger:
         .fromBigInt(slot)
         .left
         .map(e => ForgeError.LedgerViewUnavailable(slot, ForgeLedgerProblem.Vocabulary(e)))
+      afterVoting = ledger match
+        case TipLedger.InBabbage(_, count) => count
+        case _                             => 0L
       state <- Hfc
-        .tick(globals, transition)(ledger.inEra, 0L, target)
+        .tick(globals, transition)(ledger.inEra, afterVoting, target)
         .left
         .map(Forger.tickFault(slot, _))
       next <- (ledger, state) match
+        case (TipLedger.InBabbage(_, count), i: EraNes.InEra[e]) =>
+          i.era match
+            case ShelleyBasedEra.SBabbage => Right(TipLedger.InBabbage(i.nes, count))
+            case ShelleyBasedEra.SConway  => Right(TipLedger.InConway(i.nes))
+            case other => Left(unsupported(ConwayView.Unavailable.InEarlier(EraNes.eraOf(other))))
         case (TipLedger.InConway(_), _) =>
           ConwayView
             .of(state)
@@ -3052,7 +3104,8 @@ object Forger:
       dijkstraSnapshots: Option[DijkstraSnapshots[F]] = None,
       onForgedEb: Option[OnForgedLeiosEb[F]] = None,
       ebCapacityScale: Option[F[EbCapacityScale]] = None,
-      certifying: Option[LeiosCertifying[F, S]] = None
+      certifying: Option[LeiosCertifying[F, S]] = None,
+      earlierSnapshots: Option[EarlierSnapshots[F]] = None
   )(using
       Stateful[F, VolatileChain[S]],
       ChainRead[S],
@@ -3096,6 +3149,13 @@ object Forger:
           chains.getOrElse(follower.committedChain),
           shared,
           pause.getOrElse(_ => Async[F].unit),
+          earlierSnapshots.getOrElse(
+            new EarlierSnapshots(
+              mempool,
+              utxoStore,
+              Async[F].pure(MempoolEnv(globals, config.geometry, plutus.evaluator, plutus.decoder))
+            )
+          ),
           conwaySnapshots.getOrElse(
             ConwaySnapshots.ofPool[F](
               mempool,

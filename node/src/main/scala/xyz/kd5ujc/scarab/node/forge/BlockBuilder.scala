@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node.forge
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
-import xyz.kd5ujc.scarab.ledger.{Header, VrfCert}
+import xyz.kd5ujc.scarab.ledger.{Block, Header, VrfCert}
 import xyz.kd5ujc.scarab.ledger.{HeaderBodyEncoding, HeaderVersionInfo, HeaderVrf}
 import xyz.kd5ujc.scarab.ledger.{LeiosBlock, LeiosBlockBody, LeiosHeader}
 import xyz.kd5ujc.scarab.ledger.{LeiosHeaderBody, LeiosHeaderFields}
@@ -17,7 +17,7 @@ import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.mempool.{Capacity, ConwayAdmitted, EbMeasure}
 import xyz.kd5ujc.scarab.ledger.{EbAnnouncement, ForgeDefect}
-import xyz.kd5ujc.scarab.protocol.LeiosFetch
+import xyz.kd5ujc.scarab.protocol.{Era, LeiosFetch}
 import cats.data.NonEmptyVector
 
 /** Block assembly, pure: choose the transactions that fit the protocol limits, encode the body, the
@@ -34,7 +34,7 @@ import cats.data.NonEmptyVector
   * re-encoded, so transaction ids and the body hash stay exact.
   */
 object BlockBuilder:
-  val ConwayEra: Int = 7
+  type PraosEra = Era.Babbage.type | Era.Conway.type
 
   // ---- minimal CBOR writer (canonical minimal heads)
 
@@ -91,8 +91,10 @@ object BlockBuilder:
     * verdict ([[ConwayRead.withIsValid]]), never read again.
     */
   def piece(held: ConwayAdmitted): Piece =
-    val parts = held.read.parts
-    Piece(held.read.id, parts.body, parts.witnesses, parts.auxiliaryData, parts.isValid)
+    piece(held.read.parts)
+
+  def piece(parts: Block.Transaction): Piece =
+    Piece(parts.id, parts.body, parts.witnesses, parts.auxiliaryData, parts.isValid)
 
   /** The four encoded body components and what the header commits to. */
   final case class Body(
@@ -197,9 +199,11 @@ object BlockBuilder:
     )
 
   /** `[era, [header, bodies, witnesses, aux, invalid]]` with `header = [header_body, kes_sig]`. */
-  def block(headerBody: Bytes, kesSignature: Bytes, body: Body): Bytes =
+  def block(headerBody: Bytes, kesSignature: Bytes, body: Body, era: PraosEra = Era.Conway): Bytes =
     Bytes.fromArray(
-      arr(2) ++ uint(ConwayEra) ++ arr(5) ++ arr(2) ++ headerBody.toArray ++ bstr(kesSignature) ++
+      arr(2) ++ uint(era.blockTag) ++ arr(5) ++ arr(2) ++ headerBody.toArray ++ bstr(
+        kesSignature
+      ) ++
         body.bodies.toArray ++ body.witnesses.toArray ++ body.aux.toArray ++ body.invalid.toArray
     )
 
@@ -247,7 +251,7 @@ object BlockBuilder:
     * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Forge.hs:90-142`).
     */
   enum Assembly:
-    case InConway(body: Body)
+    case InPraos(era: PraosEra, body: Body)
 
     /** A Dijkstra ranking block's body, and the endorser block its header announces, if one is
       * forged with it.
@@ -256,7 +260,7 @@ object BlockBuilder:
 
     /** The ids of the block's transactions, in order. */
     def ids: Vector[Bytes] = this match
-      case InConway(b)      => b.ids
+      case InPraos(_, b)    => b.ids
       case InDijkstra(b, _) => b.transactions.map(_.id)
 
     /** The ids of the transactions of the endorser block forged with the block, in order: the
@@ -265,7 +269,7 @@ object BlockBuilder:
       * 2416493b).
       */
     def endorsedIds: Vector[Bytes] = this match
-      case InConway(_)      => Vector.empty
+      case InPraos(_, _)    => Vector.empty
       case InDijkstra(_, e) => e.fold(Vector.empty[Bytes])(_.transactions.toVector.map(_.id))
 
     /** `encodeLeiosEbSize` of the endorser block forged with the block within `maxLeiosEbBytesSize`
@@ -277,11 +281,11 @@ object BlockBuilder:
     def endorserBlockOverWire: Option[ForgeDefect] = this match
       case InDijkstra(_, Some(e)) if e.forged.body.encodedSize > LeiosFetch.MaxEbBytes =>
         Some(ForgeDefect.EndorserBlockSize(e.forged.body.encodedSize, LeiosFetch.MaxEbBytes))
-      case InDijkstra(_, _) | InConway(_) => None
+      case InDijkstra(_, _) | InPraos(_, _) => None
 
     /** The body size the header commits to. */
     def size: Long = this match
-      case InConway(b)      => b.size
+      case InPraos(_, b)    => b.size
       case InDijkstra(b, _) => b.size
 
     /** The header body the KES key signs, as the block holds it. */
@@ -295,7 +299,7 @@ object BlockBuilder:
         opCert: Header.OpCert,
         protocolVersion: (BigInt, BigInt)
     ): Bytes = this match
-      case InConway(b) =>
+      case InPraos(_, b) =>
         BlockBuilder.headerBody(
           blockNo,
           slot,
@@ -327,7 +331,7 @@ object BlockBuilder:
       * [[LeiosBlock.encode]]).
       */
     def block(headerBody: Bytes, kesSignature: Bytes): Bytes = this match
-      case InConway(b) => BlockBuilder.block(headerBody, kesSignature, b)
+      case InPraos(era, b) => BlockBuilder.block(headerBody, kesSignature, b, era)
       case InDijkstra(b, _) =>
         LeiosBlock.encode(LeiosHeader.signed(headerBody, kesSignature), b.encode)
 
