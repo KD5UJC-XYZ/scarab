@@ -8,18 +8,18 @@ import cats.syntax.all.*
 import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
   Block,
   PlutusCase,
   PosixClock,
   TestLedger,
-  Tx as FlatTx,
   TxEnv,
   TxIn,
   TxOut as FlatTxOut,
   testByteStrings
 }
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayTxOut}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayTxCert, ConwayTxOut}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   AlonzoUtxoEvent,
   BabbageUtxo,
@@ -101,7 +101,7 @@ class EraUtxosSuite extends munit.FunSuite:
     */
   private final case class Case(
       name: String,
-      flat: FlatTx,
+      parts: Block.Transaction,
       typed: ConwayTx,
       utxo: Map[TxIn, FlatTxOut],
       eraUtxo: UTxO[Conway],
@@ -109,7 +109,8 @@ class EraUtxosSuite extends munit.FunSuite:
       pp: PParams[Conway],
       accepted: Boolean,
       clock: PosixClock
-  )
+  ):
+    lazy val txId: Bytes = Blake2b.hash256.hash(parts.body)
 
   private val env: TxEnv = TestLedger.env
 
@@ -117,12 +118,11 @@ class EraUtxosSuite extends munit.FunSuite:
     e.fold(x => fail(s"$what: $x"), identity)
 
   private def caseOf(name: String, c: PlutusCase, valid: Boolean, accepted: Boolean): Case =
-    val witnesses = c.tx.witnesses.raw.getOrElse(fail(s"$name: no witness bytes"))
-    val parts = Block.Transaction(c.tx.body.raw, witnesses, c.tx.auxiliary, valid)
+    val parts = c.parts.copy(isValid = valid)
     val utxo = c.spent ++ c.references ++ c.collateral
     Case(
       name,
-      right(s"$name flat")(FlatTx.fromBlock(parts, Era.Conway)),
+      parts,
       right(s"$name typed")(ConwayTx.decode(parts, StateLayout.Node11_1)),
       utxo,
       UTxO[Conway](
@@ -143,17 +143,16 @@ class EraUtxosSuite extends munit.FunSuite:
       val c = PlutusCase.fromJson(j)
       val accepted =
         right(s"$file ${c.name}")(j.hcursor.downField("reference").get[Boolean]("accepted"))
-      caseOf(s"$file/${c.name}", c, c.tx.isValid, accepted)
+      caseOf(s"$file/${c.name}", c, c.parts.isValid, accepted)
     }
   }
 
   /** Each recorded case with its flag the other way, which the reference was not given. */
   private val flipped: Vector[Case] = recorded.map(c =>
-    val witnesses = c.flat.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes"))
-    val parts = Block.Transaction(c.flat.body.raw, witnesses, c.flat.auxiliary, !c.flat.isValid)
+    val parts = c.parts.copy(isValid = !c.parts.isValid)
     c.copy(
       name = s"${c.name} (flag flipped)",
-      flat = right(s"${c.name} flipped flat")(FlatTx.fromBlock(parts, Era.Conway)),
+      parts = parts,
       typed = right(s"${c.name} flipped typed")(ConwayTx.decode(parts, StateLayout.Node11_1))
     )
   )
@@ -229,7 +228,7 @@ class EraUtxosSuite extends munit.FunSuite:
         Result(
           Case(
             s"$file/$name, valid: $valid",
-            right(s"$name flat")(FlatTx.fromBlock(flagged, Era.Conway)),
+            flagged,
             right(s"$name typed")(ConwayTx.decode(flagged, StateLayout.Node11_1)),
             utxo,
             UTxO[Conway](
@@ -480,7 +479,7 @@ class EraUtxosSuite extends munit.FunSuite:
     assertEquals(recorded.size, 70)
     assert(recorded.exists(_.accepted) && recorded.exists(!_.accepted))
     assert(
-      recorded.exists(c => !c.flat.isValid && c.accepted),
+      recorded.exists(c => !c.parts.isValid && c.accepted),
       "no invalid-flag transaction admitted"
     )
   }
@@ -521,7 +520,7 @@ class EraUtxosSuite extends munit.FunSuite:
   test("the reference's script results: each script passed or failed, in its order, both flags") {
     assertEquals(results.size, 50)
     results.foreach { case Result(c, passing, failing, _) =>
-      val valid = c.flat.isValid
+      val valid = c.parts.isValid
       def hashes(pwcs: List[PlutusWithContext]) = pwcs.map(_.pwcScript.plutusRunnableScriptHash)
       eraRun(c, TxEnv.Validation.All, scarab, false) match
         case Right(Right(events)) =>
@@ -867,9 +866,9 @@ class EraUtxosSuite extends munit.FunSuite:
 
   test("where the scripts pass as the flag says, the state after is the flat rule's recorded one") {
     val changed = passing(everyCase)
-    assert(changed.exists(_.flat.isValid) && changed.exists(!_.flat.isValid))
+    assert(changed.exists(_.parts.isValid) && changed.exists(!_.parts.isValid))
     // a transaction flagged invalid some of whose scripts passed
-    assert(results.exists(r => !r.c.flat.isValid && r.passing.nonEmpty && changed.contains(r.c)))
+    assert(results.exists(r => !r.c.parts.isValid && r.passing.nonEmpty && changed.contains(r.c)))
     changed.foreach { c =>
       val ls = ledger(c)
       val cert = ConwayLedgerState.cert.get(ls)
@@ -881,14 +880,14 @@ class EraUtxosSuite extends munit.FunSuite:
         coin.value.toString
       }
       stateHeld(stateId("passing", c), s, ours, Vector(deposited.headOption.getOrElse("-")))
-      if c.flat.isValid then
-        val spent = c.eraUtxo.unUTxO.filter((in, _) => c.flat.body.inputs.contains(in))
+      if c.parts.isValid then
+        val spent = c.eraUtxo.unUTxO.filter((in, _) => c.typed.body.spendInputs.contains(in))
         events.toList match
           case List(
                 AlonzoUtxoEvent.TotalDeposits(id, _),
                 AlonzoUtxoEvent.TxUTxODiff(diffSpent, created)
               ) =>
-            assertEquals(id, c.flat.body.id, c.name)
+            assertEquals(id, c.txId, c.name)
             assertEquals(diffSpent, UTxO[Conway](spent), c.name)
             assertEquals(
               created,
@@ -903,20 +902,28 @@ class EraUtxosSuite extends munit.FunSuite:
   test(
     "the reference's recorded effects: an admitted invalid-flag transaction loses its collateral alone"
   ) {
-    val admitted = recorded.filter(c => c.accepted && !c.flat.isValid)
+    val admitted = recorded.filter(c => c.accepted && !c.parts.isValid)
     assert(admitted.nonEmpty)
     admitted.foreach { c =>
       val ls = ledger(c)
       val (after, _) =
         eraUpdate(c, ConwayLedgerState.cert.get(ls), LedgerState.utxo[Conway].get(ls))
       val held = after.utxo.utxo
-      c.flat.body.inputs.foreach(in => assert(held.contains(in), s"${c.name}: input $in spent"))
-      c.flat.body.collateral.foreach(in =>
+      c.typed.body.spendInputs.foreach(in =>
+        assert(held.contains(in), s"${c.name}: input $in spent")
+      )
+      c.typed.body.collateralInputs.foreach(in =>
         assert(!held.contains(in), s"${c.name}: collateral $in kept")
       )
-      c.flat.body.collateralReturn.foreach(r =>
-        assertEquals(held.get(TxIn(c.flat.body.id, c.flat.body.outputs.size)), Some(r), c.name)
-      )
+      t.bodyOf
+        .collateralReturn(c.typed.body)
+        .foreach(r =>
+          assertEquals(
+            held.get(TxIn(c.txId, c.typed.body.outputs.size)),
+            Some(ConwayTxOut.toStored(r)),
+            c.name
+          )
+        )
     }
   }
 
@@ -943,7 +950,7 @@ class EraUtxosSuite extends munit.FunSuite:
           val flagged = parts.copy(isValid = valid)
           Case(
             s"block transaction $i, valid: $valid",
-            right(s"block transaction $i flat")(FlatTx.fromBlock(flagged, Era.Conway)),
+            flagged,
             right(s"block transaction $i typed")(ConwayTx.decode(flagged, StateLayout.Node11_1)),
             Map.empty,
             UTxO[Conway](Map.empty),
@@ -970,21 +977,21 @@ class EraUtxosSuite extends munit.FunSuite:
 
   /** The admitted invalid-flag transaction with collateral that a collateral return is made of. */
   private lazy val returningBase: Case = recorded
-    .find(c => c.accepted && !c.flat.isValid && c.flat.body.collateral.nonEmpty)
+    .find(c => c.accepted && !c.parts.isValid && c.typed.body.collateralInputs.nonEmpty)
     .getOrElse(fail("no admitted invalid-flag transaction with collateral"))
 
   test(
     "a phase-2-invalid transaction holding its collateral and returning part of it: what it spends, creates and pays"
   ) {
     val base = returningBase
-    val collateral = base.flat.body.collateral.distinct.map(in =>
+    val collateral = base.typed.body.collateralInputs.toVector.map(in =>
       in -> base.utxo.getOrElse(in, fail(s"${base.name}: collateral $in not held"))
     )
     val held = collateral.map(_._2.value.coin).sum
     val (_, first) = collateral.head
     val returned = held - 1000000
     // field 16, the collateral return, to the first collateral output's address
-    val entries = right(base.name)(Cbor.decode(base.flat.body.raw)).value match
+    val entries = right(base.name)(Cbor.decode(base.parts.body)).value match
       case CborValue.Map(kvs) =>
         kvs.filterNot((k, _) => k.value == CborValue.UInt(16)) :+
           (node(CborValue.UInt(16)) -> node(
@@ -996,15 +1003,13 @@ class EraUtxosSuite extends munit.FunSuite:
             )
           ))
       case other => fail(s"${base.name}: not a body: $other")
-    val parts = Block.Transaction(
-      right(base.name)(Cbor.encode(CborValue.Map(entries))),
-      base.flat.witnesses.raw.getOrElse(fail(s"${base.name}: no witness bytes")),
-      base.flat.auxiliary,
-      false
+    val parts = base.parts.copy(
+      body = right(base.name)(Cbor.encode(CborValue.Map(entries))),
+      isValid = false
     )
     val c = base.copy(
       name = s"${base.name}, returning",
-      flat = right(s"${base.name} returning")(FlatTx.fromBlock(parts, Era.Conway)),
+      parts = parts,
       typed = right(s"${base.name} returning")(ConwayTx.decode(parts, StateLayout.Node11_1))
     )
     val body = t.body[TxLevel.Top](c.typed)(using t.bodyOf.top)
@@ -1015,10 +1020,10 @@ class EraUtxosSuite extends munit.FunSuite:
     stateHeld(stateId("returning", c), before, after)
     assertEquals(events.toList, Nil, c.name)
     val at = BabbageUtxo.mkCollateralTxIn[Conway, TxLevel.Top](body)(using t.bodyOf, t.bodyOf.top)
-    assertEquals(at, TxIn(c.flat.body.id, c.flat.body.outputs.size))
+    assertEquals(at, TxIn(c.txId, c.typed.body.outputs.size))
     val held2 = after.utxo.utxo
     collateral.foreach((in, _) => assert(!held2.contains(in), s"collateral $in kept"))
-    c.flat.body.inputs.foreach(in => assert(held2.contains(in), s"input $in spent"))
+    c.typed.body.spendInputs.foreach(in => assert(held2.contains(in), s"input $in spent"))
     assertEquals(held2.get(at).map(_.value.coin), Some(returned))
     assertEquals(held2.get(at).map(_.address.raw), Some(first.address.raw))
     assertEquals(after.fees.value - before.fees.value, held - returned)
@@ -1043,8 +1048,8 @@ class EraUtxosSuite extends munit.FunSuite:
     * longer hold, which neither UTXOS nor the state's change reads.
     */
   private lazy val donated: Vector[Case] =
-    blockCases.filter(_.flat.witnesses.redeemers.nonEmpty).map { c =>
-      val entries = right(c.name)(Cbor.decode(c.flat.body.raw)).value match
+    blockCases.filter(_.typed.wits.redeemers.entries.nonEmpty).map { c =>
+      val entries = right(c.name)(Cbor.decode(c.parts.body)).value match
         case CborValue.Map(kvs) =>
           kvs.filterNot((k, _) => k.value == CborValue.UInt(22) || k.value == CborValue.UInt(4)) ++
             Vector(
@@ -1073,20 +1078,16 @@ class EraUtxosSuite extends munit.FunSuite:
               )
             )
         case other => fail(s"${c.name}: not a body: $other")
-      val parts = Block.Transaction(
-        right(c.name)(Cbor.encode(CborValue.Map(entries))),
-        c.flat.witnesses.raw.getOrElse(fail(s"${c.name}: no witness bytes")),
-        c.flat.auxiliary,
-        c.flat.isValid
-      )
-      val flat = right(s"${c.name} donating")(FlatTx.fromBlock(parts, Era.Conway))
-      assertEquals(flat.body.donation, BigInt(5000000), c.name)
-      assertEquals(unregistered(c.copy(flat = flat)).size, 1, c.name)
-      c.copy(
+      val parts = c.parts.copy(body = right(c.name)(Cbor.encode(CborValue.Map(entries))))
+      val typed = right(s"${c.name} donating")(ConwayTx.decode(parts, StateLayout.Node11_1))
+      assertEquals(typed.body.treasuryDonation.value, BigInt(5000000), c.name)
+      val cDonated = c.copy(
         name = s"${c.name}, donating",
-        flat = flat,
-        typed = right(s"${c.name} donating")(ConwayTx.decode(parts, StateLayout.Node11_1))
+        parts = parts,
+        typed = typed
       )
+      assertEquals(unregistered(cDonated).size, 1, c.name)
+      cDonated
     }
 
   private def node(v: CborValue): Node = Node(v, Bytes.empty)
@@ -1094,10 +1095,9 @@ class EraUtxosSuite extends munit.FunSuite:
   /** The credentials whose deposits the body's certificates refund (`UnRegCert`,
     * `UnRegDepositCert`).
     */
-  private def unregistered(c: Case): Vector[xyz.kd5ujc.scarab.ledger.Credential] =
-    c.flat.body.certificates.collect {
-      case xyz.kd5ujc.scarab.ledger.Certificate.Unregister(cred, _) =>
-        cred
+  private def unregistered(c: Case): Vector[Credential[Staking]] =
+    c.typed.body.certs.toVector.collect {
+      case ConwayTxCert.ConwayTxCertDeleg(ConwayDelegCert.ConwayUnRegCert(cred, _)) => cred
     }
 
   /** `cert` with an account holding a deposit of 2 ada for each credential the body refunds, so the
@@ -1105,7 +1105,7 @@ class EraUtxosSuite extends munit.FunSuite:
     */
   private def held(c: Case, cert: ConwayCertState): ConwayCertState =
     val accounts = unregistered(c).map(credential =>
-      right(s"${c.name} credential")(Convert.credential[Staking](credential)) -> ConwayAccountState(
+      credential -> ConwayAccountState(
         CompactCoin.fromUnsigned(0L),
         CompactCoin.fromUnsigned(2000000L),
         None,
@@ -1120,29 +1120,38 @@ class EraUtxosSuite extends munit.FunSuite:
     "on the recorded blocks' transactions, the state after is the flat rule's recorded one, under both flags"
   ) {
     // and UTXOS refuses it (the removed flat rule took its collateral as empty there)
-    val cases = blockCases.filter(c => c.flat.isValid || c.flat.witnesses.redeemers.nonEmpty) ++
-      donated
+    val cases =
+      blockCases.filter(c => c.parts.isValid || c.typed.wits.redeemers.entries.nonEmpty) ++
+        donated
     assert(
-      cases.exists(c => !c.flat.isValid && c.flat.body.collateralReturn.isDefined),
+      cases.exists(c => !c.parts.isValid && t.bodyOf.collateralReturn(c.typed.body).isDefined),
       "no return"
     )
-    assert(cases.exists(c => c.flat.isValid && c.flat.body.certificates.nonEmpty), "no certificate")
-    assert(cases.exists(c => c.flat.isValid && c.flat.body.proposals.nonEmpty), "no proposal")
-    assert(cases.exists(c => c.flat.isValid && unregistered(c).nonEmpty), "no refund")
+    assert(
+      cases.exists(c => c.parts.isValid && c.typed.body.certs.toVector.nonEmpty),
+      "no certificate"
+    )
+    assert(
+      cases.exists(c => c.parts.isValid && c.typed.body.proposalProcedures.toVector.nonEmpty),
+      "no proposal"
+    )
+    assert(cases.exists(c => c.parts.isValid && unregistered(c).nonEmpty), "no refund")
     cases.foreach { c =>
       val ls = ledger(c)
       val cert = held(c, ConwayLedgerState.cert.get(ls))
       val s = LedgerState.utxo[Conway].get(ls)
       val (ours, _) = eraUpdate(c, cert, s)
       stateHeld(stateId("blocks", c), s, ours)
-      if !c.flat.isValid then
-        c.flat.body.collateralReturn.foreach(r =>
-          assertEquals(
-            ours.utxo.utxo.get(TxIn(c.flat.body.id, c.flat.body.outputs.size)),
-            Some(r),
-            c.name
+      if !c.parts.isValid then
+        t.bodyOf
+          .collateralReturn(c.typed.body)
+          .foreach(r =>
+            assertEquals(
+              ours.utxo.utxo.get(TxIn(c.txId, c.typed.body.outputs.size)),
+              Some(ConwayTxOut.toStored(r)),
+              c.name
+            )
           )
-        )
     }
   }
 
@@ -1172,7 +1181,8 @@ class EraUtxosSuite extends munit.FunSuite:
     val stateIds =
       passing(everyCase).map(stateId("passing", _)) ++
         Vector(s"state/returning/${returningBase.name}, returning") ++
-        (blockCases.filter(c => c.flat.isValid || c.flat.witnesses.redeemers.nonEmpty) ++ donated)
+        (blockCases.filter(c => c.parts.isValid || c.typed.wits.redeemers.entries.nonEmpty) ++
+          donated)
           .map(stateId("blocks", _))
     val ids = verdicts.map((c, _) => s"utxos/${c.name}") ++ stateIds
     assertEquals(ids.distinct.size, ids.size, "a judgment twice")

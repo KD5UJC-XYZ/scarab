@@ -5,13 +5,13 @@ import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, Tx as FlatTx, Utxo}
+import xyz.kd5ujc.scarab.ledger.{Block, TxEnvelope, Utxo}
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.era.EraDelegsRun.{DelegsEra, Outcome, Rec}
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
 import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
-import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageTestKit, BabbageTx}
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
 import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
 import xyz.kd5ujc.scarab.ledger.era.rules.{
@@ -190,17 +190,15 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
         val next = right(s"$dir block $i")(MirrorSteps.block(setup, state, block.header, raw))
         (next, if block.era == protocolEra then acc :+ (block, state, next) else acc)
       }
-    val txs = kept.flatMap {
-      case (b: Block.Shelley, _, _) =>
-        b.transactions.map(parts => right("transaction")(FlatTx.fromBlock(parts, protocolEra)))
-      case _ => Vector.empty
-    }
+    val txCerts = kept.collect { case (b: Block.Shelley, _, _) =>
+      b.transactions.map(tx => certificatesOf(envelopeOf(tx)))
+    }.flatten
     Capture(
       Globals(setup.globals, setup.geometry),
       kept.map((b, _, m) => right("slot")(SlotNo.fromBigInt(b.header.slot)) -> eraState(dir, m)),
       kept.size,
-      txs.size,
-      txs.map(_.body.certificates.size).sum,
+      txCerts.size,
+      txCerts.map(_.size).sum,
       kept.collect {
         case (b: Block.Shelley, before, after)
             if b.transactions.exists(tx => certificatesOf(envelopeOf(tx)).nonEmpty) =>
@@ -507,14 +505,11 @@ abstract class ShelleyDelegsCorpus[E <: EraTag](
             )
           val slot = right("slot")(SlotNo.fromBigInt(rc.tipSlot + 1))
           val ticked = right(s"$what tick")(Sts(Tick.sts[E])(globals, (), funded, slot))
-          val flat = right(s"$what flat")(FlatTx.fromEnvelope(bytes, protocolEra))
-          // the flat rule judges the flat decoder's certificates, the era's read the same
-          assertEquals(
-            certs.map(c => BabbageTestKit.flatCertRep(d.rep.shelleyTxCert(c))),
-            flat.body.certificates,
-            what
+          val parts = right(s"$what parts")(
+            TxEnvelope
+              .parts(right(s"$what cbor")(xyz.kd5ujc.scarab.codec.Cbor.decode(bytes)), protocolEra)
           )
-          Recorded(what, rc.families, rc.reason, flat.body.id, globals, ticked, slot, certs)
+          Recorded(what, rc.families, rc.reason, parts.id, globals, ticked, slot, certs)
         }
       }
     }

@@ -3,7 +3,26 @@ package xyz.kd5ujc.scarab.ledger
 
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.plutus.{PlutusData, PlutusLanguage}
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoPlutusPurpose,
+  AsIx,
+  AsIxItem,
+  EraPlutusTxInfo,
+  EraTxBody,
+  LedgerLevelTxInfo,
+  LedgerTxInfo,
+  PV1,
+  PV2,
+  ProtVer,
+  ToData,
+  TxLevel,
+  UTxOs,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPlutusPurpose, ConwayTestKit}
+import xyz.kd5ujc.scarab.ledger.state.{Babbage, Conway}
+import xyz.kd5ujc.scarab.plutus.PlutusData
 import munit.FunSuite
 
 /** Script contexts of hand-built transactions against literal expectations of the encoding: the
@@ -57,20 +76,83 @@ class ScriptContextGoldenSuite extends FunSuite:
   private def bound(e: PlutusData, closed: Boolean) = constr(0, e, PlutusData.bool(closed))
   private def at(slot: Int) = 1666656000000L + slot * 1000L
 
+  private def pvOf(major: Int): ProtVer =
+    ProtVer(
+      Version.mkVersion(BigInt(major)).getOrElse(fail(s"major $major")),
+      Unsigned.lit[Unsigned.Width.W32](0)
+    )
+
+  private def babbageV1(
+      b: TestLedger.Body,
+      major: Int,
+      spent: Map[TxIn, TxOut],
+      refs: Map[TxIn, TxOut] = Map.empty
+  ): Either[TranslationError, PlutusData] =
+    val tx = BabbageTestKit.encode(b).tx
+    val utxo = UTxOs.fromStored[Babbage](spent ++ refs).fold(e => fail(s"$e"), identity)
+    val lti = LedgerTxInfo[TxLevel.Top, Babbage](
+      pvOf(major),
+      clock,
+      utxo,
+      tx,
+      Nil,
+      LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+    )
+    EraPlutusTxInfo.babbagePlutusV1
+      .toPlutusTxInfo(lti)
+      .unPlutusTxInfoResult
+      .left
+      .map(BabbageTestKit.flatContextError)
+      .map(ToData[PV1.TxInfo].toBuiltinData)
+
+  private def babbageV2(
+      b: TestLedger.Body,
+      major: Int,
+      spent: Map[TxIn, TxOut],
+      refs: Map[TxIn, TxOut] = Map.empty,
+      wits: Bytes = BabbageTestKit.witnessSet(Vector.empty)
+  ): (PV2.TxInfo, LedgerTxInfo[TxLevel.Top, Babbage]) =
+    val tx = BabbageTestKit.encode(b, wits).tx
+    val utxo = UTxOs.fromStored[Babbage](spent ++ refs).fold(e => fail(s"$e"), identity)
+    val lti = LedgerTxInfo[TxLevel.Top, Babbage](
+      pvOf(major),
+      clock,
+      utxo,
+      tx,
+      Nil,
+      LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+    )
+    val info = EraPlutusTxInfo.babbagePlutusV2
+      .toPlutusTxInfo(lti)
+      .unPlutusTxInfoResult
+      .fold(e => fail(e.toString), identity)
+    (info, lti)
+
   private def validRange(protocol: Int, start: Option[BigInt], ttl: Option[BigInt]): PlutusData =
     val b =
       TestLedger.body("range", Vector.empty, Vector.empty, 0, ttl = ttl, validityStart = start)
-    val tx = Tx(b, Witnesses.empty, 0, true, None)
-    val env = ScriptContexts.Environment(
-      TestLedger.usualEra(protocol),
-      protocol,
-      Map.empty,
-      Map.empty,
-      clock
-    )
-    ScriptContexts.txInfo(PlutusLanguage.V2, tx, env) match
-      case Right(PlutusData.Constr(_, fields)) => fields(7)
-      case other                               => fail(other.toString)
+    val data = TestLedger.usualEra(protocol) match
+      case state.ShelleyBasedEra.SBabbage =>
+        ToData[PV2.TxInfo].toBuiltinData(babbageV2(b, protocol, Map.empty)._1)
+      case state.ShelleyBasedEra.SConway =>
+        val tx = ConwayTestKit.encode(TestLedger.tx(b, Vector.empty), Vector.empty).typed
+        val lti = LedgerTxInfo[TxLevel.Top, Conway](
+          pvOf(protocol),
+          clock,
+          UTxOs.fromStored[Conway](Map.empty).fold(e => fail(s"$e"), identity),
+          tx,
+          Nil,
+          LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+        )
+        val info = EraPlutusTxInfo.conwayPlutusV2
+          .toPlutusTxInfo(lti)
+          .unPlutusTxInfoResult
+          .fold(e => fail(e.toString), identity)
+        ToData[PV2.TxInfo].toBuiltinData(info)
+      case other => fail(s"unexpected era: $other")
+    data match
+      case PlutusData.Constr(_, fields) => fields(7)
+      case other                        => fail(other.toString)
 
   test(
     "validity intervals: [start, ttl) with the upper bound inclusive only without a lower bound before Conway"
@@ -105,14 +187,9 @@ class ScriptContextGoldenSuite extends FunSuite:
     val b = TestLedger
       .body("shape", Vector(spentIn), Vector(TxOut(addr, Value.coin(1500000))), 200000)
       .copy(requiredSigners = Vector(bytesOf(key)))
-    val tx = Tx(b, Witnesses.empty, 0, true, None)
-    val env = ScriptContexts.Environment(
-      TestLedger.usualEra(8),
-      8,
-      Map(spentIn -> TxOut(addr, Value.coin(1700000))),
-      Map.empty,
-      clock
-    )
+    val (info, lti) = babbageV2(b, 8, Map(spentIn -> TxOut(addr, Value.coin(1700000))))
+    given EraTxBody.babbage.Level[TxLevel.Top] = EraTxBody.babbage.top
+    val txId = EraTxBody.babbage.id[TxLevel.Top](lti.ltiTx.body)
     val address = constr(0, constr(0, PlutusData.B(bytesOf(key))), constr(1))
     def value(coin: Int) =
       PlutusData.Map(
@@ -138,33 +215,34 @@ class ScriptContextGoldenSuite extends FunSuite:
       PlutusData.List(Vector(PlutusData.B(bytesOf(key)))),
       PlutusData.Map(Vector.empty),
       PlutusData.Map(Vector.empty),
-      constr(0, PlutusData.B(b.id))
+      constr(0, PlutusData.B(txId))
     )
-    assertEquals(ScriptContexts.txInfo(PlutusLanguage.V2, tx, env), Right(expected))
+    assertEquals(ToData[PV2.TxInfo].toBuiltinData(info), expected)
   }
 
   test("Plutus V1 rejects reference inputs, inline datums and reference scripts") {
     val addr = Address.decode(bytesOf("60" + hash28(7))).fold(e => fail(e.toString), identity)
     val in = TxIn(bytesOf(hash32(1)), 0)
     val plain = TxOut(addr, Value.coin(1))
-    def info(body: TxBody, spent: Map[TxIn, TxOut], refs: Map[TxIn, TxOut] = Map.empty) =
-      ScriptContexts.txInfo(
-        PlutusLanguage.V1,
-        Tx(body, Witnesses.empty, 0, true, None),
-        ScriptContexts.Environment(TestLedger.usualEra(8), 8, spent, refs, clock)
-      )
     val base = TestLedger.body("v1", Vector(in), Vector(plain), 1)
-    assert(info(base, Map(in -> plain)).isRight)
-    assert(info(base.copy(referenceInputs = Vector(in)), Map(in -> plain), Map(in -> plain)) match {
-      case Left(TranslationError.ReferenceInputsNotSupported(_)) => true
-      case _                                                     => false
-    })
+    assert(babbageV1(base, 8, Map(in -> plain)).isRight)
+    assert(
+      babbageV1(
+        base.copy(referenceInputs = Vector(in)),
+        8,
+        Map(in -> plain),
+        Map(in -> plain)
+      ) match {
+        case Left(TranslationError.ReferenceInputsNotSupported(_)) => true
+        case _                                                     => false
+      }
+    )
     val inline = plain.copy(datum = Datum.Inline(bytesOf("01")))
-    assert(info(base, Map(in -> inline)) match {
+    assert(babbageV1(base, 8, Map(in -> inline)) match {
       case Left(TranslationError.InlineDatumsNotSupported(_)) => true
       case _                                                  => false
     })
-    assert(info(base.copy(outputs = Vector(inline)), Map(in -> plain)) match {
+    assert(babbageV1(base.copy(outputs = Vector(inline)), 8, Map(in -> plain)) match {
       case Left(TranslationError.InlineDatumsNotSupported(_)) => true
       case _                                                  => false
     })
@@ -177,18 +255,29 @@ class ScriptContextGoldenSuite extends FunSuite:
     val out = TxOut(addr, Value.coin(5)).copy(datum = Datum.Inline(datum))
     val b = TestLedger.body("spend", Vector(in), Vector(out), 1)
     val redeemer = Redeemer(0, 0, bytesOf(datumB), ExUnits(1, 2))
-    val tx = Tx(b, Witnesses(Vector.empty, redeemers = Vector(redeemer)), 0, true, None)
-    val env =
-      ScriptContexts.Environment(TestLedger.usualEra(8), 8, Map(in -> out), Map.empty, clock)
-    val info = ScriptContexts.txInfo(PlutusLanguage.V2, tx, env).toOption.get
-    val purpose = Purpose.resolve(b, env.spent, 0, 0).get
-    val args = ScriptContexts.arguments(PlutusLanguage.V2, info, tx, redeemer, purpose)
+    val wits = BabbageTestKit.witnessSet(Vector.empty, redeemers = Vector(redeemer))
+    val (info, lti) = babbageV2(b, 8, Map(in -> out), wits = wits)
+    val ptr = AlonzoPlutusPurpose.AlonzoSpending[AsIx, Babbage](
+      AsIx(Unsigned.lit[Unsigned.Width.W32](0))
+    )
+    given EraTxBody.babbage.Level[TxLevel.Top] = EraTxBody.babbage.top
+    val purpose = EraTxBody.babbage
+      .redeemerPointerInverse[TxLevel.Top](lti.ltiTx.body, ptr)
+      .getOrElse(fail("missing purpose"))
+    val redeemerData = lti.ltiTx.wits.redeemers.entries(ptr)._1
+    val args = EraPlutusTxInfo.babbagePlutusV2
+      .toPlutusArgs(lti, info, purpose, redeemerData)
+      .map(a =>
+        era.LegacyPlutusArgs.legacyPlutusArgsToData(a.unPlutusV2Args)(using
+          ToData[PV2.ScriptContext]
+        )
+      )
     // [datum, redeemer, context]; the context's purpose is Spending (constructor 1)
     assertEquals(args.map(_.size), Right(3))
     val Right(Vector(d, r, PlutusData.Constr(_, Vector(i, p)))) = args: @unchecked
     assertEquals(d, constr(0, pint(1)))
     assertEquals(r, pint(5))
-    assertEquals(i, info)
+    assertEquals(i, ToData[PV2.TxInfo].toBuiltinData(info))
     assertEquals(p, constr(1, constr(0, constr(0, PlutusData.B(in.id)), pint(0))))
   }
 
@@ -208,6 +297,7 @@ class ScriptContextGoldenSuite extends FunSuite:
     )
     val body =
       TestLedger.body("votes", Vector.empty, Vector.empty, 0, votes = listed.map(_ -> ballot))
+    val tx = ConwayTestKit.encode(TestLedger.tx(body, Vector.empty), Vector.empty).typed
     val expected = Vector(
       Voter.CommitteeHot(Credential.Script(hash(0xff))),
       Voter.CommitteeHot(Credential.Key(hash(4))),
@@ -215,12 +305,23 @@ class ScriptContextGoldenSuite extends FunSuite:
       Voter.DRepVoter(Credential.Key(hash(2))),
       Voter.Pool(hash(1))
     )
+    given EraTxBody.conway.Level[TxLevel.Top] = EraTxBody.conway.top
     expected.zipWithIndex.foreach { (voter, index) =>
+      val ptr = ConwayPlutusPurpose.ConwayVoting[AsIx](
+        AsIx(Unsigned.from[Unsigned.Width.W32](BigInt(index)).get)
+      )
       assertEquals(
-        Purpose.resolve(body, Map.empty, 4, index),
-        Some(Purpose.Voting(index, voter)),
+        EraTxBody.conway.redeemerPointerInverse[TxLevel.Top](tx.body, ptr),
+        Some(
+          ConwayPlutusPurpose.ConwayVoting[AsIxItem](
+            AsIxItem(Unsigned.from[Unsigned.Width.W32](BigInt(index)).get, voter)
+          )
+        ),
         s"voting redeemer $index"
       )
     }
-    assertEquals(Purpose.resolve(body, Map.empty, 4, listed.size), None)
+    val beyond = ConwayPlutusPurpose.ConwayVoting[AsIx](
+      AsIx(Unsigned.from[Unsigned.Width.W32](BigInt(listed.size)).get)
+    )
+    assertEquals(EraTxBody.conway.redeemerPointerInverse[TxLevel.Top](tx.body, beyond), None)
   }

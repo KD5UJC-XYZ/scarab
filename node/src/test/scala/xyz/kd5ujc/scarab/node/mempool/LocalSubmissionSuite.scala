@@ -214,8 +214,13 @@ class LocalSubmissionSuite extends FailsOnUncaught:
   ) {
     val fixture = xyz.kd5ujc.scarab.ledger.PlutusCase
       .load(java.nio.file.Path.of("fixtures/preprod/plutus/tx-2edd684f.json"))
+    val conwayTx = fixture.conwayTx
     val script =
-      (fixture.tx.witnesses.scripts ++ fixture.references.values.flatMap(_.referenceScript))
+      (conwayTx.wits.scripts.values.flatMap(s =>
+        xyz.kd5ujc.scarab.ledger.era.EraScript.conway
+          .toPlutusScript(s)
+          .map(p => xyz.kd5ujc.scarab.ledger.Script.plutus(p.kind, p.binary))
+      ) ++ fixture.references.values.flatMap(_.referenceScript))
         .find(_.kind.isPlutus)
         .getOrElse(fail("fixture has no Plutus script"))
     val code = script.plutus.getOrElse(fail("fixture discarded script bytes"))

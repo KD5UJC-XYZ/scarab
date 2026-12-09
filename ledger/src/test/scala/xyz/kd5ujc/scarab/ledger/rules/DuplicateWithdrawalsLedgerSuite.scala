@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.ledger.rules
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.ledger.{Block, Ptr, RewardAccount, TxBody, TxIn, Utxo}
+import xyz.kd5ujc.scarab.ledger.{Block, Ptr, RewardAccount, TxIn, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.{AdaValue, Mismatch, MultiAssetValue, PreConwayPool}
 import xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ
 import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
@@ -77,7 +77,14 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
     def map(pairs: (String, String)*): String =
       head(5, pairs.size) + pairs.map(_ + _).mkString
 
-  private def decoded(wire: Era, first: BigInt, payout: BigInt): TxBody =
+  private case class DecodedBody(
+      raw: Bytes,
+      id: Bytes,
+      outputs: Vector[xyz.kd5ujc.scarab.ledger.TxOut],
+      withdrawals: Map[RewardAccount, Coin]
+  )
+
+  private def decoded(wire: Era, first: BigInt, payout: BigInt): DecodedBody =
     val accountBytes = Bytes(0xe0.toByte +: bob.hash.value)
     val raw = Hex.map(
       Hex.uint(0) -> Hex.array(Hex.array(Hex.bytes(input.id), Hex.uint(input.index))),
@@ -92,10 +99,17 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
       )
     )
     val bytes = Bytes.fromHex(raw).fold(e => fail(e.toString), identity)
-    val body = TxBody.decode(bytes, wire).fold(e => fail(s"$wire: $e"), identity)
-    assertEquals(body.raw, bytes)
-    assertEquals(body.id, Blake2b.hash256.hash(bytes))
-    body
+    val (bodyRaw, id, outs) =
+      xyz.kd5ujc.scarab.ledger.EraDecodeRef
+        .bodyOutputs(bytes, wire)
+        .fold(e => fail(s"$wire: $e"), identity)
+    val wdrls =
+      xyz.kd5ujc.scarab.ledger.EraDecodeRef
+        .bodyWithdrawals(bytes, wire)
+        .fold(e => fail(s"$wire: $e"), identity)
+    assertEquals(bodyRaw, bytes)
+    assertEquals(id, Blake2b.hash256.hash(bytes))
+    DecodedBody(bodyRaw, id, outs, wdrls)
 
   /** The era LEDGER as the pool judges a submitted transaction ([[PreConwayPool.judgeIn]]) on the
     * body `body` signed by alice and bob, from [[state]]; `notConserved` is the era's refusal of a
@@ -111,7 +125,7 @@ class DuplicateWithdrawalsLedgerSuite extends FunSuite:
       cert: CertState[E] =:= ShelleyCertState,
       pool: PreConwayPool.Of[E]
   ): Unit =
-    def run(body: TxBody): Either[Vector[ShelleyLedgerPredFailure[E]], LedgerState[E]] =
+    def run(body: DecodedBody): Either[Vector[ShelleyLedgerPredFailure[E]], LedgerState[E]] =
       val wits = BabbageTestKit.witnessSet(Vector(alice, bob).map(_.witness(body.id)))
       PreConwayPool
         .judgeIn[E](

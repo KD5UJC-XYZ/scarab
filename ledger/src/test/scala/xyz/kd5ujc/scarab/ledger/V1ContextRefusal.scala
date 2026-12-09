@@ -19,7 +19,10 @@ object V1ContextRefusal:
       .map(m => TxOutSource.TxOutFromOutput(m.group(1).toInt))
     val source = inputSource.orElse(outputSource)
     if text.contains("ReferenceInputsNotSupported") then
-      Some(TranslationError.ReferenceInputsNotSupported(c.tx.body.referenceInputs.toSet))
+      val refs =
+        if c.protocolMajor >= 9 then c.conwayTx.body.referenceInputs.toSet
+        else c.babbageTx.body.referenceInputs.toSet
+      Some(TranslationError.ReferenceInputsNotSupported(refs))
     else
       source.flatMap { from =>
         Vector(

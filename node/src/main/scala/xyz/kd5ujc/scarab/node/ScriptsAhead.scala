@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
 import scala.annotation.tailrec
 import scala.collection.immutable.{SortedSet, TreeMap}
 import xyz.kd5ujc.scarab.codec.{Bytes, Tree}
-import xyz.kd5ujc.scarab.ledger.{Header, Tx, TxIn, TxOut}
+import xyz.kd5ujc.scarab.ledger.{Header, TxIn, TxOut}
 import xyz.kd5ujc.scarab.ledger.era.{ContextInputs, ContextsAhead, KeptContexts, PlutusWithContext}
 import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.network.Fibers
@@ -1187,18 +1187,6 @@ object ScriptsAhead:
             case _               => 48L
           go(tree.children(d).foldLeft(rest)((s, c) => c :: s), total + own)
       go(List(root), 0L)
-
-  /** The outputs a decoded transaction creates as the UTxO set holds them: a valid one's outputs,
-    * an invalid one's collateral return, after its outputs' indices.
-    */
-  def created(tx: Tx): Map[TxIn, TxOut] =
-    val id = tx.body.id
-    if tx.isValid then
-      tx.body.outputs.iterator.zipWithIndex.map((out, i) => TxIn(id, BigInt(i)) -> out).toMap
-    else
-      tx.body.collateralReturn.fold(Map.empty[TxIn, TxOut])(out =>
-        Map(TxIn(id, BigInt(tx.body.outputs.size)) -> out)
-      )
 
   /** The scripts of queued blocks speculated by `speculator` on one fiber, which stops when the
     * resource is released, into `results`. A speculator that ends gives its value to

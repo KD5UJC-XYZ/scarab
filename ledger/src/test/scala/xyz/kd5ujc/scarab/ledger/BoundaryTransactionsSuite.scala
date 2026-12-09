@@ -8,7 +8,7 @@ import munit.FunSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.state.*
-import xyz.kd5ujc.scarab.plutus.{EvalFailure, ScarabEvaluator}
+import xyz.kd5ujc.scarab.plutus.{EvalFailure, ScarabEvaluator, ScriptEvaluator}
 
 /** Complete reference submissions, including phase-1 refusals that never enter evaluation. Unlike
   * the context-only harness, decode refusals cannot supply an invalid-tag collateral verdict.
@@ -67,7 +67,7 @@ class BoundaryTransactionsSuite extends FunSuite:
     val ids = scripts.keySet
     recorded.groupBy(_.c.protocolMajor).foreach { (protocol, cases) =>
       assertEquals(
-        cases.map(r => (r.id, r.c.tx.isValid)).toSet,
+        cases.map(r => (r.id, r.c.parts.isValid)).toSet,
         (for id <- ids; valid <- Set(true, false) yield (id, valid))
       )
       assertEquals(cases.size, ids.size * 2, s"duplicate cases at protocol $protocol")
@@ -78,7 +78,7 @@ class BoundaryTransactionsSuite extends FunSuite:
   private def malformed(c: PlutusCase): era.rules.BabbageUtxowPredFailure[?] =
     era.rules.BabbageUtxowPredFailure.MalformedScriptWitnesses(
       cats.data.NonEmptySet
-        .fromSet(scala.collection.immutable.SortedSet.from(c.tx.witnesses.scripts.map(_.hash)))
+        .fromSet(scala.collection.immutable.SortedSet.from(c.conwayTx.wits.scripts.keySet))
         .getOrElse(fail("no witness script"))
     )
 
@@ -97,7 +97,7 @@ class BoundaryTransactionsSuite extends FunSuite:
       case Stage.Decode =>
         failures match
           case Vector(L.ConwayUtxowFailure(W.MalformedScriptWitnesses(hashes))) =>
-            assertEquals(hashes.toSortedSet.toSet, r.c.tx.witnesses.scripts.map(_.hash).toSet)
+            assertEquals(hashes.toSortedSet.toSet, r.c.conwayTx.wits.scripts.keySet)
           case other => fail(s"not the malformed scripts' refusal: $other")
       case _ =>
         failures match
@@ -106,7 +106,7 @@ class BoundaryTransactionsSuite extends FunSuite:
                   W.UtxoFailure(U.UtxosFailure(S.ValidationTagMismatch(flag, _)))
                 )
               ) =>
-            assertEquals(flag == era.IsPhase2Valid.Phase2Valid, r.c.tx.isValid)
+            assertEquals(flag == era.IsPhase2Valid.Phase2Valid, r.c.parts.isValid)
           case other => fail(s"not a validation-tag refusal: $other")
 
   private def disposition(r: Recorded, after: Utxo): Unit =
@@ -120,6 +120,7 @@ class BoundaryTransactionsSuite extends FunSuite:
 
   recorded.foreach { r =>
     val c = r.c
+    val tx = c.conwayTx
     test(s"${c.name}: original witness bytes, admission and applied evaluation stage") {
       val original = scripts.getOrElse(r.id, fail(s"unknown boundary probe ${r.id}"))
       for name <- Vector("script", "sourceScript", "sourceIndices") do
@@ -143,11 +144,13 @@ class BoundaryTransactionsSuite extends FunSuite:
       }
       val accepted = r.stage match
         case Stage.Decode                   => false
-        case Stage.Success                  => c.tx.isValid
-        case Stage.Scope | Stage.Evaluation => !c.tx.isValid
+        case Stage.Success                  => c.parts.isValid
+        case Stage.Scope | Stage.Evaluation => !c.parts.isValid
       assertEquals(r.accepted, accepted)
       assertEquals(
-        c.tx.witnesses.scripts.flatMap(_.plutus),
+        tx.wits.scripts.values
+          .flatMap(era.EraScript.conway.toPlutusScript(_).map(_.binary))
+          .toVector,
         Vector(bytes(field[String](r.boundary, "script")))
       )
       // the era's UTXOW of the case's version, Conway's, whose `validateScriptsWellFormed` reads
@@ -155,14 +158,7 @@ class BoundaryTransactionsSuite extends FunSuite:
       val phase1 = era.EraTxChecks
         .wellFormed(
           era.EraTxChecks.eraAt(c.params.protocolMajor.toInt),
-          era.EraTxChecks.Read.Parts(
-            Block.Transaction(
-              c.tx.body.raw,
-              c.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
-              c.tx.auxiliary,
-              c.tx.isValid
-            )
-          ),
+          era.EraTxChecks.Read.Parts(c.parts),
           c.params,
           TestLedger.env.decoder,
           c.spent ++ c.references
@@ -172,37 +168,46 @@ class BoundaryTransactionsSuite extends FunSuite:
         case Stage.Decode => assertEquals(phase1, Right(Vector(malformed(c))))
         case stage =>
           assertEquals(phase1, Right(Vector.empty))
-          val outcome = Phase2.evaluate(
-            c.tx,
-            c.params,
-            c.tx.witnesses.scriptsByHash,
-            c.spent,
-            c.references,
-            c.posix,
-            ScarabEvaluator.default
-          )(using TestLedger.usualEra((c.params).protocolMajor.toInt))
+          val pp = era.PParams[Conway](
+            era.conway.ConwayPParams.fromStored(c.params).fold(e => fail(e.toString), identity)
+          )
+          val utxo = era.UTxOs
+            .fromStored[Conway](c.spent ++ c.references)
+            .fold(e => fail(s"$e"), identity)
+          val collected = era.AlonzoPlutusEvaluate
+            .collectPlutusScriptsWithContext[Conway](c.posix, pp, tx, utxo)
+            .fold(e => fail(s"$e"), identity)
+          given ScriptEvaluator[cats.Id] = ScarabEvaluator.default
+          given cats.mtl.Raise[cats.Id, era.ScriptVerdictUnavailable] =
+            new cats.mtl.Raise[cats.Id, era.ScriptVerdictUnavailable]:
+              def functor: cats.Functor[cats.Id] = cats.Functor[cats.Id]
+              def raise[E2 <: era.ScriptVerdictUnavailable, A](e: E2): cats.Id[A] =
+                fail(s"unavailable: $e")
+          val outcome = era.PlutusEvaluation.evalPlutusScripts[cats.Id](collected)
           (stage, outcome) match
-            case (Stage.Success, Right(Phase2.Outcome.Passed(_))) => ()
-            case (Stage.Scope, Right(Phase2.Outcome.Failed(_, failures))) =>
-              val index = failures.head.reason match
+            case (Stage.Success, era.ScriptResult.Passes(_)) => ()
+            case (Stage.Scope, era.ScriptResult.Fails(_, failures)) =>
+              val index = failures.head.scriptFailureCause match
                 case EvalFailure.OpenTerm(value) => value
                 case other                       => fail(s"not an open term: $other")
               assert(
                 field[Vector[String]](r.boundary, "sourceIndices").map(BigInt(_)).contains(index)
               )
-            case (Stage.Evaluation, Right(Phase2.Outcome.Failed(_, failures))) =>
-              assert(failures.toVector.forall(_.reason.isInstanceOf[EvalFailure.Script]))
+            case (Stage.Evaluation, era.ScriptResult.Fails(_, failures)) =>
+              assert(
+                failures.toList.forall(_.scriptFailureCause.isInstanceOf[EvalFailure.Script])
+              )
             case other => fail(s"not the reference evaluation stage: $other")
       val spent = obj(r.boundary, "spentAfter")
-      assertEquals(field[Boolean](spent, "funding"), r.accepted && c.tx.isValid)
-      assertEquals(field[Boolean](spent, "collateral"), r.accepted && !c.tx.isValid)
+      assertEquals(field[Boolean](spent, "funding"), r.accepted && c.parts.isValid)
+      assertEquals(field[Boolean](spent, "collateral"), r.accepted && !c.parts.isValid)
     }
 
     test(s"${c.name}: LEDGER admission and both input roles match the reference") {
       val nes = Build.funded(Build.nes[Conway](5, c.params), r.allInputs)
       era.conway.ConwayTestKit.eraVerdict(
         nes,
-        era.conway.ConwayTestKit.typed(c.tx),
+        tx,
         TestLedger.env
       ) match
         case Right(after) =>
@@ -216,7 +221,7 @@ class BoundaryTransactionsSuite extends FunSuite:
     test(s"${c.name}: BBODY admission and both input roles match the reference") {
       val nes = Build.funded(Build.nes[Conway](5, c.params), r.allInputs)
       // a block of the transaction on Conway's era run, as the node applies Conway blocks
-      era.conway.ConwayTestKit.eraBbody(nes, c.tx, TestLedger.env) match
+      era.conway.ConwayTestKit.eraBbody(nes, tx, TestLedger.env) match
         case Right(after) =>
           assert(r.accepted, "accepted a block transaction the reference refused")
           disposition(r, after.utxo.utxo.utxo)

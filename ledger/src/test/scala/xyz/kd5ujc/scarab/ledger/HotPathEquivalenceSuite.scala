@@ -118,20 +118,35 @@ class HotPathEquivalenceSuite extends ScalaCheckSuite:
   }
 
   property("withdrawals are in the ledger's order: network, scripts first, then the hash") {
+    val genHash28 = for
+      b <- Gen.oneOf(0, 1, 127, 128, 255)
+      last <- Gen.oneOf(0, 1, 127, 128, 255)
+    yield Bytes(Vector.fill(27)(b.toByte) :+ last.toByte)
     val genAccount = for
       network <- Gen.choose(0, 1)
-      hash <- genBytes
+      hash <- genHash28
       script <- Gen.oneOf(true, false)
       amount <- Gen.choose(0, 9)
-    yield (
-      RewardAccount(network, if script then Credential.Script(hash) else Credential.Key(hash)),
-      BigInt(amount)
-    )
+    yield
+      val cred =
+        if script then state.Credential.ScriptHashObj(state.ScriptHash.fromBytes(hash).toOption.get)
+        else
+          state.Credential.KeyHashObj(
+            state.KeyHash.fromBytes[state.Staking](hash).toOption.get
+          )
+      val net = if network == 0 then state.Network.Testnet else state.Network.Mainnet
+      (state.AccountAddress(net, state.AccountId(cred)), state.Coin(BigInt(amount)))
     forAll(Gen.listOf(genAccount)) { ws =>
-      val body = TestLedger.body("w", Vector.empty, Vector.empty, 0, withdrawals = ws.toMap)
-      Purpose.sortedWithdrawals(body).map((a, n) => a -> n.value) ==
-        ws.toMap.toVector.sortBy(w =>
-          (w._1.network, w._1.credential.isInstanceOf[Credential.Key], w._1.credential.hash.hex)
-        )
+      val ordered =
+        scala.collection.immutable.SortedMap.from(ws)(using state.AccountAddress.ordering)
+      def isKey(c: state.Credential[state.Staking]): Boolean = c match
+        case state.Credential.KeyHashObj(_)    => true
+        case state.Credential.ScriptHashObj(_) => false
+      def hashHex(c: state.Credential[state.Staking]): String = c match
+        case state.Credential.KeyHashObj(h)    => h.bytes.hex
+        case state.Credential.ScriptHashObj(h) => h.bytes.hex
+      ordered.toVector == ws.toMap.toVector.sortBy(w =>
+        (w._1.networkId.ordinal, isKey(w._1.id.credential), hashHex(w._1.id.credential))
+      )
     }
   }

@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.era.alonzo
 
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, DecodeField, LedgerDecodeError, TxEnvelope}
 import xyz.kd5ujc.scarab.ledger.era.{EraTxError, IsPhase2Valid, TranslationCorpus}
 import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
 import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
@@ -40,7 +40,6 @@ class AlonzoTxTranslationSuite extends munit.FunSuite:
         assertEquals(AlonzoTx.decode(parts(mary), l), Right(tx), s"$what at $l")
         assertEquals(partsOf(tx), parts(mary), s"$what at $l: the parts' bytes and the flag")
         assertEquals(tx.body.id, mary.body.rep.id, s"$what at $l: the id")
-        assert(Tx.fromBlock(parts(mary), Era.Alonzo).isRight, s"$what: the flat decoder refuses it")
       case Left(e) => fail(s"$what at $l: refused: $e")
 
   private def mary(what: String, t: Block.Transaction): MaryTx =
@@ -90,7 +89,7 @@ class AlonzoTxTranslationSuite extends munit.FunSuite:
       assertEquals(xs.size, 3, name)
       assertEquals(tx.isValid, IsPhase2Valid.Phase2Valid, name)
       assertEquals(
-        Tx.envelope(partsOf(tx)),
+        TxEnvelope.envelope(partsOf(tx)),
         Bytes.fromArray(Array(0x84.toByte)) ++ xs(0).original ++ xs(1).original ++
           Bytes.fromArray(Array(0xf5.toByte)) ++ xs(2).original,
         name

@@ -189,7 +189,7 @@ class ShelleyInstantStakeArithmeticSuite extends FunSuite:
 
   test("the cache deletes the spent outputs in TxIn map order rather than signed input order") {
     val tx = BabbageTestKit.encode(BabbageTestKit.flatBody(Vector(second, first), Vector.empty, 0))
-    assertEquals(tx.flat.body.inputs, Vector(second, first))
+    assertEquals(tx.tx.body.spendInputs.toVector, Vector(first, second))
     val next = updated(tx.tx)
     assertEquals(next.instantStake, credentials(Some(2)))
     assertEquals(next.utxo.utxo.count, 0L)

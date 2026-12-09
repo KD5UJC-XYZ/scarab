@@ -176,13 +176,13 @@ object BootstrapChainCodesReferenceSuite:
           DecoderVersion
             .at(era, row.version)
             .leftMap(Refused.Version(_))
-            .flatMap(
-              Witnesses.decode(holding(row.raw), era, _).bimap(Refused.Decode(_), _.bootstrap)
+            .flatMap(v =>
+              EraDecodeRef.witsMetaAt(holding(row.raw), era, v).bimap(Refused.Decode(_), _._2)
             )
         case (Kind.Witnesses, _) =>
-          Witnesses.decode(row.raw, era).bimap(Refused.Decode(_), _.bootstrap)
+          EraDecodeRef.witsBootstrap(row.raw, era).leftMap(Refused.Decode(_))
         case (Kind.Transaction, _) =>
-          Tx.fromEnvelope(row.raw, era).bimap(Refused.Decode(_), _.witnesses.bootstrap)
+          EraDecodeRef.fromEnvelope(row.raw, era).bimap(Refused.Decode(_), _.bootstrap)
         case (Kind.BlockBody, _) =>
           Block
             .decodeShelley(DetachedRecordsReferenceSuite.block(era, row.raw))
@@ -191,7 +191,7 @@ object BootstrapChainCodesReferenceSuite:
               case b: Block.Shelley =>
                 b.transactions
                   .flatTraverse(t =>
-                    Tx.fromBlock(t, era).bimap(Refused.Decode(_), _.witnesses.bootstrap)
+                    EraDecodeRef.fromBlock(t, era).bimap(Refused.Decode(_), _.bootstrap)
                   )
               case _ => Left(Refused.NotShelleyBased)
             }

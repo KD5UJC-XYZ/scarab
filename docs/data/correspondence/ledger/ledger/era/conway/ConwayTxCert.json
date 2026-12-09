@@ -1,18 +1,52 @@
 {
  "baseline": {
   "def ledger.era.conway.ConwayTxCert.decode": null,
-  "def ledger.era.conway.ConwayTxCert.fromFlat": null,
   "enum ledger.era.conway.ConwayTxCert": null,
   "given ledger.era.conway.ConwayTxCert.given_CanEqual_ConwayTxCert_ConwayTxCert": null,
   "object ledger.era.conway.ConwayTxCert": null,
   "val ledger.era.conway.ConwayTxCert.instance": null
  },
+ "entries": {
+  "def ledger.era.conway.ConwayTxCert.read": {
+   "class": "Mirror",
+   "digest": "7d068181ac6966f1",
+   "evidence": [
+    "ConwayEraReferenceSuite",
+    "EraConwaySuite"
+   ],
+   "note": "phase-1 CBOR reader for ConwayTxCert (DecCBOR ConwayTxCert): two-phase decode split into CBOR reading (read -> Parsed) and state-layout conversion (build -> ConwayTxCert); checked against the reference's certificate verdicts and refusals (ConwayEraReferenceSuite) and against every certificate form and round-trip (EraConwaySuite)",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/TxCert.hs",
+     "lines": [
+      672,
+      719
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "DecCBOR (ConwayTxCert era)"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [
-    "def ledger.era.conway.ConwayTxCert.toStored"
+    "def ledger.era.conway.ConwayTxCert.Parsed.identity",
+    "def ledger.era.conway.ConwayTxCert.build",
+    "enum ledger.era.conway.ConwayTxCert.Parsed",
+    "given ledger.era.conway.ConwayTxCert.Parsed.given_Ordering_Parsed",
+    "given ledger.era.conway.ConwayTxCert.Parsed.identityOrder",
+    "object ledger.era.conway.ConwayTxCert.Parsed"
    ],
-   "reason": "the flat purposes and certificates the case files of --plutus-cases name (ConwayPlutusPurpose.toStored, ConwayTxCert.toStored, read by ConwayPhase2.storedPurposes and storedErrors); a non-empty set of hashes and its order, the bytes', as the reference's derived `Ord` of a hash; and the objects that stand for the reference's Rules/Utxow modules"
+   "reason": "Conway's two-phase certificate intermediate AST (Parsed, build) and PoolIdentity deduplication order, which support ConwayTxCert.read and have no standalone upstream counterpart because the reference decodes directly to ConwayTxCert"
+  },
+  {
+   "definitions": [
+    "def ledger.era.conway.ConwayTxCert.decodeAt"
+   ],
+   "reason": "explicit-decoder-version entry point used by ConwayRules and conformance decoding (#85)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayTxCert.scala"

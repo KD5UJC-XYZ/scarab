@@ -82,17 +82,29 @@ object KeptUpdate:
       pp: EraPParamsToBabbage[E],
       era: Era[E]
   ): Either[LedgerDecodeError, KeptUpdate[E]] =
-    given DecodeAt = at[E]
-    given ByteStrings = ByteStrings.of(summon[DecodeAt].version)
+    decodeAt[E](n, at[E].version)
+
+  /** [[decode]] at an explicit `version`. */
+  def decodeAt[E <: EraTag](n: Node, version: DecoderVersion)(using
+      pp: EraPParamsToBabbage[E]
+  ): Either[LedgerDecodeError, KeptUpdate[E]] =
+    given DecodeAt = DecodeAt(version, DecodeField.ParameterUpdate)
+    given ByteStrings = ByteStrings.of(version)
     for
       xs <- CborRead.record(n, 2, DecodeField.Update)
       kvs <- CborRead.map(xs(0), DecodeField.ProposedUpdates)
-      proposals <- kvs.traverse((k, v) =>
-        for
-          (raw, hash) <- genesisKeyHash(k)
-          kept <- KeptPParamsUpdate.decode[E](v)
-        yield (raw, hash, kept)
-      )
+      proposals <- kvs
+        .traverse((k, v) =>
+          for
+            (raw, hash) <- genesisKeyHash(k)
+            kept <- KeptPParamsUpdate.decode[E](v)
+          yield (raw, hash, kept)
+        )
+        .flatMap(ps =>
+          if version.atLeast(9) then
+            CborRead.unique(ps.map(_._1), DecodeField.ProposedUpdates).as(ps)
+          else Right(ps)
+        )
       epoch <- CborRead.uint(xs(1), DecodeField.UpdateEpoch)
       typed <- epochNo(epoch)
     yield KeptUpdate(

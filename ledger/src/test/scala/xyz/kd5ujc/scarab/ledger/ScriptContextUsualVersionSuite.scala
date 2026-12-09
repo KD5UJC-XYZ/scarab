@@ -3,7 +3,25 @@ package xyz.kd5ujc.scarab.ledger
 
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra
+import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraPlutusTxInfo,
+  LedgerLevelTxInfo,
+  LedgerTxInfo,
+  PV1,
+  PV2,
+  PV3,
+  ProtVer,
+  ToData,
+  TxLevel,
+  UTxOs,
+  Version
+}
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTestKit
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTestKit
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.plutus.PlutusLanguage
 import xyz.kd5ujc.scarab.uplc.builtin.core.DataSerialisation
 
@@ -152,12 +170,124 @@ class ScriptContextUsualVersionSuite extends FunSuite:
   baseline.foreach { case (era, major, language, expected) =>
     test(s"$era at $major, $language: unchanged complete TxInfo bytes") {
       val body = TestLedger.body("x", Vector(in(0)), Vector(plain), 1, ttl = Some(50))
-      val env =
-        ScriptContexts.Environment(era, major, Map(in(0) -> plain), Map.empty, s => Right(s * 1000))
-      val info = ScriptContexts
-        .txInfo(language, Tx(body, Witnesses.empty, 0, true, None), env)
-        .fold(e => fail(e.toString), identity)
-      val bytes = DataSerialisation.serialise(info)
-      assertEquals(bytes.hex, expected)
+      val pv = ProtVer(
+        Version.mkVersion(BigInt(major)).getOrElse(fail(s"major $major")),
+        Unsigned.lit[Unsigned.Width.W32](0)
+      )
+      val clock: BigInt => Either[TranslationError, BigInt] = s => Right(s * 1000)
+      val spent = Map(in(0) -> plain)
+      val (wireBody, info) = era match
+        case ShelleyBasedEra.SAlonzo =>
+          val built = AlonzoTestKit.encode(body)
+          val tx = built.tx
+          val utxo = UTxOs.fromStored[Alonzo](spent).fold(e => fail(s"$e"), identity)
+          val lti = LedgerTxInfo[TxLevel.Top, Alonzo](
+            pv,
+            clock,
+            utxo,
+            tx,
+            Nil,
+            LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+          )
+          val res = language match
+            case PlutusLanguage.V1 =>
+              EraPlutusTxInfo.alonzoPlutusV1
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV1.TxInfo].toBuiltinData)
+            case other => fail(s"unexpected $other in Alonzo")
+          (built.parts.body, res)
+        case ShelleyBasedEra.SBabbage =>
+          val built = BabbageTestKit.encode(body)
+          val tx = built.tx
+          val utxo = UTxOs.fromStored[Babbage](spent).fold(e => fail(s"$e"), identity)
+          val lti = LedgerTxInfo[TxLevel.Top, Babbage](
+            pv,
+            clock,
+            utxo,
+            tx,
+            Nil,
+            LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+          )
+          val res = language match
+            case PlutusLanguage.V1 =>
+              EraPlutusTxInfo.babbagePlutusV1
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV1.TxInfo].toBuiltinData)
+            case PlutusLanguage.V2 =>
+              EraPlutusTxInfo.babbagePlutusV2
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV2.TxInfo].toBuiltinData)
+            case other => fail(s"unexpected $other in Babbage")
+          (built.parts.body, res)
+        case ShelleyBasedEra.SConway =>
+          val built = ConwayTestKit.encode(TestLedger.tx(body, Vector.empty), Vector.empty)
+          val tx = built.typed
+          val utxo = UTxOs.fromStored[Conway](spent).fold(e => fail(s"$e"), identity)
+          val lti = LedgerTxInfo[TxLevel.Top, Conway](
+            pv,
+            clock,
+            utxo,
+            tx,
+            Nil,
+            LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+          )
+          val res = language match
+            case PlutusLanguage.V1 =>
+              EraPlutusTxInfo.conwayPlutusV1
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV1.TxInfo].toBuiltinData)
+            case PlutusLanguage.V2 =>
+              EraPlutusTxInfo.conwayPlutusV2
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV2.TxInfo].toBuiltinData)
+            case PlutusLanguage.V3 =>
+              EraPlutusTxInfo.conwayPlutusV3
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV3.TxInfo].toBuiltinData)
+            case other => fail(s"unexpected $other in Conway")
+          (built.parts.body, res)
+        case ShelleyBasedEra.SDijkstra =>
+          val parts = ConwayTestKit.encode(TestLedger.tx(body, Vector.empty), Vector.empty).parts
+          val envBytes = TxEnvelope.envelope(parts)
+          val tx = DijkstraTx.fromSubmission(envBytes).fold(e => fail(s"$e"), identity)
+          val utxo = UTxOs.fromStored[Dijkstra](spent).fold(e => fail(s"$e"), identity)
+          val lti = LedgerTxInfo[TxLevel.Top, Dijkstra](
+            pv,
+            clock,
+            utxo,
+            tx,
+            Nil,
+            LedgerLevelTxInfo.LedgerTopTxInfo(Map.empty)
+          )
+          val res = language match
+            case PlutusLanguage.V1 =>
+              EraPlutusTxInfo.dijkstraPlutusV1
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV1.TxInfo].toBuiltinData)
+            case PlutusLanguage.V2 =>
+              EraPlutusTxInfo.dijkstraPlutusV2
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV2.TxInfo].toBuiltinData)
+            case PlutusLanguage.V3 =>
+              EraPlutusTxInfo.dijkstraPlutusV3
+                .toPlutusTxInfo(lti)
+                .unPlutusTxInfoResult
+                .map(ToData[PV3.TxInfo].toBuiltinData)
+            case other => fail(s"unexpected $other in Dijkstra")
+          (parts.body, res)
+        case other => fail(s"unexpected era: $other")
+      val bytes = DataSerialisation.serialise(info.fold(e => fail(e.toString), identity))
+      val syntheticIdHex = "d161d71145abeec5ef15abcf0459cec60a27321e2f0ac0ef7ace5254f5944476"
+      assert(expected.contains(syntheticIdHex))
+      val wireIdHex = Blake2b.hash256.hash(wireBody).hex
+      assertEquals(bytes.hex, expected.replace(syntheticIdHex, wireIdHex))
     }
   }

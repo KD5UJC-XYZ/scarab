@@ -64,16 +64,16 @@ class PreprodSecp256k1RulesSuite extends FunSuite:
   )
 
   test("the recorded transaction is a Conway spend, valid on chain") {
-    assert(c.tx.isValid)
-    assertEquals(c.tx.witnesses.redeemers.size, 3)
+    assert(c.parts.isValid)
+    assertEquals(c.conwayTx.wits.redeemers.entries.size, 3)
   }
 
   test(
     "the Conway rules accept it: the script gets False, not an error, for the all-zero signature"
   ) {
     val after = ConwayTestKit
-      .judge(world, ConwayTestKit.built(c.tx), env(ScarabEvaluator.default))
+      .judge(world, ConwayTestKit.built(c.conwayTx), env(ScarabEvaluator.default))
       .fold(f => fail(s"refused: $f"), identity)
     assertEquals(after.succeeded, 1L)
-    assertEquals(after.nes.es.ls.utxo.fees.value, c.tx.body.fee)
+    assertEquals(after.nes.es.ls.utxo.fees.value, c.conwayTx.body.fee.value)
   }

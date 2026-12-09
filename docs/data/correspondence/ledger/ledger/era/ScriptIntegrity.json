@@ -147,6 +147,37 @@
      "symbol": "originalBytes"
     }
    ]
+  },
+  "def ledger.era.ScriptIntegrity.plutusLanguageViews": {
+   "class": "Mirror",
+   "digest": "4a18f881dba6f98f",
+   "evidence": [
+    "ScriptIntegritySuite",
+    "ConwayRulesSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      566,
+      585
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "getLanguageView"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/PParams.hs",
+     "lines": [
+      587,
+      597
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "encodeLangViews"
+    }
+   ]
   }
  },
  "glue": [
@@ -158,6 +189,12 @@
     "object ledger.era.ScriptIntegrity"
    ],
    "reason": "the companions of the script integrity's types and of the era's versions, holding their instances, their equality and the Scala Ordering of a language view, whose order the reference derives"
+  },
+  {
+   "definitions": [
+    "def ledger.era.ScriptIntegrity.languageViews"
+   ],
+   "reason": "thin wrapper converting ScriptKind values to PlutusLanguage before calling plutusLanguageViews (#85)"
   },
   {
    "definitions": [

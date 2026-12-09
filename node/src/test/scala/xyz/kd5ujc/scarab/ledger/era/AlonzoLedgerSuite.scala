@@ -7,7 +7,6 @@ import munit.FunSuite
 import scala.util.chaining.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value as CborValue}
 import xyz.kd5ujc.scarab.ledger.{
-  Certificate,
   Credential as FlatCredential,
   PosixClock,
   Ptr,
@@ -250,7 +249,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       case Left(defect) => fail(s"${j.name}: era defect $defect")
 
   /** The purposes of a `MissingRedeemers` failure in UTXOW in their stored form
-    * ([[AlonzoPlutusPurpose.toStored]]), each with its script hash; none of another failure.
+    * ([[AlonzoRecorded.storedPurpose]]), each with its script hash; none of another failure.
     */
   private def missingRedeemers(j: Judged)(f: Rec): List[Any] =
     f match
@@ -334,7 +333,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   private def refusalItem(j: Judged): Either[LocalSubmission.NoReply, Bytes] =
     LocalSubmission.reasonItem(
       Rejection.EarlierRefused(
-        j.flat.body.id,
+        j.typed.body.id,
         xyz.kd5ujc.scarab.node.mempool.EarlierRefusal(
           xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SAlonzo,
           eraFailures(j)
@@ -364,14 +363,14 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     */
   private def failingIn(
       j: Judged,
-      txs: Vector[(xyz.kd5ujc.scarab.ledger.Tx, Tx[TxLevel.Top, Alonzo])],
+      txs: Vector[Tx[TxLevel.Top, Alonzo]],
       validation: TxEnv.Validation,
       build: ReferenceBuild,
       policy: RuleT.Policy
   ): Judged =
     val refused = (1 to txs.size)
       .find(n =>
-        eraLedgers(j, txs.take(n).map(_._2), validation, build, policy) match
+        eraLedgers(j, txs.take(n), validation, build, policy) match
           case Right(Left(_)) => true
           case _              => false
       )
@@ -379,20 +378,19 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     val before =
       if refused == 1 then j.state
       else
-        eraLedgers(j, txs.take(refused - 1).map(_._2), validation, build, policy) match
+        eraLedgers(j, txs.take(refused - 1), validation, build, policy) match
           case Right(Right((ls, _, _))) => ls.utxo
           case other                    => fail(s"${j.name}: the prefix before refused: $other")
-    val (flat, typed) = txs(refused - 1)
-    j.copy(flat = flat, typed = typed, known = before.utxo.utxo.toMap)
+    j.copy(typed = txs(refused - 1), known = before.utxo.utxo.toMap)
 
   private def eraSeq(
       j: Judged,
-      txs: Vector[(xyz.kd5ujc.scarab.ledger.Tx, Tx[TxLevel.Top, Alonzo])],
+      txs: Vector[Tx[TxLevel.Top, Alonzo]],
       validation: TxEnv.Validation,
       build: ReferenceBuild,
       policy: RuleT.Policy
   ): Outcome =
-    eraLedgers(j, txs.map(_._2), validation, build, policy) match
+    eraLedgers(j, txs, validation, build, policy) match
       case Left(defect) => fail(s"${j.name}: era defect $defect")
       case Right(Left(failures)) =>
         val at = failingIn(j, txs, validation, build, policy)
@@ -412,7 +410,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     */
   private def sameSeq(
       j: Judged,
-      txs: Vector[(xyz.kd5ujc.scarab.ledger.Tx, Tx[TxLevel.Top, Alonzo])]
+      txs: Vector[Tx[TxLevel.Top, Alonzo]]
   ): Outcome =
     val outcomes = for
       build <- builds
@@ -422,7 +420,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       recordedAs(
         s"${j.name} LEDGERS of ${txs.size} ${build.name} $validation",
         Vector(
-          eraLedgers(j, txs.map(_._2), validation, build, RuleT.Policy.FirstFailure) match
+          eraLedgers(j, txs, validation, build, RuleT.Policy.FirstFailure) match
             case Right(Left(failures)) => FlatRuleCells.refused(failures.toList)
             case Right(Right((ls, gov, events))) =>
               val ledgerEvents =
@@ -437,7 +435,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
       era
     outcomes.head
 
-  private def single(j: Judged): Outcome = sameSeq(j, Vector(j.flat -> j.typed))
+  private def single(j: Judged): Outcome = sameSeq(j, Vector(j.typed))
 
   // ---- the recorded cases
 
@@ -561,7 +559,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
   )
 
   /** A transaction of the flat body `b`, witnessed by the always-true script, read both ways. */
-  private def built(b: xyz.kd5ujc.scarab.ledger.TxBody): AlonzoTestKit.Built =
+  private def built(b: TestLedger.Body): AlonzoTestKit.Built =
     AlonzoTestKit.encode(
       b,
       BabbageTestKit.witnessSet(Vector.empty, native = Vector(PreConwayLedgerRun.alwaysScript))
@@ -582,7 +580,6 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     val ls = Build.funded(Build.nes[Alonzo](5, pp), known).es.ls
     Judged(
       name,
-      tx.flat,
       tx.tx,
       known,
       pp,
@@ -639,7 +636,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
         .flatBody(Vector(in), Vector(lockedOutput(coin + balance + deposit - fee)), fee)
         .copy(
           certificates = Vector(
-            Certificate.Unregister(FlatCredential.Script(PreConwayLedgerRun.alwaysHash), None)
+            TestLedger.Cert.Unregister(FlatCredential.Script(PreConwayLedgerRun.alwaysHash), None)
           ),
           withdrawals = Map(
             PreConwayLedgerRun.scriptAccount(network) -> xyz.kd5ujc.scarab.ledger.state
@@ -669,25 +666,27 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     val second = built(
       BabbageTestKit
         .flatBody(
-          Vector(TxIn(first.flat.body.id, 0)),
+          Vector(TxIn(first.tx.body.id, 0)),
           Vector(lockedOutput(coin - fee - fee - pp.keyDeposit)),
           fee
         )
         .copy(certificates =
-          Vector(Certificate.Register(FlatCredential.Script(PreConwayLedgerRun.alwaysHash), None))
+          Vector(
+            TestLedger.Cert.Register(FlatCredential.Script(PreConwayLedgerRun.alwaysHash), None)
+          )
         )
     )
     val j = craftedJudged("register second", first, Map(in -> lockedOutput(coin)))
-    val o = sameSeq(j, Vector(first.flat -> first.tx, second.flat -> second.tx))
+    val o = sameSeq(j, Vector(first.tx, second.tx))
     val account = accountOf(o).getOrElse(fail("no account registered"))
     assertEquals(d.a.ptrAccountStateG.get(account), Ptr(j.slot, BigInt(1), BigInt(0)))
     // the second spending an output the first did not make: refused, its failure projected with
     // the second transaction and the UTxO set the first left, both rules alike
-    val missingInput = TxIn(first.flat.body.id, 1)
+    val missingInput = TxIn(first.tx.body.id, 1)
     val lacking = built(
       BabbageTestKit.flatBody(Vector(missingInput), Vector(lockedOutput(coin - fee - fee)), fee)
     )
-    sameSeq(j, Vector(first.flat -> first.tx, lacking.flat -> lacking.tx)) match
+    sameSeq(j, Vector(first.tx, lacking.tx)) match
       case Outcome.Refused(failures) =>
         assert(failures.forall(_.isInstanceOf[LSeen.Utxow]), failures.toString)
       case other => fail(s"not refused: $other")
@@ -701,7 +700,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     */
   private def invalidWithCertificate(valid: Option[Boolean]): Judged =
     val (c, _) = v1
-      .find((c, v) => v.accepted && !c.tx.isValid)
+      .find((c, v) => v.accepted && !c.parts.isValid)
       .getOrElse(fail("no accepted submission flagged invalid"))
     val account = PreConwayLedgerRun.scriptAccount(network)
     val accountBytes = Bytes(Vector((0xf0 | network).toByte)) ++ PreConwayLedgerRun.alwaysHash
@@ -716,11 +715,17 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
         .andThen(
           put(5, leaf(CborValue.Map(Vector(bytesOf(accountBytes) -> uint(withdrawn)))))
         )
-        .andThen(put(2, uint(c.tx.body.fee + withdrawn))),
+        .andThen(put(2, uint(c.alonzoTx.body.fee.value + withdrawn))),
       wits = Some(put(1, arr(scriptNode))),
       valid = valid
     ).copy(name = s"${c.name} with a certificate ($valid)")
-      .tap(j => assertEquals(j.flat.body.withdrawals.keySet, Set(account)))
+      .tap(j =>
+        assertEquals(
+          j.typed.body.withdrawals.unWithdrawals.keySet
+            .map(xyz.kd5ujc.scarab.ledger.rules.Convert.rewardAccountBack),
+          Set(account)
+        )
+      )
 
   recordedTest(
     "transaction-whose-scripts",
@@ -736,10 +741,11 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     o match
       case Outcome.Accepted(ls, _) =>
         assertEquals(ls.cert, j.cert, "the certificate state")
-        j.flat.body.collateral.foreach(in => assert(!ls.utxo.utxo.utxo.toMap.contains(in), s"$in"))
+        j.typed.body.collateralInputs
+          .foreach(in => assert(!ls.utxo.utxo.utxo.toMap.contains(in), s"$in"))
         assertEquals(
           ls.utxo.fees.value,
-          j.state.fees.value + j.flat.body.collateral.map(j.known(_).value.coin).sum
+          j.state.fees.value + j.typed.body.collateralInputs.toVector.map(j.known(_).value.coin).sum
         )
       case other => fail(s"not accepted: $other")
   }
@@ -790,7 +796,7 @@ class AlonzoLedgerSuite extends FunSuite with xyz.kd5ujc.scarab.ledger.FlatRules
     // registered, then LEDGER's withdrawal of it
     failures(TxEnv.Validation.All) match
       case List(first, second, third) =>
-        assertEquals(invalidKeys(utxow(first)), Some(j.flat.witnesses.vkeys.map(_._1).toSet))
+        assertEquals(invalidKeys(utxow(first)), Some(j.typed.wits.vkeys.map(_.vkey).toSet))
         assertEquals(delegs(second), unregistered)
         assertEquals(withdrawals(third), missing)
       case other => fail(s"not three failures: $other")

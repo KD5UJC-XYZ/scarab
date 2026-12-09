@@ -49,24 +49,23 @@ class IdentityOrderSuite extends ScalaCheckSuite:
       metadata <- Gen.option(Gen.const(Bytes(Vector(0x82, 0x61, 0x75, 0x40).map(_.toByte))))
     yield PoolParams(operator, vrf, pledge, cost, margin, reward, owners, relay, metadata)
 
-  private val certificate: Gen[Certificate] = Gen.oneOf(
-    Gen.zip(credential, Gen.option(small)).map(Certificate.Register(_, _)),
-    Gen.zip(credential, Gen.option(small)).map(Certificate.Unregister(_, _)),
-    Gen
-      .zip(credential, Gen.option(hash), Gen.option(drep), Gen.option(small))
-      .map(Certificate.Delegate(_, _, _, _)),
-    pool.map(Certificate.RegisterPool(_)),
-    Gen.zip(hash, small).map(Certificate.RetirePool(_, _)),
-    Gen.zip(hash, hash, hash).map(Certificate.GenesisDelegate(_, _, _)),
-    Gen
-      .zip(Gen.oneOf(Pot.values.toSeq), Gen.either(small, Gen.mapOf(Gen.zip(credential, small))))
-      .map(Certificate.MoveRewards(_, _)),
-    Gen.zip(credential, small, Gen.option(anchor)).map(Certificate.RegisterDRep(_, _, _)),
-    Gen.zip(credential, small).map(Certificate.UnregisterDRep(_, _)),
-    Gen.zip(credential, Gen.option(anchor)).map(Certificate.UpdateDRep(_, _)),
-    Gen.zip(credential, credential).map(Certificate.CommitteeAuthorize(_, _)),
-    Gen.zip(credential, Gen.option(anchor)).map(Certificate.CommitteeResign(_, _))
-  )
+  private val certCredential: Gen[Credential] = credential
+  private val parsedCert: Gen[era.conway.ConwayTxCert.Parsed] =
+    import era.conway.ConwayTxCert.Parsed
+    Gen.oneOf(
+      Gen.zip(certCredential, Gen.option(small)).map(Parsed.Reg(_, _)),
+      Gen.zip(certCredential, Gen.option(small)).map(Parsed.Unreg(_, _)),
+      Gen
+        .zip(certCredential, Gen.option(hash), Gen.option(drep), Gen.option(small))
+        .map(Parsed.Deleg(_, _, _, _)),
+      pool.map(Parsed.RegPool(_)),
+      Gen.zip(hash, small).map(Parsed.RetirePool(_, _)),
+      Gen.zip(certCredential, small, Gen.option(anchor)).map(Parsed.RegDRep(_, _, _)),
+      Gen.zip(certCredential, small).map(Parsed.UnregDRep(_, _)),
+      Gen.zip(certCredential, Gen.option(anchor)).map(Parsed.UpdateDRep(_, _)),
+      Gen.zip(certCredential, certCredential).map(Parsed.CommitteeAuthorize(_, _)),
+      Gen.zip(certCredential, Gen.option(anchor)).map(Parsed.CommitteeResign(_, _))
+    )
 
   // fields of each kind of value, two values each, one of them written two ways (`18 01` is 1)
   private val parameters: Vector[(BigInt, Bytes)] = Vector(
@@ -113,19 +112,21 @@ class IdentityOrderSuite extends ScalaCheckSuite:
     Gen.zip(small, account, action, anchor).map(Proposal(_, _, _, _))
 
   property("two certificates compare equal exactly when they are equal") {
-    Prop.forAll(certificate, certificate) { (a, b) =>
-      val (x, y) = (Certificate.identity(a), Certificate.identity(b))
-      assertEquals(Certificate.identityOrder.compare(x, y) == 0, x == y)
+    import era.conway.ConwayTxCert.Parsed
+    Prop.forAll(parsedCert, parsedCert) { (a, b) =>
+      val (x, y) = (Parsed.identity(a), Parsed.identity(b))
+      assertEquals(Parsed.identityOrder.compare(x, y) == 0, x == y)
       assertEquals(
-        Integer.signum(Certificate.identityOrder.compare(x, y)),
-        -Integer.signum(Certificate.identityOrder.compare(y, x))
+        Integer.signum(Parsed.identityOrder.compare(x, y)),
+        -Integer.signum(Parsed.identityOrder.compare(y, x))
       )
     }
   }
 
   property("certificates repeat by the order exactly when they repeat by equality") {
-    Prop.forAll(Gen.listOf(certificate)) { cs =>
-      val ids = cs.toVector.map(Certificate.identity)
+    import era.conway.ConwayTxCert.Parsed
+    Prop.forAll(Gen.listOf(parsedCert)) { cs =>
+      val ids = cs.toVector.map(Parsed.identity)
       assertEquals(Unique.repeats(ids), ids.distinct.sizeIs != ids.size)
     }
   }
@@ -140,11 +141,12 @@ class IdentityOrderSuite extends ScalaCheckSuite:
   }
 
   property("the orders are transitive") {
-    Prop.forAll(certificate, certificate, certificate, proposal, proposal, proposal) {
+    import era.conway.ConwayTxCert.Parsed
+    Prop.forAll(parsedCert, parsedCert, parsedCert, proposal, proposal, proposal) {
       (a, b, c, p, q, r) =>
-        val byCertificate = Certificate.identityOrder
+        val byCertificate = Parsed.identityOrder
         val byProposal = summon[Ordering[ProposalIdentity]]
-        val cs = Vector(a, b, c).map(Certificate.identity).sorted(using byCertificate)
+        val cs = Vector(a, b, c).map(Parsed.identity).sorted(using byCertificate)
         val ps = Vector(p, q, r).map(Proposal.identity).sorted(using byProposal)
         assert(byCertificate.lteq(cs(0), cs(1)) && byCertificate.lteq(cs(1), cs(2)), cs)
         assert(byCertificate.lteq(cs(0), cs(2)), cs)

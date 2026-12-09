@@ -34,18 +34,21 @@ class MainnetPointerSuite extends FunSuite:
         .fold(e => fail(e.toString), identity)
     tx.head.original
 
-  private def decoded(era: Era): Either[LedgerDecodeError, TxBody] =
-    TxBody.decode(body, era)
+  private def decoded(era: Era): Either[LedgerDecodeError, (Bytes, Bytes, Vector[TxOut])] =
+    EraDecodeRef.bodyOutputs(body, era)
 
-  private val mary: TxBody = decoded(Era.Mary).fold(e => fail(e.toString), identity)
-  private val output: TxOut = mary.outputs.head
+  private val maryMeta: (Bytes, Bytes, Vector[TxOut]) =
+    decoded(Era.Mary).fold(e => fail(e.toString), identity)
+  private val maryRaw: Bytes = maryMeta._1
+  private val maryId: Bytes = maryMeta._2
+  private val output: TxOut = maryMeta._3.head
 
   private def shelley(ptr: Ptr): Address.Kind =
     Address.Kind.Shelley(1, Credential.Key(bytes(payment)), None, Some(ptr))
 
   test("the fixture is transaction 9a47e091 and its output 0 carries the pointer as it came") {
     assertEquals(
-      mary.id.hex,
+      maryId.hex,
       "9a47e091709e4fe1a8ba1291bc8cfd0c0ed0bb9220688b3ccfad5f2d961e8d8e"
     )
     assert(output.raw.hex.contains(s"41$payment$original"), output.raw.hex)
@@ -67,14 +70,14 @@ class MainnetPointerSuite extends FunSuite:
   }
 
   test("the transaction body and the output keep the bytes as they came") {
-    assertEquals(mary.raw, body)
+    assertEquals(maryRaw, body)
     assert(output.raw.size > output.address.raw.size)
   }
 
   test("every era below Conway normalises it the same way") {
     List(Era.Shelley, Era.Allegra, Era.Mary, Era.Alonzo, Era.Babbage).foreach { era =>
       assertEquals(
-        decoded(era).map(_.outputs.head.address),
+        decoded(era).map(_._3.head.address),
         Right(output.address),
         era.toString
       )
@@ -89,16 +92,16 @@ class MainnetPointerSuite extends FunSuite:
   }
 
   test("the stake of the output is counted under Ptr 0 0 0, which names no account") {
-    val utxo = Utxo.empty ++ Map(TxIn(mary.id, 0) -> output)
+    val utxo = Utxo.empty ++ Map(TxIn(maryId, 0) -> output)
     assertEquals(utxo.ptrStake, Map(Ptr.zero -> BigInt(50000000)))
     // the other output is a base address
-    val both = Utxo.empty ++ mary.outputs.zipWithIndex.map((o, i) => TxIn(mary.id, i) -> o)
+    val both = Utxo.empty ++ maryMeta._3.zipWithIndex.map((o, i) => TxIn(maryId, i) -> o)
     assertEquals(both.ptrStake, Map(Ptr.zero -> BigInt(50000000)))
-    assertEquals(both.stake.values.sum, mary.outputs(1).value.coin)
+    assertEquals(both.stake.values.sum, maryMeta._3(1).value.coin)
   }
 
   test("a spend of the output removes what it added") {
-    val in = TxIn(mary.id, 0)
+    val in = TxIn(maryId, 0)
     val spent = (Utxo.empty ++ Map(in -> output)) -- Vector(in)
     assertEquals(spent.ptrStake.values.sum, BigInt(0))
   }

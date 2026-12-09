@@ -66,7 +66,7 @@ several modules).
 | Byron ledger | `ledger/byron/` | Pure: addresses and roots, transactions and witnesses, the UTxO rules and fee policy, delegation certificates, the update system, the body proofs and the Byron to Shelley transition epoch |
 | Ledger | `ledger/` | Pure functions: transaction decoding, UTXOW/UTXO/CERTS rules, deposits, withdrawals, EPOCH (rewards, SNAP, POOLREAP, dormant epochs), and from Conway GOV, RATIFY, ENACT and the DRep pulser |
 | Block rule | `MirrorRules.scala` (the rules), `LedgerRules.scala` (`NodeRules`: block decoding, the Byron step, the events between two states) | Tick ledger and Praos to the block's epoch, validate the header, apply the body |
-| Plutus | `plutus/`, `ledger/Phase2.scala`, `ScriptContexts.scala`, `ScriptIntegrity.scala` | `ScriptEvaluator[F]` algebra; the own evaluator (`uplc`); our own script contexts and cost-model selection |
+| Plutus | `plutus/`, `ledger/Phase2.scala`, `PlutusContext.scala`, `ScriptIntegrity.scala` | `ScriptEvaluator[F]` algebra; the own evaluator (`uplc`); era script contexts and cost-model selection |
 | UTxO set | `ledger/Utxo.scala`, `storage/UtxoStore.scala`, `RocksUtxoStore.scala` | The UTxO set behind `UtxoStore[F]` (memory or RocksDB); the ledger state holds a pure view |
 | Storage | `storage/` | `ImmutableStore`, `VolatileStore`, `LedgerSnapshots`, `ChainStorage`, `NetworkIdentityFile`, derived `Codec`s |
 | Scheduling | `Scheduling.scala` | `Compute[F]` (the CPU pool the follower runs on, a `Resource`), timer-lateness monitor, `SchedulingStats` |

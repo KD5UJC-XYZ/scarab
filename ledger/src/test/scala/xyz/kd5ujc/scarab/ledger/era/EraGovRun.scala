@@ -7,7 +7,6 @@ import cats.mtl.{Stateful, Tell}
 import monocle.Lens
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.ledger.{
-  Certificate,
   GovActionId,
   Proposal,
   Proposals as StoredProposals,
@@ -21,7 +20,6 @@ import xyz.kd5ujc.scarab.ledger.era.conway.{
   ConwayTx,
   ConwayTxCert
 }
-import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayGov,
   DijkstraSUBGOV,
@@ -99,19 +97,15 @@ object EraGovRun:
       b.certs[TxLevel.Top](body)(using b.top)
     )
 
-  /** The signal of a GOV judgment recorded apart from any transaction: votes, proposals and
-    * certificates as the flat decoders read them, each made Conway's as Conway's decoder makes it
-    * from what the flat decoder read.
-    */
+  /** The signal of a GOV judgment recorded apart from any transaction. */
   def signalFromFlat(
       votes: Vector[(Voter, Vector[(GovActionId, VotingProcedure)])],
       proposals: Vector[Proposal],
-      certificates: Vector[Certificate]
+      certificates: Vector[ConwayTxCert]
   ): Either[EraTxError, GovSignal[Conway]] =
-    (
-      proposals.traverse(ConwayProcedures.proposal),
-      certificates.traverse(ConwayTxCert.fromFlat(_, StateLayout.Node11_1))
-    ).mapN((ps, cs) => GovSignal[Conway](ConwayProcedures.votes(votes), OSet.decoded(ps), cs))
+    proposals
+      .traverse(ConwayProcedures.proposal)
+      .map(ps => GovSignal[Conway](ConwayProcedures.votes(votes), OSet.decoded(ps), certificates))
 
   /** The node's record of the proposals read into Conway's, as the suites have it. */
   def proposals(stored: StoredProposals): Either[ProposalsReadError, Proposals[Conway]] =

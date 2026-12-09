@@ -5,7 +5,7 @@ import scala.annotation.unused
 import scala.collection.immutable.SortedMap
 import cats.Id
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Unique, Value}
 import xyz.kd5ujc.scarab.ledger.{
   CborRead,
   DecodeField,
@@ -59,23 +59,36 @@ object ShelleyTxAuxData:
     * holds an empty indefinite list and that the plain parse refuses is parsed again with the
     * detached records a walk finds ([[DetachedRecords.read]]).
     */
-  def decode(raw: Bytes): Either[EraTxError, ShelleyTxAuxData] =
+  def decode(raw: Bytes): Either[EraTxError, ShelleyTxAuxData] = decodeAt(raw, version)
+
+  /** [[decode]] at `version`, as `decodeFull'` reads at an explicit decoder version. */
+  private[ledger] def decodeAt(
+      raw: Bytes,
+      version: DecoderVersion
+  ): Either[EraTxError, ShelleyTxAuxData] =
     DetachedRecords
       .read(
         raw,
         Cbor.Limits.Unbounded,
         DetachedRecords.Shapes.auxiliaryDataAt(Era.Shelley, version.value)
-      )(LedgerDecodeError.Syntax(_))(metadata)
+      )(LedgerDecodeError.Syntax(_))(metadata(_, version))
       .bimap(EraTxError.Decode(_), ShelleyTxAuxData(raw, _))
 
   /** [[decode]] of auxiliary data's item, parsed already with no detached record in it
     * ([[ShelleyTx.fromEnvelope]]).
     */
   private[shelley] def fromItem(n: Node): Either[EraTxError, ShelleyTxAuxData] =
-    metadata(n).bimap(EraTxError.Decode(_), ShelleyTxAuxData(n.original, _))
+    fromItemAt(n, version)
+
+  private[shelley] def fromItemAt(
+      n: Node,
+      version: DecoderVersion
+  ): Either[EraTxError, ShelleyTxAuxData] =
+    metadata(n, version).bimap(EraTxError.Decode(_), ShelleyTxAuxData(n.original, _))
 
   private def metadata(
-      node: Node
+      node: Node,
+      version: DecoderVersion
   ): Either[LedgerDecodeError, SortedMap[Unsigned[Unsigned.Width.W64], Metadatum]] =
     node.value match
       case _: Value.Map =>
@@ -89,7 +102,13 @@ object ShelleyTxAuxData:
               ).tupled
             )
           )
-          .map(SortedMap.from(_))
+          .flatMap(entries =>
+            Either.cond(
+              !version.atLeast(9) || !Unique.repeats(entries.map(_._1.value)),
+              SortedMap.from(entries),
+              LedgerDecodeError.DuplicateKey(DecodeField.MetadataLabels)
+            )
+          )
       case other =>
         Left(
           LedgerDecodeError.Expected(DecodeField.AuxiliaryData, LedgerDecodeError.Shape.Map, other)

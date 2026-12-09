@@ -150,16 +150,15 @@ object EraLedgerRun:
     * it as something else.
     */
   def flatCollect(
-      error: CollectError[Conway],
-      purpose: conway.ConwayPlutusPurpose[AsItem] => Option[xyz.kd5ujc.scarab.ledger.Purpose]
-  ): Option[xyz.kd5ujc.scarab.ledger.CollectError] =
-    import xyz.kd5ujc.scarab.ledger.{CollectError as Flat, TranslationError as T}
+      error: CollectError[Conway]
+  ): Option[xyz.kd5ujc.scarab.ledger.TranslationError] =
+    import xyz.kd5ujc.scarab.ledger.TranslationError as T
     error match
-      case CollectError.NoRedeemer(p)  => purpose(p).map(Flat.NoRedeemer(_))
-      case CollectError.NoWitness(h)   => Some(Flat.NoWitness(h))
-      case CollectError.NoCostModel(l) => Some(Flat.NoCostModel(l))
+      case CollectError.NoRedeemer(_)  => None
+      case CollectError.NoWitness(_)   => None
+      case CollectError.NoCostModel(_) => None
       case CollectError.BadTranslation(cause) =>
-        val translation: Option[T] = cause match
+        cause match
           case conway.ConwayContextError.ReferenceInputsNotDisjointFromInputs(common) =>
             Some(T.ReferenceInputsNotDisjointFromInputs(common))
           case conway.ConwayContextError.BabbageContextError(babbage) =>
@@ -184,7 +183,6 @@ object EraLedgerRun:
                 Some(T.ReferenceInputsNotSupported(inputs))
               case _ => None
           case _ => None
-        translation.map(Flat.BadTranslation(_))
 
   /** The counters the flat rules keep (`PlutusStats`), as LEDGER's events give them: UTXOS's
     * events, through UTXO's and UTXOW's embeddings and LEDGER's (`EraUtxoRun.Utxow.counters`).

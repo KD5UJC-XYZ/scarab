@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.tools
 
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 import cats.effect.IO
 import cats.effect.unsafe.implicits.global
 import java.lang.management.ManagementFactory
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.Verdicts
+import xyz.kd5ujc.scarab.ledger.{Block, Verdicts}
+import xyz.kd5ujc.scarab.ledger.era.{AlonzoEraTx, EraTx, Tx as EraLevelTx, TxLevel}
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTx
+import xyz.kd5ujc.scarab.ledger.era.alonzo.AlonzoTx
+import xyz.kd5ujc.scarab.ledger.era.babbage.BabbageTx
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTx
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTx
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTx
+import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.node.{NodeSetup, VerificationCache}
+import xyz.kd5ujc.scarab.plutus.ExUnits
 
 /** Development tool (issue 125): the throughput of [[VerificationCache.warm]] on captured blocks.
   *
@@ -71,32 +80,79 @@ object WarmBenchMain:
       .map(l => Bytes.fromHex(l).fold(e => sys.error(e.message), identity))
       .toVector
     val batches = raws.grouped(batch).toVector
-    // the transactions as the flat decoder reads them, for the bench's description of the blocks
+    final case class TxSummary(
+        id: Bytes,
+        witnesses: Vector[(Bytes, Bytes)],
+        redeemerCount: Int,
+        exUnits: ExUnits
+    )
+    def summarize[E <: EraTag](tx: EraLevelTx[TxLevel.Top, E])(using x: EraTx[E]): TxSummary =
+      given x.bodyOf.Level[TxLevel.Top] = x.bodyOf.top
+      val id = x.bodyOf.id[TxLevel.Top](x.body[TxLevel.Top](tx))
+      val wits = x.wits[TxLevel.Top](tx)
+      val keys = x.witsOf.addrTxWits(wits).toVector.map(w => w.vkey -> w.signature) ++
+        x.witsOf.bootAddrTxWits(wits).map(w => w.vkey -> w.signature)
+      val (redeemers, units) = x match
+        case a: AlonzoEraTx[E] =>
+          given a.bodyOf.Level[TxLevel.Top] = a.bodyOf.top
+          (
+            a.witsOf.rdmrsTxWits(a.wits[TxLevel.Top](tx)).entries.size,
+            a.getTotalExUnits[TxLevel.Top](tx)
+          )
+        case _ => (0, ExUnits.zero)
+      TxSummary(id, keys, redeemers, units)
+    def decodeSummary(t: Block.Transaction, era: Era): Option[TxSummary] = era match
+      case Era.Shelley =>
+        ShelleyTx
+          .decode(t, setup.layout)
+          .toOption
+          .map(summarize[xyz.kd5ujc.scarab.ledger.state.Shelley](_)(using EraTx.shelley))
+      case Era.Allegra =>
+        AllegraTx
+          .decode(t, setup.layout)
+          .toOption
+          .map(summarize[xyz.kd5ujc.scarab.ledger.state.Allegra](_)(using EraTx.allegra))
+      case Era.Mary =>
+        MaryTx
+          .decode(t, setup.layout)
+          .toOption
+          .map(summarize[xyz.kd5ujc.scarab.ledger.state.Mary](_)(using EraTx.mary))
+      case Era.Alonzo =>
+        AlonzoTx
+          .decode(t, setup.layout)
+          .toOption
+          .map(summarize[xyz.kd5ujc.scarab.ledger.state.Alonzo](_)(using EraTx.alonzo))
+      case Era.Babbage =>
+        BabbageTx
+          .decode(t, setup.layout)
+          .toOption
+          .map(summarize[xyz.kd5ujc.scarab.ledger.state.Babbage](_)(using EraTx.babbage))
+      case Era.Conway =>
+        ConwayTx
+          .decode(t, setup.layout)
+          .toOption
+          .map(summarize[xyz.kd5ujc.scarab.ledger.state.Conway](_)(using EraTx.conway))
+      case Era.Byron | Era.Dijkstra => None
     val decoded = raws.flatMap(r =>
-      xyz.kd5ujc.scarab.ledger.Block.decodeShelley(r).toOption.collect {
-        case b: xyz.kd5ujc.scarab.ledger.Block.Shelley =>
-          (b, b.transactions.map(t => xyz.kd5ujc.scarab.ledger.Tx.fromBlock(t, b.era)))
+      Block.decodeShelley(r).toOption.collect { case b: Block.Shelley =>
+        (b, b.transactions.map(decodeSummary(_, b.era)))
       }
     )
-    val txs = decoded.flatMap(_._2.flatMap(_.toOption))
+    val txs = decoded.flatMap(_._2.flatten)
     val triples = decoded.map(p =>
-      p._2
-        .flatMap(_.toOption)
-        .flatMap { tx =>
-          (tx.witnesses.vkeys ++ tx.witnesses.bootstrap.map(w => w.vkey -> w.signature))
-            .map((vk, sig) => (vk, sig, tx.body.id))
-        }
-        .distinct
+      p._2.flatten.flatMap { tx =>
+        tx.witnesses.map((vk, sig) => (vk, sig, tx.id))
+      }.distinct
     )
     val witnessCount = triples.map(_.size).sum
     val distinctKeys = triples.flatten.map(_._1).distinct.size
     println(
       f"blocks=${raws.size} bytes/block=${raws.map(_.size).sum / raws.size.max(1)} txs/block=${txs.size.toDouble / raws.size.max(1)}%.1f " +
         f"witnesses/block=${witnessCount.toDouble / raws.size.max(1)}%.1f distinctVkeys=$distinctKeys " +
-        f"redeemers/block=${txs.map(_.witnesses.redeemers.size).sum.toDouble / raws.size.max(1)}%.1f " +
-        f"plutusTxs/block=${txs.count(_.witnesses.redeemers.nonEmpty).toDouble / raws.size.max(1)}%.1f " +
-        f"exUnitsSteps/block=${txs.map(_.witnesses.totalExUnits.steps.toDouble).sum / raws.size.max(1) / 1e9}%.2fG " +
-        f"exUnitsMem/block=${txs.map(_.witnesses.totalExUnits.mem.toDouble).sum / raws.size.max(1) / 1e6}%.2fM " +
+        f"redeemers/block=${txs.map(_.redeemerCount).sum.toDouble / raws.size.max(1)}%.1f " +
+        f"plutusTxs/block=${txs.count(_.redeemerCount > 0).toDouble / raws.size.max(1)}%.1f " +
+        f"exUnitsSteps/block=${txs.map(_.exUnits.steps.toDouble).sum / raws.size.max(1) / 1e9}%.2fG " +
+        f"exUnitsMem/block=${txs.map(_.exUnits.mem.toDouble).sum / raws.size.max(1) / 1e6}%.2fM " +
         f"maxWitnesses/block=${triples.map(_.size).maxOption.getOrElse(0)}"
     )
     locally {

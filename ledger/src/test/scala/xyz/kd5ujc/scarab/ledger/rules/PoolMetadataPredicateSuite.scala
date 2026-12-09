@@ -162,7 +162,8 @@ class PoolMetadataPredicateSuite extends FunSuite:
         1,
         ttl = Some(9),
         certificates = Vector(
-          Certificate.RegisterPool(params(33).copy(metadata = Some(Bytes(Vector(0x80.toByte)))))
+          TestLedger.Cert
+            .RegisterPool(params(33).copy(metadata = Some(Bytes(Vector(0x80.toByte)))))
         )
       ),
       Vector.empty
@@ -214,7 +215,7 @@ class PoolMetadataPredicateSuite extends FunSuite:
         Vector(input),
         Vector(ConwayTestKit.out(owner.address(), funds - pp.poolDeposit - fee)),
         fee,
-        certificates = Vector(Certificate.RegisterPool(params(size)))
+        certificates = Vector(TestLedger.Cert.RegisterPool(params(size)))
       ),
       Vector(owner)
     )

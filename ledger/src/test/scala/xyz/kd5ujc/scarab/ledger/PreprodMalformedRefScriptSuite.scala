@@ -24,8 +24,12 @@ class PreprodMalformedRefScriptSuite extends FunSuite:
   private val ada = BigInt(1000000)
   private val decoder = ScarabEvaluator.defaultDecoder
 
+  private val bodyOutputs = EraDecodeRef
+    .bodyOutputs(c.parts.body, Era.Conway)
+    .fold(e => fail(e.toString), _._3)
+
   private val script: Bytes =
-    c.tx.body.outputs.flatMap(_.referenceScript).head.plutus.get
+    bodyOutputs.flatMap(_.referenceScript).head.plutus.get
 
   private val params: ProtocolParams = TestLedger
     .params(c.protocolMajor)
@@ -112,36 +116,28 @@ class PreprodMalformedRefScriptSuite extends FunSuite:
   }
 
   test("the Conway rules accept the transaction") {
-    assert(c.tx.isValid)
+    assert(c.parts.isValid)
     val after = ConwayTestKit
-      .ledger(world, ConwayTestKit.built(c.tx), env)
+      .ledger(world, ConwayTestKit.built(c.conwayTx), env)
       .fold(f => fail(s"refused: $f"), identity)
-    assertEquals(after.es.ls.utxo.fees.value, c.tx.body.fee)
+    assertEquals(after.es.ls.utxo.fees.value, c.conwayTx.body.fee.value)
   }
 
   test("with the output's script as V3 bytes plus remainder the rules reject it") {
     // the same transaction with a V3 reference script of the same bytes is MalformedReferenceScripts
-    val at = c.tx.body.outputs.indexWhere(_.scriptRef.isDefined)
-    val out = c.tx.body.outputs(at)
+    val at = bodyOutputs.indexWhere(_.scriptRef.isDefined)
+    val out = bodyOutputs(at)
     // the rules re-read the script from the output's encoding: patch the language tag 2 to 3
     val at2 = out.raw.value.indexOfSlice(Vector(0x82, 0x02, 0x59, 0x08, 0x6c).map(_.toByte))
     assert(at2 > 0)
     val raw3 = Bytes(out.raw.value.updated(at2 + 1, 3.toByte))
-    val bad = c.tx.copy(body =
-      c.tx.body.copy(outputs = c.tx.body.outputs.updated(at, out.copy(raw = raw3)))
-    )
     // the body with the patched output, as Conway's decoder reads it
-    val body = c.tx.body.raw.value
+    val body = c.parts.body.value
     val inBody = body.indexOfSlice(out.raw.value)
     assert(inBody > 0)
-    val parts = Block.Transaction(
-      Bytes(body.patch(inBody, raw3.value, raw3.size)),
-      c.tx.witnesses.raw.getOrElse(fail("no original witness bytes")),
-      c.tx.auxiliary,
-      c.tx.isValid
-    )
+    val parts = c.parts.copy(body = Bytes(body.patch(inBody, raw3.value, raw3.size)))
     // the script as the patched output carries it: its hash is that of a V3 script
-    val v3 = bad.body.outputs(at).referenceScript.getOrElse(fail("no reference script"))
+    val v3 = Script.plutus(ScriptKind.PlutusV3, out.referenceScript.get.plutus.get)
     // Conway's UTXOW's `validateScriptsWellFormed`
     assertEquals(
       era.EraTxChecks.wellFormed(

@@ -9,12 +9,13 @@ import io.circe.Json
 import io.circe.parser.parse
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Rational, Value}
-import xyz.kd5ujc.scarab.ledger.{Block, Certificate, EpochGeometry, LedgerGlobals, PoolParams, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, EpochGeometry, LedgerGlobals, PoolParams}
 import xyz.kd5ujc.scarab.ledger.era.PoolCert
-import xyz.kd5ujc.scarab.ledger.rules.Globals
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTx, ConwayTxCert}
+import xyz.kd5ujc.scarab.ledger.rules.{Convert, Globals}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.models.runtime.Codec
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.StateLayout
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Params}
 
 import HaskellStateCodecs.given
@@ -125,9 +126,10 @@ class UpstreamPoolConformanceSuite extends FunSuite:
         "0000d81e820001581de0" + ("00" * 28) + "8080f6"
     val registration = hex(registrationHex)
     val original = Cbor.decode(registration).fold(error => fail(error.toString), identity)
-    val params = Certificate.decode(original, Era.Conway) match
-      case Right(Certificate.RegisterPool(value)) => value
-      case other                                  => fail(s"expected pool registration, got $other")
+    val stakePool = ConwayTxCert.decode(original, StateLayout.Node11_1) match
+      case Right(ConwayTxCert.ConwayTxCertPool(PoolCert.RegPool(value))) => value
+      case other => fail(s"expected pool registration, got $other")
+    val params = Convert.poolParamsBack(stakePool)
     assertEquals(params.relays, Bytes.empty)
     assertEquals(original.original, registration)
 
@@ -139,12 +141,15 @@ class UpstreamPoolConformanceSuite extends FunSuite:
     // Indefinite maps make accidental canonical re-encoding observable at this boundary.
     val body = hex("bf0080018002000481" + registrationHex + "ff")
     val witnesses = hex("bfff")
-    val transaction = Tx
-      .fromBlock(Block.Transaction(body, witnesses, None, true), Era.Conway)
+    val transaction = ConwayTx
+      .decode(Block.Transaction(body, witnesses, None, true), StateLayout.Node11_1)
       .fold(error => fail(error.toString), identity)
-    assertEquals(transaction.body.certificates, Vector(Certificate.RegisterPool(params)))
+    assertEquals(
+      transaction.body.certs.toVector,
+      Vector(ConwayTxCert.ConwayTxCertPool(PoolCert.RegPool(stakePool)))
+    )
     assertEquals(transaction.body.raw, body)
-    assertEquals(transaction.witnesses.raw, Some(witnesses))
+    assertEquals(transaction.wits.raw, witnesses)
   }
 
   test("pinned POOL properties retain all generated verdicts and full trace hashes") {

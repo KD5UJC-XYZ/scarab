@@ -34,17 +34,19 @@ class PreviewConwayGovernanceSuite extends FunSuite:
       .map(Block.decodeShelley(_).fold(e => fail(e.message), identity))
       .collect { case b: Block.Shelley => b }
 
-  private val txs: Vector[(Block.Shelley, Tx)] =
+  private val txs: Vector[(Block.Shelley, era.conway.ConwayTx)] =
     blocks.flatMap(b =>
       b.transactions.map(t =>
-        b -> Tx.fromBlock(t, b.era).fold(e => fail(s"tx ${t.id.hex}: $e"), identity)
+        b -> era.conway.ConwayTx
+          .decode(t, xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
+          .fold(e => fail(s"tx ${t.id.hex}: $e"), identity)
       )
     )
 
-  private val byId: Map[String, (Block.Shelley, Tx)] =
+  private val byId: Map[String, (Block.Shelley, era.conway.ConwayTx)] =
     txs.map(x => x._2.body.id.hex -> x).toMap
 
-  private def tx(id: String): Tx =
+  private def tx(id: String): era.conway.ConwayTx =
     byId.getOrElse(id, fail(s"transaction $id is not in the fixture"))._2
 
   private def field(j: Json, name: String): Json =
@@ -67,9 +69,9 @@ class PreviewConwayGovernanceSuite extends FunSuite:
   test("every vkey witness of every transaction verifies against the transaction id") {
     txs.foreach { case (_, t) =>
       assertEquals(t.body.id, Blake2b.hash256.hash(t.body.raw))
-      t.witnesses.vkeys.foreach { case (vkey, signature) =>
+      t.wits.vkeys.foreach { w =>
         assertEquals(
-          StrictEd25519.verify(vkey, signature, t.body.id),
+          StrictEd25519.verify(w.vkey, w.signature, t.body.id),
           Right(VerificationResult.SignatureVerified),
           s"tx ${t.body.id.hex}"
         )
@@ -84,9 +86,10 @@ class PreviewConwayGovernanceSuite extends FunSuite:
       val id = text(entry, "id")
       val body = tx(id).body
       val listed = array(entry, "proposals")
-      assertEquals(body.proposals.size, listed.size, s"proposals of $id")
+      val props = body.proposalProcedures.toVector
+      assertEquals(props.size, listed.size, s"proposals of $id")
       listed.foreach { p =>
-        val decoded = body.proposals(field(p, "index").as[Int].toOption.get)
+        val decoded = props(field(p, "index").as[Int].toOption.get).read
         assertEquals(decoded.deposit, field(p, "deposit").as[BigInt].toOption.get)
         assertEquals(
           Bytes(decoded.returnAccount.credential.hash.value).hex,
@@ -153,7 +156,7 @@ class PreviewConwayGovernanceSuite extends FunSuite:
     array(manifest, "votes").foreach { entry =>
       val id = text(entry, "id")
       val body = tx(id).body
-      val cast = body.votes.flatMap { case (voter, ps) =>
+      val cast = body.votingProcedures.unVotingProcedures.flatMap { case (voter, ps) =>
         ps.map { case (aid, v) => (voter, aid, v.vote) }
       }
       array(entry, "votes").foreach { v =>
@@ -178,10 +181,18 @@ class PreviewConwayGovernanceSuite extends FunSuite:
   test("the DRep registration certificate carries the deposit and the anchor") {
     val entry = field(manifest, "drepRegistration")
     val body = tx(text(entry, "id")).body
-    val registrations = body.certificates.collect { case c: Certificate.RegisterDRep => c }
+    val registrations = body.certs.toVector.collect {
+      case era.conway.ConwayTxCert.ConwayTxCertGov(c: era.ConwayGovCert.ConwayRegDRep) => c
+    }
     assertEquals(registrations.size, 1)
-    assertEquals(registrations.head.credential.hash.hex, text(array(entry, "updates").head, "hex"))
-    assertEquals(registrations.head.deposit, BigInt(500000000))
+    val credHex = registrations.head.credential match
+      case state.Credential.KeyHashObj(h)    => h.bytes.hex
+      case state.Credential.ScriptHashObj(h) => h.bytes.hex
+    assertEquals(
+      credHex,
+      text(array(entry, "updates").head, "hex")
+    )
+    assertEquals(registrations.head.deposit.value, BigInt(500000000))
   }
 
   test(
@@ -193,51 +204,77 @@ class PreviewConwayGovernanceSuite extends FunSuite:
           field(field(params, "costModels"), n).as[Vector[BigInt]].toOption.map(ix -> _)
         }.toMap
       }
-    val withHash = txs.filter(_._2.body.scriptDataHash.isDefined)
-    assert(withHash.exists(_._2.witnesses.scripts.exists(_.kind == ScriptKind.PlutusV3)))
+    def hasV3(t: era.conway.ConwayTx): Boolean = t.wits.rep.scripts.values.exists(_.rep match
+      case era.AlonzoScriptRep.PlutusScript(p) => p.kind == ScriptKind.PlutusV3
+      case _                                   => false)
+    val withHash = txs.filter(_._2.body.scriptIntegrityHash.isDefined)
+    assert(withHash.exists(x => hasV3(x._2)))
     val subsets = Vector(
-      Set.empty[ScriptKind],
-      Set(ScriptKind.PlutusV1),
-      Set(ScriptKind.PlutusV2),
-      Set(ScriptKind.PlutusV3),
-      Set(ScriptKind.PlutusV2, ScriptKind.PlutusV3),
-      Set(ScriptKind.PlutusV1, ScriptKind.PlutusV2, ScriptKind.PlutusV3)
+      Set.empty[xyz.kd5ujc.scarab.plutus.PlutusLanguage],
+      Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1),
+      Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V2),
+      Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V3),
+      Set(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V2, xyz.kd5ujc.scarab.plutus.PlutusLanguage.V3),
+      Set(
+        xyz.kd5ujc.scarab.plutus.PlutusLanguage.V1,
+        xyz.kd5ujc.scarab.plutus.PlutusLanguage.V2,
+        xyz.kd5ujc.scarab.plutus.PlutusLanguage.V3
+      )
     )
     withHash.foreach { case (b, t) =>
       val epoch = (b.header.slot / 86400).toString
       val models = costModels.getOrElse(epoch, fail(s"no cost models for epoch $epoch"))
-      val pp = TestLedger.params(11).copy(costModels = models)
+      val stored = TestLedger.params(11).copy(costModels = models)
+      val pp = era.PParams[state.Conway](
+        era.conway.ConwayPParams.fromStored(stored).fold(e => fail(s"$e"), identity)
+      )
       val matching = subsets.filter(s =>
-        ScriptIntegrity.hash(t, pp, s)(using
-          xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway
-        ) == t.body.scriptDataHash
+        era.ScriptIntegrity
+          .mkScriptIntegrity[state.Conway, era.TxLevel.Top](pp, t, s)(using
+            era.EraTx.conway,
+            era.AlonzoEraPParams.conway,
+            era.EraTxWits.conway,
+            era.EraTx.conway.bodyOf.top
+          )
+          .map(era.ScriptIntegrity.hashScriptIntegrity(_)(using era.Era.conway)) ==
+          t.body.scriptIntegrityHash
       )
       assert(matching.nonEmpty, s"script data hash of ${t.body.id.hex} in epoch $epoch")
-      if t.witnesses.scripts.exists(_.kind == ScriptKind.PlutusV3) then
-        assert(matching.forall(_.contains(ScriptKind.PlutusV3)), s"V3 in ${t.body.id.hex}")
+      if hasV3(t) then
+        assert(
+          matching.forall(_.contains(xyz.kd5ujc.scarab.plutus.PlutusLanguage.V3)),
+          s"V3 in ${t.body.id.hex}"
+        )
     }
   }
 
   test(
     "redeemers in the map and in the list form decode and every purpose names an existing item"
   ) {
-    txs.filter(_._2.witnesses.redeemers.nonEmpty).foreach { case (_, t) =>
+    txs.filter(_._2.wits.rep.redeemers.entries.nonEmpty).foreach { case (_, t) =>
       assert(
-        t.witnesses.redeemersRaw
+        t.wits.rep.redeemers.raw
           .exists(_.value.headOption.exists(b => (b & 0xe0) == 0xa0 || (b & 0xe0) == 0x80))
       )
       assert(
-        t.witnesses.redeemers.size == t.witnesses.redeemers.map(r => (r.tag, r.index)).distinct.size
+        t.wits.rep.redeemers.entries.size == t.wits.rep.redeemers.entries.keys
+          .map(p => (p.tag, p.ix.value))
+          .size
       )
-      t.witnesses.redeemers.foreach { r =>
-        r.tag match
-          case 0     => assert(r.index < t.body.inputs.size)
-          case 1     => assert(r.index < t.body.mint.size)
-          case 2     => assert(r.index < t.body.certificates.size)
-          case 3     => assert(r.index < t.body.withdrawals.size)
-          case 4     => assert(r.index < t.body.votes.size)
-          case 5     => assert(r.index < t.body.proposals.size)
-          case other => fail(s"redeemer tag $other")
+      t.wits.rep.redeemers.entries.keys.foreach { p =>
+        p match
+          case era.conway.ConwayPlutusPurpose.ConwaySpending(a) =>
+            assert(a.ix.value < t.body.spendInputs.size)
+          case era.conway.ConwayPlutusPurpose.ConwayMinting(a) =>
+            assert(a.ix.value < t.body.mint.size)
+          case era.conway.ConwayPlutusPurpose.ConwayCertifying(a) =>
+            assert(a.ix.value < t.body.certs.size)
+          case era.conway.ConwayPlutusPurpose.ConwayWithdrawing(a) =>
+            assert(a.ix.value < t.body.withdrawals.unWithdrawals.size)
+          case era.conway.ConwayPlutusPurpose.ConwayVoting(a) =>
+            assert(a.ix.value < t.body.votingProcedures.unVotingProcedures.size)
+          case era.conway.ConwayPlutusPurpose.ConwayProposing(a) =>
+            assert(a.ix.value < t.body.proposalProcedures.size)
       }
     }
   }
@@ -259,19 +296,25 @@ class PreviewConwayGovernanceSuite extends FunSuite:
           priceSteps = decimal(p, "priceSteps"),
           coinsPerUTxOByte = field(p, "coinsPerUtxoByte").as[BigInt].toOption.get
         )
-      val units = t.witnesses.totalExUnits
+      val units = t.wits.rep.redeemers.entries.values
+        .map(_._2)
+        .foldLeft(ExUnits.zero)((acc, u) => ExUnits(acc.mem + u.mem, acc.steps + u.steps))
       val scriptFee =
         (pp.priceMem * Rational(units.mem) + pp.priceSteps * Rational(units.steps)).ceil
-      val minimum = pp.minFeeA * t.size + pp.minFeeB + scriptFee
-      assert(t.body.fee >= minimum, s"fee of ${t.body.id.hex}: ${t.body.fee} < $minimum")
+      val minimum = pp.minFeeA * t.sizeTxForFeeCalculation + pp.minFeeB + scriptFee
+      assert(t.body.fee.value >= minimum, s"fee of ${t.body.id.hex}: ${t.body.fee} < $minimum")
       // wallets estimate the size with a few bytes to spare, so the fee exceeds the minimum by whole
       // multiples of the per-byte fee
       if units == ExUnits.zero then
-        assertEquals((t.body.fee - minimum) % pp.minFeeA, BigInt(0), s"fee of ${t.body.id.hex}")
-      if t.body.fee - minimum <= pp.minFeeA * 2 then exact += 1
+        assertEquals(
+          (t.body.fee.value - minimum) % pp.minFeeA,
+          BigInt(0),
+          s"fee of ${t.body.id.hex}"
+        )
+      if t.body.fee.value - minimum <= pp.minFeeA * 2 then exact += 1
       t.body.outputs.foreach { o =>
         assert(
-          o.value.coin >= (160 + o.ledgerSize) * pp.coinsPerUTxOByte,
+          o.value.rep.value.lovelace >= (160 + o.size) * pp.coinsPerUTxOByte,
           s"output of ${t.body.id.hex}"
         )
       }

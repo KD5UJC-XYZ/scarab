@@ -2,8 +2,8 @@
 package xyz.kd5ujc.scarab.node.mempool
 
 import cats.data.NonEmptyChain
-import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.ledger.{Block, PosixClock, ProtocolParams, TxIn}
+import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Node}
+import xyz.kd5ujc.scarab.ledger.{Block, DecoderVersion, PosixClock, ProtocolParams, TxIn}
 import xyz.kd5ujc.scarab.plutus.ExUnits
 import xyz.kd5ujc.scarab.ledger.era.{
   AlonzoEraPParams,
@@ -112,6 +112,36 @@ object EarlierRead:
       layout: StateLayout
   ): Either[EraTxError, EarlierRead[E]] =
     EarlierEras.decode(era, parts, layout).map(EarlierRead(era, parts, _))
+
+  /** A transaction of `era` read in wire field order from a submitted envelope node. */
+  def fromNode[E <: EraTag](
+      era: LedgerMempoolEra[E],
+      node: Node,
+      layout: StateLayout,
+      detached: Boolean
+  ): Either[(Option[Bytes], EraTxError), EarlierRead[E]] =
+    val version = DecoderVersion.of(EarlierEras.protocolEra(era))
+    era match
+      case LedgerMempoolEra.SShelley =>
+        ShelleyTx
+          .fromEnvelopeNode(node, layout, version, detached)
+          .map((parts, tx) => EarlierRead(era, parts, tx))
+      case LedgerMempoolEra.SAllegra =>
+        AllegraTx
+          .fromEnvelopeNode(node, layout, version, detached)
+          .map((parts, tx) => EarlierRead(era, parts, tx))
+      case LedgerMempoolEra.SMary =>
+        MaryTx
+          .fromEnvelopeNode(node, layout, version, detached)
+          .map((parts, tx) => EarlierRead(era, parts, tx))
+      case LedgerMempoolEra.SAlonzo =>
+        AlonzoTx
+          .fromEnvelopeNode(node, layout, version, detached)
+          .map((parts, tx) => EarlierRead(era, parts, tx))
+      case LedgerMempoolEra.SBabbage =>
+        BabbageTx
+          .fromEnvelopeNode(node, layout, version, detached)
+          .map((parts, tx) => EarlierRead(era, parts, tx))
 
   /** A transaction translated into `era` from the one before (`translateEra`), its parts those it
     * was read from, the flag as the translation set it.

@@ -10,11 +10,13 @@
    "definitions": [
     "def ledger.BlockTransport.checkWith"
    ],
-   "reason": "internal Option[ReferenceBuild] dispatch shared by BlockTransport.check overloads so no-build callers let the fetched block envelope select the fallback decoder instead of guessing from the announced era (#85)"
+   "reason": "internal Option[ReferenceBuild] dispatch and projection-failure test seam shared by BlockTransport.check overloads so no-build callers let the fetched block envelope select the fallback decoder instead of guessing from the announced era (#85)"
   },
   {
    "definitions": [
-    "def ledger.BlockTransport.matches"
+    "def ledger.BlockTransport.decodeEraTx",
+    "def ledger.BlockTransport.matches",
+    "def ledger.BlockTransport.matchesWith"
    ],
    "reason": "the ranking block's transactions whose one-pass reading met a value the decoder's own bounds rule out, kept apart by whose the failure is: the node's defect, typed as one of the era errors that are defects only (LeiosBlock.Unread, LeiosBlock.Defect), or a field Dijkstra does not have, the bytes' fault (LeiosBlock.OutsideEra), the first of them the failure of the block's application (LeiosBlock#firstUnheld, LeiosBlock#transactionCount), so that the block decodes, passes the fetch checks (BlockTransport.matches, the checks of a decoded block split from its decoding) and is withheld by its application, as the flat decoder and its projection routed it; and the decoders taking the transaction reader (LeiosBlock.decodeWith, DijkstraBlock.decodeWith), so that a test forces that path, which the decoder's bounds make unreachable (#85); the reference's decoder has no such value and no counterpart"
   }

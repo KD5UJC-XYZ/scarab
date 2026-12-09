@@ -3,39 +3,30 @@ package xyz.kd5ujc.scarab.node.mempool
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
-import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, Tx}
+import xyz.kd5ujc.scarab.ledger.{Block, DetachedRecords, TxEnvelope}
+import xyz.kd5ujc.scarab.ledger.era.EraTxError
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
 import xyz.kd5ujc.scarab.ledger.state.EraTag
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
-/** A transaction of the ledger's era: its parts, each as the bytes it was read from, with its flag,
-  * and the transaction they make in that era.
-  */
-final case class EraTx(parts: Block.Transaction, tx: Tx)
-
-/** A transaction in an era whose transactions the pool takes: one of an era from Shelley to Conway
-  * as the flat decoders read it, with the era it is of, before it is read in the types of the
-  * pool's ledger ([[Flat]]); one of an era from Shelley to Babbage read into its era's types
-  * ([[InEarlier]]); one of Conway read into the era's types too, in the layout of a Conway ledger
-  * ([[InConway]]); or one of Dijkstra in the era's types ([[InDijkstra]]). The pool judges and
-  * holds the last three only ([[EraInjection.into]]).
+/** A transaction in an era whose transactions the pool takes: one of an era from Shelley to Babbage
+  * read into its era's types ([[InEarlier]]); one of Conway read into the era's types too, in the
+  * layout of a Conway ledger ([[InConway]]); or one of Dijkstra in the era's types
+  * ([[InDijkstra]]).
   */
 enum InEra:
-  case Flat(of: Era, transaction: EraTx)
   case InEarlier(transaction: EarlierRead[?])
   case InConway(transaction: ConwayRead)
   case InDijkstra(transaction: DijkstraRead)
 
   /** The era it is of. */
   def era: Era = this match
-    case Flat(era, _)    => era
     case InEarlier(read) => read.protocolEra
     case InConway(_)     => Era.Conway
     case InDijkstra(_)   => Era.Dijkstra
 
   /** The id, the hash of the body. */
   def id: Bytes = this match
-    case Flat(_, t)       => t.parts.id
     case InEarlier(read)  => read.id
     case InConway(read)   => read.id
     case InDijkstra(read) => read.id
@@ -44,7 +35,6 @@ enum InEra:
     * another ([[EraInjection.envelope]]; Dijkstra's mempool form, [[DijkstraRead.raw]]).
     */
   def raw: Bytes = this match
-    case Flat(era, t)     => EraInjection.envelope(t.parts, era)
     case InEarlier(read)  => read.raw
     case InConway(read)   => read.raw
     case InDijkstra(read) => read.raw
@@ -92,13 +82,9 @@ enum EraInjection:
             // refused with its own era before it is read in its era's types
             case _ if !EraInjection.reaches(t.era, ledger.era) => Left(mismatch(t.era))
             case e: EarlierPoolLedger[?] =>
-              EraInjection
-                .own(t, e.layout)
-                .flatMap(EraInjection.translate(_, ledger, e.layout).leftMap(mismatch))
+              EraInjection.translate(t, ledger, e.layout).leftMap(mismatch)
             case c: ConwayPoolLedger =>
-              EraInjection
-                .own(t, c.layout)
-                .flatMap(EraInjection.translate(_, ledger, c.layout).leftMap(mismatch))
+              EraInjection.translate(t, ledger, c.layout).leftMap(mismatch)
         case Redecode => EraInjection.redecode(t, ledger)
 
   /** How a held transaction brought into a new era is validated there: under [[Translate]] it stays
@@ -149,11 +135,11 @@ object EraInjection:
   /** The whole transaction of `era` as the reference writes it, to relay and to list: before Alonzo
     * the record `[body, witnesses, auxiliary data or null]` (`EncCBOR (ShelleyTx l era)`,
     * `eras/shelley/impl/src/Cardano/Ledger/Shelley/Tx.hs:247-262`, cardano-ledger f649f975), from
-    * Alonzo the four items with the flag ([[Tx.envelope]]). Each part keeps the bytes it was read
-    * from, as the ledger's memoized parts do.
+    * Alonzo the four items with the flag ([[TxEnvelope.envelope]]). Each part keeps the bytes it
+    * was read from, as the ledger's memoized parts do.
     */
   def envelope(parts: Block.Transaction, era: Era): Bytes = era match
-    case Era.Alonzo | Era.Babbage | Era.Conway | Era.Dijkstra => Tx.envelope(parts)
+    case Era.Alonzo | Era.Babbage | Era.Conway | Era.Dijkstra => TxEnvelope.envelope(parts)
     case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary =>
       Bytes.fromArray(Array(0x83.toByte)) ++ parts.body ++ parts.witnesses ++
         parts.auxiliaryData.getOrElse(Bytes.fromArray(Array(0xf6.toByte)))
@@ -182,50 +168,17 @@ object EraInjection:
   private def reaches(from: Era, to: Era): Boolean =
     LedgerMempoolEra.of(from).exists(after(_, to))
 
-  /** `t` read in the types of its own era, a pool's parameters in `layout`: a transaction of an era
-    * from Shelley to Babbage as the flat decoders read it, by its era's decoders (no verdict where
-    * they refuse what the flat ones read, [[EarlierUnjudged.Projection]]), and one of Conway by
-    * Conway's ([[ConwayUnjudged.Projection]]); one in its era's types already as it is.
-    */
-  private def own(t: InEra, layout: StateLayout): Either[Rejection, InEra] = t match
-    case InEra.Flat(era, flat) =>
-      LedgerMempoolEra.of(era) match
-        case Some(e) =>
-          EarlierRead
-            .of(e, flat.parts, layout)
-            .bimap(
-              c => Rejection.EarlierUnjudged(Some(flat.parts.id), EarlierUnjudged.Projection(c)),
-              InEra.InEarlier(_)
-            )
-        case None =>
-          era match
-            case Era.Conway =>
-              ConwayRead
-                .of(flat, layout)
-                .bimap(
-                  c => Rejection.ConwayUnjudged(Some(flat.parts.id), ConwayUnjudged.Projection(c)),
-                  InEra.InConway(_)
-                )
-            case Era.Byron | Era.Shelley | Era.Allegra | Era.Mary | Era.Alonzo | Era.Babbage |
-                Era.Dijkstra =>
-              Left(Rejection.WrongEra(era.index, era))
-    case InEra.InEarlier(_) | InEra.InConway(_) | InEra.InDijkstra(_) => Right(t)
-
-  /** `t`, of the ledger's era, read in the ledger's types and layout ([[EarlierPoolLedger.read]],
-    * [[ConwayPoolLedger.read]]); one in its era's types already as it is.
-    */
+  /** `t`, of the ledger's era, read in the ledger's types and layout. */
   private[mempool] def projected(ledger: PoolLedger, t: InEra): Either[Rejection, InEra] =
     def wrong: Rejection = Rejection.WrongEra(t.era.index, ledger.era)
     (ledger, t) match
-      case (e: EarlierPoolLedger[?], InEra.Flat(_, flat)) => e.read(flat).map(InEra.InEarlier(_))
       case (e: EarlierPoolLedger[?], InEra.InEarlier(read)) =>
         e.ofEra(read).map(InEra.InEarlier(_)).toRight(wrong)
-      case (c: ConwayPoolLedger, InEra.Flat(_, flat)) => c.read(flat).map(InEra.InConway(_))
       case (_: ConwayPoolLedger, InEra.InConway(_)) | (_: DijkstraLedger, InEra.InDijkstra(_)) =>
         Right(t)
       case (_: EarlierPoolLedger[?], InEra.InConway(_) | InEra.InDijkstra(_)) |
           (_: ConwayPoolLedger, InEra.InEarlier(_) | InEra.InDijkstra(_)) |
-          (_: DijkstraLedger, InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InConway(_)) =>
+          (_: DijkstraLedger, InEra.InEarlier(_) | InEra.InConway(_)) =>
         Left(wrong)
 
   /** `translateEra` of a transaction into each era after its own up to the ledger's
@@ -242,7 +195,7 @@ object EraInjection:
   private def translate(t: InEra, ledger: PoolLedger, layout: StateLayout): Either[Era, InEra] =
     t match
       case InEra.InEarlier(read) if after(read.era, ledger.era) => step(read, ledger, layout)
-      case InEra.Flat(_, _) | InEra.InEarlier(_) | InEra.InConway(_) | InEra.InDijkstra(_) =>
+      case InEra.InEarlier(_) | InEra.InConway(_) | InEra.InDijkstra(_) =>
         Left(t.era)
 
   private def step[E <: EraTag](
@@ -279,18 +232,28 @@ object EraInjection:
         t.raw,
         Cbor.Limits.Unbounded,
         DetachedRecords.Shapes.transaction(to)
-      )(_ => mismatch)(root => Tx.envelopeParts(root, to).leftMap(_ => mismatch))
+      )(_ => mismatch)(root => TxEnvelope.parts(root, to).leftMap(_ => mismatch))
     ledger match
       case _: DijkstraLedger => intoDijkstra(t).leftMap(_ => mismatch)
       case e: EarlierPoolLedger[?] =>
         parts(e.era).flatMap(p =>
           EarlierRead.of(e.eraOf, p, e.layout).bimap(_ => mismatch, InEra.InEarlier(_))
         )
-      // Conway's as its pool reads a submission: the flat decoders first, whose refusal is the
-      // mismatch, then Conway's, whose disagreement is no verdict ([[ConwayPoolLedger.read]])
+      // Conway's as its pool reads a submission (`ConwayRead.of`): a decode error is the era
+      // mismatch; a non-decode era disagreement is no verdict
       case c: ConwayPoolLedger =>
         parts(Era.Conway).flatMap(p =>
-          Tx.fromBlock(p, Era.Conway)
-            .leftMap(_ => mismatch)
-            .flatMap(flat => c.read(EraTx(p, flat)).map(InEra.InConway(_)))
+          ConwayRead
+            .of(p, c.layout)
+            .bimap(
+              {
+                case EraTxError.Decode(_) => mismatch
+                case other @ (EraTxError.NotInEra(_) | EraTxError.NoDelegatee |
+                    EraTxError.Vocab(_) | EraTxError.PParams(_) | EraTxError.ScriptsReadAgain |
+                    EraTxError.OtherLevel | EraTxError.WitnessDataReadAgain |
+                    EraTxError.StoredOutputDiffers | EraTxError.TranslationReadBack(_)) =>
+                  Rejection.ConwayUnjudged(Some(p.id), ConwayUnjudged.Projection(other))
+              },
+              InEra.InConway(_)
+            )
         )

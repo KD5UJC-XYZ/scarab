@@ -4,10 +4,16 @@ package xyz.kd5ujc.scarab.fuzz
 import cats.syntax.all.*
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
-import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader}
-import xyz.kd5ujc.scarab.ledger.Block
+import xyz.kd5ujc.scarab.protocol.{Era, NtNHeader, StateLayout}
+import xyz.kd5ujc.scarab.ledger.{Block, TxEnvelope}
 import xyz.kd5ujc.scarab.ledger.byron.ByronBody
-import xyz.kd5ujc.scarab.ledger.TxBody
+import xyz.kd5ujc.scarab.ledger.era.EraTxBody
+import xyz.kd5ujc.scarab.ledger.era.allegra.AllegraTxBody
+import xyz.kd5ujc.scarab.ledger.era.alonzo.{AlonzoTxBody, AlonzoTxCert}
+import xyz.kd5ujc.scarab.ledger.era.babbage.{BabbageTxBody, BabbageTxCert}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxBody
+import xyz.kd5ujc.scarab.ledger.era.mary.MaryTxBody
+import xyz.kd5ujc.scarab.ledger.era.shelley.ShelleyTxBody
 import scala.jdk.CollectionConverters.*
 import scala.util.Random
 import xyz.kd5ujc.scarab.models.gen.{CddlSampler, Config, Generator, QName}
@@ -356,7 +362,7 @@ object Corpus extends munit.Assertions:
   /** Split the era's submitted-transaction envelope into the parts a block holds; before Alonzo, a
     * transaction that holds detached records as the reference reads it, through the production
     * shape of a whole transaction ([[xyz.kd5ujc.scarab.ledger.DetachedRecords.Shapes.transaction]])
-    * and its parts' original bytes ([[xyz.kd5ujc.scarab.ledger.Tx.envelopeParts]]).
+    * and its parts' original bytes ([[xyz.kd5ujc.scarab.ledger.TxEnvelope.parts]]).
     */
   def asTransaction(b: Bytes, era: Era): Option[Block.Transaction] =
     plainTransaction(b, era).orElse(
@@ -367,7 +373,7 @@ object Corpus extends munit.Assertions:
               b,
               Cbor.Limits.Unbounded,
               xyz.kd5ujc.scarab.ledger.DetachedRecords.Shapes.transaction(era)
-            )(_ => ())(n => xyz.kd5ujc.scarab.ledger.Tx.envelopeParts(n, era).left.map(_ => ()))
+            )(_ => ())(n => TxEnvelope.parts(n, era).left.map(_ => ()))
             .toOption
         )
         .flatten
@@ -397,10 +403,54 @@ object Corpus extends munit.Assertions:
 
   /** Addresses of the outputs of the committed transactions (Shelley and Byron). */
   lazy val addresses: Vector[Array[Byte]] =
+    val layout = StateLayout.Node11_1
+    def outputs[E <: xyz.kd5ujc.scarab.ledger.state.EraTag](
+        body: xyz.kd5ujc.scarab.ledger.era.TxBody[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top, E]
+    )(using b: EraTxBody[E]): Vector[Array[Byte]] =
+      b.outputs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](body)(using b.top)
+        .map(o => b.outputsOf.address(o).raw.toArray)
     shelleyBlocks
       .flatMap(b => b.transactions.map(t => (b.era, t)))
-      .flatMap((era, t) => TxBody.decode(t.body, era).toOption.toVector.flatMap(_.outputs))
-      .map(_.address.raw.toArray)
+      .flatMap { (era, t) =>
+        era match
+          case Era.Shelley =>
+            ShelleyTxBody
+              .decode(t.body, layout)
+              .toOption
+              .toVector
+              .flatMap(outputs[xyz.kd5ujc.scarab.ledger.state.Shelley](_)(using EraTxBody.shelley))
+          case Era.Allegra =>
+            AllegraTxBody
+              .decode(t.body, layout)
+              .toOption
+              .toVector
+              .flatMap(outputs[xyz.kd5ujc.scarab.ledger.state.Allegra](_)(using EraTxBody.allegra))
+          case Era.Mary =>
+            MaryTxBody
+              .decode(t.body, layout)
+              .toOption
+              .toVector
+              .flatMap(outputs[xyz.kd5ujc.scarab.ledger.state.Mary](_)(using EraTxBody.mary))
+          case Era.Alonzo =>
+            AlonzoTxBody
+              .decode(t.body, layout)
+              .toOption
+              .toVector
+              .flatMap(outputs[xyz.kd5ujc.scarab.ledger.state.Alonzo](_)(using EraTxBody.alonzo))
+          case Era.Babbage =>
+            BabbageTxBody
+              .decode(t.body, layout)
+              .toOption
+              .toVector
+              .flatMap(outputs[xyz.kd5ujc.scarab.ledger.state.Babbage](_)(using EraTxBody.babbage))
+          case Era.Conway =>
+            ConwayTxBody
+              .decode(t.body, layout)
+              .toOption
+              .toVector
+              .flatMap(outputs[xyz.kd5ujc.scarab.ledger.state.Conway](_)(using EraTxBody.conway))
+          case Era.Byron | Era.Dijkstra => Vector.empty
+      }
       .distinct
       .take(200)
 
@@ -475,10 +525,10 @@ object Corpus extends munit.Assertions:
     inBlocks ++ pointer
 
   /** The reference's historical auxiliary data of `era`
-    * (`fixtures/reference/auxiliary-historical`), each as the bytes the reference read, accepted
-    * and refused.
+    * (`fixtures/reference/auxiliary-historical`), paired with its `oracle.decoded` verdict and
+    * `protocolMajor`.
     */
-  def auxiliaryData(era: Era): Vector[Array[Byte]] =
+  def auxiliaryDataCases(era: Era): Vector[(Array[Byte], Boolean, Int)] =
     io.circe.parser
       .parse(Files.readString(Path.of("fixtures/reference/auxiliary-historical/auxiliary.json")))
       .fold(error => fail(error.message), identity)
@@ -486,13 +536,27 @@ object Corpus extends munit.Assertions:
       .getOrElse(fail("not an array"))
       .filter(_.hcursor.get[String]("era").toOption.contains(era.toString))
       .filter(_.hcursor.get[String]("mode").toOption.contains("aux"))
-      .map(row =>
-        Bytes
+      .map { row =>
+        val bytes = Bytes
           .fromHex(
             row.hcursor.get[String]("auxiliary").fold(error => fail(error.message), identity)
           )
           .fold(error => fail(error.toString), _.toArray)
-      )
+        val decoded = row.hcursor
+          .downField("oracle")
+          .get[Boolean]("decoded")
+          .fold(error => fail(error.message), identity)
+        val major = row.hcursor
+          .get[Int]("protocolMajor")
+          .fold(error => fail(error.message), identity)
+        (bytes, decoded, major)
+      }
+
+  /** The reference's historical auxiliary data of `era`
+    * (`fixtures/reference/auxiliary-historical`), each as the bytes the reference read, accepted
+    * and refused.
+    */
+  def auxiliaryData(era: Era): Vector[Array[Byte]] = auxiliaryDataCases(era).map(_._1)
 
   /** The items of a transaction's parts, `index` 0 its body and 1 its witness set. */
   def transactionParts(txs: Vector[Array[Byte]], index: Int): Vector[Array[Byte]] =
@@ -557,9 +621,9 @@ object Corpus extends munit.Assertions:
 
   /** The reference's recorded block bodies of `era` (its three segments) after the header of a
     * recorded block of the era, as a block `[era tag, [header, bodies, witness sets, auxiliary
-    * data]]`, as `AllegraMaryTxDifferentialSuite` builds them.
+    * data]]`, paired with the reference verdict.
     */
-  def referenceBlocks(era: Era, tag: Byte): Vector[Array[Byte]] =
+  def referenceBlockCases(era: Era, tag: Byte): Vector[ReferenceCase] =
     val header = recordedBlocks(era).headOption
       .flatMap(b => Cbor.decode(Bytes.fromArray(b)).toOption)
       .flatMap(_.value match
@@ -570,8 +634,11 @@ object Corpus extends munit.Assertions:
         case _ => None)
       .getOrElse(fail(s"no recorded $era block"))
     referenceCases(era, CaseKind.BlockBody).map(c =>
-      Array(0x82.toByte, tag, 0x84.toByte) ++ header ++ c.bytes
+      c.copy(bytes = Array(0x82.toByte, tag, 0x84.toByte) ++ header ++ c.bytes)
     )
+
+  def referenceBlocks(era: Era, tag: Byte): Vector[Array[Byte]] =
+    referenceBlockCases(era, tag).map(_.bytes)
 
   /** The value of `key` in each body that holds it, as its bytes. */
   def bodyField(bodies: Vector[Array[Byte]], key: Int): Vector[Array[Byte]] =
@@ -620,14 +687,28 @@ object Corpus extends munit.Assertions:
       .flatMap(_.hcursor.get[String]("body"))
       .fold(error => fail(error.getMessage), identity)
     val previewBody = Bytes.fromHex(preview).fold(error => fail(error.toString), identity)
+    val layout = StateLayout.Node11_1
     (block :+ (previewBody, Era.Babbage))
       .filter((body, era) =>
-        TxBody
-          .decode(body, era)
-          .toOption
-          .exists(_.certificates.exists {
-            case xyz.kd5ujc.scarab.ledger.Certificate.Unregister(_, None) => true
-            case _                                                        => false
-          })
+        era match
+          case Era.Alonzo =>
+            AlonzoTxBody
+              .decode(body, layout)
+              .toOption
+              .exists(b =>
+                EraTxBody.alonzo
+                  .certs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](b)(using EraTxBody.alonzo.top)
+                  .exists(AlonzoTxCert.instance.getUnRegTxCert(_).isDefined)
+              )
+          case Era.Babbage =>
+            BabbageTxBody
+              .decode(body, layout)
+              .toOption
+              .exists(b =>
+                EraTxBody.babbage
+                  .certs[xyz.kd5ujc.scarab.ledger.era.TxLevel.Top](b)(using EraTxBody.babbage.top)
+                  .exists(BabbageTxCert.instance.getUnRegTxCert(_).isDefined)
+              )
+          case _ => false
       )
       .flatMap((body, _) => bodyField(Vector(body.toArray), 4))
