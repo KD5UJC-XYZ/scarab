@@ -4,6 +4,7 @@ import hashlib
 from contextlib import nullcontext
 import importlib.util
 import json
+from decimal import Decimal
 import tempfile
 from pathlib import Path
 import unittest
@@ -116,7 +117,7 @@ class GenesisFieldsOracleTests(unittest.TestCase):
         fingerprint = hashlib.md5(source, usedforsecurity=False).hexdigest()
         interface = f'  src_hash: {fingerprint}\ndirect package dependencies: ' + ' '.join(RUN.PACKAGES)
         outputs = [image, source, json.dumps({'install-plan': rows}), interface.encode(),
-                   json.dumps([self.rows[0]])]
+                   RUN.json_text([self.rows[0]])]
         with tempfile.TemporaryDirectory() as scratch:
             dest = Path(scratch)
             with (
@@ -159,18 +160,54 @@ class GenesisFieldsOracleTests(unittest.TestCase):
             base.parent.mkdir(parents=True)
             original = self.inputs.documents[selected]
             changed = dict(original, staking={})
-            base.write_text(json.dumps(changed))
+            base.write_text(RUN.json_text(changed))
             read_bytes = Path.read_bytes
             with patch.object(Path, 'read_bytes', lambda p: read_bytes(base if p == ROOT / selected else p)):
                 inputs = RUN.GenesisInputs()
-            base.write_text(json.dumps(original))
+            base.write_text(RUN.json_text(original))
             with patch.object(RUN, 'bases', side_effect=AssertionError('inventory reread')), \
                  patch.object(Path, 'read_bytes', side_effect=AssertionError('base reread')):
                 cases = RUN.generate(inputs)
                 self.assertEqual(len(cases), len(self.rows) + 2)
                 whole = next(c for c in cases if c['base'] == selected and c['op'] == 'none')
                 self.assertEqual(RUN.oracle_input(whole, inputs.documents)['input'], changed)
-                self.assertEqual(inputs.hashes[selected], hashlib.sha256(json.dumps(changed).encode()).hexdigest())
+                self.assertEqual(inputs.hashes[selected], hashlib.sha256(RUN.json_text(changed).encode()).hexdigest())
+
+    def test_whole_and_mutated_inputs_and_verdicts_preserve_precise_numbers(self):
+        base = self.inputs.paths[RUN.MUTATED, 'shelley']
+        token = '3.0000000000000001'
+        source = ('{"updateQuorum": ' + token + ', "examples": ["3.0000000000000001", -0, 1e+02], "field": 1}').encode()
+        with patch.object(RUN, 'bases', return_value=[(RUN.MUTATED, 'shelley', base)]), \
+             patch.object(Path, 'read_bytes', return_value=source):
+            inputs = RUN.GenesisInputs()
+        whole = inputs.case('shelley', RUN.MUTATED, 'none', [])
+        removed = inputs.case('shelley', RUN.MUTATED, 'remove', ['field'])
+        self.assertEqual(inputs.hashes[base], hashlib.sha256(source).hexdigest())
+        ratio = '0.20000000000000001'
+
+        def oracle(command):
+            mount = command[command.index('-v') + 1].removesuffix(':/in:ro')
+            payload = (Path(mount) / 'in.json').read_text()
+            self.assertEqual(payload.count('"updateQuorum": ' + token), 2)
+            self.assertEqual(payload.count('["' + token + '", -0, 1e+02]'), 2)
+            docs = json.loads(payload, parse_float=Decimal)
+            self.assertIn('field', docs[0]['input'])
+            self.assertNotIn('field', docs[1]['input'])
+            self.assertEqual(docs[1]['input']['updateQuorum'], Decimal(token))
+            return RUN.json_text([dict(c, reference={'accepted': True, 'result': {'monetaryExpansion': Decimal(ratio)}})
+                                  for c in (whole, removed)]).encode()
+
+        with patch.object(RUN.subprocess, 'check_output', side_effect=oracle):
+            rows = RUN.run_image([whole, removed], 'image', inputs, '/unused')
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / 'cases.jsonl'
+            path.write_text(''.join(RUN.json_text(r, sort_keys=True) + '\n' for r in rows))
+            self.assertEqual(path.read_text().count('"monetaryExpansion": ' + ratio), 2)
+            with patch.object(RUN, 'CASES_FILE', path):
+                exact = RUN.recorded()
+                self.assertEqual(exact, rows)
+                path.write_text(path.read_text().replace(ratio, '0.2'))
+                self.assertNotEqual(RUN.recorded(), rows)
 
     def test_replay_requires_the_image_program_digest_from_the_fixture(self):
         with (

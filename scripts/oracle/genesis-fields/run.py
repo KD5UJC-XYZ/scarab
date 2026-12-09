@@ -19,6 +19,8 @@ import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -69,6 +71,31 @@ def bases():
     return out
 
 
+@dataclass(frozen=True)
+class NumberToken:
+    """A number from the source JSON, including its original spelling."""
+    text: str
+
+
+def json_text(value, *, sort_keys=False):
+    """Relay source tokens verbatim and preserve exact numeric verdicts in fixture rows."""
+    def encode(v):
+        if isinstance(v, NumberToken):
+            return v.text
+        if isinstance(v, Decimal):
+            # Keep the established fixture spelling only when it expresses the same decimal.
+            previous = json.dumps(float(v))
+            return previous if Decimal(previous) == v else str(v)
+        if isinstance(v, list):
+            return "[" + ", ".join(encode(item) for item in v) + "]"
+        if isinstance(v, dict):
+            keys = sorted(v) if sort_keys else v
+            return "{" + ", ".join(json.dumps(k) + ": " + encode(v[k]) for k in keys) + "}"
+        return json.dumps(v)
+
+    return encode(value)
+
+
 class GenesisInputs:
     """One inventory and one read of each input file for generation, execution and provenance."""
 
@@ -81,7 +108,7 @@ class GenesisInputs:
         self.hashes = {}
         for path in dict.fromkeys(self.paths.values()):
             content = (ROOT / path).read_bytes()
-            self.documents[path] = json.loads(content)
+            self.documents[path] = json.loads(content, parse_int=NumberToken, parse_float=NumberToken)
             self.hashes[path] = hashlib.sha256(content).hexdigest()
 
     def load(self, label, era):
@@ -294,11 +321,11 @@ def verified_image(tag):
 
 def run_image(cases, image, inputs, build):
     with tempfile.TemporaryDirectory() as scratch:
-        (Path(scratch) / "in.json").write_text(json.dumps([oracle_input(c, inputs.documents) for c in cases]))
+        (Path(scratch) / "in.json").write_text(json_text([oracle_input(c, inputs.documents) for c in cases]))
         output = subprocess.check_output([*DOCKER_RUN, "-v", f"{scratch}:/in:ro", "-v", f"{build}:/build:ro",
                                           "--entrypoint", "/build/genesis-fields", image, "/in/in.json"])
     results = []
-    for case, verdict in zip(cases, json.loads(output), strict=True):
+    for case, verdict in zip(cases, json.loads(output, parse_float=Decimal), strict=True):
         if (case["name"], case["kind"]) != (verdict["name"], verdict["kind"]):
             raise ValueError(f"oracle verdict does not match case {case['name']}")
         results.append(dict(case, reference=verdict["reference"]))
@@ -310,7 +337,7 @@ def sha256(path):
 
 
 def recorded():
-    return [json.loads(line) for line in CASES_FILE.read_text().splitlines() if line]
+    return [json.loads(line, parse_float=Decimal) for line in CASES_FILE.read_text().splitlines() if line]
 
 
 def strip(c):
@@ -361,13 +388,13 @@ def main():
             results = run_image(cases, image, inputs, build)
         metadata = provenance(image, len(results), args.image, program_digest, inputs)
         FIXTURE.mkdir(parents=True, exist_ok=True)
-        CASES_FILE.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in results))
+        CASES_FILE.write_text("".join(json_text(r, sort_keys=True) + "\n" for r in results))
         PROVENANCE.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
         print(f"recorded {len(results)} cases")
         return 0
     rows = recorded()
     metadata = json.loads(PROVENANCE.read_text())
-    if [strip(c) for c in rows] != cases:
+    if [strip(c) for c in rows] != json.loads(json_text(cases), parse_float=Decimal):
         print("the generated cases differ from the fixture: run --record", file=sys.stderr)
         return 1
     verify_recorded(metadata, len(cases), inputs)
