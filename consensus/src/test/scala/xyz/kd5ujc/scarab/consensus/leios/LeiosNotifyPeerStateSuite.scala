@@ -79,7 +79,9 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
 
   private val forecastLimit = Right(Some(Word32.wrap(40000)))
 
-  test("a body offer is held to the announcement, offered once, and of 1 to the slot's forecast size bound") {
+  test(
+    "a body offer is held to the announcement, offered once, and of 1 to the slot's forecast size bound"
+  ) {
     val st = withAnnounced(a)
     val offered = st.blockOffer(point, size)(forecastLimit).fold(e => fail(e.toString), identity)
     assertEquals(
@@ -114,22 +116,32 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
       pruned.blockOffer(point, BytesSize.zero)(fail("pruned offer forecast")),
       Left(InvalidOffer.OfferTooOld(point, w64(101)))
     )
-    val offered = withAnnounced(a).blockOffer(point, size)(forecastLimit).fold(e => fail(e.toString), identity)
+    val offered =
+      withAnnounced(a).blockOffer(point, size)(forecastLimit).fold(e => fail(e.toString), identity)
     assertEquals(
       offered.blockOffer(point, BytesSize.zero)(fail("repeated offer forecast")),
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Body))
     )
     assertEquals(
-      LeiosNotifyPeerState.empty.blockOffer(point, BytesSize.zero)(fail("unannounced offer forecast")),
+      LeiosNotifyPeerState.empty.blockOffer(point, BytesSize.zero)(
+        fail("unannounced offer forecast")
+      ),
       Left(InvalidOffer.BlockOfferWithoutAnnouncement(point, Word32.wrap(0)))
     )
   }
 
-  test("the offered slot's immutable forecast distinguishes horizon, no Leios and its own size limit") {
+  test(
+    "the offered slot's immutable forecast distinguishes horizon, no Leios and its own size limit"
+  ) {
     val st = withAnnounced(a)
-    assertEquals(st.blockOffer(point, BytesSize.zero)(Right(None)), Left(InvalidOffer.BlockOfferOutsideHorizon(point)))
-    assertEquals(st.blockOffer(point, size)(Right(Some(Word32.wrap(0)))),
-      Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(size.toLong), Word32.wrap(0))))
+    assertEquals(
+      st.blockOffer(point, BytesSize.zero)(Right(None)),
+      Left(InvalidOffer.BlockOfferOutsideHorizon(point))
+    )
+    assertEquals(
+      st.blockOffer(point, size)(Right(Some(Word32.wrap(0)))),
+      Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(size.toLong), Word32.wrap(0)))
+    )
     val raised = Word32.wrap(650000)
     assert(st.blockOffer(point, BytesSize.wrap(raised.toLong))(Right(Some(raised))).isRight)
   }

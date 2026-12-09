@@ -120,6 +120,13 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   run the sbt task `node / runtimeClasspathFile` in the Docker build and run `scripts/devnet.py --name
   <name> leios-regimes`. The frozen Scarab `Forger.class` SHA-256 was
   `768cc77db692bb912e39a4f4d2d2c467e6f39e38e642912c39d759a7f45902d6`.
+  A second run with slot-specific EB offer limits submitted 810 transactions in 452 seconds, with zero
+  rejections. Before quorum, Scarab recorded 11 overflowing ranking blocks and the reference producers 73.
+  Neither announced an EB in that window. After quorum the reference producers announced nine EBs and
+  Scarab announced one at slot 4046 (`ac9fbc352f6e9edc9bb0f786cbd531f0d6533319e78b76d5c4ff18f894cd74d8`).
+  Each of the four reference nodes fetched its body and transactions, voted for it and observed its
+  certification. Both the live judge and offline rejudge passed. The frozen Scarab `Forger.class` SHA-256
+  was `1c235cac02a85af5d7619bd2ff269e5ed01dd97f875339543f90a579e4e78984`.
 - **Cancellation:** a cancellation during the validation leaves the pool as it was; once a transaction is held, its
   state, the pool's version and the `mempoolAdded` event are separate steps, as before.
 

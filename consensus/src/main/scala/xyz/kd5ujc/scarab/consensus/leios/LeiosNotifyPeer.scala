@@ -109,9 +109,10 @@ final case class LeiosNotifyPeerState(
       }
       .exists(_.fields.ebHash == point.hash)
 
-  /** `checkLeiosBlockOffer` (ouroboros-consensus d6856cd1 `MiniProtocol/LeiosNotify/Client/State.hs:225-249`).
-    * Only an announced, fresh, first offer needs a forecast from the immutable ledger for its own
-    * slot. An absent bound means outside the forecast horizon; an era without Leios has bound zero.
+  /** `checkLeiosBlockOffer` (ouroboros-consensus d6856cd1
+    * `MiniProtocol/LeiosNotify/Client/State.hs:225-249`). Only an announced, fresh, first offer
+    * needs a forecast from the immutable ledger for its own slot. An absent bound means outside the
+    * forecast horizon; an era without Leios has bound zero.
     */
   def blockOffer[E](point: EbPoint, claimed: BytesSize)(
       forecast: => Either[E, Option[Word32]]
@@ -128,7 +129,8 @@ final case class LeiosNotifyPeerState(
         case None => Left(InvalidOffer.BlockOfferOutsideHorizon(point))
         case Some(bound) if claimed == BytesSize.zero || claimed.toLong > bound.toLong =>
           Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(claimed.toLong), bound))
-        case Some(_) => Right(copy(offers = offers.updated(point, seen.copy(offeredBody = Some(claimed)))))
+        case Some(_) =>
+          Right(copy(offers = offers.updated(point, seen.copy(offeredBody = Some(claimed)))))
       }
 
   /** `checkLeiosClosureOffer` (`LeiosDemoLogic.hs` 2256-2278): held to the same announcement as the
