@@ -290,7 +290,7 @@ several commits or small pull requests into the branch per stage, and reaches `m
 | 6a. Remove the flat types | Delete `TxBody`, `Witnesses`, `Tx`, `Certificate` from the rules, fuzz targets and tools, once each is confirmed absent from every persisted codec. The storage form `TxOut` stays (§3.6). |
 | 6b. Era-typed headers and consensus parameters | Per-era consensus configuration, with headers indexed by era (§5). |
 | 6c. Mempool and submission before Conway | TxSubmission2 and the local monitor for every Shelley-based era. The mempool, local submission and the failure encoders before Conway moved into stage 5. |
-| 6d. Forging in every era (#544) | On 6b and 6c, with a devnet gate that starts in Shelley. |
+| 6d. Forging in every era (#544) | Shelley through Babbage use their era bodies, the slot’s consensus protocol and the ticked mempool snapshot. The `pool-eras` devnet starts in Shelley and checks reference adoption in all five eras. Byron block production stays conditional under #223. |
 
 **How stage 1 lands on the branch.** A match type needs a case and a class names the families it uses, so a
 family and its classes are declared in the commit that brings the first era having them, not ahead of every

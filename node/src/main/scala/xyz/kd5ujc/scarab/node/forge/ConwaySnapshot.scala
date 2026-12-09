@@ -12,7 +12,6 @@ import xyz.kd5ujc.scarab.node.mempool.{
   ConwayAdmitted,
   ConwayPoolEnv,
   ConwayPoolLedger,
-  Held,
   Mempool,
   MempoolEnv,
   MempoolState,
@@ -71,7 +70,7 @@ object ConwaySnapshots:
         using Raise[F, StorageError]
     ) = Applicative[F].pure(ConwaySnapshot.empty)
 
-  /** The node's: the snapshot of `mempool` 's held Conway transactions on `ticked`, the stored
+  /** The node's: the snapshot of `mempool` 's tickets on the Conway ledger `ticked`, the stored
     * outputs their rules read fetched from `utxoStore` first, as the reference reads them from the
     * forker of the unticked state (`roforkerReadTables`, `NodeKernel.hs:697-703` at
     * ouroboros-consensus 82ecba32), revalidated at `slot` in the environment `environment` gives,
@@ -89,7 +88,7 @@ object ConwaySnapshots:
       for
         pool <- mempool.snapshot
         env <- environment
-        reads = pool.entries.map(_.held).collect { case h @ Held.InConway(_) => h.in }
+        reads = pool.entries.map(_.held.in)
         utxo <- UtxoStore.complete(utxoStore, ticked.utxo, MempoolState.readSet(reads))
         judged <- Sync[F].blocking(
           MempoolState.conwaySnapshot(

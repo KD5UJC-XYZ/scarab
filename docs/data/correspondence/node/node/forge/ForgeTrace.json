@@ -12,5 +12,36 @@
   "enum node.forge.ForgeTrace": null,
   "enum node.forge.KesEvolutionError": null
  },
+ "entries": {
+  "def node.forge.CannotForge.at": {
+   "class": "Mirror",
+   "digest": "7ef48f8a044e2e4b",
+   "evidence": [
+    "TPraosLeadershipSuite"
+   ],
+   "note": "Check the KES start before matching the overlay delegate VRF hash.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/TPraos.hs",
+     "lines": [
+      480,
+      508
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "tpraosCheckCanForge"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.forge.CannotForge"
+   ],
+   "reason": "Namespace of the node’s post-election refusal checks."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/ForgeTrace.scala"
 }

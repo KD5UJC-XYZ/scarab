@@ -14,6 +14,8 @@ import xyz.kd5ujc.scarab.protocol.Era
   * mempool translate time as the block rules do without knowing those parameters.
   */
 trait TxClock[S]:
+  def byronK: BigInt
+
   def at(state: S, era: Era, slot: BigInt): flat.PosixClock
 
   /** Whether the era history at the state's tip translates `slot`: `wallclockToSlot` of the summary
@@ -24,6 +26,12 @@ trait TxClock[S]:
     * before that era's end time.
     */
   def translates(state: S, slot: BigInt): Boolean
+
+  /** The era containing the slot in the same forecast, including a known transition. */
+  def eraAt(state: S, slot: BigInt): Option[Era]
+
+  /** The first Shelley epoch once the transition is known to the interpreter. */
+  def firstShelleyEpoch(state: S): Option[BigInt]
 
 object TxClock:
   /** The clock of a chain read by `ChainRead`, placed by `geometry` as the state resolves it
@@ -37,8 +45,16 @@ object TxClock:
       byron: EraHistory.ByronParams,
       forks: HardForkConfig
   )(using read: ChainRead[S]): TxClock[S] = new TxClock[S]:
+    def byronK: BigInt = byron.k
     private def placement(state: S) = Placement(state.geometry(geometry), byron, forks)
     def at(state: S, era: Era, slot: BigInt): flat.PosixClock =
       state.clock(start, placement(state), era, slot)
     def translates(state: S, slot: BigInt): Boolean =
       state.summary(placement(state)).last.end.forall(slot < _.slot)
+    def eraAt(state: S, slot: BigInt): Option[Era] =
+      state.summary(placement(state)).toVector.zip(Era.values).collectFirst {
+        case (summary, era) if summary.start.slot <= slot && summary.end.forall(slot < _.slot) =>
+          era
+      }
+    def firstShelleyEpoch(state: S): Option[BigInt] =
+      state.summary(placement(state)).toVector.lift(Era.Shelley.index).map(_.start.epoch)

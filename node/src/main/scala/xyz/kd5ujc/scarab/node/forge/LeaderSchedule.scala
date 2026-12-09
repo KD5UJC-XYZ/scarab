@@ -92,12 +92,12 @@ final class LeaderSchedule[F[_]: Async] private (
     */
   private def all(value: InForce): Stream[F, Added] =
     Stream.eval(now).flatMap { signalled =>
-      val clock = geometry.slotAt(signalled)
+      val clock = value.epochs.headOption.fold(geometry)(_.geometry).slotAt(signalled)
       val live = value.epochs.filter(_.end > clock)
       Stream.exec(state.update(_.pruned(clock).started(live))) ++
         Stream
           .emits(live)
-          .map(inputs => walk(inputs, Pacing.target(geometry, inputs, signalled)))
+          .map(inputs => walk(inputs, Pacing.target(inputs.geometry, inputs, signalled)))
           .parJoinUnbounded
     }
 
@@ -116,7 +116,7 @@ final class LeaderSchedule[F[_]: Async] private (
   private def step(inputs: EpochInputs): F[Step] =
     for
       at <- now
-      clock = geometry.slotAt(at)
+      clock = inputs.geometry.slotAt(at)
       current <- state.get
       result <- current.of(inputs).flatMap(_.next(clock)) match
         case None => F.pure(Step.Ended)
@@ -143,7 +143,9 @@ final class LeaderSchedule[F[_]: Async] private (
     yield result
 
   private def pause(target: Pacing.Target, added: Added): F[Unit] =
-    now.flatMap(at => sleep(Pacing.pause(geometry, target, at, added.schedule, added.took)))
+    now.flatMap(at =>
+      sleep(Pacing.pause(added.schedule.inputs.geometry, target, at, added.schedule, added.took))
+    )
 
 object LeaderSchedule:
   /** The slots decided between two pauses. */
@@ -210,14 +212,7 @@ object LeaderSchedule:
     @tailrec def go(slot: BigInt, led: Vector[(BigInt, VrfCert)]): Decided =
       if slot >= until then Decided(inputs, from, until, led, None)
       else
-        Leadership.decide(
-          slot,
-          inputs.nonce,
-          key,
-          inputs.stake,
-          inputs.total,
-          inputs.activeSlotsCoeff
-        ) match
+        Leadership.check(slot, inputs, key) match
           case Right(cert)                   => go(slot + 1, led :+ (slot -> cert))
           case Left(ForgeError.NotLeader(_)) => go(slot + 1, led)
           case Left(failure)                 => Decided(inputs, from, slot, led, Some(failure))

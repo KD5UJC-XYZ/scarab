@@ -72,6 +72,29 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
 
   private lazy val leiosSetup = setupOf(ReferenceBuild.Leios)
 
+  test("a certifying slot uses the Byron boundary learned on its selected parent") {
+    devnetStates.map { states =>
+      val parent = MirrorSteps.withConsensus(states.last)(c =>
+        c.copy(byron = c.byron.copy(firstShelleyEpoch = Some(1)))
+      )
+      val geometry =
+        leiosSetup.geometry.copy(byron = xyz.kd5ujc.scarab.ledger.ByronSpan.derived(10, 1000))
+      val slot = 10 + geometry.epochSize
+      val env = MirrorDijkstra.envAt(
+        parent,
+        slot,
+        Era.Dijkstra,
+        leiosSetup.praos.copy(geometry = geometry),
+        leiosSetup.globals,
+        leiosSetup.byronHistory,
+        xyz.kd5ujc.scarab.plutus.PlutusBackend.default
+      )
+      assertEquals(env.globals.ledger.firstEpoch, BigInt(1))
+      assertEquals(env.globals.geometry.epochOf(slot), BigInt(2))
+      assertEquals(env.config.geometry, geometry.resolved(1))
+    }
+  }
+
   /** The devnet chain from Origin: 33 Conway blocks, then 8 Dijkstra blocks. */
   private lazy val devnetChain: Vector[(Header, Bytes)] =
     Files

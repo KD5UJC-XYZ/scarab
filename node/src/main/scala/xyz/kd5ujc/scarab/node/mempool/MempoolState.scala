@@ -610,7 +610,7 @@ final case class MempoolState private (
               Rejection.AlreadyHeld(in.id)
             )
             admitted <- MempoolState
-              .admit(measured.ledger, in, env, tipSlot, source)
+              .admit(measured.ledger, in, env, tipSlot + 1, source)
               .map((next, held) => MempoolState.Admitted(next, held, refScriptBytes))
           yield admitted
         )
@@ -656,21 +656,30 @@ final case class MempoolState private (
           cleared.copy(base = Left(why), tipSlot = slot, current = Left(why)),
           entries.map(_ -> Rejection.NoLedger(why))
         )
-      case Right(l) =>
-        val start = cleared.copy(base = Right(l), tipSlot = slot, current = Right(l))
-        entries.foldLeft((start, Vector.empty[(Entry, Rejection)])) {
-          case ((state, dropped), entry) =>
-            MempoolState.judging(
-              state.current
-                .leftMap(Rejection.NoLedger(_))
-                .flatMap(MempoolState.revalidate(entry, _, l, env, slot))
-            ) match
-              case Right((next, kept)) =>
-                (state.appended(kept).copy(current = Right(next)), dropped)
-              // a refusal, or no verdict (`Ledger(Unverifiable | Unavailable)`, `RulesDefect`):
-              // the transaction leaves the pool with its reason
-              case Left(rejection) => (state, dropped :+ (entry -> rejection))
-        }
+      case Right(l) => copy(tipSlot = slot).snapshotAt(l, slot + 1, env)
+
+  /** Revalidate the tickets in order on the ledger already ticked to `judgedAt`. A tip sync checks
+    * the next slot. A forging snapshot checks the actual slot being forged (ouroboros-consensus
+    * 82ecba32, Mempool/Query.hs, implGetSnapshotFor).
+    */
+  private[node] def snapshotAt(
+      ledger: PoolLedger,
+      judgedAt: BigInt,
+      env: MempoolEnv
+  ): (MempoolState, Vector[(Entry, Rejection)]) =
+    val start = cleared.copy(base = Right(ledger), current = Right(ledger))
+    entries.foldLeft((start, Vector.empty[(Entry, Rejection)])) { case ((state, dropped), entry) =>
+      MempoolState.judging(
+        state.current
+          .leftMap(Rejection.NoLedger(_))
+          .flatMap(MempoolState.revalidate(entry, _, ledger, env, judgedAt))
+      ) match
+        case Right((next, kept)) =>
+          (state.appended(kept).copy(current = Right(next)), dropped)
+        // a refusal, or no verdict (`Ledger(Unverifiable | Unavailable)`, `RulesDefect`):
+        // the transaction leaves the pool with its reason
+        case Left(rejection) => (state, dropped :+ (entry -> rejection))
+    }
 
   /** Remove transactions by id (and, because later ones may spend their outputs, revalidate the
     * rest).
@@ -907,25 +916,26 @@ object MempoolState:
           (_: DijkstraLedger, InEra.InEarlier(_) | InEra.InConway(_)) =>
         Left(Rejection.WrongEra(in.era.index, ledger.era))
 
-  /** `in` admitted from `source` by `ledger` 's rule, judged at the successor of `tipSlot`, with
-    * the transaction as it is to be held: its parts as received and the flag of the verdict (the
-    * flag is neither hashed nor signed, the id is the hash of the body alone), as the reference
-    * relays the transaction it rebuilt.
+  /** `in` admitted from `source` by `ledger` 's rule, judged at `judgedAt`, with the transaction as
+    * it is to be held: its parts as received and the flag of the verdict (the flag is neither
+    * hashed nor signed, the id is the hash of the body alone), as the reference relays the
+    * transaction it rebuilt.
     */
   private def admit(
       ledger: PoolLedger,
       in: InEra,
       env: MempoolEnv,
-      tipSlot: BigInt,
+      judgedAt: BigInt,
       source: Source
   ): Either[Rejection, (PoolLedger, Held)] =
     (ledger, in) match
-      case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) => admitEarlier(e, t, env, tipSlot, source)
+      case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) =>
+        admitEarlier(e, t, env, judgedAt, source)
       case (c: ConwayPoolLedger, InEra.InConway(t)) =>
-        c.admit(t, ConwayPoolEnv.of(env, tipSlot + 1), source)
+        c.admit(t, ConwayPoolEnv.of(env, judgedAt), source)
           .map((next, held) => next -> Held.InConway(held))
       case (d: DijkstraLedger, InEra.InDijkstra(t)) =>
-        d.admit(t, DijkstraPoolEnv.of(env, tipSlot + 1), source)
+        d.admit(t, DijkstraPoolEnv.of(env, judgedAt), source)
           .map((next, held) => next -> Held.InDijkstra(held))
       case (_: EarlierPoolLedger[?], InEra.InDijkstra(_) | InEra.InConway(_)) |
           (_: ConwayPoolLedger, InEra.InEarlier(_) | InEra.InDijkstra(_)) |
@@ -937,13 +947,13 @@ object MempoolState:
       ledger: EarlierPoolLedger[E],
       t: EarlierRead[F],
       env: MempoolEnv,
-      tipSlot: BigInt,
+      judgedAt: BigInt,
       source: Source
   ): Either[Rejection, (PoolLedger, Held)] =
     ledger
       .ofEra(t)
       .toRight(Rejection.WrongEra(t.protocolEra.index, ledger.era))
-      .flatMap(ledger.admit(_, EarlierPoolEnv.of(env, tipSlot + 1, ledger.era), source))
+      .flatMap(ledger.admit(_, EarlierPoolEnv.of(env, judgedAt, ledger.era), source))
       .map((next, held) => next -> Held.InEarlier(held))
 
   /** A transaction past the steps of an admission before the timed one ([[MempoolState.measure]]):
@@ -995,9 +1005,9 @@ object MempoolState:
     case NoTime(used: DiffTime, capacity: DiffTime)
 
   /** A held transaction validated again on `current`, the state after the transactions kept before
-    * it, whose base `ledger` is ticked to the successor of `slot`: in its own era it is applied
-    * without the static checks (`reapplyTx`); of another era, it is brought into the ledger's
-    * ([[EraInjection.into]]) and validated as the build says ([[EraInjection.revalidation]]).
+    * it, whose base `ledger` is ticked to `slot`: in its own era it is applied without the static
+    * checks (`reapplyTx`); of another era, it is brought into the ledger's ([[EraInjection.into]])
+    * and validated as the build says ([[EraInjection.revalidation]]).
     */
   private def revalidate(
       entry: Entry,
@@ -1010,9 +1020,12 @@ object MempoolState:
       case (e: EarlierPoolLedger[?], Held.InEarlier(held)) if held.read.protocolEra == e.era =>
         reapplyEarlier(e, held, env, slot).map(_ -> entry)
       case (c: ConwayPoolLedger, Held.InConway(held)) =>
-        c.reapply(held, ConwayPoolEnv.of(env, slot + 1)).map(_ -> entry)
+        c.reapply(held, ConwayPoolEnv.of(env, slot)).map(_ -> entry)
+      case (c: ConwayPoolLedger, _) =>
+        rematchConway(entry, c, ConwayPoolEnv.of(env, slot))
+          .map((next, held) => next -> entry.copy(held = Held.InConway(held)))
       case (d: DijkstraLedger, Held.InDijkstra(held)) =>
-        d.reapply(held, DijkstraPoolEnv.of(env, slot + 1)).map(_ -> entry)
+        d.reapply(held, DijkstraPoolEnv.of(env, slot)).map(_ -> entry)
       case _ =>
         for
           in <- decoding(env.injection.into(entry.held.in, current))
@@ -1024,11 +1037,6 @@ object MempoolState:
                 case (e: EarlierPoolLedger[?], InEra.InEarlier(t)) =>
                   reapplyTranslatedEarlier(e, t, env, slot)
                     .map((next, held) => next -> entry.copy(held = held))
-                // a transaction of the era before translated into Conway, still held as validated
-                // ([[ConwayPoolLedger.reapplyTranslated]])
-                case (c: ConwayPoolLedger, InEra.InConway(t)) =>
-                  c.reapplyTranslated(t, ConwayPoolEnv.of(env, slot + 1))
-                    .map((next, held) => next -> entry.copy(held = Held.InConway(held)))
                 // a transaction translated into Dijkstra: none is, [[EraInjection.Translate]]
                 // stops short of it
                 case (_, _) => Left(Rejection.WrongEra(entry.era.index, ledger.era))
@@ -1037,8 +1045,25 @@ object MempoolState:
                 .map((next, held) => next -> entry.copy(held = held))
         yield out
 
+  /** Re-match a held transaction across a fork into Conway as the selected build does, on the
+    * ledger left by the preceding tickets. This is shared by pool sync and getSnapshotFor.
+    */
+  private def rematchConway(
+      entry: Entry,
+      ledger: ConwayPoolLedger,
+      env: ConwayPoolEnv
+  ): Either[Rejection, (ConwayPoolLedger, ConwayAdmitted)] =
+    val injection = EraInjection.of(env.judging.globals.ledger.referenceBuild)
+    decoding(injection.into(entry.held.in, ledger)).flatMap {
+      case InEra.InConway(tx) =>
+        injection.revalidation match
+          case EraInjection.Revalidation.Reapply => ledger.reapplyTranslated(tx, env)
+          case EraInjection.Revalidation.Apply   => ledger.admit(tx, env, Source.Remote)
+      case other => Left(Rejection.WrongEra(other.era.index, ledger.era))
+    }
+
   /** A held transaction of the ledger's era from Shelley to Babbage applied again as the build's
-    * consensus applies it ([[EarlierPoolLedger.reapply]]), judged at the successor of `slot`.
+    * consensus applies it ([[EarlierPoolLedger.reapply]]), judged at `slot`.
     */
   private def reapplyEarlier[E <: EraTag, F <: EraTag](
       ledger: EarlierPoolLedger[E],
@@ -1049,7 +1074,7 @@ object MempoolState:
     ledger
       .heldOfEra(held)
       .toRight(Rejection.WrongEra(held.read.protocolEra.index, ledger.era))
-      .flatMap(ledger.reapply(_, EarlierPoolEnv.of(env, slot + 1, ledger.era)))
+      .flatMap(ledger.reapply(_, EarlierPoolEnv.of(env, slot, ledger.era)))
 
   /** A held transaction translated into the ledger's era, reapplied as 11.1's consensus reapplies
     * it across the crossing ([[EarlierPoolLedger.reapplyTranslated]]).
@@ -1063,7 +1088,7 @@ object MempoolState:
     ledger
       .ofEra(t)
       .toRight(Rejection.WrongEra(t.protocolEra.index, ledger.era))
-      .flatMap(ledger.reapplyTranslated(_, EarlierPoolEnv.of(env, slot + 1, ledger.era)))
+      .flatMap(ledger.reapplyTranslated(_, EarlierPoolEnv.of(env, slot, ledger.era)))
       .map((next, held) => next -> Held.InEarlier(held))
 
   /** The held Dijkstra transactions of `entries` that still apply on `state`, the ledger state
@@ -1111,19 +1136,20 @@ object MempoolState:
         case Held.InEarlier(_) | Held.InConway(_) => acc
     }
 
-  /** The held Conway transactions of `entries` that still apply on `ledger`, the ledger state
-    * ticked to the slot being forged, in order, each applied again at that slot (`env`) as the
-    * build's consensus applies it ([[ConwayPoolLedger.reapplied]]: 11.1's `reapplyTx`, 11.2's and
-    * the Leios build's `reapplyValidatedTx`) on the state the ones before it left
-    * (`implGetSnapshotFor`, ouroboros-consensus 82ecba32 `Mempool/Query.hs:14-55`, and
-    * `computeSnapshot`, `Mempool/Impl/Common.hs:459-484`, whose `reapplyTxs @Discard` leaves out
-    * the transactions that no longer apply), and those the rules have no verdict on, which the
-    * forger withdraws from the pool (issue 584). Which is which is the type of the run's outcome: a
-    * defect of Conway's rules or an exception of the rules ([[Rejection.RulesDefect]]) is no
-    * verdict, a refusal leaves the transaction out of the snapshot and in the pool, which its next
-    * revalidation drops. The reference keeps the pool's own snapshot when the slot and the tip are
-    * the pool's (`Query.hs:29-36`); the Conway forger always revalidates, where the Dijkstra one
-    * takes the pool's own ([[dijkstraCached]]).
+  /** The held transactions of `entries` that still apply in Conway, rematched across a fork as in
+    * pool sync ([[rematchConway]]). They are checked on `ledger`, the ledger state ticked to the
+    * slot being forged, in order, each applied again at that slot (`env`) as the build's consensus
+    * applies it ([[ConwayPoolLedger.reapplied]]: 11.1's `reapplyTx`, 11.2's and the Leios build's
+    * `reapplyValidatedTx`) on the state the ones before it left (`implGetSnapshotFor`,
+    * ouroboros-consensus 82ecba32 `Mempool/Query.hs:14-55`, and `computeSnapshot`,
+    * `Mempool/Impl/Common.hs:459-484`, whose `reapplyTxs @Discard` leaves out the transactions that
+    * no longer apply), and those the rules have no verdict on, which the forger withdraws from the
+    * pool (issue 584). Which is which is the type of the run's outcome: a defect of Conway's rules
+    * or an exception of the rules ([[Rejection.RulesDefect]]) is no verdict, a refusal leaves the
+    * transaction out of the snapshot and in the pool, which its next revalidation drops. The
+    * reference keeps the pool's own snapshot when the slot and the tip are the pool's
+    * (`Query.hs:29-36`); the Conway forger always revalidates, where the Dijkstra one takes the
+    * pool's own ([[dijkstraCached]]).
     */
   def conwaySnapshot(
       entries: Vector[Entry],
@@ -1143,10 +1169,16 @@ object MempoolState:
               acc.copy(ledger = next, kept = acc.kept :+ (entry -> admitted))
             case Right(Left(_))  => acc
             case Left(noVerdict) => acc.copy(withheld = acc.withheld :+ (entry -> noVerdict))
-        // a Conway block takes Conway transactions: the pool's ledger is of the era of the slot
-        // after the tip, so a pool behind the crossing holds those of the era before, and one in
-        // Dijkstra (the Leios build) none of Conway
-        case Held.InEarlier(_) | Held.InDijkstra(_) => acc
+        case Held.InEarlier(_) | Held.InDijkstra(_) =>
+          judging(rematchConway(entry, acc.ledger, env)) match
+            case Right((next, admitted)) =>
+              val translated = entry.copy(held = Held.InConway(admitted))
+              acc.copy(ledger = next, kept = acc.kept :+ (translated -> admitted))
+            case Left(
+                  _: Rejection.WrongEra | _: Rejection.ConwayRefused | _: Rejection.Malformed
+                ) =>
+              acc
+            case Left(noVerdict) => acc.copy(withheld = acc.withheld :+ (entry -> noVerdict))
     }
     (done.kept, done.withheld)
 

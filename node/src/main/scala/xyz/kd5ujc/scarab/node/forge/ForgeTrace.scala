@@ -46,6 +46,26 @@ enum CannotForge:
     */
   case KeyNotUsableYet(currentKesPeriod: BigInt, opCertStartingKesPeriod: BigInt)
 
+  case TPraosKeyNotUsableYet(wallClock: BigInt, keyStart: BigInt)
+  case TPraosWrongVRF(expected: Bytes, actual: Bytes)
+
+  /** The checks after election, in reference order (ouroboros-consensus 82ecba32,
+    * Protocol/TPraos.hs, tpraosCheckCanForge).
+    */
+object CannotForge:
+  def at(slot: BigInt, period: BigInt, start: BigInt, inputs: EpochInputs): Option[CannotForge] =
+    inputs.election match
+      case EpochInputs.Election.Praos =>
+        Option.when(start > period)(KeyNotUsableYet(period, start))
+      case EpochInputs.Election.Transitional(_, overlay) =>
+        if start > period then Some(TPraosKeyNotUsableYet(period, start))
+        else
+          overlay.at(inputs.first, slot) match
+            case EpochInputs.OverlaySlot.Active(pair) =>
+              val actual = xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(inputs.vrf)
+              Option.when(actual != pair.vrf)(TPraosWrongVRF(pair.vrf, actual))
+            case EpochInputs.OverlaySlot.Stake | EpochInputs.OverlaySlot.Inactive => None
+
 /** The slot is outside the range the ledger view can be forecast to: `OutsideForecastRange`
   * (consensus 82ecba329 `Forecast.hs`), as `ledgerViewForecastAt` of
   * `Shelley/Ledger/SupportsProtocol.hs` 100-127 returns it.

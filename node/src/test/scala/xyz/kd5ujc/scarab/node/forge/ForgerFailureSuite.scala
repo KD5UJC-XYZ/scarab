@@ -38,6 +38,150 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
       .map(BigInt(_))
       .getOrElse(fail("fixture pool leads no slot"))
 
+  test(
+    "the live slot clock uses the selected chain's Byron boundary while waiting for the next slot"
+  ) {
+    val setup = xyz.kd5ujc.scarab.node.NodeSetup
+      .fromDirectory(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default)(
+        java.nio.file.Path.of("fixtures/preprod/genesis")
+      )
+      .fold(e => fail(e.message), identity)
+    val open = geometry.copy(byron = xyz.kd5ujc.scarab.ledger.ByronSpan.derived(10, 20000))
+    val p = pool(kesStart = 0)
+    val ledger = ledgerWith(p, 1)
+    val after = mirrorState(ledger)
+    val selected = after.extras match
+      case xyz.kd5ujc.scarab.consensus.state.MirrorExtras.InShelley(ls, consensus) =>
+        after.copy(extras =
+          xyz.kd5ujc.scarab.consensus.state.MirrorExtras.InShelley(
+            ls,
+            consensus.copy(byron = consensus.byron.copy(firstShelleyEpoch = Some(1)))
+          )
+        )
+      case _ => fail("expected the fixture's Shelley-based state")
+    def chain(state: xyz.kd5ujc.scarab.consensus.state.MirrorState) =
+      xyz.kd5ujc.scarab.consensus.VolatileChain.genesis(geometry.k.toInt, state)
+
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        h <- harness(
+          p,
+          ledger,
+          live = true,
+          enabled = false,
+          unbounded = true,
+          praos = config.copy(geometry = open),
+          clock = Some(IO.realTimeInstant.map(_.plusSeconds(205))),
+          txClock = xyz.kd5ujc.scarab.node.read.TxClock.of(
+            globals.systemStart,
+            open,
+            setup.byronHistory.copy(epochSlots = 10, slotLengthMillis = 20000),
+            setup.praos.forks
+          )
+        )
+        _ <- h.ref.set(chain(setup.mirrorStart))
+        _ <- h.forger.run.background.use { _ =>
+          for
+            _ <- h.clocked(10)
+            before <- h.forger.clockSlot.get
+            _ <- IO(assertEquals(before, Some(BigInt(10))))
+            _ <- h.ref.set(chain(selected))
+            _ <- h.settled(15).timeout(500.millis)
+            published <- h.forger.clockSlot.get
+          yield assertEquals(published, Some(BigInt(15)))
+        }
+      yield ()
+    })
+  }
+
+  test("a Byron slot with Shelley credentials is not led and leaves the KES state alone") {
+    val setup = xyz.kd5ujc.scarab.node.NodeSetup
+      .fromDirectory(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default)(
+        java.nio.file.Path.of("fixtures/preprod/genesis")
+      )
+      .fold(e => fail(e.message), identity)
+    val p = pool(kesStart = 0)
+    val slot = BigInt(1)
+    for
+      h <- withHandle(
+        harness(
+          p,
+          ledgerWith(p, 1),
+          unbounded = true,
+          praos = setup.praos,
+          txClock = xyz.kd5ujc.scarab.node.read.TxClock
+            .of(setup.globals.systemStart, setup.geometry, setup.byronHistory, setup.praos.forks)
+        )
+      )
+      _ <- h.ref.set(
+        xyz.kd5ujc.scarab.consensus.VolatileChain.genesis(geometry.k.toInt, setup.mirrorStart)
+      )
+      result <- h.forger.step(slot)
+      events <- h.seen
+    yield
+      assertEquals(result, Right(()))
+      assert(events.contains(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(slot))), events)
+      assert(!events.exists(_.isInstanceOf[ForgeEvent.StateInfo]), events)
+      assert(!events.exists(_.isInstanceOf[ForgeEvent.Failed]), events)
+  }
+
+  test(
+    "a Byron slot beyond its own 2k forecast leaves the live driver's Shelley KES key untouched"
+  ) {
+    import xyz.kd5ujc.scarab.node.read.ChainRead.given
+    val setup = xyz.kd5ujc.scarab.node.NodeSetup
+      .fromDirectory(xyz.kd5ujc.scarab.protocol.ReferenceBuild.Default)(
+        java.nio.file.Path.of("fixtures/preprod/genesis")
+      )
+      .fold(e => fail(e.message), identity)
+    val p = pool(kesStart = 0)
+    val byron = setup.byronHistory.copy(k = 2)
+    val slot = BigInt(101)
+    val limit = setup.mirrorStart.consensus.byron.ledger.get.lastSlot + 1 + 2 * byron.k
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        updates <- Ref.of[IO, Vector[BigInt]](Vector.empty)
+        h <- harness(
+          p,
+          ledgerWith(p, 1),
+          live = true,
+          unbounded = true,
+          praos = setup.praos.copy(slotsPerKesPeriod = 100),
+          clock = Some(IO.pure(setup.geometry.slotStart(slot))),
+          txClock = xyz.kd5ujc.scarab.node.read.TxClock
+            .of(setup.globals.systemStart, setup.geometry, byron, setup.praos.forks),
+          pause = Some {
+            case Forger.Point.Updating(s) => updates.update(_ :+ s)
+            case _                        => IO.unit
+          }
+        )
+        _ <- h.ref.set(
+          xyz.kd5ujc.scarab.consensus.VolatileChain.genesis(geometry.k.toInt, setup.mirrorStart)
+        )
+        _ <- h.forger.run.background.use(_ => h.settled(slot).timeout(2.seconds))
+        events <- h.seen
+        moved <- updates.get
+      yield
+        assert(
+          events.contains(
+            ForgeEvent.Loop(
+              ForgeTrace.NoLedgerView(
+                slot,
+                OutsideForecastRange(
+                  setup.mirrorStart.consensus.byron.ledger.map(_.lastSlot),
+                  limit,
+                  slot
+                )
+              )
+            )
+          ),
+          events
+        )
+        assertEquals(moved, Vector.empty)
+        assertEquals(p.creds.kes.period, 0)
+    })
+  }
+
   test("a forged block persistence failure retains its storage cause before publishing the tip") {
     val p = pool(kesStart = 50)
     val cause = StorageError.Io("volatile", new IOException("disk full"))
@@ -212,11 +356,14 @@ class ForgerFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with 
       (None, epoch),
       Forger.TipLedger.InConway(broken),
       mirrorState(nes).protocol,
-      epoch
+      epoch,
+      xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),
+      config.forks,
+      xyz.kd5ujc.scarab.protocol.Era.Conway
     )
     val handed = Forger.blockLedger(
       xyz.kd5ujc.scarab.ledger.rules.Globals(globals, geometry),
-      config.forks.transition(geometry.k),
+      config.forks,
       crossed,
       slot
     )

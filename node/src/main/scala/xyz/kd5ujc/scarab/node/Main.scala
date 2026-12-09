@@ -88,6 +88,7 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.node.forge.{
   BlockForgingState,
   ConwaySnapshots,
+  EarlierSnapshots,
   DijkstraSnapshots,
   ForgeEvent,
   ForgeEvents,
@@ -2105,10 +2106,9 @@ object Main extends IOApp:
       rules: Rules,
       opened: Storage[MirrorState]
   )(using Handle[IO, NodeError], Log[IO], Metrics[IO], Assertions[IO]): IO[RunEnd] =
-    import run.{genesis, setup}
+    import run.setup
     // A chain whose Byron span is derived learns the first Shelley epoch when it enters
-    // Shelley; a restored state past that point knows it, a fresh sync learns it on the way
-    // (the forger still needs a restart after that, see docs/compatibility.md).
+    // Shelley. A restored state can supply that boundary at startup.
     val globals =
       opened.state.consensus.byron.firstShelleyEpoch.fold(setup.globals)(e =>
         setup.globals.copy(firstEpoch = e)
@@ -2144,7 +2144,6 @@ object Main extends IOApp:
           instruments,
           chain,
           globals,
-          opened.state.geometry(genesis.geometry),
           supply.leios,
           supply.leiosFetch,
           supply.leiosVotes
@@ -2980,7 +2979,6 @@ object Main extends IOApp:
       instruments: Instruments,
       chain: Chain,
       globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals,
-      geometry: xyz.kd5ujc.scarab.ledger.EpochGeometry,
       leiosStore: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
       leiosVotes: Option[LeiosVotes[IO]]
@@ -3070,7 +3068,7 @@ object Main extends IOApp:
                     state,
                     slot,
                     xyz.kd5ujc.scarab.protocol.Era.Dijkstra,
-                    setup.praos.copy(geometry = geometry),
+                    setup.praos,
                     globals,
                     setup.byronHistory,
                     run.plutus
@@ -3090,7 +3088,7 @@ object Main extends IOApp:
               )
             ).flatMapN { (memoized, dijkstraSnapshots) =>
               Forger.create[IO, MirrorState](
-                setup.praos.copy(geometry = geometry),
+                setup.praos,
                 globals,
                 run.plutus,
                 setup.forgedProtocolVersion(options.producerSignal),
@@ -3101,6 +3099,14 @@ object Main extends IOApp:
                 utxoStore = Some(store),
                 source = Some(source),
                 enabled = !options.startsNonProducing(setup.config.settings),
+                handOver = setup.handOver,
+                earlierSnapshots = Some(
+                  new EarlierSnapshots(
+                    mempool,
+                    Some(store),
+                    chain.mempoolEnvironment.ask[MempoolEnv]
+                  )
+                ),
                 conwaySnapshots = Some(
                   ConwaySnapshots.ofPool[IO](
                     mempool,

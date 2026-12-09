@@ -286,11 +286,16 @@ STARVATION_MARKERS = ("Your app's responsiveness to a new asynchronous event", "
 
 
 def is_starvation_warning(line):
-    return any(m in line for m in STARVATION_MARKERS)
+    if line.lstrip().startswith("{"):
+        try:
+            return json.loads(line).get("event") == "cpuStarvation"
+        except json.JSONDecodeError:
+            return False
+    return line.startswith("cpu starvation: clock drift ") or any(m in line for m in STARVATION_MARKERS)
 
 
 def starvation_warnings(path):
-    """Number of cats-effect CPU-starvation warnings in the follower log."""
+    """Count structured Node.CpuStarvation events and the older plain-text runtime warnings."""
     if not path.exists():
         return 0
     return sum(1 for line in path.read_text(errors="replace").split("\n") if is_starvation_warning(line))

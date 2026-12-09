@@ -202,8 +202,10 @@ trait ForgeFixture:
       praos: PraosConfig = config,
       committedChain: Boolean = false,
       conwaySnapshots: Option[ConwaySnapshots[IO] => ConwaySnapshots[IO]] = None,
+      txClock: TxClock[MirrorState] = summon[TxClock[MirrorState]],
       rulesPause: Header => IO[Unit] = _ => IO.unit
   )(using Handle[IO, NodeError]): IO[Harness] =
+    given TxClock[MirrorState] = txClock
     given Assertions[IO] = assertions
     val rulesGlobals = globals.copy(network = network)
     for

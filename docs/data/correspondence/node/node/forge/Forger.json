@@ -43,9 +43,7 @@
   "def node.forge.Forger.Shared.create": null,
   "def node.forge.Forger.Ticked#params": null,
   "def node.forge.Forger.TipLedger#epoch": null,
-  "def node.forge.Forger.TipLedger#era": null,
   "def node.forge.Forger.TipLedger#inEra": null,
-  "def node.forge.Forger.TipLedger#leaderPools": null,
   "def node.forge.Forger.announced": null,
   "def node.forge.Forger.between": null,
   "def node.forge.Forger.blockLedger": null,
@@ -109,5 +107,19 @@
   "val node.forge.Forger.WakeMargin": null,
   "val node.forge.Forger.WarmRetry": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.Forger.TipLedger#era"
+   ],
+   "reason": "Project the protocol era from the typed tip so the leader proof and ticked ledger can be matched."
+  },
+  {
+   "definitions": [
+    "def node.forge.Forger.TipLedger#afterVoting"
+   ],
+   "reason": "Read the stored hard-fork voting-deadline count from the forger’s typed ledger context."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Forger.scala"
 }

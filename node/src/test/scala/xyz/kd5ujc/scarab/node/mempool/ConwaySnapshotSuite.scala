@@ -55,38 +55,31 @@ class ConwaySnapshotSuite extends FunSuite:
     }
   }
 
-  test("a transaction of another era is not a Conway block's") {
+  test("a Conway forging snapshot translates dependent held Babbage payments in ticket order") {
+    import xyz.kd5ujc.scarab.ledger.TxIn
+    import xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra
+    import xyz.kd5ujc.scarab.ledger.rules.NativeRules
+    import xyz.kd5ujc.scarab.ledger.state.{Babbage, ShelleyBasedEra}
+    given ShelleyBasedEra[Babbage] = ShelleyBasedEra.SBabbage
+    val babbage =
+      EarlierPools.ledger(LedgerMempoolEra.SBabbage, NativeRules.stateIn[Babbage](7, Vector.empty))
+    val (parentRaw, parentId) = pay(2)
+    val (childRaw, childId) =
+      tx(Vector(TxIn(parentId, 0)), Vector(alice.address() -> (98 * ada)), ada, Vector(bob))
     val l3 = TxKit.ledger(3)
-    val conway = held(l3, pay(1)._1)
-    val (raw, _) = pay(2)
-    val parts = MempoolState
-      .read(
-        xyz.kd5ujc.scarab.node.mempool
-          .Submission(xyz.kd5ujc.scarab.protocol.Era.Conway.index, raw),
-        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
-      )
-      .fold(
-        r => fail(r.message),
-        {
-          case MempoolState.Read.Decoded(InEra.InConway(r)) => r.parts
-          case other                                        => fail(s"unexpected read: $other")
-        }
-      )
-    given xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra[xyz.kd5ujc.scarab.ledger.state.Babbage] =
-      xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SBabbage
-    val babbage = EarlierPools.entry(
-      EarlierPools.ledger(
-        xyz.kd5ujc.scarab.ledger.era.rules.LedgerMempoolEra.SBabbage,
-        xyz.kd5ujc.scarab.ledger.rules.NativeRules.stateIn[xyz.kd5ujc.scarab.ledger.state.Babbage](
-          7,
-          Vector.empty
-        )
-      )
-    )(parts, 2L, env, slot - 1)
-    val (kept, withheld) =
-      MempoolState.conwaySnapshot(Vector(babbage, conway), l3, ConwayPoolEnv.of(env, slot))
-    assertEquals(ids(kept), Vector(conway.id))
-    assertEquals(withheld, Vector.empty)
+    def ticket(raw: Bytes, n: Long) =
+      EarlierPools.entry(babbage)(l3.readOf(raw).parts, n, env, slot - 1)
+    val parent = ticket(parentRaw, 1L)
+    val child = ticket(childRaw, 2L)
+    ReferenceBuild.values.foreach { build =>
+      val at = ConwayPoolEnv.of(under(build), slot)
+      val (kept, withheld) = MempoolState.conwaySnapshot(Vector(parent, child), l3, at)
+      assertEquals(ids(kept), Vector(parentId, childId), build.name)
+      assertEquals(kept.map(_._1.raw), Vector(parentRaw, childRaw), build.name)
+      assertEquals(withheld, Vector.empty, build.name)
+      val (reversed, _) = MempoolState.conwaySnapshot(Vector(child, parent), l3, at)
+      assertEquals(ids(reversed), Vector(parentId), build.name)
+    }
   }
 
   test("each build applies a held transaction again as its consensus does") {

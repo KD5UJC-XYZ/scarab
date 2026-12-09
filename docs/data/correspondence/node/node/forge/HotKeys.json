@@ -63,5 +63,13 @@
   "val node.forge.HotKeys.Confirmed#kesPeriod": null,
   "val node.forge.HotKeys.Confirmed#relative": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.forge.Forecastable.until"
+   ],
+   "reason": "Construct the local KES persistence capability from an exclusive forecast limit."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/HotKeys.scala"
 }

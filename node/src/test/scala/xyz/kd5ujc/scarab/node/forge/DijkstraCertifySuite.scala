@@ -254,7 +254,14 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     Forger.ledgerAt(state, Some(tip), epoch, slot, build).fold(e => fail(e.message), identity)
 
   private def inputsOf(state: MirrorState, tip: BlockRef): EpochInputs =
-    val view = Forger.leaderView(ledgerAt(state, tip, tip.slot + 1), state.protocol, epoch)
+    val view = Forger.leaderView(
+      ledgerAt(state, tip, tip.slot + 1),
+      state.protocol,
+      epoch,
+      Globals(setup.globals, geometry),
+      setup.praos.forks,
+      Era.Dijkstra
+    )
     Forger.inputsOf(geometry, epoch, view, poolId, setup.praos.activeSlotsCoeff, vrf.publicKey)
 
   private def led(inputs: EpochInputs, slot: BigInt): Option[VrfCert] =
@@ -370,7 +377,19 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       Some(tip),
       nesOf(state),
       ticked(nesOf(state), slot),
-      LeiosCertification.announcement(Forger.leaderView(ledger, state.protocol, epoch).protocol.dep)
+      LeiosCertification.announcement(
+        Forger
+          .leaderView(
+            ledger,
+            state.protocol,
+            epoch,
+            Globals(setup.globals, geometry),
+            setup.praos.forks,
+            Era.Dijkstra
+          )
+          .protocol
+          .dep
+      )
     )
 
   private def certifier(
@@ -631,7 +650,17 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       slot = geometry.firstSlot(next) + 1
       ledger = ledgerAt(after, tip, forged.slot + 1)
       announced = LeiosCertification.announcement(
-        Forger.leaderView(ledger, after.protocol, next).protocol.dep
+        Forger
+          .leaderView(
+            ledger,
+            after.protocol,
+            next,
+            Globals(setup.globals, geometry),
+            setup.praos.forks,
+            Era.Dijkstra
+          )
+          .protocol
+          .dep
       )
       parent = parentOf(after, tip, forged.slot + gap).copy(announced = announced)
       decision <- decide(parent, slot, certifier(closureOf(endorsing), vs))

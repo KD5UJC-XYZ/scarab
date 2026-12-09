@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.forge
 
 import cats.syntax.all.*
+import xyz.kd5ujc.scarab.consensus.TPraos
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{ForgeError, VrfCert}
 import xyz.kd5ujc.scarab.ledger.Nonce
@@ -24,6 +25,12 @@ object Leadership:
     def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes]
     def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved]
 
+    def provedOutput(
+        alpha: Bytes,
+        @scala.annotation.unused output: Bytes
+    ): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+      prove(alpha)
+
   private[forge] object Evaluator:
     def of(key: Draft03Prover.SigningKey): Evaluator = new Evaluator:
       def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = key.output(alpha)
@@ -37,7 +44,13 @@ object Leadership:
     def again(key: Evaluator, cert: VrfCert): Evaluator = new Evaluator:
       def output(alpha: Bytes): Either[Draft03Prover.Failure, Bytes] = key.output(alpha)
       def prove(alpha: Bytes): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
-        Right(Draft03Prover.Proved(cert.proof, cert.output))
+        output(alpha).flatMap(provedOutput(alpha, _))
+      override def provedOutput(
+          alpha: Bytes,
+          output: Bytes
+      ): Either[Draft03Prover.Failure, Draft03Prover.Proved] =
+        if output == cert.output then Right(Draft03Prover.Proved(cert.proof, cert.output))
+        else key.prove(alpha)
 
   /** The pool's VRF key as the forger lends it (#1418): for one evaluation at a time, under a lease
     * on the credentials in force ([[HotKeys]]), so that a reload never erases the key while it is
@@ -82,7 +95,36 @@ object Leadership:
       inputs: EpochInputs,
       key: Evaluator
   ): Either[ForgeError, VrfCert] =
-    decide(slot, inputs.nonce, key, inputs.stake, inputs.total, inputs.activeSlotsCoeff)
+    inputs.election match
+      case EpochInputs.Election.Praos =>
+        decide(slot, inputs.nonce, key, inputs.stake, inputs.total, inputs.activeSlotsCoeff)
+      case EpochInputs.Election.Transitional(issuer, overlay) =>
+        val alpha = TPraos.seed(TPraos.SeedL, slot, inputs.nonce)
+        overlay.at(inputs.first, slot) match
+          case EpochInputs.OverlaySlot.Inactive => Left(ForgeError.NotLeader(slot))
+          case EpochInputs.OverlaySlot.Active(pair) =>
+            Either
+              .cond(pair.delegate == issuer, (), ForgeError.NotLeader(slot))
+              .flatMap(_ => proof(key, alpha))
+          case EpochInputs.OverlaySlot.Stake =>
+            for
+              output <- key.output(alpha).leftMap(ForgeError.VrfProof(_))
+              value <- Leader.rawLeaderValue(output).leftMap(ForgeError.LeaderThreshold(_))
+              fraction <- (if inputs.stake <= 0 then Leader.Fraction.checked(0, 1)
+                           else Leader.Fraction.checked(inputs.stake, inputs.total))
+                .leftMap(ForgeError.LeaderThreshold(_))
+              decision <- Leader
+                .check(value, fraction, inputs.activeSlotsCoeff, Leader.Range512)
+                .leftMap(ForgeError.LeaderThreshold(_))
+              _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
+              proved <- key.provedOutput(alpha, output).leftMap(ForgeError.VrfProof(_))
+            yield VrfCert(proved.output, proved.proof)
+
+  private[forge] def proof(key: Evaluator, alpha: Bytes): Either[ForgeError, VrfCert] =
+    key
+      .prove(alpha)
+      .leftMap(ForgeError.VrfProof(_))
+      .map(proved => VrfCert(proved.output, proved.proof))
 
   /** [[check]] with the key's evaluations given: the output, its leader value and the threshold
     * decide the slot, and only a won slot is proved.
@@ -111,5 +153,5 @@ object Leadership:
         .check(value, fraction, activeSlotsCoeff)
         .leftMap(ForgeError.LeaderThreshold(_))
       _ <- Either.cond(decision == Leader.Decision.Eligible, (), ForgeError.NotLeader(slot))
-      proved <- key.prove(alpha).leftMap(ForgeError.VrfProof(_))
+      proved <- key.provedOutput(alpha, output).leftMap(ForgeError.VrfProof(_))
     yield VrfCert(proved.output, proved.proof)

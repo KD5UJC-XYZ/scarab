@@ -127,7 +127,13 @@ object Forecastable:
       window: BigInt,
       slot: BigInt
   ): Either[OutsideForecastRange, Forecastable] =
-    val maxFor = at.fold(BigInt(0))(_ + 1) + window
+    until(at, at.fold(BigInt(0))(_ + 1) + window, slot)
+
+  def until(
+      at: Option[BigInt],
+      maxFor: BigInt,
+      slot: BigInt
+  ): Either[OutsideForecastRange, Forecastable] =
     Either.cond(
       at.contains(slot) || slot < maxFor,
       new Forecastable(slot),

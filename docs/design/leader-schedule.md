@@ -118,7 +118,7 @@ header whose `slot + window < firstSlotNextEpoch`, and keeps its value otherwise
 header's previous-hash field (C11). The window is the randomness stabilisation window: 4k/f slots
 (`computeRandomnessStabilisationWindow`, the ceiling of 4k/f) in every Praos era except Babbage, which keeps 3k/f
 (`computeStabilityWindow`) for compatibility; the TPraos eras freeze their candidate in UPDN with the ledger's
-`stabilityWindow`, also 3k/f (C12). Scarab forges only in Conway, where the window is 4k/f.
+`stabilityWindow`, also 3k/f (C12). The scheduler takes the window of the era in which the candidate nonce freezes.
 
 At the first tick into a new epoch, the epoch nonce becomes `candidate ⭒ lastEpochBlockNonce`, the old epoch nonce
 becomes the previous epoch nonce, and `lastEpochBlockNonce` becomes the `labNonce` of that moment (C13). So the nonce of
@@ -888,9 +888,9 @@ Risks:
 - The re-check of decision 5 runs only on slots the schedule leads. A slot the schedule omits through a fault of its
   own, with the inputs in force, would be logged `nodeNotLeader` and not forged; the differential test of §7 is what
   guards against that.
-- An era boundary at the next epoch (Conway to a later era) changes the derivation of the inputs. Scarab forges only
-  in Conway (`forgeFailed` otherwise), so this waits for forging in later eras
-  ([#544](https://github.com/KD5UJC-XYZ/scarab/issues/544)).
+- At a hard fork the forecast selects the protocol of the target epoch. In the TPraos eras the
+  inputs include the decentralisation parameter, current and future genesis delegations, and the
+  epoch nonce ticked with the forecast extra entropy. A delegation takes effect at its own slot.
 - When the forging area moves to the `11.2` build (#1002), the claims of §2.9 are to be read again at its pins; they
   were checked at 808e4005 and 29a7d656 for this document.
 
