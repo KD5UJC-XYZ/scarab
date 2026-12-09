@@ -28,13 +28,16 @@ private[forge] object PreparedForging:
   sealed trait LookedAhead:
     def slot: BigInt
     def generation: Long
+    def inputs: EpochInputs
 
-  final case class NotLeading(slot: BigInt, generation: Long) extends LookedAhead
+  final case class NotLeading(slot: BigInt, generation: Long, inputs: EpochInputs)
+      extends LookedAhead
 
   final case class Prepared(
       slot: BigInt,
       prev: ChainSync.Point,
       generation: Long,
+      inputs: EpochInputs,
       proof: VrfCert,
       ledger: Forger.Ticked,
       selection: Selection,

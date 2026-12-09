@@ -12,11 +12,9 @@ against; with `--follow`, the Scala node follows the cluster from its start and 
   the signing key (`--shelley-bls-key`, cardano-node b004fe0c `Cardano/Node/Protocol/Shelley.hs:190-192`). Once the
   chain is in Dijkstra, one transaction re-registers every pool with a Dijkstra registration certificate built from
   that key (`stake-pool registration-certificate --bls-signing-key-file`, as cardano-node's
-  `LeiosStakePoolRegistration` test does, lines 106-152). A re-registration is a future parameter set, made active by
-  POOLREAP at the next boundary, before SNAP (cardano-ledger 9df9f98c `Dijkstra/Rules/Pool.hs:292-303`,
-  `Dijkstra/Rules/PoolReap.hs:122-140`, `Dijkstra/Rules/Epoch.hs:169-171, 234-239`); SNAP seats the committee in the fresh mark snapshot, which governs the
-  epoch after (`Dijkstra/Rules/Snap.hs:124-146`). So the committee holds the keys two boundaries after the
-  registration's epoch (`committee_epoch`), and the load starts then.
+  `LeiosStakePoolRegistration` test does, lines 106-152). On final W49 the next boundary runs SNAP before POOLUPDATE. The following mark takes
+  the new keys and then rotates into the committee's set position. The load starts at that third boundary
+  (`committee_delay`), or at the second boundary on the earlier ledger pins that updated the pools before SNAP.
 - **Overflow.** A forger puts the oldest mempool transactions that fit the RB in the RB and announces an EB for the
   ones after them that fit the EB (ouroboros-consensus 2416493b `NodeKernel/Forge.hs:784-801`,
   `Mempool/API.hs:455-466`), and announces none when that second part is empty (`Shelley/Ledger/Forge.hs:171-177`).
@@ -85,8 +83,8 @@ import tempfile
 import time
 from .. import cborspan
 from ..dijkstra import (BASE_PORT, BLOCK_TAG_ERA, IMAGE_CONFIG, LEIOS_IMAGE, blake2b_256, dijkstra_plan,
-                        header_hashed_bytes, make_network, socket, split_chunk, start_nodes, start_reference, tip,
-                        tx_spent)
+                        header_hashed_bytes, make_network, running_reference, socket, split_chunk, start_nodes,
+                        start_reference, tip, tx_spent)
 from ..load import submission_outcomes, submit_all_script
 from ..util import ENV, MAGIC, SINGLE_FOLLOWER, data_root, in_ref, put_file, read_json, read_log, ref
 from . import leios_follow
@@ -153,11 +151,25 @@ def certifiable_share(active_slots_coeff, gap):
     return (1 - active_slots_coeff) ** (gap - 1)
 
 
-def committee_epoch(included_epoch):
-    """The first epoch whose committee holds a key registered by a certificate in `included_epoch`: the future
-    parameters become active at the next boundary, where SNAP seats them in the mark snapshot, which becomes the
-    set snapshot (the epoch's committee) at the boundary after (Snap.hs:148-152)."""
-    return included_epoch + 2
+# The cardano-node revisions of the devnet images and their pinned Dijkstra EPOCH order.
+# Before ledger 7e72138b the non-retiring pools adopt future parameters before SNAP
+# (e.g. fa5547e6 Dijkstra/Rules/Epoch.hs:169-171,234-239). Final W49 runs POOLUPDATE after SNAP
+# (7e72138b Epoch.hs:257-271). SNAP rotates the previous mark into set (Dijkstra/Rules/Snap.hs:140-146).
+REGISTRATION_TO_COMMITTEE = {
+    "b004fe0c50913dcdaa827a98e68a43d0ccce152a": 2,
+    "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13": 2,
+    "8a33f46f1a21b82190ddd90c566f47f668e03faf": 2,
+    "2570ee812fa2b9b604d09c09d0b75f2257ea2ae8": 2,
+    "78843ec2cf0b43fd323387224c60df66acc636c5": 2,
+    "2d43d1c55d653dcdea665f638d24bc5a5349391a": 3,
+}
+
+
+def committee_delay(revision):
+    """Epoch boundaries before an existing pool's fresh BLS key reaches the active committee."""
+    if not isinstance(revision, str) or revision not in REGISTRATION_TO_COMMITTEE:
+        raise SystemExit(f"INCOMPLETE: unknown committee seating order for reference node revision {revision!r}")
+    return REGISTRATION_TO_COMMITTEE[revision]
 
 
 def rb_capacity(protocol_parameters):
@@ -867,7 +879,8 @@ def _drive(args, root, started):
         raise SystemExit(f"the BLS registrations were refused: {(r.stderr or r.stdout).strip()[:800]}")
     register_txid = r.stdout.strip().splitlines()[-1]
     included = wait_for("the BLS registrations' inclusion", lambda t: t if tx_spent(args.name, address, txin) else None)
-    seated = committee_epoch(included["epoch"])
+    _, revision = running_reference(args.name)
+    seated = included["epoch"] + committee_delay(revision)
     pools_state = in_ref(args.name, f"{CLI} query pool-state --all-stake-pools {net} --output-json", check=False)
     log({"registered": register_txid, "includedByEpoch": included["epoch"], "committeeEpoch": seated,
          "poolState": (pools_state.stdout or pools_state.stderr).strip()[:3000]})

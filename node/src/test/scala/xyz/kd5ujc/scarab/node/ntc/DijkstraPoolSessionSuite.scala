@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node.ntc
 
 import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import cats.data.NonEmptyVector
+import io.circe.parser.parse
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.jdk.CollectionConverters.*
@@ -19,13 +20,19 @@ import xyz.kd5ujc.scarab.consensus.state.{
 import xyz.kd5ujc.scarab.ledger.{Block, Credential, PlutusStats, Utxo}
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Translate}
 import xyz.kd5ujc.scarab.ledger.state.{
+  BlsKeyState,
+  Coin,
+  CompactCoin,
   Conway,
+  ConwayInstantStake,
   Dijkstra,
   EraTag,
   NewEpochState,
   PoolBlsKey,
   ShelleyBasedEra,
   SlotNo,
+  Sorted,
+  VRFVerKeyHash,
   WithOrigin
 }
 import xyz.kd5ujc.scarab.node.MirrorSteps
@@ -162,6 +169,66 @@ class DijkstraPoolSessionSuite extends FunSuite:
     BlockQuery.GetPoolDistr2[Dijkstra](None),
     BlockQuery.GetStakeDistribution2[Dijkstra]()
   )
+
+  test("tag 37 in Conway preserves a W49 voting key and the release three-field pool share") {
+    val original = WalletQueryCases.state(zeroPot = false, withHistory = false, tied = false)
+    val ls = original.es.ls
+    val (id, pool) = ls.cert.pState.stakePools.headOption.getOrElse(fail("missing wallet pool"))
+    val account = ls.cert.dState.accounts.states(pool.accountId).copy(balance = CompactCoin.zero)
+    val key = Files
+      .readAllLines(Path.of("fixtures/leios/bls/devnet-pools-w49.tsv"))
+      .asScala
+      .find(_.startsWith("pool1\t"))
+      .map(_.split('\t')(1))
+      .getOrElse(fail("missing pool1 key"))
+    val vrf = VRFVerKeyHash.fromBytes(hex("03" * 32)).fold(e => fail(e.toString), identity)
+    val keyed =
+      pool.copy(vrf = vrf, blsKey = PoolBlsKey.Leios(Some(BlsKeyState(hex(key), original.epoch))))
+    val cert = ls.cert.copy(
+      pState = ls.cert.pState.copy(stakePools = Sorted.map(Vector(id -> keyed))),
+      dState = ls.cert.dState.copy(accounts =
+        ls.cert.dState.accounts.copy(states = Sorted.map(Vector(pool.accountId -> account)))
+      )
+    )
+    val instant =
+      ConwayInstantStake(Sorted.map(Vector(pool.accountId -> CompactCoin.fromUnsigned(70))))
+    val nes: NewEpochState[Conway] = original.copy(es =
+      original.es.copy(
+        chainAccount = original.es.chainAccount.copy(reserves = Coin(leios.maxSupply - 210)),
+        ls = ls.copy[Conway](cert = cert, utxo = ls.utxo.copy[Conway](instantStake = instant))
+      )
+    )
+    val acquired = Native(
+      Era.Conway,
+      InEra.Of(ShelleyBasedEra.SConway, new MirrorEraRead(nes)(using ShelleyBasedEra.SConway))
+    )
+    val native = Files
+      .readString(Path.of("fixtures/reference/pool-distribution-w49/cases.jsonl"))
+      .linesIterator
+      .map(line => parse(line).fold(e => fail(e.toString), identity).hcursor)
+      .toVector
+    def expected(build: String, name: String): Bytes =
+      val row = native
+        .find(r => r.get[String]("build") == Right(build) && r.get[String]("name") == Right(name))
+        .getOrElse(fail(s"missing native $build $name"))
+      val entry =
+        row.downField("reference").get[String]("cbor").fold(e => fail(e.toString), identity)
+      hex("8182a1581c" + id.bytes.hex + entry + "1846")
+    val query = BlockQuery.GetStakeDistribution2[Conway]()
+    // With 70 active and 210 circulating the ledger's ratio is 1/3, as in the native rows.
+    for (env, version, bytes) <- Vector(
+        (leios, NtcVersion.V23, expected("leios-rc-2026w49", "present-definite")),
+        (leios, NtcVersion.V22, expected("11.1", "absent-definite")),
+        (eleven, NtcVersion.V23, expected("11.1", "absent-definite"))
+      )
+    do
+      assertEquals(asked(env, acquired, ShelleyBasedEra.SConway, query, version), Right(bytes))
+      val wrapped = CborOut.build(_.array(1).tag(24).bytes(bytes.drop(1)))
+      assertEquals(
+        asked(env, acquired, ShelleyBasedEra.SConway, BlockQuery.GetCBOR(query), version),
+        Right(wrapped)
+      )
+  }
 
   test("the devnet's state crosses with its pools, none with a voting key") {
     assert(pools.nonEmpty)

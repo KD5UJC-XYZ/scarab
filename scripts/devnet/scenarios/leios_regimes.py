@@ -11,19 +11,17 @@ throwaway keys of the run, as `leios-traffic --follow --follow-forge` runs it, a
 
 - **No quorum possible.** A committee seat counts towards a quorum only with a voting key: the forger's EB capacity is
   zero unless the seats with a key weigh at least `leiosQuorumStakeThreshold` (`leiosQuorumPossible` and Dijkstra's
-  `ebCapacityTxMeasure`, ouroboros-consensus a65b396b
-  `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs:858-869, 954-956`; the
-  image's consensus 34a515b8 descends from it and has both unchanged). The prepared forge takes that capacity
+  `ebCapacityTxMeasure`, ouroboros-consensus d6856cd1
+  `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs:861-869, 954-956`). The prepared forge takes that capacity
   (`emptyPreparedTxs`, a65b396b `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/PreparedTxs.hs:74-93`),
   and the mempool reserves room for it (`computeMempoolCapacity`, `Mempool/Capacity.hs:64-89` at a65b396b), so while
   no quorum is possible no producer announces an EB, however full its mempool, and the mempool holds two ranking
   blocks (RBs). The chain starts in Conway, as the testnet's did, and a BLS key is registered only by a Dijkstra pool
   registration, so no seat has a key at Dijkstra's start. The keys are registered in two waves: the `--keyed-early`
   pools (pool 1 and Scarab's by default, 0.4 of the stake, below the 0.75 threshold) when the chain enters Dijkstra,
-  every other pool one epoch after that wave's. A registration is seated two boundaries after the epoch of its
-  transaction (`leios_traffic.committee_epoch`), so with Dijkstra at epoch D the committees of D and D + 1 hold no
-  key, that of D + 2 holds the early wave's (the testnet's held 0.267 of its stake before its epoch 12), and from the
-  late wave's epoch + 2 the committee is quorate. The pools hold equal stake (`create-testnet-data` delegates the
+  every other pool one epoch after that wave's. On final W49, a re-registration in epoch e first reaches the
+  committee at e + 3. SNAP takes the old pool parameters before POOLUPDATE at e + 1. The older pins activate the key before SNAP and seat it
+  at e + 2 (`leios_traffic.committee_delay`). The pools hold equal stake (`create-testnet-data` delegates the
   delegated supply equally), and with five pools and 900 seats every pool is seated by its share.
 - **Adaptive endorsements.** `LeiosAdaptiveEndorsements` is set explicitly (`--adaptive-endorsements`, on by
   default, as the testnet's published configuration has it): a reference node cuts its EB capacity by a factor of 0.8
@@ -48,7 +46,7 @@ so a partial forge does not show that its mempool overflowed the block. So an RB
 overflowed only when the forge was `TraceForgePrepared` and the node's mempool, at its last mempool line before that
 trace, held more than the RB's transaction bytes (what the mempool does after the trace, the forge does not take).
 The W49 Scarab producer uses the same three modes. Its last mempool size at the prepared trace is rebuilt from
-`mempoolAdded`, `mempoolSynced` and removal lines. Historical runs recorded before Scarab implemented preparation
+`mempoolAdded` and `mempoolSynced` totals. After a removal the total is unknown until the next measured total. Historical runs recorded before Scarab implemented preparation
 use the least size throughout the interval from `nodeIsLeader` to `forged`. Every log is read in the order of its lines' times, not of the
 file: a node writes some lines later than the events they record.
 
@@ -178,13 +176,13 @@ def adaptive_config(enabled):
     return {"LeiosAdaptiveEndorsements": {"Enabled": enabled}}
 
 
-def epoch_regimes(dijkstra_epoch, last_epoch, waves, pools, threshold):
+def epoch_regimes(dijkstra_epoch, last_epoch, waves, pools, threshold, seating_delay):
     """[{epoch, keyedPools, keyedShare, quorumPossible}] of the Dijkstra epochs `dijkstra_epoch`..`last_epoch`, from
     `waves` [(pools, inclusion epoch or None)]: a wave included in epoch e is seated in the committee of
-    `committee_epoch(e)`, and each pool weighs 1/`pools`."""
+    `e + seating_delay`, and each pool weighs 1/`pools`."""
     rows = []
     for epoch in range(dijkstra_epoch, last_epoch + 1):
-        keyed = sorted(p for wave, included in waves if included is not None and lt.committee_epoch(included) <= epoch
+        keyed = sorted(p for wave, included in waves if included is not None and included + seating_delay <= epoch
                        for p in wave)
         share = Fraction(len(keyed), pools)
         rows.append({"epoch": epoch, "keyedPools": keyed, "keyedShare": str(share),
@@ -363,7 +361,7 @@ def scarab_log(events, other=(), cut=None, present=True, severities=None, *, pre
     log ends without a newline), read in the order of the events' times: its `forged` RBs, each with the least its
     pool held from leader to forge on a historical run. For a producer with prepared forging the pool is sampled
     when the slot's mode is traced, as in reference_log; only full preparation can witness overflow. In each case, the pool rebuilt from `mempoolAdded` and `mempoolSynced` (the pool's whole
-    size) and the removals of a transaction whose size an earlier `mempoolAdded` gave; its `leiosBlockAnnounced`
+    size), with a removal invalidating the last total; its `leiosBlockAnnounced`
     lines with the `leiosBlockForged` transactions of their EB; its adaptive-endorsement samples (`leiosAdaptiveEb`,
     {slot, scale, line}, as the reference's); with `severities` (`leios_follow.severities`), its
     lines written at an error severity or above (`errors`); and the log's `usability`."""
@@ -376,21 +374,18 @@ def scarab_log(events, other=(), cut=None, present=True, severities=None, *, pre
             unplaced.append(f"{kind}: {', '.join(gaps)}")
         else:
             placed.append((e.get("at"), e))
-    size, sizes, leading, forged, ebs, announced, adaptive = None, {}, {}, [], {}, [], []
+    size, leading, forged, ebs, announced, adaptive = None, {}, [], {}, [], []
     modes = {}
     for e in in_time_order(placed):
         kind = e.get("event")
         if kind == "leiosAdaptiveEb":
             adaptive.append({"slot": e.get("ebSlot"), "scale": e.get("ebCapacityScale"), "line": json.dumps(e)})
-        elif kind == "mempoolAdded":
-            sizes[e["tx"]] = e["size"]
-            size = e["bytes"]
-        elif kind == "mempoolSynced":
+        elif kind in ("mempoolAdded", "mempoolSynced"):
             size = e["bytes"]
         elif kind in SCARAB_REMOVALS:
-            removed = sizes.pop(e["tx"], None)
-            if size is not None and isinstance(removed, int):
-                size -= removed
+            # Added.size is the raw wire length; Added.bytes is the whole pool's measured size.
+            # A removal supplies neither the measured contribution nor the new total.
+            size = None
         elif prepared_forging and kind in SCARAB_FORGE_MODES:
             modes[e["slot"]] = SCARAB_FORGE_MODES[kind]
             leading[e["slot"]] = size
@@ -648,7 +643,7 @@ def read_producers(root, nodes, *, prepared_forging=False):
     return producers
 
 
-def judge_run(root, waves, cluster, chain, observed=(), *, adaptive_enabled=False):
+def judge_run(root, waves, cluster, chain, observed=(), *, seating_delay, adaptive_enabled=False):
     """The verdict on the logs a finished run left in `root`, with the epoch regimes from `waves` ({label: {pools,
     txid, slot, epoch}}, the epochs of the registrations' blocks) and `cluster` (the run's `cluster` summary), and
     `chain` the blocks of node 1's immutable chain that announce an EB ([{slot, announces}], None when the run kept
@@ -660,7 +655,7 @@ def judge_run(root, waves, cluster, chain, observed=(), *, adaptive_enabled=Fals
                     + [0])
     regimes = epoch_regimes(cluster["dijkstraEpoch"], last_slot // cluster["epochLength"],
                             [(w["pools"], w.get("epoch")) for w in waves.values()], cluster["pools"],
-                            Fraction(cluster["threshold"]))
+                            Fraction(cluster["threshold"]), seating_delay)
     verdict = judge(producers, regimes, cluster["epochLength"], cluster["rbCapacityBytes"], chain,
                     expected=[*(f"reference node {n}" for n in nodes), SCARAB])
     missing = [w["txid"] for w in waves.values() if w.get("slot") is None]
@@ -701,6 +696,7 @@ def rejudge(args):
     observed = observed_failures(summary)
     setting = summary.get("adaptiveEndorsements")
     verdict, regimes, adaptive = judge_run(root, summary["waves"], summary["cluster"], chain, observed,
+                                          seating_delay=lt.committee_delay(summary.get("nodeRevision")),
                                           adaptive_enabled=isinstance(setting, dict) and setting.get("Enabled") is True)
     print(json.dumps({"verdict": verdict, "regimes": regimes, "adaptiveEndorsements": setting, "adaptiveSamples": adaptive,
                       "chainWitness": chain is not None, "observedFailures": observed}), flush=True)
@@ -804,6 +800,7 @@ def _drive(args, root, started, early, late):
     if written != adaptive_config(adaptive)["LeiosAdaptiveEndorsements"]:
         raise SystemExit(f"the nodes' configuration has LeiosAdaptiveEndorsements {written}, not {adaptive}")
     image, revision = running_reference(args.name)
+    seating_delay = lt.committee_delay(revision)
     log({"image": image, "nodeRevision": revision, "threshold": str(threshold), "keyedEarly": early, "keyedLate": late,
          "adaptiveEndorsements": written})
     for n in range(1, args.pools + 1):
@@ -927,8 +924,8 @@ def _drive(args, root, started, early, late):
             log({"submitted": waves["late"]})
         if "late" in waves and "seenAtEpoch" not in waves["late"] and included(waves["late"]["txid"]):
             waves["late"]["seenAtEpoch"] = tip(args.name)["epoch"]
-            # at most the epoch the transaction is in: the quorate epoch is at most this one's + 2
-            quorate_from = lt.committee_epoch(waves["late"]["seenAtEpoch"]) * args.epoch_length
+            # The observed tip can be later than inclusion; this is an upper bound on the first quorate slot.
+            quorate_from = (waves["late"]["seenAtEpoch"] + seating_delay) * args.epoch_length
             log({"registered": waves["late"], "quorateFromSlotAtMost": quorate_from})
         if time.monotonic() - last_check > args.check_seconds:
             last_check = time.monotonic()
@@ -979,7 +976,8 @@ def _drive(args, root, started, early, late):
                "rbCapacityBytes": capacity, "loadTxBytes": tx_bytes, "mempoolTargetBytes": target}
     observed = ([f"Scarab failed: {failure}"] if failure else []) + (
         [f"Scarab ended with {status}"] if status not in (0, 143) else [])
-    verdict, regimes, adaptive_samples = judge_run(root, waves, cluster, chain, observed, adaptive_enabled=adaptive)
+    verdict, regimes, adaptive_samples = judge_run(root, waves, cluster, chain, observed, seating_delay=seating_delay,
+                                                 adaptive_enabled=adaptive)
     try:
         other = read_final_log(SINGLE_FOLLOWER.log(root))[1] if SINGLE_FOLLOWER.log(root).exists() else []
     except OSError:

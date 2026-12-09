@@ -2,10 +2,11 @@
  "entries": {
   "class node.forge.PreparedForging.NotLeading": {
    "class": "Mirror",
-   "digest": "ff34b99a3aed1c08",
+   "digest": "d2f8b455b66a488c",
    "evidence": [
     "ScheduledForgerSuite"
    ],
+   "note": "The cached decision carries the epoch inputs, including the VRF verification key. Reuse checks the inputs from the credential lease and the selected chain.",
    "structure": "same",
    "upstream": [
     {
@@ -22,10 +23,11 @@
   },
   "class node.forge.PreparedForging.Prepared": {
    "class": "Mirror",
-   "digest": "4286d16030ba4096",
+   "digest": "b12c75d08c64a340",
    "evidence": [
     "ScheduledForgerSuite"
    ],
+   "note": "The cached decision carries the epoch inputs, including the VRF verification key. Reuse checks the inputs from the credential lease and the selected chain.",
    "structure": "same",
    "upstream": [
     {
@@ -109,6 +111,7 @@
     "class node.forge.PreparedForging.Selection",
     "class node.forge.PreparedForging.Tickets",
     "def node.forge.PreparedForging.LookedAhead#generation",
+    "def node.forge.PreparedForging.LookedAhead#inputs",
     "def node.forge.PreparedForging.LookedAhead#slot",
     "enum node.forge.PreparedForging.Boundary",
     "object node.forge.PreparedForging",

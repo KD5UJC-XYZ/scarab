@@ -347,6 +347,7 @@ object NodeConfig:
       "MinBigLedgerPeersForTrustedState",
       "EgressBudgetMbps",
       "LeiosDbConfig",
+      "LeiosMinOfferLead",
       "LeiosAdaptiveEndorsements",
       "PreparedForgingLeadSlots",
       "LedgerDB",
@@ -637,7 +638,7 @@ object NodeConfig:
       config <- declared(build)(json, strict)
     yield
       val recognised = build match
-        case ReferenceBuild.Leios => TopLevelKeys - "LeiosDbConfig"
+        case ReferenceBuild.Leios => TopLevelKeys -- Set("LeiosDbConfig", "LeiosMinOfferLead")
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
           TopLevelKeys - "PreparedForgingLeadSlots"
       config.copy(ignoredKeys = top.keys.filterNot(recognised.contains).toList)

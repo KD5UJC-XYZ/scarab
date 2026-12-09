@@ -36,9 +36,9 @@
   "val node.ntc.QueryView#read": null
  },
  "entries": {
-  "val node.ntc.QueryAnswers.leiosPoolDistr": {
+  "def node.ntc.QueryAnswers.leiosPoolDistr": {
    "class": "Mirror",
-   "digest": "ad92f8f1afac459a",
+   "digest": "4332ec44c2a9cdab",
    "evidence": [
     "DijkstraPoolAnswersSuite"
    ],

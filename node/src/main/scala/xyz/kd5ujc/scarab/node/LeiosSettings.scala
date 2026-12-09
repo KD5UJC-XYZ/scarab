@@ -31,6 +31,7 @@ object LeiosSettings:
     List[NodeConfig.TopLevelKey](
       "EgressBudgetMbps",
       "LeiosDbConfig",
+      "LeiosMinOfferLead",
       "LeiosAdaptiveEndorsements"
     )
 
@@ -48,10 +49,18 @@ object LeiosSettings:
         case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => readReleaseBackend(k)
       lead <- build match
         case ReferenceBuild.Leios => k.machineWord("PreparedForgingLeadSlots")
-        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(None)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          k.word64("LeiosMinOfferLead").as(None)
       adaptive <- k
         .obj("LeiosAdaptiveEndorsements")
-        .flatMap(_.traverse(readAdaptive))
+        .flatMap(
+          _.traverse(fields =>
+            build match
+              case ReferenceBuild.Leios => readAdaptive(fields)
+              case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+                validateReleaseAdaptive(fields).as(None)
+          )
+        )
         .map(_.flatten)
     yield
       val unused = build match
@@ -82,6 +91,17 @@ object LeiosSettings:
             )
         }
       })
+
+  /** Release builds validate the historical keys before reporting this controller as unused. */
+  private def validateReleaseAdaptive(k: ConfigFields[String]): Either[ConfigError, Unit] =
+    for
+      _ <- k.optional[Boolean]("Enabled")
+      _ <- k.realFloat("GainP")
+      _ <- k.realFloat("Attack")
+      _ <- k.realFloat("Release")
+      _ <- k.realFloat("MinScale")
+      _ <- k.int("AliveWindow")
+    yield ()
 
   /** `FromJSON LeiosAdaptiveEndorsements` (cardano-node 2d43d1c5
     * `cardano-node/src/Cardano/Node/Configuration/Leios.hs:30-38`): `Enabled` (true when absent),

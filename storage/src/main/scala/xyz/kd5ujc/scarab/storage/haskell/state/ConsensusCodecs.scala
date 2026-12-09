@@ -321,8 +321,8 @@ trait ConsensusCodecs extends EpochStateCodecs:
   )
 
   /** `encodeCertifiable` and `decodeCertifiable` (PolyPraos.hs:436-452, ouroboros-consensus
-    * e22007791db8): `[0]` nothing announced, `[1]` announced in the previous era, `[2,
-    * announcement]`, `[3]` announced in the previous epoch; any other tag and length is refused.
+    * d6856cd1): `[0]` nothing announced, `[1]` announced in the previous era, `[2, announcement]`,
+    * `[3]` announced in the previous epoch; any other tag and length is refused.
     */
   private val certifiable: Codec[Praos2.Certifiable] = new Codec[Praos2.Certifiable]:
     import Praos2.Certifiable.{Announced, NotCertifiable}
@@ -330,7 +330,7 @@ trait ConsensusCodecs extends EpochStateCodecs:
     def decode(n: Node): Decoded[Praos2.Certifiable] =
       arrayNode(stateLayout, n).flatMap(Arr.between(_, 1, 2)).flatMap { xs =>
         word64.decode(xs(0)).at("tag").flatMap { t =>
-          (xs.size, t.toBigInt.toInt) match
+          (xs.size, t.bits) match
             case (1, 0) => Right(NotCertifiable(NothingAnnounced))
             case (1, 1) => Right(NotCertifiable(AnnouncedInPreviousEra))
             case (2, 2) => announcedBy.decode(xs(1)).at("announcement").map(Announced(_))

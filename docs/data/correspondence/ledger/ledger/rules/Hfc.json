@@ -2,9 +2,66 @@
  "baseline": {
   "class ledger.rules.Hfc.Pending": null,
   "def ledger.rules.Hfc.pending": null,
-  "def ledger.rules.Hfc.tick": null,
   "object ledger.rules.Hfc": null,
   "type ledger.rules.Hfc.Transition": null
+ },
+ "entries": {
+  "def ledger.rules.Hfc.tick": {
+   "class": "Mirror",
+   "digest": "4b84b61d92880af3",
+   "note": "Expose the state of the target slot after the era extension and target-slot tick.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Ledger.hs",
+     "lines": [
+      169,
+      175
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "applyChainTickLedgerResult"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Ledger.hs",
+     "lines": [
+      229,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "tickOne"
+    }
+   ]
+  },
+  "def ledger.rules.Hfc.tickWithParent": {
+   "class": "Mirror",
+   "digest": "a276051fe234e995",
+   "note": "Extend the tip state through the selected eras, then pass the final era’s unticked and once-ticked states to the caller.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Ledger.hs",
+     "lines": [
+      169,
+      175
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "applyChainTickLedgerResult"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Ledger.hs",
+     "lines": [
+      229,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "tickOne"
+    }
+   ]
+  }
  },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/Hfc.scala"
 }

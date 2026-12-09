@@ -677,14 +677,11 @@ object QueryAnswers:
       scaledByTotalStake(current, env.maxSupply - scalars.chainAccount.reserves.value)
     }
 
-  /** `PoolDistr` at version 12, what `GetStakeDistribution2` answers in Dijkstra of the Leios build
-    * (`LC.toEraCBOR @era`, `Shelley/Ledger/Query.hs:950`, ouroboros-consensus e22007791db8): a
-    * pool's voting key its fourth item where it has one, three items where it has none (`EncCBOR
-    * IndividualPoolStake`, `State/PoolDistr.hs:86-98`, cardano-ledger cf400247: the verification
-    * key alone), as [[LeiosStateCodecs.poolDistr]] writes it.
+  /** W49 tag 37 uses the era's encoder (consensus d6856cd1, Shelley/Ledger/Query.hs:950). A voting
+    * key is a fourth field whenever present (ledger 7e72138b, State/PoolDistr.hs:86-98).
     */
-  private[ntc] val leiosPoolDistr: Codec[mirror.PoolDistr] =
-    LeiosStateCodecs.poolDistr(using dijkstraVersion)
+  private[ntc] def leiosPoolDistr(using ProtVer): Codec[mirror.PoolDistr] =
+    LeiosStateCodecs.poolDistr
 
   /** `QueryResultPoolDistr` at version 12 (`Api/State/Query.hs:873-943`, cardano-ledger cf400247),
     * what `GetPoolDistr2` answers in Dijkstra of the Leios build: each pool's ratio, stake, VRF key
@@ -754,7 +751,7 @@ object QueryAnswers:
       table: QueryTable
   ): Either[Unanswered, Bytes] =
     evaluateLeaf(env, view, utxo, era, leaf, version, table).flatMap(
-      encodeResult(env, era, leaf, _, version)
+      encodeResult(env, era, leaf, _, version, table)
     )
 
   private def evaluateLeaf[S, E <: EraTag, A](
@@ -1005,7 +1002,7 @@ object QueryAnswers:
       case GetStakeDistribution2() =>
         (era, table) match
           case (ShelleyBasedEra.SDijkstra, QueryTable.Node11_1) => Left(Unanswered.Unsupported)
-          case _ => facts.flatMap(currentStakeFraction(env, _)).map(distributionForm(era).result)
+          case _ => facts.flatMap(currentStakeFraction(env, _))
       case GetLedgerPeerSnapshotLegacy() =>
         throughConway((fx, _) =>
           PeerSnapshotQueries.evaluateLegacy(env, fx, view.point, version.number >= 22)
@@ -1040,7 +1037,8 @@ object QueryAnswers:
       era: ShelleyBasedEra[E],
       q: BlockQuery[E, A],
       result: A,
-      version: NtcVersion
+      version: NtcVersion,
+      table: QueryTable
   ): Either[Unanswered, Bytes] =
     import BlockQuery.*
     def throughConwayProtVer: Either[Unanswered, ProtVer] = era match
@@ -1109,7 +1107,10 @@ object QueryAnswers:
       case GetPoolDistr2(_) =>
         distributionForm(era).codec(leiosSetDistribution)(using Versions.eraLow(era)).answer(result)
       case GetStakeDistribution2() =>
-        distributionForm(era).codec(leiosPoolDistr)(using Versions.eraLow(era)).answer(result)
+        given ProtVer = Versions.eraLow(era)
+        table match
+          case QueryTable.Node11_1 => poolDistribution.answer(shares(result))
+          case QueryTable.Leios    => leiosPoolDistr.answer(result)
       case GetMaxMajorProtocolVersion() => coin.answer(result)
       case GetDRepDelegations(_) =>
         Wire.sortedMapOf(nodeDRep, Wire.sortedSetOf(nodeCredential)).answer(result)

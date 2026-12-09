@@ -5,11 +5,13 @@ import cats.Eq
 import java.nio.file.{Files, Path}
 import java.time.Instant
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.{ForkTrigger, HardForkConfig}
 import xyz.kd5ujc.scarab.consensus.state.EraLedgerState
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, TestGeometry}
 import xyz.kd5ujc.scarab.ledger.rules.{EraLedger, EraNes, Globals, Hfc}
 import xyz.kd5ujc.scarab.ledger.state.{
   Conway,
+  Dijkstra,
   Diff,
   FuturePParams,
   NewEpochState,
@@ -20,8 +22,8 @@ import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.node.mempool.ConwayPoolLedger
 import xyz.kd5ujc.scarab.node.read.ConwayView
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, HaskellState}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
+import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, HaskellState, LeiosStateCodecs}
 
 /** The ledger state the forger builds a Conway block on, against the state block application
   * reaches for the same block: its parent's state ticked once to the block's slot (`Hfc.tick`, as
@@ -104,6 +106,95 @@ class ConwayForgeTickSuite extends munit.FunSuite:
     HaskellState
       .decode[Conway](bytes(path))(using ShelleyBasedEra.SConway)
       .fold(e => fail(e.toString), identity)
+
+  private lazy val w49Setup = NodeSetup
+    .fromDirectory(ReferenceBuild.Leios)(Path.of("fixtures/dijkstra-devnet-w49/genesis"))
+    .fold(e => fail(e.message), identity)
+
+  private lazy val w49Parent: NewEpochState[Conway] =
+    val file = HaskellLedgerFile
+      .decode(bytes("fixtures/leios/state-w49/conway-197/state"), StateLayout.Leios)
+      .fold(e => fail(e.render), identity)
+    file.ext.getOrElse(fail("missing recorded parent")).ledgerState.state match
+      case EraLedgerState.InShelleyEra(ShelleyBasedEra.SConway, s) => s.nes
+      case other => fail(s"expected Conway parent, got ${other.era}")
+
+  private def w49Block(
+      parent: NewEpochState[Conway],
+      forks: HardForkConfig,
+      slot: BigInt,
+      afterVoting: Long
+  ): Forger.Ticked =
+    val geometry = w49Setup.geometry
+    val epoch = geometry.epochOf(slot)
+    val crossed = Forger.crossed(
+      (None, epoch),
+      Forger.TipLedger.InConway(parent),
+      w49Setup.mirrorStart.protocol,
+      epoch
+    )
+    Forger
+      .blockLedger(
+        Globals(w49Setup.globals, geometry),
+        forks.transition(geometry.k),
+        crossed,
+        slot,
+        afterVoting
+      )
+      .fold(e => fail(e.message), identity)
+
+  test(
+    "first Dijkstra forge translates the recorded Conway parent before ticking the target slot"
+  ) {
+    val oracle = io.circe.parser
+      .parse(
+        Files.readString(
+          Path.of(
+            "fixtures/reference/dijkstra-state-translation-w49/cases.jsonl"
+          )
+        )
+      )
+      .fold(e => fail(e.message), identity)
+    val expected = oracle.hcursor
+      .downField("reference")
+      .get[String]("dijkstraNewEpochState")
+      .fold(e => fail(e.message), identity)
+    val forks = w49Setup.praos.forks
+    assertEquals(w49Parent.epoch.toBigInt, BigInt(0))
+    // W49's NEWEPOCH advances only to the immediately following epoch even when TICK spans more.
+    Vector((207, 1), (407, 0)).foreach { (slot, expectedEpoch) =>
+      w49Block(w49Parent, forks, slot, afterVoting = 0L) match
+        case Forger.Ticked.InDijkstra(next, unticked) =>
+          val written = LeiosStateCodecs
+            .newEpochState[Dijkstra]
+            .write(unticked)
+            .fold(e => fail(e.toString), identity)
+          assertEquals(written.hex, expected)
+          assertEquals(next.epoch.toBigInt, BigInt(expectedEpoch))
+          val target = SlotNo.fromBigInt(slot).fold(e => fail(e.toString), identity)
+          assertEquals(next.layout, NewEpochState.Layout.Leios(target))
+        case other => fail(s"expected a Dijkstra forge at slot $slot: $other")
+    }
+  }
+
+  test("version-triggered forging uses the selected parent's after-voting count") {
+    val original = w49Setup.praos.forks
+    val byVersion =
+      original.copy(triggers = original.triggers.updated(Era.Dijkstra, ForkTrigger.AtVersion(12)))
+    val k = w49Setup.geometry.k.toLong
+    assert(k > 0L)
+    val current = w49Parent.es.ls.utxo.gov.curPParams
+    val parent =
+      withFuture(w49Parent, FuturePParams.DefinitePParamsUpdate(current.copy(protocolMajor = 12)))
+    def dijkstra(count: Long, forks: HardForkConfig, nes: NewEpochState[Conway]): Boolean =
+      w49Block(nes, forks, 207, count) match
+        case Forger.Ticked.InDijkstra(_, _) => true
+        case Forger.Ticked.InConway(_)      => false
+    assert(!dijkstra(k - 1L, byVersion, parent))
+    assert(dijkstra(k, byVersion, parent))
+    assert(!dijkstra(k, byVersion, w49Parent))
+    assert(dijkstra(k - 1L, original, w49Parent))
+  }
 
   private val wallet = "fixtures/reference/ntc-wallet-peers-11.1.3"
 
@@ -190,7 +281,7 @@ class ConwayForgeTickSuite extends munit.FunSuite:
         .fold(e => fail(e.message), identity)
     )
     val handed = Forger
-      .blockLedger(net.globals, net.transition, crossed, slot)
+      .blockLedger(net.globals, net.transition, crossed, slot, afterVoting = 0L)
       .fold(e => fail(e.message), identity)
     (whole, handed)
 
