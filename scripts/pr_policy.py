@@ -676,7 +676,7 @@ def promotion(pr):
             and head_repo.get("id") == base_repo.get("id") and head_repo.get("full_name") == base_repo.get("full_name"))
 
 
-def check_storage_format(pr, files, now):
+def check_storage_format(pr, files, now, *, queued=False):
     """Whether the pull request is a storage format change (FMT-1); one that is must be its own pull request of
     level 3 or more, with a title that says so and the record of the owner's decision. A bot's pull request is
     checked too. A promotion of `dev` from the same repository is not: its changes each passed this check as their
@@ -688,7 +688,7 @@ def check_storage_format(pr, files, now):
     require(TITLE.fullmatch(title) is not None and named is not None
             and STORAGE_WORDS.search(named.group("description")) is not None,
             "a storage format change (FMT-1) needs a title of the form " + STORAGE_TITLE_FORM)
-    outside = outside_format_change(files)
+    outside = outside_format_change(files, pull_request=pr) if queued else outside_format_change(files)
     require(not outside, "a storage format change must be its own pull request (FMT-1): it may touch only the paths of "
             "FORMAT_CHANGE_PATHS in scripts/check_storage_format.py, and these are outside them: " + ", ".join(outside))
     level = level_of(pr.get("body") or "")
