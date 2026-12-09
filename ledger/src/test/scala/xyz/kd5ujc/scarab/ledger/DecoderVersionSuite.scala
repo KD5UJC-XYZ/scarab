@@ -327,6 +327,7 @@ class DecoderVersionSuite extends FunSuite:
   // BaseTypes.hs:996-1004; Alonzo/TxAuxData.hs:217-257.
   test("redeemer execution units accept indefinite pairs only from version 12") {
     val raw = hex("a105a182000082009f0000ff")
+    val extraUnit = hex("a105a1820000820083000000")
     val rawArray = hex("a10581840000009f0000ff")
     assertEquals(
       unwrap(AlonzoTxWits.decode(rawArray)),
@@ -356,8 +357,8 @@ class DecoderVersionSuite extends FunSuite:
         Right(Vector((0, BigInt(0), hex("00"), ExUnits.zero)))
       )
       assertEquals(
-        unwrap(decode(hex("a105a182000082009f00ff"), at12)),
-        Left(LedgerDecodeError.ArrayLength(DecodeField.ExUnits, 2, 1))
+        unwrap(decode(extraUnit, at12)),
+        Left(LedgerDecodeError.ArrayLength(DecodeField.ExUnits, 2, 3))
       )
     checkVersions(AlonzoTxWits.decodeAt)(_.redeemers.entries.toVector.map { case (p, (d, u)) =>
       (p.tag, p.ix.value, d.originalBytes, u)
@@ -375,8 +376,8 @@ class DecoderVersionSuite extends FunSuite:
       Right(Vector((0, BigInt(0), hex("00"), ExUnits.zero)))
     )
     assertEquals(
-      unwrap(DijkstraTxWits.decode(node(hex("a105a182000082009f00ff")))),
-      Left(LedgerDecodeError.ArrayLength(DecodeField.ExUnits, 2, 1))
+      unwrap(DijkstraTxWits.decode(node(extraUnit))),
+      Left(LedgerDecodeError.ArrayLength(DecodeField.ExUnits, 2, 3))
     )
   }
 
