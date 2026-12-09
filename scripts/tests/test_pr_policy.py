@@ -744,6 +744,18 @@ class StorageFormatTests(unittest.TestCase):
     def check(self, pr, files=STORAGE_FILES):
         return policy.check_storage_format(pr, files, NOW)
 
+    def test_queued_storage_paths_are_checked_with_the_constituent_pr(self):
+        approved = self.pr(head="feat/1573-w49")
+        approved["number"] = 1721
+        adjacent = dict(approved, number=1722)
+        files = [fmt.MANIFEST, ".gitleaks.toml"]
+        with mock.patch.object(policy, "outside_format_change", side_effect=[[], [files[1]]]) as check:
+            self.assertTrue(policy.check_storage_format(approved, files, NOW, queued=True))
+            with self.assertRaisesRegex(policy.PolicyError, "gitleaks"):
+                policy.check_storage_format(adjacent, files, NOW, queued=True)
+            self.assertEqual(check.call_args_list, [mock.call(files, pull_request=approved),
+                                                    mock.call(files, pull_request=adjacent)])
+
     def test_a_complete_storage_format_change_passes_and_is_at_least_level_three(self):
         self.assertTrue(self.check(self.pr()))
         self.assertEqual(policy.check_body(self.pr(), STORAGE_FILES), 3)
