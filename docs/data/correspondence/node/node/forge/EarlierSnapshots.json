@@ -32,9 +32,9 @@
   },
   "def node.forge.EarlierSnapshots#prepare": {
    "class": "Deviation",
-   "digest": "ce561ec45f5d0bce",
+   "digest": "94b1adc4564a8d3f",
    "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7558922643",
-   "note": "Prepare the fitting tickets on the selected predecessor and return the reapplied transactions and cursor. ADR 0017 covers handling a provider defect. Only that admission may be withdrawn; a replacement keeps its place. A live W49 provider-exception outcome remains unverified.",
+   "note": "Prepare the fitting tickets on the selected predecessor and return the reapplied transactions and cursor. Each chunk releases its temporary reads and retains the surviving tickets' admission-time writes against one pinned backing generation. ADR 0017 covers handling a provider defect. Only that admission may be withdrawn; a replacement keeps its place. A live W49 provider-exception outcome remains unverified.",
    "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",
    "structure": "differs",
    "upstream": [
@@ -57,6 +57,24 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "extendPreparedTxs"
+    }
+   ]
+  },
+  "def node.forge.EarlierSnapshots.carryTables": {
+   "class": "Mirror",
+   "digest": "2d71a790910bfd38",
+   "note": "Keep the target's reapplied non-table state and fold the successful tickets' original table writes in FIFO order onto the predecessor's tables. The acquired rows of the last chunk are released.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/PreparedTxs.hs",
+     "lines": [
+      105,
+      121
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "rawPrependDiffs"
     }
    ]
   }

@@ -35,7 +35,14 @@ ticket whose input exists only on the mempool branch and a later ticket that spe
 preceding prepared output. Signalling a predecessor change after acquiring a chunk discards
 the selection. Additional cases verify the slot-onset cutoff, a chunk already in progress,
 the original ticket measure across a rematch, and a replacement ticket's immunity to an old
-withdrawal. Live slot-driver activation belongs to the separate W49 promotion.
+withdrawal. A Shelley payment with a time to live of 1002 is still eligible in Shelley at
+slot 1002. When the same held payment is reapplied in Allegra, its last eligible slot is 1001.
+
+Within a chunk, each successful reapplication updates the state used for the next ticket.
+Between chunks, W49 carries forward the surviving tickets’ original admission-time UTxO
+changes. Scarab pins the backing-store view for the preparation and releases temporary
+input rows at each chunk boundary. Live slot-driver activation belongs to the separate
+W49 promotion.
 
 `EraBlockBuilderSuite` rebuilds the signed header and complete block bytes of the Haskell era walk.
 `TPraosLeadershipSuite` checks overlay delegation changes within an epoch and VRF key refusals.

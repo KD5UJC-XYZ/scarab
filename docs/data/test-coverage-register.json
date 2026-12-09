@@ -2187,6 +2187,22 @@
         "docs/decisions/networking-and-local-clients.md"
       ],
       "candidateRequired": true
+    },
+    {
+      "id": "w49-prepared-admission-table-diffs",
+      "classification": "native-parity",
+      "status": "bounded",
+      "scope": "PreparedTablesSuite uses the same signed Alonzo parent and dependent transaction as the native oracle across an Alonzo-to-Babbage rematch. The phase-two outcomes are supplied to distinguish the two table histories.",
+      "assertion": "The admission deletes the collateral input and inserts no output. The target reapplication deletes the ordinary input and inserts one output. On the next chunk the child can spend its input with the admission-time changes or an empty prior chunk, and cannot spend it with the target changes.",
+      "rationale": "The native ledger UTXO transitions and pinned consensus table operations independently distinguish the two histories for these exact transaction bytes. Scarab also checks row retention and a backing-store advance while the predecessor is pinned.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+      "resolution": "The native comparison covers the Alonzo and Babbage UTXO transitions and the W49 table operations used between chunks. Independent phase-two evaluation and the full W49 consensus preparation worker are outside this comparison.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/forge/PreparedTablesSuite.scala",
+        "scripts/oracle/prepared-table-diffs/Main.hs"
+      ],
+      "candidateRequired": false
     }
   ]
 }

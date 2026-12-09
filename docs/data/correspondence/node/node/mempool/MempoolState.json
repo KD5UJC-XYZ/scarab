@@ -80,6 +80,101 @@
   "val node.mempool.Entry#raw": null
  },
  "entries": {
+  "def node.mempool.Entry#rematched": {
+   "class": "Mirror",
+   "digest": "647690384fad534a",
+   "note": "The hard-fork full reapplication returns the new validated transaction alongside its original input table diff. A new admission receives its own diff.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Mempool.hs",
+     "lines": [
+      198,
+      222
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "foldApplyTxs"
+    }
+   ]
+  },
+  "def node.mempool.Held#admittedBetween": {
+   "class": "Mirror",
+   "digest": "aa10fab2665487a6",
+   "evidence": [
+    "PreparedTablesSuite"
+   ],
+   "note": "Capture changed input and output values for the admitted transaction, ignoring unchanged rewrites. W49's Shelley-based apply calculates a difference over the before and after ledger tables and associates the projected result with the admission.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Impl/Common.hs",
+     "lines": [
+      378,
+      401
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "projectLedgerTables"
+    },
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs",
+     "lines": [
+      351,
+      371
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "calculateDifference"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/Tables/Diff.hs",
+     "lines": [
+      104,
+      118
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "diff"
+    }
+   ]
+  },
+  "def node.mempool.Held#tableDiff": {
+   "class": "Mirror",
+   "digest": "5f0f9f6501b08049",
+   "note": "Read the input UTxO table writes retained with the validated transaction, in its admitted era.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/API.hs",
+     "lines": [
+      438,
+      442
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "validatedTxDiffs"
+    }
+   ]
+  },
+  "def node.mempool.Held#withTables": {
+   "class": "Mirror",
+   "digest": "00280b3b7a37dcc1",
+   "note": "Associate the transaction's admission-time UTxO table writes with its validated form.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/API.hs",
+     "lines": [
+      438,
+      442
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ValidatedTxWithDiffs"
+    }
+   ]
+  },
   "def node.mempool.MempoolState#reapplyTickets": {
    "class": "Mirror",
    "digest": "c624ae81184e897e",
@@ -120,9 +215,43 @@
      "symbol": "implGetSnapshotFor"
     }
    ]
+  },
+  "type node.mempool.Held.TableDiff": {
+   "class": "Mirror",
+   "digest": "3521695865f9f962",
+   "note": "Map each written UTxO key to its insertion value or to a deletion. Some(output) corresponds to Insert output and None to Delete.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/API.hs",
+     "lines": [
+      438,
+      442
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "validatedTxDiffs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/Tables/Diff.hs",
+     "lines": [
+      66,
+      92
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "Delta"
+    }
+   ]
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "object node.mempool.Held"
+   ],
+   "reason": "Namespace for the node representation of a validated transaction’s table writes."
+  },
   {
    "definitions": [
     "def node.mempool.MempoolState#readOwn"
