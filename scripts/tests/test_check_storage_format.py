@@ -465,7 +465,8 @@ class AllowlistTest(unittest.TestCase):
         missing_name = scoped_pull()
         del missing_name['head']['repo']['full_name']
         for other in [missing_name, scoped_pull(number=4243), scoped_pull(base='dev'), scoped_pull(head='other'),
-                      scoped_pull(head_repo=42), scoped_pull(base_repo=42), scoped_pull(head_name='fork/project'),
+                      scoped_pull(head_repo=42), scoped_pull(base_repo=42), scoped_pull(head_repo=42, base_repo=42),
+                      scoped_pull(head_name='fork/project'),
                       scoped_pull(base_name=None), scoped_pull(head_name=None),
                       scoped_pull(head_name='other/project', base_name='other/project'), {'number': 4242}]:
             with self.subTest(pull=other):
