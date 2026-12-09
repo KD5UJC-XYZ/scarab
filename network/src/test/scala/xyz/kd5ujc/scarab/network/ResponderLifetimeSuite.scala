@@ -9,6 +9,7 @@ import cats.syntax.all.*
 import com.comcast.ip4s.*
 import fs2.Stream
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.network.egress.{NegotiatedEgress, W49EgressBudget}
 import xyz.kd5ujc.scarab.protocol.{
   ChainSync,
   ChainSyncFixtures,
@@ -119,7 +120,10 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
   private def accepted[A](
       handlers: ServerHandlers[IO, Bytes],
       limits: ConnectionManager.Limits = ConnectionManager.Limits(timeWait = Duration.Zero),
-      events: ConnectionEvent => IO[Unit] = _ => IO.unit
+      events: ConnectionEvent => IO[Unit] = _ => IO.unit,
+      egress: Option[NegotiatedEgress.Writer[IO]] = None,
+      duplex: Boolean = false,
+      beforeTracking: Resource[IO, Unit] = Resource.unit[IO]
   )(body: Net ?=> Accepted => IO[A]): IO[Either[NetworkError, A]] =
     typed {
       Resource
@@ -129,14 +133,25 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
             manager <- Resource.eval(
               ConnectionManager.create[IO](limits, Some(event => events(event)))
             )
-            settings = NodeToNodeServer.Settings(duplex = false, offerPeerSharing = true)
+            settings = NodeToNodeServer.Settings(duplex = duplex, offerPeerSharing = true)
             server <- Resource.make(
               typed(
                 Handle
                   .allow[ConnectionError](
                     manager
                       .include(Served.remote, None)
-                      .use(NodeToNodeServer.accept(theirs, magic, handlers, _, settings))
+                      .use(
+                        NodeToNodeServer
+                          .accept(
+                            theirs,
+                            magic,
+                            handlers,
+                            _,
+                            settings,
+                            (_, _) => beforeTracking,
+                            egress
+                          )
+                      )
                   )
                   .rescue(e => IO.pure(ConnectionEnd.Refused(e)))
               ).flatMap(ended.complete).void.start
@@ -144,7 +159,7 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
             mux <- Mux.handshakeResource(
               ours,
               NodeToNodeServer.Protocol,
-              Mux.Config(role = Mux.Role.Initiator)
+              Mux.Config(role = Mux.Role.Initiator, duplex = duplex)
             )
             agreed <- Resource.eval(
               mux
@@ -154,7 +169,7 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
                     _,
                     Handshake.nodeToNodeOffers(
                       NtnVersion.LatestReleased,
-                      Handshake.Data(magic, initiatorOnly = true, peerSharing = true)
+                      Handshake.Data(magic, initiatorOnly = !duplex, peerSharing = true)
                     ),
                     10.seconds
                   )
@@ -441,10 +456,10 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
     }
   }
 
-  test("64 coalesced ChainSync conversations packed in one SDU advance in place cleanly") {
+  private def coalescedRestarts(writer: Option[NegotiatedEgress.Writer[IO]]): IO[Unit] =
     Settled { settle =>
       Probe.create.flatMap { probe =>
-        accepted(probe.handlers(parking = false)) { peer =>
+        accepted(probe.handlers(parking = false), egress = writer) { peer =>
           def message(m: ChainSync.Message[Bytes]): Bytes =
             ChainSync
               .encode(ChainSync.State.Idle, ChainSync.Role.Client, m, codec)
@@ -472,6 +487,67 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
         assertEquals(count(seen, Seen.Closed), 64)
       case Left(err) => fail(err.message)
     }
+
+  test("64 coalesced ChainSync conversations packed in one SDU advance in place cleanly") {
+    coalescedRestarts(None)
+  }
+
+  private def scheduledWriter: NegotiatedEgress.Register[IO] =
+    val config = W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+    NegotiatedEgress.Register[IO](
+      1.millis,
+      (_, _) =>
+        Resource
+          .eval(W49EgressBudget.create[IO](config))
+          .flatMap(_.register(_ => IO.pure(0), (_, _, _) => IO.unit))
+    )
+
+  test("duplex egress sees the running hot responder before the governor consumes its events") {
+    Settled { settle =>
+      for
+        probe <- Probe.create
+        samples <- Ref.of[IO, Vector[Boolean]](Vector.empty)
+        tracking <- Deferred[IO, Unit]
+        config = W49EgressBudget.Config(1000000, 262144, None, 0.10, 0.15)
+        policy = NegotiatedEgress.Register[IO](
+          Duration.Zero,
+          (flow, hot) =>
+            Resource.eval(IO(assertEquals(flow, DataFlow.Duplex))) *>
+              Resource
+                .eval(W49EgressBudget.create[IO](config))
+                .flatMap(
+                  _.register(
+                    _ => hot.flatTap(value => samples.update(_ :+ value)).map(if _ then 0 else 4),
+                    (_, _, _) => IO.unit
+                  )
+                )
+        )
+        result <- accepted(
+          probe.handlers(parking = false),
+          egress = Some(policy),
+          duplex = true,
+          beforeTracking = Resource.eval(tracking.complete(()) *> IO.never[Unit])
+        ) { peer =>
+          for
+            _ <- tracking.get
+            _ <- samples.set(Vector.empty)
+            chain <- chainSyncClient(peer.mux)
+            _ <- chain.findIntersect(Vector(Point.Origin))
+            during <- samples.get
+            cached <- peer.manager.remoteStates
+            _ <- chain.done *> settle
+            _ <- samples.set(Vector.empty)
+            keep <- keepAliveClient(peer.mux)
+            _ <- keep.ping
+            after <- samples.get
+          yield (during.distinct, cached.isEmpty, after.distinct)
+        }
+      yield assertEquals(result, Right((Vector(true), true, Vector(false))))
+    }
+  }
+
+  test("W49 egress drains and restarts 64 coalesced ChainSync conversations on one bearer") {
+    coalescedRestarts(Some(scheduledWriter))
   }
 
   test("a KeepAlive conversation that starts in the SDU that ended the last one is served") {
@@ -500,6 +576,82 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
         }
       }
     }.map(r => assertEquals(r, Right(Right(KeepAlive.Message.Response(cookie)))))
+  }
+
+  List(false, true).foreach { counted =>
+    test(s"KeepAlive restores its unread suffix after a held W49 reply drains: counted=$counted") {
+      val id = Protocols.KeepAlive
+      def cookie(value: Int) = KeepAlive.Cookie.from(value).fold(e => fail(e.message), identity)
+      def message(m: KeepAlive.Message): Bytes =
+        KeepAlive
+          .encode(KeepAlive.State.Client, KeepAlive.Role.Client, m)
+          .fold(e => fail(e.message), identity)
+      def ping(n: Int) = message(KeepAlive.Message.Request(cookie(n)))
+      val config =
+        Mux.Config(role = Mux.Role.Responder, ingressLimit = p => if p == id then 8L else 65536L)
+      Settled
+        .timed { settle =>
+          typed {
+            val connection = for
+              sockets <- Resource.eval(Bearer.inMemory[IO]())
+              (ours, theirs) = sockets
+              writing <- Resource.eval(Deferred[IO, Unit])
+              release <- Resource.eval(Deferred[IO, Unit])
+              held = new Bearer[IO]:
+                def reads = theirs.reads
+                def write(bytes: fs2.Chunk[Byte]) =
+                  writing.complete(()) *> release.get *> theirs.write(bytes)
+                def close = theirs.close
+              policy <- Resource.eval(NegotiatedEgress.prepare(scheduledWriter))
+              _ <- policy.agreed(DataFlow.Unidirectional, IO.pure(false))
+              client <- Mux.resource(ours, NodeToNodeServer.Protocol)
+              server <- Mux.resource(
+                held,
+                NodeToNodeServer.Protocol,
+                config,
+                Some(policy.scheduling)
+              )
+              probe <- Resource.eval(Probe.create)
+              tracked <- Resource.eval(
+                Option.when(counted)(()).traverse(_ => Responders.create[IO])
+              )
+              _ <- NodeToNodeServer.start(
+                server,
+                probe.handlers(parking = false),
+                responders = tracked
+              )
+            yield (client, server, writing, release)
+            connection.use { (client, server, writing, release) =>
+              for
+                channel <- client.channel(id)
+                // Eight bytes in one SDU. The first reply is held, Done ends the run, and the
+                // three-byte second request remains in its receive buffer until retirement.
+                _ <- channel.send(ping(1) ++ message(KeepAlive.Message.Done) ++ ping(2))
+                _ <- writing.get *> settle
+                _ <- channel.send(ping(3) ++ ping(4)) *> channel.flush *> settle
+                open <- server.failure
+                _ <- IO(assertEquals(open, None))
+                _ <- release.complete(()) *> settle
+                _ <-
+                  if counted then
+                    List(1, 2, 3, 4).traverse_ { n =>
+                      channel
+                        .recvPrefix(65535)(
+                          KeepAlive.decodePrefix(KeepAlive.State.Server, KeepAlive.Role.Server, _)
+                        )
+                        .map(reply => assertEquals(reply, KeepAlive.Message.Response(cookie(n))))
+                    }
+                  else
+                    // The one-shot responder is idle. Its three-byte suffix, six queued bytes and
+                    // one new byte now count against the eight-byte ingress limit.
+                    channel.send(Bytes(Vector(0.toByte))) *> server.closed
+                      .map(e => assertEquals(e, NetworkError.IngressLimit(id, 10L)))
+              yield ()
+            }
+          }
+        }
+        .map(result => assertEquals(result, Right(())))
+    }
   }
 
   // ------------------------------------------------------------------ established ones end
@@ -880,7 +1032,7 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
     def channel(protocol: Int)(using Raise[IO, NetworkError]) =
       channel(protocol, Mux.Role.Responder)
     def channel(id: Int, role: Mux.Role)(using Raise[IO, NetworkError]) =
-      IO.pure(new MuxChannel[IO]:
+      IO.pure(new Peers.ScriptedChannel:
         def protocol = id
         def send(message: Bytes)(using Raise[IO, NetworkError]) = IO.unit
         def flush = IO.unit

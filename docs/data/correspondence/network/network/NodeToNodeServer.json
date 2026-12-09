@@ -24,6 +24,27 @@
   "val network.ServerHandlers#transactions": null
  },
  "entries": {
+  "def network.NodeToNodeServer.Responders#hot": {
+   "class": "Mirror",
+   "digest": "f7a34a3edbc46044",
+   "evidence": [
+    "ResponderLifetimeSuite"
+   ],
+   "note": "The connection answers whether any hot responder currently runs. Its live count changes before a responder serves and after its last byte drains.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/framework/lib/Ouroboros/Network/ConnectionHandler.hs",
+     "lines": [
+      310,
+      330
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "newMux"
+    }
+   ]
+  },
   "def network.NodeToNodeServer.protocols": {
    "class": "Mirror",
    "digest": "ce9aecfa61578f97",

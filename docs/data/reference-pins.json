@@ -319,6 +319,18 @@
    ]
   },
   {
+   "name": "ouroboros-network",
+   "repository": "IntersectMBO/ouroboros-network",
+   "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+   "urlPattern": "https://github.com/IntersectMBO/ouroboros-network/commit/{revision}",
+   "role": "The W49 network-mux egress budget, independent lane writers, queue rank, floor and burst detector; the pinned native IOSim workloads reproduce its grants (#1573).",
+   "dependents": [
+    "network/src/main/scala/xyz/kd5ujc/scarab/network/MuxEgress.scala",
+    "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/W49EgressBudget.scala",
+    "network/src/test/resources/upstream/w49-egress/README.md"
+   ]
+  },
+  {
    "name": "ouroboros-consensus",
    "repository": "IntersectMBO/ouroboros-consensus",
    "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",

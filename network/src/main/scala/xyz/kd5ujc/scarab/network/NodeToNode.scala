@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.{Applicative, Monad}
+import xyz.kd5ujc.scarab.network.egress.NegotiatedEgress
 import cats.effect.{Async, Ref, Resource}
 import cats.effect.syntax.all.*
 import cats.mtl.Raise
@@ -177,7 +178,8 @@ final class WarmConnection[F[_], P, A] private[network] (
     ).tupled.flatMap { (channel, latch) =>
       val client = Fibers
         .scoped[F, NetworkError, Unit](NetworkError.fromThrowable(site, _))(
-          run(channel, stop => applications.onHotStop(stop) *> latch.register(stop))
+          run(channel, stop => applications.onHotStop(stop) *> latch.register(stop)) *> channel
+            .drain(F.unit)
         )
         .flatMap {
           case Right(_) => result.complete(Right(noInitiatorResult))
@@ -497,7 +499,8 @@ object NodeToNode:
       settings: Settings = Settings(),
       serve: Option[ServerHandlers[F, P]] = None,
       server: NodeToNodeServer.Settings = NodeToNodeServer.Settings(),
-      announced: Negotiated[F] => Resource[F, Unit] = (_: Negotiated[F]) => Resource.unit[F]
+      announced: Negotiated[F] => Resource[F, Unit] = (_: Negotiated[F]) => Resource.unit[F],
+      egress: Option[NegotiatedEgress.Writer[F]] = None
   )(using Raise[F, NetworkError]): Resource[F, Negotiated[F]] =
     val offers = Handshake.nodeToNodeOffers(
       settings.maxVersion,
@@ -508,10 +511,12 @@ object NodeToNode:
       )
     )
     for
+      writer <- Resource.eval(egress.traverse(NegotiatedEgress.prepare[F]))
       mux <- Mux.handshakeResource(
         bearer,
         NodeToNodeServer.protocols(settings.bundle),
-        settings.mux.copy(duplex = serve.isDefined)
+        settings.mux.copy(duplex = serve.isDefined),
+        scheduling = writer.map(_.scheduling)
       )
       agreed <- Resource.eval(
         mux
@@ -527,7 +532,7 @@ object NodeToNode:
       _ <- serve
         .filter(_ => !agreed.data.initiatorOnly)
         .fold(
-          Resource.eval(
+          writer.traverse_(_.agreed(handle.dataFlow, Async[F].pure(false))) *> Resource.eval(
             mux.installApplication(
               NodeToNodeServer.applicationProtocols(agreed.data.peerSharing, settings.bundle),
               Set.empty
@@ -535,7 +540,7 @@ object NodeToNode:
           ) *> NodeToNodeServer.published(connection, handle).void
         ) { handlers =>
           Resource.eval(NodeToNodeServer.Responders.create[F]).flatMap { responders =>
-            NodeToNodeServer.start(
+            writer.traverse_(_.agreed(handle.dataFlow, responders.hot)) *> NodeToNodeServer.start(
               mux,
               handlers,
               server.copy(bundle = settings.bundle),

@@ -171,6 +171,15 @@ class GlobsAndProjectTest(unittest.TestCase):
         self.assertIn('Leios', builds)
         self.assertEqual(set(builds['Leios']), set(ri.BUILD_SLOTS))
 
+    def test_egress_selection_preserves_pins_and_rejects_an_unrecognised_argument(self):
+        prefix = ('case Leios extends ReferenceBuild("leios", ReferenceBuild.Stability.Unstable, '
+                  f'ReferenceBuild.Pins("{OLD}", "{LEDGER}", "{LEDGER}", "{CONSENSUS_OLD}")')
+        pins = ri.parse_reference_builds(prefix + ')')
+        for policy in ('Ordinary', 'W49'):
+            self.assertEqual(ri.parse_reference_builds(prefix + f', ReferenceBuild.Egress.{policy})'), pins)
+        with self.assertRaises(ri.InventoryError):
+            ri.parse_reference_builds(prefix + ', ReferenceBuild.Egress.Unknown)')
+
 
 class GenerateTest(Fixture):
     def test_the_items_of_a_re_pin(self):

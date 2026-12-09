@@ -1,0 +1,228 @@
+{
+ "entries": {
+  "class network.egress.W49EgressBudget": {
+   "class": "Mirror",
+   "digest": "398b4a66058485ef",
+   "evidence": [
+    "UpstreamW49EgressSuite"
+   ],
+   "note": "One mutex serializes rank reads, credit charges, token debt and queue changes for all registered bearers; cancellable per-ticket signals wake the budget head, floor pick and borrower. Native workloads compare ordered grants and their source and time.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      725,
+      765
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "awaitGrantWith"
+    }
+   ]
+  },
+  "class network.egress.W49EgressBudget.Served": {
+   "class": "Mirror",
+   "digest": "e124045125194eb4",
+   "note": "Last grant and decayed token wait and bearer-local time at this tier.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      235,
+      240
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Served"
+    }
+   ]
+  },
+  "def network.egress.W49EgressBudget#registerRanked": {
+   "class": "Mirror",
+   "digest": "0d7e117fe95e635b",
+   "evidence": [
+    "UpstreamW49EgressSuite"
+   ],
+   "note": "The budget chooses one rank and debits its captured allowance reading before releasing the mutex. The native grant selects and charges in one STM transaction.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      605,
+      610
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "registerBearer"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      717,
+      723
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "awaitGrantCharged"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      869,
+      890
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "takeOrBorrow"
+    }
+   ]
+  },
+  "def network.egress.W49EgressBudget#setRate": {
+   "class": "Mirror",
+   "digest": "580ee11d7747abb4",
+   "note": "Change main rate preserving debt and update its floor; the independent slice keeps its rate.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      484,
+      496
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "setBucketRate"
+    }
+   ]
+  },
+  "def network.egress.W49EgressBudget#snapshot": {
+   "class": "Gap",
+   "digest": "8da3cf13d1b047c1",
+   "note": "Reports current grants, tokens, floor and shared queues and recent served standing. Native export-only byte/wait histograms and busy-period statistics remain outside the grant scheduler.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      383,
+      405
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "bucketSnapshot"
+    }
+   ]
+  },
+  "def network.egress.W49EgressBudget#takeBursts": {
+   "class": "Mirror",
+   "digest": "0abff74cb46d5604",
+   "note": "Sweep and return closed credited bursts, optionally closing the open burst at drain.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      439,
+      453
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "takeBurstsWith"
+    }
+   ]
+  },
+  "def network.egress.W49EgressBudget.create": {
+   "class": "Mirror",
+   "digest": "f95c326159511f66",
+   "evidence": [
+    "UpstreamW49EgressSuite"
+   ],
+   "note": "Allocate a full budget with shared capacity, and independent slice and floor token clocks.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      418,
+      437
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "newBucket"
+    },
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      461,
+      470
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "attachFloor"
+    }
+   ]
+  },
+  "enum network.egress.W49EgressBudget.Source": {
+   "class": "Mirror",
+   "digest": "11118a425e0e8df2",
+   "note": "Distinguish own bucket, borrowed budget or floor service.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress/Bucket.hs",
+     "lines": [
+      173,
+      174
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "GrantSource"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class network.egress.W49EgressBudget.Config"
+   ],
+   "reason": "One configuration value supplies the shared bucket, optional floor and slice, and rank rotation."
+  },
+  {
+   "definitions": [
+    "class network.egress.W49EgressBudget.Snapshot"
+   ],
+   "reason": "Scala diagnostic view of admission, queue sizes, grant sources and recently served bearers."
+  },
+  {
+   "definitions": [
+    "object network.egress.W49EgressBudget"
+   ],
+   "reason": "Scala factory and public diagnostics for the shared W49 egress resource."
+  },
+  {
+   "definitions": [
+    "class network.egress.W49EgressBudget.GrantEvent"
+   ],
+   "reason": "Scala observation of the ordered grant result with bearer identity and clock instant for native replay."
+  },
+  {
+   "definitions": [
+    "class network.egress.W49EgressBudget.Ranked",
+    "def network.egress.W49EgressBudget#register"
+   ],
+   "reason": "The Scala adapter binds a selected tier to its debit callback. Isolated budget clients can supply their own rank and charge functions."
+  },
+  {
+   "definitions": [
+    "def network.egress.W49EgressBudget#updatePoolIndex"
+   ],
+   "reason": "The scheduler mutex serializes a pool-index write with the native STM grant and its charge. The interleaving test holds the grant at its rank read while a reindex waits."
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/egress/W49EgressBudget.scala"
+}

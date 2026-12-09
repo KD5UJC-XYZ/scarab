@@ -712,7 +712,8 @@ class NetworkConfigSuite extends FailsOnUncaught:
       emit: Output[PeerNetwork.Addr] => IO[Unit],
       snapshot: Snapshot,
       consensus: ConsensusMode = ConsensusMode.PraosMode,
-      immutable: Option[xyz.kd5ujc.scarab.storage.ImmutableStore[IO]] = None
+      immutable: Option[xyz.kd5ujc.scarab.storage.ImmutableStore[IO]] = None,
+      egress: Option[W49NodeEgress[IO]] = None
   ): Resource[IO, PeerNetwork.Running[IO, PeerNetwork.Addr]] =
     given Assertions[IO] = Assertions.noop[IO]
     given Resource[IO, PeerDns[IO]] = Resource.pure[IO, PeerDns[IO]](new PeerDns[IO]:
@@ -769,7 +770,8 @@ class NetworkConfigSuite extends FailsOnUncaught:
           _ => IO.unit,
           GsmRunner.Marker.none[IO],
           LedgerPeersSource.none[IO],
-          immutable = immutable
+          immutable = immutable,
+          egress = egress
         )
       yield network
     }
@@ -956,6 +958,99 @@ class NetworkConfigSuite extends FailsOnUncaught:
     None,
     xyz.kd5ujc.scarab.network.selection.UseLedgerPeers.Disabled
   )
+
+  test("registered bearers reverse their W49 grant order while the governor root event is queued") {
+    import cats.mtl.Raise
+    import com.comcast.ip4s.IpAddress
+    import xyz.kd5ujc.scarab.network.{ConnectionError, Mux}
+    import xyz.kd5ujc.scarab.network.egress.{
+      EgressGrants,
+      EgressLane,
+      NegotiatedEgress,
+      W49PoolAllowances
+    }
+    import xyz.kd5ujc.scarab.network.selection.{DiffusionMode, RootConfig}
+    import xyz.kd5ujc.scarab.protocol.ConnectionState
+
+    val old = SocketAddress[IpAddress](ipv4"192.0.2.11", port"3001")
+    val replacement = SocketAddress[IpAddress](ipv4"192.0.2.12", port"3001")
+    val config = RootConfig(
+      false,
+      DiffusionMode.InitiatorAndResponder,
+      ConnectionState.Provenance.Outbound,
+      false
+    )
+    def endpoint(address: SocketAddress[IpAddress]): PeerNetwork.Addr =
+      SocketAddress[Host](address.host, address.port)
+    def roots(address: SocketAddress[IpAddress]) =
+      genesisRoots.copy(local = List(TestRoots.group(1, 1, List(endpoint(address) -> config))))
+
+    def registered(
+        manager: ConnectionManager[IO],
+        schedule: W49NodeEgress[IO],
+        endpoint: SocketAddress[IpAddress]
+    )(using Raise[IO, ConnectionError]): Resource[IO, EgressGrants[IO]] =
+      for
+        connection <- manager.include(endpoint, None)
+        writer <- Resource.eval(NegotiatedEgress.prepare(schedule.connections(connection)))
+        _ <- writer.agreed(ConnectionState.DataFlow.Unidirectional, IO.pure(false))
+      yield writer.scheduling match
+        case Mux.Scheduling(grants, _, _, _) => grants
+        case _: Mux.Unscheduled[IO]          => fail("expected registered W49 grants")
+
+    def contested(first: EgressGrants[IO], second: EgressGrants[IO]) =
+      def granted(bearer: EgressGrants[IO]) =
+        bearer.beforeWrite(
+          EgressLane.Scheduled,
+          4096,
+          Map(3 -> 4096),
+          Duration.Zero,
+          Duration.Zero
+        ) *>
+          IO.monotonic
+      // Charge the full node bucket before each race so both requests queue until tokens return.
+      IO.monotonic.flatMap(first.afterWrite(EgressLane.Direct, 2 * 131072, _)) *>
+        (granted(first), granted(second)).parTupled
+
+    Settled.timed { settle =>
+      for
+        manager <- ConnectionManager.create[IO]()
+        budget <- W49NodeEgress.create[IO](
+          ReferenceBuild.Egress.W49,
+          LeiosSettings(),
+          1L,
+          1.hour,
+          IO.pure(W49PoolAllowances.Reading(0, 1000))
+        )
+        schedule = budget.getOrElse(fail("expected a W49 egress budget"))
+        _ <- Handle
+          .allow[ConnectionError] {
+            (
+              running(roots(old), _ => IO.unit, None, egress = Some(schedule)),
+              registered(manager, schedule, old),
+              registered(manager, schedule, replacement)
+            ).tupled.use { (net, previous, current) =>
+              for
+                before <- contested(previous, current)
+                // Keep net.run stopped: the provider publishes, but the governor cannot acknowledge.
+                after <- net.reloadRoots(roots(replacement)).background.use { _ =>
+                  for
+                    _ <- settle
+                    governor <- net.state.get
+                    _ = assert(governor.configuredRoots.contains(endpoint(old)))
+                    _ <- schedule.publishResolvedRoots(0, governor.configuredRoots)
+                    grants <- contested(previous, current)
+                  yield grants
+                }
+              yield
+                assert(before._1 < before._2, s"old root before replacement: $before")
+                assert(after._2 < after._1, s"replacement before old root: $after")
+            }
+          }
+          .rescue(error => IO(fail(error.toString)))
+      yield ()
+    }
+  }
 
   private def verdicts(into: Ref[IO, Vector[Boolean]]) = (o: Output[PeerNetwork.Addr]) =>
     o match

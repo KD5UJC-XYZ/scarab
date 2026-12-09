@@ -8,5 +8,203 @@
   "def network.MuxEgress.create": null,
   "object network.MuxEgress": null
  },
+ "entries": {
+  "class network.MuxEgress.Part": {
+   "class": "Mirror",
+   "digest": "deb157c90d4afb44",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "A part carries one SDU payload and the protocol and direction from its demand.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      484,
+      504
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "takeSingleWanton"
+    }
+   ]
+  },
+  "class network.MuxEgress.Scheduled": {
+   "class": "Mirror",
+   "digest": "3addd75ba8b99779",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      166,
+      174
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "Lanes"
+    }
+   ]
+  },
+  "def network.MuxEgress.Outbox#drain": {
+   "class": "Mirror",
+   "digest": "25ae0ab8ae793355",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "A job waits until both its buffered bytes and the bytes its writer holds have drained.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      545,
+      561
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "esHeld"
+    }
+   ]
+  },
+  "def network.MuxEgress.Outbox#runBatches": {
+   "class": "Mirror",
+   "digest": "89520b76cfaed889",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "Each SDU turn sees the commands admitted before that turn, up to a flush fence. Multiple queued messages on one direction share the SDU and header charge when they fit. Extraction frees buffered space, and a successful physical write releases the batch.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux/Egress.hs",
+     "lines": [
+      249,
+      337
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "withBatch"
+    }
+   ]
+  },
+  "def network.MuxEgress.Scheduled#drain": {
+   "class": "Mirror",
+   "digest": "33b75937a70a6270",
+   "evidence": [
+    "MuxEgressSuite"
+   ],
+   "note": "Protocol and direction select the queue that owns the job’s buffered and held bytes.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      545,
+      561
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "laneQueue"
+    }
+   ]
+  },
+  "def network.MuxEgress.Scheduled#flush": {
+   "class": "Gap",
+   "digest": "3c1890560375784d",
+   "evidence": [],
+   "note": "The exported connection-wide fence drains all queues. The native shutdown additionally enforces a two-second deadline. Protocol retirement uses its own buffered and held byte counts.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      815,
+      825
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "esHeld"
+    }
+   ]
+  },
+  "def network.MuxEgress.Scheduled#run": {
+   "class": "Mirror",
+   "digest": "cbad3477441c0291",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      445,
+      488
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "mkLanes"
+    }
+   ]
+  },
+  "def network.MuxEgress.Scheduled#send": {
+   "class": "Mirror",
+   "digest": "de7643475825651f",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "note": "Each mini-protocol and direction uses its selected lane queue. A terminal send passes its admission receipt to the same queue.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      523,
+      546
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "laneQueue"
+    }
+   ]
+  },
+  "def network.MuxEgress.scheduled": {
+   "class": "Mirror",
+   "digest": "d22648ad2f2ebc2e",
+   "evidence": [
+    "W49EgressTcpSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "network-mux/src/Network/Mux.hs",
+     "lines": [
+      455,
+      488
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "7732e7ec55aebe14248b4958fd58050a7d723d71",
+     "symbol": "mkLanes"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def network.MuxEgress.Output#drain",
+    "def network.MuxEgress.Output#flush",
+    "def network.MuxEgress.Output#send",
+    "trait network.MuxEgress.Output"
+   ],
+   "reason": "Interface shared by the existing one-queue writer and the independently serviced W49 queues."
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/MuxEgress.scala"
 }

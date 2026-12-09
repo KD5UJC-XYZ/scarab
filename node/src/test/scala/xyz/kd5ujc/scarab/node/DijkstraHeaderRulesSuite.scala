@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.consensus.{
   ByronTip,
   ChainSelection,
   DijkstraCrossing,
+  ForkTrigger,
   HardForkConfig,
   Praos2,
   PraosConfig
@@ -39,7 +40,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64,
   WithOrigin
 }
-import xyz.kd5ujc.scarab.node.read.InEra
+import xyz.kd5ujc.scarab.node.read.{ErasStates, InEra}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader, NtNHeader, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
@@ -148,6 +149,29 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       .filter(_(0) == "8")
       .map(r => received(devnetSetup, envelope(hex(r(4)))))
 
+  test("egress maximum follows the selected next-slot ledger through Conway and Dijkstra") {
+    val forkSlot = devnetPraos.forks.triggers.get(Era.Dijkstra) match
+      case Some(ForkTrigger.AtEpoch(epoch)) => devnetSetup.geometry.firstSlot(epoch)
+      case trigger => fail(s"expected a configured Dijkstra fork epoch, got $trigger")
+    val conwayLimit = BigInt(90112)
+    val dijkstraLimit = conwayLimit + 40000 + 260000
+    val (early, anchor) = conway.head
+    val raw = rows(devnet.resolve("blocks.tsv")).find(_(0) == "8").map(r => hex(r(4))).getOrElse {
+      fail("capture has no Dijkstra block")
+    }
+    val first = dijkstraHeaders.head
+    val adopted = MirrorSteps
+      .block(devnetSetup, crossing, first, raw, Some(devnetPraos))
+      .fold(f => fail(s"first Dijkstra block refused: ${f.reason}"), identity)
+
+    assert(early.slot + 1 < forkSlot && lastConway.slot < forkSlot && forkSlot <= first.slot)
+    assertEquals(W49FreshBytes.forecast(devnetSetup, anchor, Some(ref(early))), conwayLimit)
+    // Forecast the next slot, even when the next adopted block comes several slots later.
+    val fromConway = if lastConway.slot + 1 == forkSlot then dijkstraLimit else conwayLimit
+    assertEquals(W49FreshBytes.forecast(devnetSetup, crossing, Some(ref(lastConway))), fromConway)
+    assertEquals(W49FreshBytes.forecast(devnetSetup, adopted, Some(ref(first))), dijkstraLimit)
+  }
+
   test("a peer's Dijkstra headers read from ChainSync as Dijkstra headers") {
     assertEquals(dijkstraHeaders.map(_.era).distinct, Vector(Era.Dijkstra))
     assertEquals(dijkstraHeaders.map(_.blockNo), (33 to 40).map(BigInt(_)).toVector)
@@ -190,9 +214,7 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
   /** The node's setup for `fixtures/eras` (Byron epochs of 50 slots, k = 5, Shelley's stability
     * window 75), whose genesis state is Byron's.
     */
-  private lazy val erasSetup = NodeSetup
-    .fromDirectory(ReferenceBuild.Default)(Path.of("fixtures", "eras", "genesis"))
-    .fold(e => fail(e.message), identity)
+  private lazy val erasSetup = ErasStates.setup
 
   /** The Byron header state whose last header is the devnet's block 32 (put at `slot`), which the
     * first Dijkstra header extends: the envelope checks of every era hold, so the era match
@@ -232,6 +254,19 @@ class DijkstraHeaderRulesSuite extends munit.FunSuite:
       erasSetup.byronRules.map(_.copy(configuredShelleyEpoch = shelley)),
       erasSetup.handOver
     )
+
+  test("a Byron anchor forecasts the initial Shelley body cap across the hard fork") {
+    val setup =
+      erasSetup.copy(globals = erasSetup.globals.copy(referenceBuild = ReferenceBuild.Leios))
+    val lastByron = ErasStates.samples.takeWhile(_.era == Era.Byron).takeRight(2)
+    assertEquals(lastByron.map(_.anchor.slot), Vector(BigInt(48), BigInt(49)))
+    assertEquals(W49FreshBytes.forecast(setup, setup.mirrorStart, None), BigInt(90112))
+    val limits = lastByron.map { sample =>
+      assertEquals(sample.mirror.consensus.byron.tip.map(_.hash), Some(sample.anchor.hash))
+      W49FreshBytes.forecast(setup, sample.mirror, Some(sample.anchor))
+    }
+    assertEquals(limits, Vector(BigInt(90112), BigInt(65536)))
+  }
 
   test("from a Byron anchor with no Shelley boundary yet, a Dijkstra header meets the Byron view") {
     assertEquals(erasSetup.mirrorStart.era, Era.Byron)

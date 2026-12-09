@@ -47,5 +47,49 @@
   "enum node.Praos2Headers.Unforecast": null,
   "object node.Praos2Headers": null
  },
+ "entries": {
+  "def node.Praos2Headers#byronRange": {
+   "class": "Mirror",
+   "digest": "0e2bdc4ad629e3ea",
+   "evidence": [
+    "DijkstraHeaderRulesSuite"
+   ],
+   "note": "The header checks exercise the forecast horizon and hard-fork era against recorded accepted headers, with local boundary and next-slot maximum cases.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/CanHardFork.hs",
+     "lines": [
+      428,
+      487
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "crossEraForecastByronToShelleyWrapper"
+    }
+   ]
+  },
+  "def node.Praos2Headers#inRange": {
+   "class": "Mirror",
+   "digest": "72dbb55ed4b131a4",
+   "evidence": [
+    "DijkstraHeaderRulesSuite"
+   ],
+   "note": "The header checks exercise the forecast horizon and hard-fork era against recorded accepted headers, with local boundary and next-slot maximum cases.",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Forecast.hs",
+     "lines": [
+      174,
+      197
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "crossEraForecastBound"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderValidation.scala"
 }

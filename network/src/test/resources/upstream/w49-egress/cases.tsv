@@ -1,0 +1,59 @@
+#token	rate_Bps	capacity_B	full_ps	now_ps	request_B	new_rate_Bps	grant	time_ps	wake_ps	charged_full_ps	new_rate_full_ps
+token	0.0	100	0	12	120	10.0	ready	12	1000012	12	12
+token	-1.0	100	0	12	120	10.0	ready	12	1000012	12	12
+token	1000.0	100	0	0	100	0.0	ready	100000000000	100000000000	100000000000	0
+token	1000.0	100	100000000000	0	1	250.0	waiting	1000000000	1000000000	101000000000	400000000000
+token	1000.0	100	100000000000	1000000000	1	250.0	ready	101000000000	101000000000	101000000000	397000000000
+token	1000.0	100	0	0	150	2000.0	ready	149999999999	150000000000	149999999999	0
+token	1000.0	100	150000000000	0	1	2000.0	waiting	51000000000	51000000000	151000000000	74999999999
+token	3.125e7	262144	9000000000	12345	131072	1.5625e7	waiting	4805696000	4806012345	13194304000	17999987654
+token	3000001.0	10	3333332	0	10	6000002.0	waiting	3333332	4000000	6666664	1666665
+token	1000.0	100	0	1000000000000	0	0.0	ready	1000000000000	1000001000000	1000000000000	1000000000000
+#rank	seed	period_us	turns_from	bearer	tier	now_us	key
+rank	42	599000000	4	0	0	0	0
+rank	42	599000000	4	2	1	0	33312393
+rank	42	599000000	4	9	1	0	23245892
+rank	42	599000000	4	9	1	599000000	22715041
+rank	42	599000000	4	9	2	599000001	39492257
+rank	42	599000000	4	9	4	0	67108864
+rank	42	599000000	4	5	255	0	4278190080
+rank	17	0	3	0	0	0	0
+rank	17	0	3	2	1	0	16777216
+rank	17	0	3	9	1	0	16777216
+rank	17	0	3	9	1	0	16777216
+rank	17	0	3	9	2	1	33554432
+rank	17	0	3	9	4	0	67108864
+rank	17	0	3	5	255	0	4278190080
+rank	133	1000	2	0	0	0	0
+rank	133	1000	2	2	1	0	30680755
+rank	133	1000	2	9	1	0	32955182
+rank	133	1000	2	9	1	1000	23673730
+rank	133	1000	2	9	2	1001	33554432
+rank	133	1000	2	9	4	0	67108864
+rank	133	1000	2	5	255	0	4278190080
+#workload	name	rate_Bps	capacity_B	initial_credit_B	floor_share	slice_Bps	workers(tier,lane,start_us,bytes+...)	grants(worker,t_ps,bytes,source)
+workload	oversize-refill	1000.0	100	0	0.0	0.0	4,budget,0,150+50+100	0,0,150,FromBucket;0,100000000000,50,FromBucket;0,200000000000,100,FromBucket
+workload	local-roots-take-turns	1000.0	100	100	0.0	0.0	0,budget,0,100+100+100;0,budget,1000,100+100	0,100000000000,100,FromBucket;1,200000000000,100,FromBucket;0,300000000000,100,FromBucket;1,400000000000,100,FromBucket;0,500000000000,100,FromBucket
+workload	later-credited-displaces-rest	1000.0	100	100	0.0	0.0	4,budget,0,100+100;1,budget,1000,100+100	1,100000000000,100,FromBucket;1,200000000000,100,FromBucket;0,300000000000,100,FromBucket;0,400000000000,100,FromBucket
+workload	floor-during-budget-debt	1000.0	100	1000	0.1	0.0	0,budget,0,100+100;2,budget,1000,50+50	1,1000000000,50,FromFloor;1,1000000000,50,FromFloor;0,1100000000000,100,FromBucket;0,1200000000000,100,FromBucket
+workload	slice-borrows-idle-budget	1000.0	100	0	0.0	100.0	4,slice,0,100+100+100	0,0,100,FromBucket;0,100000000000,100,FromBorrow;0,200000000000,100,FromBorrow
+workload	slice-respects-budget-waiters	1000.0	100	100	0.0	100.0	0,budget,0,100+100+100;4,slice,1000,100+100	1,1000000000,100,FromBucket;0,200000000000,100,FromBucket;0,300000000000,100,FromBucket;0,400000000000,100,FromBucket;1,500000000000,100,FromBorrow
+#lane	protocol	direction	lane	credit_quota_eligible
+lane	2	InitiatorDir	Direct	False
+lane	2	ResponderDir	Scheduled	False
+lane	3	InitiatorDir	Direct	False
+lane	3	ResponderDir	Scheduled	False
+lane	4	InitiatorDir	Slice	False
+lane	4	ResponderDir	Direct	False
+lane	8	InitiatorDir	Direct	True
+lane	8	ResponderDir	Scheduled	True
+lane	10	InitiatorDir	Direct	False
+lane	10	ResponderDir	Scheduled	False
+lane	16	InitiatorDir	Direct	False
+lane	16	ResponderDir	Scheduled	False
+lane	17	InitiatorDir	Direct	False
+lane	17	ResponderDir	Scheduled	False
+lane	18	InitiatorDir	Direct	True
+lane	18	ResponderDir	Scheduled	True
+lane	19	InitiatorDir	Direct	False
+lane	19	ResponderDir	Scheduled	False

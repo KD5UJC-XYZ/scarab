@@ -184,7 +184,7 @@ object BlockFetchRuntime:
 
       new Client[F, P, B]:
         def done(using Raise[F, NetworkError]): F[Unit] =
-          lock.lock.surround(send(Message.ClientDone))
+          lock.lock.surround(send(Message.ClientDone) *> channel.drain(F.unit))
 
         def idle: F[Boolean] = state.get.map(_ == State.Idle)
 
@@ -279,7 +279,7 @@ object BlockFetchRuntime:
       submitting <- Resource.eval(Mutex[F])
       pending <- Resource.eval(Ref.of[F, Set[Deferred[F, Result]]](Set.empty))
       failed <- Resource.eval(Deferred[F, NetworkError])
-      ended <- Resource.eval(Ref.of[F, Boolean](false))
+      ended <- Resource.eval(Deferred[F, Unit])
       client <-
         def terminate(error: NetworkError): F[Unit] = F.uncancelable { _ =>
           failed.complete(error).flatMap { first =>
@@ -296,10 +296,16 @@ object BlockFetchRuntime:
         }
         def healthy(using Raise[F, NetworkError]): F[Unit] =
           failed.tryGet.flatMap(_.traverse_(_.raise[F, Unit]))
-        def send(message: Message[P, B])(using Raise[F, NetworkError]): F[Unit] =
+        def terminal = ended.tryGet.map(_.isDefined)
+        def send(message: Message[P, B], receipt: Option[Deferred[F, Unit]] = None)(using
+            Raise[F, NetworkError]
+        ): F[Unit] =
           BlockFetchEngine
             .encode(State.Idle, Role.Client, message, pointCodec, payloadCodec, settings.limits)
-            .fold(illegal(_), channel.send)
+            .fold(
+              illegal(_),
+              bytes => receipt.fold(channel.send(bytes))(channel.sendTracked(bytes, _))
+            )
         def receive(state: State)(using Raise[F, NetworkError]): F[Message[P, B]] =
           val limit =
             if state == State.Busy then
@@ -399,16 +405,18 @@ object BlockFetchRuntime:
         Resource.make(scopedWorker.start)(fiber => shutdown *> fiber.cancel).as {
           new Client[F, P, B]:
             def idle: F[Boolean] =
-              (pending.get, failed.tryGet, ended.get)
+              (pending.get, failed.tryGet, terminal)
                 .mapN((p, f, e) => p.isEmpty && f.isEmpty && !e)
             def done(using Raise[F, NetworkError]): F[Unit] =
               submitting.lock.surround {
                 healthy *> pending.get.flatMap { p =>
                   if p.nonEmpty then illegal(RuntimeViolation.ReplyNotExpected(State.Busy))
                   else
-                    ended.get.flatMap {
-                      case true  => illegal(ProtocolError.BlockFetchIsTerminal)
-                      case false => send(Message.ClientDone) *> ended.set(true)
+                    terminal.flatMap {
+                      case true => illegal(ProtocolError.BlockFetchIsTerminal)
+                      case false =>
+                        send(Message.ClientDone, Some(ended)) *>
+                          channel.drain(F.unit)
                     }
                 }
               }
@@ -454,7 +462,7 @@ object BlockFetchRuntime:
                     val submitted = Fibers
                       .scoped[F, NetworkError, Unit](NetworkError.Defect(_)) {
                         submitting.lock.surround {
-                          healthy *> ended.get.flatMap {
+                          healthy *> terminal.flatMap {
                             case true => illegal[Unit](ProtocolError.BlockFetchIsTerminal)
                             case false =>
                               pending.update(_ + job.result) *> healthy *>

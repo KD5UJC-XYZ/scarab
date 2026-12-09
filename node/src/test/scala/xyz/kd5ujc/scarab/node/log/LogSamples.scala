@@ -53,6 +53,7 @@ import xyz.kd5ujc.scarab.node.{
   InboundEvent,
   DnsName,
   LedgerPeersTrace,
+  PoolResolverFailure,
   LeiosPrevalidation,
   LocalRootsTrace,
   NodeSetup,
@@ -243,6 +244,9 @@ object LogSamples:
     LedgerPeersTrace.Refreshed(StakeSource.Nothing, 0, 0, WithOrigin.Origin),
     LedgerPeersTrace
       .PoolSkipped(Bytes.fromArray(Array.fill(28)(7.toByte)), PoolRelayError.BadPort(1)),
+    LedgerPeersTrace.PoolRelaysResolveFailed(
+      PoolResolverFailure.Resolver(new java.net.UnknownHostException("relay.example"))
+    ),
     LedgerPeersTrace.Unreadable(MirrorError.DerivedMismatch(Derived.VrfKeyHashes))
   )
 

@@ -63,8 +63,8 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError}
   * flight.
   *
   * Each answer updates the node's transaction cache ([[LeiosTxCache]]) where the reference's does.
-  * Not mirrored (#54): no cross-EB fills (the cache's transaction locations), no egress credit
-  * refilled at a claim (`LeiosFreshBytes`), and no arrival telemetry.
+  * Not mirrored (#54): no cross-EB fills (the cache's transaction locations) and no arrival
+  * telemetry.
   */
 final class LeiosFetchArrival[F[_], P](
     shared: LeiosFetchShared[F, P],
@@ -127,7 +127,7 @@ final class LeiosFetchArrival[F[_], P](
       // the state is cleaned before the write is queued, as the reference's is (`LeiosDemoLogic.hs`
       // 1063-1098): the peer's bytes for the body are released even while the queue is full
       _ <- persist.traverse_(p =>
-        submitted(p.writes)(landed => written(acquire(point, eb, sent, p, landed)))
+        submitted(p.writes)(landed => written(acquire(point, eb, sent, p, landed, shared.credit)))
       )
       // the body is accounted for: now the peer answers for what it offered
       _ <- fault(
@@ -217,7 +217,9 @@ final class LeiosFetchArrival[F[_], P](
       _ <- shared.txCache.insertBody(point.hash, eb).whenA(persist)
       // the forge holds the whole closure, which it writes next: nothing is pulled (`noMempoolPull`)
       nothing = LeiosFetchArrival.Pulled(LeiosFetchArrival.txSet(eb), SortedMap.empty, None)
-      _ <- awaited(nothing.writes)(acquire(point, eb, BytesSize.wrap(eb.encodedSize), nothing, _))
+      _ <- awaited(nothing.writes)(
+        acquire(point, eb, BytesSize.wrap(eb.encodedSize), nothing, _, None)
+      )
         .whenA(persist)
     yield ()
 
@@ -234,7 +236,14 @@ final class LeiosFetchArrival[F[_], P](
       parity: ProtVerParity
   )(using Raise[F, LeiosStoreError]): F[Unit] =
     val txs = closure.toVector.zipWithIndex.map { case ((_, bytes), offset) => offset -> bytes }
-    awaited(1)(landed => store.writeTxs(point, txs) *> landed) *>
+    // The local forge's declared lengths come from these exact transaction bytes. Publish its
+    // credit with the durable write so a cancelled forger cannot lose an acquisition.
+    awaited(1)(landed =>
+      store.writeTxs(point, txs) *> landed *>
+        shared.credit.traverse_(
+          _.acquired(point, W49FreshBytes.Source.Forged, closure.foldLeft(0L)(_ + _._2.size.toLong))
+        )
+    ) *>
       shared.txCache.insertApplied(closure.toVector.map(_._1), parity) *> shared.wake
 
   /** `jobs` writes on slots of the writer's queue, waiting while it is full, then run here: each
@@ -262,7 +271,8 @@ final class LeiosFetchArrival[F[_], P](
       eb: LeiosEb,
       sent: BytesSize,
       pulled: LeiosFetchArrival.Pulled,
-      landed: F[Unit]
+      landed: F[Unit],
+      fetched: Option[W49FreshBytes[F]]
   )(using Raise[F, LeiosStoreError]): F[Unit] =
     for
       _ <- store.writeEbPoint(point, word32(sent)) *> landed
@@ -273,7 +283,20 @@ final class LeiosFetchArrival[F[_], P](
         env.maxJobTxCount,
         pulled.missed.filterNot((offset, _) => filled(offset))
       )
-      _ <- shared.outstanding.update(_.acquireEbBody(point.hash, pool))
+      _ <- fetched match
+        case None => shared.outstanding.update(_.acquireEbBody(point.hash, pool))
+        case Some(meter) =>
+          shared.outstanding.evalUpdate { current =>
+            val updated = current.acquireEbBody(point.hash, pool)
+            meter
+              .acquired(
+                point,
+                W49FreshBytes.Source.Fetched,
+                eb.transactions.foldLeft(0L)(_ + _._2.toLong)
+              )
+              .whenA(updated.nextJobPool != current.nextJobPool)
+              .as(updated)
+          }
       _ <- shared.wake
       // the cache's update precedes the write that may complete the closure, as the reference's
       // TODO asks (`LeiosDemoLogic.hs` 1560; it updates after queueing the write, 1527-1572)

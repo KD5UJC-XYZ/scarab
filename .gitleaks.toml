@@ -106,6 +106,16 @@ paths = ['''^fixtures/reference/refusals/conway-three-certificates/genesis/shell
          '''^fixtures/reference/refusals/genesis/41a5c6f0e32ada7b1da933d3603bdebb76adf616b0b32aac15fb5848262859f5-shelley-genesis\.json$''']
 regexes = ['''^(?:0f46326caf6fcd16ddd1efe09f604eb65ac69c613ffb2aafae06589c|541188416c999cf1199ec997f6abde82c2b2823583d99e73587e9387|eb28d57e2df235e8d85ce2498522f3b3a63741a6d525d87109fca0cf)$''']
 
+# SHA-256 of ouroboros-network's public RelayAccessPoint.hs at 7732e7ec. The oracle checks this
+# source file before compiling it, and its manifest records the same digest for reproduction.
+[[rules.allowlists]]
+description = "W49 egress oracle RelayAccessPoint.hs source digest"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^scripts/oracle/network-mux/w49-egress/prepare\.py$''',
+         '''^network/src/test/resources/upstream/w49-egress/pool-rule\.tsv\.manifest\.json$''']
+regexes = ['''^faa856efb4b2bc05e98ce1691b74203495baaad48d44c489cbfb7fad06e05403$''']
+
 # The package name of the VRF prover's secret steps (#1418), once the value of SECRET_PACKAGE in the crypto guard: a
 # public name that the entropy check reads as a key beside "SECRET". The finding is in the guard's history (commit
 # 012ac482a, line 158); the guard now names its secret packages in SECRET_PACKAGES, which the scan does not flag, but
