@@ -133,6 +133,7 @@ object TxSubmission2:
 
   private def eraProfile(reader: TransactionReader) =
     new TxSubmission2Engine.Profile[EraTxId, EraTx]:
+      override private[protocol] def bufferedControlTokens: Boolean = true
       def maxOriginalBytes: Int = MaxOriginalBytes
       def maxAdvertisedSize: Long = MaxOriginalBytes.toLong + 16L
       def maxMessageBytes(state: State): Int = TxSubmission2.maxMessageBytes(state)

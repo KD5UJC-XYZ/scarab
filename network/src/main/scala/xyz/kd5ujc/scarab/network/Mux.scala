@@ -84,6 +84,13 @@ trait Mux[F[_]]:
   ): F[Unit] =
     awaitResponderActivity
 
+  /** Mark any unread bytes still sitting in the responder channel's receive buffer as idle ingress
+    * bytes when a conversation finishes cleanly (`Mux.hs` 334-351, ouroboros-network c45735a5).
+    */
+  private[network] def finishResponder(@scala.annotation.unused protocol: Int)(using
+      A: cats.Applicative[F]
+  ): F[Unit] = A.unit
+
   /** Finish the handshake mux and install exactly the negotiated application and directions. */
   def installApplication(initiators: Set[Int], responders: Set[Int])(using
       Raise[F, NetworkError]
@@ -210,22 +217,24 @@ object Mux:
 
   private final case class IngressState(
       frames: Queue[(BigInt, Bytes)],
+      pending: List[PendingFrame],
       bytes: Long,
+      idleBufferBytes: Long,
       received: BigInt,
       consumed: BigInt
   )
   private object IngressState:
-    val empty: IngressState = IngressState(Queue.empty, 0L, BigInt(0), BigInt(0))
+    val empty: IngressState = IngressState(Queue.empty, Nil, 0L, 0L, BigInt(0), BigInt(0))
 
   /** The unread bytes of one mini-protocol and side: the payloads the reader has queued and the
-    * channel has not taken, and how many bytes they are.
+    * channel has not consumed, plus any unread suffix left in the idle channel buffer.
     */
   private final class Ingress[F[_]: Async](
       state: SignallingRef[F, IngressState],
       val limit: Long
   ):
-    /** Queue a payload; `Some(bytes)` instead when it would take the queue past its limit, with the
-      * size it would have had.
+    /** Queue a payload; `Some(bytes)` instead when it would take queued, pending, and idle buffer
+      * bytes past [[limit]], with the size it would have had.
       */
     def offer(payload: Bytes): F[Option[Long]] =
       state.modify { st =>
@@ -233,61 +242,89 @@ object Mux:
         // Native ingress counts bytes. Empty SDUs do not create unbounded queue items.
         if payload.size == 0 then (st.copy(received = sequence), None)
         else
-          val grown = st.bytes + payload.size
+          val grown = st.bytes + st.idleBufferBytes + payload.size
           if grown <= limit then
             (
-              IngressState(st.frames.enqueue(sequence -> payload), grown, sequence, st.consumed),
+              st.copy(
+                frames = st.frames.enqueue(sequence -> payload),
+                bytes = st.bytes + payload.size,
+                received = sequence
+              ),
               None
             )
           else (st.copy(received = sequence), Some(grown))
       }
 
-    def takeBatch(single: Boolean): F[List[PendingFrame]] =
+    def capturePending(single: Boolean): F[Option[Unit]] =
       state.modify { st =>
-        if st.frames.isEmpty then (st, Nil)
+        if st.pending.nonEmpty then (st, Some(()))
+        else if st.frames.isEmpty then (st, None)
         else if single then
           st.frames.dequeueOption match
-            case None => (st, Nil)
+            case None => (st, None)
             case Some(((seq, payload), rest)) =>
               (
-                st.copy(frames = rest, bytes = st.bytes - payload.size, consumed = seq),
-                List(PendingFrame.Whole(seq, payload))
+                st.copy(frames = rest, pending = List(PendingFrame.Whole(seq, payload))),
+                Some(())
               )
         else
           val drained =
             st.frames.iterator.map((seq, payload) => PendingFrame.Whole(seq, payload)).toList
-          val lastSeq = st.frames.lastOption.fold(st.consumed)(_._1)
-          (st.copy(frames = Queue.empty, bytes = 0L, consumed = lastSeq), drained)
+          (st.copy(frames = Queue.empty, pending = drained), Some(()))
       }
 
-    /** Restore unread trailing bytes from a channel buffer and/or unconsumed pending batch to the
-      * front of this ingress queue in exact FIFO order (`Network/Mux.hs:334-351`, ouroboros-network
-      * c45735a5). The ingress limit is enforced when subsequent SDUs arrive in [[offer]]
-      * (`Network/Mux/Ingress.hs:121-132`).
-      */
-    def restore(prefix: Bytes, frames: List[PendingFrame]): F[Unit] =
+    def headPending: F[Option[PendingFrame]] = state.get.map(_.pending.headOption)
+
+    def hasPending: F[Boolean] = state.get.map(_.pending.nonEmpty)
+
+    def advancePending(frameSeq: BigInt, movedBytes: Long, rest: Bytes): F[Unit] =
       state.update { st =>
-        val nonEmpty = frames.collect { case f if f.bytes.size > 0 => (f.seq, f.bytes) }
-        val firstSeq = nonEmpty.headOption.map(_._1).orElse(st.frames.headOption.map(_._1))
-        val prefixed =
-          if prefix.size > 0 then (firstSeq.getOrElse(st.consumed), prefix) :: nonEmpty
-          else nonEmpty
-        prefixed match
+        st.pending match
           case Nil => st
-          case (oldestSeq, _) :: _ =>
-            val restoredBytes = prefixed.foldLeft(0L)((acc, item) => acc + item._2.size.toLong)
-            val updated = prefixed.foldRight(st.frames)(_ +: _)
-            val consumed = st.consumed.min((oldestSeq - 1).max(BigInt(0)))
-            IngressState(updated, st.bytes + restoredBytes, st.received, consumed)
+          case _ :: tail =>
+            val updated =
+              if rest.isEmpty then tail else PendingFrame.Remainder(frameSeq, rest) :: tail
+            st.copy(
+              pending = updated,
+              bytes = math.max(0L, st.bytes - movedBytes),
+              consumed = st.consumed.max(frameSeq)
+            )
       }
 
-    def pendingFrames: F[Boolean] = state.get.map(st => st.received > st.consumed)
+    def markIdle(bufBytes: Long): F[Unit] =
+      state.update(st => st.copy(idleBufferBytes = bufBytes))
 
-    /** Wait until bytes are queued that the channel has not taken. */
+    def consumeBufferBytes(n: Int): F[Unit] =
+      state.update(st => st.copy(idleBufferBytes = math.max(0L, st.idleBufferBytes - n.toLong)))
+
+    def clearIdleBuffer: F[Unit] =
+      state.update(st => st.copy(idleBufferBytes = 0L))
+
+    def clearHandshakeSuffix: F[Unit] =
+      state.update { st =>
+        st.pending match
+          case PendingFrame.Remainder(seq, rem) :: tail =>
+            st.copy(
+              pending = tail,
+              bytes = math.max(0L, st.bytes - rem.size.toLong),
+              idleBufferBytes = 0L,
+              consumed = st.consumed.max(seq)
+            )
+          case _ => st.copy(idleBufferBytes = 0L)
+      }
+
+    def pendingFrames: F[Boolean] =
+      state.get.map(st => st.received > st.consumed || st.pending.nonEmpty)
+
+    /** Wait until queued or pending bytes exist that the channel has not inserted. */
     def awaitBytes: F[Unit] = state.waitUntil(_.bytes > 0)
 
+    /** Wait until queued, pending, or idle buffer bytes exist to start the next responder. */
+    def awaitResponderBytes: F[Unit] =
+      state.waitUntil(st => st.frames.nonEmpty || st.pending.nonEmpty || st.idleBufferBytes > 0)
+
     /** The bytes queued now (tests). */
-    def held: F[Long] = state.get.map(_.bytes)
+    def held: F[Long] = state.get.map(st => st.bytes + st.idleBufferBytes)
 
   private final class HandshakeInput[F[_]: Async](
       pending: Ref[F, Option[(Deferred[F, Unit], Boolean)]],
@@ -736,9 +773,6 @@ object Mux:
               for
                 buffer <- Async[F].delay(new ReceiveBuffer(config.receiveBufferLimit))
                 lock <- Mutex[F]
-                // SDUs from a captured batch that did not fit beside buffered bytes: held in FIFO
-                // order for the next round after the buffered message has been consumed
-                pending <- Ref[F].of(List.empty[PendingFrame])
               yield key -> (
                 channel(
                   protocol,
@@ -748,14 +782,12 @@ object Mux:
                   done,
                   buffer,
                   lock,
-                  pending,
                   config,
                   dispatch,
                   handshakeInput.filter(_ => (protocol, role) == (Protocols.Handshake, config.role))
                 ),
                 buffer,
-                lock,
-                pending
+                lock
               )
             }
             .map(_.toMap)
@@ -764,32 +796,28 @@ object Mux:
         override val connectionId = transportId
         def awaitResponderActivity(using Raise[F, NetworkError]): F[Unit] =
           F.race(done.get, dispatch.active.get).flatMap(_.fold(_.raise[F, Unit], F.pure))
+        private[network] override def finishResponder(protocol: Int)(using
+            @scala.annotation.unused A: cats.Applicative[F]
+        ): F[Unit] =
+          val key = protocol -> Role.Responder
+          (inbound.get(key), channels.get(key)).tupled.traverse_ { case (ingress, (_, buf, lock)) =>
+            lock.lock.surround(
+              F.uncancelable(_ => F.delay(buf.size.toLong).flatMap(ingress.markIdle))
+            )
+          }
         override def awaitResponderInput(protocol: Int)(using Raise[F, NetworkError]): F[Unit] =
           val key = protocol -> Role.Responder
-          (inbound.get(key), channels.get(key)).tupled.fold(F.never[Unit]) {
-            case (ingress, (_, buffer, lock, pending)) =>
-              done.tryGet.flatMap {
-                case Some(reason) => reason.raise[F, Unit]
-                case None         =>
-                  // the bytes a finished conversation left in the channel come first: the
-                  // reference returns them to the ingress queue, where they start the next
-                  // responder (`Network/Mux.hs:334-351`, ouroboros-network c45735a5)
-                  lock.lock.surround(
-                    F.uncancelable { _ =>
-                      for
-                        tail <- F.delay {
-                          val held = buffer.view.compact
-                          if held.size > 0 then buffer.clear()
-                          held
-                        }
-                        pend <- pending.getAndSet(Nil)
-                        _ <- ingress.restore(tail, pend)
-                      yield ()
-                    }
-                  ) *> F
-                    .race(done.get, ingress.awaitBytes)
-                    .flatMap(_.fold(_.raise[F, Unit], F.pure))
-              }
+          (inbound.get(key), channels.get(key)).tupled.fold(F.never[Unit]) { case (ingress, _) =>
+            done.tryGet.flatMap {
+              case Some(reason) => reason.raise[F, Unit]
+              case None         =>
+                // Any bytes left in the channel buffer stay in place and are counted in ingress
+                // so a restarted responder advances over them linearly (`Network/Mux.hs:334-351`,
+                // ouroboros-network c45735a5).
+                finishResponder(protocol) *> F
+                  .race(done.get, ingress.awaitResponderBytes)
+                  .flatMap(_.fold(_.raise[F, Unit], F.pure))
+            }
           }
         def installApplication(initiators: Set[Int], responders: Set[Int])(using
             Raise[F, NetworkError]
@@ -801,10 +829,8 @@ object Mux:
           val handshakePending = inbound.toVector
             .filter(_._1._1 == Protocols.Handshake)
             .traverse { (key, ingress) =>
-              val (_, buffer, _, pending) = channels(key)
-              (ingress.pendingFrames, pending.get.map(_.nonEmpty)).mapN { (inQ, pend) =>
-                inQ || buffer.size > 0 || pend
-              }
+              val (_, buffer, _) = channels(key)
+              ingress.pendingFrames.map(inQ => inQ || buffer.size > 0)
             }
             .map(_.contains(true))
           val validation = invalid.fold(dispatch.install(allowed, handshakePending)) { (p, role) =>
@@ -838,7 +864,7 @@ object Mux:
             case Some(error) => error.raise[F, MuxChannel[F]]
             case None =>
               channels.get((protocol, role)) match
-                case Some((c, _, _, _)) => F.pure(c)
+                case Some((c, _, _)) => F.pure(c)
                 case None =>
                   NetworkError
                     .IllegalTransition(
@@ -879,7 +905,6 @@ object Mux:
       closed: Deferred[F, NetworkError],
       buffer: ReceiveBuffer,
       lock: Mutex[F],
-      pending: Ref[F, List[PendingFrame]],
       config: Config,
       dispatch: Dispatch[F],
       handshakeInput: Option[HandshakeInput[F]]
@@ -929,9 +954,9 @@ object Mux:
             Either.catchNonFatal(decode(cursor, held)) match
               case Left(cause) => NetworkError.DecoderDefect(id, cause).raise[F, A]
               case Right((next, Left(()))) =>
-                pending.get.flatMap {
-                  case _ :: _ => await(next)
-                  case Nil =>
+                ingress.hasPending.flatMap {
+                  case true => await(next)
+                  case false =>
                     if held.size > maxBytes then
                       NetworkError.IngressLimit(id, held.size).raise[F, A]
                     else NetworkError.Decode(id, ProtocolError.MessageByteLimitExceeded).raise[F, A]
@@ -946,23 +971,25 @@ object Mux:
                           buffer.consume(consumed)
                           buffer.clear()
                         } *>
-                          pending.update {
-                            case PendingFrame.Remainder(_, _) :: tail => tail
-                            case other                                => other
-                          } *>
+                          ingress.clearHandshakeSuffix *>
                           input.complete
                       }.as(value)
                     case None =>
-                      F.delay(buffer.consume(consumed)).as(value)
+                      F.uncancelable { _ =>
+                        F.delay(buffer.consume(consumed)) *> ingress.consumeBufferBytes(consumed)
+                      }.as(value)
               case Right((_, Right(DecodeResult.Failed(reason)))) =>
                 NetworkError.Decode(id, reason).raise[F, A]
               case Right((next, Right(DecodeResult.NeedMore))) =>
-                pending.get.flatMap {
-                  case _ :: _ => await(next)
-                  case Nil =>
+                ingress.hasPending.flatMap {
+                  case true => await(next)
+                  case false =>
                     if held.size > maxBytes then
                       NetworkError.IngressLimit(id, held.size).raise[F, A]
-                    else handshakeInput.traverse_(_.continue) *> await(next)
+                    else
+                      ingress.clearIdleBuffer *>
+                        handshakeInput.traverse_(_.continue) *>
+                        await(next)
                 }
           }
 
@@ -973,20 +1000,12 @@ object Mux:
           def takeOrWait: F[Unit] =
             permitted *> F
               .uncancelable { _ =>
-                pending.get.flatMap {
-                  case _ :: _ => F.pure(true)
-                  case Nil =>
-                    val batchTake =
-                      ingress.takeBatch(handshakeInput.isDefined).map {
-                        case Nil => None
-                        case b   => Some(b)
-                      }
-                    queuedOrClosed(batchTake, closed.tryGet).flatMap {
-                      case Some(Right(batch)) => pending.set(batch).as(true)
-                      case Some(Left(reason)) => reason.raise[F, Boolean]
-                      case None               => F.pure(false)
-                    }
-                }
+                queuedOrClosed(ingress.capturePending(handshakeInput.isDefined), closed.tryGet)
+                  .flatMap {
+                    case Some(Right(()))    => F.pure(true)
+                    case Some(Left(reason)) => reason.raise[F, Boolean]
+                    case None               => F.pure(false)
+                  }
               }
               .flatMap {
                 case true => F.unit
@@ -1003,19 +1022,19 @@ object Mux:
 
           def drainPending: F[A] =
             F.uncancelable { _ =>
-              pending.get.flatMap {
-                case Nil => F.pure(DrainStep.Decode)
-                case h :: t =>
+              ingress.headPending.flatMap {
+                case None => F.pure(DrainStep.Decode)
+                case Some(h) =>
                   F.delay {
                     val attempted = buffer.size.toLong + h.bytes.size.toLong
                     (attempted, buffer.appendPrefix(h.bytes))
                   }.flatMap {
                     case (_, (true, rest)) =>
-                      val nextPending =
-                        if rest.isEmpty then t else PendingFrame.Remainder(h.seq, rest) :: t
+                      val moved = (h.bytes.size - rest.size).toLong
                       val markConsumed =
                         if h.isWhole then handshakeInput.traverse_(_.consumed) else F.unit
-                      (pending.set(nextPending) *> markConsumed).as(DrainStep.Decode)
+                      (ingress.advancePending(h.seq, moved, rest) *> markConsumed)
+                        .as(DrainStep.Decode)
                     case (attempted, (false, _)) =>
                       F.pure(DrainStep.Overrun(attempted))
                   }
@@ -1030,9 +1049,9 @@ object Mux:
         F.delay(buffer.size > 0)
           .ifM(
             ifTrue = decodeNow(initial),
-            ifFalse = pending.get.flatMap {
-              case _ :: _ => await(initial)
-              case Nil    => decodeNow(initial)
-            }
+            ifFalse = ingress.hasPending.ifM(
+              ifTrue = await(initial),
+              ifFalse = decodeNow(initial)
+            )
           )
       }

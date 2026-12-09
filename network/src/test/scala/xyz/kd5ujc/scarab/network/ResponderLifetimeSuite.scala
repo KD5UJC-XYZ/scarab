@@ -441,6 +441,39 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
     }
   }
 
+  test("64 coalesced ChainSync conversations packed in one SDU advance in place cleanly") {
+    Settled { settle =>
+      Probe.create.flatMap { probe =>
+        accepted(probe.handlers(parking = false)) { peer =>
+          def message(m: ChainSync.Message[Bytes]): Bytes =
+            ChainSync
+              .encode(ChainSync.State.Idle, ChainSync.Role.Client, m, codec)
+              .fold(e => fail(e.message), identity)
+          val done64 = Bytes(Vector.fill(64)(message(ChainSync.Message.Done)).flatMap(_.value))
+          for
+            channel <- peer.mux.channel(Protocols.ChainSync, Mux.Role.Initiator)
+            _ <- channel.send(
+              done64 ++ message(ChainSync.Message.FindIntersect(Vector(Point.Origin)))
+            )
+            reply <- IO.race(
+              settle,
+              channel.recvPrefix(65535)(
+                ChainSync.decodePrefix(ChainSync.State.Intersect, ChainSync.Role.Server, _, codec)
+              )
+            )
+            seen <- probe.seen
+          yield (reply, seen)
+        }
+      }
+    }.map {
+      case Right((reply, seen)) =>
+        assertEquals(reply, Right(ChainSync.Message.IntersectFound(Point.Origin, Tip.Origin)))
+        assertEquals(count(seen, Seen.Opened), 65)
+        assertEquals(count(seen, Seen.Closed), 64)
+      case Left(err) => fail(err.message)
+    }
+  }
+
   test("a KeepAlive conversation that starts in the SDU that ended the last one is served") {
     val cookie = KeepAlive.Cookie.from(7).getOrElse(fail("cookie"))
     def message(m: KeepAlive.Message): Bytes =

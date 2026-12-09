@@ -1526,6 +1526,32 @@ class TxSubmission2Suite extends munit.FunSuite:
       )
     }
 
+    // `eraCodec` standalone and mux paths both wait for `59`'s two argument bytes on RequestIds
+    // (`Read.hs:745-750`, cborg af8d40a7), while the Conway facade preserves immediate refusal.
+    val partialAckCount = hex("8400f559")
+    val invalidAckCount = hex("8400f5590000")
+    val eraCodec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    assertEquals(
+      eraCodec.decodePrefix(State.Idle, Role.Server, partialAckCount),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      eraCodec.muxIncremental(State.Idle, Role.Server).decodePrefix(partialAckCount),
+      DecodeResult.NeedMore
+    )
+    assertEquals(
+      eraCodec.decodePrefix(State.Idle, Role.Server, invalidAckCount),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      eraCodec.muxIncremental(State.Idle, Role.Server).decodePrefix(invalidAckCount),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+    assertEquals(
+      TxSubmission2.decodePrefix(State.Idle, Role.Server, partialAckCount),
+      DecodeResult.Failed(ProtocolError.ExpectedUint64)
+    )
+
     // Dijkstra fixture reader accepts omitted flag and explicit `true`, and rejects `false`.
     val dijkstraOmitted =
       Bytes(Vector(0x83.toByte) ++ bodyMap(1).value ++ Vector(0xa0.toByte, 0xf6.toByte))

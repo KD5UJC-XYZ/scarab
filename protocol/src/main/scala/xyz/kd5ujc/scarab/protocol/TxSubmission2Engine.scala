@@ -46,6 +46,7 @@ private[scarab] object TxSubmission2Engine:
         ProtocolWire.Scope
     ): Unit
     def readBody(reader: ProtocolWire.Reader)(using ProtocolWire.Scope): B
+    private[protocol] def bufferedControlTokens: Boolean = false
     private[protocol] def readBodyResult(reader: ProtocolWire.Reader)(using
         ProtocolWire.Scope
     ): Either[ProtocolError, B] = Right(readBody(reader))
@@ -359,7 +360,8 @@ private[scarab] object TxSubmission2Engine:
               def list[A](listed: Option[ProtocolWire.Listing[A]])(
                   wrap: ProtocolWire.Listing[A] => Kept[I, B]
               )(f: ProtocolWire.Scope ?=> A): Vector[A] =
-                if r.read() != 0x9f then bad(ProtocolError.ExpectedIndefiniteProtocolList)
+                val openList = if r.bufferedItems then r.readBuffered() else r.read()
+                if openList != 0x9f then bad(ProtocolError.ExpectedIndefiniteProtocolList)
                 val start = r.mark
                 val resumed = listed.filter(_.start == start)
                 resumed.foreach(l => r.resumeAt(l.at))
@@ -396,17 +398,21 @@ private[scarab] object TxSubmission2Engine:
                 loop(resumed.fold(Vector.empty[A])(_.collected))
               def uint16(): Int =
                 val n =
-                  if r.bufferedItems then r.uintBuffered().value
+                  if r.bufferedItems || profile.bufferedControlTokens then r.uintBuffered().value
                   else r.uint().value
                 if n > 65535 then bad(ProtocolError.CountOutsideUint16(n))
                 n.toInt
-              val arity = r.arrayLength()
-              val tag = r.uint().value
+              val rawArity =
+                if r.bufferedItems then r.arrayArityBuffered() else BigInt(r.arrayLength())
+              val rawTag =
+                if r.bufferedItems then r.uintBuffered().value else r.uint().value
+              val arity = if rawArity > 4 then -1 else rawArity.toInt
+              val tag = if rawTag > 6 then BigInt(-1) else rawTag
               val message: Message[I, B] = (state, arity, tag.toInt) match
                 case (State.Init, 1, 6) if tag == 6 => Message.Init
                 case (State.Idle, 4, 0) if tag == 0 =>
                   val blockingByte =
-                    if r.bufferedItems then r.readBuffered()
+                    if r.bufferedItems || profile.bufferedControlTokens then r.readBuffered()
                     else r.read()
                   if blockingByte != 0xf4 && blockingByte != 0xf5 then
                     bad(ProtocolError.ExpectedBlockingBoolean)

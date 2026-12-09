@@ -364,3 +364,39 @@ class NegotiatedDispatchSuite extends FailsOnUncaught:
       })
       .map(result => assertEquals(result, Right(())))
   }
+
+  test("concurrent handshake receive never slips past installApplication") {
+    (1 to 48).toList.traverse_ { n =>
+      val seed = java.util.Base64.getEncoder.encodeToString(n.toString.getBytes)
+      Settled
+        .seeded(seed) { _ =>
+          typed {
+            duplex.use { (ours, remote) =>
+              for
+                input <- ours.channel(Protocols.Handshake)
+                output <- remote.channel(Protocols.Handshake)
+                markerIn <- ours.channel(Protocols.ChainSync, Mux.Role.Responder)
+                markerOut <- remote.channel(Protocols.ChainSync, Mux.Role.Initiator)
+                _ <- output.send(rawByte) *> output.flush
+                _ <- markerOut.send(rawByte) *> markerOut.flush *> markerIn.recvPrefix(10)(
+                  exactly(1)
+                )
+                waiting <- typed(input.recvPrefix(10)(exactly(1))).start
+                outcome <- waiting.cancel *> waiting.join
+                configured <- typed(ours.installApplication(noSharing, noSharing))
+                _ <- outcome match
+                  case Outcome.Succeeded(fa) =>
+                    fa.flatMap {
+                      case Right(_)  => IO(assertEquals(configured, Right(())))
+                      case Left(err) => IO(fail(err.message))
+                    }
+                  case Outcome.Canceled() =>
+                    IO(assertEquals(configured, Left(unknown(Protocols.Handshake))))
+                  case Outcome.Errored(err) => IO.raiseError(err)
+              yield ()
+            }
+          }
+        }
+        .map(result => assertEquals(result, Right(())))
+    }
+  }

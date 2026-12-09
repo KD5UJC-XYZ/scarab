@@ -45,6 +45,7 @@
   },
   {
    "definitions": [
+    "def protocol.TxSubmission2Engine.Profile#bufferedControlTokens",
     "def protocol.TxSubmission2Engine.Profile#readOfferArity",
     "def protocol.TxSubmission2Engine.Profile#readOfferSize"
    ],

@@ -1254,6 +1254,12 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
       .get
     val cases = Vector(
       (
+        TxSubmission2Engine.State.Init,
+        ChainSync.Role.Client,
+        hex("811a00000006"),
+        6L
+      ),
+      (
         TxSubmission2Engine.State.Idle,
         ChainSync.Role.Server,
         hex("8400f5001818"),
@@ -1346,3 +1352,62 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
     }.map(res => assertEquals(res, Right((hex("01"), NetworkError.IngressLimit(1, 6L)))))
 
     drainRestoredPastLimit *> nextOfferCrossesLimit
+
+  test("NodeToNodeServer with responders = None accounts unread suffix before restart arrival"):
+    import xyz.kd5ujc.scarab.protocol.{
+      ChainSync,
+      ChainSyncFixtures,
+      TxSubmission2,
+      TxSubmission2Fixtures
+    }
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    typed {
+      (
+        Ref[IO].of(0),
+        Deferred[IO, Unit],
+        Deferred[IO, Unit]
+      ).tupled.toResource
+        .flatMap { (episodes, episode2Ready, episode2Hold) =>
+          val idleSource = new ChainSyncServer.Source[IO, Bytes]:
+            def intersect(points: Vector[ChainSync.Point]) =
+              IO.pure(Right(ChainSync.Point.Origin -> ChainSync.Tip.Origin))
+            def poll = IO.pure(None)
+            def await = IO.never
+          val handlers = ServerHandlers[IO, Bytes](
+            ChainSyncFixtures.rawItem,
+            Resource.eval(
+              episodes
+                .updateAndGet(_ + 1)
+                .flatMap(n => (episode2Ready.complete(()) *> episode2Hold.get).whenA(n == 2))
+                .as(idleSource)
+            ),
+            Peers.blocksOf((_, _) => IO.pure(Peers.answer(None))),
+            new TxSubmissionServer.Sink[IO]:
+              def reader = TxSubmission2Fixtures.structural
+              def known(id: Bytes) = IO.pure(false)
+              def submit(originals: Vector[TxSubmission2.EraTx])(using
+                  cats.mtl.Raise[IO, NetworkError]
+              ) = IO.unit
+          )
+          val installed = NodeToNodeServer.applicationProtocols(false)
+          val limitCfg = Mux.Config(
+            role = Mux.Role.Responder,
+            ingressLimit = p => if p == Protocols.ChainSync then 5L else 65536L
+          )
+          for
+            pair <- linked(protocols = NodeToNodeServer.Protocol, server = limitCfg)
+            (client, server) = pair
+            _ <- Resource.eval(client.installApplication(installed, Set.empty))
+            _ <- NodeToNodeServer.start(server, handlers, responders = None)
+          yield (client, server, episode2Ready)
+        }
+        .use { (client, server, episode2Ready) =>
+          for
+            c <- client.channel(Protocols.ChainSync, Mux.Role.Initiator)
+            _ <- c.send(hex("81070102"))
+            _ <- episode2Ready.get
+            _ <- c.send(hex("03040506"))
+            ended <- server.closed
+          yield ended
+        }
+    }.map(res => assertEquals(res, Right(NetworkError.IngressLimit(Protocols.ChainSync, 6L))))
