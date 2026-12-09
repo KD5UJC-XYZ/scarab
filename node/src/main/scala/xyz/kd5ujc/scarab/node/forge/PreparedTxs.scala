@@ -39,10 +39,12 @@ private[forge] final case class PreparedTxs[S](
       reapply: (S, Vector[Entry]) => F[(S, Vector[Entry])]
   ): F[PreparedTxs[S]] =
     val fresh = entries.dropWhile(_.ticket <= lastTicket)
-    val prefix = fresh
-      .zip(fresh.scanLeft(fill)((at, e) => fillWith(at, e.measure)).drop(1))
-      .takeWhile(_._2 != Fill.Full)
-      .map(_._1)
+    val fitting = fresh.iterator
+      .scanLeft(fill)((at, entry) => fillWith(at, entry.measure))
+      .drop(1)
+      .takeWhile(_ != Fill.Full)
+      .length
+    val prefix = fresh.take(fitting)
     prefix.lastOption match
       case None =>
         Monad[F].pure(if fresh.isEmpty then this else copy(fill = Fill.Full))
