@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from devnet import cli  # noqa: E402
+from devnet import cli, dijkstra  # noqa: E402
 from devnet.scenarios import leios_regimes as lr  # noqa: E402
 
 THRESHOLD = Fraction(3, 4)
@@ -109,7 +109,9 @@ def scarab_events(events, end=True):
 
 # Dijkstra at epoch 1, the early wave (pools 1 and 2) in epoch 1, the late wave in epoch 2: no quorum possible in
 # epochs 1 to 3, a quorate committee from epoch 4
-REGIMES = lr.epoch_regimes(1, 5, [([1, 2], 1), ([3, 4, 5], 2)], 5, THRESHOLD)
+EARLIER_NODE = "78843ec2cf0b43fd323387224c60df66acc636c5"
+EARLIER_DELAY = lr.lt.committee_delay(EARLIER_NODE)
+REGIMES = lr.epoch_regimes(1, 5, [([1, 2], 1), ([3, 4, 5], 2)], 5, THRESHOLD, EARLIER_DELAY)
 
 
 class WavesTest(unittest.TestCase):
@@ -140,8 +142,14 @@ class RegimeTest(unittest.TestCase):
                          [(1, [], "0", False), (2, [], "0", False), (3, [1, 2], "2/5", False),
                           (4, [1, 2, 3, 4, 5], "1", True), (5, [1, 2, 3, 4, 5], "1", True)])
 
+    def test_final_w49_seats_each_wave_one_epoch_later(self):
+        rows = lr.epoch_regimes(1, 5, [([1, 2], 1), ([3, 4, 5], 2)], 5, THRESHOLD,
+                                lr.lt.committee_delay(dijkstra.LEIOS_NODE_REVISION))
+        self.assertEqual([row["keyedPools"] for row in rows], [[], [], [], [1, 2], [1, 2, 3, 4, 5]])
+        self.assertEqual([r["epoch"] for r in rows if r["quorumPossible"]], [5])
+
     def test_a_wave_not_included_seats_nothing(self):
-        rows = lr.epoch_regimes(1, 4, [([1, 2], 1), ([3, 4, 5], None)], 5, THRESHOLD)
+        rows = lr.epoch_regimes(1, 4, [([1, 2], 1), ([3, 4, 5], None)], 5, THRESHOLD, EARLIER_DELAY)
         self.assertFalse(any(r["quorumPossible"] for r in rows))
 
     def test_a_slot_is_placed_by_its_epoch(self):
@@ -176,7 +184,7 @@ class LogTest(unittest.TestCase):
                   {"event": "forged", "slot": 990, "hash": "s3", "txs": [], "bodySize": 10},
                   {"event": "forged", "slot": 995, "hash": "s4", "txs": [], "bodySize": 10}]
         self.assertEqual([f["mempoolBytes"] for f in lr.scarab_log(scarab_events(events))["forged"]],
-                         [100_000, 50_000, 0, None],
+                         [100_000, None, 0, None],
                          "a forge without its leader line has no selection-time size")
 
     def test_scarabs_announcement_carries_its_eb(self):
@@ -336,7 +344,7 @@ class SelectionTimeTest(unittest.TestCase):
                   {"event": "nodeIsLeader", "at": at(1.1), "slot": 900},
                   {"event": "forged", "at": at(1.3), "slot": 900, "hash": "s", "txs": ["a"] * 6},
                   {"event": "mempoolAdopted", "at": at(1.2), "tx": "a"}]
-        self.assertEqual(self.scarab(events), 152_116, "the least the pool held between leader check and forge")
+        self.assertIsNone(self.scarab(events), "the removal invalidated the minimum before the forge")
 
     def test_a_scarab_pool_that_fell_below_the_block_before_the_forge_is_no_overflow(self):
         events = [{"event": "mempoolAdded", "at": at(1.0), "tx": "a", "size": 14_000, "count": 12, "bytes": 166_116},
@@ -345,6 +353,18 @@ class SelectionTimeTest(unittest.TestCase):
                   {"event": "mempoolAdded", "at": at(1.25), "tx": "b", "size": 14_000, "count": 12, "bytes": 166_116},
                   {"event": "forged", "at": at(1.3), "slot": 900, "hash": "s", "txs": ["a"] * 4}]
         self.assertEqual(self.scarab(events), 55_000)
+
+    def test_raw_removal_cannot_witness_measured_overflow_and_a_new_total_restores_it(self):
+        events = [{"event": "mempoolAdded", "tx": "a", "size": 10, "bytes": 1013},
+                  {"event": "mempoolAdopted", "tx": "a"},
+                  {"event": "forgePrepared", "slot": 900}, {"event": "forged", "slot": 900},
+                  {"event": "mempoolSynced", "bytes": 1000},
+                  {"event": "forgePrepared", "slot": 901}, {"event": "forged", "slot": 901},
+                  {"event": "mempoolAdded", "tx": "b", "size": 10, "bytes": 1013},
+                  {"event": "forgePrepared", "slot": 902}, {"event": "forged", "slot": 902}]
+        forged = lr.scarab_log(scarab_events(events), prepared_forging=True)["forged"]
+        self.assertEqual([f["mempoolBytes"] for f in forged], [None, 1000, 1013])
+        self.assertEqual([lr.overflowed(f, 1000, reference=False) for f in forged], [False, False, True])
 
     def test_w49_scarab_requires_full_preparation_and_samples_the_pool_at_its_mode_trace(self):
         for kind, mode in lr.SCARAB_FORGE_MODES.items():
@@ -394,6 +414,20 @@ class RejudgeTest(unittest.TestCase):
             write_run(root, setting, scarab_extra=[sample(3400, 1.0)], reference_extra=reference)
             self.assertEqual(rejudged(root)[1]["verdict"], "passed")
 
+    def test_rejudge_uses_the_recorded_node_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            write_run(root, {"nodeRevision": EARLIER_NODE})
+            self.assertEqual(rejudged(root)[1]["verdict"], "passed")
+            write_run(root, {"nodeRevision": dijkstra.LEIOS_NODE_REVISION})
+            verdict = rejudged(root)[1]
+            self.assertEqual(verdict["verdict"], "failed")
+            self.assertTrue(any("while no quorum was possible" in p for p in verdict["problems"]))
+            for unknown in (None, "other-build"):
+                write_run(root, {"nodeRevision": unknown})
+                with self.assertRaisesRegex(SystemExit, "INCOMPLETE: unknown committee seating order"):
+                    lr.rejudge(SimpleNamespace(rejudge=str(root)))
+
     def test_a_run_with_the_controller_disabled_needs_no_adaptive_samples(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
@@ -407,7 +441,7 @@ class RejudgeTest(unittest.TestCase):
                  "late": {"pools": [1, 3], "txid": "l", "slot": 1650, "epoch": 2}}
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            (root / "regimes.json").write_text(json.dumps({"waves": waves, "cluster": cluster,
+            (root / "regimes.json").write_text(json.dumps({"nodeRevision": EARLIER_NODE, "waves": waves, "cluster": cluster,
                                                            "chain": {"announcing": SCARAB_ON_CHAIN}}))
             for n in (1, 3):
                 (root / f"node{n}.log").write_text(ref_text(reference_forge(1700 + n, 150_000)
@@ -415,7 +449,7 @@ class RejudgeTest(unittest.TestCase):
                                                             + took_in("s4", "s3400")))
             (root / "follower.jsonl").write_text("".join(json.dumps(e) + "\n" for e in scarab_events(
                 scarab_forge(2500, 150_000) + scarab_forge(3400, 150_000, eb="s4"))))
-            verdict, regimes, _ = lr.judge_run(root, waves, cluster, SCARAB_ON_CHAIN)
+            verdict, regimes, _ = lr.judge_run(root, waves, cluster, SCARAB_ON_CHAIN, seating_delay=EARLIER_DELAY)
             self.assertEqual(verdict["verdict"], "passed", verdict)
             self.assertEqual(verdict["noQuorum"]["epochs"], [2, 3])
             (root / "node3.log").write_text("")
@@ -433,7 +467,7 @@ RUN_WAVES = {"early": {"pools": [2], "txid": "e", "slot": 830, "epoch": 1},
 def write_run(root, summary=None, scarab_extra=(), reference_extra=()):
     """A finished run's files in `root` that pass: reference nodes 1 and 3, Scarab as pool 2, `summary` added to its
     `regimes.json`, `scarab_extra` and `reference_extra` events added to the respective logs."""
-    (root / "regimes.json").write_text(json.dumps({"waves": RUN_WAVES, "cluster": RUN_CLUSTER,
+    (root / "regimes.json").write_text(json.dumps({"nodeRevision": EARLIER_NODE, "waves": RUN_WAVES, "cluster": RUN_CLUSTER,
                                                    "chain": {"announcing": SCARAB_ON_CHAIN}, **(summary or {})}))
     for n in (1, 3):
         (root / f"node{n}.log").write_text(ref_text(reference_forge(1700 + n, 150_000)
@@ -528,7 +562,7 @@ class ReadErrorTest(unittest.TestCase):
             root = pathlib.Path(directory)
             write_run(root)
             with unittest.mock.patch.object(pathlib.Path, "read_text", refusing):
-                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None)
+                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None, seating_delay=EARLIER_DELAY)
         self.assertEqual(verdict["verdict"], "incomplete")
         self.assertTrue(any("reference node 3" in i and "unreadable (PermissionError)" in i
                             for i in verdict["incomplete"]), verdict["incomplete"])
@@ -538,7 +572,7 @@ class ReadErrorTest(unittest.TestCase):
             root = pathlib.Path(directory)
             write_run(root)
             with unittest.mock.patch.object(lr, "read_final_log", side_effect=PermissionError(13, "denied")):
-                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None)
+                verdict, _, _ = lr.judge_run(root, RUN_WAVES, RUN_CLUSTER, None, seating_delay=EARLIER_DELAY)
         self.assertEqual(verdict["verdict"], "incomplete")
         self.assertTrue(any("scarab" in i and "unreadable" in i for i in verdict["incomplete"]))
 

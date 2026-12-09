@@ -108,24 +108,24 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab
   pool and four Haskell pools running cardano-node `2d43d1c5`. The [reference chain manifest](../../fixtures/dijkstra-devnet-w49/manifest.json) identifies the pinned image.
   The run submitted 997 padded transactions in 466 seconds with zero submission rejections.
-  Before the scenario's quorum boundary (epochs 1–3), Scarab and the four reference pools forged
-  15 and 71 overflowing ranking blocks respectively and neither announced an EB. In epochs 4–5
-  they forged 10 and 45 overflowing ranking blocks and announced four and eleven EBs. All four
+  The original judge grouped epochs 1–3 and 4–5. The final W49 ledger seats the late wave
+  at epoch 5. The original overflow totals also subtracted raw transaction lengths from measured
+  mempool bytes. The retained summaries cannot establish corrected overflow counts or a verdict.
+  Across the second group Scarab and the reference producers announced four and eleven EBs. All four
   reference nodes acquired both body and closure, voted and assembled a certificate for each of
   Scarab's four immutable-chain announcements (slots 4019, 4056, 4158 and 4173). Scarab traced
   36 fully prepared blocks and one partially prepared block across the run, including Conway.
-  All five producers recorded 15 adaptive samples with a minimum scale of one. Both the live
-  judge and offline rejudge passed. The scenario derives its quorum windows from registration
-  inclusion epochs; the first Scarab announcement in this run came in epoch 5. To reproduce,
+  All five producers recorded 15 adaptive samples with a minimum scale of one. The first
+  Scarab announcement in this run came in epoch 5. To reproduce,
   run the sbt task `node / runtimeClasspathFile` in the Docker build and run `scripts/devnet.py --name
   <name> leios-regimes`. The frozen Scarab `Forger.class` SHA-256 was
   `768cc77db692bb912e39a4f4d2d2c467e6f39e38e642912c39d759a7f45902d6`.
   A second run with slot-specific EB offer limits submitted 810 transactions in 452 seconds, with zero
-  rejections. Before quorum, Scarab recorded 11 overflowing ranking blocks and the reference producers 73.
-  Neither announced an EB in that window. After quorum the reference producers announced nine EBs and
+  rejections. The same limitations apply to its original quorum windows and overflow counts.
+  The reference producers announced nine EBs and
   Scarab announced one at slot 4046 (`ac9fbc352f6e9edc9bb0f786cbd531f0d6533319e78b76d5c4ff18f894cd74d8`).
   Each of the four reference nodes fetched its body and transactions, voted for it and observed its
-  certification. Both the live judge and offline rejudge passed. The frozen Scarab `Forger.class` SHA-256
+  certification. The frozen Scarab `Forger.class` SHA-256
   was `1c235cac02a85af5d7619bd2ff269e5ed01dd97f875339543f90a579e4e78984`.
 - **Cancellation:** a cancellation during the validation leaves the pool as it was; once a transaction is held, its
   state, the pool's version and the `mempoolAdded` event are separate steps, as before.

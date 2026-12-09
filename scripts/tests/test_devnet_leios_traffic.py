@@ -70,8 +70,9 @@ class TimingTest(unittest.TestCase):
         self.assertAlmostEqual(lt.certifiable_share(0.05, 14), 0.513, places=3)
         self.assertLess(lt.certifiable_share(0.2, 140), 1e-12, "up-dijkstra's f with the testnet's periods")
 
-    def test_the_committee_holds_a_key_two_boundaries_after_its_registration(self):
-        self.assertEqual(lt.committee_epoch(1), 3)
+    def test_existing_pools_seat_their_keys_at_the_boundary_selected_by_the_node_revision(self):
+        self.assertEqual(lt.committee_delay("78843ec2cf0b43fd323387224c60df66acc636c5"), 2)
+        self.assertEqual(lt.committee_delay(dijkstra.LEIOS_NODE_REVISION), 3)
 
 
 class LoadTest(unittest.TestCase):

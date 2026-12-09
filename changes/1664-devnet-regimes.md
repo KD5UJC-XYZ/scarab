@@ -10,3 +10,5 @@
   logs again.
   The Scala producer trusts its selected private reference peer. With adaptive endorsements enabled,
   a completed comparison requires a measured capacity scale from each producer during the quorate window.
+  The judge uses the recorded node revision to determine when re-registered keys reach the committee.
+  A Scarab mempool removal leaves its measured size unknown until the next reported total.
