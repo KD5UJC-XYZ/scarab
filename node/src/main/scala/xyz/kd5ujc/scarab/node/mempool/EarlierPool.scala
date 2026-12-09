@@ -167,7 +167,7 @@ object EarlierRead:
 final case class EarlierAdmitted[E <: EraTag](
     read: EarlierRead[E],
     validated: LedgerValidatedTx[E],
-    tableDiff: Held.TableDiff = Map.empty
+    admissionTables: Option[Held.AdmissionTables] = None
 )
 
 /** The refusal of a transaction of `era`: LEDGER's failures in the reference's order, or a

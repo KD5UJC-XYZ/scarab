@@ -192,15 +192,19 @@ enum Held:
     case InConway(held)   => InEra.InConway(held.read)
     case InDijkstra(held) => InEra.InDijkstra(held.read)
 
-  def tableDiff: Held.TableDiff = this match
-    case InEarlier(held)  => held.tableDiff
-    case InConway(held)   => held.tableDiff
-    case InDijkstra(held) => held.tableDiff
+  private[mempool] def admissionTables: Option[Held.AdmissionTables] = this match
+    case InEarlier(held)  => held.admissionTables
+    case InConway(held)   => held.admissionTables
+    case InDijkstra(held) => held.admissionTables
 
-  private[mempool] def withTables(diff: Held.TableDiff): Held = this match
-    case InEarlier(held)  => InEarlier(held.copy(tableDiff = diff))
-    case InConway(held)   => InConway(held.copy(tableDiff = diff))
-    case InDijkstra(held) => InDijkstra(held.copy(tableDiff = diff))
+  def tableDiff: Held.TableDiff = admissionTables.fold(Map.empty[TxIn, Option[TxOut]])(_.rows)
+
+  def canProjectTablesTo(target: Era): Boolean = admissionTables.forall(_.canProjectTo(target))
+
+  private[mempool] def withTables(tables: Held.AdmissionTables): Held = this match
+    case InEarlier(held)  => InEarlier(held.copy(admissionTables = Some(tables)))
+    case InConway(held)   => InConway(held.copy(admissionTables = Some(tables)))
+    case InDijkstra(held) => InDijkstra(held.copy(admissionTables = Some(tables)))
 
   /** Capture only this admission's writes. Ordinary output indices are followed by the possible
     * collateral return. For Dijkstra, include every sub-transaction's outputs as well.
@@ -222,12 +226,20 @@ enum Held:
           body.subTransactions.toVector.iterator.flatMap(sub =>
             outputs(sub.id, sub.body.outputs.size)
           )
-    withTables(keys.flatMap { key =>
+    val rows = keys.flatMap { key =>
       after.diff.get(key).filter(c => before.get(key) != c.out).map(c => key -> c.out)
-    }.toMap)
+    }.toMap
+    withTables(Held.AdmissionTables(era, rows))
 
 object Held:
   type TableDiff = Map[TxIn, Option[TxOut]]
+
+  /** An insertion keeps its source era across every rematch. W49 can translate that value only
+    * forward; deletions carry a key and have no output to translate.
+    */
+  final case class AdmissionTables(origin: Era, rows: TableDiff):
+    def canProjectTo(target: Era): Boolean =
+      origin.index <= target.index || rows.valuesIterator.forall(_.isEmpty)
 
 /** A held transaction ([[Held]]). `ticket` grows with arrival order and is how peers are given each
   * transaction once. `refScriptBytes` is the size of the reference scripts the transaction names
@@ -249,7 +261,7 @@ final case class Entry(
     * reapplies its transaction (consensus d6856cd1 HardFork/Combinator/Mempool.hs:198-222).
     */
   private[mempool] def rematched(result: Held): Entry =
-    copy(held = result.withTables(held.tableDiff))
+    copy(held = held.admissionTables.fold(result)(result.withTables))
 
   /** The era of the pool's ledger it is held in. */
   def era: Era = held.era

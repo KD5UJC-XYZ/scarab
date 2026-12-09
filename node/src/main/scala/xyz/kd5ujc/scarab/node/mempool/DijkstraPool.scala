@@ -76,7 +76,7 @@ final case class DijkstraValidated(
 final case class DijkstraAdmitted(
     read: DijkstraRead,
     validated: DijkstraValidated,
-    tableDiff: Held.TableDiff = Map.empty
+    admissionTables: Option[Held.AdmissionTables] = None
 )
 
 /** Why the pool has no verdict on a Dijkstra transaction, none of them a refusal of it: the node's

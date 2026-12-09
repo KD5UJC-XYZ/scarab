@@ -100,7 +100,7 @@ object ConwayRead:
 final case class ConwayAdmitted(
     read: ConwayRead,
     validated: ConwayMempoolRun.ValidatedTx,
-    tableDiff: Held.TableDiff = Map.empty
+    admissionTables: Option[Held.AdmissionTables] = None
 )
 
 /** Why the pool has no verdict on a Conway transaction, none of them a refusal of it: the node's
