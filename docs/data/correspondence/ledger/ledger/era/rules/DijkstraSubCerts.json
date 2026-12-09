@@ -719,13 +719,13 @@
     }
    ]
   },
-  "given ledger.era.rules.InjectSubPoolFailure.dijkstraShelley": {
+  "given ledger.era.rules.InjectSubPoolFailure.given_dijkstraShelley": {
    "class": "Mirror",
-   "digest": "9e3edceeb93d9446",
+   "digest": "1fd1a1ae29cc22aa",
    "evidence": [
     "DijkstraCertsSuite"
    ],
-   "note": "the newtype after the top-level rule's injection, as the reference's is; total",
+   "note": "Dijkstra accepts the Shelley POOL failures for which the reference injection is defined. The input type excludes StakePoolCostTooLowPOOL.",
    "structure": "differs",
    "upstream": [
     {
@@ -735,8 +735,18 @@
       59
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
-     "symbol": "InjectRuleFailure \"SUBPOOL\" Shelley.ShelleyPoolPredFailure DijkstraEra"
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "ShelleyPoolPredFailure"
+    },
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
+     "lines": [
+      150,
+      157
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "injectFailure"
     }
    ]
   },
