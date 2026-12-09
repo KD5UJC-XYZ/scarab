@@ -30,7 +30,10 @@ class PreparedPaymentRematchSuite extends munit.FunSuite:
     val newer =
       EarlierPools.ledger(LedgerMempoolEra.SBabbage, NativeRules.stateIn[Babbage](8, funds))
     val env =
-      TxKit.env.copy(globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios))
+      TxKit.env.copy(
+        globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios),
+        leiosPreparation = LeiosPreparation.W49
+      )
     val (pool, entry) = MempoolState
       .empty(Right(newer), 1000, None)
       .add(payment, env, Source.Local)

@@ -22,7 +22,10 @@ class EarlierPreparedSuite extends FailsOnUncaught with munit.ScalaCheckSuite:
     def raise[E <: StorageError, A](e: E): IO[A] = IO(fail(e.message))
 
   private val env =
-    TxKit.env.copy(globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios))
+    TxKit.env.copy(
+      globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios),
+      leiosPreparation = LeiosPreparation.W49
+    )
   private val clock = PosixClock.total(env.globals.systemStart, env.geometry)
   private val input = TestLedger.txIn(1)
   private val other = TestLedger.txIn(2)

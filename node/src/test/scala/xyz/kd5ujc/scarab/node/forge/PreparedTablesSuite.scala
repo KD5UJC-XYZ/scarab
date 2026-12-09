@@ -27,7 +27,10 @@ class PreparedTablesSuite extends FailsOnUncaught:
     def raise[E <: StorageError, A](e: E): IO[A] = IO(fail(e.message))
 
   private val env =
-    TxKit.env.copy(globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios))
+    TxKit.env.copy(
+      globals = TxKit.env.globals.copy(referenceBuild = ReferenceBuild.Leios),
+      leiosPreparation = LeiosPreparation.W49
+    )
   private val clock = PosixClock.total(env.globals.systemStart, env.geometry)
 
   // The W49 ledger UTXO rules and consensus diff run on these exact signed bytes in
@@ -321,4 +324,42 @@ class PreparedTablesSuite extends FailsOnUncaught:
       assertEquals(result, Some(error))
       assertEquals(closedAfterError, 1)
       assertEquals(closedAfterCancel, 2)
+  }
+
+  test(
+    "release profiles select ordinary snapshots while W49 records admission tables in its own pool"
+  ) {
+    import cats.syntax.all.*
+    val ordinary = TxKit.env
+    val release11_1 =
+      env.copy(globals = env.globals.copy(referenceBuild = ReferenceBuild.Release11_1))
+    val release11_2 =
+      env.copy(globals = env.globals.copy(referenceBuild = ReferenceBuild.Release11_2))
+    val leiosOrdinary = ordinary.copy(
+      globals = ordinary.globals.copy(referenceBuild = ReferenceBuild.Leios),
+      leiosPreparation = LeiosPreparation.Ordinary
+    )
+    val cases =
+      Vector(release11_1 -> false, release11_2 -> false, leiosOrdinary -> false, env -> true)
+    cases
+      .traverse { (profile, recordsTables) =>
+        for
+          pool <- Mempool.create[IO](Right(source), 1000, profile, None, MempoolEvents.none)
+          id <- pool.add(payment(1005), Source.Local).map(_.fold(e => fail(e.message), identity))
+        yield (profile, recordsTables, pool, id)
+      }
+      .flatMap(_.traverse_ { (profile, recordsTables, pool, id) =>
+        for
+          state <- pool.snapshot
+          selected <- new EarlierSnapshots(pool, None, IO.pure(profile))
+            .forSlot(source, 1002, clock)
+        yield
+          assertEquals(
+            state.entries.head.held.tableDiff.nonEmpty,
+            recordsTables,
+            profile.globals.referenceBuild.toString
+          )
+          assertEquals(selected._1.map(_.id), Vector(id))
+          assertEquals(selected._2, Map.empty[Bytes, Rejection])
+      })
   }

@@ -297,6 +297,12 @@ final case class Entry(
     */
   lazy val measure: TxMeasure = Capacity.measure(this)
 
+/** Prepared admission tables belong to the promoted Leios build. Each released profile uses its
+  * ordinary mempool and forging snapshot.
+  */
+enum LeiosPreparation:
+  case Ordinary, W49
+
 /** What the transaction rules need besides the ledger state. `clock` is the slot to time
   * translation of the era history at the chain tip the pool is judged against, with its forecast
   * horizon, for a transaction of the era it is given (the era of the pool's ledger); none is the
@@ -310,7 +316,8 @@ final case class MempoolEnv(
     evaluator: ScriptEvaluator[Id],
     decoder: ScriptDecoder[Id],
     clock: Option[Era => PosixClock] = None,
-    verdicts: xyz.kd5ujc.scarab.ledger.Verdicts = xyz.kd5ujc.scarab.ledger.Verdicts.Direct
+    verdicts: xyz.kd5ujc.scarab.ledger.Verdicts = xyz.kd5ujc.scarab.ledger.Verdicts.Direct,
+    leiosPreparation: LeiosPreparation = LeiosPreparation.Ordinary
 ):
   /** The constants the rules of the era-indexed state read. */
   def rules: Globals = Globals(globals, geometry)
@@ -668,8 +675,9 @@ final case class MempoolState private (
               .admit(measured.ledger, in, env, tipSlot + 1, source)
               .map { (next, held) =>
                 val recorded =
-                  if env.globals.referenceBuild == ReferenceBuild.Leios then
-                    held.admittedBetween(measured.ledger.utxo, next.utxo)
+                  if env.globals.referenceBuild == ReferenceBuild.Leios &&
+                    env.leiosPreparation == LeiosPreparation.W49
+                  then held.admittedBetween(measured.ledger.utxo, next.utxo)
                   else held
                 MempoolState.Admitted(next, recorded, refScriptBytes)
               }
