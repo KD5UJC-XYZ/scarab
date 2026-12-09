@@ -309,17 +309,17 @@ REQUIRED_BY_OTHER_GATES = (
     'docs/data/correspondence/**.json',
 )
 FORMAT_CHANGE_PATHS = OWNER_NAMED_PATHS + REQUIRED_BY_OTHER_GATES
-# A one-off path list is usable only when the numbered pull request has these exact refs and repository IDs.
+# A one-off path list is usable only when the numbered pull request has these exact refs within the named repository.
 # Keep the number keys of ONE_OFF_PATHS literal: the trusted PR policy reads them without running this file.
 class PullRequestRefs(NamedTuple):
-    head_repo: int
+    repository_id: int
+    repository: str
     head_ref: str
-    base_repo: int
     base_ref: str
 
 
 ONE_OFF_REFS = {
-    1721: PullRequestRefs(1410796506, 'feat/1573-w49', 1410796506, 'main'),
+    1721: PullRequestRefs(1410796506, 'KD5UJC-XYZ/scarab', 'feat/1573-w49', 'main'),
 }
 ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
     1721: (
@@ -1075,14 +1075,18 @@ def pull_request_identity(pull) -> tuple[int, PullRequestRefs] | None:
     for side in sides:
         if not isinstance(side, dict) or not isinstance(side.get('repo'), dict):
             return None
-        if type(side['repo'].get('id')) is not int or not isinstance(side.get('ref'), str):
+        if (type(side['repo'].get('id')) is not int or not isinstance(side['repo'].get('full_name'), str)
+                or not isinstance(side.get('ref'), str)):
             return None
     head, base = sides
-    return pull['number'], PullRequestRefs(head['repo']['id'], head['ref'], base['repo']['id'], base['ref'])
+    repo = base['repo']
+    if head['repo']['id'] != repo['id'] or head['repo']['full_name'] != repo['full_name']:
+        return None
+    return pull['number'], PullRequestRefs(repo['id'], repo['full_name'], head['ref'], base['ref'])
 
 
 def policy_pull_request(argv=None, environ=None) -> tuple[int, PullRequestRefs] | None:
-    """All supplied policy events must agree on the number, repository IDs and refs."""
+    """All supplied policy events must agree on the number, repository identity and refs."""
     identities = {event_pull_request(p) for p in event_paths(argv, environ)}
     return identities.pop() if len(identities) == 1 else None
 

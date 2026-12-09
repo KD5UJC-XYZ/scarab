@@ -4,6 +4,7 @@ from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 import copy
+import hashlib
 import io
 import json
 import os
@@ -24,9 +25,14 @@ GOLDEN = 'node/src/test/scala/xyz/kd5ujc/scarab/storage/SnapshotGoldenSuite.scal
 IDENTITY = 'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/NetworkIdentity.scala'
 UTXO = 'storage/src/main/scala/xyz/kd5ujc/scarab/storage/UtxoStore.scala'
 STORAGE = 'storage/src/main/scala/xyz/kd5ujc/scarab/storage'
-def promotion_pull(number=1721, head='feat/1573-w49', base='main', head_repo=1410796506, base_repo=1410796506):
-    return {'number': number, 'head': {'repo': {'id': head_repo}, 'ref': head},
-            'base': {'repo': {'id': base_repo}, 'ref': base}}
+SAMPLE_REFS = fmt.PullRequestRefs(31, 'example/project', 'format-change', 'main')
+SAMPLE_PATHS = ('docs/example.md', 'project/example.txt')
+
+
+def scoped_pull(number=4242, head='format-change', base='main', head_repo=31, base_repo=31,
+                head_name='example/project', base_name='example/project'):
+    return {'number': number, 'head': {'repo': {'id': head_repo, 'full_name': head_name}, 'ref': head},
+            'base': {'repo': {'id': base_repo, 'full_name': base_name}, 'ref': base}}
 
 
 def record(**changes):
@@ -441,25 +447,42 @@ class AllowlistTest(unittest.TestCase):
                 self.assertFalse(fmt.allowed(path))
         self.assertEqual(fmt.outside_format_change([fmt.MANIFEST, 'AGENTS.md', 'README.md']), ['AGENTS.md', 'README.md'])
 
-    def test_the_w49_exception_requires_its_number_repositories_and_refs(self):
+    def test_the_w49_exception_matches_its_reviewed_paths_and_repository(self):
         paths = fmt.ONE_OFF_PATHS[1721]
+        self.assertEqual(len(set(paths)), 694)
+        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
+        self.assertEqual(hashlib.sha256(packed).hexdigest(),
+                         '9652f9b643de3e276ce60a5845b24cf48b3e6a283532eeca48c8786db8f3e723')
         self.assertFalse(any(fmt.allowed(p) for p in paths))
-        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], promotion_pull()), ['AGENTS.md'])
-        for other in [promotion_pull(number=1722), promotion_pull(base='dev'), promotion_pull(head='other'),
-                      promotion_pull(head_repo=42), promotion_pull(base_repo=42), {'number': 1721}]:
-            with self.subTest(pull=other):
-                self.assertEqual(fmt.outside_format_change(paths, other), sorted(paths))
+        promotion = scoped_pull(1721, 'feat/1573-w49', 'main', 1410796506, 1410796506,
+                                'KD5UJC-XYZ/scarab', 'KD5UJC-XYZ/scarab')
+        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], promotion), ['AGENTS.md'])
 
+    @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: SAMPLE_PATHS}, clear=True)
+    @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
+    def test_a_one_off_requires_its_number_repositories_and_refs(self):
+        self.assertEqual(fmt.outside_format_change(SAMPLE_PATHS, scoped_pull()), [])
+        missing_name = scoped_pull()
+        del missing_name['head']['repo']['full_name']
+        for other in [missing_name, scoped_pull(number=4243), scoped_pull(base='dev'), scoped_pull(head='other'),
+                      scoped_pull(head_repo=42), scoped_pull(base_repo=42), scoped_pull(head_name='fork/project'),
+                      scoped_pull(base_name=None), scoped_pull(head_name=None),
+                      scoped_pull(head_name='other/project', base_name='other/project'), {'number': 4242}]:
+            with self.subTest(pull=other):
+                self.assertEqual(fmt.outside_format_change(SAMPLE_PATHS, other), sorted(SAMPLE_PATHS))
+
+    @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: SAMPLE_PATHS}, clear=True)
+    @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
     def test_the_pull_request_is_read_from_the_events_and_none_on_a_doubt(self):
-        number, paths = 1721, fmt.ONE_OFF_PATHS[1721]
-        identity = fmt.pull_request_identity(promotion_pull())
+        number, paths = 4242, SAMPLE_PATHS
+        identity = fmt.pull_request_identity(scoped_pull())
         with tempfile.TemporaryDirectory() as tmp:
             def event(name, content):
                 path = Path(tmp) / name
                 path.write_text(content, encoding='utf-8')
                 return str(path)
-            this = event('this.json', json.dumps({'pull_request': promotion_pull()}))
-            other = event('other.json', json.dumps({'pull_request': promotion_pull(base='dev')}))
+            this = event('this.json', json.dumps({'pull_request': scoped_pull()}))
+            other = event('other.json', json.dumps({'pull_request': scoped_pull(base='dev')}))
             self.assertEqual(fmt.event_pull_request(this), identity)
             self.assertIsNone(fmt.event_pull_request(event('broken.json', '{')))
             self.assertIsNone(fmt.event_pull_request(str(Path(tmp) / 'missing.json')))
