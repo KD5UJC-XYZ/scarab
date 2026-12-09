@@ -389,6 +389,17 @@ private[protocol] object ProtocolWire:
       pos += 1
       b
 
+    /** The initial byte of a control token (the blocking Boolean, a list's opener), once the whole
+      * header, argument included, has arrived: cborg reads a token's header and argument before the
+      * decoder sees its type (`Codec/CBOR/Read.hs:745-750`, cborg af8d40a7), so a wrong type whose
+      * header carries a multi-byte argument is refused only once that argument is here.
+      */
+    private[protocol] def controlHead(buffered: Boolean)(using Scope): Int =
+      val h = if buffered then readBuffered() else read()
+      val args = headerArgSize(h & 31)
+      if buffered then needHeaderArgs(args) else need(args)
+      h
+
     private def needHeaderArgs(n: Int)(using Scope): Unit =
       if n < 0 || n > input.size - pos then
         if input.size > limits.maxMessageBytes then bad(ProtocolError.MessageByteLimitExceeded)

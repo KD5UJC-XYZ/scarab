@@ -360,7 +360,7 @@ private[scarab] object TxSubmission2Engine:
               def list[A](listed: Option[ProtocolWire.Listing[A]])(
                   wrap: ProtocolWire.Listing[A] => Kept[I, B]
               )(f: ProtocolWire.Scope ?=> A): Vector[A] =
-                val openList = if r.bufferedItems then r.readBuffered() else r.read()
+                val openList = r.controlHead(r.bufferedItems)
                 if openList != 0x9f then bad(ProtocolError.ExpectedIndefiniteProtocolList)
                 val start = r.mark
                 val resumed = listed.filter(_.start == start)
@@ -412,8 +412,7 @@ private[scarab] object TxSubmission2Engine:
                 case (State.Init, 1, 6) if tag == 6 => Message.Init
                 case (State.Idle, 4, 0) if tag == 0 =>
                   val blockingByte =
-                    if r.bufferedItems || profile.bufferedControlTokens then r.readBuffered()
-                    else r.read()
+                    r.controlHead(r.bufferedItems || profile.bufferedControlTokens)
                   if blockingByte != 0xf4 && blockingByte != 0xf5 then
                     bad(ProtocolError.ExpectedBlockingBoolean)
                   val blocking = blockingByte == 0xf5

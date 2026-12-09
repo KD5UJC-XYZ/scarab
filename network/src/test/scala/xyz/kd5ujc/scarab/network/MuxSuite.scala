@@ -1353,6 +1353,37 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
 
     drainRestoredPastLimit *> nextOfferCrossesLimit
 
+  test("a receive that captures the queued batch takes its ingress charge with it"):
+    // `recv` empties the ingress queue and resets its byte count in one step
+    // (`Network/Mux.hs:712-723`, `Network/Mux/Ingress.hs:120-132`, ouroboros-network c45735a5):
+    // the second message, captured but not yet read, no longer counts against the next SDU
+    def hex(s: String): Bytes = Bytes.fromHex(s).toOption.get
+    typed {
+      linked(
+        protocols = Set(1, 2),
+        client = Mux.Config(sduSize = 2),
+        server = Mux.Config(role = Mux.Role.Responder, sduSize = 2, ingressLimit = _ => 4L)
+      ).use { (client, server) =>
+        for
+          c1 <- client.channel(1)
+          c2 <- client.channel(2)
+          s1 <- server.channel(1)
+          s2 <- server.channel(2)
+          _ <- c1.send(hex("0102"))
+          _ <- c1.send(hex("0304"))
+          _ <- c2.send(hex("aa"))
+          _ <- s2.recvPrefix(10)(exactly(1))
+          m1 <- s1.recvPrefix(10)(exactly(2))
+          _ <- c1.send(hex("050607"))
+          _ <- c2.send(hex("bb"))
+          _ <- s2.recvPrefix(10)(exactly(1))
+          m2 <- s1.recvPrefix(10)(exactly(2))
+          m3 <- s1.recvPrefix(10)(exactly(3))
+          failure <- server.failure
+        yield (m1, m2, m3, failure)
+      }
+    }.map(res => assertEquals(res, Right((hex("0102"), hex("0304"), hex("050607"), None))))
+
   test("NodeToNodeServer with responders = None accounts unread suffix before restart arrival"):
     import xyz.kd5ujc.scarab.protocol.{
       ChainSync,

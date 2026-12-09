@@ -1750,3 +1750,40 @@ class TxSubmission2Suite extends munit.FunSuite:
       DecodeResult.Failed(ProtocolError.MessageByteLimitExceeded)
     )
   }
+
+  test("a control token is judged once its whole header has arrived, standalone and in the mux") {
+    // cborg reads a token's header and argument before the decoder sees its type
+    // (`Codec/CBOR/Read.hs:745-750`, cborg af8d40a7; `TxSubmission2/Codec.hs:398-409`,
+    // ouroboros-network c45735a5): a uint16 header (`19`) where a Boolean or a list's opener belongs
+    // waits for its two argument bytes before the refusal
+    val codec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
+    Vector(
+      (State.Idle, Role.Server, "8400", ProtocolError.ExpectedBlockingBoolean),
+      (State.Ids(true), Role.Client, "8201", ProtocolError.ExpectedIndefiniteProtocolList)
+    ).foreach { case (state, sender, prefix, refusal) =>
+      def judged(wire: String): (DecodeResult[?], DecodeResult[?], Either[Unit, DecodeResult[?]]) =
+        val bytes = hex(prefix + wire)
+        val standalone = codec.incremental(state, sender)
+        val mux = codec.muxIncremental(state, sender)
+        (
+          codec.decodePrefix(state, sender, bytes),
+          standalone.resume(standalone.initial, bytes)._2,
+          mux.resumeForMux(mux.initial, bytes)._2
+        )
+      Vector("19", "1900").foreach(cut =>
+        assertEquals(
+          judged(cut),
+          (DecodeResult.NeedMore, DecodeResult.NeedMore, Right(DecodeResult.NeedMore)),
+          s"$prefix$cut"
+        )
+      )
+      assertEquals(
+        judged("190000"),
+        (
+          DecodeResult.Failed(refusal),
+          DecodeResult.Failed(refusal),
+          Right(DecodeResult.Failed(refusal))
+        )
+      )
+    }
+  }
