@@ -70,10 +70,11 @@ final class EarlierSnapshots[F[_]: Sync](
     *
     * A surviving ticket whose admission inserted an output of a later era than the target's
     * abandons the selection ahead of the slot ([[EarlierSnapshots.carryTables]]), an approved
-    * Deviation (#1735): W49 cannot carry that output back, and forcing it ends in `error
-    * "anachrony"` (consensus d6856cd1 Cardano/Ledger.hs:150-162). The pinned view is released and
-    * the ticket stays in the pool; at slot onset the slot's ordinary selection ([[forSlot]]) is
-    * made on the same predecessor instead.
+    * Deviation (#1735): W49's projection has no backward step for that output, and forcing the row
+    * ends in `error "anachrony"` (consensus d6856cd1 Cardano/Ledger.hs:150-162). Scarab refuses at
+    * every carry, the last chunk's included; whether the live W49 worker forces the row is not
+    * established. The pinned view is released and the ticket stays in the pool; at slot onset the
+    * slot's ordinary selection ([[forSlot]]) is made on the same predecessor instead.
     *
     * `boundary` reports a boundary already reached; `changed` completes once one is reached, at
     * once if one already has, as [[PreparedTxs.collect]] also requires.

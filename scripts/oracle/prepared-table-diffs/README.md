@@ -45,8 +45,9 @@ forging worker or establish its outcome. [Transaction rematching](https://github
 
 [Direction.hs](Direction.hs) runs the total `extendWithTails` helper from the pinned
 `sop-extras` source against the recorded payment output. The identity and forward paths
-return the supplied bytes, and the reverse path returns `Nothing`. The supplied forward
-step preserves these bytes because the two ledgers independently produced the same encoding.
+return the supplied bytes, and the reverse path returns `Nothing`. The forward step is
+supplied, not W49's own `txOutTranslations`: its result stands for W49's only for this
+payment, whose output the two ledgers independently encode the same way.
 The [direction result](direction.json) and the full-ledger payment result are checked together
 by `PreparedAdmissionOriginSuite`. To repeat with the linked `sop-extras` revision and
 `sop-core` 0.5.0.2 in the Cabal environment, run from the repository root:
