@@ -262,7 +262,7 @@ trait ForgeEvents[F[_]]:
   *     reference's forging thread, and is the only publisher of a slot's outcome: the lines and the
   *     counters of a led slot as the forging fiber made them, and for a slot not led
   *     `startLeadershipCheck`, then the reference's line where a check before its leader check
-  *     fails, else `nodeNotLeader` (#1742).
+  *     fails, else `stateInfo` and `nodeNotLeader` (#1742).
   *
   * Every led slot's decision and certificate, and every block, are those the reference's per-slot
   * check makes from the same chain and credentials: the schedule answers only under the inputs in
