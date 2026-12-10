@@ -795,8 +795,8 @@ recorded result.
        the boundary.
      - The `stateInfo` of a period change is published at the first slot of the period the slot driver handles,
        whether or not that slot's checks reach the key, so that the KES gauges move at the period's start; on a slot
-       not led, after its `startLeadershipCheck`. A period whose update failed has that `startLeadershipCheck` too,
-       at the first slot the slot driver ends in it, before the slot's ending line.
+       not led, after its `startLeadershipCheck`, which every slot the slot driver ends logs first (#1742), whether
+       the period's update succeeded or failed.
      - The KES key's own lines (`kesEvolved`, `kesFileAbsent`, `kesWrittenByRename`, `kesPersistFailed`) are
        written where the key moves, by the slot driver's update of the period or by a forge's, only for a slot the
        attempt is admitted at, not held with the slot's lines.
@@ -819,9 +819,11 @@ recorded result.
        included, before its own begins (`LeaderSchedule.computed`): at most one computation is open, and a replaced
        value's never begins after its successor's. A value the signal held only between two of the stream's readings
        is not computed; the value read next is, or, equal to the one before, leaves that one's computation going.
-     - The slot driver records the period whose `startLeadershipCheck` it published, whichever fiber made the line,
+     - ~~The slot driver records the period whose `startLeadershipCheck` it published, whichever fiber made the line,
        apart from the KES state's announcement, which drives `stateInfo`: a slot not led logs that line once per
-       period and credentials (§5.4 step 4).
+       period and credentials (§5.4 step 4).~~ Amended 2026-12-10 ([#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742)):
+       every slot logs `startLeadershipCheck`, so nothing records it; the KES state's announcement, which drives
+       `stateInfo`, is still recorded.
      - A held transaction the selection has no verdict on leaves the mempool only when its attempt counts: before
        its block is handed over, or with the refusal that stands; a discarded attempt changes nothing in the
        mempool, so the slot forged again starts from the mempool the per-slot loop would see.

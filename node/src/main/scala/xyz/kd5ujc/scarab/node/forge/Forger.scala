@@ -260,8 +260,9 @@ trait ForgeEvents[F[_]]:
   *     left to the slot driver's handover at its onset;
   *   - the slot driver takes each slot from the clock fiber as `knownSlotWatcher` hands it to the
   *     reference's forging thread, and is the only publisher of a slot's outcome: the lines and the
-  *     counters of a led slot as the forging fiber made them, and for a slot not led the
-  *     reference's line where a check before its leader check fails, else `nodeNotLeader`.
+  *     counters of a led slot as the forging fiber made them, and for a slot not led
+  *     `startLeadershipCheck`, then the reference's line where a check before its leader check
+  *     fails, else `nodeNotLeader` (#1742).
   *
   * Every led slot's decision and certificate, and every block, are those the reference's per-slot
   * check makes from the same chain and credentials: the schedule answers only under the inputs in
