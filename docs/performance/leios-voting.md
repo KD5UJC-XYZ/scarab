@@ -91,3 +91,86 @@ The supplementary sample adds **694 distinct EBs**. The primary table and both r
 | 1,500+ | 519 | 80.6 | 148.2 | 106.9 | 191.7 | 519/519 |
 | All sizes | 694 | 76.8 | 141.1 | 104.4 | 186.5 | 603/694 |
 <!-- /register -->
+
+## 75. Vote-time EB validation by closure size on Musashi Dojo W49, December 10
+
+On December 10, 2026, from 14:00 to 19:17 UTC, the two pools of [section 74](#74-vote-time-endorser-block-validation-on-musashi-dojo-w49) recorded successful validation of **761 matched EBs**. They ran the same builds, on the same host, with the same limits. Traffic alternated between two kinds of closure: up to 255 transactions, nearly all of them script transactions of about 9.6 KB, and 800 to 1,533 transactions of 1,301-byte transfers. On the 421 small closures the reference pool's median was **53.3 ms against Scarab's 74.3 ms**. On the 191 closures of 1,500 or more transactions Scarab's was **84.3 ms against 149.5 ms**. Both pools reached the same outcome on every matched EB. A replay of identical closures on an identical ledger state ([Replaying identical closures](#replaying-identical-closures)) reproduces the large-closure difference outside the live pools. The durations are elapsed vote-time validation, with the caveats of [What the timers measure](#what-the-timers-measure).
+
+### Matched EBs by closure size
+
+The pairs are formed as in section 74: one successful validation on each node, keyed by EB slot and full hash, with both nodes reporting the same closure size. They come from the host's journal, which held these records from 14:00:42 UTC on; the containers' own logs held less. Keys where neither node validated (33) or a node succeeded twice (1) are excluded. The paired differences subtract Scarab's duration from the reference's for each EB before taking the median, so a positive value means Scarab took less time. The start-to-success column uses the trace timestamps of [Timing between the same trace events](#timing-between-the-same-trace-events) on the pairs where all four events were recovered.
+
+<!-- register:table perf-81.t1 -->
+| Closure transactions | EBs | Scarab p50 (ms) | Reference p50 (ms) | Scarab p95 (ms) | Reference p95 (ms) | Scarab shorter | Native median difference (ms) | Start-to-success median difference (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1–255 | 421 | 74.3 | 53.3 | 130.3 | 101.8 | 23/421 | −18.9 | −17.4 (420) |
+| 256–1,499 | 149 | 96.3 | 142.7 | 148.9 | 200.1 | 140/149 | +42.3 | +44.0 (149) |
+| 1,500+ | 191 | 84.3 | 149.5 | 120.5 | 189.4 | 191/191 | +59.4 | +61.8 (190) |
+| All sizes | 761 | 83.5 | 92.1 | 130.3 | 174.2 | 354/761 | −2.2 | −0.7 (759) |
+<!-- /register -->
+
+![Two elapsed-time histograms for December 10. With up to 255 transactions per EB the reference pool's distribution sits lower; with 800 or more Scarab's sits lower.](../assets/musashi-eb-validation-w49-by-size.png)
+
+![Timeline for December 10, 14:00 to 19:17 UTC: mempool size, each EB's validation time on both pools, and each EB's closure size. Scarab's validation time is higher while the closures are small script transactions and lower while they are large transfer closures.](../assets/musashi-eb-validation-w49-timeline.png)
+
+Against section 74 the small-closure gap is wider: a median paired difference of −18.9 ms, against −1.2 ms then. Both pools took longer on December 10's small closures than on December 8's, and the reference less so. The closures differ between the days in more than size (number of inputs, scripts and redeemers rise together with bytes), so the change is not attributed to either node. The relay retained the bodies of 425 of the 761 matched closures. On those, the median closure of up to 255 transactions held 9,583 bytes per transaction, and the median closure of 1,500 or more held 1,301. Of 47 transactions sampled from the small closures, 44 carried redeemers; the 16 sampled from the large closures carried none.
+
+**Compare another node.** The [December 10 per-EB measurements](../data/musashi-eb-validation-w49-dec10.csv) give, for each matched EB, the slot and full hash, the closure size and (where the body was retained) its bytes. They also give the full and reapplied counts on each node and both durations in milliseconds under both timing methods. Three further columns split Scarab's native duration ([Inside Scarab's timer](#inside-scarabs-timer)). Two give each node's time from validation success to Scarab's scheduled vote, and the last two give each node's outcome. Scarab's outcome is joined through the announcing block hash its votes carry. A blank field is a value the retained records do not give.
+
+### Inside Scarab's timer
+
+The measured pool also emitted a debug trace before each transaction it applied (`leiosEbTxApplying`). That trace splits Scarab's native duration into the work before the first transaction, the transactions in order, and the work after the last one. The reference emits no comparable trace at its default severity, so only its total is shown.
+
+![Left: median milliseconds before the first transaction and in the transaction loop for Scarab, and the reference pool's total, for both closure sizes. Right: milliseconds per transaction per EB, on a logarithmic scale against closure size.](../assets/musashi-eb-validation-w49-scarab-timer.png)
+
+- **Before the first transaction:** a median of 20.2 ms on closures of up to 255 transactions, and 35.4 ms on 800 or more. In the measured build this covers the tip check and the store reads. It also covers decoding the references and the whole closure, hashing every stored transaction, the announcement checks, the cache lookups, and gathering the spent outputs in parallel with warming the witness checks. [Scarab's check](https://github.com/KD5UJC-XYZ/scarab/blob/5f1d7d1cb03590d1500a7fe8f2413157639579e5/node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosClosureCheck.scala#L520-L632)
+- **The transactions in order:** a median of 51.7 ms and 51.2 ms. Each step asks whether to go on, emits the debug trace, and applies or reapplies one transaction on a blocking thread.
+- **After the last transaction:** under 1 ms.
+
+The reference decodes the EB and its closure, reads the closure's ledger entries, starts the re-builder and adds each transaction in order, then finalizes. A transaction with a validation tag goes in already validated. All of that falls inside its timer. [Reference validation](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs#L185-L262)
+
+Where both pools reapplied every transaction:
+
+- **419 closures of up to 255 transactions.** Medians per transaction: 1.09 ms in all for Scarab, of which 0.31 ms before the first transaction and 0.76 ms in the loop. The reference, 0.76 ms for its whole timer.
+- **66 closures of 800 or more.** Medians of 95.3 ms against 141.0 ms, which is 68 µs against 99 µs per transaction. Scarab's loop accounts for 42 µs.
+
+On the large closures Scarab also applied fewer transactions in full inside its timer: 74,766 against 126,507 over the 321 EBs. Some of each closure was applied in full on 181 EBs for Scarab and 241 for the reference. On the small closures both pools reapplied every transaction of almost every EB.
+
+### Outcomes and timing of the vote
+
+Over the 24 hours to 19:17 UTC both pools' logs held an outcome for 2,968 EBs. Scarab's votes are joined to their EBs through the announcing block hash. The outcome was the same on 2,961. On 4 EBs Scarab did not vote (superseded) and the reference did. On 3 the reference left no record. None of the 4 is explained by validation time, and their cause is not established. On the 761 matched EBs both pools voted on 696, both declined 54 as superseded, and both declined 11 whose announcing block was no longer the tip.
+
+Validation finished a median 2.39 s (Scarab) and 2.40 s (reference) before Scarab's scheduled vote, with 5th percentiles of 1.43 s and 1.35 s, on 760 matched EBs. The tens of milliseconds between the pools' durations did not decide any vote in this window.
+
+### Replaying identical closures
+
+The live timers cover different work on a shared host. To compare only the ledger work, real Musashi closures were replayed on the same ledger state in both implementations.
+
+- **Input.** The input is a reference ledger snapshot of the relay's pool and the first closures announced after it whose every input, reference input and collateral input is in the snapshot or made earlier in the same closure. The bytes are those the relay stored for the EB, checked to hash to its EB hash.
+- **Scarab.** Scarab ran its closure benchmark at `5f1d7d1cb` (`ClosureBench`, #1462) with every transaction marked as validated before, as live both pools reapplied every transaction of most closures. The timed span is the closure check of the voter. It starts at the tick of the announcing state and covers decoding, hashing, the announcement checks and the transactions in order. Reads come from memory, and the step that asks whether to go on returns at once.
+- **Reference.** The reference ran a harness on cardano-ledger `7e72138b`, the ledger of `rc-2026w49`, on the state the benchmark exported. Its timed span decodes the EB and the closure, starts the re-builder, adds every transaction with its validation tag as the reference voter does, and finalizes.
+- **Setup.** Both ran in containers of six CPUs and 16 GiB on another machine than the live pools, one at a time. Each was timed as the median of the second half of its runs.
+
+<!-- register:table perf-81.t2 -->
+| EB slot | Transactions | Closure | Scarab replay p50 (ms) | Reference replay p50 (ms) | Live Scarab (ms, applied in full) | Live reference (ms, applied in full) |
+|---:|---:|---|---:|---:|---:|---:|
+| 665280 | 1,524 | transfers | 40.5 | 89.8 | 121.6 (200) | 173.7 (300) |
+| 665935 | 1,533 | transfers | 37.4 | 91.9 | 66.5 (0) | 164.0 (1,250) |
+| 669633 | 1,533 | transfers | 38.4 | 95.9 | 115.1 (32) | 169.7 (18) |
+<!-- /register -->
+
+PARTFULL_REPLAY
+
+On the transfer closures the replay keeps the live ordering: Scarab's check takes 37–41 ms against the reference's 90–96 ms, for the same closure on the same state. Both replays take less time than the live pools did, Scarab's by more: the replay drops the store reads, the tip check, the step that asks whether to go on, the debug trace and the contention of a running node. A sampling profile of Scarab's check on EB 665935 (Java Flight Recorder, 1 ms, 800 runs) puts 71% of its samples in the transactions in order. Decoding the closure takes 13%, hashing the stored transactions 8%, gathering the spent outputs 4% and decoding the references 1%. Within the transactions, the rules' interpreter, UTxO lookups, byte comparisons and Blake2b hashing lead. With the cardano-node executable's runtime options (`-A16m -qg1 -qb1 -N2`, threaded) the reference harness took 104–114 ms on the same closures. The table quotes its faster default runtime.
+
+### Where the two designs differ
+
+These are differences in the code at the measured revisions. The measurements above bound their effect; except where the replay says so, they do not single out a cause.
+
+1. **What the timer covers.** In `5f1d7d1cb` Scarab's timer also covers the tip check, the store reads and the tick of the announcing state, which the reference does before starting its own. That adds to Scarab's duration on every EB; builds that include #1732 start the timer where the reference does.
+2. **Work before the first transaction.** Scarab decodes the whole closure into Dijkstra's types, hashes every stored transaction, gathers the spent outputs and warms the witness checks before it applies the first transaction. The reference decodes each transaction eagerly as well, then reads its ledger entries. On small script closures Scarab's work before the loop alone was about 0.3 ms per transaction live, close to half the reference's whole cost per transaction.
+3. **The cost of one reapplication.** On transfers Scarab reapplies a transaction for less than the reference does: live 42 µs in its loop against 99 µs for the reference's whole timer, and in the replay 37 ms against 92 ms for 1,533 transactions. On script transactions its loop cost about the reference's whole cost. PARTFULL_CAUSE
+4. **Which transactions arrive validated.** Scarab pre-validates in the background the closure transactions it fetches whose inputs are on the chain (`LeiosPrevalidation`, #79), and reads its cache some tens of milliseconds into its check. A tag that lands by then is used. On the large closures this left Scarab fewer transactions to apply in full, and the reference more.
+5. **Each step of the loop.** Scarab asks whether to go on, emits its debug trace and moves to a blocking thread for every transaction. The reference reads a transactional variable, and its per-transaction trace is filtered by severity. The replay removes the first two from Scarab's span. The live loop on transfers (42 µs per transaction) against the replay's whole check (25 µs) bounds what they and the node's other work add.
+
+Raw run artifacts (journal extracts, profiles and ledger snapshots) are not published. The reference harness and the benchmark's export of the EB's references are not yet in the repository; committing them is a follow-up of #1380.

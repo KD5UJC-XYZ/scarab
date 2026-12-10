@@ -689,6 +689,16 @@
    "dependents": [
     "docs/performance/leios-voting.md"
    ]
+  },
+  {
+   "name": "cardano-ledger",
+   "repository": "IntersectMBO/cardano-ledger",
+   "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+   "urlPattern": "https://github.com/IntersectMBO/cardano-ledger/commit/{revision}",
+   "role": "Ledger of the reference pool build (rc-2026w49) in the dated Musashi Dojo W49 closure replay.",
+   "dependents": [
+    "docs/performance/leios-voting.md"
+   ]
   }
  ]
 }

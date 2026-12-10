@@ -7360,6 +7360,130 @@
     }
    ],
    "listings": []
+  },
+  {
+   "id": "perf-81",
+   "section": "75",
+   "heading": "75. Vote-time EB validation by closure size on Musashi Dojo W49, December 10",
+   "subject": "Vote-time EB validation by closure size on Musashi Dojo W49, December 10",
+   "date": "2026-12-10",
+   "dateSource": "text",
+   "issues": [
+    "#79",
+    "#1380",
+    "#1677"
+   ],
+   "commits": [
+    "5f1d7d1cb"
+   ],
+   "links": [],
+   "page": "leios-voting",
+   "results": [
+    {
+     "id": "perf-81.t1",
+     "header": [
+      "Closure transactions",
+      "EBs",
+      "Scarab p50 (ms)",
+      "Reference p50 (ms)",
+      "Scarab p95 (ms)",
+      "Reference p95 (ms)",
+      "Scarab shorter",
+      "Native median difference (ms)",
+      "Start-to-success median difference (ms)"
+     ],
+     "separator": "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "1–255",
+       "421",
+       "74.3",
+       "53.3",
+       "130.3",
+       "101.8",
+       "23/421",
+       "−18.9",
+       "−17.4 (420)"
+      ],
+      [
+       "256–1,499",
+       "149",
+       "96.3",
+       "142.7",
+       "148.9",
+       "200.1",
+       "140/149",
+       "+42.3",
+       "+44.0 (149)"
+      ],
+      [
+       "1,500+",
+       "191",
+       "84.3",
+       "149.5",
+       "120.5",
+       "189.4",
+       "191/191",
+       "+59.4",
+       "+61.8 (190)"
+      ],
+      [
+       "All sizes",
+       "761",
+       "83.5",
+       "92.1",
+       "130.3",
+       "174.2",
+       "354/761",
+       "−2.2",
+       "−0.7 (759)"
+      ]
+     ]
+    },
+    {
+     "id": "perf-81.t2",
+     "header": [
+      "EB slot",
+      "Transactions",
+      "Closure",
+      "Scarab replay p50 (ms)",
+      "Reference replay p50 (ms)",
+      "Live Scarab (ms, applied in full)",
+      "Live reference (ms, applied in full)"
+     ],
+     "separator": "|---:|---:|---|---:|---:|---:|---:|",
+     "rows": [
+      [
+       "665280",
+       "1,524",
+       "transfers",
+       "40.5",
+       "89.8",
+       "121.6 (200)",
+       "173.7 (300)"
+      ],
+      [
+       "665935",
+       "1,533",
+       "transfers",
+       "37.4",
+       "91.9",
+       "66.5 (0)",
+       "164.0 (1,250)"
+      ],
+      [
+       "669633",
+       "1,533",
+       "transfers",
+       "38.4",
+       "95.9",
+       "115.1 (32)",
+       "169.7 (18)"
+      ]
+     ]
+    }
+   ],
+   "listings": []
   }
  ]
 }

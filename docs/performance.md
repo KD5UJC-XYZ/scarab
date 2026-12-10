@@ -103,4 +103,5 @@ One row per measurement section, in the order the sections were written; the sec
 | 72 | 2026-12-01 | multiplyInteger's product of large operands: pieces and a number-theoretic transform (#1475) | #1475 | [Rewards, parallel Plutus and script decoding](performance/rewards-and-evaluation.md#72-multiplyintegers-product-of-large-operands-pieces-and-a-number-theoretic-transform-1475) |
 | 73 | 2026-12-02 | Mainnet from genesis to the tip on one build, uninterrupted (#25) | #25, #1615 | [The mainnet follower and signature checks](performance/mainnet-follower.md#73-mainnet-from-genesis-to-the-tip-on-one-build-uninterrupted-25) |
 | 74 | 2026-12-08 | Vote-time endorser block validation on Musashi Dojo W49 | #79 | [Leios voting on Musashi Dojo](performance/leios-voting.md#74-vote-time-endorser-block-validation-on-musashi-dojo-w49) |
+| 75 | 2026-12-10 | Vote-time EB validation by closure size on Musashi Dojo W49, December 10 | #79, #1380, #1677 | [Leios voting on Musashi Dojo](performance/leios-voting.md#75-vote-time-eb-validation-by-closure-size-on-musashi-dojo-w49-december-10) |
 <!-- /register -->
