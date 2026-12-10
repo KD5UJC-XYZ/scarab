@@ -44,11 +44,12 @@
   },
   "def node.forge.PreparedForging#conway": {
    "class": "Mirror",
-   "digest": "59972087e9bbe42d",
+   "digest": "3a0f0fa4981ded87",
    "evidence": [
+    "PreparedWithdrawalSuite",
     "ScheduledForgerSuite"
    ],
-   "note": "Prepare the Conway Praos body in chunks from the selected parent. Complete the inputs of every ticket in a chunk before revalidation, including those admitted in another era.",
+   "note": "Prepare the Conway Praos body in chunks from the selected parent. Complete the inputs of every ticket in a chunk before revalidation, including those admitted in another era. The admissions the rules have no verdict on are named by admission ticket, for the forger's approved withdrawal (Mempool#withdrawTickets); W49's preparation removes nothing from the pool (Mempool/PreparedTxs.hs:12-15).",
    "structure": "same",
    "upstream": [
     {
@@ -65,11 +66,12 @@
   },
   "def node.forge.PreparedForging#dijkstra": {
    "class": "Mirror",
-   "digest": "de21496a94d5f24e",
+   "digest": "66235bb20d291d8e",
    "evidence": [
     "DijkstraCertifySuite",
     "ScheduledForgerSuite"
    ],
+   "note": "The admissions the rules have no verdict on are named by admission ticket, for the forger's approved withdrawal (Mempool#withdrawTickets); W49's preparation removes nothing from the pool (Mempool/PreparedTxs.hs:12-15).",
    "structure": "same",
    "upstream": [
     {
@@ -108,10 +110,15 @@
  "glue": [
   {
    "definitions": [
+    "def node.forge.PreparedForging.Filled#withdrawal",
+    "def node.forge.PreparedForging.Filled.ahead",
+    "def node.forge.PreparedForging.Withheld#isEmpty",
+    "def node.forge.PreparedForging.Withheld#withdrawFrom",
     "enum node.forge.PreparedForging.Filled",
-    "enum node.forge.PreparedForging.Withheld"
+    "enum node.forge.PreparedForging.Withheld",
+    "object node.forge.PreparedForging.Filled"
    ],
-   "reason": "How a selection was filled, for the trace at signing, and how its withheld transactions leave the pool: by body identifier, or by admission ticket for a selection Shelley through Babbage prepared ahead of the slot."
+   "reason": "How a selection was filled, for the trace at signing, and so how the transactions it had no verdict on leave the pool under the approved withdrawal (Mempool#withdraw, Mempool#withdrawTickets): by admission ticket for a selection prepared ahead of the slot in any era, by body identifier for one made at slot onset or unprepared."
   },
   {
    "definitions": [
