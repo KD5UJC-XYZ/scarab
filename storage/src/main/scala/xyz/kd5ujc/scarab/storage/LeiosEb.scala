@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Value}
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Unique, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
@@ -63,6 +63,7 @@ object LeiosEb:
     case Syntax(cause: Cbor.Error)
     case NotAMap
     case Empty
+    case DuplicateHash
 
     /** Entry `index` is not a 32-byte hash mapped to a 32-bit size. */
     case BadEntry(index: Int)
@@ -131,6 +132,21 @@ object LeiosEb:
             .flatMap(from)
         case _ => Left(Error.NotAMap)
     }
+
+  /** Read W49's stored references as voting and block application decode a stored body
+    * (`decodeEndorserBlock`, Shelley/Leios.hs:117-129 at ouroboros-consensus d6856cd1): without the
+    * size ceiling only the LeiosFetch client applies (`deserialiseEndorserBlock`,
+    * Leios/Types.hs:438-455 at d6856cd1), and refusing repeated hashes, as the ledger's map does
+    * (Leios/Types.hs:432-437 at d6856cd1).
+    */
+  private[storage] def decodeReferences(bytes: Bytes): Either[Error, LeiosEb] =
+    decode(bytes).flatMap(eb =>
+      Either.cond(
+        !Unique.repeats(eb.transactions.toVector.map(_._1.bytes)),
+        eb,
+        Error.DuplicateHash
+      )
+    )
 
   /** The encoding of a body that lists these transactions, whatever their number and the lengths of
     * their hashes (`encodeLeiosEb`, `Types.hs:247-252` at 2416493b): a definite map of each hash, a

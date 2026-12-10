@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.storage.haskell
 
 import cats.Functor
-import cats.effect.{Async, Clock}
+import cats.effect.{Async, Clock, Resource}
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
@@ -211,7 +211,7 @@ object HaskellImport:
       * are imported, so a source the target's chain is not in leaves the target's endorser blocks
       * as they were.
       */
-    val importLeios: F[Option[RocksLeiosStore.Staged[F, LeiosReferenceDb.Counts]]] =
+    val importLeios: Resource[F, Option[RocksLeiosStore.Staged[F, LeiosReferenceDb.Counts]]] =
       given Raise[F, LeiosReferenceDb.Error] = new Raise[F, LeiosReferenceDb.Error]:
         def functor: Functor[F] = F
         def raise[E2 <: LeiosReferenceDb.Error, A](e: E2): F[A] =
@@ -220,20 +220,19 @@ object HaskellImport:
         def functor: Functor[F] = F
         def raise[E2 <: LeiosStoreError, A](e: E2): F[A] =
           outer.raise(HaskellImportError.Leios(LeiosReferenceDb.Error.Store(e)))
-      LeiosReferenceDb.present[F](config.haskellDb).flatMap {
-        case false => F.pure(None)
-        case true  =>
-          // a new store, as stored, in place of the previous one once both files are read: the
-          // reference's pending copies and sweeps are imported as they are, and the node's next
-          // open of the store resumes them
-          RocksLeiosStore
-            .staging[F, LeiosReferenceDb.Counts](config.db / "leios", leiosLocks)(
-              LeiosReferenceDb.importInto[F](config.haskellDb, _)
+      // a database of another schema is refused here, before anything is staged
+      Resource
+        .eval(LeiosReferenceDb.found[F](config.haskellDb))
+        .flatMap(
+          _.traverse(source =>
+            // a new store, as stored, in place of the previous one once both files are read
+            RocksLeiosStore.staging[F, LeiosReferenceDb.Counts](config.db / "leios", leiosLocks)(
+              LeiosReferenceDb.importInto[F](source, _)
             )
-            .map(Some(_))
-      }
+          )
+        )
 
-    DatabaseOwnership.resource[F](config.db).use { _ =>
+    val admitted =
       for
         began <- Clock[F].monotonic
         magic <- readMagic
@@ -248,14 +247,20 @@ object HaskellImport:
           chunkSlots = config.chunkSlots.value
         )
         _ <- NetworkIdentityFile.admit[F](config.db, config.identity, admission)
-        // the Leios database staged first, then the blocks, then the staged store published: a
-        // source the target's chain is not in, or a block it refuses, leaves the target's store
-        leios <- importLeios
-        reader = HaskellImmutableReader[F](config.haskellDb / "immutable", config.chunkSlots)
+      yield began
+
+    val source = for
+      _ <- DatabaseOwnership.resource[F](config.db)
+      began <- Resource.eval(admitted)
+      leios <- importLeios
+    yield (began, leios)
+    source.use { (began, leios) =>
+      val reader = HaskellImmutableReader[F](config.haskellDb / "immutable", config.chunkSlots)
+      for
         truncation <- cats.effect.Ref.of[F, Option[(ChunkNo, Truncation)]](None)
         chunkCount <- cats.effect.Ref.of[F, Int](0)
         beyond <- cats.effect.Ref.of[F, Boolean](false)
-        imported = FileImmutableStore.open[F](config.db / "immutable").use { (store, _) =>
+        result <- FileImmutableStore.open[F](config.db / "immutable").use { (store, _) =>
           def step(st: State, b: HaskellBlock): F[State] =
             decode(b).flatMap { (block, ref) =>
               val h = block.header
@@ -328,9 +333,6 @@ object HaskellImport:
             newTip <- store.tip
           yield (last, newTip)
         }
-        result <- F.guaranteeCase(imported)(outcome =>
-          F.unlessA(outcome.isSuccess)(leios.traverse_(_.discard))
-        )
         _ <- leios.traverse_(_.publish)
         (state, newTip) = result
         finished <- Clock[F].monotonic

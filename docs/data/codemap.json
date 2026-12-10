@@ -1296,7 +1296,7 @@
     {
       "module": "storage",
       "path": "storage/leios",
-      "responsibility": "The import and export of a Leios reference node's SQLite LeiosDB into and from the Leios store",
+      "responsibility": "The import of a Leios reference node's SQLite LeiosDB, in the W49 schema, into the Leios store",
       "entryPoints": [
         "LeiosReferenceDb"
       ],

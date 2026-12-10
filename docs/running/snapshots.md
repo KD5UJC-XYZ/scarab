@@ -174,8 +174,7 @@ java -XX:+UnlockDiagnosticVMOptions -XX:-ReduceAllocationMerges -cp "$(cat node/
   [--reference-build <build>]
 ```
 
-Reads `<haskell db dir>/immutable` (a Haskell node's ImmutableDB; never written, so a running
-node's directory may be given, but copy it if you can) and appends its blocks to the immutable store
+Reads `<haskell db dir>/immutable` (a Haskell node's ImmutableDB) and appends its blocks to the immutable store
 of `--db`. A following `follow --db <dir>` replays them locally instead of downloading them, then
 intersects the peer at the imported tip. The command refuses a database whose `protocolMagicId` is not
 the configured network's, a first block that does not name the configured genesis, blocks that do
@@ -187,11 +186,20 @@ blocks and the number ignored is printed. `--stop-slot N` stops after the last b
 ledger snapshots are not read: the ledger state is rebuilt by the replay.
 
 `--reference-build` names the build that wrote the database (`11.1` without it; see [flags](flags.md)):
-the network setup is that build's. Under `leios-rc-2026w47` the chain's Dijkstra blocks are stored as
-they are, with the same checks as every other block, and the Leios node's `leios.vol.db` and
-`leios.imm.db` are read into the endorser-block store first; applying a Dijkstra block stays refused
-by the rules (`BlockFailure.NotYet`), as following that build does (#54). Under a release build a
-Dijkstra block is refused before it is stored (`EraNotYet`): those networks have none.
+the network setup is that build's. A Leios build can import Dijkstra ranking blocks from immutable
+chunks. A release build refuses them before storing them (`EraNotYet`).
+
+When both `leios.vol.db` and `leios.imm.db` are present, the command imports the endorser blocks
+before the ranking blocks. It reads only the W49 schema, one `ebs` table with a written marker per
+transaction (`txWritten`). A file without the markers, such as one of rc-2026w47's three-table schema,
+is refused (`UnsupportedSchema`) before anything is staged or imported: the destination's blocks and
+endorser-block store stay as they were. With
+neither file it imports ranking blocks only. A single missing partition is an error. Use a stopped
+source or an atomic filesystem snapshot including its WALs. SQLite's immutable access mode
+requires the underlying files to remain unchanged for the entire import. W49 records transaction availability separately at each
+point. If two points with the same endorser-block hash have different closure contents, the native
+store cannot preserve both and the import fails before replacing the destination's endorser-block
+store. See [the persistence layout](../architecture/persistence.md) for the supported mapping.
 
 Measured (2026-10-15, 3 CPUs, 200 Preview chunks copied from the Haskell node's database): 40,357
 blocks (slots 0 to 863,996, 46 MB) imported in 2 s; `follow` then replayed them in 42.7 s, connected

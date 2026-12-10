@@ -780,7 +780,7 @@
         "sqlite-jdbc-3.54.1.0/LICENSE",
         "sqlite-jdbc-3.54.1.0/LICENSE.zentus"
       ],
-      "note": "LICENSE.zentus is the BSD-style notice of the Zentus SQLiteJDBC code it derives from. Used only by the offline import and export of a Leios reference database."
+      "note": "LICENSE.zentus is the BSD-style notice of the Zentus SQLiteJDBC code it derives from. Used only by the offline import of a Leios reference database."
     },
     "tech.pegasys:jblst:0.3.18": {
       "licence": "Apache-2.0 AND MIT",

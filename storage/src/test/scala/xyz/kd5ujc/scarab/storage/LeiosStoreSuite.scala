@@ -27,7 +27,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
       .resource[IO]
       .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
 
-  /** The store as stored, without what an open resumes, as the import and export open it. */
+  /** The store as stored, without what an open resumes, as the import opens it. */
   private def verbatim(dir: Path): Resource[IO, RocksLeiosStore[IO]] =
     LeiosStoreLocks
       .resource[IO]
@@ -737,7 +737,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
       }
   }
 
-  dirs.test("an export reads the store at one moment, whatever a collection does meanwhile") {
+  dirs.test("a listing of the store reads it at one moment, whatever a collection does meanwhile") {
     dir =>
       store(dir / "leios").use { s =>
         ok(for

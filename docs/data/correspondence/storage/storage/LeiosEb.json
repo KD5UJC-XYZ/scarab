@@ -140,6 +140,27 @@
     }
    ]
   },
+  "def storage.LeiosEb.decodeReferences": {
+   "class": "Mirror",
+   "digest": "39d93a8bb2c77821",
+   "evidence": [
+    "LeiosReferenceDbSuite"
+   ],
+   "note": "the references of a stored body, read as voting and block application read one, with no size ceiling (only the LeiosFetch client's deserialiseEndorserBlock has one); a repeated hash refused as the ledger's map refuses it; the closure's transactions are read apart",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      117,
+      129
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "decodeEndorserBlock"
+    }
+   ]
+  },
   "def storage.LeiosEb.encode": {
    "class": "Mirror",
    "digest": "494d211e3fdda7ac",

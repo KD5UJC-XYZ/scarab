@@ -41,9 +41,8 @@ final case class Held[P](
     closure: Option[SortedMap[Int, Bytes]]
 )
 
-/** What the store holds of one endorser block, in each partition: what the import from and the
-  * export to the reference's database exchange. A point of the volatile partition has its announced
-  * size and status, one of the immutable partition its announced size.
+/** What the store holds of one endorser block, in each partition. A point of the volatile partition
+  * has its announced size and status, one of the immutable partition its announced size.
   */
 final case class StoredEb(
     hash: EbHash,
@@ -700,7 +699,7 @@ final class RocksLeiosStore[F[_]] private (
       }
     )
 
-  // --- what the import from and the export to the reference's database exchange ---
+  // --- what the import from the reference's database writes ---
 
   /** Store rows read from the volatile partition of the reference's database, as read. */
   private[storage] def importVolatile(rows: Vector[(EbPoint, Long, EbStatus)])(using
@@ -1237,9 +1236,8 @@ object RocksLeiosStore:
     opening(dir, locks, channel => Async[F].blocking(Option(channel.tryLock())))(_.resume)
 
   /** [[resource]] without what the reference resumes when it starts ([[RocksLeiosStore#resume]]):
-    * the store as stored, so that an import from the reference's database or an export to it holds
-    * the reference's state as it is, a pin awaiting its copy and a mark awaiting its sweep
-    * included. The next open by [[resource]] resumes them.
+    * the store as stored, as an import from the reference's database fills it. The next open by
+    * [[resource]] resumes a pin awaiting its copy and a mark awaiting its sweep.
     */
   private[storage] def verbatim[F[_]: Async](dir: Path, locks: LeiosStoreLocks[F])(using
       Raise[F, LeiosStoreError]
@@ -1261,16 +1259,15 @@ object RocksLeiosStore:
   private[storage] def replacing[F[_]: Async, A](dir: Path, locks: LeiosStoreLocks[F])(
       fill: RocksLeiosStore[F] => F[A]
   )(using Raise[F, LeiosStoreError]): F[A] =
-    staging[F, A](dir, locks)(fill).flatMap(staged => staged.publish.as(staged.value))
+    staging[F, A](dir, locks)(fill).use(staged => staged.publish.as(staged.value))
 
   /** A store built at [[importStage]] by `fill` and not yet in place of the one in `dir`:
-    * [[publish]] puts it there, as [[replacing]] does; [[discard]] removes it, and the store in
-    * `dir` stays as it was. Until one of them runs, the store in `dir` is untouched.
+    * [[publish]] puts it there, as [[replacing]] does. Releasing the resource before publication
+    * discards the stage. Until publication the store in `dir` is untouched.
     */
   private[storage] final class Staged[F[_], A](
       val value: A,
-      val publish: F[Unit],
-      val discard: F[Unit]
+      val publish: F[Unit]
   )
 
   /** [[replacing]] up to its publication: the store is built at [[importStage]] by `fill` (what an
@@ -1279,7 +1276,7 @@ object RocksLeiosStore:
     */
   private[storage] def staging[F[_]: Async, A](dir: Path, locks: LeiosStoreLocks[F])(
       fill: RocksLeiosStore[F] => F[A]
-  )(using Raise[F, LeiosStoreError]): F[Staged[F, A]] =
+  )(using Raise[F, LeiosStoreError]): Resource[F, Staged[F, A]] =
     val F = Async[F]
     val nio = dir.toNioPath
     val stage = importStage(nio)
@@ -1289,7 +1286,9 @@ object RocksLeiosStore:
       io(if Files.exists(path) then RocksUtxoStore.deleteTree(path))
     // the stage's own lock file, once nothing holds it
     val unlocked = F.blocking(Files.deleteIfExists(lockFile(stage))).attempt.void
-    val publish = F.uncancelable(poll =>
+    // Once the destination lock is ours, a failed rename after removing the old store leaves
+    // the stage as the remaining complete copy. Retain it and release only its lock file.
+    def publish(onRelease: Ref[F, F[Unit]]) = F.uncancelable(poll =>
       firstOpen[F, Unit](
         dir,
         locks,
@@ -1297,14 +1296,16 @@ object RocksLeiosStore:
         channel => F.blocking(Option(channel.tryLock())),
         poll
       )(
-        cleared(nio) *> io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *>
-          io(syncParent(nio))
+        onRelease.set(unlocked) *> cleared(nio) *>
+          io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *> io(syncParent(nio))
       )
-    ) *> unlocked
+    )
     for
-      _ <- cleared(stage)
-      filled <- verbatim[F](Path.fromNioPath(stage), locks).use(fill)
-    yield Staged(filled, publish, cleared(stage) *> unlocked)
+      onRelease <- Resource.make(cleared(stage) *> Ref.of[F, F[Unit]](cleared(stage) *> unlocked))(
+        _.get.flatten
+      )
+      filled <- Resource.eval(verbatim[F](Path.fromNioPath(stage), locks).use(fill))
+    yield Staged(filled, publish(onRelease))
 
   /** [[resource]], attempting the first open's lock with `attemptLock`. */
   private[storage] def resourceWith[F[_]: Async](

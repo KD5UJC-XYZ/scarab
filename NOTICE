@@ -238,8 +238,8 @@ listed with their sources in META-INF/scarab/licenses/index.json (licenses/ in t
                                                            option is elected here. Bundles the native library.
   SQLite JDBC (org.xerial:sqlite-jdbc 3.54.1.0)            Apache-2.0, with the BSD-style notice of the Zentus
                                                            code it derives from. Bundles SQLite 3.54.1 (public
-                                                           domain) natives. Used only to import and export a
-                                                           Leios reference node's database.
+                                                           domain) natives. Used only to import a Leios
+                                                           reference node's database.
   Bouncy Castle (org.bouncycastle:bcprov-jdk18on 1.86)     Bouncy Castle Licence (MIT-style)
   cats-core, cats-kernel 2.13.0                            MIT (Typelevel)
   cats-effect 3.7.1                                        Apache-2.0 (Typelevel)

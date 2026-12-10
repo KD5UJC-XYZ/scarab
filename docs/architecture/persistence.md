@@ -210,8 +210,9 @@ immutable store and the UTxO store, and not part of the ledger snapshot: the sto
 LeiosDB (ouroboros-consensus 2416493b `Storage/LeiosDB`, `API.hs`), with its SQLite backend's
 behaviour. Its layout is a prototype format of the Leios testnet build, unstable as that build's other
 layouts are: a store of another magic or version is refused (`LeiosStoreError.UnknownFormat`), and
-nothing migrates it. It holds the reference's two partitions, `leios.vol.db` and `leios.imm.db`, table
-for table (`Impl/SQLite/Schema.hs`), each in column families of its own:
+nothing migrates it. It holds the two partitions of the earlier reference schema, `leios.vol.db` and `leios.imm.db`,
+table for table (`Impl/SQLite/Schema.hs` at 2416493b, the same at rc-2026w47's d91b3557), each in column families
+of its own:
 
 | Family | Key | Value |
 |---|---|---|
@@ -254,8 +255,7 @@ volatile partition the store holds in memory, read when it opens. An open then r
 reference resumes when it starts, its copier's pass and its sweep pass: it copies each hash with a
 pinned row and a volatile closure, and sweeps each hash all of whose rows are marked, as a store read
 from a reference stopped between a pin and its copy, or a mark and its sweep, holds them. The import
-from and the export to the reference's database open the store without this, so that they exchange
-that state as it is; the next open resumes it. The reads take the volatile
+from the reference's database opens the store without this, and the next open resumes what it holds. The reads take the volatile
 partition first and the immutable one for what it does not hold: a body, a closure (the immutable
 partition's, if it holds it whole, while the volatile partition holds the body and not its whole
 closure, as it does for an endorser block copied whole, evicted and fetched again in part), the transactions
@@ -293,20 +293,30 @@ collected only below the tip of a copy whose promotion returned, so every block 
 promotion did not return is still logged, whatever slot its endorser block is held at
 (`LeiosBackgroundSuite`).
 
-`import-haskell-db` reads a Leios node's `leios.imm.db` and `leios.vol.db`, when the database has
-them, into this store before it imports the blocks (`leiosPoints`, `leiosBodies` and
+`import-haskell-db` reads a Leios node's `leios.imm.db` and `leios.vol.db` in the W49 schema, when
+the database has them, into this store before it imports the blocks (`leiosPoints`, `leiosBodies` and
 `leiosTransactions` on its `done` line), into a new store at `leios.import/` beside it that replaces
 the previous one, under its lock, only once both files are read, so an import again never merges into
 what an earlier one left. The files are opened as immutable, so nothing is written beside them,
 unless a write-ahead log beside one holds frames, which are then read through SQLite's shared memory
-file. Each file is read in one read transaction, so each partition is that file at one moment; the
-two are read one after the other, so of a running node a copy or sweep committed between them is in
-one and not the other, and a stopped node's files are read as one state. `LeiosReferenceDb.exportFrom` writes a store as new files with the reference's
-pragmas and schema, as the reference would hold it: each partition of the store in the file of that
-partition, its rows (with their status in `leios.vol.db`), bodies and allocated closures, a closure's
-unwritten transactions as zeroes. An import reads each file into the same partition, so an export
-imported again is the same store and an import exported again the same files, row for row. Both use
-`sqlite-jdbc`, only offline: the node never opens SQLite.
+file. Stop the source first or supply a filesystem snapshot taken atomically across the database
+and its WAL files. SQLite opens a file with no WAL frames in immutable mode, which disables locking
+and change detection. A running writer can invalidate even a single partition's read transaction.
+
+The W49 SQLite schema stores each point's body, bounds, closure and written-offset markers together
+(ouroboros-consensus d6856cd1, `Storage/LeiosDB/Impl/SQLite/Schema.hs:21-47`). Import assigns the
+stored body's byte length to the native point and the ordinary volatile status to volatile rows.
+It retains each marked transaction at its offset, including one that begins with a zero byte.
+The native store looks up bodies and closures by hash. If two points for one hash hold different
+closure states, the importer refuses the staged database, including differences between partitions.
+The remaining differences in live lookups, immutable promotion and crash recovery are tracked in
+[#1690](https://github.com/KD5UJC-XYZ/scarab/issues/1690).
+
+Only the W49 schema is read, and nothing writes the reference's files
+([decisions register](../decisions.md#genesis-storage-and-keys), 2026-12-09). A file whose `ebs` has no
+`txWritten` column, such as one of rc-2026w47's three-table schema, is refused
+(`LeiosReferenceDb.Error.UnsupportedSchema`) when the database is found, before anything is staged
+beside the store. The import uses `sqlite-jdbc`, only offline: the node never opens SQLite.
 
 **Shutdown.** Releasing the storage resource (SIGTERM or SIGINT through the IOApp's cancellation,
 `--seconds`, or a fatal error) first waits for a snapshot in flight and then, unless the newest
