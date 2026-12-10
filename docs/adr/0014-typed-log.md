@@ -33,7 +33,7 @@ per namespace a severity filter, backends and a frequency limit, looked up from 
 - **The capability is cats-mtl's `Tell`.** `type Log[F[_]] = Tell[F, Line]`, given through `using`; `LogRouter` is
   the interpreter and `IO` appears only in `Main` and the tools. A test collects the lines with any `Tell`.
 - **Routing as trace-dispatcher, with a count for the limit.** Sinks are stdout, stderr and a size-rotated file, each
-  JSON or human. Per sink and namespace a `Threshold` (a severity, or `Silence`) and a sampling (one line in `N`),
+  ~~JSON or human~~ JSON, human or the reference's format ([amended 2026-12-10](#amendment-2026-12-10-the-references-line-format-to-become-the-nodes-own)). Per sink and namespace a `Threshold` (a severity, or `Silence`) and a sampling (one line in `N`),
   looked up from the most specific namespace that sets them. The sampling is a count, not a rate: the lines kept do
   not depend on timing (two runs of a chain keep the same lines, a test can say which), and during a sync one
   `extended` line in `N` is a readable rate whatever the speed. The configuration is on the command line
@@ -65,7 +65,42 @@ per namespace a severity filter, backends and a frequency limit, looked up from 
 - The usual severity of each kind is the node's own choice: the Haskell node's per-message severities (cardano-node
   `Cardano/Node/Tracing/Tracers/*.hs`) were not compared one by one; the levels, the namespaces, the lookup and
   the limiter are what is mirrored.
-- Not mirrored: deeper namespaces, detail levels, privacy, the forwarder to `cardano-tracer`, EKG, the Haskell
-  node's JSON shape (`ns`, `sev`, `data`) and its configuration keys. A sink that cannot be written (a full disk)
+- Not mirrored: deeper namespaces, detail levels, privacy, the forwarder to `cardano-tracer`, EKG, ~~the Haskell
+  node's JSON shape (`ns`, `sev`, `data`)~~ ([amended 2026-12-10](#amendment-2026-12-10-the-references-line-format-to-become-the-nodes-own): written as the format `cardano`) and its
+  configuration keys. A sink that cannot be written (a full disk)
   fails the run as `println` did. Revisit when a tool that reads the Haskell node's trace format must read ours, or
   when per-event detail levels are needed.
+
+## Amendment (2026-12-10): the reference's line format, to become the node's own
+
+The case this ADR named for revisiting has come: the reference's evaluation tools must read Scarab's log
+(#1742).
+- `locli` analyses the benchmarking team's cluster runs. It reads trace-dispatcher's envelope and 25 of the
+  reference's namespaces (cardano-node 2d43d1c5 `bench/locli/src/Cardano/Unlog/LogObject.hs` 159-330).
+- The Leios feasibility report's instruments are SQL over `ns` and `data`.
+
+Neither reads this ADR's JSON line. The owner decided, in the chat session doing the work of #1742 (2026-12-10),
+that the reference's format becomes the node's own, starting with an opt-in format.
+
+- **A third format, `cardano`** (`--log-stdout`, `--log-stderr`, `--log-file-format`), written from the same typed
+  `Line`s.
+  - The line is trace-dispatcher's `MachineFormat` line: `at`, `ns`, `data`, `sev`, `thread` and `host`.
+  - `ReferenceName` places every `EventKind`, by an exhaustive match. A kind whose line is the reference's trace
+    (its severity and every field it writes) has the reference's namespace, and the reference's `kind` heads its
+    `data`. Every other kind is written under `Scarab.<Area>.<Kind>`.
+  - The first kinds placed are the forging loop's (`Forge.Loop.*`). The others follow as #1742 aligns them.
+  - A golden (`fixtures/log/golden-cardano.jsonl`) holds the samples in this format. A test holds the reference's
+    fields of each placed kind, and another the six keys of the envelope.
+- **A line's time in every format is read where the line is emitted**, before it waits for the log's lock, as
+  trace-dispatcher reads it (the libraries' lines and `cpuStarvation`, handed to one sequential `Dispatcher`, when it runs them); it was read once the line held the lock, so a line behind a slow sink was stamped late.
+  A line held to be written later keeps the time it was made, as before.
+- **The JSON format above is kept for now.** It stays the default while the repository's parsers (the devnet
+  scenarios, the run watchers, the monitoring) move to the reference's format. Then that format becomes the
+  default, and the JSON format is retired.
+- **Still Scarab's own, for now:**
+  - the two-level namespaces that `--log-severity` and `--log-every` name;
+  - the command-line configuration in place of `TraceOptions`;
+  - the missing detail levels;
+  - the missing forwarder to `cardano-tracer`.
+
+  #1742 tracks each.

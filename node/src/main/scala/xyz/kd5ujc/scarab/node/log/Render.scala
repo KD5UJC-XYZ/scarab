@@ -33,6 +33,36 @@ object Render:
       }
     (s"[$at][${line.kind.namespace}](${line.severity}) ${line.kind.name}" :: fields).mkString(" ")
 
-  def apply(format: Format, line: Line, at: Instant): String = format match
-    case Format.Json  => json(line, at)
-    case Format.Human => human(line, at)
+  /** The reference's machine format, trace-dispatcher's `MachineFormat` line: `at`, `ns`, `data`,
+    * `sev`, `thread` and `host` (hermod-tracing trace-dispatcher-2.13.0, which cardano-node
+    * 2d43d1c5 requires, `trace-dispatcher/src/Cardano/Logging/Formatter.hs` 136-156,
+    * `machineFormatter'`; the envelope cardano-node 2d43d1c5
+    * `bench/trace-schemas/TraceMessage.schema.json` describes, which its evaluation tools read:
+    * `locli`, and the Leios feasibility instruments). `ns` and the `kind` that starts `data` are
+    * the reference's for a [[ReferenceName.Mirrored]] kind; a kind of Scarab's own is written under
+    * `Scarab.<Area>.<Kind>`, its `data` its fields alone. `at` and `thread` are read where the line
+    * is emitted, as the reference reads them (a library's line and `cpuStarvation` where the log's
+    * dispatcher runs it); `thread` is a JVM thread, which runs many fibers, where the reference's
+    * is the Haskell thread that emitted the line (#1742).
+    */
+  def cardano(line: Line, at: Instant, thread: Long, host: HostName): String =
+    val (namespace, data) = ReferenceName.of(line.kind) match
+      case ReferenceName.Mirrored(namespace, kind) =>
+        (namespace, ("kind" -> kind.asJson) :: line.fields)
+      case ReferenceName.Own => (ReferenceName.namespace(line.kind), line.fields)
+    Json
+      .obj(
+        "at" -> at.toString.asJson,
+        "ns" -> namespace.asJson,
+        "data" -> Json.obj(data*),
+        "sev" -> line.severity.toString.asJson,
+        "thread" -> thread.toString.asJson,
+        "host" -> host.show.asJson
+      )
+      .noSpaces
+
+  def apply(format: Format, line: Line, at: Instant, thread: Long, host: HostName): String =
+    format match
+      case Format.Json    => json(line, at)
+      case Format.Human   => human(line, at)
+      case Format.Cardano => cardano(line, at, thread, host)

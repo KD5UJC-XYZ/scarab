@@ -23,5 +23,13 @@
   "val node.log.LogSettings.ValueFlags": null,
   "val node.log.LogSettings.default": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.Format#namesHost"
+   ],
+   "reason": "Scarab's plumbing of the log's reference format: which sinks name a host, and looking the host up only when one does (#1742); held by LogRouterSuite; no upstream counterpart"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogSettings.scala"
 }

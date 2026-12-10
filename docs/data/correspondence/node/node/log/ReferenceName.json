@@ -1,0 +1,72 @@
+{
+ "entries": {
+  "def node.log.ReferenceName.of": {
+   "class": "Gap",
+   "digest": "cdeadc6459e1aa4d",
+   "note": "the reference's Forge.Loop namespace and kind for the forging loop's kinds, from one table over Scarab's own event catalogue where the reference has a MetaTrace instance per trace type; the other kinds are Scarab's; no suite compares the lines with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      1875,
+      1926
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "namespaceFor"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      1502,
+      1675
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "object node.log.ReferenceName": {
+   "class": "Gap",
+   "digest": "9992095ccdb40e81",
+   "note": "the reference's Forge.Loop namespace and kind for the forging loop's kinds, from one table over Scarab's own event catalogue where the reference has a MetaTrace instance per trace type; the other kinds are Scarab's; no suite compares the lines with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      1875,
+      1926
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "namespaceFor"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      1502,
+      1675
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forMachine"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.ReferenceName.namespace",
+    "enum node.log.ReferenceName"
+   ],
+   "reason": "the type of a kind's place in the reference's format and the Scarab.* namespace of Scarab's own kinds (#1742): no upstream counterpart"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/ReferenceName.scala"
+}

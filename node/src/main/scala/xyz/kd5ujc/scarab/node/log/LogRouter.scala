@@ -89,7 +89,8 @@ object LogRouter:
       outputs <- settings.sinks.traverse { (sink, format) =>
         output[F](sink, settings.file, calls).map((sink, format, _))
       }
-      log <- routed[F](settings, outputs, report, ReportsQueued, limit)
+      host <- Resource.eval(hostFor(settings, HostName.lookup[F]))
+      log <- routed[F](settings, outputs, report, ReportsQueued, limit, host)
       _ <- LibraryLogs.install[F](
         log,
         severity =>
@@ -99,16 +100,26 @@ object LogRouter:
       )
     yield log
 
+  /** The host the lines name, from `lookup` only where a sink writes a format that names it. */
+  private[log] def hostFor[F[_]: Applicative](
+      settings: LogSettings,
+      lookup: F[HostName]
+  ): F[HostName] =
+    if settings.sinks.exists((_, format) => format.namesHost) then lookup
+    else HostName.Unknown.pure[F]
+
   /** The log over `outputs`, each a sink, its format and where its text goes; the reports of its
     * failing sinks go to `report` through [[SinkReports]] of `capacity`. When it closes, a sink
-    * still failing is reported with the lines it dropped.
+    * still failing is reported with the lines it dropped. A line of the reference's format names
+    * `host`.
     */
   private[log] def routed[F[_]: Async](
       settings: LogSettings,
       outputs: List[(Sink, Format, String => F[Either[SinkError, Unit]])],
       report: SinkReport => F[Unit],
       capacity: Int,
-      limit: FiniteDuration
+      limit: FiniteDuration,
+      host: HostName
   ): Resource[F, Log[F]] =
     for
       failing <- Resource.eval(Ref.of[F, Map[Sink, Long]](Map.empty))
@@ -125,7 +136,8 @@ object LogRouter:
       mutex,
       counts,
       failing,
-      reports.offer
+      reports.offer,
+      host
     )
 
   /** The reports of failing sinks on their way to `write`, which one fiber of their own calls, one
@@ -192,7 +204,8 @@ object LogRouter:
       mutex: Mutex[F],
       counts: Ref[F, Map[(Sink, Scope), Long]],
       failing: Ref[F, Map[Sink, Long]],
-      report: SinkReport => F[Unit]
+      report: SinkReport => F[Unit],
+      host: HostName
   ): Log[F] = new Tell[F, Line]:
     def functor = Applicative[F]
 
@@ -230,23 +243,34 @@ object LogRouter:
 
     def tell(line: Line): F[Unit] =
       routes.filter(_.admits(line)) match
-        case Nil => Sync[F].unit
+        case Nil      => Sync[F].unit
         case admitted =>
-          mutex.lock.surround(line.time.fold(Clock[F].realTimeInstant)(Sync[F].pure).flatMap { at =>
-            val text = Rendered(line, at)
-            admitted.traverse_(r =>
-              kept(r, line.kind)
-                .ifM(written(r, text(r.format)).flatMap(outcome(r.sink, _)), Sync[F].unit)
-            )
-          })
+          // the time and the thread that emits the line, read before the line waits for the lock,
+          // as trace-dispatcher reads `getCurrentTime` and `myThreadId` where the trace is emitted
+          // (trace-dispatcher-2.13.0 `Formatter.hs` 85-86); a line held to be written later keeps
+          // the time it was made
+          (
+            line.time.fold(Clock[F].realTimeInstant)(Sync[F].pure),
+            Sync[F].delay(Thread.currentThread.threadId)
+          ).flatMapN { (at, thread) =>
+            mutex.lock.surround {
+              val text = Rendered(line, at, thread, host)
+              admitted.traverse_(r =>
+                kept(r, line.kind)
+                  .ifM(written(r, text(r.format)).flatMap(outcome(r.sink, _)), Sync[F].unit)
+              )
+            }
+          }
 
   /** The line in each format, rendered when first asked for. */
-  private final class Rendered(line: Line, at: Instant):
+  private final class Rendered(line: Line, at: Instant, thread: Long, host: HostName):
     private lazy val json = Render.json(line, at)
     private lazy val human = Render.human(line, at)
+    private lazy val cardano = Render.cardano(line, at, thread, host)
     def apply(format: Format): String = format match
-      case Format.Json  => json
-      case Format.Human => human
+      case Format.Json    => json
+      case Format.Human   => human
+      case Format.Cardano => cardano
 
   /** Where a sink writes. `println` does not fail: a `PrintStream` keeps an error flag instead. */
   private def output[F[_]: Sync](

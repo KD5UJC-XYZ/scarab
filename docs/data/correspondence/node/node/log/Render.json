@@ -5,5 +5,36 @@
   "def node.log.Render.json": null,
   "object node.log.Render": null
  },
+ "entries": {
+  "def node.log.Render.cardano": {
+   "class": "Gap",
+   "digest": "4414087c94436085",
+   "note": "the machine line from Scarab's typed Line in one function, where the reference formats a PreFormatted message in a tracer; no suite compares it with lines the reference wrote",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/Formatter.hs",
+     "lines": [
+      136,
+      156
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "machineFormatter'"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/Formatter.hs",
+     "lines": [
+      75,
+      98
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "preFormatted"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
 }

@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{DirectoryNotEmptyException, Files, Path}
 import scala.jdk.CollectionConverters.*
 import scala.concurrent.duration.*
-import cats.effect.{Deferred, IO, Ref}
+import cats.effect.{Deferred, IO, Outcome, Ref}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
@@ -71,16 +71,17 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
       other = (text: String) => otherTook.update(_ :+ text).as(().asRight[SinkError])
       outputs = List((Sink.File, Format.Json, failing), (Sink.Stdout, Format.Json, other))
-      _ <- LogRouter.routed[IO](settings, outputs, seen.offer, 64, 1.minute).use { log =>
-        for
-          _ <- emit(log, 0 until 3)
-          first <- seen.take
-          _ = assertEquals(first, SinkReport.Failed(Sink.File, SinkError.Write(full)))
-          _ <- fault.set(false)
-          _ <- emit(log, 3 until 5)
-          _ <- fault.set(true)
-          _ <- emit(log, 5 until 7)
-        yield ()
+      _ <- LogRouter.routed[IO](settings, outputs, seen.offer, 64, 1.minute, HostName.Unknown).use {
+        log =>
+          for
+            _ <- emit(log, 0 until 3)
+            first <- seen.take
+            _ = assertEquals(first, SinkReport.Failed(Sink.File, SinkError.Write(full)))
+            _ <- fault.set(false)
+            _ <- emit(log, 3 until 5)
+            _ <- fault.set(true)
+            _ <- emit(log, 5 until 7)
+          yield ()
       }
       took <- failingTook.get
       others <- otherTook.get
@@ -303,17 +304,118 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       (_: String) => fault.get.map(on => Either.cond(!on, (), SinkError.Write(full)))
     )
 
+  test("a line is stamped when it is emitted, not when it gets the lock behind a slow sink") {
+    // the first line's write is held; the clock moves a second before the second line is emitted,
+    // which waits for the lock, and nine more before the write is let go: the second line keeps
+    // the time it was emitted, as trace-dispatcher reads it (#1742), where a read under the lock
+    // would give 00:00:10. The controller moves the clock; the program never sleeps.
+    def program(go: Deferred[IO, Unit], release: Deferred[IO, Unit]) =
+      for
+        writes <- Ref.of[IO, Vector[String]](Vector.empty)
+        slow = (text: String) =>
+          writes.get.flatMap(w => release.get.whenA(w.isEmpty)) *>
+            writes.update(_ :+ text).as(().asRight[SinkError])
+        stamps <- LogRouter
+          .routed[IO](
+            settings,
+            List((Sink.Stdout, Format.Json, slow)),
+            _ => IO.unit,
+            2,
+            1.minute,
+            HostName.Unknown
+          )
+          .use { log =>
+            for
+              first <- emit(log, 0 until 1).start
+              _ <- go.get
+              _ <- emit(log, 1 until 2)
+              _ <- first.joinWithNever
+              all <- writes.get
+            yield all.map(l => parse(l).toOption.flatMap(_.hcursor.get[String]("at").toOption))
+          }
+      yield stamps
+    for
+      go <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      control <- TestControl.execute(program(go, release))
+      _ <- control.tick
+      _ <- control.advance(1.second)
+      _ <- go.complete(())
+      _ <- control.tick
+      _ <- control.advance(9.seconds)
+      _ <- release.complete(())
+      _ <- control.tickAll
+      outcome <- control.results
+    yield assertEquals(
+      outcome,
+      Some(
+        Outcome.succeeded[cats.Id, Throwable, Vector[Option[String]]](
+          Vector(Some("1970-01-01T00:00:00Z"), Some("1970-01-01T00:00:01Z"))
+        )
+      )
+    )
+  }
+
+  test("a line names the thread that emitted it, not the one it resumes on after the lock") {
+    // every task of `fresh` runs on a thread of its own, and `parked` counts the tasks that have
+    // returned: the second line's fiber reads its thread, finds the lock held by the first line's
+    // write and parks, which ends its first task; once the write is let go it resumes on another
+    // thread. trace-dispatcher reads `myThreadId` where the trace is emitted (#1742), so the line
+    // names the thread it was emitted on, where a read under the lock would name the other one.
+    val parked = new java.util.concurrent.Semaphore(0)
+    val fresh = scala.concurrent.ExecutionContext.fromExecutor(task =>
+      new Thread(() => { task.run(); parked.release() }).start()
+    )
+    for
+      entered <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      writes <- Ref.of[IO, Vector[String]](Vector.empty)
+      slow = (text: String) =>
+        writes.get.flatMap(w => (entered.complete(()) *> release.get).whenA(w.isEmpty)) *>
+          writes.update(_ :+ text).as(().asRight[SinkError])
+      result <- LogRouter
+        .routed[IO](
+          settings,
+          List((Sink.Stdout, Format.Cardano, slow)),
+          _ => IO.unit,
+          2,
+          1.minute,
+          HostName.Unknown
+        )
+        .use { log =>
+          for
+            first <- emit(log, 0 until 1).start
+            _ <- entered.get
+            second <- (IO(Thread.currentThread.threadId) <* emit(log, 1 until 2))
+              .evalOn(fresh)
+              .start
+            _ <- IO.blocking(parked.acquire())
+            _ <- release.complete(())
+            _ <- first.joinWithNever
+            emitted <- second.joinWithNever
+            all <- writes.get
+          yield (emitted, all)
+        }
+      (emitted, all) = result
+      named = all
+        .lift(1)
+        .flatMap(l => parse(l).toOption.flatMap(_.hcursor.get[String]("thread").toOption))
+    yield assertEquals(named, Some(emitted.toString))
+  }
+
   test("a report writer that never returns holds neither what logs nor the log's release") {
     // under TestControl a release that waited for the writer would never end, and fail the test
     TestControl.executeEmbed(
       for
         fault <- Ref.of[IO, Boolean](false)
         stuck = (_: SinkReport) => IO.uncancelable(_ => IO.never[Unit])
-        told <- LogRouter.routed[IO](settings, List(faulty(fault)), stuck, 2, 1.second).use { log =>
-          (0 until 10).toList
-            .traverse_(n => fault.set(n % 2 == 0) *> emit(log, n until n + 1))
-            .as(10)
-        }
+        told <- LogRouter
+          .routed[IO](settings, List(faulty(fault)), stuck, 2, 1.second, HostName.Unknown)
+          .use { log =>
+            (0 until 10).toList
+              .traverse_(n => fault.set(n % 2 == 0) *> emit(log, n until n + 1))
+              .as(10)
+          }
       yield assertEquals(told, 10)
     )
   }
@@ -327,17 +429,19 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // the first report holds the writer until the gate opens
       write = (r: SinkReport) =>
         written.update(_ :+ r) *> entered.complete(()) *> IO.uncancelable(_ => gate.get)
-      _ <- LogRouter.routed[IO](settings, List(faulty(fault)), write, 1, 1.minute).use { log =>
-        for
-          _ <- emit(log, 0 until 1)
-          _ <- entered.get
-          // queued: the recovery; lost: the next failure and recovery
-          _ <- fault.set(false) *> emit(log, 1 until 2)
-          _ <- fault.set(true) *> emit(log, 2 until 3)
-          _ <- fault.set(false) *> emit(log, 3 until 4)
-          _ <- gate.complete(())
-        yield ()
-      }
+      _ <- LogRouter
+        .routed[IO](settings, List(faulty(fault)), write, 1, 1.minute, HostName.Unknown)
+        .use { log =>
+          for
+            _ <- emit(log, 0 until 1)
+            _ <- entered.get
+            // queued: the recovery; lost: the next failure and recovery
+            _ <- fault.set(false) *> emit(log, 1 until 2)
+            _ <- fault.set(true) *> emit(log, 2 until 3)
+            _ <- fault.set(false) *> emit(log, 3 until 4)
+            _ <- gate.complete(())
+          yield ()
+        }
       reported <- written.get
     yield assertEquals(
       reported,

@@ -9,12 +9,18 @@ import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 enum Sink:
   case Stdout, Stderr, File
 
-/** How a sink writes a line: one JSON object (the default, what the scenarios parse), or text for a
+/** How a sink writes a line: one JSON object (the default, what the scenarios parse), text for a
   * person (trace-dispatcher's `MachineFormat` and `HumanFormatUncoloured`, hermod-tracing
-  * `trace-dispatcher/src/Cardano/Logging/Types.hs` 420-423).
+  * `trace-dispatcher/src/Cardano/Logging/Types.hs` 420-423), or the reference's own machine format,
+  * which its evaluation tools read (`cardano`, [[Render.cardano]]; #1742).
   */
 enum Format:
-  case Json, Human
+  case Json, Human, Cardano
+
+  /** Whether a line in this format names the host that wrote it. */
+  def namesHost: Boolean = this match
+    case Json | Human => false
+    case Cardano      => true
 
 /** What a setting applies to: everything, an area (`Chain`), or one kind of event
   * (`Chain.Extended`). A setting for a namespace applies below it unless a longer one overrides it,
@@ -131,8 +137,8 @@ object LogSettings:
   val RepeatedFlags: Set[String] = Set("log-severity", "log-every")
 
   val Usage: String =
-    "[--log-stdout json|human|off] [--log-stderr json|human|off] [--log-file <path> " +
-      "[--log-file-format json|human] [--log-file-size N[K|M|G]] [--log-file-keep N]] " +
+    "[--log-stdout json|human|cardano|off] [--log-stderr json|human|cardano|off] [--log-file <path> " +
+      "[--log-file-format json|human|cardano] [--log-file-size N[K|M|G]] [--log-file-keep N]] " +
       "[--log-severity [<sink>:]<namespace>=<Severity|Silence> ...] [--log-every [<sink>:]<namespace>=N ...]"
 
   private def sinkOf(text: String): Option[Sink] = Sink.values.find(_.toString.toLowerCase == text)

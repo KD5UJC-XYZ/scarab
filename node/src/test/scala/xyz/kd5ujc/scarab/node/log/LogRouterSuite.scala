@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node.log
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
-import cats.effect.IO
+import cats.effect.{IO, Resource}
 import scala.concurrent.duration.*
 import cats.syntax.all.*
 import io.circe.parser.parse
@@ -264,6 +264,92 @@ class LogRouterSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "a file in the reference's format names the reference's namespace, the host and the thread"
+  ) {
+    tempDir.flatMap { dir =>
+      val file = dir.resolve("node.json")
+      val s = settings(
+        "log-stdout" -> "off",
+        "log-file" -> file.toString,
+        "log-file-format" -> "cardano"
+      )
+      LogRouter
+        .resource[IO](s)
+        .use { log =>
+          given Log[IO] = log
+          val forge = Log.forge(
+            new xyz.kd5ujc.scarab.node.forge.ForgeEvents[IO]:
+              def emit(event: ForgeEvent) = IO.unit
+          )
+          forge.emit(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(8))) *>
+            log.emit[NodeEvent](NodeEvent.Listening("x"))
+        }
+        .map { _ =>
+          val read = lines(file).flatMap(l => parse(l).toOption.map(_.hcursor))
+          assertEquals(
+            read.map(_.get[String]("ns").toOption),
+            List(Some("Forge.Loop.NodeNotLeader"), Some("Scarab.Node.Listening"))
+          )
+          assertEquals(
+            read.headOption.flatMap(_.downField("data").get[String]("kind").toOption),
+            Some("TraceNodeNotLeader")
+          )
+          assert(read.forall(_.get[String]("thread").exists(_.toLongOption.isDefined)))
+          read.map(_.get[String]("host").toOption)
+        }
+        .flatMap(hosts =>
+          HostName.lookup[IO].map(h => assertEquals(hosts, List.fill(2)(Some(h.show))))
+        )
+    }
+  }
+
+  test("a line of the reference's format names the thread that emitted it") {
+    tempDir.flatMap { dir =>
+      val file = dir.resolve("node.json")
+      val s =
+        settings("log-stdout" -> "off", "log-file" -> file.toString, "log-file-format" -> "cardano")
+      val emitter = Resource.make(IO(java.util.concurrent.Executors.newSingleThreadExecutor()))(e =>
+        IO(e.shutdown())
+      )
+      emitter.use { pool =>
+        val ec = scala.concurrent.ExecutionContext.fromExecutor(pool)
+        for
+          emitted <- LogRouter.resource[IO](s).use { log =>
+            (IO(Thread.currentThread.threadId) <* log.emit[NodeEvent](NodeEvent.Listening("x")))
+              .evalOn(ec)
+          }
+          written = lines(file).flatMap(l =>
+            parse(l).toOption.flatMap(_.hcursor.get[String]("thread").toOption)
+          )
+        yield assertEquals(written, List(emitted.toString))
+      }
+    }
+  }
+
+  test("the host is looked up only when a sink writes the reference's format") {
+    val looked = HostName.Named("looked-up")
+    for
+      calls <- IO.ref(0)
+      lookup = calls.update(_ + 1).as(looked)
+      json <- LogRouter.hostFor(settings("log-stdout" -> "json", "log-stderr" -> "human"), lookup)
+      none <- calls.get
+      cardano <- LogRouter.hostFor(settings("log-stderr" -> "cardano"), lookup)
+      once <- calls.get
+    yield
+      assertEquals((json, none), (HostName.Unknown, 0))
+      assertEquals((cardano, once), (looked, 1))
+  }
+
+  test(
+    "the host is trace-dispatcher's: the variable's value, else the machine's name to its first dot"
+  ) {
+    assertEquals(HostName.of(None, Some("pool-1.example.com")), HostName.Named("pool-1"))
+    assertEquals(HostName.of(Some("node-1.lab"), Some("pool-1")), HostName.Named("node-1.lab"))
+    assertEquals(HostName.of(None, None), HostName.Unknown)
+    assertEquals(HostName.Unknown.show, "unknown")
+  }
+
   test("a forge line held until its slot's outcome is final is written with the time it was made") {
     tempDir.flatMap { dir =>
       val file = dir.resolve("node.jsonl")
@@ -284,7 +370,7 @@ class LogRouterSuite extends CatsEffectSuite:
           val at = lines(file)
             .flatMap(l => parse(l).toOption.flatMap(_.hcursor.get[String]("at").toOption))
           assertEquals(at.size, 2)
-          // the held line keeps its own time; the other is written at the time of writing
+          // the held line keeps its own time; the other has the time it was emitted
           assertEquals(at.head, made.toString)
           assertNotEquals(at(1), made.toString)
         }

@@ -699,6 +699,19 @@
    "dependents": [
     "docs/performance/leios-voting.md"
    ]
+  },
+  {
+   "name": "trace-dispatcher",
+   "repository": "IntersectMBO/hermod-tracing",
+   "version": "2.13.0",
+   "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+   "urlPattern": "https://github.com/IntersectMBO/hermod-tracing/commit/{revision}",
+   "role": "Trace formatter of the w49 reference build (cardano-node 2d43d1c5 requires trace-dispatcher ^>= 2.13.0; tag trace-dispatcher-2.13.0): the machine line and the host name the log's reference format mirrors (#1742).",
+   "dependents": [
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/HostName.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
+   ]
   }
  ]
 }

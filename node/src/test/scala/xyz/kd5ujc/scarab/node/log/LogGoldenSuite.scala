@@ -39,6 +39,7 @@ class LogGoldenSuite extends CatsEffectSuite:
   import LogSamples.*
 
   private val golden = Path.of("fixtures/log/golden.jsonl")
+  private val goldenCardano = Path.of("fixtures/log/golden-cardano.jsonl")
   private val at = Instant.parse("2026-10-16T12:00:00Z")
 
   private def point(slot: Long, hash: Int): ChainSync.Point =
@@ -285,6 +286,106 @@ class LogGoldenSuite extends CatsEffectSuite:
           rendered.mkString("", "\n", "\n")
         )
       assertEquals(rendered, expected)
+    }
+  }
+
+  /** The golden lines of the reference's format: the same samples, written by thread 1 on host
+    * `golden`.
+    */
+  private def cardano(lines: Vector[Line]): List[String] =
+    lines.map(Render.cardano(_, at, 1L, HostName.Named("golden"))).toList
+
+  test("every event renders in the reference's format as its golden says") {
+    logged.map { lines =>
+      val rendered = cardano(lines)
+      val expected = Files.readString(goldenCardano, UTF_8).linesIterator.toList
+      if rendered != expected then
+        Files.createDirectories(Path.of("target"))
+        Files.writeString(
+          Path.of("target/log-golden-cardano.actual.jsonl"),
+          rendered.mkString("", "\n", "\n")
+        )
+      assertEquals(rendered, expected)
+    }
+  }
+
+  test("a line of the reference's format is trace-dispatcher's envelope and nothing more") {
+    // cardano-node 2d43d1c5 bench/trace-schemas/TraceMessage.schema.json: these six keys, required,
+    // and no other; `data` an object
+    logged.map { lines =>
+      cardano(lines).foreach { text =>
+        val obj = io.circe.parser.parse(text).toOption.flatMap(_.asObject)
+        assertEquals(
+          obj.map(_.keys.toList),
+          Some(List("at", "ns", "data", "sev", "thread", "host")),
+          text
+        )
+        assert(obj.flatMap(_("data")).exists(_.isObject), text)
+      }
+    }
+  }
+
+  /** The reference's trace for each namespace Scarab mirrors: its `kind`, its severity
+    * (ouroboros-consensus d6856cd1 `tracing/Ouroboros/Consensus/Tracing/Consensus.hs` 1928-1952)
+    * and the fields it writes after `kind`, in its order (the same file, 1501-1675, `forMachine` at
+    * `DNormal`).
+    */
+  private val reference: Map[String, (String, Severity, List[String])] = Map(
+    "Forge.Loop.StartLeadershipCheck" -> ("TraceStartLeadershipCheck", Severity.Info, List("slot")),
+    "Forge.Loop.SlotIsImmutable" ->
+      ("TraceSlotIsImmutable", Severity.Error, List("slot", "tip", "tipBlockNo")),
+    "Forge.Loop.BlockFromFuture" ->
+      ("TraceBlockFromFuture", Severity.Error, List("current slot", "tip")),
+    "Forge.Loop.BlockContext" ->
+      ("TraceBlockContext", Severity.Debug, List("current slot", "tip", "tipBlockNo")),
+    "Forge.Loop.LedgerState" -> ("TraceLedgerState", Severity.Debug, List("slot")),
+    "Forge.Loop.NoLedgerView" -> ("TraceNoLedgerView", Severity.Error, List("slot")),
+    "Forge.Loop.LedgerView" -> ("TraceLedgerView", Severity.Debug, List("slot")),
+    "Forge.Loop.ForgeStateUpdateError" ->
+      ("TraceForgeStateUpdateError", Severity.Critical, List("slot", "reason")),
+    "Forge.Loop.NodeCannotForge" ->
+      ("TraceNodeCannotForge", Severity.Error, List("slot", "reason")),
+    "Forge.Loop.NodeNotLeader" -> ("TraceNodeNotLeader", Severity.Info, List("slot")),
+    "Forge.Loop.NodeIsLeader" -> ("TraceNodeIsLeader", Severity.Info, List("slot")),
+    "Forge.Loop.ForgeTickedLedgerState" ->
+      ("TraceForgeTickedLedgerState", Severity.Debug, List("slot", "prev")),
+    "Forge.Loop.ForgingMempoolSnapshot" -> (
+      "TraceForgingMempoolSnapshot",
+      Severity.Debug,
+      List("slot", "prev", "mempoolHash", "mempoolSlot")
+    ),
+    "Forge.Loop.ForgedBlock" ->
+      ("TraceForgedBlock", Severity.Info, List("slot", "block", "blockNo", "blockPrev")),
+    "Forge.Loop.DidntAdoptBlock" -> ("TraceDidntAdoptBlock", Severity.Error, List("slot")),
+    "Forge.Loop.AdoptedBlock" ->
+      ("TraceAdoptedBlock", Severity.Info, List("slot", "blockHash", "blockSize"))
+  )
+
+  test("a mirrored kind writes the reference's kind, severity and fields under its namespace") {
+    logged.map { lines =>
+      val mirrored = lines.flatMap(line =>
+        ReferenceName.of(line.kind) match
+          case ReferenceName.Mirrored(namespace, kind) => Some((namespace, kind, line))
+          case ReferenceName.Own                       => None
+      )
+      assertEquals(mirrored.map(_._1).toSet, reference.keySet)
+      mirrored.foreach { (namespace, kind, line) =>
+        val (referenceKind, severity, fields) = reference(namespace)
+        assertEquals(kind, referenceKind, namespace)
+        // the kind's usual severity and the one the line is written with
+        assertEquals((line.kind.severity, line.severity), (severity, severity), namespace)
+        assertEquals(line.fields.map(_._1), fields, namespace)
+      }
+    }
+  }
+
+  test("a kind of Scarab's own is written under Scarab's namespace, never one of the reference's") {
+    EventKind.values.foreach { kind =>
+      ReferenceName.of(kind) match
+        case ReferenceName.Own =>
+          assertEquals(ReferenceName.namespace(kind), s"Scarab.${kind.namespace}")
+        case ReferenceName.Mirrored(namespace, _) =>
+          assert(!namespace.startsWith("Scarab."), namespace)
     }
   }
 

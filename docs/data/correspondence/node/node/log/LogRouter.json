@@ -26,5 +26,13 @@
   "trait node.log.RotatingFile.State": null,
   "val node.log.FileCalls.real": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.LogRouter.hostFor"
+   ],
+   "reason": "Scarab's plumbing of the log's reference format: which sinks name a host, and looking the host up only when one does (#1742); held by LogRouterSuite; no upstream counterpart"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala"
 }

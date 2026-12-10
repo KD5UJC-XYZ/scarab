@@ -9,19 +9,22 @@ Every line the node writes is a typed event (roadmap J3a, [#92](https://github.c
 [ADR 0014](../adr/0014-typed-log.md)): it has a kind, a **namespace** `Area.Kind` (`Chain.Extended`) and a
 **severity** (`Debug`, `Info`, `Notice`, `Warning`, `Error`, `Critical`, `Alert`, `Emergency`, the levels of the
 Haskell node's trace-dispatcher). The JSON line is `{"event": ..., "at": ..., <fields>}`, the `event` being the
-kind's name (`extended`); the catalogue below lists every kind. `at` is when the line is written, except for the
-lines of a slot the forger leads, which it holds until the slot's outcome is final (#1101): each keeps the time it
-was made, so a block forged ahead of its slot shows a `forged` time before the slot's onset, and a slot's lines can
-follow lines of later times. **Without a `--log-*` flag** every line of the node
+kind's name (`extended`); the catalogue below lists every kind. `at` is when the line is emitted, read before it waits for the log's lock as
+trace-dispatcher reads it, so a line emitted while another is being written can follow a line of a later time. The
+libraries' lines (`Library`) and `cpuStarvation` are the exception: they reach the log through one sequential
+`Dispatcher` and are stamped when it runs them, after the lines handed to it before them have been written, so a slow
+sink can still make them late (#1742). The lines of a slot the forger leads are held until the slot's outcome is final (#1101): each keeps the
+time it was made, so a block forged ahead of its slot shows a `forged` time before the slot's onset, and a slot's
+lines can follow lines of later times. **Without a `--log-*` flag** every line of the node
 goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. The scenarios of `devnet.py` and the run watchers parse
 these lines; the field names and values are fixed by a golden (`fixtures/log/golden.jsonl`, `LogGoldenSuite`).
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--log-stdout json\|human\|off` | `json` | the stdout sink and its format |
-| `--log-stderr json\|human\|off` | `off` | an error stream on stderr; it lets through `Warning` and above unless a `--log-severity stderr:...` says otherwise |
+| `--log-stdout json\|human\|cardano\|off` | `json` | the stdout sink and its format |
+| `--log-stderr json\|human\|cardano\|off` | `off` | an error stream on stderr; it lets through `Warning` and above unless a `--log-severity stderr:...` says otherwise |
 | `--log-file <path>` | off | a log file, appended to (a restart continues it) and rotated by size: at `--log-file-size` it becomes `<path>.1`, the older ones move up to `<path>.<keep>`, and a new `<path>` starts |
-| `--log-file-format json\|human` | `json` | with `--log-file` |
+| `--log-file-format json\|human\|cardano` | `json` | with `--log-file` |
 | `--log-file-size N[K\|M\|G]` | `100M` | with `--log-file`: the size at which the file turns over (powers of 1024, at least `1K`); a line is never split |
 | `--log-file-keep N` | `10` | with `--log-file`: rotated files kept |
 | `--log-severity [<sink>:]<namespace>=<Severity\|Silence>` | everything but `Library` and `Forge`, which are `Info`, and the Genesis traces the reference leaves out, which are `Notice` (stderr: `Warning`) | repeatable: the least severity `<sink>` (`stdout`, `stderr` or `file`; every sink without the prefix) lets through for `<namespace>`; `Silence` lets nothing through |
@@ -78,6 +81,37 @@ launcher, which takes JVM options differently ([launcher.md](launcher.md)).
 
 `docker logs` (and the monitoring agent, [ops/monitoring](../../ops/monitoring/README.md)) then sees every line but
 999 of each 1000 `extended`, and `/data/sync.jsonl` with its rotated files holds everything.
+
+### The reference's format
+
+`cardano`, the third format, writes each line as the reference writes it with its `MachineFormat`, so that the
+reference's evaluation tools read Scarab's log: `locli`, which analyses the benchmarking cluster's runs, and the
+instruments of the Leios feasibility report (#1742).
+
+```
+{"at":"2026-10-16T12:00:00Z","ns":"Forge.Loop.NodeNotLeader","data":{"kind":"TraceNodeNotLeader","slot":8},"sev":"Info","thread":"41","host":"pool-1"}
+```
+
+The keys are trace-dispatcher's six and no others (the envelope cardano-node's `bench/trace-schemas/TraceMessage.schema.json`
+describes): `at` as in the JSON format (the time the line is emitted, read before it waits for the log's lock; the libraries'
+lines and `cpuStarvation` excepted, as above), `ns`, `data`, `sev` the severity, `thread` the JVM thread that emitted the
+line (for the libraries' lines and `cpuStarvation`, the thread the `Dispatcher` runs them on), and `host` as trace-dispatcher names it: the value of `TRACE_DISPATCHER_LOGGING_HOSTNAME` where it is set, else
+the machine's name up to its first dot. The host is read once when the log opens, and only when a sink uses this
+format (`unknown` where the machine's name cannot be read). The reference's `thread` is the Haskell thread that emitted
+the line, one per peer's protocol among others; a JVM thread runs many fibers, so Scarab's does not tell them apart
+(#1742).
+
+A kind whose line is the reference's trace of that name, with the reference's severity and every field the reference
+writes, is written under the reference's namespace, and its `data` starts with the reference's `kind`. These are the
+forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but `forgedInvalidBlock`, whose `reason`
+is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`. Every other kind is written under
+`Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
+reference's namespaces never takes a line of Scarab's for one of the reference's. A kind moves to the reference's
+namespace when its line is aligned with the reference's (#1742). The severity and sampling flags name Scarab's
+namespaces in every format. `fixtures/log/golden-cardano.jsonl` holds the line of every sample in this format.
+
+This format is to become the node's own: the repository's parsers move to it, it becomes the default and the
+JSON format above is retired ([ADR 0014's amendment of 2026-12-10](../adr/0014-typed-log.md)).
 
 **Differences from the Haskell node's tracing.** The namespaces have two levels (area and kind) where the Haskell
 node's are deeper (`ChainDB.AddBlockEvent.AddedToCurrentChain`), and both levels are closed types, so a configuration

@@ -1,0 +1,90 @@
+{
+ "entries": {
+  "def node.log.HostName.lookup": {
+   "class": "Gap",
+   "digest": "0ffb73d32cb537f4",
+   "note": "the host as the reference names it, but unknown where the machine's name cannot be read, where the reference fails, and the kernel's name read in place of getHostName; no suite compares it with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/Formatter.hs",
+     "lines": [
+      44,
+      55
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "hostname"
+    }
+   ]
+  },
+  "def node.log.HostName.of": {
+   "class": "Gap",
+   "digest": "6e75bb592ff2e965",
+   "note": "the host as the reference names it, but unknown where the machine's name cannot be read, where the reference fails, and the kernel's name read in place of getHostName; no suite compares it with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/Formatter.hs",
+     "lines": [
+      44,
+      55
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "hostname"
+    }
+   ]
+  },
+  "object node.log.HostName": {
+   "class": "Gap",
+   "digest": "28a5c61bd3744a24",
+   "note": "the host as the reference names it, but unknown where the machine's name cannot be read, where the reference fails, and the kernel's name read in place of getHostName; no suite compares it with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/Formatter.hs",
+     "lines": [
+      44,
+      55
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "hostname"
+    }
+   ]
+  },
+  "val node.log.HostName.Variable": {
+   "class": "Gap",
+   "digest": "3f046cc5cab6060d",
+   "note": "the host as the reference names it, but unknown where the machine's name cannot be read, where the reference fails, and the kernel's name read in place of getHostName; no suite compares it with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/Formatter.hs",
+     "lines": [
+      44,
+      55
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "hostname"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.HostName#show",
+    "enum node.log.HostName"
+   ],
+   "reason": "the host's type and its rendering as text: Scarab's value, the reference holds the host as Text (#1742)"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/HostName.scala"
+}
