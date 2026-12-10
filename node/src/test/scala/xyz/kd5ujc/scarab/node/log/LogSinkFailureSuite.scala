@@ -356,6 +356,53 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
   }
 
+  test("a line names the thread that emitted it, not the one it resumes on after the lock") {
+    // every task of `fresh` runs on a thread of its own, and `parked` counts the tasks that have
+    // returned: the second line's fiber reads its thread, finds the lock held by the first line's
+    // write and parks, which ends its first task; once the write is let go it resumes on another
+    // thread. trace-dispatcher reads `myThreadId` where the trace is emitted (#1742), so the line
+    // names the thread it was emitted on, where a read under the lock would name the other one.
+    val parked = new java.util.concurrent.Semaphore(0)
+    val fresh = scala.concurrent.ExecutionContext.fromExecutor(task =>
+      new Thread(() => { task.run(); parked.release() }).start()
+    )
+    for
+      entered <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      writes <- Ref.of[IO, Vector[String]](Vector.empty)
+      slow = (text: String) =>
+        writes.get.flatMap(w => (entered.complete(()) *> release.get).whenA(w.isEmpty)) *>
+          writes.update(_ :+ text).as(().asRight[SinkError])
+      result <- LogRouter
+        .routed[IO](
+          settings,
+          List((Sink.Stdout, Format.Cardano, slow)),
+          _ => IO.unit,
+          2,
+          1.minute,
+          HostName.Unknown
+        )
+        .use { log =>
+          for
+            first <- emit(log, 0 until 1).start
+            _ <- entered.get
+            second <- (IO(Thread.currentThread.threadId) <* emit(log, 1 until 2))
+              .evalOn(fresh)
+              .start
+            _ <- IO.blocking(parked.acquire())
+            _ <- release.complete(())
+            _ <- first.joinWithNever
+            emitted <- second.joinWithNever
+            all <- writes.get
+          yield (emitted, all)
+        }
+      (emitted, all) = result
+      named = all
+        .lift(1)
+        .flatMap(l => parse(l).toOption.flatMap(_.hcursor.get[String]("thread").toOption))
+    yield assertEquals(named, Some(emitted.toString))
+  }
+
   test("a report writer that never returns holds neither what logs nor the log's release") {
     // under TestControl a release that waited for the writer would never end, and fail the test
     TestControl.executeEmbed(

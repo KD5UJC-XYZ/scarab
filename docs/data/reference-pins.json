@@ -709,6 +709,7 @@
    "role": "Trace formatter of the w49 reference build (cardano-node 2d43d1c5 requires trace-dispatcher ^>= 2.13.0; tag trace-dispatcher-2.13.0): the machine line and the host name the log's reference format mirrors (#1742).",
    "dependents": [
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/HostName.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogRouter.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
    ]
   }
