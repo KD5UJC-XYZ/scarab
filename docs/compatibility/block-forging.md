@@ -46,14 +46,15 @@ Babbage and Alonzo ledgers produces one byte-identical output. W49's prepared-ta
 has no backward translation for a later-era inserted row, and forcing that row ends in
 `error "anachrony"`. Scarab does not carry such a row back. A surviving ticket whose
 admission inserted an output in a later era than the target's abandons the selection
-prepared ahead of the slot, at every carry, the last chunk's included; whether the live W49
-worker forces the row, and when, is not established. The pinned view is released, the ticket stays in the pool, and
-at slot onset the slot's ordinary selection is made instead. This is an approved Deviation
+prepared ahead of the slot, whichever chunk's carry holds it, the last chunk's included. The
+pinned view is released, the ticket stays in the pool, and at slot onset the slot's ordinary
+selection is made instead. This is an approved Deviation
 ([decision](https://github.com/KD5UJC-XYZ/scarab/pull/1735#issuecomment-7567027777),
 [register](../decisions/reference-fidelity.md)). `PreparedTablesSuite` covers the abandonment,
 the retained ticket and the ordinary selection, also after the pool has rematched the ticket
 into the older era. Same-era and forward insertions and a deletion-only backward admission keep
-the prepared selection. The outcome in a live W49 forging worker remains unverified. See the
+the prepared selection. Whether a live W49 forging worker forces the row, and after which
+chunk, is not established. See the
 [signed payment comparison](../../scripts/oracle/prepared-table-diffs/README.md#payment-on-a-babbage-to-alonzo-rollback).
 
 Live slot-driver activation belongs to the separate

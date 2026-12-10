@@ -26,7 +26,8 @@ neither a naturally occurring change in script outcome nor its frequency.
 The second signed transaction also runs through each era's native mempool decoder and
 `applyTxWithFullValidation`, with static checks and signature verification enabled. Both eras
 accept the 10 ada input, 9 ada payment and 1 ada fee. Their resulting UTxOs contain the same
-new output key and the same encoded output, recorded in `paymentOutputs`.
+new output key and the same encoded output: `paymentOutputs` records the Alonzo encoding,
+and `paymentRowBytesEqual` that the Babbage row is identical.
 `PreparedPaymentRematchSuite` compares Scarab's Babbage admission row and its Alonzo
 reapplication output with those bytes. It also checks that Scarab carries the Babbage row
 into Babbage but not back into Alonzo. Scarab abandons such a prepared selection and selects
@@ -46,8 +47,9 @@ forging worker or establish its outcome. [Transaction rematching](https://github
 [Direction.hs](Direction.hs) runs the total `extendWithTails` helper from the pinned
 `sop-extras` source against the recorded payment output. The identity and forward paths
 return the supplied bytes, and the reverse path returns `Nothing`. The forward step is
-supplied, not W49's own `txOutTranslations`: its result stands for W49's only for this
-payment, whose output the two ledgers independently encode the same way.
+supplied, not W49's own `txOutTranslations`, so the run shows the direction of translation
+only, nothing about W49's forward result. For this payment the two ledgers independently
+encode the output identically, which is the only cross-era agreement observed.
 The [direction result](direction.json) and the full-ledger payment result are checked together
 by `PreparedAdmissionOriginSuite`. To repeat with the linked `sop-extras` revision and
 `sop-core` 0.5.0.2 in the Cabal environment, run from the repository root:
@@ -61,8 +63,8 @@ cabal exec -- ghc -package sop-extras -package sop-core -package aeson -outputdi
 
 The older-era decoder excludes Babbage collateral returns (transaction-body key 16) and inline
 datums (the Babbage map-form output). Such transactions cannot reach Alonzo's successful
-rematch. The ordinary payment establishes equality for its own row; cross-era agreement for
-other surviving inputs and phase-two results remains unverified.
+rematch. The two ledgers encode the ordinary payment's own row identically; cross-era
+agreement for other surviving inputs and phase-two results remains unverified.
 [Alonzo body fields](https://github.com/IntersectMBO/cardano-ledger/blob/7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f/eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxBody.hs#L463-L492)
 · [Alonzo output decoder](https://github.com/IntersectMBO/cardano-ledger/blob/7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f/eras/alonzo/impl/src/Cardano/Ledger/Alonzo/TxOut.hs#L390-L412)
 
