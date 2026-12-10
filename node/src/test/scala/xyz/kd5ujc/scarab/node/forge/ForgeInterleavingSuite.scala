@@ -617,7 +617,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     yield
       assertEquals(endedIn(ran.events).filter(_ == s), Vector(s), "the forge's outcome, once")
       assert(forged(ran, s).nonEmpty, "its block, published")
-      // each slot's start line once, the forge's for s, and the KES state once
+      // each slot's start line once, the forge's for s, and the KES state once in each slot
       assertEquals(
         ran.events.collect { case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)) =>
           slot
@@ -625,7 +625,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
         Vector(s, s + 1),
         "the slots' start lines"
       )
-      assertEquals(ran.events.count(_.isInstanceOf[ForgeEvent.StateInfo]), 1, "the KES state")
+      assertEquals(ran.events.count(_.isInstanceOf[ForgeEvent.StateInfo]), 2, "the KES state")
       assertEquals(
         ran.events.collect { case ForgeEvent.Loop(ForgeTrace.NodeNotLeader(slot)) => slot },
         Vector(s + 1)

@@ -706,9 +706,9 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     events.collect { case ForgeEvent.Loop(t(trace)) => trace }
 
   test(
-    "a slot not led logs startLeadershipCheck and nodeNotLeader and is counted; a led slot logs its whole sequence"
+    "a slot not led logs startLeadershipCheck, stateInfo and nodeNotLeader and is counted; a led slot logs its whole sequence"
   ) {
-    // the first slot, which announces KES period 50, is not led
+    // the first slot, of KES period 50, is not led
     val first = BigInt(5000)
     val p = pool(kesStart = 50, seed = seedLeading(Nil, Vector(first)))
     ran(p, 5000, 5040).map { (events, stats) =>
@@ -728,18 +728,22 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       )
       assertEquals(traced[ForgeTrace.BlockContext](events).map(_.slot), led)
       assertEquals(traced[ForgeTrace.LedgerView](events).map(_.slot), led)
-      // the KES key's state in each led slot's sequence, and once at the period's first slot
+      // the KES key's state once in every slot, led or not, whose checks reach the key's update,
+      // as the reference writes it every time it updates the key (`Block/Forging.hs` 213-226; #1742)
       val states = events.count(_.isInstanceOf[ForgeEvent.StateInfo])
-      assertEquals(states, led.size + 1)
-      // that slot's lines in the reference's order: its start, the key's state, its end
-      val start = events.indexOf(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(first)))
-      assert(start >= 0, events.toString)
-      assert(events(start + 1).isInstanceOf[ForgeEvent.StateInfo], events.toString)
-      assertEquals(events(start + 2), ForgeEvent.Loop(ForgeTrace.NodeNotLeader(first)))
+      assertEquals(states, led.size + notLed.size)
+      // each slot not led, its lines in the reference's order: its start, the key's state, its end
+      notLed.foreach { slot =>
+        val start = events.indexOf(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)))
+        assert(start >= 0, events.toString)
+        assert(events(start + 1).isInstanceOf[ForgeEvent.StateInfo], s"$slot $events")
+        assertEquals(events(start + 2), ForgeEvent.Loop(ForgeTrace.NodeNotLeader(slot)))
+      }
+      assert(notLed.contains(first), notLed.toString)
     }
   }
 
-  test("near the KES key's expiry stateInfo is logged in every slot whose checks reach the key") {
+  test("near the KES key's expiry stateInfo, in every slot whose checks reach the key, warns") {
     // a certificate from period 0: period 56 has six periods left, a Warning
     val p = pool(kesStart = 0, seed = 9)
     ran(p, 5600, 5620).map { (events, _) =>

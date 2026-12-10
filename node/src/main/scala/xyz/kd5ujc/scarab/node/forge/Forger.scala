@@ -1019,8 +1019,8 @@ final class Forger[F[_]: Async, S](
       case Final.Skipped(discards) => publish(discards)
     }
 
-  /** The lines of a slot not led, as the reference would end it: `startLeadershipCheck`, the KES
-    * key's state at a period change and near its expiry, then `nodeNotLeader`.
+  /** The lines of a slot not led, as the reference ends it: `startLeadershipCheck`, the KES key's
+    * state, then `nodeNotLeader`.
     */
   private def notLed(slot: BigInt, kes: Option[(Long, KesInfo)]): F[Vector[Held[F]]] =
     ended(slot, kes.map((generation, info) => generation -> Some(info)), reached = true)(
@@ -1032,8 +1032,11 @@ final class Forger[F[_]: Async, S](
     * first in every slot it forges in (ouroboros-consensus d6856cd1
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs`
     * 125) and whose publication counts the slot (#1742, amending #1101 Q2), the KES key's state if
-    * its period has not been announced, or if the slot's checks reached the key near its expiry,
-    * then the lines that end the slot (`last`).
+    * the slot's checks reached the key's update, which writes it every time it updates the key
+    * (`checkShouldForgeWith`, ouroboros-consensus d6856cd1
+    * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/Forging.hs` 213-226;
+    * #1742, amending #1101 Q2), or if its period has not been announced, then the lines that end the
+    * slot (`last`).
     */
   private def ended(slot: BigInt, kes: Option[(Long, Option[KesInfo])], reached: Boolean)(
       last: Instant => Vector[Held[F]]
@@ -1043,8 +1046,7 @@ final class Forger[F[_]: Async, S](
       val start: Held[F] = Held.Line(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)), at)
       val state = kes.collect {
         case (generation, Some(info))
-            if !published.announced.contains(generation -> period) ||
-              (reached && info.remaining <= Forger.KesWarning) =>
+            if reached || !published.announced.contains(generation -> period) =>
           Held.Kes[F](slot, generation, Right(info), at)
       }
       start +: (state.toVector ++ last(at))
@@ -2551,8 +2553,8 @@ object Forger:
     */
   val WakeMargin: FiniteDuration = 50.millis
 
-  /** The KES periods left at or below which `stateInfo` is a Warning or an Alert, and is logged in
-    * every slot whose checks reach the key (cardano-node 11.1.3 `Tracers/KESInfo.hs` 129-150).
+  /** The KES periods left at or below which `stateInfo` is a Warning or an Alert (cardano-node
+    * 11.1.3 `Tracers/KESInfo.hs` 129-150).
     */
   val KesWarning: BigInt = 7
 
