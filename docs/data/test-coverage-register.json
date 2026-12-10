@@ -2187,6 +2187,40 @@
         "docs/decisions/networking-and-local-clients.md"
       ],
       "candidateRequired": true
+    },
+    {
+      "id": "w49-prepared-admission-table-diffs",
+      "classification": "native-parity",
+      "status": "bounded",
+      "scope": "PreparedTablesSuite uses the same signed Alonzo parent and dependent transaction as the native oracle across an Alonzo-to-Babbage rematch. The phase-two outcomes are supplied to distinguish the two table histories.",
+      "assertion": "The admission deletes the collateral input and inserts no output. The target reapplication deletes the ordinary input and inserts one output. On the next chunk the child can spend its input with the admission-time changes or an empty prior chunk, and cannot spend it with the target changes.",
+      "rationale": "The native ledger UTXO transitions and pinned consensus table operations independently distinguish the two histories for these exact transaction bytes. Scarab also checks row retention and a backing-store advance while the predecessor is pinned.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+      "resolution": "The native comparison covers the Alonzo and Babbage UTXO transitions and the W49 table operations used between chunks. Independent phase-two evaluation and the full W49 consensus preparation worker are outside this comparison.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/forge/PreparedTablesSuite.scala",
+        "scripts/oracle/prepared-table-diffs/Main.hs"
+      ],
+      "candidateRequired": false
+    },
+    {
+      "id": "w49-prepared-output-projection-direction",
+      "classification": "native-parity",
+      "status": "bounded",
+      "scope": "The same signed key payment passes full native Alonzo and Babbage admission. Its inserted row supplies the value to the pinned era-index direction helper.",
+      "assertion": "Given the payment row, the pinned helper returns the supplied row for the same-era and forward directions, the forward step being supplied rather than W49's translation. The reverse direction has no value. Scarab classifies those three directions and preserves original admission provenance through repeated rematches.",
+      "rationale": "The checked output bytes come from native full validation in each ledger era. The pure native helper is the one W49's Cardano table projection calls (source-read, ouroboros-consensus d6856cd1 Cardano/Ledger.hs:150-162), run here over a two-era list with a supplied step. Deletion-only changes contain no output to translate.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+      "resolution": "The native probe covers direction for the common payment row, whose output the native Alonzo and Babbage ledgers encode identically. It runs neither W49's forward translation nor a live hard-fork worker.",
+      "evidence": [
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/forge/PreparedAdmissionOriginSuite.scala",
+        "node/src/test/scala/xyz/kd5ujc/scarab/node/forge/PreparedPaymentRematchSuite.scala",
+        "scripts/oracle/prepared-table-diffs/Direction.hs",
+        "scripts/oracle/prepared-table-diffs/Main.hs"
+      ],
+      "candidateRequired": false
     }
   ]
 }

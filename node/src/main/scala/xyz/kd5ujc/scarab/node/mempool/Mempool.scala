@@ -204,6 +204,13 @@ trait Mempool[F[_]]:
       Raise[F, StorageError]
   ): F[Vector[(Entry, Rejection)]]
 
+  /** Withdraw only the admissions that failed during preparation. A replacement with the same body
+    * identifier has a new ticket and keeps its place in the pool.
+    */
+  def withdrawTickets(reasons: Map[Mempool.Ticket, Rejection])(using
+      Raise[F, StorageError]
+  ): F[Vector[(Entry, Rejection)]]
+
   /** Offer our transactions to a peer (we are the TxSubmission2 client). */
   def source: TxSubmissionClient.Source[F]
 
@@ -211,6 +218,10 @@ trait Mempool[F[_]]:
   def sink(fatal: Fatal => F[Unit]): TxSubmissionServer.Sink[F]
 
 object Mempool:
+  final case class Ticket private (id: Bytes, number: Long)
+  object Ticket:
+    def of(entry: Entry): Ticket = Ticket(entry.id, entry.ticket)
+
   /** What the assertion of a drop reports: the transaction, why it left and for what cause. */
   private final case class Drop(id: Bytes, reason: Rejection, cause: DropCause)
 
@@ -623,25 +634,40 @@ object Mempool:
         yield invalid
 
       def removeTxsEvenIfValid(ids: Set[Bytes])(using Raise[F, StorageError]) =
-        removing(ids, entry => events.emit(MempoolEvent.Removed(entry.id)), droppedNamed = false)
+        removing(
+          entry => ids(entry.id),
+          entry => events.emit(MempoolEvent.Removed(entry.id)),
+          droppedNamed = false
+        )
 
       def withdraw(reasons: Map[Bytes, Rejection])(using Raise[F, StorageError]) =
         removing(
-          reasons.keySet,
+          entry => reasons.contains(entry.id),
           entry => reasons.get(entry.id).traverse_(leaves(entry, _, DropCause.Withdrawal)),
+          droppedNamed = true
+        )
+
+      def withdrawTickets(reasons: Map[Ticket, Rejection])(using Raise[F, StorageError]) =
+        removing(
+          entry => reasons.contains(Ticket.of(entry)),
+          entry => reasons.get(Ticket.of(entry)).traverse_(leaves(entry, _, DropCause.Withdrawal)),
           droppedNamed = true
         )
 
       /** Remove `ids` and revalidate the rest; `droppedNamed` counts the named ones among the
         * dropped of the summary (`Synced`), as a withdrawal drops them.
         */
-      private def removing(ids: Set[Bytes], report: Entry => F[Unit], droppedNamed: Boolean)(using
+      private def removing(
+          selected: Entry => Boolean,
+          report: Entry => F[Unit],
+          droppedNamed: Boolean
+      )(using
           Raise[F, StorageError]
       ): F[Vector[(Entry, Rejection)]] =
         lock.lock.surround {
           for
             current <- state.get
-            (removed, kept) = current.entries.partition(e => ids(e.id))
+            (removed, kept) = current.entries.partition(selected)
             out <-
               if removed.isEmpty then F.pure(Vector.empty[(Entry, Rejection)])
               else
@@ -652,7 +678,9 @@ object Mempool:
                       .map(l.withUtxo)
                   )
                   activeEnv <- readEnv
-                  revalidated <- F.blocking(current.withBase(completed).remove(ids, activeEnv))
+                  revalidated <- F.blocking(
+                    current.withBase(completed).remove(removed.iterator.map(_.id).toSet, activeEnv)
+                  )
                   (next, dependants) = revalidated
                   _ <- state.set(next)
                   _ <- version.update(_ + 1)

@@ -94,6 +94,13 @@ final case class EarlierRead[E <: EraTag] private (
     */
   def inputs: Set[TxIn] = t.bodyOf.allInputs(t.body[TxLevel.Top](tx)(using t.bodyOf.top))
 
+  /** The ordinary output indices of the transaction. The next index is reserved for a possible
+    * collateral return in Babbage.
+    */
+  private[mempool] def outputCount: Int =
+    val body = t.body[TxLevel.Top](tx)(using t.bodyOf.top)
+    t.bodyOf.outputs[TxLevel.Top](body)(using t.bodyOf.top).size
+
   /** The two forms with the flag `valid` (`tx & isValidTxL .~ valid`), in an era that has the flag;
     * none before Alonzo.
     */
@@ -159,7 +166,8 @@ object EarlierRead:
   */
 final case class EarlierAdmitted[E <: EraTag](
     read: EarlierRead[E],
-    validated: LedgerValidatedTx[E]
+    validated: LedgerValidatedTx[E],
+    admissionTables: Option[Held.AdmissionTables] = None
 )
 
 /** The refusal of a transaction of `era`: LEDGER's failures in the reference's order, or a

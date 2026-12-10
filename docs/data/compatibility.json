@@ -1824,6 +1824,7 @@
           "ForgeSuite",
           "EraBlockBuilderSuite",
           "TPraosLeadershipSuite",
+          "EarlierPreparedSuite",
           "DijkstraForgeSuite",
           "DijkstraSelectionSuite",
           "DijkstraEndorserBlockSuite",

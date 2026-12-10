@@ -349,6 +349,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.mempool.EarlierRead#outputCount"
+   ],
+   "reason": "Scala accessor for the number of ordinary outputs in an existentially typed earlier-era transaction body."
+  },
+  {
+   "definitions": [
     "class node.mempool.EarlierAdmitted",
     "class node.mempool.EarlierPoolEnv",
     "class node.mempool.EarlierRead",

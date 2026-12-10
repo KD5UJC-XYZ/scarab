@@ -42,5 +42,37 @@
   "trait node.mempool.Mempool": null,
   "trait node.mempool.MempoolEvents": null
  },
+ "entries": {
+  "def node.mempool.Mempool#withdrawTickets": {
+   "class": "Deviation",
+   "digest": "9a0840b1ee4f7f99",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7558922643",
+   "note": "The approved provider-defect withdrawal only affects the admission judged during preparation. Haskell has a linked forging thread; a live provider-exception outcome remains unverified.",
+   "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/PreparedTxs.hs",
+     "lines": [
+      97,
+      145
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "extendPreparedTxs"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.mempool.Mempool.Ticket",
+    "def node.mempool.Mempool.Ticket.of",
+    "object node.mempool.Mempool.Ticket"
+   ],
+   "reason": "Identity of the exact admission for the previously approved withdrawal of verifier defects; matching it under the pool lock preserves any replacement admission of the same transaction body."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/Mempool.scala"
 }
