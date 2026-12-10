@@ -18,10 +18,10 @@ these lines; the field names and values are fixed by a golden (`fixtures/log/gol
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--log-stdout json\|human\|off` | `json` | the stdout sink and its format |
-| `--log-stderr json\|human\|off` | `off` | an error stream on stderr; it lets through `Warning` and above unless a `--log-severity stderr:...` says otherwise |
+| `--log-stdout json\|human\|cardano\|off` | `json` | the stdout sink and its format |
+| `--log-stderr json\|human\|cardano\|off` | `off` | an error stream on stderr; it lets through `Warning` and above unless a `--log-severity stderr:...` says otherwise |
 | `--log-file <path>` | off | a log file, appended to (a restart continues it) and rotated by size: at `--log-file-size` it becomes `<path>.1`, the older ones move up to `<path>.<keep>`, and a new `<path>` starts |
-| `--log-file-format json\|human` | `json` | with `--log-file` |
+| `--log-file-format json\|human\|cardano` | `json` | with `--log-file` |
 | `--log-file-size N[K\|M\|G]` | `100M` | with `--log-file`: the size at which the file turns over (powers of 1024, at least `1K`); a line is never split |
 | `--log-file-keep N` | `10` | with `--log-file`: rotated files kept |
 | `--log-severity [<sink>:]<namespace>=<Severity\|Silence>` | everything but `Library` and `Forge`, which are `Info`, and the Genesis traces the reference leaves out, which are `Notice` (stderr: `Warning`) | repeatable: the least severity `<sink>` (`stdout`, `stderr` or `file`; every sink without the prefix) lets through for `<namespace>`; `Silence` lets nothing through |
@@ -78,6 +78,33 @@ launcher, which takes JVM options differently ([launcher.md](launcher.md)).
 
 `docker logs` (and the monitoring agent, [ops/monitoring](../../ops/monitoring/README.md)) then sees every line but
 999 of each 1000 `extended`, and `/data/sync.jsonl` with its rotated files holds everything.
+
+### The reference's format
+
+`cardano`, the third format, writes each line as the reference writes it with its `MachineFormat`, so that the
+reference's evaluation tools read Scarab's log: `locli`, which analyses the benchmarking cluster's runs, and the
+instruments of the Leios feasibility report (#1742).
+
+```
+{"at":"2026-10-16T12:00:00Z","ns":"Forge.Loop.NodeNotLeader","data":{"kind":"TraceNodeNotLeader","slot":8},"sev":"Info","thread":"41","host":"pool-1"}
+```
+
+The keys are trace-dispatcher's six and no others (the envelope cardano-node's `bench/trace-schemas/TraceMessage.schema.json`
+describes): `at` as in the JSON format, `ns`, `data`, `sev` the severity, `thread` the JVM thread that wrote the
+line, and `host` the machine's name, read once when the log opens (`unknown` where it cannot be read; the name is
+read only when a sink uses this format).
+
+A kind whose line is the reference's trace of that name, with the reference's severity and every field the reference
+writes, is written under the reference's namespace, and its `data` starts with the reference's `kind`. These are the
+forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but `forgedInvalidBlock`, whose `reason`
+is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`. Every other kind is written under
+`Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
+reference's namespaces never takes a line of Scarab's for one of the reference's. A kind moves to the reference's
+namespace when its line is aligned with the reference's (#1742). The severity and sampling flags name Scarab's
+namespaces in every format. `fixtures/log/golden-cardano.jsonl` holds the line of every sample in this format.
+
+This format is to become the node's own: the repository's parsers move to it, it becomes the default and the
+JSON format above is retired ([ADR 0014's amendment of 2026-12-10](../adr/0014-typed-log.md)).
 
 **Differences from the Haskell node's tracing.** The namespaces have two levels (area and kind) where the Haskell
 node's are deeper (`ChainDB.AddBlockEvent.AddedToCurrentChain`), and both levels are closed types, so a configuration

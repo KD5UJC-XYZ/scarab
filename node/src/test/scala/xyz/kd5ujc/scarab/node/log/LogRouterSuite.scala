@@ -264,6 +264,44 @@ class LogRouterSuite extends CatsEffectSuite:
     }
   }
 
+  test(
+    "a file in the reference's format names the reference's namespace, the host and the thread"
+  ) {
+    tempDir.flatMap { dir =>
+      val file = dir.resolve("node.json")
+      val s = settings(
+        "log-stdout" -> "off",
+        "log-file" -> file.toString,
+        "log-file-format" -> "cardano"
+      )
+      LogRouter
+        .resource[IO](s)
+        .use { log =>
+          given Log[IO] = log
+          val forge = Log.forge(
+            new xyz.kd5ujc.scarab.node.forge.ForgeEvents[IO]:
+              def emit(event: ForgeEvent) = IO.unit
+          )
+          forge.emit(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(8))) *>
+            log.emit[NodeEvent](NodeEvent.Listening("x"))
+        }
+        .map { _ =>
+          val read = lines(file).flatMap(l => parse(l).toOption.map(_.hcursor))
+          assertEquals(
+            read.map(_.get[String]("ns").toOption),
+            List(Some("Forge.Loop.NodeNotLeader"), Some("Scarab.Node.Listening"))
+          )
+          assertEquals(
+            read.headOption.flatMap(_.downField("data").get[String]("kind").toOption),
+            Some("TraceNodeNotLeader")
+          )
+          // the host is read once at the start: the machine's name, or `unknown`
+          assert(read.forall(_.get[String]("host").exists(_.nonEmpty)))
+          assert(read.forall(_.get[String]("thread").exists(_.toLongOption.isDefined)))
+        }
+    }
+  }
+
   test("a forge line held until its slot's outcome is final is written with the time it was made") {
     tempDir.flatMap { dir =>
       val file = dir.resolve("node.jsonl")

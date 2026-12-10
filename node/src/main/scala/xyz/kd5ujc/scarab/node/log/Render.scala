@@ -33,6 +33,45 @@ object Render:
       }
     (s"[$at][${line.kind.namespace}](${line.severity}) ${line.kind.name}" :: fields).mkString(" ")
 
-  def apply(format: Format, line: Line, at: Instant): String = format match
-    case Format.Json  => json(line, at)
-    case Format.Human => human(line, at)
+  /** The reference's machine format, trace-dispatcher's `MachineFormat` line: `at`, `ns`, `data`,
+    * `sev`, `thread` and `host` (hermod-tracing
+    * `trace-dispatcher/src/Cardano/Logging/Formatter.hs`; the envelope cardano-node 2d43d1c5
+    * `bench/trace-schemas/TraceMessage.schema.json` describes, which its evaluation tools read:
+    * `locli`, and the Leios feasibility instruments). `ns` and the `kind` that starts `data` are
+    * the reference's for a [[ReferenceName.Mirrored]] kind; a kind of Scarab's own is written under
+    * `Scarab.<Area>.<Kind>`, its `data` its fields alone. `thread` is the JVM thread that writes
+    * the line, where the reference writes its Haskell thread.
+    */
+  def cardano(line: Line, at: Instant, thread: Long, host: HostName): String =
+    val (namespace, data) = ReferenceName.of(line.kind) match
+      case ReferenceName.Mirrored(namespace, kind) =>
+        (namespace, ("kind" -> kind.asJson) :: line.fields)
+      case ReferenceName.Own => (ReferenceName.namespace(line.kind), line.fields)
+    Json
+      .obj(
+        "at" -> at.toString.asJson,
+        "ns" -> namespace.asJson,
+        "data" -> Json.obj(data*),
+        "sev" -> line.severity.toString.asJson,
+        "thread" -> thread.toString.asJson,
+        "host" -> host.show.asJson
+      )
+      .noSpaces
+
+  def apply(format: Format, line: Line, at: Instant, thread: Long, host: HostName): String =
+    format match
+      case Format.Json    => json(line, at)
+      case Format.Human   => human(line, at)
+      case Format.Cardano => cardano(line, at, thread, host)
+
+/** The host a line of the reference's format names: the machine's name, as trace-dispatcher takes
+  * it from `getHostName`, or `unknown` where the name could not be read. Read once, when the log
+  * opens with a sink in that format.
+  */
+enum HostName:
+  case Named(name: String)
+  case Unknown
+
+  def show: String = this match
+    case Named(name) => name
+    case Unknown     => "unknown"

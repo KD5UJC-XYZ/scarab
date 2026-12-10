@@ -39,6 +39,7 @@ class LogGoldenSuite extends CatsEffectSuite:
   import LogSamples.*
 
   private val golden = Path.of("fixtures/log/golden.jsonl")
+  private val goldenCardano = Path.of("fixtures/log/golden-cardano.jsonl")
   private val at = Instant.parse("2026-10-16T12:00:00Z")
 
   private def point(slot: Long, hash: Int): ChainSync.Point =
@@ -285,6 +286,91 @@ class LogGoldenSuite extends CatsEffectSuite:
           rendered.mkString("", "\n", "\n")
         )
       assertEquals(rendered, expected)
+    }
+  }
+
+  /** The golden lines of the reference's format: the same samples, written by thread 1 on host
+    * `golden`.
+    */
+  private def cardano(lines: Vector[Line]): List[String] =
+    lines.map(Render.cardano(_, at, 1L, HostName.Named("golden"))).toList
+
+  test("every event renders in the reference's format as its golden says") {
+    logged.map { lines =>
+      val rendered = cardano(lines)
+      val expected = Files.readString(goldenCardano, UTF_8).linesIterator.toList
+      if rendered != expected then
+        Files.createDirectories(Path.of("target"))
+        Files.writeString(
+          Path.of("target/log-golden-cardano.actual.jsonl"),
+          rendered.mkString("", "\n", "\n")
+        )
+      assertEquals(rendered, expected)
+    }
+  }
+
+  test("a line of the reference's format is trace-dispatcher's envelope and nothing more") {
+    // cardano-node 2d43d1c5 bench/trace-schemas/TraceMessage.schema.json: these six keys, required,
+    // and no other; `data` an object
+    logged.map { lines =>
+      cardano(lines).foreach { text =>
+        val obj = io.circe.parser.parse(text).toOption.flatMap(_.asObject)
+        assertEquals(
+          obj.map(_.keys.toList),
+          Some(List("at", "ns", "data", "sev", "thread", "host")),
+          text
+        )
+        assert(obj.flatMap(_("data")).exists(_.isObject), text)
+      }
+    }
+  }
+
+  /** The fields the reference writes for the kinds Scarab mirrors, in its order after `kind`
+    * (ouroboros-consensus d6856cd1 `tracing/Ouroboros/Consensus/Tracing/Consensus.hs` 1501-1675,
+    * `forMachine` at `DNormal`).
+    */
+  private val referenceFields: Map[String, List[String]] = Map(
+    "Forge.Loop.StartLeadershipCheck" -> List("slot"),
+    "Forge.Loop.SlotIsImmutable" -> List("slot", "tip", "tipBlockNo"),
+    "Forge.Loop.BlockFromFuture" -> List("current slot", "tip"),
+    "Forge.Loop.BlockContext" -> List("current slot", "tip", "tipBlockNo"),
+    "Forge.Loop.LedgerState" -> List("slot"),
+    "Forge.Loop.NoLedgerView" -> List("slot"),
+    "Forge.Loop.LedgerView" -> List("slot"),
+    "Forge.Loop.ForgeStateUpdateError" -> List("slot", "reason"),
+    "Forge.Loop.NodeCannotForge" -> List("slot", "reason"),
+    "Forge.Loop.NodeNotLeader" -> List("slot"),
+    "Forge.Loop.NodeIsLeader" -> List("slot"),
+    "Forge.Loop.ForgeTickedLedgerState" -> List("slot", "prev"),
+    "Forge.Loop.ForgingMempoolSnapshot" -> List("slot", "prev", "mempoolHash", "mempoolSlot"),
+    "Forge.Loop.ForgedBlock" -> List("slot", "block", "blockNo", "blockPrev"),
+    "Forge.Loop.DidntAdoptBlock" -> List("slot"),
+    "Forge.Loop.AdoptedBlock" -> List("slot", "blockHash", "blockSize")
+  )
+
+  test("a mirrored kind writes the reference's fields under its namespace, and only those") {
+    logged.map { lines =>
+      val mirrored = lines.flatMap(line =>
+        ReferenceName.of(line.kind) match
+          case ReferenceName.Mirrored(namespace, kind) => Some((namespace, kind, line))
+          case ReferenceName.Own                       => None
+      )
+      assertEquals(mirrored.map(_._1).toSet, referenceFields.keySet)
+      mirrored.foreach { (namespace, kind, line) =>
+        assertEquals(line.fields.map(_._1), referenceFields(namespace), namespace)
+        assertEquals(s"Trace${namespace.split('.').last}", kind)
+        assertEquals(line.severity, line.kind.severity, namespace)
+      }
+    }
+  }
+
+  test("a kind of Scarab's own is written under Scarab's namespace, never one of the reference's") {
+    EventKind.values.foreach { kind =>
+      ReferenceName.of(kind) match
+        case ReferenceName.Own =>
+          assertEquals(ReferenceName.namespace(kind), s"Scarab.${kind.namespace}")
+        case ReferenceName.Mirrored(namespace, _) =>
+          assert(!namespace.startsWith("Scarab."), namespace)
     }
   }
 
