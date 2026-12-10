@@ -38,7 +38,6 @@
   "def node.forge.Forger.Pool.of": null,
   "def node.forge.Forger.Published#announced": null,
   "def node.forge.Forger.Published#named": null,
-  "def node.forge.Forger.Published#started": null,
   "def node.forge.Forger.Shared.create": null,
   "def node.forge.Forger.Ticked#params": null,
   "def node.forge.Forger.TipLedger#epoch": null,
