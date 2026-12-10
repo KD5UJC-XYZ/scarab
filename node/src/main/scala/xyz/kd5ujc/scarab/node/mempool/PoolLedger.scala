@@ -739,26 +739,56 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       env: DijkstraPoolEnv,
       validation: TxEnv.Validation
   ): Either[Rejection, Either[NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]], DijkstraState]] =
+    utxoOf(tx).flatMap(rebuildOn(_, tx, env, validation))
+
+  /** [[batchRefScriptsSize]] of `tx` and [[rebuild]] of it, from one reading of its inputs' stored
+    * outputs, which each of the two reads on its own: the same failure of that reading, else the
+    * same size and the same result as the two. The re-builder wants both of each transaction of a
+    * closure; read once, a closure of scripts reads each output once rather than twice. An
+    * Optimisation approved for #1380 on 2026-12-10 (REF-6): the reference reads the outputs once
+    * for LEDGER, which accumulates the size in its state (`snocTxEbReBuilderDijkstra`,
+    * `ReBuilder.hs:272-315`, cardano-ledger 7e72138b).
+    */
+  def rebuildSized(
+      tx: ETx[TxLevel.Top, Dijkstra],
+      env: DijkstraPoolEnv,
+      validation: TxEnv.Validation
+  ): Either[
+    Rejection,
+    (Long, Either[NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]], DijkstraState])
+  ] =
+    utxoOf(tx).flatMap(u =>
+      rebuildOn(u, tx, env, validation).map(
+        xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraUTxO
+          .batchNonDistinctRefScriptsSize(u, tx) -> _
+      )
+    )
+
+  /** [[rebuild]] on `u`, the stored outputs of `tx` 's inputs read into the era. */
+  private def rebuildOn(
+      u: UTxO[Dijkstra],
+      tx: ETx[TxLevel.Top, Dijkstra],
+      env: DijkstraPoolEnv,
+      validation: TxEnv.Validation
+  ): Either[Rejection, Either[NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]], DijkstraState]] =
     val r = readable
-    utxoOf(tx).flatMap { u =>
-      DijkstraRebuilderRun
-        .ledger(
-          env.rules,
-          DijkstraClosure.mkMempoolEnv(env.slot, r.pp, account),
-          DijkstraMempoolRun.annotate(env.clock.posix, r.pp, u, tx),
-          u,
-          env.context(validation),
-          ls,
-          r.proposals,
-          env.evaluator,
-          env.verdicts,
-          env.decoder
-        )
-        .bimap(
-          d => unjudged(tx.id)(DijkstraUnjudged.Rules(d)),
-          _.map((after, proposals) => withProposals(after, proposals))
-        )
-    }
+    DijkstraRebuilderRun
+      .ledger(
+        env.rules,
+        DijkstraClosure.mkMempoolEnv(env.slot, r.pp, account),
+        DijkstraMempoolRun.annotate(env.clock.posix, r.pp, u, tx),
+        u,
+        env.context(validation),
+        ls,
+        r.proposals,
+        env.evaluator,
+        env.verdicts,
+        env.decoder
+      )
+      .bimap(
+        d => unjudged(tx.id)(DijkstraUnjudged.Rules(d)),
+        _.map((after, proposals) => withProposals(after, proposals))
+      )
 
   /** The major protocol version of the state's parameters (`pvMajor`, `Shelley/Leios.hs:221-223`,
     * ouroboros-consensus a65b396b).

@@ -187,7 +187,7 @@
   },
   "def node.mempool.DijkstraState#rebuild": {
    "class": "Mirror",
-   "digest": "20d9b8b1abd7e58f",
+   "digest": "e5069d3834bf2963",
    "note": "Run Dijkstra LEDGER for the endorsed transaction with full or non-static validation on the current state.",
    "structure": "same",
    "upstream": [
@@ -374,6 +374,12 @@
     "object node.mempool.EarlierPoolLedger"
    ],
    "reason": "the pool ledger's plumbing before Conway (#85): its era and parameters in the node's record, the UTxO handle the store completes, the read of a flat-read transaction into the era's types in the ledger's layout, the type evidence that a read or held transaction is of the ledger's era, and the constructor that reads the parameters into the era's: the reference's GenTx is already the era's, so none has a counterpart"
+  },
+  {
+   "definitions": [
+    "def node.mempool.DijkstraState#rebuildSized"
+   ],
+   "reason": "the read-once Optimisation approved for #1380 on 2026-12-10 (REF-6): the closure check's batchRefScriptsSize and rebuild of a transaction from one reading of its inputs' stored outputs, equal to the two (LeiosClosureCheckSuite)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/PoolLedger.scala"

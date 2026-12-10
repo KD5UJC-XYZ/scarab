@@ -697,6 +697,83 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
   }
 
+  test("the size and the re-build read once are the two read apart (#1380, REF-6)") {
+    // the read-once Optimisation against the path it stands beside, `batchRefScriptsSize` and
+    // `rebuild`, each reading the outputs: a transaction LEDGER accepts, and the same transaction
+    // on the state it left, which LEDGER refuses
+    def apart(state: DijkstraState, validation: TxEnv.Validation) =
+      (
+        state.batchRefScriptsSize(proposalTx),
+        state.rebuild(proposalTx, proposalEnv, validation)
+      ).tupled
+    val once = proposalState.rebuildSized(proposalTx, proposalEnv, TxEnv.Validation.All)
+    assertEquals(once, apart(proposalState, TxEnv.Validation.All))
+    val after = once.fold(r => fail(r.message), _._2.fold(fs => fail(s"$fs"), identity))
+    val again = after.rebuildSized(proposalTx, proposalEnv, TxEnv.Validation.NonStatic)
+    assert(again.exists(_._2.isLeft), "the second application is refused")
+    assertEquals(again, apart(after, TxEnv.Validation.NonStatic))
+  }
+
+  test("the size and the re-build read once are the two read apart on reference scripts (#1380)") {
+    // the same comparison on each testnet transaction of the chain contexts whose spent or read
+    // outputs carry a reference script, on the testnet's genesis state holding the outputs it
+    // read: the size counts those scripts, and LEDGER's verdict, whatever it is, is the same
+    val withScripts = DijkstraCorpus.chainContextCases.filter(c =>
+      field[Vector[(String, String)]](c, "utxo").exists((_, o) =>
+        xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxOut
+          .decode(DijkstraCorpus.node(DijkstraCorpus.hex(o)))
+          .fold(e => fail(e.toString), _.rep.scriptRef.nonEmpty)
+      )
+    )
+    assert(withScripts.nonEmpty, "the chain contexts hold transactions reading reference scripts")
+    val sizes = withScripts.map { c =>
+      val tx = DijkstraTx
+        .inBlock(DijkstraCorpus.node(DijkstraCorpus.hex(DijkstraCorpus.str(c, "bytes"))))
+        .fold(e => fail(e.toString), identity)
+      val outputs = field[Vector[(String, String)]](c, "utxo").map { (i, o) =>
+        xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraTxIn
+          .decode(DijkstraCorpus.node(DijkstraCorpus.hex(i)))
+          .fold(e => fail(e.toString), DijkstraCorpus.txIn) ->
+          StoredTxOut.dijkstra.toStored(
+            xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxOut
+              .decode(DijkstraCorpus.node(DijkstraCorpus.hex(o)))
+              .fold(e => fail(e.toString), identity)
+          )
+      }
+      val nes = Build.dijkstra(EpochNo.fromUnsigned(0L), testnetStored)
+      val ls = nes.es.ls
+      val state = DijkstraState.of(
+        nes.copy[Dijkstra](es =
+          nes.es.copy[Dijkstra](ls =
+            ls.copy[Dijkstra](utxo =
+              ls.utxo.copy[Dijkstra](
+                utxo = UtxoTables(Utxo(outputs.toMap)),
+                gov = ls.utxo.gov.copy(cgsCurPParams = testnetPp)
+              )
+            )
+          )
+        )
+      )
+      val env = DijkstraPoolEnv.of(
+        MempoolEnv(
+          setup.globals,
+          testnetGeometry,
+          PlutusBackend.default.evaluator,
+          PlutusBackend.default.decoder
+        ),
+        field[BigInt](c, "slot")
+      )
+      val once = state.rebuildSized(tx, env, TxEnv.Validation.All)
+      assertEquals(
+        once,
+        (state.batchRefScriptsSize(tx), state.rebuild(tx, env, TxEnv.Validation.All)).tupled,
+        DijkstraCorpus.str(c, "name")
+      )
+      once.fold(_ => 0L, _._1)
+    }
+    assert(sizes.exists(_ > 0L), s"no size counted a reference script: $sizes")
+  }
+
   test("a body or transaction that does not decode is EbInvalid") {
     // `decodeEndorserBlock` of the block the voter read (ouroboros-consensus d6856cd1
     // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:117-129,
