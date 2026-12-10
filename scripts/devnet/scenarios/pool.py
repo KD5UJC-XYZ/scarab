@@ -29,7 +29,8 @@ NOT_STARTED = "not started: the forger was still on an earlier slot"
 
 # The forger's traces that end a slot without a block, as the reference names them; `blockFromFuture` names its
 # slot `current slot`. A slot the pool does not lead logs `startLeadershipCheck` and one of these (`nodeNotLeader`,
-# or the line of a check before the leader check), with `stateInfo` at a KES period change (#1101, #1742), and a led
+# or the line of a check before the leader check), with `stateInfo` between them where its checks reached the KES
+# key (#1742), and a led
 # slot its whole sequence from `startLeadershipCheck`.
 ENDING_EVENTS = ("slotIsImmutable", "blockFromFuture", "noLedgerView", "forgeStateUpdateError", "nodeCannotForge",
                  "nodeNotLeader", "forgedInvalidBlock", "didntAdoptBlock")

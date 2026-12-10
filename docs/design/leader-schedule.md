@@ -561,9 +561,10 @@ For each slot it handles, while forging is enabled, the slot driver:
    are published, every slot, as now (Q2). Every slot the slot driver ends logs `startLeadershipCheck` first, as the
    reference logs it first in every slot it forges in (amended 2026-12-10,
    [#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742); it was logged only at a KES period change), then
-   `stateInfo` at a KES period change where the period's update succeeded, and `stateInfo` at Warning or Alert (seven
-   or fewer periods left) in every slot whose checks reach the KES key, as the reference logs it (Q2), then the line
-   that ends the slot;
+   ~~`stateInfo` at a KES period change where the period's update succeeded, and `stateInfo` at Warning or Alert (seven
+   or fewer periods left) in every slot whose checks reach the KES key, as the reference logs it (Q2)~~ `stateInfo` in
+   every slot whose checks reach the KES key and whose update succeeded, as the reference writes it every time it
+   updates the forge state (amended 2026-12-10, [#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742), Q2), then the line that ends the slot;
 5. checks the forged blocks replaced later (`watch`), as now after each slot.
 
 **The epoch's summary.** Before the first slot of a later epoch, the slot driver publishes the `forgeEpoch` line of
@@ -606,8 +607,9 @@ led slot's sequence both take the recorded result, so a slot's outcome does not 
 first. The update comes before the slot's checks, as the reference updates the forge state before its leader check in
 the same action (C2, C3). The slot driver, the only publisher, publishes from the record in slot order:
 
-- after a successful update, `stateInfo` at the period change (Q2), and `stateInfo` at Warning or Alert in every slot
-  whose checks reach the KES key while seven or fewer periods are left;
+- after a successful update, ~~`stateInfo` at the period change (Q2), and `stateInfo` at Warning or Alert in every slot
+  whose checks reach the KES key while seven or fewer periods are left~~ `stateInfo` in every slot whose checks reach
+  the KES key (amended 2026-12-10, [#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742), Q2);
 - after a failure, `forgeStateUpdateError` with `KESCouldNotEvolve` in the first slot, in slot order, whose checks
   reach the KES key, and with `KESKeyAlreadyPoisoned` in each later one, whichever fiber made the update. That is the
   sequence the reference gives: it updates only in slots that reach that check, the first failure poisons the key, and
@@ -656,7 +658,7 @@ the change that first relies on them adds their rows to the [decisions register]
 
 | Behaviour | Reference | Scarab | Approval |
 |---|---|---|---|
-| A slot not led | `StartLeadershipCheck`, `StateInfo` and `NodeNotLeader` at Info, three lines at Debug (C2, C7) | `startLeadershipCheck`, then `nodeNotLeader`, or the reference's line where a pre-check fails; `stateInfo` at a KES period change where the period's update succeeded, otherwise only at Warning or Alert; the counters and gauges as now | decision 1; Q1, Q2; #1742 (2026-12-10) |
+| A slot not led | `StartLeadershipCheck`, `StateInfo` and `NodeNotLeader` at Info, three lines at Debug (C2, C7) | `startLeadershipCheck`, then `stateInfo` and `nodeNotLeader`, or the reference's line where a pre-check fails, with no `stateInfo`; the counters and gauges as now | decision 1; Q1, Q2; #1742 (2026-12-10) |
 | When the leader check runs | at the slot, in the forging thread (C1, C4) | ahead of the epoch, spread over the time left; again at a led slot | decisions 4, 5 |
 | When a led slot's block is built | after the slot's onset (C1) | the wake margin before the onset, but after it in the first slot of a KES period (§5.3); handed to chain selection at the onset, or at the slot driver's take of the slot where the wall clock moved back after the take | decision 6 |
 | When the KES key evolves | in `updateForgeState`, at the first slot of a period that reaches the leader check (C6) | by the slot driver at the period's first slot, decision 3's timer; also at a led slot as now, only by an attempt admitted at its slot (begun or made again once the clock fiber had published it or the slot driver had taken it), a reload excepted; in memory, written back only for a slot that passed the forecast check (§5.5) | decision 3; the #1101 KES row of 2026-11-18 in the [decisions register](../decisions.md) |
@@ -793,10 +795,12 @@ recorded result.
        only for a slot it leads and Q1 asks for the reference's line. The failure still surfaces, as `forgeFailed`,
        at the first led slot's attempt, which carries the ledger as before, and at the follower's own crossing of
        the boundary.
-     - The `stateInfo` of a period change is published at the first slot of the period the slot driver handles,
+     - ~~The `stateInfo` of a period change is published at the first slot of the period the slot driver handles,
        whether or not that slot's checks reach the key, so that the KES gauges move at the period's start; on a slot
        not led, after its `startLeadershipCheck`, which every slot the slot driver ends logs first (#1742), whether
-       the period's update succeeded or failed.
+       the period's update succeeded or failed.~~ Amended 2026-12-10 ([#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742)): `stateInfo` is published in
+       every slot whose checks reach the key, after its `startLeadershipCheck`, and in no other, as the reference
+       writes it; the KES gauges move with it.
      - The KES key's own lines (`kesEvolved`, `kesFileAbsent`, `kesWrittenByRename`, `kesPersistFailed`) are
        written where the key moves, by the slot driver's update of the period or by a forge's, only for a slot the
        attempt is admitted at, not held with the slot's lines.
@@ -822,8 +826,9 @@ recorded result.
      - ~~The slot driver records the period whose `startLeadershipCheck` it published, whichever fiber made the line,
        apart from the KES state's announcement, which drives `stateInfo`: a slot not led logs that line once per
        period and credentials (§5.4 step 4).~~ Amended 2026-12-10 ([#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742)):
-       every slot logs `startLeadershipCheck`, so nothing records it; the KES state's announcement, which drives
-       `stateInfo`, is still recorded.
+       every slot logs `startLeadershipCheck`, so nothing records it; ~~the KES state's announcement, which drives
+       `stateInfo`, is still recorded~~ nor the KES state's announcement, since every slot that reaches the key logs
+       `stateInfo` (amended again 2026-12-10).
      - A held transaction the selection has no verdict on leaves the mempool only when its attempt counts: before
        its block is handed over, or with the refusal that stands; a discarded attempt changes nothing in the
        mempool, so the slot forged again starts from the mempool the per-slot loop would see.
@@ -859,7 +864,9 @@ the lead settled the internal ones.
   counter, the `ForgingStats` gauges). `startLeadershipCheck` and `stateInfo` at Info only on led slots and at a KES
   period change; `stateInfo` at Warning or Alert every slot, as the reference logs it (§5.4). Amended 2026-12-10
   ([#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742), the owner's decision): `startLeadershipCheck` in every
-  slot, as the reference's evaluation tools expect it; `stateInfo` as before.
+  slot, as the reference's evaluation tools expect it; ~~`stateInfo` as before~~ and, amended again the same day (the
+  owner's decision), `stateInfo` in every slot whose checks reach the KES key, and in no other, as the reference
+  writes it.
 - **Q3 (lead). Slots not yet covered.** The slot driver runs the per-slot decision inline (`Leadership.check` with the
   inputs in force, one output evaluation) and hands a led slot to the forging fiber (§5.4).
 - **Q4 (owner). Forging ahead, then again.** The `forgedBlock` line and the forge counters are held until a block is
