@@ -23,7 +23,7 @@
   },
   "class node.forge.PreparedForging.Prepared": {
    "class": "Mirror",
-   "digest": "b12c75d08c64a340",
+   "digest": "3ccccd4a8aafc0f8",
    "evidence": [
     "ScheduledForgerSuite"
    ],
@@ -44,7 +44,7 @@
   },
   "def node.forge.PreparedForging#conway": {
    "class": "Mirror",
-   "digest": "18b19b622b911ba1",
+   "digest": "59972087e9bbe42d",
    "evidence": [
     "ScheduledForgerSuite"
    ],
@@ -65,7 +65,7 @@
   },
   "def node.forge.PreparedForging#dijkstra": {
    "class": "Mirror",
-   "digest": "17db8a6852e840b6",
+   "digest": "de21496a94d5f24e",
    "evidence": [
     "DijkstraCertifySuite",
     "ScheduledForgerSuite"
@@ -108,13 +108,18 @@
  "glue": [
   {
    "definitions": [
+    "enum node.forge.PreparedForging.Filled",
+    "enum node.forge.PreparedForging.Withheld"
+   ],
+   "reason": "How a selection was filled, for the trace at signing, and how its withheld transactions leave the pool: by body identifier, or by admission ticket for a selection Shelley through Babbage prepared ahead of the slot."
+  },
+  {
+   "definitions": [
     "class node.forge.PreparedForging",
     "class node.forge.PreparedForging.Selection",
-    "class node.forge.PreparedForging.Tickets",
     "def node.forge.PreparedForging.LookedAhead#generation",
     "def node.forge.PreparedForging.LookedAhead#inputs",
     "def node.forge.PreparedForging.LookedAhead#slot",
-    "enum node.forge.PreparedForging.Boundary",
     "object node.forge.PreparedForging",
     "type node.forge.PreparedForging#Result"
    ],

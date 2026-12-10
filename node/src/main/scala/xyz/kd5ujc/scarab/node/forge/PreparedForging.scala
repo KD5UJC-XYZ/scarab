@@ -14,16 +14,37 @@ import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
 import xyz.kd5ujc.scarab.storage.UtxoReadView
 
 private[forge] object PreparedForging:
-  enum Boundary:
-    case Slot, Tip
+  export PreparedTxs.Boundary
 
   final case class Selection(
       body: BlockBuilder.Assembly,
-      withheld: Map[Bytes, Rejection],
+      withheld: Withheld,
       decision: Option[CertifyDecision]
   )
 
-  final case class Tickets(last: Long, full: Boolean, count: Int)
+  /** The transactions the selection had no verdict on, which leave the pool once the attempt
+    * counts: by body identifier, or, for a selection Shelley through Babbage prepared ahead of the
+    * slot, by admission ticket, so that a replacement admitted since keeps its place
+    * ([[Mempool.withdrawTickets]]).
+    */
+  enum Withheld:
+    case ById(reasons: Map[Bytes, Rejection])
+    case ByTicket(reasons: Map[Mempool.Ticket, Rejection])
+
+  /** How the selection was filled, which the trace at signing reports (`ForgePrepared`,
+    * `ForgePreparedPartial` and `ForgeUnprepared`).
+    */
+  enum Filled:
+    /** Ahead of the slot, to ticket `last`, keeping `count` transactions. */
+    case Ahead(last: Long, full: Boolean, count: Int)
+
+    /** Not at all: a certifying block without its closure carries no transaction. */
+    case Empty
+
+    /** At slot onset, the selection ahead of it abandoned ([[EarlierSnapshots.Selection.AtOnset]]):
+      * signed as an unprepared slot is.
+      */
+    case AtOnset
 
   sealed trait LookedAhead:
     def slot: BigInt
@@ -41,7 +62,7 @@ private[forge] object PreparedForging:
       proof: VrfCert,
       ledger: Forger.Ticked,
       selection: Selection,
-      tickets: Option[Tickets]
+      filled: Filled
   ) extends LookedAhead
 
 /** Fill a prepared selection in ticket order. The wait for new tickets is interruptible by a tip
@@ -55,7 +76,7 @@ private[forge] final class PreparedForging[F[_]: Async](
 ):
   import PreparedForging.*
 
-  type Result = (Selection, Option[Tickets])
+  type Result = (Selection, Filled)
 
   def conway(
       slot: BigInt,
@@ -93,8 +114,8 @@ private[forge] final class PreparedForging[F[_]: Async](
         )
         val kept = done.kept.map(_._1)
         (
-          Selection(body, done.withheld.map((e, r) => e.id -> r).toMap, None),
-          Some(Tickets(pt.lastTicket, pt.full, kept.size))
+          Selection(body, Withheld.ById(done.withheld.map((e, r) => e.id -> r).toMap), None),
+          Filled.Ahead(pt.lastTicket, pt.full, kept.size)
         )
       }
     }
@@ -143,8 +164,8 @@ private[forge] final class PreparedForging[F[_]: Async](
         )
         val kept = pt.state.kept.map(_._1)
         (
-          Selection(body, snapshot.withheld, Some(decision)),
-          Some(Tickets(pt.lastTicket, pt.full, kept.size))
+          Selection(body, Withheld.ById(snapshot.withheld), Some(decision)),
+          Filled.Ahead(pt.lastTicket, pt.full, kept.size)
         )
       }
     }
@@ -152,22 +173,4 @@ private[forge] final class PreparedForging[F[_]: Async](
   private def fill[S](initial: PreparedTxs[S], boundary: F[Option[Boundary]], changed: F[Boundary])(
       extend: (S, Vector[Entry]) => F[(S, Vector[Entry])]
   )(finish: PreparedTxs[S] => Result): F[Option[Result]] =
-    def ended(b: Boundary, state: PreparedTxs[S]): Option[Result] = b match
-      case Boundary.Slot => Some(finish(state))
-      case Boundary.Tip  => None
-    initial.tailRecM[F, Option[Result]] { pt =>
-      boundary.flatMap {
-        case Some(b)         => Async[F].pure(Right(ended(b, pt)))
-        case None if pt.full => changed.map(b => Right(ended(b, pt)))
-        case None =>
-          mempool.snapshot.flatMap { pool =>
-            val txs = pool.after(pt.lastTicket).take(PreparedTxs.chunkSize)
-            if txs.nonEmpty then pt.extend(txs)(extend).map(Left(_))
-            else
-              Async[F].race(changed, mempool.awaitChange(_ eq pool)).map {
-                case Left(b)  => Right(ended(b, pt))
-                case Right(_) => Left(pt)
-              }
-          }
-      }
-    }
+    PreparedTxs.collect(initial, mempool, boundary, changed)(extend).map(_.map(finish))

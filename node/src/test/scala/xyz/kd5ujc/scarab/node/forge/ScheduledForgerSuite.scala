@@ -821,6 +821,65 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
+  test(
+    "W49 consumes the prepared selection and signs the target era's header on an earlier-era predecessor"
+  ) {
+    import xyz.kd5ujc.scarab.consensus.VolatileChain
+    import xyz.kd5ujc.scarab.consensus.state.{GenesisMirror, MirrorExtras, ProtocolState}
+    import xyz.kd5ujc.scarab.ledger.{Block, HeaderVrf}
+    import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
+    import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
+    import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+
+    def run[E <: EraTag](era: Era, major: Int)(using based: ShelleyBasedEra[E]) =
+      cats.effect.testkit.TestControl.executeEmbed(withHandle {
+        val p = pool(kesStart = 50, seed = 9)
+        val staked = alone(p)
+        val nes = NativeRules.stateIn[E](major, Vector.empty)
+        val parent =
+          nes.copy(es = nes.es.copy(snapshots = staked.es.snapshots), layout = staked.layout)
+        val dep = ProtocolState.initial(era, Blake2b.hash256.hash(Bytes(Vector(7)))).dep
+        for
+          h <- harness(
+            p,
+            staked,
+            live = true,
+            unbounded = true,
+            protocolVersion = (major, 0),
+            build = ReferenceBuild.Leios
+          )
+          current <- h.chain
+          consensus = current.state.extras match
+            case MirrorExtras.InShelley(_, c) => c
+            case other                        => fail(s"expected Shelley-based origin, got $other")
+          start = GenesisMirror
+            .of(mirrorEnv, EraNes.InEra(based, parent), dep, consensus)
+            .fold(e => fail(e.toString), identity)
+          _ <- h.ref.set(VolatileChain.genesis(geometry.k.toInt, start))
+          worker <- h.forger.run.start
+          _ <- h.settled(5024).guarantee(worker.cancel)
+          events <- h.seen
+          raws <- h.raws.get
+        yield
+          val slots = traced[ForgeTrace.ForgePrepared](events).map(_.slot).toSet
+          assert(slots.nonEmpty, s"$era had no prepared leader: $events")
+          val signed = events.collect { case f: ForgeEvent.Forged if slots(f.slot) => f }
+          assertEquals(signed.map(_.slot).toSet, slots)
+          signed.foreach { f =>
+            val block = Block
+              .decodeShelley(raws(f.hash), ReferenceBuild.Leios)
+              .toOption
+              .collect { case b: Block.Shelley => b }
+              .get
+            assertEquals(block.era, era)
+            assertEquals(block.header.vrf.isInstanceOf[HeaderVrf.TPraos], era.usesTPraos)
+          }
+      })
+    run(Era.Shelley, 2)(using ShelleyBasedEra.SShelley) *> run(Era.Babbage, 7)(using
+      ShelleyBasedEra.SBabbage
+    )
+  }
+
   test("W49 rechecks prepared leadership against the VRF key leased at signing") {
     val slot = BigInt(5001)
     val old = seedLeading(Vector(slot))

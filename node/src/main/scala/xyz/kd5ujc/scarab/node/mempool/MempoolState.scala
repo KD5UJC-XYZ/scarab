@@ -297,8 +297,9 @@ final case class Entry(
     */
   lazy val measure: TxMeasure = Capacity.measure(this)
 
-/** Prepared admission tables belong to the promoted Leios build. Each released profile uses its
-  * ordinary mempool and forging snapshot.
+/** Prepared admission tables belong to the promoted Leios build, which records them by default
+  * (W49). Each released profile uses its ordinary mempool and forging snapshot whatever this says:
+  * admission checks the build as well.
   */
 enum LeiosPreparation:
   case Ordinary, W49
@@ -317,7 +318,7 @@ final case class MempoolEnv(
     decoder: ScriptDecoder[Id],
     clock: Option[Era => PosixClock] = None,
     verdicts: xyz.kd5ujc.scarab.ledger.Verdicts = xyz.kd5ujc.scarab.ledger.Verdicts.Direct,
-    leiosPreparation: LeiosPreparation = LeiosPreparation.Ordinary
+    leiosPreparation: LeiosPreparation = LeiosPreparation.W49
 ):
   /** The constants the rules of the era-indexed state read. */
   def rules: Globals = Globals(globals, geometry)

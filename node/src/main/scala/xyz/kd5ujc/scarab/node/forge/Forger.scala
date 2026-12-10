@@ -422,7 +422,7 @@ final class Forger[F[_]: Async, S](
   private def prepareAhead(
       currentSlot: BigInt
   )(using Handle[F, NodeError], Raise[F, Fatal]): F[Unit] =
-    import PreparedForging.{Boundary, Prepared, Selection}
+    import PreparedForging.{Boundary, Filled, Prepared, Selection, Withheld}
     val slot = (currentSlot + leadSlots) & ((BigInt(1) << 64) - 1)
 
     def prepareOn(
@@ -446,18 +446,21 @@ final class Forger[F[_]: Async, S](
       for
         _ <- pause(Forger.Point.Preparing(slot, tip))
         crossed <- crossedTo(base, geometry.epochOf(slot), slot)
-        ticked <- F
-          .blocking(
-            Forger.blockLedger(
-              Globals(globals, geometry),
-              config.forks,
-              crossed,
-              slot
-            )
-          )
-          .flatMap(lift)
+        ticked <- forgingLedger(base, slot, crossed)
         result <- ticked match
-          case Forger.Ticked.InEarlier(_) => F.pure(None)
+          case Forger.Ticked.InEarlier(ledger) =>
+            earlierSnapshots
+              .prepare(ledger, slot, clock.at(base.state, ledger.era, slot), boundary, changed)
+              .flatMap(_.flatTraverse { chosen =>
+                val (transactions, withheld, filled) = chosen match
+                  case EarlierSnapshots.Selection.Prepared(txs, reasons, last, full) =>
+                    (txs, Withheld.ByTicket(reasons), Filled.Ahead(last, full, txs.size))
+                  case EarlierSnapshots.Selection.AtOnset(_, txs, reasons) =>
+                    (txs, Withheld.ById(reasons), Filled.AtOnset)
+                val body = BlockBuilder.body(transactions.map(BlockBuilder.piece))
+                earlierAssembly(ledger, body, inputs, slot)
+                  .map(_.map(assembly => (Selection(assembly, withheld, None), filled)))
+              })
           case Forger.Ticked.InConway(l) =>
             preparation.conway(slot, l, clock.at(base.state, Era.Conway, slot), boundary, changed)
           case Forger.Ticked.InDijkstra(nes, unticked) =>
@@ -485,10 +488,10 @@ final class Forger[F[_]: Async, S](
                   val empty = (
                     Selection(
                       BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
-                      Map.empty,
+                      Withheld.ById(Map.empty),
                       Some(CertifyDecision.CertifyWithoutClosure(cert, point))
                     ),
-                    Option.empty[PreparedForging.Tickets]
+                    Filled.Empty
                   )
                   F.race(changed, certifying.closed(base.state, base.tipRef, unticked, point, slot))
                     .flatMap {
@@ -527,8 +530,8 @@ final class Forger[F[_]: Async, S](
                     )
               }
             yield result
-      yield result.map((selection, tickets) =>
-        Prepared(slot, tip, generation, inputs, proof, ticked, selection, tickets)
+      yield result.map((selection, filled) =>
+        Prepared(slot, tip, generation, inputs, proof, ticked, selection, filled)
       )
 
     def onTip(
@@ -1639,8 +1642,13 @@ final class Forger[F[_]: Async, S](
       * counts: before its block is handed over, or when its refusal is published; never for an
       * attempt that is discarded.
       */
-    def withdrawal(reasons: Map[Bytes, Rejection]): F[Unit] =
-      held.update(_ :+ Held.Withdrawal(mempool.withdraw(reasons).void)).whenA(reasons.nonEmpty)
+    def withdrawal(withheld: PreparedForging.Withheld): F[Unit] = withheld match
+      case PreparedForging.Withheld.ById(reasons) =>
+        held.update(_ :+ Held.Withdrawal(mempool.withdraw(reasons).void)).whenA(reasons.nonEmpty)
+      case PreparedForging.Withheld.ByTicket(reasons) =>
+        held
+          .update(_ :+ Held.Withdrawal(mempool.withdrawTickets(reasons).void))
+          .whenA(reasons.nonEmpty)
     def say(t: ForgeTrace): Step[Unit] = EitherT.liftF(line(ForgeEvent.Loop(t)))
     def giveUp[A](t: ForgeTrace): Step[A] = EitherT.left(line(ForgeEvent.Loop(t)).as(Why.Refused))
     def failed(slot: BigInt, error: ForgeError): F[Unit] =
@@ -1824,38 +1832,24 @@ final class Forger[F[_]: Async, S](
       // epoch's leader view is
       _ <- looked match
         case Some(p) =>
-          p.tickets.traverse_(t =>
-            perform(mempool.snapshot).flatMap(snapshot =>
-              hold.say(
-                if !t.full && snapshot.hasAfter(t.last) then
-                  ForgeTrace.ForgePreparedPartial(slot, t.count)
-                else ForgeTrace.ForgePrepared(slot, t.count)
+          p.filled match
+            case PreparedForging.Filled.Ahead(last, full, count) =>
+              perform(mempool.snapshot).flatMap(snapshot =>
+                hold.say(
+                  if !full && snapshot.hasAfter(last) then
+                    ForgeTrace.ForgePreparedPartial(slot, count)
+                  else ForgeTrace.ForgePrepared(slot, count)
+                )
               )
-            )
-          )
+            case PreparedForging.Filled.Empty   => proceed(())
+            case PreparedForging.Filled.AtOnset => hold.say(ForgeTrace.ForgeUnprepared(slot))
         case None =>
           hold
             .say(ForgeTrace.ForgeUnprepared(slot))
             .whenA(globals.referenceBuild == ReferenceBuild.Leios)
-      ticked <- looked.fold(
-        perform(
-          F.blocking {
-            val parent =
-              if context.base.state.era == Era.Byron then
-                ledgerAt(context.base, epoch, slot, withUtxo = true)
-                  .map(ledger => crossed.copy(ledger = ledger))
-              else Right(crossed)
-            parent.flatMap(
-              Forger.blockLedger(
-                Globals(globals, geometry),
-                config.forks,
-                _,
-                slot
-              )
-            )
-          }.flatMap(lift)
-        )
-      )(p => proceed(p.ledger))
+      ticked <- looked.fold(perform(forgingLedger(context.base, slot, crossed)))(p =>
+        proceed(p.ledger)
+      )
       _ <- hold.say(ForgeTrace.ForgeTickedLedgerState(slot, context.prev))
       _ <- perform(
         lift(
@@ -1896,14 +1890,14 @@ final class Forger[F[_]: Async, S](
                 )
                 (parts, withheld) = chosen
                 body = BlockBuilder.body(parts.map(BlockBuilder.piece))
-                assembly <- ledger.eraOf match
-                  case LedgerMempoolEra.SBabbage =>
-                    proceed(BlockBuilder.Assembly.InPraos(Era.Babbage, body))
-                  case LedgerMempoolEra.SShelley => transitional(Era.Shelley, body, inputs, slot)
-                  case LedgerMempoolEra.SAllegra => transitional(Era.Allegra, body, inputs, slot)
-                  case LedgerMempoolEra.SMary    => transitional(Era.Mary, body, inputs, slot)
-                  case LedgerMempoolEra.SAlonzo  => transitional(Era.Alonzo, body, inputs, slot)
-              yield (assembly, withheld, Option.empty[CertifyDecision])
+                assembly <- perform(earlierAssembly(ledger, body, inputs, slot)).flatMap(
+                  _.fold(disabled)(proceed)
+                )
+              yield (
+                assembly,
+                PreparedForging.Withheld.ById(withheld),
+                Option.empty[CertifyDecision]
+              )
             case Forger.Ticked.InConway(ledger) =>
               perform(select(context.base, slot, ledger)).map((chosen, withheld) =>
                 (
@@ -1911,7 +1905,7 @@ final class Forger[F[_]: Async, S](
                     Era.Conway,
                     BlockBuilder.body(chosen.map(h => BlockBuilder.piece(h.admitted)))
                   ),
-                  withheld,
+                  PreparedForging.Withheld.ById(withheld),
                   Option.empty[CertifyDecision]
                 )
               )
@@ -1950,7 +1944,11 @@ final class Forger[F[_]: Async, S](
                     clock.at(context.base.state, Era.Dijkstra, slot)
                   )
                 )
-              yield (split.body, split.withheld, Some(split.decision))
+              yield (
+                split.body,
+                PreparedForging.Withheld.ById(split.withheld),
+                Some(split.decision)
+              )
       (body, withheld, decision) = selected
       _ <- perform(hold.withdrawal(withheld))
       needsSnapshot = looked.isEmpty && !decision.exists {
@@ -2228,20 +2226,50 @@ final class Forger[F[_]: Async, S](
       ebCapacityScale.map(_.apply(capacity))
     }
 
-  /** TPraos certifies the independent nonce and leader seeds with the issuer's VRF key. */
-  private def transitional(
-      era: BlockBuilder.TPraosEra,
+  /** The predecessor's ledger ticked to `slot`, with its UTxO read from the store when the
+    * predecessor is in Byron and the slot the first in Shelley: the leader check's forecast needed
+    * only the stake.
+    */
+  private def forgingLedger(
+      base: VolatileChain[S],
+      slot: BigInt,
+      crossed: Forger.Crossed
+  )(using Handle[F, NodeError]): F[Forger.Ticked] =
+    val geometry = placement(base.state)
+    F.blocking {
+      val parent =
+        if base.state.era == Era.Byron then
+          ledgerAt(base, geometry.epochOf(slot), slot, withUtxo = true)
+            .map(ledger => crossed.copy(ledger = ledger))
+        else Right(crossed)
+      parent.flatMap(Forger.blockLedger(Globals(globals, geometry), config.forks, _, slot))
+    }.flatMap(lift)
+
+  /** The block of an era before Conway around `body`. TPraos certifies the independent nonce and
+    * leader seeds with the issuer's VRF key; Babbage's single Praos proof is the leader check's.
+    * None: no VRF key is installed, so forging is disabled.
+    */
+  private def earlierAssembly(
+      ledger: EarlierPoolLedger[?],
       body: BlockBuilder.Body,
       inputs: EpochInputs,
       slot: BigInt
-  )(using Handle[F, NodeError]): Step[BlockBuilder.Assembly] =
-    perform(
-      hot.keys.evaluating(inputs.vrf)(key =>
-        Leadership.proof(key, TPraos.seed(TPraos.SeedEta, slot, inputs.nonce))
-      )
-    )
-      .flatMap(_.fold(disabled)(result => perform(lift(result))))
-      .map(BlockBuilder.Assembly.InTPraos(era, body, _))
+  )(using Handle[F, NodeError]): F[Option[BlockBuilder.Assembly]] =
+    def transitional(era: BlockBuilder.TPraosEra): F[Option[BlockBuilder.Assembly]] =
+      hot.keys
+        .evaluating(inputs.vrf)(key =>
+          Leadership.proof(key, TPraos.seed(TPraos.SeedEta, slot, inputs.nonce))
+        )
+        .flatMap(
+          _.traverse(result => lift(result).map(BlockBuilder.Assembly.InTPraos(era, body, _)))
+        )
+    ledger.eraOf match
+      case LedgerMempoolEra.SBabbage =>
+        F.pure(Some(BlockBuilder.Assembly.InPraos(Era.Babbage, body)))
+      case LedgerMempoolEra.SShelley => transitional(Era.Shelley)
+      case LedgerMempoolEra.SAllegra => transitional(Era.Allegra)
+      case LedgerMempoolEra.SMary    => transitional(Era.Mary)
+      case LedgerMempoolEra.SAlonzo  => transitional(Era.Alonzo)
 
   /** Build and sign the block (`forgeBlock`). The checks here are Scarab's own and never refuse a
     * block the steps before let through: the key's window, and the body size and the decoding of
