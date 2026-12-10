@@ -44,9 +44,10 @@ trait EraScript[E <: EraTag]:
   def fromNativeScript(native: NativeScript[E]): Script[E]
 
   /** `hashScript` (`Core.hs:603-608`, cardano-ledger f649f975): blake2b-224 of the prefix and the
-    * bytes.
+    * bytes. An era whose scripts memoize this hash gives the memo (Dijkstra's, an Optimisation
+    * approved for #1380 on 2026-12-10, REF-6), which is equal to it.
     */
-  final def hashScript(script: Script[E]): Bytes =
+  def hashScript(script: Script[E]): Bytes =
     Blake2b.hash224.hash(Bytes(Vector(scriptPrefixTag(script))) ++ originalBytes(script))
 
 /** The native scripts of Shelley's language, by constructor (`ShelleyEraScript`,

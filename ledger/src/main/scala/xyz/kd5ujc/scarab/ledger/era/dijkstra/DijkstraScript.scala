@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Node}
+import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{Credential, DecodeField, LedgerDecodeError, TxIn, Unsigned, Voter}
 import xyz.kd5ujc.scarab.ledger.dijkstra.V12
 import xyz.kd5ujc.scarab.ledger.era.{
@@ -48,6 +49,13 @@ enum DijkstraPlutusScript:
     case V2(p) => p.binary
     case V3(p) => p.binary
     case V4(p) => p.binary
+
+  /** `hashScript` of the script: blake2b-224 of its prefix and its bytes (`Core.hs:612-617`,
+    * cardano-ledger 7e72138b), memoized, as the native script's is ([[DijkstraNativeScript.hash]]):
+    * a reference script read from a stored output is hashed as it is read, and the rules hash it
+    * again (an Optimisation approved for #1380 on 2026-12-10, REF-6).
+    */
+  lazy val hash: Bytes = Blake2b.hash224.hash(Bytes(Vector(tag)) ++ binary)
 
 object DijkstraPlutusScript:
   given CanEqual[DijkstraPlutusScript, DijkstraPlutusScript] = CanEqual.derived
@@ -128,6 +136,11 @@ object DijkstraScript:
     override def originalBytes(script: DijkstraScript): Bytes = script match
       case AlonzoScriptRep.NativeScript(t) => t.raw
       case AlonzoScriptRep.PlutusScript(p) => p.binary
+    // the hash each script memoizes, the same Blake2b-224 of `scriptPrefixTag` and `originalBytes`
+    // (an Optimisation approved for #1380 on 2026-12-10, REF-6; DijkstraScriptHashSuite)
+    override def hashScript(script: DijkstraScript): Bytes = script match
+      case AlonzoScriptRep.NativeScript(t) => t.hash
+      case AlonzoScriptRep.PlutusScript(p) => p.hash
     override def getNativeScript(script: DijkstraScript): Option[DijkstraNativeScript] =
       script match
         case AlonzoScriptRep.NativeScript(t) => Some(t)
