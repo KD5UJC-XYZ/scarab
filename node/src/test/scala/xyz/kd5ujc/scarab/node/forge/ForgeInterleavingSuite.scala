@@ -297,8 +297,8 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
 
   test("a KES expiry boundary, the slot driver's update first") {
     // the expiry's first slot is led, but no forge moves the key into a period the clock has not
-    // reached: the slot driver's update at the onset is the first, and ends the slot with its start,
-    // at the period change, and the key's failure, none of a forge's steps
+    // reached: the slot driver's update at the onset is the first, and ends the slot with its start
+    // and the key's failure, none of a forge's steps
     for
       held <- holds()
       ran <- running(expiring, expiry - 2, held, kesStart = 0, epoch = 6) { (h, _) =>
@@ -353,12 +353,12 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
   }
 
   test(
-    "a KES expiry boundary, a forge claimed late refused before the key: one start in the period"
+    "a KES expiry boundary, a forge claimed late refused before the key: each slot started once"
   ) {
     // the ledger view of no slot can be forecast from the chain's origin (`noLedgerView`): the forge
     // of the expiry's first slot, claimed on a late wake, ends before the KES check, and the slot
-    // driver's update poisons the key; the next slots, not led, end in the slot driver, with no
-    // second `startLeadershipCheck` for the period
+    // driver's update poisons the key; the next slots, not led, end in the slot driver, each with
+    // its own `startLeadershipCheck` (#1742)
     val seed = seedLeading(Vector(expiry), Vector(expiry + 1, expiry + 2))
     for
       held <- holds(Forger.Point.Updating(expiry - 1), Forger.Point.Updating(expiry))
@@ -384,7 +384,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
       }
       assertEquals(
         period.filter(_._2 == "StartLeadershipCheck").map(_._1),
-        Vector(expiry),
+        Vector(expiry, expiry + 1, expiry + 2),
         period.toString
       )
       assertEquals(
@@ -617,13 +617,13 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     yield
       assertEquals(endedIn(ran.events).filter(_ == s), Vector(s), "the forge's outcome, once")
       assert(forged(ran, s).nonEmpty, "its block, published")
-      // the period's start line once, the forge's, and its KES state once
+      // each slot's start line once, the forge's for s, and the KES state once
       assertEquals(
         ran.events.collect { case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)) =>
           slot
         },
-        Vector(s),
-        "the period's start lines"
+        Vector(s, s + 1),
+        "the slots' start lines"
       )
       assertEquals(ran.events.count(_.isInstanceOf[ForgeEvent.StateInfo]), 1, "the KES state")
       assertEquals(

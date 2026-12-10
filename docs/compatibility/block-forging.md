@@ -12,9 +12,9 @@ known, is computed from the committed chain and the credentials in force (in the
 too, #54), ahead of the slots and spread over the
 time left; a clock fiber keeps the reference's blockchain time (`checkValidClockChange` with its trace and its
 stop beyond 20 s, `startTimeInTheFuture`, `currentSlotUnknown`); a slot driver takes the slots as
-`knownSlotWatcher` does and publishes every slot's outcome, a slot not led with only its ending line (the
-reference's line of a check before the leader check, else `nodeNotLeader`, after `startLeadershipCheck`, with
-`stateInfo` where the key's update succeeded, at a KES period change) and counted as before; a forging fiber forges a
+`knownSlotWatcher` does and publishes every slot's outcome, a slot not led with `startLeadershipCheck` and its ending line (the
+reference's line of a check before the leader check, else `nodeNotLeader`, with `stateInfo` between them where the
+key's update succeeded, at a KES period change) and counted as before; a forging fiber forges a
 led slot 50 ms before its onset, the leader check made again against the chain then, and hands the block to chain
 selection at the onset (or at the slot driver's take of the slot, where the wall clock moved back after the take) only
 if its

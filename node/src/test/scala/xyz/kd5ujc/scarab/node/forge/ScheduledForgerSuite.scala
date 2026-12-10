@@ -433,13 +433,13 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           Vector.empty,
           "an attempt at the expiry slot made before its period and discarded"
         )
-        // the expiry is a KES period change: the slot driver, which ends its first slot at the key's
-        // failure, logs that slot's start first, and once in the period (#1101, Q2)
+        // the slot driver, which ends the slots from the expiry at the key's failure, logs each
+        // slot's start first, as the reference does in every slot (#1742)
         def lines(slot: BigInt) = c.scheduled.collect {
           case ForgeEvent.Loop(t) if t.slot == slot => t.productPrefix
         }
         assertEquals(lines(expiry), Vector("StartLeadershipCheck", "ForgeStateUpdateError"))
-        assertEquals(lines(expiry + 1), Vector("ForgeStateUpdateError"))
+        assertEquals(lines(expiry + 1), Vector("StartLeadershipCheck", "ForgeStateUpdateError"))
     }
   }
 
@@ -669,7 +669,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
-  // ---- what an operator sees of the slots not led (#1101, Q1 and Q2)
+  // ---- what an operator sees of the slots not led (#1101, Q1; #1742)
 
   /** The scheduled forger's events from `from` to `until`, and its counters of epoch 5. */
   private def ran(
@@ -706,7 +706,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     events.collect { case ForgeEvent.Loop(t(trace)) => trace }
 
   test(
-    "a slot not led logs nodeNotLeader alone and is counted; a led slot logs its whole sequence"
+    "a slot not led logs startLeadershipCheck and nodeNotLeader and is counted; a led slot logs its whole sequence"
   ) {
     // the first slot, which announces KES period 50, is not led
     val first = BigInt(5000)
@@ -720,11 +720,11 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       assertEquals(stats.slotsChecked, 41L)
       assertEquals(stats.leaderSlots, led.size.toLong)
       assertEquals(stats.notLeader, notLed.size.toLong)
-      // the reference's Info and Debug lines of the slot's steps only for a led slot, but for
-      // `startLeadershipCheck`, also logged on a slot not led that announces the KES period
+      // `startLeadershipCheck` once in every slot, as the reference logs it (#1742); the
+      // reference's Info and Debug lines of the slot's other steps only for a led slot
       assertEquals(
-        traced[ForgeTrace.StartLeadershipCheck](events).map(_.slot),
-        (first +: led).sorted
+        traced[ForgeTrace.StartLeadershipCheck](events).map(_.slot).sorted,
+        (BigInt(5000) to BigInt(5040)).toVector
       )
       assertEquals(traced[ForgeTrace.BlockContext](events).map(_.slot), led)
       assertEquals(traced[ForgeTrace.LedgerView](events).map(_.slot), led)
@@ -749,7 +749,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
-  test("a slot not led that a check before the leader check refuses logs that check's line alone") {
+  test("a slot that a check before the leader check refuses logs its start and that check's line") {
     // from the origin the ledger view reaches the window itself: every slot from 5000 is beyond it
     val p = pool(kesStart = 50, seed = 9)
     ran(p, 5000, 5020, forecastWindow = 5000).map { (events, stats) =>
@@ -758,9 +758,12 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
       assertEquals(traced[ForgeTrace.NodeNotLeader](events), Vector.empty)
       assertEquals(stats.noLedgerView, 21L)
       assertEquals(stats.slotsChecked, 21L)
-      // a slot the schedule leads is attempted, with its whole sequence; one it does not, not
-      val started = traced[ForgeTrace.StartLeadershipCheck](events).map(_.slot)
-      assert(started.size < refused.size, started.toString)
+      // every slot's start, once, before its refusal, whether the schedule leads it or not
+      assertEquals(traced[ForgeTrace.StartLeadershipCheck](events).map(_.slot).sorted, refused)
+      refused.foreach { slot =>
+        val lines = events.collect { case ForgeEvent.Loop(t) if t.slot == slot => t.productPrefix }
+        assertEquals(lines.headOption, Some("StartLeadershipCheck"), slot.toString)
+      }
     }
   }
 
