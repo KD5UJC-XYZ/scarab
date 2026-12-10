@@ -4,18 +4,19 @@
 
     python3 scripts/cleanup.py                          dry run: each resource, `remove` or `keep`, and why
     python3 scripts/cleanup.py --apply                  remove unused worktrees whose pull request was merged
-    python3 scripts/cleanup.py --owner soak-1 --apply   also the run directory and stopped containers of soak-1
+    python3 scripts/cleanup.py --owner soak-1 --apply   only the run directory and stopped labelled containers of soak-1
     python3 scripts/cleanup.py --stale-days 14 --apply  also anyone's run directories and stopped labelled
                                                         containers untouched for 14 days (a machine-wide sweep)
     python3 scripts/cleanup.py --offline                do not ask GitHub; only heads in origin/main count as merged
 
-Worktrees: every `git worktree list` entry except the main checkout and the one this runs in. One is removed,
+Machine-wide cleanup considers every `git worktree list` entry except the main checkout and the one this
+runs in. Per-owner cleanup skips worktrees entirely. A worktree is removed,
 with its local branch, when its checkout is clean, it is not locked, no process works or holds a file in it, no
 container mounts it, nothing is mounted inside it, it holds no ignored files other than build output, and its
 head commit is exactly the head of a pull request from its branch merged into `main` of this repository (a
 squash merge leaves the branch's own commits outside `main`). A head that is merely in `origin/main` proves nothing (a worktree just
-created from main has one), so such a worktree is removed only for `--owner <its directory or branch>` or, with
-`--stale-days`, when its HEAD, HEAD reflog, index and tracked files are untouched for that long (without a HEAD
+created from main has one), so such a worktree is removed only with `--stale-days` when its HEAD, HEAD
+reflog, index and tracked files are untouched for that long (without a HEAD
 reflog its activity is unknown and it is kept). Listing does not refresh the index, so it does not make a worktree
 look used.
 
@@ -24,9 +25,11 @@ Run directories (entries of `SCARAB_DATA_DIR`, default `/tmp/scarab`) and stoppe
 them: they are removed only for an owner named with `--owner` (a devnet's name is its owner), or, with
 `--stale-days`, when untouched for that long. Either way a run directory is kept while any tracked file cites it,
 a devnet container `<name>-ref` exists, a process works or holds a file in it, a container mounts it, something
-is mounted inside it or it holds another user's files. A symlink is removed as a link; its target is kept.
-Unlabelled and running containers, images and volumes are never touched. Evidence that must outlive a run
-belongs in a dated `.workspace/data/` directory, not here.
+is mounted inside it, it holds another user's files, it is or holds a git checkout (a `.git` file or
+directory), part of it could not be read, or part of it is on another device. An entry that is neither a
+directory nor a symlink is not listed, and a data directory inside a git checkout is refused. A symlink is removed
+as a link; its target is kept. Unlabelled and running containers, images and volumes are never touched. Evidence
+that must outlive a run belongs in a dated `.workspace/data/` directory, not here.
 
 Every removal is checked again against fresh process, mount and container state immediately before it runs.
 Process use is read from `/proc` for the processes this user can inspect, so this runs on Linux only, and a
@@ -88,6 +91,8 @@ class RunDir:
     symlink: bool
     newest_write: float
     foreign: bool  # holds a file owned by another user
+    checkout: bool = False  # is or holds a git checkout (a `.git` file or directory)
+    incomplete: bool = False  # the scan could not read all of it
 
 
 @dataclass(frozen=True)
@@ -136,7 +141,7 @@ def in_use(path: str, facts: Facts) -> str | None:
     return None
 
 
-def worktree_verdict(tree: Worktree, facts: Facts, merged: Callable[[str, str | None], str | None], scope: Scope,
+def worktree_verdict(tree: Worktree, facts: Facts, merged: Callable[[str, str | None], str | None], stale_days: int | None,
                      now: float) -> tuple[bool, str]:
     """`(remove, reason)` for one worktree. `merged(head, branch)` is asked last, as it may query GitHub:
     `PULL_REQUEST` when a pull request from this branch with exactly this head was merged into main (the work is
@@ -160,15 +165,12 @@ def worktree_verdict(tree: Worktree, facts: Facts, merged: Callable[[str, str | 
         return True, "its head was merged into main by a pull request"
     if state == UNMERGED:
         return False, "head is neither in origin/main nor the head of a pull request merged into main"
-    name = Path(tree.path).name
-    if name in scope.owners or (tree.branch or "") in scope.owners:
-        return True, f"head is in origin/main, owner {name}"
-    if scope.stale_days is not None and tree.activity is None:
+    if stale_days is not None and tree.activity is None:
         return False, "head is in origin/main and it has no HEAD reflog, so its last activity is unknown"
     age = None if tree.activity is None else (now - tree.activity) / DAY
-    if scope.stale_days is not None and age is not None and age >= scope.stale_days:
+    if stale_days is not None and age is not None and age >= stale_days:
         return True, f"head is in origin/main, no git activity for {age:.0f} days"
-    return False, f"head is in origin/main without a merged pull request; not removed without --owner {name} or --stale-days"
+    return False, "head is in origin/main without a merged pull request; not removed without --stale-days"
 
 
 def container_verdict(box: Container, scope: Scope, now: float) -> tuple[bool, str]:
@@ -200,6 +202,10 @@ def run_dir_verdict(entry: RunDir, facts: Facts, cited: Mapping[str, str], scope
         return False, busy
     if entry.foreign:
         return False, "holds another user's files"
+    if entry.incomplete:
+        return False, "could not read all of it"
+    if entry.checkout:
+        return False, "is or holds a git checkout"
     link = " (a symlink; its target is kept)" if entry.symlink else ""
     if name in scope.owners:
         return True, f"owner {name}{link}"
@@ -390,46 +396,53 @@ def facts() -> tuple[Facts, list[Container]]:
                  mount_points=mount_points(), containers=frozenset(box.name for box in boxes)), boxes
 
 
-def same_device(path: str, device: int) -> bool:
-    try:
-        return os.lstat(path).st_dev == device
-    except OSError:
-        return False
-
-
-def scan(path: Path) -> tuple[float, bool]:
-    """The newest modification time under `path` and whether it holds anything owned by another user. The walk
-    does not follow symlinks or cross into other file systems."""
+def scan(path: Path) -> tuple[float, bool, bool, bool]:
+    """The newest modification time under `path`, whether it holds anything owned by another user, whether it is
+    or holds a git checkout (a `.git` file or directory), and whether the walk is incomplete: some part of it could
+    not be read, or a directory in it is on another device (a mount or a subvolume, which `rmtree` would enter
+    though the walk does not). The walk does not follow symlinks; a part removed while it runs is not missed."""
     me = os.getuid()
     top = path.lstat()
-    newest, foreign = top.st_mtime, top.st_uid != me
-    for base, dirs, files in os.walk(path):
-        dirs[:] = [name for name in dirs if same_device(os.path.join(base, name), top.st_dev)]
+    newest, foreign, checkout, crossed = top.st_mtime, top.st_uid != me, False, False
+    unread: list[OSError] = []
+
+    def note(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            unread.append(error)
+
+    for base, dirs, files in os.walk(path, onerror=note):
+        checkout = checkout or ".git" in dirs or ".git" in files
+        seen: dict[str, os.stat_result] = {}
         for name in dirs + files:
             try:
-                info = os.lstat(os.path.join(base, name))
-            except OSError:
-                continue
+                seen[name] = os.lstat(os.path.join(base, name))
+            except OSError as error:
+                note(error)
+        crossed = crossed or any(seen[name].st_dev != top.st_dev for name in dirs if name in seen)
+        dirs[:] = [name for name in dirs if name in seen and seen[name].st_dev == top.st_dev]
+        for info in seen.values():
             newest = max(newest, info.st_mtime)
             foreign = foreign or info.st_uid != me
-    return newest, foreign
+    return newest, foreign, checkout, crossed or bool(unread)
 
 
-def run_dirs(data: Path, only: Iterable[str] | None = None) -> list[RunDir]:
+def run_dirs(data: Path, only: Iterable[str] | None = None, owners: frozenset[str] = frozenset()) -> list[RunDir]:
     if not data.is_dir():
         return []
     wanted = set(only) if only is not None else None
     rows = []
     for entry in sorted(data.iterdir()):
+        if owners and entry.name not in owners:
+            continue
         canonical = str(entry) if entry.is_symlink() else os.path.realpath(entry)
         if wanted is not None and canonical not in wanted:
             continue
         if entry.is_symlink():
             info = entry.lstat()
             rows.append(RunDir(canonical, True, info.st_mtime, info.st_uid != os.getuid()))
-        else:
-            newest, foreign = scan(entry)
-            rows.append(RunDir(canonical, False, newest, foreign))
+        elif entry.is_dir():
+            newest, foreign, checkout, incomplete = scan(entry)
+            rows.append(RunDir(canonical, False, newest, foreign, checkout, incomplete))
     return rows
 
 
@@ -469,7 +482,7 @@ def remove_run_dir(entry: RunDir) -> str:
     return "removed"
 
 
-def assess(args: argparse.Namespace, merged: Callable[[str, str | None], str | None], cited: Mapping[str, str],
+def assess(args: argparse.Namespace, merged: Callable[[str, str | None], str | None] | None, cited: Mapping[str, str],
            only: Mapping[str, Iterable[str]] | None = None) -> list[tuple[bool, str, object, str]]:
     """`(remove, kind, resource, reason)` for every resource, from fresh facts. `only` limits each kind to the
     named resources, for the recheck just before removal."""
@@ -478,13 +491,15 @@ def assess(args: argparse.Namespace, merged: Callable[[str, str | None], str | N
     scope = Scope(frozenset(args.owner), args.stale_days)
     pick = (lambda kind: only.get(kind, ())) if only is not None else (lambda kind: None)
     rows: list[tuple[bool, str, object, str]] = []
-    rows += [(*worktree_verdict(tree, state, merged, scope, now), "worktree", tree)
-             for tree in worktrees(pick("worktree"))]
+    if merged is not None:
+        rows += [(*worktree_verdict(tree, state, merged, scope.stale_days, now), "worktree", tree)
+                 for tree in worktrees(pick("worktree"))]
     chosen = pick("container")
     rows += [(*container_verdict(box, scope, now), "container", box) for box in boxes
-             if chosen is None or box.id in chosen]
+             if (chosen is None or box.id in chosen) and
+             (not scope.owners or box.labels.get(f"{LABEL}.owner") in scope.owners)]
     rows += [(*run_dir_verdict(entry, state, cited, scope, now), "run dir", entry)
-             for entry in run_dirs(args.data_dir, pick("run dir"))]
+             for entry in run_dirs(args.data_dir, pick("run dir"), scope.owners)]
     return [(remove, kind, resource, reason) for remove, reason, kind, resource in rows]
 
 
@@ -492,13 +507,21 @@ def label(kind: str, resource: object) -> str:
     return resource.name if kind == "container" else resource.path
 
 
+def inside_checkout(path: Path) -> bool:
+    """Whether `path`, as given or resolved, or a directory above it holds `.git` (a `.git` directory itself lies in
+    the directory that holds it)."""
+    return any(os.path.lexists(part / ".git")
+               for given in (path, Path(os.path.realpath(path))) for part in (given, *given.parents))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--apply", action="store_true", help="remove what the dry run marks `remove`")
-    parser.add_argument("--owner", action="append", default=[],
-                        help="also remove this owner's run directory and stopped containers (repeatable)")
-    parser.add_argument("--stale-days", type=int,
-                        help="also remove anyone's run directories and stopped labelled containers untouched this long")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--owner", action="append", default=[],
+                       help="only clean these owners' run directories and stopped labelled containers (repeatable)")
+    modes.add_argument("--stale-days", type=int,
+                       help="also remove anyone's run directories and stopped labelled containers untouched this long")
     parser.add_argument("--offline", action="store_true", help="do not ask GitHub whether a head was merged")
     parser.add_argument("--data-dir", type=Path,
                         default=Path(os.environ.get("SCARAB_DATA_DIR") or os.environ.get("CSL_DATA_DIR") or "/tmp/scarab"))
@@ -506,8 +529,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not Path("/proc/self/mountinfo").exists():
         parser.error("needs /proc (Linux)")
     args.data_dir = Path(os.path.abspath(args.data_dir))
+    if inside_checkout(args.data_dir):
+        parser.error(f"the data directory {args.data_dir} is inside a git checkout; run data never goes there")
 
-    merged = merge_state(args.offline)
+    merged = None if args.owner else merge_state(args.offline)
     cited = citations(args.data_dir)
     rows = assess(args, merged, cited)
     for remove, kind, resource, reason in rows:
