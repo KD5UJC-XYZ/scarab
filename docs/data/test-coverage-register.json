@@ -2210,7 +2210,7 @@
       "status": "bounded",
       "scope": "The same signed key payment passes full native Alonzo and Babbage admission. Its inserted row supplies the value to the pinned era-index direction helper.",
       "assertion": "Given the payment row, the pinned helper returns the supplied row for the same-era and forward directions, the forward step being supplied rather than W49's translation. The reverse direction has no value. Scarab classifies those three directions and preserves original admission provenance through repeated rematches.",
-      "rationale": "The checked output bytes come from native full validation in each ledger era. The pure native helper uses the same era indices as W49's Cardano table projection. Deletion-only changes contain no output to translate.",
+      "rationale": "The checked output bytes come from native full validation in each ledger era. The pure native helper applies the same direction rule as W49's Cardano table projection. Deletion-only changes contain no output to translate.",
       "owner": "Scarab maintainers",
       "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
       "resolution": "The native probe covers direction for the common payment row, whose output the native Alonzo and Babbage ledgers encode identically. It runs neither W49's forward translation nor a live hard-fork worker.",
