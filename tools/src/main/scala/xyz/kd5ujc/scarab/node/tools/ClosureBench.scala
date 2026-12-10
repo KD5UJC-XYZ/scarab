@@ -236,14 +236,17 @@ object ClosureBench extends IOApp:
     * state as the Haskell node writes it (`DebugNewEpochState`'s codec, whose UTxO is `map(0)`);
     * `utxo.cbor`, the outputs the closure spends from before it, a map of each input (`[transaction
     * id, index]`) to the output's bytes as the ledger holds them; `closure.cbor`, an array of the
-    * closure's transactions in block form; `cached.json`, the positions the cache holds; and
-    * `slot.txt`, the slot the closure is checked at.
+    * closure's transactions in block form; `references.cbor`, the endorser block's own bytes (its
+    * references, whose hash is the EB hash), from which a reference harness rebuilds the
+    * announcement; `cached.json`, the positions the cache holds; and `slot.txt`, the slot the
+    * closure is checked at.
     */
   private def exported(
       dir: Path,
       nes: NewEpochState[Dijkstra],
       outputs: Map[TxIn, TxOut],
       closure: NonEmptyVector[Bytes],
+      references: Bytes,
       positions: Vector[Int],
       slot: BigInt
   )(using Raise[IO, Problem]): IO[Unit] =
@@ -279,6 +282,7 @@ object ClosureBench extends IOApp:
         JFiles.write(dir.resolve("nes.cbor"), state.toArray)
         JFiles.write(dir.resolve("utxo.cbor"), utxo)
         JFiles.write(dir.resolve("closure.cbor"), txs)
+        JFiles.write(dir.resolve("references.cbor"), references.toArray)
         JFiles.writeString(dir.resolve("cached.json"), positions.mkString("[", ",", "]"))
         JFiles.writeString(dir.resolve("slot.txt"), slot.toString)
       }
@@ -367,6 +371,7 @@ object ClosureBench extends IOApp:
           nes,
           outputs,
           closure,
+          body.encoded,
           hashes.indices.filter(i => held(hashes(i))).toVector,
           slot
         )
