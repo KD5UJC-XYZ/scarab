@@ -9,7 +9,7 @@ import java.time.Instant
   * event through its [[Traced]] instance.
   *
   * @param time
-  *   When the event happened, if that is not when it is written: a line the forger held until its
+  *   When the event happened, if that is not when it is emitted: a line the forger held until its
   *   slot's outcome was final (#1101). The log writes it as the line's `at`; otherwise `at` is the
   *   time the line is emitted, read before it waits for the log's lock.
   */

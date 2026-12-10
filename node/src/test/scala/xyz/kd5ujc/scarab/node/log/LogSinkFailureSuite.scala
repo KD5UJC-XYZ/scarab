@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{DirectoryNotEmptyException, Files, Path}
 import scala.jdk.CollectionConverters.*
 import scala.concurrent.duration.*
-import cats.effect.{Deferred, IO, Ref}
+import cats.effect.{Deferred, IO, Outcome, Ref}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
@@ -305,13 +305,15 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
 
   test("a line is stamped when it is emitted, not when it gets the lock behind a slow sink") {
-    // the first line's write takes ten seconds; the second, emitted a second in, waits for it and
-    // keeps the time it was emitted, as trace-dispatcher reads it (#1742)
-    TestControl.executeEmbed(
+    // the first line's write is held; the clock moves a second before the second line is emitted,
+    // which waits for the lock, and nine more before the write is let go: the second line keeps
+    // the time it was emitted, as trace-dispatcher reads it (#1742), where a read under the lock
+    // would give 00:00:10. The controller moves the clock; the program never sleeps.
+    def program(go: Deferred[IO, Unit], release: Deferred[IO, Unit]) =
       for
         writes <- Ref.of[IO, Vector[String]](Vector.empty)
         slow = (text: String) =>
-          writes.get.flatMap(w => IO.sleep(10.seconds).whenA(w.isEmpty)) *>
+          writes.get.flatMap(w => release.get.whenA(w.isEmpty)) *>
             writes.update(_ :+ text).as(().asRight[SinkError])
         stamps <- LogRouter
           .routed[IO](
@@ -325,15 +327,31 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           .use { log =>
             for
               first <- emit(log, 0 until 1).start
-              _ <- IO.sleep(1.second)
+              _ <- go.get
               _ <- emit(log, 1 until 2)
               _ <- first.joinWithNever
               all <- writes.get
             yield all.map(l => parse(l).toOption.flatMap(_.hcursor.get[String]("at").toOption))
           }
-      yield assertEquals(
-        stamps,
-        Vector(Some("1970-01-01T00:00:00Z"), Some("1970-01-01T00:00:01Z"))
+      yield stamps
+    for
+      go <- Deferred[IO, Unit]
+      release <- Deferred[IO, Unit]
+      control <- TestControl.execute(program(go, release))
+      _ <- control.tick
+      _ <- control.advance(1.second)
+      _ <- go.complete(())
+      _ <- control.tick
+      _ <- control.advance(9.seconds)
+      _ <- release.complete(())
+      _ <- control.tickAll
+      outcome <- control.results
+    yield assertEquals(
+      outcome,
+      Some(
+        Outcome.succeeded[cats.Id, Throwable, Vector[Option[String]]](
+          Vector(Some("1970-01-01T00:00:00Z"), Some("1970-01-01T00:00:01Z"))
+        )
       )
     )
   }
