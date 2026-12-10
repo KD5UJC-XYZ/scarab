@@ -370,7 +370,7 @@ class LogRouterSuite extends CatsEffectSuite:
           val at = lines(file)
             .flatMap(l => parse(l).toOption.flatMap(_.hcursor.get[String]("at").toOption))
           assertEquals(at.size, 2)
-          // the held line keeps its own time; the other is written at the time of writing
+          // the held line keeps its own time; the other has the time it was emitted
           assertEquals(at.head, made.toString)
           assertNotEquals(at(1), made.toString)
         }

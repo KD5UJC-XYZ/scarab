@@ -9,10 +9,12 @@ Every line the node writes is a typed event (roadmap J3a, [#92](https://github.c
 [ADR 0014](../adr/0014-typed-log.md)): it has a kind, a **namespace** `Area.Kind` (`Chain.Extended`) and a
 **severity** (`Debug`, `Info`, `Notice`, `Warning`, `Error`, `Critical`, `Alert`, `Emergency`, the levels of the
 Haskell node's trace-dispatcher). The JSON line is `{"event": ..., "at": ..., <fields>}`, the `event` being the
-kind's name (`extended`); the catalogue below lists every kind. `at` is when the line is written, except for the
-lines of a slot the forger leads, which it holds until the slot's outcome is final (#1101): each keeps the time it
-was made, so a block forged ahead of its slot shows a `forged` time before the slot's onset, and a slot's lines can
-follow lines of later times. **Without a `--log-*` flag** every line of the node
+kind's name (`extended`); the catalogue below lists every kind. `at` is when the line is emitted, read before it waits for the log's lock as
+trace-dispatcher reads it, so a line emitted while another is being written can follow a line of a later time. The
+libraries' lines (`Library`) are the exception: they are stamped when the log takes them from the library's thread
+(#1742). The lines of a slot the forger leads are held until the slot's outcome is final (#1101): each keeps the
+time it was made, so a block forged ahead of its slot shows a `forged` time before the slot's onset, and a slot's
+lines can follow lines of later times. **Without a `--log-*` flag** every line of the node
 goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. The scenarios of `devnet.py` and the run watchers parse
 these lines; the field names and values are fixed by a golden (`fixtures/log/golden.jsonl`, `LogGoldenSuite`).
 
@@ -90,9 +92,9 @@ instruments of the Leios feasibility report (#1742).
 ```
 
 The keys are trace-dispatcher's six and no others (the envelope cardano-node's `bench/trace-schemas/TraceMessage.schema.json`
-describes): `at` as in the JSON format (in every format the time the line is emitted, read before it waits for the log's
-lock), `ns`, `data`, `sev` the severity, `thread` the JVM thread that emitted the
-line, and `host` as trace-dispatcher names it: the value of `TRACE_DISPATCHER_LOGGING_HOSTNAME` where it is set, else
+describes): `at` as in the JSON format (the time the line is emitted, read before it waits for the log's lock; the libraries'
+lines excepted, as above), `ns`, `data`, `sev` the severity, `thread` the JVM thread that emitted the
+line (for the libraries' lines, the thread that takes them from the library), and `host` as trace-dispatcher names it: the value of `TRACE_DISPATCHER_LOGGING_HOSTNAME` where it is set, else
 the machine's name up to its first dot. The host is read once when the log opens, and only when a sink uses this
 format (`unknown` where the machine's name cannot be read). The reference's `thread` is the Haskell thread that emitted
 the line, one per peer's protocol among others; a JVM thread runs many fibers, so Scarab's does not tell them apart

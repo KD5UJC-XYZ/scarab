@@ -40,9 +40,9 @@ object Render:
     * evaluation tools read: `locli`, and the Leios feasibility instruments). `ns` and the `kind`
     * that starts `data` are the reference's for a [[ReferenceName.Mirrored]] kind; a kind of
     * Scarab's own is written under `Scarab.<Area>.<Kind>`, its `data` its fields alone. `at` and
-    * `thread` are read where the line is emitted, as the reference reads them; `thread` is a JVM
-    * thread, which runs many fibers, where the reference's is the Haskell thread that emitted the
-    * line (#1742).
+    * `thread` are read where the line is emitted, as the reference reads them (a library's line
+    * where the log takes it from the library's thread); `thread` is a JVM thread, which runs many
+    * fibers, where the reference's is the Haskell thread that emitted the line (#1742).
     */
   def cardano(line: Line, at: Instant, thread: Long, host: HostName): String =
     val (namespace, data) = ReferenceName.of(line.kind) match

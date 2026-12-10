@@ -304,6 +304,40 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       (_: String) => fault.get.map(on => Either.cond(!on, (), SinkError.Write(full)))
     )
 
+  test("a line is stamped when it is emitted, not when it gets the lock behind a slow sink") {
+    // the first line's write takes ten seconds; the second, emitted a second in, waits for it and
+    // keeps the time it was emitted, as trace-dispatcher reads it (#1742)
+    TestControl.executeEmbed(
+      for
+        writes <- Ref.of[IO, Vector[String]](Vector.empty)
+        slow = (text: String) =>
+          writes.get.flatMap(w => IO.sleep(10.seconds).whenA(w.isEmpty)) *>
+            writes.update(_ :+ text).as(().asRight[SinkError])
+        stamps <- LogRouter
+          .routed[IO](
+            settings,
+            List((Sink.Stdout, Format.Json, slow)),
+            _ => IO.unit,
+            2,
+            1.minute,
+            HostName.Unknown
+          )
+          .use { log =>
+            for
+              first <- emit(log, 0 until 1).start
+              _ <- IO.sleep(1.second)
+              _ <- emit(log, 1 until 2)
+              _ <- first.joinWithNever
+              all <- writes.get
+            yield all.map(l => parse(l).toOption.flatMap(_.hcursor.get[String]("at").toOption))
+          }
+      yield assertEquals(
+        stamps,
+        Vector(Some("1970-01-01T00:00:00Z"), Some("1970-01-01T00:00:01Z"))
+      )
+    )
+  }
+
   test("a report writer that never returns holds neither what logs nor the log's release") {
     // under TestControl a release that waited for the writer would never end, and fail the test
     TestControl.executeEmbed(

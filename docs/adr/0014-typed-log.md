@@ -92,7 +92,7 @@ that the reference's format becomes the node's own, starting with an opt-in form
   - A golden (`fixtures/log/golden-cardano.jsonl`) holds the samples in this format. A test holds the reference's
     fields of each placed kind, and another the six keys of the envelope.
 - **A line's time in every format is read where the line is emitted**, before it waits for the log's lock, as
-  trace-dispatcher reads it; it was read once the line held the lock, so a line behind a slow sink was stamped late.
+  trace-dispatcher reads it (the libraries' lines, handed over from the library's thread, when the log takes them); it was read once the line held the lock, so a line behind a slow sink was stamped late.
   A line held to be written later keeps the time it was made, as before.
 - **The JSON format above is kept for now.** It stays the default while the repository's parsers (the devnet
   scenarios, the run watchers, the monitoring) move to the reference's format. Then that format becomes the
