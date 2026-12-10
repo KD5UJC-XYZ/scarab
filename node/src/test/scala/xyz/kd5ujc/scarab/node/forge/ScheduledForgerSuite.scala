@@ -768,6 +768,9 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
         val lines = events.collect { case ForgeEvent.Loop(t) if t.slot == slot => t.productPrefix }
         assertEquals(lines.headOption, Some("StartLeadershipCheck"), slot.toString)
       }
+      // no KES state, the first slot of period 50 included: the reference writes it only when the
+      // slot's checks reach the forge state's update (`Block/Forging.hs` 213-226; #1742)
+      assertEquals(events.collect { case e: ForgeEvent.StateInfo => e }, Vector.empty)
     }
   }
 

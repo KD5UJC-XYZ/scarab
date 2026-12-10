@@ -982,10 +982,10 @@ final class Forger[F[_]: Async, S](
         if on && !byron then pause(Forger.Point.Updating(slot)) *> periodUpdate(slot, admitted)
         else F.pure(None)
       _ <- claim match
-        case Some(Claim.Forging(result))   => awaited(slot, kes, result)
-        case Some(Claim.Handed(result, _)) => awaited(slot, kes, result)
+        case Some(Claim.Forging(result))   => awaited(slot, result)
+        case Some(Claim.Handed(result, _)) => awaited(slot, result)
         case Some(Claim.Driver())          => F.unit
-        case None => if on then own(slot, kes, admitted, context, byron) else unowned(slot, kes)
+        case None => if on then own(slot, kes, admitted, context, byron) else unowned(slot)
       _ <- shared.claims.update(_.settled(slot))
       _ <- watch
       _ <- prepareAhead(slot).whenA(on)
@@ -995,25 +995,18 @@ final class Forger[F[_]: Async, S](
     * forging fiber cannot claim it any more, unless the forging fiber claimed it first, after a
     * reload enabled forging, whose result is then awaited and published before the mark passes it.
     */
-  private def unowned(slot: BigInt, kes: Option[(Long, Forger.KesResult)]): F[Unit] =
+  private def unowned(slot: BigInt): F[Unit] =
     shared.claims.modify(_.claim(slot, Claim.Driver())).flatMap {
       case None                          => F.unit
-      case Some(Claim.Forging(result))   => awaited(slot, kes, result)
-      case Some(Claim.Handed(result, _)) => awaited(slot, kes, result)
+      case Some(Claim.Forging(result))   => awaited(slot, result)
+      case Some(Claim.Handed(result, _)) => awaited(slot, result)
       case Some(Claim.Driver())          => F.unit
     }
 
   /** A slot the forging fiber owns: its final result, published. */
-  private def awaited(
-      slot: BigInt,
-      kes: Option[(Long, Forger.KesResult)],
-      result: Deferred[F, Final[F]]
-  ): F[Unit] =
+  private def awaited(slot: BigInt, result: Deferred[F, Final[F]]): F[Unit] =
     result.get.flatMap {
-      case Final.Lines(held, generation) =>
-        // the driver's update of the period stands for the forge's only if it was made with the
-        // same credentials: the driver may have read forging disabled, or other credentials
-        announced(slot, kes.filter(_._1 == generation), held).flatMap(publish)
+      case Final.Lines(held, _) => publish(held)
       case Final.NotLed(discards, generation, info) =>
         publish(discards) *> notLed(slot, Some(generation -> info)).flatMap(publish)
       case Final.Skipped(discards) => publish(discards)
@@ -1035,44 +1028,18 @@ final class Forger[F[_]: Async, S](
     * the slot's checks reached the key's update, which writes it every time it updates the key
     * (`checkShouldForgeWith`, ouroboros-consensus d6856cd1
     * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Block/Forging.hs` 213-226;
-    * #1742, amending #1101 Q2), or if its period has not been announced, then the lines that end the
-    * slot (`last`).
+    * #1742, amending #1101 Q2), and only then, then the lines that end the slot (`last`).
     */
   private def ended(slot: BigInt, kes: Option[(Long, Option[KesInfo])], reached: Boolean)(
       last: Instant => Vector[Held[F]]
   ): F[Vector[Held[F]]] =
-    (now, shared.published.get).mapN { (at, published) =>
-      val period = kesPeriodOf(slot)
+    now.map { at =>
       val start: Held[F] = Held.Line(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)), at)
       val state = kes.collect {
-        case (generation, Some(info))
-            if reached || !published.announced.contains(generation -> period) =>
-          Held.Kes[F](slot, generation, Right(info), at)
+        case (generation, Some(info)) if reached => Held.Kes[F](slot, generation, Right(info), at)
       }
       start +: (state.toVector ++ last(at))
     }
-
-  /** `held`, the lines of a slot the forging fiber owned, with the KES key's state of the period
-    * after them if the period has not been announced and they do not announce it.
-    */
-  private def announced(
-      slot: BigInt,
-      kes: Option[(Long, Forger.KesResult)],
-      held: Vector[Held[F]]
-  ): F[Vector[Held[F]]] =
-    kes match
-      case Some((generation, Right(Right(info)))) =>
-        val period = kesPeriodOf(slot)
-        val inHeld = held.exists {
-          case Held.Kes(s, g, Right(_), _) => g == generation && kesPeriodOf(s) == period
-          case Held.Kes(_, _, Left(_), _) | Held.Line(_, _) | Held.Effect(_) | Held.Withdrawal(_) =>
-            false
-        }
-        shared.published.get.flatMap { published =>
-          if inHeld || published.announced.contains(generation -> period) then F.pure(held)
-          else now.map(at => held :+ Held.Kes(slot, generation, Right(info), at))
-        }
-      case Some((_, Right(Left(_)))) | Some((_, Left(_))) | None => F.pure(held)
 
   /** A slot no fiber has claimed: decided (§5.4), and either ended here or handed to the forging
     * fiber, which forges it at once.
@@ -1096,21 +1063,21 @@ final class Forger[F[_]: Async, S](
           .map(Forger.Decision.Ends(_))
       else decided(slot, kes, context)
     decision.flatMap {
-      case Forger.Decision.Disabled() => unowned(slot, kes)
+      case Forger.Decision.Disabled() => unowned(slot)
       case Forger.Decision.Ends(lines) =>
         shared.claims.modify(_.claim(slot, Claim.Driver())).flatMap {
           case None                          => publish(lines)
-          case Some(Claim.Forging(result))   => awaited(slot, kes, result)
-          case Some(Claim.Handed(result, _)) => awaited(slot, kes, result)
+          case Some(Claim.Forging(result))   => awaited(slot, result)
+          case Some(Claim.Handed(result, _)) => awaited(slot, result)
           case Some(Claim.Driver())          => F.unit
         }
       case Forger.Decision.Led() =>
         // handed over with the driver's admission: the slot's forge is admitted (§5.5)
         pause(Forger.Point.Deciding(slot)) *> Deferred[F, Final[F]].flatMap { result =>
           shared.claims.modify(_.claim(slot, Claim.Handed(result, admitted))).flatMap {
-            case None                          => awaited(slot, kes, result)
-            case Some(Claim.Forging(theirs))   => awaited(slot, kes, theirs)
-            case Some(Claim.Handed(theirs, _)) => awaited(slot, kes, theirs)
+            case None                          => awaited(slot, result)
+            case Some(Claim.Forging(theirs))   => awaited(slot, theirs)
+            case Some(Claim.Handed(theirs, _)) => awaited(slot, theirs)
             case Some(Claim.Driver())          => F.unit
           }
         }
@@ -1585,9 +1552,7 @@ final class Forger[F[_]: Async, S](
     held.traverse_ {
       case Held.Line(ForgeEvent.Loop(t), at) => trace(t, at)
       case Held.Line(e, at)                  => events.emitAt(at, e)
-      case Held.Kes(slot, generation, Right(info), at) =>
-        shared.published.update(_.announced(generation, kesPeriodOf(slot))) *>
-          events.emitAt(at, ForgeEvent.StateInfo(info))
+      case Held.Kes(_, _, Right(info), at)   => events.emitAt(at, ForgeEvent.StateInfo(info))
       case Held.Kes(slot, generation, Left(failure), at) =>
         shared.published.modify(_.named(generation, slot, failure)).flatMap(trace(_, at))
       case Held.Effect(run)     => run
@@ -2815,16 +2780,10 @@ object Forger:
         (slot, result, admitted)
       }
 
-  /** What the slot driver has published that names the next lines: the KES period whose state it
-    * announced, with the credentials' generation, and the generation whose poisoned key it has
-    * reported as `KESCouldNotEvolve`.
+  /** What the slot driver has published that names the next lines: the generation whose poisoned
+    * key it has reported as `KESCouldNotEvolve`.
     */
-  private[forge] final case class Published(
-      announced: Option[(Long, BigInt)],
-      poisoned: Option[Long]
-  ):
-    def announced(generation: Long, period: BigInt): Published =
-      copy(announced = Some(generation -> period))
+  private[forge] final case class Published(poisoned: Option[Long]):
 
     /** The failed update's line at `slot`: `KESCouldNotEvolve` the first time for `generation`,
       * then `KESKeyAlreadyPoisoned`, as the reference's key answers every update after the one that
@@ -2870,7 +2829,7 @@ object Forger:
         SignallingRef.of[F, Claims[F]](Claims(BigInt(-1), SortedMap.empty, None)),
         Ref.of[F, Map[(Long, BigInt), KesResult]](Map.empty),
         Mutex[F],
-        Ref.of[F, Published](Published(None, None))
+        Ref.of[F, Published](Published(None))
       ).mapN(Shared(_, _, _, _, _))
 
   /** What the blockchain time reads: the wait for the system start, an unknown slot, or the slot.
