@@ -658,7 +658,7 @@ the change that first relies on them adds their rows to the [decisions register]
 
 | Behaviour | Reference | Scarab | Approval |
 |---|---|---|---|
-| A slot not led | `StartLeadershipCheck`, `StateInfo` and `NodeNotLeader` at Info, three lines at Debug (C2, C7) | `startLeadershipCheck`, then `stateInfo` and `nodeNotLeader`, or the reference's line where a pre-check fails, with no `stateInfo`; at w49 a slot that looking ahead found not led skips those pre-checks in the reference, so a pre-check's line there differs ([#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742)); the counters and gauges as now | decision 1; Q1, Q2; #1742 (2026-12-10) |
+| A slot not led | `StartLeadershipCheck`, `StateInfo` and `NodeNotLeader` at Info, three lines at Debug (C2, C7) | `startLeadershipCheck`, then `stateInfo` and `nodeNotLeader`, or the reference's line where a pre-check fails, with no `stateInfo`; at w49 the reference ends a slot that looking ahead found not led before its block context and ledger view, with `StateInfo` (or `ForgeStateUpdateError`) and `NodeNotLeader`, where Scarab still runs those checks and logs a refusal's line without `stateInfo`: a Gap, not approved here, tracked by [#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742); the counters and gauges as now | decision 1; Q1, Q2; #1742 (2026-12-10) |
 | When the leader check runs | at the slot, in the forging thread (C1, C4) | ahead of the epoch, spread over the time left; again at a led slot | decisions 4, 5 |
 | When a led slot's block is built | after the slot's onset (C1) | the wake margin before the onset, but after it in the first slot of a KES period (§5.3); handed to chain selection at the onset, or at the slot driver's take of the slot where the wall clock moved back after the take | decision 6 |
 | When the KES key evolves | in `updateForgeState`, at the first slot of a period that reaches the leader check (C6) | by the slot driver at the period's first slot, decision 3's timer; also at a led slot as now, only by an attempt admitted at its slot (begun or made again once the clock fiber had published it or the slot driver had taken it), a reload excepted; in memory, written back only for a slot that passed the forecast check (§5.5) | decision 3; the #1101 KES row of 2026-11-18 in the [decisions register](../decisions.md) |
@@ -690,9 +690,10 @@ Three readings:
 - **The count of evaluations does not change.** It is one output per slot either way, plus one per led slot for the
   re-check (about 22 or 8.5 an epoch, above). The rate is higher while the schedule is computed because an epoch's work
   falls in the 4k/f window, 40% of a mainnet epoch and 80% of a devnet one.
-- **What is saved is the per-slot loop's other work** (about 3% of CPU at 0.1 s slots, #1101) and two of its three
-  Info lines per slot, against the clock fiber's and the slot driver's wake and the `nodeNotLeader` line (about 0.3%,
-  decision 1). On mainnet, with 1 s slots, the CPU saved is small.
+- **What is saved is the per-slot loop's other work** (about 3% of CPU at 0.1 s slots, #1101) ~~and two of its three
+  Info lines per slot~~, against the clock fiber's and the slot driver's wake and the `nodeNotLeader` line (about 0.3%,
+  decision 1). Amended 2026-12-10 ([#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742)): a slot not led logs the reference's three Info lines
+  (`startLeadershipCheck`, `stateInfo`, `nodeNotLeader`), so no line is saved. On mainnet, with 1 s slots, the CPU saved is small.
 - **What is gained is timing.** The check is off the slot's path, and the block of a led slot is ready at its onset,
   but in the first slot of a KES period (§5.3).
 
@@ -861,8 +862,8 @@ the lead settled the internal ones.
   cheap pre-checks and logs what the reference logs (`slotIsImmutable`, `blockFromFuture`, `noLedgerView`,
   `forgeStateUpdateError`, and Scarab's `forgeFailed`); `nodeNotLeader` only when none applies (§5.4).
 - **Q2 (owner). Counters and gauges on slots not led.** Updated every slot as now (`slotsChecked`, the about-to-lead
-  counter, the `ForgingStats` gauges). `startLeadershipCheck` and `stateInfo` at Info only on led slots and at a KES
-  period change; `stateInfo` at Warning or Alert every slot, as the reference logs it (§5.4). Amended 2026-12-10
+  counter, the `ForgingStats` gauges). ~~`startLeadershipCheck` and `stateInfo` at Info only on led slots and at a KES
+  period change; `stateInfo` at Warning or Alert every slot, as the reference logs it (§5.4).~~ Amended 2026-12-10
   ([#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742), the owner's decision): `startLeadershipCheck` in every
   slot, as the reference's evaluation tools expect it; ~~`stateInfo` as before~~ and, amended again the same day (the
   owner's decision), `stateInfo` in every slot whose checks reach the KES key, and in no other, as the reference
