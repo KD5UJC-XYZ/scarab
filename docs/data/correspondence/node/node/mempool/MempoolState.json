@@ -405,12 +405,12 @@
   },
   "def node.mempool.MempoolState.conwayRevalidated": {
    "class": "Mirror",
-   "digest": "e2a8e8d8cb600795",
+   "digest": "c168bc80a47bb413",
    "evidence": [
     "ConwaySnapshotSuite",
     "MempoolStoreSuite"
    ],
-   "note": "Carry the validated ledger between chunks. Reapply admitted Conway entries and recheck entries admitted under a different era against the new Conway ledger.",
+   "note": "Carry the validated ledger between chunks. Reapply admitted Conway entries and recheck entries admitted under a different era against the new Conway ledger. An entry rematched into Conway keeps the era and ticket of its admission.",
    "structure": "same",
    "upstream": [
     {

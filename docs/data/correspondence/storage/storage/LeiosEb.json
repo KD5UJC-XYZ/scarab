@@ -124,11 +124,11 @@
   },
   "def storage.LeiosEb.decodeReferences": {
    "class": "Mirror",
-   "digest": "39d93a8bb2c77821",
+   "digest": "f826a74fc4326c79",
    "evidence": [
     "LeiosReferenceDbSuite"
    ],
-   "note": "the references of a stored body, read as voting and block application read one, with no size ceiling (only the LeiosFetch client's deserialiseEndorserBlock has one); a repeated hash refused as the ledger's map refuses it; the closure's transactions are read apart",
+   "note": "the references of a stored body, read as voting and block application read one: the ledger's decoder, with no size ceiling (only the LeiosFetch client's deserialiseEndorserBlock has one), a repeated hash refused as the ledger's map refuses it, and the bytes kept; the closure's transactions are read apart. The native store derives its closure offsets from the stored body, where W49's SQLite keeps them beside it",
    "structure": "differs",
    "upstream": [
     {
@@ -386,12 +386,6 @@
   }
  },
  "glue": [
-  {
-   "definitions": [
-    "def storage.LeiosEb.decodeReferences"
-   ],
-   "reason": "Decode the ledger references shared by wire admission and native RocksDB, which derives closure offsets from its stored body. W49 SQLite keeps those offsets alongside the body."
-  },
   {
    "definitions": [
     "def storage.LeiosEb#equals",
