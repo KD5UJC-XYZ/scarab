@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Run the independent Codex review of a pull request's diff, with the model and effort its level requires.
+"""Run the independent review of a pull request's diff, with the model and effort its level requires.
 
-This file is the one home of the reviewer's model and of the lowest reasoning effort each change allows. `MODELS`
-lists the accepted models, the pinned one first: the script runs the first, and `scripts/pr_policy.py` accepts a
-stamp that names any of them, so changing the pin does not refuse the stamps already posted on open pull requests.
+This file is the one home of the reviewers' models and of the lowest reasoning effort each change allows. It runs one
+of two engines: Codex (`--engine codex`, the default) or Claude (`--engine claude`). `CODEX_MODELS` and
+`CLAUDE_MODELS` list each engine's accepted models, the pinned one first: the script runs the first, and
+`scripts/pr_policy.py` accepts a stamp that names any model of `MODELS`, both lists together, so changing a pin does
+not refuse the stamps already posted on open pull requests. CONTRIBUTING.md "Independent review" says which engine
+reviews which change.
 `LEVEL_FLOOR` holds the floors, and `DECISIVE_FLOOR` the floor of a change to a design document or an ADR, which
 decides what later code does; CONTRIBUTING.md "Independent review" states the rule and `scripts/pr_policy.py` reads
 both from here. `--effort` may raise the effort above the floor, never lower it.
@@ -22,15 +25,30 @@ entry at its root is refused before Codex starts: a project trusted by any confi
 ones included, would have Codex load that configuration, whose MCP servers and hooks run outside the sandbox, so the
 change under review cannot supply any.
 
+The Claude engine runs `claude --print --restricted` on the pinned Sonnet model at the effort, in the worktree.
+Restricted mode removes every tool that runs a command, loads no user, project or local settings (so neither the
+change under review nor the user's configuration can add hooks, plugins or permissions; managed settings still apply) and confines the file tools to
+the worktree and the directory the script adds. The script also loads no MCP servers, sets permission mode `dontAsk`,
+names the tools `CLAUDE_TOOLS` (reading, searching and the web, as the Codex engine has the network) and allows the
+two web tools without asking, passes no setting sources either, turns off
+CLAUDE.md files and auto memory, and drops the variables that would override the model or the effort
+(`CLAUDE_ENV_DROP`). The reviewer cannot run git, so the script writes the scope's diff and commit list into a private
+directory it adds (`--add-dir`) and names them in the brief. Its run is accepted only when it ends within
+`CLAUDE_TIMEOUT`, the JSON result reports success, a final message, output from the pinned model (with at most a
+Haiku model beside it, which Claude Code uses to read fetched pages), more than one turn and no refused access to the
+scope, and the review names no e-mail address that is
+neither in the diff nor an example or no-reply address (Claude Code shows the reviewer the user's). The effort is the
+one passed on the command line, which the result does not report.
+
 The floor comes from the pull request's whole diff (`--pr-base`); `--base` sets the review's scope, which a second
 review narrows to the fix commits. The scope is resolved before the run, added to the brief as a `git diff` range,
 and recorded in the stamp for the reader as `from=<the commit it starts at>`, with `scope=full` when that is where
 the pull request's diff starts (its merge base) or `scope=fixes`; `pr_policy.py` judges the stamp's model and effort
 and follows `head=`, `from=` and `scope=` from the pull request's head down to a review of the whole diff.
-The run is accepted only when the worktree is clean before it, Codex exits successfully with a completed turn and a
-final message and reports no reroute to another model, the session file Codex wrote records the model and effort in
-every turn, the read-only sandbox and the network, and the worktree's HEAD and status are unchanged after it. The
-output file, outside the worktree, starts with a stamp line (`<!-- codex-review model=... effort=... level=...
+With either engine the worktree must be clean before the run and its HEAD and status unchanged after it. A Codex run
+is accepted only when Codex exits successfully with a completed turn and a final message and reports no reroute to
+another model, and the session file Codex wrote records the model and effort in every turn, the read-only sandbox and
+the network. The output file, outside the worktree, starts with a stamp line (`<!-- codex-review model=... effort=... level=...
 head=... from=... scope=... -->`), then a line for the reader and the review; it is posted as it is, as a comment or
 as the body of a pull request review, never in the description, and `pr_policy.py` reads the stamp from the first line
 of either. Links to files in the worktree become `path:line`,
@@ -54,8 +72,24 @@ import subprocess
 import sys
 import tempfile
 
-MODELS = ("gpt-6.2-astra",)
-MODEL = MODELS[0]
+CODEX_MODELS = ("gpt-6.2-astra",)
+CLAUDE_MODELS = ("claude-sonnet-5-5",)
+MODELS = CODEX_MODELS + CLAUDE_MODELS
+MODEL = CODEX_MODELS[0]
+CLAUDE_MODEL = CLAUDE_MODELS[0]
+ENGINES = ("codex", "claude")
+CLAUDE_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+CLAUDE_TOOLS = ("Read", "Grep", "Glob", "WebFetch", "WebSearch")
+CLAUDE_ENV_DROP = ("CLAUDE_CODE_EFFORT_LEVEL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                   "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+                   "CLAUDE_CODE_SUBAGENT_MODEL", "MAX_THINKING_TOKENS")
+CLAUDE_ENV_SET = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+CLAUDE_TIMEOUT = 3 * 3600
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+PUBLIC_EMAIL = re.compile(r"[^@]+@(?:example\.(?:com|org|net)|[A-Za-z0-9.-]*\.invalid|users\.noreply\.github\.com)"
+                          r"|noreply@[A-Za-z0-9.-]+")
+AUXILIARY = re.compile(r"claude-haiku-[0-9a-z.-]{1,40}")
+CLI_VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,39}")
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 LEVEL_FLOOR = {0: "medium", 1: "high", 2: "high", 3: "xhigh", 4: "xhigh"}
 DECISIVE = ("docs/adr/", "docs/design/")
@@ -66,6 +100,7 @@ REQUIRED = ("model", "effort")
 LINK = re.compile(r"\[([^\]\n]{1,300})\]\((/[^)\s]{1,500})\)")
 LINE = re.compile(r"(?:#L|:)(\d+)(?:-L?\d+)?$")
 ATTRIBUTION = "Independent review by Codex "
+ATTRIBUTIONS = (ATTRIBUTION, "Independent review by Claude ")
 HOME_PATH = re.compile(r"(?:/home|/Users)/[^\s/`'\"<>()\[\]]+")
 COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 
@@ -119,7 +154,7 @@ def stamp_of(text):
     if fields is None:
         return None
     body = [line for line in COMMENT.sub("", rest).split("\n")
-            if line.strip() and not line.strip().startswith(ATTRIBUTION)]
+            if line.strip() and not line.strip().startswith(ATTRIBUTIONS)]
     if not body:
         raise ReviewError("the stamp has no review after it")
     return fields
@@ -146,6 +181,66 @@ def command(effort, workdir, last_message, codex="codex"):
             "-c", f"permissions.{PROFILE}.network.enabled=true", "-c", 'approval_policy="never"',
             "-c", 'web_search="live"', "--ignore-user-config", "--ignore-rules", "--json", "-o", str(last_message),
             "-C", str(workdir), "-"]
+
+
+def claude_command(effort, scope_dir, claude="claude"):
+    """The Claude command line; the brief goes on standard input and the run's working directory is the worktree.
+    Every option takes its value in one argument, so none of the variadic ones can swallow another."""
+    return [claude, "--print", "--restricted", f"--model={CLAUDE_MODEL}", f"--effort={effort}", "--setting-sources=",
+            "--strict-mcp-config", "--permission-mode=dontAsk", "--disable-slash-commands", "--no-session-persistence",
+            "--output-format=json", f"--tools={','.join(CLAUDE_TOOLS)}", "--allowedTools=WebFetch,WebSearch",
+            f"--add-dir={scope_dir}"]
+
+
+def claude_env(environ):
+    """The environment of a Claude run: CLAUDE.md files and auto memory off, no model or effort override."""
+    return {**{k: v for k, v in environ.items() if k not in CLAUDE_ENV_DROP}, **CLAUDE_ENV_SET}
+
+
+def private_emails(text, diff):
+    """The e-mail addresses in `text` that are neither in the reviewed diff nor example or no-reply addresses."""
+    return sorted({e for e in EMAIL.findall(text) if not PUBLIC_EMAIL.fullmatch(e) and e not in diff})
+
+
+def claude_message(stdout, scope_dir):
+    """The final message of a Claude run from its JSON result, refused unless the run succeeded on the pinned model
+    (a Haiku model beside it reads fetched pages) with some output, took a turn beyond its answer (a review reads the
+    scope first), and was denied nothing in `scope_dir`, where the script wrote the scope."""
+    try:
+        result = json.loads(stdout, parse_constant=no_constant)
+    except ValueError as error:
+        raise ReviewError(f"Claude printed no JSON result: {error}") from error
+    if not isinstance(result, dict) or result.get("type") != "result":
+        raise ReviewError("Claude printed no result object")
+    if result.get("is_error") is not False or result.get("subtype") != "success":
+        raise ReviewError(f"the run did not succeed ({result.get('subtype')}): {str(result.get('result'))[:300]}")
+    usage = result.get("modelUsage")
+    models = set(usage) if isinstance(usage, dict) else set()
+    entry = usage.get(CLAUDE_MODEL) if isinstance(usage, dict) else None
+    if not isinstance(entry, dict) or not entry.get("outputTokens"):
+        raise ReviewError(f"the result reports no turn on {CLAUDE_MODEL}: {sorted(models)}")
+    other = sorted(model for model in models if model != CLAUDE_MODEL and not AUXILIARY.fullmatch(model))
+    if other:
+        raise ReviewError(f"the run used {', '.join(other)} besides {CLAUDE_MODEL}")
+    turns = result.get("num_turns")
+    if not isinstance(turns, int) or turns < 2:
+        raise ReviewError(f"the run took {turns} turn(s), so it read nothing before answering")
+    denials = result.get("permission_denials") or []
+    if not isinstance(denials, list) or any(str(scope_dir) in json.dumps(denial, ensure_ascii=False)
+                                             for denial in denials):
+        raise ReviewError("the reviewer was refused the scope the script wrote for it")
+    message = result.get("result")
+    if not isinstance(message, str) or not message.strip():
+        raise ReviewError("the run ended without a final message")
+    return message.strip()
+
+
+def claude_version(claude="claude"):
+    run = subprocess.run([claude, "--version"], capture_output=True, text=True)
+    version = (run.stdout.split() or [""])[0]
+    if run.returncode != 0 or not CLI_VERSION.fullmatch(version):
+        raise ReviewError(f"claude --version printed no version: {run.stdout.strip()[:80]!r}")
+    return version
 
 
 def no_constant(name):
@@ -274,6 +369,11 @@ def changed_files(workdir, base):
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
+def unchanged(workdir, head):
+    if git(workdir, "status", "--porcelain", "--untracked-files=normal") or git(workdir, "rev-parse", "HEAD").strip() != head:
+        raise ReviewError("the worktree changed during the review; a review makes no edits")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--level", type=int, required=True, help="the level the pull request body states (0-4)")
@@ -287,7 +387,10 @@ def main(argv=None):
     parser.add_argument("--pr-base", default="origin/main",
                         help="the pull request's base, whose diff sets the effort floor (default: origin/main)")
     parser.add_argument("--cd", type=Path, default=Path.cwd(), help="the worktree to review (default: here)")
+    parser.add_argument("--engine", choices=ENGINES, default="codex",
+                        help="the reviewer: codex (default) or claude (CONTRIBUTING.md, \"Independent review\")")
     parser.add_argument("--codex", default=os.environ.get("CODEX", "codex"), help=argparse.SUPPRESS)
+    parser.add_argument("--claude", default=os.environ.get("CLAUDE", "claude"), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         workdir = Path(git(args.cd.resolve(), "rev-parse", "--show-toplevel").strip())
@@ -297,6 +400,8 @@ def main(argv=None):
         effort = args.effort or need
         if rank(effort) < rank(need):
             raise ReviewError(f"effort {effort} is below {need}, the floor for this change")
+        if args.engine == "claude" and effort not in CLAUDE_EFFORTS:
+            raise ReviewError(f"Claude has no effort {effort}; one of {', '.join(CLAUDE_EFFORTS)}")
         if git(workdir, "status", "--porcelain", "--untracked-files=normal"):
             raise ReviewError("the worktree has uncommitted changes; the review covers committed work only")
         if os.path.lexists(workdir / ".codex"):
@@ -308,30 +413,61 @@ def main(argv=None):
         whole = git(workdir, "merge-base", "--end-of-options", resolve(workdir, args.pr_base), head).strip()
         brief = (args.brief.read_text(encoding="utf-8").rstrip("\n")
                  + f"\n\nThe review's scope is `git diff {start}...{head}`.\n")
-        with tempfile.TemporaryDirectory() as scratch:
-            last = Path(scratch, "last-message.md")
-            run = subprocess.run(command(effort, workdir, last, args.codex), input=brief, capture_output=True,
-                                 text=True)
+        scope = "full" if start == whole else "fixes"
+        if args.engine == "claude":
+            cli = claude_version(args.claude)
+            diff = git(workdir, "diff", f"{start}...{head}")
+            with tempfile.TemporaryDirectory() as scratch:
+                scope_dir = Path(scratch).resolve()
+                (scope_dir / "scope.diff").write_text(diff, encoding="utf-8")
+                (scope_dir / "commits.txt").write_text(git(workdir, "log", "--format=%H %s", f"{start}..{head}"),
+                                                       encoding="utf-8")
+                prompt = (brief + f"You cannot run commands. The diff of that scope is in `{scope_dir}/scope.diff` and "
+                          f"its commits are in `{scope_dir}/commits.txt`; read them with the Read tool, and read the "
+                          f"worktree's files at the head directly.\n")
+                try:
+                    run = subprocess.run(claude_command(effort, scope_dir, args.claude), input=prompt,
+                                         capture_output=True, text=True, cwd=workdir, env=claude_env(os.environ),
+                                         timeout=CLAUDE_TIMEOUT)
+                except subprocess.TimeoutExpired as error:
+                    raise ReviewError(f"claude did not finish within {CLAUDE_TIMEOUT} seconds") from error
             if run.returncode != 0:
-                raise ReviewError(f"codex exited with {run.returncode}: {run.stderr.strip()[-400:]}")
-            thread = thread_of(run.stdout)
-            message = last.read_text(encoding="utf-8").strip() if last.exists() else ""
-        if not message:
-            raise ReviewError("the run ended without a final message")
-        if git(workdir, "status", "--porcelain", "--untracked-files=normal") or git(workdir, "rev-parse", "HEAD").strip() != head:
-            raise ReviewError("the worktree changed during the review; a review makes no edits")
-        turns, cli = session_settings(session_file(thread, os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
-        check_session(turns, effort)
-        fields = {"model": MODEL, "effort": effort, "level": args.level, "head": head, "from": start,
-                  "scope": "full" if start == whole else "fixes",
-                  "cli": cli, "sandbox": "read-only", "network": "on"}
-        header = (f"{ATTRIBUTION}`{MODEL}` at effort `{effort}` (floor `{need}` for level "
-                  f"{args.level}), read-only with network, of `{start[:12]}...{head[:12]}`.")
+                raise ReviewError(f"claude exited with {run.returncode}: {(run.stderr or run.stdout).strip()[-400:]}")
+            message = claude_message(run.stdout, scope_dir).replace(f"{scope_dir}/", "")
+            unchanged(workdir, head)
+            private = private_emails(message, diff)
+            if private:
+                raise ReviewError(f"the review names {len(private)} e-mail address(es) that are not in the diff; "
+                                  "edit it before posting")
+            model = CLAUDE_MODEL
+            fields = {"model": model, "effort": effort, "level": args.level, "head": head, "from": start,
+                      "scope": scope, "engine": "claude", "cli": cli, "tools": "read-only", "network": "on"}
+            header = (f"{ATTRIBUTIONS[1]}`{model}` at effort `{effort}` (floor `{need}` for level "
+                      f"{args.level}), read-only tools with network, of `{start[:12]}...{head[:12]}`.")
+        else:
+            with tempfile.TemporaryDirectory() as scratch:
+                last = Path(scratch, "last-message.md")
+                run = subprocess.run(command(effort, workdir, last, args.codex), input=brief, capture_output=True,
+                                     text=True)
+                if run.returncode != 0:
+                    raise ReviewError(f"codex exited with {run.returncode}: {run.stderr.strip()[-400:]}")
+                thread = thread_of(run.stdout)
+                message = last.read_text(encoding="utf-8").strip() if last.exists() else ""
+            if not message:
+                raise ReviewError("the run ended without a final message")
+            unchanged(workdir, head)
+            turns, cli = session_settings(session_file(thread, os.environ.get("CODEX_HOME") or Path.home() / ".codex"))
+            check_session(turns, effort)
+            model = MODEL
+            fields = {"model": model, "effort": effort, "level": args.level, "head": head, "from": start,
+                      "scope": scope, "cli": cli, "sandbox": "read-only", "network": "on"}
+            header = (f"{ATTRIBUTION}`{model}` at effort `{effort}` (floor `{need}` for level "
+                      f"{args.level}), read-only with network, of `{start[:12]}...{head[:12]}`.")
         args.out.write_text(f"{stamp(fields)}\n{header}\n\n{scrub(message, workdir)}\n", encoding="utf-8")
     except (ReviewError, OSError, subprocess.CalledProcessError) as error:
         print(f"codex_review: no review: {error}", file=sys.stderr)
         return 1
-    print(f"codex_review: {args.out} ({MODEL}, effort {effort}, head {head[:12]})")
+    print(f"codex_review: {args.out} ({model}, effort {effort}, head {head[:12]})")
     return 0
 
 

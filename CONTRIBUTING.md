@@ -182,7 +182,10 @@ from a capture says so.
 ### Independent review
 
 Every pull request gets an independent review of its final diff before it is marked ready, whatever its level: by
-someone other than its author, and for agent work by a read-only Codex review. The reviewer makes no edits; the
+someone other than its author, and for agent work by a read-only review through `scripts/codex_review.py`. For a
+change a Claude agent wrote, the reviewer is Codex, then Gemini, then Claude Sonnet, each only when those before it
+are unavailable (a usage limit reached, or no quota); the script runs Codex (`--engine codex`, the default) and Claude
+Sonnet (`--engine claude`), and the Gemini engine is tracked in #1740. The reviewer makes no edits; the
 review is posted on the pull request, as a comment or a pull request review, with the disposition of each finding
 (fixed in which commit, or rejected and why) in it or in a comment beside it. The description holds no review: no
 "Independent review" section, no summary and no link (a pull request created before the cutoff below recorded it in
@@ -194,8 +197,11 @@ description has an "Independent review" section; a draft passes, so a pull reque
 posted. (Before the cutoff, the check read the section instead: a link to a comment or a review of that pull request,
 or the review written there, at least 25 words of visible prose.)
 
-An agent's review runs through `scripts/codex_review.py`, which pins the reviewer's model and runs it with a read-only
-file system and the network, with live web search requested. The review's reasoning effort follows the risk of the
+An agent's review runs through `scripts/codex_review.py`, which pins each engine's model. Codex runs with a read-only
+file system and the network, with live web search requested. Claude runs in Claude Code's restricted mode: it can read
+and search the worktree and the diff the script writes, and use the web, as Codex can, but can run no command; it
+loads no settings, CLAUDE.md files, memory, hooks or MCP servers, from the user's configuration or from the change
+under review (managed settings, the machine's own, still apply). The review's reasoning effort follows the risk of the
 change; the script holds the model and these floors, and refuses an effort below them:
 
 | Change | Lowest effort |
@@ -206,7 +212,8 @@ change; the script holds the model and these floors, and refuses an effort below
 | Levels 3 and 4: consensus-critical, a persisted format, a stage boundary | `xhigh` |
 
 A higher effort is always allowed; use it where a change could split the chain from the reference. The script writes
-the review with a stamp on its first line: the model and the effort its session file records. Post it as it is
+the review with a stamp on its first line: the model and the effort Codex's session file records, or for Claude the
+model its result reports and the effort the script requested. Post it as it is
 written, stamp first, as a comment or as the body of a pull request review (a workspace fork of a security advisory
 takes no comments, so there the author's own pull request review carries it). Nothing about it goes in the
 description.
