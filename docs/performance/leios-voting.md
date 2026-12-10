@@ -127,7 +127,7 @@ The measured pool also emitted a debug trace before each transaction it applied 
 - **The transactions in order:** a median of 51.7 ms and 51.2 ms. Each step asks whether to go on, emits the debug trace, and applies or reapplies one transaction on a blocking thread.
 - **After the last transaction:** under 1 ms.
 
-The reference decodes the EB and its closure, reads the closure's ledger entries, starts the re-builder and adds each transaction in order, then finalizes. A transaction with a validation tag goes in already validated. All of that falls inside its timer. [Reference validation](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs#L185-L262)
+The reference decodes the EB and its closure, reads the closure's ledger entries, starts the re-builder and adds each transaction in order, then finalizes. A transaction with a validation tag goes in already validated. All of that falls inside its timer. [Reference validation](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1ef9bf303cd73798f5aff6032f555c5d6/ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs#L185-L271)
 
 Where both pools reapplied every transaction:
 
@@ -159,7 +159,7 @@ The live timers cover different work on a shared host. To compare only the ledge
 | 669633 | 1,533 | transfers | 38.4 | 95.9 | 115.1 (32) | 169.7 (18) |
 <!-- /register -->
 
-PARTFULL_REPLAY
+**Pending:** the replay of closures of script transactions, where the reference pool took less time live. It needs a reference ledger snapshot taken while that traffic ran, followed by closures whose inputs are all in it; the rows above are transfer closures only.
 
 On the transfer closures the replay keeps the live ordering: Scarab's check takes 37–41 ms against the reference's 90–96 ms, for the same closure on the same state. Both replays take less time than the live pools did, Scarab's by more: the replay drops the store reads, the tip check, the step that asks whether to go on, the debug trace and the contention of a running node. A sampling profile of Scarab's check on EB 665935 (Java Flight Recorder, 1 ms, 800 runs) puts 71% of its samples in the transactions in order. Decoding the closure takes 13%, hashing the stored transactions 8%, gathering the spent outputs 4% and decoding the references 1%. Within the transactions, the rules' interpreter, UTxO lookups, byte comparisons and Blake2b hashing lead. With the cardano-node executable's runtime options (`-A16m -qg1 -qb1 -N2`, threaded) the reference harness took 104–114 ms on the same closures. The table quotes its faster default runtime.
 
@@ -169,7 +169,7 @@ These are differences in the code at the measured revisions. The measurements ab
 
 1. **What the timer covers.** In `5f1d7d1cb` Scarab's timer also covers the tip check, the store reads and the tick of the announcing state, which the reference does before starting its own. That adds to Scarab's duration on every EB; builds that include #1732 start the timer where the reference does.
 2. **Work before the first transaction.** Scarab decodes the whole closure into Dijkstra's types, hashes every stored transaction, gathers the spent outputs and warms the witness checks before it applies the first transaction. The reference decodes each transaction eagerly as well, then reads its ledger entries. On small script closures Scarab's work before the loop alone was about 0.3 ms per transaction live, close to half the reference's whole cost per transaction.
-3. **The cost of one reapplication.** On transfers Scarab reapplies a transaction for less than the reference does: live 42 µs in its loop against 99 µs for the reference's whole timer, and in the replay 37 ms against 92 ms for 1,533 transactions. On script transactions its loop cost about the reference's whole cost. PARTFULL_CAUSE
+3. **The cost of one reapplication.** On transfers Scarab reapplies a transaction for less than the reference does: live 42 µs in its loop against 99 µs for the reference's whole timer, and in the replay 37 ms against 92 ms for 1,533 transactions. On script transactions its loop cost about the reference's whole cost. Whether the gap on script closures lies in Scarab's work before the loop, its per-transaction steps or the rules themselves is not yet tested; the replay of script closures is pending.
 4. **Which transactions arrive validated.** Scarab pre-validates in the background the closure transactions it fetches whose inputs are on the chain (`LeiosPrevalidation`, #79), and reads its cache some tens of milliseconds into its check. A tag that lands by then is used. On the large closures this left Scarab fewer transactions to apply in full, and the reference more.
 5. **Each step of the loop.** Scarab asks whether to go on, emits its debug trace and moves to a blocking thread for every transaction. The reference reads a transactional variable, and its per-transaction trace is filtered by severity. The replay removes the first two from Scarab's span. The live loop on transfers (42 µs per transaction) against the replay's whole check (25 µs) bounds what they and the node's other work add.
 
