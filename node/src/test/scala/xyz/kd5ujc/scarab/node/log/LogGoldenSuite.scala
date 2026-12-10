@@ -325,41 +325,55 @@ class LogGoldenSuite extends CatsEffectSuite:
     }
   }
 
-  /** The fields the reference writes for the kinds Scarab mirrors, in its order after `kind`
-    * (ouroboros-consensus d6856cd1 `tracing/Ouroboros/Consensus/Tracing/Consensus.hs` 1501-1675,
-    * `forMachine` at `DNormal`).
+  /** The reference's trace for each namespace Scarab mirrors: its `kind`, its severity
+    * (ouroboros-consensus d6856cd1 `tracing/Ouroboros/Consensus/Tracing/Consensus.hs` 1928-1952)
+    * and the fields it writes after `kind`, in its order (the same file, 1501-1675, `forMachine` at
+    * `DNormal`).
     */
-  private val referenceFields: Map[String, List[String]] = Map(
-    "Forge.Loop.StartLeadershipCheck" -> List("slot"),
-    "Forge.Loop.SlotIsImmutable" -> List("slot", "tip", "tipBlockNo"),
-    "Forge.Loop.BlockFromFuture" -> List("current slot", "tip"),
-    "Forge.Loop.BlockContext" -> List("current slot", "tip", "tipBlockNo"),
-    "Forge.Loop.LedgerState" -> List("slot"),
-    "Forge.Loop.NoLedgerView" -> List("slot"),
-    "Forge.Loop.LedgerView" -> List("slot"),
-    "Forge.Loop.ForgeStateUpdateError" -> List("slot", "reason"),
-    "Forge.Loop.NodeCannotForge" -> List("slot", "reason"),
-    "Forge.Loop.NodeNotLeader" -> List("slot"),
-    "Forge.Loop.NodeIsLeader" -> List("slot"),
-    "Forge.Loop.ForgeTickedLedgerState" -> List("slot", "prev"),
-    "Forge.Loop.ForgingMempoolSnapshot" -> List("slot", "prev", "mempoolHash", "mempoolSlot"),
-    "Forge.Loop.ForgedBlock" -> List("slot", "block", "blockNo", "blockPrev"),
-    "Forge.Loop.DidntAdoptBlock" -> List("slot"),
-    "Forge.Loop.AdoptedBlock" -> List("slot", "blockHash", "blockSize")
+  private val reference: Map[String, (String, Severity, List[String])] = Map(
+    "Forge.Loop.StartLeadershipCheck" -> ("TraceStartLeadershipCheck", Severity.Info, List("slot")),
+    "Forge.Loop.SlotIsImmutable" ->
+      ("TraceSlotIsImmutable", Severity.Error, List("slot", "tip", "tipBlockNo")),
+    "Forge.Loop.BlockFromFuture" ->
+      ("TraceBlockFromFuture", Severity.Error, List("current slot", "tip")),
+    "Forge.Loop.BlockContext" ->
+      ("TraceBlockContext", Severity.Debug, List("current slot", "tip", "tipBlockNo")),
+    "Forge.Loop.LedgerState" -> ("TraceLedgerState", Severity.Debug, List("slot")),
+    "Forge.Loop.NoLedgerView" -> ("TraceNoLedgerView", Severity.Error, List("slot")),
+    "Forge.Loop.LedgerView" -> ("TraceLedgerView", Severity.Debug, List("slot")),
+    "Forge.Loop.ForgeStateUpdateError" ->
+      ("TraceForgeStateUpdateError", Severity.Critical, List("slot", "reason")),
+    "Forge.Loop.NodeCannotForge" ->
+      ("TraceNodeCannotForge", Severity.Error, List("slot", "reason")),
+    "Forge.Loop.NodeNotLeader" -> ("TraceNodeNotLeader", Severity.Info, List("slot")),
+    "Forge.Loop.NodeIsLeader" -> ("TraceNodeIsLeader", Severity.Info, List("slot")),
+    "Forge.Loop.ForgeTickedLedgerState" ->
+      ("TraceForgeTickedLedgerState", Severity.Debug, List("slot", "prev")),
+    "Forge.Loop.ForgingMempoolSnapshot" -> (
+      "TraceForgingMempoolSnapshot",
+      Severity.Debug,
+      List("slot", "prev", "mempoolHash", "mempoolSlot")
+    ),
+    "Forge.Loop.ForgedBlock" ->
+      ("TraceForgedBlock", Severity.Info, List("slot", "block", "blockNo", "blockPrev")),
+    "Forge.Loop.DidntAdoptBlock" -> ("TraceDidntAdoptBlock", Severity.Error, List("slot")),
+    "Forge.Loop.AdoptedBlock" ->
+      ("TraceAdoptedBlock", Severity.Info, List("slot", "blockHash", "blockSize"))
   )
 
-  test("a mirrored kind writes the reference's fields under its namespace, and only those") {
+  test("a mirrored kind writes the reference's kind, severity and fields under its namespace") {
     logged.map { lines =>
       val mirrored = lines.flatMap(line =>
         ReferenceName.of(line.kind) match
           case ReferenceName.Mirrored(namespace, kind) => Some((namespace, kind, line))
           case ReferenceName.Own                       => None
       )
-      assertEquals(mirrored.map(_._1).toSet, referenceFields.keySet)
+      assertEquals(mirrored.map(_._1).toSet, reference.keySet)
       mirrored.foreach { (namespace, kind, line) =>
-        assertEquals(line.fields.map(_._1), referenceFields(namespace), namespace)
-        assertEquals(s"Trace${namespace.split('.').last}", kind)
-        assertEquals(line.severity, line.kind.severity, namespace)
+        val (referenceKind, severity, fields) = reference(namespace)
+        assertEquals(kind, referenceKind, namespace)
+        assertEquals(line.kind.severity, severity, namespace)
+        assertEquals(line.fields.map(_._1), fields, namespace)
       }
     }
   }

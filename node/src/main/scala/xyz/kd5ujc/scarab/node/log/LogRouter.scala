@@ -89,10 +89,7 @@ object LogRouter:
       outputs <- settings.sinks.traverse { (sink, format) =>
         output[F](sink, settings.file, calls).map((sink, format, _))
       }
-      host <- Resource.eval(
-        if settings.sinks.exists((_, format) => format.namesHost) then hostName[F]
-        else Sync[F].pure(HostName.Unknown)
-      )
+      host <- Resource.eval(hostFor(settings, HostName.lookup[F]))
       log <- routed[F](settings, outputs, report, ReportsQueued, limit, host)
       _ <- LibraryLogs.install[F](
         log,
@@ -103,15 +100,13 @@ object LogRouter:
       )
     yield log
 
-  /** The machine's name, read without blocking a compute thread; [[HostName.Unknown]] where it
-    * cannot be read (a name the resolver does not know). The log only names its host; nothing else
-    * reads it.
-    */
-  private def hostName[F[_]: Sync]: F[HostName] =
-    Sync[F]
-      .blocking(java.net.InetAddress.getLocalHost.getHostName)
-      .map(HostName.Named(_))
-      .recover { case _: java.net.UnknownHostException => HostName.Unknown }
+  /** The host the lines name, from `lookup` only where a sink writes a format that names it. */
+  private[log] def hostFor[F[_]: Applicative](
+      settings: LogSettings,
+      lookup: F[HostName]
+  ): F[HostName] =
+    if settings.sinks.exists((_, format) => format.namesHost) then lookup
+    else HostName.Unknown.pure[F]
 
   /** The log over `outputs`, each a sink, its format and where its text goes; the reports of its
     * failing sinks go to `report` through [[SinkReports]] of `capacity`. When it closes, a sink
@@ -124,7 +119,7 @@ object LogRouter:
       report: SinkReport => F[Unit],
       capacity: Int,
       limit: FiniteDuration,
-      host: HostName = HostName.Unknown
+      host: HostName
   ): Resource[F, Log[F]] =
     for
       failing <- Resource.eval(Ref.of[F, Map[Sink, Long]](Map.empty))
@@ -248,20 +243,20 @@ object LogRouter:
 
     def tell(line: Line): F[Unit] =
       routes.filter(_.admits(line)) match
-        case Nil => Sync[F].unit
+        case Nil      => Sync[F].unit
         case admitted =>
-          mutex.lock.surround(
-            (
-              line.time.fold(Clock[F].realTimeInstant)(Sync[F].pure),
-              Sync[F].delay(Thread.currentThread.threadId)
-            ).flatMapN { (at, thread) =>
-              val text = Rendered(line, at, thread, host)
-              admitted.traverse_(r =>
-                kept(r, line.kind)
-                  .ifM(written(r, text(r.format)).flatMap(outcome(r.sink, _)), Sync[F].unit)
-              )
-            }
-          )
+          // the thread that emits the line, read before the line waits for the lock, as
+          // trace-dispatcher reads `myThreadId` where the trace is emitted (`Formatter.hs` 86)
+          Sync[F].delay(Thread.currentThread.threadId).flatMap { thread =>
+            mutex.lock.surround(line.time.fold(Clock[F].realTimeInstant)(Sync[F].pure).flatMap {
+              at =>
+                val text = Rendered(line, at, thread, host)
+                admitted.traverse_(r =>
+                  kept(r, line.kind)
+                    .ifM(written(r, text(r.format)).flatMap(outcome(r.sink, _)), Sync[F].unit)
+                )
+            })
+          }
 
   /** The line in each format, rendered when first asked for. */
   private final class Rendered(line: Line, at: Instant, thread: Long, host: HostName):

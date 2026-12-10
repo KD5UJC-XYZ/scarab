@@ -33,7 +33,7 @@ per namespace a severity filter, backends and a frequency limit, looked up from 
 - **The capability is cats-mtl's `Tell`.** `type Log[F[_]] = Tell[F, Line]`, given through `using`; `LogRouter` is
   the interpreter and `IO` appears only in `Main` and the tools. A test collects the lines with any `Tell`.
 - **Routing as trace-dispatcher, with a count for the limit.** Sinks are stdout, stderr and a size-rotated file, each
-  JSON or human. Per sink and namespace a `Threshold` (a severity, or `Silence`) and a sampling (one line in `N`),
+  ~~JSON or human~~ JSON, human or the reference's format ([amended 2026-12-10](#amendment-2026-12-10-the-references-line-format-to-become-the-nodes-own)). Per sink and namespace a `Threshold` (a severity, or `Silence`) and a sampling (one line in `N`),
   looked up from the most specific namespace that sets them. The sampling is a count, not a rate: the lines kept do
   not depend on timing (two runs of a chain keep the same lines, a test can say which), and during a sync one
   `extended` line in `N` is a readable rate whatever the speed. The configuration is on the command line
@@ -65,8 +65,9 @@ per namespace a severity filter, backends and a frequency limit, looked up from 
 - The usual severity of each kind is the node's own choice: the Haskell node's per-message severities (cardano-node
   `Cardano/Node/Tracing/Tracers/*.hs`) were not compared one by one; the levels, the namespaces, the lookup and
   the limiter are what is mirrored.
-- Not mirrored: deeper namespaces, detail levels, privacy, the forwarder to `cardano-tracer`, EKG, the Haskell
-  node's JSON shape (`ns`, `sev`, `data`) and its configuration keys. A sink that cannot be written (a full disk)
+- Not mirrored: deeper namespaces, detail levels, privacy, the forwarder to `cardano-tracer`, EKG, ~~the Haskell
+  node's JSON shape (`ns`, `sev`, `data`)~~ ([amended 2026-12-10](#amendment-2026-12-10-the-references-line-format-to-become-the-nodes-own): written as the format `cardano`) and its
+  configuration keys. A sink that cannot be written (a full disk)
   fails the run as `println` did. Revisit when a tool that reads the Haskell node's trace format must read ours, or
   when per-event detail levels are needed.
 

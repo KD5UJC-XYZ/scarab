@@ -71,16 +71,17 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         )
       other = (text: String) => otherTook.update(_ :+ text).as(().asRight[SinkError])
       outputs = List((Sink.File, Format.Json, failing), (Sink.Stdout, Format.Json, other))
-      _ <- LogRouter.routed[IO](settings, outputs, seen.offer, 64, 1.minute).use { log =>
-        for
-          _ <- emit(log, 0 until 3)
-          first <- seen.take
-          _ = assertEquals(first, SinkReport.Failed(Sink.File, SinkError.Write(full)))
-          _ <- fault.set(false)
-          _ <- emit(log, 3 until 5)
-          _ <- fault.set(true)
-          _ <- emit(log, 5 until 7)
-        yield ()
+      _ <- LogRouter.routed[IO](settings, outputs, seen.offer, 64, 1.minute, HostName.Unknown).use {
+        log =>
+          for
+            _ <- emit(log, 0 until 3)
+            first <- seen.take
+            _ = assertEquals(first, SinkReport.Failed(Sink.File, SinkError.Write(full)))
+            _ <- fault.set(false)
+            _ <- emit(log, 3 until 5)
+            _ <- fault.set(true)
+            _ <- emit(log, 5 until 7)
+          yield ()
       }
       took <- failingTook.get
       others <- otherTook.get
@@ -309,11 +310,13 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       for
         fault <- Ref.of[IO, Boolean](false)
         stuck = (_: SinkReport) => IO.uncancelable(_ => IO.never[Unit])
-        told <- LogRouter.routed[IO](settings, List(faulty(fault)), stuck, 2, 1.second).use { log =>
-          (0 until 10).toList
-            .traverse_(n => fault.set(n % 2 == 0) *> emit(log, n until n + 1))
-            .as(10)
-        }
+        told <- LogRouter
+          .routed[IO](settings, List(faulty(fault)), stuck, 2, 1.second, HostName.Unknown)
+          .use { log =>
+            (0 until 10).toList
+              .traverse_(n => fault.set(n % 2 == 0) *> emit(log, n until n + 1))
+              .as(10)
+          }
       yield assertEquals(told, 10)
     )
   }
@@ -327,17 +330,19 @@ class LogSinkFailureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       // the first report holds the writer until the gate opens
       write = (r: SinkReport) =>
         written.update(_ :+ r) *> entered.complete(()) *> IO.uncancelable(_ => gate.get)
-      _ <- LogRouter.routed[IO](settings, List(faulty(fault)), write, 1, 1.minute).use { log =>
-        for
-          _ <- emit(log, 0 until 1)
-          _ <- entered.get
-          // queued: the recovery; lost: the next failure and recovery
-          _ <- fault.set(false) *> emit(log, 1 until 2)
-          _ <- fault.set(true) *> emit(log, 2 until 3)
-          _ <- fault.set(false) *> emit(log, 3 until 4)
-          _ <- gate.complete(())
-        yield ()
-      }
+      _ <- LogRouter
+        .routed[IO](settings, List(faulty(fault)), write, 1, 1.minute, HostName.Unknown)
+        .use { log =>
+          for
+            _ <- emit(log, 0 until 1)
+            _ <- entered.get
+            // queued: the recovery; lost: the next failure and recovery
+            _ <- fault.set(false) *> emit(log, 1 until 2)
+            _ <- fault.set(true) *> emit(log, 2 until 3)
+            _ <- fault.set(false) *> emit(log, 3 until 4)
+            _ <- gate.complete(())
+          yield ()
+        }
       reported <- written.get
     yield assertEquals(
       reported,

@@ -295,11 +295,36 @@ class LogRouterSuite extends CatsEffectSuite:
             read.headOption.flatMap(_.downField("data").get[String]("kind").toOption),
             Some("TraceNodeNotLeader")
           )
-          // the host is read once at the start: the machine's name, or `unknown`
-          assert(read.forall(_.get[String]("host").exists(_.nonEmpty)))
           assert(read.forall(_.get[String]("thread").exists(_.toLongOption.isDefined)))
+          read.map(_.get[String]("host").toOption)
         }
+        .flatMap(hosts =>
+          HostName.lookup[IO].map(h => assertEquals(hosts, List.fill(2)(Some(h.show))))
+        )
     }
+  }
+
+  test("the host is looked up only when a sink writes the reference's format") {
+    val looked = HostName.Named("looked-up")
+    for
+      calls <- IO.ref(0)
+      lookup = calls.update(_ + 1).as(looked)
+      json <- LogRouter.hostFor(settings("log-stdout" -> "json", "log-stderr" -> "human"), lookup)
+      none <- calls.get
+      cardano <- LogRouter.hostFor(settings("log-stderr" -> "cardano"), lookup)
+      once <- calls.get
+    yield
+      assertEquals((json, none), (HostName.Unknown, 0))
+      assertEquals((cardano, once), (looked, 1))
+  }
+
+  test(
+    "the host is trace-dispatcher's: the variable's value, else the machine's name to its first dot"
+  ) {
+    assertEquals(HostName.of(None, Some("pool-1.example.com")), HostName.Named("pool-1"))
+    assertEquals(HostName.of(Some("node-1.lab"), Some("pool-1")), HostName.Named("node-1.lab"))
+    assertEquals(HostName.of(None, None), HostName.Unknown)
+    assertEquals(HostName.Unknown.show, "unknown")
   }
 
   test("a forge line held until its slot's outcome is final is written with the time it was made") {

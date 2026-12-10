@@ -63,15 +63,3 @@ object Render:
       case Format.Json    => json(line, at)
       case Format.Human   => human(line, at)
       case Format.Cardano => cardano(line, at, thread, host)
-
-/** The host a line of the reference's format names: the machine's name, as trace-dispatcher takes
-  * it from `getHostName`, or `unknown` where the name could not be read. Read once, when the log
-  * opens with a sink in that format.
-  */
-enum HostName:
-  case Named(name: String)
-  case Unknown
-
-  def show: String = this match
-    case Named(name) => name
-    case Unknown     => "unknown"

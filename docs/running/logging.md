@@ -90,9 +90,12 @@ instruments of the Leios feasibility report (#1742).
 ```
 
 The keys are trace-dispatcher's six and no others (the envelope cardano-node's `bench/trace-schemas/TraceMessage.schema.json`
-describes): `at` as in the JSON format, `ns`, `data`, `sev` the severity, `thread` the JVM thread that wrote the
-line, and `host` the machine's name, read once when the log opens (`unknown` where it cannot be read; the name is
-read only when a sink uses this format).
+describes): `at` as in the JSON format, `ns`, `data`, `sev` the severity, `thread` the JVM thread that emitted the
+line, and `host` as trace-dispatcher names it: the value of `TRACE_DISPATCHER_LOGGING_HOSTNAME` where it is set, else
+the machine's name up to its first dot. The host is read once when the log opens, and only when a sink uses this
+format (`unknown` where the machine's name cannot be read). The reference's `thread` is the Haskell thread that emitted
+the line, one per peer's protocol among others; a JVM thread runs many fibers, so Scarab's does not tell them apart
+(#1742).
 
 A kind whose line is the reference's trace of that name, with the reference's severity and every field the reference
 writes, is written under the reference's namespace, and its `data` starts with the reference's `kind`. These are the

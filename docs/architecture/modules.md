@@ -98,7 +98,7 @@ Capabilities are traits over `F[_]`; interpreters are chosen in `Main`:
 | `ChainView[F, S]` | read access for the query server | `ChainView.fromRef` |
 | `Bearer[F]`, `Mux[F]` | byte transport and multiplexer | TCP, in-memory (tests) |
 | `FollowerEvents[F]`, `ForgeEvents[F]`, `StorageEvents[F]`, `MempoolEvents[F]` | structured event sinks | the log (`Log.follower`, `Log.sink`, ...) beside the metrics |
-| `Log[F]` (`Tell[F, Line]`) | the log: lines built from typed events (`Traced[E]`, a closed `EventKind` with namespace and severity; `NodeEvent`) | `LogRouter`: stdout, stderr and a size-rotated file, JSON or human, per-namespace severity and sampling; the libraries' SLF4J lines through `LibraryLogs` ([ADR 0014](../adr/0014-typed-log.md)) |
+| `Log[F]` (`Tell[F, Line]`) | the log: lines built from typed events (`Traced[E]`, a closed `EventKind` with namespace and severity; `NodeEvent`) | `LogRouter`: stdout, stderr and a size-rotated file, JSON, human or the reference's machine format, per-namespace severity and sampling; the libraries' SLF4J lines through `LibraryLogs` ([ADR 0014](../adr/0014-typed-log.md)) |
 | `Metrics[F]` | typed measurements (`CounterDef`, `GaugeDef`, `HistogramDef` of the `Catalogue`) and a snapshot of them | `Metrics.create` (a `Ref`), rendered by `Exposition` in the Prometheus text format; fed by `EventMetrics` (the same event sinks as above, side by side with the log through `EventSink.alongside`), `MeteredRules` and `Collectors` |
 
 Purity discipline: rules (header checks, ledger, ratification, mempool state, chain selection,
