@@ -1,0 +1,16 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.HostName#show",
+    "def node.log.HostName.lookup",
+    "def node.log.HostName.of",
+    "enum node.log.HostName",
+    "object node.log.HostName",
+    "val node.log.HostName.Variable"
+   ],
+   "reason": "the host a line of the reference's format names, as trace-dispatcher-2.13.0 Formatter.hs 44-55 names it (TRACE_DISPATCHER_LOGGING_HOSTNAME, else gethostname to its first dot); hermod-tracing is not a pin of the map; mapped once it is pinned (#1742)"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/HostName.scala"
+}

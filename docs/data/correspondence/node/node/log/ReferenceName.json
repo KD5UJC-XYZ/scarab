@@ -1,0 +1,14 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.ReferenceName.namespace",
+    "def node.log.ReferenceName.of",
+    "enum node.log.ReferenceName",
+    "object node.log.ReferenceName"
+   ],
+   "reason": "the table that places each of Scarab's own log event kinds (ADR 0014's closed EventKind catalogue, which has no upstream counterpart) under the reference's namespace where its line is the reference's trace, and under Scarab.* otherwise (#1742); the reference's namespaces, kinds, severities and fields are held by LogGoldenSuite at ouroboros-consensus d6856cd1 tracing/Ouroboros/Consensus/Tracing/Consensus.hs"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/ReferenceName.scala"
+}

@@ -23,5 +23,13 @@
   "val node.log.LogSettings.ValueFlags": null,
   "val node.log.LogSettings.default": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.Format#namesHost"
+   ],
+   "reason": "the log's reference line format (#1742, ADR 0014's amendment of 2026-12-10): Scarab's rendering of its typed lines as trace-dispatcher's MachineFormat (hermod-tracing trace-dispatcher-2.13.0 Formatter.hs, which cardano-node 2d43d1c5 requires), whose repository is not a pin of the map; held by LogGoldenSuite against the envelope of cardano-node 2d43d1c5 bench/trace-schemas/TraceMessage.schema.json; mapped once hermod-tracing is pinned (#1742)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogSettings.scala"
 }
