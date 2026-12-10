@@ -372,7 +372,8 @@ class LogGoldenSuite extends CatsEffectSuite:
       mirrored.foreach { (namespace, kind, line) =>
         val (referenceKind, severity, fields) = reference(namespace)
         assertEquals(kind, referenceKind, namespace)
-        assertEquals(line.kind.severity, severity, namespace)
+        // the kind's usual severity and the one the line is written with
+        assertEquals((line.kind.severity, line.severity), (severity, severity), namespace)
         assertEquals(line.fields.map(_._1), fields, namespace)
       }
     }

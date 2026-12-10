@@ -29,7 +29,7 @@ object ReferenceName:
     // The forging loop, cardano-node's `Forge.Loop` tracer: `TraceForgeEvent`'s cases, each
     // under its constructor's name without `Trace`, with `kind` the constructor's name
     // (ouroboros-consensus d6856cd1 `tracing/Ouroboros/Consensus/Tracing/Consensus.hs` 1501-1675,
-    // severities 1928-1950).
+    // severities 1928-1952).
     case EventKind.StartLeadershipCheck | EventKind.SlotIsImmutable | EventKind.BlockFromFuture |
         EventKind.BlockContext | EventKind.LedgerState | EventKind.NoLedgerView |
         EventKind.LedgerView | EventKind.ForgeStateUpdateError | EventKind.NodeCannotForge |

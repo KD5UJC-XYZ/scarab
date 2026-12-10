@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node.log
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
-import cats.effect.IO
+import cats.effect.{IO, Resource}
 import scala.concurrent.duration.*
 import cats.syntax.all.*
 import io.circe.parser.parse
@@ -301,6 +301,29 @@ class LogRouterSuite extends CatsEffectSuite:
         .flatMap(hosts =>
           HostName.lookup[IO].map(h => assertEquals(hosts, List.fill(2)(Some(h.show))))
         )
+    }
+  }
+
+  test("a line of the reference's format names the thread that emitted it") {
+    tempDir.flatMap { dir =>
+      val file = dir.resolve("node.json")
+      val s =
+        settings("log-stdout" -> "off", "log-file" -> file.toString, "log-file-format" -> "cardano")
+      val emitter = Resource.make(IO(java.util.concurrent.Executors.newSingleThreadExecutor()))(e =>
+        IO(e.shutdown())
+      )
+      emitter.use { pool =>
+        val ec = scala.concurrent.ExecutionContext.fromExecutor(pool)
+        for
+          emitted <- LogRouter.resource[IO](s).use { log =>
+            (IO(Thread.currentThread.threadId) <* log.emit[NodeEvent](NodeEvent.Listening("x")))
+              .evalOn(ec)
+          }
+          written = lines(file).flatMap(l =>
+            parse(l).toOption.flatMap(_.hcursor.get[String]("thread").toOption)
+          )
+        yield assertEquals(written, List(emitted.toString))
+      }
     }
   }
 

@@ -245,17 +245,21 @@ object LogRouter:
       routes.filter(_.admits(line)) match
         case Nil      => Sync[F].unit
         case admitted =>
-          // the thread that emits the line, read before the line waits for the lock, as
-          // trace-dispatcher reads `myThreadId` where the trace is emitted (`Formatter.hs` 86)
-          Sync[F].delay(Thread.currentThread.threadId).flatMap { thread =>
-            mutex.lock.surround(line.time.fold(Clock[F].realTimeInstant)(Sync[F].pure).flatMap {
-              at =>
-                val text = Rendered(line, at, thread, host)
-                admitted.traverse_(r =>
-                  kept(r, line.kind)
-                    .ifM(written(r, text(r.format)).flatMap(outcome(r.sink, _)), Sync[F].unit)
-                )
-            })
+          // the time and the thread that emits the line, read before the line waits for the lock,
+          // as trace-dispatcher reads `getCurrentTime` and `myThreadId` where the trace is emitted
+          // (trace-dispatcher-2.13.0 `Formatter.hs` 85-86); a line held to be written later keeps
+          // the time it was made
+          (
+            line.time.fold(Clock[F].realTimeInstant)(Sync[F].pure),
+            Sync[F].delay(Thread.currentThread.threadId)
+          ).flatMapN { (at, thread) =>
+            mutex.lock.surround {
+              val text = Rendered(line, at, thread, host)
+              admitted.traverse_(r =>
+                kept(r, line.kind)
+                  .ifM(written(r, text(r.format)).flatMap(outcome(r.sink, _)), Sync[F].unit)
+              )
+            }
           }
 
   /** The line in each format, rendered when first asked for. */

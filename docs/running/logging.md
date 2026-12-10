@@ -90,7 +90,8 @@ instruments of the Leios feasibility report (#1742).
 ```
 
 The keys are trace-dispatcher's six and no others (the envelope cardano-node's `bench/trace-schemas/TraceMessage.schema.json`
-describes): `at` as in the JSON format, `ns`, `data`, `sev` the severity, `thread` the JVM thread that emitted the
+describes): `at` as in the JSON format (in every format the time the line is emitted, read before it waits for the log's
+lock), `ns`, `data`, `sev` the severity, `thread` the JVM thread that emitted the
 line, and `host` as trace-dispatcher names it: the value of `TRACE_DISPATCHER_LOGGING_HOSTNAME` where it is set, else
 the machine's name up to its first dot. The host is read once when the log opens, and only when a sink uses this
 format (`unknown` where the machine's name cannot be read). The reference's `thread` is the Haskell thread that emitted
