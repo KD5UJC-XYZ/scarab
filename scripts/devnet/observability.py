@@ -229,6 +229,19 @@ def schema_problems(events, schemas):
     return found
 
 
+def shared_with_references(schema, references, schemas):
+    """`schema`, a log's `schema_problems`, with each problem the Haskell nodes' lines of the same namespace also
+    have moved from `problems` to `asReference`: there the specification and the reference differ (its section 8),
+    and the log writes the reference's form, such as a transaction's id cut to 8 hex digits or a snapshot's tip as
+    the `show` of a `RealPoint`. A problem no reference line shares stays one."""
+    theirs = schema_problems([e for events in references.values() for e in events], schemas)
+    for ns, entry in schema.items():
+        known = theirs.get(ns, {}).get("problems", {})
+        entry["asReference"] = {p: seen for p, seen in entry["problems"].items() if p in known}
+        entry["problems"] = {p: seen for p, seen in entry["problems"].items() if p not in known}
+    return schema
+
+
 def absent(events):
     """The observables of each tier no event is of, but those a run need not hold."""
     present = {event["ns"] for event in events}
@@ -521,8 +534,11 @@ def judge(ours, references, slot_start=None, tiers=(1, 2, 3), schemas=None, whol
     events, others = parse(ours)
     reference_events = {node: parse(lines)[0] for node, lines in references.items() if lines}
     unreadable = [node for node, lines in references.items() if not lines] or ([] if references else ["any pool"])
+    schemas = schemas or Schemas()
+    specification = check(events, schemas, slot_start)
+    specification["schema"] = shared_with_references(specification["schema"], reference_events, schemas)
     report = {"lines": len(events), "otherLines": others, "unreadable": unreadable, "tiers": list(tiers),
-              "specification": check(events, schemas or Schemas(), slot_start), "locli": locli_problems(events),
+              "specification": specification, "locli": locli_problems(events),
               "comparison": compare(events, reference_events, slot_start)}
     if whole:
         report["specification"]["order"] += stopped_sampling(events)
