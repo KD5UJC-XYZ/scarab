@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import java.nio.file.Path
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.{Files, Path}
 import cats.effect.IO
 import com.comcast.ip4s.*
 import fs2.Stream
@@ -11,6 +12,7 @@ import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.state.{BlockNo, SlotNo}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** `run`: the command line of `cardano-node run` (#222), as the benchmarking workbench passes it
   * (#1742), and the limit of `--shutdown-on-slot-synced` and `--shutdown-on-block-synced`.
@@ -74,7 +76,8 @@ class RunCommandSuite extends munit.CatsEffectSuite with FailsOnUncaught:
     val options = parsed()
     assertEquals(options.configFile, Some(Path.of(RunFlags.DefaultConfig)))
     assertEquals(options.topologyFile, Some(Path.of(RunFlags.DefaultTopology)))
-    assertEquals(options.db, Some(Path.of(RunFlags.DefaultDatabase)))
+    assertEquals(options.db, None)
+    assertEquals(options.command.defaultDatabase, Some(Path.of(RunFlags.DefaultDatabase)))
     assertEquals(options.listen, Some(SocketAddress(ipv4"0.0.0.0", port"0")))
     assertEquals(options.forge, None)
     assertEquals(options.shutdownOn, None)
@@ -188,4 +191,38 @@ class RunCommandSuite extends munit.CatsEffectSuite with FailsOnUncaught:
       ShutdownOn.Block(block(60)).reason(tip(1201, 60)),
       "spawnLimitTerminator: reached target block BlockNo 60"
     )
+  }
+
+  /** The eras genesis fixture, its configuration naming `DatabasePath` where `database` is given.
+    */
+  private def setup(database: Option[String]): NodeSetup =
+    val dir = Path.of("fixtures/eras/genesis")
+    def read(name: String): Option[Array[Byte]] =
+      Option.when(Files.exists(dir.resolve(name))) {
+        val bytes = Files.readAllBytes(dir.resolve(name))
+        (name, database) match
+          case ("configuration.yaml", Some(path)) =>
+            io.circe.parser
+              .parse(new String(bytes, UTF_8))
+              .fold(e => fail(e.message), _.mapObject(_.add("DatabasePath", Json.fromString(path))))
+              .noSpaces
+              .getBytes(UTF_8)
+          case _ => bytes
+      }
+    NodeSetup.fromFiles(ReferenceBuild.Default)(read).fold(e => fail(e.message), identity)
+
+  test("under run the configuration file's DatabasePath comes before the reference's default") {
+    def database(options: Main.Options, file: Option[String]) =
+      Main.completed(options, setup(file), None).fold(e => fail(e.message), _._1.db)
+    val run = parsed("--peer", "127.0.0.1:3001")
+    assertEquals(database(run, Some("file-db")), Some(Path.of("file-db")))
+    assertEquals(database(run, None), Some(Path.of(RunFlags.DefaultDatabase)))
+    assertEquals(
+      database(parsed("--peer", "127.0.0.1:3001", "--database-path", "flag-db"), Some("file-db")),
+      Some(Path.of("flag-db"))
+    )
+    val follow = Main
+      .parse(List("follow", "--config", "c.json", "--peer", "127.0.0.1:3001"))
+      .fold(e => fail(e.message), identity)
+    assertEquals(database(follow, None), None)
   }

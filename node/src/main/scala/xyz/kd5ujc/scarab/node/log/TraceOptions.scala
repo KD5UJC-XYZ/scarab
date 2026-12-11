@@ -43,31 +43,35 @@ object TraceOptions:
     Vector("Resources") -> Threshold.Silence
   )
 
-  /** The thresholds the configuration file of `text` sets. A file that is not a JSON object sets
-    * the defaults here: the node's start reads the file again and reports what is wrong with it.
+  /** The thresholds the configuration file of `text` sets. Without a file (`--genesis-dir`,
+    * `--network`), or one that could not be read or is not a JSON object, the defaults: the node's
+    * start reads the file again and reports what is wrong with it.
     */
-  def fromConfig(text: String): Either[ConfigError, Map[EventKind, Threshold]] =
-    io.circe.parser
-      .parse(text)
-      .toOption
+  def fromConfig(text: Option[String]): Either[ConfigError, Map[EventKind, Threshold]] =
+    text
+      .flatMap(io.circe.parser.parse(_).toOption)
       .flatMap(_.asObject)
       .fold(Right(chosen(Defaults)))(thresholds)
 
   /** The threshold of every kind under the options of `config`, the configuration file's object, in
-    * any of the three forms the reference reads (`FromJSON ConfigRepresentation`,
-    * `ConfigurationParser.hs` 63-94): `TraceOptions`, `Options` within `HermodTracing`, or
-    * `Options`. The file's own options when it has any, else the defaults (`mergeWithDefault`,
-    * 235-246), the root at `Notice` where they set it no severity (`applyFallback`, 261-283). A
-    * file with none of the three is refused, as the reference refuses to start without them
-    * (cardano-node 11.1.3 `Cardano/Node/Run.hs` 235-242). `HermodTracing` naming another file is
-    * not followed (#222).
+    * the first of the three forms the reference reads that holds options it can read (`FromJSON
+    * ConfigRepresentation`, `ConfigurationParser.hs` 63-94): `TraceOptions`, `Options` within
+    * `HermodTracing`, or `Options`; where none can be read, the first one's refusal. The file's own
+    * options when it has any, else the defaults (`mergeWithDefault`, 235-246), the root at `Notice`
+    * where they set it no severity (`applyFallback`, 261-283). A file with none of the three is
+    * refused, as the reference refuses to start without them (cardano-node 11.1.3
+    * `Cardano/Node/Run.hs` 235-242). `HermodTracing` naming another file is not followed (#222).
     */
   def thresholds(config: JsonObject): Either[ConfigError, Map[EventKind, Threshold]] =
-    config("TraceOptions")
-      .orElse(config("HermodTracing").flatMap(_.asObject).flatMap(_("Options")))
-      .orElse(config("Options"))
-      .toRight(problem(ConfigProblem.MissingField("configuration", "TraceOptions")))
-      .flatMap(options)
+    val forms = List(
+      config("TraceOptions"),
+      config("HermodTracing").flatMap(_.asObject).flatMap(_("Options")),
+      config("Options")
+    ).flatten.map(options)
+    forms
+      .collectFirst { case read @ Right(_) => read }
+      .orElse(forms.headOption)
+      .getOrElse(Left(problem(ConfigProblem.MissingField("configuration", "TraceOptions"))))
       .map((any, own) => chosen(if any then own else Defaults))
 
   private def chosen(options: Map[Namespace, Threshold]): Map[EventKind, Threshold] =

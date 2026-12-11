@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.node.{Command, Main}
   */
 class TraceOptionsSuite extends munit.FunSuite:
   private def thresholds(config: String): Map[EventKind, Threshold] =
-    TraceOptions.fromConfig(config).fold(e => fail(e.message), identity)
+    TraceOptions.fromConfig(Some(config)).fold(e => fail(e.message), identity)
 
   private val forgeLoop = EventKind.StartLeadershipCheck
   private val scarabOwn = EventKind.Started
@@ -45,7 +45,7 @@ class TraceOptionsSuite extends munit.FunSuite:
 
   test("a file without tracing options is refused, as the reference refuses to start") {
     assertEquals(
-      TraceOptions.fromConfig("""{"Protocol": "Cardano"}"""),
+      TraceOptions.fromConfig(Some("""{"Protocol": "Cardano"}""")),
       Left(ConfigError(ConfigProblem.MissingField("configuration", "TraceOptions")))
     )
   }
@@ -79,7 +79,7 @@ class TraceOptionsSuite extends munit.FunSuite:
 
   test("an unknown severity and options that are not objects are refused") {
     assertEquals(
-      TraceOptions.fromConfig("""{"TraceOptions": {"": {"severity": "Loud"}}}"""),
+      TraceOptions.fromConfig(Some("""{"TraceOptions": {"": {"severity": "Loud"}}}""")),
       Left(
         ConfigError(
           ConfigProblem.Selection(
@@ -91,13 +91,26 @@ class TraceOptionsSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      TraceOptions.fromConfig("""{"TraceOptions": []}"""),
+      TraceOptions.fromConfig(Some("""{"TraceOptions": []}""")),
       Left(ConfigError(ConfigProblem.ExpectedObject("TraceOptions", Json.arr())))
     )
   }
 
-  test("a file that is not a JSON object sets the defaults, for the start to report") {
-    assertEquals(TraceOptions.fromConfig("{"), TraceOptions.fromConfig("""{"TraceOptions": {}}"""))
+  test(
+    "options that cannot be read give way to the next form, as the reference's parser tries it"
+  ) {
+    assertEquals(
+      thresholds(
+        """{"TraceOptions": [], "Options": {"Forge": {"severity": "Silence"}}}"""
+      )(forgeLoop),
+      Threshold.Silence
+    )
+  }
+
+  test("no file, or one that is not a JSON object, sets the defaults, for the start to report") {
+    val defaults = TraceOptions.fromConfig(Some("""{"TraceOptions": {}}"""))
+    assertEquals(TraceOptions.fromConfig(Some("{")), defaults)
+    assertEquals(TraceOptions.fromConfig(None), defaults)
   }
 
   test(
