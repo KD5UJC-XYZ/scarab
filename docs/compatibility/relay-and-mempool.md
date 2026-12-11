@@ -99,10 +99,14 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   larger of 100 ms and a tenth of the configured mempool time capacity (500 ms by default). A chunk
   already in progress completes. The forger receives the prefix reached and leaves remaining tickets in
   the pool. The debug event `Mempool.GetSnapshotFor` gives the elapsed duration, tip, slot and outcome.
+  The release builds, and a Shelley through Babbage selection made at its slot under any build, apply
+  every held transaction again with no time limit.
   `MempoolStoreSuite` checks cache hits, deadline and end outcomes through the Conway source and the
-  existing unbounded release-build behavior. `DijkstraMempoolSuite` compares the cached and recomputed
-  transactions. The algorithm and log fields were checked against ouroboros-consensus `d6856cd1`,
-  `Mempool/Query.hs:38-177` and `Tracing/Consensus.hs:1254-1269`. W49 also derives two gauges
+  existing unbounded release-build behavior. `DijkstraMempoolSuite` checks that at the slot after the
+  pool's tip the pool's own transactions are the snapshot a revalidation makes, that at later slots the
+  cached and the revalidating snapshots are equal, and that only the slot after the pool's tip, on that
+  tip, reads the pool's own. The algorithm and log fields were checked against ouroboros-consensus
+  `d6856cd1`, `Mempool/Query.hs:38-177` and `Tracing/Consensus.hs:1254-1269`. W49 also derives two gauges
   (last duration and step count) and three counters (cache hit, end, timeout) from the event
   (`Tracing/Consensus.hs:1303-1315`). Scarab currently emits these observations in the debug log only.
 - **Prepared forging on the Leios build.** After processing a known slot, the node looks ahead by
@@ -122,10 +126,18 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   Conway and the Dijkstra preparations. The forger's use of a prepared selection's withdrawal has no
   test of its own yet
   ([issue #1573](https://github.com/KD5UJC-XYZ/scarab/issues/1573#issuecomment-7605889224)). A
-  prepared certifying block can announce another EB with transactions validated after applying its
-  certified closure. An unprepared Dijkstra block announces no EB. When it certifies, it carries the
-  certificate with zero transactions and skips the snapshot. Release builds keep their existing forging path. See ouroboros-consensus `d6856cd1`,
-  `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
+  Dijkstra preparation reads the vote state's certificate once, on the tip it prepares on, before it
+  takes in transactions. A certificate assembled after that read
+  does not start the preparation over, so a block forged from a preparation that found none certifies
+  nothing: W49's preparation keeps the certificate it read and its forge uses it with no second lookup
+  (ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:149-184, 412-418, 442`). A slot with no
+  matching preparation reads the certificate at the slot. A prepared certifying block can announce
+  another EB with transactions validated after applying its certified closure. Where the closure is
+  not held or does not apply, or the slot begins before it is applied, the block carries the
+  certificate with zero transactions and announces no EB (`NodeKernel/Forge.hs:162, 419-433, 446`).
+  An unprepared Dijkstra block announces no EB. When it certifies, it carries the certificate with zero
+  transactions and skips the snapshot. Release builds keep their existing forging path. See
+  ouroboros-consensus `d6856cd1`, `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
   `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
   ticket selection. `DijkstraCertifySuite` exercises the certifying fallback with an available closure.
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab
