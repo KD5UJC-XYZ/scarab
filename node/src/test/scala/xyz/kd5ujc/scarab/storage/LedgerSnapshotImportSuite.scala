@@ -105,14 +105,15 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
   private def source(
       root: Path,
       era: Era,
-      edit: MirrorState => MirrorState = identity
+      edit: MirrorState => MirrorState = identity,
+      written: Bytes => Bytes = identity
   ): IO[(Path, Path, MirrorState, Bytes)] =
     val (captured, rawBlock) = captures(era)
     val state = edit(captured)
     val ledger = root / "source" / "ledger" / anchor(state).slot.toString
     val db = root / "db"
     val file = HaskellLedgerFile.of(state.ext).fold(e => fail(e.toString), identity)
-    val raw = HaskellLedgerFile.encode(file).fold(e => fail(e.toString), identity)
+    val raw = written(HaskellLedgerFile.encode(file).fold(e => fail(e.toString), identity))
     val writeTables = state.ext.ledgerState.state match
       case i: EraLedgerState.InShelleyEra[e] =>
         given ShelleyBasedEra[e] = i.era
@@ -201,22 +202,28 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
     }
   }
 
-  /** The Conway proposals of a state. */
+  /** The Conway proposals of a state, as the node's flat record of them. */
   private def proposalsOf(ext: ExtLedgerState): node.Proposals =
     ext.ledgerState.state match
       case EraLedgerState.InShelleyEra(era, ls) =>
         era match
-          case ShelleyBasedEra.SConway => ConwayNewEpochState.gov.get(ls.nes).proposals
-          case _                       => fail("not a Conway state")
+          case ShelleyBasedEra.SConway =>
+            node.StoredProposals.stored(ConwayNewEpochState.gov.get(ls.nes).proposals)
+          case _ => fail("not a Conway state")
       case _ => fail("not a Shelley-based state")
 
   test("an import keeps the first of two proposals with one id, as the reference reads the file") {
     // `decSharePlusCBOR` keeps the first proposal of an id and rebuilds the store with
     // `mkProposals` (cardano-ledger f649f975, `Conway/Governance/Proposals.hs:338-354,401-406`):
     // here the first attaches (an information action) and the second, under an action that is not
-    // stored, would not. The snapshot holds the state as read, and is read again as written.
-    val id = node.GovActionId(Bytes.wrap(Array.fill(32)(3.toByte)), 0)
-    def gas(action: node.GovAction) = node.GovActionState(
+    // stored, would not. Conway's proposals hold neither the repeated id nor the second's parent, so
+    // the file is written with others in their place and their ids' bytes then changed: a third
+    // action, under the committee's root, stands for the second's parent until its id in the
+    // second is written as the one not stored. The snapshot holds the state as read.
+    def idOf(fill: Int, index: Int) =
+      node.GovActionId(Bytes.wrap(Array.fill(32)(fill.toByte)), index)
+    val id = idOf(3, 0)
+    def gas(id: node.GovActionId, action: node.GovAction) = node.GovActionState(
       id,
       Map.empty,
       Map.empty,
@@ -229,8 +236,13 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
       1,
       7
     )
-    val first = gas(node.GovAction.Info)
-    val second = gas(node.GovAction.NoConfidence(Some(id.copy(index = 1))))
+    val first = gas(id, node.GovAction.Info)
+    val (parentFill, secondFill) = (8, 4)
+    def added(record: node.Proposals) = Vector(
+      first,
+      gas(idOf(parentFill, 1), node.GovAction.NoConfidence(record.roots.committee)),
+      gas(idOf(secondFill, 0), node.GovAction.NoConfidence(Some(idOf(parentFill, 1))))
+    )
     def repeated(m: MirrorState): MirrorState =
       m.ext.ledgerState.state match
         case EraLedgerState.InShelleyEra(era, ls) =>
@@ -238,7 +250,10 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
             case ShelleyBasedEra.SConway =>
               val nes = ConwayNewEpochState.gov
                 .andThen(ConwayGovState.proposals)
-                .modify(p => node.Proposals(p.actions ++ Vector(first, second), p.roots))(ls.nes)
+                .modify { p =>
+                  val record = node.StoredProposals.stored(p)
+                  node.StoredProposals.typed(record.actions ++ added(record), record.roots)
+                }(ls.nes)
               m.copy(ext =
                 m.ext.copy(ledgerState =
                   m.ext.ledgerState.withState(EraLedgerState.InShelleyEra(era, ls.copy(nes = nes)))
@@ -246,18 +261,34 @@ class LedgerSnapshotImportSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaugh
               )
             case _ => fail("not a Conway capture")
         case _ => fail("not a Shelley-based capture")
+
+    /** The `at` th of the `count` occurrences of the bytes of the id made from `from` written as
+      * those of `id`.
+      */
+    def rewritten(text: String, from: Int, at: Int, count: Int): String =
+      val (was, now) = (idOf(from, 0).txId.hex, id.txId.hex)
+      val places = Iterator
+        .iterate(text.indexOf(was))(i => text.indexOf(was, i + 1))
+        .takeWhile(_ >= 0)
+        .filter(_ % 2 == 0)
+        .toVector
+      assertEquals(places.size, count, s"the occurrences of $was")
+      text.patch(places(at), now, was.length)
+    def written(raw: Bytes): Bytes =
+      val text = rewritten(rewritten(raw.hex, parentFill, at = 1, count = 2), secondFill, 0, 1)
+      Bytes.fromHex(text).fold(e => fail(e.toString), identity)
     tempDir.use { root =>
       for
-        input <- source(root, Era.Conway, repeated)
+        input <- source(root, Era.Conway, repeated, written)
         (ledger, db, state, _) = input
-        written = proposalsOf(state.ext)
-        _ <- IO(assertEquals(written.actions.takeRight(2), Vector(first, second)))
+        record = proposalsOf(state.ext)
+        _ <- IO(assertEquals(record.actions.takeRight(3), added(record)))
         report <- attempt(LedgerSnapshotImport.run[IO](config(ledger, db)))
         _ <- IO(assertEquals(report.map(_.era), Right(Era.Conway)))
         read <- restored(db, state)
       yield assertEquals(
         proposalsOf(read.state.ext),
-        node.Proposals(written.actions.dropRight(1), written.roots)
+        node.Proposals(record.actions.dropRight(1), record.roots)
       )
     }
   }

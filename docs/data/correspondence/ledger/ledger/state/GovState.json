@@ -26,5 +26,14 @@
   "val ledger.state.ShelleyGovState.futureProposals": null,
   "val ledger.state.ShelleyGovState.prevPParams": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "given ledger.state.conwayProposalsEq",
+    "given ledger.state.conwayProposalsShow"
+   ],
+   "reason": "the equality and the rendering of Conway's proposals that ConwayGovState's derived Eq and Show read: by their flat record (ConwayProposals.toStored), the roots and the actions in order, which determine the forest, as the reference's derived Eq and Show (Proposals era) read its fields"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/GovState.scala"
 }

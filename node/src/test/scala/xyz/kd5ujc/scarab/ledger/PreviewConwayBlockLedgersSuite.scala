@@ -197,8 +197,8 @@ class PreviewConwayBlockLedgersSuite extends FunSuite:
         )
       }
       assertEquals(
-        gov(after).proposals.actions.size,
-        gov(world).proposals.actions.size + r.typed
+        StoredProposals.stored(gov(after).proposals).actions.size,
+        StoredProposals.stored(gov(world).proposals).actions.size + r.typed
           .map(_.body.proposalProcedures.toVector.size)
           .sum,
         s"${r.label}: the proposals"

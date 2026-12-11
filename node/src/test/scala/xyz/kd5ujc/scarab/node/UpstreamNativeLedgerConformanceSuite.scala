@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.ledger.TestGeometry
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
@@ -379,7 +380,7 @@ class UpstreamNativeLedgerConformanceSuite extends FunSuite:
           gov.prevPParams,
           0,
           Map.empty,
-          gov.proposals.roots
+          StoredProposals.stored(gov.proposals).roots
         )
       )
       val utxoContext = context._3.value match

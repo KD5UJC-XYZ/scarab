@@ -136,7 +136,7 @@ object PreviewConwayWorld:
         ConwayNewEpochState.gov.modify(g =>
           g.copy(
             constitution = g.constitution.copy(script = policy),
-            proposals = Proposals(Vector.empty, roots)
+            proposals = StoredProposals.empty(roots)
           )
         )
       )(funded)
@@ -199,7 +199,7 @@ object PreviewConwayWorld:
       .modify(g =>
         g.copy(
           committee = Some(Committee(cold.map(_._1 -> (epoch + 50)).toMap, Rational(2, 3))),
-          proposals = Proposals(actions, PrevIds())
+          proposals = StoredProposals.typed(actions)
         )
       )
       .andThen(vState.andThen(VState.committeeState).replace(authorized))(world)

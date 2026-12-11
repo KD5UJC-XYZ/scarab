@@ -25,6 +25,12 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.dijkstra.DijkstraProposals.fromConway"
+   ],
+   "reason": "Conway's proposals as Dijkstra's where the chain enters Dijkstra, the reference's translateProposals (Governance/Proposals.hs:246-255, Dijkstra/Translation.hs:146-160, cardano-ledger 9df9f98c) in the node's terms: each action's votes and epochs as they are, its proposal read again from the flat proposal it was read as (fromFlat), as Dijkstra's proposals are read from the node's flat form (fromStored), and mkProposals over Conway's roots and the actions in order"
+  },
+  {
+   "definitions": [
     "def ledger.era.dijkstra.DijkstraProposals.flatOrUpdate",
     "def ledger.era.dijkstra.DijkstraProposals.updateKeys"
    ],

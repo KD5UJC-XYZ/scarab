@@ -7,8 +7,8 @@ import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.ledger.{LedgerDefect, MempoolProblem, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.*
-import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, LedgerState}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, focus}
+import xyz.kd5ujc.scarab.ledger.state.{Conway, ConwayLedgerState, LedgerState}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 
 // MEMPOOL of Conway as the reference writes it (cardano-ledger f649f975,
@@ -53,7 +53,7 @@ object ConwayMempool:
     * The mempool's failure holds the node's typed cause ([[MempoolProblem]]) where the reference
     * holds its `Text`: the unelected voters as the reference's set lists them, which the cause
     * renders with the reference's prefix and `show` of the list. The proposals GOV judges are the
-    * node's record in the governance state ([[ProposalsRecord]]), as LEDGER reads them.
+    * governance state's, the era's, as LEDGER reads them (`proposalsGovStateL`).
     */
   def mempoolTransition[F[_]: Monad](
       env: LedgerEnv[Conway],
@@ -70,8 +70,7 @@ object ConwayMempool:
       unavailable: Raise[F, ScriptVerdictUnavailable],
       stateDefect: Raise[F, UtxoStateDefect],
       defect: Raise[F, LedgerDefect],
-      govDefect: Raise[F, GovDefect],
-      readError: Raise[F, ProposalsReadError]
+      govDefect: Raise[F, GovDefect]
   ): F[Unit] =
     mempoolTransitionAnnotating[F](
       env,
@@ -107,8 +106,7 @@ object ConwayMempool:
       unavailable: Raise[F, ScriptVerdictUnavailable],
       stateDefect: Raise[F, UtxoStateDefect],
       defect: Raise[F, LedgerDefect],
-      govDefect: Raise[F, GovDefect],
-      readError: Raise[F, ProposalsReadError]
+      govDefect: Raise[F, GovDefect]
   ): F[Unit] =
     val embed = EmbedLedgerInMempool.conway
     val top = t.bodyOf.top
@@ -173,10 +171,10 @@ object ConwayMempool:
       Raise[F, ScriptVerdictUnavailable],
       Raise[F, UtxoStateDefect],
       Raise[F, LedgerDefect],
-      Raise[F, GovDefect],
-      Raise[F, ProposalsReadError]
+      Raise[F, GovDefect]
   ): F[Unit] =
-    given Stateful[F, Proposals[Conway]] = ProposalsRecord.stateful[F, Conway]
+    given Stateful[F, Proposals[Conway]] =
+      summon[Stateful[F, LedgerState[Conway]]].focus(ConwayLedgerState.proposals)
     // the pool evaluates a transaction's scripts where UTXOS collects them, as the reference does
     given Phase2Deferral[F, Conway] = Phase2Deferral.now
     ConwayLedger.conwayLedgerTransition[F, Conway](env, stAnnTx, context, verdicts, decoder)

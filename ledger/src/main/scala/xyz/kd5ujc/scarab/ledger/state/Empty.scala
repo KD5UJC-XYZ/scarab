@@ -7,13 +7,13 @@ import xyz.kd5ujc.scarab.ledger.{
   Constitution,
   EnactState,
   PrevIds,
-  Proposals,
   ProtocolParams,
   PulsingSnapshot,
   RatifyState,
   Utxo
 }
 import xyz.kd5ujc.scarab.ledger.ConwayGenesis
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 
 /** Per-era sealed builder for an empty governance state from flat [[ProtocolParams]]: Shelley
   * through Conway (Dijkstra's governance record is parameterised by the era's own
@@ -38,7 +38,7 @@ object EmptyGov:
       PrevIds()
     )
     ConwayGovState(
-      Proposals.empty,
+      ConwayProposals.empty,
       None,
       constitution,
       params,

@@ -66,7 +66,7 @@ object GovStateBases:
 /** Conway's governance state written as the node's flat record, the inverse of
   * `GovStateRecord.fromStored` and `ratifyStateFromStored`, for the tests that read a recorded
   * state's record into Conway's and back: nothing in the node writes the era's governance state
-  * back whole (Conway's rules write the proposals alone, `ProposalsRecord`).
+  * back whole (Conway's rules write the proposals alone, which the record holds as the era's).
   */
 object ConwayGovWrite:
   /** `base` with Conway's fields `pp` 's: the inverse of `GovStateRecord.conway.pparams` over the
@@ -112,7 +112,7 @@ object ConwayGovWrite:
     g.cgsDRepPulsingState match
       case DRepPulsingState.DRComplete(snapshot, ratify) =>
         StoredConwayGovState(
-          ConwayProposals.toStored(g.cgsProposals),
+          g.cgsProposals,
           g.cgsCommittee,
           g.cgsConstitution,
           stored(GovStateParams.Current)(g.cgsCurPParams),

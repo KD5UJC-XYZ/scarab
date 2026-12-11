@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.rules
 
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger as node
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 import xyz.kd5ujc.scarab.ledger.state.*
 
 /** `setFreshDRepPulsingState` (`Conway/Governance.hs:458`, cardano-ledger f649f975): the DRep
@@ -17,7 +18,9 @@ import xyz.kd5ujc.scarab.ledger.state.*
   * ([[DRComplete]], `DRepPulser.hs:423-431`): ratification is a pure function of the snapshot taken
   * at the boundary, so the snapshot and the ratification it reaches are computed together here, by
   * [[xyz.kd5ujc.scarab.ledger.Ratify]] over the mirror's records, converted to the plain records
-  * that ratification reads.
+  * that ratification reads: the proposals the node's flat record of them
+  * ([[ConwayProposals.toStored]]), whose votes are views of the era's maps
+  * (`era.conway.VotesView`).
   */
 object ConwayPulser:
 
@@ -27,6 +30,22 @@ object ConwayPulser:
     * the new `mark` snapshot's, with the deposits of the accounts that delegate to those pools.
     */
   def fresh[E <: EraTag](globals: Globals, es: EpochState[E], epoch: EpochNo)(using
+      CertState[E] =:= ConwayCertState,
+      InstantStake[E] =:= ConwayInstantStake,
+      GovState[E] =:= ConwayGovState
+  ): DRComplete =
+    val gov = summon[GovState[E] =:= ConwayGovState](es.ls.utxo.gov)
+    freshOver(globals, es, epoch, ConwayProposals.toStored(gov.proposals))
+
+  /** [[fresh]] over `proposals`, the node's flat record of the governance state's proposals, which
+    * [[fresh]] makes with each vote map a view of the era's (`era.conway.VotesView`).
+    */
+  private[ledger] def freshOver[E <: EraTag](
+      globals: Globals,
+      es: EpochState[E],
+      epoch: EpochNo,
+      proposals: node.Proposals
+  )(using
       certEq: CertState[E] =:= ConwayCertState,
       stakeEq: InstantStake[E] =:= ConwayInstantStake,
       gs: GovState[E] =:= ConwayGovState
@@ -51,7 +70,7 @@ object ConwayPulser:
           d.delegators.iterator.map(Convert.back).toSet
         )
       )
-    val deposits = gov.proposals.depositsByCredential
+    val deposits = proposals.depositsByCredential
     val instant = stakeEq(ls.utxo.instantStake).credentialStake
     // the accounts in the order of the credential, and the instant stake walked beside them; the
     // sum for each DRep is built as `groupMapReduce` builds it
@@ -91,7 +110,7 @@ object ConwayPulser:
         }
     val poolAmounts = poolDistr.view.mapValues(_.toBigInt).toMap
     val snapshot =
-      node.PulsingSnapshot(gov.proposals.actions, drepDistr, flatDReps, poolAmounts)
+      node.PulsingSnapshot(proposals.actions, drepDistr, flatDReps, poolAmounts)
     val committeeState: Map[node.Credential, node.CommitteeAuth] =
       FlatView.stakeMap(cert.vState.committeeState.creds) {
         case CommitteeAuthorization.CommitteeHotCredential(h) =>
@@ -115,6 +134,6 @@ object ConwayPulser:
       prevParams = gov.prevPParams,
       treasury = es.chainAccount.treasury.value,
       withdrawals = Map.empty,
-      prevIds = gov.proposals.roots
+      prevIds = proposals.roots
     )
-    DRComplete(snapshot, node.Ratify.ratify(env, enact, gov.proposals.actions))
+    DRComplete(snapshot, node.Ratify.ratify(env, enact, proposals.actions))

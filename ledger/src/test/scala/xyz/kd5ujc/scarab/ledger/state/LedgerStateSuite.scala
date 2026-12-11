@@ -8,7 +8,8 @@ import monocle.law.discipline.LensTests
 import munit.DisciplineSuite
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 import scala.collection.immutable.SortedMap
-import xyz.kd5ujc.scarab.ledger.Proposals
+import xyz.kd5ujc.scarab.ledger.era.Proposals
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 import xyz.kd5ujc.scarab.ledger.state.Credential.{KeyHashObj, ScriptHashObj}
 import xyz.kd5ujc.scarab.ledger.state.LedgerStateGen.{*, given}
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.{*, given}
@@ -27,10 +28,10 @@ class LedgerStateSuite extends DisciplineSuite:
   given poolsCogen: Cogen[SortedMap[KeyHash[StakePool], StakePoolState]] = cogenShow
   given drepsCogen: Cogen[SortedMap[Credential[DRepRole], DRepState]] = cogenShow
   given Cogen[ConwayCertState] = cogenShow
-  given Cogen[Proposals] = cogenShow
+  given Cogen[Proposals[Conway]] = cogenShow
   given Cogen[Coin] = cogenShow
   given Cogen[CompactCoin] = cogenShow
-  given Arbitrary[Proposals] = Arbitrary(Gen.const(Proposals.empty))
+  given Arbitrary[Proposals[Conway]] = Arbitrary(Gen.const(ConwayProposals.empty))
 
   // instances of the era-generic composites, by the witness
   checkAll("Eq[LedgerState[Conway]]", EqTests[LedgerState[Conway]].eqv)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.storage.haskell.state.CapturedNewEpochState
 import java.nio.file.{Files, Path}
 import munit.FunSuite
@@ -121,10 +122,10 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     val era = right(s"$what fromStored")(GovStateRecord.fromStored[E](flat))
     assertEquals(
       gov.obligationGovState(ev(era)).oblProposal.value,
-      flat.proposals.totalDeposits,
+      StoredProposals.stored(flat.proposals).totalDeposits,
       what
     )
-    val actions = flat.proposals.actions
+    val actions = StoredProposals.stored(flat.proposals).actions
     Counts(
       actions.size,
       actions.map(a => a.committeeVotes.size + a.drepVotes.size + a.poolVotes.size).sum,
@@ -177,10 +178,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     assertEquals(eraCounts("flatOf", era), Counts(0, 0, 0, 0))
     val enact = ratify.rsEnactState
     ConwayGovState(
-      FlatProposals(
-        Vector.empty,
-        ConwayProposals.prevIds(EraProposals.toPrevGovActionIds(era.cgsProposals.pRoots))
-      ),
+      EraProposals.empty[Conway](EraProposals.toPrevGovActionIds(era.cgsProposals.pRoots)),
       era.cgsCommittee,
       era.cgsConstitution,
       GovStateRecord.view(era.cgsCurPParams),
@@ -421,7 +419,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     val pulser = base.drepPulsing
     val enact = pulser.ratify.enact
     base.copy(
-      proposals = store,
+      proposals = StoredProposals.typed(store),
       futurePParams = StoredFuturePParams.DefinitePParamsUpdate(base.curPParams),
       drepPulsing = pulser.copy(
         snapshot = pulser.snapshot.copy(proposals = actions),

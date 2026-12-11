@@ -55,6 +55,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 import TestLedger.*
+import StoredProposals.stored
 
 /** Constructed governance scenarios: propose, vote, cross epoch boundaries, enact, with the supply
   * and the deposit pot checked after every step. The state is the native Conway state throughout:
@@ -505,7 +506,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     assert(r.e6.gov.committee.isDefined)
     assertEquals(r.e7.gov.committee, r.e6.gov.committee)
     assert(
-      !r.e7.gov.proposals.actions.exists(_.id == r.motion),
+      !r.e7.gov.proposals.stored.actions.exists(_.id == r.motion),
       "the lapsed motion is still stored"
     )
     // the control: with the voter active at the boundary into epoch 6, the same vote carries the
@@ -578,7 +579,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
       1000 * ada,
       "the deposit goes back to the return account"
     )
-    assert(e7.gov.proposals.actions.isEmpty)
+    assert(e7.gov.proposals.stored.actions.isEmpty)
   }
 
   test("an info action is never ratified: it expires and its deposit is returned") {
@@ -606,10 +607,10 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     steps.foreach(st => assertInvariants(st, s"epoch ${st.epoch}"))
     // epoch 8 is the last of its life; the pulser of epoch 9 marks it expired; the boundary into 10
     // removes it and returns the deposit
-    assert(steps(4).gov.proposals.actions.nonEmpty)
+    assert(steps(4).gov.proposals.stored.actions.nonEmpty)
     val e10 = steps(5)
     assertEquals(e10.epoch, BigInt(10))
-    assert(e10.gov.proposals.actions.isEmpty, "expired and removed")
+    assert(e10.gov.proposals.stored.actions.isEmpty, "expired and removed")
     assertEquals(e10.account(w.stakes(0)).balance.toBigInt, 1000 * ada)
     assertEquals(e10.deposited, NativeRules.obligation(e10.nes))
   }
@@ -634,8 +635,8 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     assertInvariants(e7, "enacted")
     assertEquals(e7.params.minPoolCost, 7 * ada)
     assertEquals(e7.params.minFeeA, w.params.minFeeA)
-    assertEquals(e7.gov.proposals.roots.paramUpdate, Some(id1))
-    assert(e7.gov.proposals.actions.isEmpty, "the competing proposal is gone")
+    assertEquals(e7.gov.proposals.stored.roots.paramUpdate, Some(id1))
+    assert(e7.gov.proposals.stored.actions.isEmpty, "the competing proposal is gone")
     assertEquals(e7.account(w.stakes(0)).balance.toBigInt, 1000 * ada)
     assertEquals(e7.account(w.stakes(1)).balance.toBigInt, 1000 * ada)
     assertEquals(e7.gov.prevPParams.minPoolCost, BigInt(0))
@@ -670,7 +671,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     val f7 = boundary(boundary(both))
     assertInvariants(f7, "forked")
     assertEquals(f7.params.version, (BigInt(11), BigInt(0)))
-    assertEquals(f7.gov.proposals.roots.hardFork, Some(id))
+    assertEquals(f7.gov.proposals.stored.roots.hardFork, Some(id))
   }
 
   test("during the bootstrap phase DRep thresholds are zero and DRep votes are refused") {
@@ -811,7 +812,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     val e7 = boundary(e6)
     assertInvariants(e7, "after")
     assertEquals(e7.gov.committee, None)
-    assertEquals(e7.gov.proposals.roots.committee, Some(a))
+    assertEquals(e7.gov.proposals.stored.roots.committee, Some(a))
     val e8 = boundary(e7)
     assertEquals(e8.gov.constitution.script, None, "no committee, no constitution")
     assertInvariants(e8, "still pending")
@@ -841,7 +842,7 @@ class ConwayGovernanceSuite extends ScalaCheckSuite:
     assertInvariants(e7, "after")
     assertEquals(e7.gov.constitution.script, Some(Bytes(Vector.fill(28)(5.toByte))))
     assertEquals(e7.gov.constitution.anchor.url, "https://c.invalid")
-    assertEquals(e7.gov.proposals.roots.constitution, Some(b))
+    assertEquals(e7.gov.proposals.stored.roots.constitution, Some(b))
   }
 
   test(

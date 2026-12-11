@@ -2,6 +2,13 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.era.conway.ConwayProposals.proposal",
+    "val ledger.era.conway.ConwayProposals.empty"
+   ],
+   "reason": "Conway's proposals with no action over no root (empty, Proposals.empty, the reference's Default (Proposals era) at Conway), which a Conway state starts with; and a flat proposal read as Conway's decoder reads the proposal it was stored from (proposal, ConwayProcedures.proposal), with which the Haskell state codec reads a Conway state's proposals (NodeTypeCodecs.conwayProposal)"
+  },
+  {
+   "definitions": [
     "def ledger.era.conway.ConwayProposals.actionOf"
    ],
    "reason": "Reads stored vote maps (committee, DRep, stake pool) and proposedIn/expiresAfter epochs together with an already-typed ProposalProcedure[E] into GovActionState[E] (used by both Conway and Dijkstra stored-proposal decoding); the reference has no separate flat stored-votes representation"
@@ -23,7 +30,7 @@
     "def ledger.era.conway.ConwayProposals.toStored",
     "object ledger.era.conway.ConwayProposals"
    ],
-   "reason": "the node's record of the proposals read into Conway's and written back: what is stored does not change (design §3.6), and the reference keeps no other record"
+   "reason": "the node's flat record of Conway's proposals, which Conway's governance state holds in the era's form as the reference's cgsProposals does: the record the flat pulser and RATIFY, the queries and the SCLS export read (toStored, each vote map a view of the era's, VotesView), and a flat record read back into the era's (fromStored, mkProposals over its roots and actions in order); the reference keeps no other record"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayProposals.scala"

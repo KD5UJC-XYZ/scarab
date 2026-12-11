@@ -16,6 +16,8 @@ import xyz.kd5ujc.scarab.ledger.{
   ProposalsError,
   Purposeful
 }
+import xyz.kd5ujc.scarab.ledger.era.ProposalsReadError
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.{
   BlocksMade,
@@ -83,6 +85,11 @@ object SclsStateMapper:
       * (cardano-ledger@f649f975, CanonicalState/Conway/Import.hs:396-401, [[Proposals.rebuild]]).
       */
     case ProposalForest(cause: ProposalsError)
+
+    /** The proposals rebuilt do not read into Conway's, which the governance state holds
+      * ([[ConwayProposals.fromStored]]): a proposal Conway's decoder refuses.
+      */
+    case ProposalRead(cause: ProposalsReadError)
 
     /** A pool's future parameters whose fields are not of the state's types. */
     case FuturePoolParams(pool: KeyHash[StakePool], cause: VocabError)
@@ -176,7 +183,8 @@ object SclsStateMapper:
     ) ++ future.iterator.map { case (which, value) =>
       SclsKey.Key.PParams(which) -> SclsValue.Entry.PParams(value)
     }
-    val roots = gov.proposals.roots
+    val stored = ConwayProposals.toStored(gov.proposals)
+    val roots = stored.roots
     val rootEntries = Vector(
       SclsKey.Purpose.Parameters -> Purposeful.ParamUpdate,
       SclsKey.Purpose.HardFork -> Purposeful.HardFork,
@@ -189,7 +197,7 @@ object SclsStateMapper:
         .map(id => SclsKey.Key.ProposalRoots(purpose) -> SclsValue.Entry.ProposalRoot(id))
     }
     (pools, params).tupled.flatMap { (poolEntries, parameterEntries) =>
-      projectProposals(gov.proposals.actions).map { proposalEntries =>
+      projectProposals(stored.actions).map { proposalEntries =>
         blocks ++ accounts ++ poolEntries.iterator ++ vrfHashes ++ parameterEntries ++ rootEntries ++
           proposalEntries.iterator ++ SclsDRepMapper.project(base) ++ Iterator(
             SclsKey.Key.CommitteeEntities -> SclsValue.Entry.CommitteeEntity(committeeState),
@@ -481,6 +489,7 @@ object SclsStateMapper:
         roots = rootsFrom(acc.proposalRoots)
         actions <- rebuildProposals(acc.proposals)
         store <- Proposals.rebuild(roots, actions).leftMap(Error.ProposalForest(_))
+        proposals <- ConwayProposals.fromStored(store).leftMap(Error.ProposalRead(_))
       yield
         val pStateLens = ConwayNewEpochState.ls.andThen(ConwayLedgerState.pState)
         val updatedPState = pStateLens
@@ -517,7 +526,7 @@ object SclsStateMapper:
         val withFuture = govLens.andThen(ConwayGovState.futurePParams).replace(future)(withCurr)
         val withRoots = govLens
           .andThen(ConwayGovState.proposals)
-          .replace(store)(withFuture)
+          .replace(proposals)(withFuture)
         ConwayNewEpochState.dreps.replace(ConwayNewEpochState.dreps.get(withDReps))(withRoots)
     }
 
