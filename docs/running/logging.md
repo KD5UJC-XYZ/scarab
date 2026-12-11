@@ -142,8 +142,10 @@ reference's ChainDB writes it.
 A block's way through the node is seven lines, the reference's traces with their fields: `downloadedHeader`,
 `sendFetchRequest` and `completedBlockFetch` as it comes in, `addedToCurrentChain` or `switchedToAFork` as it is
 adopted, `serverHeaderUpdate` and `sendBlock` as it goes out. They are what an evaluation reads to tell where a
-block's time goes, one line per block and peer, so without a flag none is written, nor built: the servers are given
-nothing to tell, and the only cost left is a reading of the wall clock as each reply of a peer arrives. `--log-severity
+block's time goes, one line per block and peer, so without a flag none is written and no line is built: the servers
+are given nothing to tell, and the peers' observations and the adoptions are dropped before their lines are made. What
+stays is a reading of the wall clock as each header arrives and as each block request is sent, and the adoption's event,
+which the metrics read. `--log-severity
 file:Chain=Info` turns them on for a log file, and with `--log-file-format cardano` they carry the reference's
 namespaces. `python3 scripts/devnet.py --name <yours> pool --observability 1` records them from Scarab and from the
 Haskell pools of one devnet and compares the two logs (`scripts/devnet/observability.py`): the fields and severities
