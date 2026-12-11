@@ -401,7 +401,8 @@ trait ForgeFixture:
     h.seen.map(_.collect { case ForgeEvent.Loop(t) => t })
 
   /** The slot of each line that ends a slot, in the order published: one per slot the forger
-    * handled, led or not (#1101: a slot not led logs only the line that ends it).
+    * handled, led or not (a slot not led logs `startLeadershipCheck` and the line that ends it,
+    * #1742).
     */
   def endedIn(events: Vector[ForgeEvent]): Vector[BigInt] =
     events.collect {

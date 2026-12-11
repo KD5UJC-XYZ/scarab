@@ -377,14 +377,15 @@ object LeiosClosureCheck:
   ): Either[Stop, At] =
     val (txh, tx, step) = entry
     for
-      // the batch's reference scripts against the set before it (`dsattRefScriptsSize`)
-      refScripts <- rebuild
-        .traverse(_ => at.state.batchRefScriptsSize(tx))
-        .leftMap(_ -> at.validated)
-      next <- at.state
-        .rebuild(tx, env, step.validation)
+      // with a re-builder, the batch's reference scripts against the set before it
+      // (`dsattRefScriptsSize`), from the same reading of the outputs as LEDGER's
+      ran <- rebuild
+        .fold(at.state.rebuild(tx, env, step.validation).map(None -> _))(_ =>
+          at.state.rebuildSized(tx, env, step.validation).map((size, r) => Some(size) -> r)
+        )
         .leftMap[Stop](_ -> at.validated)
-        .flatMap(_.leftMap[Stop](fs => EbRefusal.TxInvalid(index, fs) -> at.validated))
+      (refScripts, result) = ran
+      next <- result.leftMap[Stop](fs => EbRefusal.TxInvalid(index, fs) -> at.validated)
       counted <- rebuild.fold(Right(at)) { r =>
         snoc(
           r,

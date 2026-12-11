@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# The reference side of the closure benchmark (#1380), from the Leios oracle image for its GHC, cabal
-# and native libraries; its own project builds the ledger packages with optimisation (`cabal.project`).
-FROM scarab-leios-testnet:local
+# The reference side of the closure benchmark (#1380) for rc-2026w49, from the W49 Leios oracle image
+# (`cabal.project.w49`) for its GHC, cabal store and native libraries; its own project builds the
+# harness with optimisation (`cabal.project`).
+FROM scarab-leios-testnet-w49:local
 WORKDIR /oracle/leios-closure-bench
 COPY scripts/oracle/leios-testnet/bench/cabal.project ./
 COPY scripts/oracle/leios-testnet/bench/scarab-leios-closure-bench.cabal harness/

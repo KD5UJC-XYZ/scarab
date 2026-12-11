@@ -36,9 +36,7 @@
   "def node.forge.Forger.Context#prev": null,
   "def node.forge.Forger.Final#after": null,
   "def node.forge.Forger.Pool.of": null,
-  "def node.forge.Forger.Published#announced": null,
   "def node.forge.Forger.Published#named": null,
-  "def node.forge.Forger.Published#started": null,
   "def node.forge.Forger.Shared.create": null,
   "def node.forge.Forger.Ticked#params": null,
   "def node.forge.Forger.TipLedger#epoch": null,
@@ -193,6 +191,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "def node.forge.Forger.checked"
+   ],
+   "reason": "Keep, of a held attempt that a reload ends, the start and KES-state lines the reference's cancelled forging thread has already written."
+  },
   {
    "definitions": [
     "def node.forge.Forger.TipLedger#era"

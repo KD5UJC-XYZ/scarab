@@ -8,12 +8,22 @@ import cats.syntax.all.*
 import fs2.io.file.{Files, Path as FsPath}
 import io.circe.Json
 import java.nio.file.{Files as JFiles, Path}
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState}
 import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, WhetherContinue}
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorExtras, ProtocolExtras}
-import xyz.kd5ujc.scarab.ledger.{Nonce, PlutusReleases, StorageError, TxIn, TxOut, Utxo}
+import xyz.kd5ujc.scarab.ledger.{
+  Address,
+  ByteStrings,
+  Nonce,
+  PlutusReleases,
+  ScriptKind,
+  StorageError,
+  TxIn,
+  TxOut,
+  Utxo
+}
 import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   NewEpochState,
@@ -59,9 +69,12 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, SnapshotTable
   * implementations can be compared on the same input.
   *
   * Run, inside the build container: `tools/runMain xyz.kd5ujc.scarab.node.tools.ClosureBench
-  * [--export <dir>] <config.json> <snapshot dir> <address hex> <cached> <runs> <tx file or
-  * directory>...`; `--export` also writes the input as files ([[exported]]). Hand-run, not part of
-  * the node, not run by `check`.
+  * [--export <dir>] [--extra <outputs.cbor>] [--slot <slot>] <config.json> <snapshot dir> <address
+  * hex> <cached> <runs> <tx file or directory>...`; `--export` also writes the input as files
+  * ([[exported]]). A real closure announced after the snapshot may spend outputs the snapshot does
+  * not hold: `--extra` adds them, as `[[input, output], ...]` taken from their producing
+  * transactions, and `--slot` checks the closure at its own slot rather than the one after the
+  * snapshot. Hand-run, not part of the node, not run by `check`.
   */
 object ClosureBench extends IOApp:
   /** The build whose snapshots and transactions the bench reads. */
@@ -79,8 +92,8 @@ object ClosureBench extends IOApp:
 
     def message: String = this match
       case Usage =>
-        "usage: ClosureBench <config.json> <snapshot dir> <address hex|all> <cached 0..1> <runs> " +
-          "<tx file or directory>..."
+        "usage: ClosureBench [--export <dir>] [--extra <outputs.cbor>] [--slot <slot>] " +
+          "<config.json> <snapshot dir> <address hex|all> <cached 0..1> <runs> <tx file or directory>..."
       case Setup(m)                 => s"setup: $m"
       case State(m)                 => s"state: $m"
       case Tables(m)                => s"tables: $m"
@@ -96,11 +109,18 @@ object ClosureBench extends IOApp:
       cached: BigDecimal,
       runs: Int,
       txs: List[Path],
-      exportTo: Option[Path] = None
+      exportTo: Option[Path] = None,
+      extra: Option[Path] = None,
+      ebSlot: Option[BigInt] = None
   )
 
   def parse(args: List[String]): Either[Problem, Options] = args match
     case "--export" :: dir :: rest => parse(rest).map(_.copy(exportTo = Some(Path.of(dir))))
+    case "--extra" :: file :: rest => parse(rest).map(_.copy(extra = Some(Path.of(file))))
+    case "--slot" :: n :: rest =>
+      n.toLongOption
+        .toRight(Problem.Usage)
+        .flatMap(v => parse(rest).map(_.copy(ebSlot = Some(BigInt(v)))))
     case config :: snapshot :: address :: cached :: runs :: txs if txs.nonEmpty =>
       (
         (if address == "all" then Some(None) else Bytes.fromHex(address).toOption.map(Some(_))),
@@ -150,6 +170,39 @@ object ClosureBench extends IOApp:
         )
         .rescue(e => Raise[IO, Problem].raise(Problem.Tables(e.toString)))
         *> kept.get
+    }
+
+  /** The outputs of `file`, CBOR `[[input, output], ...]`, each output read as a Dijkstra block's
+    * outputs are: those a closure spends that its snapshot does not hold, made by transactions
+    * after the snapshot (a replay of a real closure announced later, #1380).
+    */
+  private def extraOutputs(file: Path)(using Raise[IO, Problem]): IO[Map[TxIn, TxOut]] =
+    given ByteStrings = ByteStrings.Chunked
+    IO.blocking(Bytes.wrap(JFiles.readAllBytes(file))).flatMap { raw =>
+      (for
+        n <- Cbor
+          .decode(raw, Cbor.Limits.Unbounded)
+          .leftMap(e => Problem.Transactions(s"extra outputs: $e"))
+        pairs <- n.value match
+          case CborValue.Arr(xs) => Right(xs.toVector)
+          case _                 => Left(Problem.Transactions("extra outputs: not an array"))
+        read <- pairs.traverse(p =>
+          p.value match
+            case CborValue.Arr(Seq(i, o)) =>
+              (
+                TxIn.decode(i).leftMap(e => Problem.Transactions(s"extra input: $e")),
+                TxOut
+                  .decode(
+                    o,
+                    Address.Mode.of(Era.Dijkstra),
+                    TxOut.Forms.of(Era.Dijkstra),
+                    ScriptKind.newest(Era.Dijkstra)
+                  )
+                  .leftMap(e => Problem.Transactions(s"extra output: $e"))
+              ).tupled
+            case _ => Left(Problem.Transactions("extra outputs: not a pair"))
+        )
+      yield read.toMap).liftTo[IO]
     }
 
   /** `nes` with `outputs` as its UTxO set. */
@@ -236,14 +289,17 @@ object ClosureBench extends IOApp:
     * state as the Haskell node writes it (`DebugNewEpochState`'s codec, whose UTxO is `map(0)`);
     * `utxo.cbor`, the outputs the closure spends from before it, a map of each input (`[transaction
     * id, index]`) to the output's bytes as the ledger holds them; `closure.cbor`, an array of the
-    * closure's transactions in block form; `cached.json`, the positions the cache holds; and
-    * `slot.txt`, the slot the closure is checked at.
+    * closure's transactions in block form; `references.cbor`, the endorser block's own bytes (its
+    * references, whose hash is the EB hash), from which a reference harness rebuilds the
+    * announcement; `cached.json`, the positions the cache holds; and `slot.txt`, the slot the
+    * closure is checked at.
     */
   private def exported(
       dir: Path,
       nes: NewEpochState[Dijkstra],
       outputs: Map[TxIn, TxOut],
       closure: NonEmptyVector[Bytes],
+      references: Bytes,
       positions: Vector[Int],
       slot: BigInt
   )(using Raise[IO, Problem]): IO[Unit] =
@@ -279,6 +335,7 @@ object ClosureBench extends IOApp:
         JFiles.write(dir.resolve("nes.cbor"), state.toArray)
         JFiles.write(dir.resolve("utxo.cbor"), utxo)
         JFiles.write(dir.resolve("closure.cbor"), txs)
+        JFiles.write(dir.resolve("references.cbor"), references.toArray)
         JFiles.writeString(dir.resolve("cached.json"), positions.mkString("[", ",", "]"))
         JFiles.writeString(dir.resolve("slot.txt"), slot.toString)
       }
@@ -305,11 +362,14 @@ object ClosureBench extends IOApp:
         .flatMap(_.leftMap(e => Problem.Setup(e.message)).liftTo[IO])
       loaded <- stateOf(options.snapshot)
       (ext0, snapshotSlot) = loaded
-      outputs <- outputsAt(options.snapshot, options.address)
+      tabled <- outputsAt(options.snapshot, options.address)
+      added <- options.extra.traverse(extraOutputs).map(_.getOrElse(Map.empty))
+      outputs = tabled ++ added
       _ <- log(
         "state",
         "slot" -> Json.fromBigInt(snapshotSlot),
-        "outputs" -> Json.fromInt(outputs.size)
+        "outputs" -> Json.fromInt(outputs.size),
+        "added" -> Json.fromInt(added.size)
       )
       ext <- (ext0.ledgerState.state match
         case EraLedgerState.InShelleyEra(ShelleyBasedEra.SDijkstra, s) =>
@@ -344,7 +404,7 @@ object ClosureBench extends IOApp:
       body = LeiosEb.of(inputs)
       closure <- referenced(body, inputs).liftTo[IO]
       _ <- log("closure", "transactions" -> Json.fromInt(closure.length))
-      slot = snapshotSlot + 1
+      slot = options.ebSlot.getOrElse(snapshotSlot + 1)
       plutus = PlutusReleases.unsized(setup.globals.referenceBuild)
       env = MempoolEnv(setup.globals, setup.geometry, plutus.interruptible, plutus.decoder)
       at <- SlotNo.fromBigInt(slot).leftMap(v => Problem.Tick(v.toString)).liftTo[IO]
@@ -367,6 +427,7 @@ object ClosureBench extends IOApp:
           nes,
           outputs,
           closure,
+          body.encoded,
           hashes.indices.filter(i => held(hashes(i))).toVector,
           slot
         )

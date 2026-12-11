@@ -429,6 +429,41 @@ class DijkstraNativeScriptSuite extends ScalaCheckSuite:
     }
   }
 
+  // `hashScript` of Dijkstra, the hash each native script memoizes (an Optimisation approved for
+  // #1380 on 2026-12-10, REF-6), against the hash of every era: Blake2b-224 of the prefix `0` and
+  // the original bytes, a decoded sub-script's the empty bytes
+  private def hashesAsEveryEra(script: DijkstraNativeScript): Boolean =
+    val s = DijkstraScript.instance
+    def one(level: DijkstraNativeScript): Boolean =
+      val wrapped = s.fromNativeScript(level)
+      val fresh = xyz.kd5ujc.scarab.crypto.Blake2b.hash224
+        .hash(Bytes(Vector(s.scriptPrefixTag(wrapped))) ++ s.originalBytes(wrapped))
+      s.hashScript(wrapped) == fresh && s.hashScript(wrapped) == fresh
+    // every level, a tail-recursive walk: a script may be as deep as a block
+    @scala.annotation.tailrec
+    def walk(todo: List[DijkstraNativeScript]): Boolean = todo match
+      case Nil => true
+      case level :: rest =>
+        one(level) && walk(
+          level.getRequireAllOf
+            .orElse(level.getRequireAnyOf)
+            .orElse(level.getRequireMOf.map(_._2))
+            .fold(rest)(_.toList ++ rest)
+        )
+    walk(List(script))
+
+  property("a native script's memoized hash is the hash of its prefix and bytes, its subs' too") {
+    forAll(genScript(2)) { encoded =>
+      ours(hex(encoded)).fold(e => Prop(false) :| s"$encoded: $e", s => Prop(hashesAsEveryEra(s)))
+    }
+  }
+
+  test("every native script the build read hashes as every era hashes a script") {
+    readScripts.foreach { (name, raw) =>
+      assert(hashesAsEveryEra(ours(raw).fold(e => fail(s"$name: $e"), identity)), name)
+    }
+  }
+
   test("a deep Conway script carries into Dijkstra on a small stack, its bytes kept") {
     val depth = 1000
     // each level an indefinite list of one, a form w47's translation wrote anew

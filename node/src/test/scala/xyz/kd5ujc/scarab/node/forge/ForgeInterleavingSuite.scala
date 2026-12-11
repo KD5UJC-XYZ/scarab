@@ -297,8 +297,8 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
 
   test("a KES expiry boundary, the slot driver's update first") {
     // the expiry's first slot is led, but no forge moves the key into a period the clock has not
-    // reached: the slot driver's update at the onset is the first, and ends the slot with its start,
-    // at the period change, and the key's failure, none of a forge's steps
+    // reached: the slot driver's update at the onset is the first, and ends the slot with its start
+    // and the key's failure, none of a forge's steps
     for
       held <- holds()
       ran <- running(expiring, expiry - 2, held, kesStart = 0, epoch = 6) { (h, _) =>
@@ -353,12 +353,12 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
   }
 
   test(
-    "a KES expiry boundary, a forge claimed late refused before the key: one start in the period"
+    "a KES expiry boundary, a forge claimed late refused before the key: each slot started once"
   ) {
     // the ledger view of no slot can be forecast from the chain's origin (`noLedgerView`): the forge
     // of the expiry's first slot, claimed on a late wake, ends before the KES check, and the slot
-    // driver's update poisons the key; the next slots, not led, end in the slot driver, with no
-    // second `startLeadershipCheck` for the period
+    // driver's update poisons the key; the next slots, not led, end in the slot driver, each with
+    // its own `startLeadershipCheck` (#1742)
     val seed = seedLeading(Vector(expiry), Vector(expiry + 1, expiry + 2))
     for
       held <- holds(Forger.Point.Updating(expiry - 1), Forger.Point.Updating(expiry))
@@ -384,13 +384,38 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
       }
       assertEquals(
         period.filter(_._2 == "StartLeadershipCheck").map(_._1),
-        Vector(expiry),
+        Vector(expiry, expiry + 1, expiry + 2),
         period.toString
       )
       assertEquals(
         period.filter(_._2 == "NoLedgerView").map(_._1),
         Vector(expiry, expiry + 1, expiry + 2),
         "each slot refused before the key"
+      )
+      // the forging fiber's refusal of the period's first slot, before the key, writes no KES
+      // state: the reference writes it only once the slot's checks reach the forge state's update
+      // (`Block/Forging.hs` 213-226 at ouroboros-consensus d6856cd1; #1742)
+      val first = ran.events.indexOf(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(expiry)))
+      val refusal = ran.events.indexWhere {
+        case ForgeEvent.Loop(t: ForgeTrace.NoLedgerView) => t.slot == expiry
+        case _                                           => false
+      }
+      assert(0 <= first && first < refusal, ran.events.toString)
+      // to the next slot's start: a state written after the refusal would be the slot's too
+      val next = ran.events.indexWhere(
+        {
+          case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(other)) => other != expiry
+          case _                                                       => false
+        },
+        refusal
+      )
+      assertEquals(
+        ran.events.slice(first, if next < 0 then ran.events.size else next).collect {
+          case e: ForgeEvent.StateInfo                                  => e
+          case e @ ForgeEvent.Loop(_: ForgeTrace.ForgeStateUpdateError) => e
+        },
+        Vector.empty,
+        "no KES state in the slot refused before the key"
       )
       assertEquals(
         ran.stats.getOrElse(6, ForgeEpochStats()).slotsChecked,
@@ -617,15 +642,15 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     yield
       assertEquals(endedIn(ran.events).filter(_ == s), Vector(s), "the forge's outcome, once")
       assert(forged(ran, s).nonEmpty, "its block, published")
-      // the period's start line once, the forge's, and its KES state once
+      // each slot's start line once, the forge's for s, and the KES state once in each slot
       assertEquals(
         ran.events.collect { case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)) =>
           slot
         },
-        Vector(s),
-        "the period's start lines"
+        Vector(s, s + 1),
+        "the slots' start lines"
       )
-      assertEquals(ran.events.count(_.isInstanceOf[ForgeEvent.StateInfo]), 1, "the KES state")
+      assertEquals(ran.events.count(_.isInstanceOf[ForgeEvent.StateInfo]), 2, "the KES state")
       assertEquals(
         ran.events.collect { case ForgeEvent.Loop(ForgeTrace.NodeNotLeader(slot)) => slot },
         Vector(s + 1)
@@ -683,12 +708,31 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
 
   private def credentialsReplaced(ran: Ran, s: BigInt)(using munit.Location): Unit =
     assertEquals(forged(ran, s), None, "no block of replaced credentials is handed over")
-    assert(
-      ran.events.exists {
-        case ForgeEvent.Discarded(slot, DiscardReason.Credentials, Some(_)) => slot == s
-        case _                                                              => false
-      },
-      ran.events.toString
+    // the slot was checked and the key's state written, as the reference's forging thread of the
+    // replaced credentials writes them before the reload ends it; nothing of the block it signed
+    val start = ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(s))
+    ran.events.drop(ran.events.indexOf(start)) match
+      case Vector(
+            `start`,
+            ForgeEvent.StateInfo(_),
+            ForgeEvent.Discarded(slot, DiscardReason.Credentials, Some(_)),
+            _*
+          ) if slot == s =>
+        ()
+      case other => fail(s"the slot's lines: start, state, discard; got $other")
+    assertEquals(
+      ran.events.collect { case ForgeEvent.Loop(t) if t.slot == s => t },
+      Vector(ForgeTrace.StartLeadershipCheck(s)),
+      "the slot's forge-loop lines"
+    )
+    assertEquals(
+      ran.stats.getOrElse(geometry.epochOf(s), ForgeEpochStats()).slotsChecked,
+      ran.events.count {
+        case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)) =>
+          geometry.epochOf(slot) == geometry.epochOf(s)
+        case _ => false
+      }.toLong,
+      "every slot checked is counted, this one with them"
     )
 
   test(
