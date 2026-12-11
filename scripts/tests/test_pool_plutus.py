@@ -568,19 +568,25 @@ class TraceOptionsTest(unittest.TestCase):
             pool.pool_trace_options("n")
 
     def test_the_pool_scenario_sets_the_options_right_after_the_environment(self):
-        calls = []
-        args = types.SimpleNamespace(name="n", pool=1, keep=False)
-        with tempfile.TemporaryDirectory() as d, \
-                patch.object(pool, "data_root", return_value=pathlib.Path(d) / "run"), \
-                patch.object(pool, "start_reference"), patch.object(pool, "host_load", return_value={}), \
-                patch.object(pool, "pool_environment", side_effect=lambda a: calls.append("environment") or ({}, {})), \
-                patch.object(pool, "pool_trace_options",
-                             side_effect=lambda name: calls.append("traceOptions") or (_ for _ in ()).throw(SystemExit("stop"))), \
-                patch.object(pool, "docker", return_value=types.SimpleNamespace(returncode=0, stdout="", stderr="")), \
-                patch.object(pool, "keep_reference_logs"), patch.object(util, "SOCKET", util.SOCKET), \
-                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
-            pool.pool(args)
-        self.assertEqual(calls, ["environment", "traceOptions"])
+        for tier, expected in ((None, None), (1, reference_tracing.WORKBENCH_TRACE_OPTIONS)):
+            calls = []
+
+            def trace_options(name, options=None):
+                calls.append(("traceOptions", name, options))
+                raise SystemExit("stop")
+            args = types.SimpleNamespace(name="n", pool=1, keep=False, observability=tier)
+            with self.subTest(tier=tier), tempfile.TemporaryDirectory() as d, \
+                    patch.object(pool, "data_root", return_value=pathlib.Path(d) / "run"), \
+                    patch.object(pool, "start_reference"), patch.object(pool, "host_load", return_value={}), \
+                    patch.object(pool, "pool_environment",
+                                 side_effect=lambda a: calls.append("environment") or ({}, {})), \
+                    patch.object(pool, "pool_trace_options", side_effect=trace_options), \
+                    patch.object(pool, "docker",
+                                 return_value=types.SimpleNamespace(returncode=0, stdout="", stderr="")), \
+                    patch.object(pool, "keep_reference_logs"), patch.object(util, "SOCKET", util.SOCKET), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                pool.pool(args)
+            self.assertEqual(calls, ["environment", ("traceOptions", "n", expected)])
 
 
 def point_show(slot, h):

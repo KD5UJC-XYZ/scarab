@@ -201,6 +201,8 @@ fixtures/reference/leios-ntc-queries-w49 records the same queries from the final
 locally generated reference states and one public Musashi state (provenance in its README.md).
 fixtures/reference/dijkstra-epoch-w49 contains the corresponding final W49 epoch and governance outputs,
 with the separate release-image genesis case identified in its README.md.
+fixtures/reference/observability-spec holds unchanged JSON Schemas and an example log of cardano-node (Apache-2.0),
+commit f96cc4d3d46286719a07985aebdd052c56675321, bench/perf-observables-spec (provenance in its README.md).
 fixtures/reference/dijkstra-epoch holds the ledger states the same cardano-ledger reaches when it ticks two of those state files across
 Dijkstra's epoch boundaries (provenance in fixtures/reference/dijkstra-epoch/README.md).
 fixtures/reference/leios-testnet-context-refusals holds, under the project's licence (Apache-2.0), synthetic Dijkstra

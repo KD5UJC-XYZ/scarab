@@ -53,6 +53,35 @@ DEFAULT_TRACE_OPTIONS = {
 INVALID_BLOCK = "ChainDB.AddBlockEvent.AddBlockValidation.InvalidBlock"
 POOL_TRACE_OPTIONS = {**DEFAULT_TRACE_OPTIONS, INVALID_BLOCK: {"severity": "Info"}}
 
+# The options the benchmarking workbench runs a node with (cardano-node 2d43d1c5
+# `nix/workbench/service/tracing.nix`): what the log of a node under evaluation holds, so what a comparison of
+# Scarab's log with a Haskell node's needs both to write (`observability.py`). Nothing is rate limited in it.
+WORKBENCH_TRACE_OPTIONS = {
+    "": {"severity": "Notice", "backends": ["Stdout MachineFormat", "EKGBackend"]},
+    **{namespace: {"severity": "Debug"} for namespace in (
+        "BlockFetch.Client", "BlockFetch.Server", "ChainDB", "ChainSync.Client", "ChainSync.ServerHeader", "Forge.Loop",
+        "Forge.StateInfo", "Mempool", "Net.AcceptPolicy", "Net.ConnectionManager.Local",
+        "Net.ConnectionManager.Remote", "Net.ErrorPolicy", "Net.Handshake.Local", "Net.Handshake.Remote",
+        "Net.InboundGovernor.Local", "Net.InboundGovernor.Remote", "Net.InboundGovernor.Transition",
+        "Net.PeerSelection.Actions", "Net.PeerSelection.Selection", "Net.Peers.Ledger", "Net.Peers.LocalRoot",
+        "Net.Peers.PublicRoot", "Net.Server.Local", "Net.Server.Remote", "Resources", "Startup.DiffusionInit",
+        "TxSubmission.TxInbound")},
+    **{namespace: {"severity": "Info"} for namespace in (
+        "Consensus.GSM", "LedgerMetrics", "Net.InboundGovernor.Local.RemoteState", "Version.NodeVersion")},
+    **{namespace: {"severity": "Notice"} for namespace in (
+        "BlockFetch.Decision", "BlockFetch.Remote", "BlockFetch.Remote.Serialised", "BlockchainTime",
+        "ChainDB.ReplayBlock.LedgerReplay", "ChainSync.Local", "ChainSync.Remote", "ChainSync.Remote.Serialised",
+        "ChainSync.ServerBlock", "Net", "Net.DNSResolver", "Net.Mux.Local", "Net.Mux.Remote",
+        "Net.PeerSelection.Initiator", "Net.PeerSelection.Responder", "NodeState", "Shutdown", "Startup",
+        "StateQueryServer", "TxSubmission.Local", "TxSubmission.LocalServer", "TxSubmission.MonitorClient",
+        "TxSubmission.Remote", "TxSubmission.TxOutbound")},
+    "Net.PeerSelection.Counters": {"severity": "Debug", "detail": "DMinimal"},
+    **{namespace: SILENCE for namespace in (
+        "ChainDB.LedgerEvent.Flavor.V1", "ChainDB.LedgerEvent.Flavor.V2", "ChainDB.PerasCertDbEvent",
+        "ChainDB.LedgerEvent.Forker", "Mempool.AttemptAdd", "Mempool.LedgerFound", "Mempool.LedgerNotFound",
+        "Mempool.Synced", "Mempool.SyncNotNeeded")},
+}
+
 # The traces the harness reads from a pool's log, with the severity 11.1.3 gives each (its `trace-documentation`):
 # the refusals of a block, and the chain changes that name a block the pool adopted.
 READ = {
@@ -124,12 +153,12 @@ def emitted(options, namespace, severity):
     return floor is not None and floor != "Silence" and SEVERITIES.index(severity) >= SEVERITIES.index(floor)
 
 
-def pool_configuration(config):
-    """`config` (create-env's configuration, parsed) with the pool scenarios' trace options. A configuration that
-    already sets trace options is refused: what it would replace is not known here."""
+def pool_configuration(config, options=None):
+    """`config` (create-env's configuration, parsed) with the pool scenarios' trace options, or with `options`. A
+    configuration that already sets trace options is refused: what it would replace is not known here."""
     if config.get("TraceOptions"):
         raise ValueError(f"the reference configuration already sets TraceOptions: {sorted(config['TraceOptions'])}")
-    return {**config, "TraceOptions": POOL_TRACE_OPTIONS}
+    return {**config, "TraceOptions": options or POOL_TRACE_OPTIONS}
 
 
 TX_INBOUND = "TxSubmission.TxInbound"
