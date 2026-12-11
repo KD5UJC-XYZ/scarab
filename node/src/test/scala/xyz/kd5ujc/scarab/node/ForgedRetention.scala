@@ -132,8 +132,8 @@ private[node] object ForgedRetention extends munit.Assertions:
           header: Header,
           raw: Bytes,
           @scala.annotation.unused predecessor: BlockPool.Predecessor
-      )(using Raise[IO, NodeError]): IO[Unit] =
-        prepared.update(_ :+ header.hash) *> put(header, raw)
+      )(using Raise[IO, NodeError]): IO[Option[ValidationError]] =
+        (prepared.update(_ :+ header.hash) *> put(header, raw)).as(None)
       def store(
           header: Header,
           raw: Bytes,

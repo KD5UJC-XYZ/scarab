@@ -2,25 +2,38 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
+import cats.effect.{IO, Ref}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.{BlockRef, Praos2}
+import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, Praos2, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
 import xyz.kd5ujc.scarab.consensus.leios.{
   Certified,
+  EbBounds,
   LeiosCertification,
   LeiosExtValidationError,
+  LeiosValidClaims,
   TipCommittee
 }
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, MirrorState}
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, RbHash, Signers, VerificationError, Weight}
 import cats.mtl.Raise
 import xyz.kd5ujc.scarab.consensus.leios.CertifyDecision
-import xyz.kd5ujc.scarab.ledger.{Header, LeiosBlock, LeiosHeader, NodeError, StorageError}
+import xyz.kd5ujc.scarab.ledger.{
+  BlockFailure,
+  Header,
+  LeiosBlock,
+  LeiosCertRejection,
+  LeiosHeader,
+  NodeError,
+  StorageError,
+  ValidationError
+}
 import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, DijkstraForge, DijkstraParent, LeiosCertifying}
 import xyz.kd5ujc.scarab.protocol.EbHash
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo, WithOrigin}
+import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{EbPoint, NtNHeader, ReferenceBuild, StateLayout}
@@ -31,7 +44,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
   * headers from the snapshot of block 24,189 to its parent. All five blocks are in epoch 23, so the
   * parent's committee and threshold can be read from that snapshot.
   */
-class LeiosCertificateFixtureSuite extends munit.FunSuite:
+class LeiosCertificateFixtureSuite extends FailsOnUncaught:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
   private val leios = Path.of("fixtures/leios")
   private def rows(file: String): Vector[Array[String]] =
@@ -62,8 +75,8 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
     setup.handOver
   )
 
-  /** The headers of 24,190 through 24,192, read from their ChainSync envelopes. */
-  private lazy val toParent: Vector[Header] = rows("headers-after-505431.tsv").take(3).map { r =>
+  /** The headers of 24,190 through 24,193, read from their ChainSync envelopes. */
+  private lazy val headers: Vector[Header] = rows("headers-after-505431.tsv").take(4).map { r =>
     NtNHeader.codec
       .decode(hex(r(4)))
       .left
@@ -71,6 +84,7 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
       .flatMap(Header.fromNtN(_, setup.geometry.byron.epochSlots).left.map(_.message))
       .fold(e => fail(e), identity)
   }
+  private lazy val toParent: Vector[Header] = headers.take(3)
 
   /** The chain-dependent state after 24,192: the parent of the certifying block. */
   private lazy val parent: Praos2.State =
@@ -93,15 +107,15 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
   private lazy val cert: Certificate =
     certifying.leiosCertificate.map(_.certificate).getOrElse(fail("no certificate"))
 
+  private lazy val anchorNes: NewEpochState[Dijkstra] = anchor.ledger(None).toOption.flatten match
+    case Some(i: InEra.Of[e]) =>
+      i.era match
+        case ShelleyBasedEra.SDijkstra => i.read.nes.fold(e => fail(e.toString), identity)
+        case other                     => fail(s"not in Dijkstra: $other")
+    case other => fail(s"no Shelley-based ledger: $other")
   private lazy val tip: TipCommittee =
-    val nes: NewEpochState[Dijkstra] = anchor.ledger(None).toOption.flatten match
-      case Some(i: InEra.Of[e]) =>
-        i.era match
-          case ShelleyBasedEra.SDijkstra => i.read.nes.fold(e => fail(e.toString), identity)
-          case other                     => fail(s"not in Dijkstra: $other")
-      case other => fail(s"no Shelley-based ledger: $other")
     LeiosCertification
-      .leiosCommitteeOfTip(nes)(using ShelleyBasedEra.SDijkstra)
+      .leiosCommitteeOfTip(anchorNes)(using ShelleyBasedEra.SDijkstra)
       .fold(e => fail(e.toString), _.getOrElse(fail("no committee in Dijkstra")))
 
   private def rbHash(b: Bytes): RbHash = RbHash.fromBytes(b).getOrElse(fail("not 32 bytes"))
@@ -236,6 +250,75 @@ class LeiosCertificateFixtureSuite extends munit.FunSuite:
       Right(Left(LeiosExtValidationError.LeiosMissingCommittee(point, cert)))
     )
   }
+  // the node's arrival check as `Main` builds it (`LeiosClaimCheck.precheck` through `arrival`),
+  // on the block as delivered: its certificate read from its bytes and decided on the committee
+  // the parent's view seats, epoch 23's. At the epoch's quorum the claim the reference adopted is
+  // recorded and the block goes on; at a quorum above the signers' weight the claim is rejected
+  // and the block is invalid (`checkLeiosCert`, ouroboros-consensus d6856cd1
+  // `Storage/ChainDB/Impl/ChainSel.hs:518-540`)
+  test(
+    "on arrival, the block's certificate is read from its bytes, recorded at the quorum and refused above it"
+  ):
+    val header = headers(3)
+    val (seats, quorum) = LeiosCertification
+      .committeeBasis(anchorNes)(using ShelleyBasedEra.SDijkstra)
+      .fold(e => fail(e.toString), _.getOrElse(fail("no committee in Dijkstra")))
+    val weight = check(cert).toOption.flatMap(_.toOption).map(_.weight).getOrElse(fail("weight"))
+    val above = weight.value + Rational(1, BigInt(10).pow(30))
+    val parentRef = toParent.last
+    def parentAt(q: Rational) = BlockPool.Predecessor.Validated(
+      parentRef.slot,
+      LeiosView.Of(EbBounds.zero, Praos2.CommitteeSeats.Seated(seats), q)
+    )
+    for
+      claims <- Ref.of[IO, LeiosValidClaims](LeiosValidClaims.empty)
+      traced <- Ref.of[IO, Vector[log.NodeEvent]](Vector.empty)
+      arrival = LeiosClaimCheck.arrival[IO](
+        LeiosClaimCheck.precheck[IO, Option[Unit]](
+          claims,
+          IO.pure(VolatileChain(2160, Anchor(None, None), Vector.empty)),
+          _ => IO.pure(None),
+          (c, q) => IO.pure(LeiosCertification.tipCommittee(c, q)),
+          IO.pure(_ => None)
+        ),
+        event => traced.update(_ :+ event)
+      )
+      refused <- arrival(header, certifyingBytes, parentAt(above))
+      admitted <- arrival(header, certifyingBytes, parentAt(quorum))
+      events <- traced.get
+    yield
+      assertEquals(header.hash, certifying.header.hash)
+      assertEquals(
+        refused,
+        Some(
+          ValidationError(
+            header.point,
+            BlockFailure.LeiosCert(
+              LeiosCertRejection.Invalid(VerificationError.InsufficientWeight(weight))
+            )
+          )
+        )
+      )
+      assertEquals(admitted, None)
+      assertEquals(
+        events,
+        Vector(
+          log.NodeEvent.LeiosClaimNotRecorded(
+            header.slot,
+            header.hash,
+            LeiosClaimCheck.Outcome.Decided(
+              LeiosValidClaims.Verdict.Rejected(
+                LeiosValidClaims.Rejection.InvalidCertificate(
+                  rbHash(parentRef.hash),
+                  VerificationError.InsufficientWeight(weight)
+                )
+              )
+            )
+          ),
+          log.NodeEvent.LeiosValidClaim(header.slot, header.hash, parentRef.slot, parentRef.hash, 1)
+        )
+      )
+
   // the forger's decision on the parent and the block it assembles of it (`decideLeiosCertify`,
   // `mkBody`, `mkHeader`: ouroboros-consensus d6856cd1 `NodeKernel/Forge.hs`,
   // `Shelley/Ledger/Forge.hs`): what the fixtures hold of 24,193 is reproduced; its KES

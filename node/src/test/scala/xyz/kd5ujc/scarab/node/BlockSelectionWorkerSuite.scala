@@ -15,6 +15,7 @@ import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
   Header,
   HeaderStructureProblem,
+  LeiosCertRejection,
   ValidationError,
   NodeError,
   StorageError
@@ -191,6 +192,161 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
           }
         }
       yield ()
+    }
+  }
+
+  /** What a node did with two blocks delivered by one session with `diffusion`, the second
+    * certifying with a claim the arrival check rejects ([[LeiosClaimCheck.arrival]] over a precheck
+    * whose outcome for it is that rejection): the refusal expected, what was recorded invalid,
+    * reported to the session and stopped on, the blocks the rules judged, the selection's blocks
+    * and the blocks it was extended by, what the arrival traced, and its traces and the session's
+    * reports in the order they were made. The adds are followed by a reselection, which the refused
+    * block is hidden from too.
+    */
+  private final case class Arrival(
+      refusal: ValidationError,
+      known: Map[Bytes, ValidationError],
+      reports: Vector[ValidationError],
+      fatals: Vector[Fatal],
+      judged: Vector[Bytes],
+      selected: Vector[Bytes],
+      extended: Vector[Bytes],
+      traced: Vector[xyz.kd5ujc.scarab.node.log.NodeEvent],
+      order: Vector[Either[xyz.kd5ujc.scarab.node.log.NodeEvent, ValidationError]],
+      bodies: Vector[BlockPool.Delivered]
+  )
+
+  private def arrival(diffusion: BlockPool.Diffusion): IO[Arrival] =
+    for
+      chain <- ForgedChain.forge(5000 until 5060)
+      bodies <- checked(chain, 2)
+      target = bodies(1).header
+      announcing = xyz.kd5ujc.scarab.crypto.bls.RbHash
+        .fromBytes(bodies(0).header.hash)
+        .getOrElse(fail("a header hash of 32 bytes"))
+      invalid = xyz.kd5ujc.scarab.crypto.bls.VerificationError.InvalidSignature
+      rejected = LeiosClaimCheck.Outcome.Decided(
+        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.Verdict.Rejected(
+          xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.Rejection
+            .InvalidCertificate(announcing, invalid)
+        )
+      )
+      judged <- Ref.of[IO, Vector[Bytes]](Vector.empty)
+      traced <- Ref.of[IO, Vector[xyz.kd5ujc.scarab.node.log.NodeEvent]](Vector.empty)
+      order <- Ref.of[IO, Vector[Either[xyz.kd5ujc.scarab.node.log.NodeEvent, ValidationError]]](
+        Vector.empty
+      )
+      idle <- VerifyAhead.idle[IO]
+      preparation = BlockSelection.Before.delivered[IO](
+        None,
+        _ => IO.unit,
+        _ => IO.pure(true),
+        idle,
+        (_, _) => IO.unit,
+        precheck = Some(
+          LeiosClaimCheck.arrival[IO](
+            (h, _, _) =>
+              IO.pure(
+                if h.hash == target.hash then rejected else LeiosClaimCheck.Outcome.NotCertifying
+              ),
+            event => traced.update(_ :+ event) *> order.update(_ :+ Left(event))
+          )
+        )
+      )
+      seen <- Ref.of[IO, Option[Arrival]](None)
+      _ <- node(
+        Set.empty,
+        beforeRule = h => judged.update(_ :+ h.hash),
+        preparation = preparation
+      ) { n =>
+        val report = (e: ValidationError) => n.reports.update(_ :+ e) *> order.update(_ :+ Right(e))
+        n.pool.session(Some(report), diffusion).use { sender =>
+          for
+            _ <- add(sender, bodies) *> n.pool.admissions.reprocess
+            known <- n.pool.invalidBlocks.snapshot
+            reports <- n.reports.get
+            fatals <- n.fatals.get
+            selected <- n.state.get.map(_.blocks.map(_._1.hash))
+            events <- n.events.get
+            rules <- judged.get
+            traces <- traced.get
+            ordered <- order.get
+            _ <- seen.set(
+              Some(
+                Arrival(
+                  ValidationError(
+                    target.point,
+                    BlockFailure.LeiosCert(LeiosCertRejection.Invalid(invalid))
+                  ),
+                  known.entries,
+                  reports,
+                  fatals,
+                  rules,
+                  selected,
+                  events.collect { case e: FollowerEvent.Extended => e.block.hash },
+                  traces,
+                  ordered,
+                  bodies
+                )
+              )
+            )
+          yield ()
+        }
+      }
+      result <- seen.get.map(_.getOrElse(fail("the node ran no session")))
+    yield result
+
+  // `checkLeiosCert` (ouroboros-consensus d6856cd1 `Storage/ChainDB/Impl/ChainSel.hs:518-540`): a
+  // block whose certificate's claim the arrival check rejects is invalid on its arrival: recorded,
+  // its sender blamed for the block itself, no chain selection run for it, and the node goes on.
+  // The session has diffusion pipelining off, so that the refusal of the block it added is its
+  // punishment
+  test(
+    "a block whose certificate's claim is rejected on arrival is invalid, blamed, never applied"
+  ) {
+    arrival(BlockPool.Diffusion.Off).map { seen =>
+      val first = seen.bodies(0).header
+      val target = seen.bodies(1).header
+      assertEquals(seen.known, Map(target.hash -> seen.refusal))
+      assertEquals(seen.reports, Vector(seen.refusal))
+      assertEquals(seen.fatals, Vector.empty)
+      // the rules judged the first block alone, in the admission and in the reselection after it
+      assertEquals(seen.judged, Vector(first.hash))
+      assertEquals(seen.selected, Vector(first.hash))
+      assertEquals(seen.extended, Vector(first.hash))
+      // the rejection is traced as the precheck's outcome, before the block is refused
+      assertEquals(
+        seen.traced.collect {
+          case xyz.kd5ujc.scarab.node.log.NodeEvent.LeiosClaimNotRecorded(_, hash, _) => hash
+        },
+        Vector(target.hash)
+      )
+      assertEquals(
+        seen.order.map(
+          _.left.map {
+            case xyz.kd5ujc.scarab.node.log.NodeEvent.LeiosClaimNotRecorded(_, hash, _) =>
+              Some(hash)
+            case _ => None
+          }
+        ),
+        Vector(Left(Some(target.hash)), Right(seen.refusal))
+      )
+    }
+  }
+
+  // with diffusion pipelining on, the first block a session delivers that is invalid by itself is
+  // forgiven (`InvalidBlockPunishment.BlockItself` under pipelining, `judge`): the block is still
+  // recorded invalid and never selected, and the session is not blamed
+  test("with diffusion pipelining on, a block refused on arrival is forgiven, and still invalid") {
+    arrival(BlockPool.Diffusion.On).map { seen =>
+      val first = seen.bodies(0).header
+      val target = seen.bodies(1).header
+      assertEquals(seen.known, Map(target.hash -> seen.refusal))
+      assertEquals(seen.reports, Vector.empty)
+      assertEquals(seen.fatals, Vector.empty)
+      assertEquals(seen.judged, Vector(first.hash))
+      assertEquals(seen.selected, Vector(first.hash))
+      assertEquals(seen.extended, Vector(first.hash))
     }
   }
 
@@ -736,7 +892,7 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
             @scala.annotation.unused predecessor: BlockPool.Predecessor
         )(using
             Raise[IO, NodeError]
-        ): IO[Unit] = prepared.update(_ :+ header.hash)
+        ): IO[Option[ValidationError]] = prepared.update(_ :+ header.hash).as(None)
         def store(
             @scala.annotation.unused header: Header,
             @scala.annotation.unused raw: Bytes,
@@ -779,7 +935,7 @@ class BlockSelectionWorkerSuite extends FailsOnUncaught:
           @scala.annotation.unused predecessor: BlockPool.Predecessor
       )(using
           Raise[IO, NodeError]
-      ): IO[Unit] = Raise[IO, StorageError].raise(failure)
+      ): IO[Option[ValidationError]] = Raise[IO, StorageError].raise(failure)
       def store(
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes,

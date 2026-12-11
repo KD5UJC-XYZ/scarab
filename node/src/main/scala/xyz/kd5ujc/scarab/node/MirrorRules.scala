@@ -275,7 +275,7 @@ final class MirrorRules[F[_]: Monad](
       yield MirrorStep.mapUtxo(next)(_.settled(flushed))
     header match
       case h: Header.Shelley if MirrorRules.runsDijkstra(globals, h) =>
-        dijkstraRead(state, raw).flatMap { (read, inputs) =>
+        dijkstraRead(state, h, raw).flatMap { (read, inputs) =>
           utxoStore.fold(run(state, None, read))(backed(_, inputs, None, read))
         }
       case h: Header.Shelley =>
@@ -316,17 +316,22 @@ final class MirrorRules[F[_]: Monad](
     * ([[MirrorDijkstra.readSet]]): the block in the era's types; for a block that carries a
     * certificate on a state whose ledger holds an announcement, the endorser block announced as the
     * endorser-block store holds it, resolved once (`applyEndorserBlockIfCertified`, `Forker.hs:
-    * 518-545`, ouroboros-consensus e22007791; [[MirrorDijkstra.resolve]]). A block that does not
-    * decode reads nothing, and its failure is carried to the rules, so the bytes are decoded once.
+    * 518-545`, ouroboros-consensus e22007791; [[MirrorDijkstra.resolve]]); and for a block that
+    * carries a certificate, its rejection where chain selection holds its claim not established,
+    * judged on the committee of `state`, the predecessor's ([[LeiosClaimCheck.backstop]]). A block
+    * that does not decode reads nothing, and its failure is carried to the rules, so the bytes are
+    * decoded once.
     */
-  private def dijkstraRead(state: MirrorState, raw: Bytes)(using
+  private def dijkstraRead(state: MirrorState, header: Header, raw: Bytes)(using
       Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]
   ): F[(MirrorDijkstra.Read, Set[xyz.kd5ujc.scarab.ledger.TxIn])] =
     xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock.decode(raw) match
       // the bytes' failure carried to the rules, which give its verdict; nothing is read
       case Left(error) =>
-        (MirrorDijkstra.Read(Some(Left(error)), None), Set.empty[xyz.kd5ujc.scarab.ledger.TxIn])
-          .pure[F]
+        (
+          MirrorDijkstra.Read(Some(Left(error)), None, None),
+          Set.empty[xyz.kd5ujc.scarab.ledger.TxIn]
+        ).pure[F]
       case Right(block) =>
         val txs = xyz.kd5ujc.scarab.ledger.era.EraBlockBody.dijkstra.txSeqBlockBody(block.blockBody)
         // the endorser block's references and its closure (`ResolveEndorserBlock`,
@@ -339,19 +344,43 @@ final class MirrorRules[F[_]: Monad](
                   .contramap(xyz.kd5ujc.scarab.ledger.StorageError.LeiosStore(_))
               (l.store.lookupEbBody(hash), l.store.lookupEbClosure(hash)).tupled
             }
+        // a certificate whose claim chain selection does not hold established, judged before the
+        // endorser block is applied, on the predecessor's committee
+        val predecessorSlot = state.ext.headerState.tip match
+          case xyz.kd5ujc.scarab.ledger.state.WithOrigin.At(tip) =>
+            Some(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip.slot.toBigInt))
+          case xyz.kd5ujc.scarab.ledger.state.WithOrigin.Origin => None
+        val backstop: F[Option[xyz.kd5ujc.scarab.ledger.LeiosCertRejection]] =
+          block.blockBody.leiosCert.flatTraverse(cert =>
+            (
+              leios.fold(xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty.pure[F])(
+                _.claims
+              ),
+              committeeOf(state)
+            ).mapN((held, committee) =>
+              LeiosClaimCheck.backstop(
+                held,
+                cert.certificate,
+                header.prevHash,
+                predecessorSlot,
+                committee
+              )
+            )
+          )
         // the endorser block the block applies (`applyEndorserBlockIfCertified`,
         // ouroboros-consensus e22007791 `Forker.hs:518-545`): the parent ledger state's
         // announcement, where the block carries a certificate
-        MirrorStep
-          .nesOf(state)
-          .flatMap(MirrorDijkstra.announcedPoint(_, block.blockBody.leiosCert.isDefined))
-          .traverse(MirrorDijkstra.resolve[F](_, lookup))
-          .map(certified =>
-            (
-              MirrorDijkstra.Read(Some(Right(block)), certified),
-              MirrorDijkstra.readSet(txs, certified)
-            )
+        val applied: F[Option[MirrorDijkstra.Certified]] =
+          MirrorStep
+            .nesOf(state)
+            .flatMap(MirrorDijkstra.announcedPoint(_, block.blockBody.leiosCert.isDefined))
+            .traverse(MirrorDijkstra.resolve[F](_, lookup))
+        (applied, backstop).mapN((certified, rejected) =>
+          (
+            MirrorDijkstra.Read(Some(Right(block)), certified, rejected),
+            MirrorDijkstra.readSet(txs, certified)
           )
+        )
 
   /** The committee of `state` 's ledger ([[LeiosCertification.leiosCommitteeOfTip]]), the one kept
     * for an equal basis where there is one, as a committee is kept for its epoch; none for a state
@@ -428,12 +457,15 @@ object MirrorRules:
   )
 
   /** What a Leios build's node reads a certifying block's closure from, and keeps its committees
-    * in: the endorser-block store, and the last committees seated with their basis
-    * ([[MirrorDijkstra.committeeBasis]]), used again for an equal basis.
+    * in: the endorser-block store, the last committees seated with their basis
+    * ([[MirrorDijkstra.committeeBasis]]), used again for an equal basis, and the claims its chain
+    * selection holds established (`claims`, [[LeiosClaimCheck]]), whose certificates are not judged
+    * again before their endorser block is applied ([[LeiosClaimCheck.backstop]]).
     */
   final case class Leios[F[_]](
       store: xyz.kd5ujc.scarab.storage.LeiosStore[F],
-      committees: cats.effect.Ref[F, SeatedCommittees]
+      committees: cats.effect.Ref[F, SeatedCommittees],
+      claims: F[xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims]
   )
 
   /** The committees seated last, each with its basis, the ledger committee and the quorum, newest

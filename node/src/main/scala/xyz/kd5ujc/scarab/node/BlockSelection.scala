@@ -145,6 +145,28 @@ private[node] final class BlockSelection[F[_]: Async] private (
       _ <- released.traverse_(pool.noVerdictBlocks.unreached)
     yield ()
 
+  /** A delivered block its arrival found invalid (`checkLeiosCert` 's rejection,
+    * ouroboros-consensus d6856cd1 `Storage/ChainDB/Impl/ChainSel.hs:532-540`): recorded invalid,
+    * its body pinned as a refused block's is ([[BlockPool.invalidated]]), and its sender blamed for
+    * the block itself (`InvalidBlockPunishment.BlockItself`, through [[Peer.Validation.admission]],
+    * as a refusal by the rules is), with no chain selection for it. Any point but the block's own
+    * is the last valid one for the blame, which classifies the block itself as invalid. Like a
+    * refusal by the rules, it is not cancelled midway.
+    */
+  private def refusedOnArrival(admission: BlockPool.Admission, error: ValidationError)(using
+      Raise[F, NodeError]
+  ): F[Unit] =
+    F.uncancelable { _ =>
+      pool
+        .invalidated(admission.taken, admission.delivered.header, error)
+        .flatMap(_.fold(_.raise[F, Unit], F.pure)) *>
+        Peer.Validation
+          .admission(pool, admission)
+          .rejected(error, xyz.kd5ujc.scarab.protocol.ChainSync.Point.Origin)
+          .flatMap(_.fold(_.raise[F, Peer.Rejection], F.pure))
+          .void
+    }
+
   /** Chain selection for a block this node forged, which is in the processed forest: as for a
     * delivered block, only the candidates through it, and nobody to punish for a refusal. The
     * caller holds the application lock ([[Application.locked]]) and gives its own error scope.
@@ -167,10 +189,16 @@ private[node] final class BlockSelection[F[_]: Async] private (
                   pool.processedForest.flatMap { processed =>
                     if processed.contains(header.hash) then before.passed(header)
                     else
-                      before.prepare(header, admission.taken.block, admission.predecessor) *> pool
-                        .processAdmission(admission)
-                        .flatMap(_.fold(_.raise[F, Boolean], F.pure)) *>
-                        selectLocked(BlockSelection.Cause.Admitted(admission))
+                      before
+                        .prepare(header, admission.taken.block, admission.predecessor)
+                        .flatMap { invalid =>
+                          pool
+                            .processAdmission(admission)
+                            .flatMap(_.fold(_.raise[F, Boolean], F.pure)) *>
+                            invalid.fold(selectLocked(BlockSelection.Cause.Admitted(admission)))(
+                              refusedOnArrival(admission, _)
+                            )
+                        }
                   }
               }
             }) *> pool.completeAdmission(header.hash)
@@ -325,9 +353,13 @@ private[node] object BlockSelection:
     * does not prepare (older than the immutable tip, or already processed) is `passed` by.
     */
   trait Before[F[_]]:
+    /** The preparation of a delivered block, and the invalidity its arrival found, if any: its
+      * certificate's claim rejected (`checkLeiosCert`, ouroboros-consensus d6856cd1
+      * `Storage/ChainDB/Impl/ChainSel.hs:518-540`), for which no chain selection runs.
+      */
     def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
         Raise[F, NodeError]
-    ): F[Unit]
+    ): F[Option[ValidationError]]
 
     /** What runs once, after the start's selection and under its lock, before any other selection
       * (none by default).
@@ -349,8 +381,9 @@ private[node] object BlockSelection:
       * passed by is the verifier's and the speculator's no longer, and the results of a block the
       * worker reached are dropped when it reaches the next. Once written to the log a block's
       * certificate, a forged block's too, is prechecked (`precheck`, [[LeiosClaimCheck]]), as the
-      * reference runs `precheckLeiosCert` after `putBlock` and before the block's chain selection
-      * (`chainSelAddBlock`, ouroboros-consensus 2416493b `ChainSel.hs:484-506`).
+      * reference runs `checkLeiosCert` after `putBlock` and before the block's chain selection
+      * (`chainSelSync`, ouroboros-consensus d6856cd1 `Storage/ChainDB/Impl/ChainSel.hs:518-540`); a
+      * delivered block whose claim it rejects is invalid ([[Before.prepare]]).
       */
     def delivered[F[_]: cats.Monad](
         received: Option[ReceivedBlocks[F]],
@@ -359,27 +392,34 @@ private[node] object BlockSelection:
         verifyAhead: VerifyAhead[F],
         reads: (Header, Bytes) => F[Unit],
         scriptsAhead: Option[ScriptsAhead[F]] = None,
-        precheck: Option[(Header, Bytes, BlockPool.Predecessor) => F[Unit]] = None,
+        precheck: Option[(Header, Bytes, BlockPool.Predecessor) => F[Option[ValidationError]]] =
+          None,
         atStart: Option[F[Unit]] = None
     ): Before[F] = new Before[F]:
       override def started: Option[F[Unit]] = atStart
       def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
           Raise[F, NodeError]
-      ): F[Unit] =
-        store(header, raw, predecessor) *> (header match
+      ): F[Option[ValidationError]] =
+        stored(header, raw, predecessor) <* (header match
           case _: Header.Shelley =>
             scriptsAhead.traverse_(_.reached(header.hash)) *>
               verifyAhead.reached(header.hash) *>
               holds(header.hash).ifM(verifyAhead.skipped, preverify(Vector(raw)))
           case _ => preverify(Vector(raw)))
       // a block forged here is stored by this too, and prechecked as one delivered is, as the
-      // reference adds a forged block by `chainSelAddBlock` (`NodeKernel/Forge.hs:553` at 2416493b)
+      // reference adds a forged block by `chainSelAddBlock` (`NodeKernel/Forge.hs:553` at 2416493b);
+      // its verdict is not used here: a rejected claim of a forged block is refused when selection
+      // reaches the block, before its endorser block is applied ([[LeiosClaimCheck.backstop]])
       def store(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
           Raise[F, NodeError]
       ): F[Unit] =
+        stored(header, raw, predecessor).void
+      private def stored(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
+          Raise[F, NodeError]
+      ): F[Option[ValidationError]] =
         received.traverse_(
           _.put(BlockRef(header.slot, header.hash, header.blockNo, header.isBoundary), raw)
-        ) *> precheck.traverse_(_(header, raw, predecessor))
+        ) *> precheck.flatTraverse(_(header, raw, predecessor))
       def ahead(header: Header, raw: Bytes): F[Unit] = header match
         case _: Header.Shelley =>
           reads(header, raw) *> verifyAhead.ahead(header, raw) *>
@@ -393,7 +433,8 @@ private[node] object BlockSelection:
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes,
           @scala.annotation.unused predecessor: BlockPool.Predecessor
-      )(using Raise[F, NodeError]): F[Unit] = cats.Applicative[F].unit
+      )(using Raise[F, NodeError]): F[Option[ValidationError]] =
+        cats.Applicative[F].pure(None)
       def store(
           @scala.annotation.unused header: Header,
           @scala.annotation.unused raw: Bytes,

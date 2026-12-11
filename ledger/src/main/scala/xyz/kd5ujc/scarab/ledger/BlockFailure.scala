@@ -158,6 +158,13 @@ enum BlockFailure:
     */
   case LeiosCertificate(error: LeiosExtValidationError)
 
+  /** Chain selection refused a block for the Leios certificate it contains
+    * (`ExtValidationErrorLeiosCert`, ouroboros-consensus d6856cd1
+    * `Storage/ChainDB/Impl/ChainSel.hs:532-540`): on its arrival ([[LeiosCertRejection]]), or, for
+    * a block whose certificate arrival could not judge, before its endorser block is applied.
+    */
+  case LeiosCert(rejection: LeiosCertRejection)
+
   /** A Praos2 header rule, retaining its typed cause. */
   case Praos2(error: Praos2Error)
 
@@ -255,9 +262,9 @@ enum BlockFailure:
     case Praos(_) | Praos2(_) => BlockRule.Praos
     case Unverifiable(r, _)   => r
     case Handover(_) | SupplyInvariant(_, _, _) | RefScriptsTooLarge(_) | BlockExUnitsTooBig(_, _) |
-        Tx(_) | Tick(_) | Mirror(_) | NotYet(_) | LeiosCertificate(_) | DijkstraBbody(_) |
-        ConwayBbody(_) | AlonzoBbody(_) | BabbageBbody(_) | ShelleyBbody(_) | AllegraBbody(_) |
-        MaryBbody(_) =>
+        Tx(_) | Tick(_) | Mirror(_) | NotYet(_) | LeiosCertificate(_) | LeiosCert(_) |
+        DijkstraBbody(_) | ConwayBbody(_) | AlonzoBbody(_) | BabbageBbody(_) | ShelleyBbody(_) |
+        AllegraBbody(_) | MaryBbody(_) =>
       BlockRule.Ledger
 
   /** The reason, as the log renders it (the text of the old `(rule, reason)` pair, unchanged). */
@@ -297,6 +304,7 @@ enum BlockFailure:
     case NotYet(part)            => part.message
     case DijkstraEra(cause)      => s"a field of the Dijkstra block is outside its type: $cause"
     case LeiosCertificate(error) => error.message
+    case LeiosCert(rejection)    => rejection.message
     case Praos2(error)           => error.message
     case DijkstraBbody(failures) =>
       s"BBODY refused the block: ${failures.iterator.mkString("; ")}"

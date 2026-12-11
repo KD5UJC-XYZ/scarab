@@ -5,6 +5,7 @@ import cats.Order
 import cats.data.NonEmptySet
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, Certificate, RbHash, VerificationError}
+import xyz.kd5ujc.scarab.ledger.LeiosCertRejection
 import xyz.kd5ujc.scarab.protocol.EbHash
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -106,6 +107,14 @@ object LeiosValidClaims:
     case AfterGenesis
     case MissingCommittee(rbHash: RbHash)
     case InvalidCertificate(rbHash: RbHash, error: VerificationError)
+
+    /** The rejection as chain selection refuses the block for it (`LeiosCertRejection`,
+      * ouroboros-consensus d6856cd1 `Leios/Cert.hs:39-46`), which names no hash.
+      */
+    def certRejection: LeiosCertRejection = this match
+      case AfterGenesis                 => LeiosCertRejection.AtGenesis
+      case MissingCommittee(_)          => LeiosCertRejection.WithoutCommittee
+      case InvalidCertificate(_, error) => LeiosCertRejection.Invalid(error)
 
   /** What to do with a certifying block's claim (`ClaimVerdict`, `LeiosValidClaims.hs` 177-191). */
   enum Verdict derives CanEqual:

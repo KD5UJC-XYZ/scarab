@@ -865,7 +865,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         setup.handOver,
         setup.byronHistory,
         PlutusBackend.default,
-        dijkstra = MirrorDijkstra.Read(None, certified)
+        dijkstra = MirrorDijkstra.Read(None, certified, None)
       ) match
         case Right(Right(next)) =>
           // the closure's transaction is applied: its outputs are in the UTxO set
@@ -876,6 +876,103 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           )
         case other => fail(s"the certifying block was not applied: $other")
     }
+  }
+
+  // `checkLeiosCert` (ouroboros-consensus d6856cd1 `Storage/ChainDB/Impl/ChainSel.hs:1503-1545`)
+  // for a certifying block whose claim chain selection's check did not decide, through the node's
+  // block rules: judged before the endorser block is applied ([[LeiosClaimCheck.backstop]]), on
+  // the predecessor's committee, which is the one the block's slot seats. The committee's
+  // certificate holds and the block applies; one over another block's hash refuses the block as
+  // the arrival's check does (`:532-540`), whatever its endorser block; the committee's
+  // certificate over an endorser block the store lacks stops the node as before
+  test(
+    "through the block rules, a certificate whose claim is not held is judged before its endorser block"
+  ) {
+    for
+      c <- certifying
+      (certifyingBlock, split, _, after, announcingBlock, endorsing) = c
+      picked <- slots
+      (_, _, certB) = picked
+      tip = refOf(announcingBlock.header)
+      other = RbHash
+        .fromBytes(Bytes.fromArray(Array.fill[Byte](32)(9)))
+        .getOrElse(fail("not 32 bytes"))
+      wrong = right(
+        Certificate.aggregate(
+          committeeOf(after).committee,
+          Vector(0, 1, 2, 3)
+            .map(i =>
+              right(SeatId.fromInt(i)) ->
+                right(xyz.kd5ujc.scarab.crypto.bls.MinSig.sign(voters(i)._1, other.signable))
+            )
+            .toMap
+        )
+      )
+      refusedBlock = split.body match
+        case BlockBuilder.Assembly.InDijkstra(body, e) =>
+          forge(
+            tip,
+            certifyingBlock.slot,
+            certB,
+            BlockBuilder.Assembly.InDijkstra(body.copy(leiosCertificate = Some(wrong)), e)
+          )
+        case other => fail(s"not a Dijkstra body: $other")
+      applied = (store: LeiosStore[IO], block: Forged) =>
+        for
+          committees <- Ref.of[IO, MirrorRules.SeatedCommittees](
+            MirrorRules.SeatedCommittees.empty
+          )
+          rules = new MirrorRules[IO](
+            setup.praos,
+            setup.globals,
+            setup.byronRules,
+            setup.handOver,
+            setup.byronHistory,
+            PlutusBackend.default,
+            leios = Some(
+              MirrorRules.Leios(
+                store,
+                committees,
+                IO.pure(xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty)
+              )
+            )
+          )
+          result <- Handle
+            .allow[NodeError](rules(after, block.header, block.raw).map(Right(_)))
+            .rescue(e => IO.pure(Left(e)))
+        yield result
+      valid <- applied(new MirrorDijkstraSuite.Holding(closureOf(endorsing)), certifyingBlock)
+      invalid <- applied(new MirrorDijkstraSuite.Holding(Map.empty), refusedBlock)
+      missing <- applied(new MirrorDijkstraSuite.Holding(Map.empty), certifyingBlock)
+    yield
+      valid match
+        case Right(next) =>
+          assert(
+            nesOf(next).es.ls.utxo.utxo.utxo.contains(xyz.kd5ujc.scarab.ledger.TxIn(tx.id, 0))
+          )
+        case Left(e) => fail(s"the certifying block was not applied: ${e.message}")
+      invalid match
+        case Left(
+              xyz.kd5ujc.scarab.ledger.ValidationError(
+                point,
+                xyz.kd5ujc.scarab.ledger.BlockFailure.LeiosCert(
+                  xyz.kd5ujc.scarab.ledger.LeiosCertRejection.Invalid(_)
+                )
+              )
+            ) =>
+          assertEquals(point, refusedBlock.header.point)
+        case other => fail(s"not the certificate's refusal: $other")
+      missing match
+        case Left(
+              xyz.kd5ujc.scarab.ledger.ChainError.DijkstraBlock(
+                _,
+                xyz.kd5ujc.scarab.ledger.DijkstraBlockDefect.Closure(
+                  xyz.kd5ujc.scarab.ledger.era.rules.LeiosClosureDefect.ReferencesMissing(eb)
+                )
+              )
+            ) =>
+          assertEquals(eb, endorsing.forged.point.hash)
+        case other => fail(s"not the missing endorser block's stop: $other")
   }
 
   test(

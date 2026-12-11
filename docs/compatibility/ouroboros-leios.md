@@ -14,6 +14,30 @@ on the devnet). Its blocks and two certificates carrying its vote are in [the ev
 What remains of the reference is #1589 and #73. The sections below are the record of 2026-10-16, before the node could
 follow the chain, and are kept as recorded.
 
+## Leios certificates at a block's arrival
+
+A block whose Leios certificate the arrival check rejects is invalid, as rc-2026w49's `checkLeiosCert` makes it
+(ouroboros-consensus `d6856cd1` `Storage/ChainDB/Impl/ChainSel.hs:518-540`): the node records it as invalid, blames
+the peer that delivered it for the block itself and runs no chain selection for it (`LeiosCertificateFixtureSuite`
+runs that check on a recorded certifying block's bytes). A certifying block that check does not refuse, because it
+could not judge it (its predecessor's view not known) or because its verdict is not used (a block forged here, which
+it judges), has its certificate judged in the same way, on its predecessor's committee, before its endorser block is
+applied, and a rejection refuses it with the same failure, `LeiosCertRejection` (`LeiosClaimCheckSuite`,
+`BlockSelectionWorkerSuite`, `MirrorDijkstraSuite`, `DijkstraCertifySuite`). A certificate neither check can judge (a
+committee the node cannot compute, a failure of the BLS backend) is undecided in both and keeps the earlier path: its
+endorser block is applied before BBODY judges the certificate, and one that cannot be applied stops the node.
+Unchecked: neither is compared with a reference node given such a block.
+
+Gap: two certifying blocks are not refused when they are added. A delivered block whose predecessor's view the node
+does not know (`PredecessorUnknown`: a block matched after a rollback or a CSJ graft took its announcer from the
+session's history, or a view the node could not make) is not judged on arrival. A block forged here is judged on
+arrival, but that verdict is not used. The reference judges every certifying block it adds, a forged one included
+(`addBlockAsync`, `NodeKernel/Forge.hs:657` at `d6856cd1`), with the view its header was validated against
+(`CertRbInfo`); Scarab refuses either block only if chain selection later reaches it, before its endorser block is
+applied, so one never reached is never recorded invalid, and the sender of a delivered one is never blamed. The view's
+source is #1688 (the committee at the certifying block's slot); the block matched after a rollback and the forged
+block's unused verdict are #1589.
+
 ## W49 inbound endorser block sizes
 
 A body request keeps two ledger limits for the requested slot. A ChainSync offer supplies its predecessor’s

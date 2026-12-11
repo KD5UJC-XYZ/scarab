@@ -585,6 +585,15 @@ object LeiosReplayMain extends IOApp:
           IO.delay(cache.noteEpochNonce(state.ledgerEpoch, state.protocol.epochNonce)) *>
             applied.update((n, _) => (n + 1, Some(header)))
       val praos = setup.praos.copy(verdicts = cache)
+      // no chain selection here holds a claim, so each certificate is judged before its endorser
+      // block is applied (`LeiosClaimCheck.backstop`)
+      val leiosRules = leios.map(
+        MirrorRules.Leios(
+          _,
+          committees,
+          IO.pure(xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty)
+        )
+      )
       ChainStorage
         .open[IO, MirrorState](
           dir,
@@ -593,7 +602,7 @@ object LeiosReplayMain extends IOApp:
             byronEpochSlots = setup.geometry.byron.epochSlots,
             identity = Some(setup.identity)
           ),
-          rulesOf(setup, praos, utxo, parallel, after, leios.map(MirrorRules.Leios(_, committees))),
+          rulesOf(setup, praos, utxo, parallel, after, leiosRules),
           setup.mirrorStart,
           events,
           new UtxoBacking[IO, MirrorState](utxo, dir / "utxo" / "checkpoints"),

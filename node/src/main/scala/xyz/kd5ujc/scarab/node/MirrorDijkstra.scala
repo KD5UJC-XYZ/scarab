@@ -28,6 +28,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Header,
   LeaderCheck,
   LedgerGlobals,
+  LeiosCertRejection,
   LeiosCertificationDefect,
   LeiosHeader,
   NodeError,
@@ -82,7 +83,13 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash}
   * certifies is applied before its tick wherever the reference applies or reapplies the block
   * (`ReapplyVal` and `ApplyVal` both, `withValues`, `:484-511`), with every check.
   *
-  * The order is the reference's:
+  * The order is the reference's, after one check of the node's own: a certificate whose claim chain
+  * selection does not hold established (one its check of the certificate on the block's arrival,
+  * `checkLeiosCert`, ouroboros-consensus d6856cd1 `Storage/ChainDB/Impl/ChainSel.hs:1503-1545`,
+  * could not decide, or a forged block's, whose verdict that check does not use) is judged as that
+  * check judges it ([[LeiosClaimCheck.backstop]], read with the block), and its rejection refuses
+  * the block as that check refuses it ([[BlockFailure.LeiosCert]]) before any endorser block is
+  * applied. Then:
   *   1. for a block that carries a certificate on a parent whose ledger state holds an
   *      announcement, the endorser block it announced read from the store, decoded once, and
   *      applied to that state, unticked, without validation (`applyEndorserBlockIfCertified`,
@@ -136,13 +143,16 @@ private[node] object MirrorDijkstra:
   )
 
   /** What [[MirrorRules]] read for a Dijkstra block before its rules run: the block decoded into
-    * the era's types, or why its bytes are not one ([[DijkstraBlockError]]), and the endorser block
-    * it applies as the store holds it ([[resolve]]). What is not read is computed here: the block
-    * decoded, and an endorser block it applies resolved with no store, which meets none.
+    * the era's types, or why its bytes are not one ([[DijkstraBlockError]]), the endorser block it
+    * applies as the store holds it ([[resolve]]), and the rejection of its certificate where chain
+    * selection did not hold its claim established ([[LeiosClaimCheck.backstop]]). What is not read
+    * is computed here: the block decoded, and an endorser block it applies resolved with no store,
+    * which meets none; a certificate not judged is not rejected.
     */
   final case class Read(
       block: Option[Either[DijkstraBlockError, EraBlockOf[DijkstraBlockHeader, Dijkstra]]],
-      certified: Option[Certified]
+      certified: Option[Certified],
+      rejected: Option[LeiosCertRejection]
   )
 
   /** `ledgerAnnouncedLeiosPoint (ledgerState st) <* blockLeiosCert blk` (`Forker.hs:532`,
@@ -173,7 +183,7 @@ private[node] object MirrorDijkstra:
     )
 
   object Read:
-    val none: Read = Read(None, None)
+    val none: Read = Read(None, None, None)
 
   /** The basis of a state's Leios committee ([[LeiosCertification.committeeBasis]]), none before
     * Dijkstra: what [[MirrorRules]] keeps a committee by.
@@ -390,8 +400,10 @@ private[node] object MirrorDijkstra:
     * announcement ([[announcedPoint]]), the endorser block announced applied to the parent,
     * unticked ([[closure]]), as the store held it (`certified`, read for that point, or resolved
     * here with no store, which meets none); the parent unchanged otherwise. The certificate itself
-    * is judged by BBODY alone (LEIOSCERT). Only Dijkstra has endorser blocks, and only its BBODY
-    * records an announcement: one in another era's state, which no state holds, is the node's stop
+    * is not judged here: chain selection's check judges it before (on arrival, or, where that could
+    * not decide, as [[ready]] reads [[LeiosClaimCheck.backstop]]'s verdict), and BBODY after
+    * (LEIOSCERT). Only Dijkstra has endorser blocks, and only its BBODY records an announcement:
+    * one in another era's state, which no state holds, is the node's stop
     * (`NotSupportedApplyEndorserBlock`, `Shelley/Leios.hs:74-77`). The state the block is ticked
     * from.
     */
@@ -662,6 +674,10 @@ private[node] object MirrorDijkstra:
         _ <- refuse(
           Either.cond(body.hash.bytes == announced.bodyHash, (), BlockFailure.BodyCommitment)
         )
+        // a certificate whose claim chain selection does not hold, judged as its check judges it,
+        // before anything is applied: its rejection is the block's invalidity the check gives
+        // (`ExtValidationErrorLeiosCert`, ouroboros-consensus d6856cd1 `ChainSel.hs:532-540`)
+        _ <- refuse(read.rejected.map(BlockFailure.LeiosCert(_)).toLeft(()))
         // the changes the block makes to the UTxO set carry its number, its closure's among them
         stamped = EraNes.mapUtxo(pre.nes)(_.at(announced.blockNo.toLong))
         tickedNes <- closedThenTicked(

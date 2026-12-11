@@ -402,7 +402,11 @@ object Main extends IOApp:
       collectors: Collectors.Registry[IO],
       fatal: Fatal => IO[Unit],
       origin: Option[xyz.kd5ujc.scarab.codec.Bytes],
-      precheck: (Header, xyz.kd5ujc.scarab.codec.Bytes, BlockPool.Predecessor) => IO[Unit],
+      precheck: (
+          Header,
+          xyz.kd5ujc.scarab.codec.Bytes,
+          BlockPool.Predecessor
+      ) => IO[Option[xyz.kd5ujc.scarab.ledger.ValidationError]],
       atStart: IO[Unit]
   )(using Raise[IO, NodeError], Log[IO], Metrics[IO]): Resource[IO, Unit] =
     (
@@ -1715,7 +1719,11 @@ object Main extends IOApp:
       praosConfig: Ref[IO, consensus.PraosConfig],
       warm: Peer.Prepare[IO],
       rules: MirrorRules[IO],
-      scripts: ScriptsAhead.Results
+      scripts: ScriptsAhead.Results,
+      leiosClaims: fs2.concurrent.SignallingRef[
+        IO,
+        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
+      ]
   )
 
   /** The selected chain once the stores are open, with what serves and extends it, and the
@@ -1965,6 +1973,15 @@ object Main extends IOApp:
       // evaluator and collections take from (#1499); the mempool and the forger keep their own
       scripts <- IO(ScriptsAhead.Results.create(ScriptsAhead.Bounds))
       committees <- Ref.of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
+      // the ChainDB's certified claims (`cdbLeiosValidClaims`, ouroboros-consensus d6856cd1
+      // `Storage/ChainDB/Impl.hs:262`), recorded by the precheck of each block the selection worker
+      // adds ([[LeiosClaimCheck]]), read by the Recovery Path ([[LeiosFocus]]) and by the rules,
+      // which judge again before its endorser block is applied a certificate whose claim is not
+      // held ([[LeiosClaimCheck.backstop]])
+      leiosClaims <- fs2.concurrent.SignallingRef[
+        IO,
+        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
+      ](xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty)
     yield Rules(
       praosConfig,
       raw => praosConfig.get.flatMap(cache.warm[IO](raw, _)),
@@ -1982,11 +1999,12 @@ object Main extends IOApp:
         afterBlock = Some(afterBlock),
         compute = Some(scheduling.compute),
         parallelPlutus = Some(parallelPlutus),
-        leios = run.leios.map(MirrorRules.Leios(_, committees)),
+        leios = run.leios.map(MirrorRules.Leios(_, committees, leiosClaims.get)),
         dijkstraObserver = cases.map(c => c.observeDijkstra),
         ahead = scripts.ahead
       ),
-      scripts
+      scripts,
+      leiosClaims
     )
 
   /** The chain database, or without `--db` the state the node starts from. */
@@ -2714,13 +2732,8 @@ object Main extends IOApp:
           .background
           .void
       )
-      // the ChainDB's certified claims (`cdbLeiosValidClaims`, ouroboros-consensus 2416493b
-      // `Storage/ChainDB/Impl.hs:248`), recorded by the precheck of each block the selection worker
-      // adds ([[LeiosClaimCheck]]) and read by the Recovery Path ([[LeiosFocus]])
-      leiosClaims <- fs2.concurrent.SignallingRef[
-        IO,
-        xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims
-      ](xyz.kd5ujc.scarab.consensus.leios.LeiosValidClaims.empty)
+      // the ChainDB's certified claims, which the rules read too ([[Rules]])
+      leiosClaims = rules.leiosClaims
       // whether the GSM's state is CaughtUp, which the adaptive endorsements read
       // (`(== GSM.CaughtUp) <$> readTVar varGsmState`, ouroboros-consensus d6856cd1
       // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:690`)
@@ -3381,36 +3394,22 @@ object Main extends IOApp:
     val decisionMaintenance = maintainDecisions(blockPool, genesisRuntime, fatalSink)
     // the certificate precheck's claim recording, on the committee of the announcing block's slot
     // its predecessor gives, with what that block announced as the received log's index has it
-    // ([[LeiosClaimCheck]]), a recorded claim traced
-    def precheck(
-        header: Header,
-        raw: xyz.kd5ujc.scarab.codec.Bytes,
-        predecessor: BlockPool.Predecessor
-    ): IO[Unit] =
-      LeiosClaimCheck
-        .precheck[IO, MirrorState](
-          supply.leiosClaims,
-          ref.get,
-          rules.rules.committeeOf,
-          rules.rules.seated,
-          receivedBlocks.fold(
-            IO.pure((_: xyz.kd5ujc.scarab.codec.Bytes) =>
-              Option.empty[xyz.kd5ujc.scarab.consensus.leios.AnnouncementFields]
-            )
-          )(_.info.map(info => hash => info(hash).flatMap(_.announced)))
-        )(header, raw, predecessor)
-        .flatMap {
-          case LeiosClaimCheck.Outcome.Recorded(at, rb, size) =>
-            logged(
-              NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, rb.bytes, size)
-            )
-          case other =>
-            LeiosClaimCheck.Unrecorded
-              .of(other)
-              .traverse_((o: LeiosClaimCheck.Unrecorded) =>
-                logged(NodeEvent.LeiosClaimNotRecorded(header.slot, header.hash, o))
-              )
-        }
+    // ([[LeiosClaimCheck]]), its outcome traced; a rejected claim is the block's invalidity
+    // (`checkLeiosCert`, ouroboros-consensus d6856cd1 `Storage/ChainDB/Impl/ChainSel.hs:518-540`)
+    val precheck = LeiosClaimCheck.arrival[IO](
+      LeiosClaimCheck.precheck[IO, MirrorState](
+        supply.leiosClaims,
+        ref.get,
+        rules.rules.committeeOf,
+        rules.rules.seated,
+        receivedBlocks.fold(
+          IO.pure((_: xyz.kd5ujc.scarab.codec.Bytes) =>
+            Option.empty[xyz.kd5ujc.scarab.consensus.leios.AnnouncementFields]
+          )
+        )(_.info.map(info => hash => info(hash).flatMap(_.announced)))
+      ),
+      logged
+    )
     // the certifying blocks the start does not select are forgotten, once the start's chain
     // selection is done and under its lock, before any other selection
     // (`forgetLeiosCertsAtStartUpExcept`, ouroboros-consensus 2416493b

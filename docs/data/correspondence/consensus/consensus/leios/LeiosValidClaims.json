@@ -224,11 +224,12 @@
  "glue": [
   {
    "definitions": [
+    "def consensus.leios.LeiosValidClaims.Rejection#certRejection",
     "enum consensus.leios.LeiosValidClaims.Rejection",
     "given consensus.leios.LeiosValidClaims.rbHashOrder",
     "object consensus.leios.LeiosValidClaims"
    ],
-   "reason": "the claims' Scala plumbing with no counterpart of its own: the companion, RbHash's order as a cats Order for the sets by slot, and the verdict's rejections as a closed enum of LeiosForecastRejection's three cases that decideClaim reaches (#1566)"
+   "reason": "the claims' Scala plumbing with no counterpart of its own: the companion, RbHash's order as a cats Order for the sets by slot, and the verdict's rejections as a closed enum of LeiosForecastRejection's three cases that decideClaim reaches (#1566), and a rejection as the LeiosCertRejection chain selection refuses the block with (Leios/Cert.hs:39-46 at ouroboros-consensus d6856cd1)"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosValidClaims.scala"

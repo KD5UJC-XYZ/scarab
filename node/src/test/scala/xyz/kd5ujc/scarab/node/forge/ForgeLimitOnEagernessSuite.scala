@@ -10,7 +10,7 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
-import xyz.kd5ujc.scarab.ledger.{BlockPoolProblem, Header, NodeError}
+import xyz.kd5ujc.scarab.ledger.{BlockPoolProblem, Header, NodeError, ValidationError}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.selection.Gsm
 import xyz.kd5ujc.scarab.node.{
@@ -180,7 +180,7 @@ class ForgeLimitOnEagernessSuite extends FailsOnUncaught with ForgeFixture:
           @scala.annotation.unused predecessor: BlockPool.Predecessor
       )(using
           Raise[IO, NodeError]
-      ): IO[Unit] = IO.unit
+      ): IO[Option[ValidationError]] = IO.pure(None)
       def store(
           header: Header,
           @scala.annotation.unused raw: Bytes,

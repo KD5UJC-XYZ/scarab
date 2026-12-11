@@ -95,3 +95,25 @@ enum LeiosExtValidationError:
       s"a Leios certificate of ${point.hash.bytes.hex} at genesis"
     case LeiosInvalidCertificate(_, point, _, error) =>
       s"an invalid Leios certificate of ${point.hash.bytes.hex}: $error"
+
+/** `LeiosCertRejection` (ouroboros-consensus d6856cd1
+  * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Cert.hs:39-46`): why
+  * chain selection refuses a block for the Leios certificate it contains (`checkLeiosCert`,
+  * `Storage/ChainDB/Impl/ChainSel.hs:1503-1545`), which `ExtValidationErrorLeiosCert` carries as
+  * the block's invalidity (`:532-540`).
+  */
+enum LeiosCertRejection derives CanEqual:
+  /** `LeiosCertAtGenesis`: the block's predecessor is genesis, which announces nothing. */
+  case AtGenesis
+
+  /** `LeiosCertWithoutCommittee`: the view the certificate is checked against seats no committee.
+    */
+  case WithoutCommittee
+
+  /** `LeiosCertInvalid`: the certificate fails `verifyLeiosCert` over the predecessor's hash. */
+  case Invalid(error: VerificationError)
+
+  def message: String = this match
+    case AtGenesis        => "a Leios certificate whose block's predecessor is genesis"
+    case WithoutCommittee => "a Leios certificate where the view seats no Leios committee"
+    case Invalid(error)   => s"an invalid Leios certificate: $error"

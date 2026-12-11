@@ -1,5 +1,26 @@
 {
  "entries": {
+  "enum ledger.LeiosCertRejection": {
+   "class": "Mirror",
+   "digest": "4a4ab9a3cd5a9c8f",
+   "evidence": [
+    "LeiosClaimCheckSuite"
+   ],
+   "note": "the three constructors, in the reference's order; LeiosCertInvalid carries the BLS layer's VerificationError",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Cert.hs",
+     "lines": [
+      39,
+      46
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosCertRejection"
+    }
+   ]
+  },
   "enum ledger.LeiosExtValidationError": {
    "class": "Mirror",
    "digest": "90875d862bf717b6",
@@ -30,6 +51,12 @@
     "enum ledger.LeiosCertificationDefect"
    ],
    "reason": "the node's stop for a Dijkstra block it cannot judge, typed where the reference meets a missing or undecodable closure with error (Forker.hs:1048-1052, 1084-1087, ouroboros-consensus 2416493b) or cannot hold the state; the Leios certification's defects, moved from consensus so that a refusal and a stop hold them typed; the renderings of both for the log (#54, #73)"
+  },
+  {
+   "definitions": [
+    "def ledger.LeiosCertRejection#message"
+   ],
+   "reason": "the rendering of a certificate's rejection for the log and the refusal's reason, where the reference shows the derived Show of LeiosCertRejection"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/LeiosCertificationErrors.scala"

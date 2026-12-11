@@ -423,21 +423,23 @@ object UpstreamGenesisReplay extends munit.Assertions:
                                 given Raise[IO, StorageError] = Peer.contramapped(
                                   summon[Raise[IO, NodeError]]
                                 )(identity[StorageError])
-                                opened.received.put(
-                                  BlockRef(
-                                    header.slot,
-                                    header.hash,
-                                    header.blockNo,
-                                    header.isBoundary
-                                  ),
-                                  raw
-                                )
+                                opened.received
+                                  .put(
+                                    BlockRef(
+                                      header.slot,
+                                      header.hash,
+                                      header.blockNo,
+                                      header.isBoundary
+                                    ),
+                                    raw
+                                  )
+                                  .as(Option.empty[ValidationError])
                               def store(
                                   header: Header,
                                   raw: Bytes,
                                   predecessor: BlockPool.Predecessor
                               )(using Raise[IO, NodeError]) =
-                                prepare(header, raw, predecessor)
+                                prepare(header, raw, predecessor).void
                               def ahead(
                                   @scala.annotation.unused header: Header,
                                   @scala.annotation.unused raw: Bytes

@@ -655,8 +655,8 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           header: Header,
           raw: Bytes,
           @scala.annotation.unused predecessor: BlockPool.Predecessor
-      )(using Raise[IO, NodeError]): IO[Unit] =
-        preverify(Vector(raw))
+      )(using Raise[IO, NodeError]): IO[Option[ValidationError]] =
+        preverify(Vector(raw)).as(None)
       def store(
           header: Header,
           raw: Bytes,
@@ -673,7 +673,7 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     new BlockSelection.Before[IO]:
       def prepare(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
           Raise[IO, NodeError]
-      ): IO[Unit] =
+      ): IO[Option[ValidationError]] =
         first(header) *> before.prepare(header, raw, predecessor)
       def store(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor)(using
           Raise[IO, NodeError]

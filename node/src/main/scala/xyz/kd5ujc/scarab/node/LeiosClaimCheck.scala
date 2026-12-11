@@ -8,8 +8,16 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.VolatileChain
 import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, LeiosValidClaims, TipCommittee}
 import xyz.kd5ujc.scarab.crypto.bls.{Certificate, RbHash}
-import xyz.kd5ujc.scarab.ledger.{Block, Header, LeiosCertificationDefect}
+import xyz.kd5ujc.scarab.ledger.{
+  Block,
+  BlockFailure,
+  Header,
+  LeiosCertRejection,
+  LeiosCertificationDefect,
+  ValidationError
+}
 import xyz.kd5ujc.scarab.ledger.state.LeiosCommittee
+import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** The claim recording of the certificate precheck (`precheckLeiosCert`, ouroboros-consensus
@@ -24,9 +32,12 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   * received log's index has it (`getBlockInfo`), which the `leiosFocus` thread ([[LeiosFocus]])
   * turns into an endorser block to fetch.
   *
-  * Only established claims are acted on here. The reference also refuses a block whose claim is
-  * rejected, at arrival; here the certificate stays the block application's to refuse
-  * ([[MirrorDijkstra.certify]]), as before: a Gap of issue 1566.
+  * A rejected claim makes the block invalid, as `checkLeiosCert` makes it at ouroboros-consensus
+  * d6856cd1 (`Storage/ChainDB/Impl/ChainSel.hs:518-540, 1503-1545`): its refusal ([[refusal]]) is
+  * recorded and its sender blamed by the selection worker, which runs no chain selection for it. A
+  * certificate whose claim is not held when its block is applied (one this check did not decide,
+  * for an unknown predecessor or a committee or backend defect; a forged block's; one of a block
+  * the start applies again) is judged again before the endorser block is applied ([[backstop]]).
   */
 object LeiosClaimCheck:
   /** The announcing block of a block whose predecessor is `previous`, when it is on `chain`, its
@@ -104,6 +115,85 @@ object LeiosClaimCheck:
             ("rejected", s"InvalidCertificate ${rb.bytes.hex} $error")
       case Outcome.Undecided(defect) =>
         ("undecided", defect.fold(_.toString, e => s"${e.getClass.getName}: ${e.getMessage}"))
+
+  /** The invalidity of the block at `point` whose precheck had `outcome`: a rejected claim makes
+    * the block invalid (`ExtValidationErrorLeiosCert`, ouroboros-consensus d6856cd1
+    * `Storage/ChainDB/Impl/ChainSel.hs:532-540`); every other outcome lets chain selection go on
+    * (`:524-531`).
+    */
+  def refusal(point: ChainSync.Point, outcome: Outcome): Option[ValidationError] = outcome match
+    case Outcome.Decided(LeiosValidClaims.Verdict.Rejected(rejection)) =>
+      Some(ValidationError(point, BlockFailure.LeiosCert(rejection.certRejection)))
+    case Outcome.Decided(
+          LeiosValidClaims.Verdict.AlreadyEstablished | LeiosValidClaims.Verdict.Established(_, _)
+        ) | Outcome.NotCertifying | Outcome.PredecessorUnknown | Outcome.Recorded(_, _, _) |
+        Outcome.Undecided(_) =>
+      None
+
+  /** The check of a block `header` with body `raw`, added with `predecessor`, as it arrives: its
+    * precheck's outcome (`outcome`, [[precheck]]) traced (`traced`), a recorded claim as
+    * [[log.NodeEvent.LeiosValidClaim]] and any other outcome of a certifying block as
+    * [[log.NodeEvent.LeiosClaimNotRecorded]], and the block's invalidity, if the claim is rejected
+    * ([[refusal]]): what the selection worker refuses the block with
+    * ([[BlockSelection.Before.delivered]], `checkLeiosCert` at ouroboros-consensus d6856cd1,
+    * `Storage/ChainDB/Impl/ChainSel.hs:518-540`).
+    */
+  def arrival[F[_]: Monad](
+      outcome: (Header, Bytes, BlockPool.Predecessor) => F[Outcome],
+      traced: log.NodeEvent => F[Unit]
+  )(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor): F[Option[ValidationError]] =
+    outcome(header, raw, predecessor)
+      .flatTap {
+        case Outcome.Recorded(at, rb, size) =>
+          traced(
+            log.NodeEvent.LeiosValidClaim(header.slot, header.hash, at.toBigInt, rb.bytes, size)
+          )
+        case other =>
+          Unrecorded
+            .of(other)
+            .traverse_((o: Unrecorded) =>
+              traced(log.NodeEvent.LeiosClaimNotRecorded(header.slot, header.hash, o))
+            )
+      }
+      .map(refusal(header.point, _))
+
+  /** The judgement, before its endorser block is applied, of the certificate `cert` of a block
+    * whose predecessor is `previous`, at `predecessorSlot`, on the ledger state of that
+    * predecessor, for a block whose claim chain selection does not hold (one the precheck could not
+    * decide, or a forged block's, whose verdict is not used): the claim decided as the precheck
+    * decides it ([[LeiosValidClaims.decide]], `checkLeiosCert`, ouroboros-consensus d6856cd1
+    * `Storage/ChainDB/Impl/ChainSel.hs:1503-1545`), against the claims `held` and the committee of
+    * the predecessor's state (`committee`, the rules' `committeeOf`), and none recorded. A block on
+    * genesis certifies at genesis (`leiosClaim`, `Leios/Cert.hs:50-64`). The committee is taken
+    * from the predecessor's ledger state rather than read from the view the block's header was
+    * validated against (`CertRbInfo`, #1688); for a header that validated it is the same committee,
+    * as a certifying header is valid only in its predecessor's epoch (Praos2's
+    * `markUncertifiable`), whose committee is fixed (`Leios/Cert.hs:66-77`).
+    *
+    * Its rejection, if any. A claim held or established, a predecessor's hash that is not a header
+    * hash, a committee defect or a failure of the BLS backend is none: the block goes on as before.
+    */
+  def backstop(
+      held: LeiosValidClaims,
+      cert: Certificate,
+      previous: Option[Bytes],
+      predecessorSlot: Option[Word64],
+      committee: Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]
+  ): Option[LeiosCertRejection] =
+    val announcing: Option[LeiosValidClaims.Announcing] = (previous, predecessorSlot) match
+      case (Some(hash), Some(slot)) =>
+        (RbHash.fromBytes(hash), committee) match
+          case (None, _) | (_, Some(Left(_))) => None
+          case (Some(rb), found) =>
+            Some(LeiosValidClaims.Announcing.Block(slot, rb, found.flatMap(_.toOption.flatten)))
+      case (None, _) | (_, None) => Some(LeiosValidClaims.Announcing.AtGenesis)
+    announcing.flatMap(a =>
+      LeiosValidClaims.decide(held, a, cert) match
+        case Right(LeiosValidClaims.Verdict.Rejected(rejection)) => Some(rejection.certRejection)
+        case Right(LeiosValidClaims.Verdict.AlreadyEstablished) |
+            Right(LeiosValidClaims.Verdict.Established(_, _)) | Left(_) =>
+          None
+    )
 
   /** The precheck of a block `header` with body `raw`, added with `predecessor`: its certificate,
     * if it carries one, [[recorded]].

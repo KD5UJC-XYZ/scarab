@@ -9,7 +9,7 @@ import munit.CatsEffectSuite
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.consensus.BlockNoVerdict
-import xyz.kd5ujc.scarab.consensus.leios.{LeiosCertification, TipCommittee}
+import xyz.kd5ujc.scarab.consensus.leios.{LeiosCertification, LeiosValidClaims, TipCommittee}
 import xyz.kd5ujc.scarab.consensus.state.{
   EraLedgerState,
   MirrorState,
@@ -28,6 +28,7 @@ import xyz.kd5ujc.scarab.ledger.{
   DijkstraBlockDefect,
   EbAnnouncement,
   Header,
+  LeiosCertRejection,
   NodeError,
   ProtocolParams,
   TxIn
@@ -485,7 +486,8 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
   private def readOf(
       state: MirrorState,
       block: (Header.Shelley, Bytes),
-      closure: EbHash => Option[Vector[(LeiosTxHash, Bytes)]]
+      closure: EbHash => Option[Vector[(LeiosTxHash, Bytes)]],
+      rejected: Option[LeiosCertRejection] = None
   ): MirrorDijkstra.Read =
     val certifies = xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraBlock
       .decode(block._2)
@@ -495,13 +497,15 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       MirrorStep
         .nesOf(state)
         .flatMap(MirrorDijkstra.announcedPoint(_, certifies))
-        .map(MirrorDijkstra.resolve[cats.Id](_, stored(closure)))
+        .map(MirrorDijkstra.resolve[cats.Id](_, stored(closure))),
+      rejected
     )
 
   private def applyCertifying(
       state: MirrorState,
       block: (Header.Shelley, Bytes),
-      closure: EbHash => Option[Vector[(LeiosTxHash, Bytes)]]
+      closure: EbHash => Option[Vector[(LeiosTxHash, Bytes)]],
+      rejected: Option[LeiosCertRejection] = None
   ): MirrorDijkstra.Applied =
     MirrorDijkstra(
       state,
@@ -512,7 +516,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       leiosSetup.globals,
       leiosSetup.byronHistory,
       xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
-      readOf(state, block, closure)
+      readOf(state, block, closure, rejected)
     )
 
   /** BBODY's failures of a refusal, or the test's. */
@@ -584,6 +588,95 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           applyCertifying(parent, forged, h => Option.when(h == announced.hash)(closure))
         )
       assert(failures.exists(isLeiosCertFailure), failures.toString)
+    }
+  }
+
+  // `checkLeiosCert` (ouroboros-consensus d6856cd1 `Storage/ChainDB/Impl/ChainSel.hs:1503-1545`)
+  // for a certifying block whose claim chain selection's check did not decide: the certificate is
+  // judged before the endorser block is applied ([[LeiosClaimCheck.backstop]]), and its rejection
+  // refuses the block with the arrival's failure (`ExtValidationErrorLeiosCert`, `:532-540`)
+  // whatever the endorser block; a certificate that holds leaves the endorser block's stop as it was
+  test(
+    "a certificate judged invalid refuses its block before an endorser block that cannot apply"
+  ) {
+    devnetStates.map { states =>
+      val block = certifying(BigInt(272), signedOver(devnetChain.last._1.hash))
+      val rejection =
+        LeiosCertRejection.Invalid(xyz.kd5ujc.scarab.crypto.bls.VerificationError.InvalidSignature)
+      val good = Vector(
+        LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal)) -> testnetProposal
+      )
+      val goodAnnounced = announcementOf(referencesOf(good))
+      // the announced size one more than the stored references' (`InvalidEndorserBlockReferences`)
+      val wrongSize = EbAnnouncement(goodAnnounced.hash, goodAnnounced.size + 1)
+      // a transaction of the hash and size the references give whose bytes do not decode
+      val garbage = Bytes.fromArray(Array.fill(testnetProposal.size)(0xff.toByte))
+      val undecodable = Vector(LeiosTxHash.fromBytes(Blake2b.hash256.hash(garbage)) -> garbage)
+      val undecodableAnnounced = announcementOf(referencesOf(undecodable))
+      def parentOf(announced: EbAnnouncement) =
+        announcing(states.last, devnetChain.last._1, Some(announced))
+      def holding(announced: EbAnnouncement, closure: Vector[(LeiosTxHash, Bytes)]) =
+        (h: EbHash) => Option.when(h == announced.hash)(closure)
+      // the size announced is not the references': the stop of the references the ledger refuses
+      applyCertifying(parentOf(wrongSize), block, holding(wrongSize, good)) match
+        case Left(
+              ChainError.DijkstraBlock(
+                _,
+                DijkstraBlockDefect.Closure(LeiosClosureDefect.InvalidReferences(_))
+              )
+            ) =>
+          ()
+        case other => fail(s"not the stop of the references the ledger refuses: $other")
+      assertEquals(
+        applyCertifying(parentOf(wrongSize), block, holding(wrongSize, good), Some(rejection)),
+        Right(Left(BlockFailure.LeiosCert(rejection)))
+      )
+      // a transaction that does not decode: the stop of the undecodable closure
+      applyCertifying(
+        parentOf(undecodableAnnounced),
+        block,
+        holding(undecodableAnnounced, undecodable)
+      ) match
+        case Left(
+              ChainError.DijkstraBlock(
+                _,
+                DijkstraBlockDefect.Closure(LeiosClosureDefect.TxUndecodable(eb, tx, _))
+              )
+            ) =>
+          assertEquals(eb, undecodableAnnounced.hash)
+          assertEquals(tx, undecodable.head._1)
+        case other => fail(s"not the stop of the undecodable transaction: $other")
+      assertEquals(
+        applyCertifying(
+          parentOf(undecodableAnnounced),
+          block,
+          holding(undecodableAnnounced, undecodable),
+          Some(rejection)
+        ),
+        Right(Left(BlockFailure.LeiosCert(rejection)))
+      )
+      // an endorser block the store lacks
+      assertEquals(
+        applyCertifying(parentOf(goodAnnounced), block, _ => None, Some(rejection)),
+        Right(Left(BlockFailure.LeiosCert(rejection)))
+      )
+      // each rejection is the failure of its own kind, the arrival's
+      Vector(
+        LeiosCertRejection.AtGenesis,
+        LeiosCertRejection.WithoutCommittee,
+        rejection
+      ).foreach(r =>
+        assertEquals(
+          applyCertifying(parentOf(goodAnnounced), block, holding(goodAnnounced, good), Some(r)),
+          Right(Left(BlockFailure.LeiosCert(r)))
+        )
+      )
+      // a certificate that holds over an endorser block that applies: BBODY's verdict as before
+      // (LEIOSCERT refuses it here, as this committee is not the devnet's)
+      val applied = bbodyFailures(
+        applyCertifying(parentOf(goodAnnounced), block, holding(goodAnnounced, good))
+      )
+      assert(applied.exists(isLeiosCertFailure), applied.toString)
     }
   }
 
@@ -929,7 +1022,15 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val parent = announcing(states.last, devnetChain.last._1, Some(EbAnnouncement(eb, 100L)))
       // whatever its certificate: the endorser block is read before BBODY judges it
       val block = certifying(BigInt(272), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
-      def applied(state: MirrorState) =
+      val announcer =
+        RbHash.fromBytes(devnetChain.last._1.hash).getOrElse(fail("not 32 bytes"))
+      // chain selection's claim for the announcing block, as its check of the block records one
+      val held = LeiosValidClaims.empty.inserted(
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(devnetChain.last._1.slot),
+        None,
+        announcer
+      )
+      def applied(state: MirrorState, claims: LeiosValidClaims = LeiosValidClaims.empty) =
         for
           asked <- cats.effect.Ref.of[IO, Vector[EbHash]](Vector.empty)
           committees <- cats.effect.Ref
@@ -943,7 +1044,13 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
             leiosSetup.byronHistory,
             xyz.kd5ujc.scarab.plutus.PlutusBackend.default,
             utxoStore = Some(utxo),
-            leios = Some(MirrorRules.Leios(new MirrorDijkstraSuite.Recording(asked), committees))
+            leios = Some(
+              MirrorRules.Leios(
+                new MirrorDijkstraSuite.Recording(asked),
+                committees,
+                IO.pure(claims)
+              )
+            )
           )
           result <- Handle
             .allow[NodeError](rules(state, block._1, block._2).map(_ => None))
@@ -951,10 +1058,12 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           read <- asked.get
         yield (read, result)
       for
-        announcedRun <- applied(parent)
-        unannouncedRun <- applied(announcing(states.last, devnetChain.last._1, None))
+        announcedRun <- applied(parent, held)
+        judgedRun <- applied(parent)
+        unannouncedRun <- applied(announcing(states.last, devnetChain.last._1, None), held)
       yield
-        // the store holds none of it: the node stops, as `ResolveEndorserBlock` says it must exist
+        // the claim held established: the certificate is not judged again; the store holds none
+        // of the endorser block, and the node stops, as `ResolveEndorserBlock` says it must exist
         assertEquals(announcedRun._1, Vector(eb))
         announcedRun._2 match
           case Some(
@@ -965,6 +1074,19 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
               ) =>
             ()
           case other => fail(s"not the missing endorser block's stop: $other")
+        // no claim held: the certificate, over another block's hash, is judged on the
+        // predecessor's committee before the endorser block is applied, and refuses the block as
+        // chain selection's check refuses it
+        assertEquals(judgedRun._1, Vector(eb))
+        judgedRun._2 match
+          case Some(
+                xyz.kd5ujc.scarab.ledger.ValidationError(
+                  point,
+                  BlockFailure.LeiosCert(LeiosCertRejection.Invalid(_))
+                )
+              ) =>
+            assertEquals(point, block._1.point)
+          case other => fail(s"not the certificate's refusal: $other")
         // nothing announced: nothing read, and BBODY refuses the certificate
         assertEquals(unannouncedRun._1, Vector.empty)
         unannouncedRun._2 match
