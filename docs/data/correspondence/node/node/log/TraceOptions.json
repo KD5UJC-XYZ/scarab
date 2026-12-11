@@ -2,8 +2,8 @@
  "entries": {
   "def node.log.TraceOptions.fromConfig": {
    "class": "Gap",
-   "digest": "772243e1bcc4feea",
-   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's",
+   "digest": "e00b81e87c1df75f",
+   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; without a configuration file (--genesis-dir, --network) the defaults, where the reference always reads one",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
    "upstream": [
@@ -31,8 +31,8 @@
   },
   "def node.log.TraceOptions.thresholds": {
    "class": "Gap",
-   "digest": "85587286596632b3",
-   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; a file without tracing options is refused, as initTraceDispatcher's read refuses it; HermodTracing naming another file is not followed",
+   "digest": "512a8c74658826cc",
+   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; a file without tracing options is refused, as initTraceDispatcher's read refuses it; HermodTracing naming another file is not followed; the first of the three forms whose options can be read, as the parser's alternatives",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
    "upstream": [

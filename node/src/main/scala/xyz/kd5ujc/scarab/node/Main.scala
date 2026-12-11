@@ -921,7 +921,7 @@ object Main extends IOApp:
           .flatTraverse(file => IO.blocking(Files.readString(file)).attempt.map(_.toOption))
           .map(text =>
             log.TraceOptions
-              .fromConfig(text.getOrElse("{}"))
+              .fromConfig(text)
               .map(thresholds =>
                 options.copy(log = options.log.copy(defaults = LogDefaults.Reference(thresholds)))
               )
@@ -1142,12 +1142,17 @@ object Main extends IOApp:
       (roots, snapshot) <- topologyRoots(options, setup, topology)
       settings = setup.config.settings
       fromFile = options.configFile.isDefined
+      // `run`'s default database comes after the file's, as the reference's defaults come before
+      // its configuration file (`defaultPartialNodeConfiguration <> configYamlPc <> cmdPc`,
+      // cardano-node 11.1.3 `Run.hs` 212-217)
+      database = options.db
+        .orElse(Option.when(fromFile)(settings.databasePath).flatten.map(Path.of(_)))
+        .orElse(options.command.defaultDatabase)
     yield (
       options.copy(
         roots = Some(roots),
         snapshot = snapshot,
-        db =
-          options.db.orElse(Option.when(fromFile)(settings.databasePath).flatten.map(Path.of(_))),
+        db = database,
         localSocket = socketPath(options, setup),
         mempoolBytes = options.mempoolBytes.orElse(
           Option.when(fromFile)(settings.mempoolCapacityBytes).flatten
@@ -3402,6 +3407,8 @@ object Main extends IOApp:
                 logged(NodeEvent.RequestingShutdown(limit, tip)) *> instruments.synced.complete(tip)
               )
             )
+            .attempt
+            .flatMap(_.fold(cause => fatalSink(Fatal.Defect(cause)), IO.pure))
             .background
             .void
       )

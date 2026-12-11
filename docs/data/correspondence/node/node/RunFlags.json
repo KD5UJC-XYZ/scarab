@@ -19,6 +19,34 @@
     }
    ]
   },
+  "def node.Command#defaultDatabase": {
+   "class": "Mirror",
+   "digest": "7168b172df7aa7c0",
+   "note": "the default database path, after the configuration file's DatabasePath",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      726,
+      734
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "defaultPartialNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      212,
+      217
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "buildNodeConfiguration"
+    }
+   ]
+  },
   "def node.Command#lastWins": {
    "class": "Gap",
    "digest": "6d61ceee52371824",
@@ -95,8 +123,8 @@
   },
   "def node.RunFlags.resolve": {
    "class": "Gap",
-   "digest": "3cb755c288dcd5b2",
-   "note": "the defaults, the listening address (every IPv4 address and port 0 when not given; the reference also listens on IPv6 then) and forging with the credentials; run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "digest": "df7d9d891422bb65",
+   "note": "the defaults of the configuration and topology files, the listening address (every IPv4 address and port 0 when not given; the reference also listens on IPv6 then) and forging with the credentials; run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
    "upstream": [

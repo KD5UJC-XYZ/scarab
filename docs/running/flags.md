@@ -74,7 +74,7 @@ workbench among them (#1742), and any flag of `follow` besides. It is `follow` w
 |---|---|---|
 | `--config <file>` | `--config` | `configuration/cardano/mainnet-config.json`, unless `--genesis-dir` or `--network` is given |
 | `--topology <file>` | `--topology` | `configuration/cardano/mainnet-topology.json`, unless `--peer` or `--network` is given |
-| `--database-path <dir>` | `--db` | `mainnet/db/` |
+| `--database-path <dir>` | `--db` | the configuration file's `DatabasePath`, else `mainnet/db/` |
 | `--socket-path <path>` | `--local-socket` | none: no node-to-client socket |
 | `--host-addr <IPv4 address>`, `--port N` | `--listen <address>:<port>` | every IPv4 address (`0.0.0.0`) and port 0, one the system chooses: the reference always listens |
 | `--shelley-vrf-key`, `--shelley-kes-key`, `--shelley-operational-certificate` | `--vrf-skey`, `--kes-skey`, `--opcert`, and `--forge` | none: the node does not forge. With any of them it forges, and the others are required |
@@ -90,8 +90,10 @@ The log under `run` is the reference's as well. Stdout writes the reference's fo
 another), and the configuration file's `TraceOptions` choose the lines on stdout and in the log file, as
 cardano-node reads them: the severity of the longest namespace that sets one, among a line's namespace in the
 reference's format and its prefixes, with cardano-node's own defaults where `TraceOptions` is empty (`Forge.Loop`
-at `Info`, the rest at `Notice`). `Options`, alone or within `HermodTracing`, is read as `TraceOptions`, and a file
-with none of them is refused, as the reference refuses to start. A `--log-severity` rule wins over the file, and
+at `Info`, the rest at `Notice`). `Options`, alone or within `HermodTracing`, is read where `TraceOptions` is absent
+or cannot be read, and a file with none of them is refused, as the reference refuses to start. Without a
+configuration file (`--genesis-dir`, `--network`) the lines are those of cardano-node's defaults; the reference
+always has one, and the official networks' own `TraceOptions` are not read. A `--log-severity` rule wins over the file, and
 the error stream keeps Scarab's thresholds. Only the severity is read; an option's `detail`, `backends` and
 `maxFrequency` are not, and a `HermodTracing` that names another file is not followed (#222). The lines' `host` is the machine's name or `TRACE_DISPATCHER_LOGGING_HOSTNAME`, as the reference's.
 

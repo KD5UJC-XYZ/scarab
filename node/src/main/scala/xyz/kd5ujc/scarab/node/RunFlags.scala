@@ -30,6 +30,13 @@ enum Command:
     case Follow => Format.Json
     case Run    => Format.Cardano
 
+  /** The database where neither the flags nor the configuration file name one: the reference's,
+    * under `run` ([[RunFlags.DefaultDatabase]]).
+    */
+  def defaultDatabase: Option[java.nio.file.Path] = this match
+    case Follow => None
+    case Run    => Some(java.nio.file.Path.of(RunFlags.DefaultDatabase))
+
   /** Whether this command takes `name` besides `follow`'s flags. */
   def adds(name: String): Boolean = this match
     case Follow => false
@@ -135,5 +142,4 @@ object RunFlags:
       listen.map(address => "listen" -> List(address)) ++
       Option.when(absent("config", "genesis-dir", "network"))("config" -> List(DefaultConfig)) ++
       Option.when(absent("topology", "peer", "network"))("topology" -> List(DefaultTopology)) ++
-      Option.when(!renamed.contains("db"))("db" -> List(DefaultDatabase)) ++
       Option.when(Credentials.exists(renamed.contains))("forge" -> List("true"))
