@@ -683,12 +683,31 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
 
   private def credentialsReplaced(ran: Ran, s: BigInt)(using munit.Location): Unit =
     assertEquals(forged(ran, s), None, "no block of replaced credentials is handed over")
-    assert(
-      ran.events.exists {
-        case ForgeEvent.Discarded(slot, DiscardReason.Credentials, Some(_)) => slot == s
-        case _                                                              => false
-      },
-      ran.events.toString
+    // the slot was checked and the key's state written, as the reference's forging thread of the
+    // replaced credentials writes them before the reload ends it; nothing of the block it signed
+    val start = ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(s))
+    ran.events.drop(ran.events.indexOf(start)) match
+      case Vector(
+            `start`,
+            ForgeEvent.StateInfo(_),
+            ForgeEvent.Discarded(slot, DiscardReason.Credentials, Some(_)),
+            _*
+          ) if slot == s =>
+        ()
+      case other => fail(s"the slot's lines: start, state, discard; got $other")
+    assertEquals(
+      ran.events.collect { case ForgeEvent.Loop(t) if t.slot == s => t },
+      Vector(ForgeTrace.StartLeadershipCheck(s)),
+      "the slot's forge-loop lines"
+    )
+    assertEquals(
+      ran.stats.getOrElse(geometry.epochOf(s), ForgeEpochStats()).slotsChecked,
+      ran.events.count {
+        case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)) =>
+          geometry.epochOf(slot) == geometry.epochOf(s)
+        case _ => false
+      }.toLong,
+      "every slot checked is counted, this one with them"
     )
 
   test(

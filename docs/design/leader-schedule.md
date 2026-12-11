@@ -486,7 +486,10 @@ discarded attempt's held lines are dropped and it logs one Debug line instead (Q
 once, the re-forge's. A change of credentials before the onset (a SIGHUP that installs another VRF key, KES key or certificate, or
 that disables forging) discards a pending block at once, so nothing signed with replaced credentials is handed over.
 Where the reference cancels its forging thread on such a reload (`blockForgingController`, C19), the attempt here runs
-to that check and is discarded there; nothing an operator sees differs but the one Debug line.
+to that check and is discarded there; nothing an operator sees differs but the one Debug line. A reload after the onset,
+between that check and the handover, ends the slot with no re-forge: the slot keeps the discarded attempt's
+`startLeadershipCheck` and `stateInfo`, at the times they were made, as the reference's cancelled thread has written
+them, and drops its other lines (#1742, 2026-12-11).
 
 The forging fiber handles one slot at a time and does not cancel a forge under way when the schedule changes, as
 Amaru's stage does not; the HotKeys lock already orders signing against a reload. The block handed over for a slot is

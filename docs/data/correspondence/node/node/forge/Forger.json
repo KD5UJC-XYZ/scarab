@@ -193,6 +193,12 @@
  "glue": [
   {
    "definitions": [
+    "def node.forge.Forger.checked"
+   ],
+   "reason": "Keep, of a held attempt that a reload ends, the start and KES-state lines the reference's cancelled forging thread has already written."
+  },
+  {
+   "definitions": [
     "def node.forge.Forger.TipLedger#era"
    ],
    "reason": "Project the protocol era from the typed tip so the leader proof and ticked ledger can be matched."

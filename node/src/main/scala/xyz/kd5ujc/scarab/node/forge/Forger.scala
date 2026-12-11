@@ -1967,8 +1967,9 @@ final class Forger[F[_]: Async, S](
       val hold = Holding(held)
       // the check of the credentials and the submission under the key's lock, so that no reload
       // lands between them: a block signed with credentials no longer in force is not handed over,
-      // as the reference's forging thread of replaced credentials ends (C19); the failures of the
-      // adoption come back as values, so that none crosses the lock's scope
+      // as the reference's forging thread of replaced credentials ends (C19), its slot checked and
+      // its key's state written as that thread wrote them before it ended ([[Forger.checked]]);
+      // the failures of the adoption come back as values, so that none crosses the lock's scope
       hot
         .lockedIn { (_, generation) =>
           if generation != prepared.generation then F.pure(Option.empty[Either[NodeError, Unit]])
@@ -1979,7 +1980,8 @@ final class Forger[F[_]: Async, S](
         }
         .map(_.flatten)
         .flatMap {
-          case None           => discarded(slot, DiscardReason.Credentials, built).map(Vector(_))
+          case None =>
+            discarded(slot, DiscardReason.Credentials, built).map(Forger.checked(built.held) :+ _)
           case Some(Right(_)) => held.get.map(lines ++ _)
           case Some(Left(e: ForgeError)) =>
             HotKeys
@@ -2627,6 +2629,16 @@ object Forger:
     * with the time it was made; the KES key's state or failure, whose kind the publisher names; and
     * the counters and other effects of the outcome.
     */
+  /** Of an attempt's held lines, the slot's `startLeadershipCheck` and the KES key's state, each at
+    * the time it was made: what a slot whose block is not handed over for a reload keeps, as the
+    * reference's forging thread of the replaced credentials has written them (`NodeKernel/Forge.hs`
+    * 125 and `Block/Forging.hs` 213-226 at ouroboros-consensus d6856cd1) when the reload ends it.
+    */
+  private[forge] def checked[F[_]](held: Vector[Held[F]]): Vector[Held[F]] = held.collect {
+    case start @ Held.Line(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(_)), _) => start
+    case state @ Held.Kes(_, _, Right(_), _)                                       => state
+  }
+
   private[forge] enum Held[F[_]]:
     case Line(event: ForgeEvent, at: Instant)
     case Kes(
