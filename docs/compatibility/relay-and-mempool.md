@@ -118,9 +118,12 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   The earlier eras' selection at the slot's onset and the unprepared selections still withdraw by id
   ([issue #1689](https://github.com/KD5UJC-XYZ/scarab/issues/1689#issuecomment-7607623688)).
   W49's preparation removes nothing from the pool (`Mempool/PreparedTxs.hs:12-15`; its invalid
-  transactions are discarded at line 112). `PreparedWithdrawalSuite` checks the Conway and Dijkstra
-  paths. A prepared certifying block can announce another EB with transactions validated after
-  applying its certified closure. An unprepared Dijkstra block announces no EB. When it certifies, it carries the
+  transactions are discarded at line 112). `PreparedWithdrawalSuite` checks the withdrawals of the
+  Conway and the Dijkstra preparations. The forger's use of a prepared selection's withdrawal has no
+  test of its own yet
+  ([issue #1573](https://github.com/KD5UJC-XYZ/scarab/issues/1573#issuecomment-7605889224)). A
+  prepared certifying block can announce another EB with transactions validated after applying its
+  certified closure. An unprepared Dijkstra block announces no EB. When it certifies, it carries the
   certificate with zero transactions and skips the snapshot. Release builds keep their existing forging path. See ouroboros-consensus `d6856cd1`,
   `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
   `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
