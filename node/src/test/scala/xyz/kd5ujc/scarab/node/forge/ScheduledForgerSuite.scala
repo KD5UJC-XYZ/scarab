@@ -348,8 +348,17 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           case _                                              => false
         }
         assert(0 <= first && first < refusal, stands.scheduled.toString)
+        // to the next slot's start: a state written after the refusal would be the slot's too
+        val next = stands.scheduled.indexWhere(
+          {
+            case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(other)) => other != pair.slot
+            case _                                                       => false
+          },
+          refusal
+        )
+        val end = if next < 0 then stands.scheduled.size else next
         assertEquals(
-          stands.scheduled.slice(first, refusal + 1).collect { case e: ForgeEvent.StateInfo => e },
+          stands.scheduled.slice(first, end).collect { case e: ForgeEvent.StateInfo => e },
           Vector.empty,
           "no KES state in the slot refused before the key"
         )

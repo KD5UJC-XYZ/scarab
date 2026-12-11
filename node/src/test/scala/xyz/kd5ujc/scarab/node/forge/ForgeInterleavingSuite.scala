@@ -401,8 +401,16 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
         case _                                           => false
       }
       assert(0 <= first && first < refusal, ran.events.toString)
+      // to the next slot's start: a state written after the refusal would be the slot's too
+      val next = ran.events.indexWhere(
+        {
+          case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(other)) => other != expiry
+          case _                                                       => false
+        },
+        refusal
+      )
       assertEquals(
-        ran.events.slice(first, refusal + 1).collect {
+        ran.events.slice(first, if next < 0 then ran.events.size else next).collect {
           case e: ForgeEvent.StateInfo                                  => e
           case e @ ForgeEvent.Loop(_: ForgeTrace.ForgeStateUpdateError) => e
         },
