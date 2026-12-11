@@ -163,16 +163,29 @@ final class FetchCoordinator[F[_]: Async] private (
 
   /** A session of the peer `identity` (the seed of its tiebreaker), ranked among the others by
     * `order`, the key of the reference's peer map; without one, by the order the sessions
-    * registered in.
+    * registered in. Its arrival, as its departure, wakes the decision loop: the peers' candidates
+    * and statuses are trigger state, so a peer registered in the reference's fetch client registry
+    * changes the fingerprint (network c45735a5 `BlockFetch/State.hs` 401-413).
     */
   def session(identity: Long, order: Option[PeerOrder] = None): Resource[F, Session[F]] =
     Resource
       .make(
-        state.modify { s =>
-          val id = s.next
-          val peer = PeerState[F](identity ^ salt, order.getOrElse(PeerOrder(id)))
-          (s.copy(next = id + 1, peers = s.peers.updated(id, peer)), id)
-        }
+        locked(DecisionHolder.Change)(
+          F.uncancelable { _ =>
+            Deferred[F, Unit].flatMap { signal =>
+              state
+                .modify { s =>
+                  val id = s.next
+                  val peer = PeerState[F](identity ^ salt, order.getOrElse(PeerOrder(id)))
+                  (
+                    s.copy(next = id + 1, peers = s.peers.updated(id, peer), signal = signal),
+                    (id, s.signal)
+                  )
+                }
+                .flatMap((id, woken) => woken.complete(()).as(id))
+            }
+          }
+        )
       )(id =>
         change(s => departed(s.copy(peers = s.peers - id), s.peers.get(id).map(id -> _.order)))
       )

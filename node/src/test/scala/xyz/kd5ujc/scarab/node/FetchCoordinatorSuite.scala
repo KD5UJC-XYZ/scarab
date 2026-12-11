@@ -121,9 +121,10 @@ class FetchCoordinatorSuite extends FailsOnUncaught:
               decided.get
           }
         }
-      // at once, at the new candidate, and 10 s after the iteration that follows it begins, which is
-      // the 10 ms between two decisions later
-      yield assertEquals(times.map(_.toMillis), Vector(0L, 1500L, 11510L))
+      // at once, at the new candidate, and 10 s after the iteration that follows it begins: the one
+      // that waited began at 10 ms, so the next begins as it decides, at 1500 ms
+      // (`threadDelay (loopInterval - delta)`, its start read before the wait)
+      yield assertEquals(times.map(_.toMillis), Vector(0L, 1500L, 11500L))
     }
   }
 
