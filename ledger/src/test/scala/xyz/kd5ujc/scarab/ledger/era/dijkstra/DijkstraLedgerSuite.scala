@@ -65,11 +65,11 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *   - the state each sub-rule is given: ENTITIES the accounts before the batch, and the actions of
   *     the committee's purpose of the proposals SUBLEDGERS left (a built batch whose top level
   *     authorises a hot key for a member a sub-transaction's committee update adds, refused without
-  *     the update), GOV the certificate state after ENTITIES (a crafted registration of a
-  *     proposal's return account), the failing flag ENTITIES inherits from LEDGER's own checks, the
-  *     treasury and the reference scripts' size checked whatever the flag, and for a batch flagged
-  *     invalid SUBLEDGERS run (a sub-transaction's refusal of its network) and SUBENTITIES and
-  *     ENTITIES skipped;
+  *     the update and for an update that removes the member or a no-confidence), GOV the
+  *     certificate state after ENTITIES (a crafted registration of a proposal's return account),
+  *     the failing flag ENTITIES inherits from LEDGER's own checks, the treasury and the reference
+  *     scripts' size checked whatever the flag, and for a batch flagged invalid SUBLEDGERS run (a
+  *     sub-transaction's refusal of its network) and SUBENTITIES and ENTITIES skipped;
   *   - the reference's own cases of the pinned suite (`eras/dijkstra/impl/testlib/Test/Cardano/
   *     Ledger/Dijkstra/Imp/`, cardano-ledger 9df9f98c), each with its exact expectation, on batches
   *     built as its fixups leave them (`DijkstraImpBatch`), with real signatures and every check:
@@ -1656,6 +1656,28 @@ class DijkstraLedgerSuite extends FunSuite:
           Some(CommitteeAuthorization.CommitteeHotCredential(hotCredential))
         )
       case other => fail(s"$other")
+  }
+
+  test(
+    "a sub-transaction's update that removes the member, or a no-confidence, admits no hot key"
+  ) {
+    // GOVCERT reads the members an update adds alone, and no other action of the committee's
+    // purpose (`UpdateCommittee _ _ newMembers _ -> Map.member coldCred newMembers`, `_ -> False`,
+    // `Conway/Rules/GovCert.hs:199-202`, cardano-ledger 9df9f98c): the credential stays unknown
+    val (staker, cold, hot) = (TestLedger.key(), TestLedger.key(), TestLedger.key())
+    val coldCredential = ok(Convert.credential[ColdCommittee](flat.Credential.Key(cold.hash)))
+    val cert = registering(staker -> 0)
+    assertEquals(
+      ledgerOf(
+        authorising(Some(updateCommittee(Vector(cold), Vector.empty)), staker, cold, hot),
+        cert
+      ),
+      Vector(unknownMember(coldCredential))
+    )
+    assertEquals(
+      ledgerOf(authorising(Some(B.arr(B.uint(3), B.nil)), staker, cold, hot), cert),
+      Vector(unknownMember(coldCredential))
+    )
   }
 
   // ---- LEDGERS -----------------------------------------------------------------------------------
