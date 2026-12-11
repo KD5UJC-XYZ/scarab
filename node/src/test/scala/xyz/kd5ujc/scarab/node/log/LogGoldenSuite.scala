@@ -12,7 +12,7 @@ import scala.concurrent.duration.*
 import cats.mtl.Tell
 import cats.syntax.all.*
 import munit.CatsEffectSuite
-import xyz.kd5ujc.scarab.consensus.{FollowerEvent, SchedulingStats, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, SchedulingStats, VolatileChain}
 import xyz.kd5ujc.scarab.consensus.ChainSelection.ReasonForSwitch
 import xyz.kd5ujc.scarab.network.{ConnectionEvent, ConnectionEvents, DiffusionEvent}
 import com.comcast.ip4s.{host, port, Host, SocketAddress}
@@ -20,11 +20,13 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.network.selection.{FetchMode, Gsm, Trace}
 import xyz.kd5ujc.scarab.ledger.{ChainError, StorageError}
+import xyz.kd5ujc.scarab.ledger.state.SlotNo
 import xyz.kd5ujc.scarab.node.{
   Fatal,
   InboundEvent,
   LedgerPeersTrace,
   LocalRootsTrace,
+  ShutdownOn,
   SyncAdvisory,
   TopologyNotice
 }
@@ -98,6 +100,13 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- remoteServer.traverse_(t => node(NodeEvent.RemoteServer(t)))
         _ <- node(NodeEvent.SocketConfigError(socketConfigError))
         _ <- node(NodeEvent.DiffusionErrored(diffusionErrored))
+        _ <- node(NodeEvent.ShutdownArmedAt(ShutdownOn.Slot(SlotNo.fromUnsigned(1200L))))
+        _ <- node(
+          NodeEvent.RequestingShutdown(
+            ShutdownOn.Slot(SlotNo.fromUnsigned(1200L)),
+            BlockRef(BigInt(1201), Bytes.fromArray(Array.fill[Byte](32)(1)), BigInt(60))
+          )
+        )
         _ <- node(NodeEvent.NetworkConfigUpdate(TopologyNotice.BootstrapPeersInGenesisMode))
         _ <- node(NodeEvent.NetworkConfigUpdate(TopologyNotice.SnapshotOffOnProducer))
         _ <- node(NodeEvent.PeerSharingOnProducer)
@@ -348,7 +357,9 @@ class LogGoldenSuite extends CatsEffectSuite:
     * `DNormal`). The traces of block diffusion are `forMachine` of the same file (270-279, 515-527,
     * 766-800, 902-914) after the `peer` of the connection, and those of the ChainDB of `ChainDB.hs`
     * (735-785). `Resources` is `forMachine` of `ResourceStats` (trace-resources 0.2.4 `Types.hs`)
-    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`).
+    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`); and
+    * those of cardano-node's `Shutdown` tracer (cardano-node 11.1.3,
+    * `Cardano/Node/Tracing/Tracers/Shutdown.hs` 28-41 and 64-73).
     */
   private val reference: Map[String, (String, Severity, List[String])] = Map(
     "Forge.Loop.StartLeadershipCheck" -> ("TraceStartLeadershipCheck", Severity.Info, List("slot")),
@@ -403,7 +414,9 @@ class LogGoldenSuite extends CatsEffectSuite:
       Severity.Info,
       List("peer", "tip", "addBlock", "blockingRead", "risingEdge")
     ),
-    "BlockFetch.Server.SendBlock" -> ("BlockFetchServer", Severity.Info, List("peer", "block"))
+    "BlockFetch.Server.SendBlock" -> ("BlockFetchServer", Severity.Info, List("peer", "block")),
+    "Shutdown.ArmedAt" -> ("ShutdownArmedAt", Severity.Warning, List("limit")),
+    "Shutdown.Requesting" -> ("RequestingShutdown", Severity.Warning, List("reason"))
   )
 
   /** The other fields some lines of a namespace have: a roll-back served in place of a block, and a

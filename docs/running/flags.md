@@ -23,6 +23,7 @@ value except `--forge`, `--dump-state-full` and `--adopt-legacy-network-identity
 | `--header-first on\|off` | `on` | validate every era's announced headers before fetching their bodies (G6, #318): Byron PBFT, first-Shelley handover, envelope including epoch-boundary parameters, VRF, leader threshold, KES, opcert and nonces. Missing ledger forecasts wait for progress; `off` retains block-only validation in Praos mode. Genesis always uses canonical header validation. Under `--reference-build leios-rc-2026w49`, `off` is refused at start (`HeaderFirstRequired`): that build's ChainSync client counts and fetches endorser blocks from the headers it validates, and the reference has no block-only mode (#54). Throughput comparison in [performance.md](../performance.md) |
 | `--local-socket <path>` | off (`SocketPath` with `--config`) | Unix socket for the node-to-client protocols LocalStateQuery, LocalTxSubmission, LocalTxMonitor and ChainSync of whole blocks (versions 16 to 23); `cardano-cli conway query ...`, `transaction submit` and `query tx-mempool` work against it, see "Node-to-client" below |
 | `--seconds N` | run until stopped | stop after N seconds |
+| `--shutdown-on-slot-synced SLOT` or `--shutdown-on-block-synced BLOCK` | run until stopped | end the run once the tip of the node's chain has reached the slot, or the block number (`>=`; never at the origin): the node logs `shutdownArmedAt` at start and `requestingShutdown` when the tip reaches it, closes its stores as on a signal, and exits with 0, as cardano-node does (`Cardano/Node/Handlers/Shutdown.hs` at 11.1.3). The value is an integer within a `Word64`; the two flags exclude each other (under `run`, the last given counts) |
 | `--query-listen off\|P` | `--query-port P`, else `7071` | `off` runs no HTTP query server (every route below, `/connections` and `/metrics` included, is then absent; `--metrics-listen` still serves `/metrics`); a port number is the loopback port. `--query-port P` is the same as `--query-listen P`; giving both is refused. Routes: (`GET /tip`, `GET /state?slot=&hash=[&utxo=summary\|full]`, `GET /scheduling`, `GET /connections`: the connection table, the peer selection and what the hot sessions saw of each peer, `GET /metrics`: the Prometheus text format, see "Metrics") |
 | `--query-port P` | `7071` | the loopback port of the HTTP query server; the same as `--query-listen P`, and giving both is refused |
 | `--metrics-listen <host>:<port>` | off | a listener that serves `GET /metrics` and nothing else, for a scraper that is not on loopback (`0.0.0.0:12798` in a container); see "Metrics" |
@@ -62,3 +63,26 @@ value except `--forge`, `--dump-state-full` and `--adopt-legacy-network-identity
 | `--producer-id scarab\|opt-out` | `scarab` | with `--forge`, what the minor protocol version of each forged header says of the software, by the layout CIP-0203 proposes (cardano-foundation/CIPs#1276): `scarab`, Scarab's identifier 73 with no payload (minor 73); `opt-out`, the opt-out identifier 255. The major is the reference's declared one either way. cardano-node forges its own release minor instead, so this is an approved Deviation (#1348); no ledger or consensus rule reads the minor |
 | `--opcert <file>` | with `--forge` | `NodeOperationalCertificate` (it also carries the cold verification key; the cold signing key is never needed). SIGHUP reads this file, `--vrf-skey` and `--kes-skey` again; if one of them does not exist, forging is disabled until a later SIGHUP finds them and they pass the reload checks (see [dynamic block forging](forging.md#dynamic-block-forging)) |
 | `--start-as-non-producing-node` | off | start with forging disabled although `--forge` and its files are given, as cardano-node 11.1.3 does (`Parsers.hs` 428-436): the files are read and checked at start-up all the same, and a SIGHUP that finds them enables forging. The configuration key `StartAsNonProducingNode` (`--config`) does the same; the flag wins over the key. `--non-producing-node` is the reference's hidden, deprecated alias and is accepted too |
+
+## `run`: the command line of `cardano-node run`
+
+`run` takes the flags of `cardano-node run` that a tool starting the reference node passes, the benchmarking
+workbench among them (#1742), and any flag of `follow` besides. It is `follow` with these flags translated
+(`RunFlags`, #222):
+
+| Flag of `cardano-node run` | As `follow`'s | Default, as cardano-node 11.1.3's |
+|---|---|---|
+| `--config <file>` | `--config` | `configuration/cardano/mainnet-config.json`, unless `--genesis-dir` or `--network` is given |
+| `--topology <file>` | `--topology` | `configuration/cardano/mainnet-topology.json`, unless `--peer` or `--network` is given |
+| `--database-path <dir>` | `--db` | `mainnet/db/` |
+| `--socket-path <path>` | `--local-socket` | none: no node-to-client socket |
+| `--host-addr <IPv4 address>`, `--port N` | `--listen <address>:<port>` | every IPv4 address (`0.0.0.0`) and port 0, one the system chooses: the reference always listens |
+| `--shelley-vrf-key`, `--shelley-kes-key`, `--shelley-operational-certificate` | `--vrf-skey`, `--kes-skey`, `--opcert`, and `--forge` | none: the node does not forge. With any of them it forges, and the others are required |
+| `--shutdown-on-slot-synced`, `--shutdown-on-block-synced` | the same | run until stopped |
+
+As in the reference, the last value counts when one of the paths, the address, the port or the limit is given
+more than once; a credential given twice is refused. A flag of the reference and Scarab's name of the same option
+(`--database-path` and `--db`; `--host-addr` or `--port` and `--listen`) are refused together. The reference's
+other options (`--host-ipv6-addr`, `--validate-db`, `--shutdown-ipc`, the Byron credentials and the rest) are
+unknown flags of `run` for now (#222).
+

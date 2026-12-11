@@ -1,0 +1,185 @@
+{
+ "entries": {
+  "def node.ShutdownOn#json": {
+   "class": "Mirror",
+   "digest": "4d601c47a21d9edd",
+   "note": "the generic ToJSON of ShutdownOn, as ShutdownArmedAt writes it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      65,
+      66
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "ShutdownOn"
+    }
+   ]
+  },
+  "def node.ShutdownOn#reachedBy": {
+   "class": "Mirror",
+   "digest": "62e5a6614362df4b",
+   "note": "cur >= lim on the tip's slot or block number, nothing at the origin",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      166,
+      187
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "spawnLimitTerminator"
+    }
+   ]
+  },
+  "def node.ShutdownOn#reason": {
+   "class": "Mirror",
+   "digest": "f4962b81edc48f45",
+   "note": "the text RequestingShutdown carries, with the Quiet show of SlotNo or BlockNo",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      176,
+      186
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "spawnLimitTerminator"
+    }
+   ]
+  },
+  "def node.ShutdownOn.block": {
+   "class": "Mirror",
+   "digest": "3e3bca70e152b658",
+   "note": "a block number within Word64",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      87,
+      92
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "bounded"
+    }
+   ]
+  },
+  "def node.ShutdownOn.reached": {
+   "class": "Mirror",
+   "digest": "625e34c96cc01b48",
+   "note": "the watcher of the tip that ends the run at the first tip past the limit",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      152,
+      187
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "maybeSpawnOnSlotSyncedShutdownHandler"
+    }
+   ]
+  },
+  "def node.ShutdownOn.slot": {
+   "class": "Mirror",
+   "digest": "dd63966bfa608e49",
+   "note": "a slot within Word64",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      87,
+      92
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "bounded"
+    }
+   ]
+  },
+  "enum node.ShutdownOn": {
+   "class": "Mirror",
+   "digest": "1a541dc7033d7d2a",
+   "note": "the limit of a run; the reference's NoShutdown is the absent option",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      59,
+      63
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "ShutdownOn"
+    }
+   ]
+  },
+  "object node.ShutdownOn": {
+   "class": "Mirror",
+   "digest": "9a5b701d961dacb4",
+   "note": "the flags and their values",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      70,
+      92
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "parseShutdownOn"
+    }
+   ]
+  },
+  "val node.ShutdownOn.BlockFlag": {
+   "class": "Mirror",
+   "digest": "a0854fe1a9b98517",
+   "note": "the flag's name",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      78,
+      83
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "parseShutdownOn"
+    }
+   ]
+  },
+  "val node.ShutdownOn.SlotFlag": {
+   "class": "Mirror",
+   "digest": "842a25f34b671bae",
+   "note": "the flag's name",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      72,
+      77
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "parseShutdownOn"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ShutdownOn.scala"
+}

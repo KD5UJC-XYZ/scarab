@@ -55,6 +55,7 @@ object StringParsers {
     "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeRootProvider.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/ProcessText.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/Query.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/RunFlags.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/StateDump.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/Topology.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KesFiles.scala",
