@@ -708,31 +708,60 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
 
   private def credentialsReplaced(ran: Ran, s: BigInt)(using munit.Location): Unit =
     assertEquals(forged(ran, s), None, "no block of replaced credentials is handed over")
-    // the slot was checked and the key's state written, as the reference's forging thread of the
-    // replaced credentials writes them before the reload ends it; nothing of the block it signed
+    // the slot checked, the key's state written and the slot found led, as the reference's forging
+    // thread of the replaced credentials writes them before the reload ends it in the forge that
+    // follows; nothing of the block it signed
     val start = ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(s))
     ran.events.drop(ran.events.indexOf(start)) match
       case Vector(
             `start`,
+            ForgeEvent.Loop(ForgeTrace.BlockContext(_, _, _)),
+            ForgeEvent.Loop(ForgeTrace.LedgerState(_, _)),
+            ForgeEvent.Loop(ForgeTrace.LedgerView(_)),
             ForgeEvent.StateInfo(_),
+            ForgeEvent.Loop(ForgeTrace.NodeIsLeader(_)),
             ForgeEvent.Discarded(slot, DiscardReason.Credentials, Some(_)),
             _*
           ) if slot == s =>
         ()
-      case other => fail(s"the slot's lines: start, state, discard; got $other")
+      case other => fail(s"the slot's lines: start to nodeIsLeader, then the discard; got $other")
     assertEquals(
-      ran.events.collect { case ForgeEvent.Loop(t) if t.slot == s => t },
-      Vector(ForgeTrace.StartLeadershipCheck(s)),
-      "the slot's forge-loop lines"
+      ran.events.collect { case ForgeEvent.Loop(t) if t.slot == s => t }.lastOption,
+      Some(ForgeTrace.NodeIsLeader(s)),
+      "the slot's last forge-loop line"
     )
+    val stats = ran.stats.getOrElse(geometry.epochOf(s), ForgeEpochStats())
     assertEquals(
-      ran.stats.getOrElse(geometry.epochOf(s), ForgeEpochStats()).slotsChecked,
+      stats.slotsChecked,
       ran.events.count {
         case ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)) =>
           geometry.epochOf(slot) == geometry.epochOf(s)
         case _ => false
       }.toLong,
       "every slot checked is counted, this one with them"
+    )
+    assertEquals(
+      stats.leaderSlots,
+      ran.events.count {
+        case ForgeEvent.Loop(ForgeTrace.NodeIsLeader(slot)) =>
+          geometry.epochOf(slot) == geometry.epochOf(s)
+        case _ => false
+      }.toLong,
+      "every slot led is counted, this one with them"
+    )
+    // the reference's ForgingStats over the lines published: the slot not led after s follows a
+    // slot led, and misses none
+    assert(
+      ran.events.contains(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(s + 1))),
+      "the next slot is not led"
+    )
+    assertEquals(
+      ran.events
+        .collect { case ForgeEvent.Loop(t) => t }
+        .foldLeft(ForgingStats())(_.step(_))
+        .slotsMissed,
+      BigInt(0),
+      "no slot missed"
     )
 
   test(
@@ -856,7 +885,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
 
   test("credentials replaced after an early block is signed and checked, before its handover") {
     val s = BigInt(5003)
-    val seed = seedLeading(Vector(s))
+    val seed = seedLeading(Vector(s), idle = Vector(s + 1))
     for
       held <- holds(Forger.Point.Handing(s))
       ran <- runningIn(seed, s - 2, held) { r =>
@@ -865,6 +894,53 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
           _ <- r.reload(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")))
           _ <- held(Forger.Point.Handing(s)).free
           _ <- r.h.settled(s)
+          _ <- r.reload(found(r.pool, seed))
+          _ <- r.h.settled(s + 1)
+        yield ()
+      }
+    yield credentialsReplaced(ran, s)
+  }
+
+  test(
+    "forging disabled after an early block's slot has begun, before the block is checked again"
+  ) {
+    // the reload lands between the slot's onset and the forger's last check of the block built
+    // early: the block is discarded and, forging disabled, the slot is not forged again
+    val s = BigInt(5003)
+    val seed = seedLeading(Vector(s), idle = Vector(s + 1))
+    for
+      held <- holds(Forger.Point.Begun(s))
+      ran <- runningIn(seed, s - 2, held) { r =>
+        for
+          _ <- held(Forger.Point.Begun(s)).reached.get
+          _ <- r.reload(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")))
+          _ <- held(Forger.Point.Begun(s)).free
+          _ <- r.h.settled(s)
+          _ <- r.reload(found(r.pool, seed))
+          _ <- r.h.settled(s + 1)
+        yield ()
+      }
+    yield credentialsReplaced(ran, s)
+  }
+
+  test("forging disabled once an early block's slot has begun by a wall clock moved forward") {
+    // the early wait has read the clock and set its timer for the onset, 50 ms on; the wall clock
+    // then moves into the slot and a reload disables forging before the timer fires: the change
+    // that wakes the wait is the onset's check's, and the slot keeps its lines as there
+    val s = BigInt(5003)
+    val seed = seedLeading(Vector(s), idle = Vector(s + 1))
+    for
+      shift <- Ref.of[IO, Long](0L)
+      held <- holds(Forger.Point.Waiting(s))
+      ran <- runningIn(seed, s - 2, held, shift = Some(shift)) { r =>
+        for
+          _ <- held(Forger.Point.Waiting(s)).reached.get
+          _ <- shift.set(100L)
+          _ <- r.reload(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")))
+          _ <- held(Forger.Point.Waiting(s)).free
+          _ <- r.h.settled(s)
+          _ <- r.reload(found(r.pool, seed))
+          _ <- r.h.settled(s + 1)
         yield ()
       }
     yield credentialsReplaced(ran, s)
@@ -873,7 +949,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
   test("credentials replaced after a block forged at once is signed, before its handover") {
     // the forging fiber wakes for s only once the clock is in s: the slot is forged at once
     val s = BigInt(5003)
-    val seed = seedLeading(Vector(s))
+    val seed = seedLeading(Vector(s), idle = Vector(s + 1))
     for
       held <- holds(Forger.Point.Waking(s), Forger.Point.Handing(s))
       ran <- runningIn(seed, s - 2, held) { r =>
@@ -884,7 +960,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
           _ <- held(Forger.Point.Handing(s)).reached.get
           _ <- r.reload(certifiedFor(r.pool, seed + 100))
           _ <- held(Forger.Point.Handing(s)).free
-          _ <- r.h.settled(s)
+          _ <- r.h.settled(s + 1)
         yield ()
       }
     yield credentialsReplaced(ran, s)
