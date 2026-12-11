@@ -43,13 +43,12 @@
    ]
   },
   "def node.forge.PreparedForging#conway": {
-   "class": "Mirror",
-   "digest": "59972087e9bbe42d",
-   "evidence": [
-    "ScheduledForgerSuite"
-   ],
-   "note": "Prepare the Conway Praos body in chunks from the selected parent. Complete the inputs of every ticket in a chunk before revalidation, including those admitted in another era.",
-   "structure": "same",
+   "class": "Deviation",
+   "digest": "3a0f0fa4981ded87",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7611976299",
+   "note": "Prepare the Conway Praos body in chunks from the selected parent. Complete the inputs of every ticket in a chunk before revalidation, including those admitted in another era. The admissions the rules have no verdict on, where ADR 0017 records that the reference's rules raise an exception, are named by admission ticket for the forger's withdrawal, the approved Deviation ADR 0017 covers (Mempool#withdrawTickets): only those admissions leave the pool, and one admitted again since keeps its place. A live W49 provider-exception outcome remains unverified. W49's preparation removes nothing from the pool (Mempool/PreparedTxs.hs:12-15).",
+   "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
@@ -64,13 +63,12 @@
    ]
   },
   "def node.forge.PreparedForging#dijkstra": {
-   "class": "Mirror",
-   "digest": "de21496a94d5f24e",
-   "evidence": [
-    "DijkstraCertifySuite",
-    "ScheduledForgerSuite"
-   ],
-   "structure": "same",
+   "class": "Deviation",
+   "digest": "09f683ab146f7ca9",
+   "gap": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7611976299",
+   "note": "The admissions the rules have no verdict on, where ADR 0017 records that the reference's rules raise an exception, are named by admission ticket for the forger's withdrawal, the approved Deviation ADR 0017 covers (Mempool#withdrawTickets): only those admissions leave the pool, and one admitted again since keeps its place. A live W49 provider-exception outcome remains unverified. W49's preparation removes nothing from the pool (Mempool/PreparedTxs.hs:12-15).",
+   "record": "docs/adr/0017-fibers-end-with-values.md#amendment-2026-10-28-no-verdict-on-our-own-block-or-the-forgers-tick-and-a-provider-failing-on-a-header",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
@@ -108,10 +106,15 @@
  "glue": [
   {
    "definitions": [
+    "def node.forge.PreparedForging.Filled#withdrawal",
+    "def node.forge.PreparedForging.Filled.ahead",
+    "def node.forge.PreparedForging.Withheld#isEmpty",
+    "def node.forge.PreparedForging.Withheld#withdrawFrom",
     "enum node.forge.PreparedForging.Filled",
-    "enum node.forge.PreparedForging.Withheld"
+    "enum node.forge.PreparedForging.Withheld",
+    "object node.forge.PreparedForging.Filled"
    ],
-   "reason": "How a selection was filled, for the trace at signing, and how its withheld transactions leave the pool: by body identifier, or by admission ticket for a selection Shelley through Babbage prepared ahead of the slot."
+   "reason": "How a selection was filled, for the trace at signing, and so how the transactions it had no verdict on leave the pool under the approved withdrawal (Mempool#withdraw, Mempool#withdrawTickets): by admission ticket for a selection prepared ahead of the slot in any era, by body identifier for one made at slot onset or unprepared."
   },
   {
    "definitions": [

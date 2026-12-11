@@ -423,7 +423,7 @@ final class Forger[F[_]: Async, S](
   private def prepareAhead(
       currentSlot: BigInt
   )(using Handle[F, NodeError], Raise[F, Fatal]): F[Unit] =
-    import PreparedForging.{Boundary, Filled, Prepared, Selection, Withheld}
+    import PreparedForging.{Boundary, Filled, Prepared, Selection}
     val slot = (currentSlot + leadSlots) & ((BigInt(1) << 64) - 1)
 
     def prepareOn(
@@ -453,14 +453,14 @@ final class Forger[F[_]: Async, S](
             earlierSnapshots
               .prepare(ledger, slot, clock.at(base.state, ledger.era, slot), boundary, changed)
               .flatMap(_.flatTraverse { chosen =>
-                val (transactions, withheld, filled) = chosen match
+                val (transactions, filled) = chosen match
                   case EarlierSnapshots.Selection.Prepared(txs, reasons, last, full) =>
-                    (txs, Withheld.ByTicket(reasons), Filled.Ahead(last, full, txs.size))
+                    (txs, Filled.Ahead(last, full, txs.size, reasons))
                   case EarlierSnapshots.Selection.AtOnset(_, txs, reasons) =>
-                    (txs, Withheld.ById(reasons), Filled.AtOnset)
+                    (txs, Filled.AtOnset(reasons))
                 val body = BlockBuilder.body(transactions.map(BlockBuilder.piece))
                 earlierAssembly(ledger, body, inputs, slot)
-                  .map(_.map(assembly => (Selection(assembly, withheld, None), filled)))
+                  .map(_.map(assembly => (Selection(assembly, None), filled)))
               })
           case Forger.Ticked.InConway(l) =>
             preparation.conway(slot, l, clock.at(base.state, Era.Conway, slot), boundary, changed)
@@ -489,7 +489,6 @@ final class Forger[F[_]: Async, S](
                   val empty = (
                     Selection(
                       BlockBuilder.Assembly.dijkstra(Vector.empty, Some(cert)),
-                      Withheld.ById(Map.empty),
                       Some(CertifyDecision.CertifyWithoutClosure(cert, point))
                     ),
                     Filled.Empty
@@ -1583,13 +1582,10 @@ final class Forger[F[_]: Async, S](
       * counts: before its block is handed over, or when its refusal is published; never for an
       * attempt that is discarded.
       */
-    def withdrawal(withheld: PreparedForging.Withheld): F[Unit] = withheld match
-      case PreparedForging.Withheld.ById(reasons) =>
-        held.update(_ :+ Held.Withdrawal(mempool.withdraw(reasons).void)).whenA(reasons.nonEmpty)
-      case PreparedForging.Withheld.ByTicket(reasons) =>
-        held
-          .update(_ :+ Held.Withdrawal(mempool.withdrawTickets(reasons).void))
-          .whenA(reasons.nonEmpty)
+    def withdrawal(withheld: PreparedForging.Withheld): F[Unit] =
+      held
+        .update(_ :+ Held.Withdrawal(withheld.withdrawFrom(mempool).void))
+        .unlessA(withheld.isEmpty)
     def say(t: ForgeTrace): Step[Unit] = EitherT.liftF(line(ForgeEvent.Loop(t)))
     def giveUp[A](t: ForgeTrace): Step[A] = EitherT.left(line(ForgeEvent.Loop(t)).as(Why.Refused))
     def failed(slot: BigInt, error: ForgeError): F[Unit] =
@@ -1774,7 +1770,7 @@ final class Forger[F[_]: Async, S](
       _ <- looked match
         case Some(p) =>
           p.filled match
-            case PreparedForging.Filled.Ahead(last, full, count) =>
+            case PreparedForging.Filled.Ahead(last, full, count, _) =>
               perform(mempool.snapshot).flatMap(snapshot =>
                 hold.say(
                   if !full && snapshot.hasAfter(last) then
@@ -1782,8 +1778,8 @@ final class Forger[F[_]: Async, S](
                   else ForgeTrace.ForgePrepared(slot, count)
                 )
               )
-            case PreparedForging.Filled.Empty   => proceed(())
-            case PreparedForging.Filled.AtOnset => hold.say(ForgeTrace.ForgeUnprepared(slot))
+            case PreparedForging.Filled.Empty      => proceed(())
+            case PreparedForging.Filled.AtOnset(_) => hold.say(ForgeTrace.ForgeUnprepared(slot))
         case None =>
           hold
             .say(ForgeTrace.ForgeUnprepared(slot))
@@ -1813,7 +1809,7 @@ final class Forger[F[_]: Async, S](
           p.selection.decision.toVector
             .flatMap(d => DijkstraForge.decided(slot, d))
             .traverse_(t => perform(hold.line(ForgeEvent.Leios(t))))
-            .as((p.selection.body, p.selection.withheld, p.selection.decision))
+            .as((p.selection.body, p.filled.withdrawal, p.selection.decision))
         case None =>
           ticked match
             // the pool's snapshot of the slot, on the ticked ledger, and the longest prefix of it the

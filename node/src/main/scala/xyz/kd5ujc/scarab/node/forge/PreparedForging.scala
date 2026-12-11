@@ -16,35 +16,63 @@ import xyz.kd5ujc.scarab.storage.UtxoReadView
 private[forge] object PreparedForging:
   export PreparedTxs.Boundary
 
-  final case class Selection(
-      body: BlockBuilder.Assembly,
-      withheld: Withheld,
-      decision: Option[CertifyDecision]
-  )
+  final case class Selection(body: BlockBuilder.Assembly, decision: Option[CertifyDecision])
 
-  /** The transactions the selection had no verdict on, which leave the pool once the attempt
-    * counts: by body identifier, or, for a selection Shelley through Babbage prepared ahead of the
-    * slot, by admission ticket, so that a replacement admitted since keeps its place
-    * ([[Mempool.withdrawTickets]]).
+  /** The transactions a selection had no verdict on, which leave the pool once the attempt counts:
+    * by body identifier, or, for a selection prepared ahead of the slot, by admission ticket, so
+    * that a replacement admitted since keeps its place ([[Mempool.withdrawTickets]]).
     */
   enum Withheld:
     case ById(reasons: Map[Bytes, Rejection])
     case ByTicket(reasons: Map[Mempool.Ticket, Rejection])
 
+    def isEmpty: Boolean = this match
+      case ById(reasons)     => reasons.isEmpty
+      case ByTicket(reasons) => reasons.isEmpty
+
+    /** They leave `pool` with their reasons. */
+    def withdrawFrom[F[_]](pool: Mempool[F])(using
+        Raise[F, StorageError]
+    ): F[Vector[(Entry, Rejection)]] = this match
+      case ById(reasons)     => pool.withdraw(reasons)
+      case ByTicket(reasons) => pool.withdrawTickets(reasons)
+
   /** How the selection was filled, which the trace at signing reports (`ForgePrepared`,
-    * `ForgePreparedPartial` and `ForgeUnprepared`).
+    * `ForgePreparedPartial` and `ForgeUnprepared`), with the transactions it had no verdict on,
+    * named as that filling knows them ([[withdrawal]]).
     */
   enum Filled:
-    /** Ahead of the slot, to ticket `last`, keeping `count` transactions. */
-    case Ahead(last: Long, full: Boolean, count: Int)
+    /** Ahead of the slot, to ticket `last`, keeping `count` transactions; the admissions it had no
+      * verdict on are `withheld` by their tickets.
+      */
+    case Ahead(last: Long, full: Boolean, count: Int, withheld: Map[Mempool.Ticket, Rejection])
 
     /** Not at all: a certifying block without its closure carries no transaction. */
     case Empty
 
     /** At slot onset, the selection ahead of it abandoned ([[EarlierSnapshots.Selection.AtOnset]]):
-      * signed as an unprepared slot is.
+      * signed as an unprepared slot is, and what it withholds named by body identifier, as that
+      * slot's selection names it.
       */
-    case AtOnset
+    case AtOnset(withheld: Map[Bytes, Rejection])
+
+    /** How what the selection withheld leaves the pool. */
+    def withdrawal: Withheld = this match
+      case Ahead(_, _, _, withheld) => Withheld.ByTicket(withheld)
+      case Empty                    => Withheld.ById(Map.empty)
+      case AtOnset(withheld)        => Withheld.ById(withheld)
+
+  object Filled:
+    /** `prepared` filled ahead of the slot, keeping `count` transactions and withholding the
+      * admissions `withheld`.
+      */
+    def ahead(prepared: PreparedTxs[?], count: Int, withheld: Vector[(Entry, Rejection)]): Filled =
+      Ahead(
+        prepared.lastTicket,
+        prepared.full,
+        count,
+        withheld.iterator.map((entry, reason) => Mempool.Ticket.of(entry) -> reason).toMap
+      )
 
   sealed trait LookedAhead:
     def slot: BigInt
@@ -112,11 +140,7 @@ private[forge] final class PreparedForging[F[_]: Async](
           Era.Conway,
           BlockBuilder.body(done.kept.map((_, a) => BlockBuilder.piece(a)))
         )
-        val kept = done.kept.map(_._1)
-        (
-          Selection(body, Withheld.ById(done.withheld.map((e, r) => e.id -> r).toMap), None),
-          Filled.Ahead(pt.lastTicket, pt.full, kept.size)
-        )
+        (Selection(body, None), Filled.ahead(pt, done.kept.size, done.withheld))
       }
     }
 
@@ -149,7 +173,7 @@ private[forge] final class PreparedForging[F[_]: Async](
           }
           .map(next => next -> next.kept.drop(done.kept.size).map(_._1))
       ) { pt =>
-        val snapshot = DijkstraSnapshots.snapshotOf(pt.state.kept, pt.state.withheld)
+        val snapshot = DijkstraSnapshots.snapshotOf(pt.state.kept, Vector.empty)
         val split = BlockBuilder.partition(snapshot, block, eb)
         val certificate = decision match
           case CertifyDecision.Certify(c, _)               => Some(c)
@@ -162,10 +186,9 @@ private[forge] final class PreparedForging[F[_]: Async](
           certificate,
           split.endorsing(slot, parent.protVer)
         )
-        val kept = pt.state.kept.map(_._1)
         (
-          Selection(body, Withheld.ById(snapshot.withheld), Some(decision)),
-          Filled.Ahead(pt.lastTicket, pt.full, kept.size)
+          Selection(body, Some(decision)),
+          Filled.ahead(pt, pt.state.kept.size, pt.state.withheld)
         )
       }
     }
