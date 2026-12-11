@@ -141,17 +141,26 @@ step by step and trace by trace, with the reference's trace names, severities an
    elected: `nodeNotLeader`. Elected with a certificate whose window has not begun: `nodeCannotForge`
    (`PraosCannotForgeKeyNotUsableYet`). Otherwise `nodeIsLeader`.
 6. The ledger is ticked to the slot (`forgeTickedLedgerState`), and the transactions are taken from the mempool
-   (`ConwaySnapshots`, `BlockBuilder.take`, `forgingMempoolSnapshot`): the pool's snapshot of the slot
+   (`ConwaySnapshots`, `BlockBuilder.take`): under the release builds, and for a Shelley through Babbage block that
+   makes its selection at its slot under the Leios build, the pool's snapshot of the slot
    (`getSnapshotFor`), its held transactions applied again in order by the era rules on the ticked ledger, with the
    clock of the chain the block is forged on, as the selected build's consensus applies them (11.1's `reapplyTx`,
    11.2's and the Leios build's `reapplyValidatedTx`); those that no longer apply are dropped without counting, and
    of the rest the longest prefix whose measures fit the block's capacity in every component is taken
    (`snapshotTake`): the body size less 1024 bytes, each transaction counting its size plus 4; the execution
    units; the reference-script bytes of a block. The first transaction that does not fit ends the selection.
+   Only a block that is forged without a preparation and certifies nothing logs `forgingMempoolSnapshot`: every
+   block under the release builds, and under the Leios build a block with no matching preparation that does not
+   certify.
    Under the Leios build, a slot prepared on the block's predecessor takes the ticked ledger and the selection
-   made ahead instead; a selection filled ahead is logged `forgePrepared`, or `forgePreparedPartial` where tickets
-   were left and it had room, and a slot not prepared, or whose preparation was abandoned at its onset, is logged
-   `forgeUnprepared` and makes its selection at the slot
+   made ahead instead, and is logged by how the preparation filled it: `forgePrepared`, or `forgePreparedPartial`
+   where tickets were left and it had room, for a selection filled ahead; `forgeUnprepared` for a Shelley through
+   Babbage slot whose preparation a table carry abandoned, which takes the ordinary selection made at its onset;
+   and neither for a certifying block whose preparation found no closure to apply, or whose slot began before the
+   closure was applied, which carries the certificate and no transaction. A slot with no matching preparation is
+   logged `forgeUnprepared`: a certifying Dijkstra block then makes no selection and carries the certificate and no
+   transaction, and any other block makes its selection at the slot, a Conway or Dijkstra one from the Leios
+   build's forging snapshot
    ([forging snapshots and prepared forging on the Leios build](../compatibility/relay-and-mempool.md#validation-time-limits)).
 7. The body is encoded from the held transactions' parts as they were received, with each verdict's flag
    (bodies, witness sets, auxiliary data by index, invalid indices) and hashed as the header commits; the ten-element Praos header body (block number, slot,
