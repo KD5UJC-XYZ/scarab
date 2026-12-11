@@ -12,4 +12,3 @@
   - **Offers.** The endorser-block store now reports each body and each closure it acquires. Each
     server offers them to its peer once the peer was announced that endorser block, each part
     once.
-  - Votes are not relayed, and the node runs no LeiosNotify client.
