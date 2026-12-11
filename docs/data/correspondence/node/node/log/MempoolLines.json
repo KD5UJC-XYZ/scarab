@@ -3,7 +3,7 @@
   "def node.log.MempoolLines.beside": {
    "class": "Gap",
    "digest": "280610069accb393",
-   "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand); a refusal has its line where the reference traces TraceMempoolRejectedTx (the rules, the soft time limit), none for no verdict, a transaction larger than the pool (it waits) or no ledger state; built only where a sink wants its kind",
+   "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand); a refusal has its line where the reference traces TraceMempoolRejectedTx (the rules, the soft time limit, a duplicate), none for a defect of the node's state, no verdict, a transaction larger than the pool (it waits) or no ledger state; built only where a sink wants its kind",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
    "upstream": [
@@ -59,7 +59,7 @@
   },
   "object node.log.MempoolLines": {
    "class": "Gap",
-   "digest": "093c49c42e27450d",
+   "digest": "c364dad10cfa0896",
    "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",

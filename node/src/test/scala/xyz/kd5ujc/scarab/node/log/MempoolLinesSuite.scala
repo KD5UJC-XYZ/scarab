@@ -8,6 +8,7 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.witness.VerificationError
 import xyz.kd5ujc.scarab.ledger.{LedgerFailure, ProviderDefect}
+import xyz.kd5ujc.scarab.ledger.state.VocabError
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
 import xyz.kd5ujc.scarab.node.read.ConwayView
@@ -31,7 +32,7 @@ class MempoolLinesSuite extends FunSuite:
     MempoolEvent.Rejected(Some(id), reason, 2, 600L)
 
   test(
-    "a refusal by the rules, by the soft time limit or as a duplicate has the reference's line"
+    "a refusal by the soft time limit or of a transaction already held has the reference's line"
   ) {
     List(
       Rejection.AlreadyHeld(id),
@@ -45,7 +46,7 @@ class MempoolLinesSuite extends FunSuite:
   }
 
   test(
-    "no verdict, a transaction larger than the pool, or no ledger state: no line, as the reference traces none"
+    "a defect of the state, no verdict, a transaction larger than the pool or no ledger state: no line"
   ) {
     val unverifiable = LedgerFailure.Unverifiable(
       id,
@@ -55,6 +56,9 @@ class MempoolLinesSuite extends FunSuite:
     )
     List(
       Rejection.Ledger(unverifiable),
+      Rejection.Ledger(
+        LedgerFailure.StateOutOfRange(id, VocabError.OutOfRange(VocabError.Kind.CompactCoin, -1))
+      ),
       Rejection.Full(TxMeasure(300, 0, 0, 0), TxMeasure(100, 0, 0, 0)),
       Rejection.NoLedger(ConwayView.Unavailable.InByron)
     ).foreach(reason => assertEquals(MempoolLines.beside(rejected(reason), every), None, reason))
