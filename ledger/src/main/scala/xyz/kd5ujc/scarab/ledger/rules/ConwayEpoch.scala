@@ -178,7 +178,9 @@ object ConwayEpoch:
 
   /** The deposit pot implied by the complete certificate and proposal state, on the node's flat
     * records: what snapshot interchange checks a reconstructed state's deposits against. It is the
-    * sum EPOCH counts on the era's proposals ([[enact]], `totalObligation`).
+    * sum EPOCH counts on the era's proposals ([[enact]], `totalObligation`). EPOCH no longer calls
+    * it: the snapshot import (`SclsImport`) does, and `ConwayEpochEnactSuite` 's flat oracle, which
+    * holds it equal to the sum [[enact]] counts.
     */
   def totalObligation[E <: EraTag](ls: LedgerState[E])(using
       era: ShelleyBasedEra[E],
@@ -198,11 +200,15 @@ object ConwayEpoch:
   /** The enactment of the ratification the DRep pulser reached, once POOLREAP has run, and the hard
     * fork rule if the protocol version changed (`epochTransition`, `Conway/Rules/Epoch.hs:269-371`,
     * cardano-ledger f649f975): `es0` is the state the rule began with (its pulser, governance
-    * state, DReps' state and donations), `es1` the one after the sub-rules. As Dijkstra's EPOCH
-    * applies it (`era.rules.DijkstraEpoch`), the proposals are the era's, read from the node's flat
-    * record and written back to it ([[ConwayProposals.fromStored]], [[ConwayProposals.toStored]]),
-    * as are the actions the pulser enacted ([[ConwayProposals.action]]), and the era's functions of
-    * Conway's EPOCH (`era.rules.ConwayEpoch`) apply to them:
+    * state, DReps' state and donations), `es1` the one after the sub-rules. The DReps' state is
+    * `es0` 's, as the reference binds `vState` from the ledger state it began with
+    * (`Epoch.hs:283-284`, read at `:341`), and nothing between the two writes it: SNAP writes only
+    * the snapshots ([[Snap]]), and POOLREAP only the pools, the accounts, the deposit pot and the
+    * treasury ([[PoolReap.step]]). As Dijkstra's EPOCH applies it (`era.rules.DijkstraEpoch`), the
+    * proposals are the era's, read from the node's flat record and written back to it
+    * ([[ConwayProposals.fromStored]], [[ConwayProposals.toStored]]), as are the actions the pulser
+    * enacted ([[ConwayProposals.action]]), and the era's functions of Conway's EPOCH
+    * (`era.rules.ConwayEpoch`) apply to them:
     *
     *   - the enactment ([[Proposals.proposalsApplyEnactment]]);
     *   - the removed actions' deposits returned (`returnProposalDeposits`);
@@ -257,8 +263,8 @@ object ConwayEpoch:
       withdrawnTotal = CompactCoin.sum(withdrawn.iterator.map(_._2)).toBigInt
       cert1 = EraLedger.credit(ls1, withdrawn.toMap).cert
       dState2 = certs.certDStateL.get(cert1)
-      // `Map.unions [expiredActions, enactedActions, removedDueToEnactment]`: of an id in two, the
-      // first's
+      // `Map.unions [expiredActions, enactedActions, removedDueToEnactment]`: the three are
+      // disjoint by construction, as an id leaves the ordered map once, so the order is immaterial
       allRemovedGovActions = removedDueToEnactment ++ enactedActions ++ expiredActions
       returned <- EraEpoch
         .returnProposalDeposits[Conway](allRemovedGovActions.values.toVector, dState2.accounts)
