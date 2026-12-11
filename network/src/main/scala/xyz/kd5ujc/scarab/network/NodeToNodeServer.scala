@@ -26,6 +26,9 @@ import scala.concurrent.duration.*
   *   The replies of each run of the LeiosNotify server, which runs where the bundle is the Leios
   *   build's: the node's relay of endorser-block announcements and offers; none answers no request
   *   ([[LeiosNotifyServer.silent]]).
+  * @param diffusion
+  *   Where the servers tell of the headers they announce and the blocks they send; none tells
+  *   nobody, and nothing is measured for it.
   */
 final class ServerHandlers[F[_], P](
     val codec: ChainSync.PayloadCodec[P],
