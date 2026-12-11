@@ -5,10 +5,10 @@ import cats.Order
 import cats.kernel.laws.discipline.{MonoidTests, OrderTests}
 import cats.syntax.all.*
 import munit.DisciplineSuite
-import org.scalacheck.Cogen
+import org.scalacheck.{Cogen, Gen}
 import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.RewardAccount
+import xyz.kd5ujc.scarab.ledger.{Credential as NodeCredential, RewardAccount}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.Credential.{KeyHashObj, ScriptHashObj}
 import xyz.kd5ujc.scarab.ledger.state.DRep.*
@@ -115,6 +115,22 @@ class VocabularySuite extends DisciplineSuite:
       Integer.signum(Order[AccountAddress].compare(a, b)) == Integer.signum(
         Ordering[RewardAccount].compare(Convert.rewardAccountBack(a), Convert.rewardAccountBack(b))
       )
+    )
+  }
+
+  property("Credential: Convert.credential reads back the node's credential Convert.back writes") {
+    forAll((c: Credential[ColdCommittee]) =>
+      Convert.credential[ColdCommittee](Convert.back(c)) == Right(c)
+    )
+  }
+
+  property("Credential: Convert.back writes back the node's credential of a 28-byte hash read") {
+    val nodeCredential = Gen.oneOf(
+      bytes(28).map(NodeCredential.Key(_)),
+      bytes(28).map(NodeCredential.Script(_))
+    )
+    forAll(nodeCredential)(c =>
+      Convert.credential[ColdCommittee](c).map(Convert.back(_)) == Right(c)
     )
   }
 
