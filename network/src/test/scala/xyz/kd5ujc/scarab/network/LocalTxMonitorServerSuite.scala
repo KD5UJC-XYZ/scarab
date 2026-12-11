@@ -70,7 +70,11 @@ class LocalTxMonitorServerSuite extends FailsOnUncaught:
             case None => IO.pure(Left(tip(n)))
         def poll =
           cursor.modify(c =>
-            if c < n then (c + 1, Some(ChainSyncServer.Update.RollForward(block(c + 1), tip(n))))
+            if c < n then
+              (
+                c + 1,
+                Some(ChainSyncServer.Update.RollForward(point(c + 1), block(c + 1), tip(n)))
+              )
             else (c, None)
           )
         def await = IO.never

@@ -8,7 +8,7 @@
  "entries": {
   "def node.log.Render.cardano": {
    "class": "Gap",
-   "digest": "4414087c94436085",
+   "digest": "27881195314887d5",
    "note": "the machine line from Scarab's typed Line in one function, where the reference formats a PreFormatted message in a tracer; no suite compares it with lines the reference wrote",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",

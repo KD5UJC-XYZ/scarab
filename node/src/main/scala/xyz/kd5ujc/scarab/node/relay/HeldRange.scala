@@ -254,7 +254,7 @@ private[relay] object HeldRange:
         blocks.pull.uncons1.flatMap {
           case Some((stored, rest)) =>
             val after = Lower.Exclusive(block(stored.ref))
-            result(IteratorResult.Block(stored.raw)) >>
+            result(IteratorResult.Block(block(stored.ref), stored.raw)) >>
               results(source, State.FromImmutable(after, rest, next))
           case None =>
             next.fold(exhausted)(points => results(source, State.FromHeld(from, points)))
@@ -263,7 +263,7 @@ private[relay] object HeldRange:
         val expected = points.head
         Pull.eval(source.body(expected.hash)).flatMap {
           case Some(raw) =>
-            result(IteratorResult.Block(raw)) >> NonEmptyVector
+            result(IteratorResult.Block(block(expected), raw)) >> NonEmptyVector
               .fromVector(points.tail)
               .fold(exhausted)(rest =>
                 results(source, State.FromHeld(Lower.Exclusive(block(expected)), rest))
@@ -287,7 +287,7 @@ private[relay] object HeldRange:
         blocks.pull.uncons1.flatMap {
           case Some((stored, rest)) if stored.ref.point == expected.point =>
             val after = Lower.Exclusive(block(expected))
-            result(IteratorResult.Block(stored.raw)) >> NonEmptyVector
+            result(IteratorResult.Block(block(stored.ref), stored.raw)) >> NonEmptyVector
               .fromVector(points.tail)
               .fold(exhausted)(next => results(source, State.Recovering(Some(after), rest, next)))
           // another block, or none: before any was found the block is gone; after, the rest of

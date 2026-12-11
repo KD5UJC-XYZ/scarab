@@ -13,7 +13,8 @@ import cats.mtl.Tell
 import cats.syntax.all.*
 import munit.CatsEffectSuite
 import xyz.kd5ujc.scarab.consensus.{FollowerEvent, SchedulingStats, VolatileChain}
-import xyz.kd5ujc.scarab.network.{ConnectionEvent, ConnectionEvents}
+import xyz.kd5ujc.scarab.consensus.ChainSelection.ReasonForSwitch
+import xyz.kd5ujc.scarab.network.{ConnectionEvent, ConnectionEvents, DiffusionEvent}
 import com.comcast.ip4s.{host, port, Host, SocketAddress}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.ChainSync
@@ -89,6 +90,7 @@ class LogGoldenSuite extends CatsEffectSuite:
         )
         _ <- node(NodeEvent.ForgotLeiosCertBlocks(2))
         _ <- node(NodeEvent.Memory(memory))
+        _ <- node(NodeEvent.Resources(resources))
         _ <- node(NodeEvent.CpuStarvation(250.millis, 0.1, 1.second))
         _ <- node(NodeEvent.PraosSyncUntrusted(SyncAdvisory.Position.FromOrigin))
         _ <- node(NodeEvent.PraosSyncUntrusted(SyncAdvisory.Position.Behind(BigInt(432001))))
@@ -237,6 +239,15 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- forge.traverse_(Log.sink[ForgeEvents, ForgeEvent, IO].emit)
         _ <- follower.traverse_(Log.follower[IO](Some(sched)).emit)
         _ <- follower.traverse_(Log.follower[IO](None).emit)
+        _ <- switchReasons.traverse_(reason =>
+          Log
+            .follower[IO](None)
+            .emit(
+              FollowerEvent.SwitchedToAFork(point(4200, 0xab), praosView, praosView, Some(reason))
+            )
+        )
+        _ <- diffusion.traverse_(e => node(NodeEvent.Diffusion(Some(diffusionConnection), e)))
+        _ <- diffusion.headOption.traverse_(e => node(NodeEvent.Diffusion(None, e)))
         _ <- storage.traverse_(Log.sink[StorageEvents, StorageEvent, IO].emit)
         _ <- node(NodeEvent.finished(VolatileChain.genesis(2160, setup.mirrorStart, setup.origin)))
         // the lines JsonLog did not write
@@ -334,7 +345,10 @@ class LogGoldenSuite extends CatsEffectSuite:
   /** The reference's trace for each namespace Scarab mirrors: its `kind`, its severity
     * (ouroboros-consensus d6856cd1 `tracing/Ouroboros/Consensus/Tracing/Consensus.hs` 1928-1952)
     * and the fields it writes after `kind`, in its order (the same file, 1501-1675, `forMachine` at
-    * `DNormal`).
+    * `DNormal`). The traces of block diffusion are `forMachine` of the same file (270-279, 515-527,
+    * 766-800, 902-914) after the `peer` of the connection, and those of the ChainDB of `ChainDB.hs`
+    * (735-785). `Resources` is `forMachine` of `ResourceStats` (trace-resources 0.2.4 `Types.hs`)
+    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`).
     */
   private val reference: Map[String, (String, Severity, List[String])] = Map(
     "Forge.Loop.StartLeadershipCheck" -> ("TraceStartLeadershipCheck", Severity.Info, List("slot")),
@@ -364,7 +378,42 @@ class LogGoldenSuite extends CatsEffectSuite:
       ("TraceForgedBlock", Severity.Info, List("slot", "block", "blockNo", "blockPrev")),
     "Forge.Loop.DidntAdoptBlock" -> ("TraceDidntAdoptBlock", Severity.Error, List("slot")),
     "Forge.Loop.AdoptedBlock" ->
-      ("TraceAdoptedBlock", Severity.Info, List("slot", "blockHash", "blockSize"))
+      ("TraceAdoptedBlock", Severity.Info, List("slot", "blockHash", "blockSize")),
+    "Resources" -> (
+      "ResourceStats",
+      Severity.Info,
+      List("Alloc", "CentiBlkIO", "CentiCpu", "CentiGC", "CentiMut", "FsRd", "FsWr", "GcsMajor") ++
+        List("GcsMinor", "Heap", "Live", "NetRd", "NetWr", "RSS", "Threads")
+    ),
+    "ChainDB.AddBlockEvent.AddedToCurrentChain" ->
+      ("AddedToCurrentChain", Severity.Notice, List("newtip", "newSuffixSelectView")),
+    "ChainDB.AddBlockEvent.SwitchedToAFork" -> (
+      "TraceAddBlockEvent.SwitchedToAFork",
+      Severity.Notice,
+      List("newtip", "newSuffixSelectView", "oldSuffixSelectView", "reason")
+    ),
+    "ChainSync.Client.DownloadedHeader" ->
+      ("DownloadedHeader", Severity.Info, List("peer", "block", "blockNo", "slot")),
+    "BlockFetch.Client.SendFetchRequest" ->
+      ("SendFetchRequest", Severity.Info, List("peer", "head", "length")),
+    "BlockFetch.Client.CompletedBlockFetch" ->
+      ("CompletedBlockFetch", Severity.Info, List("peer", "delay", "size", "block")),
+    "ChainSync.ServerHeader.Update" -> (
+      "ChainSyncServer.Update",
+      Severity.Info,
+      List("peer", "tip", "addBlock", "blockingRead", "risingEdge")
+    ),
+    "BlockFetch.Server.SendBlock" -> ("BlockFetchServer", Severity.Info, List("peer", "block"))
+  )
+
+  /** The other fields some lines of a namespace have: a roll-back served in place of a block, and a
+    * switch whose reason the order of the two tips does not give.
+    */
+  private val variants: Map[String, List[String]] = Map(
+    "ChainSync.ServerHeader.Update" ->
+      List("peer", "tip", "rollBackTo", "blockingRead", "risingEdge"),
+    "ChainDB.AddBlockEvent.SwitchedToAFork" ->
+      List("newtip", "newSuffixSelectView", "oldSuffixSelectView")
   )
 
   test("a mirrored kind writes the reference's kind, severity and fields under its namespace") {
@@ -380,7 +429,8 @@ class LogGoldenSuite extends CatsEffectSuite:
         assertEquals(kind, referenceKind, namespace)
         // the kind's usual severity and the one the line is written with
         assertEquals((line.kind.severity, line.severity), (severity, severity), namespace)
-        assertEquals(line.fields.map(_._1), fields, namespace)
+        val written = line.fields.map(_._1)
+        if !variants.get(namespace).contains(written) then assertEquals(written, fields, namespace)
       }
     }
   }
@@ -406,6 +456,8 @@ class LogGoldenSuite extends CatsEffectSuite:
     def covered[T](samples: List[T], count: Int)(using m: Mirror.SumOf[T]) =
       assertEquals(samples.map(m.ordinal).toSet, (0 until count).toSet, samples)
     covered(follower, cases[FollowerEvent])
+    covered(switchReasons, cases[ReasonForSwitch])
+    covered(diffusion, cases[DiffusionEvent])
     covered(storage, cases[StorageEvent])
     covered(connection, cases[ConnectionEvent])
     covered(mempool, cases[MempoolEvent])

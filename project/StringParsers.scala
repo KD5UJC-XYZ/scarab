@@ -53,6 +53,7 @@ object StringParsers {
     "node/src/main/scala/xyz/kd5ujc/scarab/node/MemoryReport.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeConfig.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeRootProvider.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/ProcessText.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/Query.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/StateDump.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/Topology.scala",

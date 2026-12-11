@@ -83,7 +83,8 @@ object Traced:
   type FollowerLine = FollowerEvent.Connected | FollowerEvent.Extended | FollowerEvent.RolledBack |
     FollowerEvent.EpochEntered | FollowerEvent.Reconnecting | FollowerEvent.EraEntered |
     FollowerEvent.EpochValidated | FollowerEvent.ByronEpochValidated | FollowerEvent.LedgerEpoch |
-    FollowerEvent.NoVerdict | FollowerEvent.NoVerdictRetried
+    FollowerEvent.NoVerdict | FollowerEvent.NoVerdictRetried | FollowerEvent.AddedToCurrentChain |
+    FollowerEvent.SwitchedToAFork
 
   given Traced[FollowerLine] =
     case FollowerEvent.Connected(p) => EventKind.Connected.line("intersection" -> point(p))
@@ -96,6 +97,9 @@ object Traced:
       )
     case FollowerEvent.RolledBack(from, to, depth) =>
       EventKind.RolledBack.line("from" -> point(from), "to" -> point(to), "depth" -> depth.asJson)
+    case FollowerEvent.AddedToCurrentChain(tip, view) => DiffusionLines.added(tip, view)
+    case FollowerEvent.SwitchedToAFork(tip, view, ours, reason) =>
+      DiffusionLines.switched(tip, view, ours, reason)
     case FollowerEvent.EpochEntered(epoch, first) =>
       EventKind.Epoch.line("epoch" -> epoch.asJson, "first" -> block(first))
     case FollowerEvent.EraEntered(from, to, first, epoch) =>

@@ -29,6 +29,12 @@
     "def node.log.Format#namesHost"
    ],
    "reason": "Scarab's plumbing of the log's reference format: which sinks name a host, and looking the host up only when one does (#1742); held by LogRouterSuite; no upstream counterpart"
+  },
+  {
+   "definitions": [
+    "def node.log.LogSettings#admits"
+   ],
+   "reason": "whether any output takes a kind, so that what nobody reads is not measured (#1742)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogSettings.scala"

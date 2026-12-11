@@ -73,6 +73,10 @@ final case class LogSettings(
     stdout.map(Sink.Stdout -> _).toList ++ stderr.map(Sink.Stderr -> _) ++
       file.map(f => Sink.File -> f.format)
 
+  /** Whether a sink lets lines of `kind` through: a sample nobody reads need not be taken. */
+  def admits(kind: EventKind): Boolean =
+    sinks.exists((sink, _) => threshold(sink, kind).admits(kind.severity))
+
   /** The least severity `sink` lets through for `kind`. */
   def threshold(sink: Sink, kind: EventKind): Threshold =
     Scope
@@ -111,6 +115,7 @@ object LogSettings:
     case (_, Area.Library)                   => Threshold.AtLeast(Severity.Info)
     case (_, Area.Forge)                     => Threshold.AtLeast(Severity.Info)
     case _ if referenceNotice.contains(kind) => Threshold.AtLeast(Severity.Notice)
+    case _ if onRequest.contains(kind)       => Threshold.AtLeast(Severity.Warning)
     case _                                   => Threshold.AtLeast(Severity.Debug)
 
   /** The kinds the reference's mainnet configuration does not let through. */
@@ -124,6 +129,22 @@ object LogSettings:
     EventKind.SentJumpInstruction,
     EventKind.RotatedDynamo,
     EventKind.ChainSelStarvationEvent
+  )
+
+  /** The reference's traces of a block's way through the node and its once-a-second `Resources`,
+    * for a run under measurement. Written only when asked for, also `AddedToCurrentChain` and
+    * `SwitchedToAFork`, which the reference's `Notice` root lets through: the node's `Extended` and
+    * `RolledBack` say the same by default.
+    */
+  private val onRequest: Set[EventKind] = Set(
+    EventKind.ResourceStats,
+    EventKind.AddedToCurrentChain,
+    EventKind.SwitchedToAFork,
+    EventKind.DownloadedHeader,
+    EventKind.SendFetchRequest,
+    EventKind.CompletedBlockFetch,
+    EventKind.ServerHeaderUpdate,
+    EventKind.SendBlock
   )
 
   val DefaultFileBytes: Long = 100L * 1024 * 1024

@@ -74,6 +74,14 @@ clock holds with one CPU (roadmap D8). The Scala node evaluates Plutus scripts w
 it has. `pool`, `kes-rotate` and `dynamic-forging` also take `--plutus-load` (they share `pool`'s options);
 `pool --plutus-load` is the run that has the node's evaluator decide the validity flags of the blocks it forges.
 
+`pool --observability <tier>` compares the nodes' logs (#1742): the Haskell pools trace with the cardano-node
+workbench's own `TraceOptions`, Scarab writes its log in the reference's format, and `observability.json` in the run
+directory says what each of Scarab's lines lacks against the benchmarking team's specification (its tiers 1 to
+`<tier>` must all be there) and against the Haskell pools' lines of the same run, and how long a block took from each
+step to the next on every node. A difference fails the run, and so does a Haskell pool's log that cannot be read,
+a line of Scarab's the pools never wrote (but for those of events a short run may not have) and a `Resources`
+sample that stops early. Tiers 1 and 2 can be asked for; Scarab does not write the third's lines yet. The logs stay beside it in `observability/`.
+
 `--consensus-mode GenesisMode` on `follow`, `restart`, `relay`, `e2e` or `soak` selects Genesis
 for Scarab using a separate run-local configuration and a topology naming only that
 run's controlled reference pools as trustable local roots. The reference pools keep

@@ -1,0 +1,21 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class node.ProcessText.Stat",
+    "def node.ProcessText.Generation.collectedBy",
+    "def node.ProcessText.Stat.parse",
+    "def node.ProcessText.Work.named",
+    "def node.ProcessText.valueOf",
+    "enum node.ProcessText.Generation",
+    "enum node.ProcessText.Work",
+    "object node.ProcessText",
+    "object node.ProcessText.Generation",
+    "object node.ProcessText.Stat",
+    "object node.ProcessText.Work"
+   ],
+   "reason": "the parser of the kernel's files of the process and the table of the JVM's collectors and their threads (#1742): the reference asks GHC's RTS, which has neither"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ProcessText.scala"
+}

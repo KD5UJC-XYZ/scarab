@@ -252,6 +252,24 @@ enum FollowerEvent:
     */
   case Extended(block: BlockRef, epoch: BigInt, peerTip: Option[ChainSync.Tip], era: Era)
   case RolledBack(from: ChainSync.Point, to: ChainSync.Point, depth: Int)
+
+  /** Chain selection extended our chain, whose tip is now `tip` (`AddedToCurrentChain` of the
+    * reference's ChainDB). One event for a change of the chain, however many blocks it added, where
+    * [[Extended]] is one per block.
+    */
+  case AddedToCurrentChain(tip: ChainSync.Point, view: SelectView)
+
+  /** Chain selection replaced our chain, whose tip was `ours`, by a fork it prefers for `reason`;
+    * the fork's tip `tip` is now our chain's (`SwitchedToAFork`). `reason` is none where the fork
+    * was adopted on other grounds than the order of the two tips, as a Genesis choice among the
+    * candidates is.
+    */
+  case SwitchedToAFork(
+      tip: ChainSync.Point,
+      view: SelectView,
+      ours: SelectView,
+      reason: Option[ChainSelection.ReasonForSwitch]
+  )
   case EpochEntered(epoch: BigInt, first: BlockRef)
   case Immutable(block: BlockRef)
   case Reconnecting(reason: PeerError, attempt: Int)

@@ -9,12 +9,12 @@
  "entries": {
   "enum network.BlockFetchServer.IteratorResult": {
    "class": "Mirror",
-   "digest": "92f1ddb1ec343c6d",
+   "digest": "3629f7e66cf1ae22",
    "evidence": [
     "ChainServerSuite",
     "ServerSuite"
    ],
-   "note": "IteratorExhausted, IteratorResult and IteratorBlockGCed as Exhausted, Block and BlockGCed; a range's stream is the results of its iteratorNext calls up to the first Exhausted or BlockGCed",
+   "note": "IteratorExhausted, IteratorResult and IteratorBlockGCed as Exhausted, Block (with its point, as the reference's iterator gives the block with its point) and BlockGCed; a range's stream is the results of its iteratorNext calls up to the first Exhausted or BlockGCed",
    "structure": "same",
    "upstream": [
     {

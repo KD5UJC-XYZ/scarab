@@ -1,0 +1,17 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "def network.DiffusionEvents#emit",
+    "def network.DiffusionEvents.none",
+    "def network.DiffusionEvents.of",
+    "enum network.DiffusionEvent",
+    "enum network.ServedChange",
+    "object network.DiffusionEvents",
+    "trait network.DiffusionEvents"
+   ],
+   "reason": "the events the mini-protocols tell the node of and the capability they tell them through (#1742): the reference traces its own types through a Tracer; the lines written from them are mapped in node.log.DiffusionLines"
+  }
+ ],
+ "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/DiffusionEvent.scala"
+}
