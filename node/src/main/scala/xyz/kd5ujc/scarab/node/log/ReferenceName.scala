@@ -93,7 +93,11 @@ object ReferenceName:
         EventKind.LeiosValidClaim | EventKind.ForgotLeiosCertBlocks |
         EventKind.ReadmittedForgottenBlock | EventKind.LeiosBlockForged |
         EventKind.LeiosBlockAnnounced | EventKind.LeiosBlockCertified |
-        EventKind.LeiosCertifiedAndAnnounced | EventKind.Slf4j =>
+        EventKind.LeiosCertifiedAndAnnounced | EventKind.Slf4j | EventKind.LeiosAdaptiveEb |
+        EventKind.LeiosVoteArrivedTooLate | EventKind.LeiosAggregationFailed |
+        EventKind.GetSnapshotFor | EventKind.ForgePrepared | EventKind.ForgePreparedPartial |
+        EventKind.ForgeUnprepared | EventKind.ForgeNoLeiosCert | EventKind.LeiosEbValidating |
+        EventKind.LeiosEbTxApplying | EventKind.LeiosClaimNotRecorded =>
       Own
 
   private def forgeLoop(kind: EventKind): ReferenceName =

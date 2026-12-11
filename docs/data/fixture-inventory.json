@@ -398,7 +398,7 @@
     "fixtures/licenses/ouroboros-network-LICENSE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
     "fixtures/licenses/ouroboros-network-NOTICE": "671fc969e0e6a4059bf756154e4dad04e91b7972068998c7e6336e5513df8699",
     "fixtures/licenses/scalus-node-LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "fixtures/log/golden-cardano.jsonl": "9ef6c507e018be59710190268d5d24e904708ceb44028279820c0905752860cd",
+    "fixtures/log/golden-cardano.jsonl": "9973952ab852085f4106b910d8e3843f9c0765124744c1161e5d50935da20465",
     "fixtures/log/golden.jsonl": "5f58d3b100b934410eb8b0b021b4f7b1dce655e007b07cc58226d72982dc7b13",
     "fixtures/mainnet/babbage-phase2-invalid-txs.jsonl": "483fc7860c3f9ab6612e8c682b4fdc73d6ec74425e4bd724557c87bce82baf6e",
     "fixtures/mainnet/byron-ebb-header.hex": "9d47e6f8269696b92021bedb21310ec9f437284b3ea7f37b36b15ea2a2c28706",
