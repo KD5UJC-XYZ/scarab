@@ -392,6 +392,23 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
         Vector(expiry, expiry + 1, expiry + 2),
         "each slot refused before the key"
       )
+      // the forging fiber's refusal of the period's first slot, before the key, writes no KES
+      // state: the reference writes it only once the slot's checks reach the forge state's update
+      // (`Block/Forging.hs` 213-226 at ouroboros-consensus d6856cd1; #1742)
+      val first = ran.events.indexOf(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(expiry)))
+      val refusal = ran.events.indexWhere {
+        case ForgeEvent.Loop(t: ForgeTrace.NoLedgerView) => t.slot == expiry
+        case _                                           => false
+      }
+      assert(0 <= first && first < refusal, ran.events.toString)
+      assertEquals(
+        ran.events.slice(first, refusal + 1).collect {
+          case e: ForgeEvent.StateInfo                                  => e
+          case e @ ForgeEvent.Loop(_: ForgeTrace.ForgeStateUpdateError) => e
+        },
+        Vector.empty,
+        "no KES state in the slot refused before the key"
+      )
       assertEquals(
         ran.stats.getOrElse(6, ForgeEpochStats()).slotsChecked,
         endedIn(ran.events).count(geometry.epochOf(_) == 6).toLong,

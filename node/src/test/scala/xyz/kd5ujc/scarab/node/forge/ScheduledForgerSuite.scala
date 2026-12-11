@@ -339,6 +339,20 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           stands.scheduledEndings.filter(_._1 == pair.slot),
           Vector(pair.slot -> "BlockFromFuture")
         )
+        // the forging fiber's refusal before the key writes no KES state between the slot's start
+        // and its refusal, as the reference updates the forge state only after these checks (#1742)
+        val first =
+          stands.scheduled.indexOf(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(pair.slot)))
+        val refusal = stands.scheduled.indexWhere {
+          case ForgeEvent.Loop(t: ForgeTrace.BlockFromFuture) => t.slot == pair.slot
+          case _                                              => false
+        }
+        assert(0 <= first && first < refusal, stands.scheduled.toString)
+        assertEquals(
+          stands.scheduled.slice(first, refusal + 1).collect { case e: ForgeEvent.StateInfo => e },
+          Vector.empty,
+          "no KES state in the slot refused before the key"
+        )
     }
   }
 
