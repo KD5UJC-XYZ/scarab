@@ -450,6 +450,7 @@ class AllowlistTest(unittest.TestCase):
     @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
     def test_a_one_off_requires_its_number_repositories_and_refs(self):
         self.assertEqual(fmt.outside_format_change(SAMPLE_PATHS, scoped_pull()), [])
+        self.assertEqual(fmt.outside_format_change([*SAMPLE_PATHS, 'AGENTS.md'], scoped_pull()), ['AGENTS.md'])
         missing_name = scoped_pull()
         del missing_name['head']['repo']['full_name']
         for other in [missing_name, scoped_pull(number=4243), scoped_pull(base='dev'), scoped_pull(head='other'),
