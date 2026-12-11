@@ -9,13 +9,14 @@ import xyz.kd5ujc.scarab.ledger.rules.{Globals, Sts, TickFailure}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, EpochState, LedgerState, UTxOState}
 
 /** Why the node's flat record of a governance state does not read into the era's where a
-  * translation reads it: a Conway record into Dijkstra's [[ConwayGovState]] where the chain enters
-  * Dijkstra (`translateEra`, cardano-ledger 9df9f98c
-  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Translation.hs:70-80`), and a Mary record's
+  * translation or a rule reads it: a Conway record into Dijkstra's [[ConwayGovState]] where the
+  * chain enters Dijkstra (`translateEra`, cardano-ledger 9df9f98c
+  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Translation.hs:70-80`), a Mary record's
   * parameters into Mary's where the chain enters Alonzo, to be upgraded (`upgradePParams`,
-  * cardano-ledger f649f975 `Alonzo/Translation.hs:64-65`). Not a verdict on a block: the reference
-  * translates its own record of the era before (`Dijkstra/Governance.hs:29`, 9df9f98c), so it does
-  * not arise there.
+  * cardano-ledger f649f975 `Alonzo/Translation.hs:64-65`), and a Conway record's proposals and the
+  * actions its pulser enacted into Conway's where Conway's EPOCH enacts (`rules.ConwayEpoch`). Not
+  * a verdict on a block: the reference keeps its own record of the era, which it translates
+  * (`Dijkstra/Governance.hs:29`, 9df9f98c), so it does not arise there.
   */
 enum StoredGovError:
   /** The record does not read into the era's ([[GovStateReadError]]): only a damaged record gives

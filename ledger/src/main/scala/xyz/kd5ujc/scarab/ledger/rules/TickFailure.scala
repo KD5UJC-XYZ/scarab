@@ -68,10 +68,11 @@ enum TickFailure derives Eq, Show:
   case LayoutNotYet(cause: xyz.kd5ujc.scarab.protocol.ReferenceBuildNotYet)
 
   /** The node's flat record of a governance state does not read into the era's where a translation
-    * reads it: a Conway record into Dijkstra's, a Mary record's parameters into Mary's where the
-    * chain enters Alonzo ([[xyz.kd5ujc.scarab.ledger.era.StoredGovError]]), which only a damaged
-    * record gives. The reference translates its own record of the era before, so this is no verdict
-    * on the block ([[xyz.kd5ujc.scarab.ledger.ChainError.GovRecord]]): the block is not recorded as
+    * or a rule reads it: a Conway record into Dijkstra's, a Mary record's parameters into Mary's
+    * where the chain enters Alonzo, a Conway record's proposals into Conway's where Conway's EPOCH
+    * enacts ([[ConwayEpoch]]) ([[xyz.kd5ujc.scarab.ledger.era.StoredGovError]]), which only a
+    * damaged record gives. The reference keeps its own record of the era, so this is no verdict on
+    * the block ([[xyz.kd5ujc.scarab.ledger.ChainError.GovRecord]]): the block is not recorded as
     * invalid and no peer is blamed.
     */
   case GovRecord(cause: xyz.kd5ujc.scarab.ledger.era.StoredGovError)

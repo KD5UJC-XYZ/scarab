@@ -11,14 +11,24 @@
  "entries": {
   "def ledger.rules.ConwayEpoch.enact": {
    "class": "Mirror",
-   "digest": "cca97c3fd5108205",
+   "digest": "a1cc475c99572c99",
    "evidence": [
     "LeiosEpochReferenceSuite",
     "UpstreamGovernanceFunctionalSuite"
    ],
-   "note": "Enactment phase of epochTransition after SNAP, POOLREAP and before the new pulser, including the protocol-version hard fork; helper scope is narrower than the entire epoch rule.",
+   "note": "Enactment phase of epochTransition after SNAP and POOLREAP, before the new pulser, including the protocol-version hard fork. The proposals are the era's Proposals, read from the node's flat record and written back to it at the rule's edges (ConwayProposals.fromStored, toStored, action); proposalsApplyEnactment, returnProposalDeposits, updateNumDormantEpochs and updateCommitteeState are the era's functions Dijkstra's EPOCH applies, and the deposits are counted with obligationCertState and the proposals' gasDeposit. It differs in that the withdrawals, committee, constitution and parameters come from the node's flat enact state, which the flat pulser reaches. Competing and expired removal, each with its descendants, reach Conway's EPOCH through those shared functions, which DijkstraEpochReferenceSuite and DijkstraEraEpochGovSuite compare with the Leios build (its remove-branches case removes a competing action and an expired one, each with a descendant). No reference case returns a deposit to an unregistered account (every case's unclaimed deposits are empty); a unit case of EraEpochGovSuite covers it. ConwayEpochEnactSuite holds the rule to the flat rule it replaced over random forests of proposals of every purpose, unregistered return accounts among them, which is not a comparison with the reference.",
    "structure": "differs",
    "upstream": [
+    {
+     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Epoch.hs",
+     "lines": [
+      269,
+      371
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "epochTransition"
+    },
     {
      "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Epoch.hs",
      "lines": [

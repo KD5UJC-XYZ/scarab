@@ -1506,6 +1506,15 @@ Conway's rules on the classes follow as the rest of stage 2.
       functions and `nextEpochPParams` have unit cases.
   - Left for the next stages: Dijkstra's tick on these records, the next bullet's; the stored record's flip to the
     era's, its codec and the reading of a state's actions it gives, which the test reader stands in for (FMT-1).
+  - Conway's EPOCH applies them too (`rules/ConwayEpoch.scala`, `enact`; `epochTransition`,
+    `Conway/Rules/Epoch.hs:269-371`, cardano-ledger f649f975): at the boundary it reads the node's record of the
+    proposals, and the actions the flat pulser enacted, into Conway's (`ConwayProposals.fromStored`, `action`),
+    applies `proposalsApplyEnactment`, `returnProposalDeposits`, `updateNumDormantEpochs` and
+    `updateCommitteeState`, counts the proposals' deposits by their `gasDeposit`, and writes the record back
+    (`toStored`); a record it cannot read is `TickFailure.GovRecord`. The withdrawals, the committee, the
+    constitution and the parameters are still the flat enact state's, and the ledger state's field still the flat
+    record (#85). `ConwayEpochEnactSuite` holds the rule to the flat one it replaced (the flat `applyEnactment`, its
+    refunds and dormant test, `totalObligation`) over random forests of proposals with votes.
 - **Dijkstra's tick on the node's path** (`era/rules/Tick.scala`, `era/StoredGov.scala`; `Shelley/Rules/Tick.hs:147-185,
   246-279` and `Conway/Rules/NewEpoch.hs:153-184`, cardano-ledger 9df9f98c):
   - Every tick of a Dijkstra state runs the era's EPOCH, with the ratification and enactment the pulser reaches:
@@ -1600,8 +1609,10 @@ Conway's rules on the classes follow as the rest of stage 2.
     the codec of the flat record read them. The tick's seam reads and writes nothing: the rules take the record out
     of the state and put back the one they leave (`StoredGov.onRecord`), the reward update and RUPD read the record
     beside the state written into it (`StoredGov.synced`), and the restore of each proposal's kept encoding is gone.
-    The one reading of the flat record into the era's is the translation into Dijkstra (`Translate.conwayToDijkstra`),
-    a record that does not read its `TickFailure.GovRecord`, as before no verdict on a block.
+    The tick reads Conway's flat record into an era's in the translation into Dijkstra
+    (`Translate.conwayToDijkstra`) and, since Conway's EPOCH enacts on the era's proposals, at a Conway epoch
+    boundary, where it reads the proposals and the actions the pulser enacted (`rules/ConwayEpoch.scala`, `enact`);
+    a record that does not read is its `TickFailure.GovRecord`, as before no verdict on a block.
   - The Haskell state codec writes the record as the reference does (`dijkstraGovState`): its parameters by
     `PParams.encodePParams` and `decodePParams`, a parameter change's update by `encodePParamsUpdate` and its
     proposal read by Dijkstra's decoder at version 12 (`DijkstraProposals.proposal`), every other item by the flat

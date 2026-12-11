@@ -453,11 +453,11 @@ enum ChainError extends NodeError:
     */
   case LeiosCommittee(slot: BigInt, cause: xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError)
 
-  /** The tick for `slot` that enters Dijkstra or Alonzo met a governance record that does not read
-    * into the era's ([[rules.TickFailure.GovRecord]]), which only a damaged record gives. The
-    * reference translates its own record, so it does not meet it: this is neither a verdict on a
-    * block nor a fault of the peer that sent it, as a state out of range is not
-    * ([[StateOutOfRange]]).
+  /** The tick for `slot` that enters Dijkstra or Alonzo, or crosses a Conway epoch boundary, met a
+    * governance record that does not read into the era's ([[rules.TickFailure.GovRecord]]), which
+    * only a damaged record gives. The reference keeps its own record, so it does not meet it: this
+    * is neither a verdict on a block nor a fault of the peer that sent it, as a state out of range
+    * is not ([[StateOutOfRange]]).
     */
   case GovRecord(slot: BigInt, cause: xyz.kd5ujc.scarab.ledger.era.StoredGovError)
 

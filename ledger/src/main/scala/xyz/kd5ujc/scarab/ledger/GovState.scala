@@ -167,7 +167,10 @@ final case class Proposals(actions: Vector[GovActionState], roots: PrevIds):
 
   /** `proposalsApplyEnactment`: drop the expired actions with their descendants, then promote each
     * enacted action to the root of its lineage, dropping its competitors and their descendants.
-    * Returns the new store and the removed (expired, competing) actions.
+    * Returns the new store and the removed (expired, competing) actions. No rule runs it, nor
+    * [[removeWithDescendants]], now that Conway's EPOCH applies the era's `proposalsApplyEnactment`
+    * as Dijkstra's does: they stay as the flat oracle `EraEpochGovSuite` and
+    * `ConwayEpochEnactSuite` hold the era's functions to, and `RatifySuite` tests them.
     */
   def applyEnactment(
       enacted: Vector[GovActionState],
