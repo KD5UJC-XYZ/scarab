@@ -59,9 +59,9 @@ final class FetchCoordinator[F[_]: Async] private (
   /** `fetchLogicIterations` (State.hs:73–107): each iteration registers the grace delay (150),
     * waits until the trigger fingerprint differs from the last one or the grace has expired
     * (`readStateVariables`, 395–416), decides for every peer and acts (166–190), then sleeps for
-    * the rest of the decision interval of the fetch mode it decided in (100–106).
-    * Node/Genesis.hs:114 configures zero grace without Genesis, so the Praos loop runs at its 10ms
-    * interval.
+    * the rest of the decision interval of the fetch mode it decided in (100–106). The interval is
+    * the least time between two decisions, not the period of a poll: with nothing changed the loop
+    * waits out the grace, so a change that comes later is decided on at once.
     */
   private[node] def watchDecisions(
       gracePicos: BigInt,
@@ -69,9 +69,17 @@ final class FetchCoordinator[F[_]: Async] private (
       intervals: DecisionIntervals = DecisionIntervals.default
   ): F[Nothing] = loop(F.pure(gracePicos), clock.getOrElse(PicosClock.system[F]), intervals)
 
-  /** The node-owned decision loop, using the live Genesis grace configuration. */
+  /** The node-owned decision loop, using the live Genesis grace configuration. Without Genesis the
+    * grace is the default one too. The node builds its `BlockFetchConfiguration` with
+    * `defaultBlockFetchConfiguration` in either mode (ouroboros-consensus 82ecba32 `Node.hs` 947;
+    * 10 s, ouroboros-network c45735a5 `Cardano/Network/Diffusion/Configuration.hs` 85-95). The zero
+    * that `mkGenesisConfig` gives with Genesis off (`Node/Genesis.hs` 112-115) is read by its
+    * consensus tests only.
+    */
   private[node] def run: F[Nothing] =
-    val grace = genesis.get.flatMap(_.traverse(_.context)).map(_.fold(BigInt(0))(_.gracePicos))
+    val grace = genesis.get
+      .flatMap(_.traverse(_.context))
+      .map(_.fold(GenesisBlockFetch.DefaultGracePicos)(_.gracePicos))
     loop(grace, PicosClock.system[F], DecisionIntervals.default)
 
   private def loop(

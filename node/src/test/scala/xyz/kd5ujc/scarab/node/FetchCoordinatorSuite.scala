@@ -104,6 +104,29 @@ class FetchCoordinatorSuite extends FailsOnUncaught:
     }
   }
 
+  test("without Genesis the loop decides when something changes, and else only every 10 seconds") {
+    // the grace of `defaultBlockFetchConfiguration` (ouroboros-network c45735a5
+    // `Cardano/Network/Diffusion/Configuration.hs` 85-95), which the node uses in either mode
+    TestControl.executeEmbed {
+      for
+        decided <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+        fetched = IO.monotonic.flatMap(at => decided.update(_ :+ at)).as(Fetched.of(Set.empty))
+        coordinator <- FetchCoordinator.create[IO](
+          selection = Some(IO.pure(origin)),
+          fetched = Some(fetched)
+        )
+        times <- coordinator.session(0).use { session =>
+          coordinator.run.background.use { _ =>
+            IO.sleep(1500.millis) *> session.follows(Fixtures.chain(3)) *> IO.sleep(11.seconds) *>
+              decided.get
+          }
+        }
+      // at once, at the new candidate, and 10 s after the iteration that follows it begins, which is
+      // the 10 ms between two decisions later
+      yield assertEquals(times.map(_.toMillis), Vector(0L, 1500L, 11510L))
+    }
+  }
+
   test("a nonpreferred peer waits for global bulk credit and is admitted after release") {
     cached().flatMap { (cache, coordinator) =>
       (coordinator.session(0), coordinator.session(1)).tupled.use { (a, b) =>
