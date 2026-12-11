@@ -18,7 +18,7 @@ class ResourceStatsSuite extends CatsEffectSuite:
     }).mkString(" ")
 
   test("a stat line's times are found after a name with blanks and parentheses") {
-    List("java", "GC Thread#0", "a) (b) 1 2").foreach(name =>
+    List("main", "GC Thread#0", "a) (b) 1 2").foreach(name =>
       assertEquals(
         Stat.parse(s"4242 ($name) ${fields(70, 9, 3)}\n"),
         Some(Stat(name, 79, 3)),
@@ -45,7 +45,7 @@ class ResourceStatsSuite extends CatsEffectSuite:
     List("GC Thread#12", "G1 Main Marker", "G1 Conc#0", "G1 Service", "ZWorkerYoung#1").foreach(
       name => assertEquals(Work.named(name), Work.Collector, name)
     )
-    List("java", "io-compute-1", "VM Thread", "C2 CompilerThre", "rocksdb:low").foreach(name =>
+    List("main", "io-compute-1", "VM Thread", "C2 CompilerThre", "rocksdb:low").foreach(name =>
       assertEquals(Work.named(name), Work.Program, name)
     )
   }

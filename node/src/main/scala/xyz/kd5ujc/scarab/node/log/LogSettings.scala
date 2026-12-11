@@ -73,11 +73,11 @@ final case class LogSettings(
     stdout.map(Sink.Stdout -> _).toList ++ stderr.map(Sink.Stderr -> _) ++
       file.map(f => Sink.File -> f.format)
 
-  /** The least severity `sink` lets through for `kind`. */
   /** Whether a sink lets lines of `kind` through: a sample nobody reads need not be taken. */
   def admits(kind: EventKind): Boolean =
     sinks.exists((sink, _) => threshold(sink, kind).admits(kind.severity))
 
+  /** The least severity `sink` lets through for `kind`. */
   def threshold(sink: Sink, kind: EventKind): Threshold =
     Scope
       .of(kind)
