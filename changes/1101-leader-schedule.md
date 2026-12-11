@@ -10,10 +10,10 @@
   leadership decision and every won slot's certificate are the per-slot check's; each block is meant to be the one
   the per-slot check would build, which a differential test checks slot by slot in the design's scenarios.
 - A slot the pool does not lead logs `startLeadershipCheck`, then `stateInfo` if its checks reach the KES key's
-  update, then the line that ends it: the reference's line where a check before the leader check refuses it
-  (`slotIsImmutable`, `blockFromFuture`, `noLedgerView`, `forgeStateUpdateError`, `forgeFailed`), else
-  `nodeNotLeader` (#1742). The slot's Debug lines (`blockContext`, `ledgerState`, `ledgerView`) appear only on led
-  slots. The forge counters and the `ForgingStats` gauges count every slot as before.
+  update and the update succeeds, then the line that ends it: the reference's line where a check before the leader
+  check refuses it (`slotIsImmutable`, `blockFromFuture`, `noLedgerView`, `forgeStateUpdateError`, `forgeFailed`),
+  else `nodeNotLeader` (#1742). The slot's Debug lines (`blockContext`, `ledgerState`, `ledgerView`) appear only on
+  led slots. The forge counters and the `ForgingStats` gauges count every slot as before.
 - The lines of a led slot are held until its outcome is final and keep the time they were made: a block forged
   ahead of its slot shows a `forged` time before the slot's onset. `adopted`'s `latencyMs`,
   `scarab_forge_adoption_seconds` and `forgeLatencyMs` stay measured from the slot's onset.

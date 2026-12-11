@@ -2625,10 +2625,6 @@ object Forger:
     */
   private[forge] type KesResult = Either[ForgeError, Either[KesEvolutionError, KesInfo]]
 
-  /** What one slot's attempt holds until the slot's outcome is final (#1101, §5.3): its lines, each
-    * with the time it was made; the KES key's state or failure, whose kind the publisher names; and
-    * the counters and other effects of the outcome.
-    */
   /** Of an attempt's held lines, the slot's `startLeadershipCheck` and the KES key's state, each at
     * the time it was made: what a slot whose block is not handed over for a reload keeps, as the
     * reference's forging thread of the replaced credentials has written them (`NodeKernel/Forge.hs`
@@ -2639,6 +2635,10 @@ object Forger:
     case state @ Held.Kes(_, _, Right(_), _)                                       => state
   }
 
+  /** What one slot's attempt holds until the slot's outcome is final (#1101, §5.3): its lines, each
+    * with the time it was made; the KES key's state or failure, whose kind the publisher names; and
+    * the counters and other effects of the outcome.
+    */
   private[forge] enum Held[F[_]]:
     case Line(event: ForgeEvent, at: Instant)
     case Kes(
