@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node.log
+
+import io.circe.Json
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.node.{Command, Main}
+
+/** The thresholds a configuration file's `TraceOptions` sets under `run`, as cardano-node reads
+  * them (hermod-tracing 3d7aeb85 `ConfigurationParser.hs`, cardano-node 11.1.3
+  * `DefaultTraceConfig.hs`).
+  */
+class TraceOptionsSuite extends munit.FunSuite:
+  private def thresholds(config: String): Map[EventKind, Threshold] =
+    TraceOptions.fromConfig(Some(config)).fold(e => fail(e.message), identity)
+
+  private val forgeLoop = EventKind.StartLeadershipCheck
+  private val scarabOwn = EventKind.Started
+  private val shutdown = EventKind.ShutdownArmedAt
+
+  test("empty TraceOptions are cardano-node's defaults: Forge.Loop at Info, else Notice") {
+    val set = thresholds("""{"Protocol": "Cardano", "TraceOptions": {}}""")
+    assertEquals(set(forgeLoop), Threshold.AtLeast(Severity.Info))
+    assertEquals(set(shutdown), Threshold.AtLeast(Severity.Notice))
+    assertEquals(set(scarabOwn), Threshold.AtLeast(Severity.Notice))
+    assertEquals(set.keySet, EventKind.values.toSet)
+  }
+
+  test(
+    "a file's options replace the defaults whole, and the longest namespace that sets one wins"
+  ) {
+    val set = thresholds(
+      """{"TraceOptions": {"": {"severity": "Debug"}, "Forge.Loop": {"severity": "Silence"},
+        |  "Shutdown.ArmedAt": {"severity": "Error"}, "Shutdown": {"severity": "Info"}}}""".stripMargin
+    )
+    assertEquals(set(forgeLoop), Threshold.Silence)
+    assertEquals(set(shutdown), Threshold.AtLeast(Severity.Error))
+    assertEquals(set(EventKind.RequestingShutdown), Threshold.AtLeast(Severity.Info))
+    assertEquals(set(scarabOwn), Threshold.AtLeast(Severity.Debug))
+  }
+
+  test("options that set no severity leave the root at Notice, without the defaults' Info") {
+    val set = thresholds("""{"TraceOptions": {"Forge.Loop": {"detail": "DDetailed"}}}""")
+    assertEquals(set(forgeLoop), Threshold.AtLeast(Severity.Notice))
+  }
+
+  test("a file without tracing options is refused, as the reference refuses to start") {
+    assertEquals(
+      TraceOptions.fromConfig(Some("""{"Protocol": "Cardano"}""")),
+      Left(ConfigError(ConfigProblem.MissingField("configuration", "TraceOptions")))
+    )
+  }
+
+  test("the options may be HermodTracing's or Options, the reference's other forms") {
+    val silent = Threshold.Silence
+    assertEquals(
+      thresholds("""{"HermodTracing": {"Options": {"Forge": {"severity": "Silence"}}}}""")(
+        forgeLoop
+      ),
+      silent
+    )
+    assertEquals(
+      thresholds("""{"Options": {"Forge": {"severity": "Silence"}}}""")(forgeLoop),
+      silent
+    )
+  }
+
+  test("_root_ is the root, and its severity wins over the empty key's") {
+    assertEquals(
+      thresholds("""{"TraceOptions": {"_root_": {"severity": "Warning"}}}""")(scarabOwn),
+      Threshold.AtLeast(Severity.Warning)
+    )
+    assertEquals(
+      thresholds(
+        """{"TraceOptions": {"": {"severity": "Debug"}, "_root_": {"severity": "Error"}}}"""
+      )(scarabOwn),
+      Threshold.AtLeast(Severity.Error)
+    )
+  }
+
+  test("an unknown severity and options that are not objects are refused") {
+    assertEquals(
+      TraceOptions.fromConfig(Some("""{"TraceOptions": {"": {"severity": "Loud"}}}""")),
+      Left(
+        ConfigError(
+          ConfigProblem.Selection(
+            "TraceOptions..severity",
+            "\"Loud\"",
+            Severity.values.map(_.toString).toSet + "Silence"
+          )
+        )
+      )
+    )
+    assertEquals(
+      TraceOptions.fromConfig(Some("""{"TraceOptions": []}""")),
+      Left(ConfigError(ConfigProblem.ExpectedObject("TraceOptions", Json.arr())))
+    )
+  }
+
+  test(
+    "options that cannot be read give way to the next form, as the reference's parser tries it"
+  ) {
+    assertEquals(
+      thresholds(
+        """{"TraceOptions": [], "Options": {"Forge": {"severity": "Silence"}}}"""
+      )(forgeLoop),
+      Threshold.Silence
+    )
+  }
+
+  test("no file, or one that is not a JSON object, sets the defaults, for the start to report") {
+    val defaults = TraceOptions.fromConfig(Some("""{"TraceOptions": {}}"""))
+    assertEquals(TraceOptions.fromConfig(Some("{")), defaults)
+    assertEquals(TraceOptions.fromConfig(None), defaults)
+  }
+
+  test(
+    "a --log-severity rule wins over the file's thresholds, which leave the error stream alone"
+  ) {
+    val settings = LogSettings(
+      stderr = Some(Format.Human),
+      severity = Map((Sink.Stdout, Scope.Of(forgeLoop)) -> Threshold.AtLeast(Severity.Debug)),
+      defaults =
+        LogDefaults.Reference(Map(forgeLoop -> Threshold.Silence, scarabOwn -> Threshold.Silence))
+    )
+    assertEquals(settings.threshold(Sink.Stdout, forgeLoop), Threshold.AtLeast(Severity.Debug))
+    assertEquals(settings.threshold(Sink.Stdout, scarabOwn), Threshold.Silence)
+    assertEquals(
+      settings.threshold(Sink.Stderr, scarabOwn),
+      LogSettings.defaultThreshold(Sink.Stderr, scarabOwn)
+    )
+  }
+
+  test("run writes stdout in the reference's format unless --log-stdout says otherwise") {
+    def stdout(args: String*) =
+      Main.parse(args.toList).fold(e => fail(e.message), o => (o.command, o.log.stdout))
+    assertEquals(stdout("run", "--config", "c.json"), (Command.Run, Some(Format.Cardano)))
+    assertEquals(
+      stdout("run", "--config", "c.json", "--log-stdout", "json"),
+      (Command.Run, Some(Format.Json))
+    )
+    assertEquals(
+      stdout("follow", "--config", "c.json", "--topology", "t.json"),
+      (Command.Follow, Some(Format.Json))
+    )
+  }

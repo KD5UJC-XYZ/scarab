@@ -1,0 +1,112 @@
+{
+ "entries": {
+  "def node.log.TraceOptions.fromConfig": {
+   "class": "Gap",
+   "digest": "e00b81e87c1df75f",
+   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; without a configuration file (--genesis-dir, --network) the defaults, where the reference always reads one",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/API.hs",
+     "lines": [
+      73,
+      76
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "initTraceDispatcher"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      183,
+      184
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "readConfigurationWithDefault"
+    }
+   ]
+  },
+  "def node.log.TraceOptions.thresholds": {
+   "class": "Gap",
+   "digest": "512a8c74658826cc",
+   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; a file without tracing options is refused, as initTraceDispatcher's read refuses it; HermodTracing naming another file is not followed; the first of the three forms whose options can be read, as the parser's alternatives",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      63,
+      94
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "parseJSON"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      235,
+      246
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "mergeWithDefault"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      261,
+      283
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "applyFallback"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      285,
+      305
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "unAliasRoot"
+    }
+   ]
+  },
+  "object node.log.TraceOptions": {
+   "class": "Gap",
+   "digest": "c875eaad230cb94a",
+   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/DefaultTraceConfig.hs",
+     "lines": [
+      12,
+      69
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "defaultCardanoConfig"
+    },
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      63,
+      80
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "parseJSON"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/TraceOptions.scala"
+}

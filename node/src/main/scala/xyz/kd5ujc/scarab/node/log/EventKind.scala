@@ -101,6 +101,10 @@ enum EventKind(val area: Area, val severity: Severity):
   case LocalSocketUp extends EventKind(Area.Node, Severity.Info)
   case RunLocalServer extends EventKind(Area.Node, Severity.Info)
   case DiffusionErrored extends EventKind(Area.Node, Severity.Critical)
+  // the reference's `Shutdown.ArmedAt` and `Shutdown.Requesting` (cardano-node 11.1.3,
+  // `Cardano/Node/Tracing/Tracers/Shutdown.hs` 59-73)
+  case ShutdownArmedAt extends EventKind(Area.Node, Severity.Warning)
+  case RequestingShutdown extends EventKind(Area.Node, Severity.Warning)
   case Memory extends EventKind(Area.Node, Severity.Info)
   case CpuStarvation extends EventKind(Area.Node, Severity.Warning)
   case StateDump extends EventKind(Area.Node, Severity.Info)

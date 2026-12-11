@@ -25,7 +25,7 @@ import xyz.kd5ujc.scarab.ledger.{
   PlutusReleases,
   StorageError
 }
-import cats.data.EitherT
+import cats.data.{EitherT, NonEmptyList}
 import cats.effect.{Deferred, ExitCode, IO, IOApp, Ref, Resource}
 import cats.effect.std.{Mutex, Supervisor}
 import cats.effect.metrics.CpuStarvationWarningMetrics
@@ -55,7 +55,7 @@ import cats.mtl.{Ask, Handle, Raise, Stateful, Tell}
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import cats.syntax.all.*
-import java.nio.file.{InvalidPathException, Path}
+import java.nio.file.{Files, InvalidPathException, Path}
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
@@ -105,7 +105,15 @@ import xyz.kd5ujc.scarab.node.forge.{
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Property}
 import io.circe.{Encoder, JsonObject}
 import io.circe.syntax.*
-import xyz.kd5ujc.scarab.node.log.{LibraryLogs, Log, LogRouter, LogSettings, NodeEvent, Severity}
+import xyz.kd5ujc.scarab.node.log.{
+  LibraryLogs,
+  Log,
+  LogDefaults,
+  LogRouter,
+  LogSettings,
+  NodeEvent,
+  Severity
+}
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
 import xyz.kd5ujc.scarab.node.metrics.{
   Catalogue,
@@ -639,6 +647,12 @@ object Main extends IOApp:
     *   `--config`: the Haskell node's configuration file.
     * @param topologyFile
     *   `--topology`: the Haskell node's P2P topology file.
+    * @param command
+    *   `follow` or `run`: under `run` the configuration file's `TraceOptions` choose the lines, as
+    *   cardano-node's do ([[log.TraceOptions]]), and stdout writes the reference's format.
+    * @param shutdownOn
+    *   `--shutdown-on-slot-synced` or `--shutdown-on-block-synced`: the run ends, with exit code 0,
+    *   once the tip of the node's chain reaches the slot or block number ([[ShutdownOn]]).
     * @param network
     *   `--network`: the public network whose official files, built into the node, the node reads in
     *   place of `--config`, `--topology` and `--genesis-dir`, which it excludes. [[official]] names
@@ -754,7 +768,9 @@ object Main extends IOApp:
       assertionsFile: Option[Path] = None,
       maxOutbound: Option[OutboundLimit.Connections] = None,
       utxoWarmMb: Option[Int] = None,
-      network: Option[OfficialNetwork] = None
+      network: Option[OfficialNetwork] = None,
+      shutdownOn: Option[ShutdownOn] = None,
+      command: Command = Command.Follow
   ):
     /** `ncStartAsNonProducingNode` of the reference: the flags give `Just True` or nothing
       * (`Parsers.hs` 70-72), the configuration file's `StartAsNonProducingNode` a value or nothing
@@ -869,25 +885,47 @@ object Main extends IOApp:
     case _ => runFollow(args)
 
   private def runFollow(args: List[String]): IO[ExitCode] =
-    parse(args) match
-      case Left(error) => IO.println(error.message).as(ExitCode(2))
-      case Right(options) =>
-        LogRouter.resource[IO](options.log).use { case given Log[IO] =>
-          def logged(event: NodeEvent) = Log[IO].emit(event)
-          // released once the run is over, the start's failure included, so that what the node
-          // asserted last is written
-          assertions(options.assertionsFile).use { case given Assertions[IO] =>
-            Handle
-              .allow[NodeError](
-                official(options, OfficialNetwork.files[IO](_))(requested => follow(requested))
-              )
-              .rescue { error =>
-                val (event, code) = startupFailure(error)
-                startupFatal(error).traverse_(stopped) *>
-                  logged(event) *> failedStart(error.message).as(code)
-              }
+    EitherT
+      .fromEither[IO](parse(args))
+      .flatMapF(traced)
+      .value
+      .flatMap:
+        case Left(error) => IO.println(error.message).as(ExitCode(2))
+        case Right(options) =>
+          LogRouter.resource[IO](options.log).use { case given Log[IO] =>
+            def logged(event: NodeEvent) = Log[IO].emit(event)
+            // released once the run is over, the start's failure included, so that what the node
+            // asserted last is written
+            assertions(options.assertionsFile).use { case given Assertions[IO] =>
+              Handle
+                .allow[NodeError](
+                  official(options, OfficialNetwork.files[IO](_))(requested => follow(requested))
+                )
+                .rescue { error =>
+                  val (event, code) = startupFailure(error)
+                  startupFatal(error).traverse_(stopped) *>
+                    logged(event) *> failedStart(error.message).as(code)
+                }
+            }
           }
-        }
+
+  /** Under `run`, the log's thresholds from the configuration file's `TraceOptions`, as
+    * cardano-node takes them ([[log.TraceOptions]]). A file that cannot be read sets the defaults
+    * here: the node's start reads it again and reports it.
+    */
+  private def traced(options: Options): IO[Either[ConfigError, Options]] =
+    options.command match
+      case Command.Follow => IO.pure(Right(options))
+      case Command.Run =>
+        options.configFile
+          .flatTraverse(file => IO.blocking(Files.readString(file)).attempt.map(_.toOption))
+          .map(text =>
+            log.TraceOptions
+              .fromConfig(text)
+              .map(thresholds =>
+                options.copy(log = options.log.copy(defaults = LogDefaults.Reference(thresholds)))
+              )
+          )
 
   /** The node's Antithesis assertions: with `--assertions-file`, recorded to that file, appended
     * to; without it, none. A file that cannot be written is said once, as an `error` line, and the
@@ -1104,12 +1142,17 @@ object Main extends IOApp:
       (roots, snapshot) <- topologyRoots(options, setup, topology)
       settings = setup.config.settings
       fromFile = options.configFile.isDefined
+      // `run`'s default database comes after the file's, as the reference's defaults come before
+      // its configuration file (`defaultPartialNodeConfiguration <> configYamlPc <> cmdPc`,
+      // cardano-node 11.1.3 `Run.hs` 212-217)
+      database = options.db
+        .orElse(Option.when(fromFile)(settings.databasePath).flatten.map(Path.of(_)))
+        .orElse(options.command.defaultDatabase)
     yield (
       options.copy(
         roots = Some(roots),
         snapshot = snapshot,
-        db =
-          options.db.orElse(Option.when(fromFile)(settings.databasePath).flatten.map(Path.of(_))),
+        db = database,
         localSocket = socketPath(options, setup),
         mempoolBytes = options.mempoolBytes.orElse(
           Option.when(fromFile)(settings.mempoolCapacityBytes).flatten
@@ -1705,6 +1748,7 @@ object Main extends IOApp:
       measured: EventMetrics[IO],
       stall: StallDiagnostics.Watch[IO],
       faulted: Deferred[IO, Fatal],
+      synced: Deferred[IO, BlockRef],
       fatalSink: Fatal => IO[Unit],
       watchdog: StallWatchdog[IO],
       collectors: Collectors.Registry[IO],
@@ -1893,6 +1937,8 @@ object Main extends IOApp:
         // is logged where it happens, and the run ends like a signal does (the stores close, the
         // shutdown snapshot is taken) with an exit code of its own
         faulted <- Deferred[IO, Fatal]
+        // the tip that reached `--shutdown-on-slot-synced` or `--shutdown-on-block-synced`
+        synced <- Deferred[IO, BlockRef]
         fatalReporter <- faultReporter(faulted, fault => logged(NodeEvent.Faulted(fault)))
         watchdog <- StallWatchdog.create[IO](
           BigInt(0),
@@ -1921,6 +1967,7 @@ object Main extends IOApp:
           measured,
           stall,
           faulted,
+          synced,
           (fault: Fatal) => fatalReporter.report(fault),
           watchdog,
           collectors,
@@ -3348,11 +3395,29 @@ object Main extends IOApp:
       val production = adapting *> forging.fold(Resource.unit[IO])(f =>
         f.run.flatMap(_.fold(fatalSink, _ => IO.unit)).background.void
       )
+      // the reference arms the limit once its chain database is open, and watches the tip of the
+      // current chain (`maybeSpawnOnSlotSyncedShutdownHandler`, cardano-node 11.1.3
+      // `Cardano/Node/Handlers/Shutdown.hs` 152-187; `Run.hs` 400-402)
+      val limited = options.shutdownOn.fold(Resource.unit[IO])(limit =>
+        Resource.eval(logged(NodeEvent.ShutdownArmedAt(limit))) *>
+          ShutdownOn
+            .reached(limit, follower.committedChain.discrete.map(_.tipRef))
+            .flatMap(
+              _.traverse_(tip =>
+                logged(NodeEvent.RequestingShutdown(limit, tip)) *> instruments.synced.complete(tip)
+              )
+            )
+            .attempt
+            .flatMap(_.fold(cause => fatalSink(Fatal.Defect(cause)), IO.pure))
+            .background
+            .void
+      )
       val watching =
-        if options.stallMinutes <= 0 then Resource.unit[IO]
-        else
-          val period = (options.stallMinutes.minutes / 10).max(1.second).min(30.seconds)
-          watchdog.run(period).background.void
+        limited *> (if options.stallMinutes <= 0 then Resource.unit[IO]
+                    else
+                      val period =
+                        (options.stallMinutes.minutes / 10).max(1.second).min(30.seconds)
+                      watchdog.run(period).background.void)
       val reporting =
         if options.memoryReportSeconds <= 0 then Resource.unit[IO]
         else
@@ -3568,15 +3633,20 @@ object Main extends IOApp:
                   .as(Option.empty[DiffusionFailure])
               }
               .rescue(failure => IO.pure(Some(failure))),
-            IO.race(IO.race(stall.exit.get, instruments.faulted.get), interrupted.get)
+            NonEmptyList
+              .of(
+                stall.exit.get.as(RunEnd.Stalled),
+                instruments.faulted.get.map(RunEnd.Faulted(_)),
+                interrupted.get.as(RunEnd.Interrupted),
+                instruments.synced.get.map(RunEnd.Synced(_))
+              )
+              .reduceLeft((one, other) => IO.race(one, other).map(_.merge))
           )
         )
         .map {
-          case Left(None)                  => RunEnd.Finished
-          case Left(Some(failure))         => RunEnd.Errored(failure)
-          case Right(Left(Left(_)))        => RunEnd.Stalled
-          case Right(Left(Right(failure))) => RunEnd.Faulted(failure)
-          case Right(Right(_))             => RunEnd.Interrupted
+          case Left(None)          => RunEnd.Finished
+          case Left(Some(failure)) => RunEnd.Errored(failure)
+          case Right(end)          => end
         }
       _ <- ended match
         case RunEnd.Interrupted =>
@@ -3611,12 +3681,19 @@ object Main extends IOApp:
     /** SIGINT ended the run. */
     case Interrupted
 
+    /** The chain's tip reached `--shutdown-on-slot-synced` or `--shutdown-on-block-synced`: the
+      * process exits with 0, as the reference's does (`throwIO ExitSuccess`, `Shutdown.hs` 181 and
+      * 186).
+      */
+    case Synced(tip: BlockRef)
+
   private def exitCode(end: RunEnd): ExitCode = end match
     case RunEnd.Finished       => ExitCode.Success
     case RunEnd.Stalled        => StallExitCode
     case RunEnd.Faulted(fault) => FaultExitCode(fault)
     case RunEnd.Errored(_)     => ExitCode.Error
     case RunEnd.Interrupted    => InterruptExitCode
+    case RunEnd.Synced(_)      => ExitCode.Success
 
   /** The exit code of a run that ended because a stall lasted `--stall-exit-after`. */
   val StallExitCode: ExitCode = ExitCode(4)
@@ -3689,8 +3766,15 @@ object Main extends IOApp:
       values.find(r => argument == s"--${r.flag}")
 
   private val Usage =
-    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--header-first on|off] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] " + LogSettings.Usage +
+    "usage: follow (--network preview|preprod|mainnet [--peer <host>:<port> ...] | (--genesis-dir <dir> | --config <config.json>) (--peer <host>:<port> [--peer ...] | --topology <topology.json>)) [--listen <host>:<port>] [--seconds N] [--query-listen off|P] [--query-port P] [--metrics-listen <host>:<port>] [--plutus-cases <dir>] [--db <dir>] [--adopt-legacy-network-identity] [--snapshot-every <N|Nslots|Nepochs>] [--keep-snapshots N] [--snapshot-check structure|full] [--mempool-bytes N] [--utxo-store memory|rocksdb] [--utxo-cache-mb N] [--utxo-warm-mb N] [--memory-report-seconds N] [--stall-minutes N] [--stall-exit-after <Ns|Nm|Nh>] [--stall-dump <dir>] [--churn-interval <Ns|Nm>] [--read-ahead N] [--chain-sync-low N] [--chain-sync-high N] [--header-first on|off] [--max-inbound N] [--max-outbound N] [--cpu-threads N] [--plutus-workers N] [--dump-state <dir> [--dump-state-at <epoch-boundaries|epoch-boundaries/N|slot,slot,...>] [--dump-state-full]] [--local-socket <path>] [--forge --vrf-skey <file> --kes-skey <file> --opcert <file> [--shelley-bls-key <file>] [--key-lock on|off] [--producer-id scarab|opt-out]] [--start-as-non-producing-node] [--reference-build <build>] [--assertions-file <path>] [--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] " + LogSettings.Usage +
       "\n" + ReferenceBuildFlag.Help
+
+  private val RunUsage =
+    "usage: run [--config <config.json>] [--topology <topology.json>] [--database-path <dir>] " +
+      "[--socket-path <path>] [--host-addr <IPv4 address>] [--port N] [--shelley-vrf-key <file> " +
+      "--shelley-kes-key <file> --shelley-operational-certificate <file>] " +
+      "[--shutdown-on-slot-synced SLOT | --shutdown-on-block-synced BLOCK] [a flag of follow ...]\n" +
+      "The flags of cardano-node run, with its defaults; the credentials make the node forge.\n" + Usage
 
   /** Flags that take a value and may repeat. */
   private val RepeatedFlags = Set("peer") ++ LogSettings.RepeatedFlags
@@ -3738,13 +3822,28 @@ object Main extends IOApp:
     "key-lock",
     "producer-id",
     "reference-build",
-    "assertions-file"
+    "assertions-file",
+    ShutdownOn.SlotFlag,
+    ShutdownOn.BlockFlag
   )
 
   private[node] def parse(args: List[String]): Either[ConfigError, Options] =
+    args match
+      case "follow" :: rest =>
+        flags(Command.Follow, Usage)(rest, Map.empty).flatMap(optionsOf(_, Usage, Command.Follow))
+      case "run" :: rest =>
+        flags(Command.Run, RunUsage)(rest, Map.empty)
+          .flatMap(RunFlags.resolve(_, RunUsage))
+          .flatMap(optionsOf(_, RunUsage, Command.Run))
+      case _ => Left(ConfigError(ConfigProblem.WithUsage(ConfigProblem.Usage("follow"), Usage)))
+
+  /** The flags of `command`, each name with its values. */
+  private def flags(command: Command, usage: String)(
+      rest: List[String],
+      acc: Map[String, List[String]]
+  ): Either[ConfigError, Map[String, List[String]]] =
     def bad[A](problem: ConfigProblem): Either[ConfigError, A] =
-      Left(ConfigError(ConfigProblem.WithUsage(problem, Usage)))
-    val usage = ConfigError(ConfigProblem.WithUsage(ConfigProblem.Usage("follow"), Usage))
+      Left(ConfigError(ConfigProblem.WithUsage(problem, usage)))
     @annotation.tailrec
     def go(
         rest: List[String],
@@ -3752,6 +3851,8 @@ object Main extends IOApp:
     ): Either[ConfigError, Map[String, List[String]]] =
       rest match
         case Nil => Right(acc)
+        case flag :: value :: tail if flag.startsWith("--") && command.lastWins(flag.drop(2)) =>
+          go(tail, RunFlags.record(acc, flag.drop(2), value))
         case "--forge" :: tail =>
           if acc.contains("forge") then bad(ConfigProblem.DuplicateFlag("--forge"))
           else go(tail, acc.updated("forge", List("true")))
@@ -3760,7 +3861,13 @@ object Main extends IOApp:
           if acc.contains(name) then bad(ConfigProblem.DuplicateFlag(flag))
           else go(tail, acc.updated(name, List("true")))
         case flag :: _ if RemovedFlag.named(flag).isDefined =>
-          Left(RemovedFlag.named(flag).fold(usage)(_.refusal(Usage)))
+          Left(
+            RemovedFlag
+              .named(flag)
+              .fold(ConfigError(ConfigProblem.WithUsage(ConfigProblem.UnknownFlag(flag), usage)))(
+                _.refusal(usage)
+              )
+          )
         case "--dump-state-full" :: tail =>
           if acc.contains("dump-state-full") then
             bad(ConfigProblem.DuplicateFlag("--dump-state-full"))
@@ -3774,261 +3881,290 @@ object Main extends IOApp:
           go(tail, acc.updated(name, acc.getOrElse(name, Nil) :+ value))
         case flag :: value :: tail if flag.startsWith("--") =>
           val name = flag.drop(2)
-          if !ValueFlags.contains(name) then bad(ConfigProblem.UnknownFlag(flag))
+          if !ValueFlags.contains(name) && !command.adds(name) then
+            bad(ConfigProblem.UnknownFlag(flag))
           else if acc.contains(name) then bad(ConfigProblem.DuplicateFlag(flag))
           else go(tail, acc.updated(name, List(value)))
         case flag :: Nil if flag.startsWith("--") => bad(ConfigProblem.MissingFlagValue(flag))
         case other :: _                           => bad(ConfigProblem.UnexpectedArgument(other))
-    args match
-      case "follow" :: rest =>
-        for
-          multi <- go(rest, Map.empty)
-          // a flag given more than once (a repeated flag) reads its last value here
-          flags = multi.flatMap((name, values) => values.lastOption.map(name -> _))
-          invalid = (flag: String) =>
-            ConfigError(
-              ConfigProblem.WithUsage(
-                ConfigProblem.FlagValue(flag, flags.getOrElse(flag, "")),
-                Usage
-              )
-            )
-          dir = flags.get("genesis-dir").map(Path.of(_))
-          config = flags.get("config").map(Path.of(_))
-          topology = flags.get("topology").map(Path.of(_))
-          network <- flags
-            .get("network")
-            .traverse(name => OfficialNetwork.byName.get(name).toRight(invalid("network")))
-          // `--network` names the official files these name, so it is given without them
-          replaced = Set("genesis-dir", "config", "topology").filter(flags.contains)
-          _ <- Either.cond(
-            network.isEmpty || replaced.isEmpty,
-            (),
-            ConfigError(
-              ConfigProblem.WithUsage(
-                ConfigProblem.ExclusiveFlags("--network", replaced.map(flag => s"--$flag")),
-                Usage
-              )
-            )
+    go(rest, acc)
+
+  /** The options the flags give to `command`, whose usage is `usage`. */
+  private def optionsOf(
+      multi: Map[String, List[String]],
+      usage: String,
+      command: Command
+  ): Either[ConfigError, Options] =
+    for
+      // a flag given more than once (a repeated flag) reads its last value here
+      flags = multi.flatMap((name, values) => values.lastOption.map(name -> _))
+      invalid = (flag: String) =>
+        ConfigError(
+          ConfigProblem.WithUsage(
+            ConfigProblem.FlagValue(flag, flags.getOrElse(flag, "")),
+            usage
           )
-          _ <- Either.cond(
-            dir.isDefined || config.isDefined || network.isDefined,
-            (),
-            ConfigError(ConfigProblem.RequiredOneOf(Set("--genesis-dir", "--config", "--network")))
-          )
-          _ <- Either.cond(
-            !flags.contains("adopt-legacy-network-identity") || flags.contains("db"),
-            (),
-            ConfigError(
-              ConfigProblem.WithUsage(
-                ConfigProblem.FlagDependency(Set("--adopt-legacy-network-identity"), "--db"),
-                Usage
-              )
-            )
-          )
-          peerTexts = multi.getOrElse("peer", Nil)
-          _ <- Either.cond(
-            peerTexts.nonEmpty || topology.isDefined || network.isDefined,
-            (),
-            ConfigError(ConfigProblem.RequiredOneOf(Set("--peer", "--topology", "--network")))
-          )
-          peers <- peerTexts.traverse(t =>
-            Peer.parseAddress(t).leftMap(e => ConfigError(ConfigProblem.PeerAddress(e)))
-          )
-          seconds <- flags.get("seconds").traverse(_.toLongOption.toRight(invalid("seconds")))
-          query <- (flags.get("query-listen"), flags.get("query-port")) match
-            case (Some(_), Some(_)) => Left(invalid("query-listen"))
-            case (Some(t), None)    => QueryListen.parse(t).toRight(invalid("query-listen"))
-            case (None, Some(t)) =>
-              Port.fromString(t).map(QueryListen.Loopback(_)).toRight(invalid("query-port"))
-            case (None, None) => Right(QueryListen.Loopback(QueryListen.DefaultPort))
-          metricsListen <- flags
-            .get("metrics-listen")
-            .traverse(t =>
-              Peer.parseAddress(t).leftMap(e => ConfigError(ConfigProblem.PeerAddress(e)))
-            )
-          interval <- flags
-            .get("snapshot-every")
-            .traverse(t => SnapshotInterval.parse(t).toRight(invalid("snapshot-every")))
-          keep <- flags
-            .get("keep-snapshots")
-            .fold(Right(SnapshotPolicy.ReferenceKeep))(
-              _.toIntOption.filter(_ > 0).toRight(invalid("keep-snapshots"))
-            )
-          check <- flags
-            .get("snapshot-check")
-            .fold(Right(SnapshotCheck.Structure))(t =>
-              SnapshotCheck.parse(t).toRight(invalid("snapshot-check"))
-            )
-          listen <- flags
-            .get("listen")
-            .traverse(t =>
-              Peer.parseAddress(t).leftMap(e => ConfigError(ConfigProblem.PeerAddress(e)))
-            )
-          localSocket = flags.get("local-socket")
-          mempool <- flags
-            .get("mempool-bytes")
-            .traverse(_.toLongOption.flatMap(Word32.fromLong).toRight(invalid("mempool-bytes")))
-          forge <-
-            if !flags.contains("forge") then Right(None)
-            else
-              (
-                flags.get("vrf-skey").toRight(invalid("vrf-skey")),
-                flags.get("kes-skey").toRight(invalid("kes-skey")),
-                flags.get("opcert").toRight(invalid("opcert"))
-              ).mapN((v, k, o) =>
-                Some(
-                  ForgeFiles(
-                    Path.of(v),
-                    Path.of(k),
-                    Path.of(o),
-                    flags.get("shelley-bls-key").map(Path.of(_))
-                  )
-                )
-              )
-          utxoKind <- flags
-            .get("utxo-store")
-            .traverse(k => Either.cond(Set("memory", "rocksdb")(k), k, invalid("utxo-store")))
-          cacheMb <- flags
-            .get("utxo-cache-mb")
-            .fold(Right(256))(_.toIntOption.filter(_ > 0).toRight(invalid("utxo-cache-mb")))
-          warmMb <- flags
-            .get("utxo-warm-mb")
-            .traverse(_.toIntOption.filter(_ >= 0).toRight(invalid("utxo-warm-mb")))
-          memoryReport <- flags
-            .get("memory-report-seconds")
-            .fold(Right(0))(_.toIntOption.filter(_ >= 0).toRight(invalid("memory-report-seconds")))
-          stallMinutes <- flags
-            .get("stall-minutes")
-            .fold(Right(10))(_.toIntOption.filter(_ >= 0).toRight(invalid("stall-minutes")))
-          stallExit <- flags
-            .get("stall-exit-after")
-            .traverse(v =>
-              parseDuration(v)
-                .filter(d => stallMinutes > 0 && d > stallMinutes.minutes)
-                .toRight(invalid("stall-exit-after"))
-            )
-          churnInterval <- flags
-            .get("churn-interval")
-            .traverse(v =>
-              parseDuration(v).filter(_ > Duration.Zero).toRight(invalid("churn-interval"))
-            )
-          readAhead <- flags
-            .get("read-ahead")
-            .fold(Right(128))(_.toIntOption.filter(_ > 0).toRight(invalid("read-ahead")))
-          chainSyncLow <- flags
-            .get("chain-sync-low")
-            .fold(Right(200))(_.toIntOption.toRight(invalid("chain-sync-low")))
-          chainSyncHigh <- flags
-            .get("chain-sync-high")
-            .fold(Right(300))(_.toIntOption.filter(_ > 0).toRight(invalid("chain-sync-high")))
-          chainSyncWindow <- xyz.kd5ujc.scarab.network.ChainSyncPipelineDecision.Window
-            .checked(chainSyncLow, chainSyncHigh)
-            .leftMap(_ => invalid("chain-sync-low/chain-sync-high"))
-          headerFirst <- flags
-            .get("header-first")
-            .fold(Right(true))(v =>
-              Map("on" -> true, "off" -> false).get(v).toRight(invalid("header-first"))
-            )
-          keyLock <- flags
-            .get("key-lock")
-            .fold(Right(true))(v =>
-              Map("on" -> true, "off" -> false).get(v).toRight(invalid("key-lock"))
-            )
-          producerSignal <- flags
-            .get("producer-id")
-            .fold(Right(ProducerSignal.Default))(v =>
-              ProducerSignal.byName.get(v).toRight(invalid("producer-id"))
-            )
-          maxInbound <- flags
-            .get("max-inbound")
-            .traverse(
-              _.toLongOption
-                .flatMap(Word32.fromLong)
-                .filter(_.toLong > 0)
-                .toRight(invalid("max-inbound"))
-            )
-          maxOutbound <- flags
-            .get("max-outbound")
-            .traverse(
-              _.toIntOption
-                .flatMap(OutboundLimit.Connections.from(_).toOption)
-                .toRight(invalid("max-outbound"))
-            )
-          cpuThreads <- flags
-            .get("cpu-threads")
-            .fold(Right(math.max(1, Runtime.getRuntime.availableProcessors())))(
-              _.toIntOption.filter(_ >= 0).toRight(invalid("cpu-threads"))
-            )
-          plutusWorkers <- flags
-            .get("plutus-workers")
-            .fold(Right(ParallelPlutus.Workers.default))(
-              _.toIntOption
-                .flatMap(n => ParallelPlutus.Workers.from(n).toOption)
-                .toRight(invalid("plutus-workers"))
-            )
-          dump <- flags.get("dump-state").traverse { d =>
-            flags
-              .get("dump-state-at")
-              .fold(Right(StateDump.Targets.EpochBoundaries(1)))(t =>
-                StateDump.Targets.parse(t).toRight(invalid("dump-state-at"))
-              )
-              .map(Path.of(d) -> _)
-          }
-          _ <- Either.cond(
-            dump.isDefined || !flags.contains("dump-state-at"),
-            (),
-            invalid("dump-state-at")
-          )
-          log <- LogSettings
-            .parse(flags, multi)
-            .leftMap(e => ConfigError(ConfigProblem.WithUsage(e.problem, Usage)))
-          referenceBuild <- ReferenceBuildFlag.parse(flags.get("reference-build"), Usage)
-          _ <- ReferenceBuildFlag
-            .headerFirst(referenceBuild, headerFirst)
-            .leftMap(e => ConfigError(ConfigProblem.WithUsage(e.problem, Usage)))
-        yield Options(
-          dir,
-          peers,
-          seconds,
-          query,
-          metricsListen,
-          flags.get("plutus-cases").map(Path.of(_)),
-          flags.get("db").map(Path.of(_)),
-          interval,
-          keep,
-          check,
-          listen,
-          mempool,
-          config,
-          topology,
-          localSocket,
-          forge,
-          utxoKind,
-          cacheMb,
-          memoryReport,
-          stallMinutes,
-          stallExit,
-          readAhead,
-          cpuThreads,
-          dump,
-          flags.contains("dump-state-full"),
-          headerFirst,
-          maxInbound,
-          log
-        ).copy(
-          churnInterval = churnInterval,
-          stallDump = flags.get("stall-dump").map(Path.of(_)),
-          plutusWorkers = plutusWorkers,
-          chainSyncWindow = chainSyncWindow,
-          adoptLegacyNetworkIdentity = flags.contains("adopt-legacy-network-identity"),
-          keyLock = keyLock,
-          producerSignal = producerSignal,
-          referenceBuild = referenceBuild,
-          startAsNonProducingNode =
-            flags.contains("start-as-non-producing-node") || flags.contains("non-producing-node"),
-          assertionsFile = flags.get("assertions-file").map(Path.of(_)),
-          maxOutbound = maxOutbound,
-          utxoWarmMb = warmMb,
-          network = network
         )
-      case _ => Left(usage)
+      dir = flags.get("genesis-dir").map(Path.of(_))
+      config = flags.get("config").map(Path.of(_))
+      topology = flags.get("topology").map(Path.of(_))
+      network <- flags
+        .get("network")
+        .traverse(name => OfficialNetwork.byName.get(name).toRight(invalid("network")))
+      // `--network` names the official files these name, so it is given without them
+      replaced = Set("genesis-dir", "config", "topology").filter(flags.contains)
+      _ <- Either.cond(
+        network.isEmpty || replaced.isEmpty,
+        (),
+        ConfigError(
+          ConfigProblem.WithUsage(
+            ConfigProblem.ExclusiveFlags("--network", replaced.map(flag => s"--$flag")),
+            usage
+          )
+        )
+      )
+      _ <- Either.cond(
+        dir.isDefined || config.isDefined || network.isDefined,
+        (),
+        ConfigError(ConfigProblem.RequiredOneOf(Set("--genesis-dir", "--config", "--network")))
+      )
+      _ <- Either.cond(
+        !flags.contains("adopt-legacy-network-identity") || flags.contains("db"),
+        (),
+        ConfigError(
+          ConfigProblem.WithUsage(
+            ConfigProblem.FlagDependency(Set("--adopt-legacy-network-identity"), "--db"),
+            usage
+          )
+        )
+      )
+      peerTexts = multi.getOrElse("peer", Nil)
+      _ <- Either.cond(
+        peerTexts.nonEmpty || topology.isDefined || network.isDefined,
+        (),
+        ConfigError(ConfigProblem.RequiredOneOf(Set("--peer", "--topology", "--network")))
+      )
+      peers <- peerTexts.traverse(t =>
+        Peer.parseAddress(t).leftMap(e => ConfigError(ConfigProblem.PeerAddress(e)))
+      )
+      seconds <- flags.get("seconds").traverse(_.toLongOption.toRight(invalid("seconds")))
+      query <- (flags.get("query-listen"), flags.get("query-port")) match
+        case (Some(_), Some(_)) => Left(invalid("query-listen"))
+        case (Some(t), None)    => QueryListen.parse(t).toRight(invalid("query-listen"))
+        case (None, Some(t)) =>
+          Port.fromString(t).map(QueryListen.Loopback(_)).toRight(invalid("query-port"))
+        case (None, None) => Right(QueryListen.Loopback(QueryListen.DefaultPort))
+      metricsListen <- flags
+        .get("metrics-listen")
+        .traverse(t => Peer.parseAddress(t).leftMap(e => ConfigError(ConfigProblem.PeerAddress(e))))
+      interval <- flags
+        .get("snapshot-every")
+        .traverse(t => SnapshotInterval.parse(t).toRight(invalid("snapshot-every")))
+      keep <- flags
+        .get("keep-snapshots")
+        .fold(Right(SnapshotPolicy.ReferenceKeep))(
+          _.toIntOption.filter(_ > 0).toRight(invalid("keep-snapshots"))
+        )
+      check <- flags
+        .get("snapshot-check")
+        .fold(Right(SnapshotCheck.Structure))(t =>
+          SnapshotCheck.parse(t).toRight(invalid("snapshot-check"))
+        )
+      listen <- flags
+        .get("listen")
+        .traverse(t => Peer.parseAddress(t).leftMap(e => ConfigError(ConfigProblem.PeerAddress(e))))
+      localSocket = flags.get("local-socket")
+      mempool <- flags
+        .get("mempool-bytes")
+        .traverse(_.toLongOption.flatMap(Word32.fromLong).toRight(invalid("mempool-bytes")))
+      forge <-
+        if !flags.contains("forge") then Right(None)
+        else
+          (
+            flags.get("vrf-skey").toRight(invalid("vrf-skey")),
+            flags.get("kes-skey").toRight(invalid("kes-skey")),
+            flags.get("opcert").toRight(invalid("opcert"))
+          ).mapN((v, k, o) =>
+            Some(
+              ForgeFiles(
+                Path.of(v),
+                Path.of(k),
+                Path.of(o),
+                flags.get("shelley-bls-key").map(Path.of(_))
+              )
+            )
+          )
+      utxoKind <- flags
+        .get("utxo-store")
+        .traverse(k => Either.cond(Set("memory", "rocksdb")(k), k, invalid("utxo-store")))
+      cacheMb <- flags
+        .get("utxo-cache-mb")
+        .fold(Right(256))(_.toIntOption.filter(_ > 0).toRight(invalid("utxo-cache-mb")))
+      warmMb <- flags
+        .get("utxo-warm-mb")
+        .traverse(_.toIntOption.filter(_ >= 0).toRight(invalid("utxo-warm-mb")))
+      memoryReport <- flags
+        .get("memory-report-seconds")
+        .fold(Right(0))(_.toIntOption.filter(_ >= 0).toRight(invalid("memory-report-seconds")))
+      stallMinutes <- flags
+        .get("stall-minutes")
+        .fold(Right(10))(_.toIntOption.filter(_ >= 0).toRight(invalid("stall-minutes")))
+      stallExit <- flags
+        .get("stall-exit-after")
+        .traverse(v =>
+          parseDuration(v)
+            .filter(d => stallMinutes > 0 && d > stallMinutes.minutes)
+            .toRight(invalid("stall-exit-after"))
+        )
+      churnInterval <- flags
+        .get("churn-interval")
+        .traverse(v =>
+          parseDuration(v).filter(_ > Duration.Zero).toRight(invalid("churn-interval"))
+        )
+      readAhead <- flags
+        .get("read-ahead")
+        .fold(Right(128))(_.toIntOption.filter(_ > 0).toRight(invalid("read-ahead")))
+      chainSyncLow <- flags
+        .get("chain-sync-low")
+        .fold(Right(200))(_.toIntOption.toRight(invalid("chain-sync-low")))
+      chainSyncHigh <- flags
+        .get("chain-sync-high")
+        .fold(Right(300))(_.toIntOption.filter(_ > 0).toRight(invalid("chain-sync-high")))
+      chainSyncWindow <- xyz.kd5ujc.scarab.network.ChainSyncPipelineDecision.Window
+        .checked(chainSyncLow, chainSyncHigh)
+        .leftMap(_ => invalid("chain-sync-low/chain-sync-high"))
+      headerFirst <- flags
+        .get("header-first")
+        .fold(Right(true))(v =>
+          Map("on" -> true, "off" -> false).get(v).toRight(invalid("header-first"))
+        )
+      keyLock <- flags
+        .get("key-lock")
+        .fold(Right(true))(v =>
+          Map("on" -> true, "off" -> false).get(v).toRight(invalid("key-lock"))
+        )
+      producerSignal <- flags
+        .get("producer-id")
+        .fold(Right(ProducerSignal.Default))(v =>
+          ProducerSignal.byName.get(v).toRight(invalid("producer-id"))
+        )
+      maxInbound <- flags
+        .get("max-inbound")
+        .traverse(
+          _.toLongOption
+            .flatMap(Word32.fromLong)
+            .filter(_.toLong > 0)
+            .toRight(invalid("max-inbound"))
+        )
+      maxOutbound <- flags
+        .get("max-outbound")
+        .traverse(
+          _.toIntOption
+            .flatMap(OutboundLimit.Connections.from(_).toOption)
+            .toRight(invalid("max-outbound"))
+        )
+      cpuThreads <- flags
+        .get("cpu-threads")
+        .fold(Right(math.max(1, Runtime.getRuntime.availableProcessors())))(
+          _.toIntOption.filter(_ >= 0).toRight(invalid("cpu-threads"))
+        )
+      plutusWorkers <- flags
+        .get("plutus-workers")
+        .fold(Right(ParallelPlutus.Workers.default))(
+          _.toIntOption
+            .flatMap(n => ParallelPlutus.Workers.from(n).toOption)
+            .toRight(invalid("plutus-workers"))
+        )
+      dump <- flags.get("dump-state").traverse { d =>
+        flags
+          .get("dump-state-at")
+          .fold(Right(StateDump.Targets.EpochBoundaries(1)))(t =>
+            StateDump.Targets.parse(t).toRight(invalid("dump-state-at"))
+          )
+          .map(Path.of(d) -> _)
+      }
+      _ <- Either.cond(
+        dump.isDefined || !flags.contains("dump-state-at"),
+        (),
+        invalid("dump-state-at")
+      )
+      log <- LogSettings
+        .parse(flags, multi, command.stdoutFormat)
+        .leftMap(e => ConfigError(ConfigProblem.WithUsage(e.problem, usage)))
+      referenceBuild <- ReferenceBuildFlag.parse(flags.get("reference-build"), usage)
+      shutdownOn <- (flags.get(ShutdownOn.SlotFlag), flags.get(ShutdownOn.BlockFlag)) match
+        case (Some(_), Some(_)) =>
+          Left(
+            ConfigError(
+              ConfigProblem.WithUsage(
+                ConfigProblem.ExclusiveFlags(
+                  s"--${ShutdownOn.SlotFlag}",
+                  Set(s"--${ShutdownOn.BlockFlag}")
+                ),
+                usage
+              )
+            )
+          )
+        case (Some(slot), None) =>
+          RunFlags
+            .integer(slot)
+            .flatMap(ShutdownOn.slot)
+            .map(Some(_))
+            .toRight(invalid(ShutdownOn.SlotFlag))
+        case (None, Some(block)) =>
+          RunFlags
+            .integer(block)
+            .flatMap(ShutdownOn.block)
+            .map(Some(_))
+            .toRight(invalid(ShutdownOn.BlockFlag))
+        case (None, None) => Right(None)
+      _ <- ReferenceBuildFlag
+        .headerFirst(referenceBuild, headerFirst)
+        .leftMap(e => ConfigError(ConfigProblem.WithUsage(e.problem, usage)))
+    yield Options(
+      dir,
+      peers,
+      seconds,
+      query,
+      metricsListen,
+      flags.get("plutus-cases").map(Path.of(_)),
+      flags.get("db").map(Path.of(_)),
+      interval,
+      keep,
+      check,
+      listen,
+      mempool,
+      config,
+      topology,
+      localSocket,
+      forge,
+      utxoKind,
+      cacheMb,
+      memoryReport,
+      stallMinutes,
+      stallExit,
+      readAhead,
+      cpuThreads,
+      dump,
+      flags.contains("dump-state-full"),
+      headerFirst,
+      maxInbound,
+      log
+    ).copy(
+      churnInterval = churnInterval,
+      stallDump = flags.get("stall-dump").map(Path.of(_)),
+      plutusWorkers = plutusWorkers,
+      chainSyncWindow = chainSyncWindow,
+      adoptLegacyNetworkIdentity = flags.contains("adopt-legacy-network-identity"),
+      keyLock = keyLock,
+      producerSignal = producerSignal,
+      referenceBuild = referenceBuild,
+      startAsNonProducingNode =
+        flags.contains("start-as-non-producing-node") || flags.contains("non-producing-node"),
+      assertionsFile = flags.get("assertions-file").map(Path.of(_)),
+      maxOutbound = maxOutbound,
+      utxoWarmMb = warmMb,
+      network = network,
+      shutdownOn = shutdownOn,
+      command = command
+    )

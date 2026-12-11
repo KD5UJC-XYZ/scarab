@@ -2,8 +2,8 @@
  "entries": {
   "def node.log.ReferenceName.of": {
    "class": "Gap",
-   "digest": "c60cdc97911d8bf0",
-   "note": "the reference's Forge.Loop namespace and kind for the forging loop's kinds, from one table over Scarab's own event catalogue where the reference has a MetaTrace instance per trace type; the other kinds are Scarab's; no suite compares the lines with the reference's; the W49 build's forging lines (ForgePrepared, ForgePreparedPartial, ForgeUnprepared, ForgeNoLeiosCert) stay Scarab's until their fields are checked against the reference's traces of those names",
+   "digest": "c22952342ea029e0",
+   "note": "the reference's Forge.Loop namespace and kind for the forging loop's kinds, and its Shutdown namespace for the two shutdown kinds (cardano-node Tracers/Shutdown.hs), from one table over Scarab's own event catalogue where the reference has a MetaTrace instance per trace type; the other kinds are Scarab's; no suite compares the lines with the reference's; the W49 build's forging lines (ForgePrepared, ForgePreparedPartial, ForgeUnprepared, ForgeNoLeiosCert) stay Scarab's until their fields are checked against the reference's traces of those names",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
    "upstream": [
@@ -26,6 +26,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "forMachine"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/Shutdown.hs",
+     "lines": [
+      53,
+      62
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "namespaceFor"
     }
    ]
   },

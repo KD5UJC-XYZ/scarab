@@ -54,6 +54,14 @@ object Scope:
   */
 final case class FileSink(path: Path, format: Format, maxBytes: Long, keep: Int)
 
+/** What a kind's threshold is where no `--log-severity` names a scope of it: Scarab's own choice
+  * ([[LogSettings.defaultThreshold]]), or under `run` the configuration file's `TraceOptions`, as
+  * cardano-node reads them ([[TraceOptions]]), on every sink but the error stream.
+  */
+enum LogDefaults:
+  case Scarab
+  case Reference(thresholds: Map[EventKind, Threshold])
+
 /** The log configuration: the sinks, and per sink and namespace the least severity let through and
   * the sampling, one line in `n`.
   *
@@ -66,7 +74,8 @@ final case class LogSettings(
     stderr: Option[Format] = None,
     file: Option[FileSink] = None,
     severity: Map[(Sink, Scope), Threshold] = Map.empty,
-    every: Map[(Sink, Scope), Long] = Map.empty
+    every: Map[(Sink, Scope), Long] = Map.empty,
+    defaults: LogDefaults = LogDefaults.Scarab
 ):
   /** The sinks that are on, with their format. */
   def sinks: List[(Sink, Format)] =
@@ -78,7 +87,10 @@ final case class LogSettings(
     Scope
       .of(kind)
       .collectFirstSome(scope => severity.get(sink -> scope))
-      .getOrElse(LogSettings.defaultThreshold(sink, kind))
+      .getOrElse((defaults, sink) match
+        case (LogDefaults.Reference(thresholds), Sink.Stdout | Sink.File) =>
+          thresholds.getOrElse(kind, LogSettings.defaultThreshold(sink, kind))
+        case _ => LogSettings.defaultThreshold(sink, kind))
 
   /** The sampling that applies to `kind` on `sink`: the scope that sets it (its lines share one
     * count) and `n`; none when every line goes through.
@@ -183,11 +195,13 @@ object LogSettings:
     yield sinks.fold(Sink.values.toList)(List(_)).map(s => (s -> scope) -> a)
 
   /** The settings the log flags give, from the flags of the command line (`one`: the last value of
-    * each flag; `many`: every value of a repeated flag).
+    * each flag; `many`: every value of a repeated flag), stdout in `stdoutFormat` unless
+    * `--log-stdout` says otherwise.
     */
   def parse(
       one: Map[String, String],
-      many: Map[String, List[String]]
+      many: Map[String, List[String]],
+      stdoutFormat: Format = Format.Json
   ): Either[ConfigError, LogSettings] =
     def value[A](flag: String, read: String => Option[A]): Either[ConfigError, Option[A]] =
       one.get(flag).traverse(t => read(t).toRight(ConfigError(ConfigProblem.FlagValue(flag, t))))
@@ -215,7 +229,7 @@ object LogSettings:
         .getOrElse("log-every", Nil)
         .flatTraverse(rule("log-every", _, _.toLongOption.filter(_ > 0)))
       settings = LogSettings(
-        stdout.getOrElse(Some(Format.Json)),
+        stdout.getOrElse(Some(stdoutFormat)),
         stderr.flatten,
         path.map(
           FileSink(

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Checks the flags reference of `follow` against the usage text of `Main`.
+"""Checks the flags reference of `follow` and `run` against the usage text of `Main`.
 
-The usage text is read statically (no JVM): the string literals of `Main.Usage` in `Main.scala` and of
-`LogSettings.Usage`, which `Main` appends. The documented flags are those named in the first cell of a table row of
+The usage text is read statically (no JVM): the string literals of `Main.Usage` and `Main.RunUsage` in `Main.scala`
+and of `LogSettings.Usage`, which `Main` appends. The documented flags are those named in the first cell of a table row of
 `docs/running/flags.md` and `docs/running/logging.md`. The check fails when
 
   * a flag of the usage text has no row in either table, or
@@ -25,7 +25,7 @@ MAIN = "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala"
 LOG_SETTINGS = "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogSettings.scala"
 DOC_PAGES = ("docs/running/flags.md", "docs/running/logging.md")
 FLAG = re.compile(r"--[a-z0-9][a-z0-9-]*")
-USAGE_START = re.compile(r"^\s*(?:private\s+)?val Usage(?::\s*String)?\s*=\s*$")
+USAGE_START = re.compile(r"^\s*(?:private\s+)?val (?:Run)?Usage(?::\s*String)?\s*=\s*$")
 REMOVED = re.compile(r"extends RemovedFlag\(\s*\"([a-z0-9-]+)\"")
 
 
@@ -36,17 +36,19 @@ class Result:
 
 
 def usage_literal(source: str) -> str:
-    """The string literals of the `val Usage =` expression: from its line until the first blank line."""
+    """The string literals of each `val Usage =` or `val RunUsage =` expression: from its line until the first
+    blank line."""
     lines = source.split("\n")
+    bodies: list[str] = []
     for number, line in enumerate(lines):
         if USAGE_START.match(line):
-            body: list[str] = []
             for follow in lines[number + 1:]:
                 if not follow.strip():
                     break
-                body.append(follow)
-            return "\n".join(body)
-    raise ValueError("no `val Usage =` found")
+                bodies.append(follow)
+    if not bodies:
+        raise ValueError("no `val Usage =` found")
+    return "\n".join(bodies)
 
 
 def usage_flags(main: str, log_settings: str) -> frozenset[str]:

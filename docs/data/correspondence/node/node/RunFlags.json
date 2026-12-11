@@ -1,0 +1,350 @@
+{
+ "entries": {
+  "def node.Command#adds": {
+   "class": "Gap",
+   "digest": "ba28f7394ac687de",
+   "note": "run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      53,
+      110
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "nodeRunParser"
+    }
+   ]
+  },
+  "def node.Command#defaultDatabase": {
+   "class": "Mirror",
+   "digest": "7168b172df7aa7c0",
+   "note": "the default database path, after the configuration file's DatabasePath",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      726,
+      734
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "defaultPartialNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Run.hs",
+     "lines": [
+      212,
+      217
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "buildNodeConfiguration"
+    }
+   ]
+  },
+  "def node.Command#lastWins": {
+   "class": "Gap",
+   "digest": "6d61ceee52371824",
+   "note": "the options the reference reads with lastOption; run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      53,
+      110
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "nodeRunParser"
+    }
+   ]
+  },
+  "def node.Command#stdoutFormat": {
+   "class": "Mirror",
+   "digest": "7c7d16c9168c0c61",
+   "note": "the root's fallback backend, Stdout MachineFormat",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      183,
+      184
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "readConfigurationWithDefault"
+    }
+   ]
+  },
+  "def node.RunFlags.integer": {
+   "class": "Mirror",
+   "digest": "d4f09231553f8d0c",
+   "note": "readEither @Integer before the bounds are checked",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Handlers/Shutdown.hs",
+     "lines": [
+      87,
+      92
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "bounded"
+    }
+   ]
+  },
+  "def node.RunFlags.record": {
+   "class": "Gap",
+   "digest": "0c11551ccf26bc67",
+   "note": "the last value of a lastOption option; the two shutdown flags one option; run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      56,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "nodeRunParser"
+    }
+   ]
+  },
+  "def node.RunFlags.resolve": {
+   "class": "Gap",
+   "digest": "df7d9d891422bb65",
+   "note": "the defaults of the configuration and topology files, the listening address (every IPv4 address and port 0 when not given; the reference also listens on IPv6 then) and forging with the credentials; run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      726,
+      734
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "defaultPartialNodeConfiguration"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/Socket.hs",
+     "lines": [
+      128,
+      209
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "gatherConfiguredSockets"
+    }
+   ]
+  },
+  "enum node.Command": {
+   "class": "Gap",
+   "digest": "e67a0149b15ad2d1",
+   "note": "run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      53,
+      110
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "nodeRunParser"
+    }
+   ]
+  },
+  "object node.RunFlags": {
+   "class": "Gap",
+   "digest": "c37f55dbedad9172",
+   "note": "run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      53,
+      110
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "nodeRunParser"
+    }
+   ]
+  },
+  "val node.RunFlags.Aliases": {
+   "class": "Gap",
+   "digest": "811533c1f4b24885",
+   "note": "the reference's names of options follow names otherwise; run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      282,
+      290
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "parseDbPath"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      369,
+      412
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "parseOperationalCertFilePath"
+    }
+   ]
+  },
+  "val node.RunFlags.DefaultConfig": {
+   "class": "Mirror",
+   "digest": "da87b408e2e86abe",
+   "note": "the default configuration file",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      726,
+      734
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "defaultPartialNodeConfiguration"
+    }
+   ]
+  },
+  "val node.RunFlags.DefaultDatabase": {
+   "class": "Mirror",
+   "digest": "bb16242cda3ad045",
+   "note": "the default database path",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      726,
+      734
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "defaultPartialNodeConfiguration"
+    }
+   ]
+  },
+  "val node.RunFlags.DefaultTopology": {
+   "class": "Mirror",
+   "digest": "98041140757c09fb",
+   "note": "the default topology file",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Configuration/POM.hs",
+     "lines": [
+      726,
+      734
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "defaultPartialNodeConfiguration"
+    }
+   ]
+  },
+  "val node.RunFlags.HostAddr": {
+   "class": "Mirror",
+   "digest": "f79477a480713604",
+   "note": "the flag's name",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      209,
+      215
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "parseHostIPv4Addr"
+    }
+   ]
+  },
+  "val node.RunFlags.LastWins": {
+   "class": "Gap",
+   "digest": "3159d5b6cf3bb278",
+   "note": "the options the reference reads with lastOption; run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      56,
+      81
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "nodeRunParser"
+    }
+   ]
+  },
+  "val node.RunFlags.Names": {
+   "class": "Gap",
+   "digest": "019c9928176d0305",
+   "note": "run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      53,
+      110
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "nodeRunParser"
+    }
+   ]
+  },
+  "val node.RunFlags.PortFlag": {
+   "class": "Mirror",
+   "digest": "0da954a5957a04f7",
+   "note": "the flag's name",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Parsers.hs",
+     "lines": [
+      243,
+      250
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "parsePort"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/RunFlags.scala"
+}
