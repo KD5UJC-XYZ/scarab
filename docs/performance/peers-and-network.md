@@ -264,7 +264,8 @@ winner. A different recovered winner still switches through its validated common
 prefix. The control's 1.099-second test duration includes initial fixture/database
 work and is not a restart-only latency measurement.
 
-The native decision cadence remains 10 ms for Praos and 40 ms for Genesis. A controlled
+The native decision cadence remains 10 ms for Praos and 40 ms for Genesis (since 2026-12-11 the Praos loop
+waits for a change and no longer runs at that period: section 77). A controlled
 test establishes that 100 unchanged refreshes do not wake the decision watcher.
 Forced-refresh measurements, after 1,000 warmup and over 10,000 measured refreshes,
 were 88.92 ms elapsed / 390 ms process CPU with zero peers and 367.04 ms elapsed /
@@ -549,7 +550,8 @@ showed where: about 370 timers scheduled a second, and the compute workers polli
 99% idle. The timers come from loops that run whatever the load:
 - each peer session's fetch-performance refresh every 10 ms, about 100 a second per peer (since removed: the decisions read
   each connection's GSV estimate themselves, as the reference does);
-- the BlockFetch decision at the reference's 10 ms Praos interval, about 100 a second;
+- the BlockFetch decision every 10 ms, about 100 a second (not the reference's behaviour, corrected 2026-12-11:
+  section 77);
 - `Scheduling.monitor` every 20 ms, 50 a second;
 - the slot loop, 10 a second at these slots.
 
@@ -719,3 +721,28 @@ version).
 | 8,000, dynamo at the tip | 1.39 | 0.73 | 1.59 | 1.13 |
 | 2,000, dynamo 500 behind | 2.75 | 2.43 | 0.32 | 0.27 |
 <!-- /register -->
+
+## 77. The Praos BlockFetch loop waits for a change (#1742)
+
+**2026-12-11.** Without Genesis, Scarab decided what to fetch every 10 ms whether or not anything had changed, because
+it used a grace period of zero. The reference's node uses 10 s in either mode: it builds its configuration with
+`defaultBlockFetchConfiguration` (ouroboros-consensus 82ecba32 `Node.hs` 947; ouroboros-network c45735a5
+`Cardano/Network/Diffusion/Configuration.hs` 85-95). The zero that `mkGenesisConfig` gives with Genesis off
+(`Node/Genesis.hs` 112-115), which Scarab had copied, is read by its consensus tests only. The loop now decides when the
+selected chain, a peer's candidate or a peer's status changes, and otherwise after 10 s. The 10 ms are the least length
+of an iteration, counted from its start with its wait included, as in the reference.
+
+**Harness and environment.** `devnet.py pool --seconds 240 --observability 1`: Scarab and two cardano-node 11.1.3 pools
+on one shared 16-thread host, 0.1 s slots, small blocks, a JVM a few minutes old. One run before the change and one after.
+The first row is each node's own `DownloadedHeader` to its `SendFetchRequest`; the second is `CentiCpu` of the last
+`Resources` line, after about 250 s.
+
+<!-- register:table perf-83.t1 -->
+|  | Scarab, before | Scarab, after | cardano-node 11.1.3 (same two runs) |
+|---|---:|---:|---:|
+| header to request, median (95th percentile), ms | 11.2 (24.1) | 5.0 (9.1) | 0.7 to 0.9 (1.1 to 2.1) |
+| process CPU, s | 59.9 | 39.1 | 11.0 to 13.6 |
+<!-- /register -->
+
+What remains of the first row is not profiled. Each figure is one run on a shared host, so it shows the size of the change
+and not a precise rate.

@@ -7742,6 +7742,47 @@
     }
    ],
    "listings": []
+  },
+  {
+   "id": "perf-83",
+   "section": "77",
+   "heading": "77. The Praos BlockFetch loop waits for a change (#1742)",
+   "subject": "The Praos BlockFetch loop waits for a change (#1742)",
+   "date": "2026-12-11",
+   "dateSource": "text",
+   "issues": [
+    "#1742"
+   ],
+   "commits": [],
+   "links": [],
+   "page": "peers-and-network",
+   "results": [
+    {
+     "id": "perf-83.t1",
+     "header": [
+      "",
+      "Scarab, before",
+      "Scarab, after",
+      "cardano-node 11.1.3 (same two runs)"
+     ],
+     "separator": "|---|---:|---:|---:|",
+     "rows": [
+      [
+       "header to request, median (95th percentile), ms",
+       "11.2 (24.1)",
+       "5.0 (9.1)",
+       "0.7 to 0.9 (1.1 to 2.1)"
+      ],
+      [
+       "process CPU, s",
+       "59.9",
+       "39.1",
+       "11.0 to 13.6"
+      ]
+     ]
+    }
+   ],
+   "listings": []
   }
  ]
 }

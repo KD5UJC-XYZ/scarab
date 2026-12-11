@@ -59,9 +59,10 @@ final class FetchCoordinator[F[_]: Async] private (
   /** `fetchLogicIterations` (State.hs:73–107): each iteration registers the grace delay (150),
     * waits until the trigger fingerprint differs from the last one or the grace has expired
     * (`readStateVariables`, 395–416), decides for every peer and acts (166–190), then sleeps for
-    * the rest of the decision interval of the fetch mode it decided in (100–106).
-    * Node/Genesis.hs:114 configures zero grace without Genesis, so the Praos loop runs at its 10ms
-    * interval.
+    * the rest of the decision interval of the fetch mode it decided in (100–106). With nothing
+    * changed the loop waits out the grace, so a change is decided on when it comes. The interval
+    * counts from the start of the iteration, its wait included: after a longer wait the next
+    * iteration starts at once.
     */
   private[node] def watchDecisions(
       gracePicos: BigInt,
@@ -69,9 +70,17 @@ final class FetchCoordinator[F[_]: Async] private (
       intervals: DecisionIntervals = DecisionIntervals.default
   ): F[Nothing] = loop(F.pure(gracePicos), clock.getOrElse(PicosClock.system[F]), intervals)
 
-  /** The node-owned decision loop, using the live Genesis grace configuration. */
+  /** The node-owned decision loop, using the live Genesis grace configuration. Without Genesis the
+    * grace is the default one too. The node builds its `BlockFetchConfiguration` with
+    * `defaultBlockFetchConfiguration` in either mode (ouroboros-consensus 82ecba32 `Node.hs` 947;
+    * 10 s, ouroboros-network c45735a5 `Cardano/Network/Diffusion/Configuration.hs` 85-95). The zero
+    * that `mkGenesisConfig` gives with Genesis off (`Node/Genesis.hs` 112-115) is read by its
+    * consensus tests only.
+    */
   private[node] def run: F[Nothing] =
-    val grace = genesis.get.flatMap(_.traverse(_.context)).map(_.fold(BigInt(0))(_.gracePicos))
+    val grace = genesis.get
+      .flatMap(_.traverse(_.context))
+      .map(_.fold(GenesisBlockFetch.DefaultGracePicos)(_.gracePicos))
     loop(grace, PicosClock.system[F], DecisionIntervals.default)
 
   private def loop(
@@ -154,15 +163,28 @@ final class FetchCoordinator[F[_]: Async] private (
 
   /** A session of the peer `identity` (the seed of its tiebreaker), ranked among the others by
     * `order`, the key of the reference's peer map; without one, by the order the sessions
-    * registered in.
+    * registered in. Its arrival, as its departure, wakes the decision loop: the peers' candidates
+    * and statuses are trigger state, so a peer registered in the reference's fetch client registry
+    * changes the fingerprint (network c45735a5 `BlockFetch/State.hs` 401-413). It takes no decision
+    * lock: one `modify` adds the peer and swaps the signal, and a decision under way meanwhile sees
+    * the peer at the loop's next comparison of fingerprints.
     */
   def session(identity: Long, order: Option[PeerOrder] = None): Resource[F, Session[F]] =
     Resource
       .make(
-        state.modify { s =>
-          val id = s.next
-          val peer = PeerState[F](identity ^ salt, order.getOrElse(PeerOrder(id)))
-          (s.copy(next = id + 1, peers = s.peers.updated(id, peer)), id)
+        F.uncancelable { _ =>
+          Deferred[F, Unit].flatMap { signal =>
+            state
+              .modify { s =>
+                val id = s.next
+                val peer = PeerState[F](identity ^ salt, order.getOrElse(PeerOrder(id)))
+                (
+                  s.copy(next = id + 1, peers = s.peers.updated(id, peer), signal = signal),
+                  (id, s.signal)
+                )
+              }
+              .flatMap((id, woken) => woken.complete(()).as(id))
+          }
         }
       )(id =>
         change(s => departed(s.copy(peers = s.peers - id), s.peers.get(id).map(id -> _.order)))
