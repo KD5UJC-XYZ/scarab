@@ -176,11 +176,11 @@ object ConwayEpoch:
           _ <- es.set(withFreshPulser(globals, enacted, epoch))
         yield ()
 
-  /** The deposit pot implied by the complete certificate and proposal state, on the node's flat
-    * records: what snapshot interchange checks a reconstructed state's deposits against. It is the
-    * sum EPOCH counts on the era's proposals ([[enact]], `totalObligation`). EPOCH no longer calls
-    * it: the snapshot import (`SclsImport`) does, and `ConwayEpochEnactSuite` 's flat oracle, which
-    * holds it equal to the sum [[enact]] counts.
+  /** The deposit pot implied by the complete certificate and proposal state: what snapshot
+    * interchange checks a reconstructed state's deposits against. Its proposals' part is the sum
+    * EPOCH counts on them ([[enact]], `totalObligation`), each action's `gasDeposit`. EPOCH no
+    * longer calls it: the snapshot import (`SclsImport`) does, and `ConwayEpochEnactSuite` 's flat
+    * oracle, which holds it equal to the sum [[enact]] counts.
     */
   def totalObligation[E <: EraTag](ls: LedgerState[E])(using
       era: ShelleyBasedEra[E],
@@ -191,7 +191,7 @@ object ConwayEpoch:
     EraLedger.keyDeposits(ls) +
       CompactCoin.sum(cert.pState.stakePools.valuesIterator.map(_.deposit)).toBigInt +
       CompactCoin.sum(cert.vState.dreps.valuesIterator.map(_.deposit)).toBigInt +
-      gs(ls.utxo.gov).proposals.totalDeposits
+      Proposals.proposalsActions(gs(ls.utxo.gov).proposals).foldMap(_.gasDeposit.value)
 
   /** A governance record that does not read into Conway's, which only a damaged record gives. */
   private def unread(cause: GovStateReadError): TickFailure =
@@ -205,10 +205,9 @@ object ConwayEpoch:
     * (`Epoch.hs:283-284`, read at `:341`), and nothing between the two writes it: SNAP writes only
     * the snapshots ([[Snap]]), and POOLREAP only the pools, the accounts, the deposit pot and the
     * treasury ([[PoolReap.step]]). As Dijkstra's EPOCH applies it (`era.rules.DijkstraEpoch`), the
-    * proposals are the era's, read from the node's flat record and written back to it
-    * ([[ConwayProposals.fromStored]], [[ConwayProposals.toStored]]), as are the actions the pulser
-    * enacted ([[ConwayProposals.action]]), and the era's functions of Conway's EPOCH
-    * (`era.rules.ConwayEpoch`) apply to them:
+    * proposals are the era's, which the governance state holds, the actions the pulser enacted are
+    * read from its flat record into the era's ([[ConwayProposals.action]]), and the era's functions
+    * of Conway's EPOCH (`era.rules.ConwayEpoch`) apply to them:
     *
     *   - the enactment ([[Proposals.proposalsApplyEnactment]]);
     *   - the removed actions' deposits returned (`returnProposalDeposits`);
@@ -218,7 +217,7 @@ object ConwayEpoch:
     *   - the deposits counted again, the proposals' by their `gasDeposit` (`totalObligation`).
     *
     * The treasury withdrawals, the committee, the constitution and the parameters are the node's
-    * flat enact state's. A record that does not read is [[TickFailure.GovRecord]].
+    * flat enact state's. An enacted action that does not read is [[TickFailure.GovRecord]].
     */
   private[rules] def enact(
       build: ReferenceBuild,
@@ -241,16 +240,13 @@ object ConwayEpoch:
     val successful = registered.filter((c, _) => EraLedger.isRegistered(ls1, c))
     val adopted = gov0.futurePParams.definite.getOrElse(gov0.curPParams)
     for
-      proposals0 <- ConwayProposals
-        .fromStored(gov0.proposals)
-        .leftMap(e => unread(GovStateReadError.Proposals(e)))
       rsEnacted <- ratify.enacted
         .traverse(ConwayProposals.action)
         .leftMap(e => unread(GovStateReadError.Action(e)))
       (newProposals, enactedActions, removedDueToEnactment, expiredActions) =
-        Proposals.proposalsApplyEnactment(rsEnacted, ratify.expired, proposals0)
+        Proposals.proposalsApplyEnactment(rsEnacted, ratify.expired, gov0.proposals)
       gov1 = gov0.copy(
-        proposals = ConwayProposals.toStored(newProposals),
+        proposals = newProposals,
         committee = enacted.committee,
         constitution = enacted.constitution,
         curPParams = adopted,

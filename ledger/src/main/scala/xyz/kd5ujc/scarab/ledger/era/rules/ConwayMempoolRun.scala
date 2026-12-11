@@ -18,7 +18,6 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraPParams,
   EraTx,
   PParams,
-  ProposalsReadError,
   ProtVer,
   ScriptVerdictUnavailable,
   StAnnTx,
@@ -39,8 +38,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * `ruleApplyTxValidation` (`:230-262`): one judgment, every failure accumulated
   * (`RuleT.Policy.Accumulate`), the events discarded (`asoEvents = EPDiscard`). The validation is
   * the UTXO context's ([[UtxoContext.validation]]): every check (`ValidateAll`), or the static ones
-  * skipped (`ValidateSuchThat (notElem lblStatic)`). The proposals are the node's record in the
-  * governance state, as Conway's LEDGER reads and writes them ([[ProposalsRecord]]).
+  * skipped (`ValidateSuchThat (notElem lblStatic)`). The proposals are the governance state's, the
+  * era's, as Conway's LEDGER reads and writes them.
   *
   * The held transaction is applied again by the function the build's consensus calls ([[Reapply]]),
   * chosen by the build the judgment follows (`Globals`' reference build, REF-3), the build that
@@ -65,8 +64,6 @@ object ConwayMempoolRun:
     summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Ledger(_))
   private given Raise[F, GovDefect] =
     summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Gov(_))
-  private given Raise[F, ProposalsReadError] =
-    summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.ProposalsRead(_))
 
   private def lifted(evaluator: ScriptEvaluator[Id]): ScriptEvaluator[F] =
     request => Monad[F].unit.map(_ => evaluator.evaluate(request))

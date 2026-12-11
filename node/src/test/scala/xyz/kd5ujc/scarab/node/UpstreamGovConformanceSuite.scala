@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.era.EraGovRun
 import xyz.kd5ujc.scarab.models.runtime.Codec
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellStateCodecs, Params, Wire}
+import xyz.kd5ujc.scarab.storage.haskell.state.StoredProposalsCodec.given
 
 import HaskellStateCodecs.given
 

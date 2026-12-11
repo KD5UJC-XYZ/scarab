@@ -17,7 +17,7 @@
     "type ledger.era.rules.ConwayBlockRun.Held",
     "type ledger.era.rules.ConwayBlockRun.RuleDefect"
    ],
-   "reason": "Conway's instance of the era block run (#85), with which the node applies Conway blocks (MirrorRules): Conway's BBODY (ConwayBbody.conwayBbody, conwayBbodyTransition >> alonzoBbodyTransition) on PraosEraBlockHeader, the proposals held of the governance state through ProposalsRecord, what the counters read of its events (ScriptsTold.of), the build's injection of Shelley's UTXO failures (ConwayUtxo.injectShelleyFailure), and its defects (ConwayRuleDefect), each typed as its rule raises it, GOV's proposals the node's record cannot give among them"
+   "reason": "Conway's instance of the era block run (#85), with which the node applies Conway blocks (MirrorRules): Conway's BBODY (ConwayBbody.conwayBbody, conwayBbodyTransition >> alonzoBbodyTransition) on PraosEraBlockHeader, the proposals held of the governance state's field (ConwayLedgerState.proposals), what the counters read of its events (ScriptsTold.of), the build's injection of Shelley's UTXO failures (ConwayUtxo.injectShelleyFailure), and its defects (ConwayRuleDefect), each typed as its rule raises it, GOV's proposals the node's record cannot give among them"
   },
   {
    "definitions": [

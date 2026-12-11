@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.storage.haskell.state.CapturedNewEpochState
 import cats.syntax.all.*
 import io.circe.Json
@@ -265,7 +266,7 @@ class EraRatifyStoredSuite extends FunSuite with ExternalInputs:
         flat.prevPParams,
         treasury.value,
         Map.empty,
-        flat.proposals.roots
+        StoredProposals.stored(flat.proposals).roots
       )
       Ratify.ratify(flatEnvironment(state, flat), flatStart, flat.drepPulsing.snapshot.proposals) ->
         flat.drepPulsing.ratify

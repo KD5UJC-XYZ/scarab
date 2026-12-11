@@ -40,6 +40,9 @@ enum FixtureError extends DomainError:
   /** A seeded proposal chains to neither a root nor an earlier proposal of its lineage. */
   case Unattached(cause: ProposalsError)
 
+  /** The seeded proposals do not read into Conway's, which the governance state holds. */
+  case ProposalRead(cause: era.ProposalsReadError)
+
   /** The fixture's protocol parameters do not read into Conway's, which the era rules take. */
   case Params(cause: era.PParamsError)
 
@@ -56,6 +59,7 @@ enum FixtureError extends DomainError:
     case Vocab(field, cause)      => s"$field: $cause"
     case Unsupported(what)        => s"unsupported fixture: $what"
     case Unattached(cause)        => s"seeded proposals: $cause"
+    case ProposalRead(cause)      => s"seeded proposals: $cause"
     case Params(cause)            => s"protocol parameters: $cause"
     case TxIndex(index)           => s"transaction index $index is not a TxIx"
 

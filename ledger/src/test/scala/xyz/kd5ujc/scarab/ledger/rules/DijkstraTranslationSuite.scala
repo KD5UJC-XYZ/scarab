@@ -325,7 +325,7 @@ class DijkstraTranslationSuite extends FunSuite:
       flat.map(g => DijkstraProposals.action(g).fold(e => fail(e.toString), identity))
     assertEquals(
       Right(d.cgsProposals),
-      DijkstraProposals.fromStored(c.proposals),
+      DijkstraProposals.fromStored(xyz.kd5ujc.scarab.ledger.StoredProposals.stored(c.proposals)),
       "the proposals"
     )
     assertEquals(d.cgsCommittee, c.committee)

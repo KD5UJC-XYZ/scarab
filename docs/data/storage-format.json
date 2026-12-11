@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-09T03:09:30Z",
-  "decided_at": "2026-12-09T03:10:47Z",
-  "decision": "The owner approved rejecting unknown W49 certifiability tags by their full value and adding a regression test.",
-  "question": "W49 storage format (FMT-1). Review found that the W49 Haskell snapshot reader accepts an unknown certifiability tag when its low 32 bits match a known tag. FMT-1 requires your approval to change that reader. May I tighten it to match the pinned Haskell decoder and add a regression test in the dedicated storage work? Valid W49 snapshots and deployed V8 stores need no migration. The alternative is to document and defer the admission difference.",
-  "surface_sha256": "bf78001c167dd9bcf34f599bf51230e06868de3907a2a0cd9d495177c06d69e3"
+  "asked_at": "2026-12-11T17:37:38Z",
+  "decided_at": "2026-12-11T18:47:40Z",
+  "decision": "Approved in the chat session doing the work, as a storage format change in a pull request of its own: Conway's proposals in the era's typed form, the bytes unchanged, the one restore refusal, and the shared vote maps as an Optimisation (REF-6).",
+  "question": "Storage format change (FMT-1, #85): may Conway's governance state hold its proposals in Dijkstra's typed form (Proposals[Conway]), changing the code of four files on the persisted-format surface (NodeTypeCodecs.scala, GovStateCodecs.scala, V10BodyCases and V10BodyGoldenSuite, not their byte literals), with no format version, migration, registry or fixture change and the bytes unchanged, as the V10 and snapshot goldens and a property holding the typed encoder equal to the flat one show; with one change in reading, a native snapshot whose proposals mkProposals refuses (an unattached action, a repeated id, an undecodable proposal) refused at restore; staged behind a one-off path exception for the paths outside the format-change list?",
+  "surface_sha256": "1ac7af030e174288e833e8c9662d5b328fef13756e7c4c5c3848e5f41a41553c"
  },
  "surface": {
   "fixtures": {
@@ -227,13 +227,13 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayCodecs.scala": "d33d04934b0c815d1ca22b93c6534d09d0afe30aa2ff47913a938199ada51a8a",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Envelope.scala": "e538ab5c49e0ee9f41cadff7029cdc514a790a753a8b7e547fe32654d6ca2f92",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/EpochStateCodecs.scala": "9b8d28302c2c5253655f5703c748f0c996b89c6123005d10fefbdaf6dcfe7da4",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/GovStateCodecs.scala": "b5786dd7c6a4097a345fb1bc7371d06fcd9d8d4c6344ef0734291ab1af36b9d7",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/GovStateCodecs.scala": "d9cab44747595d94202a09bd83df6d2e2c1d1c02242f6b627e2c9ded8e66b1f2",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellLedgerFile.scala": "44ce725f39bc7e9060334fc98614c7ac435c25ce9a66c16629e0b50e2c8c4562",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellState.scala": "f45c212166c972c81d61da11bbaa5ee4da3250c67411e886ba3c401640c76772",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecs.scala": "eff5766f1249ba4843cb3e22e9819133370f4d955094cd283d6d96ee3c7ae9c9",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/LedgerFileCodecs.scala": "b978f47d5d86a5c6226cafcb27fa566e5420554c734dcee68bd0f267e98a5999",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeOrders.scala": "344093d18720fc3e064dabca426d2eb1ace16246a5b18d279407e453298b960c",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeTypeCodecs.scala": "e86d2aacb41afc5678457d5cb7d897b830b164f344a4ca9100bf09754608f3a3",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeTypeCodecs.scala": "e643625f8eabc86a7e8e8473d2726dbd864fdddf5c881f29b9046d045f71dfd7",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Params.scala": "41c5941c850388e1eb68d2ab6dfb2e3c7361167ea0eb80218c17a876f221442d",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ProposalsReading.scala": "1db8028ebb4238a55e1dc869d46aa98db7333d7b5eb510a0763bc0aad382a1e1",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Record.scala": "3cc9db95616e5b058f27d41da49f4a273699cc46ab98cb7b2dc9f1e6a7939c46",
@@ -475,7 +475,7 @@
     ]
    },
    "storage/src/test/scala/xyz/kd5ujc/scarab/storage/V10BodyCases.scala": {
-    "code_sha256": "09fe117370afcb210ea346cb8e5a1b92a1f2d617812b8156ff0d586a157b0792",
+    "code_sha256": "ac5656b7239e92764323cdb1f3afc0bf5bbccacddc08da780a6d585e75e1d3f2",
     "literals": [
      "",
      " ",
@@ -531,7 +531,7 @@
     ]
    },
    "storage/src/test/scala/xyz/kd5ujc/scarab/storage/V10BodyGoldenSuite.scala": {
-    "code_sha256": "5fb48c3c76dd36a6ba7c5f5dffd8cd8f37b6abcb32b838382f830af4a6b39c98",
+    "code_sha256": "4d5e1812021cc0f198417c0b2c9a957f988fdf02494e4b119eb4d0759d04c2cb",
     "literals": [
      "${V10BodyCases.IndefiniteFile} reads as the canonical body and writes it",
      "${c.file} holds the values its case put in",

@@ -66,14 +66,14 @@ trait GovStateCodecs extends CertStateCodecs:
 
   /** `ConwayGovState` (`Conway/Governance.hs:359-369`, cardano-ledger f649f975): `[proposals,
     * committee, constitution, current parameters, previous parameters, future parameters, DRep
-    * pulser]`, every parameters those of the era (`params`), as in Dijkstra's state, which holds
-    * Conway's record (cardano-ledger 9df9f98c
+    * pulser]`, the proposals the era's ([[conwayProposals]]), every parameters those of the era
+    * (`params`), as in Dijkstra's state, which holds Conway's record (cardano-ledger 9df9f98c
     * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Governance.hs:29`).
     */
   def conwayGovStateWith(params: Codec[ProtocolParams])(using ProtVer): Codec[ConwayGovState] =
     Record.of[ConwayGovState](
       (
-        proposals,
+        conwayProposals,
         strictMaybe(committee),
         constitution,
         params,

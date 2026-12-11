@@ -84,12 +84,12 @@ enum DijkstraRuleDefect:
   * (`TxEnv.Validation.All`, the `ValidateAll` of `applyBlockEither`), and the application of an
   * endorser block certified, which records none ([[DijkstraEb.applyEndorserBlockNoValidation]]).
   * The proposals are their own state beside the ledger's, as LEDGER keeps them
-  * ([[ProposalsRecord]]). Of the events, only what the node's phase-2 counters read is kept
-  * ([[ScriptsTold]], [[DijkstraPhase2.counted]]), and a script the evaluator gives no verdict for
-  * is named by its batch, its level and its redeemer ([[DijkstraPhase2.named]]), as Conway's run
-  * names one ([[ConwayBlockRun]]); given the node's phase-2 observer (`--plutus-cases`), each batch
-  * whose scripts it runs, or could not collect, is observed ([[DijkstraPhase2.Observation]]): all
-  * Scarab's own, which change no rule's result.
+  * ([[ConwayLedger.conwayLedgerTransition]]). Of the events, only what the node's phase-2 counters
+  * read is kept ([[ScriptsTold]], [[DijkstraPhase2.counted]]), and a script the evaluator gives no
+  * verdict for is named by its batch, its level and its redeemer ([[DijkstraPhase2.named]]), as
+  * Conway's run names one ([[ConwayBlockRun]]); given the node's phase-2 observer
+  * (`--plutus-cases`), each batch whose scripts it runs, or could not collect, is observed
+  * ([[DijkstraPhase2.Observation]]): all Scarab's own, which change no rule's result.
   *
   * The run is serial ([[bbody]]), the executable reference, or a body program ([[program]]) whose
   * scripts the node can evaluate in bounded parallel workers after an ordered preparation (ADR

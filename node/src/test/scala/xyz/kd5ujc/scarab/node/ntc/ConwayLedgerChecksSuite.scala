@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import cats.syntax.all.*
 import java.nio.file.Path
 import munit.FunSuite
@@ -518,7 +519,10 @@ class ConwayLedgerChecksSuite extends FunSuite:
     // the first such state of the corpora the flat rules judged, the one the recording is of
     val base = flatSeen
       .find(s =>
-        s.ledger.ls.cert.vState.dreps.nonEmpty && s.ledger.ls.utxo.gov.proposals.actions.nonEmpty
+        s.ledger.ls.cert.vState.dreps.nonEmpty && StoredProposals
+          .stored(s.ledger.ls.utxo.gov.proposals)
+          .actions
+          .nonEmpty
       )
       .getOrElse(fail("no recorded state with a DRep and a proposal"))
     val (drep, held) = base.ledger.ls.cert.vState.dreps.head
@@ -527,7 +531,7 @@ class ConwayLedgerChecksSuite extends FunSuite:
         (arr(uint(0), bytesN(h.bytes)), arr(uint(2), bytesN(h.bytes)))
       case xyz.kd5ujc.scarab.ledger.state.Credential.ScriptHashObj(h) =>
         (arr(uint(1), bytesN(h.bytes)), arr(uint(3), bytesN(h.bytes)))
-    val action = base.ledger.ls.utxo.gov.proposals.actions.head.id
+    val action = StoredProposals.stored(base.ledger.ls.utxo.gov.proposals).actions.head.id
     val s = edited(base)(fields =>
       fields.filterNot(f => isKey(4)(f._1) || isKey(19)(f._1) || isKey(20)(f._1)) ++ Vector(
         uint(4) -> arr(arr(uint(17), credential, uint(held.deposit.toBigInt))),
@@ -593,7 +597,7 @@ class ConwayLedgerChecksSuite extends FunSuite:
       ),
       xyz.kd5ujc.scarab.ledger.era.EraGovRun.signalOf(s.typed),
       s.netId,
-      right("proposals")(xyz.kd5ujc.scarab.ledger.era.EraGovRun.proposals(gov.proposals))
+      gov.proposals
     )
     before match
       case Right(Right(_)) => ()

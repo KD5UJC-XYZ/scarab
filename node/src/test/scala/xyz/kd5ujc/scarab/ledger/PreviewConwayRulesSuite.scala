@@ -154,12 +154,12 @@ class PreviewConwayRulesSuite extends FunSuite:
         events.collect {
           case era.rules.ConwayLedgerEvent
                 .GovEvent(era.rules.ConwayGovEvent.GovNewProposals(id, ps)) =>
-            (id.bytes, era.rules.ProposalsRecord.conway.write(ps))
+            (id.bytes, ps)
         },
         Vector((c.txId, gov(after.nes).proposals))
       )
       assertEquals(fees(after.nes), body.fee.value)
-      assertEquals(gov(after.nes).proposals.actions.size, proposals.size)
+      assertEquals(StoredProposals.stored(gov(after.nes).proposals).actions.size, proposals.size)
       assertEquals(deposited(after.nes), deposited(s) + proposals.map(_.deposit).sum)
       assertEquals(deposited(after.nes), NativeRules.obligation(after.nes))
       assertEquals(after.succeeded, 1L)
@@ -223,7 +223,8 @@ class PreviewConwayRulesSuite extends FunSuite:
       val voters = votes.collect { case (Voter.CommitteeHot(h), vs) => h -> vs }
       val s = PreviewConwayWorld.withCommittee(worldOf(c), Vector(c))
       val after = accepted(s, c, "vote")
-      val recorded = gov(after.nes).proposals.actions.flatMap(_.committeeVotes.values)
+      val recorded =
+        StoredProposals.stored(gov(after.nes).proposals).actions.flatMap(_.committeeVotes.values)
       assertEquals(recorded.size, voters.flatMap(_._2).size)
       assert(recorded.forall(_ == Vote.Yes))
       assertEquals(total(after.nes), Supply)

@@ -3,5 +3,13 @@
   "def ledger.rules.ConwayPulser.fresh": null,
   "object ledger.rules.ConwayPulser": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.rules.ConwayPulser.freshOver"
+   ],
+   "reason": "the flat pulser and RATIFY over the flat record of the proposals they are given: fresh gives them the record whose vote maps are read-only views of the era's (VotesView, the Optimisation (REF-6) approved 2026-12-11), and VotesViewSuite gives them the same record in plain maps, which they answer alike"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/ConwayPulser.scala"
 }

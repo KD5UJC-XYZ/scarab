@@ -46,7 +46,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   TxOut
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, RuleT, TxDependencies, contramap}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, EraTag, LedgerState, UTxOState}
+import xyz.kd5ujc.scarab.ledger.state.{Conway, ConwayLedgerState, EraTag, LedgerState}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.plutus.{
   EvalFailure,
@@ -799,8 +799,8 @@ abstract class EraBlockRun[E <: EraTag](val phase2: EraPhase2[E])(using
           tentative.map(settled(txs, _, landed.iterator.map((j, _, v) => j -> v).toMap))
 
 /** What ends a run of Conway's rules on a block without a verdict: the defects the rules raise,
-  * each typed as its rule raises it, GOV's proposals the node's record cannot give among them
-  * ([[ProposalsRecord]]).
+  * each typed as its rule raises it. Conway's governance state holds the era's proposals, which no
+  * run reads from a record any more, so nothing raises [[ProposalsRead]].
   */
 enum ConwayRuleDefect:
   case Unavailable(cause: ScriptVerdictUnavailable)
@@ -819,8 +819,8 @@ enum ConwayRuleDefect:
 /** Conway's rules on a block, run as the node applies the block ([[EraBlockRun]], `instance
   * EraBlockHeader h ConwayEra => ApplyBlock h ConwayEra`, `Conway.hs:63`, cardano-ledger f649f975):
   * Conway's BBODY ([[ConwayBbody.conwayBbody]]), the header's protocol version read through
-  * `PraosEraBlockHeader`, the proposals held of the governance state, read from the node's record
-  * ([[ProposalsRecord]]) and written back. The node applies Conway blocks with it (`MirrorRules`,
+  * `PraosEraBlockHeader`, the proposals held of the governance state, the era's, taken from it and
+  * put back as they are (`cgsProposalsL`). The node applies Conway blocks with it (`MirrorRules`,
   * #85).
   */
 object ConwayBlockRun extends EraBlockRun[Conway](ConwayPhase2):
@@ -851,17 +851,13 @@ object ConwayBlockRun extends EraBlockRun[Conway](ConwayPhase2):
     ConwayBbody.conwayBbody[F, H](env, block, context, verdicts, decoder, slotToPOSIXTime, ahead)
 
   protected def readHeld(ls: LedgerState[Conway]): Either[ConwayRuleDefect, Proposals[Conway]] =
-    ProposalsRecord.conway.read(ls.utxo.gov.proposals).leftMap(ConwayRuleDefect.ProposalsRead(_))
+    Right(ConwayLedgerState.proposals.get(ls))
 
   protected def writeHeld(
       proposals: Proposals[Conway],
       @scala.annotation.unused globals: Globals
   )(bbody: ShelleyBbodyState[Conway]): ShelleyBbodyState[Conway] =
-    ShelleyBbodyState
-      .ls[Conway]
-      .andThen(LedgerState.utxo[Conway])
-      .andThen(UTxOState.gov[Conway])
-      .modify(_.copy(proposals = ProposalsRecord.conway.write(proposals)))(bbody)
+    ShelleyBbodyState.ls[Conway].andThen(ConwayLedgerState.proposals).replace(proposals)(bbody)
 
   protected def told(event: BbodyEvent[Conway]): Option[ScriptsTold] = ScriptsTold.of(event)
 

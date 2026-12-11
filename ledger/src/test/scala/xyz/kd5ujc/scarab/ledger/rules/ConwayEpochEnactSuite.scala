@@ -19,9 +19,11 @@ import xyz.kd5ujc.scarab.ledger.{
   Proposals as FlatProposals,
   Purposeful,
   RewardAccount,
+  StoredProposals,
   TestLedger,
   Vote
 }
+import xyz.kd5ujc.scarab.ledger.StoredProposals.stored
 import xyz.kd5ujc.scarab.ledger.era.{
   EraTxError,
   GovStateReadError,
@@ -45,8 +47,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * on; the protocol version unchanged, or changed to 10 or 11, where HARDFORK runs; and the state
   * after SNAP and POOLREAP, run as [[ConwayEpoch.sts]] runs them, with a pool retiring whose
   * deposit goes back to its account or to the treasury. A coverage check counts what the scenarios
-  * reach. A record, or an action the pulser enacted, that does not read into Conway's is the tick's
-  * typed failure.
+  * reach. An action the pulser enacted that does not read into Conway's is the tick's typed
+  * failure.
   */
 class ConwayEpochEnactSuite extends ScalaCheckSuite:
   import RewardPulserFixture.{bytes, compact, credential, globals, ok, pool}
@@ -296,7 +298,7 @@ class ConwayEpochEnactSuite extends ScalaCheckSuite:
       case Versions.Major11 =>
         (params, FuturePParams.DefinitePParamsUpdate(params.copy(protocolMajor = 11)))
     val gov = gov0.copy(
-      proposals = stored,
+      proposals = StoredProposals.typed(stored),
       curPParams = current,
       prevPParams = current,
       futurePParams = future,
@@ -380,11 +382,11 @@ class ConwayEpochEnactSuite extends ScalaCheckSuite:
       )
     val successful = registered.filter((c, _) => EraLedger.isRegistered(ls1, c))
     val (proposals, competing, expired) =
-      gov0.proposals.applyEnactment(ratify.enacted, ratify.expired)
+      gov0.proposals.stored.applyEnactment(ratify.enacted, ratify.expired)
     val removed = ratify.enacted ++ competing ++ expired
     val adopted = gov0.futurePParams.definite.getOrElse(gov0.curPParams)
     val gov1 = gov0.copy(
-      proposals = proposals,
+      proposals = StoredProposals.typed(proposals),
       committee = enacted.committee,
       constitution = enacted.constitution,
       curPParams = adopted,
@@ -452,8 +454,12 @@ class ConwayEpochEnactSuite extends ScalaCheckSuite:
       (ConwayEpoch.enact(build, epochNo, es0, es1), flatEnact(epochNo, es0, es1)) match
         case (Right(era), Right(flat)) =>
           val (eraGov, flatGov) = (era.ls.utxo.gov, flat.ls.utxo.gov)
-          assertEquals(eraGov.proposals.actions, flatGov.proposals.actions, "the actions kept")
-          assertEquals(eraGov.proposals.roots, flatGov.proposals.roots, "the roots")
+          assertEquals(
+            eraGov.proposals.stored.actions,
+            flatGov.proposals.stored.actions,
+            "the actions kept"
+          )
+          assertEquals(eraGov.proposals.stored.roots, flatGov.proposals.stored.roots, "the roots")
           assertEquals(
             era.ls.cert.dState.accounts,
             flat.ls.cert.dState.accounts,
@@ -503,10 +509,10 @@ class ConwayEpochEnactSuite extends ScalaCheckSuite:
   private def reached(s: Scenario): Set[Reached] =
     val es0 = stateOf(s)
     val es1 = subRules(es0)
-    val stored = es0.ls.utxo.gov.proposals
-    val (_, competing, expiredGone) = stored.applyEnactment(s.enacted, s.expired)
+    val record = es0.ls.utxo.gov.proposals.stored
+    val (_, competing, expiredGone) = record.applyEnactment(s.enacted, s.expired)
     val removed = s.enacted ++ competing ++ expiredGone
-    val ids = stored.actions.map(_.id)
+    val ids = record.actions.map(_.id)
     val underRoot = s.line.exists(ix =>
       s.parents(ix).isEmpty && purposeOf(s.kinds(ix)).exists(p => s.roots.get(p).nonEmpty)
     )
@@ -535,36 +541,6 @@ class ConwayEpochEnactSuite extends ScalaCheckSuite:
       .groupMapReduce(identity)(_ => 1)(_ + _)
     val rare = Reached.values.toVector.filter(r => counts.getOrElse(r, 0) < draws / 20)
     assertEquals(rare, Vector.empty[Reached], s"the counts in $draws draws: $counts")
-  }
-
-  test("a stored action under a parent the record does not hold is the tick's typed failure") {
-    val orphan = FlatGovActionState(
-      actionId(77, 1),
-      Map.empty,
-      Map.empty,
-      Map.empty,
-      Proposal(BigInt(5), account(0), actionOf(Kind.Change, Some(actionId(77, 0)))),
-      BigInt(boundary - 3),
-      BigInt(boundary)
-    )
-    val gov = base.ls.utxo.gov
-    val es = base.copy(ls =
-      base.ls.copy[Conway](utxo =
-        base.ls.utxo.copy[Conway](gov =
-          gov.copy(proposals = FlatProposals(Vector(orphan), gov.proposals.roots))
-        )
-      )
-    )
-    assertEquals(
-      ConwayEpoch.enact(build, epochNo, es, es),
-      Left(
-        TickFailure.GovRecord(
-          StoredGovError.Read(
-            GovStateReadError.Proposals(ProposalsReadError.Unattached(actionId(77, 1)))
-          )
-        )
-      )
-    )
   }
 
   test("an action the pulser enacted that does not read is the tick's typed failure") {

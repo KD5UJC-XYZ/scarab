@@ -12,7 +12,6 @@ import xyz.kd5ujc.scarab.ledger.{
   EnactState,
   GenDelegPair,
   PrevIds,
-  Proposals,
   PulsingSnapshot,
   Ptr,
   RatifyState,
@@ -21,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
 import xyz.kd5ujc.scarab.ledger.ConwayGenesis
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 
 /** Values and generators of the ledger tree. Maps hold a few entries (empty included) so that the
   * order of a `SortedMap` and the sharing of structure between copies are both exercised; the
@@ -64,7 +64,7 @@ object LedgerStateGen:
     )
 
   val conwayGov: ConwayGovState = ConwayGovState(
-    Proposals.empty,
+    ConwayProposals.empty,
     None,
     enact.constitution,
     params,
@@ -244,7 +244,7 @@ object LedgerStateGen:
   given Arbitrary[ConwayGovState] = Arbitrary(
     arb[FuturePParams].map(f =>
       ConwayGovState(
-        Proposals.empty,
+        ConwayProposals.empty,
         None,
         enact.constitution,
         params,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.ledger.testByteStrings
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
@@ -52,6 +53,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   GovSignal as EraGovSignal
 }
 import xyz.kd5ujc.scarab.ledger.state.{Conway, ScriptHash}
+import xyz.kd5ujc.scarab.storage.haskell.state.StoredProposalsCodec.given
 
 import HaskellStateCodecs.given
 
@@ -517,7 +519,7 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
       )
     )
     val gov0 = S.ConwayGovState(
-      proposals = proposals,
+      proposals = StoredProposals.typed(proposals),
       committee = before.enact.committee,
       constitution = before.enact.constitution,
       curPParams = before.enact.params,
@@ -585,7 +587,7 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
     )
     assertEquals(es1.ls.utxo.gov.constitution, before.enact.constitution)
     assertEquals(es1.ls.utxo.gov.curPParams, before.enact.params)
-    assertEquals(es1.ls.utxo.gov.proposals.roots, before.enact.prevIds)
+    assertEquals(StoredProposals.stored(es1.ls.utxo.gov.proposals).roots, before.enact.prevIds)
     assertEquals(es1.ls.utxo.deposited.value, BigInt(582_000_123L))
     val enactedAction = ratified.enacted.headOption.getOrElse(fail("expected enacted proposal"))
     val returnCred =
@@ -602,9 +604,11 @@ class UpstreamGovernanceFunctionalSuite extends FunSuite:
       .fold(e => fail(s"boundary 2 failed: $e"), identity)
     // Enacted proposal is removed, its lineage root becomes expected.enact.prevIds,
     // the deposit pot drops by 123 to 582,000,000, and the deposit is refunded solely to returnCred.
-    assert(!es2.ls.utxo.gov.proposals.actions.exists(_.id == enactedAction.id))
-    assert(es2.ls.utxo.gov.proposals.actions.size < actions.size)
-    assertEquals(es2.ls.utxo.gov.proposals.roots, expected.enact.prevIds)
+    assert(
+      !StoredProposals.stored(es2.ls.utxo.gov.proposals).actions.exists(_.id == enactedAction.id)
+    )
+    assert(StoredProposals.stored(es2.ls.utxo.gov.proposals).actions.size < actions.size)
+    assertEquals(StoredProposals.stored(es2.ls.utxo.gov.proposals).roots, expected.enact.prevIds)
     assertEquals(es2.ls.utxo.deposited.value, BigInt(582_000_000L))
     assertEquals(es2.ls.utxo.gov.committee, expected.enact.committee)
     assertEquals(es2.ls.utxo.gov.constitution, expected.enact.constitution)

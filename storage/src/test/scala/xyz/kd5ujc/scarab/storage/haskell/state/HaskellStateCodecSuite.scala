@@ -7,6 +7,8 @@ import org.scalacheck.{Arbitrary, Gen}
 import org.scalacheck.Prop.forAll
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
+import xyz.kd5ujc.scarab.ledger.StoredProposals
+import xyz.kd5ujc.scarab.ledger.era.ProposalsReadError
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.LedgerStateGen.given
@@ -1028,7 +1030,7 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
   laws("RewardAns", arb[RewardAns], rewardAns)
   laws("BlocksMade", arb[BlocksMade], blocksMade)
   laws("ConwayGovState", StateGen.conwayGov, conwayGovState)
-  laws("Proposals", StateGen.proposals, proposals)
+  laws("Proposals", StateGen.conwayProposals, conwayProposals)
 
   test("a state's proposals are rebuilt as mkProposals rebuilds them") {
     // `decSharePlusCBOR` of `Proposals` (cardano-ledger f649f975,
@@ -1036,8 +1038,17 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
     // of two actions with one id (`OMap.|>`, `libs/cardano-data/src/Data/OMap/Strict.hs:179-188`)
     // and runs `mkProposals` (`:338-354`), which fails on an action that `runProposalsAddAction`
     // (`:305-334`) cannot add: one of a lineage whose previous action is neither the lineage's
-    // root nor an action of the lineage before it.
+    // root nor an action of the lineage before it. The stores are written as the node's flat
+    // record of them, which can hold what Conway's proposals cannot.
     given ProtVer = version(9)
+    val record = Record.of[
+      (
+          xyz.kd5ujc.scarab.ledger.PrevIds,
+          Vector[
+            xyz.kd5ujc.scarab.ledger.GovActionState
+          ]
+      )
+    ]((prevIds, Wire.seqOf(govActionState)))
     def id(n: Int) = xyz.kd5ujc.scarab.ledger.GovActionId(Bytes.wrap(Array.fill(32)(n.toByte)), 0)
     def gas(n: Int, action: xyz.kd5ujc.scarab.ledger.GovAction, proposedIn: Int = 1) =
       xyz.kd5ujc.scarab.ledger.GovActionState(
@@ -1060,22 +1071,23 @@ class HaskellStateCodecSuite extends ScalaCheckSuite:
       xyz.kd5ujc.scarab.ledger.GovAction.HardFork(previous.map(id), 10, 0)
     val roots = xyz.kd5ujc.scarab.ledger.PrevIds(hardFork = Some(id(1)))
     def encoded(actions: xyz.kd5ujc.scarab.ledger.GovActionState*) =
-      proposals.encodeUnchecked(xyz.kd5ujc.scarab.ledger.Proposals(actions.toVector, roots))
+      record.encodeUnchecked((roots, actions.toVector))
     def unattached(n: Int) =
-      Kind.Domain(xyz.kd5ujc.scarab.ledger.ProposalsError.Unattached(id(n)))
+      Kind.Domain(EraGovReadError.Action(ProposalsReadError.Unattached(id(n))))
+    def actions(bytes: Bytes) = StoredProposals.stored(readOk(conwayProposals, bytes)).actions
     val info = gas(2, xyz.kd5ujc.scarab.ledger.GovAction.Info)
     val first = gas(3, hardFork(Some(1)))
     val second = gas(4, hardFork(Some(3)))
     val chain = Vector(info, first, second)
-    assertEquals(readOk(proposals, encoded(chain*)).actions, chain)
+    assertEquals(actions(encoded(chain*)), chain)
     // a child before its parent, a parent of another lineage, a root that is not the lineage's
-    assertEquals(failure(proposals, encoded(info, second, first)).kind, unattached(4))
+    assertEquals(failure(conwayProposals, encoded(info, second, first)).kind, unattached(4))
     val crossed = gas(5, xyz.kd5ujc.scarab.ledger.GovAction.NoConfidence(Some(id(3))))
-    assertEquals(failure(proposals, encoded(first, crossed)).kind, unattached(5))
-    assertEquals(failure(proposals, encoded(gas(6, hardFork(None)))).kind, unattached(6))
+    assertEquals(failure(conwayProposals, encoded(first, crossed)).kind, unattached(5))
+    assertEquals(failure(conwayProposals, encoded(gas(6, hardFork(None)))).kind, unattached(6))
     // the first of two actions with one id is the one kept
     val repeated = encoded(first, gas(3, hardFork(Some(1)), proposedIn = 2), second)
-    assertEquals(readOk(proposals, repeated).actions, Vector(first, second))
+    assertEquals(actions(repeated), Vector(first, second))
   }
   laws("PulsingSnapshot", StateGen.pulsingSnapshot, pulsingSnapshot)
   laws("RatifyState", StateGen.ratifyState, ratifyState)
