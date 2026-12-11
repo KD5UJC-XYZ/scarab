@@ -2,8 +2,8 @@
  "entries": {
   "def node.log.MempoolLines.beside": {
    "class": "Gap",
-   "digest": "11dba6c926cfce74",
-   "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand)",
+   "digest": "280610069accb393",
+   "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand); a refusal has its line where the reference traces TraceMempoolRejectedTx (the rules, the soft time limit), none for no verdict, a transaction larger than the pool (it waits) or no ledger state; built only where a sink wants its kind",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
    "upstream": [
@@ -26,6 +26,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "forMachine"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Update.hs",
+     "lines": [
+      200,
+      300
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "doAddTx"
     }
    ]
   },
@@ -49,7 +59,7 @@
   },
   "object node.log.MempoolLines": {
    "class": "Gap",
-   "digest": "8a7192831575d6ad",
+   "digest": "093c49c42e27450d",
    "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
@@ -63,6 +73,16 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
      "symbol": "forMachine"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Update.hs",
+     "lines": [
+      200,
+      300
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "doAddTx"
     }
    ]
   }

@@ -2345,7 +2345,7 @@ object Main extends IOApp:
         resumed.lastOption.map(_.ref).orElse(anchor).fold(BigInt(-1))(_.slot),
         MempoolEnv(globals, geometry, run.plutus.interruptible, run.plutus.decoder),
         options.mempoolBytes,
-        Log.mempool[IO].alongside(measured.mempool),
+        Log.mempool[IO](options.log.admits).alongside(measured.mempool),
         utxoStore = Some(store),
         environment = Some(mempoolEnvironment),
         tipHash = resumed.lastOption.map(_.ref).orElse(anchor).map(_.hash),
@@ -2904,10 +2904,10 @@ object Main extends IOApp:
         leiosFetch = leiosFetch.map(_.responder),
         leiosNotify =
           (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe)),
-        diffusion = Option.when(
-          options.log.admits(EventKind.ServerHeaderUpdate) ||
-            options.log.admits(EventKind.SendBlock)
-        )((connection, event) => logged(NodeEvent.Diffusion(connection, event)))
+        diffusion = Option.when(EventKind.served.exists(options.log.admits))((connection, event) =>
+          logged(NodeEvent.Diffusion(connection, event))
+            .whenA(options.log.admits(EventKind.of(event)))
+        )
       )
       manager <- ConnectionManager.create[IO](
         ConnectionManager.Limits(
@@ -3354,7 +3354,8 @@ object Main extends IOApp:
             // at ouroboros-consensus 2416493b)
             val snapshotLimit =
               ForgingSnapshot.snapshotTimeLimit(Some(setup.config.settings.mempoolTimeouts))
-            val snapshotEvents = Some(Log.mempool[IO].alongside(measured.mempool))
+            val snapshotEvents =
+              Some(Log.mempool[IO](options.log.admits).alongside(measured.mempool))
             val certifying = (leiosStore, leiosVotes).tupled.map { (leios, votes) =>
               LeiosCertifier[IO](
                 leios,
@@ -3525,8 +3526,11 @@ object Main extends IOApp:
             .flatMap(time =>
               LedgerMetrics
                 .perSlot(time)(slot =>
+                  // a state whose ledger cannot be read has no line: the reference's always can
                   ref.get.flatMap(now =>
-                    logged(NodeEvent.LedgerMeasured(LedgerMetrics.of(slot, now)))
+                    LedgerMetrics
+                      .of(slot, now)
+                      .traverse_(metrics => logged(NodeEvent.LedgerMeasured(metrics)))
                   )
                 )
                 .compile
