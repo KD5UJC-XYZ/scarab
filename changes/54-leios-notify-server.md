@@ -11,6 +11,4 @@
     went to. With no credit, the announcement is dropped for that peer.
   - **Offers.** The endorser-block store now reports each body and each closure it acquires. Each
     server offers them to its peer once the peer was announced that endorser block, each part
-    once, and only at `LeiosMinOfferLead` or more slots past the immutable tip (3,600 by default).
-    The node now uses `LeiosMinOfferLead` from its configuration under the Leios build.
-  - Votes are not relayed, and the node runs no LeiosNotify client.
+    once.

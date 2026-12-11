@@ -9,8 +9,7 @@
     and is tried again later. A Genesis jump the peer found records the offers of the headers it
     skipped past the last jump's slot, also when the jumper became the dynamo meanwhile.
   - **Announcements.** A new announcement, counted at most twice per election, makes the fetch logic
-    track its endorser block and writes the announced point to the store. It is not relayed, because
-    LeiosNotify does not run yet.
+    track its endorser block and writes the announced point to the store.
   - **Forecast and clock.** The Praos2 ledger view carries `maxEndorserBlockTxsSize`. The decision
     loop reads the closure bound forecast from the immutable tip, and the current slot that the
     node's blockchain time publishes from a fiber of its own.
