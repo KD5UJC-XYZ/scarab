@@ -64,9 +64,9 @@ chunk, is not established. See the
 
 Under the Leios build the slot driver uses this preparation: a led Shelley through Babbage slot's block takes the
 selection prepared for it on its predecessor and is signed with the header of that slot's era, and the transactions
-the selection withheld leave the pool by admission ticket. A preparation abandoned at slot onset is replaced by the
-slot's ordinary selection, traced `forgeUnprepared`. `ScheduledForgerSuite` forges prepared blocks on Shelley and
-Babbage predecessors under the Leios build.
+the selection withheld leave the pool by admission ticket. A slot whose preparation a table carry abandoned takes the
+ordinary selection made at its onset instead, and its block is traced `forgeUnprepared`. `ScheduledForgerSuite`
+forges prepared blocks on Shelley and Babbage predecessors under the Leios build.
 
 `EraBlockBuilderSuite` rebuilds the signed header and complete block bytes of the Haskell era walk.
 `TPraosLeadershipSuite` checks overlay delegation changes within an epoch and VRF key refusals.
@@ -74,11 +74,13 @@ The `pool-eras` devnet starts in Shelley and checks the hashes of blocks forged 
 a Haskell observer’s selected chain in Shelley, Allegra, Mary, Alonzo and Babbage.
 
 A Conway block's transactions are selected with the era rules (#85), as the reference selects them
-(`getSnapshotFor` and `snapshotTake`, ouroboros-consensus 82ecba32 `NodeKernel.hs:697-707`). The pool's snapshot of the
-slot applies the held transactions again on the ledger of the slot, as the selected build's consensus applies them,
-with the clock the block rules judge the block with. The body is the held transactions' parts as they were received,
-with each verdict's flag. `ConwaySnapshotSuite` covers each build's reapplication and both kinds of no verdict;
-`ConwayHeldSuite` covers the body bytes; `ForgeSuite` covers the clock and the cut. The design's
+(`getSnapshotFor` and `snapshotTake`, ouroboros-consensus 82ecba32 `NodeKernel.hs:697-707`). Under the release builds
+the pool's snapshot of the slot applies the held transactions again on the ledger of the slot, as the selected build's
+consensus applies them, with the clock the block rules judge the block with; under the Leios build a Conway block
+takes the selection prepared ahead of its slot, or else the slot's
+[forging snapshot](relay-and-mempool.md#validation-time-limits). The body is the held transactions' parts as they were
+received, with each verdict's flag. `ConwaySnapshotSuite` covers each build's reapplication and both kinds of no
+verdict; `ConwayHeldSuite` covers the body bytes; `ForgeSuite` covers the clock and the cut. The design's
 [as-built entry](../design/era-typed-transactions.md#6-results) has the detail.
 
 A Dijkstra ranking block and the endorser block it announces are made of the era's transactions (#85), as the
@@ -92,23 +94,17 @@ ENTITIES transactions, and the submitted forms. The header body and the block en
 encoders, which `LeiosEncodingSuite` checks on every recorded Dijkstra header and block.
 The design's [as-built entry](../design/era-typed-transactions.md#6-results) has the detail.
 
-Under the Leios build a block's snapshot at its slot, Dijkstra's or Conway's, is the pool's own revalidated
-transactions, read as they are, only when the pool is at the block's parent and the slot is the one after it, at
-which the pool judged them; otherwise the held transactions are applied again within a time limit
-([forging snapshots on the Leios build](relay-and-mempool.md#validation-time-limits)). The release builds apply the
-whole pool again at every slot. `DijkstraMempoolSuite` checks that the pool's own transactions are the snapshot a
-revalidation makes at the slot after the pool's tip and at later ones, and that only that slot, on that tip, reads
-them.
+How a block's snapshot is made at its slot under each build, and the suites that check it, are in
+[forging snapshots on the Leios build](relay-and-mempool.md#validation-time-limits).
 
 Under the Leios build, a block at or past the certification gap after the endorser block its parent announced
-certifies it when the vote state holds a certificate for it, the closure held or not, as rc-2026w49's forge decides
-it from the certificate alone (`certifiableTip` and `getLeiosCertToForge`, ouroboros-consensus `d6856cd1`
-`NodeKernel/Forge.hs:219-226, 412-418` and `NodeKernel.hs:1068-1084`). What the block and its endorser block carry then is the preparation's
-([prepared forging](relay-and-mempool.md#validation-time-limits)); where the preparation finds no closure to apply,
-or the slot begins before the closure is applied, the block carries the certificate and no transaction, as a
-certifying block forged without a preparation does. `DijkstraCertifySuite` checks that a certifying block forged at
-its slot without a preparation carries the certificate and no transaction, with the closure held and the pool not
-empty.
+certifies it when the vote state holds a certificate for it at the time it is read, the closure held or not, as
+rc-2026w49's forge decides it from the certificate alone (`certifiableTip` and `getLeiosCertToForge`,
+ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:219-226, 412-418` and `NodeKernel.hs:1068-1084`). When the vote
+state is read, once for a slot prepared ahead, and what a certifying block carries are in
+[prepared forging](relay-and-mempool.md#validation-time-limits). `DijkstraCertifySuite` checks that a certifying block
+forged at its slot without a preparation carries the certificate and no transaction, with the closure held and the
+pool not empty.
 
 The schedule (#1101, stage S2): `LeaderScheduleSuite`'s property that over generated epochs, nonces, stakes,
 totals, coefficients and VRF keys every slot's decision and every led slot's certificate are `Leadership.check`'s;
