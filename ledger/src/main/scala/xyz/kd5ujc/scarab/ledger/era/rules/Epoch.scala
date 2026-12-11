@@ -56,7 +56,8 @@ object EpochGovState:
 
 /** The functions of Conway's EPOCH that Dijkstra's calls (cardano-ledger 9df9f98c
   * `eras/conway/impl/src/Cardano/Ledger/Conway/Rules/Epoch.hs`), on the era types, generic in the
-  * era over the reference's classes.
+  * era over the reference's classes. Conway's own EPOCH calls them too, all but
+  * `applyEnactedWithdrawals`, on the era's proposals (`rules.ConwayEpoch`).
   */
 object ConwayEpoch:
   /** `returnProposalDeposits` (`Conway/Rules/Epoch.hs:183-197`, cardano-ledger 9df9f98c): each

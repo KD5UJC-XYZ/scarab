@@ -579,7 +579,8 @@ object MirrorRules:
     * transaction ([[BlockFailure.stateOutOfRange]]), the consensus state's per-epoch transition
     * counter past `Word32` ([[StateMirrorError.TransitionCounterOverflow]]), or a state with no
     * Leios committee for SNAP's rotation ([[xyz.kd5ujc.scarab.ledger.ChainError.LeiosCommittee]]),
-    * or a governance record that does not hold the state Dijkstra's tick works on
+    * or a governance record that does not read into the era's where the tick reads it, entering
+    * Dijkstra or Alonzo or at a Conway epoch boundary
     * ([[xyz.kd5ujc.scarab.ledger.ChainError.GovRecord]]): no verdict on the block. The reference
     * aborts with an exception there (`compactCoinOrError`; the counter's `succ`, which throws at
     * `maxBound`) or cannot hold such a state, so this is the node's stop and never a refusal.
