@@ -1609,8 +1609,10 @@ Conway's rules on the classes follow as the rest of stage 2.
     the codec of the flat record read them. The tick's seam reads and writes nothing: the rules take the record out
     of the state and put back the one they leave (`StoredGov.onRecord`), the reward update and RUPD read the record
     beside the state written into it (`StoredGov.synced`), and the restore of each proposal's kept encoding is gone.
-    The one reading of the flat record into the era's is the translation into Dijkstra (`Translate.conwayToDijkstra`),
-    a record that does not read its `TickFailure.GovRecord`, as before no verdict on a block.
+    The tick reads Conway's flat record into an era's in the translation into Dijkstra
+    (`Translate.conwayToDijkstra`) and, since Conway's EPOCH enacts on the era's proposals, at a Conway epoch
+    boundary, where it reads the proposals and the actions the pulser enacted (`rules/ConwayEpoch.scala`, `enact`);
+    a record that does not read is its `TickFailure.GovRecord`, as before no verdict on a block.
   - The Haskell state codec writes the record as the reference does (`dijkstraGovState`): its parameters by
     `PParams.encodePParams` and `decodePParams`, a parameter change's update by `encodePParamsUpdate` and its
     proposal read by Dijkstra's decoder at version 12 (`DijkstraProposals.proposal`), every other item by the flat
