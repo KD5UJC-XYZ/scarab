@@ -11,6 +11,9 @@ MAIN = '''object Main:
   private val Usage =
     "usage: follow [--a <x>] [--b N] " + LogSettings.Usage
 
+  private val RunUsage =
+    "usage: run [--c <dir>] " + Usage
+
   private val Other = "--not-this"
   private enum RemovedFlag(val flag: String):
     case Old extends RemovedFlag(
@@ -24,18 +27,18 @@ LOG = '''object LogSettings:
 
   val Other = "--nope"
 '''
-PAGE = "| Flag | Default |\n|---|---|\n| `--a <x>` | off |\n| `--b N`, `--gone` | 1 |\n| `--log-x` | json |\n"
+PAGE = "| Flag | Default |\n|---|---|\n| `--a <x>` | off |\n| `--b N`, `--gone` | 1 |\n| `--c <dir>` | db |\n| `--log-x` | json |\n"
 
 
 class FlagsTest(unittest.TestCase):
     def test_usage_text_is_read_from_both_literals(self):
-        self.assertEqual({"--a", "--b", "--log-x", "--log-y"}, cfd.usage_flags(MAIN, LOG))
+        self.assertEqual({"--a", "--b", "--c", "--log-x", "--log-y"}, cfd.usage_flags(MAIN, LOG))
 
     def test_removed_flags_are_the_ones_main_refuses(self):
         self.assertEqual({"--gone"}, cfd.removed_flags(MAIN))
 
     def test_first_cell_of_a_table_row_names_the_documented_flags(self):
-        self.assertEqual({"--a", "--b", "--gone", "--log-x"}, cfd.documented_flags([PAGE]))
+        self.assertEqual({"--a", "--b", "--c", "--gone", "--log-x"}, cfd.documented_flags([PAGE]))
 
     def test_both_directions_are_reported(self):
         usage = cfd.usage_flags(MAIN, LOG)
