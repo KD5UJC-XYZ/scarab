@@ -134,6 +134,46 @@ class FetchCoordinatorSuite extends FailsOnUncaught:
     yield assertEquals(times.map(_.toMillis), Vector(0L, 1500L, 11500L))
   }
 
+  test(
+    "without Genesis a change of our chain wakes the loop at once, and a wake without one does not decide"
+  ) {
+    // the follower's commit calls `refreshGenesis` once the chain is set (`Follower.commit`); the
+    // reference's loop reads the ChainDB's chain in the STM transaction it waits in
+    val moved = Fixtures.chain(1).head
+    for
+      selected <- Ref.of[IO, ChainSelection.Local](origin)
+      decided <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+      unchanged <- Deferred[IO, Unit]
+      changed <- Deferred[IO, Unit]
+      fetched = IO.monotonic.flatMap(at => decided.update(_ :+ at)).as(Fetched.of(Set.empty))
+      control <- TestControl.execute(
+        FetchCoordinator
+          .create[IO](selection = Some(selected.get), fetched = Some(fetched))
+          .flatMap(coordinator =>
+            coordinator.session(0).use { _ =>
+              coordinator.run.background.use(_ =>
+                unchanged.get *> coordinator.refreshGenesis *> changed.get *>
+                  selected
+                    .set(ChainSelection.Local(moved.point, SelectView.of(moved), Vector.empty)) *>
+                  coordinator.refreshGenesis *> IO.never[Unit]
+              )
+            }
+          )
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(10.millis)
+      _ <- control.advanceAndTick(1490.millis)
+      _ <- unchanged.complete(())
+      _ <- control.tick
+      _ <- control.advanceAndTick(1500.millis)
+      _ <- changed.complete(())
+      _ <- control.tick
+      times <- decided.get
+    // at once, and at the change of the chain at 3000 ms; the wake at 1500 ms finds the same
+    // fingerprint and waits on
+    yield assertEquals(times.map(_.toMillis), Vector(0L, 3000L))
+  }
+
   test("a nonpreferred peer waits for global bulk credit and is admitted after release") {
     cached().flatMap { (cache, coordinator) =>
       (coordinator.session(0), coordinator.session(1)).tupled.use { (a, b) =>
