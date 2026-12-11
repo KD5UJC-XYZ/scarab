@@ -749,6 +749,100 @@ class ConwayRulesSuite extends FunSuite:
     ) { case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeHasPreviouslyResigned(_)) => }
   }
 
+  /** An empty Conway chain whose UTxO holds 10000 ada and whose account of `staker` is registered,
+    * to take back a proposal's deposit of 100 ada.
+    */
+  private def proposing(staker: Key): Nes =
+    withAccount(
+      conway(
+        Vector(txIn(1) -> out(alice.address(), 10000 * ada)),
+        conwayParams.copy(govActionDeposit = 100 * ada, protocolMajor = 10)
+      ),
+      staker.credential,
+      0,
+      2 * ada
+    )
+
+  /** `s` after a transaction proposing `action`, which LEDGER admits, its deposit returned to the
+    * account of `staker`.
+    */
+  private def proposed(s: Nes, staker: Key, action: GovAction): Nes =
+    val (spend, spent) = utxo(s).iterator.nextOption().getOrElse(fail("the UTxO is empty"))
+    admitted(
+      run(
+        s,
+        tx(
+          body(
+            "uc",
+            Vector(spend),
+            Vector(out(alice.address(), spent.value.coin - 200 - 100 * ada)),
+            200,
+            proposals = Vector(Proposal(100 * ada, RewardAccount(0, staker.credential), action))
+          ),
+          Vector(alice)
+        )
+      )
+    ).nes
+
+  /** A transaction authorising `hot` for the cold credential of `cold`, signed by both keys. */
+  private def authorise(s: Nes, cold: Key, hot: Key): Verdict =
+    val (spend, spent) = utxo(s).iterator.nextOption().getOrElse(fail("the UTxO is empty"))
+    val b = body(
+      "cc",
+      Vector(spend),
+      Vector(out(alice.address(), spent.value.coin - 200)),
+      200,
+      certificates = Vector(TestLedger.Cert.CommitteeAuthorize(cold.credential, hot.credential))
+    )
+    run(s, tx(b, Vector(alice, cold)))
+
+  test("a member a pending committee update adds may authorise a hot key, through LEDGER") {
+    // LEDGER gives CERTS the actions of the committee's purpose of the proposals before the
+    // transaction (`Conway/Rules/Ledger.hs:367-370`), and GOVCERT admits a cold credential that one
+    // of their committee updates adds (`Conway/Rules/GovCert.hs:197-205`, cardano-ledger f649f975)
+    val cold = key()
+    val hot = key()
+    val staker = key()
+    val s0 = proposing(staker)
+    val update =
+      GovAction.UpdateCommittee(
+        None,
+        Set.empty,
+        Map(cold.credential -> BigInt(1000)),
+        Rational(1, 2)
+      )
+    val coldCredential = ok(Convert.credential[ColdCommittee](cold.credential))
+    val hotCredential = ok(Convert.credential[HotCommittee](hot.credential))
+    refusedBy(authorise(s0, cold, hot)) {
+      case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeIsUnknown(_)) =>
+    }
+    val authorised = admitted(authorise(proposed(s0, staker, update), cold, hot)).nes
+    assertEquals(
+      authorised.es.ls.cert.vState.committeeState.creds.get(coldCredential),
+      Some(CommitteeAuthorization.CommitteeHotCredential(hotCredential))
+    )
+  }
+
+  test("a pending update that removes the member, or a pending no-confidence, admits no hot key") {
+    // GOVCERT reads the members an update adds alone, and no other action of the committee's
+    // purpose (`UpdateCommittee _ _ newMembers _ -> Map.member coldCred newMembers`, `_ -> False`,
+    // `Conway/Rules/GovCert.hs:199-202`, cardano-ledger f649f975): the credential stays unknown
+    val cold = key()
+    val hot = key()
+    val staker = key()
+    val s0 = proposing(staker)
+    val coldCredential = ok(Convert.credential[ColdCommittee](cold.credential))
+    val removing = GovAction.UpdateCommittee(None, Set(cold.credential), Map.empty, Rational(1, 2))
+    refusedBy(authorise(proposed(s0, staker, removing), cold, hot)) {
+      case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeIsUnknown(c))
+          if c == coldCredential =>
+    }
+    refusedBy(authorise(proposed(s0, staker, GovAction.NoConfidence(None)), cold, hot)) {
+      case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeIsUnknown(c))
+          if c == coldCredential =>
+    }
+  }
+
   test("dormant epochs are counted when no proposal is open, and a proposal revives the DReps") {
     val drep = key()
     val in = txIn(1)

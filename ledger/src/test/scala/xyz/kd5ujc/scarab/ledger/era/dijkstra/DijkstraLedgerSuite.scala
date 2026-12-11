@@ -27,6 +27,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   CertState,
   ChainAccountState,
   Coin,
+  ColdCommittee,
+  CommitteeAuthorization,
   DeltaCoin,
   CompactCoin,
   ConwayAccounts,
@@ -34,13 +36,16 @@ import xyz.kd5ujc.scarab.ledger.state.{
   DState,
   Dijkstra,
   Hash32,
+  HotCommittee,
   ScriptHash,
+  Sorted,
   Staking,
   EpochNo,
   LedgerState,
   Network,
   TxIx,
   UTxOState,
+  UnitInterval,
   UtxoTables
 }
 import xyz.kd5ujc.scarab.plutus.{PlutusLanguage, ScarabEvaluator}
@@ -57,7 +62,10 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     its seed, the least state its body needs, derived from the body alone, LEDGER admits each,
   *     every script run by the node's evaluator, and leaves the state its parts derive without
   *     LEDGER's transition, its events the whole vector its sub-rules tell run one by one;
-  *   - the state each sub-rule is given: ENTITIES the accounts before the batch, GOV the
+  *   - the state each sub-rule is given: ENTITIES the accounts before the batch, and the actions of
+  *     the committee's purpose of the proposals SUBLEDGERS left (a built batch whose top level
+  *     authorises a hot key for a member a sub-transaction's committee update adds, refused without
+  *     the update and for an update that removes the member or a no-confidence), GOV the
   *     certificate state after ENTITIES (a crafted registration of a proposal's return account),
   *     the failing flag ENTITIES inherits from LEDGER's own checks, the treasury and the reference
   *     scripts' size checked whatever the flag, and for a batch flagged invalid SUBLEDGERS run (a
@@ -90,10 +98,11 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   *     registering a pool (the reference's own case above judges it);
   *   - UTXOW's certificate state before the transaction where the reference's case above does not
   *     read it, the key witnesses it needs and the deposits the UTxO state records
-  *     (`Dijkstra/Rules/Utxow.hs:297`, `Dijkstra/Rules/Utxo.hs:422-426`), and ENTITIES' committee
-  *     proposals after SUBLEDGERS: neither a recording nor a case of the pinned suite tells them
-  *     apart from the states after, and UTXOW admits the chain's two transactions that unregister
-  *     accounts with either certificate state (a component check);
+  *     (`Dijkstra/Rules/Utxow.hs:297`, `Dijkstra/Rules/Utxo.hs:422-426`): neither a recording nor a
+  *     case of the pinned suite tells them apart from the states after, and UTXOW admits the
+  *     chain's two transactions that unregister accounts with either certificate state (a component
+  *     check); nor does either tell ENTITIES' committee proposals after SUBLEDGERS apart from those
+  *     before, which only the built batches above do;
   *   - any refusal of LEDGER's own checks or MEMPOOL's on recorded data: no recording holds one, so
   *     the refusals here are the rules' on crafted and built transactions and states, the built
   *     ones against the pinned suite's expectations;
@@ -527,7 +536,7 @@ class DijkstraLedgerSuite extends FunSuite:
             epoch,
             pp,
             committee,
-            DijkstraSubLedger.committeeProposals(proposalsAfterSub),
+            Proposals.proposalsWithPurpose(GovRelation.grCommitteeL, proposalsAfterSub),
             original
           ),
           afterSub.cert,
@@ -546,7 +555,7 @@ class DijkstraLedgerSuite extends FunSuite:
             epoch,
             pp,
             committee,
-            DijkstraSubLedger.committeeProposals(proposalsAfterSub),
+            Proposals.proposalsWithPurpose(GovRelation.grCommitteeL, proposalsAfterSub),
             original
           ),
           afterSub.cert,
@@ -1541,6 +1550,133 @@ class DijkstraLedgerSuite extends FunSuite:
           )
         )
       )
+    )
+  }
+
+  // ---- the committee's proposals ENTITIES is given -----------------------------------------------
+
+  private def keyCredential(k: TestLedger.Key): xyz.kd5ujc.scarab.codec.Node =
+    B.arr(B.uint(0), B.bytes(k.hash))
+
+  /** A built batch whose one sub-transaction proposes `action`, from an input of the deposit, the
+    * deposit returned to the account of `staker`, or, given none, pays its input back; and whose
+    * top level authorises `hot` for the cold credential of `cold`, signed by it.
+    */
+  private def authorising(
+      action: Option[xyz.kd5ujc.scarab.codec.Node],
+      staker: TestLedger.Key,
+      cold: TestLedger.Key,
+      hot: TestLedger.Key
+  ): Case =
+    val deposit = stored.govActionDeposit
+    val (subIn, topIn) = (B.fresh(0x71), B.fresh(0x72))
+    val anchor = B.arr(
+      B.leaf(xyz.kd5ujc.scarab.codec.Value.Text("https://example.invalid/a")),
+      B.bytes(xyz.kd5ujc.scarab.codec.Bytes(Vector.fill(32)(0x44.toByte)))
+    )
+    val sub = action.fold(spending(subIn, Vector(1 -> B.arr(paid(deposit))))) { a =>
+      val proposal = B.arr(B.uint(deposit), B.bytes(B.rewardAccount(staker)), a, anchor)
+      spending(subIn, Vector(20 -> B.arr(proposal)))
+    }
+    built(
+      "committee",
+      batch(
+        Vector(topIn),
+        10000000 - fee,
+        Vector(sub),
+        Vector(cold),
+        Vector(4 -> B.set(B.arr(B.uint(14), keyCredential(cold), keyCredential(hot))))
+      ),
+      B.utxo(subIn -> paid(deposit), topIn -> paid(10000000))
+    )
+
+  /** GOVCERT's refusal of an unknown cold credential, through CERT, CERTS and ENTITIES. */
+  private def unknownMember(
+      cold: Credential[ColdCommittee]
+  ): DijkstraLedgerPredFailure[Dijkstra] =
+    DijkstraLedgerPredFailure.DijkstraEntitiesFailure(
+      EntitiesPredFailure.CertsFailure(
+        ConwayCertsPredFailure.CertFailure(
+          ConwayCertPredFailure.GovCertFailure(
+            DijkstraGovCertPredFailure.DijkstraCommitteeIsUnknown(cold)
+          )
+        )
+      )
+    )
+
+  /** `UpdateCommittee` with no parent, removing `removed` and adding `added` at epoch 100000. */
+  private def updateCommittee(
+      removed: Vector[TestLedger.Key],
+      added: Vector[TestLedger.Key]
+  ): xyz.kd5ujc.scarab.codec.Node =
+    B.arr(
+      B.uint(4),
+      B.nil,
+      B.arr(removed.map(keyCredential)*),
+      B.cmap(added.map(keyCredential(_) -> B.uint(100000))*),
+      B.tagged(30, B.arr(B.uint(1), B.uint(2)))
+    )
+
+  test("a member a sub-transaction's committee update adds may authorise a hot key at the top") {
+    // LEDGER gives ENTITIES the actions of the committee's purpose of the proposals SUBLEDGERS left
+    // (`Dijkstra/Rules/Ledger.hs:429-441`, cardano-ledger 9df9f98c), and GOVCERT, Conway's
+    // (`Dijkstra/Rules/GovCert.hs:116`), admits a cold credential that one of their committee
+    // updates adds (`Conway/Rules/GovCert.hs:197-205`): without the update the credential is
+    // unknown, and with it the top level authorises the hot key
+    val (staker, cold, hot) = (TestLedger.key(), TestLedger.key(), TestLedger.key())
+    val coldCredential = ok(Convert.credential[ColdCommittee](flat.Credential.Key(cold.hash)))
+    val hotCredential = ok(Convert.credential[HotCommittee](flat.Credential.Key(hot.hash)))
+    val cert = registering(staker -> 0)
+    assertEquals(
+      ledgerOf(authorising(None, staker, cold, hot), cert),
+      Vector(unknownMember(coldCredential))
+    )
+    val k = authorising(Some(updateCommittee(Vector.empty, Vector(cold))), staker, cold, hot)
+    judge(k, LedgerState(cert, storedState(k.utxo), None)) match
+      case Right(Right((after, proposals, _))) =>
+        assertEquals(
+          Proposals
+            .proposalsWithPurpose(GovRelation.grCommitteeL, proposals)
+            .values
+            .map(_.gasAction)
+            .toVector,
+          Vector(
+            GovAction.UpdateCommittee[Dijkstra](
+              None,
+              Sorted.emptySet[Credential[ColdCommittee]],
+              Sorted.map(Vector(coldCredential -> EpochNo.fromUnsigned(100000L))),
+              UnitInterval
+                .boundRational(xyz.kd5ujc.scarab.codec.Rational(1, 2))
+                .getOrElse(fail("1/2 is in the unit interval"))
+            )
+          )
+        )
+        assertEquals(
+          c.certVStateL.get(after.cert).committeeState.creds.get(coldCredential),
+          Some(CommitteeAuthorization.CommitteeHotCredential(hotCredential))
+        )
+      case other => fail(s"$other")
+  }
+
+  test(
+    "a sub-transaction's update that removes the member, or a no-confidence, admits no hot key"
+  ) {
+    // GOVCERT reads the members an update adds alone, and no other action of the committee's
+    // purpose (`UpdateCommittee _ _ newMembers _ -> Map.member coldCred newMembers`, `_ -> False`,
+    // `Conway/Rules/GovCert.hs:199-202`, cardano-ledger 9df9f98c): the credential stays unknown
+    val (staker, cold, hot) = (TestLedger.key(), TestLedger.key(), TestLedger.key())
+    val coldCredential = ok(Convert.credential[ColdCommittee](flat.Credential.Key(cold.hash)))
+    val cert = registering(staker -> 0)
+    assertEquals(
+      ledgerOf(
+        authorising(Some(updateCommittee(Vector(cold), Vector.empty)), staker, cold, hot),
+        cert
+      ),
+      Vector(unknownMember(coldCredential))
+    )
+    assertEquals(
+      ledgerOf(authorising(Some(B.arr(B.uint(3), B.nil)), staker, cold, hot), cert),
+      Vector(unknownMember(coldCredential))
     )
   }
 

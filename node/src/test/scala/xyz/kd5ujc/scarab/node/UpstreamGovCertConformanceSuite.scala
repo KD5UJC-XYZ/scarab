@@ -141,6 +141,9 @@ class UpstreamGovCertConformanceSuite extends FunSuite:
             )
             .fold(e => fail(s"seed $seed committee proposal map: ${e.render}"), _.toMap)
         case other => fail(s"seed $seed has malformed committee proposal map $other")
+      val committeeProposals = xyz.kd5ujc.scarab.ledger.era.EraCertsRun
+        .conwayCommitteeProposals(proposals)
+        .fold(e => fail(s"seed $seed committee proposals: $e"), identity)
       val cert = xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxCert
         .decode(node(dir.resolve("signal.cbor")), xyz.kd5ujc.scarab.protocol.StateLayout.Node11_1)
         .fold(e => fail(s"seed $seed era certificate: $e"), identity)
@@ -153,7 +156,7 @@ class UpstreamGovCertConformanceSuite extends FunSuite:
         .govCert(
           globals,
           xyz.kd5ujc.scarab.ledger.era.rules
-            .ConwayGovCertEnv[Conway](pp, epoch, committee, proposals),
+            .ConwayGovCertEnv[Conway](pp, epoch, committee, committeeProposals),
           before,
           govCert
         )

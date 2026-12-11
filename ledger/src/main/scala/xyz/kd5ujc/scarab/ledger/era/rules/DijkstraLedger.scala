@@ -339,7 +339,10 @@ object DijkstraLedger:
                   curEpochNo,
                   pp,
                   committee,
-                  DijkstraSubLedger.committeeProposals(proposalsAfterSubLedgers),
+                  Proposals.proposalsWithPurpose[Dijkstra, GovActionPurpose.Committee](
+                    GovRelation.grCommitteeL,
+                    proposalsAfterSubLedgers
+                  ),
                   originalAccounts
                 ),
                 stAnnTx,

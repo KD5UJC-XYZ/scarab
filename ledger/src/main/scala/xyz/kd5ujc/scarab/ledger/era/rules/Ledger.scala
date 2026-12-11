@@ -7,7 +7,6 @@ import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.{
-  GovActionState as StoredGovActionState,
   PosixClock,
   TranslationError,
   LedgerDefect,
@@ -89,19 +88,12 @@ sealed trait ProposalsRecord[E <: EraTag]:
   def read(stored: StoredProposals): Either[ProposalsReadError, Proposals[E]]
   def write(proposals: Proposals[E]): StoredProposals
 
-  /** An action's state as the node records it, as the rules below LEDGER read the committee's
-    * actions ([[CertsEnv]]).
-    */
-  def storedAction(gas: GovActionState[E]): StoredGovActionState
-
 object ProposalsRecord:
   given conway: ProposalsRecord[Conway] with
     def read(stored: StoredProposals): Either[ProposalsReadError, Proposals[Conway]] =
       ConwayProposals.fromStored(stored)
     def write(proposals: Proposals[Conway]): StoredProposals =
       ConwayProposals.toStored(proposals)
-    def storedAction(gas: GovActionState[Conway]): StoredGovActionState =
-      ConwayProposals.storedAction(gas)
 
   /** The proposals of the ledger state's governance record, read into the era's on every `get` and
     * written back on every `set`: a record the era cannot read is raised (`readError`). For a
@@ -378,15 +370,14 @@ object ConwayLedger:
     *
     * The proposals are the era's, in their own capability beside the ledger state (`proposals`),
     * which GOV judges and leaves and whose committee's actions CERTS reads (`proposalsWithPurpose
-    * grCommitteeL`, `:367-370`), each as the node records it ([[ProposalsRecord.storedAction]]):
-    * the caller holds them, read from the node's record once for a block ([[ConwayBlockRun]]), or
-    * on every read and write for one transaction ([[ProposalsRecord.stateful]]). The epoch is the
-    * environment's, or the slot's by the geometry of `Globals` (`epochOf`), which is total, where
-    * the reference's `epochFromSlot` (`Slot.hs:66-69`, cardano-ledger f649f975) reads the epoch
-    * information of its `Globals` and fails outside a bounded history: the two agree within the
-    * history. UTXOW's arguments are UTXOW's ([[BabbageUtxow.babbageUtxowTransition]]), its UTXO
-    * Conway's ([[UtxoRule.conway]], whose events are Alonzo's, `utxoEvent`), made with the
-    * capabilities that UTXO alone reads.
+    * grCommitteeL`, `:367-370`): the caller holds them, read from the node's record once for a
+    * block ([[ConwayBlockRun]]), or on every read and write for one transaction
+    * ([[ProposalsRecord.stateful]]). The epoch is the environment's, or the slot's by the geometry
+    * of `Globals` (`epochOf`), which is total, where the reference's `epochFromSlot`
+    * (`Slot.hs:66-69`, cardano-ledger f649f975) reads the epoch information of its `Globals` and
+    * fails outside a bounded history: the two agree within the history. UTXOW's arguments are
+    * UTXOW's ([[BabbageUtxow.babbageUtxowTransition]]), its UTXO Conway's ([[UtxoRule.conway]],
+    * whose events are Alonzo's, `utxoEvent`), made with the capabilities that UTXO alone reads.
     */
   def conwayLedgerTransition[F[_]: Monad, E <: EraTag](
       env: LedgerEnv[E],
@@ -414,7 +405,6 @@ object ConwayLedger:
       cached: StAnnTxCache[E] =:= Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[E]],
       cert: TxCert[E] =:= ConwayTxCert,
       gs: GovState[E] =:= ConwayGovState,
-      record: ProposalsRecord[E],
       allegra: InjectUtxoFailure[AllegraUtxoPredFailure[E], E],
       alonzo: InjectUtxoFailure[AlonzoUtxoPredFailure[E], E],
       babbage: InjectUtxoFailure[BabbageUtxoPredFailure[E], E],
@@ -475,9 +465,6 @@ object ConwayLedger:
         before <- proposals.get
         committeeProposals = Proposals
           .proposalsWithPurpose[E, GovActionPurpose.Committee](GovRelation.grCommitteeL, before)
-          .valuesIterator
-          .map(gas => gas.gasId -> record.storedAction(gas))
-          .toMap
         globals <- ask.ask[Globals]
         _ <- test(
           validateTreasuryValue[E, TxLevel.Top](txBody, env.ledgerAccount.treasury)(using b, b.top)
@@ -729,7 +716,6 @@ object ShelleyLedgers:
       cached: StAnnTxCache[E] =:= Map[xyz.kd5ujc.scarab.codec.Bytes, SupportedPlutusRunnable[E]],
       cert: TxCert[E] =:= ConwayTxCert,
       gs: GovState[E] =:= ConwayGovState,
-      record: ProposalsRecord[E],
       allegra: InjectUtxoFailure[AllegraUtxoPredFailure[E], E],
       alonzo: InjectUtxoFailure[AlonzoUtxoPredFailure[E], E],
       babbage: InjectUtxoFailure[BabbageUtxoPredFailure[E], E],

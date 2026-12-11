@@ -380,16 +380,12 @@ object LedgerRulesRun:
   ): Either[ProposalsReadError, Map[StateCredential[Staking], CertificateKind]] =
     val ls = c.ledger
     val gov = ConwayLedgerState.gov.get(ls)
-    val record = ProposalsRecord.conway
-    record.read(gov.proposals).map { proposals =>
+    ProposalsRecord.conway.read(gov.proposals).map { proposals =>
       val committeeProposals = Proposals
         .proposalsWithPurpose[Conway, GovActionPurpose.Committee](
           GovRelation.grCommitteeL,
           proposals
         )
-        .valuesIterator
-        .map(gas => gas.gasId -> record.storedAction(gas))
-        .toMap
       val env = CertsEnv[Conway](tx, c.pp, c.epoch, gov.committee, committeeProposals)
       val certificates =
         EraTxBody.conway.certs[TxLevel.Top](body(tx))(using EraTxBody.conway.top)

@@ -4,8 +4,15 @@ package xyz.kd5ujc.scarab.ledger.era
 import cats.{Functor, Monad}
 import cats.data.{Chain, NonEmptyChain}
 import cats.mtl.{Raise, Stateful, Tell}
+import cats.syntax.all.*
 import monocle.Lens
-import xyz.kd5ujc.scarab.ledger.{LedgerDefect, TxEnv}
+import xyz.kd5ujc.scarab.ledger.{
+  GovActionId,
+  GovActionState as FlatGovActionState,
+  LedgerDefect,
+  TxEnv
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   CERT,
   CERTS,
@@ -53,6 +60,22 @@ import xyz.kd5ujc.scarab.ledger.state.{CertState, Conway, Dijkstra, EraTag, PSta
   * SUBCERTS and SUBENTITIES (`DijkstraCertsSuite`, and `DijkstraRulesOracleSuite` in the node).
   */
 object EraCertsRun:
+  /** The committee's proposals of an environment the node's flat codec read (an upstream case's
+    * `Map (GovPurposeId 'CommitteePurpose) (GovActionState era)`), as the era's action states, each
+    * read as the node reads its record of one ([[ConwayProposals.action]]).
+    */
+  def conwayCommitteeProposals(
+      flat: Map[GovActionId, FlatGovActionState]
+  ): Either[
+    ProposalsReadError,
+    Map[GovPurposeId[GovActionPurpose.Committee], GovActionState[Conway]]
+  ] =
+    flat.toVector
+      .traverse((id, gas) =>
+        ConwayProposals.action(gas).map(GovPurposeId[GovActionPurpose.Committee](id) -> _)
+      )
+      .map(_.toMap)
+
   /** What a Dijkstra judgment of the certificate rules ends with, short of a verdict: POOL's
     * defect, or one of every rule.
     */

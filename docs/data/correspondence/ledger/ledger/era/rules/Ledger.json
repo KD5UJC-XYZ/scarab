@@ -174,11 +174,11 @@
   },
   "def ledger.era.rules.ConwayLedger.conwayLedgerTransition": {
    "class": "Mirror",
-   "digest": "59652e975c0af2e7",
+   "digest": "1009144f90362ef4",
    "evidence": [
     "ConwayLedgerChecksSuite"
    ],
-   "note": "the reference's transition generic in its era over the reference's classes, the sub-rules UTXOW, CERTS and GOV called as UTXOW calls UTXO, UTXOW given Conway's UTXO (UtxoRule.conway, EraRule \"UTXO\" ConwayEra), each a sub-rule (Judge.nest) whose failures and events are embedded (EmbedInLedger); the withdrawals' move by the build the judgment's Globals name (WithdrawalsRule); GOV's state the era's proposals in their own capability beside the ledger state, as DijkstraLedger's, held by the caller (ConwayBlockRun reads the node's record once a block and writes it back once; ProposalsRecord.stateful on every read and write); the committee's actions CERTS reads are those of the proposals before the transaction (proposalsWithPurpose grCommitteeL, :367-370), each as the node records it (ProposalsRecord.storedAction); the UTxO set the reference-script size reads is the stored outputs of the body's inputs, collateral and reference inputs; the defects of the sub-rules stay their own raises; the epoch, where the environment has none, is the total epochOf of Globals' geometry, where the reference's epochFromSlot (Slot.hs:66-69) reads its Globals' epoch information and fails outside a bounded history: the suites show the result within the history only (CNF-2)",
+   "note": "the reference's transition generic in its era over the reference's classes, the sub-rules UTXOW, CERTS and GOV called as UTXOW calls UTXO, UTXOW given Conway's UTXO (UtxoRule.conway, EraRule \"UTXO\" ConwayEra), each a sub-rule (Judge.nest) whose failures and events are embedded (EmbedInLedger); the withdrawals' move by the build the judgment's Globals name (WithdrawalsRule); GOV's state the era's proposals in their own capability beside the ledger state, as DijkstraLedger's, held by the caller (ConwayBlockRun reads the node's record once a block and writes it back once; ProposalsRecord.stateful on every read and write); the committee's actions CERTS reads are those of the proposals before the transaction (proposalsWithPurpose grCommitteeL, :367-370), the era's action states; the UTxO set the reference-script size reads is the stored outputs of the body's inputs, collateral and reference inputs; the defects of the sub-rules stay their own raises; the epoch, where the environment has none, is the total epochOf of Globals' geometry, where the reference's epochFromSlot (Slot.hs:66-69) reads its Globals' epoch information and fails outside a bounded history: the suites show the result within the history only (CNF-2)",
    "structure": "differs",
    "upstream": [
     {
@@ -284,27 +284,6 @@
     "ConwayLedgerChecksSuite"
    ],
    "note": "the record read into the era's Proposals, a typed ProposalsReadError where it cannot be",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs",
-     "lines": [
-      424,
-      424
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "proposalsGovStateL"
-    }
-   ]
-  },
-  "def ledger.era.rules.ProposalsRecord#storedAction": {
-   "class": "Mirror",
-   "digest": "0cf324dd407d07d9",
-   "evidence": [
-    "ConwayLedgerChecksSuite"
-   ],
-   "note": "an era's action state as the node records it, the form of the committee's actions CertsEnv holds (proposalsWithPurpose grCommitteeL in Conway's LEDGER)",
    "structure": "differs",
    "upstream": [
     {
@@ -438,7 +417,7 @@
   },
   "def ledger.era.rules.ShelleyLedgers.ledgersTransition": {
    "class": "Mirror",
-   "digest": "1ef64934183982bd",
+   "digest": "960a31bacc05ee11",
    "evidence": [
     "ConwayLedgerChecksSuite"
    ],
@@ -492,11 +471,11 @@
   },
   "given ledger.era.rules.ProposalsRecord.conway": {
    "class": "Mirror",
-   "digest": "62936f473832ced2",
+   "digest": "278f4383c2df2296",
    "evidence": [
     "ConwayLedgerChecksSuite"
    ],
-   "note": "Conway's, over ConwayProposals.fromStored, toStored and storedAction",
+   "note": "Conway's, over ConwayProposals.fromStored and toStored",
    "structure": "differs",
    "upstream": [
     {

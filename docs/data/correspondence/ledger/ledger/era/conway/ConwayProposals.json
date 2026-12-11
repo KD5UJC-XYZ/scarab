@@ -15,7 +15,7 @@
     "def ledger.era.conway.ConwayProposals.storedAction",
     "def ledger.era.conway.ConwayProposals.storedWith"
    ],
-   "reason": "the node's flat governance record read into the era's governance state, its parameters, proposals and action states, until the ledger state holds the era's record (#85): Dijkstra's ledger state holds the era's record, read from Conway's flat one where the chain enters Dijkstra; nothing writes the era's governance state back whole; and Dijkstra's proposals as the flat decoder reads them in the flat record's form, every action but a parameter change, which is given back (DijkstraConway), for SUBLEDGER's committee proposals beside ConwayProposals.storedWith (the Gap of #85's item 6923349468)"
+   "reason": "the node's flat governance record read into the era's governance state, its parameters, proposals and action states, until the ledger state holds the era's record (#85): Dijkstra's ledger state holds the era's record, read from Conway's flat one where the chain enters Dijkstra; nothing writes the era's governance state back whole; and Dijkstra's proposals as the flat decoder reads them in the flat record's form, every action but a parameter change, which is given back (DijkstraConway), against which the suites check the node's writer of an action (DijkstraProposals.flatOrUpdate)"
   },
   {
    "definitions": [

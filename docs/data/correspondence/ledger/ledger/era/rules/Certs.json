@@ -2,11 +2,11 @@
  "entries": {
   "class ledger.era.rules.CertEnv": {
    "class": "Gap",
-   "digest": "885d22f9a18a26e0",
+   "digest": "cab2ba084d0dac18",
    "evidence": [
     "ConwayCertsChecksSuite"
    ],
-   "note": "the current committee and the committee proposals are the node's flat records, which the flat rules read too",
+   "note": "the current committee is the node's flat record, which the flat rules read too; the committee proposals are the era's action states, by their ids of the committee's purpose, as the reference's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6923349468",
    "structure": "differs",
    "upstream": [
@@ -24,11 +24,11 @@
   },
   "class ledger.era.rules.CertsEnv": {
    "class": "Gap",
-   "digest": "e987c0666d479c50",
+   "digest": "3332c42f1b1f72d6",
    "evidence": [
     "ConwayCertsChecksSuite"
    ],
-   "note": "the current committee and the committee proposals are the node's flat records, which the flat rules read too",
+   "note": "the current committee is the node's flat record, which the flat rules read too; the committee proposals are the era's action states, by their ids of the committee's purpose, as the reference's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6923349468",
    "structure": "differs",
    "upstream": [
@@ -66,11 +66,11 @@
   },
   "class ledger.era.rules.ConwayGovCertEnv": {
    "class": "Gap",
-   "digest": "ccab48b008dc12ed",
+   "digest": "9abe389c25fb06a1",
    "evidence": [
     "ConwayCertsChecksSuite"
    ],
-   "note": "the current committee and the committee proposals are the node's flat records (Committee, a map by GovActionId), which the flat rules read too",
+   "note": "the current committee is the node's flat record (Committee), which the flat rules read too; the committee proposals are the era's action states, by their ids of the committee's purpose, as the reference's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6923349468",
    "structure": "differs",
    "upstream": [
@@ -392,7 +392,7 @@
   },
   "def ledger.era.rules.GOVCERT.conwayGovCertTransition": {
    "class": "Mirror",
-   "digest": "190ead1ad7f3d277",
+   "digest": "dc684bbb4fe31efd",
    "evidence": [
     "ConwayCertsChecksSuite",
     "CertsEpochWrapSuite",

@@ -5,16 +5,9 @@ import cats.{Id, Monad}
 import cats.data.Chain
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.{
-  GovActionId,
-  GovActionState as FlatGovActionState,
-  LedgerDefect,
-  Verdicts
-}
+import xyz.kd5ujc.scarab.ledger.{LedgerDefect, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraConway
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
   Accounts,
@@ -290,28 +283,6 @@ object DijkstraSubLedger:
     case ConwayLedgerPredFailure.ConwayTreasuryValueMismatch(x) =>
       DijkstraSubLedgerPredFailure.SubTreasuryValueMismatch(x)
 
-  /** `proposalsWithPurpose grCommitteeL proposals` (`Dijkstra/Rules/SubLedger.hs:272`,
-    * cardano-ledger 9df9f98c), in the node's record of each action that [[SubEntitiesEnv]] holds
-    * (the Gap of [#85's
-    * item](https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6923349468)): each action of
-    * the committee's purpose, a no-confidence or a committee update, which the flat action holds,
-    * as it holds every action but a parameter change.
-    */
-  def committeeProposals(proposals: Proposals[Dijkstra]): Map[GovActionId, FlatGovActionState] =
-    Proposals
-      .proposalsWithPurpose[Dijkstra, GovActionPurpose.Committee](
-        GovRelation.grCommitteeL,
-        proposals
-      )
-      .valuesIterator
-      .flatMap(gas =>
-        DijkstraConway
-          .proposal(gas.gasProposalProcedure.read)
-          .toOption
-          .map(p => gas.gasId -> ConwayProposals.storedWith(gas, p))
-      )
-      .toMap
-
   private val t = EraTx.dijkstra
   private val b = EraTxBody.dijkstra
   private given BothLevels[TxLevel.Sub] = BothLevels.Sub
@@ -390,7 +361,10 @@ object DijkstraSubLedger:
                   curEpochNo,
                   pp,
                   committee,
-                  committeeProposals(proposalsBefore),
+                  Proposals.proposalsWithPurpose[Dijkstra, GovActionPurpose.Committee](
+                    GovRelation.grCommitteeL,
+                    proposalsBefore
+                  ),
                   env.sleOriginalAccounts
                 ),
                 tx,

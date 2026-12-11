@@ -174,11 +174,8 @@ object DijkstraProposals:
       .flatMap(Proposals.mkProposals[Dijkstra](ConwayProposals.roots(stored.roots), _))
 
 /** Dijkstra's proposals read by the flat decoder, as the node's flat record of Conway's holds them
-  * ([[Proposal]]), for SUBLEDGER's committee proposals (`DijkstraSubLedger.committeeProposals`,
-  * beside [[ConwayProposals.storedWith]]): every action but a parameter change, which is given
-  * back, since the flat record's update holds Conway's keys only. This stays the Gap of [#85's
-  * item](https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6923349468). At cardano-ledger
-  * 9df9f98c.
+  * ([[Proposal]]): every action but a parameter change, which is given back, since the flat
+  * record's update holds Conway's keys only. At cardano-ledger 9df9f98c.
   */
 object DijkstraConway:
   def anchor(a: DijkstraAnchor): Anchor = Anchor(a.url, a.hash)
