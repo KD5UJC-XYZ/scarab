@@ -1340,14 +1340,22 @@ final class Forger[F[_]: Async, S](
   ): F[Final[F]] =
     current match
       case built: Attempted.Built[F, S] =>
-        holds(slot, built.prepared).flatMap {
+        (pause(Forger.Point.Begun(slot)) *> holds(slot, built.prepared)).flatMap {
           case None =>
             handover(slot, built).map(lines =>
               Final.Lines(discards ++ lines, built.prepared.generation)
             )
           case Some(why) =>
             discarded(slot, why, built).flatMap(line =>
-              admittedNow(slot).flatMap(forgeNow(slot, _)).map(_.after(discards :+ line))
+              admittedNow(slot).flatMap(forgeNow(slot, _)).map { again =>
+                (why, again) match
+                  // a reload that disabled forging after the onset: the slot checked as the
+                  // reference's forging thread wrote it before the reload ended it
+                  // ([[Forger.checked]]), as at the handover
+                  case (DiscardReason.Credentials, Final.Skipped(after)) =>
+                    Final.Skipped(discards ++ Forger.checked(built.held) ++ (line +: after))
+                  case _ => again.after(discards :+ line)
+              }
             )
         }
       case e: Attempted.Ended[F, S] =>
@@ -2602,6 +2610,11 @@ object Forger:
       */
     case Waiting(slot: BigInt)
 
+    /** The forge of a slot whose block was built early has begun, and the forge is about to check
+      * that the block still holds.
+      */
+    case Begun(slot: BigInt)
+
     /** The slot driver found a slot led and is about to hand it to the forging fiber. */
     case Deciding(slot: BigInt)
 
@@ -2621,15 +2634,23 @@ object Forger:
     */
   private[forge] type KesResult = Either[ForgeError, Either[KesEvolutionError, KesInfo]]
 
-  /** Of an attempt's held lines, the slot's `startLeadershipCheck` and the KES key's state, each at
-    * the time it was made: what a slot whose block is not handed over for a reload keeps, as the
-    * reference's forging thread of the replaced credentials has written them (`NodeKernel/Forge.hs`
-    * 125 and `Block/Forging.hs` 213-226 at ouroboros-consensus d6856cd1) when the reload ends it.
+  /** Of a built block's held lines, those up to its `nodeIsLeader`, each at the time it was made:
+    * `startLeadershipCheck`, the block context, ledger state and view, the KES key's state and
+    * `nodeIsLeader`. A slot whose block a reload keeps from being handed over keeps them, as the
+    * reference's forging thread has written them (`NodeKernel/Forge.hs` 125, 144, 199, 727 and 782
+    * and `Block/Forging.hs` 213-226 at ouroboros-consensus d6856cd1) when the reload ends it: it
+    * makes those checks at the slot, and the reload lands in the forge that follows them. The slot
+    * counts as led, as the reference counts it (`ForgingStats`).
     */
-  private[forge] def checked[F[_]](held: Vector[Held[F]]): Vector[Held[F]] = held.collect {
-    case start @ Held.Line(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(_)), _) => start
-    case state @ Held.Kes(_, _, Right(_), _)                                       => state
-  }
+  private[forge] def checked[F[_]](held: Vector[Held[F]]): Vector[Held[F]] =
+    val (before, from) = held.span {
+      case Held.Line(ForgeEvent.Loop(ForgeTrace.NodeIsLeader(_)), _)                    => false
+      case Held.Line(_, _) | Held.Kes(_, _, _, _) | Held.Effect(_) | Held.Withdrawal(_) => true
+    }
+    (before ++ from.take(1)).collect {
+      case line @ Held.Line(_, _)              => line
+      case state @ Held.Kes(_, _, Right(_), _) => state
+    }
 
   /** What one slot's attempt holds until the slot's outcome is final (#1101, §5.3): its lines, each
     * with the time it was made; the KES key's state or failure, whose kind the publisher names; and

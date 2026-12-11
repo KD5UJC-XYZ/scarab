@@ -195,7 +195,7 @@
    "definitions": [
     "def node.forge.Forger.checked"
    ],
-   "reason": "Keep, of a held attempt that a reload ends, the start and KES-state lines the reference's cancelled forging thread has already written."
+   "reason": "Keep, of a held attempt that a reload ends, the lines up to nodeIsLeader that the reference's cancelled forging thread has already written."
   },
   {
    "definitions": [

@@ -30,4 +30,4 @@
   (Forge, Info) when an epoch's schedule is complete or a recomputation changes it. Whoever reads the node's
   `/metrics` or log learns in advance when the pool leads.
 - `forgeDiscarded` (Forge, Debug): an attempt at a slot that did not count, its lines dropped. A slot that a reload
-  ends after its block was signed keeps that attempt's `startLeadershipCheck` and `stateInfo` (#1742).
+  ends after its block was signed keeps that attempt's lines up to `nodeIsLeader`, and counts as led (#1742).
