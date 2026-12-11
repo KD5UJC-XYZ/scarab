@@ -103,9 +103,9 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   every held transaction again with no time limit.
   `MempoolStoreSuite` checks cache hits, deadline and end outcomes through the Conway source and the
   existing unbounded release-build behavior. `DijkstraMempoolSuite` checks that at the slot after the
-  pool's tip the pool's own transactions are the snapshot a revalidation makes, that at later slots the
-  cached and the revalidating snapshots are equal, and that only the slot after the pool's tip, on that
-  tip, reads the pool's own. The algorithm and log fields were checked against ouroboros-consensus
+  pool's tip the pool's own transactions are the snapshot a revalidation makes, that at later slots a
+  snapshot asked for with the cache allowed, which revalidates there, equals one that always
+  revalidates, and that only the slot after the pool's tip, on that tip, reads the pool's own. The algorithm and log fields were checked against ouroboros-consensus
   `d6856cd1`, `Mempool/Query.hs:38-177` and `Tracing/Consensus.hs:1254-1269`. W49 also derives two gauges
   (last duration and step count) and three counters (cache hit, end, timeout) from the event
   (`Tracing/Consensus.hs:1303-1315`). Scarab currently emits these observations in the debug log only.
@@ -139,7 +139,9 @@ and 5 s, on by default as cardano-node 11.1.3 passes them, `Node/Run.hs` 388-392
   transactions and skips the snapshot. Release builds keep their existing forging path. See
   ouroboros-consensus `d6856cd1`, `NodeKernel.hs:1011-1046`, `NodeKernel/Forge.hs:127-240,351-498`, and
   `Mempool/PreparedTxs.hs:49-169`. `ScheduledForgerSuite` exercises lookahead, tip replacement and
-  ticket selection. `DijkstraCertifySuite` exercises the certifying fallback with an available closure.
+  ticket selection. `DijkstraCertifySuite` checks that a certifying block forged at its slot without a
+  preparation carries the certificate and no transaction and announces no EB, with the closure held
+  and the pool not empty.
 - **Loaded W49 comparison, 2026-12-08 (#1689).** The default `leios-regimes` run used one Scarab
   pool and four Haskell pools running cardano-node `2d43d1c5`. The [reference chain manifest](../../fixtures/dijkstra-devnet-w49/manifest.json) identifies the pinned image.
   The run submitted 997 padded transactions in 466 seconds with zero submission rejections.
