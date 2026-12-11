@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.IO
 import munit.CatsEffectSuite
+
 import ProcessText.{Generation, Stat, Work}
 
 class ResourceStatsSuite extends CatsEffectSuite:
