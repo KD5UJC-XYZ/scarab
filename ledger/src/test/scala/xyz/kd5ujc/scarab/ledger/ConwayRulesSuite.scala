@@ -749,6 +749,65 @@ class ConwayRulesSuite extends FunSuite:
     ) { case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeHasPreviouslyResigned(_)) => }
   }
 
+  test("a member a pending committee update adds may authorise a hot key, through LEDGER") {
+    // LEDGER gives CERTS the actions of the committee's purpose of the proposals before the
+    // transaction (`Conway/Rules/Ledger.hs:367-370`), and GOVCERT admits a cold credential that one
+    // of their committee updates adds (`Conway/Rules/GovCert.hs:197-205`, cardano-ledger f649f975)
+    val cold = key()
+    val hot = key()
+    val staker = key()
+    val in = txIn(1)
+    val s0 = withAccount(
+      conway(
+        Vector(in -> out(alice.address(), 10000 * ada)),
+        conwayParams.copy(govActionDeposit = 100 * ada, protocolMajor = 10)
+      ),
+      staker.credential,
+      0,
+      2 * ada
+    )
+    val update = Proposal(
+      100 * ada,
+      RewardAccount(0, staker.credential),
+      GovAction
+        .UpdateCommittee(None, Set.empty, Map(cold.credential -> BigInt(1000)), Rational(1, 2))
+    )
+    val proposed = admitted(
+      run(
+        s0,
+        tx(
+          body(
+            "uc",
+            Vector(in),
+            Vector(out(alice.address(), 10000 * ada - 200 - 100 * ada)),
+            200,
+            proposals = Vector(update)
+          ),
+          Vector(alice)
+        )
+      )
+    ).nes
+    val coldCredential = ok(Convert.credential[ColdCommittee](cold.credential))
+    val hotCredential = ok(Convert.credential[HotCommittee](hot.credential))
+    def authorise(s: Nes) =
+      val (spend, spent) = utxo(s).iterator.nextOption().getOrElse(fail("the UTxO is empty"))
+      val b = body(
+        "cc",
+        Vector(spend),
+        Vector(out(alice.address(), spent.value.coin - 200)),
+        200,
+        certificates = Vector(TestLedger.Cert.CommitteeAuthorize(cold.credential, hot.credential))
+      )
+      run(s, tx(b, Vector(alice, cold)))
+    refusedBy(authorise(s0)) {
+      case Fails.GovCert(ConwayGovCertPredFailure.ConwayCommitteeIsUnknown(_)) =>
+    }
+    assertEquals(
+      admitted(authorise(proposed)).nes.es.ls.cert.vState.committeeState.creds.get(coldCredential),
+      Some(CommitteeAuthorization.CommitteeHotCredential(hotCredential))
+    )
+  }
+
   test("dormant epochs are counted when no proposal is open, and a proposal revives the DReps") {
     val drep = key()
     val in = txIn(1)
