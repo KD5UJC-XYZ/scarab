@@ -187,7 +187,7 @@ Raw run artifacts (journal extracts, profiles and ledger snapshots) are not publ
 
 ## 76. Vote-time EB validation on Musashi Dojo W49 after changes to Scarab's check, December 11
 
-On December 11, 2026, from 09:58 to 17:43 UTC, the two pools of [section 74](#74-vote-time-endorser-block-validation-on-musashi-dojo-w49) recorded successful validation of **1,066 matched EBs**. The reference pool ran the build of section 75. Scarab's pool ran `d7247561a`, which changes three things in the vote-time check ([What changed in Scarab's check](#what-changed-in-scarabs-check)). Where both pools reapplied every transaction of a script closure, Scarab's check now costs about what the reference's does: **90.6 µs per closure KB against 90.2**, from trace event to trace event, where on December 10 it cost 110.6 against 82.7; the reference's own figure rose as well. Nearly all of Scarab's change is in its transaction loop. On closures of 800 or more transactions, all reapplied, Scarab took **55.2 µs per transaction against 92.5** (December 10: 68.2 against 100.7). The two pools reached the same outcome on 1,063 of the 1,066 EBs. The traffic differed from December 10's (its script closures were smaller), and from this build on Scarab's own duration starts later ([What the timers measure](#what-the-timers-measure)), so the figures compared across the two days are the ones that both builds measure alike ([Against December 10](#against-december-10)).
+On December 11, 2026, from 09:58 to 17:43 UTC, the two pools of [section 74](#74-vote-time-endorser-block-validation-on-musashi-dojo-w49) recorded successful validation of **1,066 matched EBs**. The reference pool ran the build of section 75. Scarab's pool ran `d7247561a`, which changes three things in the vote-time check ([What changed in Scarab's check](#what-changed-in-scarabs-check)). Where both pools reapplied every transaction of a script closure, Scarab's check now costs about what the reference's does: **90.6 µs per closure KB against 90.2**, from trace event to trace event, where on December 10 it cost 110.6 against 82.7. The reference's figure rose because December 11's script closures were smaller: closures of 20 to 99 transactions cost it about the same on both days. Nearly all of Scarab's change is in its transaction loop. On closures of 800 or more transactions, all reapplied, Scarab took **55.2 µs per transaction against 92.5** (December 10: 68.2 against 100.7). The two pools reached the same outcome on 1,063 of the 1,066 EBs. The traffic differed from December 10's (its script closures were smaller), and from this build on Scarab's own duration starts later ([What the timers measure](#what-the-timers-measure)), so the figures compared across the two days are the ones that both builds measure alike ([Against December 10](#against-december-10)).
 
 ### What changed in Scarab's check
 
@@ -229,9 +229,24 @@ The comparison takes the EBs where both pools reapplied every transaction, and s
 | 800+ transactions, µs per transaction | December 11 | 118 | 1,519 | 1,307 (62) | 19.5 | 35.4 | 55.2 | 92.5 |
 <!-- /register -->
 
-- **Script closures.** Scarab's loop went from 77.0 to 54.1 µs per KB, 30% less, and its work before the first transaction stayed at about 32 µs per KB. The reference went from 82.7 to 90.2 µs per KB. The December 11 script closures were smaller (a median of 26 transactions against 75) and their transactions slightly smaller. Within either day bytes, transactions and inputs rise together, so the unit of the cost is not established. Part of the parity is the reference's rise, and part of Scarab's fall may be the traffic or the host. Section 75's replay of one script closure, on identical input, fell 16% for the whole check with both changes. On the 93 script closures of at least 30 transactions the start-to-success medians were 30.5 ms for Scarab and 32.5 ms for the reference, Scarab taking less time on 54.
+- **Script closures.** Scarab's loop went from 77.0 to 54.1 µs per KB, 30% less, and its work before the first transaction stayed at about 32 µs per KB. The reference went from 82.7 to 90.2 µs per KB. The December 11 script closures were smaller (a median of 26 transactions against 75) and their transactions slightly smaller. Within either day bytes, transactions and inputs rise together, so the unit of the cost is not established. Taken by closure size ([below](#script-closures-by-size)), the reference's figure moved by 3% or less between 20 and 99 transactions, and Scarab's fell by 18 to 29% at every size (the row of 100 or more transactions holds 2 EBs on December 11). Section 75's replay of one script closure, on identical input, went from 101.5 to 85.0 ms for the whole check with both changes. On the 93 script closures of at least 30 transactions the start-to-success medians were 30.5 ms for Scarab and 32.5 ms for the reference, Scarab taking less time on 54.
 - **Closures of 800 or more transactions.** Scarab's loop went from 42.1 to 35.4 µs per transaction, and its work before the first transaction from 24.8 to 19.5. These transfers have no reference scripts, so the second change does nothing for them. The reference went from 100.7 to 92.5 µs per transaction, so part of Scarab's change may be the traffic or the host.
 - **Closures of at most 5 transactions.** Start to success took a median of 2.02 ms on Scarab and 2.28 ms on the reference (57 EBs), against 4.11 and 2.90 ms on December 10 (17 EBs).
+
+#### Script closures by size
+
+The script closures of the comparison, grouped by transactions per EB. Each cell gives December 10 / December 11. The figures are medians from start to success, in µs per closure KB. The last column is the median share of the reference's span during which Scarab's span was also running.
+
+<!-- register:table perf-82.t3 -->
+| Closure transactions | EBs | Scarab (µs per KB) | Reference (µs per KB) | Share of the reference's span overlapped by Scarab's |
+|---|---:|---:|---:|---:|
+| 1–19 | 25 / 78 | 132.7 / 109.2 | 87.9 / 102.8 | 0.24 / 0.00 |
+| 20–49 | 54 / 90 | 122.9 / 87.1 | 81.9 / 84.2 | 0.80 / 0.39 |
+| 50–99 | 99 / 34 | 111.6 / 82.6 | 86.4 / 87.7 | 0.95 / 0.68 |
+| 100–255 | 81 / 2 | 103.3 / 84.3 | 79.9 / 87.2 | 0.96 / 0.91 |
+<!-- /register -->
+
+The reference also has a fixed cost per EB outside its own timer, about 1 ms, which weighs more per KB on a small closure. December 11 had more small ones: 78 of 204 under 20 transactions, against 25 of 259. That mix, not a slower reference, raised the reference's figure over all sizes; its own timer moved from 79.2 to 80.9 µs per KB. The two pools share a host. On December 11 Scarab finished sooner, so its span overlapped less of the reference's, yet at the same size the reference's figures did not fall with it: these measurements show no effect of the overlap on the reference.
 
 ### Outcomes and timing of the vote
 
