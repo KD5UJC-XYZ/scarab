@@ -240,7 +240,7 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- gsmEvents.traverse_((phase, e) => node(NodeEvent.GsmTransition(phase, e)))
         _ <- FetchMode.values.toList.traverse_(m => node(NodeEvent.FetchModeChanged(m)))
         _ <- connection.traverse_(Log.sink[ConnectionEvents, ConnectionEvent, IO].emit)
-        _ <- mempool.traverse_(Log.mempool[IO].emit)
+        _ <- mempool.traverse_(Log.mempool[IO](_ => true).emit)
         _ <- forge.traverse_(Log.sink[ForgeEvents, ForgeEvent, IO].emit)
         _ <- follower.traverse_(Log.follower[IO](Some(sched)).emit)
         _ <- follower.traverse_(Log.follower[IO](None).emit)

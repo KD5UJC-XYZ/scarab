@@ -67,12 +67,16 @@ object Log:
         log.emit(event) *> log.tell(LedgerLines.snapshot(at, Some(millis.millis)))
       case e => log.emit(e)
 
-  /** The mempool's events, and the reference's line beside each that has one ([[MempoolLines]]); a
-    * resynchronisation that dropped nothing (one per block) has no line.
+  /** The mempool's events, and the reference's line beside each that has one ([[MempoolLines]]),
+    * built only where `wanted` asks for its kind, as the removals' line; a resynchronisation that
+    * dropped nothing (one per block) has no line.
     */
-  def mempool[F[_]: Applicative](using log: Log[F]): MempoolEvents[F] =
-    case MempoolEvent.Synced(_, _, 0) => Applicative[F].unit
-    case e                            => log.emit(e) *> MempoolLines.beside(e).traverse_(log.tell)
+  def mempool[F[_]: Applicative](wanted: EventKind => Boolean)(using
+      log: Log[F]
+  ): MempoolEvents[F] =
+    case MempoolEvent.Synced(_, _, 0)                                      => Applicative[F].unit
+    case MempoolEvent.Invalidated(_, _, _) if !wanted(EventKind.RemoveTxs) => Applicative[F].unit
+    case e => log.emit(e) *> MempoolLines.beside(e, wanted).traverse_(log.tell)
 
   /** The Genesis traces. */
   def genesis[F[_]](using log: Log[F]): xyz.kd5ujc.scarab.node.GenesisEvents[F] =

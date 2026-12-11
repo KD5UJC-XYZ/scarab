@@ -10,5 +10,15 @@
   "object node.log.Line": null,
   "val node.log.EventKind#name": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.EventKind.of",
+    "object node.log.EventKind",
+    "val node.log.EventKind.served"
+   ],
+   "reason": "which kind of line a connection's step has, so that a caller makes the step's line only where a sink wants it (#1742)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/EventKind.scala"
 }

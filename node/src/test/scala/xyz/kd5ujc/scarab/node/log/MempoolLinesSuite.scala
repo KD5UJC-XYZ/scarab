@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node.log
+
+import cats.data.{NonEmptyVector, Writer}
+import cats.mtl.Tell
+import munit.FunSuite
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.witness.VerificationError
+import xyz.kd5ujc.scarab.ledger.{LedgerFailure, ProviderDefect}
+import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
+import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
+import xyz.kd5ujc.scarab.node.read.ConwayView
+
+/** The reference's mempool lines beside the pool's own: built only where a sink wants their kind,
+  * and a refusal's only where the reference traces one (`TraceMempoolRejectedTx`,
+  * ouroboros-consensus 82ecba32 `Mempool/Update.hs`).
+  */
+class MempoolLinesSuite extends FunSuite:
+  private val id = Bytes.fromArray(Array.fill(32)(0xab.toByte))
+  private val every: EventKind => Boolean = _ => true
+
+  private type Logged[A] = Writer[Vector[Line], A]
+
+  /** The lines the log was told, in order. */
+  private given Log[Logged] = new Tell[Logged, Line]:
+    def functor = cats.Functor[Logged]
+    def tell(line: Line): Logged[Unit] = Writer.tell(Vector(line))
+
+  private def rejected(reason: Rejection): MempoolEvent =
+    MempoolEvent.Rejected(Some(id), reason, 2, 600L)
+
+  test(
+    "a refusal by the rules, by the soft time limit or as a duplicate has the reference's line"
+  ) {
+    List(
+      Rejection.AlreadyHeld(id),
+      Rejection.TooSlow(id, xyz.kd5ujc.scarab.protocol.Era.Conway, 2.seconds)
+    ).foreach(reason =>
+      assertEquals(
+        MempoolLines.beside(rejected(reason), every).map(_.kind),
+        Some(EventKind.RejectedTx)
+      )
+    )
+  }
+
+  test(
+    "no verdict, a transaction larger than the pool, or no ledger state: no line, as the reference traces none"
+  ) {
+    val unverifiable = LedgerFailure.Unverifiable(
+      id,
+      ProviderDefect.Ed25519(
+        VerificationError.ImplementationFailure(new IllegalStateException("broke"))
+      )
+    )
+    List(
+      Rejection.Ledger(unverifiable),
+      Rejection.Full(TxMeasure(300, 0, 0, 0), TxMeasure(100, 0, 0, 0)),
+      Rejection.NoLedger(ConwayView.Unavailable.InByron)
+    ).foreach(reason => assertEquals(MempoolLines.beside(rejected(reason), every), None, reason))
+  }
+
+  test("a line no sink wants is not built, and neither is the removals' line") {
+    val nothing: EventKind => Boolean = _ => false
+    assertEquals(MempoolLines.beside(MempoolEvent.Added(id, 300, 2, 600L), nothing), None)
+    assertEquals(MempoolLines.beside(rejected(Rejection.AlreadyHeld(id)), nothing), None)
+    val invalidated = MempoolEvent.Invalidated(NonEmptyVector.one(id), 1, 300L)
+    val (lines, _) = Log.mempool[Logged](_ != EventKind.RemoveTxs).emit(invalidated).run
+    assertEquals(lines, Vector.empty)
+    val (wanted, _) = Log.mempool[Logged](every).emit(invalidated).run
+    assertEquals(wanted.map(_.kind), Vector(EventKind.RemoveTxs))
+  }

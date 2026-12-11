@@ -6,7 +6,7 @@ import cats.syntax.all.*
 import fs2.Stream
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.consensus.VolatileChain
-import xyz.kd5ujc.scarab.node.read.{ChainRead, InEra}
+import xyz.kd5ujc.scarab.node.read.{ChainRead, InEra, Read}
 
 /** What the reference's `LedgerMetrics` line says of the ledger state at the chain's tip
   * (cardano-node 11.1.3 `Cardano/Node/Tracing/Tracers/LedgerMetrics.hs`).
@@ -33,13 +33,12 @@ object LedgerMetrics:
     */
   val AfterOnset: FiniteDuration = 700.millis
 
-  def of[S](slot: BigInt, chain: VolatileChain[S])(using read: ChainRead[S]): LedgerMetrics =
-    val (utxo, delegations) = chain.state
+  /** The figures of `chain`'s tip at `slot`, or why its ledger state could not be read. */
+  def of[S](slot: BigInt, chain: VolatileChain[S])(using read: ChainRead[S]): Read[LedgerMetrics] =
+    chain.state
       .ledger(chain.tipRef)
-      .toOption
-      .flatten
-      .fold((0, 0)) { case InEra.Of(_, l) => (l.utxo.size, l.delegationCount) }
-    LedgerMetrics(slot, utxo, delegations, density(chain))
+      .map(_.fold((0, 0)) { case InEra.Of(_, l) => (l.utxo.size, l.delegationCount) })
+      .map((utxo, delegations) => LedgerMetrics(slot, utxo, delegations, density(chain)))
 
   /** `fragmentChainDensity` (cardano-node 11.1.3 `Tracers/ChainDB.hs` 2800-2822): the blocks after
     * the oldest volatile one per slot since it, 0 for none. A boundary block, whose number is 0 at

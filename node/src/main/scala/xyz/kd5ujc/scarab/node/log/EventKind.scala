@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.node.log
 
 import io.circe.Json
+import xyz.kd5ujc.scarab.network.DiffusionEvent
 import java.time.Instant
 
 /** What one event says in the log: its kind (which gives its namespace), its severity, and the
@@ -456,3 +457,20 @@ enum EventKind(val area: Area, val severity: Severity):
 
   /** `Area.Kind`, as the configuration names it. */
   def namespace: String = s"$area.$this"
+
+object EventKind:
+  /** The kind of the line of `event` ([[DiffusionLines]]), for a caller that makes the line only
+    * where a sink wants it.
+    */
+  def of(event: DiffusionEvent): EventKind = event match
+    case _: DiffusionEvent.DownloadedHeader      => DownloadedHeader
+    case _: DiffusionEvent.SendFetchRequest      => SendFetchRequest
+    case _: DiffusionEvent.CompletedBlockFetch   => CompletedBlockFetch
+    case _: DiffusionEvent.ServerUpdate          => ServerHeaderUpdate
+    case _: DiffusionEvent.SendBlock             => SendBlock
+    case _: DiffusionEvent.TransactionsCollected => TxSubmissionCollected
+    case _: DiffusionEvent.TransactionsProcessed => TxSubmissionProcessed
+
+  /** The kinds of the lines the servers tell of. */
+  val served: Vector[EventKind] =
+    Vector(ServerHeaderUpdate, SendBlock, TxSubmissionCollected, TxSubmissionProcessed)

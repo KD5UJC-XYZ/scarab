@@ -128,7 +128,6 @@
 {"event":"addedTx","at":"2026-10-16T12:00:00Z","tx":{"txid":"abababab"},"mempoolSize":{"numTxs":2,"bytes":600}}
 {"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":null,"reason":"malformed transaction: ArrayLength(transaction,3,2)"}
 {"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"mempool full: 300 bytes needed, 100 free"}
-{"event":"rejectedTx","at":"2026-10-16T12:00:00Z","tx":{"txid":"abababab"},"mempoolSize":{"numTxs":2,"bytes":600}}
 {"event":"mempoolDropped","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"tx abababababababab is already in the mempool","cause":"Revalidation"}
 {"event":"mempoolDropped","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"tx abababababababab is already in the mempool","cause":"Withdrawal"}
 {"event":"mempoolWaiting","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"mempool full: 300 bytes needed, 100 free"}

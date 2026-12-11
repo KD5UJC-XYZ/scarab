@@ -174,9 +174,12 @@ The last six describe one runtime: they show how one node's run went, and do not
 Seven more of the reference's lines say what becomes of transactions and of the ledger: `txSubmissionCollected` and
 `txSubmissionProcessed` around each reply of a peer's transactions, `addedTx`, `rejectedTx` and `removeTxs` as the
 mempool takes, refuses and drops them, `tookSnapshot` around a ledger snapshot and `ledgerMetrics` once a slot.
-Like those of block diffusion, none is written unless a `--log-severity` asks for it (`file:Mempool=Debug`,
+Like those of block diffusion, none is written or built unless a `--log-severity` asks for it (`file:Mempool=Debug`,
 `file:Storage=Info`, `file:Node.LedgerMetrics=Info`), and the figures of `ledgerMetrics` are not taken unless it is.
-A transaction is named by the first 8 hex digits of its id, as cardano-node writes it.
+A transaction is named by the first 8 hex digits of its id, and a snapshot's tip as the `show` of a `RealPoint`, as
+cardano-node 11.1.3 writes them; the benchmarking specification's draft asks for the whole id and `hash@slot`, and
+`devnet.py pool --observability 3` counts a difference from its schemas that the Haskell pools' lines share as theirs,
+not as a failure.
 
 ### Log events
 
@@ -290,7 +293,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `mempoolSynced` | `Mempool.MempoolSynced` | Info | `count`, `bytes`, `dropped` |
 | `getSnapshotFor` | `Mempool.GetSnapshotFor` | Debug | `timeLimit`, `slot`, `ledgerState`, `duration`, `cached`. Computed snapshots also include `steps` and `done` (`EndReached` or `TimeoutReached`). Times are seconds. |
 | `addedTx` | `Mempool.AddedTx` | Info | `tx` (`txid`: the first 8 hex digits of its id), `mempoolSize` (`numTxs`, `bytes`) after it; the reference's line beside `mempoolAdded`, not written unless a `--log-severity` admits `Info` (see [transactions and the ledger](#transactions-and-the-ledger)) |
-| `rejectedTx` | `Mempool.RejectedTx` | Info | `tx`, `mempoolSize`: a refusal by the rules or the pool's capacity, beside `mempoolRejected`; none for a transaction that is not decoded or that the validation found no verdict on |
+| `rejectedTx` | `Mempool.RejectedTx` | Info | `tx`, `mempoolSize`: a refusal by the rules, by the soft time limit or as a transaction already held, beside `mempoolRejected`; none for a transaction that is not decoded, that the validation found no verdict on, that is larger than the whole pool (the reference waits for room) or that came while the node had no ledger state, as the reference traces none |
 | `removeTxs` | `Mempool.RemoveTxs` | Info | `txs` (each `tx`), `mempoolSize`: the transactions a synchronisation with the ledger removed, those a block took among them |
 | `txSubmissionCollected` | `Mempool.TxSubmissionCollected` | Debug | `peer`, `count`: the transactions of a peer's reply go to the mempool |
 | `txSubmissionProcessed` | `Mempool.TxSubmissionProcessed` | Debug | `peer`, `accepted`, `rejected`: the mempool has answered for them |

@@ -37,9 +37,10 @@
    ]
   },
   "def node.LedgerMetrics.of": {
-   "class": "Mirror",
-   "digest": "b0993f7a62bd428e",
-   "note": "the UTxO count of the tip's ledger (the reference reads the LedgerDB's table size, the same count; 0 in Byron), the delegations and the density",
+   "class": "Gap",
+   "digest": "437c53208119c180",
+   "note": "the UTxO count of the tip's ledger (the reference reads the LedgerDB's table size, the same count; 0 in Byron), the delegations and the density; a ledger state that cannot be read gives no line and is not reported, where the reference's can always be read (#1742)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938671",
    "structure": "same",
    "upstream": [
     {
@@ -58,7 +59,7 @@
    "class": "Gap",
    "digest": "05d53172c175ebb6",
    "note": "700 ms after each new slot, as the reference; TraceOptionLedgerMetricsFrequency (every Nth slot) is not read, so every slot has its figure",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7636979438",
    "structure": "differs",
    "upstream": [
     {
@@ -74,9 +75,10 @@
    ]
   },
   "object node.LedgerMetrics": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "6e4b03eea79c1157",
-   "note": "the figures and their schedule",
+   "note": "the figures and their schedule; every slot has its figure, as TraceOptionLedgerMetricsFrequency is not read (#1742)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7636979438",
    "structure": "same",
    "upstream": [
     {

@@ -19,9 +19,10 @@
    ]
   },
   "def node.log.LedgerLines.snapshot": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "fdffdbba29ce0ced",
-   "note": "forMachine of TookSnapshot: the tip as the show of a RealPoint, the edge or the seconds",
+   "note": "forMachine of TookSnapshot: the tip as the show of a RealPoint, the edge or the seconds; the closing time is the storage's whole milliseconds from before the sync of the chain to after the old snapshots are pruned, where the reference encloses only the write (#1742)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938170",
    "structure": "same",
    "upstream": [
     {
@@ -37,9 +38,10 @@
    ]
   },
   "object node.log.LedgerLines": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "d980876a91bb6525",
-   "note": "the ledger's lines",
+   "note": "the ledger's lines; a snapshot's closing time spans more than the write (#1742)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938170",
    "structure": "same",
    "upstream": [
     {
