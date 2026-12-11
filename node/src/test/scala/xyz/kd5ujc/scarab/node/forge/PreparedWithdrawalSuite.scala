@@ -206,6 +206,56 @@ class PreparedWithdrawalSuite extends FailsOnUncaught:
       )
     )
 
+  /** What a selection prepared ahead of `slot` on `ticked` from `pool` fills, with the verifier
+    * that has no verdict: the fill takes the pool's tickets once and ends at the slot.
+    */
+  private def preparedDijkstra(
+      pool: Mempool[IO],
+      env: MempoolEnv,
+      ledger: DijkstraLedger,
+      state: MirrorState,
+      tip: BlockRef,
+      ticked: NewEpochState[Dijkstra],
+      slot: BigInt
+  ): IO[PreparedForging.Filled] =
+    for
+      turns <- Ref.of[IO, Int](0)
+      prepared <- new PreparedForging[IO](pool, None, IO.pure(env.copy(verdicts = defective)))
+        .dijkstra(
+          slot,
+          DijkstraParent((), Some(tip), ticked, ticked, None),
+          ticked,
+          setup.txClock.at(state, Era.Dijkstra, slot),
+          CertifyDecision.NothingAnnounced,
+          Capacity.dijkstraBlockUnit(ledger.params),
+          Capacity.endorserBlockCapacity(ledger.params),
+          turns.getAndUpdate(_ + 1).map(n => Option.when(n > 0)(PreparedTxs.Boundary.Slot)),
+          IO.never
+        )
+    yield prepared.fold(fail("no selection at the slot's onset"))(_._2)
+
+  /** The tickets a selection prepared ahead of the slot withholds, each for the verifier's defect.
+    */
+  private def withheldTickets(filled: PreparedForging.Filled): Set[Mempool.Ticket] =
+    filled match
+      case PreparedForging.Filled.Ahead(_, _, count, withheld) =>
+        assertEquals(count, 0, "no transaction kept")
+        withheld.toVector.foreach {
+          case (
+                ticket,
+                Rejection.DijkstraUnjudged(
+                  Some(unjudged),
+                  DijkstraUnjudged.Rules(
+                    DijkstraRuleDefect.Ledger(Unverifiable(_, ProviderDefect.Ed25519(_)))
+                  )
+                )
+              ) =>
+            assertEquals(unjudged, ticket.id, "the verifier's defect is the withheld transaction's")
+          case other => fail(s"not withheld for the verifier's defect: $other")
+        }
+        withheld.keySet
+      case other => fail(s"not a selection prepared ahead of the slot: $other")
+
   test(
     "a Dijkstra preparation's withheld transaction leaves by ticket: the one admitted again since stays"
   ) {
@@ -227,56 +277,36 @@ class PreparedWithdrawalSuite extends FailsOnUncaught:
       // build validates the transaction in full again, and the verifier has no verdict on a witness
       ticked = underMajor(tickedAt(state, slot), Version.lit(13))
       _ = assertNotEquals(versionOf.get(ticked.es.ls.utxo.gov.cgsCurPParams).pvMajor, admittedUnder)
-      turns <- Ref.of[IO, Int](0)
-      prepared <- new PreparedForging[IO](pool, None, IO.pure(env.copy(verdicts = defective)))
-        .dijkstra(
-          slot,
-          DijkstraParent((), Some(tip), ticked, ticked, None),
-          ticked,
-          setup.txClock.at(state, Era.Dijkstra, slot),
-          CertifyDecision.NothingAnnounced,
-          Capacity.dijkstraBlockUnit(ledger.params),
-          Capacity.endorserBlockCapacity(ledger.params),
-          turns.getAndUpdate(_ + 1).map(n => Option.when(n > 0)(PreparedTxs.Boundary.Slot)),
-          IO.never
-        )
+      filled <- preparedDijkstra(pool, env, ledger, state, tip, ticked, slot)
       // before the attempt counts, it leaves the pool and is admitted again
       _ <- pool.removeTxsEvenIfValid(Set(id))
       _ <- offer(pool, submitted, id)
       again <- pool.snapshot
-      filled = prepared.fold(fail("no selection at the slot's onset"))(_._2)
       _ <- filled.withdrawal.withdrawFrom(pool)
       after <- pool.snapshot
+      // prepared again, the admission made since is withheld in turn, and leaves the pool
+      refilled <- preparedDijkstra(pool, env, ledger, state, tip, ticked, slot)
+      _ <- refilled.withdrawal.withdrawFrom(pool)
+      emptied <- pool.snapshot
     yield
       val admitted = judged.entries.map(Mempool.Ticket.of)
       val readmitted = again.entries.map(Mempool.Ticket.of)
-      filled match
-        case PreparedForging.Filled.Ahead(_, _, count, withheld) =>
-          assertEquals(count, 0, "no transaction kept")
-          assertEquals(withheld.keySet, admitted.toSet, "the admission withheld by ticket")
-          withheld.toVector.foreach {
-            case (
-                  ticket,
-                  Rejection.DijkstraUnjudged(
-                    Some(unjudged),
-                    DijkstraUnjudged.Rules(
-                      DijkstraRuleDefect.Ledger(Unverifiable(_, ProviderDefect.Ed25519(_)))
-                    )
-                  )
-                ) =>
-              assertEquals(
-                unjudged,
-                ticket.id,
-                "the verifier's defect is the withheld transaction's"
-              )
-            case other => fail(s"not withheld for the verifier's defect: $other")
-          }
-        case other => fail(s"not a selection prepared ahead of the slot: $other")
+      assertEquals(withheldTickets(filled), admitted.toSet, "the admission withheld by ticket")
       assertEquals(readmitted.map(_.id), Vector(id), "the transaction admitted again")
       assert(readmitted.forall(!admitted.contains(_)), "the admission made again has a new ticket")
       assertEquals(
         after.entries.map(Mempool.Ticket.of),
         readmitted,
         "only the admission made since preparation is left"
+      )
+      assertEquals(
+        withheldTickets(refilled),
+        readmitted.toSet,
+        "prepared again, the admission made since withheld by ticket"
+      )
+      assertEquals(
+        emptied.entries.map(Mempool.Ticket.of),
+        Vector.empty,
+        "the withheld admission left the pool"
       )
   }
