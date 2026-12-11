@@ -17,8 +17,8 @@ class TraceOptionsSuite extends munit.FunSuite:
   private val scarabOwn = EventKind.Started
   private val shutdown = EventKind.ShutdownArmedAt
 
-  test("a file without TraceOptions has cardano-node's defaults: Forge.Loop at Info, else Notice") {
-    val set = thresholds("""{"Protocol": "Cardano"}""")
+  test("empty TraceOptions are cardano-node's defaults: Forge.Loop at Info, else Notice") {
+    val set = thresholds("""{"Protocol": "Cardano", "TraceOptions": {}}""")
     assertEquals(set(forgeLoop), Threshold.AtLeast(Severity.Info))
     assertEquals(set(shutdown), Threshold.AtLeast(Severity.Notice))
     assertEquals(set(scarabOwn), Threshold.AtLeast(Severity.Notice))
@@ -41,6 +41,27 @@ class TraceOptionsSuite extends munit.FunSuite:
   test("options that set no severity leave the root at Notice, without the defaults' Info") {
     val set = thresholds("""{"TraceOptions": {"Forge.Loop": {"detail": "DDetailed"}}}""")
     assertEquals(set(forgeLoop), Threshold.AtLeast(Severity.Notice))
+  }
+
+  test("a file without tracing options is refused, as the reference refuses to start") {
+    assertEquals(
+      TraceOptions.fromConfig("""{"Protocol": "Cardano"}"""),
+      Left(ConfigError(ConfigProblem.MissingField("configuration", "TraceOptions")))
+    )
+  }
+
+  test("the options may be HermodTracing's or Options, the reference's other forms") {
+    val silent = Threshold.Silence
+    assertEquals(
+      thresholds("""{"HermodTracing": {"Options": {"Forge": {"severity": "Silence"}}}}""")(
+        forgeLoop
+      ),
+      silent
+    )
+    assertEquals(
+      thresholds("""{"Options": {"Forge": {"severity": "Silence"}}}""")(forgeLoop),
+      silent
+    )
   }
 
   test("_root_ is the root, and its severity wins over the empty key's") {
@@ -76,7 +97,7 @@ class TraceOptionsSuite extends munit.FunSuite:
   }
 
   test("a file that is not a JSON object sets the defaults, for the start to report") {
-    assertEquals(TraceOptions.fromConfig("{"), TraceOptions.fromConfig("{}"))
+    assertEquals(TraceOptions.fromConfig("{"), TraceOptions.fromConfig("""{"TraceOptions": {}}"""))
   }
 
   test(

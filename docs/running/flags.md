@@ -89,8 +89,9 @@ unknown flags of `run` for now (#222).
 The log under `run` is the reference's as well. Stdout writes the reference's format (`--log-stdout` chooses
 another), and the configuration file's `TraceOptions` choose the lines on stdout and in the log file, as
 cardano-node reads them: the severity of the longest namespace that sets one, among a line's namespace in the
-reference's format and its prefixes, with cardano-node's own defaults where the file has no `TraceOptions`
-(`Forge.Loop` at `Info`, the rest at `Notice`). A `--log-severity` rule wins over the file, and the error stream
-keeps Scarab's thresholds. Only the severity is read; an option's `detail`, `backends` and `maxFrequency` are not
-(#222). The lines' `host` is the machine's name or `TRACE_DISPATCHER_LOGGING_HOSTNAME`, as the reference's.
+reference's format and its prefixes, with cardano-node's own defaults where `TraceOptions` is empty (`Forge.Loop`
+at `Info`, the rest at `Notice`). `Options`, alone or within `HermodTracing`, is read as `TraceOptions`, and a file
+with none of them is refused, as the reference refuses to start. A `--log-severity` rule wins over the file, and
+the error stream keeps Scarab's thresholds. Only the severity is read; an option's `detail`, `backends` and
+`maxFrequency` are not, and a `HermodTracing` that names another file is not followed (#222). The lines' `host` is the machine's name or `TRACE_DISPATCHER_LOGGING_HOSTNAME`, as the reference's.
 

@@ -2,7 +2,7 @@
  "entries": {
   "def node.log.TraceOptions.fromConfig": {
    "class": "Gap",
-   "digest": "fefe7661621818db",
+   "digest": "772243e1bcc4feea",
    "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
@@ -31,11 +31,21 @@
   },
   "def node.log.TraceOptions.thresholds": {
    "class": "Gap",
-   "digest": "6c9f9b0dbd77778a",
-   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's",
+   "digest": "85587286596632b3",
+   "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's; a file without tracing options is refused, as initTraceDispatcher's read refuses it; HermodTracing naming another file is not followed",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
    "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      63,
+      94
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "parseJSON"
+    },
     {
      "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
      "lines": [
@@ -70,7 +80,7 @@
   },
   "object node.log.TraceOptions": {
    "class": "Gap",
-   "digest": "1c9dd04e519e5992",
+   "digest": "c875eaad230cb94a",
    "note": "the severities of TraceOptions under run, from one table over Scarab's event kinds by their namespace in the reference's format, where the reference configures each tracer; detail, backends and maxFrequency are not read; no suite compares the lines chosen with the reference's",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",
