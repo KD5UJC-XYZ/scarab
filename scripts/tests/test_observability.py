@@ -46,6 +46,18 @@ class SchemaTest(unittest.TestCase):
         for ns, part in ((HEADER, "/data/slot: missing"), (REQUEST, "/data/length: not of type"), (FETCHED, "/at: ")):
             self.assertTrue(any(p.startswith(part) for p in found[ns]["problems"]), (ns, found[ns]))
 
+    def test_a_form_the_reference_shares_is_no_failure_and_one_it_lacks_is(self):
+        # cardano-node 11.1.3 writes a transaction's id as its first 8 hex digits, where the specification asks for 64
+        added = '{"at":"2026-09-07T12:38:11.444579858Z","ns":"Mempool.AddedTx","data":{"kind":"TraceMempoolAddedTx",' \
+            '"tx":{"txid":"%s"},"mempoolSize":{"bytes":210,"numTxs":1}},"sev":"Info","thread":"214","host":"node-1"}'
+        ours = LINES + [added % "0a1b2c3d"]
+        shared = observability.judge(ours, {"other": ours}, schemas=SCHEMAS)
+        entry = shared["specification"]["schema"]["Mempool.AddedTx"]
+        self.assertEqual((entry["problems"], [p.split(":")[0] for p in entry["asReference"]]), ({}, ["/data/tx/txid"]))
+        self.assertFalse([f for f in shared["failures"] if f.startswith("Mempool.AddedTx")])
+        alone = observability.judge(ours, {"other": LINES + [added % ("0a" * 32)]}, schemas=SCHEMAS)
+        self.assertTrue([f for f in alone["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")], alone["failures"])
+
     def test_a_schema_keyword_this_reader_does_not_check_is_refused(self):
         with self.assertRaises(ValueError):
             SCHEMAS._known({"properties": {"a": {"maxLength": 3}}})
