@@ -11,5 +11,13 @@
   "object node.log.Log": null,
   "type node.log.Log": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.Log.storage"
+   ],
+   "reason": "routes the storage's events to the log, with the reference's TookSnapshot line beside a written snapshot (#1742)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Log.scala"
 }

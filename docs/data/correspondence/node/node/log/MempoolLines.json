@@ -1,0 +1,71 @@
+{
+ "entries": {
+  "def node.log.MempoolLines.beside": {
+   "class": "Gap",
+   "digest": "11dba6c926cfce74",
+   "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/Consensus.hs",
+     "lines": [
+      1077,
+      1092
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      1194,
+      1211
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "def node.log.MempoolLines.removed": {
+   "class": "Mirror",
+   "digest": "db254e388f8e5162",
+   "note": "forMachine of TraceMempoolRemoveTxs at normal detail: each transaction without its error",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/Consensus.hs",
+     "lines": [
+      1093,
+      1107
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "object node.log.MempoolLines": {
+   "class": "Gap",
+   "digest": "8a7192831575d6ad",
+   "note": "one function over the mempool's typed events, beside the pool's own lines, where the reference has a LogFormatting instance per trace type; the fields at normal detail; no suite compares the lines with the reference's in CI (devnet.py pool --observability 3 does, by hand)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/Consensus.hs",
+     "lines": [
+      1077,
+      1107
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/MempoolLines.scala"
+}
