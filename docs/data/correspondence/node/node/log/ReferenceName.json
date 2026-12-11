@@ -2,8 +2,8 @@
  "entries": {
   "def node.log.ReferenceName.of": {
    "class": "Gap",
-   "digest": "1d5f44be78d59148",
-   "note": "the reference's namespace and kind for the forging loop's kinds, for a block's way through the node (ChainSync, BlockFetch and ChainDB.AddBlockEvent) and for Resources, from one table over Scarab's own event catalogue where the reference has a MetaTrace instance per trace type; the other kinds are Scarab's; no suite compares the lines with the reference's; the W49 build's forging lines (ForgePrepared, ForgePreparedPartial, ForgeUnprepared, ForgeNoLeiosCert) stay Scarab's until their fields are checked against the reference's traces of those names",
+   "digest": "c2163573aec96843",
+   "note": "the reference's namespace and kind for the forging loop's kinds, for a block's way through the node (ChainSync, BlockFetch and ChainDB.AddBlockEvent) and for Resources, from one table over Scarab's own event catalogue where the reference has a MetaTrace instance per trace type; the other kinds are Scarab's; no suite compares the lines with the reference's; the W49 build's forging lines (ForgePrepared, ForgePreparedPartial, ForgeUnprepared, ForgeNoLeiosCert) stay Scarab's until their fields are checked against the reference's traces of those names; the mempool's AddedTx, RejectedTx and RemoveTxs, LedgerMetrics and TookSnapshot under the reference's namespaces",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
    "upstream": [

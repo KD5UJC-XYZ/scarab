@@ -1,0 +1,69 @@
+{
+ "entries": {
+  "def node.log.LedgerLines.metrics": {
+   "class": "Mirror",
+   "digest": "371ac61152c1c7bf",
+   "note": "forMachine of LedgerMetrics",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LedgerMetrics.hs",
+     "lines": [
+      135,
+      155
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "def node.log.LedgerLines.snapshot": {
+   "class": "Mirror",
+   "digest": "fdffdbba29ce0ced",
+   "note": "forMachine of TookSnapshot: the tip as the show of a RealPoint, the edge or the seconds",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/ChainDB.hs",
+     "lines": [
+      1862,
+      1867
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "object node.log.LedgerLines": {
+   "class": "Mirror",
+   "digest": "d980876a91bb6525",
+   "note": "the ledger's lines",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LedgerMetrics.hs",
+     "lines": [
+      135,
+      155
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/ChainDB.hs",
+     "lines": [
+      1862,
+      1867
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LedgerLines.scala"
+}

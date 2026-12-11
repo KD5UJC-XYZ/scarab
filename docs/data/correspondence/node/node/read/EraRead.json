@@ -49,5 +49,43 @@
   "val node.read.MirrorEraRead#poolCount": null,
   "val node.read.MirrorEraRead#scalars": null
  },
+ "entries": {
+  "def node.read.EraRead#delegationCount": {
+   "class": "Mirror",
+   "digest": "5462148a94601a7f",
+   "note": "the delegators of every registered pool",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Queries.hs",
+     "lines": [
+      258,
+      267
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "ledgerDelegMapSize"
+    }
+   ]
+  },
+  "val node.read.MirrorEraRead#delegationCount": {
+   "class": "Mirror",
+   "digest": "69b8cc6ec27bc15b",
+   "note": "the delegators of every registered pool",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Queries.hs",
+     "lines": [
+      258,
+      267
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "ledgerDelegMapSize"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/read/EraRead.scala"
 }
