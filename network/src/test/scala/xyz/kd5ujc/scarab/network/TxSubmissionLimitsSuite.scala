@@ -782,7 +782,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             def known(txId: Bytes) = IO.pure(false)
             def submit(originals: Vector[EraTx])(using
                 cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-            ) = taken.update(_ ++ originals)
+            ) = taken.update(_ ++ originals).as(originals.size)
           requested <- typed {
             linked(protocols = Set(4)).use { (client, server) =>
               for
@@ -922,7 +922,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             def known(txId: Bytes) = IO.pure(false)
             def submit(originals: Vector[EraTx])(using
                 cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-            ) = taken.update(_ :+ originals)
+            ) = taken.update(_ :+ originals).as(originals.size)
           next <- typed {
             linked(protocols = Set(4)).use { (client, server) =>
               for
@@ -989,7 +989,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
               def known(txId: Bytes) = IO.pure(false)
               def submit(originals: Vector[EraTx])(using
                   cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-              ) = taken.update(_ :+ originals)
+              ) = taken.update(_ :+ originals).as(originals.size)
             _ <- typed {
               linked(protocols = Set(4)).use { (client, server) =>
                 for
@@ -1036,7 +1036,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             def known(txId: Bytes) = called.set(true).as(false)
             def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
                 cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-            ) = called.set(true)
+            ) = called.set(true).as(originals.size)
           result <- typed {
             linked(protocols = Set(4)).use { (client, server) =>
               for
@@ -1073,7 +1073,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     def known(txId: Bytes) = IO.pure(false)
     def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
         cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-    ) = IO.unit
+    ) = IO.pure(0)
 
   test("requested bodies use the reference shortWait10s instead of the old60s"):
     TestControl

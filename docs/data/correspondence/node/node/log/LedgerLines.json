@@ -1,0 +1,71 @@
+{
+ "entries": {
+  "def node.log.LedgerLines.metrics": {
+   "class": "Mirror",
+   "digest": "371ac61152c1c7bf",
+   "note": "forMachine of LedgerMetrics",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LedgerMetrics.hs",
+     "lines": [
+      135,
+      155
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "def node.log.LedgerLines.snapshot": {
+   "class": "Gap",
+   "digest": "fdffdbba29ce0ced",
+   "note": "forMachine of TookSnapshot: the tip as the show of a RealPoint, the edge or the seconds; the closing time is the storage's whole milliseconds from before the sync of the chain to after the old snapshots are pruned, where the reference encloses only the write (#1742)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938170",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/ChainDB.hs",
+     "lines": [
+      1862,
+      1867
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  },
+  "object node.log.LedgerLines": {
+   "class": "Gap",
+   "digest": "d980876a91bb6525",
+   "note": "the ledger's lines; a snapshot's closing time spans more than the write (#1742)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938170",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LedgerMetrics.hs",
+     "lines": [
+      135,
+      155
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    },
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/ChainDB.hs",
+     "lines": [
+      1862,
+      1867
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "forMachine"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LedgerLines.scala"
+}

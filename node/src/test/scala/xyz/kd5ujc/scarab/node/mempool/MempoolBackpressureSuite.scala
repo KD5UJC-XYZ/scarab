@@ -331,7 +331,7 @@ class MempoolBackpressureSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       }
       assertEquals(waits, Vector.empty)
       assertEquals(
-        log.collect { case MempoolEvent.Rejected(Some(id), _: Rejection.Full) => id },
+        log.collect { case MempoolEvent.Rejected(Some(id), _: Rejection.Full, _, _) => id },
         Vector(idOf(oversized), idOf(oversized))
       )
   }

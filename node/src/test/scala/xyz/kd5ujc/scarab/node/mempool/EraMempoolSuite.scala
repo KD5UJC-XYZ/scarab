@@ -846,7 +846,7 @@ class EraMempoolSuite
         "the Babbage one is held and offered as Babbage's"
       )
       assertEquals(
-        events.collect { case MempoolEvent.Rejected(_, reason) => reason },
+        events.collect { case MempoolEvent.Rejected(_, reason, _, _) => reason },
         Vector(Rejection.WrongEra(Era.Conway.index, Era.Babbage)),
         "the Conway one is refused with the era mismatch"
       )

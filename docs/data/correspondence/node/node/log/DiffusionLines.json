@@ -21,7 +21,7 @@
   },
   "def node.log.DiffusionLines.line": {
    "class": "Gap",
-   "digest": "be006e8858c4e550",
+   "digest": "4322349b671978eb",
    "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
@@ -109,7 +109,7 @@
   },
   "object node.log.DiffusionLines": {
    "class": "Gap",
-   "digest": "c018e04c7861d871",
+   "digest": "8bbcead255e6a9e6",
    "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
@@ -197,5 +197,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.DiffusionLines.seconds"
+   ],
+   "reason": "the JSON form of a NominalDiffTime, its exact seconds, which the lines that carry a duration share (#1742)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/DiffusionLines.scala"
 }

@@ -359,7 +359,7 @@ class PeerDefectPolicySuite extends FailsOnUncaught:
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-        ) = IO.unit
+        ) = IO.pure(0)
     )
     val settings = Peer.Settings(
       SocketAddress(host"127.0.0.1", port"3001"),

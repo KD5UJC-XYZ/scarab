@@ -51,7 +51,14 @@ class LogRouterSuite extends CatsEffectSuite:
     EventKind.SendFetchRequest,
     EventKind.CompletedBlockFetch,
     EventKind.ServerHeaderUpdate,
-    EventKind.SendBlock
+    EventKind.SendBlock,
+    EventKind.AddedTx,
+    EventKind.RejectedTx,
+    EventKind.RemoveTxs,
+    EventKind.TxSubmissionCollected,
+    EventKind.TxSubmissionProcessed,
+    EventKind.TookSnapshot,
+    EventKind.LedgerMetrics
   )
 
   test(
@@ -59,7 +66,12 @@ class LogRouterSuite extends CatsEffectSuite:
   ) {
     val quiet = settings()
     val asked =
-      settings("log-severity" -> "file:Chain=Info", "log-severity" -> "file:Node=Info")
+      settings(
+        "log-severity" -> "file:Chain=Info",
+        "log-severity" -> "file:Node=Info",
+        "log-severity" -> "file:Mempool=Debug",
+        "log-severity" -> "file:Storage=Info"
+      )
     measured.foreach { kind =>
       List(Sink.Stdout, Sink.File).foreach(sink =>
         assert(!quiet.threshold(sink, kind).admits(kind.severity), kind)

@@ -10,6 +10,8 @@ import xyz.kd5ujc.scarab.node.forge.{ForgeEvent, ForgeEvents}
 import xyz.kd5ujc.scarab.node.log.Traced.{FollowerLine, Scheduled, Timed}
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, MempoolEvents}
 import xyz.kd5ujc.scarab.node.metrics.EventSink
+import xyz.kd5ujc.scarab.storage.{StorageEvent, StorageEvents}
+import scala.concurrent.duration.*
 
 /** The log, as a capability: cats-mtl's `Tell` of [[Line]]s, the write side of a writer. A `Line`
   * is built only in this package, from an event through its [[Traced]] instance, so what reaches
@@ -57,10 +59,24 @@ object Log:
       override def emitAt(at: java.time.Instant, event: ForgeEvent) =
         log.emit(Timed(event, at)) *> also.emitAt(at, event)
 
-  /** The mempool's events; a resynchronisation that dropped nothing (one per block) has no line. */
-  def mempool[F[_]: Applicative](using log: Log[F]): MempoolEvents[F] =
-    case MempoolEvent.Synced(_, _, 0) => Applicative[F].unit
-    case e                            => log.emit(e)
+  /** The storage's events, and the reference's line beside each snapshot written ([[LedgerLines]]).
+    */
+  def storage[F[_]: Apply](using log: Log[F]): StorageEvents[F] = new StorageEvents[F]:
+    def emit(event: StorageEvent): F[Unit] = event match
+      case StorageEvent.SnapshotWritten(_, Some(at), _, millis) =>
+        log.emit(event) *> log.tell(LedgerLines.snapshot(at, Some(millis.millis)))
+      case e => log.emit(e)
+
+  /** The mempool's events, and the reference's line beside each that has one ([[MempoolLines]]),
+    * built only where `wanted` asks for its kind, as the removals' line; a resynchronisation that
+    * dropped nothing (one per block) has no line.
+    */
+  def mempool[F[_]: Applicative](wanted: EventKind => Boolean)(using
+      log: Log[F]
+  ): MempoolEvents[F] =
+    case MempoolEvent.Synced(_, _, 0)                                      => Applicative[F].unit
+    case MempoolEvent.Invalidated(_, _, _) if !wanted(EventKind.RemoveTxs) => Applicative[F].unit
+    case e => log.emit(e) *> MempoolLines.beside(e, wanted).traverse_(log.tell)
 
   /** The Genesis traces. */
   def genesis[F[_]](using log: Log[F]): xyz.kd5ujc.scarab.node.GenesisEvents[F] =

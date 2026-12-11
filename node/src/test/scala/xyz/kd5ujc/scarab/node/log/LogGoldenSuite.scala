@@ -30,7 +30,7 @@ import xyz.kd5ujc.scarab.node.{
 }
 import xyz.kd5ujc.scarab.node.forge.{ForgeEvent, ForgeEvents}
 import xyz.kd5ujc.scarab.node.mempool.MempoolEvent
-import xyz.kd5ujc.scarab.storage.{StorageEvent, StorageEvents}
+import xyz.kd5ujc.scarab.storage.StorageEvent
 
 /** The JSON lines of the log, byte for byte: one line per sample (`LogSamples`), through the same
   * adapters as in the node, against `fixtures/log/golden.jsonl`. The golden was first written by
@@ -91,6 +91,11 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- node(NodeEvent.ForgotLeiosCertBlocks(2))
         _ <- node(NodeEvent.Memory(memory))
         _ <- node(NodeEvent.Resources(resources))
+        _ <- node(
+          NodeEvent.LedgerMeasured(
+            xyz.kd5ujc.scarab.node.LedgerMetrics(BigInt(4200), 5000053, 1000000, 0.05)
+          )
+        )
         _ <- node(NodeEvent.CpuStarvation(250.millis, 0.1, 1.second))
         _ <- node(NodeEvent.PraosSyncUntrusted(SyncAdvisory.Position.FromOrigin))
         _ <- node(NodeEvent.PraosSyncUntrusted(SyncAdvisory.Position.Behind(BigInt(432001))))
@@ -235,7 +240,7 @@ class LogGoldenSuite extends CatsEffectSuite:
         _ <- gsmEvents.traverse_((phase, e) => node(NodeEvent.GsmTransition(phase, e)))
         _ <- FetchMode.values.toList.traverse_(m => node(NodeEvent.FetchModeChanged(m)))
         _ <- connection.traverse_(Log.sink[ConnectionEvents, ConnectionEvent, IO].emit)
-        _ <- mempool.traverse_(Log.mempool[IO].emit)
+        _ <- mempool.traverse_(Log.mempool[IO](_ => true).emit)
         _ <- forge.traverse_(Log.sink[ForgeEvents, ForgeEvent, IO].emit)
         _ <- follower.traverse_(Log.follower[IO](Some(sched)).emit)
         _ <- follower.traverse_(Log.follower[IO](None).emit)
@@ -248,7 +253,7 @@ class LogGoldenSuite extends CatsEffectSuite:
         )
         _ <- diffusion.traverse_(e => node(NodeEvent.Diffusion(Some(diffusionConnection), e)))
         _ <- diffusion.headOption.traverse_(e => node(NodeEvent.Diffusion(None, e)))
-        _ <- storage.traverse_(Log.sink[StorageEvents, StorageEvent, IO].emit)
+        _ <- storage.traverse_(Log.storage[IO].emit)
         _ <- node(NodeEvent.finished(VolatileChain.genesis(2160, setup.mirrorStart, setup.origin)))
         // the lines JsonLog did not write
         _ <- node(NodeEvent.StateDumped(BigInt(4200), hash, BigInt(3), 120L))
@@ -348,7 +353,11 @@ class LogGoldenSuite extends CatsEffectSuite:
     * `DNormal`). The traces of block diffusion are `forMachine` of the same file (270-279, 515-527,
     * 766-800, 902-914) after the `peer` of the connection, and those of the ChainDB of `ChainDB.hs`
     * (735-785). `Resources` is `forMachine` of `ResourceStats` (trace-resources 0.2.4 `Types.hs`)
-    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`).
+    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`). The
+    * mempool's lines are of the same `Consensus.hs` (1194-1226), the inbound transactions' of
+    * ouroboros-network c45735a5 `tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs`
+    * (19-33), and those of the ledger of cardano-node 11.1.3 `Tracers/ChainDB.hs` (1862-1867) and
+    * `Tracers/LedgerMetrics.hs`.
     */
   private val reference: Map[String, (String, Severity, List[String])] = Map(
     "Forge.Loop.StartLeadershipCheck" -> ("TraceStartLeadershipCheck", Severity.Info, List("slot")),
@@ -403,7 +412,18 @@ class LogGoldenSuite extends CatsEffectSuite:
       Severity.Info,
       List("peer", "tip", "addBlock", "blockingRead", "risingEdge")
     ),
-    "BlockFetch.Server.SendBlock" -> ("BlockFetchServer", Severity.Info, List("peer", "block"))
+    "BlockFetch.Server.SendBlock" -> ("BlockFetchServer", Severity.Info, List("peer", "block")),
+    "Mempool.AddedTx" -> ("TraceMempoolAddedTx", Severity.Info, List("tx", "mempoolSize")),
+    "Mempool.RejectedTx" -> ("TraceMempoolRejectedTx", Severity.Info, List("tx", "mempoolSize")),
+    "Mempool.RemoveTxs" -> ("TraceMempoolRemoveTxs", Severity.Info, List("txs", "mempoolSize")),
+    "TxSubmission.TxInbound.Collected" ->
+      ("TraceTxSubmissionCollected", Severity.Debug, List("peer", "count")),
+    "TxSubmission.TxInbound.Processed" ->
+      ("TraceTxSubmissionProcessed", Severity.Debug, List("peer", "accepted", "rejected")),
+    "ChainDB.LedgerEvent.Snapshot.TookSnapshot" ->
+      ("TookSnapshot", Severity.Info, List("snapshot", "tip", "enclosedTime")),
+    "LedgerMetrics" ->
+      ("LedgerMetrics", Severity.Info, List("slot", "utxoSize", "delegMapSize", "chainDensity"))
   )
 
   /** The other fields some lines of a namespace have: a roll-back served in place of a block, and a

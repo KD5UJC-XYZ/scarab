@@ -63,7 +63,7 @@ class OutboundGenesisInvariantSuite extends FailsOnUncaught:
       def known(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(false)
       def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
           Raise[IO, NetworkError]
-      ) = IO.unit
+      ) = IO.pure(0)
     ServerHandlers(NtNHeader.codec, Resource.pure(cursor), blocks, transactions)
 
   /** `inner` with the TCP identity that the Genesis controls of a connection need. */

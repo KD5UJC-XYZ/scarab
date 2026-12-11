@@ -100,7 +100,7 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         def known(id: Bytes) = IO.pure(false)
         def submit(
             originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx]
-        )(using cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]) = IO.unit
+        )(using cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]) = IO.pure(0)
     yield ServerHandlers[IO, NtNHeader](NtNHeader.codec, server.source, server.blocks, sink)
 
   /** The same peer, stalling on every connection: it announces `headers` headers and then does not

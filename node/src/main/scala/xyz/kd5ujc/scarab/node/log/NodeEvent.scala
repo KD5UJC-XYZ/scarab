@@ -90,6 +90,9 @@ enum NodeEvent:
   /** What the process has used by now. */
   case Resources(stats: xyz.kd5ujc.scarab.node.ResourceStats)
 
+  /** What the ledger at the tip holds in this slot. */
+  case LedgerMeasured(metrics: xyz.kd5ujc.scarab.node.LedgerMetrics)
+
   /** A [[xyz.kd5ujc.scarab.node.MemoryReport]] sample (`--memory-report-seconds`). */
   case Memory(sample: Json)
 
@@ -668,6 +671,7 @@ object NodeEvent:
         "RSS" -> s.residentBytes.asJson,
         "Threads" -> s.threads.asJson
       )
+    case LedgerMeasured(metrics)      => LedgerLines.metrics(metrics)
     case Diffusion(connection, event) => DiffusionLines.line(connection, event)
     case LocalServer(trace)           => LocalServerLines.line(trace)
     case RemoteServer(trace) =>
