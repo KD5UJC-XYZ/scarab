@@ -51,6 +51,9 @@ trait EraRead[E <: EraTag]:
 
   def poolCount: Int
 
+  /** The credentials that delegate to a registered pool. */
+  def delegationCount: Int
+
   /** The pool distribution of the leader check: the one in force this epoch (`nesPd`), or the one
     * the next boundary puts in force (the newest snapshot, `mark`).
     */
@@ -156,6 +159,9 @@ final class MirrorEraRead[E <: EraTag](val state: NewEpochState[E])(using
   lazy val accountCount: Int = EraLedger.accounts(ls).size
 
   lazy val poolCount: Int = EraLedger.pState(ls).stakePools.size
+
+  lazy val delegationCount: Int =
+    EraLedger.pState(ls).stakePools.valuesIterator.map(_.delegators.size).sum
 
   def leaderPools(nextEpoch: Boolean): flat.PoolDistribution =
     (if nextEpoch then EraRead.leaderPools(PoolDistr.of(state.es.snapshots.mark))

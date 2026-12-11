@@ -45,5 +45,5 @@ object ServedChain:
         def known(id: Bytes) = IO.pure(false)
         def submit(
             originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx]
-        )(using cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]) = IO.unit
+        )(using cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]) = IO.pure(0)
     yield ServerHandlers[IO, NtNHeader](NtNHeader.codec, server.source, server.blocks, sink)

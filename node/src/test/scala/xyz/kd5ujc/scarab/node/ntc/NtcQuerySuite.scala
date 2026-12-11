@@ -477,6 +477,7 @@ class NtcQuerySuite extends FunSuite:
       def utxo = innerConway.utxo
       def accountCount = innerConway.accountCount
       def poolCount = innerConway.poolCount
+      def delegationCount = innerConway.delegationCount
       def leaderPools(nextEpoch: Boolean) = innerConway.leaderPools(nextEpoch)
       def paramsNextEpoch(globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals) =
         innerConway.paramsNextEpoch(globals)
@@ -628,6 +629,7 @@ class NtcQuerySuite extends FunSuite:
       def utxo = innerConway.utxo
       def accountCount = innerConway.accountCount
       def poolCount = innerConway.poolCount
+      def delegationCount = innerConway.delegationCount
       def leaderPools(nextEpoch: Boolean) = innerConway.leaderPools(nextEpoch)
       def paramsNextEpoch(globals: xyz.kd5ujc.scarab.ledger.LedgerGlobals) =
         innerConway.paramsNextEpoch(globals)

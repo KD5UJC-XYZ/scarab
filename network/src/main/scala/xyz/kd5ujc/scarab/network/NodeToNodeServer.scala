@@ -27,8 +27,8 @@ import scala.concurrent.duration.*
   *   build's: the node's relay of endorser-block announcements and offers; none answers no request
   *   ([[LeiosNotifyServer.silent]]).
   * @param diffusion
-  *   Where the servers tell of the headers they announce and the blocks they send; none tells
-  *   nobody, and nothing is measured for it.
+  *   Where the servers tell of the headers they announce, the blocks they send and the transactions
+  *   they take; none tells nobody, and nothing is measured for it.
   */
 final class ServerHandlers[F[_], P](
     val codec: ChainSync.PayloadCodec[P],
@@ -191,7 +191,9 @@ object NodeToNodeServer:
       ).background
       _ <- guarded("tx-submission")(
         episode(Temperature.Hot, onDemand(started)(Protocols.TxSubmission2), txs)(
-          TxSubmissionServer.run(txs, handlers.transactions, settings.transactions).void
+          TxSubmissionServer
+            .run(txs, handlers.transactions, settings.transactions, diffusion)
+            .void
         ).foreverM[Unit]
       ).background
       // cardano-diffusion c5117705 NodeToNode.hs:310: KeepAlive uses StartOnDemandAny.

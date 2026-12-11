@@ -1452,7 +1452,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
               def known(id: Bytes) = IO.pure(false)
               def submit(originals: Vector[TxSubmission2.EraTx])(using
                   cats.mtl.Raise[IO, NetworkError]
-              ) = IO.unit
+              ) = IO.pure(0)
           )
           val installed = NodeToNodeServer.applicationProtocols(false)
           val limitCfg = Mux.Config(

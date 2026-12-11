@@ -84,7 +84,7 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
         def known(id: Bytes) = if parking then park(Protocols.TxSubmission2) else IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             Raise[IO, NetworkError]
-        ) = IO.unit
+        ) = IO.pure(0)
       val peers: PeerSharingServer.Source[IO] = _ =>
         if parking then park(Protocols.PeerSharing) else IO.pure(Vector.empty)
       ServerHandlers[IO, Bytes](
@@ -353,7 +353,7 @@ class ResponderLifetimeSuite extends FailsOnUncaught:
             def reader = TxSubmission2Fixtures.structural
             def known(id: Bytes) = IO.pure(false)
             def submit(originals: Vector[EraTx])(using Raise[IO, NetworkError]) =
-              submitted.update(_ ++ originals)
+              submitted.update(_ ++ originals).as(originals.size)
           ,
           base.peerSharing
         )

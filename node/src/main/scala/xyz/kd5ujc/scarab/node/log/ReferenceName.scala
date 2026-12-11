@@ -58,6 +58,17 @@ object ReferenceName:
     // `Cardano/Node/Tracing/Tracers/Shutdown.hs` 36-41 and 53-62)
     case EventKind.ShutdownArmedAt    => Mirrored("Shutdown.ArmedAt", "ShutdownArmedAt")
     case EventKind.RequestingShutdown => Mirrored("Shutdown.Requesting", "RequestingShutdown")
+    case EventKind.TookSnapshot =>
+      Mirrored("ChainDB.LedgerEvent.Snapshot.TookSnapshot", "TookSnapshot")
+    case EventKind.LedgerMetrics => Mirrored("LedgerMetrics", "LedgerMetrics")
+    // The mempool ([[MempoolLines]]) and the inbound side of transaction submission.
+    case EventKind.AddedTx    => Mirrored("Mempool.AddedTx", "TraceMempoolAddedTx")
+    case EventKind.RejectedTx => Mirrored("Mempool.RejectedTx", "TraceMempoolRejectedTx")
+    case EventKind.RemoveTxs  => Mirrored("Mempool.RemoveTxs", "TraceMempoolRemoveTxs")
+    case EventKind.TxSubmissionCollected =>
+      Mirrored("TxSubmission.TxInbound.Collected", "TraceTxSubmissionCollected")
+    case EventKind.TxSubmissionProcessed =>
+      Mirrored("TxSubmission.TxInbound.Processed", "TraceTxSubmissionProcessed")
     case EventKind.Started | EventKind.Blst | EventKind.PraosSyncUntrusted |
         EventKind.ReferenceBuild | EventKind.UnstableReferenceBuild |
         EventKind.OfficialConfiguration | EventKind.ConfigKeysIgnored | EventKind.Listening |

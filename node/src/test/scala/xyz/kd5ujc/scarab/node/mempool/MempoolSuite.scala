@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.mempool
 
+import cats.data.NonEmptyVector
 import xyz.kd5ujc.scarab.ledger.state.Network
 import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Collecting, Property}
@@ -299,7 +300,8 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       Vector(bob)
     )
     for
-      pool <- Mempool.create[IO](Right(base), 1000, env, None, MempoolEvents.none[IO])
+      ev <- events
+      pool <- Mempool.create[IO](Right(base), 1000, env, None, ev._1)
       sink = pool.sink(failure => IO(fail(s"unexpected fatal: $failure")))
       _ <- pool.add(parent, Source.Local)
       _ <- pool.add(child, Source.Local)
@@ -310,12 +312,13 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       _ <- pool.sync(Right(base), 1000)
       invalidKnown <- sink.known(childId)
       rolledBack <- pool.snapshot
-      _ <- sink.submit(
-        Vector(parent, child).map(
+      accepted <- sink.submit(
+        Vector(parent, child, parent).map(
           xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx(xyz.kd5ujc.scarab.protocol.Era.Conway, _)
         )
       )
       offered <- pool.source.after(first.last.ticket, 10)
+      log <- ev._2.get
     yield
       assert(!adoptedKnown)
       assertEquals(retained.map(_.original), Some(child))
@@ -323,6 +326,15 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       assertEquals(rolledBack.entries, Vector.empty)
       assertEquals(offered.map(e => e.id), Vector(parentId, childId))
       assertEquals(offered.map(_.ticket), Vector(3L, 4L))
+      assertEquals(accepted, 2, "the parent's second copy is refused: the pool holds it")
+      // one for each synchronisation that removed something, also what a block took
+      assertEquals(
+        log.collect { case e: MempoolEvent.Invalidated => e },
+        Vector(
+          MempoolEvent.Invalidated(NonEmptyVector.one(parentId), 1, child.size.toLong),
+          MempoolEvent.Invalidated(NonEmptyVector.one(childId), 0, 0L)
+        )
+      )
   }
 
   test("the pool keeps the hash of the tip it was synchronised with, also across a removal") {
@@ -731,7 +743,7 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
         assertEquals(body.map(_.original), Some(t2))
         assert(log.exists { case MempoolEvent.Added(`id3`, _, 3, _) => true; case _ => false })
         assert(log.exists {
-          case MempoolEvent.Rejected(_, _: Rejection.Malformed) => true; case _ => false
+          case MempoolEvent.Rejected(_, _: Rejection.Malformed, _, _) => true; case _ => false
         })
     }
   }

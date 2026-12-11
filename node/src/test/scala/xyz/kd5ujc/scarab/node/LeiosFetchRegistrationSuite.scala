@@ -116,7 +116,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
         def known(id: Bytes) = IO.pure(false)
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             Raise[IO, NetworkError]
-        ) = IO.unit
+        ) = IO.pure(0)
       ,
       leiosFetch = leios
     )

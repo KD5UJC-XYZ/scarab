@@ -41,6 +41,16 @@ enum DiffusionEvent:
     */
   case SendBlock(hash: Bytes)
 
+  /** `count` transactions the peer sent go to the mempool now (`TraceTxSubmissionCollected`,
+    * ouroboros-network c45735a5 `TxSubmission/Inbound/V1.hs` 310).
+    */
+  case TransactionsCollected(count: Int)
+
+  /** The mempool has answered for all of them, `accepted` of them now held
+    * (`TraceTxSubmissionProcessed`, `TxSubmission/Inbound/V1.hs` 325).
+    */
+  case TransactionsProcessed(accepted: Int, rejected: Int)
+
 /** What a ChainSync server tells a peer of our chain (the reference's `ChainUpdate`). */
 enum ServedChange:
   case AddBlock(point: Point)
