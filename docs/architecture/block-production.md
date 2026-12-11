@@ -64,17 +64,25 @@ at once, and a fatal outcome of any of them ends the others and is the run's res
   under the inputs in force (derived from the block the slot would build on), or with `Leadership.check` at the
   slot. A slot not led logs `startLeadershipCheck` and its ending line, with `stateInfo` between them where its
   checks reached the key's update and it succeeded, and is counted as a slot checked; a led one is handed to the forging
-  fiber. The `forgeEpoch` line of an epoch comes after every slot of it has been published.
-- **The forging fiber** forges a led slot 50 ms before its onset, once every slot before it is settled, so that
-  forges, and their signatures, run in slot order. The attempt is provisional until the onset (the slot's start, or
-  the slot driver's take of the slot if that comes first, as it can after the wall clock moved back): made again when
-  the chain or the credentials change, and at the onset its block is handed to chain selection only if the block
-  context, the slot's inputs and the credentials are still those it was made from; otherwise the slot is forged
-  again from the node as it is then, as the per-slot loop forged it, and the discarded attempt logs one Debug line
-  (`forgeDiscarded`). Every line of an attempt is held, with the time it was made, until the slot's outcome is
+  fiber. The `forgeEpoch` line of an epoch comes after every slot of it has been published. Under the Leios build,
+  once a slot is settled, the slot driver looks `PreparedForgingLeadSlots` slots ahead, as rc-2026w49's forging
+  thread does after each slot: it checks whether the pool leads that slot on the current tip and, if it does,
+  prepares the slot's selection until the slot begins
+  ([prepared forging](../compatibility/relay-and-mempool.md#validation-time-limits)). At that slot, under the
+  credentials and inputs it looked ahead with, its decision reads what it found: not led, or, where the preparation
+  was made on the block's predecessor, led with the proof found ahead; otherwise it decides as above.
+- **The forging fiber**, under the release builds, forges a led slot 50 ms before its onset, once every slot before
+  it is settled, so that forges, and their signatures, run in slot order. The attempt is provisional until the
+  onset (the slot's start, or the slot driver's take of the slot if that comes first, as it can after the wall
+  clock moved back): made again when the chain or the credentials change, and at the onset its block is handed to
+  chain selection only if the block context, the slot's inputs and the credentials are still those it was made
+  from; otherwise the slot is forged again from the node as it is then, as the per-slot loop forged it, and the
+  discarded attempt logs one Debug line (`forgeDiscarded`). Every line of an attempt is held, with the time it was made, until the slot's outcome is
   final, and the slot driver publishes them in slot order. A slot the slot driver hands over is forged at once. A
   led slot of a KES period the clock has not reached at the wake, in practice a period's first slot, is not forged
   ahead, which saves a futile attempt: the slot driver hands it over at its onset, after its update of the period.
+  Under the Leios build the forging fiber forges no slot ahead: it forges each led slot the slot driver hands over,
+  at once, as the reference's forging thread forges the slot it is handed.
 
 **The KES key at each period.** The slot driver updates the key at the first slot of each period it handles,
 under a reservation that a forge holds from its own update to its signature, so that the key cannot move to the
@@ -118,6 +126,8 @@ step by step and trace by trace, with the reference's trace names, severities an
    is left as it is.
 5. The leader check is made again (decision 5 of the design): under inputs equal to the schedule's, the slot's
    output is evaluated again and the schedule's certificate is used; otherwise `Leadership.check` decides afresh.
+   Under the Leios build, a slot prepared on the block's predecessor, under the credentials and inputs of the
+   check, takes the proof found ahead instead.
    The check is on the stake alone (`checkIsLeader`): `Leadership` evaluates the VRF key on
    `Blake2b-256(slot || epochNonce)` and compares the output with the Praos threshold of the
    pool's relative stake in the forecast ledger view's distribution, the same check and the same
@@ -137,6 +147,11 @@ step by step and trace by trace, with the reference's trace names, severities an
    of the rest the longest prefix whose measures fit the block's capacity in every component is taken
    (`snapshotTake`): the body size less 1024 bytes, each transaction counting its size plus 4; the execution
    units; the reference-script bytes of a block. The first transaction that does not fit ends the selection.
+   Under the Leios build, a slot prepared on the block's predecessor takes the ticked ledger and the selection
+   made ahead instead; a selection filled ahead is logged `forgePrepared`, or `forgePreparedPartial` where tickets
+   were left and it had room, and a slot not prepared, or whose preparation was abandoned at its onset, is logged
+   `forgeUnprepared` and makes its selection at the slot
+   ([forging snapshots and prepared forging on the Leios build](../compatibility/relay-and-mempool.md#validation-time-limits)).
 7. The body is encoded from the held transactions' parts as they were received, with each verdict's flag
    (bodies, witness sets, auxiliary data by index, invalid indices) and hashed as the header commits; the ten-element Praos header body (block number, slot,
    previous hash, cold key, VRF key, VRF result, body size and hash, operational certificate, the ledger's
