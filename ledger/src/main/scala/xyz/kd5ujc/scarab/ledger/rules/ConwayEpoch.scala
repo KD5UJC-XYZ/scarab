@@ -6,6 +6,16 @@ import cats.mtl.{Ask, Raise, Stateful}
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger as node
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraAccounts,
+  EraCertState,
+  GovStateReadError,
+  Obligations,
+  Proposals,
+  StoredGovError
+}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
+import xyz.kd5ujc.scarab.ledger.era.rules.ConwayEpoch as EraEpoch
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -161,13 +171,14 @@ object ConwayEpoch:
           _ <- Epoch.within(PoolReap.sts[Conway], (), epoch, PoolreapState.lens[Conway])
           es1 <- es.get
           enacted <- Sts.lift[F, TickFailure, EpochState[Conway]](
-            enact(globals.ledger.referenceBuild, epoch, es0, es1).leftMap(TickFailure.Vocab(_))
+            enact(globals.ledger.referenceBuild, epoch, es0, es1)
           )
           _ <- es.set(withFreshPulser(globals, enacted, epoch))
         yield ()
 
-  /** The deposit pot implied by the complete certificate and proposal state. Snapshot interchange
-    * uses the same obligation as the epoch rule when checking reconstructed state.
+  /** The deposit pot implied by the complete certificate and proposal state, on the node's flat
+    * records: what snapshot interchange checks a reconstructed state's deposits against. It is the
+    * sum EPOCH counts on the era's proposals ([[enact]], `totalObligation`).
     */
   def totalObligation[E <: EraTag](ls: LedgerState[E])(using
       era: ShelleyBasedEra[E],
@@ -180,26 +191,41 @@ object ConwayEpoch:
       CompactCoin.sum(cert.vState.dreps.valuesIterator.map(_.deposit)).toBigInt +
       gs(ls.utxo.gov).proposals.totalDeposits
 
+  /** A governance record that does not read into Conway's, which only a damaged record gives. */
+  private def unread(cause: GovStateReadError): TickFailure =
+    TickFailure.GovRecord(StoredGovError.Read(cause))
+
   /** The enactment of the ratification the DRep pulser reached, once POOLREAP has run, and the hard
-    * fork rule if the protocol version changed: `es0` is the state the rule began with (its pulser,
-    * governance state and donations), `es1` the one after the sub-rules. The same in every era with
-    * Conway's certificate state and the node's flat governance record, Conway; Dijkstra's EPOCH,
-    * which applies it as Conway's does (cardano-ledger 9df9f98c `Dijkstra/Rules/Epoch.hs:153-224`),
-    * is on the era's record (`era.rules.DijkstraEpoch`).
+    * fork rule if the protocol version changed (`epochTransition`, `Conway/Rules/Epoch.hs:269-371`,
+    * cardano-ledger f649f975): `es0` is the state the rule began with (its pulser, governance
+    * state, DReps' state and donations), `es1` the one after the sub-rules. As Dijkstra's EPOCH
+    * applies it (`era.rules.DijkstraEpoch`), the proposals are the era's, read from the node's flat
+    * record and written back to it ([[ConwayProposals.fromStored]], [[ConwayProposals.toStored]]),
+    * as are the actions the pulser enacted ([[ConwayProposals.action]]), and the era's functions of
+    * Conway's EPOCH (`era.rules.ConwayEpoch`) apply to them:
+    *
+    *   - the enactment ([[Proposals.proposalsApplyEnactment]]);
+    *   - the removed actions' deposits returned (`returnProposalDeposits`);
+    *   - the dormant epochs counted on the proposals after, on the DReps' state the rule began with
+    *     (`updateNumDormantEpochs`);
+    *   - the committee state kept to the committee's members (`updateCommitteeState`);
+    *   - the deposits counted again, the proposals' by their `gasDeposit` (`totalObligation`).
+    *
+    * The treasury withdrawals, the committee, the constitution and the parameters are the node's
+    * flat enact state's. A record that does not read is [[TickFailure.GovRecord]].
     */
-  private[rules] def enact[E <: EraTag](
+  private[rules] def enact(
       build: ReferenceBuild,
       epoch: EpochNo,
-      es0: EpochState[E],
-      es1: EpochState[E]
-  )(using
-      era: ShelleyBasedEra[E],
-      certEq: CertState[E] =:= ConwayCertState,
-      gs: GovState[E] =:= ConwayGovState
-  ): Either[VocabError, EpochState[E]] =
-    val gov0 = gs(es0.ls.utxo.gov)
+      es0: EpochState[Conway],
+      es1: EpochState[Conway]
+  ): Either[TickFailure, EpochState[Conway]] =
+    val certs = EraCertState.conway
+    given EraAccounts[Conway] = certs.accountsOf
+    val gov0 = es0.ls.utxo.gov
     val ratify = gov0.drepPulsing.ratify
     val enacted = ratify.enact
+    val vState = certs.certVStateL.get(es0.ls.cert)
     val ls1 = es1.ls
     // treasury withdrawals reach the accounts that are still registered (`applyEnactedWithdrawals`)
     val registered =
@@ -207,63 +233,67 @@ object ConwayEpoch:
         Convert.credential[Staking](c).toOption.map(_ -> n)
       )
     val successful = registered.filter((c, _) => EraLedger.isRegistered(ls1, c))
-    val (proposals, competing, expired) =
-      gov0.proposals.applyEnactment(ratify.enacted, ratify.expired)
-    val removed = ratify.enacted ++ competing ++ expired
     val adopted = gov0.futurePParams.definite.getOrElse(gov0.curPParams)
-    val gov1 = gov0.copy(
-      proposals = proposals,
-      committee = enacted.committee,
-      constitution = enacted.constitution,
-      curPParams = adopted,
-      prevPParams = gov0.curPParams,
-      futurePParams = FuturePParams.PotentialPParamsUpdate(None)
-    )
     for
-      withdrawn <- successful.traverse((c, n) => CompactCoin.fromCoin(Coin(n)).map(c -> _))
+      proposals0 <- ConwayProposals
+        .fromStored(gov0.proposals)
+        .leftMap(e => unread(GovStateReadError.Proposals(e)))
+      rsEnacted <- ratify.enacted
+        .traverse(ConwayProposals.action)
+        .leftMap(e => unread(GovStateReadError.Action(e)))
+      (newProposals, enactedActions, removedDueToEnactment, expiredActions) =
+        Proposals.proposalsApplyEnactment(rsEnacted, ratify.expired, proposals0)
+      gov1 = gov0.copy(
+        proposals = ConwayProposals.toStored(newProposals),
+        committee = enacted.committee,
+        constitution = enacted.constitution,
+        curPParams = adopted,
+        prevPParams = gov0.curPParams,
+        futurePParams = FuturePParams.PotentialPParamsUpdate(None)
+      )
+      withdrawn <- successful
+        .traverse((c, n) => CompactCoin.fromCoin(Coin(n)).map(c -> _))
+        .leftMap(TickFailure.Vocab(_))
       withdrawnTotal = CompactCoin.sum(withdrawn.iterator.map(_._2)).toBigInt
-      afterWithdrawals = EraLedger.credit(ls1, withdrawn.toMap)
-      // proposal deposits go back to their accounts, or to the treasury where there is none
-      refunds <- removed.traverse { gas =>
-        Convert
-          .credential[Staking](gas.proposal.returnAccount.credential)
-          .map(c => c -> Coin(gas.proposal.deposit))
-      }
-      (refundable, unclaimedRefunds) = refunds.partition((c, _) =>
-        EraLedger.isRegistered(afterWithdrawals, c)
-      )
-      compactRefunds <- refundable.traverse((c, n) => CompactCoin.fromCoin(n).map(c -> _))
-      refunded = EraLedger.credit(
-        afterWithdrawals,
-        compactRefunds.groupMapReduce(_._1)(_._2)((a, b) => a.add(b))
-      )
-      refundedCert = certEq(refunded.cert)
-      unclaimed = unclaimedRefunds.foldLeft(BigInt(0))(_ + _._2.value)
-      dormant <- {
-        val active = proposals.actions.exists(epoch.toBigInt <= _.expiresAfter)
-        if active then Right(refundedCert.vState.numDormantEpochs)
-        else EpochNo.fromBigInt(refundedCert.vState.numDormantEpochs.toBigInt + 1)
-      }
-      committeeState = refundedCert.vState.committeeState.creds.filter((cold, _) =>
-        enacted.committee.exists(_.members.contains(Convert.back(cold)))
+      cert1 = EraLedger.credit(ls1, withdrawn.toMap).cert
+      dState2 = certs.certDStateL.get(cert1)
+      // `Map.unions [expiredActions, enactedActions, removedDueToEnactment]`: of an id in two, the
+      // first's
+      allRemovedGovActions = removedDueToEnactment ++ enactedActions ++ expiredActions
+      returned <- EraEpoch
+        .returnProposalDeposits[Conway](allRemovedGovActions.values.toVector, dState2.accounts)
+        .leftMap(TickFailure.Vocab(_))
+      (newAccounts, unclaimed) = returned
+      dormant <- EraEpoch
+        .updateNumDormantEpochs(epoch, newProposals, vState)
+        .leftMap(TickFailure.Vocab(_))
+      cert2 = certs.certDStateL.replace(dState2.copy(accounts = newAccounts))(
+        certs.certVStateL.replace(
+          dormant.copy(committeeState =
+            EraEpoch.updateCommitteeState(gov1.committee, dormant.committeeState)
+          )
+        )(cert1)
       )
       treasury = Coin(
-        es1.chainAccount.treasury.value - withdrawnTotal + es0.ls.utxo.donation.value + unclaimed
+        es1.chainAccount.treasury.value - withdrawnTotal + es0.ls.utxo.donation.value +
+          unclaimed.valuesIterator.map(_.value).sum
       )
-      cert2 = refundedCert.copy(vState =
-        refundedCert.vState.copy(
-          committeeState = CommitteeState(committeeState),
-          numDormantEpochs = dormant
-        )
+      // `obligationGovState` of Conway's record (`Conway/Governance.hs:414-420`, cardano-ledger
+      // f649f975): the proposals' deposits, `foldMap' gasDeposit`
+      proposalDeposits = Coin(Proposals.proposalsActions(newProposals).foldMap(_.gasDeposit.value))
+      deposited = Obligations.sumObligation(
+        certs.obligationCertState(cert2) |+|
+          Obligations(Coin.zero, Coin.zero, Coin.zero, proposalDeposits)
       )
-      ls2 = ls1.copy[E](cert = certEq.flip(cert2), utxo = ls1.utxo.copy(gov = gs.flip(gov1)))
-      deposited = Coin(totalObligation(ls2))
-      ls3 = ls2.copy[E](utxo = ls2.utxo.copy(deposited = deposited, donation = Coin.zero))
-      es2 = es1.copy(chainAccount = es1.chainAccount.copy(treasury = treasury), ls = ls3)
+      ls2 = ls1.copy[Conway](
+        cert = cert2,
+        utxo = ls1.utxo.copy[Conway](gov = gov1, deposited = deposited, donation = Coin.zero)
+      )
+      es2 = es1.copy(chainAccount = es1.chainAccount.copy(treasury = treasury), ls = ls2)
       // the hard fork rule, if the protocol version changed
       forked <-
         if gov1.curPParams.version != gov1.prevPParams.version then
-          HardFork(build, es2, gov1.curPParams.protocolMajor.toInt)
+          HardFork(build, es2, gov1.curPParams.protocolMajor.toInt).leftMap(TickFailure.Vocab(_))
         else Right(es2)
     yield forked
 
