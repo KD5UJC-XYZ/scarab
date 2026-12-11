@@ -59,9 +59,10 @@ final class FetchCoordinator[F[_]: Async] private (
   /** `fetchLogicIterations` (State.hs:73–107): each iteration registers the grace delay (150),
     * waits until the trigger fingerprint differs from the last one or the grace has expired
     * (`readStateVariables`, 395–416), decides for every peer and acts (166–190), then sleeps for
-    * the rest of the decision interval of the fetch mode it decided in (100–106). The interval is
-    * the least time between two decisions, not the period of a poll: with nothing changed the loop
-    * waits out the grace, so a change that comes later is decided on at once.
+    * the rest of the decision interval of the fetch mode it decided in (100–106). With nothing
+    * changed the loop waits out the grace, so a change is decided on when it comes. The interval
+    * counts from the start of the iteration, its wait included: after a longer wait the next
+    * iteration starts at once.
     */
   private[node] def watchDecisions(
       gracePicos: BigInt,

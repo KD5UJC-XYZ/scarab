@@ -264,8 +264,8 @@ winner. A different recovered winner still switches through its validated common
 prefix. The control's 1.099-second test duration includes initial fixture/database
 work and is not a restart-only latency measurement.
 
-The native decision cadence remains 10 ms for Praos and 40 ms for Genesis (since 2026-12-11 that is the least time
-between two decisions, not a period: section 77). A controlled
+The native decision cadence remains 10 ms for Praos and 40 ms for Genesis (since 2026-12-11 the Praos loop
+waits for a change and no longer runs at that period: section 77). A controlled
 test establishes that 100 unchanged refreshes do not wake the decision watcher.
 Forced-refresh measurements, after 1,000 warmup and over 10,000 measured refreshes,
 were 88.92 ms elapsed / 390 ms process CPU with zero peers and 367.04 ms elapsed /
@@ -729,8 +729,8 @@ it used a grace period of zero. The reference's node uses 10 s in either mode: i
 `defaultBlockFetchConfiguration` (ouroboros-consensus 82ecba32 `Node.hs` 947; ouroboros-network c45735a5
 `Cardano/Network/Diffusion/Configuration.hs` 85-95). The zero that `mkGenesisConfig` gives with Genesis off
 (`Node/Genesis.hs` 112-115), which Scarab had copied, is read by its consensus tests only. The loop now decides when the
-selected chain, a peer's candidate or a peer's status changes, at least 10 ms after its last decision, and otherwise
-after 10 s.
+selected chain, a peer's candidate or a peer's status changes, and otherwise after 10 s. The 10 ms are the least length
+of an iteration, counted from its start with its wait included, as in the reference.
 
 **Harness and environment.** `devnet.py pool --seconds 240 --observability 1`: Scarab and two cardano-node 11.1.3 pools
 on one shared 16-thread host, 0.1 s slots, small blocks, a JVM a few minutes old. One run before the change and one after.

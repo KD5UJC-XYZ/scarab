@@ -631,8 +631,9 @@ class FetchCoordinatorSuite extends FailsOnUncaught:
         _ <- coordinator.run.background.use { _ =>
           for
             _ <- coordinator.session(0).use(_ => IO.sleep(30.millis))
-            before <- reads.get
             _ <- IO.sleep(30.millis)
+            before <- reads.get
+            _ <- coordinator.session(1).use(_ => IO.sleep(30.millis))
             after <- reads.get
           yield assert(after > before)
         }
