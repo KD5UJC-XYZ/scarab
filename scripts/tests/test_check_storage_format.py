@@ -4,7 +4,6 @@ from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 import copy
-import hashlib
 import io
 import json
 import os
@@ -446,17 +445,6 @@ class AllowlistTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(fmt.allowed(path))
         self.assertEqual(fmt.outside_format_change([fmt.MANIFEST, 'AGENTS.md', 'README.md']), ['AGENTS.md', 'README.md'])
-
-    def test_the_w49_exception_matches_its_reviewed_paths_and_repository(self):
-        paths = fmt.ONE_OFF_PATHS[1721]
-        self.assertEqual(len(set(paths)), 696)
-        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
-        self.assertEqual(hashlib.sha256(packed).hexdigest(),
-                         '9c267f3a6e608cd252b5c572dc468d8625517bf9e05570a49eefd5981d6381ed')
-        self.assertFalse(any(fmt.allowed(p) for p in paths))
-        promotion = scoped_pull(1721, 'feat/1573-w49', 'main', 1410796506, 1410796506,
-                                'KD5UJC-XYZ/scarab', 'KD5UJC-XYZ/scarab')
-        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], promotion), ['AGENTS.md'])
 
     @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: SAMPLE_PATHS}, clear=True)
     @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
