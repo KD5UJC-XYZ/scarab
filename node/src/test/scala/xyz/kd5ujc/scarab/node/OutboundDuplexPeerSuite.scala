@@ -45,7 +45,7 @@ class OutboundDuplexPeerSuite extends FailsOnUncaught:
       def known(id: xyz.kd5ujc.scarab.codec.Bytes) = IO.pure(false)
       def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
           cats.mtl.Raise[IO, NetworkError]
-      ) = IO.unit
+      ) = IO.pure(0)
     ServerHandlers(NtNHeader.codec, Resource.pure(cursor), blocks, transactions)
 
   /** The outbound peers of a node whose inbound governor's steps run, with `sharing` 's duplex

@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.network
 
 import cats.effect.Temporal
+import cats.syntax.all.*
 import cats.mtl.Raise
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.TxSubmission2
@@ -27,9 +28,10 @@ object TxSubmissionServer:
       * business: a refused transaction is not a protocol error. A failure of the node's own
       * library, which gives no verdict on a transaction, ends the session through the caller's
       * `Raise`: the connection closes and the peer is tried again later, as the reference's
-      * `ShutdownPeer` does for an exception in the inbound TxSubmission2 thread.
+      * `ShutdownPeer` does for an exception in the inbound TxSubmission2 thread. Answers how many
+      * of them it took.
       */
-    def submit(originals: Vector[EraTx])(using Raise[F, NetworkError]): F[Unit]
+    def submit(originals: Vector[EraTx])(using Raise[F, NetworkError]): F[Int]
 
     /** How the transactions it takes are read: the codec refuses a reply whose transaction it
       * cannot read, and the transaction id is the hash of the body it reads.
@@ -44,11 +46,18 @@ object TxSubmissionServer:
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
       sink: Sink[F],
-      settings: Settings = Settings()
+      settings: Settings = Settings(),
+      trace: Option[DiffusionEvent => F[Unit]] = None
   )(using Raise[F, NetworkError]): F[Unit] =
     val typedSink = new TxSubmission2Runtime.Sink[F, EraTxId, EraTx]:
       def known(id: EraTxId) = sink.known(id.id)
-      def submit(originals: Vector[EraTx])(using Raise[F, NetworkError]) = sink.submit(originals)
+      def submit(originals: Vector[EraTx])(using Raise[F, NetworkError]) =
+        trace.traverse_(_(DiffusionEvent.TransactionsCollected(originals.size))) *>
+          sink.submit(originals).flatMap { accepted =>
+            trace.traverse_(
+              _(DiffusionEvent.TransactionsProcessed(accepted, originals.size - accepted))
+            )
+          }
     // The configured UInt16 request count is independent of the reply-list batch ceiling.
     TxSubmission2Runtime.server(
       channel,

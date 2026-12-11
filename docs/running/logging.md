@@ -169,6 +169,15 @@ the line (`--log-severity file:Node.ResourceStats=Info`).
 
 The last six describe one runtime: they show how one node's run went, and do not compare the two nodes.
 
+### Transactions and the ledger
+
+Seven more of the reference's lines say what becomes of transactions and of the ledger: `txSubmissionCollected` and
+`txSubmissionProcessed` around each reply of a peer's transactions, `addedTx`, `rejectedTx` and `removeTxs` as the
+mempool takes, refuses and drops them, `tookSnapshot` around a ledger snapshot and `ledgerMetrics` once a slot.
+Like those of block diffusion, none is written unless a `--log-severity` asks for it (`file:Mempool=Debug`,
+`file:Storage=Info`, `file:Node.LedgerMetrics=Info`), and the figures of `ledgerMetrics` are not taken unless it is.
+A transaction is named by the first 8 hex digits of its id, as cardano-node writes it.
+
 ### Log events
 
 The catalogue (`node/src/main/scala/xyz/kd5ujc/scarab/node/log/EventKind.scala`; `LogDocsSuite` fails when this
@@ -196,6 +205,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `diffusionErrored` | `Node.DiffusionErrored` | Critical | `error`, the reference's text of the failure; the node-to-client socket could not be set up (its bind, or the status of the socket or its directory, failed), the node-to-node listener could not be set up (its socket, an option or its bind failed), or the accept loop of either stopped, and the node exits with 1 |
 | `memory` | `Node.Memory` | Info | `sample` |
 | `resourceStats` | `Node.ResourceStats` | Info | `CentiCpu`, `CentiBlkIO` (hundredths of a second since the process began), `RSS`, `Threads`, `FsRd`, `FsWr` (the kernel's figures); `CentiGC`, `CentiMut`, `GcsMajor`, `GcsMinor`, `Alloc`, `Live`, `Heap` (the JVM's, see [resources](#resources)); `NetRd`, `NetWr` (0: not measured, as in the reference); once a second, and not taken unless a `--log-severity` admits `Info` |
+| `ledgerMetrics` | `Node.LedgerMetrics` | Info | `slot` (by the node's clock), `utxoSize`, `delegMapSize` (the credentials delegated to a registered pool), `chainDensity` (blocks per slot of the volatile chain): the ledger at the tip, 0.7 s after each slot begins; not taken unless a `--log-severity` admits `Info` (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `cpuStarvation` | `Node.CpuStarvation` | Warning | `clockDriftMs`, `threshold`, `intervalMs` |
 | `stateDump` | `Node.StateDump` | Info | `slot`, `hash`, `epoch`, `millis` |
 | `stateDumpRefused` | `Node.StateDumpRefused` | Warning | `slot`, `hash`, `epoch`, `error` |
@@ -279,6 +289,11 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `mempoolRemoved` | `Mempool.MempoolRemoved` | Info | `tx` |
 | `mempoolSynced` | `Mempool.MempoolSynced` | Info | `count`, `bytes`, `dropped` |
 | `getSnapshotFor` | `Mempool.GetSnapshotFor` | Debug | `timeLimit`, `slot`, `ledgerState`, `duration`, `cached`. Computed snapshots also include `steps` and `done` (`EndReached` or `TimeoutReached`). Times are seconds. |
+| `addedTx` | `Mempool.AddedTx` | Info | `tx` (`txid`: the first 8 hex digits of its id), `mempoolSize` (`numTxs`, `bytes`) after it; the reference's line beside `mempoolAdded`, not written unless a `--log-severity` admits `Info` (see [transactions and the ledger](#transactions-and-the-ledger)) |
+| `rejectedTx` | `Mempool.RejectedTx` | Info | `tx`, `mempoolSize`: a refusal by the rules or the pool's capacity, beside `mempoolRejected`; none for a transaction that is not decoded or that the validation found no verdict on |
+| `removeTxs` | `Mempool.RemoveTxs` | Info | `txs` (each `tx`), `mempoolSize`: the transactions a synchronisation with the ledger removed, those a block took among them |
+| `txSubmissionCollected` | `Mempool.TxSubmissionCollected` | Debug | `peer`, `count`: the transactions of a peer's reply go to the mempool |
+| `txSubmissionProcessed` | `Mempool.TxSubmissionProcessed` | Debug | `peer`, `accepted`, `rejected`: the mempool has answered for them |
 | `forgeStarted` | `Forge.ForgeStarted` | Notice | `pool`, `vrfKeyHash`, `kesStart`, `kesEvolutions`, `opCertCounter`, `kesPeriod`, `remainingKesPeriods` |
 | `blockForgingUpdate` | `Forge.BlockForgingUpdate` | Info | `enabled` |
 | `startLeadershipCheck` | `Forge.StartLeadershipCheck` | Info | `slot`; the first trace of a slot the pool leads. This and the rows down to `adoptedBlock` are cardano-node 11.1.3 `Forge.Loop.*` (one level shallower) with its severities and machine fields (`kind` is the event name), in the order `forkBlockForging` traces them, all of them for a led slot; a slot not led logs this line and the line that ends it (the first of `slotIsImmutable`, `blockFromFuture`, `noLedgerView`, `forgeFailed` and `forgeStateUpdateError` that applies, else `nodeNotLeader`), with `stateInfo` between them where its checks reached the key's update and it succeeded, and none of the led slot's other lines (an approved Deviation, [#1101](https://github.com/KD5UJC-XYZ/scarab/issues/1101), amended by [#1742](https://github.com/KD5UJC-XYZ/scarab/issues/1742)); see [block production](../architecture/block-production.md#the-slots-a-pool-leads) |
@@ -343,6 +358,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `snapshotRestored` | `Storage.SnapshotRestored` | Info | `file`, `anchor` |
 | `snapshotUnbound` | `Storage.SnapshotUnbound` | Warning | `file`, `anchor`: the restored snapshot predates checkpoint binding (V5 migrated through V7, V8 and V9 to V10) and its checkpoint was admitted by directory name. |
 | `snapshotWritten` | `Storage.SnapshotWritten` | Info | `file`, `anchor`, `bytes`, `millis` |
+| `tookSnapshot` | `Storage.TookSnapshot` | Info | `snapshot` (`kind` `snapshot`), `tip` (`RealPoint (SlotNo <slot>) <hash>`), `enclosedTime` (`edge`: `Starting` as the snapshot begins, then the seconds it took): the reference's lines of a ledger snapshot, not written unless a `--log-severity` admits `Info` |
 | `snapshotFailed` | `Storage.SnapshotFailed` | Error | `reason` |
 | `snapshotRefused` | `Storage.SnapshotRefused` | Error | `file`, `anchor`, `reason` |
 | `replayStarted` | `Storage.ReplayStarted` | Info | `from`, `immutableTip` |

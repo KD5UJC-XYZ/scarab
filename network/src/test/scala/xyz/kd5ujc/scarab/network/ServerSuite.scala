@@ -110,7 +110,7 @@ class ServerSuite extends FailsOnUncaught:
     def known(id: Bytes) = IO.pure(false)
     def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
         cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-    ) = IO.unit
+    ) = IO.pure(0)
 
   private def handlers(chain: Chain, sink: TxSubmissionServer.Sink[IO] = noTxs) =
     ServerHandlers[IO, Bytes](ChainSyncFixtures.rawItem, chain.source, chain.blockSource, sink)
@@ -510,7 +510,7 @@ class ServerSuite extends FailsOnUncaught:
         def known(id: Bytes) = IO.pure(id == ids(1))
         def submit(originals: Vector[xyz.kd5ujc.scarab.protocol.TxSubmission2.EraTx])(using
             cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-        ) = received.update(_ ++ originals.map(_.original))
+        ) = received.update(_ ++ originals.map(_.original)).as(originals.size)
       outcome <- typed {
         linked(protocols = Set(4)).use { (client, server) =>
           for
@@ -575,6 +575,7 @@ class ServerSuite extends FailsOnUncaught:
     val byId = eraIds.map(_.id).zip(eraTxs).toMap
     for
       received <- SignallingRef[IO, Vector[EraTx]](Vector.empty)
+      traced <- Ref.of[IO, Vector[DiffusionEvent]](Vector.empty)
       held <- SignallingRef[IO, Vector[TxSubmissionClient.Held]](
         eraIds.zip(eraTxs).zipWithIndex.map { case ((tid, etx), i) =>
           TxSubmissionClient.Held(tid.id, etx.original.size, i + 1L, tid.era)
@@ -593,7 +594,7 @@ class ServerSuite extends FailsOnUncaught:
         def known(id: Bytes) = IO.pure(id == knownId)
         def submit(originals: Vector[EraTx])(using
             cats.mtl.Raise[IO, NetworkError]
-        ) = received.update(_ ++ originals)
+        ) = received.update(_ ++ originals).as(originals.size - 1)
       outcome <- typed {
         linked(protocols = Set(4)).use { (client, server) =>
           for
@@ -601,7 +602,12 @@ class ServerSuite extends FailsOnUncaught:
             s <- server.channel(4, Mux.Role.Responder)
             _ <- (
               Resource.make(typed(TxSubmissionClient.run(c, source)).start)(_.cancel),
-              Resource.make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+              Resource.make(
+                typed(
+                  TxSubmissionServer
+                    .run(s, sink, trace = Some(event => traced.update(_ :+ event)))
+                ).start
+              )(_.cancel)
             ).tupled.use { (cFiber, sFiber) =>
               val earlyExit = IO
                 .race(
@@ -623,9 +629,25 @@ class ServerSuite extends FailsOnUncaught:
         }
       }
       got <- received.get
+      events <- traced.get
     yield
       assertEquals(outcome, Right(()))
       assertEquals(got, eraTxs.patch(2, Nil, 1))
+      // each reply's transactions are told of before the mempool has them; the last reply's outcome
+      // may still be to come when the wait ends
+      val counts = events.collect { case DiffusionEvent.TransactionsCollected(n) => n }
+      assertEquals(counts.sum, eraTxs.size - 1)
+      assertEquals(
+        events.take(2 * counts.size - 1),
+        counts
+          .flatMap(n =>
+            Vector(
+              DiffusionEvent.TransactionsCollected(n),
+              DiffusionEvent.TransactionsProcessed(n - 1, 1)
+            )
+          )
+          .take(2 * counts.size - 1)
+      )
 
   test("an idle duplex TxSubmission2 responder keeps the bearer usable and cancels with its owner"):
     val chain = new Chain(Vector(1, 2, 3))

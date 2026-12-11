@@ -134,7 +134,7 @@ final class EventMetrics[F[_]: Sync] private (
   val mempool: MempoolEvents[F] = new MempoolEvents[F]:
     def emit(event: MempoolEvent): F[Unit] = event match
       case MempoolEvent.Added(_, _, _, _) => metrics.inc(txsProcessed)
-      case MempoolEvent.Rejected(_, reason) =>
+      case MempoolEvent.Rejected(_, reason, _, _) =>
         metrics.inc(mempoolRejected, RejectionLabel.of(reason)) *> (reason match
           // `txsMempoolTimeoutSoft` counts the rejections traced as `MempoolRejectedByTimeoutSoft`
           // (cardano-node 11.1.3 `Tracers/Consensus.hs` 1055-1067, 1141-1148), and
@@ -155,6 +155,7 @@ final class EventMetrics[F[_]: Sync] private (
       case MempoolEvent.Adopted(_)              => metrics.inc(mempoolAdopted)
       case MempoolEvent.Removed(_)              => metrics.inc(mempoolRemoved)
       case MempoolEvent.Synced(_, _, _)         => Sync[F].unit
+      case MempoolEvent.Invalidated(_, _, _)    => Sync[F].unit
       case _: MempoolEvent.GetSnapshotFor       => Sync[F].unit
 
   /** The phase of the start, as the one-hot gauge [[nodePhase]]: the storage events move it from
@@ -182,6 +183,7 @@ final class EventMetrics[F[_]: Sync] private (
       case StorageEvent.SnapshotRestored(_, _) => metrics.inc(snapshotsRestored)
       case StorageEvent.SnapshotUnbound(_, _) =>
         metrics.inc(snapshotProblems, SnapshotProblemLabel.Unbound)
+      case StorageEvent.SnapshotStarted(_) => Sync[F].unit
       case StorageEvent.SnapshotWritten(_, _, bytes, millis) =>
         metrics.inc(snapshotsWritten) *>
           metrics.set(snapshotWriteSeconds, millis / 1000.0) *>

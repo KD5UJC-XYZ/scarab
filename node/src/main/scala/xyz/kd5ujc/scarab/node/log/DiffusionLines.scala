@@ -51,6 +51,11 @@ private[log] object DiffusionLines:
         )
       case DiffusionEvent.SendBlock(hash) =>
         EventKind.SendBlock.line(peer, "block" -> hash.hex.asJson)
+      case DiffusionEvent.TransactionsCollected(count) =>
+        EventKind.TxSubmissionCollected.line(peer, "count" -> count.asJson)
+      case DiffusionEvent.TransactionsProcessed(accepted, rejected) =>
+        EventKind.TxSubmissionProcessed
+          .line(peer, "accepted" -> accepted.asJson, "rejected" -> rejected.asJson)
 
   def added(tip: ChainSync.Point, view: SelectView): Line =
     EventKind.AddedToCurrentChain.line(
@@ -74,7 +79,7 @@ private[log] object DiffusionLines:
     )
 
   /** A duration as the reference writes a `NominalDiffTime`: its exact number of seconds. */
-  private def seconds(duration: FiniteDuration): BigDecimal =
+  private[log] def seconds(duration: FiniteDuration): BigDecimal =
     BigDecimal(
       java.math.BigDecimal.valueOf(duration.toNanos, 9).stripTrailingZeros.toPlainString
     )

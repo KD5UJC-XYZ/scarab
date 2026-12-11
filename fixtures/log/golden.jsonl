@@ -13,6 +13,7 @@
 {"event":"forgotLeiosCertBlocks","at":"2026-10-16T12:00:00Z","count":2}
 {"event":"memory","at":"2026-10-16T12:00:00Z","sample":{"heapUsed":1024,"rssAnon":null}}
 {"event":"resourceStats","at":"2026-10-16T12:00:00Z","Alloc":94701592520,"CentiBlkIO":2,"CentiCpu":7912,"CentiGC":1212,"CentiMut":6700,"FsRd":4096,"FsWr":8192,"GcsMajor":11,"GcsMinor":3524,"Heap":9528410112,"Live":5630880536,"NetRd":0,"NetWr":0,"RSS":9599819776,"Threads":41}
+{"event":"ledgerMetrics","at":"2026-10-16T12:00:00Z","slot":4200,"utxoSize":5000053,"delegMapSize":1000000,"chainDensity":0.05}
 {"event":"cpuStarvation","at":"2026-10-16T12:00:00Z","clockDriftMs":250,"threshold":0.1,"intervalMs":1000}
 {"event":"praosSyncUntrusted","at":"2026-10-16T12:00:00Z","consensusMode":"PraosMode","start":"origin","slotsBehind":null}
 {"event":"praosSyncUntrusted","at":"2026-10-16T12:00:00Z","consensusMode":"PraosMode","start":"behind","slotsBehind":432001}
@@ -124,17 +125,21 @@
 {"event":"connection","at":"2026-10-16T12:00:00Z","what":"acceptHardLimit","limit":512}
 {"event":"connection","at":"2026-10-16T12:00:00Z","what":"acceptResumed","connections":511}
 {"event":"mempoolAdded","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","size":300,"count":2,"bytes":600}
+{"event":"addedTx","at":"2026-10-16T12:00:00Z","tx":{"txid":"abababab"},"mempoolSize":{"numTxs":2,"bytes":600}}
 {"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":null,"reason":"malformed transaction: ArrayLength(transaction,3,2)"}
 {"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"mempool full: 300 bytes needed, 100 free"}
+{"event":"rejectedTx","at":"2026-10-16T12:00:00Z","tx":{"txid":"abababab"},"mempoolSize":{"numTxs":2,"bytes":600}}
 {"event":"mempoolDropped","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"tx abababababababab is already in the mempool","cause":"Revalidation"}
 {"event":"mempoolDropped","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"tx abababababababab is already in the mempool","cause":"Withdrawal"}
 {"event":"mempoolWaiting","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"mempool full: 300 bytes needed, 100 free"}
 {"event":"mempoolWaiting","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"validation time of the held transactions over the capacity","usedSeconds":5.25,"capacitySeconds":5}
 {"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"MempoolTxTooSlow (1.234567891s) HardForkGenTxId {getHardForkGenTxId = S (S (S (S (S (S (Z (WrapGenTxId {unwrapGenTxId = txid: TxId {unTxId = SafeHash \"abababababababababababababababababababababababababababababababab\"}})))))))}"}
+{"event":"rejectedTx","at":"2026-10-16T12:00:00Z","tx":{"txid":"abababab"},"mempoolSize":{"numTxs":2,"bytes":600}}
 {"event":"mempoolRejected","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab","reason":"ExnMempoolTimeout 1.5s abababababababababababababababababababababababababababababababab"}
 {"event":"mempoolAdopted","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab"}
 {"event":"mempoolRemoved","at":"2026-10-16T12:00:00Z","tx":"abababababababababababababababababababababababababababababababab"}
 {"event":"mempoolSynced","at":"2026-10-16T12:00:00Z","count":3,"bytes":900,"dropped":1}
+{"event":"removeTxs","at":"2026-10-16T12:00:00Z","txs":[{"tx":{"txid":"abababab"}},{"tx":{"txid":"abababab"}}],"mempoolSize":{"numTxs":1,"bytes":300}}
 {"event":"getSnapshotFor","at":"2026-10-16T12:00:00Z","timeLimit":0.5,"slot":4201,"ledgerState":"abababababababababababababababababababababababababababababababab","duration":0.501,"cached":false,"steps":3,"done":"TimeoutReached"}
 {"event":"forgeStarted","at":"2026-10-16T12:00:00Z","pool":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd","vrfKeyHash":"abababababababababababababababababababababababababababababababab","kesStart":0,"kesEvolutions":62,"opCertCounter":3,"kesPeriod":10,"remainingKesPeriods":52}
 {"event":"startLeadershipCheck","at":"2026-10-16T12:00:00Z","slot":4201}
@@ -245,6 +250,8 @@
 {"event":"serverHeaderUpdate","at":"2026-10-16T12:00:00Z","peer":{"connectionId":"127.0.0.1:45415 127.0.0.1:37467"},"tip":{"block":"abababababababababababababababababababababababababababababababab","blockNo":17,"slot":4200},"addBlock":"abababababababababababababababababababababababababababababababab@4200","blockingRead":true,"risingEdge":true}
 {"event":"serverHeaderUpdate","at":"2026-10-16T12:00:00Z","peer":{"connectionId":"127.0.0.1:45415 127.0.0.1:37467"},"tip":{"block":"genesis","blockNo":-1,"slot":0},"rollBackTo":"genesis (origin)","blockingRead":false,"risingEdge":true}
 {"event":"sendBlock","at":"2026-10-16T12:00:00Z","peer":{"connectionId":"127.0.0.1:45415 127.0.0.1:37467"},"block":"abababababababababababababababababababababababababababababababab"}
+{"event":"txSubmissionCollected","at":"2026-10-16T12:00:00Z","peer":{"connectionId":"127.0.0.1:45415 127.0.0.1:37467"},"count":3}
+{"event":"txSubmissionProcessed","at":"2026-10-16T12:00:00Z","peer":{"connectionId":"127.0.0.1:45415 127.0.0.1:37467"},"accepted":2,"rejected":1}
 {"event":"downloadedHeader","at":"2026-10-16T12:00:00Z","peer":null,"block":"abababababababababababababababababababababababababababababababab","blockNo":17,"slot":4200}
 {"event":"immutableOpened","at":"2026-10-16T12:00:00Z","tip":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"},"blocks":100,"chunks":2,"truncatedEntries":1,"truncatedBytes":64}
 {"event":"immutableOpened","at":"2026-10-16T12:00:00Z","tip":null,"blocks":0,"chunks":0,"truncatedEntries":0,"truncatedBytes":0}
@@ -256,7 +263,9 @@
 {"event":"snapshotRestored","at":"2026-10-16T12:00:00Z","file":"4200-abab","anchor":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"}}
 {"event":"snapshotRestored","at":"2026-10-16T12:00:00Z","file":"genesis","anchor":null}
 {"event":"snapshotUnbound","at":"2026-10-16T12:00:00Z","file":"4200-abab","anchor":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"}}
+{"event":"tookSnapshot","at":"2026-10-16T12:00:00Z","snapshot":{"kind":"snapshot"},"tip":"RealPoint (SlotNo 4200) abababababababababababababababababababababababababababababababab","enclosedTime":{"edge":"Starting"}}
 {"event":"snapshotWritten","at":"2026-10-16T12:00:00Z","file":"4200-abab","anchor":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"},"bytes":2048,"millis":15}
+{"event":"tookSnapshot","at":"2026-10-16T12:00:00Z","snapshot":{"kind":"snapshot"},"tip":"RealPoint (SlotNo 4200) abababababababababababababababababababababababababababababababab","enclosedTime":{"edge":0.015}}
 {"event":"snapshotFailed","at":"2026-10-16T12:00:00Z","reason":"java.io.IOException: disk full"}
 {"event":"snapshotRefused","at":"2026-10-16T12:00:00Z","file":"4200-abab","anchor":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"},"reason":"the mirror refused the state: MissingEra(era = Conway)"}
 {"event":"replayStarted","at":"2026-10-16T12:00:00Z","from":null,"immutableTip":{"slot":4200,"blockNo":17,"hash":"abababababababababababababababababababababababababababababababab"}}

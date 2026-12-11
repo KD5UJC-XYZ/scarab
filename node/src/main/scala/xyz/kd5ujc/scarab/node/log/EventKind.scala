@@ -107,6 +107,11 @@ enum EventKind(val area: Area, val severity: Severity):
     * second where a `--log-severity` asks for it ([[LogSettings.defaultThreshold]]).
     */
   case ResourceStats extends EventKind(Area.Node, Severity.Info)
+
+  /** The reference's figures of the ledger once a slot (cardano-node 11.1.3
+    * `Tracers/LedgerMetrics.hs`). Not written, nor taken, unless a `--log-severity` asks for them.
+    */
+  case LedgerMetrics extends EventKind(Area.Node, Severity.Info)
   case CpuStarvation extends EventKind(Area.Node, Severity.Warning)
   case StateDump extends EventKind(Area.Node, Severity.Info)
   case StateDumpRefused extends EventKind(Area.Node, Severity.Warning)
@@ -251,6 +256,16 @@ enum EventKind(val area: Area, val severity: Severity):
   case MempoolSynced extends EventKind(Area.Mempool, Severity.Info)
   case GetSnapshotFor extends EventKind(Area.Mempool, Severity.Debug)
 
+  // The reference's traces of the mempool and of the transactions peers send, with their severities
+  // (cardano-node 11.1.3 `Tracers/Consensus.hs` 1179-1193, ouroboros-network c45735a5
+  // `tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs` 115-116). Not written unless a
+  // `--log-severity` asks for them, as those of a block's way through the node.
+  case AddedTx extends EventKind(Area.Mempool, Severity.Info)
+  case RejectedTx extends EventKind(Area.Mempool, Severity.Info)
+  case RemoveTxs extends EventKind(Area.Mempool, Severity.Info)
+  case TxSubmissionCollected extends EventKind(Area.Mempool, Severity.Debug)
+  case TxSubmissionProcessed extends EventKind(Area.Mempool, Severity.Debug)
+
   // forging
   case ForgeStarted extends EventKind(Area.Forge, Severity.Notice)
 
@@ -375,6 +390,11 @@ enum EventKind(val area: Area, val severity: Severity):
   case SnapshotRestored extends EventKind(Area.Storage, Severity.Info)
   case SnapshotUnbound extends EventKind(Area.Storage, Severity.Warning)
   case SnapshotWritten extends EventKind(Area.Storage, Severity.Info)
+
+  /** The reference's trace of a ledger snapshot, when it begins and when it is done (cardano-node
+    * 11.1.3 `Tracers/ChainDB.hs` 1885). Not written unless a `--log-severity` asks for it.
+    */
+  case TookSnapshot extends EventKind(Area.Storage, Severity.Info)
   case SnapshotFailed extends EventKind(Area.Storage, Severity.Error)
   case SnapshotRefused extends EventKind(Area.Storage, Severity.Error)
   case ReplayStarted extends EventKind(Area.Storage, Severity.Info)

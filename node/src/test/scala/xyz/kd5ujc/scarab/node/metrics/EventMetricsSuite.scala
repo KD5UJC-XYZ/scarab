@@ -194,19 +194,25 @@ class EventMetricsSuite extends CatsEffectSuite:
             Rejection.Malformed(
               xyz.kd5ujc.scarab.ledger.TransactionDecodeProblem
                 .Syntax(xyz.kd5ujc.scarab.codec.Cbor.Error.UnexpectedEnd)
-            )
+            ),
+            1,
+            100L
           )
         )
         _ <- em.mempool.emit(
           MempoolEvent.Rejected(
             Some(hash),
-            Rejection.Full(TxMeasure(10, 0, 0, 0), TxMeasure(5, 0, 0, 0))
+            Rejection.Full(TxMeasure(10, 0, 0, 0), TxMeasure(5, 0, 0, 0)),
+            1,
+            100L
           )
         )
         _ <- em.mempool.emit(
           MempoolEvent.Rejected(
             Some(hash),
-            Rejection.Full(TxMeasure(10, 0, 0, 0), TxMeasure(5, 0, 0, 0))
+            Rejection.Full(TxMeasure(10, 0, 0, 0), TxMeasure(5, 0, 0, 0)),
+            1,
+            100L
           )
         )
         s <- metrics.snapshot

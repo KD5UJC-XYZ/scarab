@@ -262,6 +262,7 @@ object Traced:
       )
     case StorageEvent.SnapshotUnbound(name, a) =>
       EventKind.SnapshotUnbound.line("file" -> name.asJson, "anchor" -> anchor(a))
+    case StorageEvent.SnapshotStarted(at) => LedgerLines.snapshot(at, None)
     case StorageEvent.SnapshotWritten(name, a, bytes, millis) =>
       EventKind.SnapshotWritten.line(
         "file" -> name.asJson,
@@ -429,7 +430,7 @@ object Traced:
         "count" -> count.asJson,
         "bytes" -> bytes.asJson
       )
-    case MempoolEvent.Rejected(id, reason) =>
+    case MempoolEvent.Rejected(id, reason, _, _) =>
       EventKind.MempoolRejected.line(
         "tx" -> id.map(_.hex).asJson,
         "reason" -> reason.message.asJson
@@ -460,7 +461,7 @@ object Traced:
         "bytes" -> bytes.asJson,
         "dropped" -> dropped.asJson
       )
-
+    case MempoolEvent.Invalidated(ids, count, bytes) => MempoolLines.removed(ids, count, bytes)
     case MempoolEvent.GetSnapshotFor(limit, slot, tip, duration, computed) =>
       val fields = List(
         "timeLimit" -> seconds(DiffTime.of(limit)).asJson,

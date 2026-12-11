@@ -981,12 +981,13 @@ object Main extends IOApp:
         )
       case StorageEvent.FormatMigrated(_) | StorageEvent.ImmutableOpened(_) |
           StorageEvent.SnapshotSkipped(_, _) | StorageEvent.SnapshotRestored(_, _) |
-          StorageEvent.SnapshotUnbound(_, _) | StorageEvent.SnapshotFailed(_) |
-          StorageEvent.SnapshotRefused(_, _, _) | StorageEvent.ReplayStarted(_, _) |
-          StorageEvent.ReplayProgress(_, _, _) | StorageEvent.ReplayFinished(_, _, _) |
-          StorageEvent.NetworkRecorded(_, _, _) | StorageEvent.VolatileOpened(_) |
-          StorageEvent.ReceivedOpened(_) | StorageEvent.ReceivedTruncated(_) |
-          StorageEvent.ReceivedInvalidFileNames(_) | StorageEvent.ReceivedBlockAlreadyHere(_) |
+          StorageEvent.SnapshotUnbound(_, _) | StorageEvent.SnapshotStarted(_) |
+          StorageEvent.SnapshotFailed(_) | StorageEvent.SnapshotRefused(_, _, _) |
+          StorageEvent.ReplayStarted(_, _) | StorageEvent.ReplayProgress(_, _, _) |
+          StorageEvent.ReplayFinished(_, _, _) | StorageEvent.NetworkRecorded(_, _, _) |
+          StorageEvent.VolatileOpened(_) | StorageEvent.ReceivedOpened(_) |
+          StorageEvent.ReceivedTruncated(_) | StorageEvent.ReceivedInvalidFileNames(_) |
+          StorageEvent.ReceivedBlockAlreadyHere(_) |
           StorageEvent.ReceivedReadmittedForgottenBlock(_) | StorageEvent.ScheduledGC(_, _) |
           StorageEvent.PerformedGC(_) | StorageEvent.VolatileResumed(_, _, _) |
           StorageEvent.ShutdownSnapshot(_, _) | StorageEvent.SnapshotDeleted(_) |
@@ -2042,7 +2043,7 @@ object Main extends IOApp:
     val k = setup.chainStoreK.blocks
     val storageEvents =
       Log
-        .sink[StorageEvents, StorageEvent, IO]
+        .storage[IO]
         .alongside(instruments.measured.storage)
         .alongside(snapshots)
     options.db.fold(
@@ -3435,7 +3436,31 @@ object Main extends IOApp:
                 .background
                 .void
             )
-      Services(local, forging, production, watching, reporting *> sampling)
+      // nobody stops the node from here: the forger's own clock says what is wrong with the time
+      val measuring =
+        if !options.log.admits(EventKind.LedgerMetrics) then Resource.unit[IO]
+        else
+          BlockchainTime
+            .ofChain[IO, MirrorState](
+              SlotClock.system[IO](ref.get.map(_.state.geometry(genesis.geometry))),
+              ref.get,
+              chain.txClock,
+              _ => IO.unit,
+              _ => IO.unit
+            )
+            .flatMap(time =>
+              LedgerMetrics
+                .perSlot(time)(slot =>
+                  ref.get.flatMap(now =>
+                    logged(NodeEvent.LedgerMeasured(LedgerMetrics.of(slot, now)))
+                  )
+                )
+                .compile
+                .drain
+                .background
+                .void
+            )
+      Services(local, forging, production, watching, reporting *> sampling *> measuring)
 
   /** The run itself: the decision loops, the selection worker and the peer network with the
     * services beside it, until a signal, a fault, a stall exit, `--seconds` or a failure of the
