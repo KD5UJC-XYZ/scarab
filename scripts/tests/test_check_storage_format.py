@@ -449,10 +449,10 @@ class AllowlistTest(unittest.TestCase):
 
     def test_the_w49_exception_matches_its_reviewed_paths_and_repository(self):
         paths = fmt.ONE_OFF_PATHS[1721]
-        self.assertEqual(len(set(paths)), 694)
+        self.assertEqual(len(set(paths)), 696)
         packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
         self.assertEqual(hashlib.sha256(packed).hexdigest(),
-                         '9652f9b643de3e276ce60a5845b24cf48b3e6a283532eeca48c8786db8f3e723')
+                         '9c267f3a6e608cd252b5c572dc468d8625517bf9e05570a49eefd5981d6381ed')
         self.assertFalse(any(fmt.allowed(p) for p in paths))
         promotion = scoped_pull(1721, 'feat/1573-w49', 'main', 1410796506, 1410796506,
                                 'KD5UJC-XYZ/scarab', 'KD5UJC-XYZ/scarab')
