@@ -102,7 +102,8 @@ certifies it when the vote state holds a certificate for it at the time it is re
 rc-2026w49's forge decides it from the certificate alone (`certifiableTip` and `getLeiosCertToForge`,
 ouroboros-consensus `d6856cd1` `NodeKernel/Forge.hs:219-226, 412-418` and `NodeKernel.hs:1068-1084`). When the vote
 state is read, once for a slot prepared ahead, and what a certifying block carries are in
-[prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks it.
+[prepared forging](relay-and-mempool.md#validation-time-limits), with the suite that checks what a certifying
+block forged without a preparation carries.
 
 The schedule (#1101, stage S2): `LeaderScheduleSuite`'s property that over generated epochs, nonces, stakes,
 totals, coefficients and VRF keys every slot's decision and every led slot's certificate are `Leadership.check`'s;
