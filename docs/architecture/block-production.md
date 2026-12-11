@@ -71,18 +71,19 @@ at once, and a fatal outcome of any of them ends the others and is the run's res
   ([prepared forging](../compatibility/relay-and-mempool.md#validation-time-limits)). At that slot, under the
   credentials and inputs it looked ahead with, its decision reads what it found: not led, or, where the preparation
   was made on the block's predecessor, led with the proof found ahead; otherwise it decides as above.
-- **The forging fiber**, under the release builds, forges a led slot 50 ms before its onset, once every slot before
+- **The forging fiber**, under every build, forges at once a slot the slot driver hands over, and holds every line
+  of an attempt, with the time it was made, until the slot's outcome is final; the slot driver publishes them in
+  slot order. Under the release builds it also forges a led slot 50 ms before its onset, once every slot before
   it is settled, so that forges, and their signatures, run in slot order. The attempt is provisional until the
   onset (the slot's start, or the slot driver's take of the slot if that comes first, as it can after the wall
   clock moved back): made again when the chain or the credentials change, and at the onset its block is handed to
   chain selection only if the block context, the slot's inputs and the credentials are still those it was made
   from; otherwise the slot is forged again from the node as it is then, as the per-slot loop forged it, and the
-  discarded attempt logs one Debug line (`forgeDiscarded`). Every line of an attempt is held, with the time it was made, until the slot's outcome is
-  final, and the slot driver publishes them in slot order. A slot the slot driver hands over is forged at once. A
-  led slot of a KES period the clock has not reached at the wake, in practice a period's first slot, is not forged
-  ahead, which saves a futile attempt: the slot driver hands it over at its onset, after its update of the period.
-  Under the Leios build the forging fiber forges no slot ahead: it forges each led slot the slot driver hands over,
-  at once, as the reference's forging thread forges the slot it is handed.
+  discarded attempt logs one Debug line (`forgeDiscarded`). A led slot of a KES period the clock has not reached
+  at the wake, in practice a period's first slot, is not forged ahead, which saves a futile attempt: the slot
+  driver hands it over at its onset, after its update of the period. Under the Leios build the forging fiber
+  forges no slot ahead: it forges only the led slots the slot driver hands over, as the reference's forging thread
+  forges the slot it is handed.
 
 **The KES key at each period.** The slot driver updates the key at the first slot of each period it handles,
 under a reservation that a forge holds from its own update to its signature, so that the key cannot move to the
