@@ -10,6 +10,7 @@ import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.{
   Committee,
   Credential as FlatCredential,
+  DecodeField,
   GovAction,
   GovActionId,
   GovActionState as FlatGovActionState,
@@ -21,7 +22,13 @@ import xyz.kd5ujc.scarab.ledger.{
   TestLedger,
   Vote
 }
-import xyz.kd5ujc.scarab.ledger.era.{GovStateReadError, ProposalsReadError, StoredGovError}
+import xyz.kd5ujc.scarab.ledger.era.{
+  EraTxError,
+  GovStateReadError,
+  PParamsError,
+  ProposalsReadError,
+  StoredGovError
+}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
@@ -38,7 +45,8 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
   * on; the protocol version unchanged, or changed to 10 or 11, where HARDFORK runs; and the state
   * after SNAP and POOLREAP, run as [[ConwayEpoch.sts]] runs them, with a pool retiring whose
   * deposit goes back to its account or to the treasury. A coverage check counts what the scenarios
-  * reach. A record that does not read into Conway's is the tick's typed failure.
+  * reach. A record, or an action the pulser enacted, that does not read into Conway's is the tick's
+  * typed failure.
   */
 class ConwayEpochEnactSuite extends ScalaCheckSuite:
   import RewardPulserFixture.{bytes, compact, credential, globals, ok, pool}
@@ -553,6 +561,47 @@ class ConwayEpochEnactSuite extends ScalaCheckSuite:
         TickFailure.GovRecord(
           StoredGovError.Read(
             GovStateReadError.Proposals(ProposalsReadError.Unattached(actionId(77, 1)))
+          )
+        )
+      )
+    )
+  }
+
+  test("an action the pulser enacted that does not read is the tick's typed failure") {
+    val id = actionId(77, 0)
+    // the store holds no action and reads; the pulser's action names a major version `Version`
+    // does not hold
+    val unreadable = FlatGovActionState(
+      id,
+      Map.empty,
+      Map.empty,
+      Map.empty,
+      Proposal(BigInt(5), account(0), GovAction.HardFork(None, 1000, 0)),
+      BigInt(boundary - 3),
+      BigInt(boundary)
+    )
+    val gov = base.ls.utxo.gov
+    val pulsing = gov.drepPulsing
+    val es = base.copy(ls =
+      base.ls.copy[Conway](utxo =
+        base.ls.utxo.copy[Conway](gov =
+          gov.copy(drepPulsing =
+            pulsing.copy(ratify = pulsing.ratify.copy(enacted = Vector(unreadable)))
+          )
+        )
+      )
+    )
+    assertEquals(
+      ConwayEpoch.enact(build, epochNo, es, es),
+      Left(
+        TickFailure.GovRecord(
+          StoredGovError.Read(
+            GovStateReadError.Action(
+              ProposalsReadError.StoredProposal(
+                id,
+                EraTxError.PParams(PParamsError.OutOfRange(DecodeField.Major, BigInt(1000)))
+              )
+            )
           )
         )
       )
