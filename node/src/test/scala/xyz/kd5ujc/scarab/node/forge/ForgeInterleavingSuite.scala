@@ -751,6 +751,10 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     )
     // the reference's ForgingStats over the lines published: the slot not led after s follows a
     // slot led, and misses none
+    assert(
+      ran.events.contains(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(s + 1))),
+      "the next slot is not led"
+    )
     assertEquals(
       ran.events
         .collect { case ForgeEvent.Loop(t) => t }
@@ -881,7 +885,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
 
   test("credentials replaced after an early block is signed and checked, before its handover") {
     val s = BigInt(5003)
-    val seed = seedLeading(Vector(s))
+    val seed = seedLeading(Vector(s), idle = Vector(s + 1))
     for
       held <- holds(Forger.Point.Handing(s))
       ran <- runningIn(seed, s - 2, held) { r =>
@@ -903,7 +907,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     // the reload lands between the slot's onset and the forger's last check of the block built
     // early: the block is discarded and, forging disabled, the slot is not forged again
     val s = BigInt(5003)
-    val seed = seedLeading(Vector(s))
+    val seed = seedLeading(Vector(s), idle = Vector(s + 1))
     for
       held <- holds(Forger.Point.Begun(s))
       ran <- runningIn(seed, s - 2, held) { r =>
@@ -924,7 +928,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     // then moves into the slot and a reload disables forging before the timer fires: the change
     // that wakes the wait is the onset's check's, and the slot keeps its lines as there
     val s = BigInt(5003)
-    val seed = seedLeading(Vector(s))
+    val seed = seedLeading(Vector(s), idle = Vector(s + 1))
     for
       shift <- Ref.of[IO, Long](0L)
       held <- holds(Forger.Point.Waiting(s))
@@ -945,7 +949,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
   test("credentials replaced after a block forged at once is signed, before its handover") {
     // the forging fiber wakes for s only once the clock is in s: the slot is forged at once
     val s = BigInt(5003)
-    val seed = seedLeading(Vector(s))
+    val seed = seedLeading(Vector(s), idle = Vector(s + 1))
     for
       held <- holds(Forger.Point.Waking(s), Forger.Point.Handing(s))
       ran <- runningIn(seed, s - 2, held) { r =>
