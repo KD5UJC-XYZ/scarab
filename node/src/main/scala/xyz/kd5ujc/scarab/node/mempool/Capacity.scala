@@ -2,12 +2,18 @@
 package xyz.kd5ujc.scarab.node.mempool
 
 import xyz.kd5ujc.scarab.ledger.{CapacityDimension, ProtocolParams, RefScripts}
-import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx as EraTxOf, Tx as EraTx, TxLevel}
-import xyz.kd5ujc.scarab.ledger.state.Dijkstra
+import xyz.kd5ujc.scarab.ledger.state.{
+  Dijkstra,
+  LeiosCommittee,
+  LeiosSeat,
+  NewEpochState,
+  SnapShots
+}
 import xyz.kd5ujc.scarab.network.Word32
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
-import xyz.kd5ujc.scarab.protocol.{Era, LeiosFetch}
+import xyz.kd5ujc.scarab.protocol.Era
 import xyz.kd5ujc.scarab.storage.LeiosEb
 
 /** What a transaction counts for in the mempool, and how much the mempool may hold: the measures of
@@ -87,38 +93,20 @@ object Capacity:
       params.maxRefScriptSizePerBlock.toLong
     )
 
-  /** The parameters' `maxEndorserBlockReferencesSize` is more than the LeiosFetch codec's message
-    * limit can carry (`maxLeiosEbBytesSize`, [[LeiosFetch.MaxEbBytes]]): `guardLeiosWireLimit`
-    * (ouroboros-consensus 2416493b `Shelley/Ledger/Mempool.hs:924-939`) fails hard there, when the
-    * mempool's capacity is first computed from such parameters, and the node stops.
+  /** `leiosEndorserBlockCapacity` (ouroboros-consensus d6856cd1
+    * `Shelley/Ledger/Mempool.hs:873-899`). The closure limits come from the ledger parameters. The
+    * reference budget leaves room for the widest body header. The fetch codec enforces its own
+    * message limit when it reads a message.
     */
-  final case class EndorserBlockReferencesOverWire(parameter: BigInt, wire: Int) extends DomainError
-
-  /** `leiosEndorserBlockCapacity` (ouroboros-consensus 2416493b
-    * `Shelley/Ledger/Mempool.hs:884-913`), `ebCapacityTxMeasure` under Dijkstra (`:994`): what one
-    * endorser block may hold, from the parameters. The closure takes the transaction bytes, the
-    * execution units and the reference-script bytes of `maxEndorserBlockTxsSize`,
-    * `maxEndorserBlockExUnits` and `maxRefScriptSizePerEndorserBlock`; the references take
-    * `maxEndorserBlockReferencesSize` less the widest head of a body
-    * ([[LeiosEb.referencesCapacity]]), as a transaction is charged its reference only. The capacity
-    * passes `guardLeiosWireLimit` first, as the reference's pattern on the record forces it
-    * ([[EndorserBlockReferencesOverWire]]), so the references' bytes are a `Word32` 's.
-    */
-  def endorserBlockCapacity(
-      params: ProtocolParams
-  ): Either[EndorserBlockReferencesOverWire, EbMeasure] =
-    Either.cond(
-      params.maxEndorserBlockReferencesSize <= LeiosFetch.MaxEbBytes,
-      EbMeasure(
-        TxMeasure(
-          params.maxEndorserBlockTxsSize.toLong,
-          params.maxEndorserBlockExUnits.mem,
-          params.maxEndorserBlockExUnits.steps,
-          params.maxRefScriptSizePerEndorserBlock.toLong
-        ),
-        LeiosEb.referencesCapacity(params.maxEndorserBlockReferencesSize.toLong)
+  def endorserBlockCapacity(params: ProtocolParams): EbMeasure =
+    EbMeasure(
+      TxMeasure(
+        params.maxEndorserBlockTxsSize.toLong,
+        params.maxEndorserBlockExUnits.mem,
+        params.maxEndorserBlockExUnits.steps,
+        params.maxRefScriptSizePerEndorserBlock.toLong
       ),
-      EndorserBlockReferencesOverWire(params.maxEndorserBlockReferencesSize, LeiosFetch.MaxEbBytes)
+      LeiosEb.referencesCapacity(params.maxEndorserBlockReferencesSize.toLong)
     )
 
   /** `mempoolEbReservation` of `ebCapacityTxMeasure` under Dijkstra (ouroboros-consensus 2416493b
@@ -127,10 +115,44 @@ object Capacity:
     * hold, unscaled: the scale of the forger's share applies to an endorser block it forges, not to
     * the pool (`computeMempoolCapacity`, `Mempool/Capacity.hs:69-82`).
     */
-  def endorserBlockReservation(
-      params: ProtocolParams
-  ): Either[EndorserBlockReferencesOverWire, TxMeasure] =
-    endorserBlockCapacity(params).map(_.closure)
+  def endorserBlockReservation(params: ProtocolParams): TxMeasure = endorserBlockCapacity(
+    params
+  ).closure
+
+  /** `leiosQuorumPossible` (ouroboros-consensus a65b396b
+    * `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Ledger/Mempool.hs:858-869`):
+    * whether a committee can reach a quorum, its seats with a voting key weighing at least
+    * `threshold`, summed exactly as the reference sums its `Rational` weights.
+    */
+  def quorumPossible(committee: LeiosCommittee, threshold: Rational): Boolean =
+    committee.seats.iterator
+      .collect { case LeiosSeat(weight, Some(_)) => weight }
+      .foldLeft(Rational.zero)(_ + _) >= threshold
+
+  /** The committee of a ticked Dijkstra state's epoch, its set snapshot's (`ssStakeSetL .
+    * ssLeiosCommitteeL`), which [[ebCapacityTxMeasure]] judges. A state in the 11.1 layout, which
+    * no Dijkstra state of the reference has, holds the empty committee (`emptyLeiosCommittee`).
+    */
+  def epochCommittee(nes: NewEpochState[Dijkstra]): LeiosCommittee =
+    nes.es.snapshots.layout match
+      case SnapShots.Layout.Leios(_, _, _, set) => set
+      case SnapShots.Layout.Node11_1            => LeiosCommittee.empty
+
+  /** `ebCapacityTxMeasure` of Dijkstra (ouroboros-consensus a65b396b
+    * `Shelley/Ledger/Mempool.hs:954-956`): what one endorser block may hold on a ticked state whose
+    * parameters are `params` and whose epoch's committee is `committee` ([[epochCommittee]]): the
+    * protocol's capacity ([[endorserBlockCapacity]]) while the committee can reach a quorum of
+    * `leiosQuorumStakeThreshold` ([[quorumPossible]]), and nothing otherwise, for no endorser block
+    * could certify: the forger fills none and the pool reserves no room for one. The quorum is
+    * judged first, as the reference's guard is, so parameters are not looked at when it fails.
+    */
+  def ebCapacityTxMeasure(
+      params: ProtocolParams,
+      committee: LeiosCommittee
+  ): EbMeasure =
+    if quorumPossible(committee, params.leiosQuorumStakeThreshold) then
+      endorserBlockCapacity(params)
+    else EbMeasure.zero
 
   /** `computeMempoolCapacity` under Dijkstra (ouroboros-consensus 2416493b
     * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Capacity.hs:69-95`):
@@ -142,10 +164,8 @@ object Capacity:
   def ofDijkstra(
       params: ProtocolParams,
       capacityOverride: Option[Word32]
-  ): Either[EndorserBlockReferencesOverWire, TxMeasure] =
-    endorserBlockReservation(params).map(eb =>
-      blocks(dijkstraBlockUnit(params) + eb, capacityOverride)
-    )
+  ): TxMeasure =
+    blocks(dijkstraBlockUnit(params) + endorserBlockReservation(params), capacityOverride)
 
   /** The measure a Dijkstra transaction is admitted with and keeps (`txMeasure` of
     * `TxLimits (ShelleyBlock p DijkstraEra)`, ouroboros-consensus 2416493b

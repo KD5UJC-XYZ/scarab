@@ -489,7 +489,7 @@ class AlonzoPlutusContextSuite
       val body = t.body[TxLevel.Top](c.era)
       val needed = eraNeeded(c)
       assertEquals(u.getScriptsHashesNeeded(scriptsNeeded(c)), needed.map(_._3).toSet, c.name)
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, c.era).unScriptsProvided
+      val provided = u.getScriptsProvided(utxo, c.era).unScriptsProvided
       assert(provided.forall((h, sc) => s.hashScript(sc) == h), c.name)
       assertEquals(
         u.getSupplementalDataHashes[TxLevel.Top](utxo, body),
@@ -609,7 +609,7 @@ class AlonzoPlutusContextSuite
     cases.foreach { c =>
       val utxo = utxoOf(c)
       val st = AlonzoEraUTxO.mkStAnnTx(c.posix, eraParams(c), utxo, Map.empty, c.era)
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, c.era)
+      val provided = u.getScriptsProvided(utxo, c.era)
       val (cache, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[Alonzo](
         protVer(c.major),
         provided,

@@ -8,7 +8,6 @@
   "class node.forge.BlockBuilder.Ranking": null,
   "def node.forge.BlockBuilder.Assembly#block": null,
   "def node.forge.BlockBuilder.Assembly#endorsedIds": null,
-  "def node.forge.BlockBuilder.Assembly#endorserBlockOverWire": null,
   "def node.forge.BlockBuilder.Assembly#headerBody": null,
   "def node.forge.BlockBuilder.Assembly#ids": null,
   "def node.forge.BlockBuilder.Assembly#size": null,
@@ -57,6 +56,24 @@
   "val node.forge.BlockBuilder.Assembly.minimalDijkstra": null
  },
  "entries": {
+  "def node.forge.BlockBuilder.Assembly#refusedIds": {
+   "class": "Mirror",
+   "digest": "50c40d890d641721",
+   "note": "A failed forged block removes the ranking-block transaction IDs; transactions that were only referenced by its EB stay out of this list.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel/Forge.hs",
+     "lines": [
+      284,
+      308
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "fbTxs"
+    }
+   ]
+  },
   "def node.forge.BlockBuilder.Body#segments": {
    "class": "Mirror",
    "digest": "658dd0c06a19bc1e",
@@ -101,6 +118,12 @@
     "type node.forge.BlockBuilder.TPraosEra"
    ],
    "reason": "Scala union constraining the era tag of a two-certificate TPraos block."
+  },
+  {
+   "definitions": [
+    "def node.forge.BlockBuilder.Assembly#rankingBodySizeDefect"
+   ],
+   "reason": "The local pre-signing check of the ranking body implements the existing forge-defect reporting decision (#987). EB selection and receive decoding each apply their own bounds."
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/BlockBuilder.scala"

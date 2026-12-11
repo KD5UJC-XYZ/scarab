@@ -1,0 +1,56 @@
+{
+  "cases": 1,
+  "casesSha256": "14e4fe157d41bcfbb6b974edc0398422c5d0268a8fffc18dc0a8677ef5b8ed40",
+  "consensusSourceCommit": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+  "image": "scarab-dijkstra-state-translation-w49:local",
+  "imageId": "sha256:a3b1df9e8ee604308be93b6c6b3dc88848eb722f7ee0daadfec65ec222d55f1a",
+  "inputs": {
+    "fixtures/dijkstra-devnet-w49/genesis/dijkstra-genesis.json": "ed22b3a9ec50a315c296f999d825fb21d6895e70857335bc83cad006e09d5990",
+    "fixtures/leios/state-w49/conway-197/state": "54af67ca5c29e5e514efebb65b0ee398ae71d5dd247e04d1ea237c7fa23f4622",
+    "fixtures/leios/state-w49/conway-197/tables": "0f55ce1102198b3a13c0e64023b4456c87422510848ee7d7f80ec56d009409e8"
+  },
+  "ledger": {
+    "packages": [
+      "cardano-ledger-dijkstra 0.6.0.0",
+      "cardano-ledger-conway 1.25.0.0"
+    ],
+    "repository": "IntersectMBO/cardano-ledger",
+    "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f"
+  },
+  "measuredAt": "2026-12-08",
+  "oracle": {
+    "imageFilesSha256": {
+      "/oracle/leios-testnet/cabal.project": "999116b3bca0f5d1045f2670e352701e965db2d22ce0b8980151b3df7399f38d",
+      "/oracle/leios-testnet/cabal.project.local": "7a16201b2688ba3bad490cacc123df41364c172c99634e802241ef41e81e9a58",
+      "/oracle/leios-testnet/dijkstra-state-translation/Main.hs": "62f76cdf7372118792343940367d44941203d15dc330308e55e9e505dffc654a",
+      "/oracle/leios-testnet/dijkstra-state-translation/scarab-dijkstra-state-translation.cabal": "a8c839722ebd437a494f248e932276bf6ad92ed9cceb97123b61866b34a646b1",
+      "/usr/local/bin/scarab-dijkstra-state-translation": "abd2aeede96c6a76496d52837cdd31f1c56068cfeef177bed00c4c7d10a66243"
+    },
+    "network": "none",
+    "oracleBinarySha256": "abd2aeede96c6a76496d52837cdd31f1c56068cfeef177bed00c4c7d10a66243",
+    "pinnedSources": {
+      "3446787a29853c81fab4ae85e24d4beb71607aae": "unchanged",
+      "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f": "unchanged"
+    }
+  },
+  "packageSha256": "a8c839722ebd437a494f248e932276bf6ad92ed9cceb97123b61866b34a646b1",
+  "program": "scripts/oracle/dijkstra-state-translation/Main.hs",
+  "programSha256": "62f76cdf7372118792343940367d44941203d15dc330308e55e9e505dffc654a",
+  "schemaVersion": 1,
+  "scope": "The unchanged TranslateEra DijkstraEra NewEpochState of the Leios testnet build on the ledger state of a Leios-devnet snapshot at its last Conway block, with the network's Dijkstra genesis as context: the Dijkstra NewEpochState at version 12; and Dijkstra's upgradeTxOut on each output of the snapshot's UTxO table. Not the consensus layer's parts of the crossing (tip, transition counter, cumulative transaction bytes, telescope, chain-dependent state, header and Peras state), nor Dijkstra's TICK that follows it",
+  "sourceSha256": {
+    "Babbage/TxOut.hs": "cd933ad1782ae2bf0a4cb511b9b3b2bd409fd1882a01c3046f3a253caf020cec",
+    "Conway/Governance/DRepPulser.hs": "6a7b926ceb0baef3aabdb725ee6ae61cefa186a26e6c045c30fa7ff1ab655b04",
+    "Conway/Governance/Proposals.hs": "d014b5592a3e4d239c7ea60c96ac1aa2e23a7b6cffb9c2359fed7eeff345c41f",
+    "Conway/TxOut.hs": "48eae221ccc4665faf2a88ee10120691f4a14be4f1eeecab0d38d1ac6284a92b",
+    "Core/Translation.hs": "c1e35a92f7779e470b51060cbdb4044345897662f898c48a0829a2e003708912",
+    "Dijkstra/Genesis.hs": "d8fa3a55eabd8407370d657532833c4b1fdca50f79428e86c7a4f15d4102b04a",
+    "Dijkstra/PParams.hs": "10fadb8a540549b04fbb59d0ec8d31942c99071d3d88006068c32d24002f0f26",
+    "Dijkstra/Scripts.hs": "563b13d634b6a3f125948cc2e4be7dee63a2cdc606f9ac2e86b0fa3d077d3d58",
+    "Dijkstra/Translation.hs": "92dadfbc12e03f0e3156d7a2d97015d6149fecf128a7468cc6e287a7bc887dca",
+    "Dijkstra/TxBody.hs": "39bb50fa45747031149c203ac8bcc40443f2c13dc941c1e1aadc75c34a68b6ca",
+    "Dijkstra/TxOut.hs": "802666de93f4d756e57ea176520c05d5fb42d624f53044f36f48e1232102694f",
+    "Shelley/LedgerState/Types.hs": "05ce41ac408eed95138371644f0e8f286609b285a686701c591c3dccd269ed52",
+    "State/CertState.hs": "cd825a1a0034d6e731ddad95480187bb9fac144737d98864f289927d8c586c4f"
+  }
+}

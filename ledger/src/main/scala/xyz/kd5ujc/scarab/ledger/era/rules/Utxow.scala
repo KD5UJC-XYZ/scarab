@@ -322,7 +322,7 @@ object ShelleyUtxow:
     def predicates: F[Unit] = for
       utxoState <- state.get
       utxo <- stored.readAt(utxoState.utxo.utxo, t.bodyOf.allInputs(txBody))
-      scriptsProvided = e.getScriptsProvided[TxLevel.Top](utxo, tx)(using e.txOf.bodyOf.top)
+      scriptsProvided = e.getScriptsProvided(utxo, tx)
       _ <- onSignal(
         test(validateFailedNativeScripts[E, TxLevel.Top](scriptsProvided, tx)(using t, top))
       )

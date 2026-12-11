@@ -11,6 +11,7 @@ import org.rocksdb.{ColumnFamilyDescriptor, ColumnFamilyHandle, DBOptions, Optio
 import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetch, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -58,7 +59,40 @@ class LeiosStoreSuite extends CatsEffectSuite:
     assertEquals(one.txBounds.map(_.hex), Some("00000000" + "0000012c"))
   }
 
-  test("a body's encoding is the map MsgLeiosBlock carries, at every head width") {
+  test("the W49 EB constructor keeps the first position and declared size of a repeated hash") {
+    def hash(byte: Int) = LeiosTxHash.fromBytes(Bytes(Vector.fill(32)(byte.toByte)))
+    val b = hash(0xbb) -> word32(24)
+    val a = hash(0xaa) -> word32(256)
+    val c = hash(0xcc) -> word32(0)
+    val input = NonEmptyVector.of(b, a, b._1 -> word32(3), c, a._1 -> word32(17))
+    val result = eb(input)
+    // Original bytes returned by the W49 ledger's mkEbReferences @DijkstraEra over fromList.
+    val reference = "a35820" + "bb" * 32 + "18185820" + "aa" * 32 + "1901005820" + "cc" * 32 + "00"
+    assertEquals(result.transactions, NonEmptyVector.of(b, a, c))
+    assertEquals(result.encoded.hex, reference)
+    assertEquals(LeiosEb.decode(result.encoded), Right(result))
+    assertEquals(
+      LeiosEb.decode(LeiosEb.encode(input.toVector)),
+      Left(
+        LeiosEb.Error.Undecodable(
+          LedgerDecodeError.DuplicateKey(DecodeField.EndorserBlockReferences)
+        )
+      )
+    )
+    val repeated = eb(NonEmptyVector.of(hash(0xff) -> word32(5), hash(0xff) -> word32(6)))
+    assertEquals(repeated.encoded.hex, "a15820" + "ff" * 32 + "05")
+  }
+
+  test("building a W49 EB from transaction bytes keeps each transaction once") {
+    val input = NonEmptyVector.of(tx(2), tx(1), tx(2), tx(0), tx(1))
+    val result = LeiosEb.of(input)
+    val expected = NonEmptyVector.of(tx(2), tx(1), tx(0)).map(entry)
+    assertEquals(result.transactions, expected)
+    assertEquals(result.encoded, eb(expected).encoded)
+    assertEquals(LeiosEb.decode(result.encoded), Right(result))
+  }
+
+  test("a body's encoding is the map MsgLeiosBlock carries inside tag 24, at every head width") {
     // 300 entries: a two-byte map head; sizes of every integer width
     val sizes = Vector(1L, 30L, 300L, 70000L)
     val wide = eb(
@@ -68,12 +102,72 @@ class LeiosStoreSuite extends CatsEffectSuite:
     )
     val small = eb(NonEmptyVector.fromVectorUnsafe(Vector.tabulate(30)(i => entry(tx(i)))))
     Vector(wide, small, body(1)).foreach { b =>
+      assertEquals(b.encoded, LeiosEb.encode(b.transactions.toVector))
+      val n = b.encoded.size
+      val head = if n < 256 then Vector(0x58, n) else Vector(0x59, n >> 8, n & 0xff)
       assertEquals(
-        LeiosFetch.encode(LeiosFetch.Message.Block(b.transactions.toVector)),
-        Right(Bytes(Vector(0x82.toByte, 0x02.toByte)) ++ b.encoded)
+        LeiosFetch.encode(LeiosFetch.Message.Block(b.encoded)),
+        Right(Bytes((Vector(0x82, 0x02, 0xd8, 0x18) ++ head).map(_.toByte)) ++ b.encoded)
       )
       assertEquals(LeiosEb.decode(b.encoded), Right(b))
     }
+  }
+
+  dirs.test("a body is the bytes it was read from, an indefinite map's too, stored as they are") {
+    dir =>
+      // `deserialiseEndorserBlock` keeps the bytes it decodes: "its hash and encoding are of the bytes
+      // received" (ouroboros-consensus e22007791 `Leios/Types.hs:438-439`), and the LeiosDB stores
+      // and serves them (`endorserBlockBytes`, `:420-421`)
+      val canonical = body(3)
+      val indefinite = Bytes(Vector(0xbf.toByte)) ++ canonical.encoded.drop(1) ++
+        Bytes(Vector(0xff.toByte))
+      val decoded = LeiosEb.decode(indefinite).fold(e => fail(e.toString), identity)
+      assertEquals(decoded.encoded, indefinite)
+      assertEquals(decoded.encodedSize, indefinite.size.toLong)
+      assertEquals(decoded.transactions, canonical.transactions)
+      assertNotEquals(decoded, canonical)
+      store(dir / "leios").use { s =>
+        ok(for
+          _ <- s.writeEbPoint(point(10, 1), word32(indefinite.size.toLong))
+          _ <- s.writeEbBody(point(10, 1), decoded, Vector.empty)
+          stored <- s.lookupEbBody(hash(1))
+        yield assertEquals(stored, Some(indefinite)))
+      }
+  }
+
+  test("the W49 EB decoder accepts exactly 600,000 bytes and refuses one more") {
+    // ouroboros-consensus d6856cd1, Test/Consensus/Leios/LeiosFetch/Codec.hs:242-255:
+    // three bytes for the map header, 35 for each reference, one more per size encoded as 100.
+    def bodyOfSize(size: Int): Bytes =
+      val bodyBytes = size - 3
+      val wideSizes = bodyBytes % 35
+      val refs = Vector.tabulate(bodyBytes / 35)(i =>
+        LeiosTxHash.fromBytes(wide(i).bytes) -> word32(if i < wideSizes then 100L else 1L)
+      )
+      LeiosEb.encode(refs)
+
+    val at = bodyOfSize(600000)
+    val over = bodyOfSize(600001)
+    assertEquals(at.size, 600000)
+    assertEquals(over.size, 600001)
+    assertEquals(LeiosEb.decode(at).map(_.encoded), Right(at))
+    assertEquals(LeiosEb.decode(over), Left(LeiosEb.Error.TooLarge(600001)))
+  }
+
+  test("a body the ledger's decoder refuses is not one: a hash twice, none, a hash of 31 bytes") {
+    val one = body(1).encoded
+    val twice = Bytes(Vector(0xa2.toByte)) ++ one.drop(1) ++ one.drop(1)
+    val short = Bytes(Vector(0xa1.toByte, 0x58.toByte, 0x1f.toByte)) ++
+      Bytes(Vector.fill(31)(1.toByte)) ++ Bytes(Vector(0x05.toByte))
+    Vector(twice, Bytes(Vector(0xa0.toByte)), short).foreach(bytes =>
+      assert(
+        LeiosEb.decode(bytes).left.exists {
+          case LeiosEb.Error.Undecodable(_) => true
+          case _                            => false
+        },
+        bytes.hex
+      )
+    )
   }
 
   dirs.test("a body before its point is refused") { dir =>

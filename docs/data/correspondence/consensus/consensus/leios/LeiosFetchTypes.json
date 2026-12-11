@@ -20,6 +20,48 @@
     }
    ]
   },
+  "class consensus.leios.EbBounds": {
+   "class": "Mirror",
+   "digest": "ba8d705a5953d40b",
+   "evidence": [
+    "LeiosFetchForecastSuite",
+    "LeiosFetchArrivalSuite"
+   ],
+   "note": "The two effective limits come from the same ledger view. Both ledger parameters are 32-bit; a non-Leios view contributes zeros. The actual referenced transaction bytes are summed at 64-bit width.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      536,
+      553
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosEbByteSizes"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      161,
+      164
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosEbByteSizeBounds"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      555,
+      567
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forecastEbBounds"
+    }
+   ]
+  },
   "class consensus.leios.EbState": {
    "class": "Mirror",
    "digest": "e6130a0b183f63ce",
@@ -83,21 +125,33 @@
   },
   "class consensus.leios.PeerOffer": {
    "class": "Mirror",
-   "digest": "3f678415a586cd63",
+   "digest": "dfe5e36614957a2c",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosFetchLogicSuite",
+    "LeiosRollForwardSuite"
    ],
+   "note": "Merge halves with the leftmost offered size. Keep the first known pair of ledger limits. The earlier record layout can also represent an empty offer.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      402,
-      427
+      178,
+      188
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "PeerOffer"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      218,
+      228
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "Semigroup PeerOffer"
     }
    ]
   },
@@ -118,6 +172,48 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "announcementLeiosPoint"
+    }
+   ]
+  },
+  "def consensus.leios.EbBounds.fromView": {
+   "class": "Mirror",
+   "digest": "78c5a88441f5dac0",
+   "evidence": [
+    "LeiosFetchForecastSuite",
+    "LeiosFetchArrivalSuite"
+   ],
+   "note": "The two effective limits come from the same ledger view. Both ledger parameters are 32-bit; a non-Leios view contributes zeros. The actual referenced transaction bytes are summed at 64-bit width.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      536,
+      553
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosEbByteSizes"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      161,
+      164
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosEbByteSizeBounds"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      555,
+      567
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forecastEbBounds"
     }
    ]
   },
@@ -183,21 +279,32 @@
   },
   "def consensus.leios.PeerOffer#combine": {
    "class": "Mirror",
-   "digest": "a3164c43bffbdd84",
+   "digest": "605395d5d3720939",
    "evidence": [
-    "LeiosFetchLogicSuite"
+    "LeiosFetchLogicSuite",
+    "LeiosRollForwardSuite"
    ],
-   "note": "the receiver is the newer offer, the left operand of the reference's insertWith",
+   "note": "Merge halves with the leftmost offered size. Keep the first known pair of ledger limits. The earlier record layout can also represent an empty offer.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      435,
-      440
+      178,
+      188
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "PeerOffer"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      218,
+      228
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "Semigroup PeerOffer"
     }
    ]
@@ -266,25 +373,33 @@
    ]
   },
   "enum consensus.leios.LeiosFetchRequest": {
-   "class": "Improvement",
-   "digest": "5e85ec98159b1ffa",
+   "class": "Mirror",
+   "digest": "908bd6d6810424c8",
    "evidence": [
-    "LeiosFetchArrivalSuite",
     "LeiosFetchLogicSuite"
    ],
-   "note": "the two constructors with the fields of LeiosBlockRequest and LeiosBlockTxsRequest; BlockTxs also names the pool its jobs were picked from (LeiosJobPoolId), never sent; an Improvement approved on 2026-11-22: a reply after its endorser block was pruned and acquired again with another pool no longer matches that pool's jobs by number",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/54#issuecomment-7076220269",
-   "structure": "differs",
+   "note": "A body request carries the offered point, advertised size and both ledger bounds. The peer is asked for the point; sizes are retained locally for the answer. The other constructor carries transaction jobs.",
+   "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      328,
-      353
+      96,
+      109
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "LeiosFetchRequest"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosBlockRequest"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      995,
+      1045
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "assignBody"
     }
    ]
   },
@@ -391,6 +506,48 @@
     }
    ]
   },
+  "val consensus.leios.EbBounds.zero": {
+   "class": "Mirror",
+   "digest": "9c9914537b187b53",
+   "evidence": [
+    "LeiosFetchForecastSuite",
+    "LeiosFetchArrivalSuite"
+   ],
+   "note": "The two effective limits come from the same ledger view. Both ledger parameters are 32-bit; a non-Leios view contributes zeros. The actual referenced transaction bytes are summed at 64-bit width.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      536,
+      553
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosEbByteSizes"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      161,
+      164
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosEbByteSizeBounds"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      555,
+      567
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "forecastEbBounds"
+    }
+   ]
+  },
   "val consensus.leios.LeiosFetchStaticEnv.MaxLeiosTxsRequestBytesSize": {
    "class": "Mirror",
    "digest": "eaef2807769f2230",
@@ -453,6 +610,12 @@
   }
  },
  "glue": [
+  {
+   "definitions": [
+    "object consensus.leios.EbBounds"
+   ],
+   "reason": "Companion for the typed body and closure size limits. Its zero value and conversion from the ledger view have their own reference bindings."
+  },
   {
    "definitions": [
     "def consensus.leios.BytesSize.+",

@@ -113,31 +113,42 @@ final case class NewEpochState[E <: EraTag](
     */
   def pd: PoolDistr = layout match
     case NewEpochState.Layout.Node11_1(stored) => stored
-    case NewEpochState.Layout.Leios            => PoolDistr.of(es.snapshots.set)
+    case NewEpochState.Layout.Leios(_)         => PoolDistr.of(es.snapshots.set)
 
 object NewEpochState:
   import EraInstances.given
 
   /** The `NewEpochState` by layout: the 11.1 layout writes the pool distribution, `nesPd`, sixth of
-    * seven fields; the Leios layout has no such field and writes six (cardano-ledger 9df9f98c
-    * `Shelley/LedgerState/Types.hs:393-402`).
+    * seven fields; the Leios layout has no such field (cardano-ledger 9df9f98c
+    * `Shelley/LedgerState/Types.hs:393-402`), and has the slot TICK last ran at,
+    * `nesLastTickSlotNo`, its first field (cardano-ledger 2db03976
+    * `Shelley/LedgerState/Types.hs:303-305`), which Dijkstra's EB rule reads (`Rules/Eb.hs:206`).
     */
   enum Layout extends LayoutPart derives Eq, Show, Diff:
     case Node11_1(pd: PoolDistr)
-    case Leios
+    case Leios(lastTickSlotNo: SlotNo)
 
     def stateLayout: StateLayout = this match
       case Node11_1(_) => StateLayout.Node11_1
-      case Leios       => StateLayout.Leios
+      case Leios(_)    => StateLayout.Leios
+
+    /** The layout part after TICK at `slot`: `bheadTransition` sets `nesLastTickSlotNo = slot`
+      * after RUPD (`Shelley/Rules/Tick.hs:277-278`, cardano-ledger 2db03976), in every era; the
+      * 11.1 layout has no such field. TICKF does not set it.
+      */
+    def ticked(slot: SlotNo): Layout = this match
+      case n @ Node11_1(_) => n
+      case Leios(_)        => Leios(slot)
 
   object Layout:
     /** The layout part of a state with no stake yet: the 11.1 layout's `nesPd` is the empty
       * distribution (`def`, cardano-ledger f649f975 `Shelley/API/ByronTranslation.hs:110`); the
-      * Leios layout has no such field (9df9f98c `Shelley/API/ByronTranslation.hs:104-118`).
+      * Leios layout has no such field, and its slot of the last tick is `minBound` (cardano-ledger
+      * 2db03976 `Shelley/API/ByronTranslation.hs:118`, `Shelley/Transition.hs:452`).
       */
     def empty(layout: StateLayout): Layout = layout match
       case StateLayout.Node11_1 => Node11_1(PoolDistr.empty)
-      case StateLayout.Leios    => Leios
+      case StateLayout.Leios    => Leios(SlotNo.fromUnsigned(0L))
 
   given [E <: EraTag](using ShelleyBasedEra[E]): Eq[NewEpochState[E]] = Eq.instance((a, b) =>
     Eq[EpochNo].eqv(a.epoch, b.epoch) &&

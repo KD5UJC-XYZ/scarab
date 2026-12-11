@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.uplc.ledger
 
 import xyz.kd5ujc.scarab.uplc.{
+  PlutusRelease,
   Availability,
   DefaultFun,
   PlutusLanguage,
@@ -109,6 +110,12 @@ enum Unavailability:
     * ouroboros-consensus 82ecba32 `Mempool/Update.hs` 239-245), so that nothing is judged.
     */
   case Interrupted
+
+  /** The evaluation context was made for another plutus release than the evaluation's
+    * ([[LedgerContext.release]]). One binary of the reference links one release, so the pair has no
+    * counterpart there: it is a defect of the caller, never a verdict of either release.
+    */
+  case ReleaseMismatch(context: PlutusRelease, evaluation: PlutusRelease)
 
 /** What the ledger's handling of one script gives: refused by `deserialiseScript`
   * ([[LedgerOutcome.Refused]]), or what the evaluation gives ([[ScriptResult]]).

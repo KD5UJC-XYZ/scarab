@@ -5,6 +5,7 @@ import cats.Applicative
 import cats.effect.Sync
 import cats.mtl.Raise
 import cats.syntax.all.*
+import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{PosixClock, StorageError}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
@@ -12,12 +13,16 @@ import xyz.kd5ujc.scarab.node.mempool.{
   ConwayAdmitted,
   ConwayPoolEnv,
   ConwayPoolLedger,
+  ConwayRevalidation,
+  Entry,
+  Held,
   Mempool,
   MempoolEnv,
+  MempoolEvents,
   MempoolState,
   Rejection
 }
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{ChainSync, Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
 
 /** A transaction of a Conway forging snapshot: held by the pool as validated (`Validated (GenTx
@@ -75,30 +80,67 @@ object ConwaySnapshots:
     * forker of the unticked state (`roforkerReadTables`, `NodeKernel.hs:697-703` at
     * ouroboros-consensus 82ecba32), revalidated at `slot` in the environment `environment` gives,
     * with `clock` ([[MempoolState.conwaySnapshot]]). The reference keeps the pool's own snapshot
-    * where `tip` and `slot` are the pool's (`Query.hs:29-36`); this always revalidates.
+    * where `tip` and `slot` are the pool's. The Leios build bounds its revalidation
+    * (ouroboros-consensus d6856cd1 `Mempool/Query.hs:38-177`); the release paths reapply the whole
+    * pool.
     */
   def ofPool[F[_]: Sync](
       mempool: Mempool[F],
       utxoStore: Option[UtxoReadView[F]],
-      environment: F[MempoolEnv]
+      environment: F[MempoolEnv],
+      snapshotLimit: FiniteDuration = ForgingSnapshot.snapshotTimeLimitDefault,
+      events: Option[MempoolEvents[F]] = None
   ): ConwaySnapshots[F] = new ConwaySnapshots[F]:
     def forSlot(ticked: ConwayPoolLedger, tip: ChainSync.Point, slot: BigInt, clock: PosixClock)(
         using Raise[F, StorageError]
     ) =
-      for
-        pool <- mempool.snapshot
-        env <- environment
-        reads = pool.entries.map(_.held.in)
-        utxo <- UtxoStore.complete(utxoStore, ticked.utxo, MempoolState.readSet(reads))
-        judged <- Sync[F].blocking(
-          MempoolState.conwaySnapshot(
-            pool.entries,
-            ticked.withUtxo(utxo),
-            ConwayPoolEnv.of(env, slot, clock)
+      (Sync[F].monotonic, mempool.snapshot, environment).tupled.flatMap { (start, pool, env) =>
+        val poolEnv = ConwayPoolEnv.of(env, slot, clock)
+        def snapshot(done: ConwayRevalidation): ConwaySnapshot =
+          ConwaySnapshot(
+            done.kept.map((entry, admitted) => ConwayHeld(admitted, entry.measure)),
+            done.withheld.map((entry, reason) => entry.id -> reason).toMap
           )
-        )
-        (kept, withheld) = judged
-      yield ConwaySnapshot(
-        kept.map((entry, admitted) => ConwayHeld(admitted, entry.measure)),
-        withheld.map((entry, reason) => entry.id -> reason).toMap
-      )
+        val initial = ConwayRevalidation(ticked)
+        env.globals.referenceBuild match
+          case ReferenceBuild.Leios =>
+            val hash = tip match
+              case ChainSync.Point.Origin      => None
+              case ChainSync.Point.Block(_, h) => Some(h)
+            ForgingSnapshot.traced(start, snapshotLimit, slot, hash, events) {
+              if pool.era.contains(Era.Conway) && pool.snapshotAt(hash, slot) then
+                val kept = pool.entries.collect {
+                  case e @ Entry(Held.InConway(admitted), _, _, _) =>
+                    ConwayHeld(admitted, e.measure)
+                }
+                Sync[F].pure(ForgingSnapshot.cached(ConwaySnapshot(kept, Map.empty)))
+              else
+                val cache = Option.when(pool.tipHash == hash)(pool.current.toOption).flatten
+                ForgingSnapshot.compute(snapshotLimit, initial, pool.entries) { (done, chunk) =>
+                  val reads = chunk.map(_.held.in)
+                  ForgingSnapshot
+                    .complete(utxoStore, done.ledger.utxo, reads, cache)
+                    .flatMap(u =>
+                      Sync[F].blocking(
+                        MempoolState.conwayRevalidated(
+                          chunk,
+                          done.copy(ledger = done.ledger.withUtxo(u)),
+                          poolEnv
+                        )
+                      )
+                    )
+                }(snapshot)
+            }
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+            val reads = pool.entries.map(_.held.in)
+            for
+              utxo <- UtxoStore.complete(utxoStore, ticked.utxo, MempoolState.readSet(reads))
+              done <- Sync[F].blocking(
+                MempoolState.conwayRevalidated(
+                  pool.entries,
+                  initial.copy(ledger = ticked.withUtxo(utxo)),
+                  poolEnv
+                )
+              )
+            yield snapshot(done)
+      }

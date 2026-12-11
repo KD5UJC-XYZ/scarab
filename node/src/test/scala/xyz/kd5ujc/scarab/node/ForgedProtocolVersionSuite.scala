@@ -18,7 +18,7 @@ import xyz.kd5ujc.scarab.ledger.Unsigned.Width.W32
 import xyz.kd5ujc.scarab.ledger.era.{EraGovRun, Mismatch}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraBbodyRun, DijkstraBlock}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
-  BbodyEnv,
+  DijkstraBbodyEnv,
   DijkstraBbodyPredFailure,
   DijkstraUtxoContext,
   ShelleyBbodyState
@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ChainAccountState,
   Coin,
   Dijkstra,
+  LeiosCommittee,
   NewEpochState,
   ShelleyBasedEra
 }
@@ -43,7 +44,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
   * `Cardano.Node.Protocol.Cardano` lines 192-194 of cardano-node 11.1.3 and b004fe0c), with the
   * producer signal as its minor (CIP-0203, #1348), and what the public Leios testnet makes of it
   * (#54): its configuration sets `ExperimentalHardForksEnabled`, so the node writes the major 12 of
-  * the headers the reference's forgers wrote there after slot 2,168,639 (`fixtures/leios/testnet`;
+  * the headers the reference's forgers wrote there after slot 505,431 (`fixtures/leios/testnet`;
   * `docs/leios.md` section 11.3 counts the testnet's other version info, `[12, 67]`, another
   * implementation's identifier, in older headers), and Dijkstra's BBODY on the era types
   * (`era.rules.DijkstraBbody`) accepts it with either signal against the testnet's parameters,
@@ -82,8 +83,8 @@ class ForgedProtocolVersionSuite extends FunSuite:
   }
 
   private val testnet = Path.of("fixtures", "leios")
-  private lazy val testnetSetup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(testnet.resolve("testnet/config/config.json"))
+  private lazy val testnetSetup = RecordedLeiosSetup
+    .fromConfigFile(testnet.resolve("testnet-w49/config/config.json"))
     .fold(e => fail(e.message), identity)
 
   test("under the testnet's configuration the node forges 12.73, its maximum major follows it") {
@@ -102,8 +103,8 @@ class ForgedProtocolVersionSuite extends FunSuite:
     )
   }
 
-  test("the testnet headers after slot 2,168,639 carry the reference's version, the major forged") {
-    val headers = rows(testnet.resolve("testnet/headers-after-2168639.tsv")).map(r =>
+  test("the testnet headers after slot 505,431 carry the reference's version, the major forged") {
+    val headers = rows(testnet.resolve("testnet-w49/headers-after-505431.tsv")).map(r =>
       HfcHeader.decode(hex(r(4))) match
         case Right(HfcHeader.Dijkstra(raw)) =>
           LeiosHeader.decode(raw).fold(e => fail(e.message), identity)
@@ -117,9 +118,9 @@ class ForgedProtocolVersionSuite extends FunSuite:
     assertEquals(testnetSetup.forgedProtocolVersion(ProducerSignal.Default)._1, major)
   }
 
-  /** The testnet's ledger state at slot 2,168,639, in the Leios layout. */
+  /** The testnet's ledger state at slot 505,431, in the Leios layout. */
   private lazy val testnetState: NewEpochState[Dijkstra] =
-    val raw = Bytes.wrap(Files.readAllBytes(testnet.resolve("state/testnet-2168639/state")))
+    val raw = Bytes.wrap(Files.readAllBytes(testnet.resolve("state-w49/testnet-505431/state")))
     val file = HaskellLedgerFile.decode(raw, StateLayout.Leios).fold(e => fail(e.render), identity)
     val ext = file.ext.getOrElse(fail("no Shelley-based ledger"))
     testnetSetup.mirrorStart.copy(ext = ext).ledger(None).toOption.flatten match
@@ -131,7 +132,7 @@ class ForgedProtocolVersionSuite extends FunSuite:
 
   /** An empty Dijkstra block the reference forged on the devnet: its bytes. */
   private lazy val devnetBlock: Bytes =
-    rows(Path.of("fixtures", "dijkstra-devnet", "blocks.tsv"))
+    rows(Path.of("fixtures", "dijkstra-devnet-w49", "blocks.tsv"))
       .drop(1)
       .filter(_(0) == "8")
       .map(p => hex(p(4)))
@@ -180,9 +181,10 @@ class ForgedProtocolVersionSuite extends FunSuite:
     DijkstraBbodyRun
       .bbody(
         Globals(testnetSetup.globals, testnetSetup.praos.geometry),
-        BbodyEnv[Dijkstra](
+        DijkstraBbodyEnv.of(
           testnetState.es.ls.utxo.gov.cgsCurPParams,
-          ChainAccountState(Coin(0), Coin(0))
+          ChainAccountState(Coin(0), Coin(0)),
+          Right(LeiosCommittee.empty)
         ),
         DijkstraBlock.decode(withVersion(version)).fold(e => fail(e.toString), identity),
         DijkstraUtxoContext(

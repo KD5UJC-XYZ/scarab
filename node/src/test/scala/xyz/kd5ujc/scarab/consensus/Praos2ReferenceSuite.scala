@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus
 
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import io.circe.{Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.vrf.PraosLeaderThreshold
@@ -38,13 +37,15 @@ import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32}
 
-/** Native validateHeader/tickHeaderState at consensus 2416493b over the maintained testnet
-  * encodings. The forecast uses genesis stake for epochs zero and one; no block ledger is run.
+/** Historical W44 native validateHeader/tickHeaderState at consensus 2416493b. The test supplies
+  * W44's header identity and forecast to the protocol rules under test. It compares all recorded
+  * native states and refusal arguments. The live W49 header identity has a separate chain capture
+  * in `fixtures/leios/testnet-w49`.
   */
 class Praos2ReferenceSuite extends munit.FunSuite:
   private val source = Path.of("fixtures/leios/testnet")
-  private val setup = NodeSetup
-    .fromConfigFile(ReferenceBuild.Leios)(source.resolve("config/config.json"))
+  private val setup = RecordedLeiosSetup
+    .fromConfigFile(source.resolve("config/config.json"))
     .fold(e => fail(e.message), identity)
   private val pools = setup.mirrorStart
     .ledger(None)
@@ -88,10 +89,13 @@ class Praos2ReferenceSuite extends munit.FunSuite:
     .filter(l => l.nonEmpty && !l.startsWith("#"))
     .toVector
     .map { line =>
-      val envelope = Bytes.fromHex(line.split('\t')(4)).fold(e => fail(e.message), identity)
+      val columns = line.split('\t')
+      val envelope = Bytes.fromHex(columns(4)).fold(e => fail(e.message), identity)
       HfcHeader.decode(envelope) match
         case Right(HfcHeader.Dijkstra(raw)) =>
-          LeiosHeader.decode(raw).fold(e => fail(e.message), identity)
+          val h = historicalHeader(raw)
+          assertEquals(h.hash.hex, columns(3), s"recorded W44 header at slot ${columns(2)}")
+          h
         case other => fail(s"unexpected header: $other")
     }
 
@@ -116,8 +120,54 @@ class Praos2ReferenceSuite extends munit.FunSuite:
     KeyHash
       .fromBytes[BlockIssuer](Blake2b.hash224.hash(h.issuerVkey))
       .fold(e => fail(e.toString), identity)
-  private def readHeader(hex: String): LeiosHeader =
-    LeiosHeader.decode(bytes(hex)).fold(e => fail(e.message), identity)
+  // At ledger 9df9f98c, Cardano.Protocol.Leios.BlockHeader:248-249 hashes the memoized
+  // *complete header*. W49 hashes the signable body and raw KES signature instead.
+  private def historicalHeader(raw: Bytes): LeiosHeader =
+    LeiosHeader
+      .decode(raw)
+      .fold(e => fail(e.message), h => h.copy(hash = Blake2b.hash256.hash(raw)))
+  private def readHeader(hex: String): LeiosHeader = historicalHeader(bytes(hex))
+
+  private lazy val w49Envelopes = Files
+    .readAllLines(Path.of("fixtures/reference/leios-praos2-envelope-w49/cases.jsonl"))
+    .asScala
+    .toVector
+    .map(line => parser.parse(line).fold(e => fail(e.message), identity))
+
+  test(
+    "all 13 final W49 Dijkstra headers agree with the native codec and envelope size boundaries"
+  ) {
+    val recorded = Files
+      .readAllLines(Path.of("fixtures/dijkstra-devnet-w49/headers.tsv"))
+      .asScala
+      .toVector
+      .drop(1)
+      .map(_.split('\t'))
+      .filter(_(0) == "8")
+    val inputs = recorded.map { row =>
+      val header = LeiosHeader.decode(bytes(row(4))).fold(e => fail(e.message), identity)
+      assertEquals(header.hash.hex, row(3))
+      s"w49-block-${row(1)}" -> header
+    }.toMap
+    assertEquals(inputs.size, 13)
+    val obsolete = inputs.getOrElse("w49-block-36", fail("missing first W49 Dijkstra header"))
+    val cases =
+      w49Envelopes.filterNot(row => field[String](row, "header") == "header-size-before-body")
+    assertEquals(cases.size, 56)
+    cases.foreach { row =>
+      val id = field[String](row, "header")
+      val h = if id == "w49-obsolete" then obsolete else inputs.getOrElse(id, fail(id))
+      assertEquals(h.hash.hex, field[String](row, "point"), id)
+      assertEquals(h.size, field[Int](row, "size"), id)
+      assertEquals(h.bodySize, field[BigInt](row, "bodySize"), id)
+      val ledger = testView(row)
+      val cfg = testConfig(row)
+      val actual = Praos2.additionalEnvelope(cfg, h, ledger) match
+        case Right(()) => Json.obj("tag" -> Json.fromString("Accepted"), "args" -> Json.arr())
+        case Left(e)   => verdict(Praos2Error.Envelope(e), h, initial.protocol, cfg, ledger)
+      assertEquals(actual, field[Json](row, "verdict"), s"$id ${field[String](row, "case")}")
+    }
+  }
 
   private def testView(options: Json): Praos2.LedgerView =
     val distribution = optional[Vector[Json]](options, "poolOverride").fold(view.pools) { entries =>
@@ -242,7 +292,8 @@ class Praos2ReferenceSuite extends munit.FunSuite:
         tagged("BlockSizeTooLarge", n(size), n(bound))
       case Praos2Error.LeiosEbTooBig(size, bound) =>
         tagged("LeiosEbTooBig", n(BigInt(size)), n(BigInt(bound.toLong)))
-      case Praos2Error.LeiosCertWithoutAnnouncement => tagged("LeiosCertWithoutAnnouncement")
+      case Praos2Error.LeiosCertWithoutAnnouncement(_, _, _) =>
+        tagged("LeiosCertWithoutAnnouncement")
       case Praos2Error.LeiosCertTooYoung(a, s, first) =>
         tagged("LeiosCertTooYoung", n(a.toBigInt), n(s.toBigInt), n(first.toBigInt))
       case Praos2Error.KesBeforeStart(start, current) =>
@@ -391,9 +442,23 @@ class Praos2ReferenceSuite extends munit.FunSuite:
                 assertEquals(stateJson(next), field[Json](expected, "state"))
               case Left(error) =>
                 assertEquals(field[Boolean](expected, "accepted"), false, error)
+                val original = field[Json](field[Json](expected, "failure"), "verdict")
+                val expectedVerdict =
+                  if field[String](row, "name") == "header-size-before-body" then
+                    // Both sizes are native observations of the same input. Retain the W44
+                    // diagnostic as a historical control and compare the W49 rule with W49's.
+                    assertEquals(field[String](original, "tag"), "HeaderSizeTooLarge")
+                    assertEquals(field[Vector[Int]](original, "args"), Vector(header.raw.size, 0))
+                    val matching = w49Envelopes
+                      .filter(r => field[String](r, "header") == "header-size-before-body")
+                    assertEquals(matching.size, 1)
+                    val current = matching.head
+                    assertEquals(field[Int](current, "size"), header.size)
+                    field[Json](current, "verdict")
+                  else original
                 assertEquals(
                   verdict(error, header, ticked.chain.protocol, cfg, ledger),
-                  field[Json](field[Json](expected, "failure"), "verdict")
+                  expectedVerdict
                 )
       }
     }

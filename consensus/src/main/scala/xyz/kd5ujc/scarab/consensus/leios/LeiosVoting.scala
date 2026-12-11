@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.consensus.leios
 
 import cats.Monad
-import cats.data.NonEmptyVector
 import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.concurrent.duration.*
@@ -13,8 +12,7 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   RbHash,
   SeatId,
   SecretKey,
-  VerificationKey,
-  Vote
+  VerificationKey
 }
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -29,50 +27,71 @@ object VotingKey:
   def of(secret: SecretKey): Either[BlsError, VotingKey] =
     VerificationKey.derive(secret).map(VotingKey(secret, _))
 
-/** `LeiosVoteTiming` (`LeiosDemoTypes.hs:2806-2829`, ouroboros-consensus 2416493b): when the voters
-  * of an endorser block may vote, measured from its announcing slot's onset: the window opens after
-  * the equivocation wait `3 * L_hdr` and stays open `L_vote`.
+/** `NotVotedReason` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:168-198`):
+  * why the node did not vote for an endorser block, case for case and in the reference's order. The
+  * ledger's verdict on a block not to vote for stays typed: `E`.
   */
-final case class LeiosVoteTiming(opens: FiniteDuration, window: FiniteDuration):
-  /** The moment the window opens and the moment after which a vote is too late (`newVoteTimers`,
-    * `LeiosVoting.hs:191-197`, ouroboros-consensus 2416493b), for an announcing slot that began at
-    * `onset`.
-    */
-  def windowFrom(onset: FiniteDuration): (FiniteDuration, FiniteDuration) =
-    val opensAt = onset + opens
-    (opensAt, opensAt + window)
+enum LeiosNotVotedReason[+E]:
+  /** The node has no ledger view of the election slot, or it has no Leios (`NoLeiosLedgerView`). */
+  case NoLeiosLedgerView
 
-object LeiosVoteTiming:
-  /** `defaultLeiosVoteTiming`: the timing of eras without the Leios parameters. */
-  val default: LeiosVoteTiming = LeiosVoteTiming(3.seconds, 4.seconds)
-
-  /** `leiosVoteTiming`: three announcement periods, then one vote period, each in milliseconds. */
-  def of(announcementMillis: Long, voteMillis: Long): LeiosVoteTiming =
-    LeiosVoteTiming((3 * announcementMillis).millis, voteMillis.millis)
-
-/** `LeiosNotVotedReason` (`LeiosDemoTypes.hs:1839-1860`, ouroboros-consensus 2416493b): why no vote
-  * was cast for an endorser block whose voting window opened. The reference renders the ledger's
-  * rejection and the vote state's answers as text; here they stay typed: `I` is the reason a
-  * closure does not apply, `U` why it cannot be read back.
-  */
-enum LeiosNotVotedReason[+I, +U]:
-  /** The selection's tip is not the block that announced this endorser block. */
-  case ChainTipDoesNotAnnounce
-
-  /** The window had shut when the vote was due or when the closure was validated. */
-  case TooLate
-
-  /** The selection's era has no committee, or no key of ours holds a seat in it. */
+  /** None of the node's keys holds a seat in the election (`NotOnCommittee`). */
   case NotOnCommittee
 
-  /** The closure does not apply to the announcing block's ledger state. */
-  case EbTxsInvalid(cause: I)
+  /** The node accepted no announcement of the block from a peer within L_hdr after the election
+    * slot began (`NotAccepted`).
+    */
+  case NotAccepted
 
-  /** The vote state accepted none of the votes cast, one answer per seat. */
-  case VoteRejected(answers: NonEmptyVector[(Vote, AddVoteResult)])
+  /** The node accepted the announcement of the block `age` after the election slot began, later
+    * than L_hdr (`AnnouncedLate`).
+    */
+  case AnnouncedLate(age: FiniteDuration)
 
-  /** The closure could not be read back, so nothing was validated: no verdict on the block. */
-  case ClosureUnavailable(cause: U)
+  /** The tip of the node's selection did not announce the block by the end of the window to vote
+    * (`TipDoesNotAnnounce`).
+    */
+  case TipDoesNotAnnounce
+
+  /** The node holds no body of the block after all (`BodyUnavailable`). */
+  case BodyUnavailable
+
+  /** The node does not hold all transactions of the block after all (`TxsUnavailable`). */
+  case TxsUnavailable
+
+  /** The block is not one to vote for (`EbInvalid`). */
+  case EbInvalid(cause: E)
+
+  /** The node saw another announcement of the election (`Equivocated`). */
+  case Equivocated
+
+  /** The window to vote closed before the node was ready to (`TooLate`). */
+  case TooLate
+
+  /** The node's vote state did not add the node's own vote, the answer to its first seat's
+    * (`VoteNotAdded`).
+    */
+  case VoteNotAdded(result: AddVoteResult)
+
+  /** The node had already moved on to the election of slot `floor` or a later one, or had voted in
+    * this block's election (`Superseded`).
+    */
+  case Superseded(floor: Word64)
+
+/** `ValidationOutcome` (ouroboros-consensus d6856cd1
+  * `Ouroboros/Consensus/Leios/Voting.hs:653-658`): how validating the current round's endorser
+  * block ended: valid, with how many of its transactions were reapplied, as validated before, and
+  * how many validated in full (`ValidationSummary`,
+  * `Ouroboros/Consensus/Block/SupportsLeios.hs:91-97`), and how long the check of the block took,
+  * from after its body and closure were read (`Valid !ValidationSummary !DiffTime`, `:655`;
+  * `start`, `:433`); not valid, and why ([[LeiosNotVotedReason.BodyUnavailable]],
+  * [[LeiosNotVotedReason.TxsUnavailable]] or [[LeiosNotVotedReason.EbInvalid]]); or stopped, the
+  * round being current no longer.
+  */
+enum ValidationOutcome[+E]:
+  case Valid(reapplied: Int, validated: Int, took: FiniteDuration)
+  case NotValid(reason: LeiosNotVotedReason[E])
+  case NoLongerCurrent
 
 /** `EbClosureVerdict` (`LeiosVoting.hs:432-444`, ouroboros-consensus 2416493b): the outcome of
   * applying an endorser block's transactions to the announcing block's ledger state. A valid one
@@ -85,28 +104,28 @@ enum EbClosureVerdict[+I, +U]:
   case Invalid(cause: I)
   case Unreadable(cause: U)
 
-/** One consistent view of the node's selection, as the forker at its volatile tip gives one
-  * (`LeiosVoting.hs:330-341`, ouroboros-consensus 2416493b): the chain-dependent state of the tip,
-  * the tip's hash (none at genesis), the committee of the tip's ledger state
-  * ([[LeiosCertification.leiosCommitteeOfTip]]), and the ledger state the closure applies to.
-  */
-final case class SelectionView[L](
-    chainDep: ChainDepState,
-    tip: Option[RbHash],
-    committee: Option[TipCommittee],
-    ledger: L
-)
+  /** The check stopped before a transaction, as its caller asked ([[WhetherContinue]]): no verdict
+    * on the block (`ValidationStopped`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/Block/SupportsLeios.hs:117`).
+    */
+  case Stopped
 
-/** What the voting of one endorser block needs of the node: its clock (time since the system
-  * start), its selection, the validation of the closure against the selection's ledger state
-  * (`validateEbClosure`, `LeiosVoting.hs:457-565`, ouroboros-consensus 2416493b), and the vote
-  * state.
+/** `WhetherContinue` (ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Block/SupportsLeios.hs:100`): what the closure check asks of its caller
+  * before each transaction, whether to go on.
   */
-trait LeiosVotingEnv[F[_], L, I, U]:
-  def now: F[FiniteDuration]
-  def selection: F[Option[SelectionView[L]]]
-  def validateClosure(point: EbPoint, ledger: L): F[EbClosureVerdict[I, U]]
-  def addVote(vote: Vote): F[AddVoteResult]
+enum WhetherContinue derives CanEqual:
+  case StopValidating
+  case ContinueValidating
+
+/** The Leios ledger view of an election slot as the immutable tip forecasts it, and when the slot
+  * begins (`forecastElectionView`'s `(LeiosLedgerView, RelativeTime)`, ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/Leios/Voting.hs:529-546`): its committee seated, with its quorum
+  * (`llvCommittee`, `llvQuorumStakeThreshold`), its Leios periods, and the onset of its slot, in
+  * picoseconds since the Unix epoch, as the node places a slot's onset
+  * ([[xyz.kd5ujc.scarab.consensus.HeaderRules.TimeForecast.Known]]).
+  */
+final case class VoterElection(committee: TipCommittee, periods: LeiosPeriods, onsetPicos: BigInt)
 
 /** A failure of this node, not a verdict on any block or vote. */
 enum LeiosVotingDefect:
@@ -129,19 +148,31 @@ enum CertifyDecision derives CanEqual:
   /** The parent announced nothing this block may still certify, or the era has no Leios. */
   case NothingAnnounced
 
-  /** Fewer than `gap` slots have passed since the announcement. */
-  case TooEarly(announced: EbPoint, gap: BigInt)
+  /** The slot is before `earliest`, the first a block may certify the announcement in (`TooYoung`,
+    * ouroboros-consensus e22007791 `Protocol/PolyPraos.hs:923`).
+    */
+  case TooEarly(announced: EbPoint, earliest: Word64)
 
-  /** The closure of the announced endorser block is not in the store (traced there). */
-  case ClosureNotDownloaded(announced: EbPoint)
+  /** No certificate has been assembled for the block `announcing` that announced the endorser block
+    * at `announced` (`TraceForgeNoLeiosCert`, `getLeiosCertToForge`, ouroboros-consensus a65b396b
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1061-1084`).
+    */
+  case NoCertificate(announced: EbPoint, announcing: RbHash)
 
-  /** No certificate has been assembled for the announcing block (traced there). */
-  case NoCertificate(announced: EbPoint)
-
-  /** This block carries `certificate` and certifies the endorser block announced at `announced`
-    * (the reference returns the point's hash, and traces the point, `TraceLeiosBlockCertified`).
+  /** This block carries `certificate` and certifies the endorser block announced at `announced`,
+    * whose closure the node holds: the block takes no transaction of its own and announces the
+    * endorser block of the pool's transactions on the closure applied (`certifying`, a65b396b
+    * `NodeKernel/Forge.hs:477-492`).
     */
   case Certify(certificate: Certificate, announced: EbPoint)
+
+  /** This block carries `certificate` and certifies the endorser block announced at `announced`,
+    * whose closure the node does not hold: the block carries no transaction and announces no
+    * endorser block (`certifying` 's `Nothing`, a65b396b `NodeKernel/Forge.hs:420-431, 484-485`),
+    * and chain selection parks it until the closure is acquired (`getLeiosCertToForge`,
+    * `NodeKernel.hs:1061-1067`).
+    */
+  case CertifyWithoutClosure(certificate: Certificate, announced: EbPoint)
 
 /** The decisions of Leios voting and certifying (`LeiosVoting.hs`, `NodeKernel/Forge.hs`,
   * ouroboros-consensus 2416493b), over the node's capabilities.
@@ -160,84 +191,13 @@ object LeiosVoting:
   ): Option[RbHash] =
     LeiosCertification.announcement(chainDep).filter(_ == point).flatMap(_ => tip)
 
-  /** The seats our keys hold (`LeiosVoting.hs:342-347`, ouroboros-consensus 2416493b): each key its
-    * own seat ([[xyz.kd5ujc.scarab.crypto.bls.Committee.seatOf]]), a key without one none, in the
-    * keys' order.
+  /** The seats our keys hold in an election's committee (`electionSeats`, ouroboros-consensus
+    * a65b396b `Ouroboros/Consensus/Leios/Voting.hs:568-572`): each key its own seat
+    * ([[xyz.kd5ujc.scarab.crypto.bls.Committee.seatOf]]), a key without one none, in the keys'
+    * order.
     */
   def seats(keys: Vector[VotingKey], committee: TipCommittee): Vector[(VotingKey, SeatId)] =
     keys.flatMap(k => committee.committee.seatOf(k.verification).map(k -> _))
-
-  /** `goVote` (`LeiosVoting.hs:309-419`, ouroboros-consensus 2416493b): the vote of every seat our
-    * keys hold for the endorser block at `point`, whose window shuts after `deadline`, or why none
-    * was cast. The checks run in the reference's order, the cheap ones first so that a block we
-    * would not vote for is never validated: the deadline, the selection's tip announcing the block,
-    * the committee and our seats, then the closure, then the deadline again by the clock as it
-    * reads once validation is done. Each seat's vote is signed and added; a seat's refusal is in
-    * the answers, and only when every seat's vote was refused is there no vote.
-    */
-  def vote[F[_]: Monad, L, I, U](
-      env: LeiosVotingEnv[F, L, I, U],
-      keys: Vector[VotingKey],
-      point: EbPoint,
-      deadline: FiniteDuration
-  )(using
-      defect: Raise[F, LeiosVotingDefect]
-  ): F[Either[LeiosNotVotedReason[I, U], NonEmptyVector[(Vote, AddVoteResult)]]] =
-    type Out = Either[LeiosNotVotedReason[I, U], NonEmptyVector[(Vote, AddVoteResult)]]
-    def no(reason: LeiosNotVotedReason[I, U]): F[Out] = Monad[F].pure(Left(reason))
-    env.now.flatMap { started =>
-      if started > deadline then no(LeiosNotVotedReason.TooLate)
-      else
-        env.selection.flatMap {
-          case None => no(LeiosNotVotedReason.ChainTipDoesNotAnnounce)
-          case Some(view) =>
-            tipAnnouncerFor(view.chainDep, view.tip, point) match
-              case None => no(LeiosNotVotedReason.ChainTipDoesNotAnnounce)
-              case Some(rbHash) =>
-                view.committee.flatMap(c => NonEmptyVector.fromVector(seats(keys, c))) match
-                  case None => no(LeiosNotVotedReason.NotOnCommittee)
-                  case Some(held) =>
-                    env.validateClosure(point, view.ledger).flatMap {
-                      case EbClosureVerdict.Unreadable(cause) =>
-                        no(LeiosNotVotedReason.ClosureUnavailable(cause))
-                      case EbClosureVerdict.Invalid(cause) =>
-                        no(LeiosNotVotedReason.EbTxsInvalid(cause))
-                      case EbClosureVerdict.Valid(_, _) =>
-                        env.now.flatMap { validated =>
-                          if validated > deadline then no(LeiosNotVotedReason.TooLate)
-                          else cast(env, held, rbHash).map(answered)
-                        }
-                    }
-        }
-    }
-
-  private def cast[F[_]: Monad, L, I, U](
-      env: LeiosVotingEnv[F, L, I, U],
-      held: NonEmptyVector[(VotingKey, SeatId)],
-      rbHash: RbHash
-  )(using defect: Raise[F, LeiosVotingDefect]): F[NonEmptyVector[(Vote, AddVoteResult)]] =
-    held.traverse { (key, seat) =>
-      Vote.sign(key.secret, seat, rbHash) match
-        case Left(cause) =>
-          defect.raise[LeiosVotingDefect, (Vote, AddVoteResult)](
-            LeiosVotingDefect.Signing(seat, cause)
-          )
-        case Right(vote) => env.addVote(vote).map(vote -> _)
-    }
-
-  private def answered[I, U](
-      answers: NonEmptyVector[(Vote, AddVoteResult)]
-  ): Either[LeiosNotVotedReason[I, U], NonEmptyVector[(Vote, AddVoteResult)]] =
-    val accepted = answers.exists {
-      case (_, AddVoteResult.Added(_, _)) => true
-      case (
-            _,
-            AddVoteResult.NoCommittee | AddVoteResult.Invalid(_) | AddVoteResult.AlreadyKnown |
-            AddVoteResult.NotVotable
-          ) =>
-        false
-    }
-    Either.cond(accepted, answers, LeiosNotVotedReason.VoteRejected(answers))
 
   /** `decideLeiosCertify` (`NodeKernel/Forge.hs:324-396`, ouroboros-consensus 2416493b): whether
     * the block forged for `slot` on top of the selection's tip carries a certificate, in the
@@ -248,10 +208,23 @@ object LeiosVoting:
     *      clears it across an epoch boundary), and the era's minimum certification gap
     *      (`getMinCertificationGap`, `Shelley/Ledger/Ledger.hs:969-973`, [[minCertificationGap]]);
     *      either missing, nothing;
-    *   1. at least the gap since the announcement, the slots subtracted as `Word64` s;
-    *   1. the closure in the store (`lookupEbClosure`);
-    *   1. the certificate the vote state assembled for the parent (`queryCert`), the parent being
-    *      the announcing block.
+    *   1. the slot at or after the earliest a block may certify the announcement in: its slot and
+    *      the gap, added as `SlotNo` s, which wrap (`minCertificationSlot`, ouroboros-consensus
+    *      e22007791 `Leios/Types.hs:591-609`), the rule header validation applies
+    *      (`certifiablePolyPraos`, `PolyPraos.hs:901-935`, [[xyz.kd5ujc.scarab.consensus.Praos2]])
+    *      and LEIOSCERT too (`LeiosCertTooEarly`, cardano-ledger 2db03976 `LeiosCert.hs:111-117`),
+    *      so the forger never certifies where they refuse, as rc-2026w48's forger asks header
+    *      validation's rule (`certifiableTip`, `NodeKernel/Forge.hs:504-518`). The other rule they
+    *      share, the announcement's epoch, is the tick's: the state ticked to `slot` across an
+    *      epoch boundary holds no announcement to certify;
+    *   1. the certificate the vote state assembled for the parent, the parent being the announcing
+    *      block (`getLeiosCertToForge`, ouroboros-consensus a65b396b
+    *      `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1061-1084`),
+    *      which rc-2026w49 asks without the closure: a node certifies whether it holds the closure
+    *      or not;
+    *   1. the closure in the store (`lookupEbBody`, `lookupEbClosure`, `certifying`,
+    *      `NodeKernel/Forge.hs:477-492` at a65b396b), which decides only what the certifying block
+    *      carries.
     */
   def decideLeiosCertify[F[_]: Monad](
       slot: Word64,
@@ -262,22 +235,25 @@ object LeiosVoting:
       queryCert: RbHash => F[Option[Certificate]]
   )(using defect: Raise[F, CertifyDefect]): F[CertifyDecision] =
     (announced, minGap).tupled match
-      case None => Monad[F].pure(CertifyDecision.NothingAnnounced)
+      case None               => Monad[F].pure(CertifyDecision.NothingAnnounced)
       case Some((point, gap)) =>
-        val elapsed = Word64.fromUnsigned((slot.toBigInt - point.slot.toBigInt).toLong)
-        if elapsed.toBigInt < gap then Monad[F].pure(CertifyDecision.TooEarly(point, gap))
+        // `announcingSlot + SlotNo n` keeps the low 64 bits
+        val earliest = Word64.fromUnsigned((point.slot.toBigInt + gap).toLong)
+        if slot.toBigInt < earliest.toBigInt then
+          Monad[F].pure(CertifyDecision.TooEarly(point, earliest))
         else
-          closureHeld(point.hash).flatMap {
-            case false => Monad[F].pure(CertifyDecision.ClosureNotDownloaded(point))
-            case true =>
-              tip match
-                case None =>
-                  defect.raise[CertifyDefect, CertifyDecision](CertifyDefect.OnGenesis)
-                case Some(rbHash) =>
-                  queryCert(rbHash).map(
-                    _.fold(CertifyDecision.NoCertificate(point))(CertifyDecision.Certify(_, point))
-                  )
-          }
+          tip match
+            case None =>
+              defect.raise[CertifyDefect, CertifyDecision](CertifyDefect.OnGenesis)
+            case Some(rbHash) =>
+              queryCert(rbHash).flatMap {
+                case None => Monad[F].pure(CertifyDecision.NoCertificate(point, rbHash))
+                case Some(certificate) =>
+                  closureHeld(point.hash).map {
+                    case true  => CertifyDecision.Certify(certificate, point)
+                    case false => CertifyDecision.CertifyWithoutClosure(certificate, point)
+                  }
+              }
 
   /** `minCertificationGap` (`LeiosDemoTypes.hs:2834-2841`, ouroboros-consensus 2416493b): the
     * certification gap of the era's slot length and the parameters' three periods

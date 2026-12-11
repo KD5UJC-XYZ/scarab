@@ -3,7 +3,9 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 
 import io.circe.{Json, parser}
 import java.nio.file.{Files, Path}
-import munit.FunSuite
+import munit.ScalaCheckSuite
+import org.scalacheck.{Gen, Prop}
+import org.scalacheck.Prop.forAll
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
@@ -18,7 +20,7 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.ledger.dijkstra.{DijkstraScript as FlatDijkstraScript, V12}
 import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTxBody, EraTxError, TxLevel}
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTxOut
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTimelock, ConwayTxOut}
 import xyz.kd5ujc.scarab.protocol.Era
 
 /** Dijkstra's native script ([[DijkstraNativeScript]]) against the Leios build:
@@ -29,11 +31,12 @@ import xyz.kd5ujc.scarab.protocol.Era
   *     transaction that holds them;
   *   - the decoder agrees with the block decoder's ([[FlatDijkstraScript.native]]) on each of those
   *     and on malformed forms, verdict and refusal alike;
-  *   - a Conway script carried into Dijkstra has the bytes and the hash the reference's
-  *     `upgradeTimelock` gives, on the native reference scripts of
-  *     `fixtures/reference/dijkstra-translation`.
+  *   - a Conway script carried into Dijkstra keeps its bytes and its hash, as w49's
+  *     `upgradeNativeScript` does (#1691), on the native reference scripts of
+  *     `fixtures/reference/dijkstra-translation` and on generated scripts in every form the
+  *     reference's own property writes.
   */
-class DijkstraNativeScriptSuite extends FunSuite:
+class DijkstraNativeScriptSuite extends ScalaCheckSuite:
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.toString), identity)
 
   private def lines(path: String): Vector[Json] =
@@ -56,7 +59,9 @@ class DijkstraNativeScriptSuite extends FunSuite:
   private def theirs(raw: Bytes): Either[LedgerDecodeError, FlatDijkstraScript] =
     CborRead.decode(raw).flatMap(FlatDijkstraScript.native)
 
+  // less the cases whose verdict the build's new pin changed ([[LeiosPinChanges]])
   private val blocks = lines("fixtures/reference/leios-testnet-blocks/cases.jsonl")
+    .filter(r => xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(string(r, "name")))
   private val txs = blocks.filter(r => string(r, "kind") == "tx")
 
   private def accepted(r: Json): Boolean = field(r, "accepted").flatMap(_.asBoolean).contains(true)
@@ -217,9 +222,8 @@ class DijkstraNativeScriptSuite extends FunSuite:
     assertEquals(expire.getTimeStart, None)
   }
 
-  // What the Leios build's ledger gives for `[1, [[4, 0], [5, 0]]]`, read at version 12, and for
-  // the same script read at Conway's version 9 and carried in by `upgradeTimelock`, as a probe of
-  // the pinned image printed them on 2026-11-15 (`originalBytes`, `hashScript`, `==`).
+  // What the Leios build's ledger gives for `[1, [[4, 0], [5, 0]]]` read at version 12, as a probe
+  // of the pinned image printed it on 2026-11-15 (`originalBytes`, `hashScript`, `==`).
   private val decodedNoBytesHash = "0d94e174732ef9aae73f395ab44507bfa983d65023c11a951f0c32e4"
 
   test("a decoded sub-script has no bytes, as the reference reads it, and equals any other") {
@@ -235,19 +239,33 @@ class DijkstraNativeScriptSuite extends FunSuite:
     assertNotEquals(ours(hex("820400")).fold(e => fail(e.toString), identity), subs(0))
   }
 
-  test("a translated script's sub-scripts each memoize their own encoding") {
+  // A Conway script read at Conway's version, as a stored output's reference script is.
+  private def conwayScript(raw: Bytes): Either[EraTxError, ConwayTimelock] =
     given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Conway))
-    val conway = CborRead
-      .decode(hex("82019f820400820500ff"))
-      .left
-      .map(_.toString)
-      .flatMap(xyz.kd5ujc.scarab.ledger.era.conway.ConwayTimelock.decode(_).left.map(_.toString))
-      .fold(e => fail(e), identity)
+    CborRead.decode(raw).left.map(EraTxError.Decode(_)).flatMap(ConwayTimelock.decode)
+
+  test("a translated script keeps its bytes, and its sub-scripts the empty bytes Conway's hold") {
+    // `upgradeNativeScript` (cardano-ledger fa5547e6 `Dijkstra/Scripts.hs:437-446`) rewraps each
+    // level with the bytes it memoizes: the root its own, an indefinite list here, and each
+    // sub-script the empty bytes Conway's decoder gives it (`decodeNoBytesTimelock`,
+    // `Allegra/Scripts.hs:289-291`), memoized afresh (`pattern Memo`, `MemoBytes/Internal.hs:123-127`)
+    val raw = hex("82019f820400820500ff")
+    val conway = conwayScript(raw).fold(e => fail(e.toString), identity)
     val translated = DijkstraNativeScript.translate(conway).fold(e => fail(e.toString), identity)
-    assertEquals(translated.raw, hex("820182820400820500"))
+    assertEquals(translated.raw, raw)
+    assertEquals(translated.hash, conway.rep.hash)
+    // equal to the script Dijkstra's decoder reads from the same bytes, as the reference's
+    // `nativeScriptUpgradeSpec` asserts (`libs/cardano-ledger-api/testlib/Test/Cardano/Ledger/Api/
+    // Upgrade.hs:155-179` at fa5547e6)
+    assertEquals(Right(translated), ours(raw))
     val subs = translated.getRequireAllOf.getOrElse(fail("not all-of"))
-    assertEquals(subs.map(_.raw.hex), Vector("820400", "820500"))
-    assertNotEquals(subs(0), subs(1))
+    assertEquals(subs.map(_.raw), Vector(Bytes.empty, Bytes.empty))
+    assertEquals(subs.map(_.hash.hex), Vector(decodedNoBytesHash, decodedNoBytesHash))
+    assertEquals(subs.map(_.getTimeStart), Vector(Some(BigInt(0)), None))
+    // memoized afresh, their hash is that of no bytes, not the default a decoded sub-script has
+    assertEquals(subs(0), subs(1))
+    val decodedSub = ours(raw).toOption.flatMap(_.getRequireAllOf).flatMap(_.headOption)
+    assertNotEquals(Some(subs(0)), decodedSub)
   }
 
   test("a script as deep as a block reads on a small stack") {
@@ -313,27 +331,110 @@ class DijkstraNativeScriptSuite extends FunSuite:
     assert(nativeTranslations.sizeIs >= 10, nativeTranslations.size.toString)
   }
 
+  // The fixture's `dijkstraScript` column is w47's (cardano-ledger 9df9f98c `upgradeTimelock`, a
+  // fresh encoding). w49 keeps the Conway script's bytes and hash, which its oracle run gave on
+  // every case: its `conwayScript` column, unchanged between the builds, is the expectation until
+  // the fixture is measured again at w49 (#1691).
   nativeTranslations.foreach { (name, native, row) =>
-    test(s"$name: a Conway script carried into Dijkstra as the reference carries it") {
+    test(s"$name: a Conway script carried into Dijkstra keeps its bytes and hash, as w49's") {
       val translated = DijkstraNativeScript.translate(native).fold(e => fail(e.toString), identity)
-      assertEquals(translated.raw, hex(string(row, "reference", "dijkstraScript", "bytes")))
-      assertEquals(translated.hash, hex(string(row, "reference", "dijkstraScript", "hash")))
+      assertEquals(translated.raw, hex(string(row, "reference", "conwayScript", "bytes")))
+      assertEquals(translated.hash, hex(string(row, "reference", "conwayScript", "hash")))
     }
   }
 
-  test("a deep Conway script carries into Dijkstra on a small stack") {
+  test("the corpus holds native scripts w47 encoded anew, which w49 keeps") {
+    val changedAtW47 = nativeTranslations.count((_, _, row) =>
+      string(row, "reference", "conwayScript", "bytes") !=
+        string(row, "reference", "dijkstraScript", "bytes")
+    )
+    assert(changedAtW47 >= 10, changedAtW47.toString)
+  }
+
+  // ---- `nativeScriptUpgradeSpec @DijkstraEra` (cardano-ledger fa5547e6
+  // `libs/cardano-ledger-api/testlib/Test/Cardano/Ledger/Api/Upgrade.hs:155-179`, run by
+  // `libs/cardano-ledger-api/test/Tests.hs:68`): a Conway native script with each list written
+  // definite or indefinite at random, read at Conway's version and at Dijkstra's, has one hash,
+  // and its upgrade is the script Dijkstra reads. The integers and the key hash's length are
+  // also written in longer heads than needed at random, the other forms a Conway output may hold.
+
+  private def cborHead(major: Int, n: BigInt, longer: Int): String =
+    val widths = Vector(0, 1, 2, 4, 8)
+    val shortest = widths.indexWhere(w => if w == 0 then n < 24 else n < (BigInt(1) << (8 * w)))
+    val w = widths(math.min(widths.size - 1, shortest + longer))
+    val code = if w == 0 then n.toInt else Map(1 -> 24, 2 -> 25, 4 -> 26, 8 -> 27)(w)
+    val argument = if w == 0 then "" else n.toString(16).reverse.padTo(2 * w, '0').reverse
+    f"${(major << 5) | code}%02x" + argument
+
+  private val longer: Gen[Int] = Gen.frequency(3 -> Gen.const(0), 1 -> Gen.choose(1, 4))
+
+  private def uint(n: BigInt): Gen[String] = longer.map(cborHead(0, n, _))
+
+  private def int(n: BigInt): Gen[String] =
+    if n >= 0 then uint(n) else longer.map(cborHead(1, -1 - n, _))
+
+  private def list(items: Vector[String]): Gen[String] =
+    Gen.oneOf(true, false).map {
+      case true  => "9f" + items.mkString + "ff"
+      case false => cborHead(4, items.size, 0) + items.mkString
+    }
+
+  private def constructor(tag: Int, fields: String*): Gen[String] =
+    uint(tag).flatMap(t => list((t +: fields).toVector))
+
+  private def genScript(depth: Int): Gen[String] =
+    val key = for
+      fill <- Gen.choose(0, 255)
+      length <- longer.map(cborHead(2, 28, _))
+      s <- constructor(0, length + f"$fill%02x" * 28)
+    yield s
+    val slot = Gen.oneOf(
+      Gen.choose(0L, Long.MaxValue).map(BigInt(_)),
+      Gen.const(BigInt("18446744073709551615"))
+    )
+    val leaves = Gen.oneOf(
+      key,
+      slot.flatMap(uint).flatMap(constructor(4, _)),
+      slot.flatMap(uint).flatMap(constructor(5, _))
+    )
+    if depth == 0 then leaves
+    else
+      val subs = Gen
+        .frequency(4 -> Gen.choose(0, 3), 1 -> Gen.choose(23, 25))
+        .flatMap(Gen.listOfN(_, genScript(depth - 1)))
+        .flatMap(ss => list(ss.toVector))
+      Gen.frequency(
+        3 -> leaves,
+        1 -> subs.flatMap(constructor(1, _)),
+        1 -> subs.flatMap(constructor(2, _)),
+        1 -> (for
+          m <- Gen.choose(Long.MinValue, Long.MaxValue).map(BigInt(_))
+          mHead <- int(m)
+          ss <- subs
+          s <- constructor(3, mHead, ss)
+        yield s)
+      )
+
+  property("a Conway script in any form carries into Dijkstra as the script Dijkstra reads") {
+    forAll(genScript(2)) { encoded =>
+      val raw = hex(encoded)
+      val outcome = for
+        conway <- conwayScript(raw)
+        dijkstra <- ours(raw).left.map(EraTxError.Decode(_))
+        translated <- DijkstraNativeScript.translate(conway)
+        flat <- theirs(raw).left.map(EraTxError.Decode(_))
+      yield Prop(translated == dijkstra) && Prop(translated.raw == raw) &&
+        Prop(translated.hash == conway.rep.hash) && Prop(flat == FlatDijkstraScript.Native(raw))
+      outcome.fold(e => Prop(false) :| s"${raw.hex}: $e", identity)
+    }
+  }
+
+  test("a deep Conway script carries into Dijkstra on a small stack, its bytes kept") {
     val depth = 1000
-    val open = ("8201" + "81").repeat(depth)
-    val raw = hex(open + "8200581c" + "11" * 28)
-    given ByteStrings = ByteStrings.of(DecoderVersion.of(Era.Conway))
-    val conway = CborRead
-      .decode(raw)
-      .left
-      .map(_.toString)
-      .flatMap(xyz.kd5ujc.scarab.ledger.era.conway.ConwayTimelock.decode(_).left.map(_.toString))
-      .fold(e => fail(e), identity)
+    // each level an indefinite list of one, a form w47's translation wrote anew
+    val raw = hex(("82019f").repeat(depth) + "8200581c" + "11" * 28 + "ff".repeat(depth))
+    val conway = conwayScript(raw).fold(e => fail(e.toString), identity)
     val translated: Either[EraTxError, DijkstraNativeScript] =
       PreprodDeepTx.onSmallStack(DijkstraNativeScript.translate(conway))
-    // a definite list of one is the form Dijkstra writes, so the bytes are the Conway ones
     assertEquals(translated.map(_.raw), Right(raw))
   }

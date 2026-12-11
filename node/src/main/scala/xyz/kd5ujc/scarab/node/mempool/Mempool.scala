@@ -5,7 +5,7 @@ import cats.effect.{Async, Ref}
 import cats.effect.std.{Mutex, Semaphore}
 import cats.mtl.{Ask, Raise}
 import cats.mtl.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.{LedgerFailure, StorageError}
+import xyz.kd5ujc.scarab.ledger.{LedgerFailure, LeiosCertificationDefect, StorageError}
 import cats.syntax.all.*
 import fs2.concurrent.SignallingRef
 import io.circe.{Encoder, JsonObject}
@@ -60,6 +60,15 @@ enum MempoolEvent:
   case Removed(id: Bytes)
   case Synced(count: Int, bytes: Long, dropped: Int)
 
+  /** `TraceGetSnapshotFor` (ouroboros-consensus d6856cd1): an exact cache hit has no steps. */
+  case GetSnapshotFor(
+      limit: FiniteDuration,
+      slot: BigInt,
+      tip: Option[Bytes],
+      duration: FiniteDuration,
+      computed: Option[(Int, TimeBoundedLoop.Done)]
+  )
+
 /** A refused submission, with the era of the pool's ledger it met (none when the pool had none): a
   * refusal of the rules or of a limit is written in that era ([[LocalSubmission.reasonItem]]).
   */
@@ -79,12 +88,12 @@ enum DropCause:
   case Withdrawal
 
 /** The pool's Leios index as one read of its state gives it ([[Mempool.leiosTxIndex]]): the held
-  * transactions by their Leios hash with their bytes, and the parity of the protocol version they
-  * were validated under, none while the pool has no ledger (when it holds no transaction).
+  * transactions by their Leios hash with their bytes, and the major protocol version they were
+  * validated under, none while the pool has no ledger (when it holds no transaction).
   */
 final case class LeiosTxIndex(
     txs: Map[LeiosTxHash, Bytes],
-    parity: Option[xyz.kd5ujc.scarab.consensus.leios.ProtVerParity]
+    protVer: Option[xyz.kd5ujc.scarab.consensus.leios.VersionWord16]
 )
 
 trait MempoolEvents[F[_]]:
@@ -145,10 +154,9 @@ trait Mempool[F[_]]:
   def snapshot: F[MempoolState]
 
   /** The held transactions by the hash an endorser block lists them by, with their bytes, and the
-    * parity of the protocol version of the pool's ledger, which they were validated under, from one
-    * read of the pool's state (`getLeiosTxIndex`, ouroboros-consensus 2416493b
-    * `Mempool/API.hs:241-244`, `Mempool/Init.hs:135-140`; [[MempoolState.leiosTxIndex]],
-    * [[MempoolState.leiosParity]]).
+    * major protocol version of the pool's ledger, which they were validated under, from one read of
+    * the pool's state (`getLeiosTxIndex`, ouroboros-consensus 2416493b `Mempool/API.hs:241-244`,
+    * `Mempool/Init.hs:135-140`; [[MempoolState.leiosTxIndex]], [[MempoolState.leiosProtVer]]).
     */
   def leiosTxIndex: F[LeiosTxIndex]
 
@@ -262,13 +270,17 @@ object Mempool:
       // the peer's connection as it is, the transaction not held
       case Rejection.DijkstraUnjudged(_, cause) =>
         cause match
+          // LEIOSCERT's and an endorser block's defects come of a block's certificate, which no
+          // transaction holds
           case DijkstraUnjudged.Rules(
-                DijkstraRuleDefect.Unavailable(_) | DijkstraRuleDefect.Pool(_)
+                DijkstraRuleDefect.Unavailable(_) | DijkstraRuleDefect.Pool(_) |
+                DijkstraRuleDefect.Leios(LeiosCertificationDefect.Native(_))
               ) | DijkstraUnjudged.Projection(_) =>
             Some(NetworkError.Unjudged(Protocols.TxSubmission2, cause))
           case DijkstraUnjudged.Rules(
                 DijkstraRuleDefect.UtxoState(_) | DijkstraRuleDefect.Ledger(_) |
-                DijkstraRuleDefect.Gov(_)
+                DijkstraRuleDefect.Gov(_) | DijkstraRuleDefect.Leios(_) |
+                DijkstraRuleDefect.EndorserBlock(_)
               ) | DijkstraUnjudged.UtxoState(_) =>
             None
       // no verdict on a Conway transaction, as on a Dijkstra one: a script the evaluator cannot
@@ -558,7 +570,10 @@ object Mempool:
             val (next, entry) = current.hold(admitted, took)
             state.set(next) *> version.update(_ + 1) *>
               events
-                .emit(MempoolEvent.Added(entry.id, entry.size, next.entries.size, next.bytes))
+                .emit(
+                  MempoolEvent
+                    .Added(entry.id, entry.size, next.entries.size, next.reportedBytes(build))
+                )
                 .as(Attempt.Done(entry.id.asRight[Refused]))
 
       /** A refusal of `id`, or a wait for room when it is a lack of room that an empty pool would
@@ -578,7 +593,7 @@ object Mempool:
 
       def snapshot = state.get
 
-      def leiosTxIndex = state.get.map(s => LeiosTxIndex(s.leiosTxIndex, s.leiosParity))
+      def leiosTxIndex = state.get.map(s => LeiosTxIndex(s.leiosTxIndex, s.leiosProtVer))
 
       def contains(id: Bytes) = state.get.map(_.contains(id))
 
@@ -630,7 +645,9 @@ object Mempool:
             events.emit(MempoolEvent.Adopted(entry.id))
           }
           _ <- invalid.traverse_((entry, reason) => leaves(entry, reason, DropCause.Revalidation))
-          _ <- events.emit(MempoolEvent.Synced(next.entries.size, next.bytes, invalid.size))
+          _ <- events.emit(
+            MempoolEvent.Synced(next.entries.size, next.reportedBytes(build), invalid.size)
+          )
         yield invalid
 
       def removeTxsEvenIfValid(ids: Set[Bytes])(using Raise[F, StorageError]) =
@@ -690,7 +707,7 @@ object Mempool:
                   _ <- events.emit(
                     MempoolEvent.Synced(
                       next.entries.size,
-                      next.bytes,
+                      next.reportedBytes(build),
                       dependants.size + (if droppedNamed then removed.size else 0)
                     )
                   )

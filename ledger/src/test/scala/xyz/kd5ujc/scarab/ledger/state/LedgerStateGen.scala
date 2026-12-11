@@ -43,7 +43,7 @@ object LedgerStateGen:
     DRComplete(PulsingSnapshot.empty, RatifyState(enact, Vector.empty, Set.empty, delayed = false))
 
   // The empty value of each record: the cheapest inhabitant of each side of the era split.
-  val emptyPState: PState = PState(Sorted.empty, Sorted.empty, Sorted.empty, Sorted.empty)
+  val emptyPState: PState = Empty.pState
   val emptyRewards: InstantaneousRewards =
     InstantaneousRewards(Sorted.empty, Sorted.empty, DeltaCoin(BigInt(0)), DeltaCoin(BigInt(0)))
   val emptyVState: VState =
@@ -200,7 +200,7 @@ object LedgerStateGen:
         Gen.const(Sorted.empty[KeyHash[StakePool], StakePoolParams]),
         sortedMap(arb[KeyHash[StakePool]], arb[EpochNo])
       )
-      .map(PState(_, _, _, _))
+      .map(PState(_, _, _, _, Sorted.emptySet[BlsVerKeyHash]))
   )
 
   given Arbitrary[DRepState] = Arbitrary(
@@ -294,7 +294,7 @@ object LedgerStateGen:
   given conwayLedger: Arbitrary[LedgerState[Conway]] = Arbitrary(
     Gen
       .zip(arb[ConwayCertState], utxoState[Conway](arb[ConwayGovState], arb[ConwayInstantStake]))
-      .map(LedgerState[Conway](_, _))
+      .map(LedgerState[Conway](_, _, None))
   )
 
   given babbageLedger: Arbitrary[LedgerState[Babbage]] = Arbitrary(
@@ -303,5 +303,5 @@ object LedgerStateGen:
         arb[ShelleyCertState],
         utxoState[Babbage](arb[ShelleyGovState], arb[ShelleyInstantStake])
       )
-      .map(LedgerState[Babbage](_, _))
+      .map(LedgerState[Babbage](_, _, None))
   )

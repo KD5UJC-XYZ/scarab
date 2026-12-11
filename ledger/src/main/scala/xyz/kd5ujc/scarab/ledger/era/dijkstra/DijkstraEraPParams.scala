@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.era.dijkstra
 import monocle.{Getter, Lens}
 import monocle.macros.GenLens
 import scala.collection.immutable.SortedSet
+import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.Unsigned
 import xyz.kd5ujc.scarab.ledger.Unsigned.Width.{W16, W32}
 import xyz.kd5ujc.scarab.ledger.era.*
@@ -421,10 +422,12 @@ private[era] object DijkstraEraPParamsInstance extends DijkstraEraPParams[Dijkst
   def modifiedPPGroups(ppu: PParamsUpdate[Dijkstra]): SortedSet[PPGroups] =
     DijkstraPParams.modifiedGroups(ppu.hkd)
 
-  /** `ppuWellFormed` (`Dijkstra/PParams.hs:1149-1175`, cardano-ledger 9df9f98c): whatever the
+  /** `ppuWellFormed` (`Dijkstra/PParams.hs:1153-1180`, cardano-ledger 2db03976): whatever the
     * version, no set field among the sizes, the collateral percentage, the committee's term, the
     * actions' lifetime, the deposits, the price of a byte of UTxO, the desired number of pools and
-    * the latest retirement epoch is zero, and the update sets a field.
+    * the latest retirement epoch is zero, the update sets a field, and a maximum pledge leverage it
+    * sets is no limit or at least one (`all ((>= 1) . unboundRational) . unMaxPledgeLeverage`,
+    * `:1171`, d85f58814).
     */
   def ppuWellFormed(pv: ProtVer, ppu: PParamsUpdate[Dijkstra]): Boolean =
     val u = ppu.hkd
@@ -446,7 +449,8 @@ private[era] object DijkstraEraPParamsInstance extends DijkstraEraPParams[Dijkst
     nonZeroCoin(u.coinsPerUTxOByte.unTHKD.map(_.unCoinPerByte)) &&
     u != DijkstraPParams.emptyUpdate &&
     nonZeroWord(u.nOpt.unTHKD) &&
-    nonZeroEpochs(u.eMax.unTHKD)
+    nonZeroEpochs(u.eMax.unTHKD) &&
+    valid(u.maxPledgeLeverage.unTHKD)(_.unMaxPledgeLeverage.forall(_.rational >= Rational.one))
 
   def hkdPoolVotingThresholdsL[F[_]: HKDFunctor]: Lens[R[F], F[PoolVotingThresholds]] =
     GenLens[R[F]](_.poolVotingThresholds).andThen(THKD.value)

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+  "sourceRepository": "IntersectMBO/ouroboros-consensus",
+  "sourceDirectory": "ouroboros-consensus-cardano/golden",
+  "measuredAt": "2026-12-08",
+  "cases": 355,
+  "scope": "Raw published W49 requests, block and header samples, and GetLedgerTip answers across single-era and Cardano hard-fork protocol versions. Includes 30 disk-state goldens. The V23 LedgerConfig example supplies the independently encoded Dijkstra genesis.",
+  "license": "Apache-2.0",
+  "files": {
+    "blocks-headers-tips.tsv.gz": {
+      "sha256": "91f4fa370453c70670bbcfa149af409be34ad8e1f9193f5a82b367cd8c5ce328",
+      "rows": 71
+    },
+    "queries.tsv": {
+      "sha256": "43f3fe80014e563312d3642a28ddc2cb6d0a8eedd11f938ee0abb027b8806bb3",
+      "rows": 253
+    },
+    "disk-states.tsv.gz": {
+      "sha256": "ab34c8c345acc5321d5d8d7f3a864a99efee42e13181582bae46ab5d412e00f1",
+      "rows": 30
+    },
+    "ledger-config.cbor": {
+      "sha256": "045fb5878821451da94cdd598569611bbc6f95810a67f799300ade634ecf16cb",
+      "source": "cardano/QueryVersion3/CardanoNodeToClientVersion19/LedgerConfig",
+      "rows": 1
+    }
+  }
+}

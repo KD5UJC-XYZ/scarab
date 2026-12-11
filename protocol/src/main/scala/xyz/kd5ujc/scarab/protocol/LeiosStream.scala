@@ -110,6 +110,29 @@ private[protocol] object LeiosStream:
       else entry(read.count, read.newestFirst.headOption).map(value => Left(read.added(value)))
     }
 
+  /** The outer list of a message as `decodeRecordSum` reads it (`decodeListLikeT`, cardano-ledger
+    * cf400247 `libs/cardano-ledger-binary/src/Cardano/Ledger/Binary/Plain.hs:116-140`): its length
+    * (`decodeListLenOrIndef`), or none for an indefinite list.
+    */
+  private[protocol] enum Framing:
+    case Definite(length: BigInt)
+    case Indefinite
+
+  /** The head of a message's outer list, definite or indefinite. */
+  private[protocol] val framing: Decoder[Framing] =
+    length(4, LeiosWireError.NotAnArray).map(_.fold(Framing.Indefinite)(Framing.Definite(_)))
+
+  /** The end of `decodeRecordSum`, once the fields of message `tag` are read: a definite list of
+    * `expected` items, the key included (`matchSize`), else `WrongArity`; an indefinite list closed
+    * by its break, else `ExcessTerms` ("Excess terms in array").
+    */
+  private[protocol] def closed(framing: Framing, tag: Int, expected: Int): Decoder[Unit] =
+    framing match
+      case Framing.Definite(n) =>
+        check(n == expected, LeiosWireError.WrongArity(tag, expected - 1, n - 1))
+      case Framing.Indefinite =>
+        break.flatMap(ended => check(ended, LeiosWireError.ExcessTerms(tag)))
+
   /** A definite length: cborg's `decodeListLen` or `decodeMapLen`, which refuse an indefinite one.
     */
   private[protocol] def definite(major: Int, error: LeiosWireError): Decoder[BigInt] =
@@ -126,17 +149,33 @@ private[protocol] object LeiosStream:
   private[protocol] def fixed(size: Int, error: LeiosWireError): Decoder[Bytes] =
     bytes(error).flatMap(b => check(b.size == size, error).as(b))
 
-  /** `decodeLeiosPoint` (`LeiosDemoTypes.hs:208-211`, ouroboros-consensus 2416493b): `enforceSize
-    * 2`, the slot a `Word64`, the endorser block hash `decodeEbHash`, 32 bytes
-    * (`Leios/Types.hs:105-106`).
+  /** `decodeRecordNamed` (cardano-ledger cf400247 `libs/cardano-ledger-binary/src/Cardano/Ledger/
+    * Binary/Plain.hs:100-114`, through `decodeListLikeT`, `:125-141`): a record of `size` fields in
+    * a definite or an indefinite list, its fields read first, and only then the definite length
+    * matched (`matchSize`) or the indefinite list's break read; either failing is `error`.
+    */
+  private[protocol] def record[A](size: Int, error: LeiosWireError)(
+      fields: Decoder[A]
+  ): Decoder[A] =
+    for
+      framing <- length(4, error)
+      value <- fields
+      _ <- framing.fold(break.flatMap(ended => check(ended, error)))(n => check(n == size, error))
+    yield value
+
+  /** `decodeLeiosPoint` (ouroboros-consensus a65b396b
+    * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs:232-235`):
+    * `decodeRecordNamed` of two fields ([[record]]), the slot a `Word64` and the endorser block
+    * hash, 32 bytes.
     */
   private[protocol] def point(tag: Int): Decoder[EbPoint] =
-    for
-      _ <- enforceSize(2, LeiosWireError.BadField(tag, LeiosField.Point))
-      slot <- unsigned(0, Word64.Max, LeiosWireError.BadField(tag, LeiosField.Slot))
-        .flatMap(n => StateT.liftF(Word64.from(n)))
-      hash <- fixed(32, LeiosWireError.BadField(tag, LeiosField.Hash))
-    yield EbPoint(slot, EbHash.fromBytes(hash))
+    record(2, LeiosWireError.BadField(tag, LeiosField.Point))(
+      for
+        slot <- unsigned(0, Word64.Max, LeiosWireError.BadField(tag, LeiosField.Slot))
+          .flatMap(n => StateT.liftF(Word64.from(n)))
+        hash <- fixed(32, LeiosWireError.BadField(tag, LeiosField.Hash))
+      yield EbPoint(slot, EbHash.fromBytes(hash))
+    )
 
   /** `n` entries, as `replicateM` /`generateM` reads a counted collection: a reversed accumulator
     * and `tailRecM`, so a count from outside data is stack safe.

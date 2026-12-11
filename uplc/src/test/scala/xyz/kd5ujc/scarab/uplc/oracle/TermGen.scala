@@ -11,7 +11,10 @@ import xyz.kd5ujc.scarab.uplc.oracle.SplitRng.*
 /** What the ledger evaluates a script with: its language and the major protocol version. */
 final case class Profile(language: PlutusLanguage, protocol: ProtocolMajor):
   lazy val builtins: Vector[DefaultFun] =
-    DefaultFun.values.toVector.filter(Availability.builtins(language, protocol).contains)
+    // plutus 1.71.0.0's, the release of the generated corpora
+    DefaultFun.values.toVector.filter(
+      Availability.builtins(language, protocol)(using PlutusRelease.Plutus1_71).contains
+    )
   lazy val versions: Set[ProgramVersion] = Availability.programVersions(language, protocol)
   def variant: SemanticsVariant = SemanticsVariant.of(language, protocol)
   def name: String = s"V${language.id + 1}-${protocol.value}"

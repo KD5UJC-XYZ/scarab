@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.Monad
 import cats.data.{EitherT, NonEmptyChain}
 import cats.syntax.all.*
 import scala.collection.immutable.SortedSet
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.consensus.{DijkstraCrossing, Praos2, PraosConfig}
-import xyz.kd5ujc.scarab.consensus.leios.{LeiosCertification, TipCommittee}
+import xyz.kd5ujc.scarab.consensus.leios.LeiosCertification
 import xyz.kd5ujc.scarab.consensus.state.{
   ChainDepState,
   EraHistory,
@@ -19,7 +18,6 @@ import xyz.kd5ujc.scarab.consensus.state.{
   ProtocolState,
   StateMirror
 }
-import xyz.kd5ujc.scarab.crypto.bls.Certificate
 import xyz.kd5ujc.scarab.ledger.{
   BlockFailure,
   BlockRule,
@@ -31,7 +29,6 @@ import xyz.kd5ujc.scarab.ledger.{
   LeaderCheck,
   LedgerGlobals,
   LeiosCertificationDefect,
-  LeiosExtValidationError,
   LeiosHeader,
   NodeError,
   PlutusStats,
@@ -42,24 +39,17 @@ import xyz.kd5ujc.scarab.ledger.{
   TxEnv,
   TxIn
 }
-import xyz.kd5ujc.scarab.ledger.era.{
-  BothLevels,
-  EraBlockBody,
-  EraTx,
-  PParams,
-  Proposals,
-  Tx,
-  TxLevel
-}
+import xyz.kd5ujc.scarab.ledger.era.{BothLevels, EraTx, PParams, Proposals, Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.Block as EraBlockOf
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
   DijkstraBlock,
   DijkstraBlockError,
-  DijkstraBlockHeader
+  DijkstraBlockHeader,
+  EndorserBlock
 }
 import xyz.kd5ujc.scarab.ledger.era.rules.{
-  BbodyEnv,
   BbodyPredFailure,
+  DijkstraBbody,
   DijkstraBlockRun,
   DijkstraClosure,
   DijkstraPhase2,
@@ -86,23 +76,24 @@ import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash}
 
 /** A Dijkstra block applied on the era types in the Leios build, as `Forker.applyBlock` applies one
-  * (ouroboros-consensus 2416493b `Storage/LedgerDB/Forker.hs:624-687`). Every path of the node runs
-  * it: block application, and the replay of the received log and of the immutable store, all
-  * through [[MirrorRules]], which has no reapplication of its own; so a certifying block's closure
-  * is applied before its tick wherever the reference applies or reapplies the block (`ReapplyVal`,
-  * `:580-622`; `LedgerDB/V2/LedgerSeq.hs:279-310`), with every check.
+  * (ouroboros-consensus e22007791 `Storage/LedgerDB/Forker.hs:474-545`). Every path of the node
+  * runs it: block application, and the replay of the received log and of the immutable store, all
+  * through [[MirrorRules]], which has no reapplication of its own; so the endorser block a block
+  * certifies is applied before its tick wherever the reference applies or reapplies the block
+  * (`ReapplyVal` and `ApplyVal` both, `withValues`, `:484-511`), with every check.
   *
   * The order is the reference's:
-  *   1. for a certifying ranking block, the Leios checks against the unticked state of its parent
-  *      ([[certify]], `:631-666`), a refusal the block's ([[BlockFailure.LeiosCertificate]]);
-  *   1. only then the certified endorser block's closure read from the store (`lookupEbClosure`),
-  *      resolved once, and applied to that state, unticked, with its parameters and account
-  *      (`resolveAndApplyLeiosClosure`, `:668-678`; [[DijkstraClosure]]): a missing or undecodable
-  *      closure stops the node ([[DijkstraBlockDefect.Closure]]), as the reference's `error` does;
+  *   1. for a block that carries a certificate on a parent whose ledger state holds an
+  *      announcement, the endorser block it announced read from the store, decoded once, and
+  *      applied to that state, unticked, without validation (`applyEndorserBlockIfCertified`,
+  *      `:518-545`; [[applyEndorserBlockIfCertified]]): a missing or undecodable endorser block, or
+  *      one whose references are not the announced ones, stops the node
+  *      ([[DijkstraBlockDefect.Closure]]), as the reference's exceptions do; the certificate itself
+  *      is judged by BBODY alone (LEIOSCERT, cardano-ledger 2db03976);
   *   1. the block ticked, BBODY run on it, then its header checked by Praos2 with the ledger view
-  *      of the state ticked before BBODY (`tickThenApply`, `:680-685`; `applyHelper`,
+  *      of the state ticked before BBODY (`tickThenApply`; `applyHelper`,
   *      `Ledger/Extended.hs:297-311`), the state's cumulative transaction bytes gaining the block's
-  *      and the closure's (`Shelley/Ledger/Leios.hs:223-230`).
+  *      and the endorser block's.
   *
   * BBODY is a body program ([[DijkstraBlockRun.program]]) the caller runs serially or through the
   * node's bounded workers (ADR 0018), each to the same result ([[ready]]), the node's phase-2
@@ -129,31 +120,57 @@ private[node] object MirrorDijkstra:
   /** What a block comes to: the node's stop, the block's refusal, or the state after it. */
   type Applied = Either[ChainError, Either[BlockFailure, MirrorState]]
 
-  /** A certifying block's Leios checks held: the endorser block it certifies, and what the
-    * endorser-block store holds for it, read only once the checks held (`lookupEbClosure` after
-    * `verifyLeiosCert`, `Forker.hs:660-682`, ouroboros-consensus 2416493b) and resolved once
-    * ([[DijkstraClosure.resolveLeiosClosure]]).
+  /** What the endorser-block store holds for an endorser block: its references' bytes
+    * (`lookupEbBody`) and its closure (`lookupEbClosure`).
     */
-  final case class Verified(
+  type Stored = (Option[Bytes], Option[Vector[(LeiosTxHash, Bytes)]])
+
+  /** The endorser block a block applies before its tick: its point, the parent ledger state's
+    * announcement ([[announcedPoint]]), and what the store holds for it, decoded once
+    * ([[DijkstraClosure.resolveEndorserBlock]]; `ResolveEndorserBlock` and `decodeEndorserBlock`,
+    * ouroboros-consensus e22007791 `Storage/LedgerDB/Forker.hs:639-644`, `Shelley/Leios.hs:86-98`).
+    */
+  final case class Certified(
       point: EbPoint,
-      closure: Either[LeiosClosureDefect, Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])]]
+      endorserBlock: Either[LeiosClosureDefect, EndorserBlock]
   )
 
-  /** The Leios checks of a certifying block ([[certify]]): the node's stop, the block's refusal, or
-    * the closure of the endorser block they verified.
-    */
-  type Certification = Either[ChainError, Either[BlockFailure, Verified]]
-
   /** What [[MirrorRules]] read for a Dijkstra block before its rules run: the block decoded into
-    * the era's types, or why its bytes are not one ([[DijkstraBlockError]]), and for a certifying
-    * block its Leios checks with the closure they verified ([[certify]]). What is not read is
-    * computed here: the block decoded, and the checks run with the committee of the parent's state
-    * and no store, so a certificate that holds meets a missing closure.
+    * the era's types, or why its bytes are not one ([[DijkstraBlockError]]), and the endorser block
+    * it applies as the store holds it ([[resolve]]). What is not read is computed here: the block
+    * decoded, and an endorser block it applies resolved with no store, which meets none.
     */
   final case class Read(
       block: Option[Either[DijkstraBlockError, EraBlockOf[DijkstraBlockHeader, Dijkstra]]],
-      certification: Option[Certification]
+      certified: Option[Certified]
   )
+
+  /** `ledgerAnnouncedLeiosPoint (ledgerState st) <* blockLeiosCert blk` (`Forker.hs:532`,
+    * ouroboros-consensus e22007791; `Shelley/Leios.hs:65-71`): the point of the parent ledger
+    * state's last announcement (`lsLastEbAnnouncement`), at the slot of the header that made it and
+    * the hash of the announced references, where the block carries a certificate (`certifies`);
+    * none otherwise. Every era's ledger state has the field, and only Dijkstra's BBODY sets it.
+    */
+  def announcedPoint(parent: EraNes, certifies: Boolean): Option[EbPoint] =
+    parent match
+      case i: EraNes.InEra[e] =>
+        i.nes.es.ls.lastEbAnnouncement
+          .filter(_ => certifies)
+          .map(a =>
+            EbPoint(
+              xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(a.slotNo.word.bits),
+              a.announcement.hash
+            )
+          )
+
+  /** The endorser block at `point` as the store holds it, its references and its closure from
+    * `lookup` (`lookupEbBody`, `lookupEbClosure`), decoded once
+    * ([[DijkstraClosure.resolveEndorserBlock]]).
+    */
+  def resolve[F[_]: cats.Functor](point: EbPoint, lookup: EbHash => F[Stored]): F[Certified] =
+    lookup(point.hash).map((references, stored) =>
+      Certified(point, DijkstraClosure.resolveEndorserBlock(point.hash, references, stored))
+    )
 
   object Read:
     val none: Read = Read(None, None)
@@ -192,18 +209,18 @@ private[node] object MirrorDijkstra:
       .toSet
     inputs(txs).filterNot(in => ids.contains(in.id))
 
-  /** What a Dijkstra block's rules read from the store: its own keys ([[blockInputs]]) and, once
-    * its certificate is verified, its closure's ([[inputs]]), read with them as `readTables` reads
-    * both after the checks (`Forker.hs:668-678`, ouroboros-consensus 2416493b).
+  /** What a Dijkstra block's rules read from the store: its own keys ([[blockInputs]]) and the
+    * endorser block's it applies ([[inputs]]), read with them as `applyEndorserBlockIfCertified`
+    * reads both (`readTables`, `Forker.hs:531-545`, ouroboros-consensus e22007791).
     */
   def readSet(
       txs: Vector[Tx[TxLevel.Top, Dijkstra]],
-      certification: Option[Certification]
+      certified: Option[Certified]
   ): SortedSet[TxIn] =
-    blockInputs(txs) ++ (certification match
-      case Some(Right(Right(Verified(_, Right(closure))))) => inputs(closure.map(_._2))
-      case Some(Right(Right(Verified(_, Left(_))))) | Some(Right(Left(_))) | Some(Left(_)) | None =>
-        SortedSet.empty[TxIn])
+    blockInputs(txs) ++
+      certified
+        .flatMap(_.endorserBlock.toOption)
+        .fold(SortedSet.empty[TxIn])(eb => inputs(eb.transactions))
 
   private def halt[A](e: Either[ChainError, A]): Step[A] = EitherT.liftF(e)
   private def refuse[A](e: Either[BlockFailure, A]): Step[A] =
@@ -240,6 +257,12 @@ private[node] object MirrorDijkstra:
         Left(ChainError.StateOutOfRange(slot, error))
       case DijkstraRuleDefect.Gov(cause: GovDefect.ProposalIndexOverflow) =>
         Left(stop(slot, DijkstraBlockDefect.Gov(cause)))
+      case DijkstraRuleDefect.Leios(LeiosCertificationDefect.Native(cause)) =>
+        Right(BlockFailure.Unverifiable(BlockRule.Ledger, ProviderDefect.Bls(cause)))
+      case DijkstraRuleDefect.Leios(defect) =>
+        Left(stop(slot, DijkstraBlockDefect.Certification(defect)))
+      case DijkstraRuleDefect.EndorserBlock(cause) =>
+        Left(stop(slot, DijkstraBlockDefect.Closure(LeiosClosureDefect.InvalidReferences(cause))))
 
   /** A run of the era rules: a defect ([[ruleDefect]]), the refusal's failures, or its value. */
   private def judged[A](
@@ -250,20 +273,6 @@ private[node] object MirrorDijkstra:
       case Left(defect)          => ruleDefect(slot, defect).map(Left(_))
       case Right(Left(failures)) => Right(Left(BlockFailure.DijkstraBbody(failures)))
       case Right(Right(value))   => Right(Right(value)))
-
-  /** The checks' outcome as the node meets it: a refusal is the block's; the native library's
-    * failure a provider defect; any other defect stops the node.
-    */
-  private def certification[A](
-      slot: BigInt,
-      outcome: Either[LeiosCertificationDefect, Either[LeiosExtValidationError, A]]
-  ): Step[A] =
-    EitherT(outcome match
-      case Left(LeiosCertificationDefect.Native(cause)) =>
-        Right(Left(BlockFailure.Unverifiable(BlockRule.Ledger, ProviderDefect.Bls(cause))))
-      case Left(defect)         => Left(stop(slot, DijkstraBlockDefect.Certification(defect)))
-      case Right(Left(invalid)) => Right(Left(BlockFailure.LeiosCertificate(invalid)))
-      case Right(Right(value))  => Right(Right(value)))
 
   private[node] def inDijkstra(nes: EraNes): Option[NewEpochState[Dijkstra]] = nes match
     case i: EraNes.InEra[e] =>
@@ -305,40 +314,35 @@ private[node] object MirrorDijkstra:
       config: PraosConfig
   )
 
-  /** `resolveAndApplyLeiosClosure` (`Forker.hs:1066-1104`, ouroboros-consensus 2416493b) of the
-    * endorser block the checks `verified` on `parent`, the unticked state before the certifying
-    * block whose tip is at `tipSlot`: the closure as the store held it, resolved
-    * ([[DijkstraClosure.resolveLeiosClosure]]), then applied with `mkMempoolEnv` at that slot with
-    * `parent` 's parameters and account ([[DijkstraClosure.applyLeiosClosure]]); the state after it
-    * and the closure's bytes.
+  /** `applyEndorserBlockIfCertified` (ouroboros-consensus e22007791
+    * `Storage/LedgerDB/Forker.hs:515-545`) of the endorser block `certified` on `parent`, the
+    * unticked state before the certifying block, whose tip is at `tipSlot`: the endorser block as
+    * the store held it, decoded ([[DijkstraClosure.resolveEndorserBlock]]), then applied without
+    * validation ([[DijkstraBlockRun.endorserBlock]], `applyEndorserBlockNoValidation`,
+    * `Shelley/Leios.hs:127-145`) at [[lastTickSlotNo]] of `parent`, with `parent` 's parameters and
+    * account; the state after it.
     */
   private def closure(
       env: Env,
-      verified: Verified,
+      certified: Certified,
       parent: NewEpochState[Dijkstra],
       tipSlot: Option[SlotNo]
-  ): Step[(NewEpochState[Dijkstra], Word64)] =
+  ): Step[NewEpochState[Dijkstra]] =
     for
-      resolved <- halt(
-        verified.closure.leftMap(d => stop(env.slot, DijkstraBlockDefect.Closure(d)))
-      )
-      txs = resolved.map(_._2)
-      pp = pparamsOf(parent)
-      proposals = proposalsOf(parent)
-      ledgerEnv = DijkstraClosure.mkMempoolEnv(
-        DijkstraClosure.tipSlot(tipSlot),
-        pp,
-        parent.es.chainAccount
+      eb <- halt(
+        certified.endorserBlock.leftMap(d => stop(env.slot, DijkstraBlockDefect.Closure(d)))
       )
       applied <- judged(
         env.slot,
-        DijkstraBlockRun.closure(
+        DijkstraBlockRun.endorserBlock(
           env.globals,
-          ledgerEnv,
-          txs,
+          lastTickSlotNo(parent, tipSlot),
+          pparamsOf(parent),
+          parent.es.chainAccount,
+          eb,
           env.context,
           parent.es.ls,
-          proposals,
+          proposalsOf(parent),
           env.backend.evaluator,
           env.config.verdicts,
           env.backend.decoder,
@@ -346,102 +350,82 @@ private[node] object MirrorDijkstra:
         )
       )
       (ls, after) = applied
-      nes = withProposals(parent.copy[Dijkstra](es = parent.es.copy[Dijkstra](ls = ls)), after)
-    yield (nes, DijkstraClosure.closureTxBytes(txs))
+    yield withProposals(parent.copy[Dijkstra](es = parent.es.copy[Dijkstra](ls = ls)), after)
 
-  /** `resolveAndApplyLeiosClosure` on the forging path (`partitionMempool`,
-    * `NodeKernel/Forge.hs:826-841`, ouroboros-consensus 2416493b): the closure of the endorser
-    * block at `point`, as the store held it and resolved (`resolved`), applied to `parent`, the
-    * unticked state of the block forged in `env` 's slot, whose tip is at `tipSlot`, as block
-    * application applies it ([[closure]]). Whatever keeps it from applying is the node's stop, the
-    * reference's `error` (`:837-841`): a defect of the rules as block application meets it, and a
-    * refusal there a [[ForgeCertifyProblem.ClosureRefused]].
+  /** The slot TICK last ran at in `parent`, `nesLastTickSlotNo`, which the EB rule reads
+    * (cardano-ledger 2db03976 `Rules/Eb.hs:206`, `Shelley/LedgerState/Types.hs:303-305`): TICK set
+    * it when it ticked the block that left `parent` (`Shelley/Rules/Tick.hs:277-278`). A state of
+    * the 11.1 layout has no such field, nor an endorser block to apply: its tip's slot, zero at the
+    * origin, as rc-2026w47 gave the rule (`Leios.hs:237`, ouroboros-consensus 2416493b).
+    */
+  private def lastTickSlotNo(parent: NewEpochState[Dijkstra], tipSlot: Option[SlotNo]): SlotNo =
+    parent.layout match
+      case NewEpochState.Layout.Leios(slot) => slot
+      case NewEpochState.Layout.Node11_1(_) =>
+        SlotNo.fromUnsigned(DijkstraClosure.tipSlot(tipSlot).toLong)
+
+  /** The certified endorser block applied on the forging path (`partitionMempool`,
+    * `NodeKernel/Forge.hs:826-841`, ouroboros-consensus 2416493b): the endorser block at `point`,
+    * as the store held it and decoded (`resolved`), applied to `parent`, the unticked state of the
+    * block forged in `env` 's slot, whose tip is at `tipSlot`, as block application applies it
+    * ([[closure]]). Whatever keeps it from applying is the node's stop, the reference's `error`
+    * (`:837-841`): a defect of the rules as block application meets it, and a refusal there a
+    * [[ForgeCertifyProblem.ClosureRefused]].
     */
   private[node] def closedForForging(
       env: Env,
       point: EbPoint,
-      resolved: Either[LeiosClosureDefect, Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])]],
+      resolved: Either[LeiosClosureDefect, EndorserBlock],
       parent: NewEpochState[Dijkstra],
       tipSlot: Option[SlotNo]
   ): Either[NodeError, NewEpochState[Dijkstra]] =
-    closure(env, Verified(point, resolved), parent, tipSlot).value match
+    closure(env, Certified(point, resolved), parent, tipSlot).value match
       case Left(halted) => Left(halted)
       case Right(Left(refused)) =>
         Left(ForgeError.Certify(ForgeCertifyProblem.ClosureRefused(point.hash, refused)))
-      case Right(Right((nes, _))) => Right(nes)
+      case Right(Right(nes)) => Right(nes)
 
-  /** The Leios checks of a certifying block against the unticked state of its parent
-    * ([[LeiosCertification.check]], `Forker.hs:631-666`, ouroboros-consensus 2416493b): `parent`
-    * its chain-dependent state, `previousHash` the block's, `committee` the committee of its ledger
-    * (none before Dijkstra, `leiosCommitteeOfTip`, `LeiosDemoTypes.hs:1494-1498`); and only once
-    * they hold, the certified endorser block's closure from `lookup` (`lookupEbClosure`,
-    * `:668-678`), resolved once. A refusal is the block's ([[BlockFailure.LeiosCertificate]]); the
-    * native library's failure a provider defect; another defect stops the node. The committee is
-    * asked for only where the checks reach it: an announcement and a parent to certify.
+  /** `applyEndorserBlockIfCertified` (`Forker.hs:518-545`, ouroboros-consensus e22007791): for a
+    * block that carries a certificate (`certifies`) on a parent whose ledger state holds an
+    * announcement ([[announcedPoint]]), the endorser block announced applied to the parent,
+    * unticked ([[closure]]), as the store held it (`certified`, read for that point, or resolved
+    * here with no store, which meets none); the parent unchanged otherwise. The certificate itself
+    * is judged by BBODY alone (LEIOSCERT). Only Dijkstra has endorser blocks, and only its BBODY
+    * records an announcement: one in another era's state, which no state holds, is the node's stop
+    * (`NotSupportedApplyEndorserBlock`, `Shelley/Leios.hs:74-77`). The state the block is ticked
+    * from.
     */
-  def certify[F[_]: Monad](
-      slot: BigInt,
-      parent: ChainDepState,
-      previousHash: Option[Bytes],
-      committee: F[Either[LeiosCertificationDefect, Option[TipCommittee]]],
-      cert: Certificate,
-      lookup: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]]
-  ): F[Certification] =
-    val reached = LeiosCertification.announcement(parent).isDefined && previousHash.isDefined
-    val asked: F[Either[LeiosCertificationDefect, Option[TipCommittee]]] =
-      if reached then committee
-      else Monad[F].pure(Right(None))
-    asked.flatMap(c =>
-      certification(
-        slot,
-        c.flatMap(LeiosCertification.check(parent, previousHash, _, cert))
-      ).value match
-        case Right(Right(ok)) =>
-          lookup(ok.point.hash).map(stored =>
-            Right(
-              Right(Verified(ok.point, DijkstraClosure.resolveLeiosClosure(ok.point.hash, stored)))
-            )
-          )
-        case Right(Left(refused)) => Monad[F].pure(Right(Left(refused)))
-        case Left(halted)         => Monad[F].pure(Left(halted))
-    )
-
-  /** The checks of a certifying block and its closure ([[certify]]), or the parent's state
-    * unchanged for a block without a certificate: the state the block is ticked from and the
-    * closure's bytes. A verified closure is applied to the parent in Dijkstra; a parent before it
-    * has no committee, so the checks refused the block before ([[LeiosExtValidationError]]).
-    */
-  private[node] def certified(
+  private[node] def applyEndorserBlockIfCertified(
       env: Env,
       state: MirrorState,
       stamped: EraNes,
-      certifying: Option[(Certificate, Certification)]
-  ): Step[(EraNes, Word64)] =
-    val none: Step[(EraNes, Word64)] = EitherT.pure((stamped, Word64.fromUnsigned(0L)))
-    certifying.fold(none) { (c, certification) =>
-      for
-        verified <- EitherT(certification)
-        applied <- inDijkstra(stamped) match
-          case None =>
-            refuse[(NewEpochState[Dijkstra], Word64)](
-              Left(
-                BlockFailure.LeiosCertificate(
-                  LeiosExtValidationError.LeiosMissingCommittee(verified.point, c)
-                )
+      certifies: Boolean,
+      certified: Option[Certified]
+  ): Step[EraNes] =
+    announcedPoint(stamped, certifies) match
+      case None => EitherT.pure(stamped)
+      case Some(point) =>
+        val read = certified
+          .filter(_.point == point)
+          .getOrElse(resolve[cats.Id](point, _ => (None, None)))
+        for
+          parent <- halt(
+            inDijkstra(stamped).toRight(
+              stop(
+                env.slot,
+                DijkstraBlockDefect.Closure(LeiosClosureDefect.NotSupported(point.hash))
               )
             )
-          case Some(parent) =>
-            closure(
-              env,
-              verified,
-              parent,
-              state.ext.headerState.tip match
-                case WithOrigin.At(tip) => Some(tip.slot)
-                case WithOrigin.Origin  => None
-            )
-        (nes, bytes) = applied
-      yield (EraNes.InEra(ShelleyBasedEra.SDijkstra, nes), bytes)
-    }
+          )
+          nes <- closure(
+            env,
+            read,
+            parent,
+            state.ext.headerState.tip match
+              case WithOrigin.At(tip) => Some(tip.slot)
+              case WithOrigin.Origin  => None
+          )
+        yield EraNes.InEra(ShelleyBasedEra.SDijkstra, nes)
 
   /** What the hard-fork combinator's tick reads for a block on `state` (`EraBlock.Context`). */
   private[node] def tickContextOf(env: Env, state: MirrorState): EraBlock.Context =
@@ -451,9 +435,9 @@ private[node] object MirrorDijkstra:
       MirrorStep.afterVotingOf(state)
     )
 
-  /** The state BBODY runs on: the closure of a certifying block applied to its parent, unticked
-    * ([[certified]], `Forker.hs:668-678`, ouroboros-consensus 2416493b), and only then the tick to
-    * the block's slot (`tickThenApply`, `:680-685`), in Dijkstra; and the closure's bytes.
+  /** The state BBODY runs on: the endorser block a block certifies applied to its parent, unticked
+    * ([[applyEndorserBlockIfCertified]], `Forker.hs:509-511`, ouroboros-consensus e22007791), and
+    * only then the tick to the block's slot (`tickThenApply`), in Dijkstra.
     */
   private[node] def closedThenTicked(
       env: Env,
@@ -461,18 +445,18 @@ private[node] object MirrorDijkstra:
       state: MirrorState,
       announced: Header.Shelley,
       stamped: EraNes,
-      certifying: Option[(Certificate, Certification)]
-  ): Step[(NewEpochState[Dijkstra], Word64)] =
+      certifies: Boolean,
+      certified: Option[Certified]
+  ): Step[NewEpochState[Dijkstra]] =
     for
-      closed <- certified(env, state, stamped, certifying)
-      (unticked, closureBytes) = closed
+      unticked <- applyEndorserBlockIfCertified(env, state, stamped, certifies, certified)
       ticked <- refuse(
         EraBlock.tickedTo(tickContext)(unticked, announced, Era.Dijkstra, announced.hash)
       )
       tickedNes <- refuse(
         inDijkstra(ticked).toRight(BlockFailure.LedgerEra(ticked.toEra, announced.era))
       )
-    yield (tickedNes, closureBytes)
+    yield tickedNes
 
   /** The header checks of Praos2 against the state ticked before BBODY, with the header gate's
     * setup (`Praos2Headers`; `validateHeader`, `HeaderValidation.hs:374-386, 518-526`,
@@ -533,7 +517,7 @@ private[node] object MirrorDijkstra:
   ): DijkstraBlockRun.Body =
     DijkstraBlockRun.program(
       env.globals,
-      BbodyEnv[Dijkstra](pparamsOf(ticked), ticked.es.chainAccount),
+      DijkstraBbody.mkDijkstraBlockEnv(ticked),
       block,
       env.context.systemStart,
       env.context.epochInfo,
@@ -666,7 +650,7 @@ private[node] object MirrorDijkstra:
           case Left(DijkstraBlockError.Projection(cause)) =>
             Left(stop(slot, DijkstraBlockDefect.Projection(cause)))
       )
-    val before: Step[(EraBlockOf[DijkstraBlockHeader, Dijkstra], NewEpochState[Dijkstra], Word64)] =
+    val before: Step[(EraBlockOf[DijkstraBlockHeader, Dijkstra], NewEpochState[Dijkstra])] =
       for
         block <- decoded
         header = block.blockHeader.header
@@ -680,28 +664,20 @@ private[node] object MirrorDijkstra:
         )
         // the changes the block makes to the UTxO set carry its number, its closure's among them
         stamped = EraNes.mapUtxo(pre.nes)(_.at(announced.blockNo.toLong))
-        // the checks as read, or run here with no store
-        certifying = body.leiosCert.map(_.certificate).map { c =>
-          c -> read.certification.getOrElse(
-            certify[cats.Id](
-              slot,
-              pre.protocol.dep,
-              announced.prevHash,
-              inDijkstra(pre.nes).fold(Right(None))(parent =>
-                LeiosCertification.leiosCommitteeOfTip(parent)(using ShelleyBasedEra.SDijkstra)
-              ),
-              c,
-              _ => None
-            )
-          )
-        }
-        closed <- closedThenTicked(env, tickContext, state, announced, stamped, certifying)
-        (tickedNes, closureBytes) = closed
-      yield (block, tickedNes, closureBytes)
+        tickedNes <- closedThenTicked(
+          env,
+          tickContext,
+          state,
+          announced,
+          stamped,
+          body.leiosCert.isDefined,
+          read.certified
+        )
+      yield (block, tickedNes)
     before.value match
       case Left(halted)         => MirrorRules.Ready.Done(Left(halted))
       case Right(Left(refused)) => MirrorRules.Ready.refused(refused)
-      case Right(Right((block, tickedNes, closureBytes))) =>
+      case Right(Right((block, tickedNes))) =>
         MirrorRules.Ready.Running[DijkstraBlockRun.Result](
           bbody(env, tickedNes, block, observer),
           result =>
@@ -713,44 +689,26 @@ private[node] object MirrorDijkstra:
               (nes, plutus) = ran
               praos <- headerChecks(env, state, pre, block.blockHeader.header, tickedNes, epoch)
               next <- refuse(
-                assembled(
-                  state,
-                  pre,
-                  announced,
-                  placement,
-                  closureBytes,
-                  block.blockBody,
-                  nes,
-                  praos,
-                  plutus
-                )
+                assembled(state, pre, announced, placement, nes, praos, plutus)
               )
             yield next).value
         )
 
   /** The state after `announced` 's block, once its rules passed: `nes` and `praos` the ledger and
-    * protocol states after it, the cumulative transaction bytes gaining the closure's
-    * `closureBytes` and the block's own (`Shelley/Ledger/Leios.hs:223-230`, ouroboros-consensus
-    * 2416493b), and the node's bookkeeping, its phase-2 counters gaining the block's `plutus`,
-    * field by field, as a Conway block's do (#85).
+    * protocol states after it, and the node's bookkeeping, its phase-2 counters gaining the block's
+    * `plutus`, field by field, as a Conway block's do (#85). The Leios layout keeps no cumulative
+    * transaction bytes (ouroboros-consensus e22007791 `Shelley/Ledger/Ledger.hs:841-871`).
     */
   private[node] def assembled(
       state: MirrorState,
       pre: MirrorRules.Pre,
       announced: Header.Shelley,
       placement: Placement,
-      closureBytes: Word64,
-      body: xyz.kd5ujc.scarab.ledger.era.BlockBody[Dijkstra],
       nes: NewEpochState[Dijkstra],
       praos: ProtocolState,
       plutus: PlutusStats
   ): Either[BlockFailure, MirrorState] =
     val epoch = placement.geometry.epochOf(announced.slot)
-    // modulo 2^64, as `Word64` 's `+`
-    val txBytes = Word64.fromUnsigned(
-      closureBytes.bits +
-        DijkstraClosure.closureTxBytes(EraBlockBody.dijkstra.txSeqBlockBody(body)).bits
-    )
     val consensus = MirrorRules.followed(pre, announced, epoch, LeaderCheck.Threshold)
     MirrorStep
       .dijkstraBlock(
@@ -758,7 +716,6 @@ private[node] object MirrorDijkstra:
         else state,
         placement,
         announced,
-        txBytes,
         EraNes.InEra(ShelleyBasedEra.SDijkstra, nes),
         praos,
         consensus,

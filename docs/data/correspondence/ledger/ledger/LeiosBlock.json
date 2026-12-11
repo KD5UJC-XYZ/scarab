@@ -120,6 +120,27 @@
     }
    ]
   },
+  "def ledger.LeiosBlock.withEndorserBlockTxs": {
+   "class": "Mirror",
+   "digest": "6c9052f3269eacbd",
+   "evidence": [
+    "CertifiedEbTxsSuite"
+   ],
+   "note": "Decodes every supplied top-level transaction in block form and replaces the block body's transaction sequence, retaining its header and certificates.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs",
+     "lines": [
+      98,
+      114
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inlineEraEndorserBlockTxs"
+    }
+   ]
+  },
   "def ledger.LeiosBlockBody#hash": {
    "class": "Mirror",
    "digest": "2a9e77fca0c120c4",
@@ -160,6 +181,27 @@
     }
    ]
   },
+  "def ledger.LeiosBlockBody.encoded": {
+   "class": "Mirror",
+   "digest": "9e30b0d4bd8f9391",
+   "evidence": [
+    "LeiosEncodingSuite"
+   ],
+   "note": "Write the same three body fields in order from transactions already serialized for block inclusion.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs",
+     "lines": [
+      186,
+      193
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "DijkstraBlockBodyRaw"
+    }
+   ]
+  },
   "def ledger.LeiosHeader#body": {
    "class": "Mirror",
    "digest": "3899eaf44f37ca7d",
@@ -177,6 +219,68 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
      "symbol": "headerBody"
+    }
+   ]
+  },
+  "def ledger.LeiosHeader#size": {
+   "class": "Mirror",
+   "digest": "20c6967bd834517b",
+   "evidence": [
+    "LeiosEncodingSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
+     "lines": [
+      243,
+      246
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "headerSize"
+    }
+   ]
+  },
+  "def ledger.LeiosHeader.hashed": {
+   "class": "Mirror",
+   "digest": "217888015b451f6f",
+   "evidence": [
+    "DijkstraHeaderRulesSuite",
+    "LeiosCertificateFixtureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
+     "lines": [
+      248,
+      252
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "headerHash"
+    }
+   ]
+  },
+  "def ledger.LeiosHeader.hashedBytes": {
+   "class": "Mirror",
+   "digest": "2b6f9fce04cf7887",
+   "evidence": [
+    "DijkstraHeaderRulesSuite",
+    "LeiosCertificateFixtureSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-protocol/src/Cardano/Protocol/Leios/BlockHeader.hs",
+     "lines": [
+      237,
+      239
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "originalBytes"
     }
    ]
   },
@@ -220,9 +324,26 @@
     }
    ]
   },
+  "type ledger.EbReferencesAnnouncement": {
+   "class": "Mirror",
+   "digest": "fd8fbeac2c8b8b82",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "libs/cardano-ledger-core/src/Cardano/Ledger/Block.hs",
+     "lines": [
+      181,
+      187
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EbReferencesAnnouncement"
+    }
+   ]
+  },
   "val ledger.LeiosBlockBody#encode": {
    "class": "Mirror",
-   "digest": "e1e48e8d0fcd981d",
+   "digest": "37745a8d24647c28",
    "evidence": [
     "LeiosEncodingSuite"
    ],
@@ -231,11 +352,11 @@
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/BlockBody/Internal.hs",
      "lines": [
-      184,
-      189
+      186,
+      193
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "DijkstraBlockBodyRaw"
     }
    ]
@@ -247,6 +368,12 @@
     "def ledger.LeiosHeader#asPraosHeader"
    ],
    "reason": "Projects a validated LeiosHeader into PraosHeader for shared Praos/Praos2 validation without re-parsing wire envelopes (#85 Stage 6b)"
+  },
+  {
+   "definitions": [
+    "def ledger.LeiosBlock.dijkstraHeader"
+   ],
+   "reason": "Read just the Dijkstra header from the HFC block bytes for the local ChainSync adapter. The reference follower already supplies its decoded header, so it needs no byte-level projection here."
   },
   {
    "definitions": [

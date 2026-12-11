@@ -14,7 +14,7 @@ python3 scripts/oracle/leios-committee/run.py --name my-leios-committee
 python3 scripts/oracle/leios-committee/run.py --name my-leios-committee --record
 ```
 
-The first command compares all native results with the [recorded corpus](../../../fixtures/reference/leios-committee/README.md).
+The first command compares all native results with the [recorded corpus](../../../fixtures/reference/leios-committee-w49/README.md).
 The second replaces the corpus and its provenance, which records the digests of the pinned sources
 found in the image. Both commands compile in disposable, labelled Docker containers with
 networking disabled and read-only mounts for the sources and inputs. The public BLS keys and

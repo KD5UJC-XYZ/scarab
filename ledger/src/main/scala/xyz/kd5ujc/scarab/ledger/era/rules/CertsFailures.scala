@@ -373,14 +373,6 @@ object InjectPool:
     def injectFailure(failure: ShelleyPoolPredFailure[Conway]): PoolPredFailure[Conway] = failure
     def injectEvent(event: PoolEvent[Conway]): PoolRuleEvent[Conway] = event
 
-  /** `Dijkstra/Rules/Pool.hs:144-153` (cardano-ledger 9df9f98c): each of Shelley's failures as
-    * Dijkstra's constructor of the same name and fields, and the event as it is.
-    */
-  given dijkstra: InjectPool[Dijkstra] with
-    def injectFailure(failure: ShelleyPoolPredFailure[Dijkstra]): PoolPredFailure[Dijkstra] =
-      DijkstraPoolPredFailure.shelleyToDijkstraPoolPredFailure(failure)
-    def injectEvent(event: PoolEvent[Dijkstra]): PoolRuleEvent[Dijkstra] = event
-
 /** `InjectRuleFailure "GOVCERT" ConwayGovCertPredFailure era` (`Conway/Rules/GovCert.hs:124`,
   * cardano-ledger f649f975).
   */
@@ -438,11 +430,16 @@ object InjectCertFailure:
       ConwayCertPredFailure.DelegFailure(failure)
 
   /** `Dijkstra/Rules/Cert.hs:39-40` (cardano-ledger 9df9f98c): `PoolFailure` of POOL's injection of
-    * Shelley's failure.
+    * Shelley's failure (`shelleyToDijkstraPoolPredFailure`), on the constructors it is total on.
     */
-  given dijkstraShelleyPool: InjectCertFailure[ShelleyPoolPredFailure[Dijkstra], Dijkstra] with
-    def injectFailure(failure: ShelleyPoolPredFailure[Dijkstra]): CertPredFailure[Dijkstra] =
-      ConwayCertPredFailure.PoolFailure(InjectPool.dijkstra.injectFailure(failure))
+  given dijkstraShelleyPool
+      : InjectCertFailure[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra], Dijkstra] with
+    def injectFailure(
+        failure: DijkstraPoolPredFailure.ShelleyFailure[Dijkstra]
+    ): CertPredFailure[Dijkstra] =
+      ConwayCertPredFailure.PoolFailure(
+        DijkstraPoolPredFailure.shelleyToDijkstraPoolPredFailure(failure)
+      )
 
   /** `Dijkstra/Rules/Cert.hs:42-43` (cardano-ledger 9df9f98c): `PoolFailure`. */
   given dijkstraPool: InjectCertFailure[DijkstraPoolPredFailure[Dijkstra], Dijkstra] with

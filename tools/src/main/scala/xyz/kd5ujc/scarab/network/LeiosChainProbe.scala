@@ -111,8 +111,11 @@ object LeiosChainProbe extends IOApp:
             agreed <- mux
               .channel(Protocols.Handshake)
               .flatMap(
-                HandshakeClient
-                  .run(_, Vector(version -> Handshake.Data(magic, initiatorOnly = true)))
+                HandshakeClient.run(
+                  _,
+                  Vector(version -> Handshake.Data(magic, initiatorOnly = true)),
+                  suite = Handshake.Suite.LeiosNodeToNode
+                )
               )
             _ <- IO.println(s"handshake: version ${agreed.version}")
             _ <- NodeToNode.clients[IO, Bytes](mux, Mux.Role.Initiator, agreed.version, raw).use {
@@ -165,8 +168,8 @@ object LeiosChainProbe extends IOApp:
       _ <- r match
         case Right(o) =>
           o.message match
-            case LeiosFetch.Message.Block(txs) =>
-              IO.println(s"endorser block: ${txs.size} entries, ${o.raw.size} bytes")
+            case LeiosFetch.Message.Block(bytes) =>
+              IO.println(s"endorser block: ${bytes.size} bytes, ${o.raw.size} in the message")
             case other => IO.println(s"fetch: ${other.toString.take(120)}")
         case Left(e) => IO.println(s"fetch failed: ${e.message}")
     yield ()

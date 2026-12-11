@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.*
 import xyz.kd5ujc.scarab.consensus.HeaderRules.{ForecastReason, Outcome, Prepared}
@@ -11,7 +12,6 @@ import xyz.kd5ujc.scarab.ledger.rules.{FromByron, Handover}
 import xyz.kd5ujc.scarab.ledger.state.{EpochNo, ShelleyBasedEra, WithOrigin}
 import xyz.kd5ujc.scarab.node.read.{ChainRead, InEra, MirrorEraRead}
 import xyz.kd5ujc.scarab.protocol.Era
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
 /** Header-first state across the Byron/Shelley boundary. The pending Shelley state is distinct from
   * the active PBFT state; a translated ledger forecast is shared until a real Shelley anchor
@@ -50,7 +50,7 @@ enum LeiosView:
     * header state.
     */
   case Of(
-      maxEbTxsSize: xyz.kd5ujc.scarab.protocol.LeiosWord.Word32,
+      bounds: EbBounds,
       committee: xyz.kd5ujc.scarab.consensus.Praos2.CommitteeSeats,
       quorum: xyz.kd5ujc.scarab.codec.Rational
   )
@@ -66,7 +66,7 @@ enum LeiosView:
 object LeiosView:
   /** What `view` says of Leios. */
   def of(view: xyz.kd5ujc.scarab.consensus.Praos2.LedgerView): LeiosView =
-    Of(view.maxEbTxsSize, view.committee, view.quorum)
+    Of(EbBounds.fromView(view), view.committee, view.quorum)
 
 /** Header validation never counts an unchecked header. Its Byron ledger forecast is the native
   * exclusive NOW+1+2k bound (Byron/Ledger/Ledger.hs:268–320), and its first Shelley view uses the
@@ -179,25 +179,42 @@ final class NodeHeaderRules[S](
                 )
               case None => Prepared.Unknown(ForecastReason.ShelleyLedgerNotReady))
 
-  /** The bound on an endorser block's transactions in the ledger view forecast from `anchor`, at
-    * `tip`, for `slot`, as the Leios fetch reads it from the immutable tip (`forecastMaxEbTxsSize`,
-    * `NodeKernel.hs:586-593` at ouroboros-consensus 2416493b): none in a build without Praos2
-    * ([[Praos2Headers.of]]), which has no Leios fetch.
+  /** The body and closure limits at the requested slot (ouroboros-consensus d6856cd1,
+    * `LeiosFetch/Decision.hs` 's `forecastEbBounds`). A pre-Leios ledger view has zero bounds.
     */
-  def leiosMaxEbTxsSize(
+  def leiosEbBounds(
       anchor: S,
       tip: Option[BlockRef],
       slot: BigInt
-  ): Option[Either[Praos2Headers.Unforecast, Word32]] =
-    Praos2Headers.of(globals.referenceBuild).map { rules =>
+  ): Option[Either[Praos2Headers.Unforecast, EbBounds]] =
+    leiosView(anchor, tip, slot).map(_.map(_.fold(EbBounds.zero)(EbBounds.fromView)))
+
+  /** The Leios ledger view forecast from `anchor`, at `tip`, for `slot`
+    * ([[Praos2Headers.leiosView]]), none of it for a view of an era without Leios within the
+    * forecast's range: the view `checkLeiosVotes` reads of the immutable tip (ouroboros-consensus
+    * a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:489-498`). None in a
+    * build without Praos2 ([[Praos2Headers.of]]), which runs no LeiosNotify.
+    */
+  def leiosView(
+      anchor: S,
+      tip: Option[BlockRef],
+      slot: BigInt
+  ): Option[Either[Praos2Headers.Unforecast, Option[Praos2.LedgerView]]] =
+    leiosViews.map(_(anchor, tip, slot))
+
+  /** [[leiosView]] as one function of the anchor, its tip and the slot, in a build with Praos2. */
+  def leiosViews: Option[
+    (S, Option[BlockRef], BigInt) => Either[Praos2Headers.Unforecast, Option[Praos2.LedgerView]]
+  ] =
+    Praos2Headers.of(globals.referenceBuild).map { rules => (anchor, tip, slot) =>
       anchor.ledger(tip) match
         case Left(error) =>
           Left(Praos2Headers.Unforecast.Unread(HeaderStructureProblem.LedgerRead(error)))
         case Right(Some(InEra.Of(_, ledger))) =>
-          shelleyRules.maxEbTxsSize(rules, anchor, ledger, anchor.afterVoting, tip, slot)
+          shelleyRules.leiosView(rules, anchor, ledger, anchor.afterVoting, tip, slot)
         case Right(None) =>
           (byron, anchor.consensus.byron.ledger) match
-            case (Some(cfg), Some(ledger)) => rules.maxEbTxsSizeFromByron(config, cfg, ledger, slot)
+            case (Some(cfg), Some(ledger)) => rules.leiosViewFromByron(config, cfg, ledger, slot)
             case _ =>
               Left(Praos2Headers.Unforecast.Unread(HeaderStructureProblem.MissingByronLedger))
     }

@@ -1,0 +1,367 @@
+{
+ "derivation": {
+  "bytes": 499575,
+  "changes": [
+   {
+    "change": "propose",
+    "committeeVotes": 3,
+    "drepVotes": 1,
+    "expiresAfter": 143,
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+    "proposal": "841b000000174876e800581df00eea3ce4a3d24f3346ca5b7e41d544ff04afd10e16be044fa64bbdf88400825820faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d00a2182f821a08583b001b000000174876e80018301a00200000581ce8d81a081e3e04243ceccbce2e05721826a640d6cdc835b8ec502857827842697066733a2f2f6261666b726569616a347772776971696670676a66716f35346a617a766d6861637371626a7369786d33663464716e7866326d666b75733761657158205360042a33c17f07ddf8f5f86ab6ddbc1c622433fa9e5468c18faea038b3e931",
+    "proposedIn": 23,
+    "stakePoolVotes": 140
+   }
+  ],
+  "facts": {
+   "accountBalances": 2049669159828,
+   "deposited": 171836000000,
+   "epoch": 23,
+   "fees": 544296943812,
+   "futurePParams": "potential",
+   "futurePools": 0,
+   "leiosCommitteeSize": 900,
+   "mark": {
+    "committeeSize": 900,
+    "epoch": 23,
+    "keyedSeats": 140,
+    "maxKeyAge": 374,
+    "seats": 140
+   },
+   "maxPledgeLeverage": null,
+   "pools": 140,
+   "poolsRetiring": 0,
+   "reserves": 14814010881491123,
+   "rewardUpdate": "absent",
+   "set": {
+    "keyedSeats": 140,
+    "seats": 140
+   },
+   "treasury": 187633243487683,
+   "vrfKeyHashes": 140
+  },
+  "file": "testnet-505431-ratify.cbor",
+  "governance": {
+   "enacted": [],
+   "maxEndorserBlockExUnits": [
+    2160000000,
+    600000000000
+   ],
+   "maxRefScriptSizePerEndorserBlock": 12000000,
+   "pparamUpdateRoot": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0",
+   "proposals": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+   ]
+  },
+  "name": "ratify",
+  "stateSha256": "d437c0efb5870c5824f610c091fa6761d954c5928da8849a1266177f662d9026"
+ },
+ "inputDeposited": 71836000000,
+ "inputGovernance": {
+  "enacted": [],
+  "maxEndorserBlockExUnits": [
+   2160000000,
+   600000000000
+  ],
+  "maxRefScriptSizePerEndorserBlock": 12000000,
+  "pparamUpdateRoot": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0",
+  "proposals": []
+ },
+ "name": "testnet-505431",
+ "paths": [
+  {
+   "path": "boundaries",
+   "ticks": [
+    {
+     "bytes": 511096,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 171836000000,
+      "epoch": 24,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "governance": {
+      "enacted": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+      ],
+      "maxEndorserBlockExUnits": [
+       2160000000,
+       600000000000
+      ],
+      "maxRefScriptSizePerEndorserBlock": 12000000,
+      "pparamUpdateRoot": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0",
+      "proposals": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+      ]
+     },
+     "rewardUpdateApplied": false,
+     "slot": 518400,
+     "stateSha256": "8300af3b3ead140d14cf41970a19ed6fd723486921ba11d9bb6bb73386f70625"
+    },
+    {
+     "bytes": 489457,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2149669159828,
+      "deposited": 71836000000,
+      "epoch": 25,
+      "fees": 612726250084,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 25,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "governance": {
+      "enacted": [],
+      "maxEndorserBlockExUnits": [
+       2160000000,
+       600000000000
+      ],
+      "maxRefScriptSizePerEndorserBlock": 12000000,
+      "pparamUpdateRoot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+      "proposals": []
+     },
+     "rewardUpdateApplied": false,
+     "slot": 540000,
+     "stateSha256": "1f0cb30d541eca8dd5440e8ad454a069fa8ea788666038920bef51e6a92ffb3d"
+    }
+   ]
+  },
+  {
+   "path": "rewards",
+   "ticks": [
+    {
+     "bytes": 750081,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2049669159828,
+      "deposited": 171836000000,
+      "epoch": 23,
+      "fees": 544296943812,
+      "futurePParams": "none",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 23,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14814010881491123,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 187633243487683,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "governance": {
+      "enacted": [],
+      "maxEndorserBlockExUnits": [
+       2160000000,
+       600000000000
+      ],
+      "maxRefScriptSizePerEndorserBlock": 12000000,
+      "pparamUpdateRoot": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0",
+      "proposals": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+      ]
+     },
+     "rewardUpdateApplied": false,
+     "slot": 505441,
+     "stateSha256": "cb3568ba48997c19bcc17e915368f3b48ee26a1850ecfe62f022c6d774a0b683"
+    },
+    {
+     "bytes": 511580,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2198830452823,
+      "deposited": 171836000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "governance": {
+      "enacted": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+      ],
+      "maxEndorserBlockExUnits": [
+       2160000000,
+       600000000000
+      ],
+      "maxRefScriptSizePerEndorserBlock": 12000000,
+      "pparamUpdateRoot": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0",
+      "proposals": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+      ]
+     },
+     "rewardUpdateApplied": true,
+     "slot": 518400,
+     "stateSha256": "41f85e261aacfffa60bffda9a20337f0edb5ede2b9c1fa9822920054af6fcfe0"
+    },
+    {
+     "bytes": 757913,
+     "crossedBoundary": false,
+     "facts": {
+      "accountBalances": 2198830452823,
+      "deposited": 171836000000,
+      "epoch": 24,
+      "fees": 68429306272,
+      "futurePParams": "definite",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 24,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14805672111417732,
+      "rewardUpdate": "pulsing",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 196367149211891,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "governance": {
+      "enacted": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+      ],
+      "maxEndorserBlockExUnits": [
+       2160000000,
+       600000000000
+      ],
+      "maxRefScriptSizePerEndorserBlock": 12000000,
+      "pparamUpdateRoot": "faa8f006157bccfe73534337594fab0116a4eb666db349e640a935c79757546d#0",
+      "proposals": [
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0"
+      ]
+     },
+     "rewardUpdateApplied": false,
+     "slot": 527041,
+     "stateSha256": "893eeec90feb02639b167bedec4dd21b9f3cd61aa2238e89435a8c0551e6c979"
+    },
+    {
+     "bytes": 491549,
+     "crossedBoundary": true,
+     "facts": {
+      "accountBalances": 2357705406554,
+      "deposited": 71836000000,
+      "epoch": 25,
+      "fees": 0,
+      "futurePParams": "potential",
+      "futurePools": 0,
+      "leiosCommitteeSize": 900,
+      "mark": {
+       "committeeSize": 900,
+       "epoch": 25,
+       "keyedSeats": 140,
+       "maxKeyAge": 374,
+       "seats": 140
+      },
+      "maxPledgeLeverage": null,
+      "pools": 140,
+      "poolsRetiring": 0,
+      "reserves": 14802279126070183,
+      "rewardUpdate": "absent",
+      "set": {
+       "keyedSeats": 140,
+       "seats": 140
+      },
+      "treasury": 199769688911981,
+      "vrfKeyHashes": 140
+     },
+     "file": null,
+     "governance": {
+      "enacted": [],
+      "maxEndorserBlockExUnits": [
+       140000000,
+       100000000000
+      ],
+      "maxRefScriptSizePerEndorserBlock": 2097152,
+      "pparamUpdateRoot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#0",
+      "proposals": []
+     },
+     "rewardUpdateApplied": true,
+     "slot": 540000,
+     "stateSha256": "b6ca8e6758c1ca153d3144dbeb958439b014d1d1e39fcfa2e2d738ca20bf7092"
+    }
+   ]
+  }
+ ]
+}

@@ -45,19 +45,32 @@
   },
   "enum protocol.LeiosNotifyDecoder.Checkpoint": {
    "class": "Mirror",
-   "digest": "3f96482b26e83628",
-   "note": "the frame, or the votes of decodeVotes read so far",
+   "digest": "14f191928077a31a",
+   "evidence": [
+    "LeiosNotifyIncrementalSuite"
+   ],
+   "note": "An incremental frame retains the vote list and its read entries, then closes the outer record. W49 accepts a non-empty vote list up to sixteen and checks the outer record length or break.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoOnlyTestNotify.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs",
      "lines": [
-      383,
-      388
+      324,
+      361
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "decodeVotes"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "decodeLeiosNotify"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Util/CBOR.hs",
+     "lines": [
+      340,
+      365
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "decodeListUpTo"
     }
    ]
   },

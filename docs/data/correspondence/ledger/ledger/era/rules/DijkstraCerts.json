@@ -87,22 +87,22 @@
   },
   "def ledger.era.rules.DijkstraPOOL.poolTransition": {
    "class": "Mirror",
-   "digest": "c8262e690dfc85bf",
+   "digest": "eb12801dee6c1385",
    "evidence": [
     "DijkstraRulesOracleSuite",
     "DijkstraCertsSuite"
    ],
-   "note": "generic in its era, where the reference is generic in its rule too (SUBPOOL reuses it, D7c); the reward account's network compared as the state's Network with the Globals' own (the Shelley genesis's networkId, #1334); RegisterPool and ReregisterPool told where the reference tells them; the proof of possession checked only under a policy that runs the static checks, a parameter (CertRule.dijkstra), a key it cannot check POOL's own defect raised through its own capability (PoolDefect); a new pool registers in the layout of the build the node follows and a re-registration waits in its pool state's, parameters of another layout refused as a defect the reference, one build, never meets (LedgerFailure.PoolParamsLayout)",
+   "note": "W49 distinguishes initial registration and updates, checks registration and retirement conditions, and maintains active and pending VRF usage counts and BLS uniqueness by public-key hash.",
    "structure": "differs",
    "upstream": [
     {
      "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Pool.hs",
      "lines": [
-      187,
-      318
+      201,
+      351
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "poolTransition"
     }
    ]

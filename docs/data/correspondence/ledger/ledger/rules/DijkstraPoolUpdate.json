@@ -1,0 +1,68 @@
+{
+ "entries": {
+  "def ledger.rules.DijkstraPoolUpdate.step": {
+   "class": "Mirror",
+   "digest": "c0424aef84bc073c",
+   "evidence": [
+    "DijkstraPoolReapSuite",
+    "DijkstraEpochPoolUpdateSuite"
+   ],
+   "note": "succ e past EpochNo's range, where the reference calls error, is a VocabError",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolUpdate.hs",
+     "lines": [
+      83,
+      146
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "poolUpdateTransition"
+    }
+   ]
+  },
+  "object ledger.rules.DijkstraPoolUpdate": {
+   "class": "Mirror",
+   "digest": "d413b2fabbb7d319",
+   "evidence": [
+    "DijkstraPoolReapSuite",
+    "DijkstraEpochPoolUpdateSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolUpdate.hs",
+     "lines": [
+      46,
+      146
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "poolUpdateTransition"
+    }
+   ]
+  },
+  "val ledger.rules.DijkstraPoolUpdate.sts": {
+   "class": "Mirror",
+   "digest": "bbdfc1bdfe3e28fb",
+   "evidence": [
+    "DijkstraEpochPoolUpdateSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/PoolUpdate.hs",
+     "lines": [
+      46,
+      146
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "poolUpdateTransition"
+    }
+   ]
+  }
+ },
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraPoolUpdate.scala"
+}

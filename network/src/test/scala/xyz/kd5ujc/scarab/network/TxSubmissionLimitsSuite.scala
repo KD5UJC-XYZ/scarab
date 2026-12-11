@@ -287,6 +287,56 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
         case other => fail(s"unexpected $other")
       }
 
+  test(
+    "under TxOutboundV_2, as pool1's connections from version 16, the live case is answered too"
+  ):
+    // the w49 build's outbound answers a request past the window with what fits
+    // (`Outbound.hs:137-150, 212-228`, ouroboros-network 7732e7ec)
+    def requestTxs(ids: Vector[Bytes]): Bytes =
+      Bytes
+        .fromHex("82029f" + ids.map(i => "82065820" + i.hex).mkString + "ff")
+        .fold(e => fail(e.toString), identity)
+    TestControl
+      .executeEmbed(typed {
+        linked(protocols = Set(4)).use { (client, server) =>
+          for
+            c <- client.channel(4)
+            s <- server.channel(4)
+            running <- typed(
+              TxSubmissionClient.run(
+                c,
+                holding,
+                outbound = TxSubmissionPolicy.OutboundVersion.V2
+              )
+            ).start
+            _ <- receive(s, State.Init, Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(true, 0, 10))
+            offered <- receive(s, State.Ids(true), Role.Client)
+            ids = offered match
+              case Message.ReplyIds(offers) => offers.map(_.transactionId)
+              case other                    => fail(s"not a reply of ids: $other")
+            _ <- s.send(requestTxs(ids))
+            bodies <- receive(s, State.Txs, Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(true, 10, 1))
+            more <- receive(s, State.Ids(true), Role.Client)
+            _ <- send(s, State.Idle, Role.Server, Message.RequestIds(false, 0, 10))
+            fits <- receive(s, State.Ids(false), Role.Client)
+            _ <- running.cancel
+          yield (ids, bodies, more, fits)
+        }
+      })
+      .map {
+        case Right(
+              (ids, Message.ReplyTxs(bodies), Message.ReplyIds(more), Message.ReplyIds(fits))
+            ) =>
+          assertEquals(ids, (0 until 10).toVector.map(id))
+          assertEquals(bodies, Vector.fill(10)(transaction))
+          assertEquals(more.map(_.transactionId), Vector(id(10)))
+          // one id outstanding: nine fit the window
+          assertEquals(fits.map(_.transactionId), (11 until 20).toVector.map(id))
+        case other => fail(s"unexpected $other")
+      }
+
   for (request, expected) <- List(
       Message.RequestIds(false, 0, 0) -> TxSubmissionPolicy.Violation.RequestedNothing,
       Message.RequestTxs(Vector(id(0), id(0))) -> TxSubmissionPolicy.Violation.DuplicateTxIds(
@@ -376,8 +426,14 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       .fold(error => fail(error.message), identity)
 
   private val wideRules = new TxSubmission2Runtime.Rules[Bytes]:
-    def acknowledge[A](unacked: Vector[A], blocking: Boolean, ack: Int, request: Int) =
-      TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request)
+    def acknowledge[A](
+        unacked: Vector[A],
+        blocking: Boolean,
+        ack: Int,
+        request: Int,
+        version: TxSubmissionPolicy.OutboundVersion
+    ) =
+      TxSubmissionPolicy.acknowledge(unacked, blocking, ack, request, version)
     def bodies(unacked: Vector[TxSubmission2Runtime.Advertised[Bytes]], ids: Vector[Bytes]) =
       TxSubmissionPolicy.bodies(unacked, ids)
     def offers(ids: Vector[Bytes], requested: Int) = TxSubmissionPolicy.offers(ids, requested)
@@ -430,7 +486,8 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
                 wide,
                 wideRules,
                 None,
-                _ => xyz.kd5ujc.scarab.protocol.ProtocolError.UnknownTxSubmission2TagStateArity
+                _ => xyz.kd5ujc.scarab.protocol.ProtocolError.UnknownTxSubmission2TagStateArity,
+                TxSubmissionPolicy.OutboundVersion.V1
               )
             ).start
             _ <- take(s, State.Init)
@@ -908,7 +965,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
     import xyz.kd5ujc.scarab.protocol.TxSubmission2.{EraTx, EraTxId}
     // a parent advertised before its child is submitted first whatever the order of the reply: the reference
     // submits the acknowledged ids' bodies in the order of the unacknowledged ids (`txsReady`,
-    // `Inbound/V1.hs:291-296`, ouroboros-network 2f1c154f), the last body of an id from the reply's map
+    // `Inbound/V1.hs:361-366`, ouroboros-network 7732e7ec), the last body of an id from the reply's map
     val eras = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
     val parent = EraTx(Era.Conway, transaction)
     val child =

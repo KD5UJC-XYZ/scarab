@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.consensus.leios
+
+import cats.data.Writer
+import java.time.Instant
+import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.crypto.bls.{RbHash, SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
+import xyz.kd5ujc.scarab.ledger.LeiosNotifyFault
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
+
+/** `checkLeiosVotes` ([[LeiosVoteCheck.check]]) against ouroboros-consensus a65b396b
+  * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:449-525`: one case per branch, in
+  * the reference's order, with each boundary from both sides, on the reference's own constants: the
+  * clock's skew of the node (`defaultClockSkew = clockSkewInSeconds 2`,
+  * `MiniProtocol/ChainSync/Client/InFutureCheck.hs:206-207`, which cardano-node passes as
+  * `llrnMaxClockSkew`, `ouroboros-consensus-diffusion/.../Consensus/Node.hs:1353-1354`),
+  * `voteLateGrace = 60` (`State.hs:524-525`), and the window of `leiosVoteWindow`
+  * (`State.hs:434-447`) on the periods of the reference cluster's genesis
+  * (`fixtures/dijkstra-devnet/genesis/dijkstra-genesis.json`: `L_hdr` 1000 ms, `L_vote` 4000 ms,
+  * `L_diff` 7000 ms; slots of 0.1 s from 2026-11-04T21:52:02Z).
+  */
+class LeiosVoteCheckSuite extends munit.FunSuite:
+  private val skew = 2.seconds
+  private val periods = LeiosPeriods(Word32.wrap(1000L), Word32.wrap(4000L), Word32.wrap(7000L))
+  private val systemStart = Instant.parse("2026-11-04T21:52:02Z")
+  private val picosPerSecond = BigInt(10).pow(12)
+  private def picos(i: Instant): BigInt =
+    BigInt(i.getEpochSecond) * picosPerSecond + BigInt(i.getNano) * 1000
+  private def w64(n: Long): Word64 = Word64.fromUnsigned(n)
+
+  /** The onset of `slot` on the cluster's clock: 0.1 s a slot from the system start. */
+  private def onsetOf(slot: Word64): BigInt =
+    picos(systemStart) + slot.toBigInt * picosPerSecond / 10
+
+  private val slot = w64(1202)
+  private val onset = onsetOf(slot)
+  private val window = VoteWindow.of(periods, onset)
+  private val skewPicos = BigInt(skew.toNanos) * 1000
+  private val gracePicos = BigInt(60) * picosPerSecond
+
+  /** Within the window: the vote's own instant, `3 L_hdr` after the onset. */
+  private val inWindow = window.fromPicos
+
+  /** What the check read of the immutable tip, in its order. */
+  private enum Read derives CanEqual:
+    case Onset(slot: Word64)
+    case Election(slot: Word64)
+
+  private type Logged[A] = Writer[Vector[Read], A]
+
+  /** An immutable tip at `tipSlot` whose slots begin as the cluster's, none past `horizon`, with
+    * `election` for each slot, the committee a name.
+    */
+  private def tip(
+      tipSlot: Option[Word64] = Some(w64(1190)),
+      horizon: Word64 = w64(2000),
+      elect: Word64 => VoteElection[Int] = _ => VoteElection.Leios(7, periods)
+  ): LeiosVoteCheck.ImmutableTip[Logged, Int] =
+    new LeiosVoteCheck.ImmutableTip[Logged, Int]:
+      val slot = tipSlot
+      def onset(at: Word64) =
+        Writer(Vector(Read.Onset(at)), Option.when(at.toBigInt <= horizon.toBigInt)(onsetOf(at)))
+      def election(at: Word64) = Writer(Vector(Read.Election(at)), elect(at))
+
+  private lazy val keys = Vector.tabulate(3)(i => key(700 + i))
+  private def seat(i: Int): SeatId = right(SeatId.fromInt(i))
+  private def vote(i: Int, rb: RbHash): Vote = right(Vote.sign(keys(i)._1, seat(i), rb))
+
+  private val announced = rbHash(41)
+  private val other = rbHash(42)
+
+  /** A peer that sent the announcing blocks `rbs` of `slot`. */
+  private def peer(rbs: (RbHash, Word64)*): LeiosNotifyPeerState =
+    rbs.foldLeft(LeiosNotifyPeerState.empty)((st, x) => st.announcedBlock(x._1.bytes, x._2))
+
+  private val sent = peer(announced -> slot)
+
+  private def check(
+      votes: Vector[Vote],
+      now: BigInt = inWindow,
+      st: LeiosNotifyPeerState = sent,
+      immutable: LeiosVoteCheck.ImmutableTip[Logged, Int] = tip()
+  ): (Vector[Read], Either[LeiosNotifyFault, (LeiosNotifyPeerState, Vector[AcceptedVote[Int]])]) =
+    val (reads, out) = LeiosVoteCheck.check(immutable, skew, now, votes, st)(identity).run
+    (reads, out.map((next, accepted) => (next, accepted.map(_._2))))
+
+  private def refused(
+      votes: Vector[Vote],
+      now: BigInt = inWindow,
+      st: LeiosNotifyPeerState = sent,
+      immutable: LeiosVoteCheck.ImmutableTip[Logged, Int] = tip()
+  ): LeiosNotifyFault =
+    check(votes, now, st, immutable)._2.fold(identity, a => fail(s"accepted: $a"))
+
+  private def accepted(
+      votes: Vector[Vote],
+      now: BigInt = inWindow,
+      st: LeiosNotifyPeerState = sent,
+      immutable: LeiosVoteCheck.ImmutableTip[Logged, Int] = tip()
+  ): (LeiosNotifyPeerState, Vector[AcceptedVote[Int]]) =
+    check(votes, now, st, immutable)._2.fold(f => fail(s"refused: ${f.message}"), identity)
+
+  private def ageAt(now: BigInt): FiniteDuration = LeiosVoteCheck.ageOf(now, onset)
+
+  test("the window is 3 L_hdr to 3 L_hdr + L_vote + L_diff after the onset, to the picosecond") {
+    assertEquals(window.fromPicos - onset, BigInt(3) * picosPerSecond)
+    assertEquals(window.untilPicos - onset, BigInt(14) * picosPerSecond)
+    assertEquals(LeiosVoteCheck.VoteLateGrace, 60.seconds)
+  }
+
+  test("an accepted vote names its slot, the election's committee and window, and is recorded") {
+    val v = vote(0, announced)
+    val (next, out) = accepted(Vector(v))
+    assertEquals(out, Vector(AcceptedVote(v, slot, 7, window)))
+    assert(next.votedIn(slot, seat(0)))
+    assert(!sent.votedIn(slot, seat(0)))
+  }
+
+  test("WithoutAnnouncement: a vote for a block the peer never sent, before anything is read") {
+    val (reads, out) = check(Vector(vote(0, other)))
+    assertEquals(out, Left(LeiosNotifyFault.VoteWithoutAnnouncement(other)))
+    assertEquals(reads, Vector.empty)
+    // the same vote once the peer sent its block passes this step
+    accepted(Vector(vote(0, other)), st = peer(other -> slot))
+  }
+
+  test("RepeatedVote: a second vote of a seat in an election, before the clock is read") {
+    val st = accepted(Vector(vote(0, announced)))._1
+    val (reads, out) = check(Vector(vote(0, announced)), st = st)
+    assertEquals(out, Left(LeiosNotifyFault.RepeatedVote(slot, seat(0))))
+    assertEquals(reads, Vector.empty)
+    // another seat, or the same seat in another election, is not a repeat
+    accepted(Vector(vote(1, announced)), st = st)
+    accepted(
+      Vector(vote(0, other)),
+      st = st.announcedBlock(other.bytes, w64(1203)),
+      now = VoteWindow.of(periods, onsetOf(w64(1203))).fromPicos
+    )
+  }
+
+  test("RepeatedVote: within one message the second vote of a seat refuses the whole message") {
+    val second = vote(0, other)
+    val st = peer(announced -> slot, other -> slot)
+    assertEquals(
+      refused(Vector(vote(0, announced), second), st = st),
+      LeiosNotifyFault.RepeatedVote(slot, seat(0))
+    )
+  }
+
+  test("OutsideHorizon: a slot the era history cannot place, after the repeat check") {
+    val far = w64(2001)
+    val st = peer(announced -> far)
+    val (reads, out) = check(Vector(vote(0, announced)), st = st)
+    assertEquals(out, Left(LeiosNotifyFault.VoteOutsideHorizon(announced, far)))
+    assertEquals(reads, Vector(Read.Onset(far)))
+    // the horizon's own slot is placed, and the check goes on: the vote is far too early for it
+    val edge = w64(2000)
+    assertEquals(
+      refused(Vector(vote(0, announced)), st = peer(announced -> edge)),
+      LeiosNotifyFault.VoteTooEarly(announced, edge, LeiosVoteCheck.ageOf(inWindow, onsetOf(edge)))
+    )
+  }
+
+  test(
+    "TooLate: a slot behind the immutable tip, before the election is read; the tip's own passes"
+  ) {
+    val behind = w64(1189)
+    val (reads, out) = check(Vector(vote(0, announced)), st = peer(announced -> behind))
+    assertEquals(
+      out,
+      Left(
+        LeiosNotifyFault.VoteTooLate(
+          announced,
+          behind,
+          LeiosVoteCheck.ageOf(inWindow, onsetOf(behind))
+        )
+      )
+    )
+    assertEquals(reads, Vector(Read.Onset(behind)))
+    val atTip = w64(1190)
+    accepted(
+      Vector(vote(0, announced)),
+      st = peer(announced -> atTip),
+      now = VoteWindow.of(periods, onsetOf(atTip)).fromPicos
+    )
+  }
+
+  test("TooLate by the immutable tip: never at the origin, slot 0 included") {
+    val zero = w64(0)
+    accepted(
+      Vector(vote(0, announced)),
+      st = peer(announced -> zero),
+      now = VoteWindow.of(periods, onsetOf(zero)).fromPicos,
+      immutable = tip(tipSlot = None)
+    )
+  }
+
+  test("OutsideHorizon: a slot past the forecast's range, read after the immutable tip's check") {
+    val (reads, out) =
+      check(Vector(vote(0, announced)), immutable = tip(elect = _ => VoteElection.OutsideHorizon))
+    assertEquals(out, Left(LeiosNotifyFault.VoteOutsideHorizon(announced, slot)))
+    assertEquals(reads, Vector(Read.Onset(slot), Read.Election(slot)))
+  }
+
+  test("WithoutAnnouncement: a slot whose view has no Leios, after the forecast") {
+    val (reads, out) =
+      check(Vector(vote(0, announced)), immutable = tip(elect = _ => VoteElection.WithoutLeios))
+    assertEquals(out, Left(LeiosNotifyFault.VoteWithoutAnnouncement(announced)))
+    assertEquals(reads, Vector(Read.Onset(slot), Read.Election(slot)))
+  }
+
+  test("TooEarly: before voteFrom - skew by a picosecond is refused, at it accepted") {
+    val opens = window.fromPicos - skewPicos
+    assertEquals(
+      refused(Vector(vote(0, announced)), now = opens - 1),
+      LeiosNotifyFault.VoteTooEarly(announced, slot, ageAt(opens - 1))
+    )
+    accepted(Vector(vote(0, announced)), now = opens)
+    // the age reported is the arrival's after the onset, here 1 s
+    assertEquals(ageAt(opens), 1.second)
+  }
+
+  test("TooEarly: the age of a vote before its slot began is negative") {
+    assertEquals(
+      refused(Vector(vote(0, announced)), now = onset - picosPerSecond),
+      LeiosNotifyFault.VoteTooEarly(announced, slot, (-1).seconds)
+    )
+  }
+
+  test("TooLate: after voteUntil + voteLateGrace by a picosecond is refused, at it accepted") {
+    val closes = window.untilPicos + gracePicos
+    accepted(Vector(vote(0, announced)), now = closes)
+    assertEquals(
+      refused(Vector(vote(0, announced)), now = closes + 1),
+      LeiosNotifyFault.VoteTooLate(announced, slot, ageAt(closes + 1))
+    )
+    assertEquals(ageAt(closes), 74.seconds)
+  }
+
+  test("TooEarly is judged before TooLate, after the election: a window is never both") {
+    // a slot whose view has no Leios is WithoutAnnouncement even when the vote is too early
+    assertEquals(
+      refused(
+        Vector(vote(0, announced)),
+        now = onset - picosPerSecond,
+        immutable = tip(elect = _ => VoteElection.WithoutLeios)
+      ),
+      LeiosNotifyFault.VoteWithoutAnnouncement(announced)
+    )
+  }
+
+  test("the first vote that fails decides, and the votes after it are not read") {
+    val late = w64(1189)
+    val st = peer(announced -> slot, other -> late)
+    val (reads, out) = check(Vector(vote(0, other), vote(1, announced)), st = st)
+    assertEquals(
+      out,
+      Left(LeiosNotifyFault.VoteTooLate(other, late, LeiosVoteCheck.ageOf(inWindow, onsetOf(late))))
+    )
+    assertEquals(reads, Vector(Read.Onset(late)))
+  }
+
+  test("a message whose last vote fails leaves nothing recorded of its first") {
+    val st = peer(announced -> slot)
+    assert(check(Vector(vote(0, announced), vote(1, other)), st = st)._2.isLeft)
+    // the caller keeps its state: the first vote, sent again alone, is no repeat
+    accepted(Vector(vote(0, announced)), st = st)
+  }
+
+  test("every vote of a message that passes is accepted in its order") {
+    val vs = Vector(vote(2, announced), vote(0, announced), vote(1, announced))
+    val (next, out) = accepted(vs)
+    assertEquals(out.map(_.vote), vs)
+    assert((0 until 3).forall(i => next.votedIn(slot, seat(i))))
+  }
+
+  test("the record of a peer's votes is pruned with the immutable tip, its tip's slot kept") {
+    val st = accepted(Vector(vote(0, announced)))._1
+    assert(st.prunedToImmTip(Some(slot)).votedIn(slot, seat(0)))
+    assert(!st.prunedToImmTip(Some(w64(1203))).votedIn(slot, seat(0)))
+  }

@@ -764,6 +764,249 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     }
   }
 
+  // The cursor and fill invariants of ouroboros-consensus d6856cd1 Mempool/PreparedTxs.hs:94-168.
+  test(
+    "W49 considers tickets once; rejected transactions leave room and the first ticket that fits neither block stops selection"
+  ) {
+    import xyz.kd5ujc.scarab.node.mempool.{ConwayEntries, EbMeasure, Entry, TxKit}
+    val tx = ConwayEntries.held(TxKit.pay(1)._1)
+    val entries = (1L to 5L).map(ticket => tx.copy(ticket = ticket)).toVector
+    val initial = PreparedTxs(Vector.empty[Long], tx.measure, EbMeasure.of(tx.measure))
+    def consider(kept: Vector[Long], batch: Vector[Entry]) =
+      val accepted = batch.filterNot(_.ticket == 1)
+      kept ++ accepted.map(_.ticket) -> accepted
+    val first = initial.extend[cats.Id](entries)(consider)
+    assertEquals(first.state, Vector(2L))
+    assertEquals(first.lastTicket, 2L)
+    assert(!first.full)
+    val next = first.extend[cats.Id](entries)(consider)
+    assertEquals(next.state, Vector(2L, 3L))
+    assertEquals(next.lastTicket, 3L)
+    val full = next.extend[cats.Id](entries)(consider)
+    assert(full.full)
+    assertEquals(full.state, next.state)
+  }
+
+  test(
+    "W49 prepares a led slot after the prior slot, while zero lead always uses the slot-time fallback"
+  ) {
+    import xyz.kd5ujc.scarab.ledger.state.Word64
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    // The first known slot has no preceding preparation; the same credentials lead the next slot.
+    val first = BigInt(5000)
+    def run(lead: Long, target: BigInt) = cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      val seed = seedLeading(Vector(first, target), ((first + 1) until target).toVector)
+      val p = pool(kesStart = 50, seed = seed)
+      for
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = ReferenceBuild.Leios,
+          preparedLead = Word64.fromUnsigned(lead)
+        )
+        fiber <- h.forger.run.start
+        _ <- h.settled(target).guarantee(fiber.cancel)
+        events <- h.events.get
+      yield events
+    })
+    (run(1, first + 1), run(0, first + 1), run(3, first + 3)).tupled.map { (on, off, ahead) =>
+      assertEquals(traced[ForgeTrace.ForgeUnprepared](on).map(_.slot), Vector(first))
+      assertEquals(traced[ForgeTrace.ForgePrepared](on).map(_.slot), Vector(first + 1))
+      assertEquals(traced[ForgeTrace.ForgeUnprepared](off).map(_.slot), Vector(first, first + 1))
+      assertEquals(traced[ForgeTrace.ForgePrepared](off), Vector.empty)
+      assertEquals(traced[ForgeTrace.ForgePrepared](ahead).map(_.slot), Vector(first + 3))
+      assertEquals(traced[ForgeTrace.ForgeUnprepared](ahead).map(_.slot), Vector(first))
+    }
+  }
+
+  test(
+    "W49 consumes the prepared selection and signs the target era's header on an earlier-era predecessor"
+  ) {
+    import xyz.kd5ujc.scarab.consensus.VolatileChain
+    import xyz.kd5ujc.scarab.consensus.state.{GenesisMirror, MirrorExtras, ProtocolState}
+    import xyz.kd5ujc.scarab.ledger.{Block, HeaderVrf}
+    import xyz.kd5ujc.scarab.ledger.rules.{EraNes, NativeRules}
+    import xyz.kd5ujc.scarab.ledger.state.{EraTag, ShelleyBasedEra}
+    import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
+
+    def run[E <: EraTag](era: Era, major: Int)(using based: ShelleyBasedEra[E]) =
+      cats.effect.testkit.TestControl.executeEmbed(withHandle {
+        val p = pool(kesStart = 50, seed = 9)
+        val staked = alone(p)
+        val nes = NativeRules.stateIn[E](major, Vector.empty)
+        val parent =
+          nes.copy(es = nes.es.copy(snapshots = staked.es.snapshots), layout = staked.layout)
+        val dep = ProtocolState.initial(era, Blake2b.hash256.hash(Bytes(Vector(7)))).dep
+        for
+          h <- harness(
+            p,
+            staked,
+            live = true,
+            unbounded = true,
+            protocolVersion = (major, 0),
+            build = ReferenceBuild.Leios
+          )
+          current <- h.chain
+          consensus = current.state.extras match
+            case MirrorExtras.InShelley(_, c) => c
+            case other                        => fail(s"expected Shelley-based origin, got $other")
+          start = GenesisMirror
+            .of(mirrorEnv, EraNes.InEra(based, parent), dep, consensus)
+            .fold(e => fail(e.toString), identity)
+          _ <- h.ref.set(VolatileChain.genesis(geometry.k.toInt, start))
+          worker <- h.forger.run.start
+          _ <- h.settled(5024).guarantee(worker.cancel)
+          events <- h.seen
+          raws <- h.raws.get
+        yield
+          val slots = traced[ForgeTrace.ForgePrepared](events).map(_.slot).toSet
+          assert(slots.nonEmpty, s"$era had no prepared leader: $events")
+          val signed = events.collect { case f: ForgeEvent.Forged if slots(f.slot) => f }
+          assertEquals(signed.map(_.slot).toSet, slots)
+          signed.foreach { f =>
+            val block = Block
+              .decodeShelley(raws(f.hash), ReferenceBuild.Leios)
+              .toOption
+              .collect { case b: Block.Shelley => b }
+              .get
+            assertEquals(block.era, era)
+            assertEquals(block.header.vrf.isInstanceOf[HeaderVrf.TPraos], era.usesTPraos)
+          }
+      })
+    run(Era.Shelley, 2)(using ShelleyBasedEra.SShelley) *> run(Era.Babbage, 7)(using
+      ShelleyBasedEra.SBabbage
+    )
+  }
+
+  test("W49 rechecks prepared leadership against the VRF key leased at signing") {
+    val slot = BigInt(5001)
+    val old = seedLeading(Vector(slot))
+    val replacement = seedLeading(Vector.empty, Vector(slot))
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      val p = pool(kesStart = 50, seed = old)
+      for
+        self <- Deferred[IO, Harness]
+        reload <- Ref.of[IO, HotKeySource.Read[IO]](found(p, old))
+        prepared <- Ref.of[IO, Boolean](false)
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios,
+          source = Some(keysFrom(reload)),
+          pause = Some {
+            case Forger.Point.Preparing(`slot`, _) => prepared.set(true)
+            case Forger.Point.Checking(`slot`) =>
+              reload.set(
+                HotKeySource.Read.Found(
+                  HotCredentials(kesOf(old), p.creds.opCert, p.creds.coldVkey),
+                  vrfOf(replacement),
+                  IO.unit
+                )
+              ) *> self.get.flatMap(_.forger.reload).map(r => assertEquals(r, Right(())))
+            case _ => IO.unit
+          }
+        )
+        _ <- self.complete(h)
+        worker <- h.forger.run.start
+        _ <- h.settled(slot).guarantee(worker.cancel)
+        used <- prepared.get
+        seen <- h.seen
+      yield
+        assert(used)
+        assert(seen.contains(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(slot))))
+        assert(!seen.exists { case f: ForgeEvent.Forged => f.slot == slot; case _ => false })
+    })
+  }
+
+  test("a W49 preparation that rolls back to an unsupported era releases the slot driver") {
+    import xyz.kd5ujc.scarab.consensus.VolatileChain
+    import xyz.kd5ujc.scarab.consensus.state.{ByronMirror, MirrorExtras}
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    val first = BigInt(5000)
+    val slot = first + 1
+    val p = pool(kesStart = 50, seed = seedLeading(Vector(first, slot)))
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      for
+        rollback <- Deferred[IO, IO[Unit]]
+        moved <- Ref.of[IO, Boolean](false)
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = ReferenceBuild.Leios,
+          pause = Some {
+            case Forger.Point.Preparing(`slot`, _) => rollback.get.flatten *> moved.set(true)
+            case _                                 => IO.unit
+          }
+        )
+        current <- h.chain
+        start = current.state
+        consensus = start.extras match
+          case MirrorExtras.InShelley(_, c) => c
+          case other                        => fail(s"expected Conway origin, got $other")
+        byron = ByronMirror
+          .of(
+            mirrorEnv,
+            None,
+            start.ext.headerState.chainDep.current.state,
+            consensus,
+            start.provenance
+          )
+          .fold(e => fail(e.toString), identity)
+        _ <- rollback.complete(h.ref.set(VolatileChain.genesis(geometry.k.toInt, byron)))
+        worker <- h.forger.run.start
+        _ <- h.settled(slot).guarantee(worker.cancel)
+        switched <- moved.get
+        chain <- h.chain
+      yield
+        assert(switched)
+        assert(chain.blocks.isEmpty)
+    })
+  }
+
+  test("W49 starts preparation again on a replacement tip and signs on that predecessor") {
+    import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
+    val first = BigInt(5000)
+    val target = first + 1
+    val seed = seedLeading(Vector(first, target))
+    cats.effect.testkit.TestControl.executeEmbed(withHandle {
+      val p = pool(kesStart = 50, seed = seed)
+      for
+        rollBack <- cats.effect.Deferred[IO, IO[Unit]]
+        tips <- cats.effect.Ref.of[IO, Vector[ChainSync.Point]](Vector.empty)
+        h <- harness(
+          p,
+          alone(p),
+          live = true,
+          unbounded = true,
+          build = ReferenceBuild.Leios,
+          pause = Some {
+            case Forger.Point.Preparing(`target`, tip) =>
+              tips.update(_ :+ tip) *> rollBack.get.flatten.whenA(tip != ChainSync.Point.Origin)
+            case _ => IO.unit
+          }
+        )
+        initial <- h.chain
+        _ <- rollBack.complete(h.ref.set(initial))
+        fiber <- h.forger.run.start
+        _ <- h.settled(target).guarantee(fiber.cancel)
+        seen <- h.events.get
+        preparedOn <- tips.get
+        chain <- h.chain
+      yield
+        assertEquals(preparedOn.size, 2)
+        assert(preparedOn.head != ChainSync.Point.Origin)
+        assertEquals(preparedOn.last, ChainSync.Point.Origin)
+        assertEquals(traced[ForgeTrace.ForgePrepared](seen).map(_.slot), Vector(target))
+        assertEquals(chain.blocks.map(_._1.slot), Vector(target))
+    })
+  }
+
   test("a block forged ahead of its slot keeps its time: forged before the onset, adopted after") {
     val p = pool(kesStart = 50, seed = 9)
     cats.effect.testkit.TestControl.executeEmbed(

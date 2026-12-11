@@ -32,6 +32,45 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, HaskellState,
 object FlatRecordings:
   private val Dir = Path.of("fixtures/conway-flat-refusals")
 
+  /** The W44 node-to-client state was retired when W49 changed its layout. Its original judgments
+    * remain in the recording and are verified separately by [[archivedRows]].
+    */
+  private val W44Case =
+    "conway-bootstrap-attributes-leios-b004fe0c/utxo-bootstrap-attributes-too-big"
+
+  private def archived(id: String): Boolean = id == W44Case || id.endsWith(s"/$W44Case")
+
+  def active[A](rows: Map[String, A]): Map[String, A] = rows.filterNot((id, _) => archived(id))
+
+  /** Original JSONL rows for the exact retired corpus case. */
+  def archivedRows(name: String): Vector[String] =
+    Files.readAllLines(Dir.resolve(name)).asScala.toVector.filter { row =>
+      val json = io.circe.parser.parse(row).fold(e => Assertions.fail(e.message), identity)
+      json.hcursor.get[String]("case").orElse(json.hcursor.get[String]("id")).exists(archived)
+    }
+
+  val releases = Vector(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2)
+
+  /** The recording's build order is 11.1, 11.2, W47. On these corpora the original W47 judgments
+    * matched the recorded 11.2 cells. Check that before selecting the release cells. W49's
+    * small-steps emits predicate failures in a different order.
+    */
+  def releaseCells(row: Vector[String], width: Int)(using Location): Vector[String] =
+    row
+      .grouped(3 * width)
+      .flatMap { builds =>
+        Assertions.assertEquals(builds.size, 3 * width)
+        Assertions.assertEquals(builds.slice(width, 2 * width), builds.drop(2 * width))
+        builds.take(2 * width)
+      }
+      .toVector
+
+  /** The multiset of individual wire refusals, retaining every field and repetition while comparing
+    * two pins that accumulate failures in different orders.
+    */
+  def refusalMembers(fs: Vector[ConwayLedgerPredFailure[Conway]])(using Location): Map[Bytes, Int] =
+    fs.groupMapReduce(f => ConwayFailureCborCheck.direct(Vector(f)))(_ => 1)(_ + _)
+
   /** The first 16 hex digits of the SHA-256 of `bytes`, the recordings' digest. */
   def digest(bytes: Array[Byte]): String =
     java.security.MessageDigest

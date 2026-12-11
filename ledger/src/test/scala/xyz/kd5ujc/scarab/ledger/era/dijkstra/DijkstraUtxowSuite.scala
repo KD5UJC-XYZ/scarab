@@ -781,31 +781,34 @@ class DijkstraUtxowSuite extends FunSuite:
     (B.topTx(topBody, B.witnesses(topBody, Vector(signer))), spent)
 
   test(
-    "UTXOW admits a batch whose witness script an output of the same batch also holds as its reference script"
+    "UTXOW refuses a batch whose witness script an output of the same batch also holds as its reference script"
   ) {
-    // `dijkstraUtxowTransition` (`Dijkstra/Rules/Utxow.hs:262-277`, cardano-ledger 9df9f98c, the
-    // Leios testnet build rc-2026w47) takes the reference scripts from the UTxO alone
-    // (`getReferenceScripts originalUtxo allRefScriptInputs`), so a script the batch needs and
-    // gives as a witness stays needed, wherever the batch also creates an output holding it.
-    // rc-2026w48 (cardano-ledger 2db03976, `8ad70261c`, CIP-0172) adds the reference scripts of the
-    // outputs the batch creates (`getRefScriptsFromCreatedTxOuts`) and so refuses such a batch with
-    // `ExtraneousScriptWitnessesUTXOW`: it refused the Leios testnet's block 169151 (slot
-    // 3,783,186), whose sub-transaction gives a PlutusV4 script as a witness and creates an
-    // output holding it. The testnet runs rc-2026w47, which applies that block, as must Scarab.
-    // UTXOW alone spends the top level's inputs and creates its outputs; the sub-transactions' are
-    // SUBLEDGERS', which LEDGER runs before it (`Dijkstra/Rules/Ledger.hs:406,476`, cardano-ledger
-    // 9df9f98c), so their inputs are still here
+    // `dijkstraUtxowTransition` (`Dijkstra/Rules/Utxow.hs:270-289`, cardano-ledger 2db03976, CIP-0172,
+    // commit 8ad70261c) adds to the reference scripts from the UTxO those of the outputs the batch
+    // creates (`getRefScriptsFromCreatedTxOuts`), so a script the batch needs, holds on an output it
+    // creates and also gives as a witness is an extraneous witness
+    // (`ExtraneousScriptWitnessesUTXOW`), wherever in the batch the output is: the refusal of the
+    // Leios testnet's block 169151 (slot 3,783,186) by rc-2026w48, which rc-2026w47 applied. UTXOW
+    // alone spends the top level's inputs and creates its outputs; the sub-transactions' are
+    // SUBLEDGERS', which LEDGER runs before it, so their inputs are still here
+    val native = B.arr(B.uint(0), B.bytes(signer.hash))
+    val nativeHash = B.scriptHash(0, B.encode(native))
     CreatedBy.values.foreach { where =>
       val (tx, spent) = witnessAlsoCreatedAsReference(where)
-      builtUtxow(tx, spent, TxEnv.Validation.All) match
-        case Right(Right((after, _))) =>
-          assertEquals(
-            after.utxo.utxo.keys.toSet,
-            spent.unUTxO.keySet -- held(signer).unUTxO.keySet + TxIn(bodies.id(tx.body), 0),
-            s"$where"
+      assertEquals(
+        builtUtxow(tx, spent, TxEnv.Validation.All)
+          .map(_.map(_ => ()).left.map(_.toChain.toVector)),
+        Right(
+          Left(
+            Vector[UtxowPredFailure[Dijkstra]](
+              DijkstraUtxowPredFailure.ExtraneousScriptWitnessesUTXOW[Dijkstra](
+                NonEmptySet.one(nativeHash)(using cats.Order.fromOrdering)
+              )
+            )
           )
-          assertEquals(after.fees, Coin(builtFee), s"$where")
-        case other => fail(s"$where not admitted: $other")
+        ),
+        s"$where"
+      )
     }
   }
 
@@ -870,13 +873,13 @@ class DijkstraUtxowSuite extends FunSuite:
     val malformed = DijkstraUtxowPredFailure.MalformedGuardDatums[Dijkstra](guard)
     val missing =
       DijkstraUtxowPredFailure.MissingVKeyWitnessesUTXOW[Dijkstra](NonEmptySet.one(owner.hash))
-    // at the root the failures are in the reverse of the order the rule records them
-    // (`DijkstraUtxoRun.run`): the guards' datums last checked, the signatures first
+    // the failures in the order the rule records them, as the Leios build reports them
+    // (cardano-ledger 2db03976, dd6e99648): the signatures first, the guards' datums last checked
     assertEquals(
       judged(TxEnv.Validation.All),
-      Right(Left(Vector(malformed, signal(0), signal(1), signal(2), missing, signal(3))))
+      Right(Left(Vector(signal(3), missing, signal(2), signal(1), signal(0), malformed)))
     )
-    assertEquals(judged(TxEnv.Validation.NonStatic), Right(Left(Vector(malformed, missing))))
+    assertEquals(judged(TxEnv.Validation.NonStatic), Right(Left(Vector(missing, malformed))))
   }
 
   test("top-level UTXOW under NonStatic still runs every check the reference runs with runTest") {
@@ -936,8 +939,9 @@ class DijkstraUtxowSuite extends FunSuite:
         DijkstraUtxoPredFailure.NoCollateralInputs[Dijkstra]()
       )
     )
-    // at the root in the reverse of the order the rule records them: UTXO's block first, then the
-    // guards' datums, last checked, to the failing native script, first
+    // listed in the reverse of the order the rule records them: the guards' datums, last checked,
+    // to the failing native script, first; the Leios build reports them in the order recorded
+    // (cardano-ledger 2db03976, dd6e99648), then UTXO's block
     val runTests = Vector[UtxowPredFailure[Dijkstra]](
       DijkstraUtxowPredFailure.MalformedGuardDatums[Dijkstra](guard),
       DijkstraUtxowPredFailure.ScriptIntegrityHashMismatch[Dijkstra](
@@ -959,14 +963,14 @@ class DijkstraUtxowSuite extends FunSuite:
         NonEmptySet.one(failingHash)
       )
     )
-    assertEquals(judged(TxEnv.Validation.NonStatic), Right(Left(utxo ++ runTests)))
+    assertEquals(judged(TxEnv.Validation.NonStatic), Right(Left(runTests.reverse ++ utxo)))
     assertEquals(
       judged(TxEnv.Validation.All),
       Right(
         Left(
-          utxo ++ runTests.take(1) ++
+          runTests.drop(1).reverse ++
             Vector(DijkstraUtxowPredFailure.MissingRequiredGuards[Dijkstra](guard)) ++
-            runTests.drop(1)
+            runTests.take(1) ++ utxo
         )
       )
     )

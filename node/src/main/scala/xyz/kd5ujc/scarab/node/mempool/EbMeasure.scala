@@ -47,6 +47,12 @@ object EbCapacityScale:
   def of(factor: Rational): Option[EbCapacityScale] =
     Option.when(factor >= Rational.zero && factor <= Rational.one)(factor)
 
+  /** `factor` held to `[0, 1]`. The adaptive controller's share stays in `[MinScale, 1]` for a
+    * configuration in the range its keys are read in ([[xyz.kd5ujc.scarab.node.LeiosSettings]]), so
+    * this changes none of its values.
+    */
+  def clamped(factor: Rational): EbCapacityScale = factor.max(Rational.zero).min(Rational.one)
+
   extension (scale: EbCapacityScale)
     /** `scaleDijkstraEbMeasure` (`Mempool.hs:856-882` at 2416493b): every component of `measure`
       * scaled by the factor and rounded down.

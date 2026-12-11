@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
-import xyz.kd5ujc.scarab.consensus.leios.ProtVerParity
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
+import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+import xyz.kd5ujc.scarab.ledger.era.Version
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
@@ -42,7 +44,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 }
 import xyz.kd5ujc.scarab.network.Word32
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
-import xyz.kd5ujc.scarab.node.{NodeHeaderRules, NodeHeaderState, NodeSetup}
+import xyz.kd5ujc.scarab.node.{NodeHeaderRules, NodeHeaderState}
 import xyz.kd5ujc.scarab.node.mempool.{Capacity, EbMeasure}
 import xyz.kd5ujc.scarab.consensus.leios.AnnouncingHeader
 import cats.data.NonEmptyVector
@@ -52,9 +54,9 @@ import xyz.kd5ujc.scarab.protocol.{Era, HfcHeader, NtNHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
 import xyz.kd5ujc.scarab.protocol.StateLayout
 
-/** A Dijkstra block forged as the forger forges it under `--reference-build leios-rc-2026w47`, on
-  * the public Leios testnet's ledger state at slot 2,168,639
-  * (`fixtures/leios/state/testnet-2168639`, block 97,273), and checked as a peer's block is
+/** A Dijkstra block forged as the forger forges it under `--reference-build leios-rc-2026w49`, on
+  * the public Leios testnet's ledger state at slot 505,431
+  * (`fixtures/leios/state-w49/testnet-505431`, block 24,189), and checked as a peer's block is
   * checked. The pool is a test pool of throwaway keys: its stake is that of the testnet's ten
   * largest pools, moved to it in the state's set snapshot, the source of both the forger's leader
   * check and the header rules' ledger view; the total and every other pool are left as they are.
@@ -86,18 +88,18 @@ class DijkstraForgeSuite extends munit.FunSuite:
 
   private val leios = Path.of("fixtures", "leios")
   private val build = ReferenceBuild.Leios
-  private lazy val setup = NodeSetup
-    .fromConfigFile(build)(leios.resolve("testnet/config/config.json"))
+  private lazy val setup = RecordedLeiosSetup
+    .fromConfigFile(leios.resolve("testnet-w49/config/config.json"))
     .fold(e => fail(e.message), identity)
   private def geometry = setup.praos.geometry
 
-  /** The testnet's state at slot 2,168,639, as `DijkstraHeaderRulesSuite` reads it, with the
+  /** The testnet's state at slot 505,431, as `DijkstraHeaderRulesSuite` reads it, with the
     * bookkeeping of a chain in Shelley's eras that `import-ledger-snapshot` gives an imported state
     * (`LedgerSnapshotImport`), so that the node's reading of its chain-dependent state is the
     * state's header state, as for any chain past Byron.
     */
   private lazy val testnet: MirrorState =
-    val raw = Bytes.wrap(Files.readAllBytes(leios.resolve("state/testnet-2168639/state")))
+    val raw = Bytes.wrap(Files.readAllBytes(leios.resolve("state-w49/testnet-505431/state")))
     val file = HaskellLedgerFile.decode(raw, StateLayout.Leios).fold(e => fail(e.render), identity)
     val ext = file.ext.getOrElse(fail("no Shelley-based ledger"))
     val shelley = MirrorExtras.InShelley(
@@ -105,14 +107,14 @@ class DijkstraForgeSuite extends munit.FunSuite:
       ConsensusExtras(
         FollowState(Some(Era.Dijkstra), None, None),
         ByronState.initial,
-        ProtocolExtras(BigInt(100), Nonce.Neutral)
+        ProtocolExtras(BigInt(23), Nonce.Neutral)
       )
     )
     setup.mirrorStart.copy(ext = ext, extras = shelley)
   private val tip = BlockRef(
-    BigInt(2168639),
-    hex("aed73a1050263343a16d9a980b2f6dce1152c2e959b69987230a9e5f4844f619"),
-    BigInt(97273)
+    BigInt(505431),
+    hex("f84c073be19118a95d48bd7a9997e1f1b65fc68b144c7bf29eca510388cc5176"),
+    BigInt(24189)
   )
 
   private def dijkstra(state: MirrorState): NewEpochState[Dijkstra] =
@@ -282,11 +284,10 @@ class DijkstraForgeSuite extends munit.FunSuite:
   test("the test pool leads some slots after the tip and not others: the leader check decides") {
     val led = ((tip.slot + 1) to (tip.slot + 400)).map(s => LentKeys.check(s, inputs, vrf).isRight)
     val count = led.count(identity)
-    // a third of the stake, and at the testnet's active slot coefficient about one slot in 120:
-    // the three of these 400 slots its VRF key wins, the first of them the forged block's
+    // Deterministic elections for the injected test key on the W49 snapshot's nonce.
     val share = Rational(inputs.stake, inputs.total)
     assert(share > Rational(3, 10) && share < Rational(35, 100), share)
-    assertEquals(count, 3)
+    assertEquals(count, 12)
     assertEquals(forged.slot, tip.slot + 1 + led.indexWhere(identity))
   }
 
@@ -470,7 +471,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
 
   /** Block 64,853's transactions as a snapshot of the pool would hold them, oldest first, each with
     * the measure admission gives it ([[Capacity.dijkstraMeasure]]). The block is from slot
-    * 1,455,869 and the only state here is of slot 2,168,639, whose UTxO set no longer holds the
+    * 1,455,869 and the only state here is of slot 505,431, whose UTxO set no longer holds the
     * outputs its transactions spend: they are not revalidated here, and their reference-script
     * bytes, measured against the UTxO set at admission, are taken as none. The revalidation is the
     * pool's ([[DijkstraSnapshot]]).
@@ -495,17 +496,16 @@ class DijkstraForgeSuite extends munit.FunSuite:
     // 720,000,000 and 2e11 units, 1 MiB); no other recording holds them, so they are pinned here,
     // not confirmed against the reference
     val eb = TxMeasure(2000000L, BigInt(2160000000L), BigInt(600000000000L), 12000000L)
-    // within the LeiosFetch limit of 600,000 bytes, so the wire guard passes
     assertEquals(params.maxEndorserBlockReferencesSize, BigInt(308000))
-    assertEquals(Capacity.endorserBlockReservation(params), Right(eb))
+    assertEquals(Capacity.endorserBlockReservation(params), eb)
     // the pool holds two of each, and an override is counted in units of both
     val unit = Capacity.dijkstraBlockUnit(params) + eb
-    assertEquals(Capacity.ofDijkstra(params, None), Right(unit + unit))
+    assertEquals(Capacity.ofDijkstra(params, None), unit + unit)
     assertEquals(
-      Capacity.ofDijkstra(params, Some(word32(unit.bytes * 2 + 1))).map(_.bytes),
-      Right(unit.bytes * 3)
+      Capacity.ofDijkstra(params, Some(word32(unit.bytes * 2 + 1))).bytes,
+      unit.bytes * 3
     )
-    assertEquals(Capacity.ofDijkstra(params, Some(word32(1))), Right(unit))
+    assertEquals(Capacity.ofDijkstra(params, Some(word32(1))), unit)
   }
 
   test("block 64,853's transactions measure as the reference's sizes, and fit one ranking block") {
@@ -572,11 +572,9 @@ class DijkstraForgeSuite extends munit.FunSuite:
     // of the widest head
     assertEquals(
       Capacity.endorserBlockCapacity(params),
-      Right(
-        EbMeasure(
-          TxMeasure(2000000L, BigInt(2160000000L), BigInt(600000000000L), 12000000L),
-          307995L
-        )
+      EbMeasure(
+        TxMeasure(2000000L, BigInt(2160000000L), BigInt(600000000000L), 12000000L),
+        307995L
       )
     )
   }
@@ -585,7 +583,7 @@ class DijkstraForgeSuite extends munit.FunSuite:
     val endorsing =
       BlockBuilder.Endorsing(
         led._1,
-        ProtVerParity.Even,
+        VersionWord16.toVersionWord16(Version.lit(12)),
         NonEmptyVector.fromVectorUnsafe(recordedTxs)
       )
     val body = BlockBuilder.Assembly.dijkstra(Vector.empty, None, Some(endorsing))

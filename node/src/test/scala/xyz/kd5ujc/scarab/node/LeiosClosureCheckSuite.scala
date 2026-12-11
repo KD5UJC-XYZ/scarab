@@ -3,25 +3,35 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.IO
 import cats.mtl.{Handle, Raise}
+import cats.data.{NonEmptyList, NonEmptySet}
 import cats.syntax.all.*
 import io.circe.parser
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Value}
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.consensus.leios.EbClosureVerdict
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, WhetherContinue}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
-import xyz.kd5ujc.scarab.ledger.{Block, Header, NodeError, StorageError, WitnessCheck}
+import xyz.kd5ujc.scarab.ledger.{Block, Header, NodeError, StorageError, TxEnv, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.{EraTx, IsPhase2Valid, Tx, TxLevel}
-import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraCorpus, DijkstraTx}
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.{DijkstraContextError, DijkstraCorpus, DijkstraTx}
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError
+import xyz.kd5ujc.scarab.ledger.era.{
+  AlonzoContextError,
+  BabbageContextError,
+  CollectError,
+  Mismatch,
+  MultiAssetValue,
+  Value as EraValue
+}
+import xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayUtxosPredFailure,
   DijkstraClosure,
+  EbPredFailure,
   DijkstraLedgerPredFailure,
-  DijkstraMempoolPredFailure,
   DijkstraUtxoPredFailure,
   DijkstraUtxowPredFailure,
-  LeiosClosureDefect,
   ShelleyUtxow
 }
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, SlotNo}
@@ -62,9 +72,9 @@ import xyz.kd5ujc.scarab.plutus.PlutusLanguage
 
 /** The closure check a voter runs before it votes (`validateEbClosure`, ouroboros-consensus
   * 2416493b `LeiosVoting.hs:446-565`), on the devnet's recorded Dijkstra transaction
-  * (`fixtures/dijkstra-devnet`, the transaction of its block 37) as an endorser block's closure on
-  * the state before that block, its tip the announcing block: it applies, ticked to the tip's own
-  * slot; a closure that spends its inputs twice, an altered transaction and a transaction whose
+  * (`fixtures/dijkstra-devnet-w49`, the transaction of its block 40) as an endorser block's closure
+  * on the state before that block, its tip the announcing block: it applies, ticked to the tip's
+  * own slot; a closure that spends its inputs twice, an altered transaction and a transaction whose
   * validity flag its scripts contradict (`Intervene`) are refused with the ledger's refusal, as the
   * reference's `EbClosureInvalid`; a missing or undecodable closure is no verdict
   * (`EbClosureUnreadable`).
@@ -78,7 +88,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def hex(s: String): Bytes = Bytes.fromHex(s).fold(e => fail(e.message), identity)
 
-  private val devnet = Path.of("fixtures", "dijkstra-devnet")
+  private val devnet = Path.of("fixtures", "dijkstra-devnet-w49")
 
   private lazy val setup: NodeSetup =
     NodeSetup
@@ -95,13 +105,13 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .drop(1)
       .filter(_.nonEmpty)
       .map(_.split('\t'))
-      .take(37)
+      .take(40)
       .map { r =>
         val raw = hex(r(4))
         Block.decode(raw, geometry.byron.epochSlots).fold(e => fail(e.message), _.header) -> raw
       }
 
-  /** The state before block 37: block 36 its tip, the announcing block here. */
+  /** The state before block 40: block 39 its tip, the announcing block here. */
   private lazy val announcing: IO[MirrorState] =
     val rules = new MirrorRules[IO](
       setup.praos,
@@ -127,12 +137,57 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .flatMap(MirrorDijkstra.inDijkstra)
       .getOrElse(fail("not in Dijkstra"))
 
-  /** The endorser block's point: the announcing block's slot (`announcementLeiosPoint`). */
-  private def point(hash: Int): EbPoint =
-    EbPoint(
-      Word64.fromUnsigned(tip.slot.toLong),
-      EbHash.fromBytes(Bytes(Vector.fill(32)(hash.toByte)))
+  /** The announcement of the endorser block whose closure is `closure`: its references' hash and
+    * size, as an announcing header names them.
+    */
+  private def announcementOf(
+      closure: Vector[(LeiosTxHash, Bytes)]
+  ): xyz.kd5ujc.scarab.ledger.EbAnnouncement =
+    val references = EbReferencesOf(closure)
+    xyz.kd5ujc.scarab.ledger.EbAnnouncement(
+      EbHash.fromBytes(xyz.kd5ujc.scarab.crypto.Blake2b.hash256.hash(references)),
+      references.size.toLong
     )
+
+  /** `nes` with the last announcement the announcing block, the tip, made of the endorser block of
+    * `closure`, unapplied, as BBODY records one (cardano-ledger 2db03976 `Bbody.hs:490-502`): the
+    * state a voter's closure check starts from, whose announcement the rebuilder's first checks
+    * read (`mkInitEbReBuilderStateDijkstra`, cardano-ledger cf400247 `ReBuilder.hs:203-251`).
+    */
+  private def announced(
+      nes: NewEpochState[Dijkstra],
+      closure: Vector[(LeiosTxHash, Bytes)]
+  ): NewEpochState[Dijkstra] =
+    NewEpochState
+      .es[Dijkstra]
+      .andThen(xyz.kd5ujc.scarab.ledger.state.EpochState.ls[Dijkstra])
+      .andThen(xyz.kd5ujc.scarab.ledger.state.LedgerState.lastEbAnnouncement[Dijkstra])
+      .replace(
+        Some(
+          xyz.kd5ujc.scarab.ledger.state.EbAnnouncement(
+            announcementOf(closure),
+            SlotNo.fromUnsigned(tip.slot.toLong),
+            xyz.kd5ujc.scarab.ledger.state.Hash32
+              .fromBytes(tip.hash)
+              .fold(e => fail(e.toString), identity),
+            isApplied = false
+          )
+        )
+      )(nes)
+
+  /** A closure of the transactions `txs` as an endorser block holds them, each under its own hash,
+    * the Blake2b-256 of its bytes, which the rebuilder checks each reference against
+    * (`validateClaimedSizeAndHash`: `hashAnnotated tx` against the claimed hash,
+    * `ReBuilder.hs:370-389`, cardano-ledger cf400247; [[LeiosClosureCheck.snoc]]).
+    */
+  private def closureOf(txs: Bytes*): Vector[(LeiosTxHash, Bytes)] =
+    txs.toVector.map(b => xyz.kd5ujc.scarab.storage.LeiosEb.hashTx(b) -> b)
+
+  /** The endorser block's point: the announcing block's slot (`announcementLeiosPoint`) and the
+    * hash `closure` 's announcement names.
+    */
+  private def pointOf(closure: Vector[(LeiosTxHash, Bytes)]): EbPoint =
+    EbPoint(Word64.fromUnsigned(tip.slot.toLong), announcementOf(closure).hash)
 
   private def envOf(state: MirrorState): DijkstraPoolEnv =
     DijkstraPoolEnv
@@ -171,7 +226,7 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def checked(
       closure: Vector[Tx[TxLevel.Top, Dijkstra]]
-  ): IO[EbClosureVerdict[Rejection, Nothing]] =
+  ): IO[EbClosureVerdict[Rejection | EbRefusal, Nothing]] =
     announcing.map { s =>
       val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
       val state =
@@ -179,9 +234,18 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       LeiosClosureCheck.applyClosure(closure.map(entry), state, envOf(s))
     }
 
-  private def refused(verdict: EbClosureVerdict[Rejection, ?]) = verdict match
-    case EbClosureVerdict.Invalid(Rejection.DijkstraRefused(id, failures)) =>
-      (id, failures.toChain.toVector)
+  /** UTXO's failure of inputs the UTxO set does not hold, under LEDGER's UTXOW. */
+  private def spendsMissing(failure: DijkstraLedgerPredFailure[Dijkstra]): Boolean = failure match
+    case DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+          DijkstraUtxowPredFailure.UtxoFailure(DijkstraUtxoPredFailure.BadInputsUTxO(_))
+        ) =>
+      true
+    case _ => false
+
+  /** LEDGER's refusal of a closure's transaction: its position and the failures in order. */
+  private def refused(verdict: EbClosureVerdict[Rejection | EbRefusal, ?]) = verdict match
+    case EbClosureVerdict.Invalid(EbRefusal.TxInvalid(index, failures)) =>
+      (index, failures.toChain.toVector)
     case other => fail(s"not a refusal of the rules: $other")
 
   test(
@@ -191,12 +255,11 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("a closure that spends its inputs twice is refused at its second transaction") {
-    checked(Vector(tx, tx)).map(v =>
-      assertEquals(
-        refused(v),
-        (tx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
-      )
-    )
+    checked(Vector(tx, tx)).map { v =>
+      val (index, failures) = refused(v)
+      assertEquals(index, 1)
+      assert(failures.exists(spendsMissing), s"$failures")
+    }
   }
 
   test("an altered transaction is refused by the ledger, the closure with it") {
@@ -208,14 +271,12 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .submitted(submitted.take(at) ++ hex("021a0002990e") ++ submitted.drop(at + fee.size))
       .fold(e => fail(e.toString), _.tx)
     checked(Vector(altered)).map { v =>
-      val (id, failures) = refused(v)
-      assertEquals(id, altered.id)
+      val (index, failures) = refused(v)
+      assertEquals(index, 0)
       assert(
         failures.exists {
-          case DijkstraMempoolPredFailure.LedgerFailure(
-                DijkstraLedgerPredFailure.DijkstraUtxowFailure(
-                  DijkstraUtxowPredFailure.InvalidWitnessesUTXOW(_)
-                )
+          case DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+                DijkstraUtxowPredFailure.InvalidWitnessesUTXOW(_)
               ) =>
             true
           case _ => false
@@ -232,12 +293,10 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val (_, failures) = refused(v)
       assert(
         failures.exists {
-          case DijkstraMempoolPredFailure.LedgerFailure(
-                DijkstraLedgerPredFailure.DijkstraUtxowFailure(
-                  DijkstraUtxowPredFailure.UtxoFailure(
-                    DijkstraUtxoPredFailure.UtxosFailure(
-                      ConwayUtxosPredFailure.ValidationTagMismatch(_, _)
-                    )
+          case DijkstraLedgerPredFailure.DijkstraUtxowFailure(
+                DijkstraUtxowPredFailure.UtxoFailure(
+                  DijkstraUtxoPredFailure.UtxosFailure(
+                    ConwayUtxosPredFailure.ValidationTagMismatch(_, _)
                   )
                 )
               ) =>
@@ -249,37 +308,53 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     }
   }
 
-  test("the closure is read from the store, decoded as an endorser block holds it, and applied") {
-    val p = point(7)
-    val stored = Vector(LeiosTxHash.fromBytes(tx.id) -> inBlock(valid = true))
+  test("the closure is decoded as an endorser block holds it, and applied") {
+    val stored = closureOf(inBlock(valid = true))
+    val garbled = closureOf(hex("8200"))
     assertEquals(DijkstraClosure.deserializeTxForLeios(stored.head._2).map(_.id), Right(tx.id))
     announcing.flatMap { s =>
       val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
-      val state =
-        LeiosClosureCheck.ticked(envOf(s).rules, nesOf(s), at).fold(e => fail(e.toString), identity)
-      def lookup(answer: Option[Vector[(LeiosTxHash, Bytes)]]) =
+      def stateOf(nes: NewEpochState[Dijkstra]) =
+        LeiosClosureCheck.ticked(envOf(s).rules, nes, at).fold(e => fail(e.toString), identity)
+      // the endorser block of `closure`, checked on the state that announced it or, `announced`
+      // off, on one that announced none
+      def lookup(closure: Vector[(LeiosTxHash, Bytes)], announcedIt: Boolean = true) =
+        val p = pointOf(closure)
+        val from = stateOf(if announcedIt then announced(nesOf(s), closure) else nesOf(s))
         LeiosTxCache
           .create[IO]
           .flatMap(cache =>
             LeiosClosureCheck.validateEbClosure[IO](
-              h => IO(assertEquals(h, p.hash)).as(answer),
+              EbReferencesOf(closure),
+              closure,
               None,
               cache,
               (_: Vector[WitnessCheck]) => IO.unit,
               p,
-              state,
-              envOf(s)
+              from,
+              envOf(s),
+              IO.pure(WhetherContinue.ContinueValidating)
             )
           )
-      val garbled = Vector(LeiosTxHash.fromBytes(tx.id) -> hex("8200"))
-      (lookup(Some(stored)), lookup(None), lookup(Some(garbled))).tupled.map {
-        (valid, missing, undecodable) =>
-          assertEquals(valid, EbClosureVerdict.Valid(0, 1))
-          assertEquals(missing, EbClosureVerdict.Unreadable(LeiosClosureDefect.Missing(p.hash)))
-          undecodable match
-            case EbClosureVerdict.Unreadable(LeiosClosureDefect.TxUndecodable(eb, txh, _)) =>
-              assertEquals((eb, txh), (p.hash, garbled.head._1))
-            case other => fail(s"not undecodable: $other")
+      val p = pointOf(stored)
+      (
+        lookup(stored),
+        lookup(garbled),
+        lookup(stored, announcedIt = false)
+      ).tupled.map { (valid, undecodable, unannounced) =>
+        assertEquals(valid, EbClosureVerdict.Valid(0, 1))
+        undecodable match
+          case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(txh, _)) =>
+            assertEquals(txh, garbled.head._1)
+          case other => fail(s"not undecodable: $other")
+        // a state that announced no endorser block: the rebuilder's first check refuses it
+        // (`EbReBuilderInitNoAnnouncement`, `ReBuilder.hs:214-217`, cardano-ledger cf400247)
+        assertEquals(
+          unannounced,
+          EbClosureVerdict.Invalid(
+            EbRefusal.Announcement(EbPredFailure.EbWasNotAnnouncedInEB(p.hash))
+          )
+        )
       }
     }
   }
@@ -327,12 +402,13 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("the outputs a closure spends are read from the store when the state does not hold them") {
-    val p = point(8)
-    val stored = Vector(LeiosTxHash.fromBytes(tx.id) -> inBlock(valid = true))
+    val stored = closureOf(inBlock(valid = true))
+    val p = pointOf(stored)
     announcing.flatMap { s =>
       val at = SlotNo.fromBigInt(tip.slot).fold(e => fail(e.toString), identity)
-      val state =
-        LeiosClosureCheck.ticked(envOf(s).rules, nesOf(s), at).fold(e => fail(e.toString), identity)
+      val state = LeiosClosureCheck
+        .ticked(envOf(s).rules, announced(nesOf(s), stored), at)
+        .fold(e => fail(e.toString), identity)
       val inputs = MirrorDijkstra.inputs(Vector(tx))
       val held = state.utxo
       val spent = inputs.iterator.flatMap(i => held.get(i).map(i -> _)).toMap
@@ -344,31 +420,74 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         _ <- store.write(spent.view.mapValues(Some(_)).toMap, 0L)
         cache <- LeiosTxCache.create[IO]
         withStore <- LeiosClosureCheck.validateEbClosure[IO](
-          _ => IO.pure(Some(stored)),
+          EbReferencesOf(stored),
+          stored,
           Some(store),
           cache,
           (_: Vector[WitnessCheck]) => IO.unit,
           p,
           state.withUtxo(stripped),
-          envOf(s)
+          envOf(s),
+          IO.pure(WhetherContinue.ContinueValidating)
         )
         fresh <- LeiosTxCache.create[IO]
         without <- LeiosClosureCheck.validateEbClosure[IO](
-          _ => IO.pure(Some(stored)),
+          EbReferencesOf(stored),
+          stored,
           None,
           fresh,
           (_: Vector[WitnessCheck]) => IO.unit,
           p,
           state.withUtxo(stripped),
-          envOf(s)
+          envOf(s),
+          IO.pure(WhetherContinue.ContinueValidating)
         )
       yield
         assertEquals(withStore, EbClosureVerdict.Valid(0, 1))
-        // without the store the state holds none of them: MEMPOOL's own refusal
-        assertEquals(
-          refused(without),
-          (tx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
-        )
+        // without the store the state holds none of them: LEDGER's refusal of the missing inputs
+        val (index, failures) = refused(without)
+        assertEquals(index, 0)
+        assert(failures.exists(spendsMissing), s"$failures")
+    }
+  }
+
+  // ---- the walk that asks whether to go on (ouroboros-consensus a65b396b
+  // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:226-258`) ------
+
+  /** The walk over `items`, summing them and refusing a negative one with its index, asked whether
+    * to go on by a counter that stops it at the `stopAt` th ask: how it ended and the asks.
+    */
+  private def walked(items: Vector[Int], stopAt: Int): (Int, LeiosClosureCheck.Walked[Int, Int]) =
+    type S[A] = cats.data.State[Int, A]
+    val ask: S[WhetherContinue] = cats.data.State(asked =>
+      (
+        asked + 1,
+        if asked < stopAt then WhetherContinue.ContinueValidating
+        else WhetherContinue.StopValidating
+      )
+    )
+    LeiosClosureCheck
+      .walk[S, Int, Int, Int](items, 0, ask)((sum, x, i) =>
+        cats.data.State.pure(Either.cond(x >= 0, sum + x, i))
+      )
+      .run(0)
+      .value
+
+  test("the walk asks before each transaction, not after the last, and stops where it is told") {
+    import LeiosClosureCheck.Walked
+    assertEquals(walked(Vector(1, 2, 3), Int.MaxValue), (3, Walked.Through(6)))
+    assertEquals(walked(Vector(1, 2, 3), 2), (3, Walked.Stopped(3, 2)))
+    assertEquals(walked(Vector(1, 2, 3), 0), (1, Walked.Stopped(0, 0)))
+    assertEquals(walked(Vector(1, -1, 3), Int.MaxValue), (2, Walked.Refused(1)))
+    assertEquals(walked(Vector.empty, 0), (0, Walked.Through(0)))
+  }
+
+  test("the walk over a long closure runs on a small stack") {
+    xyz.kd5ujc.scarab.ledger.PreprodDeepTx.onSmallStack {
+      assertEquals(
+        walked(Vector.fill(200000)(1), Int.MaxValue),
+        (200000, LeiosClosureCheck.Walked.Through(200000))
+      )
     }
   }
 
@@ -523,30 +642,102 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     // the closure is folded over this step: each transaction applies to the state the one before
     // it left, its governance state's proposals included (`goValidate`, `LeiosVoting.hs:504-542` at ouroboros-consensus 2416493b)
     val after = proposalState
-      .applyIntervening(proposalTx, proposalEnv)
-      .fold(r => fail(r.message), identity)
+      .rebuild(proposalTx, proposalEnv, TxEnv.Validation.All)
+      .fold(r => fail(r.message), _.fold(fs => fail(s"$fs"), identity))
     assert(heldProposal(after), "the proposal is held after")
-    // and a second application on it is MEMPOOL's refusal of spent inputs, not a governance one
+    // and a second application on it is LEDGER's refusal at its position, as the re-builder runs
+    // LEDGER with no MEMPOOL check of spent inputs first (`snocTxEbReBuilderDijkstra`,
+    // `ReBuilder.hs:314-315, 357-359`, cardano-ledger cf400247): its spent input missing from the
+    // UTxO set before it and from the set after the sub-transactions, its value not conserved,
+    // in full and in the legacy mode, and its scripts' context missing that input
+    // (`dijkstraUtxoTransition`, `Dijkstra/Rules/Utxo.hs:350-354, 367-388`), no governance failure
+    val spent = EraTxBody.dijkstra
+      .inputs[TxLevel.Top](proposalTx.body)(using BothLevels.Top)
+      .toVector
+    val in = spent match
+      case Vector(only) => only
+      case other        => fail(s"not one input: $other")
+    def utxo(f: DijkstraUtxoPredFailure[Dijkstra]): DijkstraLedgerPredFailure[Dijkstra] =
+      DijkstraLedgerPredFailure.DijkstraUtxowFailure(DijkstraUtxowPredFailure.UtxoFailure(f))
+    val unbalanced: Mismatch[RelEQ, EraValue[Dijkstra]] =
+      Mismatch(MultiAssetValue.ofAda(0), MultiAssetValue.ofAda(43499999459142L))
+    given cats.Order[xyz.kd5ujc.scarab.ledger.TxIn] = cats.Order.fromOrdering
+    val missing = utxo(DijkstraUtxoPredFailure.BadInputsUTxO(NonEmptySet.one(in)))
     assertEquals(
       refused(
         LeiosClosureCheck
           .applyClosure(Vector(entry(proposalTx), entry(proposalTx)), proposalState, proposalEnv)
       ),
-      (proposalTx.id, Vector(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()))
+      (
+        1,
+        Vector(
+          missing,
+          missing,
+          utxo(DijkstraUtxoPredFailure.ValueNotConservedUTxO(unbalanced)),
+          utxo(DijkstraUtxoPredFailure.ValueNotConservedInLegacyMode(unbalanced)),
+          utxo(
+            DijkstraUtxoPredFailure.UtxosFailure(
+              ConwayUtxosPredFailure.CollectErrors(
+                NonEmptyList.one(
+                  CollectError.BadTranslation[Dijkstra](
+                    DijkstraContextError.ConwayContextError(
+                      ConwayContextError.BabbageContextError(
+                        BabbageContextError.AlonzoContextError(
+                          AlonzoContextError.TranslationLogicMissingInput(in)
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
     )
   }
 
-  test("the voter casts its vote on the closure with the parameter change") {
-    import xyz.kd5ujc.scarab.consensus.leios.{
-      AddVoteResult,
-      LeiosVoting,
-      LeiosVotingDefect,
-      LeiosVotingEnv,
-      SelectionView,
-      TipCommittee,
-      VotingKey
+  test("a body or transaction that does not decode is EbInvalid") {
+    // `decodeEndorserBlock` of the block the voter read (ouroboros-consensus d6856cd1
+    // `ouroboros-consensus-cardano/src/shelley/Ouroboros/Consensus/Shelley/Leios.hs:117-129,
+    // 200-202`): the references first, then each transaction, whose `DecoderError` is
+    // `InvalidEndorserBlock`, so `EbInvalid`. A body or closure the store lacks never reaches the
+    // check: the voter's `validate` tells it (`LeiosVotingRunSuite`)
+    val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(hex("ab" * 32)))
+    val txHash = LeiosTxHash.fromBytes(hex("cd" * 32))
+    val garbled = Vector(txHash -> hex("8200"))
+    def check(refs: Bytes, closure: Vector[(LeiosTxHash, Bytes)]) =
+      LeiosTxCache
+        .create[IO]
+        .flatMap(cache =>
+          LeiosClosureCheck.validateEbClosure[IO](
+            refs,
+            closure,
+            None,
+            cache,
+            (_: Vector[WitnessCheck]) => IO.unit,
+            p,
+            proposalState,
+            proposalEnv,
+            IO.pure(WhetherContinue.ContinueValidating)
+          )
+        )
+    (
+      check(hex("ff"), garbled),
+      check(EbReferencesOf(garbled), garbled)
+    ).tupled.map { (badBody, badTx) =>
+      badBody match
+        case EbClosureVerdict.Invalid(EbRefusal.UndecodableReferences(_)) => ()
+        case other => fail(s"not an undecodable body: $other")
+      badTx match
+        case EbClosureVerdict.Invalid(EbRefusal.UndecodableTx(h, _)) => assertEquals(h, txHash)
+        case other => fail(s"not an undecodable transaction: $other")
     }
-    import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, Vote, Weight}
+  }
+
+  test("the voter casts its vote on the closure with the parameter change") {
+    import xyz.kd5ujc.scarab.consensus.leios.{AcceptedVote, AddVoteResult, TipCommittee, VoteWindow}
+    import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, SeatId, Vote, Weight}
     import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
     // a throwaway key made here, the committee's one seat
     val k = key(4711)
@@ -558,48 +749,29 @@ class LeiosClosureCheckSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
     val announcing: RbHash = rbHash(47)
     val p = EbPoint(Word64.fromUnsigned(proposalSlot.toLong), EbHash.fromBytes(rbHash(48).bytes))
-    val fixed = org.scalacheck.rng.Seed(47L)
-    val praos = xyz.kd5ujc.scarab.consensus.state.StateGen.praosState
-      .pureApply(org.scalacheck.Gen.Parameters.default, fixed)
-      .copy(lastSlot =
-        xyz.kd5ujc.scarab.ledger.state.WithOrigin.At(SlotNo.fromUnsigned(proposalSlot.toLong))
-      )
-    val announced = xyz.kd5ujc.scarab.consensus.state.StateGen.announcedBy
-      .pureApply(org.scalacheck.Gen.Parameters.default, fixed)
-    val chainDep = xyz.kd5ujc.scarab.consensus.state.ChainDepState.Praos2(
-      xyz.kd5ujc.scarab.consensus.Praos2.State(
-        praos,
-        Some(announced.copy(announcement = announced.announcement.copy(hash = p.hash)))
-      )
-    )
     for
       votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
-      env = new LeiosVotingEnv[IO, DijkstraState, Rejection, LeiosClosureDefect]:
-        def now: IO[scala.concurrent.duration.FiniteDuration] =
-          IO.pure(scala.concurrent.duration.Duration.Zero)
-        def selection: IO[Option[SelectionView[DijkstraState]]] =
-          IO.pure(Some(SelectionView(chainDep, Some(announcing), Some(committee), proposalState)))
-        def validateClosure(point: EbPoint, ledger: DijkstraState) =
-          IO.pure(LeiosClosureCheck.applyClosure(Vector(entry(proposalTx)), ledger, proposalEnv))
-        def addVote(vote: Vote): IO[AddVoteResult] =
-          Handle
-            .allow[LeiosVotesDefect](votes.add(vote))
-            .rescue(e => IO.raiseError(new AssertionError(e.toString)))
-      voted <- Handle
-        .allow[LeiosVotingDefect](
-          LeiosVoting.vote(
-            env,
-            Vector(right(VotingKey.of(k._1))),
-            p,
-            scala.concurrent.duration.Duration(1, "s")
+      // the closure applies to the announcing state, so the voter signs and adds its seat's vote
+      // (`castVotes`, ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:490-503`)
+      verdict = LeiosClosureCheck.applyClosure(
+        Vector(entry(proposalTx)),
+        proposalState,
+        proposalEnv
+      )
+      vote = right(Vote.sign(k._1, right(SeatId.fromInt(0)), announcing))
+      answer <- Handle
+        .allow[LeiosVotesDefect](
+          votes.accepted(
+            AcceptedVote(vote, p.slot, committee, VoteWindow(BigInt(0), BigInt(10).pow(30))),
+            LeiosVotes.Verified.unread(vote),
+            BigInt(0),
+            IO.pure(true)
           )
         )
         .rescue(e => IO.raiseError(new AssertionError(e.toString)))
       cert <- votes.certificate(announcing)
     yield
-      voted match
-        case Right(answers) =>
-          assert(answers.forall(_._2.isInstanceOf[AddVoteResult.Added]), s"$answers")
-        case Left(reason) => fail(s"no vote: $reason")
+      assertEquals(verdict, EbClosureVerdict.Valid(0, 1))
+      assert(answer.isInstanceOf[AddVoteResult.Added], s"$answer")
       assert(cert.isDefined, "the one seat's vote makes the certificate")
   }

@@ -35,7 +35,6 @@ import xyz.kd5ujc.scarab.ledger.rules.{
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
-  EpochInterval,
   EpochNo,
   KeyHash,
   NewEpochState,
@@ -46,26 +45,26 @@ import xyz.kd5ujc.scarab.ledger.state.{
   ShelleyBasedEra,
   SlotNo,
   StakePool,
-  VRFVerKeyHash,
-  addInterval
+  VRFVerKeyHash
 }
 import xyz.kd5ujc.scarab.node.read.EraRead
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs}
 
 /** Dijkstra's tick across epoch boundaries, against the native TICK of the Leios build
-  * (`fixtures/reference/dijkstra-epoch`, oracle `scripts/oracle/dijkstra-epoch`): the two Dijkstra
-  * states the build wrote (`fixtures/leios/state`: the devnet's first and the public testnet's at
-  * epoch 100), each ticked to the first slot of the next two epochs, and on a second path also once
-  * inside each epoch past the start of its reward update, so that the boundary applies it. After
-  * every tick the state as the build writes it equals the native one (its SHA-256, and its bytes
-  * where the fixture holds them): Dijkstra's EPOCH, its POOLREAP and its SNAP, with the Leios
-  * committee the mark seats and the key age the KES constants give, and the reward update. The
-  * globals are the node's for each network's configuration, checked against those the native tick
-  * ran with. No case is excluded. The node's tick of a Dijkstra state is Dijkstra's tick on the era
-  * types, its governance record read before each tick and written back after it
-  * (`DijkstraTick.onRecord`); each case also runs with the era's governance state carried from tick
-  * to tick ([[EraDijkstraTick]]), written back over the start's records, with the same result.
+  * (`fixtures/reference/dijkstra-epoch-w49`, oracle `scripts/oracle/dijkstra-epoch`): the two
+  * Dijkstra states the build wrote (`fixtures/leios/state-w49`: the devnet's first and the public
+  * testnet's at epoch 23), each ticked to the first slot of the next two epochs, and on a second
+  * path also once inside each epoch past the start of its reward update, so that the boundary
+  * applies it. After every tick the state as the build writes it equals the native one (its
+  * SHA-256, and its bytes where the fixture holds them): Dijkstra's EPOCH, its POOLREAP and its
+  * SNAP, with the Leios committee the mark seats and the key age the KES constants give, and the
+  * reward update. The globals are the node's for each network's configuration, checked against
+  * those the native tick ran with. No case is excluded. The node's tick of a Dijkstra state is
+  * Dijkstra's tick on the era types, its governance record read before each tick and written back
+  * after it (`DijkstraTick.onRecord`); each case also runs with the era's governance state carried
+  * from tick to tick ([[EraDijkstraTick]]), written back over the start's records, with the same
+  * result.
   *
   * Neither state retires or re-registers a pool, so the oracle also derives states from each with
   * the ledger's own lenses (`cases.json`'s `derivation.changes`): a pool retiring at the next
@@ -74,11 +73,9 @@ import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellState, LeiosStateCodecs}
   * pool retiring too. The same changes are made here, the derived state is checked against the
   * oracle's, and it is ticked across the boundary.
   *
-  * A re-registration of a pool that holds a voting key gives future parameters that carry it
-  * (`stakePoolStateToStakePoolParams`), as on the testnet, where every pool holds one: the state
-  * writes them as ten items with the key third (`withStakePoolParamsFlatEncoding`), and at the
-  * boundary Dijkstra's POOLREAP keeps the key with the epoch it was registered in
-  * (`mkStakePoolState e (currentState ^. spsBlsKeyL)`).
+  * On Musashi every pool in the captured state holds a voting key. W49's
+  * `stakePoolStateToStakePoolParams` omits that key from future parameters because its proof of
+  * possession is unavailable. Each resulting state is compared with the reference.
   */
 class DijkstraEpochReferenceSuite extends FunSuite:
   private given ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
@@ -87,21 +84,10 @@ class DijkstraEpochReferenceSuite extends FunSuite:
   private def right[E, A](e: Either[E, A]): A = e.fold(x => fail(x.toString), identity)
 
   private def globalsOf(dir: Path): Globals =
-    val config = right(
-      NodeConfig
-        .parse(ReferenceBuild.Leios)(Files.readString(dir.resolve("config.json")), true)
-        .left
-        .map(_.message)
-    )
-    val setup = right(
-      NodeSetup.assemble(ReferenceBuild.Leios)(
-        config,
-        name => Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
-      )
-    )
+    val setup = right(NodeSetup.fromDirectory(ReferenceBuild.Leios)(dir))
     Globals(setup.globals, setup.geometry)
 
-  private val fixture = Path.of("fixtures/reference/dijkstra-epoch")
+  private val fixture = Path.of("fixtures/reference/dijkstra-epoch-w49")
   private val cases: Vector[HCursor] =
     right(parser.parse(Files.readString(fixture.resolve("cases.json")))).hcursor
       .downField("cases")
@@ -121,13 +107,13 @@ class DijkstraEpochReferenceSuite extends FunSuite:
     case other         => fail(s"not an array: $other")
 
   /** The Dijkstra `NewEpochState` of a `state` file the build wrote: the extended state's ledger
-    * telescope at its eighth era, `[start, [2, [tip, NewEpochState, transition, bytes]]]`.
+    * telescope at its eighth era, `[start, [tip, NewEpochState, transition]]`.
     */
   private def input(name: String, sha: String): NewEpochState[Dijkstra] =
-    val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state/$name/state")))
+    val raw = Bytes.wrap(Files.readAllBytes(Path.of(s"fixtures/leios/state-w49/$name/state")))
     assertEquals(sha256(raw), sha, s"$name: the input is the oracle's")
     val root = right(Cbor.decode(raw, HaskellState.limits))
-    val nes = Vector(1, 0, 7, 1, 1, 1).foldLeft(root)((n, i) => items(n)(i))
+    val nes = Vector(1, 0, 7, 1, 1).foldLeft(root)((n, i) => items(n)(i))
     right(state.decode(nes).left.map(_.render))
 
   private def keyHash(hex: String): KeyHash[StakePool] =
@@ -145,7 +131,7 @@ class DijkstraEpochReferenceSuite extends FunSuite:
           p.stakePools.updated(id, p.stakePools(id).copy(vrf = vrf(text(c, "vrf"))))
         )
       case "setFutureParams" =>
-        // `stakePoolStateToStakePoolParams Testnet` (`State/StakePool.hs:325-343`, cardano-ledger 9df9f98c) with another VRF
+        // `stakePoolStateToStakePoolParams Testnet` (`State/StakePool.hs:357-373`, cardano-ledger 7e72138b) with another VRF
         val id = keyHash(text(c, "pool"))
         val s = p.stakePools(id)
         assertEquals(text(c, "network"), "Testnet")
@@ -160,10 +146,11 @@ class DijkstraEpochReferenceSuite extends FunSuite:
           s.relays,
           s.metadata
         )
-        // `sppBlsKey = bksKey <$> spsBlsKey sps`: the pool's own voting key, whose layout is the state's
+        // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger cf400247), in the
+        // state's layout
         val blsKey = s.blsKey match
           case PoolBlsKey.Node11_1 => PoolParamsBlsKey.Node11_1
-          case PoolBlsKey.Leios(k) => PoolParamsBlsKey.Leios(k.map(_.key))
+          case PoolBlsKey.Leios(_) => PoolParamsBlsKey.Leios(None)
         val metadata = right(s.metadata.traverse(PoolMetadata.held))
         p.copy(future =
           p.future.updated(id, right(Convert.stakePoolParams(params, blsKey, metadata)))
@@ -177,17 +164,18 @@ class DijkstraEpochReferenceSuite extends FunSuite:
         )
       case other => fail(s"unknown change $other")
 
-  /** The future parameters of `nes` that carry a voting key. */
-  private def keyedFuture(nes: NewEpochState[Dijkstra]): Set[KeyHash[StakePool]] =
-    EraLedger
-      .pState(nes.es.ls)
-      .future
-      .collect { case (id, p) if carriesKey(p.blsKey) => id }
-      .toSet
-
-  private def carriesKey(k: PoolParamsBlsKey): Boolean = k match
-    case PoolParamsBlsKey.Leios(key) => key.isDefined
-    case PoolParamsBlsKey.Node11_1   => false
+  /** A re-registration of a currently keyed pool. W49 projects current pool state to future
+    * parameters without a BLS key, whose proof of possession is unavailable.
+    */
+  private def keyedRegistrations(nes: NewEpochState[Dijkstra]): Set[KeyHash[StakePool]] =
+    val pools = EraLedger.pState(nes.es.ls)
+    pools.future.keySet.filter(id =>
+      pools.stakePools
+        .get(id)
+        .exists(_.blsKey match
+          case PoolBlsKey.Leios(key) => key.isDefined
+          case PoolBlsKey.Node11_1   => false)
+    )
 
   /** One of the oracle's changes to the state: of the parameters, or of the pool state. */
   private def changeState(nes: NewEpochState[Dijkstra], c: ACursor): NewEpochState[Dijkstra] =
@@ -251,7 +239,7 @@ class DijkstraEpochReferenceSuite extends FunSuite:
     assertEquals(
       cases.map(c => (text(c, "name"), text(c, "path"))).toSet,
       for
-        name <- Set("dijkstra-203", "testnet-2168639")
+        name <- Set("dijkstra-207", "testnet-505431")
         path <- Set("boundaries", "rewards")
       yield (name, path)
     )
@@ -274,10 +262,10 @@ class DijkstraEpochReferenceSuite extends FunSuite:
     }
   }
 
-  /** The cases whose derived state holds future parameters that carry a voting key. */
+  /** The cases that re-register a pool holding a voting key. */
   private val keyed: Vector[HCursor] =
     cases.filter(c =>
-      keyedFuture(derived(c, input(text(c, "name"), text(c, "stateSha256")))).nonEmpty
+      keyedRegistrations(derived(c, input(text(c, "name"), text(c, "stateSha256")))).nonEmpty
     )
 
   cases.foreach { c =>
@@ -307,22 +295,18 @@ class DijkstraEpochReferenceSuite extends FunSuite:
   }
 
   test(
-    "the testnet's re-registrations carry a voting key, which the boundary keeps with its epoch"
+    "the testnet's keyed pools re-register without a proof of possession"
   ) {
     assertEquals(
       keyed.map(c => (text(c, "name"), text(c.downField("derivation"), "name"))).toSet,
-      Set("reregister-new-vrf", "both", "both-sharer").map(("testnet-2168639", _))
+      Set("reregister-new-vrf", "both", "both-sharer").map(("testnet-505431", _))
     )
     assertEquals(keyed.size, 6)
-    // the key is registered before the epoch the boundary enters, so a fresh registration there
-    // (Shelley's `mkStakePoolState e SNothing`) would differ from keeping it
     keyed.foreach { c =>
       val start = derived(c, input(text(c, "name"), text(c, "stateSha256")))
-      val next = start.epoch.addInterval(EpochInterval.one)
-      keyedFuture(start).foreach { id =>
-        EraLedger.pState(start.es.ls).stakePools(id).blsKey match
-          case PoolBlsKey.Leios(Some(k)) => assert(k.registeredIn != next, s"$id: $k")
-          case other                     => fail(s"$id holds $other")
+      val pools = EraLedger.pState(start.es.ls)
+      keyedRegistrations(start).foreach { id =>
+        assertEquals(pools.future(id).blsKey, PoolParamsBlsKey.Leios(None), s"$id")
       }
     }
   }

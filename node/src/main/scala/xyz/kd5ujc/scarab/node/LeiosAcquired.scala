@@ -41,13 +41,15 @@ import xyz.kd5ujc.scarab.storage.{
   * updating the set and queueing a reselection itself, as the reference's store notifies a channel
   * its runner reads: so a write never waits for the chain-selection queue, whose capacity is
   * bounded. The same writer publishes what each write acquired to the store's other subscribers
-  * ([[notifications]]), the LeiosNotify servers among them.
+  * ([[notifications]]), and what it acquired at the point it was written for to the LeiosNotify
+  * servers ([[fetched]]).
   */
 private[node] final class LeiosAcquired[F[_]] private (
     state: Ref[F, AcquiredLeiosEbs],
     completions: Queue[F, EbPoint],
     immutable: SignallingRef[F, Option[BigInt]],
-    val notifications: LeiosEbChannel[F]
+    val notifications: LeiosEbChannel[F],
+    val fetched: LeiosEbChannel[F]
 )(using F: Async[F]):
   def snapshot: F[AcquiredLeiosEbs] = state.get
 
@@ -57,9 +59,12 @@ private[node] final class LeiosAcquired[F[_]] private (
   /** The next completion of the store, waiting for one. */
   def next: F[EbPoint] = completions.take
 
-  /** `point`'s endorser block is acquired: true if it was not before (`insertAcquiredLeiosEb`). */
+  /** `point` 's endorser block is acquired: true if it was recorded, not older than the pruning
+    * (`insertAcquiredEb`, `isAcquiredEb`; the runner reprocesses then, ouroboros-consensus a65b396b
+    * `Storage/ChainDB/Impl/Background.hs:186-196`).
+    */
   def acquired(point: EbPoint): F[Boolean] =
-    state.modify(held => held.inserted(point).fold((held, false))((novel, next) => (next, novel)))
+    state.modify(held => held.inserted(point).fold((held, false))(next => (next, true)))
 
   /** `pruneAcquiredLeiosEbs` at the immutable tip's slot, which [[immutableSlots]] then reports. */
   def pruned(immutableSlot: BigInt): F[Unit] =
@@ -86,6 +91,8 @@ private[node] final class LeiosAcquired[F[_]] private (
       F.uncancelable(_ =>
         store
           .writeEbPoint(point, announced)
+          // a point write fetches nothing: a body or closure it finds held is another point's, so
+          // nothing goes to [[fetched]]
           .flatTap(w =>
             offered(w.completed) *> notifications.publish(LeiosEbNotification.of(point, w))
           )
@@ -101,7 +108,8 @@ private[node] final class LeiosAcquired[F[_]] private (
             // `encodeLeiosEbSize eb` (`Insert.hs:161` at ouroboros-consensus 2416493b): the length
             // of the body's encoding
             val size = Word32.wrap(body.encoded.size.toLong)
-            offered(w.completed) *> notifications.publish(LeiosEbNotification.of(size, w))
+            offered(w.completed) *> notifications.publish(LeiosEbNotification.of(size, w)) *>
+              fetched.publish(LeiosAcquired.atPoint(point, size, w))
           }
       )
 
@@ -113,7 +121,8 @@ private[node] final class LeiosAcquired[F[_]] private (
           .writeTxs(point, txs)
           .flatTap(completed =>
             offered(completed) *>
-              notifications.publish(completed.map(LeiosEbNotification.AcquiredEbTxs(_)))
+              notifications.publish(completed.map(LeiosEbNotification.AcquiredEbTxs(_))) *>
+              fetched.publish(LeiosAcquired.closedAt(point, completed))
           )
       )
 
@@ -145,6 +154,35 @@ private[node] final class LeiosAcquired[F[_]] private (
       store.promoteToImmutable(points)
 
 private[node] object LeiosAcquired:
+  /** What a body write acquired at the point it was written for, `point`: its body where the write
+    * stored it there, then its closure where the write completed it there. The store keeps one body
+    * and one closure per hash, so a write also gives them to the other points of that hash
+    * (`bodied`, `completed`), and a point write finds them held; but rc-2026w49 fetches each point
+    * on its own, even when another point names the same endorser block, so that a point's ledger
+    * bounds are those of its own slot (`LeiosOutstanding`'s `ebState`, ouroboros-consensus a65b396b
+    * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs:238-251`),
+    * and emits an acquisition at the point it fetched (`LeiosAcquisition`,
+    * `Ouroboros/Consensus/Leios/Acquisitions.hs:29-52`), which is what it offers
+    * (`leiosOfferRelay`, `Ouroboros/Consensus/Leios/NotifyLog.hs:200-217`). So only these go to the
+    * LeiosNotify servers ([[fetched]]): offering a body at another point of its hash would hold it
+    * to that slot's bound unchecked, which a peer refuses where the bound fell
+    * (`ExnLeiosBlockOfferBadSize`).
+    */
+  def atPoint(point: EbPoint, size: Word32, written: BodyWritten): Vector[LeiosEbNotification] =
+    Vector(
+      Option.when(written.bodied.contains(point))(LeiosEbNotification.AcquiredEb(point, size)),
+      closed(point, written.completed)
+    ).flatten
+
+  /** What a transaction write acquired at the point it was written for: its closure, where the
+    * write completed it there ([[atPoint]]).
+    */
+  def closedAt(point: EbPoint, completed: Vector[EbPoint]): Vector[LeiosEbNotification] =
+    closed(point, completed).toVector
+
+  private def closed(point: EbPoint, completed: Vector[EbPoint]): Option[LeiosEbNotification] =
+    Option.when(completed.contains(point))(LeiosEbNotification.AcquiredEbTxs(point))
+
   /** The set at the open of the chain database: the store's complete closures announced at or after
     * the immutable tip's slot (the origin's is 0), `scanCompleteEbClosuresNotOlderThanSlot`
     * (`ChainDB/Impl.hs:236-247` at ouroboros-consensus 2416493b).
@@ -166,5 +204,6 @@ private[node] object LeiosAcquired:
       Ref.of[F, AcquiredLeiosEbs](AcquiredLeiosEbs.empty),
       Queue.unbounded[F, EbPoint],
       SignallingRef.of[F, Option[BigInt]](None),
+      LeiosEbChannel.create[F],
       LeiosEbChannel.create[F]
-    ).mapN(new LeiosAcquired(_, _, _, _))
+    ).mapN(new LeiosAcquired(_, _, _, _, _))

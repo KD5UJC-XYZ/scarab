@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.ledger
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import io.circe.{Decoder, Json}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
@@ -19,6 +20,9 @@ import xyz.kd5ujc.scarab.uplc.cost.{DefaultCostModels, ExBudget}
   * variant (bound by the row's `costModelSha256`). The oracle records no budget for these rows.
   */
 final class LedgerBoundaryOracleSuite extends munit.FunSuite:
+  /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val Root = Path.of("fixtures/reference")
 
   // `C.ExBudget (C.ExCPU 10000000000) (C.ExMemory 14000000)` (`scripts/oracle/plutus/Main.hs`)

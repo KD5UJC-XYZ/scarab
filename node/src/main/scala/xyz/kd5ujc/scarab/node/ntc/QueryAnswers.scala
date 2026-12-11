@@ -111,6 +111,11 @@ enum Unanswered extends DomainError:
   /** The mark snapshot's Leios committee (`GetLeiosCommittee`) could not be selected. */
   case UnselectableCommittee(cause: LeiosCommitteeError)
 
+  /** A registered pool's stored metadata does not read as a pool's metadata term, so its parameters
+    * cannot be written back (`GetStakePoolParams`, `GetPoolState` in Dijkstra).
+    */
+  case UnreadablePoolMetadata(cause: xyz.kd5ujc.scarab.ledger.LedgerDecodeError)
+
   /** Stored protocol parameters could not be validated into the era's parameter record. */
   case InvalidPParams(cause: PParamsError)
 
@@ -392,8 +397,8 @@ object QueryAnswers:
         )
 
   /** Whether a query of `era` is answered there: each in Conway; in Dijkstra those of every era
-    * ([[inEveryEra]]) and the two that read its parameters or its ratify state besides its
-    * governance state ([[ofDijkstraGovernance]]); in the other eras those of every era.
+    * ([[inEveryEra]]) and those that read its parameters, ratify state or vote delegatees
+    * ([[ofDijkstraGovernance]]); in the other eras those of every era.
     */
   private def answeredIn[E <: EraTag](era: ShelleyBasedEra[E], q: BlockQuery[E, ?]): Boolean =
     era match
@@ -406,14 +411,17 @@ object QueryAnswers:
   /** The queries of Conway's governance that read the parameters or the ratify state of a Dijkstra
     * state, which the reference answers there as in Conway (`GetRatifyState`, `GetFuturePParams`:
     * `answerPureBlockQuery` and `encodeShelleyResult`, `Shelley/Ledger/Query.hs:431-434, 961-962`,
-    * ouroboros-consensus 2416493b). The other queries of Conway's governance are not answered in
-    * Dijkstra yet.
+    * ouroboros-consensus 2416493b). A Leios session can also read the DRep delegatees from
+    * Dijkstra's accounts (`queryDRepDelegatees`, `Api/State/Query/Account.hs:46-51`, cardano-ledger
+    * 2db03976).
     */
   private def ofDijkstraGovernance[E <: EraTag](q: BlockQuery[E, ?]): Boolean =
     BlockQuery.cborLayers(q) match
       case BlockQuery.Layered.Of(_, leaf) =>
         leaf match
-          case BlockQuery.GetRatifyState() | BlockQuery.GetFuturePParams() => true
+          case BlockQuery.GetRatifyState() | BlockQuery.GetFuturePParams() |
+              BlockQuery.GetFilteredVoteDelegatees(_) =>
+            true
           case BlockQuery.GetLedgerTip() | BlockQuery.GetEpochNo() |
               BlockQuery.GetNonMyopicMemberRewards(_) | BlockQuery.GetCurrentPParams() |
               BlockQuery.GetProposedPParamsUpdates() | BlockQuery.GetStakeDistribution() |
@@ -427,13 +435,13 @@ object QueryAnswers:
               BlockQuery.GetPoolDistr(_) | BlockQuery.GetStakeDelegDeposits(_) |
               BlockQuery.GetConstitution() | BlockQuery.GetGovState() | BlockQuery.GetDRepState(_) |
               BlockQuery.GetDRepStakeDistr(_) | BlockQuery.GetCommitteeMembersState(_, _, _) |
-              BlockQuery.GetFilteredVoteDelegatees(_) | BlockQuery.GetAccountState() |
-              BlockQuery.GetSPOStakeDistr(_) | BlockQuery.GetProposals(_) |
-              BlockQuery.GetLedgerPeerSnapshotLegacy() | BlockQuery.GetLedgerPeerSnapshot(_) |
-              BlockQuery.QueryStakePoolDefaultVote(_) | BlockQuery.GetPoolDistr2(_) |
-              BlockQuery.GetStakeDistribution2() | BlockQuery.GetMaxMajorProtocolVersion() |
-              BlockQuery.GetDRepDelegations(_) | BlockQuery.GetStakePoolState(_, _) |
-              BlockQuery.GetLeiosCommittee() | BlockQuery.GetCBOR(_) =>
+              BlockQuery.GetAccountState() | BlockQuery.GetSPOStakeDistr(_) |
+              BlockQuery.GetProposals(_) | BlockQuery.GetLedgerPeerSnapshotLegacy() |
+              BlockQuery.GetLedgerPeerSnapshot(_) | BlockQuery.QueryStakePoolDefaultVote(_) |
+              BlockQuery.GetPoolDistr2(_) | BlockQuery.GetStakeDistribution2() |
+              BlockQuery.GetMaxMajorProtocolVersion() | BlockQuery.GetDRepDelegations(_) |
+              BlockQuery.GetStakePoolState(_, _) | BlockQuery.GetLeiosCommittee() |
+              BlockQuery.GetCBOR(_) =>
             false
 
   /** The queries answered in every Shelley-based era (the others are Conway's): the ledger state as
@@ -561,6 +569,30 @@ object QueryAnswers:
       (Wire.sortedMapOf(poolId, Record.of[PoolShare]((Wire.ratio, coin, Wire.hash(32)))), coin)
     )
 
+  private enum DistributionForm[P]:
+    case Earlier extends DistributionForm[PoolShares]
+    case Leios extends DistributionForm[mirror.PoolDistr]
+
+    def result(pd: mirror.PoolDistr): P = this match
+      case Earlier => shares(pd)
+      case Leios   => pd
+
+    def codec(leios: Codec[mirror.PoolDistr])(using ProtVer): Codec[P] = this match
+      case Earlier => poolDistribution
+      case Leios   => leios
+
+  private def distributionForm[E <: EraTag](
+      era: ShelleyBasedEra[E]
+  ): DistributionForm[QueryPoolShares[E]] =
+    era match
+      case ShelleyBasedEra.SShelley  => DistributionForm.Earlier
+      case ShelleyBasedEra.SAllegra  => DistributionForm.Earlier
+      case ShelleyBasedEra.SMary     => DistributionForm.Earlier
+      case ShelleyBasedEra.SAlonzo   => DistributionForm.Earlier
+      case ShelleyBasedEra.SBabbage  => DistributionForm.Earlier
+      case ShelleyBasedEra.SConway   => DistributionForm.Earlier
+      case ShelleyBasedEra.SDijkstra => DistributionForm.Leios
+
   /** A pool's legacy share (`GetPoolDistr`, `GetStakeDistribution`): ratio and VRF hash only. */
   private[ntc] final case class LegacyPoolShare(ratio: Rational, vrf: Bytes)
 
@@ -614,11 +646,69 @@ object QueryAnswers:
     * total stays the active stake.
     */
   private def byTotalStakeFraction(current: mirror.SnapShot, circulation: BigInt): Shares =
+    shares(scaledByTotalStake(current, circulation))
+
+  /** The pool distribution of `poolsByTotalStakeFraction`, in the mirror's terms: each pool's ratio
+    * scaled, its stake, VRF key hash and voting key kept (`toTotalStakeFrac`,
+    * `Shelley/API/Wallet.hs:198-202`, cardano-ledger 2db03976).
+    */
+  private def scaledByTotalStake(current: mirror.SnapShot, circulation: BigInt): mirror.PoolDistr =
     val pd = mirror.PoolDistr.of(current)
     val active = pd.totalActiveStake.value.value
     val scale = if circulation == 0 then Rational.zero else Rational(active, circulation)
-    val (pools, total) = shares(pd)
-    (pools.map((id, s) => id -> s.copy(ratio = s.ratio * scale)), total)
+    pd.copy(distribution = pd.distribution.transform((_, s) => s.copy(stake = s.stake * scale)))
+
+  /** `querySetSnapshotStakePoolDistr` 's restriction (`Api/State/Query.hs:955-966`, cardano-ledger
+    * 2db03976): the pools named, every pool when none are; the total stays the distribution's.
+    */
+  private def restrictPd(pd: mirror.PoolDistr, ids: Option[Set[Bytes]]): mirror.PoolDistr =
+    ids
+      .filter(_.nonEmpty)
+      .fold(pd)(keep => pd.copy(distribution = pd.distribution.filter((id, _) => keep(id.bytes))))
+
+  /** `poolsByTotalStakeFraction` of the current stake, as `GetStakeDistribution2` asks it in
+    * Dijkstra of the Leios build.
+    */
+  private def currentStakeFraction(
+      env: QueryEnv,
+      f: EraFacts[?]
+  ): Either[Unanswered, mirror.PoolDistr] =
+    (f.currentStake, f.scalars).tupled.leftMap(Unanswered.Refused(_)).map { (current, scalars) =>
+      scaledByTotalStake(current, env.maxSupply - scalars.chainAccount.reserves.value)
+    }
+
+  /** W49 tag 37 uses the era's encoder (consensus d6856cd1, Shelley/Ledger/Query.hs:950). A voting
+    * key is a fourth field whenever present (ledger 7e72138b, State/PoolDistr.hs:86-98).
+    */
+  private[ntc] def leiosPoolDistr(using ProtVer): Codec[mirror.PoolDistr] =
+    LeiosStateCodecs.poolDistr
+
+  /** `QueryResultPoolDistr` at version 12 (`Api/State/Query.hs:873-943`, cardano-ledger cf400247),
+    * what `GetPoolDistr2` answers in Dijkstra of the Leios build: each pool's ratio, stake, VRF key
+    * hash and voting key, the key a `StrictMaybe` in every entry (four items, `[]` for none), the
+    * verification key alone (`qripsBls`, `:877`, ledger#6226), and the total active stake. Its
+    * source is the set snapshot's pool distribution (`nesStakePoolDistrG`,
+    * `Shelley/LedgerState/Types.hs:692-693`; `calculatePoolDistr`, `State/SnapShots.hs:676-696`).
+    */
+  private[ntc] val leiosSetDistribution: Codec[mirror.PoolDistr] =
+    given ProtVer = dijkstraVersion
+    import LeiosStateCodecs.given
+    Record.of[mirror.PoolDistr](
+      (
+        Wire.mapOf(
+          summon[Codec[mirror.KeyHash[mirror.StakePool]]],
+          Record.of[mirror.IndividualPoolStake](
+            (
+              Wire.ratio,
+              summon[Codec[mirror.CompactCoin]],
+              summon[Codec[mirror.VRFVerKeyHash]],
+              Wire.strictMaybe(LeiosStateCodecs.blsVerificationKey)
+            )
+          )
+        ),
+        LeiosStateCodecs.nonZero[mirror.Coin]
+      )
+    )
 
   private def restrict[K, V](m: Map[K, V], keys: Set[K]): Map[K, V] =
     if keys.isEmpty then m else m.filter { case (k, _) => keys(k) }
@@ -636,19 +726,20 @@ object QueryAnswers:
         // GetCBOR intentionally assumes the latest result encoding, independent of the connection
         // (`answerPureBlockQuery`, Shelley/Ledger/Query.hs:427-433 at the pinned consensus).
         val encodingVersion = if depth == 0 then version else NtcVersion.LatestReleased
-        answerLeaf(env, view, utxo, era, leaf, encodingVersion).map { answer =>
-          // Build inside out, then emit outside in once: repeatedly copying the encoded inner
-          // result would make a legal deeply nested query quadratic in time and allocation.
-          val (_, headers) = (0 until depth).foldLeft((answer.size, List.empty[Bytes])) {
-            case ((size, done), _) =>
-              val header = CborOut.build(_.tag(24).head(2, size))
-              (size + header.size, header :: done)
+        answerLeaf(env, view, utxo, era, leaf, encodingVersion, QueryTable.of(env.layout, version))
+          .map { answer =>
+            // Build inside out, then emit outside in once: repeatedly copying the encoded inner
+            // result would make a legal deeply nested query quadratic in time and allocation.
+            val (_, headers) = (0 until depth).foldLeft((answer.size, List.empty[Bytes])) {
+              case ((size, done), _) =>
+                val header = CborOut.build(_.tag(24).head(2, size))
+                (size + header.size, header :: done)
+            }
+            CborOut.build { w =>
+              headers.foreach(w.raw)
+              w.raw(answer)
+            }
           }
-          CborOut.build { w =>
-            headers.foreach(w.raw)
-            w.raw(answer)
-          }
-        }
 
   private def answerLeaf[S, E <: EraTag, A](
       env: QueryEnv,
@@ -656,10 +747,11 @@ object QueryAnswers:
       utxo: Map[TxIn, TxOut],
       era: ShelleyBasedEra[E],
       leaf: BlockQuery[E, A],
-      version: NtcVersion
+      version: NtcVersion,
+      table: QueryTable
   ): Either[Unanswered, Bytes] =
-    evaluateLeaf(env, view, utxo, era, leaf, version).flatMap(
-      encodeResult(env, era, leaf, _, version)
+    evaluateLeaf(env, view, utxo, era, leaf, version, table).flatMap(
+      encodeResult(env, era, leaf, _, version, table)
     )
 
   private def evaluateLeaf[S, E <: EraTag, A](
@@ -668,7 +760,8 @@ object QueryAnswers:
       utxo: Map[TxIn, TxOut],
       era: ShelleyBasedEra[E],
       q: BlockQuery[E, A],
-      version: NtcVersion
+      version: NtcVersion,
+      table: QueryTable
   ): Either[Unanswered, A] =
     import BlockQuery.*
     def eraFactsFor[X <: EraTag](target: ShelleyBasedEra[X]): Either[Unanswered, EraFacts[X]] =
@@ -765,16 +858,16 @@ object QueryAnswers:
       case GetNonMyopicMemberRewards(credentials) =>
         throughConway((fx, _) => RewardQueries.queryMembers(env, fx, credentials))
       case GetFilteredDelegationsAndRewardAccounts(credentials) =>
-        facts.flatMap(CertStateAnswers.evaluateDelegationsAndRewards(_, credentials))
-      case GetStakePools() => facts.flatMap(CertStateAnswers.evaluateStakePools)
+        facts.flatMap(CertStateAnswers.evaluateDelegationsAndRewards(_, credentials, table))
+      case GetStakePools() => facts.flatMap(CertStateAnswers.evaluateStakePools(_, table))
       case GetStakePoolParams(ids) =>
-        facts.flatMap(CertStateAnswers.evaluateStakePoolParams(_, env.mirror.network, ids))
+        facts.flatMap(CertStateAnswers.evaluateStakePoolParams(_, env.mirror.network, ids, table))
       case GetPoolState(ids) =>
-        facts.flatMap(CertStateAnswers.evaluatePoolState(_, env.mirror.network, ids))
+        facts.flatMap(CertStateAnswers.evaluatePoolState(_, env.mirror.network, ids, table))
       case GetStakeSnapshots(ids) =>
-        facts.flatMap(CertStateAnswers.evaluateStakeSnapshots(_, ids))
+        facts.flatMap(CertStateAnswers.evaluateStakeSnapshots(_, ids, table))
       case GetStakeDelegDeposits(credentials) =>
-        facts.flatMap(CertStateAnswers.evaluateStakeDelegDeposits(_, credentials))
+        facts.flatMap(CertStateAnswers.evaluateStakeDelegDeposits(_, credentials, table))
       case g @ GetConstitution() =>
         g.gov match
           case ConwayEraGov.ConwayGov =>
@@ -817,7 +910,20 @@ object QueryAnswers:
                     .flatMap((c, a) => a.drep.map(d => c -> EraViews.drep(d)))
                 )
             )
-          case ConwayEraGov.DijkstraGov => Left(Unanswered.Unsupported)
+          case ConwayEraGov.DijkstraGov =>
+            table match
+              case QueryTable.Node11_1 => Left(Unanswered.Unsupported)
+              case QueryTable.Leios =>
+                eraFactsFor(ShelleyBasedEra.SDijkstra).flatMap { fx =>
+                  fx.cert.leftMap(Unanswered.Refused(_)).map { cert =>
+                    cert.dState.accounts.states.iterator.flatMap { (key, account) =>
+                      val cred = EraRead.credential(key)
+                      account.drep
+                        .filter(_ => credentials.isEmpty || credentials(cred))
+                        .map(d => cred -> EraViews.drep(d))
+                    }.toMap
+                  }
+                }
       case GetAccountState() =>
         facts.flatMap(
           _.scalars
@@ -881,8 +987,22 @@ object QueryAnswers:
       case GetStakeDistribution() =>
         throughConway((fx, _) => currentFraction(env, fx).map(toLegacy))
       case GetPoolDistr2(ids) =>
-        throughConway((fx, _) => fx.pd.leftMap(Unanswered.Refused(_)).map(setSnapshotDistr(_, ids)))
-      case GetStakeDistribution2() => throughConway((fx, _) => currentFraction(env, fx))
+        facts.flatMap { fx =>
+          val distribution = era match
+            case ShelleyBasedEra.SDijkstra =>
+              table match
+                case QueryTable.Node11_1 => Left(Unanswered.Unsupported)
+                case QueryTable.Leios =>
+                  fx.snapshots.leftMap(Unanswered.Refused(_)).map(_.set.poolDistr)
+            case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
+                ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
+              fx.pd.leftMap(Unanswered.Refused(_))
+          distribution.map(pd => distributionForm(era).result(restrictPd(pd, ids)))
+        }
+      case GetStakeDistribution2() =>
+        (era, table) match
+          case (ShelleyBasedEra.SDijkstra, QueryTable.Node11_1) => Left(Unanswered.Unsupported)
+          case _ => facts.flatMap(currentStakeFraction(env, _))
       case GetLedgerPeerSnapshotLegacy() =>
         throughConway((fx, _) =>
           PeerSnapshotQueries.evaluateLegacy(env, fx, view.point, version.number >= 22)
@@ -917,7 +1037,8 @@ object QueryAnswers:
       era: ShelleyBasedEra[E],
       q: BlockQuery[E, A],
       result: A,
-      version: NtcVersion
+      version: NtcVersion,
+      table: QueryTable
   ): Either[Unanswered, Bytes] =
     import BlockQuery.*
     def throughConwayProtVer: Either[Unanswered, ProtVer] = era match
@@ -983,8 +1104,13 @@ object QueryAnswers:
       case QueryStakePoolDefaultVote(_) => Codec.intRange(0, 2).answer(result)
       case GetPoolDistr(_) | GetStakeDistribution() =>
         throughConwayProtVer.flatMap(v => legacyDistribution(result)(using v))
-      case GetPoolDistr2(_) | GetStakeDistribution2() =>
-        throughConwayProtVer.flatMap(v => poolDistribution(using v).answer(result))
+      case GetPoolDistr2(_) =>
+        distributionForm(era).codec(leiosSetDistribution)(using Versions.eraLow(era)).answer(result)
+      case GetStakeDistribution2() =>
+        given ProtVer = Versions.eraLow(era)
+        table match
+          case QueryTable.Node11_1 => poolDistribution.answer(shares(result))
+          case QueryTable.Leios    => leiosPoolDistr.answer(result)
       case GetMaxMajorProtocolVersion() => coin.answer(result)
       case GetDRepDelegations(_) =>
         Wire.sortedMapOf(nodeDRep, Wire.sortedSetOf(nodeCredential)).answer(result)

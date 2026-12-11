@@ -114,12 +114,19 @@ object StakePoolState:
   * injection registers none (`injectStakePools`, cardano-ledger f649f975
   * `Shelley/Transition.hs:526-543`). `future` holds the parameters of the re-registrations that
   * take effect at the next epoch (`psFutureStakePoolParams`).
+  *
+  * `blsKeyHashes` is the Leios build's fifth field (`psBlsKeyHashes`, `State/CertState.hs:260-262`,
+  * cardano-ledger 2db03976): the hash of every BLS key a registered pool uses through its active or
+  * its future parameters ([[BlsKey.hash]]). Only Dijkstra's POOL and POOLREAP maintain it, with its
+  * translation and genesis, which recompute it ([[PState.populateBlsKeyHashes]]); it is empty in
+  * every era before Dijkstra and in every state of the 11.1 layout, which has no such field.
   */
 final case class PState(
     vrfKeyHashes: SortedMap[VRFVerKeyHash, NonZero[Word64]],
     stakePools: SortedMap[KeyHash[StakePool], StakePoolState],
     future: SortedMap[KeyHash[StakePool], StakePoolParams],
-    retiring: SortedMap[KeyHash[StakePool], EpochNo]
+    retiring: SortedMap[KeyHash[StakePool], EpochNo],
+    blsKeyHashes: SortedSet[BlsVerKeyHash]
 ) derives Eq,
       Show,
       Diff
@@ -132,6 +139,23 @@ object PState:
   val future: Lens[PState, SortedMap[KeyHash[StakePool], StakePoolParams]] =
     Focus[PState](_.future)
   val retiring: Lens[PState, SortedMap[KeyHash[StakePool], EpochNo]] = Focus[PState](_.retiring)
+  val blsKeyHashes: Lens[PState, SortedSet[BlsVerKeyHash]] = Focus[PState](_.blsKeyHashes)
+
+  /** `populateBlsKeyHashes` (`State/CertState.hs:557-570`, cardano-ledger 2db03976): the BLS key
+    * hashes recomputed from nothing, the key of each registered pool's active parameters
+    * (`spsBlsKey`) and of each re-registration's future ones (`sppBlsKey`), aged-out keys included.
+    * Dijkstra's translation and genesis apply it ([[xyz.kd5ujc.scarab.ledger.rules.Translate]],
+    * [[xyz.kd5ujc.scarab.ledger.rules.GenesisStart]]). A pool or parameters of the 11.1 layout hold
+    * no key.
+    */
+  def populateBlsKeyHashes(ps: PState): PState =
+    val active = ps.stakePools.valuesIterator.flatMap(_.blsKey match
+      case PoolBlsKey.Leios(key) => key.map(s => BlsKey.hashKey(s.key))
+      case PoolBlsKey.Node11_1   => None)
+    val future = ps.future.valuesIterator.flatMap(_.blsKey match
+      case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)
+      case PoolParamsBlsKey.Node11_1   => None)
+    ps.copy(blsKeyHashes = Sorted.set((active ++ future).toList))
 
 /** `DRepState` (`DRep.hs:166-172`, cardano-ledger f649f975): a registered DRep. Not the node's
   * `DRepState` (another order, `BigInt` s, a `Set`).

@@ -33,6 +33,42 @@
   "val node.LeiosPeerVars#whetherBigLedgerPeer": null
  },
  "entries": {
+  "def node.LeiosFetchShared#accepted": {
+   "class": "Mirror",
+   "digest": "e16da742e09c646a",
+   "note": "Central accepted-announcement state shared by the relay and fetch logic.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      112,
+      145
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
+  "val node.LeiosFetchShared#announcements": {
+   "class": "Mirror",
+   "digest": "99f901be259fff34",
+   "note": "Central accepted-announcement state shared by the relay and fetch logic.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/AnnounceState.hs",
+     "lines": [
+      72,
+      82
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "AnnounceState"
+    }
+   ]
+  },
   "val node.LeiosFetchShared#credit": {
    "class": "Gap",
    "digest": "2cc937c65b8a4acf",
@@ -53,5 +89,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.LeiosFetchShared#validatedNow"
+   ],
+   "reason": "Exact conversion of the wall clock for the accepted-announcement timestamp."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchPeers.scala"
 }

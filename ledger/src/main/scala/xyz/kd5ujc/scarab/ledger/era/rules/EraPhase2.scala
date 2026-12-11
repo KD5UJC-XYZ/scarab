@@ -187,7 +187,7 @@ abstract class EraPhase2[E <: EraTag](val eraTx: AlonzoEraTx[E])(using
             val used = AlonzoPlutusEvaluate
               .resolveNeededPlutusScriptsWithPurpose(
                 protVer,
-                u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top),
+                u.getScriptsProvided(utxo, tx),
                 needed(u.getScriptsNeeded[TxLevel.Top](utxo, body)(using u.txOf.bodyOf.top)),
                 Map.empty
               )

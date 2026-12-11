@@ -554,7 +554,7 @@ class BabbagePlutusContextSuite
       val body = t.body[TxLevel.Top](c.era)
       val needed = eraNeeded(c)
       assertEquals(u.getScriptsHashesNeeded(scriptsNeeded(c)), needed.map(_._3).toSet, c.name)
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, c.era).unScriptsProvided
+      val provided = u.getScriptsProvided(utxo, c.era).unScriptsProvided
       assert(provided.forall((h, sc) => s.hashScript(sc) == h), c.name)
       val bodyOutHashes =
         (t.bodyOf.outputs[TxLevel.Top](body)(using t.bodyOf.top).map(BabbageTxOut.toStored) ++
@@ -596,7 +596,7 @@ class BabbagePlutusContextSuite
     cases.foreach { c =>
       val utxo = utxoOf(c)
       val st = BabbageEraUTxO.mkStAnnTx(c.posix, eraParams(c), utxo, Map.empty, c.era)
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, c.era)
+      val provided = u.getScriptsProvided(utxo, c.era)
       val (cache, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[Babbage](
         protVer(c.major),
         provided,

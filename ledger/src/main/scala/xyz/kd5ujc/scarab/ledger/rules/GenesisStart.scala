@@ -432,11 +432,13 @@ object GenesisStart:
 
   /** Dijkstra's `injectIntoTestState` after Conway's (cardano-ledger 9df9f98c
     * `Dijkstra/Transition.hs:59-62, 80-101`): the VRF key hashes counted again for the pools the
-    * genesis registered without POOL (`populateVRFKeyHashes`), and the Leios committee seated on
-    * the initial snapshots (`seatInitialLeiosCommittee`): the mark taken again at the state's epoch
-    * with the parameters' committee size and the key age the KES constants give, which selects its
-    * committee, and the set and go snapshots seeded from it. The state is of the Leios layout; a
-    * Dijkstra state of the 11.1 layout is not held.
+    * genesis registered without POOL (`populateVRFKeyHashes`), and their BLS key hashes collected
+    * again (`populateBlsKeyHashes . populateVRFKeyHashes`, `Dijkstra/Transition.hs:58-63` at
+    * cardano-ledger 2db03976), and the Leios committee seated on the initial snapshots
+    * (`seatInitialLeiosCommittee`): the mark taken again at the state's epoch with the parameters'
+    * committee size and the key age the KES constants give, which selects its committee, and the
+    * set and go snapshots seeded from it. The state is of the Leios layout; a Dijkstra state of the
+    * 11.1 layout is not held.
     */
   private def seatInitialLeiosCommittee(
       globals: Globals,
@@ -446,7 +448,10 @@ object GenesisStart:
     val ls = nes.es.ls
     // the counts recomputed from nothing, as 9df9f98c's `populateVRFKeyHashes` does
     // (`State/CertState.hs:528-538`), the Leios build's (the only build with Dijkstra)
-    val counted = EraLedger.withPState(ls, Translate.populateVRFKeyHashes(EraLedger.pState(ls)))
+    val counted = EraLedger.withPState(
+      ls,
+      PState.populateBlsKeyHashes(Translate.populateVRFKeyHashes(EraLedger.pState(ls)))
+    )
     val snapshots = nes.es.snapshots
     snapshots.layout match
       case SnapShots.Layout.Node11_1 =>
@@ -788,6 +793,13 @@ object GenesisStart:
           seeded(snapshots.copy(mark = seed), NewEpochState.Layout.Node11_1(PoolDistr.of(seed)))
         )
       case leios: SnapShots.Layout.Leios =>
+        // a record update of the state (9df9f98c `Shelley/Transition.hs:598-618`): the slot of the
+        // last tick is kept, `minBound` at genesis (cardano-ledger 2db03976
+        // `Shelley/Transition.hs:452`)
+        val kept = nes.layout match
+          case l: NewEpochState.Layout.Leios => l
+          case NewEpochState.Layout.Node11_1(_) =>
+            NewEpochState.Layout.empty(StateLayout.Leios)
         LeiosCommitteeSelection
           .ofMark(seed, leios)
           .leftMap(GenesisStartError.LeiosCommittee(_))
@@ -799,6 +811,6 @@ object GenesisStart:
                 go = seed,
                 layout = leios.copy(setCommittee = committee)
               ),
-              NewEpochState.Layout.Leios
+              kept
             )
           )

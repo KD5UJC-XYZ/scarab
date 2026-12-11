@@ -12,6 +12,8 @@ import xyz.kd5ujc.scarab.ledger.{
   InvalidOffer,
   OfferedPart
 }
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.bls.SeatId
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
@@ -37,15 +39,23 @@ enum AnnouncementVerdict[+V]:
   * `LeiosDemoLogic.hs` 2140-2164 at ouroboros-consensus 2416493b): the slot its announcements and
   * offers were pruned to, what it announced, for the dedup and the equivocation count, and which
   * parts it offered of each point, so that repeating either costs it the connection. The offers are
-  * kept here, not read back from the fetch logic's offerings, which it evicts from as it acts.
+  * kept here, not read back from the fetch logic's offerings, which it evicts from as it acts. The
+  * announcing blocks it sent, by hash with their election slots, and the election slots and seats
+  * it voted in hold its votes to them (`lnpsAnnouncedRbHashes`, `lnpsVotes`, ouroboros-consensus
+  * a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:119-123`).
   */
 final case class LeiosNotifyPeerState(
     pruneSlot: Word64,
     announcements: LeiosAnnouncements[AnnouncingHeader],
-    offers: SortedMap[EbPoint, PeerOffer]
+    offers: SortedMap[EbPoint, PeerOffer],
+    announcedRbHashes: Map[Bytes, Word64],
+    votes: Set[(Word64, SeatId)]
 ):
   /** `pruneLeiosNotifyPeerStateToImmTip` (`LeiosDemoLogic.hs` 2166-2187): to the immutable tip's
     * slot, where it is above the slot pruned to; at the origin, or a tip not above it, unchanged.
+    * The announcing blocks go with their elections (`pruneLeiosNotifyPeerState`'s
+    * `lnpsAnnouncedRbHashes`, ouroboros-consensus a65b396b
+    * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/State.hs:142-170`).
     */
   def prunedToImmTip(immTip: Option[Word64]): LeiosNotifyPeerState =
     immTip match
@@ -53,47 +63,66 @@ final case class LeiosNotifyPeerState(
         LeiosNotifyPeerState(
           tip,
           announcements.prunedToImmTip(tip),
-          offers.dropWhile((point, _) => point.slot.toBigInt < tip.toBigInt)
+          offers.dropWhile((point, _) => point.slot.toBigInt < tip.toBigInt),
+          announcedRbHashes.filter((_, slot) => slot.toBigInt >= tip.toBigInt),
+          votes.filter((slot, _) => slot.toBigInt >= tip.toBigInt)
         )
       case Some(_) | None => this
 
-  /** `announcedIt` (`LeiosDemoLogic.hs` 2244-2250): whether one of this peer's announcements in the
-    * point's slot (`announcementsInSlot`, `Announcements.hs` 93-108) is of the point's endorser
-    * block.
+  /** The announcing block of `rbHash`, of slot `slot`, sent by this peer and accepted from it
+    * (`onLeiosNotifyAnnouncement`'s `lnpsAnnouncedRbHashes`, ouroboros-consensus a65b396b
+    * `Client/State.hs:336-341`), so that its votes can be held to it.
+    */
+  def announcedBlock(rbHash: Bytes, slot: Word64): LeiosNotifyPeerState =
+    copy(announcedRbHashes = announcedRbHashes.updated(rbHash, slot))
+
+  /** Whether this peer sent the announcing block of `rbHash`: a vote for any other costs it the
+    * connection (`ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
+    * `Client/State.hs:474-477`).
+    */
+  def sentAnnouncingBlock(rbHash: Bytes): Boolean = announcedRbHashes.contains(rbHash)
+
+  /** The election slot of the announcing block of `rbHash` this peer sent, if it sent it. */
+  def announcingSlot(rbHash: Bytes): Option[Word64] = announcedRbHashes.get(rbHash)
+
+  /** Whether this peer sent a vote of seat `seat` in election slot `slot` (`lnpsVotes`,
+    * ouroboros-consensus a65b396b `MiniProtocol/LeiosNotify/Client/State.hs:122-123`).
+    */
+  def votedIn(slot: Word64, seat: SeatId): Boolean = votes.contains((slot, seat))
+
+  /** This peer's vote of seat `seat` in election slot `slot` recorded. */
+  def voted(slot: Word64, seat: SeatId): LeiosNotifyPeerState =
+    copy(votes = votes + ((slot, seat)))
+
+  /** Whether this peer announced the point's EB in its election slot (ouroboros-consensus d6856cd1,
+    * LeiosNotify client `State.announcedIt`).
     */
   def announcedIt(point: EbPoint): Boolean =
-    announcements.live
-      .rangeFrom(ElId(point.slot, xyz.kd5ujc.scarab.codec.Bytes.empty))
-      .takeWhile((el, _) => el.slot.toBigInt == point.slot.toBigInt)
-      .valuesIterator
-      .flatMap {
-        case ElState.OneAnnouncement(a)     => Iterator(a)
-        case ElState.TwoAnnouncements(a, b) => Iterator(a, b)
-      }
-      .exists(_.fields.ebHash == point.hash)
+    announcements.inSlot(point.slot).exists(_.fields.ebHash == point.hash)
 
-  /** `checkLeiosBlockOffer` (`LeiosDemoLogic.hs` 2207-2241): an offer below the slot pruned to is
-    * too old; a second offer of the body a repeat; a size of no byte or above
-    * [[LeiosNotifyPeerState.MaxEbBytesSize]] too big; an endorser block the peer never announced
-    * refused; otherwise the body offer is recorded at the size claimed, which is free.
+  /** `checkLeiosBlockOffer` (ouroboros-consensus d6856cd1
+    * `MiniProtocol/LeiosNotify/Client/State.hs:225-249`). Only an announced, fresh, first offer
+    * needs a forecast from the immutable ledger for its own slot. An absent bound means outside the
+    * forecast horizon; an era without Leios has bound zero.
     */
-  def blockOffer(point: EbPoint, claimed: BytesSize): Either[InvalidOffer, LeiosNotifyPeerState] =
+  def blockOffer[E](point: EbPoint, claimed: BytesSize)(
+      forecast: => Either[E, Option[Word32]]
+  ): Either[InvalidOffer | E, LeiosNotifyPeerState] =
     val seen = offers.getOrElse(point, PeerOffer.empty)
     if point.slot.toBigInt < pruneSlot.toBigInt then
       Left(InvalidOffer.OfferTooOld(point, pruneSlot))
     else if seen.offeredBody.isDefined then
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Body))
-    else if claimed == BytesSize.zero || claimed > LeiosNotifyPeerState.MaxEbBytesSize then
-      Left(
-        InvalidOffer.BlockOfferTooBig(
-          point,
-          Word32.wrap(claimed.toLong),
-          Word32.wrap(LeiosNotifyPeerState.MaxEbBytesSize.toLong)
-        )
-      )
     else if !announcedIt(point) then
       Left(InvalidOffer.BlockOfferWithoutAnnouncement(point, Word32.wrap(claimed.toLong)))
-    else Right(copy(offers = offers.updated(point, seen.copy(offeredBody = Some(claimed)))))
+    else
+      forecast.flatMap[InvalidOffer | E, LeiosNotifyPeerState] {
+        case None => Left(InvalidOffer.BlockOfferOutsideHorizon(point))
+        case Some(bound) if claimed == BytesSize.zero || claimed.toLong > bound.toLong =>
+          Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(claimed.toLong), bound))
+        case Some(_) =>
+          Right(copy(offers = offers.updated(point, seen.copy(offeredBody = Some(claimed)))))
+      }
 
   /** `checkLeiosClosureOffer` (`LeiosDemoLogic.hs` 2256-2278): held to the same announcement as the
     * body offer and otherwise independent of it.
@@ -113,12 +142,13 @@ final case class LeiosNotifyPeerState(
 object LeiosNotifyPeerState:
   /** `emptyLeiosNotifyPeerState` (`LeiosDemoLogic.hs` 2158-2164): pruned to slot 0. */
   val empty: LeiosNotifyPeerState =
-    LeiosNotifyPeerState(Word64.fromUnsigned(0L), LeiosAnnouncements.empty, SortedMap.empty)
-
-  /** `maxLeiosEbBytesSize` (`LeiosDemoOnlyTestFetch.hs` 213-215 at ouroboros-consensus 2416493b):
-    * the most bytes any endorser block may have, the bound of the guardrails script.
-    */
-  val MaxEbBytesSize: BytesSize = BytesSize.wrap(600L * 1000L)
+    LeiosNotifyPeerState(
+      Word64.fromUnsigned(0L),
+      LeiosAnnouncements.empty,
+      SortedMap.empty,
+      Map.empty,
+      Set.empty
+    )
 
   /** `onAnnouncement` (`LeiosDemoLogic/Announcements.hs` 201-232 at ouroboros-consensus 2416493b):
     * the announcement counted against this peer's first ([[LeiosAnnouncements.extendLive]]: a

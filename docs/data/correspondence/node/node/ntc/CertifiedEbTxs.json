@@ -1,0 +1,121 @@
+{
+ "entries": {
+  "def node.ntc.CertifiedEbTxs.announcedBy": {
+   "class": "Mirror",
+   "digest": "7c410ea66a9adeed",
+   "evidence": [
+    "CertifiedEbTxsSuite"
+   ],
+   "note": "Extracts the EB point from the announcing header, including its slot and original EB hash.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs",
+     "lines": [
+      191,
+      196
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "announcedEb"
+    }
+   ]
+  },
+  "def node.ntc.CertifiedEbTxs.following": {
+   "class": "Gap",
+   "digest": "d3b42cabd6716e25",
+   "note": "The local follower retains the previous announcement, restores it on rollback and inlines the resolved certified closure before sending a block. The historical suite exercises positive and refused cases. The paired W49 node refusal on a missing or undecodable closure remains outstanding. CertifiedEbTxsSuite supplies local regression coverage.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs",
+     "lines": [
+      152,
+      190
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inlineCertifiedEbTxsFollower"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs",
+     "lines": [
+      198,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inlineCertifiedEbTxs"
+    }
+   ]
+  },
+  "def node.ntc.CertifiedEbTxs.prepared": {
+   "class": "Gap",
+   "digest": "ec8a14eb3c726cad",
+   "note": "The local follower retains the previous announcement, restores it on rollback and inlines the resolved certified closure before sending a block. The historical suite exercises positive and refused cases. The paired W49 node refusal on a missing or undecodable closure remains outstanding. CertifiedEbTxsSuite supplies local regression coverage.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs",
+     "lines": [
+      152,
+      190
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inlineCertifiedEbTxsFollower"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs",
+     "lines": [
+      198,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inlineCertifiedEbTxs"
+    }
+   ]
+  },
+  "object node.ntc.CertifiedEbTxs": {
+   "class": "Gap",
+   "digest": "21fd4c50762799ef",
+   "note": "The local follower retains the previous announcement, restores it on rollback and inlines the resolved certified closure before sending a block. The historical suite exercises positive and refused cases. The paired W49 node refusal on a missing or undecodable closure remains outstanding. CertifiedEbTxsSuite supplies local regression coverage.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs",
+     "lines": [
+      152,
+      190
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inlineCertifiedEbTxsFollower"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/ChainSync/Server.hs",
+     "lines": [
+      198,
+      236
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "inlineCertifiedEbTxs"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "enum node.ntc.CertifiedEbTxs.Sent"
+   ],
+   "reason": "Scarab records whether a prepared response can reuse its original validated RawNtNBlock or must frame the inlined bytes. The Haskell follower directly returns a Serialised block."
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ntc/CertifiedEbTxs.scala"
+}

@@ -23,7 +23,7 @@ import xyz.kd5ujc.scarab.storage.haskell.state.NodeOrders.given
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The genesis injection of a chain that starts in Conway, in the Leios layout, against the native
-  * `injectIntoTestState` of the Leios testnet's build (`fixtures/reference/leios-genesis`): the
+  * `injectIntoTestState` of the Leios testnet's build (`fixtures/reference/leios-genesis-w49`): the
   * testnet's genesis files and changes to its pool's voting key. Each case's files are read as the
   * Leios build reads them ([[GenesisInjections.read]]) and injected into the native start state
   * ([[GenesisStart.inject]]); every verdict is compared, and of every accepted case the resulting
@@ -40,7 +40,7 @@ class LeiosGenesisReferenceSuite extends FunSuite:
   private val pools = Wire.mapOf(codecs.keyHash[StakePool], codecs.stakePoolState)
   private val utxo = Wire.sortedMapOf(UtxoCodecs.txIn, UtxoCodecs.txOut)
 
-  private val config = Path.of("fixtures/leios/testnet/config")
+  private val config = Path.of("fixtures/leios/testnet-w49/config")
 
   // the node's globals for the testnet's configuration (Conway's injection reads none of them)
   private lazy val globals: Globals =
@@ -68,7 +68,7 @@ class LeiosGenesisReferenceSuite extends FunSuite:
   private def right[E, A](e: Either[E, A]): A = e.fold(x => fail(x.toString), identity)
 
   private val rows: Vector[HCursor] = Files
-    .readString(Path.of("fixtures/reference/leios-genesis/cases.jsonl"))
+    .readString(Path.of("fixtures/reference/leios-genesis-w49/cases.jsonl"))
     .linesIterator
     .filter(_.nonEmpty)
     .map(line => right(parser.parse(line)).hcursor)

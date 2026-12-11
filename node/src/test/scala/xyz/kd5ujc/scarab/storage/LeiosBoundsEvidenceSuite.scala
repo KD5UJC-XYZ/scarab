@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.node.RecordedLeiosSetup
 import java.nio.file.{Files as JFiles, Path as JPath}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
@@ -25,18 +26,18 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 import xyz.kd5ujc.scarab.storage.haskell.state.{Envelope, HaskellLedgerFile, HaskellState}
 
-/** The era history's bounds under `--reference-build leios-rc-2026w47` (#826) against the states a
+/** The era history's bounds under `--reference-build leios-rc-2026w49` (#826) against the states a
   * node of that build wrote on a devnet that crossed from Conway into Dijkstra at epoch 1
-  * (`fixtures/leios/state`): the bounds of the chain's origin as the genesis start builds them, and
-  * the bound where Dijkstra starts as the block step places it ([[MirrorStep.startOf]]), each
+  * (`fixtures/leios/state-w49`): the bounds of the chain's origin as the genesis start builds them,
+  * and the bound where Dijkstra starts as the block step places it ([[MirrorStep.startOf]]), each
   * compared field for field, the next Peras round included, with the bounds of the captured
   * telescopes; and the node-to-client era history of the build.
   */
 class LeiosBoundsEvidenceSuite extends FunSuite:
-  private val fixture = JPath.of("fixtures/leios/state")
+  private val fixture = JPath.of("fixtures/leios/state-w49")
   private val setup =
-    NodeSetup
-      .fromDirectory(ReferenceBuild.Leios)(fixture.resolve("genesis"))
+    RecordedLeiosSetup
+      .fromDirectory(JPath.of("fixtures/dijkstra-devnet-w49/genesis"))
       .fold(e => fail(e.message), identity)
   private val placement = Placement(setup.geometry, setup.byronHistory, setup.praos.forks)
   private val start: MirrorState = setup.mirrorStart
@@ -75,7 +76,7 @@ class LeiosBoundsEvidenceSuite extends FunSuite:
   test("the genesis start's bounds are the captured last Conway state's, round zero throughout") {
     val conway =
       HaskellLedgerFile
-        .decode(state("conway-195"), StateLayout.Leios)
+        .decode(state("conway-197"), StateLayout.Leios)
         .fold(e => fail(e.render), identity)
     val ext = conway.ext.getOrElse(fail("a Shelley-based state"))
     assertEquals(
@@ -99,12 +100,12 @@ class LeiosBoundsEvidenceSuite extends FunSuite:
   ) {
     val conway =
       HaskellLedgerFile
-        .decode(state("conway-195"), StateLayout.Leios)
+        .decode(state("conway-197"), StateLayout.Leios)
         .fold(e => fail(e.render), identity)
     val conwayStart = conway.ledger.current.start
-    // the first Dijkstra block is at slot 203
-    val dijkstraStart = MirrorStep.startOf(placement, Era.Dijkstra, 203, conwayStart)
-    val ((ledgerPast, ledgerStart), (depPast, depStart)) = telescopes(state("dijkstra-203"))
+    // the first Dijkstra block is at slot 207
+    val dijkstraStart = MirrorStep.startOf(placement, Era.Dijkstra, 207, conwayStart)
+    val ((ledgerPast, ledgerStart), (depPast, depStart)) = telescopes(state("dijkstra-207"))
     // what the step's `into` makes of the Conway telescope: Conway ends where Dijkstra starts
     val expectedPast = conway.ledger.past :+ Past(conwayStart, dijkstraStart)
     assertEquals(ledgerPast, expectedPast)
@@ -154,10 +155,10 @@ class LeiosBoundsEvidenceSuite extends FunSuite:
   }
 
   test(
-    "GetInterpreter of the 11.1 build of the same network: bounds of three items, no round length"
+    "GetInterpreter of the 11.1 build on a release-compatible devnet: bounds of three items, no round length"
   ) {
     val eleven = NodeSetup
-      .fromDirectory(ReferenceBuild.Release11_1)(fixture.resolve("genesis"))
+      .fromDirectory(ReferenceBuild.Release11_1)(JPath.of("fixtures/leios/state/genesis"))
       .fold(e => fail(e.message), identity)
     val eras = eleven.mirrorStart.summary(
       Placement(eleven.geometry, eleven.byronHistory, eleven.praos.forks)
@@ -176,13 +177,13 @@ class LeiosBoundsEvidenceSuite extends FunSuite:
 
   test("leaving Byron in the Leios layout: the hand-over places Conway's start in the layout") {
     // a chain of this network started in Byron (the Byron start of the build's layout), handed over
-    // by the devnet's block of slot 195: `startOf` from Byron's start, the layout carried
+    // by the devnet's block of slot 197: `startOf` from Byron's start, the layout carried
     val byron = ByronMirror
       .of(setup.mirrorEnv(), None, start.protocol.dep, start.consensus, MirrorProvenance.complete)
       .fold(e => fail(e.toString), identity)
     assertEquals(byron.ext.layout, start.ext.layout)
     val block = Block.decode(
-      Bytes.wrap(JFiles.readAllBytes(fixture.resolve("conway-195/block"))),
+      Bytes.wrap(JFiles.readAllBytes(fixture.resolve("conway-197/block"))),
       setup.geometry.byron.epochSlots
     ) match
       case Right(b: Block.Shelley) => b

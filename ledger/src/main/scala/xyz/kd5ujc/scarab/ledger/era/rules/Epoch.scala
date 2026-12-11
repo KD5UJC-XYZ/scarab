@@ -11,8 +11,10 @@ import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.rules.{
   Convert,
   DijkstraPoolReap,
+  DijkstraPoolUpdate,
   DijkstraSnap,
   Embed,
+  EraLedger,
   Globals,
   HardFork,
   PoolreapState,
@@ -31,7 +33,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EpochNo,
   EpochState,
   EraTag,
+  PState,
   PoolDistr,
+  ShelleyBasedEra,
   SnapShots,
   Sorted,
   Staking,
@@ -150,10 +154,12 @@ object ConwayEpoch:
     CommitteeState(committeeState.creds.filter((cold, _) => members.contains(Convert.back(cold))))
 
 /** Dijkstra's EPOCH on the era types (cardano-ledger 9df9f98c
-  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Epoch.hs:153-244`, `epochTransition`), the
-  * node's, which its NEWEPOCH runs ([[DijkstraNewEpoch]]). In the reference's order:
+  * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/Epoch.hs:153-244`, `epochTransition`;
+  * POOLUPDATE after SNAP at 7e72138b, `:162-276`), the node's, which its NEWEPOCH runs
+  * ([[DijkstraNewEpoch]]). In the reference's order:
   *
-  *   1. POOLREAP, Dijkstra's ([[DijkstraPoolReap]]);
+  *   1. POOLREAP, Dijkstra's ([[DijkstraPoolReap]]), which adopts the future parameters of the
+  *      pools retiring at the epoch alone and retires them;
   *   2. the ratification the pulser reached (`extractDRepPulsingState`), its withdrawals applied
   *      ([[ConwayEpoch.applyEnactedWithdrawals]]) and the proposals with its enactment applied
   *      ([[Proposals.proposalsApplyEnactment]]);
@@ -166,8 +172,10 @@ object ConwayEpoch:
   *      the donations and the unclaimed deposits, the deposits counted again (`totalObligation`)
   *      and the donations reset;
   *   5. HARDFORK, Conway's ([[HardFork]]), if the protocol version changed;
-  *   6. SNAP, Dijkstra's ([[DijkstraSnap]]), with the parameters now current;
-  *   7. the fresh pulser over the new mark's pool distribution
+  *   6. SNAP, Dijkstra's ([[DijkstraSnap]]), with the parameters now current, every other pool's
+  *      future parameters still pending;
+  *   7. POOLUPDATE ([[DijkstraPoolUpdate]]): those pools adopt them (7e72138b);
+  *   8. the fresh pulser over the new mark's pool distribution
   *      ([[DRepPulser.setFreshDRepPulsingState]]), computed to completion.
   *
   * POOLREAP, HARDFORK and SNAP are the node's rules on the node's records, which read no governance
@@ -182,6 +190,12 @@ object DijkstraEpoch:
 
   private def snapshots: Lens[EpochGovState[Dijkstra], SnapShots] =
     EpochGovState.es[Dijkstra].andThen(EpochState.snapshots[Dijkstra])
+
+  private def pState: Lens[EpochGovState[Dijkstra], PState] =
+    given ShelleyBasedEra[Dijkstra] = ShelleyBasedEra.SDijkstra
+    Lens[EpochGovState[Dijkstra], PState](s => EraLedger.pState(s.es.ls))(p =>
+      s => s.copy(es = s.es.copy(ls = EraLedger.withPState(s.es.ls, p)))
+    )
 
   private def vocab[F[_]: Monad, A](result: Either[VocabError, A])(using
       Raise[F, TickFailure]
@@ -301,8 +315,24 @@ object DijkstraEpoch:
               TickFailure
             ](DijkstraSnap.sts, (epochState2.ls, govState1.cgsCurPParams), eNo)
           }
-          snapped <- st.get
-          epochState3 = snapped.es
+          // POOLUPDATE after SNAP (`Dijkstra/Rules/Epoch.hs:263-275`, cardano-ledger 7e72138b): the
+          // pools that do not retire adopt their future parameters once the mark snapshot is taken,
+          // before the fresh pulser takes its copy of the pools
+          _ <- {
+            given Embed[PState, EpochGovState[Dijkstra], TickFailure, TickFailure] =
+              Embed(pState, identity[TickFailure])
+            Sts.trans[
+              F,
+              Unit,
+              PState,
+              EpochGovState[Dijkstra],
+              EpochNo,
+              TickFailure,
+              TickFailure
+            ](DijkstraPoolUpdate.sts, (), eNo)
+          }
+          updated <- st.get
+          epochState3 = updated.es
           stakePoolDistr = PoolDistr.of(epochState3.snapshots.mark)
           govState2 <- vocab(
             DRepPulser.setFreshDRepPulsingState[Dijkstra](

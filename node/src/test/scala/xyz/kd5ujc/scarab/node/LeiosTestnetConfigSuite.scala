@@ -8,7 +8,7 @@ import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, NtnVersion, NtnVersionTable, StateLayout}
 import xyz.kd5ujc.scarab.models.runtime.ConstraintViolation
 import xyz.kd5ujc.scarab.storage.haskell.state.StateNotWritable
 
@@ -26,6 +26,24 @@ class LeiosTestnetConfigSuite extends FunSuite:
       .fold(e => fail(e.message), identity)
   private def read(name: String): Option[Array[Byte]] =
     Option.when(Files.exists(dir.resolve(name)))(Files.readAllBytes(dir.resolve(name)))
+
+  test("PreparedForgingLeadSlots defaults to one, accepts zero, and is ignored by release builds") {
+    def parse(build: ReferenceBuild, json: String) = NodeConfig.parse(build)(json)
+    def lead(json: String) =
+      parse(ReferenceBuild.Leios, json).map(_.settings.leios.preparedForgingLeadSlots.toBigInt)
+    assertEquals(lead("{}"), Right(BigInt(1)))
+    assertEquals(lead("""{"PreparedForgingLeadSlots":null}"""), Right(BigInt(1)))
+    assertEquals(lead("""{"PreparedForgingLeadSlots":0}"""), Right(BigInt(0)))
+    assertEquals(lead("""{"PreparedForgingLeadSlots":3}"""), Right(BigInt(3)))
+    val invalid = """{"PreparedForgingLeadSlots":-1}"""
+    assert(lead(invalid).isLeft)
+    List(ReferenceBuild.Release11_1, ReferenceBuild.Release11_2).foreach { build =>
+      assertEquals(
+        parse(build, invalid).map(_.ignoredKeys),
+        Right(List("PreparedForgingLeadSlots"))
+      )
+    }
+  }
 
   test("every genesis hash the configuration lists is the hash of the published file") {
     assertEquals(NodeSetup.verifyHashes(config, read), Right(()))
@@ -49,18 +67,22 @@ class LeiosTestnetConfigSuite extends FunSuite:
     assertEquals(config.requiresNetworkMagic, Some(true))
   }
 
-  test("the testnet enables experimental protocols, so the node offers version 16 to its relay") {
+  test("the testnet enables experimental protocols, so the node offers version 17 to its relay") {
     assertEquals(config.settings.experimentalProtocolsEnabled, true)
-    assertEquals(config.settings.maxNtnVersion, NtnVersion.V16)
+    assertEquals(config.settings.maxNtnVersion(NtnVersionTable.Leios), NtnVersion.V17)
   }
 
-  test("the live configuration retains the Leios and LedgerDB settings, the store's used") {
+  test(
+    "the published configuration retains the supported settings and ignores its former selectors"
+  ) {
     val settings = config.settings
     assertEquals(settings.dijkstraHardForkEpoch, Some(BigInt(0)))
     assertEquals(settings.leios.egressBudgetMbps, 250.0)
     assertEquals(settings.leios.database, LeiosDbBackend.SQLite)
-    assertEquals(settings.leios.minOfferLead.map(_.toBigInt), Some(BigInt(1200)))
-    assertEquals(settings.leios.adaptiveEndorsements, Some(LeiosAdaptiveSettings()))
+    assertEquals(
+      settings.leios.adaptiveEndorsements,
+      Some(LeiosAdaptiveEndorsements.Config.default)
+    )
     assertEquals(settings.ledgerDb.backend, LedgerDbBackend.V2InMemory)
     assertEquals(
       settings.ledgerDb.queryBatchSize,
@@ -72,22 +94,20 @@ class LeiosTestnetConfigSuite extends FunSuite:
     assertEquals(interval, Some(BigInt(4320)))
     assertEquals(settings.ledgerDb.snapshots.minimumDelaySeconds, BigInt(300))
     assertEquals(settings.ledgerDb.snapshots.maximumDelaySeconds, BigInt(1080))
-    for key <- List(
-        "EgressBudgetMbps",
-        "LeiosAdaptiveEndorsements",
-        "LedgerDB"
-      )
-    do assert(settings.unsupported.contains(s"$key: recognised but unused"))
-    // its SQLite backend is where the Leios build's node opens the endorser-block store, whose
-    // LeiosNotify servers offer by the lead
+    assert(!settings.unsupported.contains("EgressBudgetMbps: recognised but unused"))
+    assert(settings.unsupported.contains("LedgerDB: recognised but unused"))
+    // the Leios build runs the adaptive endorsements its keys configure
+    assert(!settings.unsupported.contains("LeiosAdaptiveEndorsements: recognised but unused"))
+    // Both selectors present in these older published configs were removed by 2d43d1c5.
+    assert(config.ignoredKeys.contains("LeiosMinOfferLead"))
+    assert(config.ignoredKeys.contains("LeiosDbConfig"))
     assert(!settings.unsupported.contains("LeiosDbConfig: recognised but unused"))
-    assert(!settings.unsupported.contains("LeiosMinOfferLead: recognised but unused"))
   }
 
   test("the node setup reads the genesis, funds and pool from `extraConfig` included") {
     val setup =
-      NodeSetup
-        .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+      RecordedLeiosSetup
+        .fromConfigFile(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     assertEquals(setup.identity.magic, 164L)
     assertEquals(setup.genesis.geometry.epochSize, BigInt(21600))
@@ -109,8 +129,8 @@ class LeiosTestnetConfigSuite extends FunSuite:
 
   test("the start state is in the Leios layout throughout: it writes as a Leios ledger file only") {
     val setup =
-      NodeSetup
-        .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+      RecordedLeiosSetup
+        .fromConfigFile(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     val file = xyz.kd5ujc.scarab.storage.haskell.state.HaskellLedgerFile
       .of(setup.mirrorStart.ext)
@@ -137,8 +157,8 @@ class LeiosTestnetConfigSuite extends FunSuite:
     "Dijkstra's epoch-0 trigger is carried, and under the Leios build the node starts in Dijkstra"
   ) {
     val setup =
-      NodeSetup
-        .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+      RecordedLeiosSetup
+        .fromConfigFile(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     val forks = setup.praos.forks
     assertEquals(
@@ -156,8 +176,8 @@ class LeiosTestnetConfigSuite extends FunSuite:
   }
   test("the node setup reads the Dijkstra genesis the configuration names") {
     val setup =
-      NodeSetup
-        .fromConfigFile(ReferenceBuild.Leios)(dir.resolve("config.json"))
+      RecordedLeiosSetup
+        .fromConfigFile(dir.resolve("config.json"))
         .fold(e => fail(e.message), identity)
     val dijkstra = setup.globals.dijkstra.fold(fail("no Dijkstra genesis was read"))(identity)
     assertEquals(dijkstra.leiosCommitteeSize, BigInt(900))

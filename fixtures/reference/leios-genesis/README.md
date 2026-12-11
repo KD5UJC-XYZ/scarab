@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Native Leios genesis injections
 
+This is the historical W47 corpus. The current Scala differential runs the [W49 recording](../leios-genesis-w49/README.md). The original inputs and native replay remain available here.
+
 Captured on 2026-11-14 from the pinned Leios ledger image by [the harness](../../../scripts/oracle/leios-genesis/Main.hs).
 The image ID, the ledger and cardano-base revisions, the digests of the genesis files, the harness,
 the cases and the seven source files the result depends on are in [provenance.json](provenance.json).
@@ -26,7 +28,7 @@ check the proof), with an unknown field, and in the legacy `staking.pools` inste
 a missing or non-text field, hex that is odd, not hex, prefixed `0x` or empty, a key or proof of
 another length, the point at infinity, a point not on the curve, and an uncompressed form.
 
-`LeiosGenesisReferenceSuite` reads each case's files with `GenesisInjections.read` in the Leios
+The W47 `LeiosGenesisReferenceSuite` read each case's files with `GenesisInjections.read` in the Leios
 layout and injects them into the decoded start state with `GenesisStart.inject`. It compares every
 acceptance verdict and, for every accepted case, the state's digest and the bytes of its UTxO,
 snapshots and pool states. Native messages are kept for diagnosis; they are not compared with

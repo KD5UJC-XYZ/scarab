@@ -15,16 +15,16 @@ enum LeiosFetchFault:
   /** `MsgLeiosBlock hash mismatch`: the body does not hash to the endorser block asked for. */
   case BodyHashMismatch(point: EbPoint, received: EbHash)
 
-  /** `MsgLeiosBlock duplicate tx hashes`: the body lists a transaction hash at two offsets, in the
-    * hashes' order.
+  /** W49 `ExnLeiosBlockTooBig` (ouroboros-consensus d6856cd1 `LeiosFetch/Client/Replies.hs`): the
+    * serialized EB body exceeds the ledger bound at its requested slot.
     */
-  case DuplicateTxHashes(point: EbPoint, hashes: Vector[LeiosTxHash])
+  case BlockTooBig(point: EbPoint, sent: Word32, bound: Word32)
 
-  /** A body that hashes to the endorser block asked for and that the store cannot hold (none
-    * listed, or a hash that is not 32 bytes): the wire's decoder admits neither, and no such body
-    * hashes to a requested point, so this is never met.
+  /** `ExnLeiosBlockUndecodable` (ouroboros-consensus e22007791 `Client/Replies.hs:353-354`): bytes
+    * that hash to the endorser block asked for and are not one, as the ledger decodes it (none
+    * listed, a transaction listed twice, a hash that is not 32 bytes, a size beyond a `Word32`).
     */
-  case BodyNotStorable(point: EbPoint, cause: DomainError)
+  case BlockUndecodable(point: EbPoint, cause: DomainError)
 
   /** `MsgLeiosBlockTxs count mismatch`: another number of transactions than the request names. */
   case TxsCountMismatch(point: EbPoint, received: Int, requested: Int)
@@ -49,9 +49,10 @@ enum LeiosFetchFault:
   def message: String = this match
     case BodyHashMismatch(p, h) =>
       s"the body sent for ${LeiosFetchFault.text(p)} hashes to ${h.bytes.hex}"
-    case DuplicateTxHashes(p, hs) =>
-      s"the body of ${LeiosFetchFault.text(p)} lists ${hs.map(_.bytes.hex).mkString(", ")} twice"
-    case BodyNotStorable(p, cause) => s"the body of ${LeiosFetchFault.text(p)}: $cause"
+    case BlockTooBig(p, sent, bound) =>
+      s"the body of ${LeiosFetchFault.text(p)} is ${sent.toLong} bytes, more than ${bound.toLong}"
+    case BlockUndecodable(p, cause) =>
+      s"the body sent for ${LeiosFetchFault.text(p)} does not decode: $cause"
     case TxsCountMismatch(p, got, asked) =>
       s"$got transactions sent of ${LeiosFetchFault.text(p)} for $asked requested"
     case JobCountMismatch(p, j) =>

@@ -213,7 +213,7 @@ final class RocksLeiosStore[F[_]] private (
       ReadOptions
   ): Either[LeiosStoreError, Option[LeiosEb]] =
     get(in.bodies, key).traverse(raw =>
-      LeiosEb.decode(Bytes.wrap(raw)).leftMap(LeiosStoreError.CorruptBody(hash, _))
+      LeiosEb.decodeReferences(Bytes.wrap(raw)).leftMap(LeiosStoreError.CorruptBody(hash, _))
     )
 
   /** The transactions written in the partition's closure of the hash, by offset. */

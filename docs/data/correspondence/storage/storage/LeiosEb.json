@@ -2,7 +2,7 @@
  "entries": {
   "class storage.LeiosEb": {
    "class": "Mirror",
-   "digest": "eefca8bd78bf035c",
+   "digest": "79f5b7cee66610b4",
    "evidence": [
     "LeiosStoreSuite"
    ],
@@ -11,12 +11,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      209,
-      213
+      302,
+      304
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "LeiosEb"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "EndorserBlock"
     }
    ]
   },
@@ -40,29 +40,9 @@
     }
    ]
   },
-  "def storage.LeiosEb#encoded": {
-   "class": "Mirror",
-   "digest": "3ae7f35a5f108b0a",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
-     "lines": [
-      247,
-      252
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "encodeLeiosEb"
-    }
-   ]
-  },
   "def storage.LeiosEb#encodedSize": {
    "class": "Mirror",
-   "digest": "9f62db93aeb8e0b0",
+   "digest": "579fe3b23b9eb155",
    "evidence": [
     "DijkstraEndorserBlockSuite"
    ],
@@ -71,12 +51,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      276,
-      279
+      523,
+      526
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "encodeLeiosEbSize"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "encodeEndorserBlockSize"
     }
    ]
   },
@@ -122,31 +102,33 @@
   },
   "def storage.LeiosEb.decode": {
    "class": "Mirror",
-   "digest": "2f423f0c123d627e",
+   "digest": "42ab1af54051e9e4",
    "evidence": [
-    "LeiosStoreSuite"
+    "LeiosStoreSuite",
+    "LeiosFetchArrivalSuite"
    ],
+   "note": "Check the serialized byte count before ledger decoding. Keep the original accepted bytes for storage and hashing.",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      186,
-      198
+      438,
+      455
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "decodeStoredTxHashes"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "deserialiseEndorserBlock"
     }
    ]
   },
   "def storage.LeiosEb.decodeReferences": {
    "class": "Mirror",
-   "digest": "39d93a8bb2c77821",
+   "digest": "f826a74fc4326c79",
    "evidence": [
     "LeiosReferenceDbSuite"
    ],
-   "note": "the references of a stored body, read as voting and block application read one, with no size ceiling (only the LeiosFetch client's deserialiseEndorserBlock has one); a repeated hash refused as the ledger's map refuses it; the closure's transactions are read apart",
+   "note": "the references of a stored body, read as voting and block application read one: the ledger's decoder, with no size ceiling (only the LeiosFetch client's deserialiseEndorserBlock has one), a repeated hash refused as the ledger's map refuses it, and the bytes kept; the closure's transactions are read apart. The native store derives its closure offsets from the stored body, where W49's SQLite keeps them beside it",
    "structure": "differs",
    "upstream": [
     {
@@ -184,7 +166,7 @@
   },
   "def storage.LeiosEb.from": {
    "class": "Mirror",
-   "digest": "1f14baf503ede307",
+   "digest": "fffb75f54dbfdf35",
    "evidence": [
     "LeiosStoreSuite"
    ],
@@ -193,12 +175,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      147,
-      147
+      309,
+      314
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "TxHash"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "mkEndorserBlock"
     }
    ]
   },
@@ -264,21 +246,21 @@
   },
   "def storage.LeiosEb.of": {
    "class": "Mirror",
-   "digest": "14105642d6f51b54",
+   "digest": "0b02fd748b16c71a",
    "evidence": [
-    "DijkstraEndorserBlockSuite"
+    "LeiosStoreSuite"
    ],
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
      "lines": [
-      1273,
-      1295
+      318,
+      324
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "forgeLeiosEb"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "endorserBlockFromTxBytes"
     }
    ]
   },
@@ -319,6 +301,46 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "txIsWritten"
+    }
+   ]
+  },
+  "val storage.LeiosEb#encoded": {
+   "class": "Mirror",
+   "digest": "f6a112ba6b8761c6",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      415,
+      419
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "endorserBlockBytes"
+    }
+   ]
+  },
+  "val storage.LeiosEb#transactions": {
+   "class": "Mirror",
+   "digest": "040e05582bb24ae9",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      386,
+      389
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "endorserBlockReferences"
     }
    ]
   },

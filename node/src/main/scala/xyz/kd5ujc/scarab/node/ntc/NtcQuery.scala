@@ -36,6 +36,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   KeyHash,
   Mary,
   NewEpochState,
+  PoolDistr,
   Shelley,
   ShelleyBasedEra,
   StakePool
@@ -94,6 +95,16 @@ type FuturePParamsResult[E <: EraTag] = E match
   case Dijkstra => Option[xyz.kd5ujc.scarab.ledger.era.PParams[Dijkstra]]
   case _        => Nothing
 
+/** Dijkstra pool parameters can carry a Leios voting key. */
+type QueryPoolParams[E <: EraTag] = E match
+  case Dijkstra => xyz.kd5ujc.scarab.ledger.state.StakePoolParams
+  case _        => PoolParams
+
+/** The Dijkstra distribution also retains the pool voting keys. */
+type QueryPoolShares[E <: EraTag] = E match
+  case Dijkstra => xyz.kd5ujc.scarab.ledger.state.PoolDistr
+  case _        => QueryAnswers.PoolShares
+
 /** Chain-dependent state of Dijkstra in `DebugChainDepState`: `PraosState` on release builds and
   * `Praos2.State` on the Leios build.
   */
@@ -141,10 +152,10 @@ enum BlockQuery[E <: EraTag, Result]:
   case GetUTxOByTxIn[E0 <: EraTag](inputs: Set[TxIn]) extends BlockQuery[E0, Map[TxIn, TxOut]]
   case GetStakePools[E0 <: EraTag]() extends BlockQuery[E0, SortedSet[KeyHash[StakePool]]]
   case GetStakePoolParams[E0 <: EraTag](pools: Set[Bytes])
-      extends BlockQuery[E0, Map[Bytes, PoolParams]]
+      extends BlockQuery[E0, Map[Bytes, QueryPoolParams[E0]]]
   case GetRewardInfoPools[E0 <: EraTag]() extends BlockQuery[E0, RewardQueries.PoolInfoResult]
   case GetPoolState[E0 <: EraTag](pools: Option[Set[Bytes]])
-      extends BlockQuery[E0, CertStateAnswers.PoolStateAnswer]
+      extends BlockQuery[E0, CertStateAnswers.PoolStateAnswer[QueryPoolParams[E0]]]
   case GetStakeSnapshots[E0 <: EraTag](pools: Option[Set[Bytes]])
       extends BlockQuery[E0, CertStateAnswers.StakeSnapshotsAnswer]
   case GetPoolDistr[E0 <: EraTag](pools: Option[Set[Bytes]])
@@ -182,8 +193,8 @@ enum BlockQuery[E <: EraTag, Result]:
   case QueryStakePoolDefaultVote[E0 <: EraTag](pool: Bytes)(using val gov: ConwayEraGov[E0])
       extends BlockQuery[E0, Int]
   case GetPoolDistr2[E0 <: EraTag](pools: Option[Set[Bytes]])
-      extends BlockQuery[E0, QueryAnswers.PoolShares]
-  case GetStakeDistribution2[E0 <: EraTag]() extends BlockQuery[E0, QueryAnswers.PoolShares]
+      extends BlockQuery[E0, QueryPoolShares[E0]]
+  case GetStakeDistribution2[E0 <: EraTag]() extends BlockQuery[E0, PoolDistr]
   case GetMaxMajorProtocolVersion[E0 <: EraTag]() extends BlockQuery[E0, BigInt]
   case GetDRepDelegations[E0 <: EraTag](dreps: Set[DRep])(using val gov: ConwayEraGov[E0])
       extends BlockQuery[E0, Map[DRep, Set[Credential]]]

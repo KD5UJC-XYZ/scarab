@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.cek
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import scala.deriving.Mirror
 import org.scalacheck.{Gen, Prop}
 import org.scalacheck.Prop.forAll
@@ -39,6 +40,9 @@ import xyz.kd5ujc.scarab.uplc.cek.Terms.*
   * point, inside a builtin's cost stream too.
   */
 final class CekApplicationSuite extends munit.ScalaCheckSuite:
+  /** Plutus 1.71.0.0, the release of the corpora and machines these cases use. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   override def scalaCheckTestParameters =
     super.scalaCheckTestParameters.withMinSuccessfulTests(1000)
 

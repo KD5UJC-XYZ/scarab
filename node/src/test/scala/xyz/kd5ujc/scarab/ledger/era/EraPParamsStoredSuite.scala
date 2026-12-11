@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.era
 
+import xyz.kd5ujc.scarab.storage.haskell.state.CapturedNewEpochState
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import scala.annotation.tailrec
@@ -165,8 +166,8 @@ class EraPParamsStoredSuite extends FunSuite:
     * `UTxOState`, its `ConwayGovState`; there the current and previous parameters (items 3 and 4)
     * and, in the DRep pulser's `DRComplete`, its `RatifyState` 's `EnactState` 's (items 2 and 3).
     */
-  private def governance(nes: Node): Vector[Node] =
-    val gov = Vector(3, 1, 1, 3).foldLeft(nes)((n, i) => items(n)(i))
+  private def governance(es: Node): Vector[Node] =
+    val gov = Vector(1, 1, 3).foldLeft(es)((n, i) => items(n)(i))
     val enact = Vector(6, 1, 0).foldLeft(gov)((n, i) => items(n)(i))
     Vector(items(gov)(3), items(gov)(4), items(enact)(2), items(enact)(3))
 
@@ -183,10 +184,12 @@ class EraPParamsStoredSuite extends FunSuite:
     val codec = Params.codecIn(layout, era)
     val root = stateOf(path)
     val found = lists(root, size).flatMap(n => codec.decode(n).toOption.map(n -> _))
-    val nes = Vector(1, 0, telescope, 1, 1, 1).foldLeft(root)((n, i) => items(n)(i))
+    val (index, nes) = CapturedNewEpochState.current(root)
+    assertEquals(index, telescope, path)
+    val es = items(nes)(if layout == StateLayout.Leios then 4 else 3)
     assertEquals(
       found.map(_._1.original.hex).sorted,
-      govRecords(nes).map(_.original.hex).sorted,
+      govRecords(es).map(_.original.hex).sorted,
       s"$path: the records are the governance state's"
     )
     found.foreach { (n, stored) =>
@@ -205,8 +208,8 @@ class EraPParamsStoredSuite extends FunSuite:
     * `eras/shelley/impl/src/Cardano/Ledger/Shelley/Governance.hs:63-71`), the current and previous
     * parameters and those the future parameters predict, if any.
     */
-  private def shelleyGovernance(size: Int)(nes: Node): Vector[Node] =
-    val gov = Vector(3, 1, 1, 3).foldLeft(nes)((n, i) => items(n)(i))
+  private def shelleyGovernance(size: Int)(es: Node): Vector[Node] =
+    val gov = Vector(1, 1, 3).foldLeft(es)((n, i) => items(n)(i))
     Vector(items(gov)(2), items(gov)(3)) ++ lists(items(gov)(4), size)
 
   /** Parameters whose every Babbage field is a value no recorded record holds, each within its
@@ -420,9 +423,9 @@ class EraPParamsStoredSuite extends FunSuite:
     PParams[Conway](right("Conway's parameters")(ConwayPParams.fromStored(p)))
 
   test("the recorded Dijkstra states' parameter records are the era's, positionally"):
-    Vector("dijkstra-203" -> 4, "testnet-2168639" -> 4).foreach { (name, expected) =>
+    Vector("dijkstra-207" -> 4, "testnet-505431" -> 4).foreach { (name, expected) =>
       val count = records(
-        s"fixtures/leios/state/$name/state",
+        s"fixtures/leios/state-w49/$name/state",
         7,
         StateLayout.Leios,
         ShelleyBasedEra.SDijkstra,
@@ -434,7 +437,7 @@ class EraPParamsStoredSuite extends FunSuite:
 
   test("the recorded Conway states' parameter records are the era's, positionally"):
     Vector(
-      ("fixtures/leios/state/conway-195/state", StateLayout.Leios, 4),
+      ("fixtures/leios/state-w49/conway-197/state", StateLayout.Leios, 4),
       ("fixtures/haskell-state/conway-4593/state", StateLayout.Node11_1, 4)
     ).foreach { (path, layout, expected) =>
       val count =

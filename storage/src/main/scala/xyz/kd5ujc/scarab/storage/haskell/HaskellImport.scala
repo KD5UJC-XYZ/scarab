@@ -255,7 +255,8 @@ object HaskellImport:
       leios <- importLeios
     yield (began, leios)
     source.use { (began, leios) =>
-      val reader = HaskellImmutableReader[F](config.haskellDb / "immutable", config.chunkSlots)
+      val reader =
+        HaskellImmutableReader[F](config.haskellDb / "immutable", config.chunkSlots, config.build)
       for
         truncation <- cats.effect.Ref.of[F, Option[(ChunkNo, Truncation)]](None)
         chunkCount <- cats.effect.Ref.of[F, Int](0)

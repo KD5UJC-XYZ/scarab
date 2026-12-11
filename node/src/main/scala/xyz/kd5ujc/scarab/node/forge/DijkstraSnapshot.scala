@@ -11,16 +11,19 @@ import xyz.kd5ujc.scarab.ledger.{PosixClock, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.network.LocalTxMonitorServer.TxMeasure
+import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.node.mempool.{
   CertifyingView,
   DijkstraAdmitted,
   DijkstraPoolEnv,
+  DijkstraRevalidation,
   DijkstraState,
   Entry,
   Held,
   Mempool,
   MempoolEnv,
   MempoolState,
+  MempoolEvents,
   Rejection
 }
 import xyz.kd5ujc.scarab.protocol.EbHash
@@ -65,17 +68,17 @@ object DijkstraSnapshot:
   * `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Mempool/Query.hs:25-38`):
   * whether a snapshot may be the pool's own revalidated transactions.
   */
-enum SnapshotCachePolicy:
+enum SnapshotCachePolicy(val tipHash: Option[Bytes]):
   /** `UseCache`: the state is the chain's at the tip whose hash is `tip`, so the pool's own
     * snapshot is the snapshot when the pool is at that tip and the slot allows it
-    * ([[xyz.kd5ujc.scarab.node.mempool.MempoolState.dijkstraCached]]).
+    * ([[xyz.kd5ujc.scarab.node.mempool.MempoolState.snapshotAt]]).
     */
-  case UseCache(tip: Option[Bytes])
+  case UseCache(tip: Option[Bytes]) extends SnapshotCachePolicy(tip)
 
   /** `AlwaysRevalidate`: the state is not the tip's though the tip is the pool's, as when a
     * certified closure is applied to it (`getSnapshotForNoCache`).
     */
-  case AlwaysRevalidate
+  case AlwaysRevalidate(tip: Option[Bytes]) extends SnapshotCachePolicy(tip)
 
 /** Where the forger takes its Dijkstra snapshot from: the pool's `getSnapshotFor` of the slot, on
   * the state ticked into it, with the clock of a transaction in a block of that slot, by `policy`.
@@ -135,19 +138,17 @@ object DijkstraSnapshots:
     def certifyingFor(eb: EbHash, tip: Option[Bytes], slot: BigInt) =
       Applicative[F].pure(None)
 
-  /** The node's (`getSnapshotUsingPolicyFor`, ouroboros-consensus d91b3557
-    * `Mempool/Query.hs:80-127`): under [[SnapshotCachePolicy.UseCache]], the pool's own revalidated
-    * transactions when they are the snapshot of `slot` already ([[MempoolState.dijkstraCached]]),
-    * with none withheld, as each was judged when it was held; otherwise the snapshot of `mempool`
-    * 's held Dijkstra transactions on `ticked`, the stored outputs their rules read fetched from
-    * `utxoStore` first, as the reference reads them from the forker of the unticked state
-    * (`readUntickedTables`), revalidated at `slot` in the environment `environment` gives
-    * ([[MempoolState.dijkstraSnapshot]]).
+  /** W49's ordinary snapshot (`implGetSnapshotFor`, ouroboros-consensus d6856cd1
+    * `Mempool/Query.hs:38-177`) reuses the pool at the same tip and slot. Otherwise it resolves
+    * inputs and reapplies the pool's tickets in timed chunks. The certifying view retained from
+    * d91b3557 uses [[SnapshotCachePolicy.AlwaysRevalidate]] on its modified ledger.
     */
   def ofPool[F[_]: Sync](
       mempool: Mempool[F],
       utxoStore: Option[UtxoReadView[F]],
-      environment: F[MempoolEnv]
+      environment: F[MempoolEnv],
+      snapshotLimit: FiniteDuration = ForgingSnapshot.snapshotTimeLimitDefault,
+      events: Option[MempoolEvents[F]] = None
   ): F[DijkstraSnapshots[F]] = Ref.of[F, Option[CertifyingView]](None).map { views =>
     new DijkstraSnapshots[F]:
       /** `state` with the stored outputs the Dijkstra transactions of `entries` read. */
@@ -165,26 +166,47 @@ object DijkstraSnapshots:
           clock: PosixClock,
           policy: SnapshotCachePolicy
       )(using Raise[F, StorageError]) =
-        for
-          pool <- mempool.snapshot
-          env <- environment
-          cached = policy match
-            case SnapshotCachePolicy.UseCache(tip) =>
-              pool.dijkstraCached(tip, slot, env.geometry)
-            case SnapshotCachePolicy.AlwaysRevalidate => None
-          snapshot <- cached.fold {
+        Sync[F].monotonic.flatMap { start =>
+          ForgingSnapshot.traced(start, snapshotLimit, slot, policy.tipHash, events) {
             for
-              state <- completed(DijkstraState.of(ticked), pool.entries)
-              judged <- Sync[F].blocking(
-                MempoolState.dijkstraSnapshot(
-                  pool.entries,
-                  state,
-                  DijkstraPoolEnv.of(env, slot).copy(clock = clock)
-                )
-              )
-            yield snapshotOf(judged._1, judged._2)
-          }(kept => Sync[F].pure(snapshotOf(kept, Vector.empty)))
-        yield snapshot
+              pool <- mempool.snapshot
+              env <- environment
+              cached = policy match
+                case SnapshotCachePolicy.UseCache(tip) =>
+                  pool.era
+                    .contains(xyz.kd5ujc.scarab.protocol.Era.Dijkstra) && pool.snapshotAt(tip, slot)
+                case SnapshotCachePolicy.AlwaysRevalidate(_) => false
+              result <-
+                if cached then
+                  val kept = pool.entries.collect {
+                    case e @ Entry(Held.InDijkstra(admitted), _, _, _) =>
+                      e -> admitted
+                  }
+                  Sync[F].pure(ForgingSnapshot.cached(snapshotOf(kept, Vector.empty)))
+                else
+                  val poolEnv = DijkstraPoolEnv.of(env, slot).copy(clock = clock)
+                  val initial = DijkstraRevalidation.from(DijkstraState.of(ticked))
+                  ForgingSnapshot.compute(snapshotLimit, initial, pool.entries) { (done, chunk) =>
+                    val reads = chunk.map(_.held).collect { case h @ Held.InDijkstra(_) => h.in }
+                    val cachedValues = policy match
+                      case SnapshotCachePolicy.UseCache(tip) if pool.tipHash == tip =>
+                        pool.current.toOption
+                      case _ => None
+                    ForgingSnapshot
+                      .complete(utxoStore, done.state.utxo, reads, cachedValues)
+                      .flatMap(u =>
+                        Sync[F].blocking(
+                          MempoolState.dijkstraRevalidated(
+                            chunk,
+                            done.copy(state = done.state.withUtxo(u)),
+                            poolEnv
+                          )
+                        )
+                      )
+                  }(done => snapshotOf(done.kept, done.withheld))
+            yield result
+          }
+        }
 
       def certifying(eb: EbHash, tip: Option[Bytes], base: NewEpochState[Dijkstra])(using
           Raise[F, StorageError]

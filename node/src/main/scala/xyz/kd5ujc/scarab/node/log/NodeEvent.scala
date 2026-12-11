@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.node.assertions.AssertionsFailure
 import xyz.kd5ujc.scarab.crypto.bls.Weight
 import xyz.kd5ujc.scarab.node.{
   BuildInfo,
+  LeiosClaimCheck,
   LeiosNotifyEvent,
   ShouldRelay,
   Fatal,
@@ -156,6 +157,16 @@ enum NodeEvent:
       announcingSlot: BigInt,
       announcingHash: Bytes,
       claimsHeld: Int
+  )
+
+  /** A certifying block's claim the certificate precheck did not record, and why
+    * ([[EventKind.LeiosClaimNotRecorded]]): recorded already, rejected, its predecessor's committee
+    * not known, or no verdict.
+    */
+  case LeiosClaimNotRecorded(
+      blockSlot: BigInt,
+      blockHash: Bytes,
+      outcome: LeiosClaimCheck.Unrecorded
   )
 
   /** The certifying blocks the start did not select were forgotten (`ForgotLeiosCertBlocks`,
@@ -565,6 +576,14 @@ object NodeEvent:
         "announcingHash" -> announcingHash.hex.asJson,
         "claimsHeld" -> held.asJson
       )
+    case LeiosClaimNotRecorded(slot, hash, outcome) =>
+      val (kind, detail) = LeiosClaimCheck.Unrecorded.rendered(outcome)
+      EventKind.LeiosClaimNotRecorded.line(
+        "blockSlot" -> slot.asJson,
+        "blockHash" -> hash.hex.asJson,
+        "outcome" -> kind.asJson,
+        "detail" -> detail.asJson
+      )
     case ForgotLeiosCertBlocks(count) =>
       EventKind.ForgotLeiosCertBlocks.line("count" -> count.asJson)
     case ReceivedBlockDiscarded(hash, cause) =>
@@ -738,3 +757,15 @@ private def leiosNotify(event: LeiosNotifyEvent): Line =
       )
     case LeiosNotifyEvent.Certified(rbHash) =>
       EventKind.LeiosCertified.line("rbHash" -> rbHash.bytes.hex.asJson)
+    case LeiosNotifyEvent.AggregationFailed(rbHash, cause) =>
+      EventKind.LeiosAggregationFailed.line(
+        "rbHash" -> rbHash.bytes.hex.asJson,
+        "reason" -> cause.toString.asJson
+      )
+    case LeiosNotifyEvent.VoteArrivedTooLate(connection, vote, slot) =>
+      EventKind.LeiosVoteArrivedTooLate.line(
+        "connection" -> connection.asJson,
+        "rbHash" -> vote.announcingRbHash.bytes.hex.asJson,
+        "seat" -> vote.voter.index.asJson,
+        "slot" -> slot.toBigInt.asJson
+      )

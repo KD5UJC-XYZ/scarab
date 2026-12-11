@@ -1,0 +1,16 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class storage.FrozenChainDepStateV10.State",
+    "def storage.FrozenChainDepStateV10.live",
+    "def storage.FrozenChainDepStateV10.of",
+    "enum storage.FrozenChainDepStateV10.ChainDepState",
+    "object storage.FrozenChainDepStateV10",
+    "val storage.FrozenChainDepStateV10.codec"
+   ],
+   "reason": "Scarab-native V10 sidecar schema and conversions. The fingerprint retains the original optional announcement shape; on-disk Byron handover uses TPraos, and the Haskell snapshot codec is separate."
+  }
+ ],
+ "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/FrozenChainDepStateV10.scala"
+}

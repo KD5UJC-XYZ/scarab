@@ -24,12 +24,12 @@
   },
   "val ledger.era.rules.DijkstraTick.sts": {
    "class": "Mirror",
-   "digest": "e626ec4ce2e33bc4",
+   "digest": "7c57c2cbbbd603c0",
    "evidence": [
     "DijkstraEpochReferenceSuite",
     "DijkstraEraEpochGovSuite"
    ],
-   "note": "the state is the node's new-epoch state with its governance state, the era's record, beside it (NewEpochGovState), put back after the rule (StoredGov.onRecord); RUPD is the node's rule, given the era's current and previous parameters written into the epoch state (StoredGov.synced); the mark snapshot's forcing has no counterpart in a strict state; no event is kept",
+   "note": "Tick advances the epoch if needed, processes the reward update and records the ticked slot. The native state carries the epoch governance state alongside the new-epoch state.",
    "structure": "differs",
    "upstream": [
     {
@@ -39,7 +39,7 @@
       279
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "bheadTransition"
     },
     {
@@ -49,7 +49,7 @@
       185
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "validatingTickTransition"
     },
     {
@@ -59,7 +59,7 @@
       159
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "solidifyNextEpochPParams"
     }
    ]

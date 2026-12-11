@@ -22,10 +22,10 @@ def applies(label):
     return label in LABELS
 
 
-# The fields of a `NewEpochState`: seven in the 11.1 layout; six in the Leios build's, which has no pool distribution
-# (cardano-ledger 9df9f98c `Shelley/LedgerState/Types.hs:393-422`)
+# The fields of a `NewEpochState`: seven in the 11.1 layout; seven in the Leios build's too, which has no pool
+# distribution but starts with the last tick slot (cardano-ledger 2db03976 `Shelley/LedgerState/Types.hs:300-330`)
 NEW_EPOCH_STATE_FIELDS = 7
-LEIOS_NEW_EPOCH_STATE_FIELDS = 6
+LEIOS_NEW_EPOCH_STATE_FIELDS = 7
 
 
 def _state(raw, wrapped, epoch_state, new_epoch_fields=NEW_EPOCH_STATE_FIELDS):

@@ -76,5 +76,62 @@
   "val ledger.state.RewardUpdate.nonMyopic": null,
   "val ledger.state.RewardUpdate.rs": null
  },
+ "entries": {
+  "def ledger.state.RewardFreeVars.Minimums#effective": {
+   "class": "Mirror",
+   "digest": "cda0de0762027129",
+   "note": "From protocol major 12 W49 clamps member and leader cost and margin to the pool minima; otherwise the pool’s own values are used.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rewards.hs",
+     "lines": [
+      271,
+      308
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "rewardOnePoolMember"
+    },
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/Rewards.hs",
+     "lines": [
+      319,
+      356
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "mkPoolRewardInfo"
+    }
+   ]
+  },
+  "enum ledger.state.RewardFreeVars.Minimums": {
+   "class": "Mirror",
+   "digest": "8acc7b25689ee555",
+   "note": "W49’s pulser FreeVars capture minimum pool cost and margin; the release 11.1 layout omits both.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/shelley/impl/src/Cardano/Ledger/Shelley/RewardUpdate.hs",
+     "lines": [
+      211,
+      220
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "FreeVars"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.state.RewardFreeVars.Minimums#stateLayout",
+    "object ledger.state.RewardFreeVars"
+   ],
+   "reason": "Scala namespace and layout selection for the build-dependent reward free variables."
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/Rewards.scala"
 }

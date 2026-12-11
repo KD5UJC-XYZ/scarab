@@ -11,6 +11,24 @@
   "enum ledger.TPraosError": null
  },
  "entries": {
+  "def ledger.WhyNotCertifiable#combine": {
+   "class": "Mirror",
+   "digest": "221b2a19dd2f5316",
+   "note": "Keep the minimum specificity rank, retaining the first reason on ties.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      103,
+      111
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "specificityRank"
+    }
+   ]
+  },
   "enum ledger.CrossingForecastFailure": {
    "class": "Mirror",
    "digest": "0c3892163d8f4afb",
@@ -35,32 +53,50 @@
   },
   "enum ledger.Praos2Error": {
    "class": "Mirror",
-   "digest": "9ba51411d15b4608",
+   "digest": "fb2e555bb769082e",
    "evidence": [
     "Praos2ReferenceSuite"
    ],
-   "note": "one closed type for what Praos2.validate refuses, where the reference has the envelope errors of validateEnvelope (UnexpectedBlockNo, UnexpectedSlotNo, UnexpectedPrevHash, the checkpoint and Shelley's envelope errors under Envelope) beside PolyPraosValidationErr; the VRF and leader failures Praos2 shares with Praos keep their PraosError and the certificate signatures their OCertError. Moved from consensus so that HeaderError can carry it (#54). Praos2ReferenceSuite maps each case to the constructor the reference's validateHeader returns on the same input",
+   "note": "The combined header error includes W49’s reason and predecessor for an uncertifiable announcement, its earliest certification slot, EB size, shared Praos failures and envelope errors.",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/PolyPraos.hs",
      "lines": [
-      427,
-      483
+      460,
+      522
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "PolyPraosValidationErr"
     },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HeaderValidation.hs",
      "lines": [
-      374,
-      386
+      369,
+      391
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "validateEnvelope"
+    }
+   ]
+  },
+  "enum ledger.WhyNotCertifiable": {
+   "class": "Mirror",
+   "digest": "ff198a79ff3e6d06",
+   "note": "The predecessor can lack an EB announcement, or carry one in the previous era or epoch.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
+     "lines": [
+      82,
+      96
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "WhyNotCertifiable"
     }
    ]
   }

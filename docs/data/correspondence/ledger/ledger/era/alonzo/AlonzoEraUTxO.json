@@ -24,7 +24,7 @@
   },
   "val ledger.era.alonzo.AlonzoEraUTxO.instance": {
    "class": "Mirror",
-   "digest": "77da3f0c0369712a",
+   "digest": "b611a37ea04dc76e",
    "evidence": [
     "AlonzoPlutusContextSuite",
     "AlonzoPlutusContextRefusalsSuite"
@@ -51,6 +51,16 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "AlonzoEraUTxO AlonzoEra"
+    },
+    {
+     "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/UTxO.hs",
+     "lines": [
+      119,
+      140
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+     "symbol": "EraUTxO AlonzoEra"
     }
    ]
   }

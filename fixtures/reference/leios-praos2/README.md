@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Native Praos2 header results
 
+The header identities here use the W44 codec. The current comparison also checks the independently executed [W49 envelope corpus](../leios-praos2-envelope-w49/README.md), including the one size refusal whose diagnostic changed.
+
 Executed 2026-11-04 with the [pinned native harness](../../../scripts/oracle/leios-praos2/README.md),
 GHC 9.10.3 and ouroboros-consensus `2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b`, as required by
 [#746](https://github.com/KD5UJC-XYZ/scarab/issues/746). The original inputs and their capture

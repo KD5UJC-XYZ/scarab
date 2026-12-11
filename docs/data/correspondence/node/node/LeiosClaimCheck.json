@@ -7,5 +7,16 @@
   "enum node.LeiosClaimCheck.Outcome": null,
   "object node.LeiosClaimCheck": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.LeiosClaimCheck.Unrecorded.of",
+    "def node.LeiosClaimCheck.Unrecorded.rendered",
+    "object node.LeiosClaimCheck.Unrecorded",
+    "type node.LeiosClaimCheck.Unrecorded"
+   ],
+   "reason": "Scala selection and rendering of existing checked outcomes for local traces."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosClaimCheck.scala"
 }

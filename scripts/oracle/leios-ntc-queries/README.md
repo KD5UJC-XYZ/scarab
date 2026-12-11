@@ -71,3 +71,20 @@ The provenance binds the image's immutable ID and the executable's and the build
 differs from them; `--record --accept-build` accepts an image reviewed anew. The
 [fixture](../../../fixtures/reference/leios-ntc-queries/README.md) records the answers, the pins and the
 scope. No public-network connection, node or key is needed.
+
+## Final W49 release
+
+`--w49` selects the released W49 source pins, snapshots and output directory. The default
+continues to verify the historical corpus. Both builds use the same Haskell query driver
+with their own ledger packages.
+
+```sh
+docker build --build-arg LEIOS_BASE=scarab-leios-testnet-w49:local -f scripts/oracle/leios-ntc-queries/Dockerfile -t scarab-leios-ntc-queries-w49:local .
+python3 scripts/oracle/leios-ntc-queries/run.py --w49
+python3 scripts/oracle/leios-ntc-queries/run.py --w49 --replay
+```
+
+The [W49 corpus](../../../fixtures/reference/leios-ntc-queries-w49/README.md) records input
+points, query coverage and what the byte comparison exercises. Use `--w49 --record --accept-build`
+to record a reviewed W49 image. Replay checks the immutable image ID, unchanged source revisions,
+source hashes, cabal project, compiled executable and every retained answer.

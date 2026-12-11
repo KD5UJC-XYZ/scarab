@@ -45,8 +45,18 @@ object SecretKey:
       if v.signum == 0 || v.compareTo(order) >= 0 then Left(BlsError.InvalidScalar)
       else Right(new SecretKey(bytes.compact))
 
-/** A voting verification key: a finite point of the G2 subgroup, 96 bytes compressed (MinSig). */
-final class VerificationKey private (val bytes: Bytes, private[bls] val point: P2_Affine):
+/** A voting verification key: a finite point of G2 on the curve (MinSig). Its encoding is the
+  * uncompressed ZCash form, 192 bytes ([[bytes]]: the wire, the ledger state and the key hash,
+  * `rawEncodeFixedSized`, cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
+  * BLS12381/Internal.hs:464-469`); the proof-of-possession message is its compressed form, 96 bytes
+  * ([[compressed]], `verKeyToCompressedByteString`, `:558-565`). A key is not known to be in the
+  * subgroup: decoding does not check it, verification does (`blsCoreVerify`, `:336-358`).
+  */
+final class VerificationKey private (
+    val bytes: Bytes,
+    val compressed: Bytes,
+    private[bls] val point: P2_Affine
+):
   override def equals(that: Any): Boolean = that match
     case o: VerificationKey => bytes == o.bytes
     case _                  => false
@@ -54,25 +64,30 @@ final class VerificationKey private (val bytes: Bytes, private[bls] val point: P
   override def toString: String = s"VerificationKey(${bytes.hex})"
 
 object VerificationKey:
-  val size: Int = 96
+  val size: Int = 192
 
-  /** Strict decode: compressed form only, on the curve, in the subgroup, not the identity. */
+  /** `rawDecodeFixedSized` of `VerKeyDSIGN BLS12381MinSigDSIGN` (cardano-base 3446787a
+    * `Internal.hs:470-478`): 192 bytes read by blst's deserialisation, on the curve, not the
+    * identity, no subgroup check ([[MinSig.deserializeG2]]). The key keeps the point's own
+    * uncompressed encoding, which the reference re-encodes it to.
+    */
   def fromBytes(bytes: Bytes): Either[BlsError, VerificationKey] =
-    MinSig.decodeG2(Operand.VerificationKey, bytes).flatMap { p =>
-      if p.is_inf() then Left(BlsError.Infinity(Operand.VerificationKey))
-      else Right(new VerificationKey(bytes.compact, p))
+    MinSig.deserializeG2(Operand.VerificationKey, bytes).flatMap { p =>
+      if p.is_inf() then Left(BlsError.Infinity(Operand.VerificationKey)) else of(p)
     }
 
-  /** For points the caller has already established to be finite and in the subgroup. */
-  private[bls] def unchecked(bytes: Bytes, point: P2_Affine): VerificationKey =
-    new VerificationKey(bytes, point)
+  private[bls] def of(point: P2_Affine): Either[BlsError, VerificationKey] =
+    MinSig.guard(
+      new VerificationKey(Bytes.wrap(point.serialize()), Bytes.wrap(point.compress()), point)
+    )
 
   def derive(sk: SecretKey): Either[BlsError, VerificationKey] =
-    MinSig
-      .guard(new P2(sk.blst).compress())
-      .flatMap(raw => fromBytes(Bytes.wrap(raw)))
+    MinSig.guard(new P2(sk.blst).to_affine()).flatMap(of)
 
-/** A signature: a finite point of the G1 subgroup, 48 bytes compressed (MinSig). */
+/** A signature: a point of G1, 48 bytes compressed (MinSig). [[Signature.fromBytes]] holds it to
+  * the subgroup and away from the identity; [[Signature.decoded]], the certificate's reading, does
+  * not, and leaves both to verification.
+  */
 final class Signature private (val bytes: Bytes, private[bls] val point: P1_Affine):
   override def equals(that: Any): Boolean = that match
     case o: Signature => bytes == o.bytes
@@ -92,21 +107,22 @@ object Signature:
       else Right(new Signature(bytes.compact, p))
     }
 
-  /** A signature as the Leios testnet's build decodes one inside a Leios certificate:
-    * `rawDecodeFixedSized` of `SigDSIGN BLS12381MinSigDSIGN` (cardano-base `c1e1ed8d`,
-    * `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:476-491`) decompresses the
-    * point and checks the subgroup, and does not exclude the identity. Verification refuses a
-    * certificate whose signature does not verify, the identity's included.
+  /** A signature as the Leios build decodes one inside a Leios certificate: `rawDecodeFixedSized`
+    * of `SigDSIGN BLS12381MinSigDSIGN` (cardano-base 3446787a `cardano-crypto-class/src/Cardano/
+    * Crypto/DSIGN/BLS12381/Internal.hs:509-517`) decompresses the point, on the curve, and checks
+    * neither the subgroup nor the identity: verification refuses a signature outside the subgroup
+    * (`blsCoreVerify`, `:336-358`).
     */
   def decoded(bytes: Bytes): Either[BlsError, Signature] =
-    MinSig.decodeG1(Operand.Signature, bytes).map(p => new Signature(bytes.compact, p))
+    MinSig.uncompressG1(Operand.Signature, bytes).map(p => new Signature(bytes.compact, p))
 
   private[bls] def fromPoint(p: P1_Affine): Either[BlsError, Signature] =
     MinSig.guard(p.compress()).flatMap(raw => fromBytes(Bytes.wrap(raw)))
 
-/** A proof of possession: the signature of the key's own compressed encoding under the `BLS_POP_`
-  * tag. 48 bytes (the Dijkstra and cardano-base form; the older Rust specification's 96-byte pair
-  * is a different construction).
+/** A proof of possession: the signature of the key's compressed encoding under
+  * [[MinSig.possessionDst]], a point of G1 on the curve. Its encoding is the uncompressed ZCash
+  * form, 96 bytes (`PossessionProofSizeDSIGN`, cardano-base 3446787a `cardano-crypto-class/src/
+  * Cardano/Crypto/DSIGN/BLS12381/Internal.hs:581-589, 652-653`).
   */
 final class ProofOfPossession private (val bytes: Bytes, private[bls] val point: P1_Affine):
   override def equals(that: Any): Boolean = that match
@@ -116,13 +132,20 @@ final class ProofOfPossession private (val bytes: Bytes, private[bls] val point:
   override def toString: String = s"ProofOfPossession(${bytes.hex})"
 
 object ProofOfPossession:
-  val size: Int = 48
+  val size: Int = 96
 
+  /** `rawDecodeFixedSized` of `PossessionProofDSIGN BLS12381MinSigDSIGN` (cardano-base 3446787a
+    * `Internal.hs:654-665`): 96 bytes read by blst's deserialisation, on the curve, not the
+    * identity, no subgroup check ([[MinSig.deserializeG1]]); kept in the point's own uncompressed
+    * encoding.
+    */
   def fromBytes(bytes: Bytes): Either[BlsError, ProofOfPossession] =
-    MinSig.decodeG1(Operand.ProofOfPossession, bytes).flatMap { p =>
-      if p.is_inf() then Left(BlsError.Infinity(Operand.ProofOfPossession))
-      else Right(new ProofOfPossession(bytes.compact, p))
+    MinSig.deserializeG1(Operand.ProofOfPossession, bytes).flatMap { p =>
+      if p.is_inf() then Left(BlsError.Infinity(Operand.ProofOfPossession)) else of(p)
     }
+
+  private[bls] def of(point: P1_Affine): Either[BlsError, ProofOfPossession] =
+    MinSig.guard(new ProofOfPossession(Bytes.wrap(point.serialize()), point))
 
 /** BLS12-381 MinSig (keys in G2, signatures in G1) with the IETF "POP" ciphersuite, as
   * cardano-base's `BLS12381MinSigDSIGN` (`Cardano.Crypto.DSIGN.BLS12381.Internal`) and CIP-164.
@@ -134,8 +157,26 @@ object ProofOfPossession:
   */
 object MinSig:
   /** `BLS_SIG_` + hash-to-curve suite of the signature group (G1) + `_POP_` (RFC draft 06, 4.2.3).
+    * Every build signs votes under it: `signDSIGN leiosSignContext` with `leiosSignContext =
+    * minSigPoPDST` (cardano-base 242f1ebde4 `cardano-crypto-leios/src/Cardano/Crypto/Leios.hs:
+    * 109-110`; `minSigPoPDST`, 12168e4b32 `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
+    * BLS12381/Internal.hs:129-130`, no augmentation), and `signDSIGN ()` with the tag fixed inside
+    * (`signatureDST`, c1e1ed8d `Internal.hs:261-263, 392-395`), are the same signature.
     */
   val signatureDst: String = "BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
+
+  /** The tag a proof of possession is made and checked under: the IETF `BLS_POP_` tag (`popDST`,
+    * cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/
+    * Internal.hs:280-284`), over the key's compressed encoding (`createPossessionProofDSIGN` /
+    * `verifyPossessionProofDSIGN`, `:630-639`): at pool registration (`verifyLeiosPossessionProof`,
+    * `Dijkstra/Rules/Pool.hs:240-250`, cardano-ledger cf400247; cardano-crypto-leios 3446787a
+    * `Leios.hs:150-155`) and in the CLI's key generation (cardano-keys 6100179a `Leios.hs`).
+    *
+    * The one place of this format. The non-compat reading of 2026-12-03 (cardano-ledger 16f321e871
+    * against CHaP's cardano-crypto-class 2.6.0.0, 12168e4b32) proved possession under the signing
+    * tag; rc-2026w49 links cardano-base 3446787a (cardano-node 2570ee81 `cabal.project`), whose tag
+    * is `BLS_POP_`, as rc-2026w48's c1e1ed8d was.
+    */
   val possessionDst: String = "BLS_POP_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_"
 
   /** The only place that turns a native failure (an exception) into a value. */
@@ -149,22 +190,46 @@ object MinSig:
     else Right(())
 
   private[bls] def decodeG1(operand: Operand, bytes: Bytes): Either[BlsError, P1_Affine] =
-    compressed(operand, bytes, 48).flatMap { _ =>
-      guard(new P1_Affine(bytes.toArray)).left
-        .map(_ => BlsError.MalformedPoint(operand))
-        .flatMap { p =>
-          if p.in_group() then Right(p) else Left(BlsError.NotInSubgroup(operand))
-        }
+    uncompressG1(operand, bytes).flatMap { p =>
+      if p.in_group() then Right(p) else Left(BlsError.NotInSubgroup(operand))
     }
 
-  private[bls] def decodeG2(operand: Operand, bytes: Bytes): Either[BlsError, P2_Affine] =
-    compressed(operand, bytes, 96).flatMap { _ =>
-      guard(new P2_Affine(bytes.toArray)).left
-        .map(_ => BlsError.MalformedPoint(operand))
-        .flatMap { p =>
-          if p.in_group() then Right(p) else Left(BlsError.NotInSubgroup(operand))
-        }
+  /** `blsUncompressUnchecked` (cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/
+    * EllipticCurve/BLS12_381/Internal.hs:985-996`): 48 bytes, blst's `uncompress`, a point on the
+    * curve (the identity included), no subgroup check.
+    */
+  private[bls] def uncompressG1(operand: Operand, bytes: Bytes): Either[BlsError, P1_Affine] =
+    compressed(operand, bytes, 48).flatMap { _ =>
+      guard(new P1_Affine(bytes.toArray)).left.map(_ => BlsError.MalformedPoint(operand))
     }
+
+  /** `blsDeserializeUnchecked` (cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/
+    * EllipticCurve/BLS12_381/Internal.hs:1000-1011`) of G1: exactly 96 bytes given to blst's
+    * `blst_p1_deserialize`, a point on the curve (the identity included), no subgroup check.
+    * ([[deserialize]] says how a compressed form inside the 96 bytes is read.)
+    */
+  private[bls] def deserializeG1(operand: Operand, bytes: Bytes): Either[BlsError, P1_Affine] =
+    deserialize(operand, bytes, 96)(new P1_Affine(_))
+
+  /** `blsDeserializeUnchecked` of G2: exactly 192 bytes given to `blst_p2_deserialize`. */
+  private[bls] def deserializeG2(operand: Operand, bytes: Bytes): Either[BlsError, P2_Affine] =
+    deserialize(operand, bytes, 192)(new P2_Affine(_))
+
+  /** blst's `deserialize` of a `size` -byte buffer, as cardano-base calls it: with the compression
+    * flag set it uncompresses the buffer's first half and ignores the rest
+    * (`POINTonE1_Deserialize_Z`, `src/e1.c:328-347`; `POINTonE2_Deserialize_Z`, `src/e2.c:387-406`,
+    * blst v0.3.14); otherwise it reads the uncompressed form, the infinity flag only with every
+    * other bit clear. jblst's constructor refuses a full-size buffer that has the flag
+    * (`bindings/blst.hpp:504-510`), so the half is handed to it.
+    */
+  private def deserialize[P](operand: Operand, bytes: Bytes, size: Int)(
+      read: Array[Byte] => P
+  ): Either[BlsError, P] =
+    if bytes.size != size then Left(BlsError.WrongLength(operand, size, bytes.size))
+    else
+      val raw = bytes.toArray
+      val form = if (raw(0) & 0x80) != 0 then raw.take(size / 2) else raw
+      guard(read(form)).left.map(_ => BlsError.MalformedPoint(operand))
 
   /** Sign `message` (the raw bytes, no augmentation) under the vote tag. Deterministic. */
   def sign(sk: SecretKey, message: Bytes): Either[BlsError, Signature] =
@@ -195,22 +260,25 @@ object MinSig:
       if r == BLST_ERROR.BLST_SUCCESS then Right(()) else Left(BlsError.SignatureInvalid)
     }
 
-  /** Proof of possession: sign the key's compressed encoding under the `BLS_POP_` tag. */
+  /** Proof of possession: sign the key's compressed encoding under [[possessionDst]]
+    * (`createPossessionProofDSIGN`, cardano-base 3446787a `BLS12381/Internal.hs:630-634`).
+    */
   def provePossession(sk: SecretKey): Either[BlsError, ProofOfPossession] =
     for
       vk <- VerificationKey.derive(sk)
-      p <- signUnder(sk, vk.bytes, possessionDst)
-      raw <- guard(p.compress())
-      pop <- ProofOfPossession.fromBytes(Bytes.wrap(raw))
+      p <- signUnder(sk, vk.compressed, possessionDst)
+      pop <- ProofOfPossession.of(p)
     yield pop
 
-  /** `verifyPossessionProofDSIGN` (cardano-base c1e1ed8d `BLS12381/Internal.hs:593-596`). A proof
-    * that does not verify is [[BlsError.ProofOfPossessionInvalid]]; a failure of the native library
-    * stays [[BlsError.Backend]], which the reference has no counterpart of and a caller must not
-    * read as an invalid proof.
+  /** `verifyPossessionProofDSIGN` (cardano-base 3446787a `BLS12381/Internal.hs:635-639`): the proof
+    * over the key's compressed encoding under [[possessionDst]], the key and the proof checked to
+    * be in the subgroup by blst's `core_verify`. A proof that does not verify is
+    * [[BlsError.ProofOfPossessionInvalid]]; a failure of the native library stays
+    * [[BlsError.Backend]], which the reference has no counterpart of and a caller must not read as
+    * an invalid proof.
     */
   def verifyPossession(vk: VerificationKey, pop: ProofOfPossession): Either[BlsError, Unit] =
-    verifyUnder(vk, vk.bytes, pop.point, possessionDst).leftMap {
+    verifyUnder(vk, vk.compressed, pop.point, possessionDst).leftMap {
       case BlsError.SignatureInvalid => BlsError.ProofOfPossessionInvalid
       case other                     => other
     }
@@ -240,7 +308,7 @@ object MinSig:
       }.flatMap { p =>
         // a sum of subgroup points is in the subgroup; only the identity needs rejecting
         if p.is_inf() then Left(BlsError.AggregateIsInfinity(Operand.VerificationKey))
-        else guard(VerificationKey.unchecked(Bytes.wrap(p.compress()), p))
+        else VerificationKey.of(p)
       }
     case _ => Left(BlsError.EmptyAggregate)
 

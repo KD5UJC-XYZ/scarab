@@ -103,7 +103,8 @@ class CompactCoinRulesSuite extends FunSuite:
           ls.cert
         ),
         PoolReap.shelleyRelease,
-        PoolReap.shelleyAdopt
+        PoolReap.shelleyAdopt,
+        PoolReap.shelleyReleaseBls
       )
       .fold(e => fail(e.toString), identity)
     assertEquals(after.utxo.deposited.value, BigInt(7))

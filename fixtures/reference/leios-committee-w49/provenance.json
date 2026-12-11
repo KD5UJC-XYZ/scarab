@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-08",
+  "scope": "Native SnapShots decoding at protocol 12 with the mark snapshot's memoized Leios committee (mkMarkSnapShot, selectLeiosCommittee), SNAP's rotation of the snapshots (mkMarkSnapShot, mkSetSnapShot, mkGoSnapShot as snapTransition combines them) and kesMaxKeyAgeEpochs: exact accepted bytes, values and acceptance parity; not the stake snapshot SNAP builds, Globals, genesis or epoch transitions.",
+  "build": "leios-rc-2026w49",
+  "image": "scarab-leios-testnet-w49:local",
+  "ledgerSourceCommit": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
+  "cardanoBase": "3446787a29853c81fab4ae85e24d4beb71607aae",
+  "imageId": "sha256:f39867263033e1c51f62facbce3ed5b850baa472a83b9977676a3cd27f6e7019",
+  "cases": 39,
+  "sourceSha256": {
+    "State/Leios.hs": "90761a8248e8c8c25e5a13d3451a8a5cc594bd0bb78eabca079aced2764b73d1",
+    "SnapShots.hs": "a5c3af5b6879691afe0ebdce3c5a5a42ad7fea4abdb1c0dee7051311a7e5d40a",
+    "Crypto/Leios.hs": "be66351394a9eb51d86c47a68aea8270e2e87e073f3c7f111ce5e8e803980634",
+    "BLS12381/Internal.hs": "6b7969bd6e95a41320799ec6701d720728201b906949a724941f9cd694d8fb8c"
+  },
+  "harnessSha256": "214d61dc09d004a2ea78193339b97c4fb84477ad5ffed31aef491709ff4d4482",
+  "casesSha256": "e1693843077ee53dd46e77a9130524d4c330691c599e16e1f91a6947cb36856b"
+}

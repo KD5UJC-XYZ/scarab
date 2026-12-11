@@ -231,6 +231,27 @@ object Targets:
 
   // --- network -------------------------------------------------------------------------------------
 
+  /** Whether a LeiosFetch message read back is the one written. An endorser block is written again
+    * from its term, as cborg's `encodeTerm` writes it, and that is not always a fixed point: a tag
+    * 2 or 3 in a wider head is written as `0xc2` or `0xc3`, which `decodeTerm` then reads as an
+    * integer, a bignum, and so refuses over anything but a definite byte string. Written again once
+    * more, what it reads is a fixed point.
+    */
+  private def leiosFetchEquivalent(left: LeiosFetch.Message, right: LeiosFetch.Message): Boolean =
+    left == right || (right match
+      case LeiosFetch.Message.Block(eb) =>
+        LeiosFetch
+          .encode(right)
+          .toOption
+          .flatMap(bytes => LeiosFetch.decodePrefix(LeiosFetch.State.Block, bytes).toOption)
+          .contains((LeiosFetch.Message.Block(eb), eb.size + 2))
+      case _ => false)
+
+  /** A round-trip target of a protocol's messages.
+    *
+    * @param refusable
+    *   a message whose encoding the decoder may refuse, as the reference's does
+    */
   private def roundTrip[S, R, M, E](
       name: String,
       states: Seq[S],
@@ -238,7 +259,8 @@ object Targets:
       corpus: () => Vector[Array[Byte]],
       decode: (S, R, Bytes) => DecodeResult[M],
       encode: (S, R, M) => Either[E, Bytes],
-      equivalent: (M, M) => Boolean = (left: M, right: M) => left == right
+      equivalent: (M, M) => Boolean = (left: M, right: M) => left == right,
+      refusable: (M, DecodeResult[M]) => Boolean = (_: M, _: DecodeResult[M]) => false
   ): Target =
     Target(
       name,
@@ -265,7 +287,7 @@ object Targets:
                     decode(s, r, enc) match
                       case DecodeResult.Decoded(again, consumed) =>
                         consumed == enc.size && equivalent(message, again)
-                      case _ => false,
+                      case refused => refusable(message, refused),
                     s"$s/$r: $message re-decodes differently"
                   )
             case _ => ()
@@ -361,15 +383,19 @@ object Targets:
       LeiosFetch.Message.Done,
       LeiosFetch.Message.BlockRequest(point),
       LeiosFetch.Message.Block(
-        Vector(100L, 0xffffffffL).map(size =>
-          LeiosTxHash.fromBytes(point.hash.bytes) -> leiosSeed(LeiosWord.Word32.from(size))
+        xyz.kd5ujc.scarab.storage.LeiosEb.encode(
+          Vector(100L, 0xffffffffL).map(size =>
+            LeiosTxHash.fromBytes(point.hash.bytes) -> leiosSeed(LeiosWord.Word32.from(size))
+          )
         )
       ),
       LeiosFetch.Message.BlockTxsRequest(point, bitmaps),
       LeiosFetch.Message.BlockTxs(Corpus.transactions.take(3).map(Bytes.fromArray))
     )
     // requests at and past each bitmap rule of the reference decoder (zero bitmap, window 268, windows
-    // that do not ascend, 269 entries, definite and indefinite), which the decoder refuses
+    // that do not ascend, 269 entries, no entry, a bitmap not 8 bytes, definite and indefinite;
+    // `decodeTxsBitmap`, ouroboros-consensus a65b396b `MiniProtocol/LeiosFetch/Type.hs:422-430`),
+    // which the decoder refuses
     def b(xs: Int*): Array[Byte] = xs.map(_.toByte).toArray
     val header =
       LeiosFetch
@@ -377,16 +403,21 @@ object Targets:
         .toOption
         .fold(Array.emptyByteArray)(_.drop(2).toArray)
     def request(map: Array[Byte]): Array[Byte] = b(0x83, 0x03) ++ header ++ map
-    def entry(w: Int): Array[Byte] = b(0x19, w >> 8, w & 0xff, 0x01)
+    def chunk(bits: Int): Array[Byte] = b(0x48, 0, 0, 0, 0, 0, 0, 0, bits)
+    def entry(w: Int): Array[Byte] = b(0x19, w >> 8, w & 0xff) ++ chunk(1)
     def entries(n: Int): Array[Byte] = (0 until n).toArray.flatMap(entry)
     val bitmapRules = Vector(
-      b(0xa1, 0x05, 0x00),
-      b(0xbf, 0x05, 0x00, 0xff),
+      b(0xa1, 0x05) ++ chunk(0),
+      b(0xbf, 0x05) ++ chunk(0) ++ b(0xff),
       b(0xa1) ++ entry(268),
-      b(0xa2, 0x03, 0x01, 0x02, 0x01),
-      b(0xbf, 0x03, 0x01, 0x03, 0x01, 0xff),
+      b(0xa2, 0x03) ++ chunk(1) ++ b(0x02) ++ chunk(1),
+      b(0xbf, 0x03) ++ chunk(1) ++ b(0x03) ++ chunk(1) ++ b(0xff),
       b(0xb9, 269 >> 8, 269 & 0xff) ++ entries(269),
-      b(0xbf) ++ entries(269) ++ b(0xff)
+      b(0xbf) ++ entries(269) ++ b(0xff),
+      b(0xa0),
+      b(0xbf, 0xff),
+      b(0xa1, 0x00, 0x47, 0, 0, 0, 0, 0, 0, 1),
+      b(0xa1, 0x00, 0x01)
     ).map(request)
     seeds.flatMap(LeiosFetch.encode(_).toOption.map(_.toArray)) ++ bitmapRules ++
       netCorpus("leios-fetch:leiosBlockFetchMessage")()
@@ -934,7 +965,18 @@ object Targets:
       Seq(()),
       leiosFetchSeeds,
       (s, _, b) => leiosResult(LeiosFetch.decodePrefix(s, b)),
-      (_, _, m) => LeiosFetch.encode(m)
+      (_, _, m) => LeiosFetch.encode(m),
+      leiosFetchEquivalent,
+      (message, refused) =>
+        (message, refused) match
+          case (
+                LeiosFetch.Message.Block(_),
+                DecodeResult.Failed(
+                  ProtocolError.Leios(LeiosWireError.BadField(2, LeiosField.EndorserBlock))
+                )
+              ) =>
+            true
+          case _ => false
     ),
     roundTrip(
       "leios-notify",
@@ -1110,7 +1152,12 @@ object Targets:
           seen("dijkstra-header", decoded.isRight)
           decoded.foreach { h =>
             req(h.raw == b, "the header does not keep its original bytes")
-            req(h.hash == Blake2b.hash256.hash(b), "the header hash is not over the input")
+            // the hash of a Leios header is over its body's original bytes and its raw KES
+            // signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), not the input
+            req(
+              h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature),
+              "the header hash is not over its body's bytes and its raw signature"
+            )
             req(
               LeiosHeader.decode(b).map(_.dijkstraView) == decoded,
               "the header by its era is not the Leios header"
@@ -2884,7 +2931,12 @@ object Targets:
           seen("leios-header", LeiosHeader.decode(b).isRight)
           LeiosHeader.decode(b).foreach { h =>
             req(h.raw == b, "the header does not keep its original bytes")
-            req(h.hash == Blake2b.hash256.hash(b), "the header hash is not over the input")
+            // the hash of a Leios header is over its body's original bytes and its raw KES
+            // signature (`LeiosHeader.hashedBytes`, cardano-ledger cf400247), not the input
+            req(
+              h.hash == Blake2b.hash256.hash(h.signable ++ h.kesSignature),
+              "the header hash is not over its body's bytes and its raw signature"
+            )
           }
         }
       ),
@@ -3416,9 +3468,9 @@ object Targets:
       Target(
         "leios-state",
         () =>
-          val seeds = Vector(fixture("fixtures/leios/state", "conway-195")) ++
+          val seeds = Vector(fixture("fixtures/leios/state-w49", "conway-197")) ++
             Vector("shelley-1000", "conway-4593").map(fixture("fixtures/haskell-state", _))
-          val dijkstra = fixture("fixtures/leios/state", "dijkstra-203")
+          val dijkstra = fixture("fixtures/leios/state-w49", "dijkstra-207")
           req(
             Vector(seeds.head, dijkstra)
               .forall(s => HaskellLedgerFile.decode(Bytes.fromArray(s), StateLayout.Leios).isRight),
@@ -3458,7 +3510,9 @@ object Targets:
         "leios-pool-distribution",
         () =>
           val seeds = java.nio.file.Files
-            .readString(java.nio.file.Path.of("fixtures/reference/pool-distribution/cases.jsonl"))
+            .readString(
+              java.nio.file.Path.of("fixtures/reference/pool-distribution-w49/cases.jsonl")
+            )
             .linesIterator
             .filter(_.nonEmpty)
             .map(line =>

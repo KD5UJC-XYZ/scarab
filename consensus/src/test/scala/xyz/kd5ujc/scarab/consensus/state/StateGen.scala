@@ -234,7 +234,7 @@ object StateGen:
   given Arbitrary[ShelleyLedgerState.Layout] = Arbitrary(
     Gen.oneOf(
       Gen.option(arb[PerasRoundNo]).map(ShelleyLedgerState.Layout.Node11_1(_)),
-      arb[Word64].map(ShelleyLedgerState.Layout.Leios(_))
+      Gen.const(ShelleyLedgerState.Layout.Leios)
     )
   )
   given cardanoLedgerArbitrary: Arbitrary[Telescope[EraLedgerState]] = Arbitrary(cardanoLedgerState)

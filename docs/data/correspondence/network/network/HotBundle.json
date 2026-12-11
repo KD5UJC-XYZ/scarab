@@ -130,5 +130,14 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def network.HotBundle#suite",
+    "def network.HotBundle#versions"
+   ],
+   "reason": "The build selector carries a version table into the common Cardano handshake. The reference binaries compile separate NodeToNodeVersion types. The wire table itself is mapped under NtnVersionTable."
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/HotBundle.scala"
 }

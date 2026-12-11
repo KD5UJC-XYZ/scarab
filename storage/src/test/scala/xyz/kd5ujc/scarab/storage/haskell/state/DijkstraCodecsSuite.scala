@@ -33,6 +33,8 @@ class DijkstraCodecsSuite extends FunSuite:
     val rest = "0000d81e820001" + account + "d901028080f6"
     reencode(DijkstraCodecs.certificate, "8b03" + fields + "f6" + rest, "8a03" + fields + rest)
     // Existing public proto-devnet verification key and proof; provenance is in fixtures/leios/README.md.
+    // The file holds their compressed forms; a registration holds them uncompressed, 192 and 96
+    // bytes (cardano-ledger cf400247 `bls_key`, cardano-base 3446787a)
     val row = Files
       .readString(Path.of("fixtures/leios/bls/devnet-pools.tsv"))
       .linesIterator
@@ -40,7 +42,11 @@ class DijkstraCodecsSuite extends FunSuite:
       .getOrElse(fail("missing public BLS fixture"))
       .split("\t", -1)
     assertEquals(row.length, 4)
-    val key = "825860" + row(2) + "5830" + row(3)
+    def uncompressed(compressed: String, read: Array[Byte] => Array[Byte]): String =
+      read(hex(compressed).toArray).map(b => f"${b & 0xff}%02x").mkString
+    val vk = uncompressed(row(2), new supranational.blst.P2_Affine(_).serialize())
+    val pop = uncompressed(row(3), new supranational.blst.P1_Affine(_).serialize())
+    val key = "8258c0" + vk + "5860" + pop
     reencode(DijkstraCodecs.certificate, "8b03" + fields + key + rest, "8b03" + fields + key + rest)
   }
 

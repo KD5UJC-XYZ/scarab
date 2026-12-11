@@ -107,7 +107,7 @@
   },
   "def ledger.era.AlonzoPlutusEvaluate.collectPlutusScriptsWithContext": {
    "class": "Mirror",
-   "digest": "9326cc5943ba4148",
+   "digest": "d5f4903bc5ed2913",
    "evidence": [
     "EraPlutusContextSuite",
     "BabbagePlutusContextSuite",
@@ -120,20 +120,20 @@
      "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Plutus/Evaluate.hs",
      "lines": [
       83,
-      118
+      119
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "9df9f98cce86c5f2195142b2c02dd9b39dd9dc7c",
+     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
      "symbol": "collectPlutusScriptsWithContext"
     },
     {
      "file": "eras/alonzo/impl/src/Cardano/Ledger/Alonzo/Plutus/Evaluate.hs",
      "lines": [
       83,
-      119
+      118
      ],
      "repository": "IntersectMBO/cardano-ledger",
-     "revision": "29a7d65663f476909981d2757da2b07f16d21040",
+     "revision": "7e72138b4b4979d6b3159ea5c3adcd2c290f9e7f",
      "symbol": "collectPlutusScriptsWithContext"
     }
    ]

@@ -95,7 +95,8 @@ object Handover:
               gov,
               ShelleyInstantStake(Sorted.empty, Sorted.empty),
               Coin.zero
-            )
+            ),
+            None
           ),
           SnapShots.emptyOf(layout),
           NonMyopic.empty

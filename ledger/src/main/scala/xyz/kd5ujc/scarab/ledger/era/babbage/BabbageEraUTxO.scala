@@ -94,10 +94,16 @@ object BabbageEraUTxO:
 
       // `getScriptsProvided = getBabbageScriptsProvided`, `Babbage/UTxO.hs:50`, cardano-ledger
       // f649f975
-      override def getScriptsProvided[L <: TxLevel](utxo: UTxO[Babbage], tx: Tx[L, Babbage])(using
-          l: txOf.bodyOf.Level[L]
+      override def getScriptsProvided(
+          utxo: UTxO[Babbage],
+          tx: Tx[TxLevel.Top, Babbage]
       ): ScriptsProvided[Babbage] =
-        BabbageUTxO.getBabbageScriptsProvided[Babbage, L](utxo, tx)(using txOf, b, l, l)
+        BabbageUTxO.getBabbageScriptsProvided[Babbage, TxLevel.Top](utxo, tx)(using
+          txOf,
+          b,
+          txOf.bodyOf.top,
+          b.top
+        )
 
       // `getScriptsNeeded = getAlonzoScriptsNeeded`, `Babbage/UTxO.hs:52`, cardano-ledger f649f975
       override def getScriptsNeeded[L <: TxLevel](utxo: UTxO[Babbage], body: TxBody[L, Babbage])(

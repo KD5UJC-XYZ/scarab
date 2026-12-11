@@ -12,7 +12,6 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.ledger.ConwayGenesis
-import xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraScript
 import xyz.kd5ujc.scarab.ledger.era.{
   GovStateParams,
   GovStateRecord,
@@ -150,7 +149,8 @@ object Translate:
             params[B](govs(utxo.gov))(f),
             stakes(utxo.instantStake),
             utxo.donation
-          )
+          ),
+          ls.lastEbAnnouncement
         ),
         nes.es.snapshots,
         nes.es.nonMyopic
@@ -406,7 +406,8 @@ object Translate:
               conwayGov,
               ConwayInstantStake(ls.utxo.instantStake.credentialStake),
               ls.utxo.donation
-            )
+            ),
+            ls.lastEbAnnouncement
           ),
           nes.es.snapshots,
           nes.es.nonMyopic
@@ -428,7 +429,10 @@ object Translate:
     *   - the parameters, current, previous and future, and those of the enact state the pulser
     *     reached, by the Dijkstra genesis
     *     ([[xyz.kd5ujc.scarab.ledger.dijkstra.DijkstraGenesis.upgrade]], 86-94, 172-183, 200-211);
-    *   - the pools' VRF key hashes, counted again ([[populateVRFKeyHashes]], 113-116);
+    *   - the pools' VRF key hashes, counted again ([[populateVRFKeyHashes]], 113-116), and their
+    *     BLS key hashes, collected again ([[PState.populateBlsKeyHashes]], `Translation.hs:114-118`
+    *     at cardano-ledger 2db03976: Conway does not track them, but its genesis pools can carry
+    *     BLS keys);
     *   - the UTxO, each output by `upgradeTxOut` ([[upgradeUtxo]], 213-227).
     *
     * The proposals, in the governance state (`translateProposals`, 159-160), the pulser's snapshot
@@ -453,7 +457,7 @@ object Translate:
       nes: NewEpochState[Conway]
   ): Either[TickFailure, NewEpochState[Dijkstra]] =
     globals.ledger.dijkstra.toRight(TickFailure.NoDijkstraGenesis).flatMap { genesis =>
-      val pools = populateVRFKeyHashes(nes.es.ls.cert.pState)
+      val pools = PState.populateBlsKeyHashes(populateVRFKeyHashes(nes.es.ls.cert.pState))
       val ls = nes.es.ls
       val gov = ls.utxo.gov
       val upgrade = genesis.upgrade
@@ -488,7 +492,8 @@ object Translate:
                   gov,
                   ls.utxo.instantStake,
                   ls.utxo.donation
-                )
+                ),
+                ls.lastEbAnnouncement
               ),
               nes.es.snapshots,
               nes.es.nonMyopic
@@ -503,13 +508,13 @@ object Translate:
   /** `populateVRFKeyHashes` of cardano-ledger 9df9f98c
     * (`libs/cardano-ledger-core/src/Cardano/Ledger/State/CertState.hs:528-538`), which the
     * translation applies to the pools (`Dijkstra/Translation.hs:113-116`), and of cardano-ledger
-    * 29a7d656 (the same file, 525-535), which the HARDFORK of the 11.2 and Leios builds applies
+    * 29a7d656 (the same file, 525-535), which the HARDFORK of the 11.2 build applies
     * ([[HardFork.populateVRFKeyHashes]]): the count of each VRF key hash recomputed from nothing,
     * one for each registered pool that uses it and one more for each re-registration waiting for
     * the boundary whose key hash differs from its pool's (or whose pool is not registered),
     * saturating at the largest word (`addVRFKeyHashOccurrence`, 504-511 at both). Not the HARDFORK
-    * of the 11.1 build (f649f975), which adds to the map it has and counts every waiting
-    * re-registration.
+    * of the 11.1 build (f649f975) nor of the Leios build (cardano-ledger 2db03976, e752e5588),
+    * which add to the map they have and count every waiting re-registration.
     */
   def populateVRFKeyHashes(pools: PState): PState =
     def add(
@@ -532,46 +537,25 @@ object Translate:
     }
     pools.copy(vrfKeyHashes = counts)
 
-  /** `TranslateEra DijkstraEra UTxO` (`Dijkstra/Translation.hs:225-227`), `upgradeTxOut` of every
-    * output (`upgradeBabbageTxOut`, `Conway/TxOut.hs:68-81`): the address, the value and the datum
-    * kept (`translateDatum` keeps the bytes of an inline datum), and a reference script upgraded
-    * (`upgradeScript`, `Dijkstra/Scripts.hs:423-428`): a Plutus script's bytes kept, a native
-    * script's encoding made anew ([[DijkstraScript.upgradeTimelock]]), so that its bytes, its size
-    * and its hash are those of the new encoding. The consensus layer applies the same
-    * `upgradeTxOut` to the outputs of the ledger tables (ouroboros-consensus 2416493b
-    * `Cardano/CanHardFork.hs:757-765`).
-    *
-    * Only the outputs this value decides are upgraded (the changes since the backing store's
-    * flushed point and the read set), recorded as changes so that the store's copies are replaced
-    * when they are flushed. The reference's default backend upgrades every stored output once, on
-    * the first block of the new era (`upgradeTables`, `HardFork/Combinator/Ledger.hs:1250-1287`,
-    * from `implDuplicateWithDiffs`, `Storage/LedgerDB/V2/InMemory.hs:131-152`), and any read in the
-    * new era before that upgrades the output it reads (`ejectHardForkTxOut`,
-    * `Cardano/Ledger.hs:137-162`). That is the backend the Leios testnet build configures
-    * (cardano-node b004fe0c `configuration/cardano/testnet-template-config.json:14-15`); its LSM
-    * backend upgrades no stored output once the tip is in the new era, and reads the stored bytes
-    * as they are (`implDuplicateWithDiffs` and `implRead`,
-    * `ouroboros-consensus/src/ouroboros-consensus-lsm/Ouroboros/Consensus/Storage/LedgerDB/V2/LSM.hs`
-    * 262-336). The node's store keeps no era and is the immutable tip, so it is not rewritten at
-    * the crossing: once the crossing block is validated, the node upgrades the stored outputs that
-    * this does not see (`xyz.kd5ujc.scarab.storage.UtxoStore.enteredDijkstra`). An output that
-    * [[reencodedInDijkstra]] does not select is its own upgrade.
+  /** `TranslateEra DijkstraEra UTxO` (cardano-ledger fa5547e6 `Dijkstra/Translation.hs:228-230`),
+    * `upgradeTxOut` of every output (`upgradeBabbageTxOut`, `Conway/TxOut.hs:75-81`): the address,
+    * the value and the datum kept (`translateDatum` keeps the bytes of an inline datum), and a
+    * reference script upgraded (`upgradeScript`, `Dijkstra/Scripts.hs:424-428`), a Plutus script's
+    * bytes and a native script's original bytes kept (`upgradeNativeScript`, 437-446). No output's
+    * bytes, size or hash change, so the node's set, whose outputs carry no era, is the same set
+    * ([[upgradeTxOut]]). The w47 build (cardano-ledger 9df9f98c) encoded a native reference script
+    * anew (`upgradeTimelock`, `Scripts.hs:436-444`); w49 keeps it (#1691). The consensus layer
+    * applies the same `upgradeTxOut` to the outputs of the ledger tables (ouroboros-consensus
+    * 2416493b `Cardano/CanHardFork.hs:757-765`).
     */
-  def upgradeUtxo(utxo: xyz.kd5ujc.scarab.ledger.Utxo): xyz.kd5ujc.scarab.ledger.Utxo =
-    utxo
-      .matching(reencodedInDijkstra)
-      .toVector
-      .foldLeft(utxo) { case (u, (in, out)) => u.updated(in, upgradeTxOut(out)) }
+  def upgradeUtxo(utxo: xyz.kd5ujc.scarab.ledger.Utxo): xyz.kd5ujc.scarab.ledger.Utxo = utxo
 
   /** Whether `upgradeTxOut` may change the output: it holds a native reference script. */
   def reencodedInDijkstra(out: xyz.kd5ujc.scarab.ledger.TxOut): Boolean =
     out.scriptRef.exists(_.native.isDefined)
 
-  /** `upgradeTxOut` of one output (see [[upgradeUtxo]]); an output without a native reference
-    * script is the same output.
+  /** `upgradeTxOut` of one output (see [[upgradeUtxo]]): the same output, its bytes those the store
+    * keeps for it, as `upgradeBabbageTxOut` carries each field of the compact output and the
+    * reference holds no bytes of the output beside them.
     */
-  def upgradeTxOut(out: xyz.kd5ujc.scarab.ledger.TxOut): xyz.kd5ujc.scarab.ledger.TxOut =
-    out.scriptRef.flatMap(_.native).fold(out) { script =>
-      xyz.kd5ujc.scarab.ledger.mempack.TxOutMemPack
-        .withNativeReference(out, DijkstraScript.upgradeTimelock(script), script)
-    }
+  def upgradeTxOut(out: xyz.kd5ujc.scarab.ledger.TxOut): xyz.kd5ujc.scarab.ledger.TxOut = out

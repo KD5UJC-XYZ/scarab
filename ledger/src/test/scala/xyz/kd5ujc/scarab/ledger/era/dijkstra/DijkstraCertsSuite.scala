@@ -6,7 +6,7 @@ import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Rational, Value}
 import xyz.kd5ujc.scarab.ledger as flat
-import xyz.kd5ujc.scarab.crypto.bls.VerificationKey
+import xyz.kd5ujc.scarab.crypto.bls.{BlsFixtures, MinSig, VerificationKey}
 import xyz.kd5ujc.scarab.ledger.{TestLedger, TxEnv}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraCorpus.*
@@ -32,6 +32,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   PState,
   PoolBlsKey,
   PoolParamsBlsKey,
+  Sorted,
   StakePool,
   StakePoolParams,
   Staking,
@@ -110,11 +111,26 @@ class DijkstraCertsSuite extends FunSuite:
         case _                                    => None
     }.toMap
 
-  /** The key and proof of a pool of the Leios devnet. */
-  private lazy val devnetKey = genesisKeys("bls-key-of-a-devnet-pool")
+  /** The key of a pool of the Leios devnet, pool1 of `fixtures/leios/bls/devnet-pools.tsv`, whose
+    * secret key that fixture holds, in the uncompressed forms rc-2026w49 writes (cardano-base
+    * 3446787a), its proof of possession made again here under `BLS_POP_`
+    * ([[xyz.kd5ujc.scarab.crypto.bls.MinSig.possessionDst]]): the recording
+    * (`bls-key-of-a-devnet-pool`) holds the compressed forms of rc-2026w48.
+    */
+  private lazy val devnetKey =
+    val recorded = genesisKeys("bls-key-of-a-devnet-pool")
+    val owner = BlsFixtures.devnetPools
+      .find(_.vk.compressed == recorded.key)
+      .getOrElse(fail("the devnet pool's key is not one of devnet-pools.tsv"))
+    BlsKey(owner.vk.bytes, ok(MinSig.provePossession(owner.sk)).bytes)
 
-  /** The devnet pool's key with the proof of another key. */
-  private lazy val otherProof = genesisKeys("bls-key-proof-of-another-key")
+  /** The devnet pool's key with the proof of another key, uncompressed. */
+  private lazy val otherProof =
+    val recorded = genesisKeys("bls-key-proof-of-another-key")
+    BlsKey(
+      BlsFixtures.compressedKey(recorded.key).bytes,
+      BlsFixtures.compressedProof(recorded.proofOfPossession).bytes
+    )
 
   private def flatParams(operator: Int, vrf: Int) = flat.PoolParams(
     Bytes(Vector.fill(28)(operator.toByte)),
@@ -152,7 +168,7 @@ class DijkstraCertsSuite extends FunSuite:
       case Right((ps, events)) =>
         assertEquals(
           ps.stakePools.get(p.id).map(_.blsKey),
-          Some(PoolBlsKey.Leios(Some(BlsKeyState(devnetKey, epoch5))))
+          Some(PoolBlsKey.Leios(Some(BlsKeyState(devnetKey.key, epoch5))))
         )
         assertEquals(events.toVector, Vector(PoolEvent.RegisterPool[Dijkstra](p.id)))
         assertEquals(ps.vrfKeyHashes.get(p.vrf).map(n => Word64.toBigInt(n.value)), Some(BigInt(1)))
@@ -172,6 +188,28 @@ class DijkstraCertsSuite extends FunSuite:
     assert(pool(Empty.pState, p, TxEnv.Validation.NonStatic).isRight)
     // a registration without a key has nothing to check
     assert(pool(Empty.pState, params(9, 8)).isRight)
+  }
+
+  test("a re-registration with its waiting parameters' key is not checked again, another one is") {
+    // `checkBlsKeyPoP [futureBlsKey]` (`Dijkstra/Rules/Pool.hs:240-250, 283, 289`, cardano-ledger
+    // cf400247): the waiting key was checked when it was registered; under NonStatic it was not,
+    // so only a key the policy let through shows the skip
+    val first = params(9, 8)
+    val registered = pool(Empty.pState, first) match
+      case Right((ps, _)) => ps
+      case Left(failures) => fail(s"refused: $failures")
+    val waiting = pool(registered, params(9, 8, Some(otherProof)), TxEnv.Validation.NonStatic) match
+      case Right((ps, _)) => ps
+      case Left(failures) => fail(s"refused: $failures")
+    assert(pool(waiting, params(9, 8, Some(otherProof))).isRight)
+    assertEquals(
+      pool(registered, params(9, 8, Some(otherProof))).left.map(_.toChain.toVector),
+      Left(
+        Vector(
+          DijkstraPoolPredFailure.BlsKeyInvalidProofOfPossession[Dijkstra](first.id, otherProof)
+        )
+      )
+    )
   }
 
   test("the VRF key hash counts follow the reference's invariant over re-registrations") {
@@ -219,7 +257,8 @@ class DijkstraCertsSuite extends FunSuite:
       val h = j.hcursor
       val name = h.get[String]("name").getOrElse(fail("name"))
       val acceptedTx =
-        h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true)
+        h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true) &&
+          xyz.kd5ujc.scarab.ledger.LeiosPinChanges.unchanged(name)
       Option.when(acceptedTx)(name).toVector.flatMap { n =>
         val tx = ok(DijkstraTx.inBlock(node(hex(h.get[String]("bytes").getOrElse(fail(n))))))
         b.certs[TxLevel.Top](tx.body).collect {
@@ -245,7 +284,9 @@ class DijkstraCertsSuite extends FunSuite:
         ).left.map(_.toChain.toVector)
       )
     }
-    assertEquals(recordedRegistrations.size, 16)
+    // the corpus's four registrations with a voting key were recorded with its compressed form,
+    // which cardano-ledger cf400247 refuses ([[xyz.kd5ujc.scarab.ledger.LeiosPinChanges]])
+    assertEquals(recordedRegistrations.size, 12)
     // the decoder admits a metadata hash of any size; POOL refuses one past Blake2b-256's, and that
     // alone
     val tooBig = "tx pool metadata with a hash of 70 bytes"
@@ -262,9 +303,9 @@ class DijkstraCertsSuite extends FunSuite:
         case PoolParamsBlsKey.Leios(Some(_))                          => Some(name)
         case PoolParamsBlsKey.Leios(None) | PoolParamsBlsKey.Node11_1 => None
     }
-    assertEquals(keyed.size, 15)
-    // the four with a voting key, whose proofs of possession verify
-    assertEquals(keyed.flatten.size, 4)
+    assertEquals(keyed.size, 11)
+    // none with a voting key until the corpus is recorded again
+    assertEquals(keyed.flatten.size, 0)
   }
 
   test("a VRF key hash another pool holds is refused, for a new pool and a re-registration") {
@@ -274,6 +315,172 @@ class DijkstraCertsSuite extends FunSuite:
       Left(Vector(DijkstraPoolPredFailure.VRFKeyHashAlreadyRegistered[Dijkstra](p.id, p.vrf)))
     assertEquals(pool(registered, params(10, 1)).left.map(_.toChain.toVector), taken(params(10, 1)))
     assertEquals(pool(withB, params(10, 1)).left.map(_.toChain.toVector), taken(params(10, 1)))
+  }
+
+  // ---- POOL at cardano-ledger 2db03976 ----------------------------------------------------------
+
+  /** A voting key of `n`, not a point: POOL reads only its hash under `NonStatic`. */
+  private def votingKey(n: Int) =
+    BlsKey(Bytes(Vector.fill(96)(n.toByte)), Bytes(Vector.fill(48)(n.toByte)))
+
+  private def registered(ps: PState, p: StakePoolParams): PState =
+    pool(ps, p, TxEnv.Validation.NonStatic) match
+      case Right((next, _)) =>
+        // the reference's post-condition of POOLREAP holds after POOL too
+        // (`Dijkstra/Rules/PoolReap.hs:75-80`, cardano-ledger 2db03976)
+        assertEquals(next.blsKeyHashes, PState.populateBlsKeyHashes(next).blsKeyHashes, s"$p")
+        next
+      case Left(failures) => fail(s"$p refused: $failures")
+
+  private def alreadyRegistered(p: StakePoolParams, k: BlsKey) =
+    Left(Vector(DijkstraPoolPredFailure.BlsKeyAlreadyRegistered[Dijkstra](p.id, k)))
+
+  test("a cost below the parameters' minimum is not refused: Dijkstra's POOL has no such check") {
+    // 992167eac (`Dijkstra/Rules/Pool.hs:218-249`, cardano-ledger 2db03976)
+    val dear = PParams
+      .lensHKD[Dijkstra]
+      .andThen(DijkstraEraPParams.dijkstra.hkdMinPoolCostCompactL[Identity])
+      .replace(CompactCoin.fromUnsigned(340000001L))(pp)
+    val cheap = params(9, 1)
+    assert(Coin.value(cheap.cost) < BigInt(340000001L))
+    assert(
+      ok(
+        EraCertsRun.dijkstraPool(
+          leios,
+          PoolEnv[Dijkstra](epoch5, dear),
+          Empty.pState,
+          PoolCert.RegPool(cheap)
+        )
+      ).isRight
+    )
+  }
+
+  test("a voting key another pool uses is refused, its proof aside, and the hashes kept") {
+    val a = registered(Empty.pState, params(9, 1, Some(votingKey(1))))
+    assertEquals(a.blsKeyHashes.toSet, Set(BlsKey.hash(votingKey(1))))
+    // the same public key with another proof is the same key (`hashBlsKey`)
+    val sameKey = votingKey(1).copy(proofOfPossession = votingKey(2).proofOfPossession)
+    val clash = params(10, 2, Some(sameKey))
+    assertEquals(
+      pool(a, clash, TxEnv.Validation.NonStatic).left.map(_.toChain.toVector),
+      alreadyRegistered(clash, sameKey)
+    )
+    val ab = registered(a, params(10, 2, Some(votingKey(2))))
+    // a re-registration with another pool's key is refused; with its own it is not
+    val stolen = params(10, 2, Some(votingKey(1)))
+    assertEquals(
+      pool(ab, stolen, TxEnv.Validation.NonStatic).left.map(_.toChain.toVector),
+      alreadyRegistered(stolen, votingKey(1))
+    )
+    assertEquals(registered(ab, params(9, 1, Some(votingKey(1)))).blsKeyHashes, ab.blsKeyHashes)
+    // pool 9 waits on key 3, then on key 4: the waiting key 3 is released, its active key 1 kept
+    val waiting = registered(ab, params(9, 1, Some(votingKey(3))))
+    assertEquals(waiting.blsKeyHashes.toSet, Set(1, 2, 3).map(n => BlsKey.hash(votingKey(n))))
+    val replaced = registered(waiting, params(9, 1, Some(votingKey(4))))
+    assertEquals(replaced.blsKeyHashes.toSet, Set(1, 2, 4).map(n => BlsKey.hash(votingKey(n))))
+    // its waiting key and its active key are its own: either may come back
+    assert(pool(replaced, params(9, 1, Some(votingKey(1))), TxEnv.Validation.NonStatic).isRight)
+    assert(pool(replaced, params(9, 1, Some(votingKey(4))), TxEnv.Validation.NonStatic).isRight)
+    // a pool without a key never clashes, and releases its waiting key
+    assertEquals(
+      registered(replaced, params(9, 1)).blsKeyHashes.toSet,
+      Set(1, 2).map(n => BlsKey.hash(votingKey(n)))
+    )
+  }
+
+  test("a voting key another pool uses is refused under every policy, after the proof's check") {
+    // `checkFailOnJust` (`Dijkstra/Rules/Pool.hs:268`, cardano-ledger 2db03976), not the static
+    // check of the proof
+    val first = pool(Empty.pState, params(9, 1, Some(devnetKey))).map(_._1).getOrElse(fail("9"))
+    val second = params(10, 2, Some(devnetKey))
+    assertEquals(
+      pool(first, second).left.map(_.toChain.toVector),
+      alreadyRegistered(second, devnetKey)
+    )
+    assertEquals(
+      pool(first, second, TxEnv.Validation.NonStatic).left.map(_.toChain.toVector),
+      alreadyRegistered(second, devnetKey)
+    )
+  }
+
+  test("owners need not witness a re-registration that changes nothing but the voting key") {
+    // `poolOwnersWitnessRequired` (`Dijkstra/UTxO.hs:187-210`, cardano-ledger 2db03976, 7ec62bae0)
+    val a = registered(Empty.pState, params(9, 1, Some(votingKey(1))))
+    val required = DijkstraUTxO.poolOwnersWitnessRequired(a)
+    // a new pool
+    assert(required(params(10, 2)))
+    // the voting key alone, none, or the same: the active parameters but for the key
+    assert(!required(params(9, 1, Some(votingKey(2)))))
+    assert(!required(params(9, 1)))
+    assert(!required(params(9, 1, Some(votingKey(1)))))
+    // relays that mean the same as the pool's (none, read as `80`)
+    assert(!required(params(9, 1).copy(relays = Bytes(Vector(0x80.toByte)))))
+    // the active parameters are read back on the certificate's network
+    val elsewhere = params(9, 1).copy(accountAddress =
+      params(9, 1).accountAddress.copy(networkId = Network.Mainnet)
+    )
+    assert(!required(elsewhere))
+    // another VRF key, pledge or cost
+    assert(required(params(9, 3, Some(votingKey(1)))))
+    assert(required(params(9, 1).copy(cost = Coin(1))))
+    // with waiting parameters, the certificate is compared with them, their network included
+    val waiting = registered(a, params(9, 3))
+    val againstWaiting = DijkstraUTxO.poolOwnersWitnessRequired(waiting)
+    assert(againstWaiting(params(9, 1, Some(votingKey(1)))))
+    assert(!againstWaiting(params(9, 3, Some(votingKey(5)))))
+    assert(againstWaiting(params(9, 3).copy(accountAddress = elsewhere.accountAddress)))
+  }
+
+  test(
+    "UTXOW needs a new pool's owners, not those of a key-only update or of a phase-2 invalid tx"
+  ) {
+    // `validateDijkstraNeededWitnesses` (`Dijkstra/Rules/Utxow.hs:500-527`, cardano-ledger 2db03976,
+    // 7ec62bae0) on a recorded transaction that registers a pool with owners
+    val (tx, p) = jsonLines("fixtures/reference/leios-testnet-blocks/cases.jsonl").iterator
+      .flatMap { j =>
+        val h = j.hcursor
+        val accepted =
+          h.get[String]("kind").contains("tx") && h.get[Boolean]("accepted").contains(true)
+        Option.when(accepted)(j).iterator.flatMap { _ =>
+          val tx =
+            ok(DijkstraTx.inBlock(node(hex(h.get[String]("bytes").getOrElse(fail("bytes"))))))
+          b.certs[TxLevel.Top](tx.body).collect {
+            case DijkstraTxCert.DijkstraTxCertPool(PoolCert.RegPool(p)) if p.owners.nonEmpty =>
+              tx -> p
+          }
+        }
+      }
+      .nextOption()
+      .getOrElse(fail("no recorded registration with owners"))
+    val owners = p.owners.iterator.map(_.bytes).toSet
+    def missing(valid: IsPhase2Valid, ps: PState): Set[Bytes] =
+      DijkstraUtxow
+        .validateDijkstraNeededWitnesses[TxLevel.Top](
+          valid,
+          Set.empty,
+          ps,
+          UTxO[Dijkstra](Map.empty),
+          tx.body
+        )
+        .fold(_.toChain.toVector.flatMap(_.hashes.toSortedSet).toSet, _ => Set.empty[Bytes])
+    // the pool registered with these parameters and another voting key
+    val keyOnly = Empty.pState.copy(stakePools =
+      Sorted.map(
+        List(
+          p.id -> ok(
+            Convert.poolState(
+              p,
+              PoolBlsKey.Leios(Some(BlsKeyState(votingKey(7).key, epoch5))),
+              CompactCoin.fromUnsigned(5L),
+              Sorted.emptySet[Credential[Staking]]
+            )
+          )
+        )
+      )
+    )
+    val withoutOwners = missing(IsPhase2Valid.Phase2Invalid, Empty.pState)
+    assertEquals(missing(IsPhase2Valid.Phase2Valid, Empty.pState), withoutOwners ++ owners)
+    assertEquals(missing(IsPhase2Valid.Phase2Valid, keyOnly), withoutOwners)
   }
 
   test("Dijkstra's CERTS tells RegisterPool and ReregisterPool, embedded in CERT's and CERTS's") {
@@ -408,9 +615,11 @@ class DijkstraCertsSuite extends FunSuite:
     val depositFailures = failuresOf(
       ENTITIES.validateMissingAccountsInDirectDeposits(deposits, network, accountsOf(afterCerts))
     )
+    // in the order the Leios build emits them (cardano-ledger 2db03976, dd6e99648): ENTITIES's
+    // checks in their order, then CERTS's block, then the deposits'
     val failures =
-      depositFailures.reverse ++ certsBlock.map(EntitiesPredFailure.CertsFailure[Dijkstra](_)) ++
-        current.reverse ++ checks.reverse ++ wrongNetwork.reverse
+      wrongNetwork ++ checks ++ current ++
+        certsBlock.map(EntitiesPredFailure.CertsFailure[Dijkstra](_)) ++ depositFailures
     val deposited = deposits.foldLeft(accountsOf(afterCerts)) { case (accounts, (address, coin)) =>
       EraAccounts.adjustAccountState[Dijkstra](
         summon[ConwayEraAccounts[Dijkstra]].balanceAccountStateL
@@ -552,8 +761,8 @@ class DijkstraCertsSuite extends FunSuite:
         assertEquals(accountsOf(after), accountsOf(empty))
       case other => fail(s"not admitted: $other")
     // a withdrawal past the original balance: the current accounts are not checked, the balance
-    // wraps, and DELEG reports the wrapped balance; the failures are in the order the reference
-    // reports those of the rule it applies, the last first
+    // wraps, and DELEG reports the wrapped balance; the failures are in the order the Leios build
+    // emits them (cardano-ledger 2db03976, dd6e99648), the withdrawal's first
     val short = state(amount.value - 1000000)
     val wrapped = Coin(BigInt(2).pow(64) - 1000000)
     assertEquals(
@@ -561,15 +770,15 @@ class DijkstraCertsSuite extends FunSuite:
       Right(
         Left(
           Vector(
+            EntitiesPredFailure.WithdrawalAmountsExceedingOriginalBalance[Dijkstra](
+              NonEmptyMap.one(withdrawn, Mismatch(amount, Coin(amount.value - 1000000)))
+            ),
             EntitiesPredFailure.CertsFailure[Dijkstra](
               ConwayCertsPredFailure.CertFailure(
                 ConwayCertPredFailure.DelegFailure(
                   ConwayDelegPredFailure.StakeKeyHasNonZeroAccountBalanceDELEG(wrapped)
                 )
               )
-            ),
-            EntitiesPredFailure.WithdrawalAmountsExceedingOriginalBalance[Dijkstra](
-              NonEmptyMap.one(withdrawn, Mismatch(amount, Coin(amount.value - 1000000)))
             )
           )
         )
@@ -583,14 +792,14 @@ class DijkstraCertsSuite extends FunSuite:
       Right(
         Left(
           Vector(
+            EntitiesPredFailure.WithdrawalAccountsMissing[Dijkstra](Map(withdrawn -> amount)),
             EntitiesPredFailure.CertsFailure[Dijkstra](
               ConwayCertsPredFailure.CertFailure(
                 ConwayCertPredFailure.DelegFailure(
                   ConwayDelegPredFailure.StakeKeyNotRegisteredDELEG(cred1)
                 )
               )
-            ),
-            EntitiesPredFailure.WithdrawalAccountsMissing[Dijkstra](Map(withdrawn -> amount))
+            )
           )
         )
       )
@@ -604,15 +813,15 @@ class DijkstraCertsSuite extends FunSuite:
       Right(
         Left(
           Vector(
+            EntitiesPredFailure.WithdrawalAmountsExceedingOriginalBalance[Dijkstra](
+              NonEmptyMap.one(withdrawn, Mismatch(amount, Coin(amount.value - 1000000)))
+            ),
             EntitiesPredFailure.CertsFailure[Dijkstra](
               ConwayCertsPredFailure.CertFailure(
                 ConwayCertPredFailure.DelegFailure(
                   ConwayDelegPredFailure.StakeKeyNotRegisteredDELEG(cred1)
                 )
               )
-            ),
-            EntitiesPredFailure.WithdrawalAmountsExceedingOriginalBalance[Dijkstra](
-              NonEmptyMap.one(withdrawn, Mismatch(amount, Coin(amount.value - 1000000)))
             )
           )
         )
@@ -623,7 +832,8 @@ class DijkstraCertsSuite extends FunSuite:
   // ---- the injections ----------------------------------------------------------------------------
 
   private val poolId = ok(KeyHash.fromBytes[StakePool](Bytes(Vector.fill(28)(9.toByte))))
-  private val shelleyPool = ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[Dijkstra](poolId)
+  private val shelleyPool: DijkstraPoolPredFailure.ShelleyFailure[Dijkstra] =
+    new ShelleyPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[Dijkstra](poolId)
   private val dijkstraPool =
     DijkstraPoolPredFailure.StakePoolNotRegisteredOnKeyPOOL[Dijkstra](poolId)
   private val drep = Credential.KeyHashObj(
@@ -640,7 +850,16 @@ class DijkstraCertsSuite extends FunSuite:
 
   test("each injection into CERT, CERTS and ENTITIES equals the reference's composition") {
     def ent[F](f: F)(using i: InjectEntitiesFailure[F, Dijkstra]) = i.injectFailure(f)
-    assertEquals(ent(shelleyPool), inEntities(ConwayCertPredFailure.PoolFailure(dijkstraPool)))
+    // the instances over the constructors POOL's injection is total on, named in full
+    type ShelleyPool = DijkstraPoolPredFailure.ShelleyFailure[Dijkstra]
+    assertEquals(
+      InjectEntitiesFailure
+        .dijkstraCerts[ShelleyPool](using
+          InjectCertsFailure.dijkstraCert[ShelleyPool](using InjectCertFailure.dijkstraShelleyPool)
+        )
+        .injectFailure(shelleyPool),
+      inEntities(ConwayCertPredFailure.PoolFailure(dijkstraPool))
+    )
     assertEquals(ent(dijkstraPool), inEntities(ConwayCertPredFailure.PoolFailure(dijkstraPool)))
     assertEquals(
       ent(conwayGovCert),
@@ -1012,15 +1231,20 @@ class DijkstraCertsSuite extends FunSuite:
     )
   }
 
-  test("POOL's injection at Dijkstra: each of Shelley's failures as Dijkstra's of its name") {
-    // `Dijkstra/Rules/Pool.hs:144-153` (cardano-ledger 9df9f98c): `shelleyToDijkstraPoolPredFailure`,
-    // field for field, and the event as it is
+  test(
+    "POOL's injection at Dijkstra: each of Shelley's failures it keeps as Dijkstra's of its name"
+  ) {
+    // `shelleyToDijkstraPoolPredFailure` (`Dijkstra/Rules/Pool.hs:150-158`, cardano-ledger 2db03976),
+    // field for field on the constructors it is total on (Dijkstra's POOL has no cost check, so
+    // `StakePoolCostTooLowPOOL` is none of them), and the event as it is
     val vrf =
       ok(xyz.kd5ujc.scarab.ledger.state.VRFVerKeyHash.fromBytes(Bytes(Vector.fill(32)(4.toByte))))
     val e3 = EpochNo.fromUnsigned(3L)
     val e5 = EpochNo.fromUnsigned(5L)
     val e9 = EpochNo.fromUnsigned(9L)
-    val cases = Vector(
+    val cases = Vector[
+      (DijkstraPoolPredFailure.ShelleyFailure[Dijkstra], DijkstraPoolPredFailure[Dijkstra])
+    ](
       shelleyPool -> dijkstraPool,
       ShelleyPoolPredFailure.StakePoolRetirementWrongEpochPOOL[Dijkstra](
         Mismatch(e3, e5),
@@ -1029,8 +1253,6 @@ class DijkstraCertsSuite extends FunSuite:
         Mismatch(e3, e5),
         Mismatch(e3, e9)
       ),
-      ShelleyPoolPredFailure.StakePoolCostTooLowPOOL[Dijkstra](Mismatch(Coin(1), Coin(2))) ->
-        DijkstraPoolPredFailure.StakePoolCostTooLowPOOL[Dijkstra](Mismatch(Coin(1), Coin(2))),
       ShelleyPoolPredFailure.WrongNetworkPOOL[Dijkstra](
         Mismatch(Network.Mainnet, Network.Testnet),
         poolId
@@ -1044,10 +1266,10 @@ class DijkstraCertsSuite extends FunSuite:
         DijkstraPoolPredFailure.VRFKeyHashAlreadyRegistered[Dijkstra](poolId, vrf)
     )
     cases.foreach((shelley, dijkstra) =>
-      assertEquals(InjectPool.dijkstra.injectFailure(shelley), dijkstra)
+      assertEquals(DijkstraPoolPredFailure.shelleyToDijkstraPoolPredFailure(shelley), dijkstra)
     )
     Vector(PoolEvent.RegisterPool[Dijkstra](poolId), PoolEvent.ReregisterPool[Dijkstra](poolId))
-      .foreach(e => assertEquals(InjectPool.dijkstra.injectEvent(e), e))
+      .foreach(e => assertEquals(InjectDijkstraPool.dijkstra.injectEvent(e), e))
   }
 
   test("each injection of the sub-transaction rules is the newtype after the top-level rule's") {
@@ -1067,9 +1289,11 @@ class DijkstraCertsSuite extends FunSuite:
       DijkstraSubDelegPredFailure[Dijkstra](InjectDeleg.dijkstra.injectFailure(deleg))
     )
     assertEquals(
-      summon[InjectSubPoolFailure[ShelleyPoolPredFailure[Dijkstra], Dijkstra]]
+      summon[InjectSubPoolFailure[DijkstraPoolPredFailure.ShelleyFailure[Dijkstra], Dijkstra]]
         .injectFailure(shelleyPool),
-      DijkstraSubPoolPredFailure[Dijkstra](InjectPool.dijkstra.injectFailure(shelleyPool))
+      DijkstraSubPoolPredFailure[Dijkstra](
+        DijkstraPoolPredFailure.shelleyToDijkstraPoolPredFailure(shelleyPool)
+      )
     )
     assertEquals(
       summon[InjectSubPoolFailure[DijkstraPoolPredFailure[Dijkstra], Dijkstra]]
@@ -1232,9 +1456,10 @@ class DijkstraCertsSuite extends FunSuite:
 
   test("SUBENTITIES on every chain sub-transaction from the empty state, a component check") {
     // from the empty state, as the reference did not judge them: a sub-transaction that withdraws
-    // is refused for the accounts the current and the original accounts lack, the root's list in
-    // the reverse of their order; one that registers an account leaves SUBCERTS's state alone; the
-    // rest leave the state as it was
+    // is refused for the accounts the original and the current accounts lack, in the order the
+    // Leios build emits them (`Dijkstra/Rules/SubEntities.hs:265-266`, cardano-ledger 2db03976,
+    // dd6e99648); one that registers an account leaves SUBCERTS's state alone; the rest leave the
+    // state as it was
     assertEquals(chainSubTxs.size, 38)
     val kinds = chainSubTxs.map { (j, tx) =>
       val name = str(j, "name")
@@ -1245,8 +1470,8 @@ class DijkstraCertsSuite extends FunSuite:
           assertEquals(
             fs.toChain.toVector,
             Vector[SubEntitiesPredFailure[Dijkstra]](
-              SubEntitiesPredFailure.SubWithdrawalAccountsMissing(withdrawals),
-              SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals)
+              SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals),
+              SubEntitiesPredFailure.SubWithdrawalAccountsMissing(withdrawals)
             ),
             name
           )
@@ -1449,25 +1674,23 @@ class DijkstraCertsSuite extends FunSuite:
     val cred2 = creds.find(_ != cred1).getOrElse(fail("one credential"))
     assertEquals(creds.toSet, Set(cred1, cred2))
     val state = withAccounts(account(cred1, amount.value + 1000000).andThen(account(cred2, 0)))
-    assertEquals(
-      subEntities(tx, state, accountsOf(withAccounts(account(cred2, 0))))
-        .map(_.left.map(_.toChain.toVector)),
-      Right(
-        Left(
-          Vector[SubEntitiesPredFailure[Dijkstra]](
-            SubEntitiesPredFailure.SubCertsFailure(
-              DijkstraSubCertsPredFailure(
-                DijkstraSubCertPredFailure.SubDelegFailure(
-                  DijkstraSubDelegPredFailure(
-                    ConwayDelegPredFailure.StakeKeyHasNonZeroAccountBalanceDELEG(Coin(1000000))
-                  )
-                )
-              )
-            ),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals)
+    // in the order the Leios build emits them (cardano-ledger 2db03976, dd6e99648)
+    val expected = Vector[SubEntitiesPredFailure[Dijkstra]](
+      SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(withdrawals),
+      SubEntitiesPredFailure.SubCertsFailure(
+        DijkstraSubCertsPredFailure(
+          DijkstraSubCertPredFailure.SubDelegFailure(
+            DijkstraSubDelegPredFailure(
+              ConwayDelegPredFailure.StakeKeyHasNonZeroAccountBalanceDELEG(Coin(1000000))
+            )
           )
         )
       )
+    )
+    assertEquals(
+      subEntities(tx, state, accountsOf(withAccounts(account(cred2, 0))))
+        .map(_.left.map(_.toChain.toVector)),
+      Right(Left(expected))
     )
   }
 
@@ -1584,7 +1807,7 @@ class DijkstraCertsSuite extends FunSuite:
   }
 
   test(
-    "SUBENTITIES on withdrawals, deposits and intervals of both networks, in the reference's order"
+    "SUBENTITIES on withdrawals, deposits and intervals of both networks, in the emitted order"
   ) {
     // the script-context fixture's sub-transaction with withdrawals and direct deposits of key and
     // script accounts of both networks, and balance intervals of a script account of the other
@@ -1622,32 +1845,31 @@ class DijkstraCertsSuite extends FunSuite:
     val (wrongInterval, unregistered) =
       intervals.partition((a, _) => a.networkId == Network.Mainnet)
     assertEquals((wrongInterval.size, unregistered.size), (1, 1))
+    // in the order the Leios build emits them (`Dijkstra/Rules/SubEntities.hs:262-279`,
+    // cardano-ledger 2db03976, dd6e99648), where 9df9f98c reported the last first
+    val expected = Vector[SubEntitiesPredFailure[Dijkstra]](
+      SubEntitiesPredFailure.SubWithdrawalAddressesWithWrongNetwork(
+        Network.Testnet,
+        other(withdrawals)
+      ),
+      SubEntitiesPredFailure.SubDirectDepositAddressesWithWrongNetwork(
+        Network.Testnet,
+        other(deposits)
+      ),
+      SubEntitiesPredFailure.SubWrongNetworkInAccountBalanceIntervals(
+        Network.Testnet,
+        other(wrongInterval)
+      ),
+      SubEntitiesPredFailure.SubMissingAccountsInAccountBalanceIntervals(
+        NonEmptyMap.fromMap(unregistered).getOrElse(fail("no interval"))
+      ),
+      SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(missing),
+      SubEntitiesPredFailure.SubWithdrawalAccountsMissing(missing),
+      SubEntitiesPredFailure.SubDirectDepositAccountsMissing(missing)
+    )
     assertEquals(
       subEntities(tx, state, accountsOf(state)).map(_.left.map(_.toChain.toVector)),
-      Right(
-        Left(
-          Vector[SubEntitiesPredFailure[Dijkstra]](
-            SubEntitiesPredFailure.SubDirectDepositAccountsMissing(missing),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissing(missing),
-            SubEntitiesPredFailure.SubWithdrawalAccountsMissingFromOriginal(missing),
-            SubEntitiesPredFailure.SubMissingAccountsInAccountBalanceIntervals(
-              NonEmptyMap.fromMap(unregistered).getOrElse(fail("no interval"))
-            ),
-            SubEntitiesPredFailure.SubWrongNetworkInAccountBalanceIntervals(
-              Network.Testnet,
-              other(wrongInterval)
-            ),
-            SubEntitiesPredFailure.SubDirectDepositAddressesWithWrongNetwork(
-              Network.Testnet,
-              other(deposits)
-            ),
-            SubEntitiesPredFailure.SubWithdrawalAddressesWithWrongNetwork(
-              Network.Testnet,
-              other(withdrawals)
-            )
-          )
-        )
-      )
+      Right(Left(expected))
     )
   }
 

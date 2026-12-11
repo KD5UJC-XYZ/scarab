@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
 import cats.effect.{Deferred, IO, Ref, Resource}
 import cats.effect.std.Queue
@@ -23,6 +24,7 @@ import xyz.kd5ujc.scarab.network.{
   LeiosFetchJob,
   LeiosFetchPipelined,
   LeiosFetchServer,
+  LeiosNotifyPipelined,
   MuxChannel,
   NetworkError,
   Peers,
@@ -33,10 +35,11 @@ import xyz.kd5ujc.scarab.protocol.{
   EbPoint,
   LeiosFetch,
   LeiosFetchRefusal,
+  LeiosNotify,
   LeiosTxHash,
   TxBitmaps
 }
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 import Peers.*
@@ -145,12 +148,12 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
     filled(dir / "leios", Vector(p -> eb)).use { store =>
       for
         got <- Ref.of[IO, Vector[Vector[Bytes]]](Vector.empty)
-        listed <- Ref.of[IO, Vector[Vector[(LeiosTxHash, Word32)]]](Vector.empty)
+        listed <- Ref.of[IO, Vector[Bytes]](Vector.empty)
         result <- connected(store)(ch =>
           fetch(
             ch,
             Vector(
-              LeiosFetchJob.Block[IO](p, txs => listed.update(_ :+ txs)),
+              LeiosFetchJob.Block[IO](p, bytes => listed.update(_ :+ bytes)),
               LeiosFetchJob.BlockTxs[IO](p, bitmaps((0 until 70)*), txs => got.update(_ :+ txs)),
               LeiosFetchJob.BlockTxs[IO](p, bitmaps(1, 63, 64, 69), txs => got.update(_ :+ txs))
             )
@@ -160,7 +163,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
         answers <- got.get
       yield
         assertEquals(result, (Right(()), None))
-        assertEquals(bodies, Vector(eb.transactions.toVector))
+        assertEquals(bodies, Vector(eb.encoded))
         assertEquals(answers, Vector(Vector.tabulate(70)(tx), Vector(1, 63, 64, 69).map(tx)))
     }
   }
@@ -281,7 +284,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
     LeiosFetchRequest.Block(
       EbPoint(slot(3), EbHash.fromBytes(Bytes(Vector.fill(32)(5)))),
       BytesSize.wrap(1),
-      BytesSize.wrap(1)
+      EbBounds(BytesSize.wrap(1), BytesSize.wrap(1))
     )
   private def job(request: LeiosFetchRequest) =
     LeiosFetchJobs.of[IO](request, (_, _) => IO.unit, (_, _) => IO.unit)
@@ -335,7 +338,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       LeiosFetchRequest.Block(
         EbPoint(slot(n.toLong), EbHash.fromBytes(Bytes(Vector.fill(32)(1)))),
         BytesSize.wrap(1),
-        BytesSize.wrap(1)
+        EbBounds(BytesSize.wrap(1), BytesSize.wrap(1))
       )
     // the model: the requests queued, oldest first, until the stop, which every take then gives
     def model(ops: List[Op]): Vector[Option[LeiosRequestsToSend.Taken]] =
@@ -402,8 +405,14 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
     ).map(r => assertEquals(r, Right((LeiosFetch.Message.Done, Some(Right(()))))))
   }
 
-  test("the ingress limits are the reference's, with the margin") {
+  test("the W49 node-to-node wire numbers, pipeline depths and ingress limits agree") {
+    // Ouroboros.Consensus.Network.Leios{Fetch,Notify} at d6856cd1 exports these values.
+    // Its NodeToNode adapters allow a further ten percent ingress for framing.
+    assertEquals((Protocols.LeiosNotify, LeiosNotify.MiniProtocolId), (18, 18))
+    assertEquals((Protocols.LeiosFetch, LeiosFetch.MiniProtocolId), (19, 19))
+    assertEquals(LeiosNotifyPipelined.PipelineDepth, 1000)
+    assertEquals(LeiosFetchPipelined.Settings().depth, 150)
     val limits = IngressLimits.nodeToNode()
-    assertEquals(limits(Protocols.LeiosNotify), (1L << 20) + (1L << 20) / 10)
-    assertEquals(limits(Protocols.LeiosFetch), 60L * (1L << 20) + 6L * (1L << 20))
+    assertEquals(limits(Protocols.LeiosNotify), 1536000L + 153600L)
+    assertEquals(limits(Protocols.LeiosFetch), 60000000L + 6000000L)
   }

@@ -7,8 +7,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
   InsertBodySummary,
   LeiosTxCacheIndex,
-  ProtVerParity,
-  ReferencesTxsByHash
+  ReferencesTxsByHash,
+  VersionWord16
 }
 import xyz.kd5ujc.scarab.crypto.bls.RbHash
 import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
@@ -18,7 +18,8 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
   * reference implementation's handle `newPureLeiosTxCache`, `:84-123`): the in-memory index of the
   * recent endorser blocks' announcements, bodies and transactions ([[LeiosTxCacheIndex]]) behind
   * one reference, each operation one atomic update of it. A transaction is recorded with nothing
-  * when it is fetched (`()`) and with the [[ProtVerParity]] it was validated under when the mempool
+  * when it is fetched (`()`) and with the major protocol version it was validated under
+  * ([[VersionWord16]], rc-2026w49's key, ouroboros-consensus a65b396b) when the mempool, the forge
   * or the voting thread applied it; a body is recorded as the store holds it ([[LeiosEb]]), which
   * lists its transactions.
   *
@@ -26,7 +27,7 @@ import xyz.kd5ujc.scarab.storage.LeiosEb
   * (`recordAnnouncementInTxCache`, `LeiosDemoLogic.hs:179-187`, from
   * `processAnnouncementCentrally`, `:1830`); a novel body under the fetch logic's lock
   * (`insertBody`, `:1003-1012`); a peer's transactions unapplied, and the mempool's applied with
-  * the mempool's parity (`processLeiosBlockTxs`, `:1561-1572`); the closure's transactions the
+  * the mempool's version (`processLeiosBlockTxs`, `:1561-1572`); the closure's transactions the
   * voting thread validated in full (`recordValidated`, `LeiosVoting.hs:558-565`); and the
   * announcements older than the slot the Leios store is collected at are evicted first
   * (`cdbsLeiosEvictTxCache`, `Background.hs:551-559`).
@@ -60,18 +61,18 @@ final class LeiosTxCache[F[_]: Sync] private (index: Ref[F, LeiosTxCache.Index])
   def insertUnapplied(txs: Iterable[LeiosTxHash]): F[Unit] =
     index.update(i => txs.foldLeft(i)((acc, h) => acc.insertUnappliedTx(h, ())._1))
 
-  /** `withLockedInsertAppliedTx` of transactions validated under `parity`, in one update. */
-  def insertApplied(txs: Iterable[LeiosTxHash], parity: ProtVerParity): F[Unit] =
-    index.update(i => txs.foldLeft(i)(_.insertAppliedTx(_, parity)))
+  /** `withLockedInsertAppliedTx` of transactions validated under `protVer`, in one update. */
+  def insertApplied(txs: Iterable[LeiosTxHash], protVer: VersionWord16): F[Unit] =
+    index.update(i => txs.foldLeft(i)(_.insertAppliedTx(_, protVer)))
 
-  /** [[insertApplied]], and how many of `txs` it newly records as validated under `parity`: not one
-    * the index no longer tracks (its endorser blocks evicted), which `insertAppliedTx` leaves out,
-    * nor one it already held so.
+  /** [[insertApplied]], and how many of `txs` it newly records as validated under `protVer`: not
+    * one the index no longer tracks (its endorser blocks evicted), which `insertAppliedTx` leaves
+    * out, nor one it already held so.
     */
-  def insertAppliedCounted(txs: Iterable[LeiosTxHash], parity: ProtVerParity): F[Int] =
+  def insertAppliedCounted(txs: Iterable[LeiosTxHash], protVer: VersionWord16): F[Int] =
     index.modify { before =>
-      val after = txs.foldLeft(before)(_.insertAppliedTx(_, parity))
-      val held = Right(parity)
+      val after = txs.foldLeft(before)(_.insertAppliedTx(_, protVer))
+      val held = Right(protVer)
       (
         after,
         txs.count(h => after.lookupTx(h).contains(held) && !before.lookupTx(h).contains(held))
@@ -79,14 +80,14 @@ final class LeiosTxCache[F[_]: Sync] private (index: Ref[F, LeiosTxCache.Index])
     }
 
   /** `withLookupTx`: the index as one read sees it, to look transactions up in. */
-  def lookup: F[LeiosTxHash => Option[Either[Unit, ProtVerParity]]] =
+  def lookup: F[LeiosTxHash => Option[Either[Unit, VersionWord16]]] =
     index.get.map(i => i.lookupTx)
 
   /** The index, for tests and introspection. */
   def snapshot: F[LeiosTxCache.Index] = index.get
 
 object LeiosTxCache:
-  type Index = LeiosTxCacheIndex[Unit, ProtVerParity, LeiosEb]
+  type Index = LeiosTxCacheIndex[Unit, VersionWord16, LeiosEb]
 
   /** A body's transactions are those its entries list, in its order. */
   given ReferencesTxsByHash[LeiosEb] = _.transactions.toVector.map(_._1)

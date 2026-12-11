@@ -10,7 +10,7 @@ import xyz.kd5ujc.scarab.consensus.state.StateGen.given
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.VocabularyGen.given
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Values in the layout of the Leios build (#826): the generators of the 11.1 layout's values with
   * their layout parts replaced by Leios ones. The voting keys are valid BLS12-381 MinSig points,
@@ -33,12 +33,17 @@ object LeiosGen:
       .filter(_.nonEmpty)
       .map { line =>
         val p = line.split("\t", -1)
-        BlsKey(hex(p(2)), hex(p(3)))
+        // the file holds the compressed forms the proto-devnet wrote; the state holds the
+        // uncompressed ones (cardano-base 3446787a)
+        BlsKey(
+          Bytes.wrap(new supranational.blst.P2_Affine(hex(p(2)).toArray).serialize()),
+          Bytes.wrap(new supranational.blst.P1_Affine(hex(p(3)).toArray).serialize())
+        )
       }
       .toVector
 
   val blsKeyState: Gen[BlsKeyState] =
-    Gen.zip(Gen.oneOf(keys), arb[EpochNo]).map(BlsKeyState(_, _))
+    Gen.zip(Gen.oneOf(keys), arb[EpochNo]).map((k, e) => BlsKeyState(k.key, e))
 
   val poolBlsKey: Gen[PoolBlsKey] = Gen.option(blsKeyState).map(PoolBlsKey.Leios(_))
 
@@ -80,17 +85,27 @@ object LeiosGen:
       )
     )
 
+  /** A pending reward update in the Leios layout: its pools' snapshots the Leios layout's, and its
+    * free variables with the minimum pool cost and margin between the version and the pools
+    * (cardano-ledger 2db03976, [[RewardFreeVars.Minimums.Leios]]).
+    */
   private def rewardUpdate(ru: PulsingRewUpdate): Gen[PulsingRewUpdate] = ru match
     case PulsingRewUpdate.Pulsing(snapshot, pulser) =>
-      each(pulser.free.pools.toVector)((k, info) =>
-        poolSnapShot(info.snapshot).map(s => k -> info.copy(snapshot = s))
-      )
-        .map(pools =>
-          PulsingRewUpdate.Pulsing(
-            snapshot,
-            pulser.copy(free = pulser.free.copy(pools = Sorted.map(pools)))
+      for
+        pools <- each(pulser.free.pools.toVector)((k, info) =>
+          poolSnapShot(info.snapshot).map(s => k -> info.copy(snapshot = s))
+        )
+        cost <- arb[Coin]
+        margin <- StateGen.unit
+      yield PulsingRewUpdate.Pulsing(
+        snapshot,
+        pulser.copy(free =
+          pulser.free.copy(
+            pools = Sorted.map(pools),
+            minimums = RewardFreeVars.Minimums.Leios(cost, margin)
           )
         )
+      )
     case complete => Gen.const(complete)
 
   /** A state of `E` in the Leios layout: no pool distribution, the Leios snapshots, the pools of
@@ -118,7 +133,7 @@ object LeiosGen:
           )(nes.es.ls)
       ),
       ru = ru,
-      layout = NewEpochState.Layout.Leios
+      layout = NewEpochState.Layout.empty(StateLayout.Leios)
     )
 
   val perasRound: Gen[PerasRoundNo] = arb[PerasRoundNo]
@@ -154,11 +169,11 @@ object LeiosGen:
 
   private def shelleyIn[E <: EraTag](using ShelleyBasedEra[E]): Gen[LedgerFileEra] =
     Gen
-      .zip(arb[WithOrigin[ShelleyTip]], newEpochState[E], arb[ShelleyTransition], arb[Word64])
-      .map((t, nes, tr, bytes) =>
+      .zip(arb[WithOrigin[ShelleyTip]], newEpochState[E], arb[ShelleyTransition])
+      .map((t, nes, tr) =>
         LedgerFileEra.Mirrored(
           EraLedgerState.inEra(
-            ShelleyLedgerState[E](t, nes, tr, ShelleyLedgerState.Layout.Leios(bytes))
+            ShelleyLedgerState[E](t, nes, tr, ShelleyLedgerState.Layout.Leios)
           )
         )
       )

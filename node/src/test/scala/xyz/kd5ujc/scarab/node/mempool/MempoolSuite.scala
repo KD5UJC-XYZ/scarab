@@ -895,6 +895,69 @@ class MempoolStoreSuite extends CatsEffectSuite:
     def functor = cats.Functor[IO]
     def raise[E2 <: StorageError, A](e: E2): IO[A] = IO(fail(e.message))
 
+  // The ordinary forging query in ouroboros-consensus d6856cd1 Mempool/Query.hs:38-177.
+  test(
+    "Leios Conway snapshots distinguish an exact hit, an expired budget, and a finished chunk; releases keep reapplying"
+  ) {
+    import scala.concurrent.duration.*
+    import xyz.kd5ujc.scarab.node.forge.{ConwaySnapshots, ForgingSnapshot}
+    import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
+    import cats.syntax.all.*
+    val base = ledger(1)
+    val (payment, id) = pay(1)
+    val hash = Bytes.wrap(Array(1.toByte))
+    val tip = ChainSync.Point.Block(ChainSync.UInt64.saturating(1000), hash)
+    val clock = PosixClock.total(env.globals.systemStart, env.geometry)
+    def exercise(build: ReferenceBuild) =
+      val config = env.copy(globals = env.globals.copy(referenceBuild = build))
+      for
+        log <- Ref.of[IO, Vector[MempoolEvent]](Vector.empty)
+        events = new MempoolEvents[IO]:
+          def emit(event: MempoolEvent) = log.update(_ :+ event)
+        pool <- Mempool
+          .create[IO](Right(base), 1000, config, None, MempoolEvents.none[IO], tipHash = Some(hash))
+        accepted <- pool.add(payment, Source.Local)
+        source = ConwaySnapshots.ofPool(pool, None, IO.pure(config), Duration.Zero, Some(events))
+        exact <- source.forSlot(base, tip, 1001, clock)
+        later <- source.forSlot(base, tip, 1002, clock)
+        fork <- source.forSlot(base, ChainSync.Point.Origin, 1001, clock)
+        finished <- ConwaySnapshots
+          .ofPool(pool, None, IO.pure(config), 1.day, Some(events))
+          .forSlot(base, tip, 1002, clock)
+        heard <- log.get
+      yield
+        assertEquals(accepted, Right(id))
+        assertEquals(exact.held.map(_.admitted.read.id), Vector(id))
+        assertEquals(finished, exact)
+        assertEquals(later, fork)
+        build match
+          case ReferenceBuild.Leios =>
+            assertEquals(later.held, Vector.empty)
+            val trace = heard.collect { case e: MempoolEvent.GetSnapshotFor => e }
+            assertEquals(trace.map(_.slot), Vector[BigInt](1001, 1002, 1001, 1002))
+            assertEquals(trace.map(_.tip), Vector(Some(hash), Some(hash), None, Some(hash)))
+            assertEquals(
+              trace.map(_.limit),
+              Vector(Duration.Zero, Duration.Zero, Duration.Zero, 1.day)
+            )
+            assert(trace.forall(_.duration >= Duration.Zero))
+            assertEquals(
+              trace.map(_.computed),
+              Vector(
+                None,
+                Some(0 -> TimeBoundedLoop.Done.TimeoutReached),
+                Some(0 -> TimeBoundedLoop.Done.TimeoutReached),
+                Some(1 -> TimeBoundedLoop.Done.EndReached)
+              )
+            )
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+            assertEquals(later, exact)
+            assertEquals(heard, Vector.empty)
+    assertEquals(ForgingSnapshot.snapshotTimeLimit(None), 100.millis)
+    assertEquals(ForgingSnapshot.snapshotTimeLimit(Some(MempoolTimeouts.default)), 500.millis)
+    ReferenceBuild.values.toList.traverse_(exercise)
+  }
+
   test("add and sync fetch the inputs a ledger state does not hold from the store") {
     val full = ledger(3)
     val bare = full.withUtxo(Utxo.empty)

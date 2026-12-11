@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.crypto.bls
 
 import java.nio.file.{Files, Path}
+import supranational.blst.{P1_Affine, P2_Affine}
 import xyz.kd5ujc.scarab.codec.Bytes
 
 /** Loading of the committed vectors and construction of test keys. */
@@ -13,7 +14,17 @@ object BlsFixtures:
   def right[E, A](e: Either[E, A]): A =
     e.fold(err => throw new AssertionError(err.toString), identity)
 
-  /** Throwaway keys from the Leios proto-devnet (public upstream): name, key, key bytes, proof. */
+  /** A key given in the compressed form an earlier build wrote (96 bytes). */
+  def compressedKey(b: Bytes): VerificationKey =
+    right(MinSig.guard(new P2_Affine(b.toArray)).flatMap(VerificationKey.of))
+
+  /** A proof given in the compressed form an earlier build wrote (48 bytes). */
+  def compressedProof(b: Bytes): ProofOfPossession =
+    right(MinSig.guard(new P1_Affine(b.toArray)).flatMap(ProofOfPossession.of))
+
+  /** Throwaway keys from the Leios proto-devnet (public upstream): name, key, key bytes, proof. The
+    * file holds the compressed forms the proto-devnet's cardano-cli wrote.
+    */
   final case class DevnetPool(
       name: String,
       sk: SecretKey,
@@ -32,8 +43,8 @@ object BlsFixtures:
         DevnetPool(
           p(0),
           right(SecretKey.fromBytes(hex(p(1)))),
-          right(VerificationKey.fromBytes(hex(p(2)))),
-          right(ProofOfPossession.fromBytes(hex(p(3))))
+          compressedKey(hex(p(2))),
+          compressedProof(hex(p(3)))
         )
       }
       .toVector

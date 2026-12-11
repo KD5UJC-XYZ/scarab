@@ -405,7 +405,7 @@ class CliTest(unittest.TestCase):
     def test_the_follower_runs_the_leios_build_with_its_store_and_socket(self):
         command = lf.follower_command("n", 2, 2)
         self.assertEqual(command[2:5], ["--name", "n", "follow"])
-        for flag in (["--reference-build", "leios-rc-2026w47"], ["--db"], ["--local-socket"], ["--node", "2"]):
+        for flag in (["--reference-build", "leios-rc-2026w49"], ["--db"], ["--local-socket"], ["--node", "2"]):
             self.assertTrue(any(command[i:i + len(flag)] == flag for i in range(len(command))), flag)
 
     def test_a_voting_follower_listens_and_is_given_the_pools_keys(self):
@@ -417,6 +417,9 @@ class CliTest(unittest.TestCase):
         command = lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter"), forges=True)
         self.assertEqual(command[-5:], ["--listen", "127.0.0.1:3101", "--voter-keys", "/run/voter", "--voter-forges"])
         self.assertNotIn("--voter-forges", lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter")))
+        self.assertNotIn("--trust-node", command)
+        trusted = lf.follower_command("n", 2, 2, ("127.0.0.1:3101", "/run/voter"), forges=True, trust_node=True)
+        self.assertEqual(trusted, command + ["--trust-node"])
 
 
 if __name__ == "__main__":

@@ -316,7 +316,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val (tx, utxo, _) = typed(c)
     val (_, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[Conway](
       protVer(c.major),
-      u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top),
+      u.getScriptsProvided(utxo, tx),
       u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](tx))(using u.txOf.bodyOf.top),
       Map.empty
     )
@@ -1434,7 +1434,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
   test("the scripts needed and provided: a provided Plutus script, the cache's runnable kept") {
     val c = collectedV3
     val (tx, utxo, lti) = typed(c)
-    val provided = u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top)
+    val provided = u.getScriptsProvided(utxo, tx)
     val needed =
       u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](tx))(using u.txOf.bodyOf.top)
     val (cache, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[Conway](
@@ -1498,7 +1498,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     val (tx, utxo, lti) = typed(c)
     val (_, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[Conway](
       lti.ltiProtVer,
-      u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top),
+      u.getScriptsProvided(utxo, tx),
       u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](tx))(using u.txOf.bodyOf.top),
       Map.empty
     )
@@ -1725,7 +1725,7 @@ class EraPlutusContextSuite extends munit.FunSuite with xyz.kd5ujc.scarab.ledger
     (cases ++ recordedBlocks).foreach { c =>
       val pp = eraParams(c)
       val (tx, utxo, st) = annotated(c)
-      val provided = u.getScriptsProvided[TxLevel.Top](utxo, tx)(using u.txOf.bodyOf.top)
+      val provided = u.getScriptsProvided(utxo, tx)
       val needed =
         u.getScriptsNeeded[TxLevel.Top](utxo, t.body[TxLevel.Top](tx))(using u.txOf.bodyOf.top)
       val (cache, used) = AlonzoPlutusEvaluate.resolveNeededPlutusScriptsWithPurpose[Conway](

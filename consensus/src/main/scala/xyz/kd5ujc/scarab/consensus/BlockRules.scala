@@ -220,6 +220,9 @@ object BlockNoVerdict:
           case Unavailability.CostModel(_) | Unavailability.NoMachine(_, _) |
               Unavailability.NoDenotation(_, _) | Unavailability.BuiltinArity(_, _, _) =>
             Deterministic
+          // an evaluation context of another plutus release than the backend's: the node's
+          // backend makes its contexts for its own release, so the same build answers the same
+          case Unavailability.ReleaseMismatch(_, _) => Deterministic
 
   /** Whether a cause of no verdict can pass on its own. */
   enum Recovery:

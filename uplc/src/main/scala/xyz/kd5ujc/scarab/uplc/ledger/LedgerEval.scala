@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.uplc.{
   Constant,
   PlutusData,
   PlutusLanguage,
+  PlutusRelease,
   Program,
   ProgramVersion,
   ProtocolMajor,
@@ -39,6 +40,9 @@ import xyz.kd5ujc.scarab.uplc.flat.SerialisedScript
   * ([[PlutusLanguage.evaluatedAs]]). Like the reference's, every function is total in the protocol
   * version: from protocol 12 on it evaluates as at 12. Below 12 its verdicts are those of 1.70.0.0
   * (`507cab8c`); `docs/compatibility/plutus-v4-dijkstra.md` lists what the two releases change.
+  * Where plutus 1.72.0.0 (`152220ae`) differs, the release a build links decides
+  * ([[PlutusRelease]], a `using` parameter): the scope check's mode ([[scopeMode]]) and the
+  * decoder's bounds ([[xyz.kd5ujc.scarab.uplc.Availability.maxBounds]]).
   *
   * One rule is this evaluator's, not the reference's, and gives no verdict: a defect of this
   * implementation ([[Unavailability]]) is reported as one, never as a failure of the script. Every
@@ -51,27 +55,41 @@ object LedgerEval:
   /** Why a script is not admitted: the reference refuses it, or this evaluator gives no verdict. */
   type NotAdmitted = LedgerOutcome.Refused | ScriptResult.Unavailable
 
-  /** `mkTermToEvaluate` (`Eval.hs:107-130` at plutus 1.70.0.0, unchanged at 1.71.0.0), in its
-    * order: the term applied to the arguments as `data` constants, first argument innermost
-    * (`mkIterAppNoAnn`, `Eval.hs:120-121`); then the program's version, which must be one the
-    * language has at the protocol (`Eval.hs:123-127`, [[SerialisedScript.forEvaluation]]); then the
-    * scope of the applied term (`Eval.hs:129-130`, [[Scope.check]]), which the program keeps
-    * ([[Scope.applied]]).
+  /** `mkTermToEvaluate` (`Eval.hs:107-130` at plutus 1.70.0.0, unchanged at 1.71.0.0;
+    * `Eval.hs:108-134` at 1.72.0.0), in its order: the term applied to the arguments as `data`
+    * constants, first argument innermost (`mkIterAppNoAnn`, `Eval.hs:120-121`); then the program's
+    * version, which must be one the language has at the protocol (`Eval.hs:123-127`,
+    * [[SerialisedScript.forEvaluation]]); then the scope of the applied term in the release's mode
+    * at the protocol (`Eval.hs:129-130`; `:130-134` at 1.72.0.0; [[scopeMode]], [[Scope.check]]),
+    * which the program keeps ([[Scope.applied]]).
     */
   def mkTermToEvaluate(
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       script: Program,
       args: Vector[PlutusData]
-  ): Either[EvaluationError, Term] =
+  )(using PlutusRelease): Either[EvaluationError, Term] =
     val applied =
       args.foldLeft(script.term)((term, arg) => Term.app(term, Term.constant(Constant.Data(arg))))
     for
       _ <- SerialisedScript
         .forEvaluation(language, protocol, script)
         .leftMap(EvaluationError.Codec(_))
-      _ <- Scope.applied(script).leftMap(EvaluationError.DeBruijn(_))
+      _ <- Scope.applied(scopeMode(protocol), script).leftMap(EvaluationError.DeBruijn(_))
     yield applied
+
+  /** The mode of the scope check `mkTermToEvaluate` makes at `protocol`: up to plutus 1.71.0.0 the
+    * one check there is, which does not enter a `constr` or a `case` (`Eval.hs:130-131` at
+    * `261766ad`); from 1.72.0.0 that check below protocol 12 and the full one from 12 (`let mode |
+    * pv < dijkstraPV = UPLC.NoCaseConstr | otherwise = UPLC.Full`, `Eval.hs:131-134`, plutus
+    * `152220ae`, #7968).
+    */
+  def scopeMode(protocol: ProtocolMajor)(using release: PlutusRelease): ScopeCheckMode =
+    release match
+      case PlutusRelease.Plutus1_71 => ScopeCheckMode.NoCaseConstr
+      case PlutusRelease.Plutus1_72 | PlutusRelease.Plutus1_73 =>
+        if protocol.value < ProtocolMajor.Dijkstra.value then ScopeCheckMode.NoCaseConstr
+        else ScopeCheckMode.Full
 
   /** `evaluateTerm` (`Eval.hs:228-242`, plutus 1.71.0.0): the machine of the protocol and the
     * program's version (`toMachineParameters`) on a term, with every log kept (`logEmitter`);
@@ -110,7 +128,7 @@ object LedgerEval:
       script: Program,
       args: Vector[PlutusData],
       stop: Stop[Unavailability] = Stop.never
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     guarded(
       run(language, protocol, verbose, context, BudgetMode.Restricting(budget), script, args, stop)
     )(ScriptResult.Unavailable(_))
@@ -125,7 +143,7 @@ object LedgerEval:
       context: LedgerContext,
       script: Program,
       args: Vector[PlutusData]
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     guarded(run(language, protocol, verbose, context, BudgetMode.Counting, script, args))(
       ScriptResult.Unavailable(_)
     )
@@ -146,11 +164,15 @@ object LedgerEval:
       mode: BudgetMode,
       script: Bytes,
       args: Vector[PlutusData]
-  ): LedgerOutcome =
+  )(using PlutusRelease): LedgerOutcome =
     guarded[LedgerOutcome](
-      admitting(language, protocol, script).fold[LedgerOutcome](
-        identity,
-        run(language, protocol, verbose, context, mode, _, args)
+      agreeing(context).fold[LedgerOutcome](
+        ScriptResult.Unavailable(_),
+        _ =>
+          admitting(language, protocol, script).fold[LedgerOutcome](
+            identity,
+            run(language, protocol, verbose, context, mode, _, args)
+          )
       )
     )(ScriptResult.Unavailable(_))
 
@@ -163,14 +185,14 @@ object LedgerEval:
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       script: Bytes
-  ): Either[NotAdmitted, Program] =
+  )(using PlutusRelease): Either[NotAdmitted, Program] =
     guarded(admitting(language, protocol, script))(reason => Left(ScriptResult.Unavailable(reason)))
 
   private def admitting(
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       script: Bytes
-  ): Either[NotAdmitted, Program] =
+  )(using PlutusRelease): Either[NotAdmitted, Program] =
     SerialisedScript
       .deserialiseScript(language, protocol, script)
       .leftMap(LedgerOutcome.Refused(_))
@@ -189,8 +211,9 @@ object LedgerEval:
       script: Program,
       args: Vector[PlutusData],
       stop: Stop[Unavailability] = Stop.never
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     val result = for
+      _ <- agreeing(context).leftMap(ScriptResult.Unavailable(_))
       term <- mkTermToEvaluate(language, protocol, script, args).leftMap(
         ScriptResult.Failure(_, ExBudget.zero, Vector.empty)
       )
@@ -226,6 +249,19 @@ object LedgerEval:
           case PlutusLanguage.V3 | PlutusLanguage.V4 =>
             ScriptResult.Failure(EvaluationError.InvalidReturnValue, spent, logs)
 
+  /** The context agrees with the evaluation's release: one made for another release would run the
+    * other release's denotations after this release's admission, a pair no reference binary has
+    * ([[Unavailability.ReleaseMismatch]]).
+    */
+  private def agreeing(context: LedgerContext)(using
+      release: PlutusRelease
+  ): Either[Unavailability, Unit] =
+    Either.cond(
+      context.release == release,
+      (),
+      Unavailability.ReleaseMismatch(context.release, release)
+    )
+
   /** A failure of the machine that is a defect of this implementation, not the reference's verdict:
     * a builtin's library failed where the reference's cannot, or a builtin was given a number of
     * arguments the machine cannot give it.
@@ -255,13 +291,13 @@ object PlutusV1:
 
   def mkEvaluationContext(
       costModel: Vector[Long]
-  ): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
+  )(using PlutusRelease): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
     LedgerContext.make(language, costModel)
 
   def deserialiseScript(
       protocol: ProtocolMajor,
       script: Bytes
-  ): Either[LedgerEval.NotAdmitted, Program] =
+  )(using PlutusRelease): Either[LedgerEval.NotAdmitted, Program] =
     LedgerEval.deserialiseScript(language, protocol, script)
 
   def evaluateScriptCounting(
@@ -270,7 +306,7 @@ object PlutusV1:
       context: LedgerContext,
       script: Program,
       args: Vector[PlutusData]
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     LedgerEval.evaluateScriptCounting(language, protocol, verbose, context, script, args)
 
   def evaluateScriptRestricting(
@@ -280,7 +316,7 @@ object PlutusV1:
       budget: ExBudget,
       script: Program,
       args: Vector[PlutusData]
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     LedgerEval.evaluateScriptRestricting(language, protocol, verbose, context, budget, script, args)
 
 /** `PlutusLedgerApi.V2` (`V2.hs:167-218`, plutus 1.70.0.0): the common functions at PlutusV2,
@@ -291,13 +327,13 @@ object PlutusV2:
 
   def mkEvaluationContext(
       costModel: Vector[Long]
-  ): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
+  )(using PlutusRelease): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
     LedgerContext.make(language, costModel)
 
   def deserialiseScript(
       protocol: ProtocolMajor,
       script: Bytes
-  ): Either[LedgerEval.NotAdmitted, Program] =
+  )(using PlutusRelease): Either[LedgerEval.NotAdmitted, Program] =
     LedgerEval.deserialiseScript(language, protocol, script)
 
   def evaluateScriptCounting(
@@ -306,7 +342,7 @@ object PlutusV2:
       context: LedgerContext,
       script: Program,
       args: Vector[PlutusData]
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     LedgerEval.evaluateScriptCounting(language, protocol, verbose, context, script, args)
 
   def evaluateScriptRestricting(
@@ -316,7 +352,7 @@ object PlutusV2:
       budget: ExBudget,
       script: Program,
       args: Vector[PlutusData]
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     LedgerEval.evaluateScriptRestricting(language, protocol, verbose, context, budget, script, args)
 
 /** `PlutusLedgerApi.V3` (`V3.hs:200-253`, plutus 1.70.0.0): the common functions at PlutusV3, with
@@ -328,13 +364,13 @@ object PlutusV3:
 
   def mkEvaluationContext(
       costModel: Vector[Long]
-  ): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
+  )(using PlutusRelease): (Vector[CostModelApplyWarn], Either[Unavailability, LedgerContext]) =
     LedgerContext.make(language, costModel)
 
   def deserialiseScript(
       protocol: ProtocolMajor,
       script: Bytes
-  ): Either[LedgerEval.NotAdmitted, Program] =
+  )(using PlutusRelease): Either[LedgerEval.NotAdmitted, Program] =
     LedgerEval.deserialiseScript(language, protocol, script)
 
   def evaluateScriptCounting(
@@ -343,7 +379,7 @@ object PlutusV3:
       context: LedgerContext,
       script: Program,
       arg: PlutusData
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     LedgerEval.evaluateScriptCounting(language, protocol, verbose, context, script, Vector(arg))
 
   def evaluateScriptRestricting(
@@ -353,7 +389,7 @@ object PlutusV3:
       budget: ExBudget,
       script: Program,
       arg: PlutusData
-  ): ScriptResult =
+  )(using PlutusRelease): ScriptResult =
     LedgerEval.evaluateScriptRestricting(
       language,
       protocol,

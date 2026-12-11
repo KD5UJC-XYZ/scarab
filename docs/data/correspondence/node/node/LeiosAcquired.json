@@ -24,5 +24,81 @@
   "object node.LeiosAcquired": null,
   "val node.LeiosAcquired#notifications": null
  },
+ "entries": {
+  "def node.LeiosAcquired.atPoint": {
+   "class": "Mirror",
+   "digest": "cd3652fe31cf3270",
+   "note": "Offer the acquisition at the point whose body or closure was fetched and checked; another point with the same EB hash does not acquire that offer.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Acquisitions.hs",
+     "lines": [
+      40,
+      54
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosAcquisition"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      200,
+      217
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosOfferRelay"
+    }
+   ]
+  },
+  "def node.LeiosAcquired.closedAt": {
+   "class": "Mirror",
+   "digest": "aab9be80a708af3f",
+   "note": "Offer the acquisition at the point whose body or closure was fetched and checked; another point with the same EB hash does not acquire that offer.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Acquisitions.hs",
+     "lines": [
+      40,
+      54
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosAcquisition"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/NotifyLog.hs",
+     "lines": [
+      200,
+      217
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosOfferRelay"
+    }
+   ]
+  },
+  "val node.LeiosAcquired#fetched": {
+   "class": "Mirror",
+   "digest": "2ed5fb5f12259d78",
+   "note": "The acquired closures read by the certifying-RB gate.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Leios.hs",
+     "lines": [
+      95,
+      115
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "AcquiredEbs"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosAcquired.scala"
 }

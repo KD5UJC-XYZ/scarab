@@ -16,42 +16,52 @@
  "entries": {
   "val network.IngressLimits.LeiosFetchBytes": {
    "class": "Mirror",
-   "digest": "96f8b83d41b8ddd3",
+   "digest": "f5cd395b487fc56a",
    "evidence": [
     "LeiosFetchProtocolSuite"
    ],
-   "note": "maxLeiosFetchIngressQueue, the margin added where nodeToNode reads it",
+   "note": "maxLeiosFetchIngressBytes, the bytes of five closures of 12 MB, the margin added where nodeToNode reads it",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosFetch.hs",
      "lines": [
-      2179,
-      2186
+      180,
+      184
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
      "symbol": "leiosFetchProtocolLimits"
+    },
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/LeiosFetch.hs",
+     "lines": [
+      39,
+      40
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "maxLeiosFetchIngressBytes"
     }
    ]
   },
   "val network.IngressLimits.LeiosNotifyBytes": {
    "class": "Mirror",
-   "digest": "440989109568cbc6",
+   "digest": "6f0ae5733f2fdca6",
    "evidence": [
     "LeiosFetchProtocolSuite"
    ],
-   "note": "maxLeiosNotifyIngressQueue, the margin added where nodeToNode reads it",
+   "note": "leiosNotifyPipelineDepth replies of maxLeiosNotifyReplyBytes, the margin added where nodeToNode reads it",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs",
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs",
      "lines": [
-      2170,
-      2177
+      272,
+      277
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
      "symbol": "leiosNotifyProtocolLimits"
     }
    ]

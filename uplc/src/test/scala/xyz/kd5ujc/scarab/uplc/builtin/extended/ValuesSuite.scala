@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.builtin.extended
 
+import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.{Constant, DefaultUni, PlutusData, Value}
 import xyz.kd5ujc.scarab.uplc.DefaultFun.*
@@ -244,7 +245,7 @@ final class ValuesSuite extends munit.FunSuite:
       d(args.toVector.map(xyz.kd5ujc.scarab.uplc.builtin.Argument.Con(_)))(using
         Probe.given_MachineValue_Probe
       )
-    val denotations = ExtendedDenotations(CoreVariant.E)
+    val denotations = ExtendedDenotations(CoreVariant.E)(using PlutusRelease.Plutus1_71)
     def get(f: xyz.kd5ujc.scarab.uplc.DefaultFun): Denotation =
       denotations.getOrElse(f, sys.error(s"$f"))
     assertEquals(

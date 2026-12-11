@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds}
 import cats.effect.{IO, Ref}
 import cats.effect.std.AtomicCell
 import fs2.Stream
@@ -25,7 +26,7 @@ import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, right}
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
 import xyz.kd5ujc.scarab.ledger.state.{LeiosCommittee, LeiosSeat}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** The certificate precheck's claim recording ([[LeiosClaimCheck]], `precheckLeiosCert` at
   * ouroboros-consensus 2416493b) on a selection of announcing blocks, and the Recovery Path that
@@ -88,7 +89,11 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
   private lazy val held =
     IO.pure((h: Bytes) => Option.when(h == announcer || h == offSelection)(fields))
   private def view(seats: LeiosCommittee): LeiosView =
-    LeiosView.Of(Word32.wrap(260000), Praos2.CommitteeSeats.Seated(seats), quorum)
+    LeiosView.Of(
+      EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000)),
+      Praos2.CommitteeSeats.Seated(seats),
+      quorum
+    )
   private def validated(seats: LeiosCommittee = ledgerCommittee) =
     BlockPool.Predecessor.Validated(BigInt(100), view(seats))
 

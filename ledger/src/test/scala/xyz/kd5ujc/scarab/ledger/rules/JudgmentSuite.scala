@@ -118,6 +118,35 @@ class JudgmentSuite extends DisciplineSuite:
     }
   }
 
+  test("W49 RecRule preserves the order of batched and nested predicate failures") {
+    // cardano-ledger 7e72138b, libs/small-steps/test/Test/Control/State/Transition/Examples/RecRule.hs
+    type Rec[A] = JR[String, A]
+    val j = Judge[Rec, String]
+    def rule(n: Int): Rec[Unit] =
+      j.fail(s"$n is not even").whenA(n % 2 != 0) *>
+        j.fail(s"$n is less than 3").whenA(n < 3) *>
+        j.tell(Chain("foo", "bar")).whenA(n == 4) *>
+        (if n > 0 then j.nest(rule(n - 1)) else Monad[Rec].unit)
+    val w49 = globals.copy(ledger =
+      globals.ledger.copy(referenceBuild = xyz.kd5ujc.scarab.protocol.ReferenceBuild.Leios)
+    )
+    assertEquals(
+      rule(5).judge(Policy.Accumulate, w49, 0),
+      Outcome.Refused(
+        NonEmptyChain(
+          "5 is not even",
+          "foo",
+          "bar",
+          "3 is not even",
+          "2 is less than 3",
+          "1 is not even",
+          "1 is less than 3",
+          "0 is less than 3"
+        )
+      )
+    )
+  }
+
   test("FirstFailure ends at the chronologically first failure, and refuses what Accumulate does") {
     forAll(genEvents) { events =>
       val program = build(events)

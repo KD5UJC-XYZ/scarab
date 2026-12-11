@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.plutus
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.plutus.FlatProgram.*
-import xyz.kd5ujc.scarab.uplc.ProtocolMajor
+import xyz.kd5ujc.scarab.uplc.{PlutusRelease, ProtocolMajor}
 import xyz.kd5ujc.scarab.uplc.cek.BudgetMode
 import xyz.kd5ujc.scarab.uplc.cost.ExBudget
 import xyz.kd5ujc.scarab.uplc.flat.ScriptDecodeError
@@ -23,6 +23,9 @@ import xyz.kd5ujc.scarab.uplc.ledger.{
   * then steps). The no-verdict cases (defects) are never a failure of the script.
   */
 class ScarabEvaluatorSuite extends FunSuite:
+  /** Plutus 1.71.0.0, the release of [[ScarabEvaluator.interpreter]]. */
+  private given PlutusRelease = PlutusRelease.Plutus1_71
+
   private val scarab = ScarabEvaluator.interpreter
 
   private def request(
@@ -118,6 +121,32 @@ class ScarabEvaluatorSuite extends FunSuite:
     scarab.evaluate(request(Var(5))) match
       case EvalResult.Failure(EvalFailure.OpenTerm(index), _, _) => assertEquals(index, BigInt(5))
       case other                                                 => fail(other.toString)
+  }
+
+  test(
+    "plutus 1.72.0.0: a free variable in a case branch never taken is OpenTerm from protocol 12 only"
+  ) {
+    // `\ctx -> case (constr 0 []) [(), x9]`: the machine takes the first branch
+    val body = Case(Constr(0, Vector.empty), Vector(unit, Var(9)))
+    val leios = ScarabEvaluator.forRelease(PlutusRelease.Plutus1_72)
+    def openAt12(): Unit = leios.evaluate(request(body, protocol = 12)) match
+      case EvalResult.Failure(EvalFailure.OpenTerm(index), spent, _) =>
+        assertEquals(index, BigInt(9))
+        assertEquals(spent, ExUnits.zero)
+      case other => fail(other.toString)
+    // one interpreter, one script: the program kept for one protocol is not the one of the other
+    assertEquals(kind(leios.evaluate(request(body, protocol = 11))), "success")
+    openAt12()
+    assertEquals(kind(leios.evaluate(request(body, protocol = 11))), "success")
+    openAt12()
+    assertEquals(
+      leios.validate(PlutusLanguage.V3, 12, request(body, protocol = 12).script),
+      Right(())
+    )
+    // plutus 1.71.0.0 never enters a case: the same script succeeds at both
+    Vector(11, 12).foreach(p =>
+      assertEquals(kind(scarab.evaluate(request(body, protocol = p))), "success")
+    )
   }
 
   test("an overspent budget is OutOfBudget, having spent what the ledger interface spends") {

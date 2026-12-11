@@ -52,6 +52,42 @@
      "symbol": "codecLeiosNotify"
     }
    ]
+  },
+  "val protocol.LeiosNotify.MaxReplyBytes": {
+   "class": "Mirror",
+   "digest": "dbb2ec83bd4a1004",
+   "note": "the most bytes one reply may take, the limit of StBusy",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs",
+     "lines": [
+      200,
+      201
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "maxLeiosNotifyReplyBytes"
+    }
+   ]
+  },
+  "val protocol.LeiosNotify.MaxVotesPerMessage": {
+   "class": "Mirror",
+   "digest": "28be79fbdebd6c01",
+   "note": "the most votes one MsgLeiosVotes may carry, which decodeListUpTo reads",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs",
+     "lines": [
+      190,
+      191
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "a65b396bd67e209edaad2ec874e13c6105da85fa",
+     "symbol": "maxLeiosVotesPerMessage"
+    }
+   ]
   }
  },
  "glue": [
