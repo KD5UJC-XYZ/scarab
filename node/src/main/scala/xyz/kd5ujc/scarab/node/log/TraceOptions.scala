@@ -47,23 +47,34 @@ object TraceOptions:
     * the defaults here: the node's start reads the file again and reports what is wrong with it.
     */
   def fromConfig(text: String): Either[ConfigError, Map[EventKind, Threshold]] =
-    thresholds(io.circe.parser.parse(text).toOption.flatMap(_.asObject).getOrElse(JsonObject.empty))
+    io.circe.parser
+      .parse(text)
+      .toOption
+      .flatMap(_.asObject)
+      .fold(Right(chosen(Defaults)))(thresholds)
 
-  /** The threshold of every kind under the options of `config`, the configuration file's object:
-    * its own options when it has any, else the defaults (`mergeWithDefault`,
-    * `ConfigurationParser.hs` 235-246), the root at `Notice` where they set it no severity
-    * (`applyFallback`, 261-276). A file without `TraceOptions` has none.
+  /** The threshold of every kind under the options of `config`, the configuration file's object, in
+    * any of the three forms the reference reads (`FromJSON ConfigRepresentation`,
+    * `ConfigurationParser.hs` 63-94): `TraceOptions`, `Options` within `HermodTracing`, or
+    * `Options`. The file's own options when it has any, else the defaults (`mergeWithDefault`,
+    * 235-246), the root at `Notice` where they set it no severity (`applyFallback`, 261-283). A
+    * file with none of the three is refused, as the reference refuses to start without them
+    * (cardano-node 11.1.3 `Cardano/Node/Run.hs` 235-242). `HermodTracing` naming another file is
+    * not followed (#222).
     */
   def thresholds(config: JsonObject): Either[ConfigError, Map[EventKind, Threshold]] =
     config("TraceOptions")
-      .fold(Right((false, Map.empty[Namespace, Threshold])))(options)
-      .map { (any, own) =>
-        val chosen = if any then own else Defaults
-        val rooted = chosen.updatedWith(Root)(_.orElse(Some(Threshold.AtLeast(Severity.Notice))))
-        EventKind.values.toVector
-          .map(kind => kind -> lookup(rooted, ReferenceName.namespace(kind).split('.').toVector))
-          .toMap
-      }
+      .orElse(config("HermodTracing").flatMap(_.asObject).flatMap(_("Options")))
+      .orElse(config("Options"))
+      .toRight(problem(ConfigProblem.MissingField("configuration", "TraceOptions")))
+      .flatMap(options)
+      .map((any, own) => chosen(if any then own else Defaults))
+
+  private def chosen(options: Map[Namespace, Threshold]): Map[EventKind, Threshold] =
+    val rooted = options.updatedWith(Root)(_.orElse(Some(Threshold.AtLeast(Severity.Notice))))
+    EventKind.values.toVector
+      .map(kind => kind -> lookup(rooted, ReferenceName.namespace(kind).split('.').toVector))
+      .toMap
 
   /** Whether the file has any option, and the severities among them: `_root_` is the root
     * (`unAliasRoot`, 285-305; its severity first where both are given), and a key's dots part its
