@@ -1918,6 +1918,9 @@ object Main extends IOApp:
         _ <- collectors.add(Collectors.utxoReads(run.store, run.warm))
       yield
         val followerLog = Log.follower[IO](Some(scheduling.stats))
+        // an adoption's line, whose views hash the issuer's key, is built only where a sink wants it
+        val adoptions = options.log.admits(EventKind.AddedToCurrentChain) ||
+          options.log.admits(EventKind.SwitchedToAFork)
         val events = new FollowerEvents[IO]:
           def emit(event: FollowerEvent): IO[Unit] =
             (event match
@@ -1927,7 +1930,11 @@ object Main extends IOApp:
                 peerTip.traverse_(t => watchdog.announced(t.blockNo.value)) *>
                   watchdog.extended(block.blockNo)
               case _ => IO.unit
-            ) *> followerLog.emit(event)
+            ) *> (event match
+              case FollowerEvent.AddedToCurrentChain(_, _) |
+                  FollowerEvent.SwitchedToAFork(_, _, _, _) if !adoptions =>
+                IO.unit
+              case _ => followerLog.emit(event))
         Instruments(
           metrics,
           measured,
@@ -2426,6 +2433,16 @@ object Main extends IOApp:
           observeRounds(requested, received, millis)
         case Peer.Observation.Announced(tip) =>
           instruments.watchdog.announced(tip.blockNo.value) *> chain.follower.announce(tip)
+        // a line of a block's way in is built, and its slot's onset read, only where a sink wants it
+        case Peer.Observation.HeaderDownloaded(_, _, _)
+            if !options.log.admits(EventKind.DownloadedHeader) =>
+          IO.unit
+        case Peer.Observation.FetchRequested(_, _, _, _)
+            if !options.log.admits(EventKind.SendFetchRequest) =>
+          IO.unit
+        case Peer.Observation.BlockDownloaded(_, _)
+            if !options.log.admits(EventKind.CompletedBlockFetch) =>
+          IO.unit
         case Peer.Observation.HeaderDownloaded(connection, header, at) =>
           diffused(
             connection,
@@ -2820,6 +2837,7 @@ object Main extends IOApp:
       // whether the immutable tip can forecast the current slot, which the LeiosNotify clients wait
       // for before each request (`awaitImmTipCanForecastNow`), kept beside the fetch decision
       leiosGate <- LeiosForecastGate.create[IO]
+      // the servers tell of what they send only where a sink wants the lines
       handlers = ServerHandlers[IO, NtNHeader](
         NtNHeader.codec,
         server.source,
@@ -2829,7 +2847,10 @@ object Main extends IOApp:
         leiosFetch = leiosFetch.map(_.responder),
         leiosNotify =
           (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe)),
-        diffusion = Some((connection, event) => logged(NodeEvent.Diffusion(connection, event)))
+        diffusion = Option.when(
+          options.log.admits(EventKind.ServerHeaderUpdate) ||
+            options.log.admits(EventKind.SendBlock)
+        )((connection, event) => logged(NodeEvent.Diffusion(connection, event)))
       )
       manager <- ConnectionManager.create[IO](
         ConnectionManager.Limits(

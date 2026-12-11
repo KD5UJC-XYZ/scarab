@@ -354,12 +354,12 @@ def observability_report(root, name, others, shelley, tier):
     with the workbench's trace options. The report is `observability.json`."""
     directory = root / "observability"
     start = calendar.timegm(time.strptime(shelley["systemStart"], "%Y-%m-%dT%H:%M:%SZ"))
-    references = {f"pool{n}": read_reference_log(name, n) or [] for n in others}
+    references = {f"pool{n}": read_reference_log(name, n) for n in others}
     for node, lines in references.items():
-        (directory / f"{node}.jsonl").write_text("".join(lines))
+        (directory / f"{node}.jsonl").write_text("".join(lines or []))
     ours = (directory / "scala.jsonl").read_text().splitlines()
     report = observability.judge(ours, references, lambda slot: start + slot * shelley["slotLength"],
-                                 tiers=range(1, tier + 1))
+                                 tiers=range(1, tier + 1), whole=True)
     (root / "observability.json").write_text(json.dumps(report, indent=2))
     return report
 

@@ -79,7 +79,15 @@ class OrderTest(unittest.TestCase):
         one = first(example(), "Resources")
         ticks = [{**one, "at": f"2026-09-07T12:36:{s:02d}.500000Z"} for s in range(0, 10)]
         self.assertEqual(observability.sampling_problems(ticks), [])
-        self.assertEqual(len(observability.sampling_problems(ticks[::2])), 1)
+        self.assertIn("Resources every 1000 ms", {p["rule"] for p in observability.sampling_problems(ticks[::2])})
+
+    def test_resources_that_stop_early(self):
+        one = first(example(), "Resources")
+        ticks = [{**one, "at": f"2026-09-07T12:36:{s:02d}.500000Z"} for s in range(0, 5)]
+        later = {**first(example(), HEADER), "at": "2026-09-07T12:36:59.500000Z"}
+        self.assertEqual([p["rule"] for p in observability.stopped_sampling(ticks + [later])],
+                         ["Resources until the end"])
+        self.assertEqual(observability.stopped_sampling(ticks), [])
 
 
 class ComparisonTest(unittest.TestCase):
@@ -100,9 +108,23 @@ class ComparisonTest(unittest.TestCase):
                      f"{REQUEST}: field length is missing"):
             self.assertIn(part, text)
 
-    def test_a_namespace_the_reference_never_wrote_is_unwitnessed(self):
+    def test_a_namespace_the_reference_never_wrote_is_unwitnessed_and_fails(self):
         others = [line for line in LINES if json.loads(line)["ns"] != REQUEST]
-        self.assertIn(REQUEST, observability.judge(LINES, {"other": others}, schemas=SCHEMAS)["comparison"]["unwitnessed"])
+        report = observability.judge(LINES, {"other": others}, schemas=SCHEMAS)
+        self.assertIn(REQUEST, report["comparison"]["unwitnessed"])
+        self.assertIn(f"{REQUEST}: no reference line to compare with", report["failures"])
+
+    def test_a_missing_or_empty_reference_log_fails(self):
+        for references, missing in (({"pool1": None, "pool2": LINES}, "pool1"), ({"pool1": []}, "pool1"),
+                                    ({}, "any pool")):
+            self.assertIn(f"no log of {missing}",
+                          observability.judge(LINES, references, schemas=SCHEMAS)["failures"], references)
+
+    def test_lines_of_the_nodes_own_log_that_are_not_events_fail(self):
+        self.assertEqual([f for f in observability.judge(LINES + ["{cut off"], {"other": LINES}, schemas=SCHEMAS)
+                          ["failures"] if "not events" in f], [])
+        self.assertIn("2 lines are not events",
+                      observability.judge(LINES + ["oops", "{cut off"], {"other": LINES}, schemas=SCHEMAS)["failures"])
 
     def test_a_switch_is_compared_with_the_references_switches_for_the_same_reason(self):
         ns = "ChainDB.AddBlockEvent.SwitchedToAFork"

@@ -343,6 +343,17 @@ def sampling_problems(events):
     return [] if median is None or 0.9 <= median <= 1.1 else [{"rule": "Resources every 1000 ms", "seconds": median}]
 
 
+def stopped_sampling(events):
+    """In the whole log of a run, not an excerpt: samples that stop early. From the first sample to the log's last
+    line there are 90% of one a second at least."""
+    times = [at(e) for e in events if e["ns"] == "Resources"]
+    if not times:
+        return []
+    expected = 0.9 * (max(at(e) for e in events) - times[0])
+    return [] if len(times) >= expected - 1 else [
+        {"rule": "Resources until the end", "samples": len(times), "expected": round(expected)}]
+
+
 def check(events, schemas, slot_start=None):
     """A log against the specification."""
     times = block_times(events)
@@ -495,14 +506,24 @@ def failures(report):
               for key, count in entry["missing"].items()]
     found += [f"{ns}: {problem}" for ns, entry in report["comparison"]["namespaces"].items()
               for problem in entry["problems"]]
+    found += [f"{ns}: no reference line to compare with" for ns in report["comparison"]["unwitnessed"]
+              if ns not in CIRCUMSTANTIAL]
+    found += [f"no log of {node}" for node in report["unreadable"]]
+    # a log of the node's own is envelope lines only; the last may be cut off by the end of the run
+    found += [f"{report['otherLines']} lines are not events"] if report["otherLines"] > 1 else []
     return found + report["comparison"]["facts"][:5]
 
 
-def judge(ours, references, slot_start=None, tiers=(1, 2, 3), schemas=None):
-    """The report of one run: `ours` a node's log lines, `references` {node: log lines} of its Haskell nodes."""
+def judge(ours, references, slot_start=None, tiers=(1, 2, 3), schemas=None, whole=False):
+    """The report of one run: `ours` a node's log lines, `references` {node: log lines} of its Haskell nodes, None
+    for one whose log could not be read. A run with no reference log, or one unreadable or empty, is no pass. `whole`
+    says the log is a run's from its start to its end, not an excerpt."""
     events, others = parse(ours)
-    reference_events = {node: parse(lines)[0] for node, lines in references.items()}
-    report = {"lines": len(events), "otherLines": others, "tiers": list(tiers),
+    reference_events = {node: parse(lines)[0] for node, lines in references.items() if lines}
+    unreadable = [node for node, lines in references.items() if not lines] or ([] if references else ["any pool"])
+    report = {"lines": len(events), "otherLines": others, "unreadable": unreadable, "tiers": list(tiers),
               "specification": check(events, schemas or Schemas(), slot_start), "locli": locli_problems(events),
               "comparison": compare(events, reference_events, slot_start)}
+    if whole:
+        report["specification"]["order"] += stopped_sampling(events)
     return {**report, "failures": failures(report)}
