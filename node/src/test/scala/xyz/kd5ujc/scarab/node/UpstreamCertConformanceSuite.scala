@@ -145,7 +145,14 @@ class UpstreamCertConformanceSuite extends FunSuite:
     val actual = xyz.kd5ujc.scarab.ledger.era.EraCertsRun
       .cert(
         globals,
-        xyz.kd5ujc.scarab.ledger.era.rules.CertEnv[Conway](pp, epoch, committee, proposals),
+        xyz.kd5ujc.scarab.ledger.era.rules.CertEnv[Conway](
+          pp,
+          epoch,
+          committee,
+          xyz.kd5ujc.scarab.ledger.era.EraCertsRun
+            .conwayCommitteeProposals(proposals)
+            .fold(e => fail(s"CERT committee proposals: $e"), identity)
+        ),
         state(dir.resolve("state.cbor")),
         cert
       )

@@ -527,7 +527,7 @@ class DijkstraLedgerSuite extends FunSuite:
             epoch,
             pp,
             committee,
-            DijkstraSubLedger.committeeProposals(proposalsAfterSub),
+            Proposals.proposalsWithPurpose(GovRelation.grCommitteeL, proposalsAfterSub),
             original
           ),
           afterSub.cert,
@@ -546,7 +546,7 @@ class DijkstraLedgerSuite extends FunSuite:
             epoch,
             pp,
             committee,
-            DijkstraSubLedger.committeeProposals(proposalsAfterSub),
+            Proposals.proposalsWithPurpose(GovRelation.grCommitteeL, proposalsAfterSub),
             original
           ),
           afterSub.cert,

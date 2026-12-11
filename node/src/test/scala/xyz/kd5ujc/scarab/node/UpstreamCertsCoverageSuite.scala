@@ -153,10 +153,14 @@ class UpstreamCertsCoverageSuite extends FunSuite:
       .strictMaybe(summon[Codec[Committee]])
       .decode(env(3))
       .fold(e => fail(e.render), identity)
-    val committeeProposals = Wire
-      .mapOf(summon[Codec[GovActionId]], summon[Codec[GovActionState]])
-      .decode(env(4))
-      .fold(e => fail(s"full committee proposal map: ${e.render}"), identity)
+    val committeeProposals = xyz.kd5ujc.scarab.ledger.era.EraCertsRun
+      .conwayCommitteeProposals(
+        Wire
+          .mapOf(summon[Codec[GovActionId]], summon[Codec[GovActionState]])
+          .decode(env(4))
+          .fold(e => fail(s"full committee proposal map: ${e.render}"), identity)
+      )
+      .fold(e => fail(s"full committee proposals: $e"), identity)
     val certs = node(dir.resolve("signal.cbor")).value match
       case Value.Arr(xs) =>
         xs.map(n =>

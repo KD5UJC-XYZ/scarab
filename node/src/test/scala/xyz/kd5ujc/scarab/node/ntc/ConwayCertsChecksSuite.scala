@@ -24,11 +24,16 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraCertsRun,
   EraTx,
   EraTxBody,
+  GovActionPurpose,
+  GovActionState as TypedGovActionState,
+  GovPurposeId,
+  GovRelation,
   Obligations,
   PParams,
+  Proposals,
   TxLevel
 }
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayTx, ConwayTxCert}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayProposals, ConwayTx, ConwayTxCert}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   CertsEnv as TypedCertsEnv,
   CertsEvent,
@@ -98,7 +103,7 @@ class ConwayCertsChecksSuite extends FunSuite:
       epoch: BigInt,
       cert: ConwayCertState,
       committee: Option[Committee],
-      proposals: Map[GovActionId, GovActionState],
+      proposals: Map[GovPurposeId[GovActionPurpose.Committee], TypedGovActionState[Conway]],
       families: Vector[Family],
       reason: Bytes,
       codecs: LedgerFileCodecs
@@ -148,7 +153,10 @@ class ConwayCertsChecksSuite extends FunSuite:
           ledger.epoch,
           ledger.ls.cert,
           gov.committee,
-          gov.proposals.actions.map(g => g.id -> g).toMap,
+          Proposals.proposalsWithPurpose(
+            GovRelation.grCommitteeL,
+            right(s"$what proposals")(ConwayProposals.fromStored(gov.proposals))
+          ),
           rc.families,
           rc.reason,
           codecs
@@ -717,7 +725,10 @@ class ConwayCertsChecksSuite extends FunSuite:
     )
     val withCommittee = s.copy(
       committee = Some(committee),
-      proposals = s.proposals.updated(proposal.id, proposal)
+      proposals = s.proposals.updated(
+        GovPurposeId[GovActionPurpose.Committee](proposal.id),
+        right("the committee update")(ConwayProposals.action(proposal))
+      )
     )
     val v8 = compared(
       withCommittee,

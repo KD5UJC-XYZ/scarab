@@ -6,16 +6,7 @@ import cats.data.Chain
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
-import xyz.kd5ujc.scarab.ledger.{
-  Committee,
-  GovAction,
-  GovActionId,
-  GovActionState,
-  LedgerDefect,
-  LedgerFailure,
-  TxEnv,
-  Voter
-}
+import xyz.kd5ujc.scarab.ledger.{Committee, LedgerDefect, LedgerFailure, TxEnv, Voter}
 import xyz.kd5ujc.scarab.ledger.era.{
   ConwayDelegCert,
   ConwayEraAccounts,
@@ -28,6 +19,10 @@ import xyz.kd5ujc.scarab.ledger.era.{
   EraCertState,
   EraPParams,
   EraTx,
+  GovAction,
+  GovActionPurpose,
+  GovActionState,
+  GovPurposeId,
   Identity,
   PParams,
   PoolCert,
@@ -490,14 +485,15 @@ object DELEG:
       case Delegatee.DelegStakeVote(sPool, dRep) => delegVote(dRep)(delegStake(sPool)(certState))
 
 /** `ConwayGovCertEnv` (`Conway/Rules/GovCert.hs:82-90`, cardano-ledger f649f975): the parameters,
-  * the epoch, the committee and the proposals to update it. The committee and the proposals are the
-  * node's records.
+  * the epoch, the committee and the proposals to update it. The committee is the node's record; the
+  * proposals are the era's actions of the committee's purpose, by their ids, as the reference's
+  * are.
   */
 final case class ConwayGovCertEnv[E <: EraTag](
     pp: PParams[E],
     currentEpoch: EpochNo,
     currentCommittee: Option[Committee],
-    committeeProposals: Map[GovActionId, GovActionState]
+    committeeProposals: Map[GovPurposeId[GovActionPurpose.Committee], GovActionState[E]]
 )
 
 /** GOVCERT (`Conway/Rules/GovCert.hs`, cardano-ledger f649f975): the DReps' and the committee
@@ -538,8 +534,8 @@ object GOVCERT:
       }
       val isCurrentMember = env.currentCommittee.exists(_.members.contains(back))
       val isPotentialFutureMember = env.committeeProposals.values.exists(gas =>
-        gas.proposal.action match
-          case GovAction.UpdateCommittee(_, _, newMembers, _) => newMembers.contains(back)
+        gas.gasProposalProcedure.pProcGovAction match
+          case GovAction.UpdateCommittee(_, _, newMembers, _) => newMembers.contains(coldCred)
           case _                                              => false
       )
       Sts.failOnJust[F, Credential[ColdCommittee], GovCertPredFailure[E]](coldCredResigned)(cold =>
@@ -657,12 +653,14 @@ object GOVCERT:
       numDormantEpochs
     )
 
-/** `CertEnv` (`Conway/Rules/Cert.hs:77-83`, cardano-ledger f649f975). */
+/** `CertEnv` (`Conway/Rules/Cert.hs:77-83`, cardano-ledger f649f975), the committee and its
+  * proposals as in [[ConwayGovCertEnv]].
+  */
 final case class CertEnv[E <: EraTag](
     pp: PParams[E],
     currentEpoch: EpochNo,
     currentCommittee: Option[Committee],
-    committeeProposals: Map[GovActionId, GovActionState]
+    committeeProposals: Map[GovPurposeId[GovActionPurpose.Committee], GovActionState[E]]
 )
 
 /** CERT (`Conway/Rules/Cert.hs`, cardano-ledger f649f975): one certificate, to the rule of its
@@ -730,14 +728,15 @@ object CERT:
 
 /** `CertsEnv` (`Conway/Rules/Certs.hs:87-95`, cardano-ledger f649f975). The transaction is the 11.1
   * build's: its base case reads the withdrawals and the votes. At 29a7d656 and 9df9f98c the
-  * environment has no transaction, and nothing reads it there ([[WithdrawalsRule]]).
+  * environment has no transaction, and nothing reads it there ([[WithdrawalsRule]]). The committee
+  * and its proposals are as in [[ConwayGovCertEnv]].
   */
 final case class CertsEnv[E <: EraTag](
     tx: Tx[TxLevel.Top, E],
     pp: PParams[E],
     currentEpoch: EpochNo,
     currentCommittee: Option[Committee],
-    committeeProposals: Map[GovActionId, GovActionState]
+    committeeProposals: Map[GovPurposeId[GovActionPurpose.Committee], GovActionState[E]]
 )
 
 /** Which rule checks a transaction's withdrawals and updates its DReps' expiries, by the reference

@@ -104,11 +104,11 @@
   },
   "class ledger.era.rules.SubCertsEnv": {
    "class": "Gap",
-   "digest": "5e30fce0cbf7e4df",
+   "digest": "cabff20b1b3471df",
    "evidence": [
     "DijkstraCertsSuite"
    ],
-   "note": "the current committee and the committee proposals are the node's flat records, as CertsEnv's; of Dijkstra alone, the one era with sub-transactions",
+   "note": "the current committee is the node's flat record and the committee proposals are the era's, as CertsEnv's; of Dijkstra alone, the one era with sub-transactions",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6923349468",
    "structure": "differs",
    "upstream": [

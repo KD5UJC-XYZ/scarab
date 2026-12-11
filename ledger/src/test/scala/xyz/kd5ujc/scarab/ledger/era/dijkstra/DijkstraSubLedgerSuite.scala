@@ -986,19 +986,20 @@ class DijkstraSubLedgerSuite extends FunSuite:
           Proposals.proposalsActionsMap(proposals).keySet,
           Set(updateId, GovActionId(subId(proposer).bytes, 1))
         )
-        // the committee's purpose: the update alone, by its id, and in the node's record
+        // the committee's purpose, as SUBENTITIES is given it: the update alone, by its id, with
+        // the proposed member
+        val committeeProposals =
+          Proposals.proposalsWithPurpose(GovRelation.grCommitteeL, proposals)
         assertEquals(
-          Proposals.proposalsWithPurpose(GovRelation.grCommitteeL, proposals).keySet,
+          committeeProposals.keySet,
           Set(GovPurposeId[GovActionPurpose.Committee](updateId))
         )
-        val record = DijkstraSubLedger.committeeProposals(proposals)
-        assertEquals(record.keySet, Set(updateId))
         assert(
-          record.values.forall(_.action match
-            case flat.GovAction.UpdateCommittee(None, removed, added, _) =>
-              removed.isEmpty && added == Map(flat.Credential.Script(coldHash) -> BigInt(100000))
+          committeeProposals.values.forall(_.gasAction match
+            case GovAction.UpdateCommittee(None, removed, added, _) =>
+              removed.isEmpty && added.toMap == Map(cold -> EpochNo.fromUnsigned(100000L))
             case _ => false),
-          record.toString
+          committeeProposals.toString
         )
         assertEquals(
           c.certVStateL.get(after.cert).committeeState.creds.get(cold),

@@ -5,7 +5,7 @@ import cats.Monad
 import cats.data.Chain
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.ledger.{Committee, GovActionId, GovActionState, LedgerDefect, TxEnv}
+import xyz.kd5ujc.scarab.ledger.{Committee, LedgerDefect, TxEnv}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTxCert
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, focus}
@@ -426,15 +426,15 @@ object DijkstraSUBCERT:
 
 /** `SubCertsEnv` (`Dijkstra/Rules/SubCerts.hs:156-163`, cardano-ledger 9df9f98c): the
   * sub-transaction, the parameters, the epoch, and the committee and the proposals to update it
-  * (the node's records, as in [[CertsEnv]]). No rule reads the sub-transaction. Of Dijkstra, the
-  * one era with sub-transactions.
+  * (the committee the node's record, the proposals the era's, as in [[CertsEnv]]). No rule reads
+  * the sub-transaction. Of Dijkstra, the one era with sub-transactions.
   */
 final case class SubCertsEnv(
     tx: Tx[TxLevel.Sub, Dijkstra],
     pp: PParams[Dijkstra],
     currentEpoch: EpochNo,
     currentCommittee: Option[Committee],
-    committeeProposals: Map[GovActionId, GovActionState]
+    committeeProposals: Map[GovPurposeId[GovActionPurpose.Committee], GovActionState[Dijkstra]]
 )
 
 /** SUBCERTS (`Dijkstra/Rules/SubCerts.hs`, cardano-ledger 9df9f98c). */

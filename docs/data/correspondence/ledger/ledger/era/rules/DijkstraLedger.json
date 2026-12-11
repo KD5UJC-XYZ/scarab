@@ -28,7 +28,7 @@
     "DijkstraLedgerSuite",
     "DijkstraRulesOracleSuite"
    ],
-   "note": "the proposals the era's, in their own capability beside the ledger state, as SUBLEDGER's are; the committee and the constitution the governance state's, the committee's proposals put in the node's record EntitiesEnv holds; the UTxO set before the transaction the stored outputs of every level's inputs, reference inputs and collateral; the epoch the environment's or the slot's by the geometry of Globals; the reference's assertions (shelleyLedgerAssertions) not run, as at Conway; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO; a predicate's condition evaluated only when the judgment checks predicates (`Sts.validating`), as under ValidateNone the reference evaluates none (`Extended.hs:715-720`); the UTxO set read, then dijkstraLedgerTransitionOn",
+   "note": "the proposals the era's, in their own capability beside the ledger state, as SUBLEDGER's are; the committee and the constitution the governance state's, and the committee's proposals the era's (proposalsWithPurpose grCommitteeL), which EntitiesEnv holds; the UTxO set before the transaction the stored outputs of every level's inputs, reference inputs and collateral; the epoch the environment's or the slot's by the geometry of Globals; the reference's assertions (shelleyLedgerAssertions) not run, as at Conway; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO; a predicate's condition evaluated only when the judgment checks predicates (`Sts.validating`), as under ValidateNone the reference evaluates none (`Extended.hs:715-720`); the UTxO set read, then dijkstraLedgerTransitionOn",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6923488137",
    "structure": "differs",
    "upstream": [
@@ -46,12 +46,12 @@
   },
   "def ledger.era.rules.DijkstraLedger.dijkstraLedgerTransitionOn": {
    "class": "Gap",
-   "digest": "61f756449b6ce2f1",
+   "digest": "28e5888a96cd0a4e",
    "evidence": [
     "DijkstraLedgerSuite",
     "DijkstraRulesOracleSuite"
    ],
-   "note": "the transition of dijkstraLedgerTransition given the UTxO set before the transaction (the reference's utxosUtxo, `:400`), which applyLeiosClosure read for the annotation from the same state, as the reference annotates and judges against the one set; the proposals the era's, in their own capability beside the ledger state, as SUBLEDGER's are; the committee and the constitution the governance state's, the committee's proposals put in the node's record EntitiesEnv holds; the UTxO set before the transaction the stored outputs of every level's inputs, reference inputs and collateral; the epoch the environment's or the slot's by the geometry of Globals; the reference's assertions (shelleyLedgerAssertions) not run, as at Conway; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO; a predicate's condition evaluated only when the judgment checks predicates (`Sts.validating`), as under ValidateNone the reference evaluates none (`Extended.hs:715-720`)",
+   "note": "the transition of dijkstraLedgerTransition given the UTxO set before the transaction (the reference's utxosUtxo, `:400`), which applyLeiosClosure read for the annotation from the same state, as the reference annotates and judges against the one set; the proposals the era's, in their own capability beside the ledger state, as SUBLEDGER's are; the committee and the constitution the governance state's, and the committee's proposals the era's (proposalsWithPurpose grCommitteeL), which EntitiesEnv holds; the UTxO set before the transaction the stored outputs of every level's inputs, reference inputs and collateral; the epoch the environment's or the slot's by the geometry of Globals; the reference's assertions (shelleyLedgerAssertions) not run, as at Conway; where UTXOS evaluates the scripts a capability (Phase2Deferral), passed down to UTXO; a predicate's condition evaluated only when the judgment checks predicates (`Sts.validating`), as under ValidateNone the reference evaluates none (`Extended.hs:715-720`)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-6923488137",
    "structure": "differs",
    "upstream": [

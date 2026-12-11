@@ -7,15 +7,7 @@ import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, MinSig, ProofOfPossession, VerificationKey}
-import xyz.kd5ujc.scarab.ledger.{
-  Committee,
-  GovActionId,
-  GovActionState,
-  LedgerDefect,
-  LedgerFailure,
-  RewardAccount,
-  TxEnv
-}
+import xyz.kd5ujc.scarab.ledger.{Committee, LedgerDefect, LedgerFailure, RewardAccount, TxEnv}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.*
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.{
@@ -372,14 +364,14 @@ object DijkstraCERT:
     }
 
 /** `EntitiesEnv` (`Dijkstra/Rules/Entities.hs:68-75`, cardano-ledger 9df9f98c): the epoch, the
-  * parameters, the committee and the proposals to update it (the node's records, as in
-  * [[CertsEnv]]), and the accounts before the batch.
+  * parameters, the committee and the proposals to update it (the committee the node's record, the
+  * proposals the era's, as in [[CertsEnv]]), and the accounts before the batch.
   */
 final case class EntitiesEnv[E <: EraTag](
     currentEpoch: EpochNo,
     pp: PParams[E],
     currentCommittee: Option[Committee],
-    committeeProposals: Map[GovActionId, GovActionState],
+    committeeProposals: Map[GovPurposeId[GovActionPurpose.Committee], GovActionState[E]],
     originalAccounts: Accounts[E]
 )
 
