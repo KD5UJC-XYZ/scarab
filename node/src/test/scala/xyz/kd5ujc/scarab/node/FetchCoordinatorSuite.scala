@@ -107,25 +107,31 @@ class FetchCoordinatorSuite extends FailsOnUncaught:
   test("without Genesis the loop decides when something changes, and else only every 10 seconds") {
     // the grace of `defaultBlockFetchConfiguration` (ouroboros-network c45735a5
     // `Cardano/Network/Diffusion/Configuration.hs` 85-95), which the node uses in either mode
-    TestControl.executeEmbed {
-      for
-        decided <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
-        fetched = IO.monotonic.flatMap(at => decided.update(_ :+ at)).as(Fetched.of(Set.empty))
-        coordinator <- FetchCoordinator.create[IO](
-          selection = Some(IO.pure(origin)),
-          fetched = Some(fetched)
-        )
-        times <- coordinator.session(0).use { session =>
-          coordinator.run.background.use { _ =>
-            IO.sleep(1500.millis) *> session.follows(Fixtures.chain(3)) *> IO.sleep(11.seconds) *>
-              decided.get
-          }
-        }
-      // at once, at the new candidate, and 10 s after the iteration that follows it begins: the one
-      // that waited began at 10 ms, so the next begins as it decides, at 1500 ms
-      // (`threadDelay (loopInterval - delta)`, its start read before the wait)
-      yield assertEquals(times.map(_.toMillis), Vector(0L, 1500L, 11500L))
-    }
+    for
+      decided <- Ref.of[IO, Vector[FiniteDuration]](Vector.empty)
+      arrived <- Deferred[IO, Unit]
+      fetched = IO.monotonic.flatMap(at => decided.update(_ :+ at)).as(Fetched.of(Set.empty))
+      control <- TestControl.execute(
+        FetchCoordinator
+          .create[IO](selection = Some(IO.pure(origin)), fetched = Some(fetched))
+          .flatMap(coordinator =>
+            coordinator.session(0).use { session =>
+              coordinator.run.background
+                .use(_ => arrived.get *> session.follows(Fixtures.chain(3)) *> IO.never[Unit])
+            }
+          )
+      )
+      _ <- control.tick
+      _ <- control.advanceAndTick(10.millis)
+      _ <- control.advanceAndTick(1490.millis)
+      _ <- arrived.complete(())
+      _ <- control.tick
+      _ <- control.advanceAndTick(10.seconds)
+      times <- decided.get
+    // at once, at the new candidate, and 10 s after the iteration that follows it begins: the one
+    // that waited began at 10 ms, so the next begins as it decides, at 1500 ms
+    // (`threadDelay (loopInterval - delta)`, its start read before the wait)
+    yield assertEquals(times.map(_.toMillis), Vector(0L, 1500L, 11500L))
   }
 
   test("a nonpreferred peer waits for global bulk credit and is admitted after release") {
@@ -624,22 +630,34 @@ class FetchCoordinatorSuite extends FailsOnUncaught:
     }
   }
 
-  test("removing the last session leaves the owner's decision loop running") {
-    TestControl.executeEmbed {
-      for
-        reads <- Ref.of[IO, Long](0L)
-        coordinator <- FetchCoordinator.create[IO](selection = Some(reads.update(_ + 1).as(origin)))
-        _ <- coordinator.run.background.use { _ =>
-          for
-            _ <- coordinator.session(0).use(_ => IO.sleep(30.millis))
-            _ <- IO.sleep(30.millis)
-            before <- reads.get
-            _ <- coordinator.session(1).use(_ => IO.sleep(30.millis))
-            after <- reads.get
-          yield assert(after > before)
-        }
-      yield ()
-    }
+  test(
+    "removing the last session leaves the owner's decision loop running, and a new one wakes it"
+  ) {
+    for
+      reads <- Ref.of[IO, Long](0L)
+      left <- Deferred[IO, Unit]
+      next <- Deferred[IO, Unit]
+      control <- TestControl.execute(
+        FetchCoordinator
+          .create[IO](selection = Some(reads.update(_ + 1).as(origin)))
+          .flatMap(coordinator =>
+            coordinator.run.background.use(_ =>
+              coordinator.session(0).use(_ => left.get) *> next.get *>
+                coordinator.session(1).use(_ => IO.never[Unit])
+            )
+          )
+      )
+      _ <- control.tick
+      _ <- left.complete(())
+      // the departure's decision, then the iteration after it, which waits for a change
+      _ <- control.advanceAndTick(30.millis)
+      _ <- control.advanceAndTick(30.millis)
+      before <- reads.get
+      _ <- next.complete(())
+      // well within the 10 s grace: only the new session's arrival makes the loop decide
+      _ <- control.advanceAndTick(30.millis)
+      after <- reads.get
+    yield assert(after > before, s"the loop read the selection $before times, then $after")
   }
 
   test("an announcement of an older candidate state never replaces a newer one of its writer") {
