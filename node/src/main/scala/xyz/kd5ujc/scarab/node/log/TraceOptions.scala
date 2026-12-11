@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node.log
+
+import cats.syntax.all.*
+import io.circe.{Json, JsonObject}
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+
+/** The severities a configuration file's `TraceOptions` sets, as cardano-node reads them
+  * (`readConfigurationWithDefault` with `defaultCardanoConfig`, cardano-node 11.1.3
+  * `Cardano/Node/Tracing/API.hs` 74-76; hermod-tracing 3d7aeb85
+  * `trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs`): for each kind of event, the
+  * threshold of the namespace its line carries in the reference's format
+  * ([[ReferenceName.namespace]]), so that a file written for the reference node chooses the same
+  * lines of this one. Only the severity is read; the detail, the backends and `maxFrequency` are
+  * not (#222).
+  */
+object TraceOptions:
+  /** A namespace, its parts as the file's keys separate them with dots (`""` the root). */
+  private type Namespace = Vector[String]
+
+  private val Root: Namespace = Vector.empty
+
+  /** `defaultCardanoConfig` 's severities (cardano-node 11.1.3,
+    * `Cardano/Node/Tracing/DefaultTraceConfig.hs` 16-56); its limiters set none.
+    */
+  private val Defaults: Map[Namespace, Threshold] = Map(
+    Root -> Threshold.AtLeast(Severity.Notice),
+    Vector("BlockFetch", "Decision") -> Threshold.Silence,
+    Vector("ChainDB") -> Threshold.AtLeast(Severity.Info),
+    Vector("ChainDB", "AddBlockEvent", "AddBlockValidation") -> Threshold.Silence,
+    Vector("ChainSync", "Client") -> Threshold.AtLeast(Severity.Warning),
+    Vector("Net", "ConnectionManager", "Remote") -> Threshold.AtLeast(Severity.Info),
+    Vector("Startup", "DiffusionInit") -> Threshold.AtLeast(Severity.Info),
+    Vector("Net", "ErrorPolicy") -> Threshold.AtLeast(Severity.Info),
+    Vector("Forge", "Loop") -> Threshold.AtLeast(Severity.Info),
+    Vector("Forge", "StateInfo") -> Threshold.AtLeast(Severity.Info),
+    Vector("Net", "InboundGovernor", "Remote") -> Threshold.AtLeast(Severity.Info),
+    Vector("Mempool") -> Threshold.AtLeast(Severity.Info),
+    Vector("Net", "Mux", "Remote") -> Threshold.AtLeast(Severity.Info),
+    Vector("Net", "InboundGovernor") -> Threshold.AtLeast(Severity.Warning),
+    Vector("Net", "PeerSelection") -> Threshold.Silence,
+    Vector("LedgerMetrics") -> Threshold.Silence,
+    Vector("Resources") -> Threshold.Silence
+  )
+
+  /** The thresholds the configuration file of `text` sets. A file that is not a JSON object sets
+    * the defaults here: the node's start reads the file again and reports what is wrong with it.
+    */
+  def fromConfig(text: String): Either[ConfigError, Map[EventKind, Threshold]] =
+    thresholds(io.circe.parser.parse(text).toOption.flatMap(_.asObject).getOrElse(JsonObject.empty))
+
+  /** The threshold of every kind under the options of `config`, the configuration file's object:
+    * its own options when it has any, else the defaults (`mergeWithDefault`,
+    * `ConfigurationParser.hs` 235-246), the root at `Notice` where they set it no severity
+    * (`applyFallback`, 261-276). A file without `TraceOptions` has none.
+    */
+  def thresholds(config: JsonObject): Either[ConfigError, Map[EventKind, Threshold]] =
+    config("TraceOptions")
+      .fold(Right((false, Map.empty[Namespace, Threshold])))(options)
+      .map { (any, own) =>
+        val chosen = if any then own else Defaults
+        val rooted = chosen.updatedWith(Root)(_.orElse(Some(Threshold.AtLeast(Severity.Notice))))
+        EventKind.values.toVector
+          .map(kind => kind -> lookup(rooted, ReferenceName.namespace(kind).split('.').toVector))
+          .toMap
+      }
+
+  /** Whether the file has any option, and the severities among them: `_root_` is the root
+    * (`unAliasRoot`, 285-305; its severity first where both are given), and a key's dots part its
+    * namespace.
+    */
+  private def options(json: Json): Either[ConfigError, (Boolean, Map[Namespace, Threshold])] =
+    json.asObject
+      .toRight(problem(ConfigProblem.ExpectedObject("TraceOptions", json)))
+      .flatMap { entries =>
+        entries.toVector
+          .sortBy((key, _) => key == "_root_")
+          .traverse((key, value) => severity(key, value).map(_.map(namespace(key) -> _)))
+          .map(found => (entries.nonEmpty, found.flatten.toMap))
+      }
+
+  private def namespace(key: String): Namespace =
+    if key.isEmpty || key == "_root_" then Root else key.split('.').toVector
+
+  /** An option's `severity`, where it has one (`FromJSON SeverityF`, `Types.hs` 296-306). */
+  private def severity(key: String, value: Json): Either[ConfigError, Option[Threshold]] =
+    value.asObject
+      .toRight(problem(ConfigProblem.ExpectedObject(s"TraceOptions.$key", value)))
+      .flatMap(_("severity").traverse { stated =>
+        stated.asString
+          .flatMap(Threshold.parse)
+          .toRight(
+            problem(ConfigProblem.Selection(s"TraceOptions.$key.severity", stated.noSpaces, Names))
+          )
+      })
+
+  private val Names: Set[String] = Severity.values.map(_.toString).toSet + "Silence"
+
+  /** The option of the namespace's longest prefix that sets a severity (`getOption`, hermod-tracing
+    * 3d7aeb85 `trace-dispatcher/src/Cardano/Logging/Configuration.hs` 421-425).
+    */
+  private def lookup(options: Map[Namespace, Threshold], namespace: Namespace): Threshold =
+    namespace.inits
+      .collectFirst(Function.unlift(options.get))
+      .getOrElse(Threshold.AtLeast(Severity.Notice))
+
+  private def problem(cause: ConfigProblem): ConfigError = ConfigError(cause)

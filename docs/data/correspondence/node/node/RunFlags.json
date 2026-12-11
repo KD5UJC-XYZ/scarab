@@ -38,6 +38,24 @@
     }
    ]
   },
+  "def node.Command#stdoutFormat": {
+   "class": "Mirror",
+   "digest": "7c7d16c9168c0c61",
+   "note": "the root's fallback backend, Stdout MachineFormat",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs",
+     "lines": [
+      183,
+      184
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "readConfigurationWithDefault"
+    }
+   ]
+  },
   "def node.RunFlags.integer": {
    "class": "Mirror",
    "digest": "d4f09231553f8d0c",

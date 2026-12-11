@@ -35,6 +35,12 @@
     "def node.log.LogSettings#admits"
    ],
    "reason": "whether any output takes a kind, so that what nobody reads is not measured (#1742)"
+  },
+  {
+   "definitions": [
+    "enum node.log.LogDefaults"
+   ],
+   "reason": "whether the log's thresholds are Scarab's own or, under run, the configuration file's TraceOptions (#222)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogSettings.scala"
