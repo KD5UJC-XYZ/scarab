@@ -876,6 +876,16 @@
    ]
   },
   {
+   "name": "scarab",
+   "repository": "KD5UJC-XYZ/scarab",
+   "revision": "d7247561a8af8162462eeee5ed90a4a78b377bed",
+   "urlPattern": "https://github.com/KD5UJC-XYZ/scarab/commit/{revision}",
+   "role": "Scarab pool build in the dated Musashi Dojo W49 vote-time EB validation measurement of December 11.",
+   "dependents": [
+    "docs/performance/leios-voting.md"
+   ]
+  },
+  {
    "name": "cardano-node",
    "repository": "IntersectMBO/cardano-node",
    "revision": "2d43d1c55d653dcdea665f638d24bc5a5349391a",

@@ -184,3 +184,92 @@ These are differences in the code at the measured revisions. The measurements ab
 5. **Each step of the loop.** Scarab asks whether to go on, emits its debug trace and moves to a blocking thread for every transaction. The reference reads a transactional variable, and its per-transaction trace is filtered by severity. The replay removes the first two from Scarab's span. On transfers the live loop took 42 µs per transaction and the replay's loop about 17 µs (71% of a 24 µs check). The difference, about 25 µs, suggests what they and the node's other work add; it is not a bound, as the replay ran on another machine.
 
 Raw run artifacts (journal extracts, profiles and ledger snapshots) are not published. The reference harness ([`scripts/oracle/leios-testnet/bench/`](../../scripts/oracle/leios-testnet/bench/README.md)) and the benchmark's additions (`ClosureBench --export`, which writes the EB's references, and its `--extra` and `--slot` options, which add a closure's missing outputs and set its slot) are in the repository from #1747 on.
+
+## 76. Vote-time EB validation on Musashi Dojo W49 after changes to Scarab's check, December 11
+
+On December 11, 2026, from 09:58 to 17:43 UTC, the two pools of [section 74](#74-vote-time-endorser-block-validation-on-musashi-dojo-w49) recorded successful validation of **1,066 matched EBs**. The reference pool ran the build of section 75. Scarab's pool ran `d7247561a`, which changes three things in the vote-time check ([What changed in Scarab's check](#what-changed-in-scarabs-check)). Where both pools reapplied every transaction of a script closure, Scarab's check now costs about what the reference's does: **90.6 µs per closure KB against 90.2**, from trace event to trace event, where on December 10 it cost 110.6 against 82.7. The reference's figure rose mostly with the mix: December 11 had more very small script closures, and closures of 20 to 99 transactions cost it about the same on both days. Nearly all of Scarab's change is in its transaction loop. On closures of 800 or more transactions, all reapplied, Scarab took **55.2 µs per transaction against 92.5** (December 10: 68.2 against 100.7). The two pools reached the same outcome on 1,063 of the 1,066 EBs; on the other three, Scarab adopted the next ranking block before the reference pool did, and the vote fell between the two ([Outcomes and timing of the vote](#outcomes-and-timing-of-the-vote-1)). The traffic differed from December 10's (its script closures were smaller), and from this build on Scarab's own duration starts later ([What the timers measure](#what-the-timers-measure)), so the figures compared across the two days are the ones that both builds measure alike ([Against December 10](#against-december-10)).
+
+### What changed in Scarab's check
+
+The measured build ran from 23:14 UTC on December 10. Against `5f1d7d1cb`, the build of sections 74 and 75, three changes touch the vote-time check. None moves work out of the transaction loop: two remove work the loop did twice, and one changes where Scarab's timer starts.
+
+1. **Each transaction's spent outputs are read once (#1380).** To re-build a closure the check needs, for every transaction, the size of the reference scripts of its spent outputs and the re-built state. Each was computed from its own reading of the stored outputs into Dijkstra's types, and each reading hashed the reference scripts it found. One reading now gives both. In section 75's profile of a script closure, reading spent outputs took 27% of the loop, most of it these two readings. [One reading for both](https://github.com/KD5UJC-XYZ/scarab/blob/d7247561a8af8162462eeee5ed90a4a78b377bed/node/src/main/scala/xyz/kd5ujc/scarab/node/mempool/PoolLedger.scala#L744-L765) · [its use per transaction](https://github.com/KD5UJC-XYZ/scarab/blob/d7247561a8af8162462eeee5ed90a4a78b377bed/node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosClosureCheck.scala#L384)
+2. **A Dijkstra Plutus script keeps its hash (#1380).** The rules hashed each reference script again where they collect the scripts a transaction provides, 16% of the loop in the same profile. A Plutus script now computes its hash once and keeps it, as Dijkstra's native scripts already did. [The kept hash](https://github.com/KD5UJC-XYZ/scarab/blob/d7247561a8af8162462eeee5ed90a4a78b377bed/ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/DijkstraScript.scala#L53-L58) · [given to the rules](https://github.com/KD5UJC-XYZ/scarab/blob/d7247561a8af8162462eeee5ed90a4a78b377bed/ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/DijkstraScript.scala#L139-L143)
+3. **The timer starts where the reference's does (#1732, #1677).** The voter reads the EB's body and closure before its tip check, and times the check alone. It no longer ticks the announcing block's state, which the reference does not do. This changes what Scarab's `duration` covers, and removes the tick. [The voter's validation](https://github.com/KD5UJC-XYZ/scarab/blob/d7247561a8af8162462eeee5ed90a4a78b377bed/node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVoter.scala#L103-L135)
+
+The first two are Optimisations under [REF-6](../design-rules.md#ref-6): nothing observable changes. On EB 674099, the script closure that section 75 replays, the replayed check went from 101.5 ms to 94.6 ms with the first and to 85.0 ms with both. The live pool ran both together, so the measurements here do not separate them.
+
+### Matched EBs by closure size
+
+The pairs are formed as in section 75, from the host's journal, which held these records from 09:58 UTC. The build's earlier hours were no longer in it. Keys where neither node validated (27), where a node succeeded twice (3) or where only Scarab validated (1) are excluded. A positive difference means Scarab took less time.
+
+<!-- register:table perf-82.t1 -->
+| Closure transactions | EBs | Scarab p50 (ms) | Reference p50 (ms) | Scarab p95 (ms) | Reference p95 (ms) | Scarab shorter | Native median difference (ms) | Start-to-success median difference (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1–255 | 506 | 13.8 | 12.9 | 40.6 | 44.6 | 166/506 | −0.7 | +0.0 (506) |
+| 256–1,499 | 153 | 76.4 | 134.9 | 106.5 | 183.2 | 153/153 | +55.0 | +55.0 (152) |
+| 1,500+ | 407 | 76.4 | 143.1 | 101.0 | 186.9 | 407/407 | +64.8 | +64.7 (407) |
+| All sizes | 1,066 | 56.6 | 98.2 | 96.7 | 176.7 | 726/1,066 | +33.3 | +33.0 (1,065) |
+<!-- /register -->
+
+![Timeline for December 11, 09:58 to 17:43 UTC: each EB's time from start to success on both pools, and each EB's closure size. In the two phases of closures of about 1,500 transactions Scarab takes about 80 ms and the reference about 145 ms; in the phases of small closures the two run together.](../assets/musashi-eb-validation-w49-dec11-timeline.png)
+
+Scarab's native duration starts after the reads from this build on, so its native column is not comparable with section 75's. The start-to-success column is: both builds emit their first and last trace events at the same points. The closures of up to 255 transactions held a median of 27 transactions and 6,582 bytes per transaction (309 of the 506 bodies retained). Of 63 transactions sampled from them, 41 carried redeemers. The larger closures held transfers of about 1.3 KB per transaction (35 sampled, none with redeemers), as on December 10. On the 545 closures of 800 or more transactions Scarab applied 111,364 transactions in full inside its timer and the reference 216,157. Some of each closure was applied in full on 325 EBs for Scarab and 411 for the reference.
+
+**Compare another node.** The [December 11 per-EB measurements](../data/musashi-eb-validation-w49-dec11.csv) have the columns of [December 10's](../data/musashi-eb-validation-w49-dec10.csv). Scarab's `scarab_ms` there is the duration of the measured build.
+
+### Against December 10
+
+The comparison takes the EBs where both pools reapplied every transaction, and sets each figure against the closure's size. Scarab's figures come from its trace events: from the start of validation to the first transaction, from the first transaction to the last, and from start to success. Both builds emit those events at the same points, so the spans have the same end points on both days. The work inside them differs by the changes above: the loop reads outputs once and keeps script hashes, and the tick before it is gone. The reference's figure is its start-to-success span. Script closures are those whose retained body averaged at least 5 KB per transaction. Each cell is a median over the EBs of the row.
+
+<!-- register:table perf-82.t2 -->
+| Closures, all reapplied | Day | EBs | Median transactions | Median bytes per transaction (bodies retained) | Scarab before the first transaction | Scarab transactions in order | Scarab start to success | Reference start to success |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Script, µs per KB | December 10 | 259 | 75 | 9,587 (259) | 31.7 | 77.0 | 110.6 | 82.7 |
+| Script, µs per KB | December 11 | 204 | 26 | 8,147 (204) | 32.7 | 54.1 | 90.6 | 90.2 |
+| 800+ transactions, µs per transaction | December 10 | 66 | 1,500 | 1,345 (30) | 24.8 | 42.1 | 68.2 | 100.7 |
+| 800+ transactions, µs per transaction | December 11 | 118 | 1,519 | 1,307 (62) | 19.5 | 35.4 | 55.2 | 92.5 |
+<!-- /register -->
+
+![Script closures, all reapplied, time from start to success against closure size on December 10 and December 11, with a least-squares line for each pool. On December 10 Scarab's line lies above the reference's; on December 11 the two clouds overlap.](../assets/musashi-eb-validation-w49-dec11-script-before-after.png)
+
+![Medians inside Scarab's span on December 10 and December 11, for script closures per KB and for closures of 800 or more transactions per transaction: the work before the first transaction and the transactions in order, against the reference's start to success. On script closures only the transactions in order shrink, from 77 to 54 µs per KB.](../assets/musashi-eb-validation-w49-dec11-inside-scarab.png)
+
+- **Script closures.** Scarab's loop went from 77.0 to 54.1 µs per KB, 30% less, and its work before the first transaction stayed at about 32 µs per KB. The reference went from 82.7 to 90.2 µs per KB. The December 11 script closures were smaller (a median of 26 transactions against 75) and their transactions slightly smaller. Within either day bytes, transactions and inputs rise together, so the unit of the cost is not established. Taken by closure size ([below](#script-closures-by-size)), the reference's figure moved by 3% or less between 20 and 99 transactions, and Scarab's fell by 18 to 29% at every size (the row of 100 or more transactions holds 2 EBs on December 11). Section 75's replay of one script closure, on identical input, went from 101.5 to 85.0 ms for the whole check with both changes. On the 93 script closures of at least 30 transactions the start-to-success medians were 30.5 ms for Scarab and 32.5 ms for the reference, Scarab taking less time on 54.
+- **Closures of 800 or more transactions.** Scarab's loop went from 42.1 to 35.4 µs per transaction, and its work before the first transaction from 24.8 to 19.5. These transfers have no reference scripts, so the second change does nothing for them. The reference went from 100.7 to 92.5 µs per transaction, so part of Scarab's change may be the traffic or the host.
+- **Closures of at most 5 transactions.** Start to success took a median of 2.02 ms on Scarab and 2.28 ms on the reference (57 EBs), against 4.11 and 2.90 ms on December 10 (17 EBs).
+
+#### Script closures by size
+
+The script closures of the comparison, grouped by transactions per EB. Each cell gives December 10 / December 11. The figures are medians in µs per closure KB, from start to success unless the column says otherwise. The reference's own timer is its `duration`; the time outside it is the median of its start-to-success span less its `duration`. The last column is the median share of the reference's span during which Scarab's span was also running.
+
+<!-- register:table perf-82.t3 -->
+| Closure transactions | EBs | Scarab | Reference | Reference's own timer | Reference outside its timer (ms) | Share of the reference's span overlapped by Scarab's |
+|---|---:|---:|---:|---:|---:|---:|
+| 1–19 | 25 / 78 | 132.7 / 109.2 | 87.9 / 102.8 | 74.4 / 80.7 | 0.93 / 0.84 | 0.24 / 0.00 |
+| 20–49 | 54 / 90 | 122.9 / 87.1 | 81.9 / 84.2 | 77.7 / 79.7 | 1.06 / 0.91 | 0.80 / 0.39 |
+| 50–99 | 99 / 34 | 111.6 / 82.6 | 86.4 / 87.7 | 83.0 / 85.4 | 1.41 / 1.11 | 0.95 / 0.68 |
+| 100–255 | 81 / 2 | 103.3 / 84.3 | 79.9 / 87.2 | 77.5 / 85.7 | 1.73 / 1.48 | 0.96 / 0.91 |
+<!-- /register -->
+
+Between 20 and 99 transactions the reference's figures moved by 3% or less, on its own timer and from start to success. Under 20 transactions both rose, its own timer by 8% and start to success by 17%. Its time outside the timer stayed near 0.9 ms there, so the rise is not a longer fixed cost; December 11's closures in that row were smaller (a median of 75 KB against 100), and any fixed part of the work weighs more per KB on a smaller closure. December 11 had more of these closures: 78 of 204 under 20 transactions, against 25 of 259. Over all script closures the reference's own timer moved from 79.2 to 80.9 µs per KB. The two pools share a host. Scarab's spans were shorter on December 11, so they overlapped less of the reference's, and the reference's figures did not fall as the overlap fell. As a comparison of two days with different traffic, the table gives no sign of an effect of the overlap on the reference, and cannot rule one out.
+
+### Outcomes and timing of the vote
+
+Of the 1,066 matched EBs, both pools voted on 977, both declined 67 as superseded and both declined 19 whose announcing block was no longer the tip. Scarab's votes are joined to their EBs through the announcing block hash, which the reference's vote record also carries. On 3 EBs the outcomes differ. In each, the next ranking block came 1 or 2 slots after the EB, and Scarab adopted it before the reference pool did. The table gives each node's adoption of that block in milliseconds from Scarab's scheduled vote, negative before it. The relay is the reference node that both pools take as their local root. The times and the reasons are those of the nodes' own traces: Scarab's `extended`, `leiosVoteScheduled` and `leiosNotVoted`, whose reason names the slot given here, and the reference nodes' `AddedToCurrentChain`, `Voted` and `NotVoted`.
+
+<!-- register:table perf-82.t4 -->
+| EB slot | Next block's slot | Scarab's scheduled vote (UTC) | Scarab adopted (ms) | Reference pool adopted (ms) | Relay adopted (ms) | Scarab | Reference pool |
+|---:|---:|---|---:|---:|---:|---|---|
+| 750065 | 750067 | 16:21:08.000 | −405 | −0.5 | +6.2 | Superseded (slot 750068) | TipDoesNotAnnounce |
+| 750715 | 750716 | 16:31:58.000 | −1,316 | +374.5 | +368.1 | Superseded (slot 750717) | voted |
+| 753200 | 753202 | 17:13:23.000 | −702 | +117.1 | +111.3 | Superseded (slot 753203) | voted |
+<!-- /register -->
+
+At its vote each pool declines if its selected chain has moved on from the EB's announcing block. On EBs 750715 and 753200 the vote fell between the two adoptions: Scarab had moved on and declined, and the reference pool, whose tip still announced the EB, voted. On EB 750065 the reference pool adopted the next block less than 1 ms before the vote, and both declined, with different reasons. Scarab's reason is that it had moved on to the election of a later slot (`Superseded`, with the slot it names in the table); the reference's is that its tip no longer announced the EB. That difference in reasons belongs to the voter's structure, tracked in #1677. Scarab had finished validating 1.8 to 2.2 s before the vote on all three, so validation time plays no part.
+
+The relay adopted each block within 7 ms of the reference pool, so the reference pool's later adoption does not come from its path through the relay. Why both reference nodes adopted these blocks 0.4 to 1.7 s after Scarab is not established. All three EBs held closures of 1,398 to 1,533 transactions. Leads of this size are rare: over the 24 hours to about 18:10 UTC, about 4,100 blocks, Scarab's adoption time less the reference pool's had a median of −2 ms, with 10th and 90th percentiles of −61 ms and +29 ms. These come from the comparison's Prometheus histograms, which are not published, and their buckets limit the precision of the percentiles. Section 75 saw none among its matched EBs, and 4 among the 2,968 EBs of its 24-hour window where Scarab declined as superseded and the reference voted. Those were not re-examined: the retained records do not reach them.
+
+Validation finished a median 2.38 s (Scarab) and 2.35 s (reference) before Scarab's scheduled vote, with 5th percentiles of 1.29 s and 1.19 s, on 1,065 matched EBs.
+
+Raw run artifacts (journal extracts and ledger database reads) are not published.
