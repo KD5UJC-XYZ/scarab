@@ -2849,8 +2849,9 @@ object Main extends IOApp:
         leiosNotify =
           (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe)),
         diffusion = Option.when(EventKind.served.exists(options.log.admits))((connection, event) =>
-          logged(NodeEvent.Diffusion(connection, event))
-            .whenA(options.log.admits(EventKind.of(event)))
+          if options.log.admits(EventKind.of(event)) then
+            logged(NodeEvent.Diffusion(connection, event))
+          else IO.unit
         )
       )
       manager <- ConnectionManager.create[IO](

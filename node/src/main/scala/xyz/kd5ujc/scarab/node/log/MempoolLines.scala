@@ -5,7 +5,6 @@ import cats.data.NonEmptyVector
 import io.circe.Json
 import io.circe.syntax.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.LedgerFailure
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
 
 /** The mempool's lines as the reference's `forMachine` writes them at normal detail
@@ -41,18 +40,22 @@ private[log] object MempoolLines:
     * limit (`TraceMempoolRejectedTx`, ouroboros-consensus 82ecba32 `Mempool/Update.hs` 207-221,
     * 266-296). It writes nothing for a transaction its decoder refuses, which never reaches its
     * mempool; nor where the validation threw, had no verdict or was cut off at the hard limit,
-    * which ends the connection's thread; nor for one larger than the whole pool, for which it waits
-    * (`NotEnoughSpaceLeft`, 226-234); nor where it has no ledger state, which it always has.
+    * which ends the connection's thread, nor met a defect of the node's own state
+    * ([[Rejection.Ledger]], whose every failure is a [[xyz.kd5ujc.scarab.ledger.LedgerDefect]]: the
+    * reference has no predicate failure for any); nor for one larger than the whole pool, for which
+    * it waits (`NotEnoughSpaceLeft`, 226-234); nor where it has no ledger state, which it always
+    * has. A transaction already held is refused here before the rules; the reference's rules refuse
+    * it as its inputs are spent in the pool's state, and its TxSubmission2 inbound side does not
+    * request one its mempool holds.
     */
   private def judged(reason: Rejection): Boolean = reason match
-    case Rejection.Ledger(_: (LedgerFailure.Unverifiable | LedgerFailure.Unavailable)) => false
-    case Rejection.AlreadyHeld(_) | Rejection.Ledger(_) | Rejection.WrongEra(_, _) |
-        Rejection.TooSlow(_, _, _) | Rejection.DijkstraRefused(_, _) |
-        Rejection.ConwayRefused(_, _) | Rejection.EarlierRefused(_, _) =>
+    case Rejection.AlreadyHeld(_) | Rejection.WrongEra(_, _) | Rejection.TooSlow(_, _, _) |
+        Rejection.DijkstraRefused(_, _) | Rejection.ConwayRefused(_, _) |
+        Rejection.EarlierRefused(_, _) =>
       true
     case Rejection.Malformed(_) | Rejection.TimedOut(_) | Rejection.InputDefect(_) |
-        Rejection.RulesDefect(_) | Rejection.Full(_, _) | Rejection.NoLedger(_) |
-        Rejection.DijkstraUnjudged(_, _) | Rejection.ConwayUnjudged(_, _) |
+        Rejection.Ledger(_) | Rejection.RulesDefect(_) | Rejection.Full(_, _) |
+        Rejection.NoLedger(_) | Rejection.DijkstraUnjudged(_, _) | Rejection.ConwayUnjudged(_, _) |
         Rejection.EarlierUnjudged(_, _) =>
       false
 
