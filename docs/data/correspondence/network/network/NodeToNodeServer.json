@@ -89,7 +89,7 @@
   },
   "val network.ServerHandlers#leiosNotify": {
    "class": "Mirror",
-   "digest": "83cc4f2872d2665e",
+   "digest": "8b38a96447177bb0",
    "evidence": [
     "LeiosNotifyRelaySuite"
    ],
@@ -109,5 +109,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "val network.ServerHandlers#diffusion"
+   ],
+   "reason": "where the servers tell the node of their events (#1742): the reference passes each server a Tracer"
+  }
+ ],
  "source": "network/src/main/scala/xyz/kd5ujc/scarab/network/NodeToNodeServer.scala"
 }

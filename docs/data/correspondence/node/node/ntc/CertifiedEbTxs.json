@@ -23,7 +23,7 @@
   },
   "def node.ntc.CertifiedEbTxs.following": {
    "class": "Gap",
-   "digest": "d3b42cabd6716e25",
+   "digest": "b1f78c37ec398947",
    "note": "The local follower retains the previous announcement, restores it on rollback and inlines the resolved certified closure before sending a block. The historical suite exercises positive and refused cases. The paired W49 node refusal on a missing or undecodable closure remains outstanding. CertifiedEbTxsSuite supplies local regression coverage.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
    "structure": "differs",

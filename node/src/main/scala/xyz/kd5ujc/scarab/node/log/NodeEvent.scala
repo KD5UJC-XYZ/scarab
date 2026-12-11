@@ -648,6 +648,8 @@ object NodeEvent:
         case InboundEvent.Closed(reason) => inbound(remote, "closed", Some(reason.message))
         case InboundEvent.Refused(reason) =>
           inbound(remote, "refused", Some(reason.message)).at(Severity.Warning)
+    // `NetRd` and `NetWr` are not measured: the reference's released build writes 0 too
+    // (trace-resources 0.2.4 `Linux.hs`, without `WITH_NETSTAT`)
     case Resources(s) =>
       EventKind.ResourceStats.line(
         "Alloc" -> s.allocatedBytes.asJson,
@@ -661,8 +663,6 @@ object NodeEvent:
         "GcsMinor" -> s.minorCollections.asJson,
         "Heap" -> s.heapBytes.asJson,
         "Live" -> s.liveBytes.asJson,
-        // not measured: the reference's released build writes 0 too (trace-resources 0.2.4 `Linux.hs`,
-        // without `WITH_NETSTAT`)
         "NetRd" -> 0.asJson,
         "NetWr" -> 0.asJson,
         "RSS" -> s.residentBytes.asJson,

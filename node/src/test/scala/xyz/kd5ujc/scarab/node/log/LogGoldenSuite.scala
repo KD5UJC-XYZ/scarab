@@ -347,7 +347,8 @@ class LogGoldenSuite extends CatsEffectSuite:
     * and the fields it writes after `kind`, in its order (the same file, 1501-1675, `forMachine` at
     * `DNormal`). The traces of block diffusion are `forMachine` of the same file (270-279, 515-527,
     * 766-800, 902-914) after the `peer` of the connection, and those of the ChainDB of `ChainDB.hs`
-    * (735-785).
+    * (735-785). `Resources` is `forMachine` of `ResourceStats` (trace-resources 0.2.4 `Types.hs`)
+    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`).
     */
   private val reference: Map[String, (String, Severity, List[String])] = Map(
     "Forge.Loop.StartLeadershipCheck" -> ("TraceStartLeadershipCheck", Severity.Info, List("slot")),
@@ -378,8 +379,6 @@ class LogGoldenSuite extends CatsEffectSuite:
     "Forge.Loop.DidntAdoptBlock" -> ("TraceDidntAdoptBlock", Severity.Error, List("slot")),
     "Forge.Loop.AdoptedBlock" ->
       ("TraceAdoptedBlock", Severity.Info, List("slot", "blockHash", "blockSize")),
-    // `forMachine` of `ResourceStats` (trace-resources 0.2.4 `Types.hs`), and cardano-node
-    // 11.1.3 `Cardano/Node/Tracing/Tracers.hs` for the namespace
     "Resources" -> (
       "ResourceStats",
       Severity.Info,
