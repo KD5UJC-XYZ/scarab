@@ -67,7 +67,7 @@
   },
   "def node.forge.PreparedForging#dijkstra": {
    "class": "Deviation",
-   "digest": "66235bb20d291d8e",
+   "digest": "09f683ab146f7ca9",
    "evidence": [
     "DijkstraCertifySuite",
     "PreparedWithdrawalSuite",

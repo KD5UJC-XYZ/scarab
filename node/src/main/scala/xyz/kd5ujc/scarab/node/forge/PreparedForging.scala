@@ -173,7 +173,7 @@ private[forge] final class PreparedForging[F[_]: Async](
           }
           .map(next => next -> next.kept.drop(done.kept.size).map(_._1))
       ) { pt =>
-        val snapshot = DijkstraSnapshots.snapshotOf(pt.state.kept, pt.state.withheld)
+        val snapshot = DijkstraSnapshots.snapshotOf(pt.state.kept, Vector.empty)
         val split = BlockBuilder.partition(snapshot, block, eb)
         val certificate = decision match
           case CertifyDecision.Certify(c, _)               => Some(c)
