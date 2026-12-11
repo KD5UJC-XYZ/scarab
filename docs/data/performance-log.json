@@ -7693,6 +7693,52 @@
        "0.96 / 0.91"
       ]
      ]
+    },
+    {
+     "id": "perf-82.t4",
+     "header": [
+      "EB slot",
+      "Next block's slot",
+      "Scarab's scheduled vote (UTC)",
+      "Scarab adopted (ms)",
+      "Reference pool adopted (ms)",
+      "Relay adopted (ms)",
+      "Scarab",
+      "Reference pool"
+     ],
+     "separator": "|---:|---:|---|---:|---:|---:|---|---|",
+     "rows": [
+      [
+       "750065",
+       "750067",
+       "16:21:08.000",
+       "−405",
+       "−0.5",
+       "+6.2",
+       "Superseded",
+       "TipDoesNotAnnounce"
+      ],
+      [
+       "750715",
+       "750716",
+       "16:31:58.000",
+       "−1,316",
+       "+374.5",
+       "+368.1",
+       "Superseded",
+       "voted"
+      ],
+      [
+       "753200",
+       "753202",
+       "17:13:23.000",
+       "−702",
+       "+117.1",
+       "+111.3",
+       "Superseded",
+       "voted"
+      ]
+     ]
     }
    ],
    "listings": []
