@@ -17,6 +17,14 @@ it stands, as `runProposalsAddAction` adds with `OMap.||>` (cardano-ledger f649f
 it was appended a second time before (#970). `RatifySuite` pins the replacement and its position. Valid
 transactions cannot reach it: a proposal's id is its transaction's id and an index.
 
+Dated evidence (2026-12-11): Conway's EPOCH enacts on Conway's typed proposals, as Dijkstra's does (#85):
+`proposalsApplyEnactment`, `returnProposalDeposits`, `updateNumDormantEpochs` and the proposals' `gasDeposit` in
+`totalObligation` (cardano-ledger f649f975, `Conway/Rules/Epoch.hs:269-371`,
+`Conway/Governance/Proposals.hs:492-556`), the node's record read and written back at the rule's edges.
+`ConwayEpochEnactSuite` holds the state after to the flat rule it replaced, over random forests of proposals
+with votes: the proposals and roots, the accounts after the refunds, the treasury, the deposit pot, the dormant
+epochs and the committee state.
+
 `UpstreamGovernanceFunctionalSuite` checks the lawful Conway GOV judgments, the standalone RATIFY capture cases, and a two-boundary `ConwayEpoch.sts` run seeded from the pinned `ratify-native-positive` RATIFY capture (epochs 902–903), independently verifying enacted proposal removal, `PrevIds` roots against `expected.enact.prevIds`, governance fields (`committee`, `constitution`, `curPParams`) against `expected.enact`, the `582,000,000`-lovelace deposit pot after refund, and the return-account/treasury refund.
 
 ## Explicitly unchecked or unconfirmed
