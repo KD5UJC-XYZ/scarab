@@ -1314,20 +1314,26 @@ final class Forger[F[_]: Async, S](
               // claims, read again, say whether the slot's forge has begun (a clock moved back within
               // the rewind allowance has the onset later)
               case Left(_) => provisional(slot, current, seen, discards)
+              // a change that wakes the wait once the slot's forge has begun, before the timer or the
+              // take is seen (a wall clock moved forward), is the onset's check's
               case Right(next) =>
-                current match
-                  case built: Attempted.Built[F, S]
-                      if next.generation == built.prepared.generation =>
-                    provisional(slot, built, next, discards)
-                  case other =>
-                    val why = other match
-                      case _: Attempted.Built[F, S] => DiscardReason.Credentials
-                      case e: Attempted.Ended[F, S] => Forger.reasonOf(e.why)
-                    discarded(slot, why, other).flatMap { line =>
-                      admittedNow(slot)
-                        .flatMap(attempt(slot, scheduled, _))
-                        .flatMap(again => provisional(slot, again, next, discards :+ line))
-                    }
+                now.flatMap(begun(slot, _)).flatMap { started =>
+                  if started then whenBegun(slot, current, discards)
+                  else
+                    current match
+                      case built: Attempted.Built[F, S]
+                          if next.generation == built.prepared.generation =>
+                        provisional(slot, built, next, discards)
+                      case other =>
+                        val why = other match
+                          case _: Attempted.Built[F, S] => DiscardReason.Credentials
+                          case e: Attempted.Ended[F, S] => Forger.reasonOf(e.why)
+                        discarded(slot, why, other).flatMap { line =>
+                          admittedNow(slot)
+                            .flatMap(attempt(slot, scheduled, _))
+                            .flatMap(again => provisional(slot, again, next, discards :+ line))
+                        }
+                }
             }
       }
 
@@ -1971,8 +1977,9 @@ final class Forger[F[_]: Async, S](
       val hold = Holding(held)
       // the check of the credentials and the submission under the key's lock, so that no reload
       // lands between them: a block signed with credentials no longer in force is not handed over,
-      // as the reference's forging thread of replaced credentials ends (C19), its slot checked and
-      // its key's state written as that thread wrote them before it ended ([[Forger.checked]]);
+      // as the reference's forging thread of replaced credentials ends (C19), its slot checked, its
+      // key's state written and the slot found led as that thread wrote them before it ended
+      // ([[Forger.checked]]);
       // the failures of the adoption come back as values, so that none crosses the lock's scope
       hot
         .lockedIn { (_, generation) =>

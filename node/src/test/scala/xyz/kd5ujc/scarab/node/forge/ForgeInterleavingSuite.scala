@@ -889,6 +889,8 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
           _ <- held(Forger.Point.Handing(s)).reached.get
           _ <- r.reload(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")))
           _ <- held(Forger.Point.Handing(s)).free
+          _ <- r.h.settled(s)
+          _ <- r.reload(found(r.pool, seed))
           _ <- r.h.settled(s + 1)
         yield ()
       }
@@ -909,6 +911,31 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
           _ <- held(Forger.Point.Begun(s)).reached.get
           _ <- r.reload(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")))
           _ <- held(Forger.Point.Begun(s)).free
+          _ <- r.h.settled(s)
+          _ <- r.reload(found(r.pool, seed))
+          _ <- r.h.settled(s + 1)
+        yield ()
+      }
+    yield credentialsReplaced(ran, s)
+  }
+
+  test("forging disabled once an early block's slot has begun by a wall clock moved forward") {
+    // the early wait has read the clock and set its timer for the onset, 50 ms on; the wall clock
+    // then moves into the slot and a reload disables forging before the timer fires: the change
+    // that wakes the wait is the onset's check's, and the slot keeps its lines as there
+    val s = BigInt(5003)
+    val seed = seedLeading(Vector(s))
+    for
+      shift <- Ref.of[IO, Long](0L)
+      held <- holds(Forger.Point.Waiting(s))
+      ran <- runningIn(seed, s - 2, held, shift = Some(shift)) { r =>
+        for
+          _ <- held(Forger.Point.Waiting(s)).reached.get
+          _ <- shift.set(100L)
+          _ <- r.reload(HotKeySource.Read.Absent(java.nio.file.Path.of("kes.skey")))
+          _ <- held(Forger.Point.Waiting(s)).free
+          _ <- r.h.settled(s)
+          _ <- r.reload(found(r.pool, seed))
           _ <- r.h.settled(s + 1)
         yield ()
       }
