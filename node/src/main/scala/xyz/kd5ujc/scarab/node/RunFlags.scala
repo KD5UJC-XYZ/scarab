@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.node
 import cats.syntax.all.*
 import com.comcast.ip4s.{Ipv4Address, Port}
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+import xyz.kd5ujc.scarab.node.log.Format
 
 /** The command that runs the node: `follow`, with Scarab's own flags, or `run`, which takes the
   * flags of `cardano-node run` besides (cardano-node 11.1.3, `Cardano/Node/Parsers.hs` 53-110), so
@@ -20,6 +21,14 @@ enum Command:
   def lastWins(name: String): Boolean = this match
     case Follow => false
     case Run    => RunFlags.LastWins(name)
+
+  /** The format of stdout unless `--log-stdout` names one: the reference's, under `run`, as its
+    * root's default backend is `Stdout MachineFormat` (hermod-tracing 3d7aeb85
+    * `trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs` 183-184).
+    */
+  def stdoutFormat: Format = this match
+    case Follow => Format.Json
+    case Run    => Format.Cardano
 
   /** Whether this command takes `name` besides `follow`'s flags. */
   def adds(name: String): Boolean = this match

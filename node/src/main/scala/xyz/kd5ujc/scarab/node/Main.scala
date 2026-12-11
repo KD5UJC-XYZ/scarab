@@ -55,7 +55,7 @@ import cats.mtl.{Ask, Handle, Raise, Stateful, Tell}
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import cats.syntax.all.*
-import java.nio.file.{InvalidPathException, Path}
+import java.nio.file.{Files, InvalidPathException, Path}
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
@@ -105,7 +105,15 @@ import xyz.kd5ujc.scarab.node.forge.{
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Property}
 import io.circe.{Encoder, JsonObject}
 import io.circe.syntax.*
-import xyz.kd5ujc.scarab.node.log.{LibraryLogs, Log, LogRouter, LogSettings, NodeEvent, Severity}
+import xyz.kd5ujc.scarab.node.log.{
+  LibraryLogs,
+  Log,
+  LogDefaults,
+  LogRouter,
+  LogSettings,
+  NodeEvent,
+  Severity
+}
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
 import xyz.kd5ujc.scarab.node.metrics.{
   Catalogue,
@@ -639,6 +647,9 @@ object Main extends IOApp:
     *   `--config`: the Haskell node's configuration file.
     * @param topologyFile
     *   `--topology`: the Haskell node's P2P topology file.
+    * @param command
+    *   `follow` or `run`: under `run` the configuration file's `TraceOptions` choose the lines, as
+    *   cardano-node's do ([[log.TraceOptions]]), and stdout writes the reference's format.
     * @param shutdownOn
     *   `--shutdown-on-slot-synced` or `--shutdown-on-block-synced`: the run ends, with exit code 0,
     *   once the tip of the node's chain reaches the slot or block number ([[ShutdownOn]]).
@@ -758,7 +769,8 @@ object Main extends IOApp:
       maxOutbound: Option[OutboundLimit.Connections] = None,
       utxoWarmMb: Option[Int] = None,
       network: Option[OfficialNetwork] = None,
-      shutdownOn: Option[ShutdownOn] = None
+      shutdownOn: Option[ShutdownOn] = None,
+      command: Command = Command.Follow
   ):
     /** `ncStartAsNonProducingNode` of the reference: the flags give `Just True` or nothing
       * (`Parsers.hs` 70-72), the configuration file's `StartAsNonProducingNode` a value or nothing
@@ -873,25 +885,47 @@ object Main extends IOApp:
     case _ => runFollow(args)
 
   private def runFollow(args: List[String]): IO[ExitCode] =
-    parse(args) match
-      case Left(error) => IO.println(error.message).as(ExitCode(2))
-      case Right(options) =>
-        LogRouter.resource[IO](options.log).use { case given Log[IO] =>
-          def logged(event: NodeEvent) = Log[IO].emit(event)
-          // released once the run is over, the start's failure included, so that what the node
-          // asserted last is written
-          assertions(options.assertionsFile).use { case given Assertions[IO] =>
-            Handle
-              .allow[NodeError](
-                official(options, OfficialNetwork.files[IO](_))(requested => follow(requested))
-              )
-              .rescue { error =>
-                val (event, code) = startupFailure(error)
-                startupFatal(error).traverse_(stopped) *>
-                  logged(event) *> failedStart(error.message).as(code)
-              }
+    EitherT
+      .fromEither[IO](parse(args))
+      .flatMapF(traced)
+      .value
+      .flatMap:
+        case Left(error) => IO.println(error.message).as(ExitCode(2))
+        case Right(options) =>
+          LogRouter.resource[IO](options.log).use { case given Log[IO] =>
+            def logged(event: NodeEvent) = Log[IO].emit(event)
+            // released once the run is over, the start's failure included, so that what the node
+            // asserted last is written
+            assertions(options.assertionsFile).use { case given Assertions[IO] =>
+              Handle
+                .allow[NodeError](
+                  official(options, OfficialNetwork.files[IO](_))(requested => follow(requested))
+                )
+                .rescue { error =>
+                  val (event, code) = startupFailure(error)
+                  startupFatal(error).traverse_(stopped) *>
+                    logged(event) *> failedStart(error.message).as(code)
+                }
+            }
           }
-        }
+
+  /** Under `run`, the log's thresholds from the configuration file's `TraceOptions`, as
+    * cardano-node takes them ([[log.TraceOptions]]). A file that cannot be read sets the defaults
+    * here: the node's start reads it again and reports it.
+    */
+  private def traced(options: Options): IO[Either[ConfigError, Options]] =
+    options.command match
+      case Command.Follow => IO.pure(Right(options))
+      case Command.Run =>
+        options.configFile
+          .flatTraverse(file => IO.blocking(Files.readString(file)).attempt.map(_.toOption))
+          .map(text =>
+            log.TraceOptions
+              .fromConfig(text.getOrElse("{}"))
+              .map(thresholds =>
+                options.copy(log = options.log.copy(defaults = LogDefaults.Reference(thresholds)))
+              )
+          )
 
   /** The node's Antithesis assertions: with `--assertions-file`, recorded to that file, appended
     * to; without it, none. A file that cannot be written is said once, as an `error` line, and the
@@ -3789,11 +3823,11 @@ object Main extends IOApp:
   private[node] def parse(args: List[String]): Either[ConfigError, Options] =
     args match
       case "follow" :: rest =>
-        flags(Command.Follow, Usage)(rest, Map.empty).flatMap(optionsOf(_, Usage))
+        flags(Command.Follow, Usage)(rest, Map.empty).flatMap(optionsOf(_, Usage, Command.Follow))
       case "run" :: rest =>
         flags(Command.Run, RunUsage)(rest, Map.empty)
           .flatMap(RunFlags.resolve(_, RunUsage))
-          .flatMap(optionsOf(_, RunUsage))
+          .flatMap(optionsOf(_, RunUsage, Command.Run))
       case _ => Left(ConfigError(ConfigProblem.WithUsage(ConfigProblem.Usage("follow"), Usage)))
 
   /** The flags of `command`, each name with its values. */
@@ -3848,10 +3882,11 @@ object Main extends IOApp:
         case other :: _                           => bad(ConfigProblem.UnexpectedArgument(other))
     go(rest, acc)
 
-  /** The options the flags give, `usage` the usage of the command they were given to. */
+  /** The options the flags give to `command`, whose usage is `usage`. */
   private def optionsOf(
       multi: Map[String, List[String]],
-      usage: String
+      usage: String,
+      command: Command
   ): Either[ConfigError, Options] =
     for
       // a flag given more than once (a repeated flag) reads its last value here
@@ -4047,7 +4082,7 @@ object Main extends IOApp:
         invalid("dump-state-at")
       )
       log <- LogSettings
-        .parse(flags, multi)
+        .parse(flags, multi, command.stdoutFormat)
         .leftMap(e => ConfigError(ConfigProblem.WithUsage(e.problem, usage)))
       referenceBuild <- ReferenceBuildFlag.parse(flags.get("reference-build"), usage)
       shutdownOn <- (flags.get(ShutdownOn.SlotFlag), flags.get(ShutdownOn.BlockFlag)) match
@@ -4123,5 +4158,6 @@ object Main extends IOApp:
       maxOutbound = maxOutbound,
       utxoWarmMb = warmMb,
       network = network,
-      shutdownOn = shutdownOn
+      shutdownOn = shutdownOn,
+      command = command
     )

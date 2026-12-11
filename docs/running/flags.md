@@ -86,3 +86,11 @@ more than once; a credential given twice is refused. A flag of the reference and
 other options (`--host-ipv6-addr`, `--validate-db`, `--shutdown-ipc`, the Byron credentials and the rest) are
 unknown flags of `run` for now (#222).
 
+The log under `run` is the reference's as well. Stdout writes the reference's format (`--log-stdout` chooses
+another), and the configuration file's `TraceOptions` choose the lines on stdout and in the log file, as
+cardano-node reads them: the severity of the longest namespace that sets one, among a line's namespace in the
+reference's format and its prefixes, with cardano-node's own defaults where the file has no `TraceOptions`
+(`Forge.Loop` at `Info`, the rest at `Notice`). A `--log-severity` rule wins over the file, and the error stream
+keeps Scarab's thresholds. Only the severity is read; an option's `detail`, `backends` and `maxFrequency` are not
+(#222). The lines' `host` is the machine's name or `TRACE_DISPATCHER_LOGGING_HOSTNAME`, as the reference's.
+

@@ -61,6 +61,7 @@ object StringParsers {
     "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyFiles.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/LogSettings.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Severity.scala",
+    "node/src/main/scala/xyz/kd5ujc/scarab/node/log/TraceOptions.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Collectors.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/CaptureMain.scala",
     "node/src/main/scala/xyz/kd5ujc/scarab/node/tools/HaskellImportCommand.scala",
