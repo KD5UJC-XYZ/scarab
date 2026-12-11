@@ -37,6 +37,23 @@ object ReferenceName:
         EventKind.ForgingMempoolSnapshot | EventKind.ForgedBlock | EventKind.DidntAdoptBlock |
         EventKind.AdoptedBlock =>
       forgeLoop(kind)
+    // A block's way through the node ([[DiffusionLines]]): the tracers of ChainSync, BlockFetch and
+    // the ChainDB, whose `kind` s are not all the namespace's last part (ouroboros-consensus
+    // d6856cd1 `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs` 735-785).
+    case EventKind.ResourceStats => Mirrored("Resources", "ResourceStats")
+    case EventKind.AddedToCurrentChain =>
+      Mirrored("ChainDB.AddBlockEvent.AddedToCurrentChain", "AddedToCurrentChain")
+    case EventKind.SwitchedToAFork =>
+      Mirrored("ChainDB.AddBlockEvent.SwitchedToAFork", "TraceAddBlockEvent.SwitchedToAFork")
+    case EventKind.DownloadedHeader =>
+      Mirrored("ChainSync.Client.DownloadedHeader", "DownloadedHeader")
+    case EventKind.SendFetchRequest =>
+      Mirrored("BlockFetch.Client.SendFetchRequest", "SendFetchRequest")
+    case EventKind.CompletedBlockFetch =>
+      Mirrored("BlockFetch.Client.CompletedBlockFetch", "CompletedBlockFetch")
+    case EventKind.ServerHeaderUpdate =>
+      Mirrored("ChainSync.ServerHeader.Update", "ChainSyncServer.Update")
+    case EventKind.SendBlock => Mirrored("BlockFetch.Server.SendBlock", "BlockFetchServer")
     case EventKind.Started | EventKind.Blst | EventKind.PraosSyncUntrusted |
         EventKind.ReferenceBuild | EventKind.UnstableReferenceBuild |
         EventKind.OfficialConfiguration | EventKind.ConfigKeysIgnored | EventKind.Listening |

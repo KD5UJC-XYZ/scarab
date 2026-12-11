@@ -27,7 +27,7 @@ these lines; the field names and values are fixed by a golden (`fixtures/log/gol
 | `--log-file-format json\|human\|cardano` | `json` | with `--log-file` |
 | `--log-file-size N[K\|M\|G]` | `100M` | with `--log-file`: the size at which the file turns over (powers of 1024, at least `1K`); a line is never split |
 | `--log-file-keep N` | `10` | with `--log-file`: rotated files kept |
-| `--log-severity [<sink>:]<namespace>=<Severity\|Silence>` | everything but `Library` and `Forge`, which are `Info`, and the Genesis traces the reference leaves out, which are `Notice` (stderr: `Warning`) | repeatable: the least severity `<sink>` (`stdout`, `stderr` or `file`; every sink without the prefix) lets through for `<namespace>`; `Silence` lets nothing through |
+| `--log-severity [<sink>:]<namespace>=<Severity\|Silence>` | everything but `Library` and `Forge`, which are `Info`, the Genesis traces the reference leaves out, which are `Notice`, and the [block diffusion](#block-diffusion) lines, which are `Warning` (stderr: `Warning`) | repeatable: the least severity `<sink>` (`stdout`, `stderr` or `file`; every sink without the prefix) lets through for `<namespace>`; `Silence` lets nothing through |
 | `--log-every [<sink>:]<namespace>=N` | `1` | repeatable: `<sink>` keeps the first line of every `N` of `<namespace>` (one count for the namespace named) |
 
 A namespace is `*` (everything), an area (`Node`, `Chain`, `Ledger`, `Rules`, `Net`, `Mempool`, `Forge`, `Storage`,
@@ -137,6 +137,35 @@ jumping), `rotatedDynamo` (Devoted BlockFetch), `peerStarvedUs` (Genesis BlockFe
 Genesis decisions alongside the default stdout. `chainSelStarvationEvent` is written in Praos mode too, as the
 reference's ChainDB writes it.
 
+### Block diffusion
+
+A block's way through the node is seven lines, the reference's traces with their fields: `downloadedHeader`,
+`sendFetchRequest` and `completedBlockFetch` as it comes in, `addedToCurrentChain` or `switchedToAFork` as it is
+adopted, `serverHeaderUpdate` and `sendBlock` as it goes out. They are what an evaluation reads to tell where a
+block's time goes, one line per block and peer, so without a flag none is written; `--log-severity
+file:Chain=Info` turns them on for a log file, and with `--log-file-format cardano` they carry the reference's
+namespaces. `python3 scripts/devnet.py --name <yours> pool --observability 1` records them from Scarab and from the
+Haskell pools of one devnet and compares the two logs (`scripts/devnet/observability.py`): the fields and severities
+of each line, and the milliseconds between the steps.
+
+### Resources
+
+`resourceStats` is the reference's `Resources`, what the process has used, once a second, with its fields. A reading
+is a few small files of `/proc/self` and the JVM's own counters, and none is taken unless a `--log-severity` asks for
+the line (`--log-severity file:Node.ResourceStats=Info`).
+
+| Field | Scarab | the Haskell node |
+|---|---|---|
+| `CentiCpu`, `RSS`, `Threads`, `FsRd`, `FsWr`, `CentiBlkIO` | the kernel's figures of the process | the same |
+| `CentiGC` | CPU time of the collector's threads | CPU time of GHC's collector |
+| `CentiMut` | `CentiCpu` less `CentiGC`, so the JIT compiler's time is in it | CPU time of the program |
+| `GcsMinor`, `GcsMajor` | young collections; full collections and concurrent cycles of the old generation | collections of the young and of all generations |
+| `Alloc` | bytes the threads allocated on the heap | the same, of GHC's heap |
+| `Live` | heap in use after the last collection of each part of it | live data at the last collection |
+| `Heap` | committed heap | memory the GHC runtime holds |
+
+The last six describe one runtime: they show how one node's run went, and do not compare the two nodes.
+
 ### Log events
 
 The catalogue (`node/src/main/scala/xyz/kd5ujc/scarab/node/log/EventKind.scala`; `LogDocsSuite` fails when this
@@ -163,6 +192,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `runLocalServer` | `Node.RunLocalServer` | Info | `localAddress` (as `path`) |
 | `diffusionErrored` | `Node.DiffusionErrored` | Critical | `error`, the reference's text of the failure; the node-to-client socket could not be set up (its bind, or the status of the socket or its directory, failed), the node-to-node listener could not be set up (its socket, an option or its bind failed), or the accept loop of either stopped, and the node exits with 1 |
 | `memory` | `Node.Memory` | Info | `sample` |
+| `resourceStats` | `Node.ResourceStats` | Info | `CentiCpu`, `CentiBlkIO` (hundredths of a second since the process began), `RSS`, `Threads`, `FsRd`, `FsWr` (the kernel's figures); `CentiGC`, `CentiMut`, `GcsMajor`, `GcsMinor`, `Alloc`, `Live`, `Heap` (the JVM's, see [resources](#resources)); `NetRd`, `NetWr` (0: not measured, as in the reference); once a second, and not taken unless a `--log-severity` admits `Info` |
 | `cpuStarvation` | `Node.CpuStarvation` | Warning | `clockDriftMs`, `threshold`, `intervalMs` |
 | `stateDump` | `Node.StateDump` | Info | `slot`, `hash`, `epoch`, `millis` |
 | `stateDumpRefused` | `Node.StateDumpRefused` | Warning | `slot`, `hash`, `epoch`, `error` |
@@ -177,6 +207,13 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `connected` | `Chain.Connected` | Info | `intersection` |
 | `extended` | `Chain.Extended` | Info | `block`, `epoch`, `era`, `peerTip`: the point of the tip a peer announced most recently, with the last ChainSync reply any of the node's sessions received, or null before any peer has announced one |
 | `rolledBack` | `Chain.RolledBack` | Notice | `from`, `to`, `depth` |
+| `addedToCurrentChain` | `Chain.AddedToCurrentChain` | Notice | `newtip` (`<hash>@<slot>`), `newSuffixSelectView` (the new tip as chain selection compares it: `blockNo`, `weightBoost`, `kind` `PraosTiebreakerView` with `slotNo`, `issuerHash`, `issueNo` and `tieBreakVRF`, or `PBftSelectView` with `isEBB`): chain selection extended our chain, one line however many blocks it added; not written unless a `--log-severity` admits `Notice` (see [block diffusion](#block-diffusion)) |
+| `switchedToAFork` | `Chain.SwitchedToAFork` | Notice | `newtip`, `newSuffixSelectView`, `oldSuffixSelectView` (as above), `reason` (`reason` `Longer`, `HigherOCert` or `VRFTiebreak` with `our` and `candidate` as Haskell shows them, and the `era` of a tie-breaker; absent where the order of the two tips does not give it): chain selection replaced our chain by a fork; not written unless a `--log-severity` admits `Notice` (see [block diffusion](#block-diffusion)) |
+| `downloadedHeader` | `Chain.DownloadedHeader` | Info | `peer` (`connectionId`, our address and the peer's), `block`, `blockNo`, `slot`: a header came, and is not validated yet; `at` is its arrival; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
+| `sendFetchRequest` | `Chain.SendFetchRequest` | Info | `peer`, `head` (the hash of the last block asked for), `length`; `at` is just before the request is sent; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
+| `completedBlockFetch` | `Chain.CompletedBlockFetch` | Info | `peer`, `delay` (seconds since the onset of the block's slot), `size` (as the header announces it), `block`; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
+| `serverHeaderUpdate` | `Chain.ServerHeaderUpdate` | Info | `peer`, `tip` (`block`, `blockNo`, `slot`; Origin is `genesis`, -1, 0), `addBlock` or `rollBackTo`, `blockingRead` (the peer waited at our tip), `risingEdge` (`true`): just before a header is sent to a node; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
+| `sendBlock` | `Chain.SendBlock` | Info | `peer`, `block`: just before a body is sent to a node; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
 | `epoch` | `Chain.Epoch` | Notice | `epoch`, `first` |
 | `eraTransition` | `Chain.EraTransition` | Notice | `from`, `to`, `epoch`, `slot`, `block` |
 | `epochValidated` | `Chain.EpochValidated` | Info | `era`, `epoch`, `headers`, `thresholdChecked`, `overlay`, `leaderUnchecked`, `scheduling`, `boundary`, `signatureVerified`, `offSchedule`, `transactions` |

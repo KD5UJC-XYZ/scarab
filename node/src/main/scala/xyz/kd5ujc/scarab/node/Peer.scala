@@ -24,6 +24,7 @@ import xyz.kd5ujc.scarab.network.{
   BlockFetchRuntime,
   ChainSyncClient,
   ChainSyncPipelineDecision,
+  ConnectionId,
   NetworkError,
   NodeToNode,
   NodeToNodeConnection,
@@ -32,6 +33,7 @@ import xyz.kd5ujc.scarab.network.{
 }
 import xyz.kd5ujc.scarab.network.selection.{ChainSyncJumping, FetchGsv, Time}
 import xyz.kd5ujc.scarab.network.genesis.LimitOnPatience
+import java.time.Instant
 import scala.concurrent.duration.*
 import scala.collection.immutable.Queue as ImmutableQueue
 
@@ -243,6 +245,20 @@ object Peer:
       * range was sent.
       */
     case Fetched(millis: Long)
+
+    /** A header came from the peer, at `at`; it is not validated yet. */
+    case HeaderDownloaded(connection: Option[ConnectionId], header: Header, at: Instant)
+
+    /** A request for the `length` blocks up to `head` went to the peer, at `at`. */
+    case FetchRequested(
+        connection: Option[ConnectionId],
+        head: Header,
+        length: Int,
+        at: Instant
+    )
+
+    /** The body of the block `header` names came from the peer. */
+    case BlockDownloaded(connection: Option[ConnectionId], header: Header)
 
     /** The tip the peer announced with the last instruction of a batch of ChainSync replies. */
     case Announced(tip: ChainSync.Tip)
@@ -556,6 +572,7 @@ object Peer:
   ): Resource[F, Controlled[F]] =
     val F = Async[F]
     val workSession = selectionWork
+    val connectionId = connection.mux.connectionId.flatMap(_.toOption)
     val genesis: Option[GenesisPeer[F]] = chain match
       case Chain.Praos(_)            => None
       case Chain.Genesis(_, control) => Some(control)
@@ -866,8 +883,13 @@ object Peer:
             ).tupled
               .flatMap { (remaining, sentAt, history) =>
                 val observeEvent: BlockFetchRuntime.Event => F[Unit] = {
-                  case BlockFetchRuntime.Event.Sent(_) =>
-                    F.monotonic.flatMap(at => sentAt.set(Some(at))) *> sent
+                  case BlockFetchRuntime.Event.Sent(_, requested) =>
+                    observe.traverse_(
+                      _(
+                        Peer.Observation
+                          .FetchRequested(connectionId, run.last, run.length, requested)
+                      )
+                    ) *> F.monotonic.flatMap(at => sentAt.set(Some(at))) *> sent
                   case _ => F.unit
                 }
                 val receive: Bytes => F[Either[NetworkError, Unit]] = raw =>
@@ -891,6 +913,9 @@ object Peer:
                               .flatMap(_.fold(protocol[BlockPool.Delivered], F.pure))
                             // CompletedBlockFetch (Client.hs:286, ClientState.hs:579–615): the
                             // block's download is complete, so long after its range was sent.
+                            _ <- observe.traverse_(
+                              _(Peer.Observation.BlockDownloaded(connectionId, header))
+                            )
                             _ <- (sentAt.get, F.monotonic).tupled.flatMap { (from, now) =>
                               from.traverse_(at =>
                                 observe.traverse_(_(Peer.Observation.Fetched((now - at).toMillis)))
@@ -1006,30 +1031,32 @@ object Peer:
                 def handled(update: ChainSyncClient.Update[NtNHeader]): F[Unit] =
                   headerReceived *> F.monotonic.flatMap(at =>
                     replies.update(_.copy(collected = Some(at)))
-                  ) *> stopping.flatMap {
-                    case true => pop
-                    case false =>
-                      head.flatMap(_.reply) *> capacity(update) *>
-                        stopping
-                          .flatMap {
-                            case true => F.unit
-                            case false =>
-                              F.race(
-                                drainRequested.get.flatMap(_.get),
-                                acceptUpdates(Vector(update))
-                              ).flatMap {
-                                case Left(_) => F.unit
-                                case Right(batch) =>
-                                  publish(batch) *>
-                                    (pendingRestart.get, pendingEnd.get).tupled.flatMap {
-                                      case (None, None) => afterReply
-                                      case _            => F.unit
-                                    }
-                              }
+                  ) *> F.realTimeInstant.flatMap(at =>
+                    stopping.flatMap {
+                      case true => pop
+                      case false =>
+                        head.flatMap(_.reply) *> capacity(update) *>
+                          stopping
+                            .flatMap {
+                              case true => F.unit
+                              case false =>
+                                F.race(
+                                  drainRequested.get.flatMap(_.get),
+                                  acceptUpdates(Vector(update), at)
+                                ).flatMap {
+                                  case Left(_) => F.unit
+                                  case Right(batch) =>
+                                    publish(batch) *>
+                                      (pendingRestart.get, pendingEnd.get).tupled.flatMap {
+                                        case (None, None) => afterReply
+                                        case _            => F.unit
+                                      }
+                                }
 
-                          }
-                          .guarantee(pop)
-                  }
+                            }
+                            .guarantee(pop)
+                    }
+                  )
                 F.tailRecM(ChainSyncPipelineDecision.Policy(settings.pipelineWindow)) { policy =>
                   stopping.flatMap {
                     case true =>
@@ -1094,7 +1121,8 @@ object Peer:
               arrived <- F.monotonic
               took = arrived - began
               _ <- observe.traverse_(_(Peer.Observation.Round(n, updates.size, took.toMillis)))
-              batch <- acceptUpdates(updates)
+              receivedAt <- F.realTimeInstant
+              batch <- acceptUpdates(updates, receivedAt)
               _ <- finishPendingEnd
             yield batch
 
@@ -1147,7 +1175,13 @@ object Peer:
                           (_, _, _, Some(_)) =>
                         F.unit
                       case (None, None, None, None) =>
-                        F.race(drainRequested.get.flatMap(_.get), acceptUpdates(Vector(update)))
+                        F.realTimeInstant
+                          .flatMap(at =>
+                            F.race(
+                              drainRequested.get.flatMap(_.get),
+                              acceptUpdates(Vector(update), at)
+                            )
+                          )
                           .flatMap {
                             case Left(_) => F.unit
                             case Right(batch) =>
@@ -1173,13 +1207,21 @@ object Peer:
               workSession.nonEmpty
 
           /** Validate and announce a complete batch, or one streamed reply. */
-          def acceptUpdates(updates: Vector[ChainSyncClient.Update[NtNHeader]])(using
-              Raise[F, PeerError]
-          ): F[Vector[SyncEvent]] =
+          def acceptUpdates(
+              updates: Vector[ChainSyncClient.Update[NtNHeader]],
+              receivedAt: Instant
+          )(using Raise[F, PeerError]): F[Vector[SyncEvent]] =
             for
               arrived <- F.monotonic
               _ <- replies.update(_.copy(accepted = Some(arrived)))
               batch <- updates.traverse(decode)
+              _ <- batch.traverse_ {
+                case SyncEvent.RollForward(header, _) =>
+                  observe.traverse_(
+                    _(Peer.Observation.HeaderDownloaded(connectionId, header, receivedAt))
+                  )
+                case SyncEvent.RollBackward(_, _) => F.unit
+              }
               _ <- batch.traverse_ {
                 case SyncEvent.RollForward(header, _) => checkKnownInvalid(header)
                 case SyncEvent.RollBackward(_, _)     => F.unit

@@ -495,6 +495,10 @@ drops its other lines. The slot counts as led in the forge counters and in `Forg
 so the next slot not led misses none (#1742, 2026-12-11). A reload after the onset that installs other credentials
 before that check forges the slot again with them.
 
+One case is a known, accepted difference (#1742, 2026-12-11): an attempt that ended without a block before the
+onset, when a reload disables forging after the onset, is discarded and not made again, so its slot logs only
+`forgeDiscarded`, where the reference's thread would have written the slot's checks and refusal.
+
 The forging fiber handles one slot at a time and does not cancel a forge under way when the schedule changes, as
 Amaru's stage does not; the HotKeys lock already orders signing against a reload. The block handed over for a slot is
 meant to be the one the per-slot loop would forge at the onset from the same parent, inputs and credentials; the

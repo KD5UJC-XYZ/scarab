@@ -34,7 +34,8 @@ final class ServerHandlers[F[_], P](
     val transactions: TxSubmissionServer.Sink[F],
     val peerSharing: Option[PeerSharingServer.Source[F]] = None,
     val leiosFetch: Option[LeiosFetchRequestHandler[F]] = None,
-    val leiosNotify: Option[Resource[F, LeiosNotifyServer.Replies[F]]] = None
+    val leiosNotify: Option[Resource[F, LeiosNotifyServer.Replies[F]]] = None,
+    val diffusion: Option[DiffusionEvents[F]] = None
 )
 
 /** Node-to-node, responder side. [[start]] runs the four server mini-protocols on a multiplexer and
@@ -136,6 +137,7 @@ object NodeToNodeServer:
         .flatMap(_.fold(mux.abort, _ => Async[F].unit))
     def channel(protocol: Int) = Resource.eval(mux.channel(protocol, Mux.Role.Responder))
     val installed = applicationProtocols(peerSharing, settings.bundle)
+    val diffusion = handlers.diffusion.map(_.of(mux.connectionId))
     // The mux returns a finished responder's unread suffix to ingress only once both its
     // queued and held writes have drained (network-mux Network/Mux.hs:550-569 at 7732e7ec).
     def finish(channel: MuxChannel[F])(using Raise[F, NetworkError]): F[Unit] =
@@ -175,13 +177,13 @@ object NodeToNodeServer:
       _ <- guarded("chain-sync")(
         episode(Temperature.Hot, onDemand(started)(Protocols.ChainSync), chainSync)(
           handlers.chainSync
-            .use(ChainSyncServer.run(chainSync, handlers.codec, _, settings.chainSync))
+            .use(ChainSyncServer.run(chainSync, handlers.codec, _, settings.chainSync, diffusion))
             .void
         ).foreverM[Unit]
       ).background
       _ <- guarded("block-fetch")(
         episode(Temperature.Hot, onDemand(started)(Protocols.BlockFetch), blockFetch)(
-          BlockFetchServer.run(blockFetch, handlers.blocks, settings.blockFetch).void
+          BlockFetchServer.run(blockFetch, handlers.blocks, settings.blockFetch, diffusion).void
         ).foreverM[Unit]
       ).background
       _ <- guarded("tx-submission")(

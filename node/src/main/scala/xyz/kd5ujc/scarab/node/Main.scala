@@ -56,6 +56,7 @@ import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorState}
 import xyz.kd5ujc.scarab.ledger.rules.contramap
 import cats.syntax.all.*
 import java.nio.file.{InvalidPathException, Path}
+import java.time.Instant
 import com.comcast.ip4s.{Host, IpAddress, Port, SocketAddress}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ConnectionState, Era, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.haskell.state.ReferenceLayout
@@ -67,6 +68,7 @@ import xyz.kd5ujc.scarab.network.{
   Word32,
   BearerServer,
   ConnectionEvents,
+  ConnectionId,
   ConnectionManager,
   NodeToClientServer,
   ChainSyncServer,
@@ -75,6 +77,7 @@ import xyz.kd5ujc.scarab.network.{
   LocalTxSubmissionServer,
   NodeToNodeServer,
   NetworkError,
+  DiffusionEvent,
   DiffusionFailure,
   Errno,
   LocalAddress,
@@ -105,7 +108,16 @@ import xyz.kd5ujc.scarab.node.forge.{
 import xyz.kd5ujc.scarab.node.assertions.{Assertions, Property}
 import io.circe.{Encoder, JsonObject}
 import io.circe.syntax.*
-import xyz.kd5ujc.scarab.node.log.{LibraryLogs, Log, LogRouter, LogSettings, NodeEvent, Severity}
+import xyz.kd5ujc.scarab.node.log.{
+  EventKind,
+  LibraryLogs,
+  Log,
+  LogRouter,
+  LogSettings,
+  NodeEvent,
+  Severity,
+  Traced
+}
 import xyz.kd5ujc.scarab.node.metrics.EventSink.alongside
 import xyz.kd5ujc.scarab.node.metrics.{
   Catalogue,
@@ -2404,6 +2416,8 @@ object Main extends IOApp:
         .flatMap(_.traverse_ { case (n, headers, total, max, depth) =>
           logged(NodeEvent.ChainSyncRounds(n, headers, total / n, max, depth))
         })
+    def diffused(connection: Option[ConnectionId], event: DiffusionEvent, at: Instant): IO[Unit] =
+      Log[IO].emit(Traced.Timed[NodeEvent](NodeEvent.Diffusion(connection, event), at))
     val observePeer = (o: Peer.Observation) =>
       measured.peer(o) *> (o match
         case Peer.Observation.Fetched(millis) =>
@@ -2412,6 +2426,25 @@ object Main extends IOApp:
           observeRounds(requested, received, millis)
         case Peer.Observation.Announced(tip) =>
           instruments.watchdog.announced(tip.blockNo.value) *> chain.follower.announce(tip)
+        case Peer.Observation.HeaderDownloaded(connection, header, at) =>
+          diffused(
+            connection,
+            DiffusionEvent.DownloadedHeader(header.slot, header.blockNo, header.hash),
+            at
+          )
+        case Peer.Observation.FetchRequested(connection, head, length, at) =>
+          diffused(connection, DiffusionEvent.SendFetchRequest(head.hash, length), at)
+        case Peer.Observation.BlockDownloaded(connection, header) =>
+          (slotClock.geometry, IO.realTimeInstant).flatMapN { (geometry, now) =>
+            val delay =
+              java.time.Duration.between(geometry.slotStart(header.slot), now).toNanos.nanos
+            diffused(
+              connection,
+              DiffusionEvent
+                .CompletedBlockFetch(header.hash, FetchCoordinator.estimatedBytes(header), delay),
+              now
+            )
+          }
         case Peer.Observation.HeaderReceived | Peer.Observation.HeadersArrived(_, _) |
             Peer.Observation.BlocksArrived(_, _) | Peer.Observation.Intersected(_) =>
           IO.unit)
@@ -2794,7 +2827,9 @@ object Main extends IOApp:
         mempool.sink(fatalSink),
         peerSharing = Some(sharing.source),
         leiosFetch = leiosFetch.map(_.responder),
-        leiosNotify = (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe))
+        leiosNotify =
+          (leiosFetch, leiosVotes).mapN((node, votes) => node.notifier(votes.subscribe)),
+        diffusion = Some((connection, event) => logged(NodeEvent.Diffusion(connection, event)))
       )
       manager <- ConnectionManager.create[IO](
         ConnectionManager.Limits(
@@ -3363,7 +3398,23 @@ object Main extends IOApp:
             MemoryReport
               .sample(stores)
               .flatMap(sample => logged(NodeEvent.Memory(sample)))).foreverM.background.void
-      Services(local, forging, production, watching, reporting)
+      val sampling =
+        if !options.log.admits(EventKind.ResourceStats) then Resource.unit[IO]
+        else
+          Resource
+            .eval(ResourceStats.Sampler.create[IO])
+            .flatMap(sampler =>
+              fs2.Stream
+                .fixedRateStartImmediately[IO](1.second)
+                .evalMap(_ =>
+                  sampler.sample.flatMap(_.traverse_(s => logged(NodeEvent.Resources(s))))
+                )
+                .compile
+                .drain
+                .background
+                .void
+            )
+      Services(local, forging, production, watching, reporting *> sampling)
 
   /** The run itself: the decision loops, the selection worker and the peer network with the
     * services beside it, until a signal, a fault, a stall exit, `--seconds` or a failure of the

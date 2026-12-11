@@ -87,6 +87,9 @@ enum NodeEvent:
   /** A listener is open (`--listen`, `--local-socket`). */
   case Listening(address: String)
 
+  /** What the process has used by now. */
+  case Resources(stats: xyz.kd5ujc.scarab.node.ResourceStats)
+
   /** A [[xyz.kd5ujc.scarab.node.MemoryReport]] sample (`--memory-report-seconds`). */
   case Memory(sample: Json)
 
@@ -205,6 +208,14 @@ enum NodeEvent:
 
   /** What the inbound governor (G2) or the node-to-client listener did on a connection. */
   case Inbound(remote: String, event: InboundEvent)
+
+  /** A step of a block's way through the node on `connection`, none for a bearer that is not a TCP
+    * socket.
+    */
+  case Diffusion(
+      connection: Option[xyz.kd5ujc.scarab.network.ConnectionId],
+      event: xyz.kd5ujc.scarab.network.DiffusionEvent
+  )
 
   /** The node-to-client socket and its server, as the reference traces them
     * ([[xyz.kd5ujc.scarab.network.LocalServer.Trace]]).
@@ -637,7 +648,28 @@ object NodeEvent:
         case InboundEvent.Closed(reason) => inbound(remote, "closed", Some(reason.message))
         case InboundEvent.Refused(reason) =>
           inbound(remote, "refused", Some(reason.message)).at(Severity.Warning)
-    case LocalServer(trace) => LocalServerLines.line(trace)
+    case Resources(s) =>
+      EventKind.ResourceStats.line(
+        "Alloc" -> s.allocatedBytes.asJson,
+        "CentiBlkIO" -> s.centiBlockIo.asJson,
+        "CentiCpu" -> s.centiCpu.asJson,
+        "CentiGC" -> s.centiGc.asJson,
+        "CentiMut" -> s.centiMutator.asJson,
+        "FsRd" -> s.readBytes.asJson,
+        "FsWr" -> s.writtenBytes.asJson,
+        "GcsMajor" -> s.majorCollections.asJson,
+        "GcsMinor" -> s.minorCollections.asJson,
+        "Heap" -> s.heapBytes.asJson,
+        "Live" -> s.liveBytes.asJson,
+        // not measured: the reference's released build writes 0 too (trace-resources 0.2.4 `Linux.hs`,
+        // without `WITH_NETSTAT`)
+        "NetRd" -> 0.asJson,
+        "NetWr" -> 0.asJson,
+        "RSS" -> s.residentBytes.asJson,
+        "Threads" -> s.threads.asJson
+      )
+    case Diffusion(connection, event) => DiffusionLines.line(connection, event)
+    case LocalServer(trace)           => LocalServerLines.line(trace)
     case RemoteServer(trace) =>
       trace match
         case BearerServer.Trace.AcceptError(failure) =>

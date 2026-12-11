@@ -86,7 +86,8 @@ final class EventMetrics[F[_]: Sync] private (
       case FollowerEvent.NoVerdictRetried(_, _) => metrics.inc(blockNoVerdictRetries)
       case FollowerEvent.Connected(_) | FollowerEvent.EpochEntered(_, _) |
           FollowerEvent.EraEntered(_, _, _, _) | FollowerEvent.EpochValidated(_, _, _, _, _) |
-          FollowerEvent.ByronEpochValidated(_, _, _, _, _) =>
+          FollowerEvent.ByronEpochValidated(_, _, _, _, _) |
+          FollowerEvent.AddedToCurrentChain(_, _) | FollowerEvent.SwitchedToAFork(_, _, _, _) =>
         Sync[F].unit
 
   val forge: ForgeEvents[F] = new ForgeEvents[F]:
@@ -312,7 +313,9 @@ final class EventMetrics[F[_]: Sync] private (
     case Peer.Observation.Fetched(millis) =>
       metrics.observe(blockFetchSeconds, millis / 1000.0)
     case Peer.Observation.Announced(_) | Peer.Observation.Intersected(_) => Sync[F].unit
-    case Peer.Observation.HeadersArrived(_, _) | Peer.Observation.BlocksArrived(_, _) =>
+    case Peer.Observation.HeadersArrived(_, _) | Peer.Observation.BlocksArrived(_, _) |
+        Peer.Observation.HeaderDownloaded(_, _, _) | Peer.Observation.FetchRequested(_, _, _, _) |
+        Peer.Observation.BlockDownloaded(_, _) =>
       Sync[F].unit
 
   /** The stall watchdog's report ([[xyz.kd5ujc.scarab.node.StallWatchdog]]). */

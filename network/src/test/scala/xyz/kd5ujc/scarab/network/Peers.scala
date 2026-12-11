@@ -48,6 +48,11 @@ object Peers:
     Point.Block(UInt64.from(n).toOption.get, Bytes(Vector.fill(32)(n.toByte)))
   def tip(n: Int): Tip = Tip(point(n), UInt64.from(n).toOption.get)
 
+  /** The point of a [[block]], by the number its bytes repeat. */
+  def served(block: Bytes): Point.Block =
+    val n = block.value.headOption.fold(0)(_ & 0xff)
+    Point.Block(UInt64.saturating(n), Bytes(Vector.fill(32)(n.toByte)))
+
   /** A CBOR unsigned integer below 24: one valid, opaque item. */
   def header(n: Int): Bytes = Bytes(Vector(n.toByte))
   def block(n: Int): Bytes = Bytes(Vector.fill(100 + n)(n.toByte))
@@ -60,7 +65,7 @@ object Peers:
   ): Either[BlockFetchServer.UnknownRange, fs2.Stream[F, BlockFetchServer.IteratorResult]] =
     found.fold(unknown)(blocks =>
       Right(
-        blocks.map(BlockFetchServer.IteratorResult.Block(_)) ++
+        blocks.map(b => BlockFetchServer.IteratorResult.Block(served(b), b)) ++
           fs2.Stream.emit(BlockFetchServer.IteratorResult.Exhausted)
       )
     )

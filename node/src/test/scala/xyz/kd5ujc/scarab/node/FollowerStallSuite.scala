@@ -195,9 +195,9 @@ class FollowerStallSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               honest.blocks.range(from, to).map {
                 case Right(found) if n == 0 =>
                   Right(found.evalMap {
-                    case BlockFetchServer.IteratorResult.Block(_) =>
+                    case BlockFetchServer.IteratorResult.Block(at, _) =>
                       val raw = Bytes(Vector(0xff.toByte))
-                      malformed.complete(raw).as(BlockFetchServer.IteratorResult.Block(raw))
+                      malformed.complete(raw).as(BlockFetchServer.IteratorResult.Block(at, raw))
                     case other => IO.pure(other)
                   })
                 case other => other

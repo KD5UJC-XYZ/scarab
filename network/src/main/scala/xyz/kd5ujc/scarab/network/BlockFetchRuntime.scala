@@ -10,6 +10,7 @@ import cats.syntax.all.*
 import fs2.Stream
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{BlockFetchEngine, NetworkError, ProtocolError}
+import java.time.Instant
 import scala.concurrent.duration.*
 
 import BlockFetchEngine.{Message, Role, State}
@@ -24,7 +25,11 @@ object BlockFetchRuntime:
     * lock.
     */
   enum Event:
-    case Sent(at: FiniteDuration)
+    /** A request is on the wire since `at`, on the monotonic clock. `requested` is the wall clock's
+      * time just before it was sent, which a report of the request needs (the reference traces
+      * `SendFetchRequest` before it yields the message).
+      */
+    case Sent(at: FiniteDuration, requested: Instant)
     case Block(bytes: Int, at: FiniteDuration)
     case Completed(at: FiniteDuration, outcome: BatchOutcome)
 
@@ -215,8 +220,10 @@ object BlockFetchRuntime:
             observe: Event => F[Unit],
             expected: Option[Int]
         )(using Raise[F, NetworkError]): F[Option[Vector[B]]] = lock.lock.surround {
-          (send(Message.RequestRange(from, to)) *>
-            peerTime.local(F.monotonic.flatMap(at => observe(Event.Sent(at)))) *>
+          (F.realTimeInstant.flatMap(requested =>
+            send(Message.RequestRange(from, to)) *>
+              peerTime.local(F.monotonic.flatMap(at => observe(Event.Sent(at, requested))))
+          ) *>
             receive.flatMap {
               case Message.NoBlocks   => F.pure(None)
               case Message.StartBatch => stream(onBlock, observe, expected).map(Some(_))
@@ -461,14 +468,22 @@ object BlockFetchRuntime:
                   .flatMap { job =>
                     val submitted = Fibers
                       .scoped[F, NetworkError, Unit](NetworkError.Defect(_)) {
-                        submitting.lock.surround {
-                          healthy *> terminal.flatMap {
-                            case true => illegal[Unit](ProtocolError.BlockFetchIsTerminal)
-                            case false =>
-                              pending.update(_ + job.result) *> healthy *>
-                                send(Message.RequestRange(from, to)) *> queue.offer(job)
+                        submitting.lock
+                          .surround {
+                            healthy *> terminal.flatMap {
+                              case true => illegal[Instant](ProtocolError.BlockFetchIsTerminal)
+                              case false =>
+                                pending.update(_ + job.result) *> healthy *>
+                                  F.realTimeInstant.flatTap(_ =>
+                                    send(Message.RequestRange(from, to)) *> queue.offer(job)
+                                  )
+                            }
                           }
-                        } *> peerTime.local(F.monotonic.flatMap(at => observe(Event.Sent(at)))) *>
+                          .flatMap(requested =>
+                            peerTime.local(
+                              F.monotonic.flatMap(at => observe(Event.Sent(at, requested)))
+                            )
+                          ) *>
                           job.ready.complete(()).void
                       }
                       .flatMap {
