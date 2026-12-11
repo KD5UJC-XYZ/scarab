@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node
+
+import cats.syntax.all.*
+import com.comcast.ip4s.{Ipv4Address, Port}
+import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
+
+/** The command that runs the node: `follow`, with Scarab's own flags, or `run`, which takes the
+  * flags of `cardano-node run` besides (cardano-node 11.1.3, `Cardano/Node/Parsers.hs` 53-110), so
+  * that a tool that starts the reference node starts this one with the same command line (#222; the
+  * benchmarking workbench, #1742).
+  */
+enum Command:
+  case Follow, Run
+
+  /** The flags of which the last value counts when one is given more than once, as the reference's
+    * `lastOption` takes them (`Parsers.hs` 56-81); any other flag given twice is refused, as the
+    * reference refuses its credentials twice (`optional`, 64-68).
+    */
+  def lastWins(name: String): Boolean = this match
+    case Follow => false
+    case Run    => RunFlags.LastWins(name)
+
+  /** Whether this command takes `name` besides `follow`'s flags. */
+  def adds(name: String): Boolean = this match
+    case Follow => false
+    case Run    => RunFlags.Names(name)
+
+/** The flags of `cardano-node run` that `run` takes, and how they become `follow`'s options. */
+object RunFlags:
+  /** The reference's names of options `follow` has under names of its own (`Parsers.hs` 59 and
+    * 151-160, 282-290, 369-412).
+    */
+  val Aliases: Map[String, String] = Map(
+    "database-path" -> "db",
+    "socket-path" -> "local-socket",
+    "shelley-vrf-key" -> "vrf-skey",
+    "shelley-kes-key" -> "kes-skey",
+    "shelley-operational-certificate" -> "opcert"
+  )
+
+  /** The address and the port the node listens on (`Parsers.hs` 209-250). */
+  val HostAddr: String = "host-addr"
+  val PortFlag: String = "port"
+
+  private val Shutdown: Set[String] = Set(ShutdownOn.SlotFlag, ShutdownOn.BlockFlag)
+
+  /** The flags `run` takes besides `follow`'s. */
+  val Names: Set[String] = Aliases.keySet ++ Set(HostAddr, PortFlag)
+
+  val LastWins: Set[String] =
+    Shutdown ++ Set("database-path", "socket-path", HostAddr, PortFlag, "config", "topology")
+
+  /** What the reference reads when a path is not given (`defaultPartialNodeConfiguration`,
+    * `Cardano/Node/Configuration/POM.hs` 729-734).
+    */
+  val DefaultConfig: String = "configuration/cardano/mainnet-config.json"
+  val DefaultTopology: String = "configuration/cardano/mainnet-topology.json"
+  val DefaultDatabase: String = "mainnet/db/"
+
+  /** The credentials whose presence makes the node a block producer: the reference forges with them
+    * and needs no flag of its own for it.
+    */
+  private val Credentials: Set[String] = Set("vrf-skey", "kes-skey", "opcert")
+
+  /** An integer, as the reference's `bounded` reads one with `readEither @Integer` before it checks
+    * its bounds (`Shutdown.hs` 87-92); none for any other text.
+    */
+  def integer(text: String): Option[BigInt] =
+    Option.when(text.matches("-?[0-9]+"))(BigInt(text))
+
+  /** A value of a flag of [[LastWins]], recorded: the two shutdown flags are one option, so either
+    * replaces the other.
+    */
+  def record(
+      flags: Map[String, List[String]],
+      name: String,
+      value: String
+  ): Map[String, List[String]] =
+    (if Shutdown(name) then flags -- Shutdown else flags).updated(name, List(value))
+
+  /** `run` 's flags as `follow` 's: the reference's names replaced by Scarab's, the address and the
+    * port joined into one address to listen on, the reference's defaults where a path is missing,
+    * and forging when the credentials are given.
+    */
+  def resolve(
+      flags: Map[String, List[String]],
+      usage: String
+  ): Either[ConfigError, Map[String, List[String]]] =
+    def refuse(problem: ConfigProblem) = ConfigError(ConfigProblem.WithUsage(problem, usage))
+    def last(name: String) = flags.get(name).flatMap(_.lastOption)
+    def absent(names: String*) = !names.exists(flags.contains)
+    for
+      renamed <- Aliases.toList.foldLeftM(flags) { case (acc, (theirs, ours)) =>
+        (acc.get(theirs), acc.contains(ours)) match
+          case (Some(_), true) =>
+            Left(refuse(ConfigProblem.ExclusiveFlags(s"--$theirs", Set(s"--$ours"))))
+          case (Some(value), false) => Right(acc - theirs + (ours -> value))
+          case (None, _)            => Right(acc)
+      }
+      listen <- (last(HostAddr), last(PortFlag)) match
+        case (None, None) if renamed.contains("listen") => Right(None)
+        case (_, _) if renamed.contains("listen") =>
+          Left(
+            refuse(
+              ConfigProblem.ExclusiveFlags(
+                "--listen",
+                Set(HostAddr, PortFlag).filter(flags.contains).map(f => s"--$f")
+              )
+            )
+          )
+        // without an address the reference listens on every address, and without a port on one
+        // the system chooses (`Configuration/Socket.hs` 174-189; `Parsers.hs` 249)
+        case (host, port) =>
+          (
+            host.traverse(h =>
+              Ipv4Address.fromString(h).toRight(refuse(ConfigProblem.FlagValue(HostAddr, h)))
+            ),
+            port.traverse(p =>
+              Port.fromString(p).toRight(refuse(ConfigProblem.FlagValue(PortFlag, p)))
+            )
+          ).mapN((h, p) =>
+            Some(show"${h.getOrElse(Ipv4Address.Wildcard)}:${p.getOrElse(Port.Wildcard)}")
+          )
+    yield renamed -- Set(HostAddr, PortFlag) ++
+      listen.map(address => "listen" -> List(address)) ++
+      Option.when(absent("config", "genesis-dir", "network"))("config" -> List(DefaultConfig)) ++
+      Option.when(absent("topology", "peer", "network"))("topology" -> List(DefaultTopology)) ++
+      Option.when(!renamed.contains("db"))("db" -> List(DefaultDatabase)) ++
+      Option.when(Credentials.exists(renamed.contains))("forge" -> List("true"))

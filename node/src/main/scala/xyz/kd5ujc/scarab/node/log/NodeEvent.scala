@@ -8,7 +8,7 @@ import scala.concurrent.duration.FiniteDuration
 import com.comcast.ip4s.{Host, SocketAddress}
 import xyz.kd5ujc.scarab.crypto.bls.{BlstReport, CpuSupport, LibraryBuild}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.VolatileChain
+import xyz.kd5ujc.scarab.consensus.{BlockRef, VolatileChain}
 import xyz.kd5ujc.scarab.ledger.{NodeError, ShelleyGenesis, StorageError}
 import xyz.kd5ujc.scarab.node.assertions.AssertionsFailure
 import xyz.kd5ujc.scarab.crypto.bls.Weight
@@ -17,6 +17,7 @@ import xyz.kd5ujc.scarab.node.{
   LeiosClaimCheck,
   LeiosNotifyEvent,
   ShouldRelay,
+  ShutdownOn,
   Fatal,
   InboundEvent,
   LedgerPeersTrace,
@@ -225,6 +226,16 @@ enum NodeEvent:
     * `DiffusionErrored`).
     */
   case DiffusionErrored(failure: DiffusionFailure)
+
+  /** The run ends once the chain's tip reaches `limit` (the reference's `ShutdownArmedAt`,
+    * cardano-node 11.1.3 `Cardano/Node/Handlers/Shutdown.hs` 159-163).
+    */
+  case ShutdownArmedAt(limit: ShutdownOn)
+
+  /** The chain's tip, `tip`, reached `limit`, and the run ends (the reference's
+    * `RequestingShutdown`, `Shutdown.hs` 176-186).
+    */
+  case RequestingShutdown(limit: ShutdownOn, tip: BlockRef)
 
   /** What the reading of the topology says of it ([[xyz.kd5ujc.scarab.node.TopologyNotice]]). */
   case NetworkConfigUpdate(notice: TopologyNotice)
@@ -648,6 +659,11 @@ object NodeEvent:
     case SocketConfigError(error) => EventKind.SocketConfigError.line("error" -> error.show.asJson)
     case DiffusionErrored(failure) =>
       EventKind.DiffusionErrored.line("error" -> failure.show.asJson)
+    // `forMachine` of `ShutdownTrace` (cardano-node 11.1.3,
+    // `Cardano/Node/Tracing/Tracers/Shutdown.hs` 36-41)
+    case ShutdownArmedAt(limit) => EventKind.ShutdownArmedAt.line("limit" -> limit.json)
+    case RequestingShutdown(limit, tip) =>
+      EventKind.RequestingShutdown.line("reason" -> limit.reason(tip).asJson)
     case PeerEstablishmentFailed(peer, error) =>
       EventKind.PeerSelectionPromote
         .line(

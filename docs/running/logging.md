@@ -162,6 +162,8 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `localSocketUp` | `Node.LocalSocketUp` | Info | `path`, `socket` |
 | `runLocalServer` | `Node.RunLocalServer` | Info | `localAddress` (as `path`) |
 | `diffusionErrored` | `Node.DiffusionErrored` | Critical | `error`, the reference's text of the failure; the node-to-client socket could not be set up (its bind, or the status of the socket or its directory, failed), the node-to-node listener could not be set up (its socket, an option or its bind failed), or the accept loop of either stopped, and the node exits with 1 |
+| `shutdownArmedAt` | `Node.ShutdownArmedAt` | Warning | `limit`, the reference's form of the limit (`{"tag":"ASlot","contents":1200}`, or `ABlock`); `--shutdown-on-slot-synced` or `--shutdown-on-block-synced` was given, and the run ends once the tip of the node's chain reaches it. The reference's `Shutdown.ArmedAt` |
+| `requestingShutdown` | `Node.RequestingShutdown` | Warning | `reason`, the reference's text with the tip's slot or block number (`spawnLimitTerminator: reached target slot SlotNo 1201`); the tip reached the limit, and the node closes its stores and exits with 0. The reference's `Shutdown.Requesting` |
 | `memory` | `Node.Memory` | Info | `sample` |
 | `cpuStarvation` | `Node.CpuStarvation` | Warning | `clockDriftMs`, `threshold`, `intervalMs` |
 | `stateDump` | `Node.StateDump` | Info | `slot`, `hash`, `epoch`, `millis` |
