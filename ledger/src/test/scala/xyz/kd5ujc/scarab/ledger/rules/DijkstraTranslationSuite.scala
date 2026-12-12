@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.ledger.era.{
   GovStateReadError,
   GovStateRecord,
   PParams,
+  Proposals as EraProposals,
   StoredGovError
 }
 import xyz.kd5ujc.scarab.ledger.state.*
@@ -227,8 +228,64 @@ class DijkstraTranslationSuite extends FunSuite:
       node.Value(5000000, Map.empty)
     )
 
-  /** A Conway state with parameters of every kind, a pool waiting to re-register, a definite update
-    * for the next epoch and two outputs, one with a native reference script.
+  private def actionId(n: Int): node.GovActionId = node.GovActionId(bytes(n, 32), BigInt(n % 3))
+
+  private def flatCredential(n: Int): node.Credential =
+    if n % 2 == 0 then node.Credential.Key(bytes(n, 28)) else node.Credential.Script(bytes(n, 28))
+
+  /** The state of the action `n`, `action`, with two votes of each role (a key's and a script's for
+    * the committee and the DReps).
+    */
+  private def proposed(n: Int, action: node.GovAction): node.GovActionState =
+    node.GovActionState(
+      actionId(n),
+      Map(flatCredential(n) -> node.Vote.Yes, flatCredential(n + 1) -> node.Vote.No),
+      Map(flatCredential(n + 2) -> node.Vote.Abstain, flatCredential(n + 3) -> node.Vote.Yes),
+      Map(bytes(n + 4, 28) -> node.Vote.No, bytes(n + 5, 28) -> node.Vote.Abstain),
+      node.Proposal(BigInt(1000 + n), RewardAccount(0, node.Credential.Key(bytes(9, 28))), action),
+      BigInt(5),
+      BigInt(11)
+    )
+
+  /** Conway's proposals: one of every kind, voted on by each role, under roots of the hard fork's
+    * and the committee's trees, with a hard fork under another and a committee update under a
+    * motion of no confidence.
+    */
+  private val seeded: EraProposals[Conway] =
+    node.StoredProposals.typed(
+      Vector(
+        proposed(40, node.GovAction.HardFork(Some(actionId(200)), 11, 0)),
+        proposed(
+          20,
+          node.GovAction.ParameterChange(None, node.TestLedger.conwayUpdate(16 -> 99), None)
+        ),
+        proposed(50, node.GovAction.HardFork(Some(actionId(40)), 12, 0)),
+        proposed(60, node.GovAction.NoConfidence(Some(actionId(201)))),
+        proposed(
+          30,
+          node.GovAction.UpdateCommittee(
+            Some(actionId(60)),
+            Set(node.Credential.Key(bytes(70, 28))),
+            Map(node.Credential.Script(bytes(71, 28)) -> BigInt(60)),
+            Rational(1, 2)
+          )
+        ),
+        proposed(80, node.GovAction.NewConstitution(None, None)),
+        proposed(
+          90,
+          node.GovAction.TreasuryWithdrawals(
+            Vector(RewardAccount(0, node.Credential.Key(bytes(91, 28))) -> BigInt(10)),
+            None
+          )
+        ),
+        proposed(100, node.GovAction.Info)
+      ),
+      node.PrevIds(hardFork = Some(actionId(200)), committee = Some(actionId(201)))
+    )
+
+  /** A Conway state with parameters of every kind, proposals of every kind ([[seeded]]), a pool
+    * waiting to re-register, a definite update for the next epoch and two outputs, one with a
+    * native reference script.
     */
   private def before: NewEpochState[Conway] =
     val c = conway(5, 10, 2)
@@ -236,6 +293,7 @@ class DijkstraTranslationSuite extends FunSuite:
     val next = gov.curPParams.copy(minFeeA = 99)
     val enact = gov.drepPulsing.ratify.enact
     val dirty = gov.copy(
+      proposals = seeded,
       prevPParams = gov.curPParams.copy(minFeeA = 7),
       futurePParams = FuturePParams.DefinitePParamsUpdate(next),
       drepPulsing = gov.drepPulsing.copy(ratify =
@@ -363,6 +421,42 @@ class DijkstraTranslationSuite extends FunSuite:
     assertEquals(
       a.es.ls.cert.pState.vrfKeyHashes,
       Sorted.map(Vector(vrf(0) -> count(1), vrf(1) -> count(1)))
+    )
+  }
+
+  // `translateProposals` (`Proposals.hs:246-255`, cardano-ledger 9df9f98c) keeps the roots and the
+  // trees and translates each action; `fromConway` rebuilds them with `mkProposals`, which gives the
+  // same of a store Conway's proposals already are
+  test("Conway's proposals of every kind enter Dijkstra with their votes, roots and trees") {
+    val (c, d) = (before.es.ls.utxo.gov.proposals, translated.es.ls.utxo.gov.cgsProposals)
+    val (conway, dijkstra) = (EraProposals.proposalsActions(c), EraProposals.proposalsActions(d))
+    assertEquals(conway.size, 8, "the actions seeded")
+    assert(
+      c.pGraph.grHardFork.unPGraph.values.exists(_.peChildren.nonEmpty),
+      "a hard fork under another"
+    )
+    assert(
+      c.pGraph.grCommittee.unPGraph.values.exists(_.peChildren.nonEmpty),
+      "a committee update under a motion of no confidence"
+    )
+    assertEquals(
+      DijkstraProposals.fromConway(c),
+      DijkstraProposals.fromStored(node.StoredProposals.stored(c)),
+      "fromConway and the record read as Dijkstra's"
+    )
+    assertEquals(Right(d), DijkstraProposals.fromConway(c), "the translated state's")
+    assertEquals(d.pRoots, c.pRoots, "the roots")
+    assertEquals(d.pGraph, c.pGraph, "the trees")
+    assertEquals(dijkstra.map(_.gasId), conway.map(_.gasId), "the actions, in order")
+    assertEquals(
+      dijkstra.map(g => (g.gasCommitteeVotes, g.gasDRepVotes, g.gasStakePoolVotes)),
+      conway.map(g => (g.gasCommitteeVotes, g.gasDRepVotes, g.gasStakePoolVotes)),
+      "the votes"
+    )
+    assertEquals(
+      dijkstra.map(g => (g.gasDeposit, g.gasReturnAddr, g.gasProposedIn, g.gasExpiresAfter)),
+      conway.map(g => (g.gasDeposit, g.gasReturnAddr, g.gasProposedIn, g.gasExpiresAfter)),
+      "the deposits, return accounts and epochs"
     )
   }
 
