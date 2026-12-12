@@ -499,10 +499,10 @@ votes is a certificate that verifies with the signers' weight; flipping any sing
 signature, the signer bitfield or the hash fails; another announcing hash fails; a duplicated
 signature, an added or removed signer, a signature moved to another seat fail; a signature made
 under another tag fails; certificate size is `ceil(N/8) + 48` plus 4 to 6 bytes of CBOR heads (166
-bytes for 900 seats); committee seating equals a model sort. A test shows a rogue-key aggregate
-verifying when keys are aggregated without proofs and stopped by the committee (`SignerWithoutKey`).
-Keys and proofs are checked by two exhaustive sweeps (deterministic tests, not ScalaCheck properties)
-over one seat of each sign flag:
+bytes for 900 seats; the property draws up to 2,000 seats, which give 4 or 5); committee seating
+equals a model sort. A test shows a rogue-key aggregate verifying when keys are aggregated without
+proofs and stopped by the committee (`SignerWithoutKey`). Keys and proofs are checked by two
+exhaustive sweeps (deterministic tests, not ScalaCheck properties) over one seat of each sign flag:
 every one-bit flip of a key or a proof is refused at decode (`MalformedPoint`), except the
 compression flag, which reads the first half as a compressed point: the original when its sign flag
 is clear, and when it is set the negation, which decodes and does not verify.
@@ -522,9 +522,9 @@ with other jobs (indicative only):
 | build the committee (900 decoded keys, 900 proof checks), once per epoch | 0.7 s |
 
 The first version used the binding's `aggregate`, which re-runs the subgroup check on every call, and
-took 45 ms; a key is held to the subgroup once, when the committee build verifies its proof of
-possession, so the sum uses `add`. A certificate is cheap
-enough for the RB critical path; the committee build belongs to the epoch boundary.
+took 45 ms; the sum uses `add`, and blst's `core_verify` checks the subgroup of the key it verifies
+under, the summed key included. A certificate is cheap enough for the RB critical path; the
+committee build belongs to the epoch boundary.
 
 ## 10. N3 probe of the public testnet relay (2026-10-14, owner-approved)
 
