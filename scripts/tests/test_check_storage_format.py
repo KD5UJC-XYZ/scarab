@@ -449,10 +449,10 @@ class AllowlistTest(unittest.TestCase):
 
     def test_the_typed_proposals_exception_matches_its_reviewed_paths_and_repository(self):
         paths = fmt.ONE_OFF_PATHS[1763]
-        self.assertEqual(len(set(paths)), 49)
+        self.assertEqual(len(set(paths)), 50)
         packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
         self.assertEqual(hashlib.sha256(packed).hexdigest(),
-                         '0ce9f91ca44bdf1e7cad85743aafa9c8a7509dd25046b73cc5ea870e4269512e')
+                         'eefe6b9e77f2a8c4367f0cf074dd1981c537c7381d75bd6f2c58796b28337ee0')
         self.assertFalse(any(fmt.allowed(p) for p in paths))
         def pull(number=1763, head='refactor/85-conway-typed-proposals', base='main', head_repo=1410796506,
                  base_repo=1410796506, head_name='KD5UJC-XYZ/scarab', base_name='KD5UJC-XYZ/scarab'):

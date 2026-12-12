@@ -325,6 +325,7 @@ ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
     1763: (
         'docs/design/era-typed-transactions.md',
         'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/GovStateRecord.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/Proposals.scala',
         'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayProposals.scala',
         'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/VotesView.scala',
         'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/DijkstraProposals.scala',
