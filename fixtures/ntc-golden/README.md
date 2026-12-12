@@ -155,11 +155,13 @@ from synthetic chain state; no signing keys. Apache-2.0.
   in the proposals, two in the completed pulser's snapshot (its first four proposals, which are what
   `GetProposals` answers, as `queryProposals` reads them,
   [Api/State/Query.hs:412–427](https://github.com/IntersectMBO/cardano-ledger/blob/f649f9751074d2ab3de033fc3912f29c9862c1f5/libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs#L412))
-  and one in the parameter change its ratify state enacted, 34 fields in all. Lengths in bytes:
+  and one in the parameter change its ratify state enacted: seven in each of the three state answers
+  of `rich`, four in each of those of `rich-genesis`, and two, one and one in `rich`'s
+  `GetProposals all`, `GetProposals some` and `GetRatifyState`, 37 fields in all. Lengths in bytes:
   `GetGovState` 12,760 → 13,005 (`rich`) and 8,890 → 9,030 (`rich-genesis`), `DebugEpochState`
   17,159 → 17,404 and 13,289 → 13,429, `DebugNewEpochState` 17,649 → 17,894 and 13,779 → 13,919;
   on `rich` alone, `GetProposals all` 1,607 → 1,677, `GetProposals some` 756 → 791 and
-  `GetRatifyState` 3,513 → 3,548. Putting `null` back at those 34 spans gives every old answer
+  `GetRatifyState` 3,513 → 3,548. Putting `null` back at those 37 spans gives every old answer
   byte for byte, and the battery with the old actions reproduces all 265 recorded rows.
 
   Reference comparison: the reference's own decoders, built from node 11.1.3's frozen plan
