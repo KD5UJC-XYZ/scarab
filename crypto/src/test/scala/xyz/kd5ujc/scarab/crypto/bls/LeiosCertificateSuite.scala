@@ -95,6 +95,17 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
     }
   }
 
+  property(
+    "a vote whose signature is the identity, as LeiosNotify decodes it, never verifies"
+  ) {
+    // `Signature.decoded`, the wire's reading, decodes the identity; `Vote.decode` refuses it
+    val identity = Bytes.wrap(Array(0xc0.toByte) ++ Array.fill[Byte](47)(0))
+    val sig = right(Signature.decoded(identity))
+    forAll(genSeat, genHash) { (i, h) =>
+      assertEquals(Vote.verify(committee, Vote(h, seatId(i), sig)), Left(BlsError.SignatureInvalid))
+    }
+  }
+
   property("aggregation does not depend on the order of the votes") {
     forAll(genSigners, genHash) { (seats, h) =>
       val vs = votes(h, seats).toVector
@@ -192,6 +203,12 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
           else Right(vk)
         assertEquals(verified, expected, where(i, signSet, bit))
       }
+      if signSet then
+        assertEquals(
+          VerificationKey.fromBytes(flip(vk.bytes, compressionFlagBit)),
+          VerificationKey.of(vk.point.to_jacobian().neg().to_affine()),
+          s"${where(i, signSet, compressionFlagBit)}: the negation"
+        )
     }
   }
 
@@ -216,6 +233,12 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
             else Right(pop)
           assertEquals(verified, expected, where(i, signSet, bit))
         }
+        if signSet then
+          assertEquals(
+            ProofOfPossession.fromBytes(flip(pop.bytes, compressionFlagBit)),
+            ProofOfPossession.of(pop.point.to_jacobian().neg().to_affine()),
+            s"${where(i, signSet, compressionFlagBit)}: the negation"
+          )
     }
   }
 
