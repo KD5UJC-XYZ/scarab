@@ -12,8 +12,8 @@ enum ProposalsReading derives CanEqual:
   case Reference
 
   /** As a native snapshot wrote them: the proposals in the order written, each one kept, and the
-    * store `mkProposals` builds of them under the roots written (`Proposals.hs:340-353`,
-    * cardano-ledger 9df9f98c), as Conway's governance state holds its proposals in the era's typed
+    * store `mkProposals` builds of them under the roots written (`Proposals.hs:338-354`,
+    * cardano-ledger f649f975), as Conway's governance state holds its proposals in the era's typed
     * form. The native format is Scarab's own (ADR 0006): a snapshot is not rewritten, as keeping
     * only the first of a repeated id would do, but a store `mkProposals` refuses (an action that
     * attaches to neither its tree's root nor an earlier action of its tree, or an id recorded

@@ -18,8 +18,11 @@ across that change.
 
 Conway's governance state holds its proposals in the era's typed form, as the reference's and Dijkstra's state
 do (#85). The state codec writes them to the bytes the flat record it replaced was written to:
-`ConwayProposalsCodecSuite` holds the writer equal to a copy of the flat writer at versions 9 to 11, and
-`SnapshotGoldenSuite` and `V10BodyGoldenSuite` pass unchanged. A native snapshot's proposals are read as written
+`ConwayProposalsCodecSuite` holds the writer equal to a copy of the flat writer on the flat store the proposals
+were read from, at versions 9 to 11 and in the four codec families, and Dijkstra's writer, whose vote maps go
+through the same views, equal to its writer as it was. `SnapshotGoldenSuite` and `V10BodyGoldenSuite` pass with
+their byte literals and fixtures unchanged; the code digests of `V10BodyCases.scala`, `V10BodyGoldenSuite.scala`,
+`NodeTypeCodecs.scala` and `GovStateCodecs.scala` changed. A native snapshot's proposals are read as written
 and built as `mkProposals` builds them, so a snapshot holding an action that attaches to no tree, or one id twice,
 is refused at restore and deleted, as any snapshot that does not decode is (`SnapshotFallbackSuite`). The fixture
 digests and migration registry are identical across that change.
