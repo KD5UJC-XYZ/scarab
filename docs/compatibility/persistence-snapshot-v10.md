@@ -16,6 +16,14 @@ The state codec still writes the pool parameters in a snapshot through the share
 Stage 6 of #85 had no callers on the snapshot path. The fixture digests and migration registry are identical
 across that change.
 
+Conway's governance state holds its proposals in the era's typed form, as the reference's and Dijkstra's state
+do (#85). The state codec writes them to the bytes the flat record it replaced was written to:
+`ConwayProposalsCodecSuite` holds the writer equal to a copy of the flat writer at versions 9 to 11, and
+`SnapshotGoldenSuite` and `V10BodyGoldenSuite` pass unchanged. A native snapshot's proposals are read as written
+and built as `mkProposals` builds them, so a snapshot holding an action that attaches to no tree, or one id twice,
+is refused at restore and deleted, as any snapshot that does not decode is (`SnapshotFallbackSuite`). The fixture
+digests and migration registry are identical across that change.
+
 ## Explicitly unchecked or unconfirmed
 
 The Leios build's rules are selected by the build for two rules so far (#832, and the VRF key hashes HARDFORK counts) and not otherwise yet (#826 step c), nor its Dijkstra state read (step d). A snapshot recorded under another build is treated as the reference treats one it cannot decode: skipped with a warning naming both builds, deleted with its checkpoint (every native snapshot is temporary in the reference's sense) and the next older one tried (ouroboros-consensus 82ecba32 `Storage/LedgerDB/API.hs:599-646`; `SnapshotFallbackSuite` tests each case). Importing a Leios snapshot and then starting `follow` with the default `11.1` selection reaches this fallback outside tests. Preprod/mainnet writer upgrades remain #129 and #37/#115.
