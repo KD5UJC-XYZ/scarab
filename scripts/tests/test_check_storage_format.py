@@ -454,13 +454,20 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(packed).hexdigest(),
                          '0ce9f91ca44bdf1e7cad85743aafa9c8a7509dd25046b73cc5ea870e4269512e')
         self.assertFalse(any(fmt.allowed(p) for p in paths))
-        pivot = scoped_pull(1763, 'refactor/85-conway-typed-proposals', 'main', 1410796506, 1410796506,
-                            'KD5UJC-XYZ/scarab', 'KD5UJC-XYZ/scarab')
-        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], pivot), ['AGENTS.md'])
-        self.assertEqual(fmt.outside_format_change(paths, scoped_pull(1764, 'refactor/85-conway-typed-proposals',
-                                                                     'main', 1410796506, 1410796506,
-                                                                     'KD5UJC-XYZ/scarab', 'KD5UJC-XYZ/scarab')),
-                         sorted(paths))
+        def pull(number=1763, head='refactor/85-conway-typed-proposals', base='main', head_repo=1410796506,
+                 base_repo=1410796506, head_name='KD5UJC-XYZ/scarab', base_name='KD5UJC-XYZ/scarab'):
+            return scoped_pull(number, head, base, head_repo, base_repo, head_name, base_name)
+
+        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], pull()), ['AGENTS.md'])
+        missing_name = pull()
+        del missing_name['head']['repo']['full_name']
+        for other in [missing_name, pull(number=1764), pull(base='dev'), pull(head='other'), pull(head_repo=42),
+                      pull(base_repo=42), pull(head_repo=42, base_repo=42), pull(head_name='fork/scarab'),
+                      pull(base_name=None), pull(head_name=None),
+                      pull(head_name='other/scarab', base_name='other/scarab'), {'number': 1763}]:
+            with self.subTest(pull=other):
+                self.assertEqual(fmt.outside_format_change(paths, other), sorted(paths))
+        self.assertEqual(set(fmt.ONE_OFF_REFS), set(fmt.ONE_OFF_PATHS))
 
     @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: SAMPLE_PATHS}, clear=True)
     @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
