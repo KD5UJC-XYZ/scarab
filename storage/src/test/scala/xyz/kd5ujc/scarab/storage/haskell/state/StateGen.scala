@@ -11,7 +11,6 @@ import xyz.kd5ujc.scarab.ledger.era.{
   GovStateRecord,
   Proposals as EraProposals
 }
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.LedgerStateGen.{*, given}
@@ -184,9 +183,18 @@ object StateGen:
   /** A store of at most three actions (`proposals(count)`). */
   def proposals: Gen[node.Proposals] = proposals(Gen.choose(0, 3))
 
-  /** Conway's proposals, a store of `count` actions (`proposals(count)`) read into the era's. */
+  /** A store of `count` actions (`proposals(count)`) and Conway's proposals read from it, as
+    * `mkProposals` reads it; a store that does not read fails the suite
+    * ([[node.StoredProposals.typed]]), never a draw discarded.
+    */
+  def storedConwayProposals(count: Gen[Int]): Gen[(node.Proposals, EraProposals[Conway])] =
+    proposals(count).map(s => (s, node.StoredProposals.typed(s)))
+
+  /** Conway's proposals, a store of `count` actions read into the era's
+    * ([[storedConwayProposals]]).
+    */
   def conwayProposals(count: Gen[Int]): Gen[EraProposals[Conway]] =
-    proposals(count).flatMap(ConwayProposals.fromStored(_).fold(_ => Gen.fail, Gen.const))
+    storedConwayProposals(count).map(_._2)
 
   /** Conway's proposals of at most three actions. */
   def conwayProposals: Gen[EraProposals[Conway]] = conwayProposals(Gen.choose(0, 3))
