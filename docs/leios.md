@@ -444,7 +444,9 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
   With the compression flag set, blst reads the compressed form in the first half and ignores the
   rest, so a key or proof has more than one accepted encoding; each is kept as its point's own
   uncompressed encoding. Opaque types: `Seed`, `SeatId` (16 bits), `RbHash`, `Signers` (bitfield,
-  at most 8192 bytes), `Weight` (an exact `Rational`, the reference's `type Weight = Rational`).
+  at most 8192 bytes as the Dijkstra block body's CDDL bounds it; `Signers.fromBytesUnbounded`
+  reads release 11.1's certificates, whose bitfield has no bound), `Weight` (an exact `Rational`,
+  the reference's `type Weight = Rational`).
 - `Committee.fromSeats` (checks each proof of possession once; a failing proof makes a keyless seat,
   as `mkLeiosCommittee`), `Committee.honoured` (seats whose keys the ledger already admitted),
   `Committee.select(candidates, N_c)` (stake descending, pool id ascending, truncated), `Vote`
@@ -473,11 +475,13 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
 - **No signer is no case of its own**: the weight is zero, so `InsufficientWeight` against any positive
   threshold, and `InvalidSignature` (the empty key sum) when nothing is required, as in the reference.
   Until 2026-11-21 Scarab refused it as `NoSigners`; corrected with the padding rule.
-- **A vote's signature that is the identity is rejected at decode**; `cardano-base` rejects it
-  later (at verification, and at aggregation, cardano-base 3446787a `Internal.hs:617-619`). Same
-  accepted set. A proof that is the identity is rejected at decode, as cardano-base 3446787a
-  rejects it (`Internal.hs:662-664`). A certificate's signature is decoded as the reference decodes
-  it, the identity included (`Signature.decoded`), and verification refuses it.
+- **A vote's signature that is the identity** is decoded from LeiosNotify as the reference decodes
+  it (`Signature.decoded`, `LeiosNotifyDecoder`), and verification refuses it, as cardano-base
+  3446787a refuses it at verification and at aggregation (`Internal.hs:617-619`); the strict
+  `Vote.decode` rejects it at decode. Same accepted set. A proof that is the identity is rejected
+  at decode, as cardano-base 3446787a rejects it (`Internal.hs:662-664`). A certificate's signature
+  is decoded as the reference decodes it, the identity included (`Signature.decoded`), and
+  verification refuses it.
 - **Quorum is a fraction of total active stake**: each seat weighs its pool's stake ratio and the
   threshold is `ppLeiosQuorumStakeThreshold` (`getLeiosCommitteeFromView`, ouroboros-consensus
   2416493b `Shelley/Ledger/Ledger.hs:990-993`), both exact; the caller passes `required`.
@@ -496,9 +500,10 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
 
 Properties (ScalaCheck, `LeiosCertificateSuite`): any valid vote verifies; an aggregate of valid
 votes is a certificate that verifies with the signers' weight; flipping any single bit of the
-signature, the signer bitfield or the hash fails; another announcing hash fails; a duplicated
-signature, an added or removed signer, a signature moved to another seat fail; a signature made
-under another tag fails; certificate size is `ceil(N/8) + 48` plus 4 to 6 bytes of CBOR heads (166
+signature or the hash, or a bit of the signer bitfield that names a seat, fails; another announcing
+hash fails; a duplicated signature, an added or removed signer, a signature moved to another seat
+fail; a signature made under another tag fails; a vote or a certificate whose signature is the
+identity never verifies; certificate size is `ceil(N/8) + 48` plus 4 to 6 bytes of CBOR heads (166
 bytes for 900 seats; the property draws up to 2,000 seats, which give 4 or 5); committee seating
 equals a model sort. A test shows a rogue-key aggregate verifying when keys are aggregated without
 proofs and stopped by the committee (`SignerWithoutKey`). Keys and proofs are checked by two
