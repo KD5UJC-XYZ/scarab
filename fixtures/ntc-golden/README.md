@@ -134,6 +134,54 @@ from synthetic chain state; no signing keys. Apache-2.0.
   cost-model maps: deleting the complete extra V2 vector produces native bytes, and inverse
   replacement reproduces all 265 old raw answers. No other bytes or subject/query rows changed.
 
+- #85 (the proposals of `rich` and `rich-genesis` attach to their roots): nine rows changed, all on
+  the two synthetic states: `GetGovState`, `DebugEpochState` and `DebugNewEpochState` of both, and
+  `GetProposals all`, `GetProposals some` and `GetRatifyState` of `rich`. No row of `conway-0` ..
+  `conway-2` changed, and the 265 rows keep their keys and order. The proposals named no previous
+  action, while the roots of their purposes are the actions 20 (parameter change), 21 (committee)
+  and 22 (constitution), and none for a hard fork. The reference rebuilds proposals from their
+  encoding with `mkProposals`, which refuses a proposal whose previous action is neither its
+  purpose's root nor another proposal of that purpose
+  ([Proposals.hs:305–354](https://github.com/IntersectMBO/cardano-ledger/blob/f649f9751074d2ab3de033fc3912f29c9862c1f5/eras/conway/impl/src/Cardano/Ledger/Conway/Governance/Proposals.hs#L305),
+  its decoders at 390–406), and `ConwayGovState` reads its proposals with it
+  ([Governance.hs:337–357](https://github.com/IntersectMBO/cardano-ledger/blob/f649f9751074d2ab3de033fc3912f29c9862c1f5/eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs#L337)):
+  no reference node holds such a state, and a reference client refuses its `GetGovState` answer.
+  The parameter change now names the parameter-change root, the no-confidence and committee-update
+  actions the committee root, and the new constitution the constitution root; the hard fork names
+  none, as its root is none. The roots and both pulsers' enact states are unchanged.
+
+  Field level: in each changed answer the only difference is the previous-action field of those
+  four actions, `null` (`f6`) become the root's id (`[h'…', ix]`, 35 bytes more each): four fields
+  in the proposals, two in the completed pulser's snapshot (its first four proposals, which are what
+  `GetProposals` answers, as `queryProposals` reads them,
+  [Api/State/Query.hs:412–427](https://github.com/IntersectMBO/cardano-ledger/blob/f649f9751074d2ab3de033fc3912f29c9862c1f5/libs/cardano-ledger-api/src/Cardano/Ledger/Api/State/Query.hs#L412))
+  and one in the parameter change its ratify state enacted: seven in each of the three state answers
+  of `rich`, four in each of those of `rich-genesis`, and two, one and one in `rich`'s
+  `GetProposals all`, `GetProposals some` and `GetRatifyState`, 37 fields in all. Lengths in bytes:
+  `GetGovState` 12,760 → 13,005 (`rich`) and 8,890 → 9,030 (`rich-genesis`), `DebugEpochState`
+  17,159 → 17,404 and 13,289 → 13,429, `DebugNewEpochState` 17,649 → 17,894 and 13,779 → 13,919;
+  on `rich` alone, `GetProposals all` 1,607 → 1,677, `GetProposals some` 756 → 791 and
+  `GetRatifyState` 3,513 → 3,548. Putting `null` back at those 37 spans gives every old answer
+  byte for byte, and the battery with the old actions reproduces all 265 recorded rows.
+
+  Reference comparison: the reference's own decoders, built from node 11.1.3's frozen plan
+  (`cardano-ledger-conway` 1.23.0.0, `cardano-ledger-core` 1.21.0.0, `cardano-ledger-binary` 1.9.1.0,
+  GHC 9.10.3; the decoder sources in those packages are byte for byte cardano-ledger `f649f975`'s,
+  and `048b78d2`'s for the binary decoder), read each answer as a reference client does
+  (`decodeShelleyResult`, `Shelley/Ledger/Query.hs:1065, 1069, 1081, 1088–1089` at
+  ouroboros-consensus `82ecba32`: `fromCBOR` or `fromEraCBOR @ConwayEra`, at Conway's version 9),
+  with no byte left over. They accept the new `GetGovState`, `DebugEpochState` and
+  `DebugNewEpochState` answers of both states and the new `GetProposals` and `GetRatifyState`
+  answers, and re-encode each to the same bytes; the proposals they rebuild hang the parameter change
+  under root 20, the hard fork under none, the no-confidence and committee-update actions under
+  root 21 and the new constitution under root 22. They refuse the old `GetGovState`,
+  `DebugEpochState` and `DebugNewEpochState` answers of both states with
+  `mkProposals: Could not add a proposal` for the parameter change (action 0). The probe and its
+  outputs are private run artifacts, not published.
+
+  Old fixture SHA-256: `c381c8558ba3c224fe7f81f9edf443e8da21d7039edc65f3eac8c9a6fbc69ae5`;
+  new fixture SHA-256: `13500147356df9eb4a07267ddff792cc007dc6c2b7d9f26d4621356fae4fa99a`.
+
 ## `debug-ledger-config.json`: the reference's `DebugLedgerConfig`
 
 `debug-ledger-config.json` holds what the Haskell `cardano-node` 11.1.3 (the unmodified reference image

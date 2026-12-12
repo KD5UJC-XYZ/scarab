@@ -172,21 +172,25 @@ object NtcGolden:
       9 + n
     )
 
+  /** One action of each kind. An action with a purpose names that purpose's root (`roots` in
+    * `rich`) as its previous action, as every proposal of a ledger's proposals must attach to its
+    * root or to another proposal of its purpose.
+    */
   private val actions: Vector[GovAction] = Vector(
-    GovAction.ParameterChange(None, update(0, 55), Some(bytes(0x30))),
+    GovAction.ParameterChange(Some(actionId(20)), update(0, 55), Some(bytes(0x30))),
     GovAction.HardFork(None, 10, 0),
     GovAction.TreasuryWithdrawals(
       Vector(account(scriptB) -> BigInt(7), account(keyA) -> BigInt(11), account(scriptB) -> 5),
       None
     ),
-    GovAction.NoConfidence(None),
+    GovAction.NoConfidence(Some(actionId(21))),
     GovAction.UpdateCommittee(
-      None,
+      Some(actionId(21)),
       Set(keyA, scriptA),
       Map(keyB -> BigInt(20), scriptB -> BigInt(21)),
       Rational(2, 3)
     ),
-    GovAction.NewConstitution(None, Some(bytes(0x31)), anchorB),
+    GovAction.NewConstitution(Some(actionId(22)), Some(bytes(0x31)), anchorB),
     GovAction.Info
   )
 
