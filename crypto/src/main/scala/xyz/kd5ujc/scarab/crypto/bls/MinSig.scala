@@ -67,7 +67,7 @@ object VerificationKey:
   val size: Int = 192
 
   /** `rawDecodeFixedSized` of `VerKeyDSIGN BLS12381MinSigDSIGN` (cardano-base 3446787a
-    * `Internal.hs:470-478`): 192 bytes read by blst's deserialisation, on the curve, not the
+    * `Internal.hs:471-480`): 192 bytes read by blst's deserialisation, on the curve, not the
     * identity, no subgroup check ([[MinSig.deserializeG2]]). The key keeps the point's own
     * uncompressed encoding, which the reference re-encodes it to.
     */
@@ -218,9 +218,9 @@ object MinSig:
   /** blst's `deserialize` of a `size` -byte buffer, as cardano-base calls it: with the compression
     * flag set it uncompresses the buffer's first half and ignores the rest
     * (`POINTonE1_Deserialize_Z`, `src/e1.c:328-347`; `POINTonE2_Deserialize_Z`, `src/e2.c:387-406`,
-    * blst v0.3.14); otherwise it reads the uncompressed form, the infinity flag only with every
-    * other bit clear. jblst's constructor refuses a full-size buffer that has the flag
-    * (`bindings/blst.hpp:504-510`), so the half is handed to it.
+    * blst v0.3.17, which jblst 0.3.18 builds); otherwise it reads the uncompressed form, the
+    * infinity flag only with every other bit clear. jblst's constructor refuses a full-size buffer
+    * that has the flag (`bindings/blst.hpp:202-208, 504-510`), so it is given the half.
     */
   private def deserialize[P](operand: Operand, bytes: Bytes, size: Int)(
       read: Array[Byte] => P
