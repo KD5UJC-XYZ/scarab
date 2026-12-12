@@ -4,6 +4,7 @@ from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 import copy
+import hashlib
 import io
 import json
 import os
@@ -445,6 +446,21 @@ class AllowlistTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(fmt.allowed(path))
         self.assertEqual(fmt.outside_format_change([fmt.MANIFEST, 'AGENTS.md', 'README.md']), ['AGENTS.md', 'README.md'])
+
+    def test_the_typed_proposals_exception_matches_its_reviewed_paths_and_repository(self):
+        paths = fmt.ONE_OFF_PATHS[1763]
+        self.assertEqual(len(set(paths)), 49)
+        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
+        self.assertEqual(hashlib.sha256(packed).hexdigest(),
+                         '0ce9f91ca44bdf1e7cad85743aafa9c8a7509dd25046b73cc5ea870e4269512e')
+        self.assertFalse(any(fmt.allowed(p) for p in paths))
+        pivot = scoped_pull(1763, 'refactor/85-conway-typed-proposals', 'main', 1410796506, 1410796506,
+                            'KD5UJC-XYZ/scarab', 'KD5UJC-XYZ/scarab')
+        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], pivot), ['AGENTS.md'])
+        self.assertEqual(fmt.outside_format_change(paths, scoped_pull(1764, 'refactor/85-conway-typed-proposals',
+                                                                     'main', 1410796506, 1410796506,
+                                                                     'KD5UJC-XYZ/scarab', 'KD5UJC-XYZ/scarab')),
+                         sorted(paths))
 
     @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: SAMPLE_PATHS}, clear=True)
     @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
