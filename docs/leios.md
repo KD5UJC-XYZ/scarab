@@ -420,13 +420,18 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
   bytes, under which the testnet's certificate of block 97,276 does not verify; corrected with #73,
   and that certificate verifies (`LeiosCertificateFixtureSuite`). The message of a proof of possession is the
   96 compressed bytes of the key.
-- Typed values with private constructors and strict decoders: `Seed` (32 bytes), `SecretKey`
-  (non-zero scalar below the group order; `generate(seed)` is `blst_keygen` as `genKeyDSIGN`),
-  `VerificationKey` (96-byte compressed G2), `Signature` and `ProofOfPossession` (48-byte
-  compressed G1). Decoding requires the exact length, the compression flag, a valid point, the
-  prime-order subgroup check, and rejects the identity. Opaque types: `Seed`, `SeatId` (16 bits),
-  `RbHash`, `Signers` (bitfield, at most 8192 bytes), `Weight` (an exact `Rational`, the
-  reference's `type Weight = Rational`).
+- Typed values with private constructors: `Seed` (32 bytes), `SecretKey` (non-zero scalar below
+  the group order; `generate(seed)` is `blst_keygen` as `genKeyDSIGN`), `VerificationKey` (G2),
+  `Signature` and `ProofOfPossession` (G1). A signature is 48 bytes compressed; its strict decoder
+  requires the exact length, the compression flag, a valid point and the prime-order subgroup, and
+  rejects the identity. Since #1573 a key (192 bytes) and a proof (96) are uncompressed and decoded
+  as cardano-base 3446787a decodes them (`rawDecodeFixedSized`,
+  `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:471-480, 654-665`): blst's
+  `deserialize`, a point on the curve other than the identity, the subgroup left to verification.
+  With the compression flag set, blst reads the compressed form in the first half and ignores the
+  rest, so a key or proof has more than one accepted encoding; each is kept as its point's own
+  uncompressed encoding. Opaque types: `Seed`, `SeatId` (16 bits), `RbHash`, `Signers` (bitfield,
+  at most 8192 bytes), `Weight` (an exact `Rational`, the reference's `type Weight = Rational`).
 - `Committee.fromSeats` (checks each proof of possession once; a failing proof makes a keyless seat,
   as `mkLeiosCommittee`), `Committee.honoured` (seats whose keys the ledger already admitted),
   `Committee.select(candidates, N_c)` (stake descending, pool id ascending, truncated), `Vote`
