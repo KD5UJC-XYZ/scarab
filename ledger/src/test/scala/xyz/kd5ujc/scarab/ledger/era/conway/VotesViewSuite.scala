@@ -31,10 +31,12 @@ import xyz.kd5ujc.scarab.ledger.state.conwayProposalsEq
   * ([[VotesView]], the Optimisation approved 2026-12-11): each is the immutable `Map` of its
   * entries with the flat keys (equal both ways, of the same hash, equal by cats' `Eq`, of the same
   * size, each entry once), looks a key up as that `Map` does (a key of another length than its
-  * role's held by none), gives that `Map` with an entry added or removed, and gives back the typed
-  * map it views to a reader of its role only. The record of the proposals reads back into the
-  * proposals it was made of, compares as the record of the same entries in plain maps does, and the
-  * flat pulser and its RATIFY give on it what they give on that record (`ConwayPulser.freshOver`).
+  * role's held by none, a key's credential and a script's of one hash two keys), gives that `Map`
+  * with an entry added or removed, and gives back the typed map it views to a reader of its role
+  * only. The record of the proposals reads back into the proposals it was made of, and so do the
+  * proposals EPOCH leaves after enacting and expiring actions (`proposalsApplyEnactment`); the
+  * record compares as the record of the same entries in plain maps does, and the flat pulser and
+  * its RATIFY give on it what they give on that record (`ConwayPulser.freshOver`).
   */
 class VotesViewSuite extends ScalaCheckSuite:
   import RewardPulserFixture.{bytes, compact, credential, ok, pool}
@@ -174,6 +176,32 @@ class VotesViewSuite extends ScalaCheckSuite:
     }
   }
 
+  /** `c` with its hash as the other kind of credential. */
+  private def otherKind[R <: KeyRole](c: Credential[R]): Credential[R] = c match
+    case Credential.KeyHashObj(h) => Credential.ScriptHashObj[R](ok(ScriptHash.fromBytes(h.bytes)))
+    case Credential.ScriptHashObj(h) => Credential.KeyHashObj[R](ok(KeyHash.fromBytes[R](h.bytes)))
+
+  /** A view of `role` over the credential `n` and, with `both`, the other kind of the same hash. */
+  private def ofOneHash[R <: KeyRole](
+      role: String,
+      view: SortedMap[Credential[R], Vote] => Map[FlatCredential, Vote]
+  )(using cats.Order[Credential[R]]): Unit =
+    property(s"$role: a key's credential and a script's of one hash are two keys of a view") {
+      forAll(Gen.choose(0, 9), vote, vote) { (n, x, y) =>
+        val (c, other) = (voter[R](n), otherKind(voter[R](n)))
+        val alone = view(Sorted.map(Vector(c -> x)))
+        val both = view(Sorted.map(Vector(c -> x, other -> y)))
+        assertEquals(alone.get(Convert.back(other)), None, "the other kind, not held")
+        assert(!alone.contains(Convert.back(other)), "the other kind, not contained")
+        assertEquals(both.size, 2, "both held")
+        assertEquals(both.get(Convert.back(c)), Some(x), "the vote of the one")
+        assertEquals(both.get(Convert.back(other)), Some(y), "the vote of the other")
+      }
+    }
+
+  ofOneHash[HotCommittee]("the committee", VotesView.committee)
+  ofOneHash[DRepRole]("the DReps", VotesView.drep)
+
   // ---- the record of the proposals
 
   private val ids: Gen[Vector[GovActionId]] =
@@ -249,6 +277,39 @@ class VotesViewSuite extends ScalaCheckSuite:
     Gen.zip(root, root, root, root).map(PrevIds(_, _, _, _))
 
   private val drawn: Gen[Proposals[Conway]] = roots.flatMap(proposals)
+
+  /** Of `ps`, actions EPOCH may enact: the first under each tree's root and the first of no tree,
+    * in the order proposed.
+    */
+  private def enactable(ps: Proposals[Conway]) =
+    val roots = ps.pRoots
+    val underRoots = Set(
+      roots.grPParamUpdate.prChildren.headOption.map(_.unGovPurposeId),
+      roots.grHardFork.prChildren.headOption.map(_.unGovPurposeId),
+      roots.grCommittee.prChildren.headOption.map(_.unGovPurposeId),
+      roots.grConstitution.prChildren.headOption.map(_.unGovPurposeId)
+    ).flatten
+    val ofNoTree = ConwayProposals
+      .toStored(ps)
+      .actions
+      .find(g => xyz.kd5ujc.scarab.ledger.GovActions.lineage(g.action).isEmpty)
+      .map(_.id)
+    Proposals
+      .proposalsActions(ps)
+      .filter(g => underRoots.contains(g.gasId) || ofNoTree.contains(g.gasId))
+
+  property(
+    "the proposals EPOCH leaves after enacting and expiring actions read back from their record"
+  ) {
+    val drawnWithExpiry =
+      drawn.flatMap(ps => Gen.someOf(Proposals.proposalsActions(ps).map(_.gasId)).map(ps -> _))
+    forAll(drawnWithExpiry) { case (ps, expiring) =>
+      val enacted = enactable(ps)
+      val expired = expiring.toSet -- enacted.map(_.gasId)
+      val (after, _, _, _) = Proposals.proposalsApplyEnactment(enacted, expired, ps)
+      assertEquals(ConwayProposals.fromStored(ConwayProposals.toStored(after)), Right(after))
+    }
+  }
 
   /** The record `record` with each vote map a plain `Map` of its entries. */
   private def materialised(record: FlatProposals): FlatProposals =
