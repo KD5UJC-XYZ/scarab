@@ -8,6 +8,8 @@ import monocle.law.discipline.LensTests
 import munit.DisciplineSuite
 import org.scalacheck.{Arbitrary, Cogen, Gen}
 import scala.collection.immutable.SortedMap
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger as flat
 import xyz.kd5ujc.scarab.ledger.era.Proposals
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 import xyz.kd5ujc.scarab.ledger.state.Credential.{KeyHashObj, ScriptHashObj}
@@ -31,7 +33,35 @@ class LedgerStateSuite extends DisciplineSuite:
   given Cogen[Proposals[Conway]] = cogenShow
   given Cogen[Coin] = cogenShow
   given Cogen[CompactCoin] = cogenShow
-  given Arbitrary[Proposals[Conway]] = Arbitrary(Gen.const(ConwayProposals.empty))
+  given Arbitrary[Proposals[Conway]] =
+    Arbitrary(
+      Gen.oneOf(ConwayProposals.empty, withdrawing(Vector(1, 2)), withdrawing(Vector(2, 1)))
+    )
+
+  private def account(n: Int): flat.RewardAccount =
+    flat.RewardAccount(0, flat.Credential.Key(Bytes.fromArray(Array.fill(28)(n.toByte))))
+
+  /** Conway's proposals of one treasury withdrawal from the accounts `order`, in that order: the
+    * era's action holds them sorted, the flat proposal it was read from as they were written.
+    */
+  private def withdrawing(order: Vector[Int]): Proposals[Conway] =
+    flat.StoredProposals.typed(
+      Vector(
+        flat.GovActionState(
+          flat.GovActionId(Bytes.fromArray(Array.fill(32)(7.toByte)), 0),
+          Map.empty,
+          Map.empty,
+          Map.empty,
+          flat.Proposal(
+            0,
+            account(9),
+            flat.GovAction.TreasuryWithdrawals(order.map(n => account(n) -> BigInt(n)), None)
+          ),
+          1,
+          7
+        )
+      )
+    )
 
   // instances of the era-generic composites, by the witness
   checkAll("Eq[LedgerState[Conway]]", EqTests[LedgerState[Conway]].eqv)
@@ -114,6 +144,20 @@ class LedgerStateSuite extends DisciplineSuite:
     val fees = Coin(BigInt(1))
     assert(a === a)
     assert(a =!= LedgerState.utxo[Conway].andThen(UTxOState.fees[Conway]).replace(fees)(a))
+  }
+
+  test("Conway's proposals compare and differ as the flat record of them did") {
+    val (a, b) = (withdrawing(Vector(1, 2)), withdrawing(Vector(2, 1)))
+    assert(a === withdrawing(Vector(1, 2)), "the same withdrawals in the same order")
+    assert(a =!= b, "the same withdrawals in another order: their flat proposals differ")
+    assertEquals(Diff[Proposals[Conway]].diff(a, a), None, "no difference with itself")
+    assertEquals(
+      Diff[ConwayGovState]
+        .diff(conwayGov.copy(proposals = a), conwayGov.copy(proposals = b))
+        .map(_.path),
+      Some(Path(Vector(Step.Field("proposals")))),
+      "the governance state's difference, in its proposals"
+    )
   }
 
   test("the future parameters of a prediction") {
