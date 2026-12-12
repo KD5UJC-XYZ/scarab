@@ -318,8 +318,63 @@ class PullRequestRefs(NamedTuple):
     base_ref: str
 
 
-ONE_OFF_REFS: dict[int, PullRequestRefs] = {}
-ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {}
+ONE_OFF_REFS: dict[int, PullRequestRefs] = {
+    1763: PullRequestRefs(1410796506, 'KD5UJC-XYZ/scarab', 'refactor/85-conway-typed-proposals', 'main'),
+}
+ONE_OFF_PATHS: dict[int, tuple[str, ...]] = {
+    1763: (
+        'docs/design/era-typed-transactions.md',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/GovStateRecord.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/Proposals.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/ConwayProposals.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/VotesView.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/dijkstra/DijkstraProposals.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/ConwayMempool.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/ConwayMempoolRun.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/DijkstraBlockRun.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/EraBlockRun.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/Ledger.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/ConwayEpoch.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/ConwayPulser.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/Translate.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/Empty.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/GovState.scala',
+        'ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/LedgerState.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/ConwayGovernanceSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/PreviewConwayWorld.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/StoredProposals.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/EraLedgerRun.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/era/conway/VotesViewSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/ConwayEpochEnactSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/ConwayLedgerSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/DijkstraTranslationSuite.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/rules/NativeRules.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/state/LedgerStateGen.scala',
+        'ledger/src/test/scala/xyz/kd5ujc/scarab/ledger/state/LedgerStateSuite.scala',
+        'node/src/main/scala/xyz/kd5ujc/scarab/node/Query.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/ConwayBbodySuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/PreviewConwayBlockLedgersSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/ledger/PreviewConwayRulesSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/UpstreamGovConformanceSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/UpstreamGovernanceFunctionalSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/UpstreamNativeLedgerConformanceSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ConwayCertsChecksSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ConwayGovChecksSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/ConwayLedgerChecksSuite.scala',
+        'node/src/test/scala/xyz/kd5ujc/scarab/node/ntc/NtcGolden.scala',
+        'storage/src/main/scala/xyz/kd5ujc/scarab/storage/scls/SclsStateMapper.scala',
+        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/ConwayProposalsCodecSuite.scala',
+        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecSuite.scala',
+        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/StateGen.scala',
+        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/haskell/state/StoredProposalsCodec.scala',
+        'storage/src/test/scala/xyz/kd5ujc/scarab/storage/scls/SclsStateMapperSuite.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/ledger/LedgerRulesEra.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/ledger/LedgerRulesFixture.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/ledger/LedgerRulesRun.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/ledger/LedgerRulesState.scala',
+        'tools/src/main/scala/xyz/kd5ujc/scarab/node/Memory94Main.scala',
+    ),
+}
 # A pull request that changes one of these is a storage format change (scripts/pr_policy.py): the manifest, and the
 # guard and its tests, so that weakening the guard is as loud as a format change.
 FREEZE_PATHS = (MANIFEST, GUARD, GUARD_TESTS)
