@@ -489,7 +489,7 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
 
 | Source | What it proves |
 |---|---|
-| Proto-devnet pools 1 to 3 (`ouroboros-leios/demo/proto-devnet`: `bls.skey`/`bls.vkey` and the `blsKey` proofs in `shelley-genesis.json`, made by `cardano-cli` on `cardano-base`) | secret key to verification key; each registered proof verifies under the `BLS_POP_` tag with the key bytes as message; **our regenerated proof equals the registered one byte for byte** (BLS signing is deterministic, so this fixes tag and message framing; the proto-devnet wrote keys and proofs compressed, 96 and 48 bytes, the encoding read before #1573) |
+| Proto-devnet pools 1 to 3 (`ouroboros-leios/demo/proto-devnet`: `bls.skey`/`bls.vkey` and the `blsKey` proofs in `shelley-genesis.json`, made by `cardano-cli` on `cardano-base`) | secret key to verification key; each registered proof verifies under the `BLS_POP_` tag with the key's 96 compressed bytes as message; **our regenerated proof equals the registered one byte for byte** (BLS signing is deterministic, so this fixes tag and message framing; the proto-devnet wrote keys and proofs compressed, 96 and 48 bytes, the encoding read before #1573) |
 | `cardano-base` `serde_test_vectors` | a signature's off-curve, outside-subgroup and uncompressed encodings are refused with the right reason; for a key or a proof, an off-curve encoding is refused and a compressed one has the wrong length, and since #1573 an uncompressed one outside the subgroup decodes and is refused by verification, as in cardano-base 3446787a (`testBLSOutsideSubgroup`, `cardano-crypto-class/testlib/Test/Crypto/DSIGN.hs:291`) |
 | Golden `LeiosVote` of the consensus prototype (`leios-prototype` `cef41f6b`) | `[hash, 1000, signature]` decodes, the signature is a valid G1 point, and re-encoding gives the same bytes |
 | Not used | `bls_sig_aug_test_vectors` (NUL/AUG ciphersuite for G2 signatures, a different scheme); no seed-to-key golden exists upstream, so key generation from a seed is covered by the same library call and by determinism only |
@@ -498,10 +498,11 @@ Properties (ScalaCheck, `LeiosCertificateSuite`): any valid vote verifies; an ag
 votes is a certificate that verifies with the signers' weight; flipping any single bit of the
 signature, the signer bitfield or the hash fails; another announcing hash fails; a duplicated
 signature, an added or removed signer, a signature moved to another seat fail; a signature made
-under another tag fails; certificate size is `ceil(N/8) + 48 + 5` (166 bytes for 900 seats); a
-rogue-key aggregate verifies when keys are aggregated without proofs and is stopped by the committee
-(`SignerWithoutKey`); committee seating equals a model sort. Keys and proofs are checked by two
-exhaustive sweeps (deterministic tests, not ScalaCheck properties) over one seat of each sign flag:
+under another tag fails; certificate size is `ceil(N/8) + 48` plus 4 to 6 bytes of CBOR heads (166
+bytes for 900 seats); committee seating equals a model sort. A test shows a rogue-key aggregate
+verifying when keys are aggregated without proofs and stopped by the committee (`SignerWithoutKey`).
+Keys and proofs are checked by two exhaustive sweeps (deterministic tests, not ScalaCheck properties)
+over one seat of each sign flag:
 every one-bit flip of a key or a proof is refused at decode (`MalformedPoint`), except the
 compression flag, which reads the first half as a compressed point: the original when its sign flag
 is clear, and when it is set the negation, which decodes and does not verify.
@@ -521,7 +522,8 @@ with other jobs (indicative only):
 | build the committee (900 decoded keys, 900 proof checks), once per epoch | 0.7 s |
 
 The first version used the binding's `aggregate`, which re-runs the subgroup check on every call, and
-took 45 ms; keys are validated once when decoded, so the sum uses `add`. A certificate is cheap
+took 45 ms; a key is held to the subgroup once, when the committee build verifies its proof of
+possession, so the sum uses `add`. A certificate is cheap
 enough for the RB critical path; the committee build belongs to the epoch boundary.
 
 ## 10. N3 probe of the public testnet relay (2026-10-14, owner-approved)
