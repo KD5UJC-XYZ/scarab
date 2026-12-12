@@ -196,6 +196,16 @@ class MinSigVectorSuite extends munit.FunSuite:
     assertEquals(right(VerificationKey.fromBytes(padded)), vk)
   }
 
+  // cardano-base 3446787a reads a proof as it reads a key (`rawDecodeFixedSized`, `cardano-crypto-
+  // class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:654-665`): the 96 bytes go to
+  // `blst_p1_deserialize`, which with the compression flag set uncompresses the first 48 and ignores
+  // the rest (`POINTonE1_Deserialize_Z`, blst v0.3.14 `src/e1.c:328-347`).
+  test("a 96-byte proof with the compression flag is read from its first 48 bytes, as blst does") {
+    val pop = devnetPools.head.pop
+    val padded = Bytes.wrap(pop.point.compress() ++ Array.fill[Byte](48)(7))
+    assertEquals(right(ProofOfPossession.fromBytes(padded)), pop)
+  }
+
   test(
     "a certificate's signature is read without the subgroup check, and refused by verification"
   ) {
