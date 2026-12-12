@@ -23,9 +23,10 @@ import xyz.kd5ujc.scarab.ledger.state.{
 // f649f975 `eras/conway/impl/src/Cardano/Ledger/Conway/Governance/Procedures.hs` and
 // `Governance/Proposals.hs`, the same at 29a7d656): each action's state, by era as the reference's
 // `GovActionState era` and `Proposals era` are, in an ordered map, and the four trees of the
-// purposes that have a parent. These are the governance rule's state; the node keeps its own record
-// of them (`xyz.kd5ujc.scarab.ledger.Proposals`), which each era reads in and writes back
-// (`conway/ConwayProposals.scala`), so nothing persisted changes.
+// purposes that have a parent. These are the proposals Conway's and Dijkstra's governance states
+// hold. The node's flat record of them (`xyz.kd5ujc.scarab.ledger.Proposals`) is made of Conway's
+// (`conway/ConwayProposals.scala`), its vote maps views of the era's, for the flat pulser, RATIFY,
+// the queries and the SCLS export; a stored record is read into the era's as `mkProposals` reads it.
 
 /** One field of a [[GovRelation]], the one of purpose `P`, for every `F`: the reference's rank-2
   * `forall f. Lens' (GovRelation f) (f (GovPurposeId p))` (`grPParamUpdateL` to `grConstitutionL`,
@@ -316,7 +317,7 @@ object Proposals:
       ps: Proposals[E]
   ): Option[GovActionState[E]] = ps.pProps.get(gai)
 
-  /** `mkProposals` (`Proposals.hs:338-357`, cardano-ledger f649f975): the store of the actions
+  /** `mkProposals` (`Proposals.hs:338-356`, cardano-ledger f649f975): the store of the actions
     * `omap`, in their order, over the roots `pgais`, each added as [[proposalsAddAction]] adds it;
     * the first action that cannot be (`fail "mkProposals: Could not add a proposal"`,
     * [[ProposalsReadError.Unattached]]); or a store whose ordered map is not the actions given
