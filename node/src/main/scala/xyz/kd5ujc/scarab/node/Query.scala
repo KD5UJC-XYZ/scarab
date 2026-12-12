@@ -314,7 +314,7 @@ object Projection:
       donation: mirror.Coin
   )(using era: ShelleyBasedEra[E]): Json =
     def flatGovJson(conway: Option[mirror.ConwayGovState]): Json =
-      val proposals = conway.fold(flat.Proposals.empty)(_.proposals)
+      val proposals = conway.fold(flat.Proposals.empty)(g => ConwayProposals.toStored(g.proposals))
       Json.obj(
         "proposals" -> proposals.actions.map(proposal).asJson,
         "committee" -> committee(conway.flatMap(_.committee)),

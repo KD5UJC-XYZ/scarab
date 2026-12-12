@@ -7,7 +7,6 @@ import cats.mtl.{Raise, Stateful, Tell}
 import xyz.kd5ujc.scarab.ledger.era.{
   Phase2Deferral,
   Proposals,
-  ProposalsReadError,
   ScriptVerdictUnavailable,
   StAnnTx,
   TxCert,
@@ -24,12 +23,11 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   LedgerEnv,
   LedgerEvent,
   LedgerPredFailure,
-  ProposalsRecord,
   UtxoContext,
   UtxoStateDefect
 }
-import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment, RuleT, contramap}
-import xyz.kd5ujc.scarab.ledger.state.{CertState, Conway, LedgerState}
+import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judgment, RuleT, contramap, focus}
+import xyz.kd5ujc.scarab.ledger.state.{CertState, Conway, ConwayLedgerState, LedgerState}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 
 /** The judgments of Conway's era rules the ledger-rules report runs besides MEMPOOL
@@ -58,12 +56,9 @@ object LedgerRulesEra:
       summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Ledger(_))
     given Raise[F, GovDefect] =
       summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.Gov(_))
-    given Raise[F, ProposalsReadError] =
-      summon[Raise[F, ConwayRuleDefect]].contramap(ConwayRuleDefect.ProposalsRead(_))
-
-    // one transaction's LEDGER: the proposals read from the node's record on every read and
-    // written back on every write
-    given Stateful[F, Proposals[Conway]] = ProposalsRecord.stateful[F, Conway]
+    // one transaction's LEDGER: the proposals the governance state's field
+    given Stateful[F, Proposals[Conway]] =
+      summon[Stateful[F, LedgerState[Conway]]].focus(ConwayLedgerState.proposals)
 
     def lifted(evaluator: ScriptEvaluator[Id]): ScriptEvaluator[F] =
       request => Monad[F].map(Monad[F].unit)(_ => evaluator.evaluate(request))
@@ -80,7 +75,7 @@ object LedgerRulesEra:
     * f649f975) on `stAnnTx` from `state`, at the root. In a block LEDGER runs two levels down,
     * under BBODY and LEDGERS (`Shelley/Rules/Ledgers.hs:201-211`), and the parity of the depth
     * fixes the order its failures are reported in (`Judgment.flatten`), so the root orders them as
-    * a block does. Its proposals are the governance state's record ([[ProposalsRecord]]).
+    * a block does. Its proposals are the governance state's.
     */
   def ledger(
       globals: Globals,

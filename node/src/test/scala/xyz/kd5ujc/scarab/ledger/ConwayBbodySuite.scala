@@ -2340,7 +2340,7 @@ class ConwayBbodySuite extends FailsOnUncaught:
     assert(j.era.isRight, s"${j.era}")
     j.era.foreach((ls, _) =>
       assertEquals(
-        ls.utxo.gov.proposals.actions.map(_.id),
+        StoredProposals.stored(ls.utxo.gov.proposals).actions.map(_.id),
         txs.map(t => xyz.kd5ujc.scarab.ledger.GovActionId(t.id, 0))
       )
     )

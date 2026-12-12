@@ -7,7 +7,6 @@ import xyz.kd5ujc.scarab.ledger.{
   EnactState as StoredEnactState,
   GovActionState as StoredGovActionState,
   ProtocolParams,
-  Proposals as StoredProposals,
   RatifyState as StoredRatifyState
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayProposals}
@@ -60,16 +59,18 @@ enum GovStateReadError:
 
 /** How era `E` reads the node's flat record of the governance state (the flat
   * [[xyz.kd5ujc.scarab.ledger.state.ConwayGovState]]) into its [[ConwayGovState]]: its parameters,
-  * its proposals and each action state the record holds. Glue: Conway's ledger state holds the flat
-  * record, whose proposals Conway's rules read and write (`ProposalsRecord`); Dijkstra's holds the
-  * era's record, read from Conway's flat one where the chain enters Dijkstra ([[fromStored]]).
-  * Nothing writes the era's governance state back whole. One instance per era, in the companion.
+  * its proposals, which the record holds as Conway's [[Proposals]], and each action state the
+  * pulser's record holds. Glue: Conway's ledger state holds the flat record, whose proposals are
+  * the era's, which Conway's rules read and write in place; Dijkstra's holds the era's record, read
+  * from Conway's where the chain enters Dijkstra ([[fromStored]]). Nothing writes the era's
+  * governance state back whole. One instance per era, in the companion.
   */
 sealed trait GovStateRecord[E <: EraTag]:
   /** The era's fields of the node's parameters. */
   def pparams(p: ProtocolParams): Either[PParamsError, PParams[E]]
 
-  def proposals(stored: StoredProposals): Either[ProposalsReadError, Proposals[E]]
+  /** Conway's proposals as the era's. */
+  def proposals(conway: Proposals[Conway]): Either[ProposalsReadError, Proposals[E]]
   def action(stored: StoredGovActionState): Either[ProposalsReadError, GovActionState[E]]
 
 object GovStateRecord:
@@ -94,14 +95,14 @@ object GovStateRecord:
     case FuturePParams.PotentialPParamsUpdate(pp) =>
       StoredFuturePParams.PotentialPParamsUpdate(pp.map(view))
 
-  /** Conway's: its parameters ([[ConwayPParams.fromStored]]) and proposals ([[ConwayProposals]]),
-    * whose every action the record holds.
+  /** Conway's: its parameters ([[ConwayPParams.fromStored]]), its proposals as they are, and the
+    * actions of the pulser's record ([[ConwayProposals]]).
     */
   given conway: GovStateRecord[Conway] with
     def pparams(p: ProtocolParams): Either[PParamsError, PParams[Conway]] =
       ConwayPParams.fromStored(p).map(PParams[Conway](_))
-    def proposals(stored: StoredProposals): Either[ProposalsReadError, Proposals[Conway]] =
-      ConwayProposals.fromStored(stored)
+    def proposals(conway: Proposals[Conway]): Either[ProposalsReadError, Proposals[Conway]] =
+      Right(conway)
     def action(stored: StoredGovActionState): Either[ProposalsReadError, GovActionState[Conway]] =
       ConwayProposals.action(stored)
 
@@ -111,8 +112,8 @@ object GovStateRecord:
   given dijkstra: GovStateRecord[Dijkstra] with
     def pparams(p: ProtocolParams): Either[PParamsError, PParams[Dijkstra]] =
       DijkstraPParams.fromStored(p).map(PParams[Dijkstra](_))
-    def proposals(stored: StoredProposals): Either[ProposalsReadError, Proposals[Dijkstra]] =
-      DijkstraProposals.fromStored(stored)
+    def proposals(conway: Proposals[Conway]): Either[ProposalsReadError, Proposals[Dijkstra]] =
+      DijkstraProposals.fromConway(conway)
     def action(
         stored: StoredGovActionState
     ): Either[ProposalsReadError, GovActionState[Dijkstra]] =
@@ -157,7 +158,7 @@ object GovStateRecord:
       p.traverse(params[E](GovStateParams.Future, _)).map(FuturePParams.PotentialPParamsUpdate(_))
 
   /** The node's record of the governance state as era `E` 's [[ConwayGovState]]: each field the
-    * record's at the era's types, the proposals rebuilt as `mkProposals` rebuilds them
+    * record's at the era's types, the proposals Conway's as the era's
     * ([[GovStateRecord.proposals]]) and the actions of the ratification and of the pulser's
     * snapshot each read as one of the proposals is, in their order.
     */

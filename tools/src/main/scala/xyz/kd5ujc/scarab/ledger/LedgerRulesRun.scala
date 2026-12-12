@@ -12,7 +12,6 @@ import xyz.kd5ujc.scarab.ledger.era.{
   GovActionPurpose,
   GovRelation,
   Proposals,
-  ProposalsReadError,
   Tx as EraTx,
   TxLevel
 }
@@ -23,8 +22,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayDelegPredFailure,
   ConwayMempoolRun,
   ConwayRuleDefect,
-  CertsEnv,
-  ProposalsRecord
+  CertsEnv
 }
 import xyz.kd5ujc.scarab.ledger.state.{
   Conway,
@@ -332,18 +330,14 @@ object LedgerRulesRun:
     val needed = kept.exists(unregisteredCredential(_).isDefined)
     val attributed =
       if needed then unregistered(tx, c)
-      else Right(Map.empty[StateCredential[Staking], CertificateKind])
-    attributed.fold(
-      e => LedgerRulesVerdict.Unjudged(NoVerdict.Rules(ConwayRuleDefect.ProposalsRead(e))),
-      a =>
-        LedgerRulesVerdict.Refused(
-          kept,
-          dropped,
-          FailureContext(
-            EraTxBody.conway.inputs[TxLevel.Top](body(tx))(using EraTxBody.conway.top).nonEmpty,
-            a
-          )
-        )
+      else Map.empty[StateCredential[Staking], CertificateKind]
+    LedgerRulesVerdict.Refused(
+      kept,
+      dropped,
+      FailureContext(
+        EraTxBody.conway.inputs[TxLevel.Top](body(tx))(using EraTxBody.conway.top).nonEmpty,
+        attributed
+      )
     )
 
   private def unregisteredCredential(
@@ -371,44 +365,42 @@ object LedgerRulesRun:
     * and the certificate after which a credential's refusals grow is the one that refused it. From
     * protocol version 11 LEDGER drains the withdrawals before CERTS, which changes no registration.
     * A credential refused by certificates of more than one kind is left out: its failures do not
-    * say which is which. The proposals are the node's record, which the era cannot always read
-    * ([[ProposalsReadError]]).
+    * say which is which. The proposals are the governance state's, the era's.
     */
   private def unregistered(
       tx: EraTx[TxLevel.Top, Conway],
       c: LedgerRulesContext
-  ): Either[ProposalsReadError, Map[StateCredential[Staking], CertificateKind]] =
+  ): Map[StateCredential[Staking], CertificateKind] =
     val ls = c.ledger
     val gov = ConwayLedgerState.gov.get(ls)
-    ProposalsRecord.conway.read(gov.proposals).map { proposals =>
-      val committeeProposals = Proposals
-        .proposalsWithPurpose[Conway, GovActionPurpose.Committee](
-          GovRelation.grCommitteeL,
-          proposals
-        )
-      val env = CertsEnv[Conway](tx, c.pp, c.epoch, gov.committee, committeeProposals)
-      val certificates =
-        EraTxBody.conway.certs[TxLevel.Top](body(tx))(using EraTxBody.conway.top)
-      def refusals(prefix: Int): Map[StateCredential[Staking], Int] =
-        LedgerRulesEra.certs(
-          c.judging.globals,
-          env,
-          ConwayLedgerState.cert.get(ls),
-          certificates.take(prefix)
-        ) match
-          case Right(Left(failures)) =>
-            failures.toChain.toVector
-              .flatMap(certsUnregistered)
-              .groupMapReduce(identity)(_ => 1)(_ + _)
-          case _ => Map.empty
-      val counts = (0 to certificates.size).map(refusals)
-      certificates.indices
-        .flatMap { i =>
-          val grown = counts(i + 1).collect { case (k, n) if n > counts(i).getOrElse(k, 0) => k }
-          grown.flatMap(k => CertificateKind.of(certificates(i)).map(k -> _))
-        }
-        .groupMap(_._1)(_._2)
-        .collect { case (k, kinds) if kinds.distinct.size == 1 => kinds.headOption.map(k -> _) }
-        .flatten
-        .toMap
-    }
+    val proposals = gov.proposals
+    val committeeProposals = Proposals
+      .proposalsWithPurpose[Conway, GovActionPurpose.Committee](
+        GovRelation.grCommitteeL,
+        proposals
+      )
+    val env = CertsEnv[Conway](tx, c.pp, c.epoch, gov.committee, committeeProposals)
+    val certificates =
+      EraTxBody.conway.certs[TxLevel.Top](body(tx))(using EraTxBody.conway.top)
+    def refusals(prefix: Int): Map[StateCredential[Staking], Int] =
+      LedgerRulesEra.certs(
+        c.judging.globals,
+        env,
+        ConwayLedgerState.cert.get(ls),
+        certificates.take(prefix)
+      ) match
+        case Right(Left(failures)) =>
+          failures.toChain.toVector
+            .flatMap(certsUnregistered)
+            .groupMapReduce(identity)(_ => 1)(_ + _)
+        case _ => Map.empty
+    val counts = (0 to certificates.size).map(refusals)
+    certificates.indices
+      .flatMap { i =>
+        val grown = counts(i + 1).collect { case (k, n) if n > counts(i).getOrElse(k, 0) => k }
+        grown.flatMap(k => CertificateKind.of(certificates(i)).map(k -> _))
+      }
+      .groupMap(_._1)(_._2)
+      .collect { case (k, kinds) if kinds.distinct.size == 1 => kinds.headOption.map(k -> _) }
+      .flatten
+      .toMap

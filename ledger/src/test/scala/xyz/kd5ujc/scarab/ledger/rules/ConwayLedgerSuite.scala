@@ -23,6 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{
   RewardAccount,
   Script,
   ScriptKind,
+  StoredProposals,
   TestLedger,
   TxEnv,
   Value,
@@ -185,7 +186,7 @@ class ConwayLedgerSuite extends FunSuite:
   private def pStateOf(nes: NewEpochState[Conway]): PState = ConwayLedgerState.pState.get(nes.es.ls)
 
   private def proposalsOf(nes: NewEpochState[Conway]): Proposals =
-    ConwayLedgerState.proposals.get(nes.es.ls)
+    StoredProposals.stored(ConwayLedgerState.proposals.get(nes.es.ls))
 
   private def utxoOf(nes: NewEpochState[Conway]): node.Utxo = nes.es.ls.utxo.utxo.utxo
 
@@ -296,7 +297,7 @@ class ConwayLedgerSuite extends FunSuite:
       dState = cert.dState.copy(accounts = ConwayAccounts(Sorted.map(accounts)))
     )
     val withGov = ConwayLedgerState.gov.modify(
-      _.copy(proposals = proposals, committee = committee)
+      _.copy(proposals = StoredProposals.typed(proposals), committee = committee)
     )(ConwayLedgerState.cert.replace(withCert)(ls))
     val built = ConwayNewEpochState.ls.replace(withGov)(registered)
     val deposited = NativeRules.obligation(built)
@@ -841,7 +842,7 @@ class ConwayLedgerSuite extends FunSuite:
     import cats.data.{Chain, NonEmptyChain}
     import cats.mtl.{Raise, Stateful, Tell}
     import xyz.kd5ujc.scarab.ledger.era.{EraLedgerRun, Phase2Deferral, Proposals as EraProposals}
-    import xyz.kd5ujc.scarab.ledger.era.rules.{LedgerEvent, ProposalsRecord}
+    import xyz.kd5ujc.scarab.ledger.era.rules.LedgerEvent
     type Rec = era.rules.LedgerPredFailure[Conway]
     type Ev = LedgerEvent[Conway]
     type Stop = Either[EraLedgerRun.Defect, Rec]
@@ -865,9 +866,8 @@ class ConwayLedgerSuite extends FunSuite:
       stop.contramap(d => Left(EraLedgerRun.Defect.Utxo(d)))
     given Raise[K, node.LedgerDefect] = stop.contramap(d => Left(EraLedgerRun.Defect.Ledger(d)))
     given Raise[K, era.rules.GovDefect] = stop.contramap(d => Left(EraLedgerRun.Defect.Gov(d)))
-    given Raise[K, era.ProposalsReadError] =
-      stop.contramap(d => Left(EraLedgerRun.Defect.Proposals(d)))
-    given Stateful[K, EraProposals[Conway]] = ProposalsRecord.stateful[K, Conway]
+    given Stateful[K, EraProposals[Conway]] =
+      summon[Stateful[K, LedgerState[Conway]]].focus(ConwayLedgerState.proposals)
     given Judge[K, Rec] = Judge.raising[K, Rec, Stop](Right(_))
     given Phase2Deferral[K, Conway] = Phase2Deferral.now
     val ctx = TestLedger.env

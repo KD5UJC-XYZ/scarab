@@ -178,7 +178,7 @@
    "evidence": [
     "ConwayLedgerChecksSuite"
    ],
-   "note": "the reference's transition generic in its era over the reference's classes, the sub-rules UTXOW, CERTS and GOV called as UTXOW calls UTXO, UTXOW given Conway's UTXO (UtxoRule.conway, EraRule \"UTXO\" ConwayEra), each a sub-rule (Judge.nest) whose failures and events are embedded (EmbedInLedger); the withdrawals' move by the build the judgment's Globals name (WithdrawalsRule); GOV's state the era's proposals in their own capability beside the ledger state, as DijkstraLedger's, held by the caller (ConwayBlockRun reads the node's record once a block and writes it back once; ProposalsRecord.stateful on every read and write); the committee's actions CERTS reads are those of the proposals before the transaction (proposalsWithPurpose grCommitteeL, :367-370), the era's action states; the UTxO set the reference-script size reads is the stored outputs of the body's inputs, collateral and reference inputs; the defects of the sub-rules stay their own raises; the epoch, where the environment has none, is the total epochOf of Globals' geometry, where the reference's epochFromSlot (Slot.hs:66-69) reads its Globals' epoch information and fails outside a bounded history: the suites show the result within the history only (CNF-2)",
+   "note": "the reference's transition generic in its era over the reference's classes, the sub-rules UTXOW, CERTS and GOV called as UTXOW calls UTXO, UTXOW given Conway's UTXO (UtxoRule.conway, EraRule \"UTXO\" ConwayEra), each a sub-rule (Judge.nest) whose failures and events are embedded (EmbedInLedger); the withdrawals' move by the build the judgment's Globals name (WithdrawalsRule); GOV's state the era's proposals in their own capability beside the ledger state, as DijkstraLedger's, held by the caller (ConwayBlockRun takes them from the governance state once a block and puts them back once; the mempool focuses on the governance state's field, the reference's proposalsGovStateL); the committee's actions CERTS reads are those of the proposals before the transaction (proposalsWithPurpose grCommitteeL, :367-370), the era's action states; the UTxO set the reference-script size reads is the stored outputs of the body's inputs, collateral and reference inputs; the defects of the sub-rules stay their own raises; the epoch, where the environment has none, is the total epochOf of Globals' geometry, where the reference's epochFromSlot (Slot.hs:66-69) reads its Globals' epoch information and fails outside a bounded history: the suites show the result within the history only (CNF-2)",
    "structure": "differs",
    "upstream": [
     {
@@ -274,69 +274,6 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "validateWithdrawalsDelegated"
-    }
-   ]
-  },
-  "def ledger.era.rules.ProposalsRecord#read": {
-   "class": "Mirror",
-   "digest": "b48b433b9ca28bdd",
-   "evidence": [
-    "ConwayLedgerChecksSuite"
-   ],
-   "note": "the record read into the era's Proposals, a typed ProposalsReadError where it cannot be",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs",
-     "lines": [
-      424,
-      424
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "proposalsGovStateL"
-    }
-   ]
-  },
-  "def ledger.era.rules.ProposalsRecord#write": {
-   "class": "Mirror",
-   "digest": "8c37c3696c61be85",
-   "evidence": [
-    "ConwayLedgerChecksSuite"
-   ],
-   "note": "the era's Proposals written back as the node's record, which holds every Conway action",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs",
-     "lines": [
-      424,
-      424
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "proposalsGovStateL"
-    }
-   ]
-  },
-  "def ledger.era.rules.ProposalsRecord.stateful": {
-   "class": "Mirror",
-   "digest": "298ffa5a211a53c3",
-   "evidence": [
-    "ConwayLedgerChecksSuite"
-   ],
-   "note": "the proposals of the ledger state's record as a capability, read on get and written on set, the record's read refusals raised",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs",
-     "lines": [
-      424,
-      424
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "proposalsGovStateL"
     }
    ]
   },
@@ -468,48 +405,6 @@
      "symbol": "ledgersTransition"
     }
    ]
-  },
-  "given ledger.era.rules.ProposalsRecord.conway": {
-   "class": "Mirror",
-   "digest": "278f4383c2df2296",
-   "evidence": [
-    "ConwayLedgerChecksSuite"
-   ],
-   "note": "Conway's, over ConwayProposals.fromStored and toStored",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs",
-     "lines": [
-      430,
-      430
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "proposalsGovStateL"
-    }
-   ]
-  },
-  "trait ledger.era.rules.ProposalsRecord": {
-   "class": "Mirror",
-   "digest": "e8e559e248ed7dcb",
-   "evidence": [
-    "ConwayLedgerChecksSuite"
-   ],
-   "note": "the reference's proposalsGovStateL over the node's record of the proposals, read into the era's Proposals and written back, until the governance state holds the reference's Proposals era (#85)",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "eras/conway/impl/src/Cardano/Ledger/Conway/Governance.hs",
-     "lines": [
-      424,
-      424
-     ],
-     "repository": "IntersectMBO/cardano-ledger",
-     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
-     "symbol": "proposalsGovStateL"
-    }
-   ]
   }
  },
  "glue": [
@@ -521,11 +416,10 @@
     "object ledger.era.rules.AlonzoLedgers",
     "object ledger.era.rules.BabbageLedgers",
     "object ledger.era.rules.ConwayLedger",
-    "object ledger.era.rules.ProposalsRecord",
     "object ledger.era.rules.ShelleyLedger",
     "object ledger.era.rules.ShelleyLedgers"
    ],
-   "reason": "the companions of LEDGER's and LEDGERS's failures, injection, embeddings and proposals record, with each failure's equality with itself only; the objects that stand for the reference's Rules/Ledger and Rules/Ledgers modules; and a sub-rule's events wrapped into the rule's (toldIn) and a vocabulary refusal raised as a defect (vocabDefect), which the reference's trans and its total types do"
+   "reason": "the companions of LEDGER's and LEDGERS's failures, injection and embeddings, with each failure's equality with itself only; the objects that stand for the reference's Rules/Ledger and Rules/Ledgers modules; and a sub-rule's events wrapped into the rule's (toldIn) and a vocabulary refusal raised as a defect (vocabDefect), which the reference's trans and its total types do"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/Ledger.scala"

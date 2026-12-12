@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.protocol.StateLayout
 import java.nio.file.Path
 import munit.FunSuite
@@ -178,7 +179,7 @@ class ConwayGovChecksSuite extends FunSuite:
       s.gov.committee
     )
     val netId = s.globals.networkId
-    val state = right(s"${s.label}: the stored proposals")(EraGovRun.proposals(s.gov.proposals))
+    val state = s.gov.proposals
     right(s"${s.label}: a defect")(EraGovRun.run(env, signal, netId, state, depth))
 
   /** The failures the typed predicates report, as the reference's transition runs them: per
@@ -241,7 +242,7 @@ class ConwayGovChecksSuite extends FunSuite:
     val bytes = HaskellLedgerFile
       .codecs(StateLayout.Node11_1)
       .govState[Conway]
-      .write(s.gov.copy(proposals = after))
+      .write(s.gov.copy(proposals = StoredProposals.typed(after)))
       .fold(e => fail(s"${s.label}: the state: $e"), identity)
     "A:" + FlatRecordings.digest(bytes)
 
@@ -311,7 +312,7 @@ class ConwayGovChecksSuite extends FunSuite:
     * the proposals before it give ([[Kept]]).
     */
   private def kept(s: Seen, after: xyz.kd5ujc.scarab.ledger.Proposals): Vector[Kept] =
-    val before = s.gov.proposals.byId
+    val before = StoredProposals.stored(s.gov.proposals).byId
     val tx = s.typed.body
     val added =
       tx.proposalProcedures.toVector.zipWithIndex.map((p, i) =>

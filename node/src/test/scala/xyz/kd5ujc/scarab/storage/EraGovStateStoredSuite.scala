@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.storage.haskell.state.CapturedNewEpochState
 import java.nio.file.{Files, Path}
 import munit.FunSuite
@@ -96,7 +97,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     val state = right(s"$what decode")(codec.decode(nes))
     val flat: ConwayGovState = state.es.ls.utxo.gov
     val back = through(what, flat)
-    assertEquals(back, flat, what)
+    assertSame(back, flat, what)
     assertEquals(codec.write(withGov(state, back)), Right(nes.original), what)
     counts[Conway](what, flat)
 
@@ -106,6 +107,13 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     state.copy(es =
       state.es.copy(ls = state.es.ls.copy(utxo = state.es.ls.utxo.copy(gov = gs.flip(g))))
     )
+
+  /** `a` is `b`, and is by cats' `Eq` too, which compares each action's proposal as it was read, as
+    * the flat record compared them; `==` on the era's proposal does not.
+    */
+  private def assertSame(a: ConwayGovState, b: ConwayGovState, what: String): Unit =
+    assertEquals(a, b, what)
+    assert(cats.Eq[ConwayGovState].eqv(a, b), s"$what, by the flat record's Eq")
 
   /** `flat` read into Conway's record and written back. */
   private def through(what: String, flat: ConwayGovState): ConwayGovState =
@@ -121,10 +129,10 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     val era = right(s"$what fromStored")(GovStateRecord.fromStored[E](flat))
     assertEquals(
       gov.obligationGovState(ev(era)).oblProposal.value,
-      flat.proposals.totalDeposits,
+      StoredProposals.stored(flat.proposals).totalDeposits,
       what
     )
-    val actions = flat.proposals.actions
+    val actions = StoredProposals.stored(flat.proposals).actions
     Counts(
       actions.size,
       actions.map(a => a.committeeVotes.size + a.drepVotes.size + a.poolVotes.size).sum,
@@ -177,10 +185,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     assertEquals(eraCounts("flatOf", era), Counts(0, 0, 0, 0))
     val enact = ratify.rsEnactState
     ConwayGovState(
-      FlatProposals(
-        Vector.empty,
-        ConwayProposals.prevIds(EraProposals.toPrevGovActionIds(era.cgsProposals.pRoots))
-      ),
+      EraProposals.empty[Conway](EraProposals.toPrevGovActionIds(era.cgsProposals.pRoots)),
       era.cgsCommittee,
       era.cgsConstitution,
       GovStateRecord.view(era.cgsCurPParams),
@@ -421,7 +426,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     val pulser = base.drepPulsing
     val enact = pulser.ratify.enact
     base.copy(
-      proposals = store,
+      proposals = StoredProposals.typed(store),
       futurePParams = StoredFuturePParams.DefinitePParamsUpdate(base.curPParams),
       drepPulsing = pulser.copy(
         snapshot = pulser.snapshot.copy(proposals = actions),
@@ -455,7 +460,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
     val conway = nesOf(conwayPath, conwayCodec)
     val conwayFlat = holding(conway.es.ls.utxo.gov)
     val conwayBack = through("Conway", conwayFlat)
-    assertEquals(conwayBack, conwayFlat)
+    assertSame(conwayBack, conwayFlat, "Conway")
     assertEquals(
       right("Conway written back")(conwayCodec.write(withGov(conway, conwayBack))),
       right("Conway written")(conwayCodec.write(withGov(conway, conwayFlat)))
@@ -581,7 +586,7 @@ class EraGovStateStoredSuite extends FunSuite with ExternalInputs:
   private def restoredThrough(what: String, flat: ConwayGovState): Unit =
     val era = restoredRead[Conway](what, flat)
     val back = ConwayGovWrite.toStored(era, GovStateBases.of(flat))
-    assertEquals(back, flat, what)
+    assertSame(back, flat, what)
     val backEnact = back.drepPulsing.ratify.enact
     val written = Vector(
       back.curPParams,

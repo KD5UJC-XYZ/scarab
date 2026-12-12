@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.{
   Proposal,
   RelayPort,
   RewardAccount,
+  StoredProposals,
   Vote
 }
 import xyz.kd5ujc.scarab.ledger.Credential as NodeCredential
@@ -288,7 +289,10 @@ object V10BodyCases extends Assertions:
       .modify(_.updated(first, likelihood))(withPool)
     val withProposal = ConwayNewEpochState.ls
       .andThen(ConwayLedgerState.proposals)
-      .modify(p => p.copy(actions = p.actions :+ proposal(voters)))(withLikelihood)
+      .modify { p =>
+        val record = StoredProposals.stored(p)
+        StoredProposals.typed(record.copy(actions = record.actions :+ proposal(voters)))
+      }(withLikelihood)
     future match
       case FutureParams.Added =>
         val future = StakePoolParams(

@@ -12,7 +12,7 @@
  "entries": {
   "def storage.haskell.state.GovStateCodecs#conwayGovStateWith": {
    "class": "Mirror",
-   "digest": "ee0aff64c8b9a7cb",
+   "digest": "8b6682625b7005d9",
    "evidence": [
     "DijkstraPParamsStateSuite"
    ],

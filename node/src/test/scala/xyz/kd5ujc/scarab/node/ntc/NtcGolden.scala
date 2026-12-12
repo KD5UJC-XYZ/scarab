@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.ntc
 
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
@@ -320,7 +321,7 @@ object NtcGolden:
     val pointOfNoReturn =
       mirrorEnv.geometry.firstSlot(epoch + 1) - 2 * mirrorEnv.geometry.stabilityWindow.toBigInt
     val nextGov = native.ConwayGovState(
-      Proposals(states, roots),
+      StoredProposals.typed(states, roots),
       Some(committee),
       constitution,
       params,

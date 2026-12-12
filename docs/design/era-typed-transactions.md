@@ -1280,13 +1280,12 @@ Conway's rules on the classes follow as the rest of stage 2.
     - every refusal GOV alone gave holds one failure, so the byte-for-byte comparison does not tell the depth's
       order of several; the cases GOV refused with other rules (`certs-gov-utxow`, `gov-proposal-wrong-deposit`)
       are compared through LEDGER (below);
-    - `ProposalsReadError` is reached by crafted stores only (`EraProposalsSuite`): the node's record is written
-      by Conway's rules themselves (`ProposalsRecord`).
+    - `ProposalsReadError` is reached by crafted stores only (`EraProposalsSuite`): Conway's rules hold the
+      proposals in the era's form, the governance state's own field, and read no record of them.
   - Not yet (#85): the committee in the environment as the reference's `Committee era`; the votes of a transaction
     as the reference's typed voter (an action's state holds them under it, below). The ordered
-    map is a vector, and the proposals are read once a block by the block's run (below) and per transaction
-    elsewhere, which the Conway switch must make cheap for the mempool too, as the
-    flat rule's single pass over the votes was (#94). The flat rule, deleted in stage 3, numbered proposals with an
+    map is a vector, and the proposals are the governance state's own field: the block's run holds them for the
+    block (below), and a judgment of one transaction, the mempool's among them, focuses on the field. The flat rule, deleted in stage 3, numbered proposals with an
     unbounded index (`zipWithIndex`), where the reference's is a `Word16`: a 65,537th proposal told them apart.
 - **The governance state** (`era/Governance.scala`, `era/GovStateRecord.scala`, `era/dijkstra/DijkstraProposals.scala`;
   `Conway/Governance.hs`, `Governance/Internal.hs`, `Governance/DRepPulser.hs` and `State/Governance.hs`,
@@ -1343,6 +1342,25 @@ Conway's rules on the classes follow as the rest of stage 2.
     proposals update keys the flat record cannot hold; it reads them from the governance state once the state
     holds the era's record. The stored record's flip to the era's, and its codec, are a format change of their
     own (FMT-1). RATIFY and ENACT, and Dijkstra's EPOCH, are below; Dijkstra's tick on these records follows (#85).
+  - **As built (Conway's proposals in the era's form; FMT-1, asked 2026-12-11T17:37:38Z, approved
+    18:47:40Z):** Conway's governance state holds its proposals as the era's `Proposals[Conway]`, as the
+    reference's `cgsProposals` does (`Conway/Governance.hs:243-259`, cardano-ledger f649f975) and as Dijkstra's
+    state holds its own. EPOCH's enactment applies to them in place (`Rules/Epoch.hs:314-320`) and counts their
+    deposits by `gasDeposit` (`Conway/Governance.hs:416`); LEDGER and the mempool focus on the governance state's
+    field, the reference's `proposalsGovStateL`, so `ProposalsRecord`, the read on every transaction and its
+    raise of `ProposalsReadError` are gone (the error itself stays, for `mkProposals`, the reading of a stored
+    record and the state codecs); where the chain enters Dijkstra, Conway's proposals are translated
+    (`DijkstraProposals.fromConway`, the reference's `translateProposals`, `Dijkstra/Translation.hs:159-160` at
+    9df9f98c), each action converted and the forest rebuilt with `mkProposals`, where the reference's fold keeps
+    the roots and the trees as they are; for Conway's proposals the rebuild adds every action and gives the same
+    roots and trees (`DijkstraTranslationSuite`). The state codec writes them to the bytes the flat record it replaced was written to
+    (`ConwayProposalsCodecSuite` against a copy of the flat writer; the V10 body and snapshot goldens unchanged).
+    A native snapshot's proposals are read as written and built as `mkProposals` builds them, so a snapshot holding
+    an action that attaches to no tree, or one id twice, is refused at restore and deleted (`SnapshotFallbackSuite`).
+    The flat pulser and RATIFY, the queries and the SCLS export still read the node's flat record
+    (`ConwayProposals.toStored`), whose vote maps are read-only views of the era's (`VotesView`): an Optimisation
+    (REF-6) approved 2026-12-11, whose laws, and the flat pulser's and RATIFY's equal answers on the views and on
+    plain maps, `VotesViewSuite` holds.
 - **RATIFY and ENACT** (`era/Ratify.scala`, `era/rules/Ratify.scala`, `era/rules/Enact.scala`; `Conway/Rules/Ratify.hs`,
   `Conway/Rules/Enact.hs`, `Governance/Internal.hs:311-606` and `Conway/Governance.hs:526-577`, cardano-ledger
   f649f975; both eras' RATIFY and ENACT are Conway's, `Dijkstra/Era.hs:208, 226` at 9df9f98c):
@@ -1631,8 +1649,9 @@ Conway's rules on the classes follow as the rest of stage 2.
   - With nothing writing Dijkstra's record into the flat one, the write side of the glue is gone (#85):
     `GovStateRecord` only reads (`fromStored`, `ratifyStateFromStored`), and `DijkstraProposals` reads a flat
     proposal only (`fromFlat`), so the refusal of an update of keys 34 to 56 is gone with it, and with it
-    `ProposalsWriteError`: Conway's rules write the proposals alone (`ProposalsRecord.write`), which every action
-    fits, and Conway's rule defect, block defect and pool no-verdict for proposals the record cannot hold are gone.
+    `ProposalsWriteError`: Conway's rules write the proposals alone (the `write` of `ProposalsRecord`, which the
+    governance state's own field has replaced), which every action fits, and Conway's rule defect, block defect and
+    pool no-verdict for proposals the record cannot hold are gone.
     Conway's whole state is written back only by the tests that read a recorded record and back
     (`ConwayGovWrite`, `GovStateBases`). The tests that wrote Dijkstra's record back read the flat record instead:
     each action as Conway reads it (`EraGovStateStoredSuite`), the flat rule's proposals read back into the era's (`EraEpochGovSuite`),
@@ -1649,8 +1668,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     the DReps' expiries and the accounts drained where the build moves them to LEDGER (`WithdrawalsRule`, from the
     judgment's `Globals`), CERTS, then GOV with the certificate state after CERTS; for every transaction UTXOW, with
     the certificate state before the transaction in its environment. Each sub-rule is nested, its failures and
-    events embedded (`EmbedInLedger`). GOV's proposals are the node's record read into the era's and written back
-    (`ProposalsRecord`), a record the era cannot read a raised `ProposalsReadError`. `ShelleyLedgers.ledgersTransition`
+    events embedded (`EmbedInLedger`). GOV's proposals are the governance state's own field, the era's
+    (`proposalsGovStateL`). `ShelleyLedgers.ledgersTransition`
     annotates each transaction against the UTxO set it is judged on and nests LEDGER with its `TxIx`. Where the
     environment has no epoch, it is the slot's by the total `epochOf` of `Globals`' geometry, where the reference's
     `epochFromSlot` (`Slot.hs:66-69`) reads its `Globals`' epoch information and fails outside a bounded history.
@@ -2748,11 +2767,10 @@ Conway's rules on the classes follow as the rest of stage 2.
   - The proposals: Conway's LEDGER, LEDGERS and BBODY take the proposals GOV judges as a capability beside the ledger
     state, as Dijkstra's LEDGER does, and CERTS's committee actions are those of the proposals before the transaction
     (`proposalsWithPurpose grCommitteeL`, `Conway/Rules/Ledger.hs:367-370`, cardano-ledger f649f975). `ConwayBlockRun`
-    holds them beside the BBODY state, read from the node's record where a rule first reads them and written back
-    once after the block, so a block whose rules never reach GOV never reads them; a judgment of one transaction
-    keeps the lens over the record (`ProposalsRecord.stateful`). The mempool's pool state still reads them through
-    the lens: its run is the plan's first item, which is to hold them per pool state
-    (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7084210613).
+    holds them beside the BBODY state, taken from the governance state's field where a rule first reads them and
+    put back once after the block; a judgment of one transaction focuses on the governance state's field (the
+    `stateful` lens of `ProposalsRecord` it replaced). The mempool's pool state still reads them through the lens: its run is the plan's first item,
+    which is to hold them per pool state (https://github.com/KD5UJC-XYZ/scarab/issues/85#issuecomment-7084210613).
   - The phase-2 counters (`PlutusStats`, Scarab's own): of BBODY's events, the run keeps what the counters read
     (`ScriptsTold`): UTXOS's passed and failed scripts (`Babbage/Rules/Utxos.hs:130-155`, `:192-222`) and the
     `TotalDeposits` a valid transaction's UTXO tells after them (`Babbage/Rules/Utxo.hs:449-486`), which ends a valid
@@ -3329,8 +3347,8 @@ Conway's rules on the classes follow as the rest of stage 2.
     checked (`whenFailureFreeDefault`); below version 11 of the environment's parameters, the unelected committee voters
     (`unelectedCommitteeVoters` of the governance state's committee and the certificate state's committee state) are
     MEMPOOL's failure (`MempoolProblem.UnelectedCommittee`, the voters as the reference's set lists them); then Conway's
-    LEDGER one level down. The proposals are the node's record in the governance state, as LEDGER reads them
-    (`ProposalsRecord`). The reference's `AlonzoStAnnTx` is strict in the transaction alone (`Alonzo/Tx.hs:556-565`),
+    LEDGER one level down. The proposals are the governance state's own field, as LEDGER reads them
+    (`proposalsGovStateL`). The reference's `AlonzoStAnnTx` is strict in the transaction alone (`Alonzo/Tx.hs:556-565`),
     so the fields it derives from the UTxO set are not made for a transaction MEMPOOL refuses as a duplicate; the node
     makes them from the stored outputs read into the era, which can fail where the reference's typed set cannot, so the
     run's annotation is an effect forced where LEDGER first reads it (`mempoolTransitionAnnotating`), computed then
@@ -4144,12 +4162,12 @@ Conway's rules on the classes follow as the rest of stage 2.
   - The seam is the reference's: `applyBlock`, the default of `class ApplyBlock h era`, is generic in the era and runs
     `EraRule "BBODY" era` (`Validation.hs:137-139`), and each era's instance gives only its header's class (`Conway.hs:63`,
     `Alonzo.hs:119`, `Babbage.hs:73`). `EraBlockRun[E]` is that default with Scarab's own around it (the proposals or
-    other governance state read from the node's record once a block and written back once, the stored outputs read into
+    other governance state taken from the ledger state once a block and put back once, the stored outputs read into
     the era once, the phase-2 counters and observations, and the prepared plan of ADR 0018), generic over the classes of
     the era's block body, transactions, parameters and stored outputs. What is the era's own is a member of its instance:
     its BBODY (`eraBbody`, Conway's `conwayBbodyTransition >> alonzoBbodyTransition`), the header evidence that BBODY
     reads (`Header`, Conway's `PraosEraBlockHeader`), its defects and their injections, what it holds of the governance
-    state (`Held`, Conway's proposals through `ProposalsRecord`), what the counters read of its BBODY's events (`told`,
+    state (`Held`, Conway's proposals, the governance state's field), what the counters read of its BBODY's events (`told`,
     `ScriptsTold.of` at Conway) and its injection of Shelley's UTXO failures by build. `EraPhase2[E]` locates, names and
     observes a block's scripts over the reference's transaction, UTxO, Plutus-context, parameter and script classes; the
     node's flat forms (the parameters as recorded, a redeemer's pointer), the reference inputs and the outputs of a

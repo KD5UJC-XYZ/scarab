@@ -155,7 +155,7 @@ class ConwayCertsChecksSuite extends FunSuite:
           gov.committee,
           Proposals.proposalsWithPurpose(
             GovRelation.grCommitteeL,
-            right(s"$what proposals")(ConwayProposals.fromStored(gov.proposals))
+            gov.proposals
           ),
           rc.families,
           rc.reason,

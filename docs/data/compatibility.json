@@ -1714,6 +1714,7 @@
         "suites": [
           "SnapshotV10MigrationSuite",
           "HaskellStateCodecSuite",
+          "ConwayProposalsCodecSuite",
           "SnapshotGoldenSuite",
           "CodecSuite",
           "ReferenceBuildSuite",
@@ -1721,7 +1722,8 @@
           "LedgerSnapshotExportSuite",
           "StoredScriptKindSuite",
           "ShelleyAvvmStashSuite",
-          "StakePoolStateMetadataSuite"
+          "StakePoolStateMetadataSuite",
+          "SnapshotFallbackSuite"
         ],
         "issues": [
           826,
