@@ -482,13 +482,13 @@ trait NodeTypeCodecs extends VocabularyCodecs:
         out.arrayHead(1); out.uint(6L)
     override def check(a: GovAction): Option[ConstraintViolation] = ConwayCodecs.govActionBounds(a)
 
-  /** `ProposalProcedure` (`Procedures.hs:537-543`): the deposit, the account the deposit returns
+  /** `ProposalProcedure` (`Procedures.hs:522-544`): the deposit, the account the deposit returns
     * to, the action and its anchor.
     */
   given proposal(using ProtVer): Codec[Proposal] =
     Record.of[Proposal]((amount, rewardAccount, govAction, anchor))
 
-  /** `GovActionState` (`Procedures.hs:318-333`): the id, the votes of the committee, the DReps and
+  /** `GovActionState` (`Procedures.hs:295-333`): the id, the votes of the committee, the DReps and
     * the pools, the proposal, and the epochs it was proposed in and expires after.
     */
   given govActionState(using ProtVer): Codec[GovActionState] =
@@ -510,7 +510,7 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     val id = strictMaybe(govActionId)
     Record.of[PrevIds]((id, id, id, id))
 
-  /** `ProposalProcedure ConwayEra` (`Procedures.hs:537-543`, cardano-ledger f649f975): read as the
+  /** `ProposalProcedure ConwayEra` (`Procedures.hs:522-544`, cardano-ledger f649f975): read as the
     * flat record's reader reads it ([[proposal]]), then as Conway's decoder reads the proposal it
     * was stored from ([[ConwayProposals.proposal]]), whose refusal is a located decode error;
     * written as the flat proposal it was read as, by the flat record's writer.
@@ -690,7 +690,7 @@ trait NodeTypeCodecs extends VocabularyCodecs:
           .orElse(DijkstraProposals.flatOrUpdate(p.pProcGovAction).toOption.flatMap(action.check))
           .orElse(anchor.check(p.pProcAnchor))
 
-  /** `GovActionState era` (`Procedures.hs:318-333`, cardano-ledger f649f975, [[govActionState]]'s
+  /** `GovActionState era` (`Procedures.hs:295-333`, cardano-ledger f649f975, [[govActionState]]'s
     * items), its proposal `proposal`: read into the era's ([[ConwayProposals.actionOf]]), and
     * written with each vote map as the flat record holds it, a view of the era's ([[VotesView]]),
     * which the writer sorts.
@@ -738,14 +738,14 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     )
 
   /** `Proposals era` (`Proposals.hs:385-388`, `encCBOR (roots, props)`): the roots and the actions
-    * in order, each by `action`, and the store `mkProposals` (`Proposals.hs:340-353`,
-    * cardano-ledger 9df9f98c) builds of them, as [[ProposalsReading]] says: of the proposals of one
-    * id the first kept, as the reference reads its `state` file (`decSharePlusCBOR`,
-    * `Proposals.hs:401-406`, cardano-ledger f649f975: `OMap.|>`, `Data/OMap/Strict.hs:179-188`,
-    * under `decodeListLikeWithCountT`, cardano-ledger-binary 048b78d2,
-    * `Decoding/Decoder.hs:1013-1039`), or the actions as written. `mkProposals` refuses an action
-    * that attaches to neither its tree's root nor an earlier action of its tree, and a record
-    * holding an id twice, which a native snapshot's read as written can hold
+    * in order, each by `action`, and the store `mkProposals` (`Proposals.hs:338-354`,
+    * cardano-ledger f649f975, the same at 9df9f98c) builds of them, as [[ProposalsReading]] says:
+    * of the proposals of one id the first kept, as the reference reads its `state` file
+    * (`decSharePlusCBOR`, `Proposals.hs:401-406`, cardano-ledger f649f975: `OMap.|>`,
+    * `Data/OMap/Strict.hs:179-188`, under `decodeListLikeWithCountT`, cardano-ledger-binary
+    * 048b78d2, `Decoding/Decoder.hs:1013-1039`), or the actions as written. `mkProposals` refuses
+    * an action that attaches to neither its tree's root nor an earlier action of its tree, and a
+    * record holding an id twice, which a native snapshot's read as written can hold
     * ([[xyz.kd5ujc.scarab.ledger.era.ProposalsReadError]]).
     */
   private def eraProposals[E <: EraTag](
