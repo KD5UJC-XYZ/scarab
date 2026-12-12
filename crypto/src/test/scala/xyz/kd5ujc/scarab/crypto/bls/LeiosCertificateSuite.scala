@@ -151,8 +151,9 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
   // A key or a proof is read as cardano-base reads it (`MinSig.deserialize`): with the compression
   // flag set, blst reads the compressed form in the first half and ignores the rest. An uncompressed
   // encoding has its other flags clear, so setting the flag reads the point whose compressed sign
-  // flag is clear: the original when its own is clear, its negation otherwise. Every bit of a seat
-  // of each sign is flipped.
+  // flag is clear: the original when its own is clear, its negation otherwise, which decodes and
+  // does not verify. Any other flipped bit is not a point the decoder admits. Every bit of a seat of
+  // each sign is flipped.
 
   /** `flip`'s bit 7: the top bit of the first byte, the compression flag. */
   private val compressionFlagBit = 7
@@ -180,16 +181,16 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
     seatOfEachSign(i => signFlagSet(keys(i)._2.compressed.headOption)).foreach { (i, signSet) =>
       val (sk, vk) = keys(i)
       val sig = right(MinSig.sign(sk, h.signable))
+      assertEquals(MinSig.verify(vk, h.bytes, sig), Right(()), s"seat $i")
       (0 until VerificationKey.size * 8).foreach { bit =>
         val verified = VerificationKey
           .fromBytes(flip(vk.bytes, bit))
-          .toOption
-          .filter(k => MinSig.verify(k, h.bytes, sig).isRight)
-        assertEquals(
-          verified,
-          Option.when(bit == compressionFlagBit && !signSet)(vk),
-          where(i, signSet, bit)
-        )
+          .flatMap(k => MinSig.verify(k, h.bytes, sig).map(_ => k))
+        val expected: Either[BlsError, VerificationKey] =
+          if bit != compressionFlagBit then Left(BlsError.MalformedPoint(Operand.VerificationKey))
+          else if signSet then Left(BlsError.SignatureInvalid)
+          else Right(vk)
+        assertEquals(verified, expected, where(i, signSet, bit))
       }
     }
   }
@@ -207,13 +208,13 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
         (0 until ProofOfPossession.size * 8).foreach { bit =>
           val verified = ProofOfPossession
             .fromBytes(flip(pop.bytes, bit))
-            .toOption
-            .filter(p => MinSig.verifyPossession(vk, p).isRight)
-          assertEquals(
-            verified,
-            Option.when(bit == compressionFlagBit && !signSet)(pop),
-            where(i, signSet, bit)
-          )
+            .flatMap(p => MinSig.verifyPossession(vk, p).map(_ => p))
+          val expected: Either[BlsError, ProofOfPossession] =
+            if bit != compressionFlagBit then
+              Left(BlsError.MalformedPoint(Operand.ProofOfPossession))
+            else if signSet then Left(BlsError.ProofOfPossessionInvalid)
+            else Right(pop)
+          assertEquals(verified, expected, where(i, signSet, bit))
         }
     }
   }
