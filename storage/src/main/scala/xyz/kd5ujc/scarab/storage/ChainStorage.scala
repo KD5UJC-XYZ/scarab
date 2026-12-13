@@ -561,6 +561,11 @@ object ChainStorage:
       )
       (received, recovery) = receivedOpened
       _ <- Resource.eval(events.emit(StorageEvent.ReceivedOpened(recovery.report)))
+      _ <- Resource.eval(
+        F.whenA(config.referenceBuild.contains(ReferenceBuild.Leios))(
+          tipReceived(store, received, receivedCheck)
+        )
+      )
       migratedSnapshots <- Resource.eval(
         snapshotMigration.fold(F.pure(SnapshotMigration.Report.empty))(_.run(dir / "snapshots"))
       )
@@ -707,6 +712,42 @@ object ChainStorage:
       persistence.snapshotsWritten,
       persistence.copied,
       stopped.get
+    )
+
+  /** Add the block at the immutable tip to the received log if the log does not hold it, as it does
+    * not after an import or the loss of its files, so that the log holds the predecessor of every
+    * block chain selection could select (the invariant on `cdbVolatileDB`,
+    * `Storage/ChainDB/Impl/Types.hs:304-311`, which the open establishes, `Storage/ChainDB/Impl.hs:
+    * 199-205`, ouroboros-consensus d6856cd1). Without it [[LeiosCertGate]] hides a block certifying
+    * what the tip announced for good: the gate reads the announcement from the log, and a block not
+    * newer than the immutable tip is not received again. Only the Leios build's reference keeps the
+    * invariant; that of a release build (82ecba329, 808e40054) does not, and neither does the open
+    * under one. A block the log's start-up check refuses is not added, since the next open would
+    * cut the log at it: the refusal is raised, as the store's own block is at fault.
+    */
+  private def tipReceived[F[_]: Async](
+      store: ImmutableStore[F],
+      received: ReceivedBlocks[F],
+      check: ReceivedBlocks.Check
+  )(using Raise[F, StorageError]): F[Unit] =
+    (store.tip, received.holds).flatMapN((tip, held) =>
+      tip
+        .filterNot(t => held(t.hash))
+        .traverse_(t =>
+          for
+            stored <- store.get(t.point)
+            raw <- stored.fold(StorageError.Missing("the immutable tip's block").raise[F, Bytes])(
+              _.pure[F]
+            )
+            _ <- check(t, raw).fold(
+              {
+                case VolatileStore.Refusal.Undecodable(error) => error.raise[F, Unit]
+                case VolatileStore.Refusal.Corrupt(_, error)  => error.raise[F, Unit]
+              },
+              _ => received.put(t, raw)
+            )
+          yield ()
+        )
     )
 
   /** Promote in `eb` the endorser blocks that the immutable blocks certify, as the copies promote

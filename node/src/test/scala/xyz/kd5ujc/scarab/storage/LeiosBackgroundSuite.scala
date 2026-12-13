@@ -11,12 +11,19 @@ import java.nio.file.{Files as JFiles, Path as JPath}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef, BlockRules, LeiosBlockInfo, LeiosCert}
+import xyz.kd5ujc.scarab.consensus.{
+  AcquiredLeiosEbs,
+  Anchor,
+  BlockRef,
+  BlockRules,
+  LeiosBlockInfo,
+  LeiosCert
+}
 import xyz.kd5ujc.scarab.ledger.{Block, ChainError, DijkstraBlockDefect, NodeError, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.{ReceivedBlockRecovery, RecordedLeiosClosure}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import fs2.io.file.Path
 
@@ -61,6 +68,15 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   /** Consecutive Musashi blocks. The second certifies the endorser block the first announced. */
   private val announcing: Bytes = labelled("blocks.tsv", "block-24192")
   private val certifying: Bytes = labelled("blocks.tsv", "block-24193")
+
+  /** The first Conway block of the rc-2026w49 development cluster's chain. */
+  private lazy val conway: Bytes =
+    JFiles
+      .readAllLines(JPath.of("fixtures", "dijkstra-devnet-w49", "blocks.tsv"))
+      .asScala
+      .map(_.split('\t'))
+      .collectFirst { case r if r(0) == "7" => hex(r(4)) }
+      .getOrElse(fail("no Conway block in the fixture"))
 
   private def decoded(raw: Bytes): Block =
     Block.decode(raw, epochSlots).fold(e => fail(e.message), identity)
@@ -481,6 +497,173 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           Some(closureTxs.zipWithIndex.map(_.swap))
         )
         assertEquals(replayed, Right((Some(certifierRef), closureTxs.size)))
+    }
+  }
+
+  /** The storage in `dir` under `build`, or under none, its received log's records checked by
+    * `check`. The snapshot the run leaves is dropped: the next open under a build reads its header,
+    * which this suite's format does not write.
+    */
+  private def underBuild[A](
+      dir: Path,
+      build: Option[ReferenceBuild],
+      check: ReceivedBlocks.Check,
+      events: StorageEvents[IO] = _ => IO.unit
+  )(use: ChainStorage.Recovered[IO, Int] => IO[A])(using Handle[IO, NodeError]): IO[A] =
+    ChainStorage
+      .open[IO, Int](
+        dir,
+        config.copy(referenceBuild = build),
+        rules,
+        0,
+        events,
+        StateBacking.none[IO, Int],
+        _ => IO.unit
+      )(check)
+      .use(use) <* snapshotsDropped(dir)
+
+  private val leiosCheck = ReceivedBlockRecovery.startUp(epochSlots, ReferenceBuild.Leios)
+
+  private val leios = Some(ReferenceBuild.Leios)
+
+  /** The received log is gone, as an import or the loss of its files leaves it. */
+  private def receivedLost(dir: Path): IO[Unit] =
+    fs2.io.file.Files[IO].deleteRecursively(dir / "received")
+
+  /** The announcing block copied to the immutable store and the certifying one selected after it,
+    * by a run whose received log is lost.
+    */
+  private def tipAnnounces(dir: Path): IO[Unit] =
+    typed(
+      underBuild(dir, leios, leiosCheck)(recovered =>
+        recovered.persistence.extended(
+          announcerRef,
+          announcing,
+          Vector(announcerRef),
+          Anchor(Some(announcerRef), 0)
+        ) *> recovered.persistence.published *> recovered.persistence
+          .extended(certifierRef, certifying, Vector.empty, Anchor(Some(announcerRef), 0)) *>
+          recovered.persistence.published *> recovered.copied
+      )
+    ) *> receivedLost(dir)
+
+  /** What chain selection takes from the logs with the certified endorser block acquired. */
+  private def resumedAfter(recovered: ChainStorage.Recovered[IO, Int])(using
+      Handle[IO, NodeError]
+  ): IO[Vector[BlockRef]] =
+    ChainStorage
+      .resume[IO, Int](
+        recovered,
+        5,
+        None,
+        rules,
+        epochSlots,
+        _ => IO.unit,
+        _ => IO.unit,
+        AcquiredLeiosEbs.of(Vector(certified)),
+        referenceBuild = leios
+      )
+      .map(_.map(_.ref))
+
+  test(
+    "under the Leios build the open gives the received log the immutable tip's block, so the block " +
+      "certifying what it announced is selected (#1690)"
+  ) {
+    StorageTestKit.tempDir.use { dir =>
+      tipAnnounces(dir) *> typed(
+        underBuild(dir, leios, leiosCheck)(recovered =>
+          (
+            recovered.received.get(announcerRef.hash),
+            recovered.received.info.map(_(announcerRef.hash).flatMap(_.announced.map(_.ebHash))),
+            resumedAfter(recovered)
+          ).tupled
+        )
+      ).map { (held, announced, resumed) =>
+        assertEquals(held, Some(announcerRef -> announcing))
+        assertEquals(announced, Some(certified.hash))
+        assertEquals(resumed, Vector(certifierRef))
+      }
+    }
+  }
+
+  test("a block the received log holds at the immutable tip is not put again (#1690)") {
+    StorageTestKit.tempDir.use { dir =>
+      for
+        _ <- tipAnnounces(dir)
+        seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
+        refs <- Vector
+          .fill(2)(())
+          .traverse(_ =>
+            typed(
+              underBuild(dir, leios, leiosCheck, e => seen.update(_ :+ e))(
+                _.received.refs
+              )
+            )
+          )
+        events <- seen.get
+      yield
+        assertEquals(refs, Vector.fill(2)(Vector(announcerRef)))
+        assertEquals(
+          events.collect { case StorageEvent.ReceivedOpened(report) => report.blocks },
+          Vector(0, 1)
+        )
+        assertEquals(
+          events.collect { case e: StorageEvent.ReceivedBlockAlreadyHere => e },
+          Vector()
+        )
+    }
+  }
+
+  test("only the Leios build's open adds the immutable tip's block to the received log (#1690)") {
+    // a Conway block, which every build reads
+    val raw = conway
+    val tip = refOf(decoded(raw))
+    Vector(
+      leios -> Vector(tip),
+      Some(ReferenceBuild.Release11_1) -> Vector.empty,
+      None -> Vector.empty
+    ).traverse_ { (build, expected) =>
+      val check = build.fold(ReceivedBlockRecovery.startUp(epochSlots))(
+        ReceivedBlockRecovery.startUp(epochSlots, _)
+      )
+      StorageTestKit.tempDir.use { dir =>
+        for
+          _ <- typed(
+            underBuild(dir, build, check)(recovered =>
+              recovered.persistence.extended(tip, raw, Vector(tip), Anchor(Some(tip), 0)) *>
+                recovered.persistence.published *> recovered.copied
+            )
+          )
+          _ <- receivedLost(dir)
+          opened <- typed(
+            underBuild(dir, build, check)(r => r.received.refs.map(r.anchor -> _))
+          )
+        yield assertEquals(opened, Some(tip) -> expected, s"$build")
+      }
+    }
+  }
+
+  test(
+    "an immutable tip the received log's check refuses stops the open, the log unchanged (#1690)"
+  ) {
+    val refusal = StorageError.Missing("refused by the test")
+    StorageTestKit.tempDir.use { dir =>
+      for
+        _ <- tipAnnounces(dir)
+        opened <- Handle
+          .allow[NodeError](
+            underBuild(
+              dir,
+              leios,
+              (_, _) => Left(VolatileStore.Refusal.Undecodable(refusal))
+            )(_ => IO.unit).map(_.asRight[NodeError])
+          )
+          .rescue(error => IO.pure(error.asLeft[Unit]))
+        // read back by an open that adds nothing
+        refs <- typed(underBuild(dir, None, leiosCheck)(_.received.refs))
+      yield
+        assertEquals(opened, Left(refusal))
+        assertEquals(refs, Vector.empty)
     }
   }
 
