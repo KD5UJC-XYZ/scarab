@@ -258,10 +258,17 @@ def adoption_failures(latency, budget, counted=None):
 FORGE_PHASES = ("toForged", "checkToForgedBlock", "leaderToForgedBlock", "forgedToAdopted", "adoptedLatency")
 
 
+def made_time(event):
+    """When the step of a forge line ran, in seconds since 1970: `built.at` for a line of a block built ahead of its
+    slot, written at the onset's confirmation (#1742), else the line's own `at`."""
+    built = event.get("built")
+    return event_time(built) if isinstance(built, dict) and "at" in built else event_time(event)
+
+
 def forge_timing(events, shelley, kinds=None):
     """What the forger took in the slots it forged in, in milliseconds, per block: when the block was built,
-    relative to its slot's onset by the genesis (`toForged`, the time of `forged`, which keeps the time it was made:
-    negative for a block built ahead of its slot, #1101); from `startLeadershipCheck` to `forgedBlock` of the same
+    relative to its slot's onset by the genesis (`toForged`, the time `forged` was made: negative for a block built
+    ahead of its slot, #1101); from `startLeadershipCheck` to `forgedBlock` of the same
     slot, which does not depend on the slot clock (`checkToForgedBlock`); from `nodeIsLeader` to `forgedBlock`: the
     tick, the mempool's revalidation and selection, the body and the signature (`leaderToForgedBlock`); from
     `forged` to `adoptedBlock`: for a block built ahead of its slot the wait for the onset, then the node's own rules
@@ -269,12 +276,14 @@ def forge_timing(events, shelley, kinds=None):
     adoption, which is how late the block was handed over and adopted (`adoptedLatency`; the handover itself has no
     line). Each as `spread`, over every forged block and, given
     `kinds` ({hash: kind}, `pool_plutus.block_kinds`), over the blocks of each kind (`withPlutus`, `withoutPlutus`,
-    `unknown`; a block `kinds` does not name is unknown)."""
+    `unknown`; a block `kinds` does not name is unknown). The steps of the build are timed when they ran: a line of
+    a block built ahead of its slot is written at the onset's confirmation and says when its step ran in `built`
+    (#1742), a line made at its own time has no `built`; the adoption is timed by its own `at`."""
     system_start = calendar.timegm(time.strptime(shelley["systemStart"], "%Y-%m-%dT%H:%M:%SZ"))
     first = {}
     for e in events:
         if e["event"] in ("startLeadershipCheck", "nodeIsLeader", "forgedBlock", "adoptedBlock"):
-            first.setdefault((e["event"], e["slot"]), event_time(e))
+            first.setdefault((e["event"], e["slot"]), event_time(e) if e["event"] == "adoptedBlock" else made_time(e))
     latency = {e["block"]["hash"]: e["latencyMs"] for e in events if e["event"] == "adopted"}
 
     def gap(start, end):
@@ -283,7 +292,7 @@ def forge_timing(events, shelley, kinds=None):
     for e in events:
         if e["event"] != "forged":
             continue
-        slot, at = e["slot"], event_time(e)
+        slot, at = e["slot"], made_time(e)
         blocks.append((e["hash"], {
             "toForged": (at - system_start - slot * shelley["slotLength"]) * 1000,
             "checkToForgedBlock": gap(first.get(("startLeadershipCheck", slot)), first.get(("forgedBlock", slot))),

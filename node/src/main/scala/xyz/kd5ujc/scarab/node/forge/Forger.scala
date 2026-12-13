@@ -1365,13 +1365,11 @@ final class Forger[F[_]: Async, S](
     current match
       case built: Attempted.Built[F, S] =>
         (pause(Forger.Point.Begun(slot)) *> holds(slot, built.prepared)).flatMap {
-          // confirmed at the onset: its lines are written at the confirmation, each with the time
-          // it was made ahead of the slot (#1742)
+          // confirmed at the onset: handed over, its lines are written at the confirmation, each
+          // with the time it was made ahead of the slot (#1742)
           case None =>
             now
-              .flatMap(confirmed =>
-                handover(slot, built.copy(held = built.held.map(_.confirmedAt(confirmed))))
-              )
+              .flatMap(confirmed => handover(slot, built, Some(confirmed)))
               .map(lines => Final.Lines(discards ++ lines, built.prepared.generation))
           case Some(why) =>
             discarded(slot, why, built).flatMap(line =>
@@ -1463,7 +1461,7 @@ final class Forger[F[_]: Async, S](
       else
         attempt(slot, scheduled, admitted).flatMap {
           case built: Attempted.Built[F, S] =>
-            handover(slot, built).map(Final.Lines(_, built.prepared.generation))
+            handover(slot, built, None).map(Final.Lines(_, built.prepared.generation))
           case Attempted.Ended(_, Why.NotLed(generation, info), _) =>
             now.map(at =>
               Final.NotLed(
@@ -1524,7 +1522,7 @@ final class Forger[F[_]: Async, S](
       attempt(slot, checked, Some(Admitted.at(slot)))
         .flatMap {
           case built: Attempted.Built[F, S] =>
-            handover(slot, built)
+            handover(slot, built, None)
           case e: Attempted.Ended[F, S] => F.pure(e.held)
         }
         .flatMap(publish)
@@ -1986,18 +1984,23 @@ final class Forger[F[_]: Async, S](
     yield Prepared(context, block, ids, inputs, signedWith, decision)
 
   /** The block handed to chain selection (`Follower.adoptForged`) and what came of it, its lines
-    * held.
+    * held. `confirmed`: when the slot's onset confirmed a block built ahead of it ([[whenBegun]]);
+    * the lines of a block handed over are then written at that time, each with the time it was made
+    * ([[Held.confirmedAt]]). A block not handed over, its credentials replaced at the lock, keeps
+    * its lines' own times.
     */
-  private def handover(slot: BigInt, built: Attempted.Built[F, S])(using
+  private def handover(slot: BigInt, built: Attempted.Built[F, S], confirmed: Option[Instant])(using
       handle: Handle[F, NodeError],
       terminal: Raise[F, Fatal]
   ): F[Vector[Held[F]]] =
     val prepared = built.prepared
     val withdrawals = built.held.collect { case Held.Withdrawal(run) => run }
-    val lines = built.held.filter {
-      case Held.Withdrawal(_)                                      => false
-      case Held.Line(_, _) | Held.Kes(_, _, _, _) | Held.Effect(_) => true
-    }
+    val lines = built.held
+      .filter {
+        case Held.Withdrawal(_)                                      => false
+        case Held.Line(_, _) | Held.Kes(_, _, _, _) | Held.Effect(_) => true
+      }
+      .map(line => confirmed.fold(line)(line.confirmedAt))
     pause(Forger.Point.Handing(slot)) *> Ref.of[F, Vector[Held[F]]](Vector.empty).flatMap { held =>
       val hold = Holding(held)
       // the check of the credentials and the submission under the key's lock, so that no reload

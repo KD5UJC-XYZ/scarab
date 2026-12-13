@@ -19,10 +19,14 @@ block it leads up to 50 ms before its slot ([block production](../architecture/b
 onset it confirms that forging is enabled and that the credentials, the block context and the slot's inputs are
 those it was built with, and only then hands the block over. Each line of such a block, `startLeadershipCheck` to
 `forgedBlock`, is written at that confirmation, which is its `at`, and carries `built`: `at`, the time its step
-ran, and `ahead`, the seconds from then to the confirmation. So no slot's lines are written before its onset, which
-is the slot's start unless the wall clock moved back, as the benchmarking team's specification asks (its ordering
-invariants), and the early work is in each line for whoever reads it; `adoptedBlock` and what follows keep their own times. A block built at its slot has no `built`
-(#1742). **Without a `--log-*` flag**, under `follow`, every line of the node
+ran, and `ahead`, the seconds from then to the confirmation. So the lines of a block handed over at its onset come no
+earlier than the onset, which is the slot's start unless the wall clock moved back, as the benchmarking team's
+specification asks (its ordering invariants), and the early work is in each line for whoever reads it. Only those
+lines are written at the confirmation; the rest keep the time they were made, as above: `adoptedBlock` and what
+follows; a block built at its slot, which has no `built`; the checks of an attempt that was not handed over, which
+can still come before the onset (forging disabled after the onset but before the confirmation, the credentials
+replaced at the handover, or a discarded attempt's `forgeDiscarded`); and a line made after the confirmation, as after
+the wall clock moved back (#1742). **Without a `--log-*` flag**, under `follow`, every line of the node
 goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. Under `run`, stdout writes the reference's format instead, with the thresholds of the configuration file's `TraceOptions` ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). The scenarios of `devnet.py` and the run watchers parse
 these lines; the field names and values are fixed by a golden (`fixtures/log/golden.jsonl`, `LogGoldenSuite`).
 
