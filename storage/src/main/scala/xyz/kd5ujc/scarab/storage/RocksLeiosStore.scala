@@ -266,72 +266,68 @@ final class RocksLeiosStore[F[_]] private (
 
   // --- writes ---
 
-  def writeEbPoint(point: EbPoint, announced: Word32)(using
-      Raise[F, LeiosStoreError]
-  ): F[PointWritten] =
-    writing { p =>
-      hashKey(point.hash).map { key =>
-        val k = pointKey(slotBits(point.slot), key)
-        if has(Family.VolEbs, k) then (PointWritten(None, Vector.empty), p)
-        else
-          // the reference gives a novel point the body its volatile partition holds
-          // (`stLookupEbBodySize`), and completes it where the closure is complete there; read
-          // before the commit, so that nothing after it can fail and leave the rows held in memory
-          // behind the store
-          val bodied = get(Family.VolBodies, key).map(b => Word32.wrap(b.length.toLong))
-          val completed =
-            if has(Family.VolComplete, key) then Vector(point) else Vector.empty
-          commit(
-            Vector(Op.Put(Family.VolEbs, k, volValue(announced.toLong, EbStatus.Volatile)))
-          )
-          (
-            PointWritten(bodied, completed),
-            p.added(point.hash, point.slot, Row(announced.toLong, EbStatus.Volatile))
-          )
-      }
-    }
-
-  def writeEbBody(point: EbPoint, eb: LeiosEb, fills: Vector[LocalFill])(using
-      Raise[F, LeiosStoreError]
-  ): F[BodyWritten] =
+  def writeEbBody(
+      point: EbPoint,
+      eb: LeiosEb,
+      fills: Vector[LocalFill],
+      txs: SortedMap[Int, Bytes]
+  )(using Raise[F, LeiosStoreError]): F[SortedSet[Int]] =
     writing { p =>
       for
         key <- hashKey(point.hash)
-        _ <- Either.cond(
-          has(Family.VolEbs, pointKey(slotBits(point.slot), key)),
-          (),
-          LeiosStoreError.PointNotWritten(point)
-        )
+        held <- transactions(Partition.Volatile, key)
       yield
-        if has(Family.VolBodies, key) then
-          (BodyWritten(Vector.empty, Vector.empty, Vector.empty), p)
-        else
-          val filled = fills.foldLeft(SortedMap.empty[Int, Bytes]) { (acc, fill) =>
-            if acc.contains(fill.offset) then acc
-            else filledFrom(eb, fill).fold(acc)(acc.updated(fill.offset, _))
-          }
-          // the reference allocates the closure whenever there are fills, filled or not
-          // (`fillLocally`, `Impl/SQLite/Insert.hs:184-195` at 2416493b)
-          val allocated = fills.nonEmpty
-          val complete = filled.sizeIs == eb.size
-          val (copy, next) =
-            if allocated then copied(p, point.hash, key, eb.encoded, filled) else (Vector.empty, p)
-          commit(
-            Vector(Op.Put(Family.VolBodies, key, eb.encoded.toArray)) ++
-              Option.when(allocated)(Op.Put(Family.VolClosures, key, Empty)) ++
-              filled.toVector.map((o, tx) => Op.Put(Family.VolTxs, txKey(key, o), tx.toArray)) ++
-              Option.when(complete)(Op.Put(Family.VolComplete, key, Empty)) ++ copy
-          )
-          // every point of the hash has its body now (`lookupPoints`, `Insert.hs:143` at
-          // ouroboros-consensus 2416493b)
-          val points = p.pointsOf(point.hash)
-          val completed = if complete then points else Vector.empty
-          (BodyWritten(points, completed, filled.keys.toVector), next)
+        val rowKey = pointKey(slotBits(point.slot), key)
+        val row = Row(eb.encodedSize, EbStatus.Volatile)
+        val novel = !has(Family.VolEbs, rowKey)
+        val listed = if novel then p.added(point.hash, point.slot, row) else p
+        // a transaction given is taken before a fill at its offset, also when its size drops it
+        val sized = txs.filter((o, tx) => eb.declared(o).contains(tx.size.toLong))
+        val filled = fills.foldLeft(SortedMap.empty[Int, Bytes]) { (acc, fill) =>
+          if acc.contains(fill.offset) || txs.contains(fill.offset) then acc
+          else filledFrom(eb, fill).fold(acc)(acc.updated(fill.offset, _))
+        }
+        val fresh = (filled ++ sized).filterNot((o, _) => held.contains(o))
+        val all = held ++ fresh
+        // the closure is allocated whenever there is something to fill it with, filled or not
+        val allocated = fills.nonEmpty || txs.nonEmpty
+        val (copy, next) =
+          if allocated then copied(listed, point.hash, key, eb.encoded, all)
+          else (Vector.empty, listed)
+        commit(
+          Option
+            .when(novel)(Op.Put(Family.VolEbs, rowKey, volValue(row.size, row.status)))
+            .toVector ++
+            Option.unless(has(Family.VolBodies, key))(
+              Op.Put(Family.VolBodies, key, eb.encoded.toArray)
+            ) ++
+            written(key, eb, allocated, fresh, all) ++ copy
+        )
+        (all.keySet, next)
     }
 
+  /** The rows of a volatile closure that a write makes `all`, `fresh` being what it adds: the
+    * closure's own if it is `allocated` and has none yet, the transactions', and the one that says
+    * the closure is whole.
+    */
+  private def written(
+      key: Array[Byte],
+      eb: LeiosEb,
+      allocated: Boolean,
+      fresh: SortedMap[Int, Bytes],
+      all: SortedMap[Int, Bytes]
+  )(using ReadOptions): Vector[Op] =
+    Option
+      .when(allocated && !has(Family.VolClosures, key))(Op.Put(Family.VolClosures, key, Empty))
+      .toVector ++
+      fresh.toVector.map((o, tx) => Op.Put(Family.VolTxs, txKey(key, o), tx.toArray)) ++
+      Option.when(all.sizeIs == eb.size && !has(Family.VolComplete, key))(
+        Op.Put(Family.VolComplete, key, Empty)
+      )
+
   /** The bytes a fill copies, if the volatile partition holds a transaction of the declared size at
-    * the source whose hash is the one the body lists at the fill's offset (`fillFrom`,
-    * `Impl/SQLite/Insert.hs:204-237` at 2416493b).
+    * the source whose hash is the one the body lists at the fill's offset (`readLocalFills`,
+    * ouroboros-consensus d6856cd1 `Storage/LeiosDB/Impl/SQLite/Insert.hs:100-116`).
     */
   private def filledFrom(eb: LeiosEb, fill: LocalFill)(using ReadOptions): Option[Bytes] =
     for
@@ -340,42 +336,32 @@ final class RocksLeiosStore[F[_]] private (
       if source.offset >= 0 && source.hash.bytes.size == LeiosEb.HashBytes
       raw <- get(Family.VolTxs, txKey(source.hash.bytes.toArray, source.offset))
       tx = Bytes.wrap(raw)
-      if tx.size.toLong == declared.toLong && LeiosEb.written(tx) &&
-        LeiosEb.hashTx(tx).bytes == listed.bytes
+      if tx.size.toLong == declared.toLong && LeiosEb.hashTx(tx).bytes == listed.bytes
     yield tx
 
-  def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using
+  def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
       Raise[F, LeiosStoreError]
-  ): F[Vector[EbPoint]] =
+  ): F[Unit] =
     writing { p =>
       for
         key <- hashKey(point.hash)
-        // the reference drops what its volatile partition holds no body for
-        stored <- body(Partition.Volatile, point.hash, key)
-        result <- stored.fold(Right((Vector.empty[EbPoint], p))) { eb =>
-          // the first of each offset, as the reference keeps it (`Insert.hs:287-297` at 2416493b)
-          val accepted = txs.foldLeft(SortedMap.empty[Int, Bytes]) { case (acc, (o, tx)) =>
-            if acc.contains(o) || !eb.declared(o).contains(tx.size.toLong) || !LeiosEb.written(tx)
-            then acc
-            else acc.updated(o, tx)
-          }
-          if accepted.isEmpty then Right((Vector.empty[EbPoint], p))
+        stored <-
+          if has(Family.VolEbs, pointKey(slotBits(point.slot), key)) then
+            body(Partition.Volatile, point.hash, key)
+          else Right(None)
+        next <- stored.fold(Right(p)) { eb =>
+          val accepted = txs.filter((o, tx) => eb.declared(o).contains(tx.size.toLong))
+          if accepted.isEmpty then Right(p)
           else
             transactions(Partition.Volatile, key).map { held =>
-              val fresh = accepted.view.filterKeys(o => !held.contains(o)).toVector
-              val completes = !has(Family.VolComplete, key) && held.size + fresh.size == eb.size
-              val (copy, next) = copied(p, point.hash, key, eb.encoded, held ++ fresh)
-              commit(
-                Option
-                  .unless(has(Family.VolClosures, key))(Op.Put(Family.VolClosures, key, Empty))
-                  .toVector ++
-                  fresh.map((o, tx) => Op.Put(Family.VolTxs, txKey(key, o), tx.toArray)) ++
-                  Option.when(completes)(Op.Put(Family.VolComplete, key, Empty)) ++ copy
-              )
-              (if completes then p.pointsOf(point.hash) else Vector.empty, next)
+              val fresh = accepted.filterNot((o, _) => held.contains(o))
+              val all = held ++ fresh
+              val (copy, marked) = copied(p, point.hash, key, eb.encoded, all)
+              commit(written(key, eb, allocated = true, fresh, all) ++ copy)
+              marked
             }
         }
-      yield result
+      yield ((), next)
     }
 
   /** Collection, as the reference's mark (`sql_gc_mark`, `Impl/SQLite/Queries.hs:193-206` at
@@ -581,10 +567,21 @@ final class RocksLeiosStore[F[_]] private (
   private def holding(key: Array[Byte])(using ReadOptions): Option[Partition] =
     Partition.values.find(in => has(in.bodies, key))
 
+  /** The partition an endorser block is served from at a point: the volatile one if it holds the
+    * body at that very point, and otherwise the immutable one if it holds the hash's body, whatever
+    * the slot of its row, which is the hash's newest and not the certified one ([[copied]]).
+    */
+  private def serving(point: EbPoint, key: Array[Byte])(using ReadOptions): Option[Partition] =
+    Partition.values.find(in =>
+      has(in.bodies, key) && (in match
+        case Partition.Volatile  => has(Family.VolEbs, pointKey(slotBits(point.slot), key))
+        case Partition.Immutable => true)
+    )
+
   def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]] =
     reading(
       hashKey(point.hash).map(key =>
-        holding(key).flatMap(in => get(in.bodies, key)).map(Bytes.wrap)
+        serving(point, key).flatMap(in => get(in.bodies, key)).map(Bytes.wrap)
       )
     )
 
@@ -649,30 +646,25 @@ final class RocksLeiosStore[F[_]] private (
         case Partition.Immutable => true)
     )
 
-  def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using
+  def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
       Raise[F, LeiosStoreError]
-  ): F[Vector[(Int, Bytes)]] =
+  ): F[SortedMap[Int, Bytes]] =
     viewing(batchRetrieveTxsIn(_, point, offsets))
 
-  private[storage] def batchRetrieveTxsIn(view: View, point: EbPoint, offsets: Vector[Int])(using
+  private[storage] def batchRetrieveTxsIn(view: View, point: EbPoint, offsets: SortedSet[Int])(using
       Raise[F, LeiosStoreError]
-  ): F[Vector[(Int, Bytes)]] =
-    in(view)(hashKey(point.hash).flatMap { key =>
-      holding(key).fold(Right(Vector.empty)) { within =>
-        body(within, point.hash, key).flatMap(_.fold(Right(Vector.empty)) { eb =>
-          offsets.distinct.sorted.flatMap(o => eb.declared(o).map(o -> _)).traverse { (o, size) =>
-            get(within.txs, txKey(key, o)) match
-              case Some(raw) => Right(o -> Bytes.wrap(raw))
-              case None =>
-                Either.cond(
-                  size <= Int.MaxValue,
-                  o -> Bytes.wrap(new Array[Byte](size.toInt)),
-                  LeiosStoreError.DeclaredSizeTooLarge(point.hash, o, size)
-                )
-          }
-        })
-      }
-    })
+  ): F[SortedMap[Int, Bytes]] =
+    in(view)(
+      hashKey(point.hash).map(key =>
+        serving(point, key).fold(SortedMap.empty[Int, Bytes])(within =>
+          SortedMap.from(
+            offsets.iterator
+              .filter(_ >= 0)
+              .flatMap(o => get(within.txs, txKey(key, o)).map(raw => o -> Bytes.wrap(raw)))
+          )
+        )
+      )
+    )
 
   def scanEbPoints(using Raise[F, LeiosStoreError]): F[Vector[EbPoint]] =
     reading(
@@ -922,8 +914,6 @@ object RocksLeiosStore:
   extension (p: Points)
     private def rowsOf(hash: EbHash): SortedMap[Word64, Row] =
       p.rows.getOrElse(hash, SortedMap.empty)
-    private def pointsOf(hash: EbHash): Vector[EbPoint] =
-      rowsOf(hash).keys.toVector.map(EbPoint(_, hash))
 
     /** The indexes of `hash` once its rows are `rows`. */
     private def indexed(hash: EbHash, rows: SortedMap[Word64, Row]): Points =

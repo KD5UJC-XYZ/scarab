@@ -163,12 +163,6 @@ object LeiosEb:
     */
   def hashTx(tx: Bytes): LeiosTxHash = LeiosTxHash.fromBytes(Blake2b.hash256.hash(tx))
 
-  /** Whether the bytes of a closure's transaction were written: unwritten transactions are zeroes,
-    * and no transaction's CBOR starts with a zero byte (`txIsWritten`,
-    * `Storage/LeiosDB/Impl/SQLite/Completion.hs:32-35` at 2416493b).
-    */
-  def written(tx: Bytes): Boolean = tx.headOption.exists(_ != 0)
-
   /** The head of a CBOR item of major type `major` and argument `n`, in its shortest form. */
   private def head(major: Int, n: Long): Array[Byte] =
     def be(width: Int): Array[Byte] =
