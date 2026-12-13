@@ -14,7 +14,6 @@ import xyz.kd5ujc.scarab.ledger.era
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayLedgerPredFailure, ConwayUtxoPredFailure}
 import xyz.kd5ujc.scarab.ledger.state.Conway
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 import Capacity.{component, exceeded, fits}
 import TestLedger.txIn
@@ -35,16 +34,14 @@ class MempoolMeasureSuite extends munit.FunSuite with ScalaCheckSuite:
   private def held(s: MempoolState, raw: Bytes): MempoolState =
     add(s, raw).fold(r => fail(r.message), identity)
 
-  test("W49 reports the accumulated transaction measure; releases retain encoded mempool bytes") {
+  test("every build reports the accumulated transaction measure, not the encoded bytes") {
     val first = pay(1)._1
     val second = pay(2)._1
     val s = held(held(pool(ledger(2)), first), second)
     val encoded = first.size.toLong + second.size.toLong
     val measured = sizeOf(first) + sizeOf(second) + 2 * Capacity.PerTxOverhead
     assertNotEquals(measured, encoded)
-    assertEquals(s.reportedBytes(ReferenceBuild.Release11_1), encoded)
-    assertEquals(s.reportedBytes(ReferenceBuild.Release11_2), encoded)
-    assertEquals(s.reportedBytes(ReferenceBuild.Leios), measured)
+    assertEquals(s.reportedBytes, measured)
   }
 
   private def sizeOf(raw: Bytes): Long =

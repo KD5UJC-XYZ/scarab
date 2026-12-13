@@ -30,9 +30,15 @@ private[log] object MempoolLines:
         MempoolEvent.GetSnapshotFor(_, _, _, _, _) =>
       None
 
+  /** `TraceMempoolRemoveTxs` of the held transactions `ids`, in the pool's order: the reference
+    * lists them as its revalidation fold prepends each failure, the last first (`foldReapplyTxs`,
+    * ouroboros-consensus 82ecba32 `Ledger/SupportsMempool.hs` 184-201). Within one era that is the
+    * pool's order reversed; across an era's end the hard-fork combinator puts those of another era
+    * first (`HardFork/Combinator/Mempool.hs` 156-169), which this does not (a gap of #1742).
+    */
   def removed(ids: NonEmptyVector[Bytes], count: Int, bytes: Long): Line =
     EventKind.RemoveTxs.line(
-      "txs" -> ids.toVector.map(id => Json.obj("tx" -> tx(id))).asJson,
+      "txs" -> ids.reverse.toVector.map(id => Json.obj("tx" -> tx(id))).asJson,
       "mempoolSize" -> size(count, bytes)
     )
 

@@ -236,6 +236,24 @@ trait Mempool[F[_]]:
   def sink(fatal: Fatal => F[Unit]): TxSubmissionServer.Sink[F]
 
 object Mempool:
+  /** Whether `rejection` is no verdict of the rules on the transaction but a defect of the node, of
+    * its state or of its input: in the reference an exception, which escapes the validation's
+    * `timeout` and never meets the soft limit (ouroboros-consensus 82ecba32 `Mempool/Update.hs`
+    * 243-245). Such a failure keeps its cause however long the validation took, and is never the
+    * soft limit's [[Rejection.TooSlow]]. Every [[Rejection.Ledger]] is one: a [[LedgerFailure]]
+    * ends the judgment without a verdict.
+    */
+  def noVerdict(rejection: Rejection): Boolean = rejection match
+    case Rejection.RulesDefect(_) | Rejection.InputDefect(_) | Rejection.Ledger(_) |
+        Rejection.DijkstraUnjudged(_, _) | Rejection.ConwayUnjudged(_, _) |
+        Rejection.EarlierUnjudged(_, _) =>
+      true
+    case Rejection.Malformed(_) | Rejection.AlreadyHeld(_) | Rejection.Full(_, _) |
+        Rejection.WrongEra(_, _) | Rejection.NoLedger(_) | Rejection.TooSlow(_, _, _) |
+        Rejection.TimedOut(_) | Rejection.DijkstraRefused(_, _) | Rejection.EarlierRefused(_, _) |
+        Rejection.ConwayRefused(_, _) =>
+      false
+
   final case class Ticket private (id: Bytes, number: Long)
   object Ticket:
     def of(entry: Entry): Ticket = Ticket(entry.id, entry.ticket)
@@ -539,17 +557,8 @@ object Mempool:
             // no verdict: in the reference the exception of the evaluation escapes its `timeout`
             // and never meets the soft limit (`Mempool/Update.hs` 243-245), so the failure keeps
             // its cause and its handling
-            case Timed.Done(
-                  MempoolState.Tried.Done(
-                    Left(
-                      failure @ (Rejection.RulesDefect(_) | Rejection.InputDefect(_) | Rejection
-                        .Ledger(_: LedgerFailure.Unavailable | _: LedgerFailure.Unverifiable) |
-                      Rejection.DijkstraUnjudged(_, _) | Rejection.ConwayUnjudged(_, _) |
-                      Rejection.EarlierUnjudged(_, _))
-                    )
-                  ),
-                  _
-                ) =>
+            case Timed.Done(MempoolState.Tried.Done(Left(failure)), _)
+                if Mempool.noVerdict(failure) =>
               answer(current, measured.id, failure)
             case Timed.Done(tried, took) =>
               val late =
@@ -582,7 +591,7 @@ object Mempool:
               events
                 .emit(
                   MempoolEvent
-                    .Added(entry.id, entry.size, next.entries.size, next.reportedBytes(build))
+                    .Added(entry.id, entry.size, next.entries.size, next.reportedBytes)
                 )
                 .as(Attempt.Done(entry.id.asRight[Refused]))
 
@@ -603,7 +612,7 @@ object Mempool:
                   named.orElse(id),
                   reason,
                   current.entries.size,
-                  current.reportedBytes(build)
+                  current.reportedBytes
                 )
               )
               .as(Attempt.Done(Refused(reason, current.era).asLeft[Bytes]))
@@ -666,11 +675,11 @@ object Mempool:
             .fromVector(dropped.map(_._1.id))
             .traverse_(ids =>
               events.emit(
-                MempoolEvent.Invalidated(ids, next.entries.size, next.reportedBytes(build))
+                MempoolEvent.Invalidated(ids, next.entries.size, next.reportedBytes)
               )
             )
           _ <- events.emit(
-            MempoolEvent.Synced(next.entries.size, next.reportedBytes(build), invalid.size)
+            MempoolEvent.Synced(next.entries.size, next.reportedBytes, invalid.size)
           )
         yield invalid
 
@@ -731,7 +740,7 @@ object Mempool:
                   _ <- events.emit(
                     MempoolEvent.Synced(
                       next.entries.size,
-                      next.reportedBytes(build),
+                      next.reportedBytes,
                       dependants.size + (if droppedNamed then removed.size else 0)
                     )
                   )

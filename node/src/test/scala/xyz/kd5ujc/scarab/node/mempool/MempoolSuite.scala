@@ -290,6 +290,20 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
     })
   }
 
+  private def ledgerSize(raw: Bytes): Long =
+    MempoolState
+      .read(
+        Submission(Era.Conway.index, raw),
+        xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      )
+      .fold(
+        r => fail(r.message),
+        {
+          case MempoolState.Read.Decoded(InEra.InConway(r)) => r.size
+          case other                                        => fail(s"unexpected read: $other")
+        }
+      )
+
   test("rollback exposes adopted and invalidated IDs for ordered parent-child re-offers") {
     val base = ledger(2)
     val (parent, parentId) = pay(1)
@@ -331,7 +345,13 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       assertEquals(
         log.collect { case e: MempoolEvent.Invalidated => e },
         Vector(
-          MempoolEvent.Invalidated(NonEmptyVector.one(parentId), 1, child.size.toLong),
+          // the child's measure: its ledger size (`sizeTxF`), not the submitted bytes, and the
+          // overhead of a transaction (`isMempoolSize`)
+          MempoolEvent.Invalidated(
+            NonEmptyVector.one(parentId),
+            1,
+            ledgerSize(child) + Capacity.PerTxOverhead
+          ),
           MempoolEvent.Invalidated(NonEmptyVector.one(childId), 0, 0L)
         )
       )

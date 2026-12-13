@@ -75,6 +75,16 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "TraceBlockFetchServerSendBlock"
+    },
+    {
+     "file": "ouroboros-network/tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs",
+     "lines": [
+      19,
+      33
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "TraceTxSubmissionCollected"
     }
    ]
   },

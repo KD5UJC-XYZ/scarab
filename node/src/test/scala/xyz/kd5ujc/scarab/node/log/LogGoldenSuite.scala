@@ -262,7 +262,7 @@ class LogGoldenSuite extends CatsEffectSuite:
         )
         _ <- diffusion.traverse_(e => node(NodeEvent.Diffusion(Some(diffusionConnection), e)))
         _ <- diffusion.headOption.traverse_(e => node(NodeEvent.Diffusion(None, e)))
-        _ <- storage.traverse_(Log.storage[IO].emit)
+        _ <- storage.traverse_(Log.storage[IO](_ => true).emit)
         _ <- node(NodeEvent.finished(VolatileChain.genesis(2160, setup.mirrorStart, setup.origin)))
         // the lines JsonLog did not write
         _ <- node(NodeEvent.StateDumped(BigInt(4200), hash, BigInt(3), 120L))

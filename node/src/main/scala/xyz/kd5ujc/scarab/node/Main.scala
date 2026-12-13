@@ -2098,7 +2098,7 @@ object Main extends IOApp:
     val k = setup.chainStoreK.blocks
     val storageEvents =
       Log
-        .storage[IO]
+        .storage[IO](options.log.admits)
         .alongside(instruments.measured.storage)
         .alongside(snapshots)
     options.db.fold(
@@ -2352,7 +2352,7 @@ object Main extends IOApp:
         timeouts = Some(setup.config.settings.mempoolTimeouts)
       )
       credit <- W49FreshBytes.forChain(options.referenceBuild.egress, setup, ref.get)
-      _ <- collectors.add(Collectors.mempool(mempool, globals.referenceBuild))
+      _ <- collectors.add(Collectors.mempool(mempool))
       served = server.persistence[MirrorState]
       chainGate <- Mutex[IO]
       follower <- Follower.create[IO, MirrorState](
@@ -3512,7 +3512,10 @@ object Main extends IOApp:
                 .background
                 .void
             )
-      // nobody stops the node from here: the forger's own clock says what is wrong with the time
+      // nobody stops the node from here: the forger's own clock says what is wrong with the time.
+      // The clock is acquired within the fiber, as the reference's metrics thread runs apart from
+      // the node's start (`async ledgerMetricsThread`, cardano-node 938cba99 `LedgerMetrics.hs`
+      // 52-53): before the system start it waits there, and the peer network starts without it
       val measuring =
         if !options.log.admits(EventKind.LedgerMetrics) then Resource.unit[IO]
         else
@@ -3524,7 +3527,7 @@ object Main extends IOApp:
               _ => IO.unit,
               _ => IO.unit
             )
-            .flatMap(time =>
+            .use(time =>
               LedgerMetrics
                 .perSlot(time)(slot =>
                   // a state whose ledger cannot be read has no line: the reference's always can
@@ -3536,9 +3539,9 @@ object Main extends IOApp:
                 )
                 .compile
                 .drain
-                .background
-                .void
             )
+            .background
+            .void
       Services(local, forging, production, watching, reporting *> sampling *> measuring)
 
   /** The run itself: the decision loops, the selection worker and the peer network with the

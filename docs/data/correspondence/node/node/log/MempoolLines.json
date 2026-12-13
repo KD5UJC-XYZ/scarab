@@ -41,8 +41,8 @@
   },
   "def node.log.MempoolLines.removed": {
    "class": "Mirror",
-   "digest": "db254e388f8e5162",
-   "note": "forMachine of TraceMempoolRemoveTxs at normal detail: each transaction without its error",
+   "digest": "c2559194fee706ce",
+   "note": "forMachine of TraceMempoolRemoveTxs at normal detail: each transaction without its error, last first as the revalidation fold prepends; across an era's end the hard-fork combinator's order of the mismatched first is not kept",
    "structure": "same",
    "upstream": [
     {
@@ -54,6 +54,16 @@
      "repository": "IntersectMBO/cardano-node",
      "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
      "symbol": "forMachine"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Ledger/SupportsMempool.hs",
+     "lines": [
+      184,
+      201
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "reapplyTxs"
     }
    ]
   },

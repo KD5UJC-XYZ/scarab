@@ -61,12 +61,18 @@ object Log:
       override def emitAt(at: Stamp, event: ForgeEvent) =
         log.emit(Stamped(event, at)) *> also.emitAt(at, event)
 
-  /** The storage's events, and the reference's line beside each snapshot written ([[LedgerLines]]).
+  /** The storage's events, and the reference's line beside each snapshot written ([[LedgerLines]]):
+    * both edges of `TookSnapshot` built only where `wanted` asks for it, as the mempool's lines.
     */
-  def storage[F[_]: Apply](using log: Log[F]): StorageEvents[F] = new StorageEvents[F]:
+  def storage[F[_]: Applicative](wanted: EventKind => Boolean)(using
+      log: Log[F]
+  ): StorageEvents[F] = new StorageEvents[F]:
     def emit(event: StorageEvent): F[Unit] = event match
+      case StorageEvent.SnapshotStarted(_) if !wanted(EventKind.TookSnapshot) => Applicative[F].unit
       case StorageEvent.SnapshotWritten(_, Some(at), _, millis) =>
-        log.emit(event) *> log.tell(LedgerLines.snapshot(at, Some(millis.millis)))
+        log.emit(event) *> Applicative[F].whenA(wanted(EventKind.TookSnapshot))(
+          log.tell(LedgerLines.snapshot(at, Some(millis.millis)))
+        )
       case e => log.emit(e)
 
   /** The mempool's events, and the reference's line beside each that has one ([[MempoolLines]]),

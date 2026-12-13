@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node.log
 
 import cats.data.{NonEmptyVector, Writer}
 import cats.mtl.Tell
+import io.circe.Json
 import munit.FunSuite
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -62,6 +63,34 @@ class MempoolLinesSuite extends FunSuite:
       Rejection.Full(TxMeasure(300, 0, 0, 0), TxMeasure(100, 0, 0, 0)),
       Rejection.NoLedger(ConwayView.Unavailable.InByron)
     ).foreach(reason => assertEquals(MempoolLines.beside(rejected(reason), every), None, reason))
+  }
+
+  test("the removals' line lists the transactions last first, as the reference's fold prepends") {
+    val other = Bytes.fromArray(Array.fill(32)(0xcd.toByte))
+    val line = MempoolLines.removed(NonEmptyVector.of(id, other), 0, 0L)
+    assertEquals(
+      line.fields.toMap.get("txs"),
+      Some(
+        Json.arr(
+          Vector(other, id).map(i =>
+            Json.obj("tx" -> Json.obj("txid" -> Json.fromString(i.hex.take(8))))
+          )*
+        )
+      )
+    )
+  }
+
+  test("neither edge of TookSnapshot is built where no sink wants it") {
+    import xyz.kd5ujc.scarab.storage.StorageEvent
+    val started = StorageEvent.SnapshotStarted(LogSamples.block)
+    val written = StorageEvent.SnapshotWritten("4200-abab", LogSamples.anchor, 2048L, 15L)
+    def kinds(wanted: EventKind => Boolean, event: StorageEvent) =
+      Log.storage[Logged](wanted).emit(event).run._1.map(_.kind)
+    val unwanted: EventKind => Boolean = _ != EventKind.TookSnapshot
+    assertEquals(kinds(unwanted, started), Vector.empty)
+    assertEquals(kinds(unwanted, written), Vector(EventKind.SnapshotWritten))
+    assertEquals(kinds(every, started), Vector(EventKind.TookSnapshot))
+    assertEquals(kinds(every, written), Vector(EventKind.SnapshotWritten, EventKind.TookSnapshot))
   }
 
   test("a line no sink wants is not built, and neither is the removals' line") {
