@@ -1076,6 +1076,31 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           // no slot's leadership check is written before the slot starts, nor an adoption
           assert(checks.forall((slot, stamp) => notBefore(slot, stamp.at)), checks.toString)
           assert(adopted.forall((slot, stamp) => notBefore(slot, stamp.at)), adopted.toString)
+          // every line of an early slot's attempt, its key's state among them, shares the
+          // confirmation; the adoption that follows keeps its own time
+          ahead.foreach { (slot, at, _) =>
+            val attempt = stamped
+              .dropWhile((_, e) => e != ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)))
+              .takeWhile {
+                case (_, f: ForgeEvent.Forged) => f.slot != slot
+                case _                         => true
+              }
+            assert(attempt.exists((_, e) => e.isInstanceOf[ForgeEvent.StateInfo]), attempt.toString)
+            assert(
+              attempt.forall {
+                case (Stamp.Confirmed(confirmed, _), _) => confirmed == at
+                case (Stamp.Made(_), _)                 => false
+              },
+              attempt.toString
+            )
+          }
+          assert(
+            adopted.forall {
+              case (_, Stamp.Made(_))         => true
+              case (_, Stamp.Confirmed(_, _)) => false
+            },
+            adopted.toString
+          )
       }
     )
   }
