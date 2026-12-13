@@ -477,11 +477,11 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
   Until 2026-11-21 Scarab refused it as `NoSigners`; corrected with the padding rule.
 - **A vote's signature that is the identity** is decoded from LeiosNotify as the reference decodes
   it (`Signature.decoded`, `LeiosNotifyDecoder`), and verification refuses it, as cardano-base
-  3446787a refuses it at verification and at aggregation (`Internal.hs:617-619`); the strict
-  `Vote.decode` rejects it at decode. Same accepted set. A proof that is the identity is rejected
-  at decode, as cardano-base 3446787a rejects it (`Internal.hs:662-664`). A certificate's signature
-  is decoded as the reference decodes it, the identity included (`Signature.decoded`), and
-  verification refuses it.
+  3446787a refuses it at verification (`blsCoreVerify`, `Internal.hs:345-364`, through `verifyDSIGN`,
+  `:413-414`) and at aggregation (`:617-619`); the strict `Vote.decode` rejects it at decode. A proof
+  that is the identity is rejected at decode, as cardano-base 3446787a rejects it
+  (`Internal.hs:662-664`). A certificate's signature is decoded as the reference decodes it, the
+  identity included (`Signature.decoded`), and verification refuses it.
 - **Quorum is a fraction of total active stake**: each seat weighs its pool's stake ratio and the
   threshold is `ppLeiosQuorumStakeThreshold` (`getLeiosCommitteeFromView`, ouroboros-consensus
   2416493b `Shelley/Ledger/Ledger.hs:990-993`), both exact; the caller passes `required`.
