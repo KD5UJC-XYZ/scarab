@@ -1364,6 +1364,30 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
+  dirs.test("promotes an EB again after a crash lost the volatile txs that completed it") { dir =>
+    val at = point(5, 1)
+    for
+      _ <- store(dir / "leios").use(s =>
+        ok(
+          s.writeEbBody(at, body(2), Vector.empty, whole) *>
+            s.promoteToImmutable(slot(6), Vector(at)) *> s.garbageCollect(slot(6))
+        )
+      )
+      // what the crash leaves of the volatile partition: the body, but no transactions
+      (left, closure) <- store(dir / "leios").use(s =>
+        ok(for
+          _ <- s.writeEbBody(at, body(2), Vector.empty, SortedMap.empty)
+          left <- s.stored(hash(1))
+          _ <- s.promoteToImmutable(slot(6), Vector(at))
+          closure <- s.lookupEbClosure(at)
+        yield (left, closure))
+      )
+    yield
+      assertEquals(left.volatile.body, Some(body(2).encoded))
+      assertEquals(left.volatile.closure.foldMap(_.size), 0)
+      assertEquals(closure.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
+  }
+
   dirs.test("a store of the layout before the immutable partition is refused") { dir =>
     val older = dir / "older"
     for

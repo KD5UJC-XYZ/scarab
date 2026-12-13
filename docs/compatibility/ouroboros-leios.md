@@ -105,6 +105,20 @@ Gaps:
   immutable ones (#1688). The node scans from the slot it was promoted to, so it misses none it needs.
 - What the client receives is not traced as the reference traces it (#1573).
 
+## Copying to the immutable store
+
+A copy of ranking blocks to the immutable store first promotes the endorser blocks they certify, all of them or none, and
+then appends the blocks, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `Storage/ChainDB/Impl/Background.hs:221-268`,
+`Storage/LeiosDB/Impl/SQLite/Maintenance.hs:104-168`). An endorser block the store does not hold whole stops the node
+before any block is appended. `LeiosBackgroundSuite` stops a copy before each of its steps, reopens the database and finds
+each certifying block's endorser block; `LeiosStoreSuite` covers the refusals and the partial copies of earlier builds.
+
+Gaps:
+
+- The open does not cut the immutable store before a block whose endorser block is missing, as the reference's does
+  (`Storage/ChainDB/Impl.hs:179-193`). It promotes what an earlier build left unpromoted and logs what it cannot. So if a
+  power loss keeps a copied block and loses its endorser block's promotion, the block stays (#1688).
+
 ## Status as recorded (2026-10-16)
 
 not implemented in the node; read-only decoders and header rules for the public testnet's chain (`HfcHeader`, `LeiosHeader`, `LeiosBlock`, `LeiosHeaderChain`, tools `LeiosCaptureMain` and `LeiosCheckMain`); `LeiosHeader` and `LeiosBlock` read as the build the testnet runs (the Leios reference, #711), each transaction of a block decoded by that build's Dijkstra decoders at version 12 and no ledger rule applied (#750), design and results in [leios.md](../leios.md)

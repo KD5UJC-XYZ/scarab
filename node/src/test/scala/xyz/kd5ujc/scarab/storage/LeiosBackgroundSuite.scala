@@ -66,9 +66,12 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   private def labelled(file: String, label: String): Bytes =
     rows(file).find(_(0) == label).fold(fail(s"no $label in $file"))(r => hex(r(5)))
 
-  /** Consecutive Musashi blocks. The second certifies the endorser block the first announced. */
+  /** Consecutive Musashi blocks. The second certifies the endorser block the first announced, and
+    * the third the one the second announced.
+    */
   private val announcing: Bytes = labelled("blocks.tsv", "block-24192")
   private val certifying: Bytes = labelled("blocks.tsv", "block-24193")
+  private val certifyingNext: Bytes = labelled("blocks.tsv", "block-24194")
 
   /** The first Conway block of the rc-2026w49 development cluster's chain. */
   private lazy val conway: Bytes =
@@ -89,15 +92,25 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   private val certifier = decoded(certifying)
   private val announcerRef = refOf(announcer)
   private val certifierRef = refOf(certifier)
+  private val nextCertifierRef = refOf(decoded(certifyingNext))
 
   private def word64(n: BigInt): Word64 = Word64.from(n).fold(e => fail(e.toString), identity)
 
-  /** The endorser block block 24,193 certifies: block 24,192's announcement, at its slot. */
-  private val certified: EbPoint =
+  /** What `block` announces, at its slot. */
+  private def announcedBy(block: Block): EbPoint =
     EbPoint(
-      word64(announcerRef.slot),
-      LeiosBlockInfo.of(announcer).announced.getOrElse(fail("block 24,192 announces nothing"))
+      word64(block.header.slot),
+      LeiosBlockInfo
+        .of(block)
+        .announced
+        .getOrElse(fail(s"block ${block.header.blockNo} announces nothing"))
     )
+
+  /** The endorser block block 24,193 certifies: block 24,192's announcement, at its slot. */
+  private val certified: EbPoint = announcedBy(announcer)
+
+  /** The one block 24,194 certifies. */
+  private val certifiedNext: EbPoint = announcedBy(certifier)
 
   /** An endorser block older than the collection's slot that nothing certifies. */
   private val unvetoed = EbPoint(word64(announcerRef.slot - 18), hash(1))
@@ -385,33 +398,53 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     }
   }
 
-  test("the open reports a certified endorser block the store does not hold whole, and goes on") {
+  test(
+    "the open reports a certified endorser block the store does not hold whole, and promotes the others"
+  ) {
     StorageTestKit.tempDir.use { dir =>
       for
         _ <- leiosStore(dir).use(leios =>
           stored(leios.writeEbBody(certified, body(2), Vector.empty, SortedMap(0 -> tx(0)))) *>
-            wholeAt(leios, Vector(later))
+            wholeAt(leios, Vector(certifiedNext))
         )
-        _ <- typed(opened(dir, None).use(r => bothAged(r) *> r.copied))
+        _ <- typed(
+          opened(dir, None).use(r =>
+            r.persistence.extended(announcerRef, announcing, Vector.empty, Anchor(None, 0)) *>
+              r.persistence.extended(certifierRef, certifying, Vector.empty, Anchor(None, 0)) *>
+              r.persistence.extended(
+                nextCertifierRef,
+                certifyingNext,
+                Vector(announcerRef, certifierRef, nextCertifierRef),
+                Anchor(Some(nextCertifierRef), 2)
+              ) *> r.persistence.published *> r.copied
+          )
+        )
         _ <- snapshotsDropped(dir)
         seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
-        (tip, late) <- leiosStore(dir).use(leios =>
-          typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)).product(
+        (tip, late, kept) <- leiosStore(dir).use(leios =>
+          (
+            typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)),
             // promotion passed the immutable tip all the same: a write at the older point is dropped
             stored(
               leios.writeTxs(certified, SortedMap(1 -> tx(1))) *>
                 leios.batchRetrieveTxs(certified, SortedSet(0, 1))
+            ),
+            // and a collection past the tip leaves the whole one
+            stored(
+              leios.garbageCollect(word64(nextCertifierRef.slot + 1)) *>
+                Vector(certified, certifiedNext).traverse(leios.lookupEbClosure(_).map(_.isDefined))
             )
-          )
+          ).tupled
         )
         events <- seen.get
       yield
-        assertEquals(tip, Some(certifierRef))
+        assertEquals(tip, Some(nextCertifierRef))
         assertEquals(
           events.collect { case e: StorageEvent.EndorserBlocksIncomplete => e },
           Vector(StorageEvent.EndorserBlocksIncomplete(NonEmptyVector.one(certified)))
         )
         assertEquals(late, SortedMap(0 -> tx(0)))
+        assertEquals(kept, Vector(false, true))
     }
   }
 
