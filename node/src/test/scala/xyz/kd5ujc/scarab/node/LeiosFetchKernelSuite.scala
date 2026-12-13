@@ -150,39 +150,43 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
     val fresh = EbPoint(slot(10), hash(1))
     for
       shared <- sharing(focused(empty, 10, 1))
+      ending <- Deferred[IO, Unit]
+      deciding <- Deferred[IO, Unit]
+      decided <- Deferred[IO, Unit]
       release <- Deferred[IO, Unit]
-      // the state is held, and the peer's end and the decision wait for it in turn
       control <- TestControl.execute(
-        registered(shared, 1, Map(fresh -> offer))((first, vars) =>
-          Deferred[IO, Unit].flatMap(held =>
-            shared.outstanding.evalUpdate(o => held.complete(()) *> release.get.as(o)).start *>
-              held.get.as((first, vars))
-          )
-        ).flatMap { (first, retired) =>
-          (
-            LeiosFetchKernel.step(shared, env, IO.pure(Some(slot(11))), noForecast),
-            registered(shared, 1, Map.empty)((second, vars) =>
-              LeiosFetchKernel
-                .step(shared, env, IO.pure(Some(slot(11))), noForecast) *>
-                (shared.outstanding.get, queued(retired), queued(vars)).mapN((_, _, _, second))
-            )
-          ).parTupled.map(_._2).map((o, a, b, second) => (first, second, o, a, b))
-        }
+        (
+          shared.outstanding.evalUpdate(release.get.as(_)),
+          registered(shared, 1, Map(fresh -> offer))((first, vars) => ending.get.as((first, vars)))
+            .flatMap((first, retired) =>
+              registered(shared, 1, Map.empty)((second, vars) =>
+                decided.get *> (shared.outstanding.get, queued(retired), queued(vars))
+                  .mapN((first, second, _, _, _))
+              )
+            ),
+          deciding.get *>
+            LeiosFetchKernel.step(shared, env, IO.pure(Some(slot(11))), noForecast) *>
+            decided.complete(())
+        ).parTupled.map(_._2)
       )
-      _ <- control.tick
+      // the state is held; the peer's end waits for it, and the decision, begun while the peer is
+      // still registered, waits behind it
+      _ <- control.tick *> ending.complete(()) *> control.tick
+      stillRegistered <- shared.peers.map(_.size)
+      _ <- deciding.complete(()) *> control.tick
       waiting <- control.results
-      _ <- release.complete(())
-      _ <- control.tick
-      decided <- control.results
+      _ <- release.complete(()) *> control.tick
+      result <- control.results
     yield
-      assertEquals(waiting, None, "the peer's end waits for the state")
-      decided match
+      assertEquals(stillRegistered, 1, "the peer's end waits for the state")
+      assertEquals(waiting, None)
+      result match
         case Some(Outcome.Succeeded((first, second, after, onRetired, onActivated))) =>
           assertNotEquals(first, second, "each registration has a key of its own")
           assertEquals(after.requestedBytesSizePerPeer.keySet.toSet, Set.empty[Id])
           assertEquals(after.requestedEbPeers.keySet.toSet, Set.empty[EbPoint])
           assertEquals((onRetired, onActivated), (Vector.empty, Vector.empty))
-        case other => fail(s"the decisions end: $other")
+        case other => fail(s"the decision ends: $other")
   }
 
   test("a peer's mini-protocols share its registration, which the first to end takes away") {
