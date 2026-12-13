@@ -173,8 +173,9 @@ object NtcGolden:
     )
 
   /** One action of each kind. An action with a purpose names that purpose's root (`roots` in
-    * `rich`) as its previous action, as every proposal of a ledger's proposals must attach to its
-    * root or to another proposal of its purpose.
+    * `rich`) as its previous action, as every proposal with a purpose in a ledger's proposals must
+    * attach to its purpose's root or to another proposal of that purpose; a treasury withdrawal and
+    * an info action have none.
     */
   private val actions: Vector[GovAction] = Vector(
     GovAction.ParameterChange(Some(actionId(20)), update(0, 55), Some(bytes(0x30))),
