@@ -438,6 +438,25 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
+  dirs.test("a write that comes after its point was collected writes nothing") { dir =>
+    store(dir / "leios").use { s =>
+      ok(for
+        _ <- s.garbageCollect(slot(10))
+        // a collection to an older slot takes nothing back
+        _ <- s.garbageCollect(slot(5))
+        late <- s.writeEbBody(point(9, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
+        _ <- s.writeTxs(point(9, 1), SortedMap(0 -> tx(0)))
+        none <- s.stored(hash(1))
+        atFrontier <- s.writeEbBody(point(10, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
+        points <- s.scanEbPoints
+      yield
+        assertEquals(late, SortedSet.empty[Int])
+        assertEquals(none.volatile, Held(Vector.empty, None, None))
+        assertEquals(atFrontier, SortedSet(0))
+        assertEquals(points, Vector(point(10, 1))))
+    }
+  }
+
   dirs.test("a pinned point copied by a local fill is collected in the same session") { dir =>
     store(dir / "leios").use { s =>
       ok(for

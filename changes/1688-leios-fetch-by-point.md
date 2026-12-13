@@ -23,3 +23,7 @@
 - A node that forges an endorser block it already holds offers it at the new slot.
 - Transactions that begin with a zero byte are stored and served. Before, an endorser block with one was never
   complete.
+- The voter sees every endorser block acquired since the node started. Before, one acquired before the voting thread ran
+  was never voted on.
+- A failure of the endorser-block store during the write of a peer's answer stops the node also where the peer's client
+  was stopped meanwhile. Before, the failure could go unreported.

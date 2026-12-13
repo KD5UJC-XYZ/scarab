@@ -150,5 +150,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "class node.LeiosVotingRun.Voting"
+   ],
+   "reason": "The arguments of runLeiosVoting that only a voting node has, its keys and its subscription to the acquisitions, held together so that the subscription is made before the thread starts."
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosVotingRun.scala"
 }

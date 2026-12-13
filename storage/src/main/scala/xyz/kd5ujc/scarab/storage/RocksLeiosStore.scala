@@ -276,34 +276,36 @@ final class RocksLeiosStore[F[_]] private (
       for
         key <- hashKey(point.hash)
         held <- transactions(Partition.Volatile, key)
+        rowKey = pointKey(slotBits(point.slot), key)
+        novel = !has(Family.VolEbs, rowKey)
       yield
-        val rowKey = pointKey(slotBits(point.slot), key)
-        val row = Row(eb.encodedSize, EbStatus.Volatile)
-        val novel = !has(Family.VolEbs, rowKey)
-        val listed = if novel then p.added(point.hash, point.slot, row) else p
-        // a transaction given is taken before a fill at its offset, also when its size drops it
-        val sized = txs.filter((o, tx) => eb.declared(o).contains(tx.size.toLong))
-        val filled = fills.foldLeft(SortedMap.empty[Int, Bytes]) { (acc, fill) =>
-          if acc.contains(fill.offset) || txs.contains(fill.offset) then acc
-          else filledFrom(eb, fill).fold(acc)(acc.updated(fill.offset, _))
-        }
-        val fresh = (filled ++ sized).filterNot((o, _) => held.contains(o))
-        val all = held ++ fresh
-        // the closure is allocated whenever there is something to fill it with, filled or not
-        val allocated = fills.nonEmpty || txs.nonEmpty
-        val (copy, next) =
-          if allocated then copied(listed, point.hash, key, eb.encoded, all)
-          else (Vector.empty, listed)
-        commit(
-          Option
-            .when(novel)(Op.Put(Family.VolEbs, rowKey, volValue(row.size, row.status)))
-            .toVector ++
-            Option.unless(has(Family.VolBodies, key))(
-              Op.Put(Family.VolBodies, key, eb.encoded.toArray)
-            ) ++
-            written(key, eb, allocated, fresh, all) ++ copy
-        )
-        (all.keySet, next)
+        if novel && p.collected(point.slot) then (SortedSet.empty[Int], p)
+        else
+          val row = Row(eb.encodedSize, EbStatus.Volatile)
+          val listed = if novel then p.added(point.hash, point.slot, row) else p
+          // a transaction given is taken before a fill at its offset, also when its size drops it
+          val sized = txs.filter((o, tx) => eb.declared(o).contains(tx.size.toLong))
+          val filled = fills.foldLeft(SortedMap.empty[Int, Bytes]) { (acc, fill) =>
+            if acc.contains(fill.offset) || txs.contains(fill.offset) then acc
+            else filledFrom(eb, fill).fold(acc)(acc.updated(fill.offset, _))
+          }
+          val fresh = (filled ++ sized).filterNot((o, _) => held.contains(o))
+          val all = held ++ fresh
+          // the closure is allocated whenever there is something to fill it with, filled or not
+          val allocated = fills.nonEmpty || txs.nonEmpty
+          val (copy, next) =
+            if allocated then copied(listed, point.hash, key, eb.encoded, all)
+            else (Vector.empty, listed)
+          commit(
+            Option
+              .when(novel)(Op.Put(Family.VolEbs, rowKey, volValue(row.size, row.status)))
+              .toVector ++
+              Option.unless(has(Family.VolBodies, key))(
+                Op.Put(Family.VolBodies, key, eb.encoded.toArray)
+              ) ++
+              written(key, eb, allocated, fresh, all) ++ copy
+          )
+          (all.keySet, next)
     }
 
   /** The rows of a volatile closure that a write makes `all`, `fresh` being what it adds: the
@@ -379,7 +381,8 @@ final class RocksLeiosStore[F[_]] private (
       sweepMarked(cursor).flatMap(_.fold(F.unit)(last => marked(Some(last))))
     def after(cursor: Option[(Word64, EbHash)]): F[Unit] =
       collectBatch(slot, cursor).flatMap(_.fold(F.unit)(last => after(Some(last))))
-    marked(None) *> after(None)
+    writing(p => Right(((), if p.collected(slot) then p else p.copy(collectedTo = slot)))) *>
+      marked(None) *> after(None)
 
   /** What a sweep of `hash` removes from the volatile partition: its rows, body and closure. */
   private def swept(p: Points, hash: EbHash, key: Array[Byte]): (Vector[Op], Points) =
@@ -900,16 +903,20 @@ object RocksLeiosStore:
 
   /** The rows of the volatile partition held in memory: each hash's, by slot; the volatile and
     * copied ones, those a mark may take (the reference's `idx_ebs_sweepable`), by slot; and the
-    * hashes a row of which is marked (its `idx_ebs_markedForGc`).
+    * hashes a row of which is marked (its `idx_ebs_markedForGc`). With them, the slot the latest
+    * collection of this session went to, 0 before any, which is not on disk: no write waits across
+    * a reopen.
     */
   private[storage] final case class Points(
       rows: Map[EbHash, SortedMap[Word64, Row]],
       sweepable: SortedSet[(Word64, EbHash)],
-      marked: SortedSet[EbHash]
+      marked: SortedSet[EbHash],
+      collectedTo: Word64
   )
 
   private object Points:
-    val empty: Points = Points(Map.empty, SortedSet.empty, SortedSet.empty)
+    val empty: Points =
+      Points(Map.empty, SortedSet.empty, SortedSet.empty, Word64.fromUnsigned(0L))
 
   extension (p: Points)
     private def rowsOf(hash: EbHash): SortedMap[Word64, Row] =
@@ -925,8 +932,15 @@ object RocksLeiosStore:
       Points(
         if rows.isEmpty then p.rows - hash else p.rows.updated(hash, rows),
         p.sweepable -- before ++ after,
-        if rows.values.exists(_.status == EbStatus.Marked) then p.marked + hash else p.marked - hash
+        if rows.values.exists(_.status == EbStatus.Marked) then p.marked + hash
+        else p.marked - hash,
+        p.collectedTo
       )
+
+    /** Whether a collection passed `slot`, in this session: a point there without a row was
+      * collected or is not wanted any more.
+      */
+    private def collected(slot: Word64): Boolean = slot.toBigInt < p.collectedTo.toBigInt
 
     /** A row stored. */
     private def added(hash: EbHash, slot: Word64, row: Row): Points =

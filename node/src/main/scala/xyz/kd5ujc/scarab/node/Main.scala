@@ -25,7 +25,7 @@ import xyz.kd5ujc.scarab.ledger.{
   PlutusReleases,
   StorageError
 }
-import cats.data.{EitherT, NonEmptyList}
+import cats.data.{EitherT, NonEmptyList, NonEmptyVector}
 import cats.effect.{Deferred, ExitCode, IO, IOApp, Ref, Resource}
 import cats.effect.std.{Mutex, Supervisor}
 import cats.effect.metrics.CpuStarvationWarningMetrics
@@ -2731,6 +2731,13 @@ object Main extends IOApp:
       // immutable tip forecasts it (`castVotes`, ouroboros-consensus a65b396b
       // `Ouroboros/Consensus/Leios/Voting.hs:477-508`); the keeper and the voter read the chain as
       // it is committed, its tip, its changes and the state a closure is checked on alike
+      // the voter's subscription to what is acquired, made before anything can be
+      votingWith <- NonEmptyVector
+        .fromVector(run.credentials.fold(Vector.empty)(_.voting))
+        .filter(_ => leiosFetch.isDefined)
+        .traverse(keys =>
+          blockPool.leios.acquisitions.subscribed.map(LeiosVotingRun.Voting(keys, _))
+        )
       voting = (
         run.leios,
         leiosVotes,
@@ -2739,7 +2746,6 @@ object Main extends IOApp:
         headers.rules.announcementRules,
         headers.rules.leiosViews
       ).tupled.fold(Resource.unit[IO]) { (store, vs, fetch, elections, check, views) =>
-        val keys = run.credentials.fold(Vector.empty)(_.voting)
         Handle
           .allow[LeiosVotingFault] {
             val fault = summon[cats.mtl.Raise[IO, LeiosVotingFault]]
@@ -2767,8 +2773,7 @@ object Main extends IOApp:
                 ),
                 vs
               ),
-              keys,
-              blockPool.leios.acquisitions.subscribe,
+              votingWith,
               event => Log[IO].emit(event)
             )
           }

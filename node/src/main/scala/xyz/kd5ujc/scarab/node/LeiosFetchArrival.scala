@@ -259,16 +259,17 @@ final class LeiosFetchArrival[F[_], P](
 
   /** `write` on a slot of the writers' queue, waited for cancelably, then `settle` of what it gave,
     * write and settling one uncancelable step. The slot is given back as the write lands. The
-    * store's failure goes to `fatal` outside the mask; it stops the node, so the slot of a write
-    * that failed is not given back.
+    * store's failure goes to `fatal` in the same step, so that it is reported also where the client
+    * was stopped during the write; it stops the node, so the slot of a write that failed is not
+    * given back.
     */
   private def landed[A](write: Raise[F, LeiosStoreError] ?=> F[A])(settle: A => F[Unit]): F[Unit] =
     F.uncancelable(poll =>
       poll(slots.acquire) *> Handle
         .allow[LeiosStoreError](write.map(_.asRight[LeiosStoreError]))
         .rescue(e => F.pure(e.asLeft[A]))
-        .flatMap(_.traverse(a => slots.release *> settle(a)))
-    ).flatMap(_.fold(fatal, F.pure))
+        .flatMap(_.fold(fatal, a => slots.release *> settle(a)))
+    )
 
   private def fault[A](f: LeiosFetchFault)(using Raise[F, NetworkError]): F[A] =
     NetworkError.LeiosFetchInvalidReply(f).raise[F, A]

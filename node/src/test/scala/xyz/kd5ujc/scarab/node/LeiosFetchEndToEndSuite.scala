@@ -180,44 +180,54 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
   private def peer[A](run: cats.mtl.Raise[IO, PeerError] ?=> IO[A]): IO[Either[PeerError, A]] =
     Handle.allow[PeerError](run.map(_.asRight[PeerError])).rescue(e => IO.pure(e.asLeft[A]))
 
+  /** A's node follows the two blocks over ChainSync, its store `a` as given, and B serves the
+    * endorser block.
+    */
+  private def followed(a: RocksLeiosStore[IO], b: RocksLeiosStore[IO]): IO[Unit] =
+    val connection = 1L
+    for
+      acquired <- LeiosAcquired.create[IO]
+      node <- LeiosFetchRig.node(a, acquired.acquisitions)
+      hiddenBefore = LeiosCertGate.hidden(AcquiredLeiosEbs.empty, forest)
+      result <- typed(
+        linked(protocols = Set(Protocols.LeiosFetch)).use { (ma, mb) =>
+          for
+            ca <- ma.channel(Protocols.LeiosFetch)
+            cb <- mb.channel(Protocols.LeiosFetch)
+            served = LeiosFetchServer.run(cb, LeiosFetchStoreHandler(b))
+            client = node.initiator(connection).run(ca, _ => Resource.unit)
+            kernel = LeiosFetchRig.running(node, Some(slot(120)))
+            completed <- (served.background, client.background, kernel).tupled.surround(
+              node.chainSyncOf(connection) { chainSync =>
+                peer(
+                  chainSync.rolledForwardLeios(announcing, after(None)) *>
+                    chainSync.rolledForwardLeios(certifying, after(Some(announcing)))
+                ).flatMap(r => IO(assertEquals(r, Right(())))) *> acquired.next
+              }
+            )
+          yield completed
+        }
+      )
+      novel <- acquired.acquired(point)
+      held <- acquired.snapshot
+      closure <- ok(a.lookupEbClosure(point))
+    yield
+      assertEquals(result, Right(point))
+      assert(novel)
+      assert(closure.nonEmpty)
+      assertEquals(hiddenBefore, Set(certifying.hash))
+      assertEquals(LeiosCertGate.hidden(held, forest), Set.empty[Bytes])
+
   dirs.test("an endorser block announced, then certified, over ChainSync is fetched and selected") {
-    dir =>
-      val connection = 1L
-      (
-        holding(dir / "b"),
-        empty(dir / "a"),
-        Resource.eval(LeiosAcquired.create[IO])
-      ).tupled.use { (b, a, acquired) =>
-        for
-          node <- LeiosFetchRig.node(a, acquired.acquisitions)
-          hiddenBefore = LeiosCertGate.hidden(AcquiredLeiosEbs.empty, forest)
-          result <- typed(
-            linked(protocols = Set(Protocols.LeiosFetch)).use { (ma, mb) =>
-              for
-                ca <- ma.channel(Protocols.LeiosFetch)
-                cb <- mb.channel(Protocols.LeiosFetch)
-                served = LeiosFetchServer.run(cb, LeiosFetchStoreHandler(b))
-                client = node.initiator(connection).run(ca, _ => Resource.unit)
-                kernel = LeiosFetchRig.running(node, Some(slot(120)))
-                completed <- (served.background, client.background, kernel).tupled.surround(
-                  node.chainSyncOf(connection) { chainSync =>
-                    peer(
-                      chainSync.rolledForwardLeios(announcing, after(None)) *>
-                        chainSync.rolledForwardLeios(certifying, after(Some(announcing)))
-                    ).flatMap(r => IO(assertEquals(r, Right(())))) *> acquired.next
-                  }
-                )
-              yield completed
-            }
-          )
-          novel <- acquired.acquired(point)
-          held <- acquired.snapshot
-          closure <- ok(a.lookupEbClosure(point))
-        yield
-          assertEquals(result, Right(point))
-          assert(novel)
-          assert(closure.nonEmpty)
-          assertEquals(hiddenBefore, Set(certifying.hash))
-          assertEquals(LeiosCertGate.hidden(held, forest), Set.empty[Bytes])
-      }
+    dir => (empty(dir / "a"), holding(dir / "b")).tupled.use(followed(_, _))
+  }
+
+  dirs.test(
+    "an endorser block held whole at an older slot is fetched again where it is certified, and selected"
+  ) { dir =>
+    (empty(dir / "a"), holding(dir / "b")).tupled.use { (a, b) =>
+      val older = EbPoint(slot(90), ebHash)
+      ok(LeiosFetchRig.write(a, older, eb, txs.zipWithIndex.map((t, i) => i -> t))) *>
+        followed(a, b) *> ok(a.scanEbPoints).map(assertEquals(_, Vector(older, point)))
+    }
   }

@@ -108,6 +108,10 @@ trait LeiosStore[F[_]]:
     * The bytes of `txs` must hash to the transactions the body lists at their offsets: it is not
     * checked. Returns the offsets at which the point holds its transactions once the write is done:
     * those filled or given, and those held already.
+    *
+    * Nothing is written, and no offset returned, at a point without a row that a collection passed
+    * ([[garbageCollect]]), as the reference's writer drops the writes of a point older than its
+    * promoted slot (`isPromoted`, `Impl/SQLite.hs:272-290`).
     */
   def writeEbBody(
       point: EbPoint,

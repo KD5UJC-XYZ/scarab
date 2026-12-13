@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{IO, Ref, Resource}
+import cats.data.NonEmptyVector
+import cats.effect.{IO, Ref}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
@@ -506,8 +507,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
           .allow[LeiosVotingDefect](
             LeiosVotingRun.run[IO, String](
               env(w, n),
-              ours,
-              Resource.pure(n.acquired),
+              NonEmptyVector.fromVector(ours).map(LeiosVotingRun.Voting(_, n.acquired)),
               e => w.traces.update(_ :+ (n.index -> e))
             )
           )

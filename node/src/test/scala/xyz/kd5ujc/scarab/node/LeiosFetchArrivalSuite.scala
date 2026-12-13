@@ -1207,7 +1207,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     "the client fetches all of a body's transactions once the point holding some of them leaves the LeiosTxCache"
   ) { dir =>
     // the second endorser block lists a transaction of the first's and one of its own. Nothing is
-    // filled from another point yet (#54), so this holds whether or not the first has left
+    // filled from another point yet (#1688), so this holds whether or not the first has left: it
+    // says something of the cache only once fills are ported
     val (firstTxs, secondTxs) = (Vector(tx(0), tx(1)), Vector(tx(1), tx(2)))
     val (first, second) = (body(firstTxs), body(secondTxs))
     val (asking, request) = asked(first.encoded, size(first), closure(first))
@@ -1444,6 +1445,31 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         assertEquals(notes, Vector.empty)
         assertEquals(held(after, request.point), Some(EbFetchState.NoBody))
     }
+  }
+
+  dirs.test("the store's failure stops the node also where the client was stopped meanwhile") {
+    dir =>
+      val eb = body(Vector.tabulate(3)(tx))
+      val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
+      stored(dir / "leios").use { store =>
+        for
+          gate <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
+          r <- rig(new Gated(new Failing(store, LeiosStoreError.Closed), gate), asking)
+          control <- TestControl.execute(
+            typed(r.arrival.block(peer, request, eb.encoded)).start
+              .flatMap(client => gate.reached.take *> client.cancel)
+          )
+          // the stop waits for the write, which is at the gate
+          _ <- control.tick
+          waiting <- control.results
+          _ <- gate.open.complete(()) *> control.tick
+          stopped <- control.results
+          error <- r.fatal.tryGet
+        yield
+          assertEquals(waiting, None)
+          assert(stopped.exists(_.isSuccess), s"$stopped")
+          assertEquals(error, Some(LeiosStoreError.Closed))
+      }
   }
 
   dirs.test("an answer waits for a slot of the writers' queue, and can be stopped waiting") { dir =>

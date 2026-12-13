@@ -148,11 +148,20 @@ object LeiosVotingRun:
     case Unchanged
     case Changed(wanted: Option[CurrentRound])
 
-  /** `runLeiosVoting` with the voting keys `keys`: none traces [[LeiosKernelEvent.VotingDisabled]]
-    * and ends, as the node kernel starts no voting thread without keys (`NodeKernel.hs:842-845` at
-    * a65b396b). Otherwise the keeper and the voter run for as long as the thread does, with the
-    * node's `acquisitions` (`votingSubscribeAcquiredEbTxs`, a body acquired arming nothing); a
-    * defect of the vote raises `defect`, which ends the thread.
+  /** What a node that votes runs the thread with: its voting keys, and its subscription to the
+    * node's acquisitions (`votingSubscribeAcquiredEbTxs`, a body acquired arming nothing). Only an
+    * acquisition opens a round, and none is emitted twice, so the subscription is made before
+    * anything can be acquired and handed to the thread, which may start later.
+    */
+  final case class Voting[F[_]](
+      keys: NonEmptyVector[VotingKey],
+      acquired: Queue[F, LeiosAcquisition]
+  )
+
+  /** `runLeiosVoting` with the node's `voting`: none traces [[LeiosKernelEvent.VotingDisabled]] and
+    * ends, as the node kernel starts no voting thread without keys (`NodeKernel.hs:842-845` at
+    * a65b396b). Otherwise the keeper and the voter run for as long as the thread does; a defect of
+    * the vote raises `defect`, which ends the thread.
     *
     * The keeper ([[keeper]]) waits for an acquired closure on its subscription, or for a wake on a
     * queue from anything that may change which round is current or end one (the tip, the voter's
@@ -165,20 +174,18 @@ object LeiosVotingRun:
     */
   def run[F[_], E](
       env: LeiosVoterEnv[F, E],
-      keys: Vector[VotingKey],
-      acquisitions: Resource[F, Queue[F, LeiosAcquisition]],
+      voting: Option[Voting[F]],
       trace: LeiosKernelEvent[E] => F[Unit]
   )(using F: Temporal[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
-    NonEmptyVector.fromVector(keys) match
+    voting match
       case None => trace(LeiosKernelEvent.VotingDisabled)
-      case Some(_) =>
+      case Some(Voting(keys, acquired)) =>
         (
-          acquisitions,
           Supervisor[F],
           Resource.eval(Queue.unbounded[F, Unit]),
           Resource.eval(SignallingRef[F, Option[CurrentRound]](None)),
           Resource.eval(Ref.of[F, LeiosVoteRounds](LeiosVoteRounds.empty))
-        ).tupled.use { (acquired, timers, wakes, current, rounds) =>
+        ).tupled.use { (timers, wakes, current, rounds) =>
           // the tip and the voter's conclusions wake the keeper, as their variables retry its
           // transaction
           val tips: F[Unit] = env.tipChanges.evalMap(_ => wakes.offer(())).compile.drain
@@ -188,10 +195,10 @@ object LeiosVotingRun:
               .evalMap(_ => wakes.offer(()))
               .compile
               .drain
-          val keeping = keeper(env, keys, trace, acquired, timers, wakes, current, rounds)
-          val voting = voter(env, trace, current)
+          val keeping = keeper(env, keys.toVector, trace, acquired, timers, wakes, current, rounds)
+          val deciding = voter(env, trace, current)
           // every loop is joined here, and none ends but by the thread's end or a defect
-          F.both(tips, F.both(concluded, F.both(keeping, voting))).void
+          F.both(tips, F.both(concluded, F.both(keeping, deciding))).void
         }
 
   /** `keepVoteRounds` (`Voting.hs:233-330` at a65b396b): woken, the keeper does what is ready in

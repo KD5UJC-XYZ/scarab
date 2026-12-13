@@ -67,7 +67,7 @@ hash, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `MiniProtocol/LeiosFetc
 and selected on its own: holding it at one slot acquires nothing at the other, and a peer is asked only for the point
 it offered. `LeiosFetchArrivalSuite`, `LeiosForgedEbSuite`, `LeiosVotingRunSuite` and `LeiosEbGateSuite` cover an
 endorser block announced again. The reference's `Decision.hs` tests are ported in `LeiosFetchLogicSuite` and
-`LeiosFetchBookkeepingSuite`, and its `Replies.hs` tests in `LeiosFetchArrivalSuite`, but for the one that fills a body
+`LeiosFetchBookkeepingSuite`, and its `Replies.hs` tests in `LeiosFetchArrivalSuite`, but for the two on filling a body
 from another point and the counts of needed, redundant and evicted bytes, which are Gaps below. Its `Node.hs` tests,
 which run a whole node against a simulated peer, are not ported.
 
@@ -81,10 +81,23 @@ which run a whole node against a simulated peer, are not ported.
 - What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
   the egress credit alike.
 
-Gaps, tracked in #1688: the store still holds one body and one closure per hash, so a body written at one point finds
-held the transactions another point of its hash holds; no transaction is filled from another endorser block; the
-client sends a newly queued request only between answers, where the reference's pipelined client sends it at once; and
-what the client receives is not traced as the reference traces it.
+Gaps:
+
+- The store still holds one body and one closure per hash (#1688). So a body written at one point finds held the
+  transactions another point of its hash holds; after a restart, a point whose body is held is taken as whole where
+  another point of its hash is; and an endorser block in the immutable partition is served at any slot asked for, where
+  the reference serves it only at the slot it was certified at and disconnects a peer that asks for another.
+- The transaction cache still goes by hash and takes a body only once its announcement was seen (#1688). No transaction
+  is filled from another endorser block, and the transactions of one fetched for a certificate alone are validated in
+  full again when a later endorser block lists them.
+- The client sends a newly queued request only between answers, where the reference's pipelined client sends it at once
+  (#1688).
+- Every peer has the byte cap of an ordinary peer, also a big-ledger one, whose cap is larger in the reference, and the
+  decision takes the peers in the order they connected, not by their addresses (#1688).
+- The LeiosNotify server drops an offer to a peer that has no credit left when the endorser block is acquired, and a
+  peer that connects after it was acquired is not offered it, where the reference relays a log each peer reads at its
+  own pace (#1678).
+- What the client receives is not traced as the reference traces it (#1573).
 
 ## Status as recorded (2026-10-16)
 
