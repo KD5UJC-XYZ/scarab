@@ -621,6 +621,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     Vector(
       leios -> Vector(tip),
       Some(ReferenceBuild.Release11_1) -> Vector.empty,
+      Some(ReferenceBuild.Release11_2) -> Vector.empty,
       None -> Vector.empty
     ).traverse_ { (build, expected) =>
       val check = build.fold(ReceivedBlockRecovery.startUp(epochSlots))(
