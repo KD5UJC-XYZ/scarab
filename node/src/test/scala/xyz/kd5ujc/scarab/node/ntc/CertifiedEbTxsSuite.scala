@@ -166,14 +166,15 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
       failed <- failures.get
     yield (sent.flatten.toVector, failed)
 
-  private def forward(bytes: Bytes) = ChainSyncServer.Update.RollForward(raw(bytes), Tip.Origin)
+  private def forward(bytes: Bytes) =
+    ChainSyncServer.Update.RollForward(decoded(bytes).header.point, raw(bytes), Tip.Origin)
 
   test("the follower keeps the announcement of the last block sent for the next") {
     following(Vector(forward(announcing), forward(certifying)), Map.empty).map { (sent, failed) =>
       assertEquals(failed, Vector.empty)
       assertEquals(sent.head, forward(announcing))
       sent(1) match
-        case ChainSyncServer.Update.RollForward(block, _) =>
+        case ChainSyncServer.Update.RollForward(_, block, _) =>
           assertEquals(decoded(block.bytes).transactions.size, txs.size)
         case other => fail(other.toString)
     }
@@ -185,7 +186,7 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
     following(Vector(back, forward(certifying)), Map(at -> announcing)).map { (sent, failed) =>
       assertEquals(failed, Vector.empty)
       sent(1) match
-        case ChainSyncServer.Update.RollForward(block, _) =>
+        case ChainSyncServer.Update.RollForward(_, block, _) =>
           assertEquals(decoded(block.bytes).transactions.size, txs.size)
         case other => fail(other.toString)
     }

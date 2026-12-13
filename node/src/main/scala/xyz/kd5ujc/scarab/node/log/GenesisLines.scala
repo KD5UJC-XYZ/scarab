@@ -35,13 +35,14 @@ private[log] object GenesisLines:
     * its number.
     */
   private def peer(order: PeerOrder): Json = order match
-    case PeerOrder.Tcp(connection) =>
-      Json.obj(
-        "connectionId" -> (socket(connection.local), socket(connection.remote))
-          .mapN((local, remote) => s"${shown(local)} ${shown(remote)}")
-          .asJson
-      )
+    case PeerOrder.Tcp(id)      => connection(id)
     case PeerOrder.Model(value) => Json.obj("connectionId" -> value.asJson)
+
+  private[log] def connection(id: ConnectionId): Json = Json.obj(
+    "connectionId" -> (socket(id.local), socket(id.remote))
+      .mapN((local, remote) => s"${shown(local)} ${shown(remote)}")
+      .asJson
+  )
 
   /** A peer as `toJSON` writes its `ConnectionId`, as `PeerStarvedUs` does (ouroboros-network
     * c45735a5, `ouroboros-network/orphan-instances/Ouroboros/Network/OrphanInstances.hs:487-497,

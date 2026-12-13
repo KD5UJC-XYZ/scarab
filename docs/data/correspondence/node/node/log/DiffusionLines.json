@@ -1,0 +1,201 @@
+{
+ "entries": {
+  "def node.log.DiffusionLines.added": {
+   "class": "Gap",
+   "digest": "de458eee15854b8a",
+   "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      735,
+      747
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "AddedToCurrentChain"
+    }
+   ]
+  },
+  "def node.log.DiffusionLines.line": {
+   "class": "Gap",
+   "digest": "be006e8858c4e550",
+   "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      272,
+      277
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "TraceDownloadedHeader"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      518,
+      527
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "TraceChainSyncServerUpdate"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      768,
+      789
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "SendFetchRequest"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      790,
+      801
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "CompletedBlockFetch"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      904,
+      913
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "TraceBlockFetchServerSendBlock"
+    }
+   ]
+  },
+  "def node.log.DiffusionLines.switched": {
+   "class": "Gap",
+   "digest": "ff9f30823c255619",
+   "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      776,
+      790
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "SwitchedToAFork"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      506,
+      521
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "PraosReasonForSwitch"
+    }
+   ]
+  },
+  "object node.log.DiffusionLines": {
+   "class": "Gap",
+   "digest": "c018e04c7861d871",
+   "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      272,
+      277
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "TraceDownloadedHeader"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      518,
+      527
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "TraceChainSyncServerUpdate"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      768,
+      789
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "SendFetchRequest"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      790,
+      801
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "CompletedBlockFetch"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/Consensus.hs",
+     "lines": [
+      904,
+      913
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "TraceBlockFetchServerSendBlock"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      735,
+      747
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "AddedToCurrentChain"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      776,
+      790
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "SwitchedToAFork"
+    },
+    {
+     "file": "tracing/Ouroboros/Consensus/Tracing/ChainDB.hs",
+     "lines": [
+      506,
+      521
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "PraosReasonForSwitch"
+    }
+   ]
+  }
+ },
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/DiffusionLines.scala"
+}

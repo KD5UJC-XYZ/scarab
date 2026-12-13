@@ -45,8 +45,8 @@ object BlockFetchServer:
     /** The range is streamed whole (`IteratorExhausted`). */
     case Exhausted
 
-    /** The next block of the range, its original bytes (`IteratorResult`). */
-    case Block(raw: Bytes)
+    /** The next block of the range, at `point`, its original bytes (`IteratorResult`). */
+    case Block(point: Point.Block, raw: Bytes)
 
     /** The next block of the range, at `point`, was collected and is not in the immutable chain
       * (`IteratorBlockGCed`).
@@ -65,7 +65,8 @@ object BlockFetchServer:
   def run[F[_]: Temporal](
       channel: MuxChannel[F],
       blocks: Blocks[F],
-      settings: Settings = Settings()
+      settings: Settings = Settings(),
+      trace: Option[DiffusionEvent => F[Unit]] = None
   )(using Raise[F, NetworkError]): F[Unit] =
     val F = Temporal[F]
     val id = Protocols.BlockFetch
@@ -96,8 +97,10 @@ object BlockFetchServer:
               case Right(results) =>
                 Some(
                   results.evalMap {
-                    case IteratorResult.Exhausted  => F.pure(None)
-                    case IteratorResult.Block(raw) => sent(raw).map(Some(_))
+                    case IteratorResult.Exhausted => F.pure(None)
+                    case IteratorResult.Block(point, raw) =>
+                      trace.traverse_(_(DiffusionEvent.SendBlock(point.hash))) *>
+                        sent(raw).map(Some(_))
                     case IteratorResult.BlockGCed(point) =>
                       refused[Option[CardanoBlockFetch.RawNtNBlock]](
                         NetworkError.RangeRefusal.BlockGCed(point)

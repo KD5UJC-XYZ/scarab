@@ -90,8 +90,8 @@ class SourceScopeSuite extends FailsOnUncaught:
           case Right(blocks) =>
             blocks
               .evalMap {
-                case BlockFetchServer.IteratorResult.Block(raw) => seen.update(_ :+ raw)
-                case _                                          => IO.unit
+                case BlockFetchServer.IteratorResult.Block(_, raw) => seen.update(_ :+ raw)
+                case _                                             => IO.unit
               }
               .compile
               .drain

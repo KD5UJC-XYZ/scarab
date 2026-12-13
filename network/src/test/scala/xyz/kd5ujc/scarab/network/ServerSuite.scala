@@ -81,7 +81,10 @@ class ServerSuite extends FailsOnUncaught:
                   cursor
                     .set(at + 1)
                     .as(
-                      Some(ChainSyncServer.Update.RollForward(header(chain(at)), t))
+                      Some(
+                        ChainSyncServer.Update
+                          .RollForward(Peers.point(chain(at)), header(chain(at)), t)
+                      )
                     )
                 else IO.pure(None)
             yield next
@@ -196,6 +199,65 @@ class ServerSuite extends FailsOnUncaught:
       )
     }
 
+  test("ChainSync server: each update is reported before it goes, and whether the peer waited"):
+    Settled { settle =>
+      val chain = Chain(Vector(1, 2))
+      Ref.of[IO, Vector[DiffusionEvent]](Vector.empty).flatMap { events =>
+        typed {
+          linked(protocols = Set(2)).use { (client, server) =>
+            for
+              c <- client.channel(2)
+              s <- server.channel(2, Mux.Role.Responder)
+              _ <- typed(
+                chain.source.use(src =>
+                  ChainSyncServer.run(
+                    s,
+                    ChainSyncFixtures.rawItem,
+                    src,
+                    trace = Some(e => events.update(_ :+ e))
+                  )
+                )
+              ).start
+              api <- ChainSyncClient(c, ChainSyncFixtures.rawItem)
+              _ <- api.findIntersect(Vector(Peers.point(1)))
+              _ <- api.requestNext
+              waiting <- typed(api.requestNext).start
+              // the server has answered that it awaits, and waits at the tip
+              _ <- settle
+              awaiting <- events.get
+              _ <- chain.update(_ :+ 3)
+              _ <- waiting.joinWithNever.flatMap(Fibers.land(_))
+              _ <- chain.update(_ => Vector(1))
+              _ <- api.requestNext
+              all <- events.get
+            yield (awaiting, all)
+          }
+        }
+      }
+    }.map { r =>
+      def added(n: Int, tip: Int, blocking: Boolean) =
+        DiffusionEvent
+          .ServerUpdate(Peers.tip(tip), ServedChange.AddBlock(Peers.point(n)), blocking)
+      val first = added(2, 2, blocking = false)
+      assertEquals(
+        r,
+        Right(
+          (
+            Vector(first),
+            Vector(
+              first,
+              added(3, 3, blocking = true),
+              DiffusionEvent.ServerUpdate(
+                Peers.tip(1),
+                ServedChange.RollBack(Peers.point(1)),
+                blocking = false
+              )
+            )
+          )
+        )
+      )
+    }
+
   test("ChainSync server: a next block that is not kept ends the server with its typed error"):
     // a node with no chain database cannot serve a block that left its volatile chain (#924)
     val notKept = new ChainSyncServer.Source[IO, Bytes]:
@@ -276,6 +338,36 @@ class ServerSuite extends FailsOnUncaught:
       )
     )
 
+  test("BlockFetch server: each block of a range is reported, and a range it lacks is not"):
+    val chain = Chain(Vector(1, 2, 3, 4))
+    Ref
+      .of[IO, Vector[DiffusionEvent]](Vector.empty)
+      .flatMap { events =>
+        typed {
+          linked(protocols = Set(3)).use { (client, server) =>
+            for
+              c <- client.channel(3)
+              s <- server.channel(3, Mux.Role.Responder)
+              _ <- typed(
+                BlockFetchServer.run(s, chain.blockSource, trace = Some(e => events.update(_ :+ e)))
+              ).start
+              api <- BlockFetchClient(c)
+              _ <- api.requestRange(Peers.point(2), Peers.point(9))
+              _ <- api.requestRange(Peers.point(2), Peers.point(3))
+              sent <- events.get
+            yield sent
+          }
+        }
+      }
+      .map(r =>
+        assertEquals(
+          r,
+          Right(
+            Vector(2, 3).map(n => DiffusionEvent.SendBlock(Peers.served(Peers.block(n)).hash))
+          )
+        )
+      )
+
   test("BlockFetch server: a refused range ends the server, before the batch or in it"):
     // `MiniProtocol/BlockFetch/Server.hs` 107-146 (ouroboros-consensus 82ecba32): an Origin end
     // throws `NoGenesisBlock` before the ChainDB is asked, `InvalidIteratorRange` comes from
@@ -299,7 +391,8 @@ class ServerSuite extends FailsOnUncaught:
                     Stream
                       .emits(
                         Vector(
-                          BlockFetchServer.IteratorResult.Block(Peers.block(1)),
+                          BlockFetchServer.IteratorResult
+                            .Block(Peers.served(Peers.block(1)), Peers.block(1)),
                           BlockFetchServer.IteratorResult.BlockGCed(Peers.point(2))
                         )
                       )

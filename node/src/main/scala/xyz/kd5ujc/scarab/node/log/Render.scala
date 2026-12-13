@@ -52,7 +52,7 @@ object Render:
       case ReferenceName.Own => (ReferenceName.namespace(line.kind), line.fields)
     Json
       .obj(
-        "at" -> at.toString.asJson,
+        "at" -> fractional(at).asJson,
         "ns" -> namespace.asJson,
         "data" -> Json.obj(data*),
         "sev" -> line.severity.toString.asJson,
@@ -60,6 +60,13 @@ object Render:
         "host" -> host.show.asJson
       )
       .noSpaces
+
+  /** `at` with a fraction of a second, which `Instant.toString` leaves out on a whole second. The
+    * benchmarking team's specification of the format requires one, of microseconds at least
+    * (cardano-node f96cc4d3 `bench/perf-observables-spec/perf-observables-spec.typ`, section 3).
+    */
+  private def fractional(at: Instant): String =
+    if at.getNano == 0 then s"${at.toString.stripSuffix("Z")}.000000Z" else at.toString
 
   def apply(format: Format, line: Line, at: Instant, thread: Long, host: HostName): String =
     format match

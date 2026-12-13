@@ -267,6 +267,7 @@ class CachedBlockSourceSuite extends FailsOnUncaught:
                       else
                         (i + 1) -> Some(
                           ChainSyncServer.Update.RollForward(
+                            chain.headers(i).point,
                             NtNHeader(chain.headers(i).era, chain.headers(i).raw, None),
                             tipOf(count)
                           )

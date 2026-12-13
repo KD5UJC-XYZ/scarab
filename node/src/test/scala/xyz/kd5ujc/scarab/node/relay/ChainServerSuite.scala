@@ -173,8 +173,9 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             case Right(results) =>
               results
                 .evalMap {
-                  case BlockFetchServer.IteratorResult.Exhausted  => IO.pure(false)
-                  case BlockFetchServer.IteratorResult.Block(raw) => sent.update(_ :+ raw).as(true)
+                  case BlockFetchServer.IteratorResult.Exhausted => IO.pure(false)
+                  case BlockFetchServer.IteratorResult.Block(_, raw) =>
+                    sent.update(_ :+ raw).as(true)
                   case BlockFetchServer.IteratorResult.BlockGCed(point) =>
                     NetworkError
                       .RangeRefused(NetworkError.RangeRefusal.BlockGCed(point))
@@ -222,10 +223,10 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   ): IO[List[Int]] =
     def loop(acc: List[Int]): IO[List[Int]] =
       source.poll.flatMap {
-        case Some(Update.RollForward(h, _))  => loop(acc :+ (h.raw.value.head & 0xff))
-        case Some(Update.RollBackward(_, _)) => loop(acc)
-        case Some(Update.NotKept(after))     => IO(fail(s"not kept after $after"))
-        case None                            => IO.pure(acc)
+        case Some(Update.RollForward(_, h, _)) => loop(acc :+ (h.raw.value.head & 0xff))
+        case Some(Update.RollBackward(_, _))   => loop(acc)
+        case Some(Update.NotKept(after))       => IO(fail(s"not kept after $after"))
+        case None                              => IO.pure(acc)
       }
     loop(Nil)
 
@@ -331,10 +332,10 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             blocks <- server.blockSource.use { source =>
               def loop(acc: List[Bytes]): IO[List[Bytes]] =
                 source.poll.flatMap {
-                  case Some(Update.RollForward(b, _))  => loop(acc :+ b.bytes)
-                  case Some(Update.RollBackward(_, _)) => loop(acc)
-                  case Some(Update.NotKept(after))     => IO(fail(s"not kept after $after"))
-                  case None                            => IO.pure(acc)
+                  case Some(Update.RollForward(_, b, _)) => loop(acc :+ b.bytes)
+                  case Some(Update.RollBackward(_, _))   => loop(acc)
+                  case Some(Update.NotKept(after))       => IO(fail(s"not kept after $after"))
+                  case None                              => IO.pure(acc)
                 }
               source.intersect(Vector(Point.Origin)) *> loop(Nil)
             }
@@ -367,7 +368,7 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             }
           yield
             first match
-              case (Some(Update.RollBackward(p, _)), Some(Update.RollForward(h, _))) =>
+              case (Some(Update.RollBackward(p, _)), Some(Update.RollForward(_, h, _))) =>
                 assertEquals(p, ref(2).point)
                 assertEquals(h.raw, raw(3))
               case other => fail(other.toString)
@@ -463,7 +464,7 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 yield (forward, back)
               }
             yield outcome match
-              case (Update.RollForward(h, tip), Update.RollBackward(p, tip2)) =>
+              case (Update.RollForward(_, h, tip), Update.RollBackward(p, tip2)) =>
                 assertEquals(h.raw, raw(3))
                 assertEquals(tip.blockNo.value, BigInt(3))
                 assertEquals(p, ref(1).point)
@@ -590,10 +591,10 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   ): IO[Vector[Bytes]] =
     def loop(acc: Vector[Bytes]): IO[Vector[Bytes]] =
       source.poll.flatMap {
-        case Some(Update.RollForward(h, _))  => loop(acc :+ h.raw)
-        case Some(Update.RollBackward(_, _)) => loop(acc)
-        case Some(Update.NotKept(after))     => IO(fail(s"not kept after $after"))
-        case None                            => IO.pure(acc)
+        case Some(Update.RollForward(_, h, _)) => loop(acc :+ h.raw)
+        case Some(Update.RollBackward(_, _))   => loop(acc)
+        case Some(Update.NotKept(after))       => IO(fail(s"not kept after $after"))
+        case None                              => IO.pure(acc)
       }
     loop(Vector.empty)
 
@@ -623,10 +624,10 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             whole <- server.blockSource.use { source =>
               def loop(acc: Vector[Bytes]): IO[Vector[Bytes]] =
                 source.poll.flatMap {
-                  case Some(Update.RollForward(b, _))  => loop(acc :+ b.bytes)
-                  case Some(Update.RollBackward(_, _)) => loop(acc)
-                  case Some(Update.NotKept(after))     => IO(fail(s"not kept after $after"))
-                  case None                            => IO.pure(acc)
+                  case Some(Update.RollForward(_, b, _)) => loop(acc :+ b.bytes)
+                  case Some(Update.RollBackward(_, _))   => loop(acc)
+                  case Some(Update.NotKept(after))       => IO(fail(s"not kept after $after"))
+                  case None                              => IO.pure(acc)
                 }
               source.intersect(Vector(Point.Origin)) *> loop(Vector.empty)
             }
@@ -683,7 +684,7 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               _ <- source.intersect(Vector(ref(12).point))
               _ <- log.set(Vector.empty)
               updates <- (1 to 6).toList.traverse(_ => source.poll)
-            yield updates.collect { case Some(Update.RollForward(h, _)) => h.raw }
+            yield updates.collect { case Some(Update.RollForward(_, h, _)) => h.raw }
           }
           following <- log.get
         yield
@@ -711,7 +712,10 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             assertEquals(found, Right(ref(12).point -> tip))
             assertEquals(intersecting, Vector.empty[CountedReads.Read])
             assertEquals(back, Some(Update.RollBackward(ref(12).point, tip)))
-            assertEquals(forward.collect { case Update.RollForward(h, _) => h.raw }, Some(raw(13)))
+            assertEquals(
+              forward.collect { case Update.RollForward(_, h, _) => h.raw },
+              Some(raw(13))
+            )
             assertEquals(following, Vector(blockAt(dir)(13)))
         }
       }
@@ -737,7 +741,7 @@ class ChainServerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                   log.get.flatMap(checking.set)
                 }
                 .map(_.map(_.evalTap {
-                  case BlockFetchServer.IteratorResult.Block(_) =>
+                  case BlockFetchServer.IteratorResult.Block(_, _) =>
                     log.get.flatMap(reads => made.update(_ :+ reads.size))
                   case _ => IO.unit
                 }))

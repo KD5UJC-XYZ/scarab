@@ -3,5 +3,13 @@
   "def node.log.GenesisLines.line": null,
   "object node.log.GenesisLines": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.GenesisLines.connection"
+   ],
+   "reason": "a connection's two addresses, shared by the lines that name a peer (#1742)"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/GenesisLines.scala"
 }

@@ -1,0 +1,54 @@
+{
+ "entries": {
+  "class node.ResourceStats": {
+   "class": "Gap",
+   "digest": "bc33af35dcef8203",
+   "note": "the RTS figures are the JVM's nearest: CentiGC the CPU of the collector's threads, CentiMut the rest, GcsMajor and GcsMinor its collections, Alloc, Live and Heap its heap; the kernel's figures are read as the reference reads them; no suite compares a line with the reference's in CI (devnet.py pool --observability does, by hand)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "hermod-trace-resources/src/Hermod/Tracing/Resources/Types.hs",
+     "lines": [
+      45,
+      62
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "rThreads"
+    }
+   ]
+  },
+  "def node.ResourceStats.Sampler#sample": {
+   "class": "Gap",
+   "digest": "44e973901c65d3c9",
+   "note": "the RTS figures are the JVM's nearest: CentiGC the CPU of the collector's threads, CentiMut the rest, GcsMajor and GcsMinor its collections, Alloc, Live and Heap its heap; the kernel's figures are read as the reference reads them; no suite compares a line with the reference's in CI (devnet.py pool --observability does, by hand)",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "hermod-trace-resources/src/Hermod/Tracing/Resources/Linux.hs",
+     "lines": [
+      105,
+      153
+     ],
+     "repository": "IntersectMBO/hermod-tracing",
+     "revision": "3d7aeb85d9ef01df48a44c751e45609b4c6dea00",
+     "symbol": "readResourceStatsInternal"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "class node.ResourceStats.Sampler",
+    "def node.ResourceStats.Sampler.create",
+    "object node.ResourceStats",
+    "object node.ResourceStats.Sampler"
+   ],
+   "reason": "the capability that takes a sample and what it keeps between two (#1742): no upstream counterpart"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/ResourceStats.scala"
+}

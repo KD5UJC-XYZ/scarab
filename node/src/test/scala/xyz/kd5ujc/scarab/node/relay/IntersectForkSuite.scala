@@ -128,7 +128,7 @@ class IntersectForkSuite extends FailsOnUncaught:
     }
 
   private def forward(n: Int, salt: Int, tip: Tip): Option[Option[Update[NtNHeader]]] =
-    Some(Some(Update.RollForward(served(n, salt).header, tip)))
+    Some(Some(Update.RollForward(ref(n, salt).point, served(n, salt).header, tip)))
 
   test("a point that leaves the chain during the intersection is not found, and the next one is") {
     for observed <- raceFork(Vector(unstored, ref(5).point, ref(3).point))

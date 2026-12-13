@@ -27,6 +27,115 @@
   "object consensus.SelectView": null,
   "val consensus.ChainSelection.ConwayRestriction": null
  },
+ "entries": {
+  "def consensus.ChainSelection.candidateReason": {
+   "class": "Gap",
+   "digest": "97fbfef38ba060b5",
+   "note": "one function over a SelectView of any era, and one enum of every protocol's reasons, where the reference has a ChainOrder instance and a ReasonForSwitch type per protocol, composed by the hard fork combinator; the decision is the one this file made before, now with its reason; no suite compares the reasons with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Protocol/Abstract.hs",
+     "lines": [
+      351,
+      360
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "preferCandidate"
+    },
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/Praos/Common.hs",
+     "lines": [
+      124,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "comparePraos"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Protocol/PBFT.hs",
+     "lines": [
+      158,
+      168
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "PBftTiebreakerView"
+    }
+   ]
+  },
+  "def consensus.ChainSelection.reasonForSwitch": {
+   "class": "Gap",
+   "digest": "9e6c35a847054993",
+   "note": "one function over a SelectView of any era, and one enum of every protocol's reasons, where the reference has a ChainOrder instance and a ReasonForSwitch type per protocol, composed by the hard fork combinator; the decision is the one this file made before, now with its reason; no suite compares the reasons with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Protocol/Abstract.hs",
+     "lines": [
+      351,
+      360
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "preferCandidate"
+    },
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/Praos/Common.hs",
+     "lines": [
+      124,
+      150
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "comparePraos"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Protocol/PBFT.hs",
+     "lines": [
+      158,
+      168
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "PBftTiebreakerView"
+    }
+   ]
+  },
+  "enum consensus.ChainSelection.ReasonForSwitch": {
+   "class": "Gap",
+   "digest": "eb0ebc733c361699",
+   "note": "one function over a SelectView of any era, and one enum of every protocol's reasons, where the reference has a ChainOrder instance and a ReasonForSwitch type per protocol, composed by the hard fork combinator; the decision is the one this file made before, now with its reason; no suite compares the reasons with the reference's",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Protocol/Abstract.hs",
+     "lines": [
+      340,
+      342
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "SelectViewReasonForSwitch"
+    },
+    {
+     "file": "ouroboros-consensus-protocol/src/ouroboros-consensus-protocol/Ouroboros/Consensus/Protocol/Praos/Common.hs",
+     "lines": [
+      91,
+      93
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "PraosReasonForSwitch"
+    }
+   ]
+  }
+ },
  "glue": [
   {
    "definitions": [

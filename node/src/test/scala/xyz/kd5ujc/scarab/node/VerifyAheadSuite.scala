@@ -9,7 +9,8 @@ import java.nio.file.{Files, Path}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.{FollowerEvent, PraosConfig, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.{FollowerEvent, PraosConfig, SelectView, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.ChainSelection.ReasonForSwitch
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.{
   Block,
@@ -735,6 +736,24 @@ class VerifyAheadSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           case _                                    => false
         },
         expected.events.toString
+      )
+      // the adoption is reported once for the switch, with why the fork is preferred, and the last
+      // report names the tip adopted
+      val ours = SelectView.of(shorter.headers.last)
+      expected.events.collect { case e: FollowerEvent.SwitchedToAFork => e } match
+        case Vector(switch) =>
+          assertEquals(switch.ours, ours)
+          assertEquals(
+            switch.reason,
+            Some(ReasonForSwitch.Longer(ours.blockNo, switch.view.blockNo))
+          )
+        case other => fail(other.toString)
+      assertEquals(
+        expected.events.collect {
+          case FollowerEvent.AddedToCurrentChain(tip, _)   => tip
+          case FollowerEvent.SwitchedToAFork(tip, _, _, _) => tip
+        }.lastOption,
+        Some(longer.headers.last.point)
       )
       assertEquals(expected.invalid, Map.empty)
       same(before, expected)

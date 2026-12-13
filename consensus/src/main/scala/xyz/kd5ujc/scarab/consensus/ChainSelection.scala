@@ -90,24 +90,52 @@ object ChainSelection:
     *   - everything else keeps the current chain.
     */
   def prefers(tiebreaker: Tiebreaker, ours: SelectView, candidate: SelectView): Boolean =
-    if candidate.blockNo != ours.blockNo then candidate.blockNo > ours.blockNo
+    reasonForSwitch(tiebreaker, ours, candidate).isDefined
+
+  /** Why a candidate is strictly preferred to ours: the reference's `ReasonForSwitch`, each case
+    * the comparison that decided, ours and the candidate's (ouroboros-consensus d6856cd1
+    * `tracing/Ouroboros/Consensus/Tracing/ChainDB.hs` 510-583 traces them).
+    */
+  enum ReasonForSwitch:
+    case Longer(ours: BigInt, candidate: BigInt)
+
+    /** The candidate's tip is an epoch boundary block and ours is the block it extends. */
+    case Boundary
+    case HigherOCert(ours: BigInt, candidate: BigInt)
+    case VRFTiebreak(ours: Bytes, candidate: Bytes)
+
+  /** Why `candidate` is strictly preferred to `ours`, by [[prefers]]' rules; none when it is not.
+    */
+  def reasonForSwitch(
+      tiebreaker: Tiebreaker,
+      ours: SelectView,
+      candidate: SelectView
+  ): Option[ReasonForSwitch] =
+    if candidate.blockNo != ours.blockNo then
+      Option.when(candidate.blockNo > ours.blockNo)(
+        ReasonForSwitch.Longer(ours.blockNo, candidate.blockNo)
+      )
     // PBFT.hs:138–168 (ouroboros-consensus 82ecba32): an EBB repeats its predecessor's difficulty,
     // but extends its chain.
-    else if noAcrossEraTiebreaker(ours, candidate) then false
+    else if noAcrossEraTiebreaker(ours, candidate) then None
     else if ours.issuer.isEmpty && candidate.issuer.isEmpty && ours.boundary != candidate.boundary
-    then candidate.boundary
+    then Option.when(candidate.boundary)(ReasonForSwitch.Boundary)
     else
       val issueNoArmed =
         ours.slot == candidate.slot && ours.issuer.isDefined && ours.issuer == candidate.issuer
-      if issueNoArmed && ours.issueNo != candidate.issueNo then candidate.issueNo > ours.issueNo
+      if issueNoArmed && ours.issueNo != candidate.issueNo then
+        Option.when(candidate.issueNo > ours.issueNo)(
+          ReasonForSwitch.HigherOCert(ours.issueNo, candidate.issueNo)
+        )
       else
         val vrfArmed = tiebreaker match
           case Tiebreaker.Unrestricted => true
           case Tiebreaker.Restricted(distance) =>
             (ours.slot - candidate.slot).abs <= distance
         (ours.tieBreak, candidate.tieBreak) match
-          case (Some(o), Some(c)) if vrfArmed => lower(c, o)
-          case _                              => false
+          case (Some(o), Some(c)) if vrfArmed && lower(c, o) =>
+            Some(ReasonForSwitch.VRFTiebreak(o, c))
+          case _ => None
 
   private def noAcrossEraTiebreaker(ours: SelectView, candidate: SelectView): Boolean =
     (ours.era, candidate.era) match
@@ -119,11 +147,19 @@ object ChainSelection:
     * cross-era tie-breaker. Raw Ord remains unrestricted for ranking.
     */
   def prefersCandidate(config: Tiebreaker, ours: SelectView, candidate: SelectView): Boolean =
+    candidateReason(config, ours, candidate).isDefined
+
+  /** Why `candidate` is preferred to `ours`, by [[prefersCandidate]]'s rules. */
+  def candidateReason(
+      config: Tiebreaker,
+      ours: SelectView,
+      candidate: SelectView
+  ): Option[ReasonForSwitch] =
     val effective = (ours.era, candidate.era) match
       case (Some(a), Some(b)) if a != b =>
         tiebreakerFor(if a.ordinal > b.ordinal then a else b)
       case _ => config
-    prefers(effective, ours, candidate)
+    reasonForSwitch(effective, ours, candidate)
 
   /** A block of our volatile chain. */
   final case class LocalBlock(point: Point, view: SelectView)

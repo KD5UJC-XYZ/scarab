@@ -97,7 +97,7 @@ private[node] object CertifiedEbTxs:
             update: ChainSyncServer.Update[RawNtNBlock]
         ): F[ChainSyncServer.Update[RawNtNBlock]] =
           update match
-            case ChainSyncServer.Update.RollForward(block, tip) =>
+            case ChainSyncServer.Update.RollForward(at, block, tip) =>
               for
                 announced <- announcedVar.get
                 sent <- prepared(closure)(announced, block.bytes).flatMap {
@@ -109,7 +109,7 @@ private[node] object CertifiedEbTxs:
                       .fold(e => failed(CertRbWithoutEbTxs.Unsendable(point, e)), Sync[F].pure)
                 }
                 _ <- announcedVar.set(announcedBy(block.bytes))
-              yield ChainSyncServer.Update.RollForward(sent, tip)
+              yield ChainSyncServer.Update.RollForward(at, sent, tip)
             case ChainSyncServer.Update.RollBackward(point, tip) =>
               val announced = point match
                 case Point.Origin       => Sync[F].pure(Option.empty[EbPoint])

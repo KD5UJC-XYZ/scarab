@@ -102,6 +102,11 @@ enum EventKind(val area: Area, val severity: Severity):
   case RunLocalServer extends EventKind(Area.Node, Severity.Info)
   case DiffusionErrored extends EventKind(Area.Node, Severity.Critical)
   case Memory extends EventKind(Area.Node, Severity.Info)
+
+  /** The reference's `Resources` (cardano-node 11.1.3 `Tracing/Tracers/Resources.hs`), once a
+    * second where a `--log-severity` asks for it ([[LogSettings.defaultThreshold]]).
+    */
+  case ResourceStats extends EventKind(Area.Node, Severity.Info)
   case CpuStarvation extends EventKind(Area.Node, Severity.Warning)
   case StateDump extends EventKind(Area.Node, Severity.Info)
   case StateDumpRefused extends EventKind(Area.Node, Severity.Warning)
@@ -127,6 +132,18 @@ enum EventKind(val area: Area, val severity: Severity):
   case Connected extends EventKind(Area.Chain, Severity.Info)
   case Extended extends EventKind(Area.Chain, Severity.Info)
   case RolledBack extends EventKind(Area.Chain, Severity.Notice)
+
+  // A block's way through the node, the reference's traces of block diffusion and chain selection
+  // with their severities (ouroboros-consensus d6856cd1 `tracing/Ouroboros/Consensus/Tracing`,
+  // the same in cardano-node 11.1.3). Not written unless a `--log-severity` asks for them
+  // ([[LogSettings.defaultThreshold]]): `Extended` and `RolledBack` say the chain's changes.
+  case AddedToCurrentChain extends EventKind(Area.Chain, Severity.Notice)
+  case SwitchedToAFork extends EventKind(Area.Chain, Severity.Notice)
+  case DownloadedHeader extends EventKind(Area.Chain, Severity.Info)
+  case SendFetchRequest extends EventKind(Area.Chain, Severity.Info)
+  case CompletedBlockFetch extends EventKind(Area.Chain, Severity.Info)
+  case ServerHeaderUpdate extends EventKind(Area.Chain, Severity.Info)
+  case SendBlock extends EventKind(Area.Chain, Severity.Info)
   case Epoch extends EventKind(Area.Chain, Severity.Notice)
   case EraTransition extends EventKind(Area.Chain, Severity.Notice)
   case EpochValidated extends EventKind(Area.Chain, Severity.Info)

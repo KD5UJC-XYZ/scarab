@@ -30,7 +30,12 @@ class WarmHotSuite extends FailsOnUncaught:
           if at < 3 then
             cursor
               .set(at + 1)
-              .as(Some(ChainSyncServer.Update.RollForward(header(at + 1), Peers.tip(3))))
+              .as(
+                Some(
+                  ChainSyncServer.Update
+                    .RollForward(Peers.point(at + 1), header(at + 1), Peers.tip(3))
+                )
+              )
           else IO.pure(None)
         }
         def await = poll.flatMap(_.fold(IO.never)(IO.pure))

@@ -42,6 +42,33 @@ class LogRouterSuite extends CatsEffectSuite:
     EventKind.ChainSelStarvationEvent
   )
 
+  /** The process's resources and a block's way through the node, for a run under measurement. */
+  private val measured = List(
+    EventKind.ResourceStats,
+    EventKind.AddedToCurrentChain,
+    EventKind.SwitchedToAFork,
+    EventKind.DownloadedHeader,
+    EventKind.SendFetchRequest,
+    EventKind.CompletedBlockFetch,
+    EventKind.ServerHeaderUpdate,
+    EventKind.SendBlock
+  )
+
+  test(
+    "the lines of a run under measurement are written only where a --log-severity asks for them"
+  ) {
+    val quiet = settings()
+    val asked =
+      settings("log-severity" -> "file:Chain=Info", "log-severity" -> "file:Node=Info")
+    measured.foreach { kind =>
+      List(Sink.Stdout, Sink.File).foreach(sink =>
+        assert(!quiet.threshold(sink, kind).admits(kind.severity), kind)
+      )
+      assert(asked.threshold(Sink.File, kind).admits(kind.severity), kind)
+      assert(!asked.threshold(Sink.Stdout, kind).admits(kind.severity), kind)
+    }
+  }
+
   test(
     "no flag: every line of the node, and the libraries' and forging loop's from Info, as JSON"
   ) {
@@ -50,6 +77,7 @@ class LogRouterSuite extends CatsEffectSuite:
     val (fromInfo, own) =
       EventKind.values.toList
         .filterNot(referenceQuiet.contains)
+        .filterNot(measured.contains)
         .partition(k => k.area == Area.Library || k.area == Area.Forge)
     assert(fromInfo.contains(EventKind.Slf4j) && fromInfo.contains(EventKind.LedgerView))
     List(Sink.Stdout, Sink.File).foreach { sink =>

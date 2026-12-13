@@ -105,7 +105,9 @@ class PraosHeaderValidationSuite extends FailsOnUncaught:
             IO.pure(if points.contains(applied.tip) then Right(applied.tip -> tip) else Left(tip))
           def poll = sent
             .getAndSet(true)
-            .map(already => Option.unless(already)(ChainSyncServer.Update.RollForward(wire, tip)))
+            .map(already =>
+              Option.unless(already)(ChainSyncServer.Update.RollForward(tip.point, wire, tip))
+            )
           def await = IO.never[ChainSyncServer.Update[NtNHeader]]
       }
       blocks = new BlockFetchServer.Blocks[IO]:

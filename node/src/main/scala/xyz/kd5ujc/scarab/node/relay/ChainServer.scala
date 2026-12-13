@@ -176,7 +176,9 @@ final class ChainServer[F[_]: Async] private (
               }
               .flatMap {
                 case Read.Forward(b) =>
-                  tip.map(t => ofServed(b).map(ChainSyncServer.Update.RollForward(_, t)))
+                  tip.map(t =>
+                    ofServed(b).map(ChainSyncServer.Update.RollForward(b.ref.point, _, t))
+                  )
                 case Read.Backward(p) =>
                   tip.map(t => Some(ChainSyncServer.Update.RollBackward(p, t)))
                 case Read.AtTip     => F.pure(None)
@@ -211,7 +213,8 @@ final class ChainServer[F[_]: Async] private (
             for
               chain <- state.get
               _ <- state.update(_.move(id, Cursor.At(stored.ref.point)))
-            yield ofStored(stored.raw).map(ChainSyncServer.Update.RollForward(_, chain.tip))
+            yield ofStored(stored.raw)
+              .map(ChainSyncServer.Update.RollForward(stored.ref.point, _, chain.tip))
         }
 
   /** Blocks for BlockFetch, as the reference's server streams them from its ChainDB

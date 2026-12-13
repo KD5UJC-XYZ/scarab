@@ -55,7 +55,12 @@ final class UpstreamGenesisServer private (
     else if ancestor(at, state.header) then
       chain.dropWhile(_ != at).drop(1).headOption.flatMap(universe.native.get) match
         case Some(block) =>
-          IO.pure(Decision.Reply(Update.RollForward(block.wire, tip(state.tip)), block.native))
+          IO.pure(
+            Decision.Reply(
+              Update.RollForward(block.native, block.wire, tip(state.tip)),
+              block.native
+            )
+          )
         case None => IO.pure(Decision.Silent)
     else if ancestor(state.header, at) then IO.pure(Decision.Silent)
     else

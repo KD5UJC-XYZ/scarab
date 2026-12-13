@@ -11,7 +11,8 @@ import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.network.selection.*
 import xyz.kd5ujc.scarab.crypto.bls.{BlstReport, CpuFeature, CpuSupport, LibraryBuild, Platform}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, SchedulingReport}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent, SchedulingReport, SelectView}
+import xyz.kd5ujc.scarab.consensus.ChainSelection.ReasonForSwitch
 import xyz.kd5ujc.scarab.consensus.state.StateMirrorError
 import xyz.kd5ujc.scarab.ledger.{
   Block,
@@ -34,7 +35,9 @@ import xyz.kd5ujc.scarab.network.{
   ConnectionEnd,
   ConnectionError,
   ConnectionEvent,
+  ConnectionId,
   DiffTime,
+  DiffusionEvent,
   DiffusionFailure,
   Errno,
   ErrnoCause,
@@ -43,6 +46,7 @@ import xyz.kd5ujc.scarab.network.{
   LocalConnectionId,
   LocalServer,
   NetworkError,
+  ServedChange,
   SocketConfigError,
   SystemCall,
   SystemCallError,
@@ -58,6 +62,7 @@ import xyz.kd5ujc.scarab.node.{
   LocalRootsTrace,
   NodeSetup,
   PeerSnapshotError,
+  ResourceStats,
   Topology
 }
 import xyz.kd5ujc.scarab.ledger.state.{Derived, MirrorError}
@@ -624,11 +629,57 @@ object LogSamples:
     )
   )
 
-  val follower: List[FollowerEvent] = List(
+  val praosView: SelectView = SelectView(
+    blockNo = BigInt(17),
+    slot = BigInt(4200),
+    issuer = Some(bytes("0a" * 32)),
+    issueNo = BigInt(3),
+    tieBreak = Some(bytes("3f29" * 32)),
+    era = Some(Era.Conway)
+  )
+  private val byronView: SelectView =
+    SelectView(BigInt(17), BigInt(4200), None, BigInt(0), None, era = Some(Era.Byron))
+
+  val switchReasons: List[ReasonForSwitch] = List(
+    ReasonForSwitch.Longer(BigInt(16), BigInt(17)),
+    ReasonForSwitch.Boundary,
+    ReasonForSwitch.HigherOCert(BigInt(3), BigInt(4)),
+    ReasonForSwitch.VRFTiebreak(bytes("3f29"), bytes("3e00"))
+  )
+
+  val resources: ResourceStats =
+    ResourceStats(7912, 1212, 6700, 11, 3524, 94701592520L, 5630880536L, 9528410112L, 9599819776L,
+      2, 4096, 8192, 41)
+
+  val diffusion: List[DiffusionEvent] = List(
+    DiffusionEvent.DownloadedHeader(BigInt(4200), BigInt(17), hash),
+    DiffusionEvent.SendFetchRequest(hash, 2),
+    DiffusionEvent.CompletedBlockFetch(hash, 828L, 144527697.nanos),
+    DiffusionEvent.ServerUpdate(tip, ServedChange.AddBlock(point), blocking = true),
+    DiffusionEvent.ServerUpdate(
+      ChainSync.Tip.Origin,
+      ServedChange.RollBack(ChainSync.Point.Origin),
+      blocking = false
+    ),
+    DiffusionEvent.SendBlock(hash)
+  )
+
+  /** The connection the block diffusion samples are on. */
+  val diffusionConnection: ConnectionId = ConnectionId
+    .fromSocketAddresses(
+      SocketAddress(ip"127.0.0.1", port"45415"),
+      SocketAddress(ip"127.0.0.1", port"37467")
+    )
+    .fold(e => sys.error(e.toString), identity)
+
+  lazy val follower: List[FollowerEvent] = List(
     FollowerEvent.Connected(ChainSync.Point.Origin),
     FollowerEvent.Connected(point),
     FollowerEvent.Extended(block, BigInt(3), Some(tip), Era.Conway),
     FollowerEvent.RolledBack(point, ChainSync.Point.Origin, 2),
+    FollowerEvent.AddedToCurrentChain(point, praosView),
+    FollowerEvent.AddedToCurrentChain(point, byronView),
+    FollowerEvent.SwitchedToAFork(point, praosView, praosView.copy(blockNo = BigInt(16)), None),
     FollowerEvent.EpochEntered(BigInt(4), block),
     FollowerEvent.Immutable(block),
     FollowerEvent.Reconnecting(
@@ -908,7 +959,6 @@ object LogSamples:
   val genesis: List[xyz.kd5ujc.scarab.node.GenesisTrace] =
     import cats.data.NonEmptyVector
     import com.comcast.ip4s.IpAddress
-    import xyz.kd5ujc.scarab.network.ConnectionId
     import xyz.kd5ujc.scarab.network.selection.ChainSyncJumping.{Event, Reason, RotatedDynamo}
     import xyz.kd5ujc.scarab.node.{GenesisTrace, PeerOrder}
     def connection(local: SocketAddress[IpAddress], remote: SocketAddress[IpAddress]) =

@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 from .. import metrics as node_metrics
-from .. import eratx, ntcquery, reference_tracing
+from .. import eratx, ntcquery, observability, reference_tracing
 from . import dynamic_forging, kes_rotate, pool_plutus
 from ..cluster import database_mounts, freeze_classes, scala_container, start_nodes, start_reference, wait_listening
 from ..compare import Comparisons, compare_or_error, whole_failures, whole_state
@@ -318,8 +318,8 @@ def rules_timing(name):
     return {"blockApply": mean("scarab_block_apply_seconds"), "forgeAdoption": mean("scarab_forge_adoption_seconds")}
 
 
-def pool_trace_options(name):
-    """Give the Haskell pools, before they start, the trace options of `reference_tracing.POOL_TRACE_OPTIONS`: the
+def pool_trace_options(name, options=None):
+    """Give the Haskell pools, before they start, `options`, or else `reference_tracing.POOL_TRACE_OPTIONS`: the
     defaults of cardano-node 11.1.3 and `InvalidBlock`. A reference of another version is refused, as its defaults
     may differ, and so is a configuration that already sets trace options."""
     version = in_ref(name, "cardano-node --version").stdout
@@ -328,7 +328,7 @@ def pool_trace_options(name):
                          f"{reference_tracing.REFERENCE_VERSION}; the reference is {version.strip()[:80]!r}")
     path = f"{ENV}/configuration.yaml"
     try:
-        config = reference_tracing.pool_configuration(read_json(name, path))
+        config = reference_tracing.pool_configuration(read_json(name, path), options)
     except ValueError as e:
         raise SystemExit(str(e)) from e
     put_file(name, path, json.dumps(config, indent=2))
@@ -346,6 +346,22 @@ def read_reference_log(name, n):
 # Seconds the final read of the Haskell pools' logs may wait for its barrier (`drain_reference_logs`).
 DRAIN_TIMEOUT = 240
 REJECTED_TX = "Mempool.RejectedTx"
+
+
+def observability_report(root, name, others, shelley, tier):
+    """The Scala node's log in the reference's format (`observability/scala.jsonl`) against the performance
+    observability specification up to `tier` and against the Haskell pools' logs, which are kept beside it. Both run
+    with the workbench's trace options. The report is `observability.json`."""
+    directory = root / "observability"
+    start = calendar.timegm(time.strptime(shelley["systemStart"], "%Y-%m-%dT%H:%M:%SZ"))
+    references = {f"pool{n}": read_reference_log(name, n) for n in others}
+    for node, lines in references.items():
+        (directory / f"{node}.jsonl").write_text("".join(lines or []))
+    ours = (directory / "scala.jsonl").read_text().splitlines()
+    report = observability.judge(ours, references, lambda slot: start + slot * shelley["slotLength"],
+                                 tiers=range(1, tier + 1), whole=True)
+    (root / "observability.json").write_text(json.dumps(report, indent=2))
+    return report
 
 
 def marker_transaction():
@@ -585,6 +601,7 @@ def pool(args):
     rotate = getattr(args, "rotate", False)  # the kes-rotate scenario: this run with the rotation driver
     sockets_dir = "ipc" if rotate else "scala-sock"  # the Scala node's node-to-client socket, in the run dir
     driver = kes_rotate.Driver(args, root) if rotate else None
+    observed_tier = getattr(args, "observability", None)  # the tier the node's log is held to, if at all
     toggle = None  # the dynamic-forging scenario: the credential files moved away and back
     load_at_start = host_load()
     comparisons, samples = [], []
@@ -610,7 +627,7 @@ def pool(args):
     collector = None
     try:
         ports, shelley = pool_environment(args)
-        pool_trace_options(args.name)
+        pool_trace_options(args.name, reference_tracing.WORKBENCH_TRACE_OPTIONS if observed_tier else None)
         (root / "ports.json").write_text(json.dumps(ports))
         pool_topology(args.name, others, {n: ports[n] for n in others})
         for f in ["shelley-genesis.json", "byron-genesis.json", "alonzo-genesis.json",
@@ -650,10 +667,17 @@ def pool(args):
         program += ["--local-socket", "/ipc/node.socket"]
         for n in others:
             program += ["--peer", f"127.0.0.1:{ports[n]}"]
+        mounts = [f"{root / 'genesis'}:/genesis:ro", *database_mounts(db), f"{root / 'keys'}:/keys", f"{sockets}:/ipc"]
+        if observed_tier:
+            (root / "observability").mkdir(mode=0o777)
+            (root / "observability").chmod(0o777)
+            mounts.append(f"{root / 'observability'}:/observability")
+            # one file for the whole run: the report needs every line of it
+            program += ["--log-file", "/observability/scala.jsonl", "--log-file-format", "cardano",
+                        "--log-file-size", "8G", "--log-severity", "file:*=Debug"]
         program += args.scala_flags.split()
-        command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program,
-                                  mounts=[f"{root / 'genesis'}:/genesis:ro", *database_mounts(db), f"{root / 'keys'}:/keys",
-                                          f"{sockets}:/ipc"], name=f"{args.name}-scala")
+        command = scala_container(args, root, classpath, "xyz.kd5ujc.scarab.node.Main", program, mounts=mounts,
+                                  name=f"{args.name}-scala")
         log = root / "follower.jsonl"
         if getattr(args, "dynamic", False):
             toggle = dynamic_forging.Toggle(args, root, log)
@@ -855,6 +879,12 @@ def pool(args):
                                   "unattributedRefusals": {pool: v["unattributed"] for pool, v in logs.items()},
                                   "scalaConnectionsEnded": {pool: v["scalaConnectionsEnded"] for pool, v in logs.items()}},
         }
+        if observed_tier:
+            report = observability_report(root, args.name, others, shelley, observed_tier)
+            summary["observability"] = {"tier": observed_tier, "lines": report["lines"],
+                                        "propagationMs": report["comparison"]["propagationMs"],
+                                        "unwitnessed": report["comparison"]["unwitnessed"]}
+            failures += [f"observability: {f}" for f in report["failures"]]
         if forging_stats:
             # A sanity bound, not a performance benchmark: a block is adopted within ten slots of its
             # slot's start. The slowest block is one outlier on a shared CI runner (passing runs saw

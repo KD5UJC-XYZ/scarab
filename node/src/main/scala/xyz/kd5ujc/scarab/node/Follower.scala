@@ -762,6 +762,7 @@ final class Follower[F[_]: Async, S] private (
         chain.set(finalChain) *> publishWindow(finalChain, selected) *>
           persistence.traverse_(_.published)
       )
+      _ <- events.emit(adoption(cached.selection.tipView, steps.last, depth))
       _ <- invalidBlocks.get.flatMap(
         _.traverse_(registry =>
           finalChain.anchor.block.traverse_(anchor => registry.pruneBefore(anchor.slot))
@@ -790,6 +791,25 @@ final class Follower[F[_]: Async, S] private (
         steps.last.after.blocks.map(_._1.hash).toSet ++ steps.last.after.anchor.block.map(_.hash)
       )
     yield ()
+
+  /** The change of the chain a commit made, as the reference's chain selection traces it
+    * (`AddedToCurrentChain` where nothing was rolled back, else `SwitchedToAFork`,
+    * ouroboros-consensus 82ecba32 `Storage/ChainDB/Impl/ChainSel.hs`). `ours` is the view of the
+    * tip before it.
+    */
+  private def adoption(ours: SelectView, tip: Applied, depth: Int): FollowerEvent =
+    if depth == 0 then FollowerEvent.AddedToCurrentChain(tip.ref.point, tip.view)
+    else
+      FollowerEvent.SwitchedToAFork(
+        tip.ref.point,
+        tip.view,
+        ours,
+        ChainSelection.candidateReason(
+          tiebreaker(tip.header.era),
+          ours,
+          tip.view
+        )
+      )
 
   /** A commit, asserted: whether it switched to a fork (it rolled back), rolled back more than one
     * block, or more than half of the chain's `k` blocks (`2 * depth > k`).

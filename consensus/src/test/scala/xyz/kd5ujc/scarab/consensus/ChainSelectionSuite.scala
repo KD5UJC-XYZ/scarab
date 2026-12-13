@@ -63,6 +63,28 @@ class ChainSelectionSuite extends ScalaCheckSuite:
     }
   }
 
+  test("the reason for a switch is the comparison that decided, ours before the candidate's") {
+    val ours = view(3, issuer = 1, issueNo = 1, vrf = 9)
+    def reason(candidate: SelectView) =
+      reasonForSwitch(Tiebreaker.Unrestricted, ours, candidate)
+    assertEquals(reason(view(5)), Some(ReasonForSwitch.Longer(3, 5)))
+    assertEquals(reason(view(2)), None)
+    assertEquals(
+      reason(view(3, issuer = 1, issueNo = 2, vrf = 9)),
+      Some(ReasonForSwitch.HigherOCert(1, 2))
+    )
+    assertEquals(
+      reason(view(3, issuer = 2, vrf = 4)),
+      Some(ReasonForSwitch.VRFTiebreak(bytes(9), bytes(4)))
+    )
+    assertEquals(reason(view(3, issuer = 2, vrf = 12)), None)
+    val byron = SelectView(BigInt(3), BigInt(100), None, BigInt(0), None)
+    assertEquals(
+      reasonForSwitch(Tiebreaker.Unrestricted, byron, byron.copy(boundary = true)),
+      Some(ReasonForSwitch.Boundary)
+    )
+  }
+
   test("the VRF comparison is on unsigned bytes") {
     val low = view(3, issuer = 1, vrf = 0x10)
     val high = view(3, issuer = 2, vrf = 0xf0) // negative as a signed byte

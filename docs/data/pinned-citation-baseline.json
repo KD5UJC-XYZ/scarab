@@ -32,7 +32,7 @@
   "node/src/main/scala/xyz/kd5ujc/scarab/node/GenesisRuntime.scala": 3,
   "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeHeaderRules.scala": 1,
   "node/src/main/scala/xyz/kd5ujc/scarab/node/NodeSetup.scala": 1,
-  "node/src/main/scala/xyz/kd5ujc/scarab/node/Peer.scala": 8,
+  "node/src/main/scala/xyz/kd5ujc/scarab/node/Peer.scala": 7,
   "node/src/main/scala/xyz/kd5ujc/scarab/node/PeerGovernor.scala": 1,
   "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Forger.scala": 1,
   "node/src/main/scala/xyz/kd5ujc/scarab/node/metrics/Catalogue.scala": 1,
