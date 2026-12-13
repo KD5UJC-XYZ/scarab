@@ -58,7 +58,7 @@
     {
      "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
      "lines": [
-      765,
+      763,
       803
      ],
      "repository": "IntersectMBO/ouroboros-network",

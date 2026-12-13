@@ -158,8 +158,9 @@ of each line, and the milliseconds between the steps.
 ### Resources
 
 `resourceStats` is the reference's `Resources`, what the process has used, once a second, with its fields. A reading
-is a few small files of `/proc/self` and the JVM's own counters, and none is taken unless a `--log-severity` asks for
-the line (`--log-severity file:Node.ResourceStats=Info`).
+is a few small files of `/proc/self` and the JVM's own counters, and none is taken unless a sink admits the line: under `follow` a `--log-severity`
+(`--log-severity file:Node.ResourceStats=Info`), under `run` also the configuration file's `TraceOptions`
+(`"Resources": {"severity": "Info"}`).
 
 | Field | Scarab | the Haskell node |
 |---|---|---|

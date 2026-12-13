@@ -76,7 +76,7 @@ workbench among them (#1742), and any flag of `follow` besides. It is `follow` w
 | `--topology <file>` | `--topology` | `configuration/cardano/mainnet-topology.json`, unless `--peer` or `--network` is given |
 | `--database-path <dir>` | `--db` | the configuration file's `DatabasePath`, else `mainnet/db/` |
 | `--socket-path <path>` | `--local-socket` | none: no node-to-client socket. Scarab takes the configuration file's `SocketPath` where the flag is not given, an [approved deviation](../decisions/networking-and-local-clients.md) |
-| `--host-addr <IPv4 address>`, `--port N` | `--listen <address>:<port>`, not opened when the configuration's `DiffusionMode` is `InitiatorOnly`, as the reference opens no server then | every IPv4 address (`0.0.0.0`) and port 0, one the system chooses: the reference always listens |
+| `--host-addr <IPv4 address>`, `--port N` | `--listen <address>:<port>`, not opened when the configuration's `DiffusionMode` is `InitiatorOnly`, as the reference opens no server then | every IPv4 address (`0.0.0.0`) and port 0, one the system chooses |
 | `--shelley-vrf-key`, `--shelley-kes-key`, `--shelley-operational-certificate` | `--vrf-skey`, `--kes-skey`, `--opcert`, and `--forge` | none: the node does not forge. With any of them it forges, and the others are required |
 | `--shutdown-on-slot-synced`, `--shutdown-on-block-synced` | the same | run until stopped |
 
