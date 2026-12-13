@@ -96,7 +96,7 @@
    "sleep": 1
   },
   "node/src/test/scala/xyz/kd5ujc/scarab/node/FetchCoordinatorSuite.scala": {
-   "sleep": 9
+   "sleep": 7
   },
   "node/src/test/scala/xyz/kd5ujc/scarab/node/FollowerStallSuite.scala": {
    "sleep": 3
