@@ -27,7 +27,7 @@ these lines; the field names and values are fixed by a golden (`fixtures/log/gol
 | `--log-file-format json\|human\|cardano` | `json` | with `--log-file` |
 | `--log-file-size N[K\|M\|G]` | `100M` | with `--log-file`: the size at which the file turns over (powers of 1024, at least `1K`); a line is never split |
 | `--log-file-keep N` | `10` | with `--log-file`: rotated files kept |
-| `--log-severity [<sink>:]<namespace>=<Severity\|Silence>` | under `run`, the configuration file's `TraceOptions` ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)); under `follow`, everything but `Library` and `Forge`, which are `Info`, the Genesis traces the reference leaves out, which are `Notice`, and the [block diffusion](#block-diffusion) lines, which are `Warning` (stderr: `Warning`) | repeatable: the least severity `<sink>` (`stdout`, `stderr` or `file`; every sink without the prefix) lets through for `<namespace>`; `Silence` lets nothing through |
+| `--log-severity [<sink>:]<namespace>=<Severity\|Silence>` | under `run`, for stdout and the log file, the configuration file's `TraceOptions` ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)); under `follow`, and for stderr under `run`, everything but `Library` and `Forge`, which are `Info`, the Genesis traces the reference leaves out, which are `Notice`, and the [block diffusion](#block-diffusion) lines, which are `Warning` (stderr: `Warning`) | repeatable: the least severity `<sink>` (`stdout`, `stderr` or `file`; every sink without the prefix) lets through for `<namespace>`; `Silence` lets nothing through |
 | `--log-every [<sink>:]<namespace>=N` | `1` | repeatable: `<sink>` keeps the first line of every `N` of `<namespace>` (one count for the namespace named) |
 
 A namespace is `*` (everything), an area (`Node`, `Chain`, `Ledger`, `Rules`, `Net`, `Mempool`, `Forge`, `Storage`,
@@ -122,8 +122,8 @@ cannot name a namespace that does not exist. The frequency limit is a count (one
 rate limiter (messages per second, with a budget that starts and stops it and messages about the limiting): the lines
 kept do not depend on timing, so two runs of the same chain keep the same lines, and during a sync one `extended` in
 `N` is readable whatever the speed. The configuration is on the command line; the `TraceOptions` of the
-configuration file are ignored under `follow`, and under `run` set the least severity each line needs to be written
-([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). There is no forwarder (`cardano-tracer`), no detail level and no EKG;
+configuration file are ignored under `follow`, and under `run` set the least severity each line needs to be written to stdout or the log file; stderr keeps
+Scarab's thresholds ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). There is no forwarder (`cardano-tracer`), no detail level and no EKG;
 the metrics are the Prometheus endpoint below. The JSON lines keep the node's own format, not the Haskell node's
 `{"at", "ns", "data", "sev", "thread", "host"}`.
 

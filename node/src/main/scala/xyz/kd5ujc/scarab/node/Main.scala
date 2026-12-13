@@ -3920,11 +3920,18 @@ object Main extends IOApp:
       rest match
         case Nil => Right(acc)
         // a value attached to an option that takes one; attached to a switch, the token is no
-        // option at all, as optparse-applicative's switch matcher refuses it
+        // option at all, as optparse-applicative's switch matcher refuses it, and attached to a
+        // removed flag it is refused as the flag alone is, with what to do instead
         case token :: tail if command.attached(token).isDefined =>
           command.attached(token).filter((flag, _) => takesValue(flag.drop(2))) match
             case Some((flag, value)) => go(flag :: value :: tail, acc)
-            case None                => bad(ConfigProblem.UnknownFlag(token))
+            case None =>
+              command
+                .attached(token)
+                .flatMap((flag, _) => RemovedFlag.named(flag))
+                .fold(bad(ConfigProblem.UnknownFlag(token)))(removed =>
+                  Left(removed.refusal(usage))
+                )
         case "--forge" :: tail =>
           if acc.contains("forge") then bad(ConfigProblem.DuplicateFlag("--forge"))
           else go(tail, acc.updated("forge", List("true")))

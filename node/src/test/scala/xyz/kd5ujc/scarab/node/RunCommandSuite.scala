@@ -110,6 +110,7 @@ class RunCommandSuite extends munit.CatsEffectSuite with FailsOnUncaught:
       ConfigProblem.UnknownFlag("--start-as-non-producing-node=--port=3001")
     )
     assertEquals(problem("--forge=true"), ConfigProblem.UnknownFlag("--forge=true"))
+    assertEquals(problem("--plutus-vm=own"), ConfigProblem.RemovedFlag("plutus-vm"))
     assertEquals(Command.Run.attached("--db=db"), Some(("--db", "db")))
     assertEquals(Command.Follow.attached("--db=db"), None)
     assertEquals(Command.Run.attached("--=db"), None)
