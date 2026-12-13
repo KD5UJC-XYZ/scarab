@@ -1101,6 +1101,11 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
             },
             adopted.toString
           )
+          // and each early slot has its one adoption among the stamped lines
+          assert(
+            ahead.forall((slot, _, _) => adopted.count((s, _) => s == slot) == 1),
+            adopted.toString
+          )
       }
     )
   }
