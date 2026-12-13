@@ -24,8 +24,8 @@ value except `--forge`, `--dump-state-full` and `--adopt-legacy-network-identity
 | `--local-socket <path>` | off (`SocketPath` with `--config`) | Unix socket for the node-to-client protocols LocalStateQuery, LocalTxSubmission, LocalTxMonitor and ChainSync of whole blocks (versions 16 to 23); `cardano-cli conway query ...`, `transaction submit` and `query tx-mempool` work against it, see "Node-to-client" below |
 | `--seconds N` | run until stopped | stop after N seconds |
 | `--shutdown-on-slot-synced SLOT` or `--shutdown-on-block-synced BLOCK` | run until stopped | end the run once the tip of the node's chain has reached the slot, or the block number (`>=`; never at the origin): the node logs `shutdownArmedAt` at start and `requestingShutdown` when the tip reaches it, closes its stores as on a signal, and exits with 0, as cardano-node does (`Cardano/Node/Handlers/Shutdown.hs` at 11.1.3). The value is an integer within a `Word64`; the two flags exclude each other (under `run`, the last given counts) |
-| `--query-listen off\|P` | `--query-port P`, else `7071` | `off` runs no HTTP query server (every route below, `/connections` and `/metrics` included, is then absent; `--metrics-listen` still serves `/metrics`); a port number is the loopback port. `--query-port P` is the same as `--query-listen P`; giving both is refused. Routes: (`GET /tip`, `GET /state?slot=&hash=[&utxo=summary\|full]`, `GET /scheduling`, `GET /connections`: the connection table, the peer selection and what the hot sessions saw of each peer, `GET /metrics`: the Prometheus text format, see "Metrics") |
-| `--query-port P` | `7071` | the loopback port of the HTTP query server; the same as `--query-listen P`, and giving both is refused |
+| `--query-listen off\|P` | `--query-port P`, else `7071` under `follow` and `off` under `run` | `off` runs no HTTP query server (every route below, `/connections` and `/metrics` included, is then absent; `--metrics-listen` still serves `/metrics`); a port number is the loopback port. `--query-port P` is the same as `--query-listen P`; giving both is refused. Routes: (`GET /tip`, `GET /state?slot=&hash=[&utxo=summary\|full]`, `GET /scheduling`, `GET /connections`: the connection table, the peer selection and what the hot sessions saw of each peer, `GET /metrics`: the Prometheus text format, see "Metrics") |
+| `--query-port P` | `7071` under `follow`, none under `run` | the loopback port of the HTTP query server; the same as `--query-listen P`, and giving both is refused |
 | `--metrics-listen <host>:<port>` | off | a listener that serves `GET /metrics` and nothing else, for a scraper that is not on loopback (`0.0.0.0:12798` in a container); see "Metrics" |
 | `--db <dir>` | off (in-memory; replay from genesis on every start; `DatabasePath` with `--config`) | persistent chain: `network-identity`, `immutable/`, `volatile/`, `received/`, `snapshots/`, `utxo/` |
 | `--adopt-legacy-network-identity` | off (takes no value) | with `--db`: adopt the network identity of a populated legacy database or of one without an identity; see the second caveat in [snapshots.md](snapshots.md) |
@@ -75,13 +75,15 @@ workbench among them (#1742), and any flag of `follow` besides. It is `follow` w
 | `--config <file>` | `--config` | `configuration/cardano/mainnet-config.json`, unless `--genesis-dir` or `--network` is given |
 | `--topology <file>` | `--topology` | `configuration/cardano/mainnet-topology.json`, unless `--peer` or `--network` is given |
 | `--database-path <dir>` | `--db` | the configuration file's `DatabasePath`, else `mainnet/db/` |
-| `--socket-path <path>` | `--local-socket` | none: no node-to-client socket |
+| `--socket-path <path>` | `--local-socket` | the configuration file's `SocketPath`, else none: no node-to-client socket |
 | `--host-addr <IPv4 address>`, `--port N` | `--listen <address>:<port>` | every IPv4 address (`0.0.0.0`) and port 0, one the system chooses: the reference always listens |
 | `--shelley-vrf-key`, `--shelley-kes-key`, `--shelley-operational-certificate` | `--vrf-skey`, `--kes-skey`, `--opcert`, and `--forge` | none: the node does not forge. With any of them it forges, and the others are required |
 | `--shutdown-on-slot-synced`, `--shutdown-on-block-synced` | the same | run until stopped |
 
-As in the reference, the last value counts when one of the paths, the address, the port or the limit is given
-more than once; a credential given twice is refused. A flag of the reference and Scarab's name of the same option
+As in the reference, each option is taken once: one given twice is refused, and so are the two limits together,
+and a value may be attached with `=` (`--port=3001`). A port past 65535 is refused, where the reference reads it
+modulo 65536 (#1742). `run` opens no HTTP query server unless `--query-listen` or `--query-port` asks for one, as the
+reference has none, so that nodes started on one host do not claim one port. A flag of the reference and Scarab's name of the same option
 (`--database-path` and `--db`; `--host-addr` or `--port` and `--listen`) are refused together. The reference's
 other options (`--host-ipv6-addr`, `--validate-db`, `--shutdown-ipc`, the Byron credentials and the rest) are
 unknown flags of `run` for now (#222).
@@ -96,4 +98,3 @@ configuration file (`--genesis-dir`, `--network`) the lines are those of cardano
 always has one, and the official networks' own `TraceOptions` are not read. A `--log-severity` rule wins over the file, and
 the error stream keeps Scarab's thresholds. Only the severity is read; an option's `detail`, `backends` and
 `maxFrequency` are not, and a `HermodTracing` that names another file is not followed (#222). The lines' `host` is the machine's name or `TRACE_DISPATCHER_LOGGING_HOSTNAME`, as the reference's.
-

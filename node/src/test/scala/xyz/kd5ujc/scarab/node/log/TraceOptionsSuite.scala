@@ -77,6 +77,22 @@ class TraceOptionsSuite extends munit.FunSuite:
     )
   }
 
+  test("a null severity is none, and the parent's threshold holds, as the reference reads it") {
+    val set = thresholds(
+      """{"TraceOptions": {"": {"severity": "Error"}, "Shutdown": {"severity": null}}}"""
+    )
+    assertEquals(set(shutdown), Threshold.AtLeast(Severity.Error))
+    assertEquals(set(EventKind.RequestingShutdown), Threshold.AtLeast(Severity.Error))
+  }
+
+  test("a key's empty names are kept: Shutdown. is not Shutdown, nor . the root") {
+    val set = thresholds(
+      """{"TraceOptions": {"Shutdown.": {"severity": "Silence"}, ".": {"severity": "Silence"}}}"""
+    )
+    assertEquals(set(shutdown), Threshold.AtLeast(Severity.Notice))
+    assertEquals(set(scarabOwn), Threshold.AtLeast(Severity.Notice))
+  }
+
   test("an unknown severity and options that are not objects are refused") {
     assertEquals(
       TraceOptions.fromConfig(Some("""{"TraceOptions": {"": {"severity": "Loud"}}}""")),

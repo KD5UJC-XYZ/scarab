@@ -84,14 +84,38 @@ class RunCommandSuite extends munit.CatsEffectSuite with FailsOnUncaught:
     assertEquals(parsed("--port", "3001").listen, Some(SocketAddress(ipv4"0.0.0.0", port"3001")))
   }
 
-  test("a path or address given twice counts with its last value, as the reference's lastOption") {
-    val options =
-      parsed("--database-path", "a", "--database-path", "b", "--port", "1", "--port", "2")
-    assertEquals(options.db, Some(Path.of("b")))
-    assertEquals(options.listen, Some(SocketAddress(ipv4"0.0.0.0", port"2")))
+  test("an option given twice is refused, as the reference's parser takes each once") {
+    List("--database-path", "--socket-path", "--config", "--topology", "--host-addr", "--port")
+      .foreach(flag =>
+        assertEquals(problem(flag, "1", flag, "2"), ConfigProblem.DuplicateFlag(flag), flag)
+      )
     assertEquals(
-      parsed("--shutdown-on-slot-synced", "5", "--shutdown-on-block-synced", "7").shutdownOn,
-      Some(ShutdownOn.Block(block(7)))
+      problem("--shutdown-on-slot-synced", "5", "--shutdown-on-slot-synced", "7"),
+      ConfigProblem.DuplicateFlag("--shutdown-on-slot-synced")
+    )
+    assertEquals(
+      problem("--shutdown-on-slot-synced", "5", "--shutdown-on-block-synced", "7"),
+      ConfigProblem.ExclusiveFlags("--shutdown-on-slot-synced", Set("--shutdown-on-block-synced"))
+    )
+  }
+
+  test("run takes a value attached with =, as the reference does, and follow does not") {
+    val options = parsed("--port=3001", "--database-path=db=1", "--shutdown-on-block-synced=7")
+    assertEquals(options.listen, Some(SocketAddress(ipv4"0.0.0.0", port"3001")))
+    assertEquals(options.db, Some(Path.of("db=1")))
+    assertEquals(options.shutdownOn, Some(ShutdownOn.Block(block(7))))
+    assertEquals(problem("--port="), ConfigProblem.FlagValue("port", ""))
+    assertEquals(Command.Run.attached("--db=db"), Some(("--db", "db")))
+    assertEquals(Command.Follow.attached("--db=db"), None)
+    assertEquals(Command.Run.attached("--=db"), None)
+  }
+
+  test("run opens no query listener unless asked, as the reference has none; follow does") {
+    assertEquals(parsed().query, QueryListen.Off)
+    assertEquals(parsed("--query-port", "7072").query, QueryListen.Loopback(port"7072"))
+    assertEquals(
+      Main.parse(List("follow", "--peer", "127.0.0.1:3001", "--network", "preview")).map(_.query),
+      Right(QueryListen.Loopback(QueryListen.DefaultPort))
     )
   }
 

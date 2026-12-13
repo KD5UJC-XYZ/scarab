@@ -14,13 +14,13 @@ import xyz.kd5ujc.scarab.node.log.Format
 enum Command:
   case Follow, Run
 
-  /** The flags of which the last value counts when one is given more than once, as the reference's
-    * `lastOption` takes them (`Parsers.hs` 56-81); any other flag given twice is refused, as the
-    * reference refuses its credentials twice (`optional`, 64-68).
+  /** A flag with its value attached (`--port=3001`) as the flag and its value: `run` takes it, as
+    * the reference's parser does (optparse-applicative 0.18.1 `Options/Applicative/Common.hs`
+    * 121-126); `follow` takes none.
     */
-  def lastWins(name: String): Boolean = this match
-    case Follow => false
-    case Run    => RunFlags.LastWins(name)
+  def attached(token: String): Option[(String, String)] = this match
+    case Follow => None
+    case Run    => RunFlags.attached(token)
 
   /** The format of stdout unless `--log-stdout` names one: the reference's, under `run`, as its
     * root's default backend is `Stdout MachineFormat` (hermod-tracing 3d7aeb85
@@ -36,6 +36,14 @@ enum Command:
   def defaultDatabase: Option[java.nio.file.Path] = this match
     case Follow => None
     case Run    => Some(java.nio.file.Path.of(RunFlags.DefaultDatabase))
+
+  /** The query listener where neither `--query-listen` nor `--query-port` names one: `follow` 's on
+    * the loopback port [[QueryListen.DefaultPort]], `run` 's none, as the reference has no such
+    * listener, so that several nodes started by one tool on one host do not claim the same port.
+    */
+  def defaultQuery: QueryListen = this match
+    case Follow => QueryListen.Loopback(QueryListen.DefaultPort)
+    case Run    => QueryListen.Off
 
   /** Whether this command takes `name` besides `follow`'s flags. */
   def adds(name: String): Boolean = this match
@@ -59,13 +67,8 @@ object RunFlags:
   val HostAddr: String = "host-addr"
   val PortFlag: String = "port"
 
-  private val Shutdown: Set[String] = Set(ShutdownOn.SlotFlag, ShutdownOn.BlockFlag)
-
   /** The flags `run` takes besides `follow`'s. */
   val Names: Set[String] = Aliases.keySet ++ Set(HostAddr, PortFlag)
-
-  val LastWins: Set[String] =
-    Shutdown ++ Set("database-path", "socket-path", HostAddr, PortFlag, "config", "topology")
 
   /** What the reference reads when a path is not given (`defaultPartialNodeConfiguration`,
     * `Cardano/Node/Configuration/POM.hs` 729-734).
@@ -85,15 +88,14 @@ object RunFlags:
   def integer(text: String): Option[BigInt] =
     Option.when(text.matches("-?[0-9]+"))(BigInt(text))
 
-  /** A value of a flag of [[LastWins]], recorded: the two shutdown flags are one option, so either
-    * replaces the other.
+  /** `--name=value` as the flag `--name` and its value: optparse-applicative splits a long option
+    * at its first `=` (`Common.hs` 121-126).
     */
-  def record(
-      flags: Map[String, List[String]],
-      name: String,
-      value: String
-  ): Map[String, List[String]] =
-    (if Shutdown(name) then flags -- Shutdown else flags).updated(name, List(value))
+  def attached(token: String): Option[(String, String)] =
+    Option
+      .when(token.startsWith("--"))(token.indexOf('='))
+      .filter(_ > 2)
+      .map(at => (token.take(at), token.drop(at + 1)))
 
   /** `run` 's flags as `follow` 's: the reference's names replaced by Scarab's, the address and the
     * port joined into one address to listen on, the reference's defaults where a path is missing,

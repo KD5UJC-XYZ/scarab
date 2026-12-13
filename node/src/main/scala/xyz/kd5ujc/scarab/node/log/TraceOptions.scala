@@ -94,14 +94,20 @@ object TraceOptions:
           .map(found => (entries.nonEmpty, found.flatten.toMap))
       }
 
+  /** A key's namespace, split at every dot with the empty names kept, as `splitOn "."` splits it
+    * (hermod-tracing 3d7aeb85 `trace-dispatcher/src/Cardano/Logging/ConfigurationParser.hs`
+    * 305-312): `Shutdown.` is not `Shutdown`, nor `.` the root.
+    */
   private def namespace(key: String): Namespace =
-    if key.isEmpty || key == "_root_" then Root else key.split('.').toVector
+    if key.isEmpty || key == "_root_" then Root else key.split("\\.", -1).toVector
 
-  /** An option's `severity`, where it has one (`FromJSON SeverityF`, `Types.hs` 296-306). */
+  /** An option's `severity`, where it has one (`FromJSON SeverityF`, `Types.hs` 296-306): read with
+    * `.:?` (`ConfigurationParser.hs` 120-126), so a `null` is none.
+    */
   private def severity(key: String, value: Json): Either[ConfigError, Option[Threshold]] =
     value.asObject
       .toRight(problem(ConfigProblem.ExpectedObject(s"TraceOptions.$key", value)))
-      .flatMap(_("severity").traverse { stated =>
+      .flatMap(_("severity").filterNot(_.isNull).traverse { stated =>
         stated.asString
           .flatMap(Threshold.parse)
           .toRight(

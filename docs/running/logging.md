@@ -15,8 +15,8 @@ libraries' lines (`Library`) and `cpuStarvation` are the exception: they reach t
 `Dispatcher` and are stamped when it runs them, after the lines handed to it before them have been written, so a slow
 sink can still make them late (#1742). The lines of a slot the forger leads are held until the slot's outcome is final (#1101): each keeps the
 time it was made, so a block forged ahead of its slot shows a `forged` time before the slot's onset, and a slot's
-lines can follow lines of later times. **Without a `--log-*` flag** every line of the node
-goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. The scenarios of `devnet.py` and the run watchers parse
+lines can follow lines of later times. **Without a `--log-*` flag**, under `follow`, every line of the node
+goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. Under `run`, stdout writes the reference's format instead, with the severities of the configuration file's `TraceOptions` ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). The scenarios of `devnet.py` and the run watchers parse
 these lines; the field names and values are fixed by a golden (`fixtures/log/golden.jsonl`, `LogGoldenSuite`).
 
 | Flag | Default | Meaning |
@@ -104,9 +104,10 @@ the line, one per peer's protocol among others; a JVM thread runs many fibers, s
 A kind whose line is the reference's trace of that name, with the reference's severity and every field the reference
 writes, is written under the reference's namespace, and its `data` starts with the reference's `kind`. These are the
 forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but `forgedInvalidBlock`, whose `reason`
-is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; and the lines of a block's way through the
+is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; the lines of a block's way through the
 node ([block diffusion](#block-diffusion)) and `resourceStats`, under the reference's (`ChainSync.Client.DownloadedHeader`,
-`Resources` and so on). Every other kind is written under
+`Resources` and so on); and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
+`Shutdown.ArmedAt` and `Shutdown.Requesting`. Every other kind is written under
 `Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
 reference's namespaces never takes a line of Scarab's for one of the reference's. A kind moves to the reference's
 namespace when its line is aligned with the reference's (#1742). The severity and sampling flags name Scarab's
@@ -120,8 +121,9 @@ node's are deeper (`ChainDB.AddBlockEvent.AddedToCurrentChain`), and both levels
 cannot name a namespace that does not exist. The frequency limit is a count (one line in `N`), not trace-dispatcher's
 rate limiter (messages per second, with a budget that starts and stops it and messages about the limiting): the lines
 kept do not depend on timing, so two runs of the same chain keep the same lines, and during a sync one `extended` in
-`N` is readable whatever the speed. The configuration is on the command line, not the `TraceOptions` of the
-configuration file (which is still ignored). There is no forwarder (`cardano-tracer`), no detail level and no EKG;
+`N` is readable whatever the speed. The configuration is on the command line; the `TraceOptions` of the
+configuration file are ignored under `follow`, and under `run` set each line's severity
+([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). There is no forwarder (`cardano-tracer`), no detail level and no EKG;
 the metrics are the Prometheus endpoint below. The JSON lines keep the node's own format, not the Haskell node's
 `{"at", "ns", "data", "sev", "thread", "host"}`.
 

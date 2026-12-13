@@ -3917,8 +3917,8 @@ object Main extends IOApp:
     ): Either[ConfigError, Map[String, List[String]]] =
       rest match
         case Nil => Right(acc)
-        case flag :: value :: tail if flag.startsWith("--") && command.lastWins(flag.drop(2)) =>
-          go(tail, RunFlags.record(acc, flag.drop(2), value))
+        case token :: tail if command.attached(token).isDefined =>
+          go(command.attached(token).fold(tail)((flag, value) => flag :: value :: tail), acc)
         case "--forge" :: tail =>
           if acc.contains("forge") then bad(ConfigProblem.DuplicateFlag("--forge"))
           else go(tail, acc.updated("forge", List("true")))
@@ -4019,7 +4019,7 @@ object Main extends IOApp:
         case (Some(t), None)    => QueryListen.parse(t).toRight(invalid("query-listen"))
         case (None, Some(t)) =>
           Port.fromString(t).map(QueryListen.Loopback(_)).toRight(invalid("query-port"))
-        case (None, None) => Right(QueryListen.Loopback(QueryListen.DefaultPort))
+        case (None, None) => Right(command.defaultQuery)
       metricsListen <- flags
         .get("metrics-listen")
         .traverse(t => Peer.parseAddress(t).leftMap(e => ConfigError(ConfigProblem.PeerAddress(e))))
