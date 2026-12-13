@@ -10,6 +10,9 @@
 - A peer whose transactions are not of the sizes the endorser block declares is disconnected, also where the sizes of
   a request add up.
 
+- At most 29 writes of the fetch and the forge are admitted at once, a body being one write. Before, 27 were, for the
+  fetch alone, a body taking two.
+
 ### Fixed (Leios fetch, #1688)
 
 - An endorser block announced again at another slot is acquired there only once a peer's offer there was fetched.

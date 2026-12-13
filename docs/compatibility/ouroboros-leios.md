@@ -66,8 +66,10 @@ hash, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `MiniProtocol/LeiosFetc
 `Client/Replies.hs`). The same endorser block can be announced at two slots. Each is then fetched, offered, voted on
 and selected on its own: holding it at one slot acquires nothing at the other, and a peer is asked only for the point
 it offered. `LeiosFetchArrivalSuite`, `LeiosForgedEbSuite`, `LeiosVotingRunSuite` and `LeiosEbGateSuite` cover an
-endorser block announced again; the reference's `Decision.hs` and `Replies.hs` tests are ported in
-`LeiosFetchLogicSuite` and `LeiosFetchArrivalSuite`.
+endorser block announced again. The reference's `Decision.hs` tests are ported in `LeiosFetchLogicSuite` and
+`LeiosFetchBookkeepingSuite`, and its `Replies.hs` tests in `LeiosFetchArrivalSuite`, but for the one that fills a body
+from another point and the counts of needed, redundant and evicted bytes, which are Gaps below. Its `Node.hs` tests,
+which run a whole node against a simulated peer, are not ported.
 
 - A request is made only if it fits in what is left of the peer's byte cap, and a peer's walk ends at the first that
   does not. An offer loses its body half once the body is requested or held, and goes whole once its closure cannot
