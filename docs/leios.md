@@ -117,17 +117,24 @@ and the committee size as `uint .size 2`.
   keyless signer is invalid. Earlier designs (wFA^LS with local sortition) were dropped in PR #1196.
 - Dijkstra's `LEDGER`-side implementation seats the committee in the `SNAP` rule on the fresh mark
   snapshot (changelog 0.5.0.0), and exposes it through a `DijkstraEraForecast`.
-- Voting keys are BLS12-381 **MinSig**: verification key compressed G2 (96 bytes), signature and
-  proof of possession compressed G1 (48 bytes). The proof of possession is mandatory (rogue-key
-  defence). The key rides in the pool registration certificate as the optional
-  `bls_key = [bytes .size 96, bytes .size 48]` field of `pool_params` (CDDL identical in the CIP
-  and in `dijkstra.cddl`). Activation is aligned with VRF key activation (epoch boundary).
+- Voting keys are BLS12-381 **MinSig**: verification key in G2, signature and proof of possession
+  in G1. The proof of possession is mandatory (rogue-key defence). The key rides in the pool
+  registration certificate as the optional `bls_key` field of `pool_params`. Since #1573 the
+  reference's `dijkstra.cddl` takes the key and the proof uncompressed,
+  `bls_key = [bls_pubkey : bytes .size 192, bls_possession_proof : bytes .size 96]`, and a
+  signature compressed, `leios_signature = bytes .size 48` (cardano-ledger fa5547e6
+  `eras/dijkstra/impl/cddl/data/dijkstra.cddl:475, 488, 947`). Before #1573 it took the compressed
+  forms, `bls_key = [bytes .size 96, bytes .size 48]` (cardano-ledger 9df9f98c, `:486`), as the
+  CIP still does (`a2cac18039`, Appendix B). Activation is aligned with VRF key activation (epoch
+  boundary).
   Rotation (about every 90 days) is **not settled**: pool re-registration versus a block-carried,
   opcert-style key is open (status report, "Key registration and rotation").
 - `cardano-base` uses the IETF "POP" ciphersuite with the canonical `BLS_SIG_` and `BLS_POP_`
   domain-separation tags fixed internally per curve variant. The older Rust specification in
-  `ouroboros-leios` describes the proof of possession as a 96-byte pair; the CIP and Dijkstra CDDL
-  use 48 bytes. Treat the encodings in `dijkstra.cddl` plus the `cardano-base` vectors as
+  `ouroboros-leios` describes the proof of possession as a 96-byte pair; the CIP, and
+  `dijkstra.cddl` before #1573, use one G1 point compressed, 48 bytes, and since #1573
+  `dijkstra.cddl` uses that point uncompressed, 96 bytes. Treat the encodings in `dijkstra.cddl`
+  plus the `cardano-base` vectors as
   authoritative for N2 and confirm by cross-checking vectors, not by reading prose.
 
 ### Votes and certificates
@@ -415,18 +422,31 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
   and `BLS_POP_BLS12381G1_XMD:SHA-256_SSWU_RO_POP_` (the `BLS12381MinSigDSIGN` choice in
   `cardano-base` `Cardano.Crypto.DSIGN.BLS12381.Internal`: no augmentation, tags fixed per curve).
   The signed message of a vote and of a certificate is the announcing RB hash's
-  `getSignableRepresentation`, its CBOR encoding `58 20 || hash` (34 bytes, ouroboros-consensus
-  2416493b `Leios/Types.hs:138-141`; `RbHash.signable`). Until 2026-11-21 Scarab signed the 32 raw
-  bytes, under which the testnet's certificate of block 97,276 does not verify; corrected with #73,
-  and that certificate verifies (`LeiosCertificateFixtureSuite`). The message of a proof of possession is the
-  96 compressed bytes of the key.
-- Typed values with private constructors and strict decoders: `Seed` (32 bytes), `SecretKey`
-  (non-zero scalar below the group order; `generate(seed)` is `blst_keygen` as `genKeyDSIGN`),
-  `VerificationKey` (96-byte compressed G2), `Signature` and `ProofOfPossession` (48-byte
-  compressed G1). Decoding requires the exact length, the compression flag, a valid point, the
-  prime-order subgroup check, and rejects the identity. Opaque types: `Seed`, `SeatId` (16 bits),
-  `RbHash`, `Signers` (bitfield, at most 8192 bytes), `Weight` (an exact `Rational`, the
-  reference's `type Weight = Rational`).
+  `getSignableRepresentation`. Since #1573 it is the hash's 32 bytes alone
+  (`hashToBytes . unRankingBlockHash`, ouroboros-consensus 34a515b8
+  `ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs:161-162`, signed by
+  `signVote`, `Leios/Voting.hs:661-667`; LEIOSCERT verifies a certificate over the same bytes,
+  cardano-ledger fa5547e6 `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Rules/LeiosCert.hs:137`;
+  `RbHash.signable`), and the W49 testnet's certificate of block 24,193 verifies
+  (`LeiosCertificateFixtureSuite`). From 2026-11-21 (#73) to #1573 it was the hash's CBOR encoding
+  `58 20 || hash` (34 bytes, ouroboros-consensus 2416493b `Leios/Types.hs:138-141`), under which the
+  testnet's certificate of block 97,276 verified; before #73 Scarab signed the 32 raw bytes, under
+  which that certificate does not verify. The message of a proof of possession is the 96 compressed
+  bytes of the key.
+- Typed values with private constructors: `Seed` (32 bytes), `SecretKey` (non-zero scalar below
+  the group order; `generate(seed)` is `blst_keygen` as `genKeyDSIGN`), `VerificationKey` (G2),
+  `Signature` and `ProofOfPossession` (G1). A signature is 48 bytes compressed; its strict decoder
+  requires the exact length, the compression flag, a valid point and the prime-order subgroup, and
+  rejects the identity. Since #1573 a key (192 bytes) and a proof (96) are uncompressed and decoded
+  as cardano-base 3446787a decodes them (`rawDecodeFixedSized`,
+  `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:471-480, 654-665`): blst's
+  `deserialize`, a point on the curve other than the identity, the subgroup left to verification.
+  With the compression flag set, blst reads the compressed form in the first half and ignores the
+  rest, so a key or proof has more than one accepted encoding; each is kept as its point's own
+  uncompressed encoding. Opaque types: `Seed`, `SeatId` (16 bits), `RbHash`, `Signers` (bitfield,
+  at most 8192 bytes as the Dijkstra block body's CDDL bounds it; `Signers.fromBytesUnbounded`
+  reads release 11.1's certificates, whose bitfield has no bound), `Weight` (an exact `Rational`,
+  the reference's `type Weight = Rational`).
 - `Committee.fromSeats` (checks each proof of possession once; a failing proof makes a keyless seat,
   as `mkLeiosCommittee`), `Committee.honoured` (seats whose keys the ledger already admitted),
   `Committee.select(candidates, N_c)` (stake descending, pool id ascending, truncated), `Vote`
@@ -441,9 +461,13 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
 
 ### Decisions where the sources are silent or differ (all recorded here, none silent)
 
-- **Proof of possession is 48 bytes** (one G1 signature), not the 96-byte pair of the older Rust
-  specification in `ouroboros-leios/crypto-benchmarks.rs`: the proofs in the proto-devnet genesis
-  are 48 bytes and verify, and regenerate byte for byte from the secret keys.
+- **A proof of possession is one G1 point** (a signature), not the 96-byte pair of the older Rust
+  specification in `ouroboros-leios/crypto-benchmarks.rs`. Before #1573 it was read compressed, 48
+  bytes: the proofs in the proto-devnet genesis are 48 bytes and verify, and regenerate byte for
+  byte from the secret keys. Since #1573 it is encoded uncompressed, 96 bytes
+  (`PossessionProofSizeDSIGN`, cardano-base 3446787a
+  `cardano-crypto-class/src/Cardano/Crypto/DSIGN/BLS12381/Internal.hs:584-585`), and the
+  proto-devnet's proofs, read from their compressed form, still verify (`MinSigVectorSuite`).
 - **Padding bits of the signer bitfield are ignored**, as `verifyLeiosCert` ignores them
   (`globalIx < n`). Until 2026-11-21 Scarab refused a certificate with one set (`SignersPaddingSet`), a
   difference never approved that refused certificates the reference accepts; it was corrected to the
@@ -451,10 +475,13 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
 - **No signer is no case of its own**: the weight is zero, so `InsufficientWeight` against any positive
   threshold, and `InvalidSignature` (the empty key sum) when nothing is required, as in the reference.
   Until 2026-11-21 Scarab refused it as `NoSigners`; corrected with the padding rule.
-- **A vote's signature or a proof that is the identity is rejected at decode**; `cardano-base`
-  rejects it later (at verification and aggregation). Same accepted set. A certificate's signature
-  is decoded as the reference decodes it, the identity included (`Signature.decoded`), and
-  verification refuses it.
+- **A vote's signature that is the identity** is decoded from LeiosNotify as the reference decodes
+  it (`Signature.decoded`, `LeiosNotifyDecoder`), and verification refuses it, as cardano-base
+  3446787a refuses it at verification (`blsCoreVerify`, `Internal.hs:345-364`, through `verifyDSIGN`,
+  `:413-414`) and at aggregation (`:617-619`); the strict `Vote.decode` rejects it at decode. A proof
+  that is the identity is rejected at decode, as cardano-base 3446787a rejects it
+  (`Internal.hs:662-664`). A certificate's signature is decoded as the reference decodes it, the
+  identity included (`Signature.decoded`), and verification refuses it.
 - **Quorum is a fraction of total active stake**: each seat weighs its pool's stake ratio and the
   threshold is `ppLeiosQuorumStakeThreshold` (`getLeiosCommitteeFromView`, ouroboros-consensus
   2416493b `Shelley/Ledger/Ledger.hs:990-993`), both exact; the caller passes `required`.
@@ -466,18 +493,24 @@ confined to `MinSig.guard`). Roadmap item N2 / issue 71. Not audited; pre-releas
 
 | Source | What it proves |
 |---|---|
-| Proto-devnet pools 1 to 3 (`ouroboros-leios/demo/proto-devnet`: `bls.skey`/`bls.vkey` and the `blsKey` proofs in `shelley-genesis.json`, made by `cardano-cli` on `cardano-base`) | secret key to verification key; each registered proof verifies under the `BLS_POP_` tag with the key bytes as message; **our regenerated proof equals the registered one byte for byte** (BLS signing is deterministic, so this fixes tag, message framing and the 48-byte size) |
-| `cardano-base` `serde_test_vectors` | off-curve, not-in-subgroup and uncompressed G1/G2 encodings are rejected with the right reason |
+| Proto-devnet pools 1 to 3 (`ouroboros-leios/demo/proto-devnet`: `bls.skey`/`bls.vkey` and the `blsKey` proofs in `shelley-genesis.json`, made by `cardano-cli` on `cardano-base`) | secret key to verification key; each registered proof verifies under the `BLS_POP_` tag with the key's 96 compressed bytes as message; **our regenerated proof equals the registered one byte for byte** (BLS signing is deterministic, so this fixes tag and message framing; the proto-devnet wrote keys and proofs compressed, 96 and 48 bytes, the encoding read before #1573) |
+| `cardano-base` `serde_test_vectors` | a signature's off-curve, outside-subgroup and uncompressed encodings are refused with the right reason; for a key or a proof, an off-curve encoding is refused and a compressed one has the wrong length, and since #1573 an uncompressed one outside the subgroup decodes and is refused by verification, as in cardano-base 3446787a (`testBLSOutsideSubgroup`, `cardano-crypto-class/testlib/Test/Crypto/DSIGN.hs:291`) |
 | Golden `LeiosVote` of the consensus prototype (`leios-prototype` `cef41f6b`) | `[hash, 1000, signature]` decodes, the signature is a valid G1 point, and re-encoding gives the same bytes |
 | Not used | `bls_sig_aug_test_vectors` (NUL/AUG ciphersuite for G2 signatures, a different scheme); no seed-to-key golden exists upstream, so key generation from a seed is covered by the same library call and by determinism only |
 
 Properties (ScalaCheck, `LeiosCertificateSuite`): any valid vote verifies; an aggregate of valid
 votes is a certificate that verifies with the signers' weight; flipping any single bit of the
-signature, the signer bitfield, a key, a proof or the hash fails; another announcing hash fails; a
-duplicated signature, an added or removed signer, a signature moved to another seat fail; a
-signature made under another tag fails; certificate size is `ceil(N/8) + 48 + 5` (166 bytes for 900
-seats); a rogue-key aggregate verifies when keys are aggregated without proofs and is stopped by the
-committee (`SignerWithoutKey`); committee seating equals a model sort.
+signature or the hash, or a bit of the signer bitfield that names a seat, fails; another announcing
+hash fails; a duplicated signature, an added or removed signer, a signature moved to another seat
+fail; a signature made under another tag fails; a vote or a certificate whose signature is the
+identity never verifies; certificate size is `ceil(N/8) + 48` plus 4 to 6 bytes of CBOR heads (166
+bytes for 900 seats; the property draws up to 2,000 seats, which give 4 or 5); committee seating
+equals a model sort. A test shows a rogue-key aggregate verifying when keys are aggregated without
+proofs and stopped by the committee (`SignerWithoutKey`). Keys and proofs are checked by two
+exhaustive sweeps (deterministic tests, not ScalaCheck properties) over one seat of each sign flag:
+every one-bit flip of a key or a proof is refused at decode (`MalformedPoint`), except the
+compression flag, which reads the first half as a compressed point: the original when its sign flag
+is clear, and when it is set the negation, which decodes and does not verify.
 
 ### Benchmark: 900 seats
 
@@ -494,8 +527,9 @@ with other jobs (indicative only):
 | build the committee (900 decoded keys, 900 proof checks), once per epoch | 0.7 s |
 
 The first version used the binding's `aggregate`, which re-runs the subgroup check on every call, and
-took 45 ms; keys are validated once when decoded, so the sum uses `add`. A certificate is cheap
-enough for the RB critical path; the committee build belongs to the epoch boundary.
+took 45 ms; the sum uses `add`, and blst's `core_verify` checks the subgroup of the key it verifies
+under, the summed key included. A certificate is cheap enough for the RB critical path; the
+committee build belongs to the epoch boundary.
 
 ## 10. N3 probe of the public testnet relay (2026-10-14, owner-approved)
 
