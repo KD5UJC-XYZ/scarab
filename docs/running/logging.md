@@ -146,7 +146,7 @@ reference's ChainDB writes it.
 A block's way through the node is seven lines, the reference's traces with their fields: `downloadedHeader`,
 `sendFetchRequest` and `completedBlockFetch` as it comes in, `addedToCurrentChain` or `switchedToAFork` as it is
 adopted, `serverHeaderUpdate` and `sendBlock` as it goes out. They are what an evaluation reads to tell where a
-block's time goes (`sendFetchRequest` is one for each range requested, named by its last block), so without a flag none is written and no line is built: the servers
+block's time goes (`sendFetchRequest` is one for each range requested, named by its last block), so under `follow` without a flag none is written and no line is built (under `run` the configuration file's `TraceOptions` decide, see [flags.md](flags.md#run-the-command-line-of-cardano-node-run)): the servers
 are given nothing to tell, and the peers' observations and the adoptions are dropped before their lines are made.
 What stays is mainly a reading of the wall clock as each header, or each batch of headers, arrives, as each block
 request is sent and as each block arrives, and the adoption's event, still built and passed to the metrics, which do not read it.

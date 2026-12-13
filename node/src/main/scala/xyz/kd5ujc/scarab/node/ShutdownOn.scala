@@ -10,8 +10,8 @@ import xyz.kd5ujc.scarab.ledger.state.{BlockNo, SlotNo}
 
 /** Where `--shutdown-on-slot-synced` or `--shutdown-on-block-synced` ends a run (cardano-node
   * 11.1.3, `Cardano/Node/Handlers/Shutdown.hs` 59-63 and 70-92): once the tip of the node's current
-  * chain has reached a slot, or a block number. The two flags are one option of the reference's,
-  * the last of them given counting (`lastOption parseShutdownOn`, `Parsers.hs` 81).
+  * chain has reached a slot, or a block number. The two flags are one option of the reference's
+  * (`parseShutdownOn`, `Parsers.hs` 81), taken once: one given twice, or both, is refused.
   */
 enum ShutdownOn:
   case Slot(slot: SlotNo)

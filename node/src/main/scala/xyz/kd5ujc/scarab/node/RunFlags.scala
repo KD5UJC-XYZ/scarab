@@ -106,7 +106,7 @@ object RunFlags:
       usage: String
   ): Either[ConfigError, Map[String, List[String]]] =
     def refuse(problem: ConfigProblem) = ConfigError(ConfigProblem.WithUsage(problem, usage))
-    def last(name: String) = flags.get(name).flatMap(_.lastOption)
+    def value(name: String) = flags.get(name).flatMap(_.headOption)
     def absent(names: String*) = !names.exists(flags.contains)
     for
       renamed <- Aliases.toList.foldLeftM(flags) { case (acc, (theirs, ours)) =>
@@ -116,7 +116,7 @@ object RunFlags:
           case (Some(value), false) => Right(acc - theirs + (ours -> value))
           case (None, _)            => Right(acc)
       }
-      listen <- (last(HostAddr), last(PortFlag)) match
+      listen <- (value(HostAddr), value(PortFlag)) match
         case (None, None) if renamed.contains("listen") => Right(None)
         case (_, _) if renamed.contains("listen") =>
           Left(

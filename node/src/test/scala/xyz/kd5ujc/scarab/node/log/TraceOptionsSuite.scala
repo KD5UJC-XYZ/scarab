@@ -17,12 +17,19 @@ class TraceOptionsSuite extends munit.FunSuite:
   private val scarabOwn = EventKind.Started
   private val shutdown = EventKind.ShutdownArmedAt
 
-  test("empty TraceOptions are cardano-node's defaults: Forge.Loop at Info, else Notice") {
+  test(
+    "empty TraceOptions are cardano-node's defaults: Forge.Loop and ChainDB at Info, Resources silent, else Notice"
+  ) {
     val set = thresholds("""{"Protocol": "Cardano", "TraceOptions": {}}""")
     assertEquals(set(forgeLoop), Threshold.AtLeast(Severity.Info))
     assertEquals(set(shutdown), Threshold.AtLeast(Severity.Notice))
     assertEquals(set(scarabOwn), Threshold.AtLeast(Severity.Notice))
     assertEquals(set.keySet, EventKind.values.toSet)
+    // the rows of a block's way and of Resources (`DefaultTraceConfig.hs` 25-56)
+    assertEquals(set(EventKind.AddedToCurrentChain), Threshold.AtLeast(Severity.Info))
+    assertEquals(set(EventKind.DownloadedHeader), Threshold.AtLeast(Severity.Warning))
+    assertEquals(set(EventKind.SendFetchRequest), Threshold.AtLeast(Severity.Notice))
+    assertEquals(set(EventKind.ResourceStats), Threshold.Silence)
   }
 
   test(

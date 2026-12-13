@@ -889,13 +889,24 @@ object Main extends IOApp:
       xyz.kd5ujc.scarab.node.tools.LedgerSnapshotExportCommand.run(rest)
     case _ => runFollow(args)
 
+  /** Why the command line did not give a node to start: a flag (the usage, on stdout, exit 2), or
+    * the configuration file's tracing options, which the reference reports as a configuration
+    * exception on stderr with exit 1 (cardano-node 11.1.3 `Cardano/Node/Run.hs` 235-242).
+    */
+  private enum Refused:
+    case Usage(error: ConfigError)
+    case Configuration(error: ConfigError)
+
   private def runFollow(args: List[String]): IO[ExitCode] =
     EitherT
       .fromEither[IO](parse(args))
-      .flatMapF(traced)
+      .leftMap(Refused.Usage(_))
+      .flatMapF(options => traced(options).map(_.leftMap(Refused.Configuration(_))))
       .value
       .flatMap:
-        case Left(error) => IO.println(error.message).as(ExitCode(2))
+        case Left(Refused.Usage(error)) => IO.println(error.message).as(ExitCode(2))
+        case Left(Refused.Configuration(error)) =>
+          failedStart(error.message).as(ExitCode.Error)
         case Right(options) =>
           LogRouter.resource[IO](options.log).use { case given Log[IO] =>
             def logged(event: NodeEvent) = Log[IO].emit(event)
@@ -915,15 +926,18 @@ object Main extends IOApp:
           }
 
   /** Under `run`, the log's thresholds from the configuration file's `TraceOptions`, as
-    * cardano-node takes them ([[log.TraceOptions]]). A file that cannot be read sets the defaults
-    * here: the node's start reads it again and reports it.
+    * cardano-node takes them ([[log.TraceOptions]]). The file's bytes are decoded as the start
+    * decodes them ([[NodeSetup.readConfig]]), so both read the same text. A file that cannot be
+    * read sets the defaults here: the node's start reads it again and reports it.
     */
   private def traced(options: Options): IO[Either[ConfigError, Options]] =
     options.command match
       case Command.Follow => IO.pure(Right(options))
       case Command.Run =>
         options.configFile
-          .flatTraverse(file => IO.blocking(Files.readString(file)).attempt.map(_.toOption))
+          .flatTraverse(file =>
+            IO.blocking(new String(Files.readAllBytes(file), "UTF-8")).attempt.map(_.toOption)
+          )
           .map(text =>
             log.TraceOptions
               .fromConfig(text)
@@ -1504,7 +1518,8 @@ object Main extends IOApp:
       )
       code <- requested.forge.traverse(credentials).use { pool =>
         for
-          listening <- requested.listen.traverse(nodeAddress(_).flatMap(admitted))
+          listening <- listenAddress(requested, setup.config.settings)
+            .traverse(nodeAddress(_).flatMap(admitted))
           removal <- removedStale(setup)
           code <- removal.fold(
             error =>
@@ -3728,6 +3743,16 @@ object Main extends IOApp:
   /** The `finished` line. After a stall exit the log may be the very thing that is stuck, and the
     * exit code must not wait for its last line.
     */
+  /** The address the node-to-node server listens on: none when the configuration's `DiffusionMode`
+    * is `InitiatorOnly`, whatever the flags say, as the reference then starts only its outbound
+    * side and no server (ouroboros-network c45735a5 `Ouroboros/Network/Diffusion.hs` 765-803).
+    */
+  private[node] def listenAddress(
+      options: Options,
+      settings: ConfigSettings
+  ): Option[SocketAddress[Host]] =
+    options.listen.filterNot(_ => settings.diffusionMode.contains(DiffusionMode.InitiatorOnly))
+
   private def finishedLine(ended: RunEnd, line: IO[Unit]): IO[Unit] = ended match
     case RunEnd.Stalled => StallDiagnostics.bounded[IO](5.seconds)(line)
     case _              => line

@@ -123,7 +123,7 @@
   },
   "def node.RunFlags.resolve": {
    "class": "Gap",
-   "digest": "df7d9d891422bb65",
+   "digest": "bd9e3ccde6a6f110",
    "note": "the defaults of the configuration and topology files, the listening address (every IPv4 address and port 0 when not given; the reference also listens on IPv6 then) and forging with the credentials; run translates the flags of cardano-node run into follow's, where the reference parses them into a PartialNodeConfiguration it merges with the configuration file; no suite compares the two parsers",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/222",
    "structure": "differs",

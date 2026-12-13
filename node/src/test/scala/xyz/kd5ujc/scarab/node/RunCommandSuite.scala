@@ -12,6 +12,7 @@ import xyz.kd5ujc.scarab.consensus.BlockRef
 import xyz.kd5ujc.scarab.ledger.{ConfigError, ConfigProblem}
 import xyz.kd5ujc.scarab.ledger.state.{BlockNo, SlotNo}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
+import xyz.kd5ujc.scarab.network.selection.DiffusionMode
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** `run`: the command line of `cardano-node run` (#222), as the benchmarking workbench passes it
@@ -114,6 +115,23 @@ class RunCommandSuite extends munit.CatsEffectSuite with FailsOnUncaught:
     assertEquals(Command.Run.attached("--db=db"), Some(("--db", "db")))
     assertEquals(Command.Follow.attached("--db=db"), None)
     assertEquals(Command.Run.attached("--=db"), None)
+  }
+
+  test("in InitiatorOnly mode no node-to-node server listens, whatever the address and port") {
+    val options = parsed("--port", "3001")
+    val initiatorOnly = ConfigSettings(diffusionMode = Some(DiffusionMode.InitiatorOnly))
+    assertEquals(Main.listenAddress(options, initiatorOnly), None)
+    assertEquals(
+      Main.listenAddress(options, ConfigSettings()),
+      Some(SocketAddress(ipv4"0.0.0.0", port"3001"))
+    )
+    assertEquals(
+      Main.listenAddress(
+        options,
+        ConfigSettings(diffusionMode = Some(DiffusionMode.InitiatorAndResponder))
+      ),
+      Some(SocketAddress(ipv4"0.0.0.0", port"3001"))
+    )
   }
 
   test("run opens no query listener unless asked, as the reference has none; follow does") {
