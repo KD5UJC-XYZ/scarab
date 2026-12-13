@@ -600,7 +600,8 @@ object LeiosReplayMain extends IOApp:
           ChainStorage.Config(
             setup.defaultSnapshotPolicy,
             byronEpochSlots = setup.geometry.byron.epochSlots,
-            identity = Some(setup.identity)
+            identity = Some(setup.identity),
+            referenceBuild = Some(Build)
           ),
           rulesOf(setup, praos, utxo, parallel, after, leiosRules),
           setup.mirrorStart,
@@ -610,7 +611,7 @@ object LeiosReplayMain extends IOApp:
           snapshotMigration = Some(SnapshotMigration.toCurrent[IO]),
           reopen = Some(TransitionRecount.reopen[IO](setup.genesis.geometry)),
           leios = leios
-        )(ReceivedBlockRecovery.startUp(setup.geometry.byron.epochSlots))
+        )(ReceivedBlockRecovery.startUp(setup.geometry.byron.epochSlots, Build))
         .use(recovered => IO.pure(recovered.anchor))
     }
 

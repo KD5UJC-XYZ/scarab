@@ -124,6 +124,13 @@ can be written again; the next open cuts the damaged record's file there, or, re
 the later record's. The selected-chain log keeps its in-order recovery, since it replays rollback
 records in order.
 
+Under the Leios build the open then adds the immutable tip's block to the received log, if the log does not hold it (#1690), so
+that the log holds the predecessor of every block chain selection could select, as rc-2026w49's open establishes for its VolatileDB
+(`Storage/ChainDB/Impl.hs:199-205`, ouroboros-consensus `d6856cd1`; the invariant on `cdbVolatileDB`, `Impl/Types.hs:304-311`).
+The log lacks that block after an import of a Haskell node's database or the loss of its files, and a block certifying what the tip
+announced was then hidden for good. A release build's open adds nothing, as its reference's does not (`82ecba329`, `808e40054`).
+Evidence: `LeiosBackgroundSuite`.
+
 Four differences here are approved Deviations. Each is a row of the
 [decisions register](../decisions.md#genesis-storage-and-keys), which says what the reference does at
 both pins:
