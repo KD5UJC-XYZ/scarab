@@ -726,14 +726,19 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
           ) if slot == s =>
         ()
       case other => fail(s"the slot's lines: start to nodeIsLeader, then the discard; got $other")
-    // a block not handed over was never confirmed: its checks keep the times they were made
-    val stamps = ran.stamped.collect { case (stamp, ForgeEvent.Loop(t)) if t.slot == s => stamp }
+    // a block not handed over was never confirmed: its checks, the key's state among them, keep
+    // the times they were made
+    val leader = ForgeEvent.Loop(ForgeTrace.NodeIsLeader(s))
+    val checks = ran.stamped
+      .dropWhile((_, event) => event != start)
+      .takeWhile((_, event) => event != leader) ++ ran.stamped.find((_, event) => event == leader)
+    assert(checks.exists((_, event) => event.isInstanceOf[ForgeEvent.StateInfo]), checks.toString)
     assert(
-      stamps.forall {
-        case Stamp.Made(_)         => true
-        case Stamp.Confirmed(_, _) => false
+      checks.forall {
+        case (Stamp.Made(_), _)         => true
+        case (Stamp.Confirmed(_, _), _) => false
       },
-      stamps.toString
+      checks.toString
     )
     assertEquals(
       ran.events.collect { case ForgeEvent.Loop(t) if t.slot == s => t }.lastOption,
