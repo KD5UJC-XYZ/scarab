@@ -79,7 +79,9 @@ at once, and a fatal outcome of any of them ends the others and is the run's res
   clock moved back): made again when the chain or the credentials change, and at the onset its block is handed to
   chain selection only if the block context, the slot's inputs and the credentials are still those it was made
   from; otherwise the slot is forged again from the node as it is then, as the per-slot loop forged it, and the
-  discarded attempt logs one Debug line (`forgeDiscarded`). A led slot of a KES period the clock has not reached
+  discarded attempt logs one Debug line (`forgeDiscarded`). The lines of an attempt handed over at the onset
+  that were made before that confirmation are written at it, each with the time it was made (`built`,
+  [logging](../running/logging.md)). A led slot of a KES period the clock has not reached
   at the wake, in practice a period's first slot, is not forged ahead, which saves a futile attempt: the slot
   driver hands it over at its onset, after its update of the period. Under the Leios build the forging fiber
   forges no slot ahead: it forges only the led slots the slot driver hands over, as the reference's forging thread

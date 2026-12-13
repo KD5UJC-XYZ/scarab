@@ -34,7 +34,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     */
   private final case class Ran(
       events: Vector[ForgeEvent],
-      stamped: Vector[(Instant, ForgeEvent)],
+      stamped: Vector[(Stamp, ForgeEvent)],
       stats: Map[BigInt, ForgeEpochStats]
   )
 
@@ -700,7 +700,8 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
       }
     yield
       val adopted = ran.stamped.collect {
-        case (at, ForgeEvent.Loop(ForgeTrace.AdoptedBlock(slot, _, _, _))) if slot == s => at
+        case (stamp, ForgeEvent.Loop(ForgeTrace.AdoptedBlock(slot, _, _, _))) if slot == s =>
+          stamp.at
       }
       assertEquals(adopted.size, 1, ran.stamped.toString)
       assert(!adopted.head.isBefore(geometry.slotStart(s)), s"handed over at ${adopted.head}")
@@ -725,6 +726,20 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
           ) if slot == s =>
         ()
       case other => fail(s"the slot's lines: start to nodeIsLeader, then the discard; got $other")
+    // a block not handed over was never confirmed: its checks, the key's state among them, keep
+    // the times they were made
+    val leader = ForgeEvent.Loop(ForgeTrace.NodeIsLeader(s))
+    val checks = ran.stamped
+      .dropWhile((_, event) => event != start)
+      .takeWhile((_, event) => event != leader) ++ ran.stamped.find((_, event) => event == leader)
+    assert(checks.exists((_, event) => event.isInstanceOf[ForgeEvent.StateInfo]), checks.toString)
+    assert(
+      checks.forall {
+        case (Stamp.Made(_), _)         => true
+        case (Stamp.Confirmed(_, _), _) => false
+      },
+      checks.toString
+    )
     assertEquals(
       ran.events.collect { case ForgeEvent.Loop(t) if t.slot == s => t }.lastOption,
       Some(ForgeTrace.NodeIsLeader(s)),

@@ -165,7 +165,7 @@ trait ForgeFixture:
       val mempool: Mempool[IO],
       val events: SignallingRef[IO, Vector[ForgeEvent]],
       val raws: Ref[IO, Map[Bytes, Bytes]],
-      val stamped: Ref[IO, Vector[(Instant, ForgeEvent)]]
+      val stamped: Ref[IO, Vector[(Stamp, ForgeEvent)]]
   ):
     def chain: IO[VolatileChain[MirrorState]] = ref.get
     def seen: IO[Vector[ForgeEvent]] = events.get
@@ -317,7 +317,7 @@ trait ForgeFixture:
           .void
       )
       seen <- SignallingRef.of[IO, Vector[ForgeEvent]](Vector.empty)
-      stamped <- Ref.of[IO, Vector[(Instant, ForgeEvent)]](Vector.empty)
+      stamped <- Ref.of[IO, Vector[(Stamp, ForgeEvent)]](Vector.empty)
       // synchronised before the event is seen: a test that waits for it reads the pool caught up
       reported = (e: ForgeEvent) =>
         (e match
@@ -326,7 +326,7 @@ trait ForgeFixture:
         ) *> seen.update(_ :+ e)
       sink = new ForgeEvents[IO]:
         def emit(e: ForgeEvent) = reported(e)
-        override def emitAt(at: Instant, e: ForgeEvent) =
+        override def emitAt(at: Stamp, e: ForgeEvent) =
           stamped.update(_ :+ (at -> e)) *> reported(e)
       // a test's Conway snapshots are the pool's, changed as it says
       pooled = ConwaySnapshots.ofPool[IO](

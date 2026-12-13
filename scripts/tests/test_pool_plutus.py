@@ -489,6 +489,20 @@ class ForgeTimingTest(unittest.TestCase):
         self.assertEqual(timing["all"]["forgedToAdopted"]["max"], 160)
         self.assertEqual(timing["all"]["adoptedLatency"]["max"], 120)
 
+    def test_a_block_built_ahead_and_written_at_its_confirmation_is_timed_when_it_was_built(self):
+        # the same block as above in the log's present form: each build line written at the onset's confirmation
+        # (1 ms after the onset) with the time its step ran in `built`; the adoption keeps its own time
+        events = self.slot(10, (-45, -44, -41, -40, 120), "p", 120)
+        for e in events:
+            if e["event"] in ("startLeadershipCheck", "nodeIsLeader", "forgedBlock", "forged"):
+                e["built"] = {"at": e["at"], "ahead": 0.05}
+                e["at"] = self.at(1.0 + 0.001)
+        timing = pool.forge_timing(events, self.SHELLEY)
+        self.assertEqual(timing["all"]["toForged"]["max"], -40)
+        self.assertEqual(timing["all"]["forgedToAdopted"]["max"], 160)
+        self.assertEqual(timing["all"]["checkToForgedBlock"]["max"], 4)
+        self.assertEqual(timing["all"]["leaderToForgedBlock"]["max"], 3)
+
     def test_without_plutus_hashes_only_the_whole_and_missing_traces_are_left_out(self):
         events = [e for e in self.slot(10, (2, 4, 20, 21, 50), "p", 50) if e["event"] != "nodeIsLeader"]
         timing = pool.forge_timing(events, self.SHELLEY)

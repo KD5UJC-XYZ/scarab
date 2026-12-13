@@ -14,8 +14,21 @@ trace-dispatcher reads it, so a line emitted while another is being written can 
 libraries' lines (`Library`) and `cpuStarvation` are the exception: they reach the log through one sequential
 `Dispatcher` and are stamped when it runs them, after the lines handed to it before them have been written, so a slow
 sink can still make them late (#1742). The lines of a slot the forger leads are held until the slot's outcome is final (#1101): each keeps the
-time it was made, so a block forged ahead of its slot shows a `forged` time before the slot's onset, and a slot's
-lines can follow lines of later times. **Without a `--log-*` flag**, under `follow`, every line of the node
+time it was made, and a slot's lines can follow lines of later times. Under the release builds the node builds a
+block it leads up to 50 ms before its slot ([block production](../architecture/block-production.md)); at the slot's
+onset it confirms that forging is enabled and that the credentials, the block context and the slot's inputs are
+those it was built with, and only then hands the block over. Each line of such a block, `startLeadershipCheck` to
+`forgedBlock` and Scarab's `forged`, made before that confirmation is written at it, which is its `at`, and carries `built`: `at`, the time its step
+ran, and `ahead`, the seconds from then to the confirmation. So the lines of a block handed over at its onset are written
+after the confirmation, at its time: no earlier than the slot's start, as the benchmarking team's specification asks
+(its ordering invariants), unless the wall clock moved back, before the onset or between the onset's reading and the
+confirmation's, when that time can come before the onset the forger saw; and the early work is in each line for
+whoever reads it. Only those
+lines are written at the confirmation; the rest keep the time they were made, as above: `adoptedBlock` and what
+follows; a block built at its slot, which has no `built`; the checks of an attempt that was not handed over, which
+can still come before the onset (forging disabled after the onset but before the confirmation, the credentials
+replaced at the handover, or a discarded attempt's `forgeDiscarded`); and a line made after the confirmation, as after
+the wall clock moved back (#1742). **Without a `--log-*` flag**, under `follow`, every line of the node
 goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. Under `run`, stdout writes the reference's format instead, with the thresholds of the configuration file's `TraceOptions` ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). The scenarios of `devnet.py` and the run watchers parse
 these lines; the field names and values are fixed by a golden (`fixtures/log/golden.jsonl`, `LogGoldenSuite`).
 
