@@ -48,7 +48,7 @@ class SchemaTest(unittest.TestCase):
 
     def test_a_form_of_the_reference_s_where_the_specification_differs_fails_though_the_reference_shares_it(self):
         # cardano-node 11.1.3 writes a transaction's id as its first 8 hex digits, where the specification asks for 64;
-        # Scarab writes the specification's form, so a line of ours in the reference's is a failure
+        # a line in that form is a failure, though the reference's lines share it
         added = '{"at":"2026-09-07T12:38:11.444579858Z","ns":"Mempool.AddedTx","data":{"kind":"TraceMempoolAddedTx",' \
             '"tx":{"txid":"%s"},"mempoolSize":{"bytes":210,"numTxs":1}},"sev":"Info","thread":"214","host":"node-1"}'
         shared = observability.judge(LINES + [added % "0a1b2c3d"], {"other": LINES + [added % "abababab"]},
