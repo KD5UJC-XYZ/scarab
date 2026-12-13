@@ -173,6 +173,32 @@ object DijkstraProposals:
       .traverse(action)
       .flatMap(Proposals.mkProposals[Dijkstra](ConwayProposals.roots(stored.roots), _))
 
+  /** Conway's proposals as Dijkstra's, where the chain enters Dijkstra (`translateProposals`,
+    * `eras/dijkstra/impl/src/Cardano/Ledger/Dijkstra/Translation.hs:159-160`, cardano-ledger
+    * 9df9f98c): each action's proposal read from the flat proposal it was read as ([[fromFlat]]),
+    * its votes and epochs as they are, and `mkProposals` over Conway's roots and the actions in
+    * order, as [[fromStored]] reads the same record.
+    */
+  def fromConway(ps: Proposals[Conway]): Either[ProposalsReadError, Proposals[Dijkstra]] =
+    Proposals
+      .proposalsActions(ps)
+      .traverse(gas =>
+        fromFlat(gas.gasProposalProcedure.read)
+          .leftMap(ProposalsReadError.StoredProposal(gas.gasId, _))
+          .map(p =>
+            GovActionState[Dijkstra](
+              gas.gasId,
+              gas.gasCommitteeVotes,
+              gas.gasDRepVotes,
+              gas.gasStakePoolVotes,
+              p,
+              gas.gasProposedIn,
+              gas.gasExpiresAfter
+            )
+          )
+      )
+      .flatMap(Proposals.mkProposals[Dijkstra](Proposals.toPrevGovActionIds(ps.pRoots), _))
+
 /** Dijkstra's proposals read by the flat decoder, as the node's flat record of Conway's holds them
   * ([[Proposal]]): every action but a parameter change, which is given back, since the flat
   * record's update holds Conway's keys only. At cardano-ledger 9df9f98c.

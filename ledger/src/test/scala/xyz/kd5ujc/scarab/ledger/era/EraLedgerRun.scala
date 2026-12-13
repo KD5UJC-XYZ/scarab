@@ -16,13 +16,12 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   LedgersEnv,
   LedgersEvent,
   LedgersPredFailure,
-  ProposalsRecord,
   ShelleyLedgers,
   UtxoContext,
   UtxoStateDefect
 }
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Judgment, RuleT, contramap, focus}
-import xyz.kd5ujc.scarab.ledger.state.{Conway, LedgerState}
+import xyz.kd5ujc.scarab.ledger.state.{Conway, ConwayLedgerState, LedgerState}
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 
 /** Conway's LEDGER and LEDGERS on the era types (`ConwayLedger.conwayLedgerTransition`,
@@ -36,7 +35,6 @@ object EraLedgerRun:
     case Utxo(cause: UtxoStateDefect)
     case Ledger(cause: LedgerDefect)
     case Gov(cause: GovDefect)
-    case Proposals(cause: ProposalsReadError)
 
   private final class Run[Rec, Ev]:
     type Events = Chain[Ev]
@@ -55,11 +53,10 @@ object EraLedgerRun:
     given Raise[F, UtxoStateDefect] = summon[Raise[F, Defect]].contramap(Defect.Utxo(_))
     given Raise[F, LedgerDefect] = summon[Raise[F, Defect]].contramap(Defect.Ledger(_))
     given Raise[F, GovDefect] = summon[Raise[F, Defect]].contramap(Defect.Gov(_))
-    given Raise[F, ProposalsReadError] = summon[Raise[F, Defect]].contramap(Defect.Proposals(_))
 
-    // one transaction's or one block's LEDGER: the proposals read from the node's record on every
-    // read and written back on every write
-    given Stateful[F, Proposals[Conway]] = ProposalsRecord.stateful[F, Conway]
+    // one transaction's or one block's LEDGER: the proposals the governance state's field
+    given Stateful[F, Proposals[Conway]] =
+      summon[Stateful[F, LedgerState[Conway]]].focus(ConwayLedgerState.proposals)
 
     def lifted(evaluator: ScriptEvaluator[Id]): ScriptEvaluator[F] =
       request => Monad[F].map(Monad[F].unit)(_ => evaluator.evaluate(request))

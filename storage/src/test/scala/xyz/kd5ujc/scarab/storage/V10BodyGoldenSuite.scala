@@ -5,7 +5,7 @@ import java.nio.file.Files
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.EraLedgerState
-import xyz.kd5ujc.scarab.ledger.{GovAction, PoolRelays}
+import xyz.kd5ujc.scarab.ledger.{GovAction, PoolRelays, StoredProposals}
 import xyz.kd5ujc.scarab.ledger.era
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraProposals
 import xyz.kd5ujc.scarab.ledger.state.*
@@ -65,7 +65,9 @@ class V10BodyGoldenSuite extends FunSuite:
         .map(_.weights.map(w => java.lang.Float.floatToIntBits(w.float))),
       Some(V10BodyCases.likelihood.weights.map(w => java.lang.Float.floatToIntBits(w.float)))
     )
-    val actions = ConwayNewEpochState.ls.andThen(ConwayLedgerState.proposals).get(state).actions
+    val actions = StoredProposals
+      .stored(ConwayNewEpochState.ls.andThen(ConwayLedgerState.proposals).get(state))
+      .actions
     actions.lastOption.map(_.action) match
       case Some(GovAction.ParameterChange(None, update, None)) =>
         assertEquals(update.keys, Set(19, 20, 21))

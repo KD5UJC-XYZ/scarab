@@ -6,7 +6,11 @@ import org.scalacheck.{Arbitrary, Gen}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger as node
-import xyz.kd5ujc.scarab.ledger.era.{ConwayGovState as EraConwayGovState, GovStateRecord}
+import xyz.kd5ujc.scarab.ledger.era.{
+  ConwayGovState as EraConwayGovState,
+  GovStateRecord,
+  Proposals as EraProposals
+}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.ledger.state.EpochStateGen.given
 import xyz.kd5ujc.scarab.ledger.state.LedgerStateGen.{*, given}
@@ -154,12 +158,13 @@ object StateGen:
       case x: node.GovAction.NewConstitution => x.copy(previous = p)
       case other                             => other
 
-  /** A store the reference's `mkProposals` accepts ([[node.Proposals.rebuild]]): each action of a
-    * lineage names, as drawn, the root of its lineage or an earlier action of the lineage.
+  /** A store the reference's `mkProposals` accepts ([[node.Proposals.rebuild]]), of `count` actions
+    * drawn: each action of a lineage names, as drawn, the root of its lineage or an earlier action
+    * of the lineage.
     */
-  def proposals: Gen[node.Proposals] =
+  def proposals(count: Gen[Int]): Gen[node.Proposals] =
     val drawn = Gen.zip(govActionState, Gen.choose(0, Int.MaxValue))
-    Gen.zip(Gen.choose(0, 3).flatMap(Gen.listOfN(_, drawn)), prevIds).map { (actions, roots) =>
+    Gen.zip(count.flatMap(Gen.listOfN(_, drawn)), prevIds).map { (actions, roots) =>
       actions.foldLeft(node.Proposals(Vector.empty, roots)) { case (store, (gas, pick)) =>
         val attached = node.GovActions.lineage(gas.action).fold(gas) { (purpose, _) =>
           val parents = roots.get(purpose) +: store.actions.collect {
@@ -174,6 +179,25 @@ object StateGen:
           .getOrElse(store)
       }
     }
+
+  /** A store of at most three actions (`proposals(count)`). */
+  def proposals: Gen[node.Proposals] = proposals(Gen.choose(0, 3))
+
+  /** A store of `count` actions (`proposals(count)`) and Conway's proposals read from it, as
+    * `mkProposals` reads it; a store that does not read fails the suite
+    * ([[node.StoredProposals.typed]]), never a draw discarded.
+    */
+  def storedConwayProposals(count: Gen[Int]): Gen[(node.Proposals, EraProposals[Conway])] =
+    proposals(count).map(s => (s, node.StoredProposals.typed(s)))
+
+  /** Conway's proposals, a store of `count` actions read into the era's
+    * ([[storedConwayProposals]]).
+    */
+  def conwayProposals(count: Gen[Int]): Gen[EraProposals[Conway]] =
+    storedConwayProposals(count).map(_._2)
+
+  /** Conway's proposals of at most three actions. */
+  def conwayProposals: Gen[EraProposals[Conway]] = conwayProposals(Gen.choose(0, 3))
 
   def committee: Gen[node.Committee] =
     Gen.zip(smallMap(nodeCredential, epochs), unit).map(node.Committee(_, _))
@@ -425,7 +449,7 @@ object StateGen:
   def conwayGov: Gen[ConwayGovState] =
     Gen
       .zip(
-        proposals,
+        conwayProposals,
         Gen.option(committee),
         constitution,
         paramsOf[Conway],
@@ -447,7 +471,7 @@ object StateGen:
   def dijkstraGov: Gen[EraConwayGovState[Dijkstra]] =
     Gen
       .zip(
-        proposals,
+        conwayProposals,
         Gen.option(committee),
         constitution,
         paramsOf[Dijkstra],

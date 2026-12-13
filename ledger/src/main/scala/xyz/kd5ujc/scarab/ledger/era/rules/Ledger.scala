@@ -11,13 +11,12 @@ import xyz.kd5ujc.scarab.ledger.{
   TranslationError,
   LedgerDefect,
   LedgerFailure,
-  Proposals as StoredProposals,
   Verdicts
 }
 import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 import xyz.kd5ujc.scarab.ledger.era.*
 import xyz.kd5ujc.scarab.ledger.era.Relation.RelEQ
-import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayProposals, ConwayTxCert, ConwayUTxO}
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayTxCert, ConwayUTxO}
 import xyz.kd5ujc.scarab.ledger.rules.{Globals, Judge, Sts, Test, focus}
 import xyz.kd5ujc.scarab.ledger.state.{
   AccountAddress,
@@ -27,7 +26,6 @@ import xyz.kd5ujc.scarab.ledger.state.{
   CertState,
   ChainAccountState,
   Coin,
-  Conway,
   ConwayGovState,
   Credential,
   EpochNo,
@@ -78,47 +76,6 @@ final case class LedgersEnv[E <: EraTag](
     ledgersPp: PParams[E],
     ledgersAccount: ChainAccountState
 )
-
-/** How era `E` reads the node's flat record of the proposals into its [[Proposals]] and writes them
-  * back, until the governance state holds the reference's `Proposals era` itself (#85): glue, the
-  * reference's `proposalsGovStateL`, Conway's only; Dijkstra's governance state is the era's
-  * record, whose proposals its LEDGER is given (`DijkstraLedger`). Only this package makes one.
-  */
-sealed trait ProposalsRecord[E <: EraTag]:
-  def read(stored: StoredProposals): Either[ProposalsReadError, Proposals[E]]
-  def write(proposals: Proposals[E]): StoredProposals
-
-object ProposalsRecord:
-  given conway: ProposalsRecord[Conway] with
-    def read(stored: StoredProposals): Either[ProposalsReadError, Proposals[Conway]] =
-      ConwayProposals.fromStored(stored)
-    def write(proposals: Proposals[Conway]): StoredProposals =
-      ConwayProposals.toStored(proposals)
-
-  /** The proposals of the ledger state's governance record, read into the era's on every `get` and
-    * written back on every `set`: a record the era cannot read is raised (`readError`). For a
-    * judgment of one transaction, whose LEDGER reads them for CERTS's committee actions and for
-    * GOV; a run over many holds them once beside the ledger state instead ([[ConwayBlockRun]]).
-    */
-  def stateful[F[_]: Monad, E <: EraTag](using
-      state: Stateful[F, LedgerState[E]],
-      gs: GovState[E] =:= ConwayGovState,
-      record: ProposalsRecord[E],
-      readError: Raise[F, ProposalsReadError]
-  ): Stateful[F, Proposals[E]] = new Stateful[F, Proposals[E]]:
-    val monad: Monad[F] = Monad[F]
-    def get: F[Proposals[E]] = state.get.flatMap(ls =>
-      record
-        .read(gs(ls.utxo.gov).proposals)
-        .fold(readError.raise[ProposalsReadError, Proposals[E]], Monad[F].pure)
-    )
-    def set(ps: Proposals[E]): F[Unit] =
-      state.modify(
-        LedgerState
-          .utxo[E]
-          .andThen(UTxOState.gov[E])
-          .modify(g => gs.flip(gs(g).copy(proposals = record.write(ps))))
-      )
 
 /** Shelley's LEDGER (`Shelley/Rules/Ledger.hs`, cardano-ledger f649f975): its transition, the
   * LEDGER of Shelley, Allegra and Mary, and the withdrawals' test, which Alonzo's, Babbage's and
@@ -370,14 +327,14 @@ object ConwayLedger:
     *
     * The proposals are the era's, in their own capability beside the ledger state (`proposals`),
     * which GOV judges and leaves and whose committee's actions CERTS reads (`proposalsWithPurpose
-    * grCommitteeL`, `:367-370`): the caller holds them, read from the node's record once for a
-    * block ([[ConwayBlockRun]]), or on every read and write for one transaction
-    * ([[ProposalsRecord.stateful]]). The epoch is the environment's, or the slot's by the geometry
-    * of `Globals` (`epochOf`), which is total, where the reference's `epochFromSlot`
-    * (`Slot.hs:66-69`, cardano-ledger f649f975) reads the epoch information of its `Globals` and
-    * fails outside a bounded history: the two agree within the history. UTXOW's arguments are
-    * UTXOW's ([[BabbageUtxow.babbageUtxowTransition]]), its UTXO Conway's ([[UtxoRule.conway]],
-    * whose events are Alonzo's, `utxoEvent`), made with the capabilities that UTXO alone reads.
+    * grCommitteeL`, `:367-370`): the caller holds them, taken from the governance state once for a
+    * block ([[ConwayBlockRun]]), or its field itself for one transaction (`ConwayMempool`). The
+    * epoch is the environment's, or the slot's by the geometry of `Globals` (`epochOf`), which is
+    * total, where the reference's `epochFromSlot` (`Slot.hs:66-69`, cardano-ledger f649f975) reads
+    * the epoch information of its `Globals` and fails outside a bounded history: the two agree
+    * within the history. UTXOW's arguments are UTXOW's ([[BabbageUtxow.babbageUtxowTransition]]),
+    * its UTXO Conway's ([[UtxoRule.conway]], whose events are Alonzo's, `utxoEvent`), made with the
+    * capabilities that UTXO alone reads.
     */
   def conwayLedgerTransition[F[_]: Monad, E <: EraTag](
       env: LedgerEnv[E],

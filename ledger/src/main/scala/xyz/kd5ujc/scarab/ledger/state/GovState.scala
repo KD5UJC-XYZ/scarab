@@ -11,14 +11,26 @@ import xyz.kd5ujc.scarab.ledger.{
   Constitution,
   ParamUpdate,
   ProtocolParams,
-  Proposals,
+  Proposals as StoredProposals,
   PulsingSnapshot,
   RatifyState
 }
+import xyz.kd5ujc.scarab.ledger.era.Proposals
+import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
 
 // The governance state of the ledger state, by era: `ShelleyGovState` (proposed protocol-parameter
 // updates, Shelley to Babbage) and `ConwayGovState` (proposals, committee, constitution, DRep
-// pulser). The parameters are the node's one flat `ProtocolParams` for every era.
+// pulser). The parameters are the node's one flat `ProtocolParams` for every era; Conway's
+// proposals are the era's `Proposals`, as Dijkstra's are.
+
+/** Conway's proposals compared as the node's record of them is ([[ConwayProposals.toStored]]): by
+  * their values, each action's proposal as it was read among them, as the flat record compared them
+  * when the governance state held it; shown as that record shows.
+  */
+given conwayProposalsEq: Eq[Proposals[Conway]] =
+  Eq.by(ConwayProposals.toStored)(using Eq.fromUniversalEquals[StoredProposals])
+given conwayProposalsShow: Show[Proposals[Conway]] =
+  Show.show(ps => ConwayProposals.toStored(ps).toString)
 
 /** `FuturePParams era` (`State/Governance.hs:90-102`, cardano-ledger f649f975): the prediction of a
   * protocol-parameter change at the next epoch boundary.
@@ -68,9 +80,11 @@ object DRComplete:
   val snapshot: Lens[DRComplete, PulsingSnapshot] = Focus[DRComplete](_.snapshot)
   val ratify: Lens[DRComplete, RatifyState] = Focus[DRComplete](_.ratify)
 
-/** `ConwayGovState` (`Conway/Governance.hs:243-259`, cardano-ledger f649f975). */
+/** `ConwayGovState` (`Conway/Governance.hs:243-259`, cardano-ledger f649f975), its proposals the
+  * era's `cgsProposals :: !(Proposals era)` (`:244`).
+  */
 final case class ConwayGovState(
-    proposals: Proposals,
+    proposals: Proposals[Conway],
     committee: Option[Committee],
     constitution: Constitution,
     curPParams: ProtocolParams,
@@ -82,7 +96,7 @@ final case class ConwayGovState(
       Diff
 
 object ConwayGovState:
-  val proposals: Lens[ConwayGovState, Proposals] = Focus[ConwayGovState](_.proposals)
+  val proposals: Lens[ConwayGovState, Proposals[Conway]] = Focus[ConwayGovState](_.proposals)
   val committee: Lens[ConwayGovState, Option[Committee]] = Focus[ConwayGovState](_.committee)
   val constitution: Lens[ConwayGovState, Constitution] = Focus[ConwayGovState](_.constitution)
   val curPParams: Lens[ConwayGovState, ProtocolParams] = Focus[ConwayGovState](_.curPParams)

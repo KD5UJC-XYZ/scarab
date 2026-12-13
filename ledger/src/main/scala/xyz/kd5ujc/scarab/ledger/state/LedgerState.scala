@@ -5,7 +5,8 @@ import cats.{Eq, Show}
 import cats.syntax.show.*
 import monocle.{Focus, Lens}
 import scala.collection.immutable.SortedMap
-import xyz.kd5ujc.scarab.ledger.{Proposals, Utxo}
+import xyz.kd5ujc.scarab.ledger.Utxo
+import xyz.kd5ujc.scarab.ledger.era.Proposals
 
 /** `UTxO era` as the mirror holds it: an opaque handle on the node's [[Utxo]] (a diff over a
   * RocksDB-backed set), never the map itself. Haskell's `state` file encodes the UTxO of the ledger
@@ -160,5 +161,5 @@ object ConwayLedgerState:
   val dreps: Lens[LedgerState[Conway], SortedMap[Credential[DRepRole], DRepState]] =
     vState.andThen(VState.dreps)
   val accounts: Lens[LedgerState[Conway], ConwayAccounts] = dState.andThen(DState.accounts)
-  val proposals: Lens[LedgerState[Conway], Proposals] =
+  val proposals: Lens[LedgerState[Conway], Proposals[Conway]] =
     gov.andThen(ConwayGovState.proposals)

@@ -6,7 +6,7 @@ import cats.syntax.all.*
 import java.time.Instant
 import xyz.kd5ujc.scarab.codec.{Bytes, Node, Rational}
 import xyz.kd5ujc.scarab.ledger.era.PParams
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayPParams
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayPParams, ConwayProposals}
 import xyz.kd5ujc.scarab.ledger.era.rules.{ConwayMempoolRun, LedgerEnv}
 import xyz.kd5ujc.scarab.ledger.rules.{Convert, Globals}
 import xyz.kd5ujc.scarab.ledger.state.{
@@ -435,7 +435,7 @@ object LedgerRulesState:
       roots: PrevIds,
       states: Vector[GovActionState],
       orphans: Vector[Credential]
-  ): Either[FixtureError, Proposals] =
+  ): Either[FixtureError, era.Proposals[Conway]] =
     val used = states.map(_.id).toSet
     val synthetic = Option
       .when(orphans.nonEmpty) {
@@ -466,4 +466,7 @@ object LedgerRulesState:
         )
       }
       .flatten
-    Proposals.rebuild(roots, states ++ synthetic).leftMap(FixtureError.Unattached(_))
+    Proposals
+      .rebuild(roots, states ++ synthetic)
+      .leftMap(FixtureError.Unattached(_))
+      .flatMap(ConwayProposals.fromStored(_).leftMap(FixtureError.ProposalRead(_)))

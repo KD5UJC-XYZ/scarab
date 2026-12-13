@@ -916,7 +916,8 @@
         "EraPParamsSuite",
         "ConwayPParamsStateSuite",
         "ConwayBbodySuite",
-        "ConwayOnePassSuite"
+        "ConwayOnePassSuite",
+        "VotesViewSuite"
       ],
       "docs": [
         "docs/design/era-typed-transactions.md"
@@ -1285,6 +1286,7 @@
         "ConwayCodecsSuite",
         "LedgerFileSuite",
         "HaskellStateCodecSuite",
+        "ConwayProposalsCodecSuite",
         "SnapshotMetaSuite",
         "SnapshotTablesSuite",
         "UtxoCodecsSuite"

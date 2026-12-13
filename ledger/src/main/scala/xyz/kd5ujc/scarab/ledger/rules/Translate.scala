@@ -362,7 +362,7 @@ object Translate:
       xyz.kd5ujc.scarab.ledger.PrevIds()
     )
     val conwayGov = ConwayGovState(
-      xyz.kd5ujc.scarab.ledger.Proposals.empty,
+      xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals.empty,
       committee,
       constitution,
       cur,

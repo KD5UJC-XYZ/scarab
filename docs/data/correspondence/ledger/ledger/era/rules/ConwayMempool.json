@@ -22,7 +22,7 @@
   },
   "def ledger.era.rules.ConwayMempool.mempoolTransition": {
    "class": "Mirror",
-   "digest": "bd310898cefb4fb9",
+   "digest": "59eb801028a3bd61",
    "evidence": [
     "ConwayMempoolRunSuite"
    ],
@@ -43,7 +43,7 @@
   },
   "def ledger.era.rules.ConwayMempool.mempoolTransitionAnnotating": {
    "class": "Mirror",
-   "digest": "dabdbb19f8416c77",
+   "digest": "2a35771ef0b932ed",
    "evidence": [
     "ConwayMempoolRunSuite"
    ],

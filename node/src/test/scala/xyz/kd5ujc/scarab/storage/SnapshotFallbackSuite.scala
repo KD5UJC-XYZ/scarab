@@ -22,16 +22,17 @@ import xyz.kd5ujc.scarab.ledger.{
   GovActionState,
   Proposal,
   Proposals,
-  ProposalsError,
   RewardAccount,
   StorageError,
+  StoredProposals,
   UtxoKeyLayout
 }
-import xyz.kd5ujc.scarab.ledger.state.{ConwayGovState, ConwayNewEpochState, ShelleyBasedEra}
+import xyz.kd5ujc.scarab.ledger.era.{Proposals as EraProposals, ProposalsReadError}
+import xyz.kd5ujc.scarab.ledger.state.{Conway, ConwayGovState, ConwayNewEpochState, ShelleyBasedEra}
 import xyz.kd5ujc.scarab.models.runtime.DecodeError
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import xyz.kd5ujc.scarab.storage.haskell.state.{HaskellLedgerFile, ReferenceLayout}
+import xyz.kd5ujc.scarab.storage.haskell.state.{EraGovReadError, HaskellLedgerFile, ReferenceLayout}
 
 import LedgerSnapshots.{Fallback, Unused}
 import StorageTestKit.*
@@ -153,7 +154,7 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
   }
 
   /** The Conway proposals of a restored or decoded state. */
-  private def proposalsOf(ext: ExtLedgerState): Proposals =
+  private def proposalsOf(ext: ExtLedgerState): EraProposals[Conway] =
     ext.ledgerState.state match
       case EraLedgerState.InShelleyEra(era, ls) =>
         era match
@@ -161,33 +162,43 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
           case _                       => fail("not a Conway fixture")
       case _ => fail("not a Shelley-based fixture")
 
-  test("a snapshot holding proposals mkProposals refuses is restored as written, not deleted") {
-    // ADR 0006: a native snapshot is read under the rules it was written under. The reference's
-    // `state` reader rebuilds the proposals with `mkProposals` and keeps the first of a repeated id
-    // (cardano-ledger f649f975, `Conway/Governance/Proposals.hs:338-354,401-406`); a snapshot
-    // written before Scarab's reader of that file did so may hold a proposal under an action that is
-    // not stored, and an id twice, and the restore reads it as written
+  private def actionId(fill: Int): GovActionId =
+    GovActionId(Bytes.wrap(Array.fill(32)(fill.toByte)), 0)
+
+  private def action(id: GovActionId, action: GovAction, proposedIn: Int = 1): GovActionState =
+    GovActionState(
+      id,
+      Map.empty,
+      Map.empty,
+      Map.empty,
+      Proposal(0, RewardAccount(0, Credential.Key(Bytes.wrap(Array.fill(28)(9.toByte)))), action),
+      proposedIn,
+      proposedIn + 6
+    )
+
+  /** The newer snapshot's Haskell section with the actions `added` gives of its record added to its
+    * proposals, then the bytes of the id made from `from` at its occurrence `at` of `count` written
+    * as those of `to`: a record Conway's proposals cannot hold, which the node's flat record of
+    * them could, and so a snapshot written before them can.
+    */
+  private def patched(
+      added: Proposals => Vector[GovActionState],
+      from: Int,
+      to: Int,
+      at: Int,
+      count: Int
+  ): (Vector[GovActionId], Bytes, Array[Byte]) =
     val (_, binding, sidecar, state) = sections
     val layout = ReferenceLayout.Release11_1
-    val file = layout.decodeNative(state).fold(e => fail(e.render), identity)
-    val ext = file.ext.getOrElse(fail("a Byron fixture"))
-    val orphan = GovActionState(
-      GovActionId(Bytes.wrap(Array.fill(32)(3.toByte)), 0),
-      Map.empty,
-      Map.empty,
-      Map.empty,
-      Proposal(
-        0,
-        RewardAccount(0, Credential.Key(Bytes.wrap(Array.fill(28)(9.toByte)))),
-        GovAction.NoConfidence(Some(GovActionId(Bytes.wrap(Array.fill(32)(7.toByte)), 0)))
-      ),
-      1,
-      7
-    )
-    val store = Proposals(
-      proposalsOf(ext).actions ++ Vector(orphan, orphan.copy(proposedIn = 2)),
-      proposalsOf(ext).roots
-    )
+    val ext = layout
+      .decodeNative(state)
+      .fold(e => fail(e.render), identity)
+      .ext
+      .getOrElse(
+        fail("a Byron fixture")
+      )
+    val record = StoredProposals.stored(proposalsOf(ext))
+    val store = StoredProposals.typed(record.actions ++ added(record), record.roots)
     val edited = ext.ledgerState.state match
       case EraLedgerState.InShelleyEra(era, ls) =>
         era match
@@ -200,29 +211,88 @@ class SnapshotFallbackSuite extends CatsEffectSuite:
           case _ => fail("not a Conway fixture")
       case _ => fail("not a Shelley-based fixture")
     val editedFile = HaskellLedgerFile.of(edited).fold(e => fail(e.toString), identity)
-    val haskell = layout.encode(editedFile).fold(e => fail(e.toString), identity)
-    assertEquals(
-      layout.decode(haskell).left.map(_.deepest.kind),
-      Left(DecodeError.Kind.Domain(ProposalsError.Unattached(orphan.id)))
-    )
+    val text = layout.encode(editedFile).fold(e => fail(e.toString), identity).hex
+    val (was, now) = (actionId(from).txId.hex, actionId(to).txId.hex)
+    val places = Iterator
+      .iterate(text.indexOf(was))(i => text.indexOf(was, i + 1))
+      .takeWhile(_ >= 0)
+      .filter(_ % 2 == 0)
+      .toVector
+    assertEquals(places.size, count, s"the occurrences of $was")
+    val haskell =
+      Bytes.fromHex(text.patch(places(at), now, was.length)).fold(e => fail(e.toString), identity)
+    val file = SnapshotV10.framed(ReferenceBuild.Release11_1, binding, sidecar, haskell)
+    (record.actions.map(_.id), haskell, file)
+
+  /** The restore of the older snapshot and the newer one as `file`: the newer one is refused with
+    * the decode error of the domain `kind` and deleted, and the older one is restored.
+    */
+  private def refusedAt(file: Array[Byte], kind: DecodeError.Kind): IO[Unit] =
     tempDir.use { dir =>
       for
         _ <- write(dir, older, FileLedgerSnapshots.closed(olderContent))
-        _ <- write(
-          dir,
-          newer,
-          FileLedgerSnapshots.closed(
-            SnapshotV10.framed(ReferenceBuild.Release11_1, binding, sidecar, haskell)
-          )
-        )
+        _ <- write(dir, newer, FileLedgerSnapshots.closed(file))
         restored <- restore(dir).map(_.fold(e => fail(e.message), identity))
         present <- IO.blocking(JFiles.exists((dir / newer).toNioPath))
       yield
-        assertEquals(restored.skipped, Vector.empty)
-        assertEquals(restored.snapshot.map(_._1), Some(newer))
-        assertEquals(restored.snapshot.map(s => proposalsOf(s._2.state.ext)), Some(store))
-        assert(present, s"$newer on disk")
+        assertEquals(restored.snapshot.map(_._1), Some(older))
+        assertEquals(restored.skipped.map(s => (s.name, s.unused)), Vector(newer -> Unused.Deleted))
+        assertEquals(
+          restored.skipped.map(_.error).collect {
+            case StorageError.Corrupt("snapshot", e: DecodeError) =>
+              e.deepest.kind
+          },
+          Vector(kind),
+          "the state's typed refusal"
+        )
+        assert(!present, s"$newer deleted")
     }
+
+  test("a snapshot holding an action mkProposals cannot attach is refused and deleted (:628-631)") {
+    // a native snapshot's proposals are Conway's (`cgsProposals :: Proposals era`), which
+    // `mkProposals` builds (cardano-ledger f649f975, `Conway/Governance/Proposals.hs:338-354`): a
+    // record holding an action under one that is not stored does not decode, and the restore
+    // deletes it as it deletes any state that does not decode (`ReadSnapshotFailed`)
+    val child = action(actionId(4), GovAction.NoConfidence(Some(actionId(3))))
+    val (_, haskell, file) = patched(
+      record => Vector(action(actionId(3), GovAction.NoConfidence(record.roots.committee)), child),
+      from = 3,
+      to = 7,
+      at = 1,
+      count = 2
+    )
+    val unattached =
+      DecodeError.Kind.Domain(EraGovReadError.Action(ProposalsReadError.Unattached(child.id)))
+    val layout = ReferenceLayout.Release11_1
+    assertEquals(layout.decodeNative(haskell).left.map(_.deepest.kind), Left(unattached))
+    assertEquals(layout.decode(haskell).left.map(_.deepest.kind), Left(unattached))
+    refusedAt(file, unattached)
+  }
+
+  test("a snapshot holding one id twice is refused and deleted (:628-631)") {
+    // `mkProposals` refuses a record whose ordered map is not the actions read (`OMap is
+    // malformed`, `Proposals.hs:353`, cardano-ledger f649f975), as a repeated id gives; the
+    // reference's reader of its own `state` file keeps the first of the two (`decSharePlusCBOR`,
+    // `:401-406`)
+    val first = action(actionId(5), GovAction.Info)
+    val second = action(actionId(6), GovAction.Info, proposedIn = 2)
+    val (ids, haskell, file) =
+      patched(_ => Vector(first, second), from = 6, to = 5, at = 0, count = 1)
+    val malformed = DecodeError.Kind.Domain(
+      EraGovReadError.Action(
+        ProposalsReadError.Malformed(ids ++ Vector(first.id, first.id), ids :+ first.id)
+      )
+    )
+    val layout = ReferenceLayout.Release11_1
+    assertEquals(layout.decodeNative(haskell).left.map(_.deepest.kind), Left(malformed))
+    assertEquals(
+      layout
+        .decode(haskell)
+        .map(f => f.ext.map(e => StoredProposals.stored(proposalsOf(e)).actions.map(_.id))),
+      Right(Some(ids :+ first.id)),
+      "the reference's reading keeps the first"
+    )
+    refusedAt(file, malformed)
   }
 
   test("a snapshot recorded under a build of another layout is deleted (:628-631)") {

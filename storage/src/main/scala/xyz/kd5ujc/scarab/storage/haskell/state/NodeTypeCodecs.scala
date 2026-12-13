@@ -25,7 +25,6 @@ import xyz.kd5ujc.scarab.ledger.{
   PoolParams,
   PrevIds,
   Proposal,
-  Proposals,
   ProtocolParams,
   PulsingSnapshot,
   RatifyState,
@@ -48,10 +47,10 @@ import xyz.kd5ujc.scarab.ledger.era.{
   PulsingSnapshot as EraPulsingSnapshot,
   RatifyState as EraRatifyState
 }
-import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
+import xyz.kd5ujc.scarab.ledger.era.conway.{ConwayProposals, VotesView}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraProposals
 import xyz.kd5ujc.scarab.ledger.rules.Convert
-import xyz.kd5ujc.scarab.ledger.state.{Coin, Dijkstra, ProtVer, Sorted, Staking}
+import xyz.kd5ujc.scarab.ledger.state.{Coin, Conway, Dijkstra, EraTag, ProtVer, Sorted, Staking}
 import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, StateLayout}
 import xyz.kd5ujc.scarab.models.runtime.{
   Codec,
@@ -483,13 +482,13 @@ trait NodeTypeCodecs extends VocabularyCodecs:
         out.arrayHead(1); out.uint(6L)
     override def check(a: GovAction): Option[ConstraintViolation] = ConwayCodecs.govActionBounds(a)
 
-  /** `ProposalProcedure` (`Procedures.hs:537-543`): the deposit, the account the deposit returns
+  /** `ProposalProcedure` (`Procedures.hs:522-544`): the deposit, the account the deposit returns
     * to, the action and its anchor.
     */
   given proposal(using ProtVer): Codec[Proposal] =
     Record.of[Proposal]((amount, rewardAccount, govAction, anchor))
 
-  /** `GovActionState` (`Procedures.hs:318-333`): the id, the votes of the committee, the DReps and
+  /** `GovActionState` (`Procedures.hs:295-333`): the id, the votes of the committee, the DReps and
     * the pools, the proposal, and the epochs it was proposed in and expires after.
     */
   given govActionState(using ProtVer): Codec[GovActionState] =
@@ -511,31 +510,66 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     val id = strictMaybe(govActionId)
     Record.of[PrevIds]((id, id, id, id))
 
-  /** `Proposals` (`Proposals.hs:385-388`, `encCBOR (roots, props)`): the lineage roots and the
-    * proposals in order. A reference `state` file is read as `decSharePlusCBOR` reads it
-    * (`Proposals.hs:401-406`): of the proposals with one id the first is kept (`OMap.|>`,
-    * `Data/OMap/Strict.hs:179-188`, under `decodeListLikeWithCountT`, cardano-ledger-binary
-    * 048b78d2, `Decoding/Decoder.hs:1013-1039`), and the store is rebuilt by `mkProposals`
-    * ([[Proposals.rebuild]]), which refuses a proposal that attaches to neither its lineage's root
-    * nor an earlier proposal of its lineage. A native snapshot's store is read as it was written
-    * ([[ProposalsReading.AsWritten]]).
+  /** `ProposalProcedure ConwayEra` (`Procedures.hs:522-544`, cardano-ledger f649f975): read as the
+    * flat record's reader reads it ([[proposal]]), then as Conway's decoder reads the proposal it
+    * was stored from ([[ConwayProposals.proposal]]), whose refusal is a located decode error;
+    * written as the flat proposal it was read as, by the flat record's writer.
     */
-  given proposals(using ProtVer): Codec[Proposals] = new Codec[Proposals]:
-    private val stored =
-      Record.of[(PrevIds, Vector[GovActionState])]((prevIds, seqOf(govActionState)))
-    def decode(n: Node): Decoded[Proposals] =
-      stored.decode(n).flatMap { (roots, actions) =>
-        proposalsReading match
-          case ProposalsReading.Reference =>
-            Proposals
-              .rebuild(roots, actions.distinctBy(_.id))
-              .left
-              .map(why => DecodeError.at(n, Kind.Domain(why)))
-          case ProposalsReading.AsWritten => Right(Proposals(actions, roots))
-      }
-    def encode(p: Proposals, out: Writer): Unit = stored.encode((p.roots, p.actions), out)
-    override def check(p: Proposals): Option[ConstraintViolation] =
-      stored.check((p.roots, p.actions))
+  def conwayProposal(using ProtVer): Codec[ProposalProcedure[Conway]] =
+    eraRead(proposal)(p => ConwayProposals.proposal(p).left.map(EraGovReadError.Proposal(_)))(
+      _.read
+    )
+
+  /** `Proposals ConwayEra` (`Proposals.hs:385-388`, cardano-ledger f649f975, `encCBOR (roots,
+    * props)`): the lineage roots and the proposals in order, the governance state's, the era's
+    * ([[eraProposals]]).
+    */
+  def conwayProposals(using ProtVer): Codec[EraProposals[Conway]] =
+    eraProposals(
+      eraGovActionState(
+        Record
+          .of[ConwayActionStateItems](actionStateItems(conwayProposal))
+          .imap(Tuple.fromProductTyped(_))(ConwayActionStateItems.apply.tupled)
+      )
+    )
+
+  /** The items of an action's state ([[eraGovActionState]]) in the order they are written. */
+  private type ActionStateItems[E <: EraTag] = (
+      GovActionId,
+      Map[Credential, Vote],
+      Map[Credential, Vote],
+      Map[Bytes, Vote],
+      ProposalProcedure[E],
+      BigInt,
+      BigInt
+  )
+
+  /** The items of a Conway action's state, named as the flat record's reader named them
+    * ([[govActionState]]), so that a decode error's path names the item it is in, as there.
+    */
+  private final case class ConwayActionStateItems(
+      id: GovActionId,
+      committeeVotes: Map[Credential, Vote],
+      drepVotes: Map[Credential, Vote],
+      poolVotes: Map[Bytes, Vote],
+      proposal: ProposalProcedure[Conway],
+      proposedIn: BigInt,
+      expiresAfter: BigInt
+  )
+
+  /** The codecs of an action state's items, its proposal `proposal`. */
+  private def actionStateItems[E <: EraTag](proposal: Codec[ProposalProcedure[E]])(using
+      ProtVer
+  ): Tuple.Map[ActionStateItems[E], Codec] =
+    (
+      govActionId,
+      sortedMap(nodeCredential, vote),
+      sortedMap(nodeCredential, vote),
+      sortedMap(hash28, vote),
+      proposal,
+      amount,
+      amount
+    )
 
   /** `EnactState` at the Conway parameters ([[enactStateWith]]). */
   given enactState(using ProtVer): Codec[EnactState] = enactStateWith(Params.conwayCodec)
@@ -700,65 +734,53 @@ trait NodeTypeCodecs extends VocabularyCodecs:
           .orElse(DijkstraProposals.flatOrUpdate(p.pProcGovAction).toOption.flatMap(action.check))
           .orElse(anchor.check(p.pProcAnchor))
 
-  /** `GovActionState DijkstraEra` ([[govActionState]]'s items), its proposal [[dijkstraProposal]]:
-    * read into the era's ([[ConwayProposals.actionOf]]).
+  /** `GovActionState era` (`Procedures.hs:295-333`, cardano-ledger f649f975, [[govActionState]]'s
+    * items, read and written by `items`): read into the era's ([[ConwayProposals.actionOf]]), and
+    * written with each vote map as the flat record holds it, a view of the era's ([[VotesView]]),
+    * which the writer sorts.
     */
-  private def dijkstraGovActionState(using ProtVer): Codec[EraGovActionState[Dijkstra]] =
-    eraRead(
-      Record.of[
-        (
-            GovActionId,
-            Map[Credential, Vote],
-            Map[Credential, Vote],
-            Map[Bytes, Vote],
-            ProposalProcedure[Dijkstra],
-            BigInt,
-            BigInt
-        )
-      ](
-        (
-          govActionId,
-          sortedMap(nodeCredential, vote),
-          sortedMap(nodeCredential, vote),
-          sortedMap(hash28, vote),
-          dijkstraProposal,
-          amount,
-          amount
-        )
-      )
-    )((id, committee, dreps, pools, p, proposedIn, expiresAfter) =>
+  private def eraGovActionState[E <: EraTag](
+      items: Codec[ActionStateItems[E]]
+  ): Codec[EraGovActionState[E]] =
+    eraRead(items)((id, committee, dreps, pools, p, proposedIn, expiresAfter) =>
       ConwayProposals
-        .actionOf[Dijkstra](id, committee, dreps, pools, p, proposedIn, expiresAfter)
+        .actionOf[E](id, committee, dreps, pools, p, proposedIn, expiresAfter)
         .left
         .map(EraGovReadError.Action(_))
     )(gas =>
       (
         gas.gasId,
-        gas.gasCommitteeVotes.iterator.map((c, v) => Convert.back(c) -> v).toMap,
-        gas.gasDRepVotes.iterator.map((c, v) => Convert.back(c) -> v).toMap,
-        gas.gasStakePoolVotes.iterator.map((k, v) => k.bytes -> v).toMap,
+        VotesView.committee(gas.gasCommitteeVotes),
+        VotesView.drep(gas.gasDRepVotes),
+        VotesView.pool(gas.gasStakePoolVotes),
         gas.gasProposalProcedure,
         gas.gasProposedIn.toBigInt,
         gas.gasExpiresAfter.toBigInt
       )
     )
 
-  /** `Proposals DijkstraEra` ([[proposals]]'s items): the roots and the actions in order, the store
-    * `mkProposals` (`Proposals.hs:340-353`, cardano-ledger 9df9f98c) over them, as
-    * [[ProposalsReading]] says: of the proposals of one id the first kept, as the reference reads
-    * its `state` file, or the actions as written, which `mkProposals` takes as they are.
+  /** `Proposals era` (`Proposals.hs:385-388`, `encCBOR (roots, props)`): the roots and the actions
+    * in order, each by `action`, and the store `mkProposals` (`Proposals.hs:338-354`,
+    * cardano-ledger f649f975, the same at 9df9f98c) builds of them, as [[ProposalsReading]] says:
+    * of the proposals of one id the first kept, as the reference reads its `state` file
+    * (`decSharePlusCBOR`, `Proposals.hs:401-406`, cardano-ledger f649f975: `OMap.|>`,
+    * `Data/OMap/Strict.hs:179-188`, under `decodeListLikeWithCountT`, cardano-ledger-binary
+    * 048b78d2, `Decoding/Decoder.hs:1013-1039`), or the actions as written. `mkProposals` refuses
+    * an action that attaches to neither its tree's root nor an earlier action of its tree, and a
+    * record holding an id twice, which a native snapshot's read as written can hold
+    * ([[xyz.kd5ujc.scarab.ledger.era.ProposalsReadError]]).
     */
-  private def dijkstraProposals(using ProtVer): Codec[EraProposals[Dijkstra]] =
+  private def eraProposals[E <: EraTag](
+      action: Codec[EraGovActionState[E]]
+  ): Codec[EraProposals[E]] =
     eraRead(
-      Record.of[(PrevIds, Vector[EraGovActionState[Dijkstra]])](
-        (prevIds, seqOf(dijkstraGovActionState))
-      )
+      Record.of[(PrevIds, Vector[EraGovActionState[E]])]((prevIds, seqOf(action)))
     )((roots, actions) =>
       val read = proposalsReading match
         case ProposalsReading.Reference => actions.distinctBy(_.gasId)
         case ProposalsReading.AsWritten => actions
       EraProposals
-        .mkProposals[Dijkstra](ConwayProposals.roots(roots), read)
+        .mkProposals[E](ConwayProposals.roots(roots), read)
         .left
         .map(EraGovReadError.Action(_))
     )(ps =>
@@ -767,6 +789,16 @@ trait NodeTypeCodecs extends VocabularyCodecs:
         ps.pProps.toVector
       )
     )
+
+  /** `GovActionState DijkstraEra`, its proposal [[dijkstraProposal]] ([[eraGovActionState]]), its
+    * items by their place.
+    */
+  private def dijkstraGovActionState(using ProtVer): Codec[EraGovActionState[Dijkstra]] =
+    eraGovActionState(Record.of[ActionStateItems[Dijkstra]](actionStateItems(dijkstraProposal)))
+
+  /** `Proposals DijkstraEra` ([[eraProposals]]). */
+  private def dijkstraProposals(using ProtVer): Codec[EraProposals[Dijkstra]] =
+    eraProposals(dijkstraGovActionState)
 
   /** `EnactState DijkstraEra` ([[enactStateWith]]'s items), its parameters [[dijkstraPParams]] and
     * its withdrawals keyed by stake credentials.
@@ -882,9 +914,10 @@ trait NodeTypeCodecs extends VocabularyCodecs:
       )
     )
 
-/** Why a stored value of Dijkstra's governance state is not a value of the era's types: a proposal
-  * Dijkstra's decoder refuses ([[xyz.kd5ujc.scarab.ledger.era.EraTxError]]), or an action's state
-  * or the proposals the era does not read ([[xyz.kd5ujc.scarab.ledger.era.ProposalsReadError]]).
+/** Why a stored value of an era's governance state, Conway's proposals or Dijkstra's governance
+  * state, is not a value of the era's types: a proposal the era's decoder refuses
+  * ([[xyz.kd5ujc.scarab.ledger.era.EraTxError]]), or an action's state or the proposals the era
+  * does not read ([[xyz.kd5ujc.scarab.ledger.era.ProposalsReadError]]).
   */
 enum EraGovReadError extends DomainError:
   case Proposal(cause: xyz.kd5ujc.scarab.ledger.era.EraTxError)

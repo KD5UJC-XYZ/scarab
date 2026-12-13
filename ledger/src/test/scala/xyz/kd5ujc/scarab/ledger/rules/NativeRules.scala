@@ -7,6 +7,7 @@ import xyz.kd5ujc.scarab.ledger.{
   EpochGeometry,
   LedgerGlobals,
   ProtocolParams,
+  StoredProposals,
   TestLedger,
   TxEnv,
   TxIn,
@@ -156,7 +157,7 @@ object NativeRules:
     val governance = era match
       case ShelleyBasedEra.SConway =>
         nes.es.ls.cert.vState.dreps.valuesIterator.map(_.deposit.toBigInt).sum +
-          nes.es.ls.utxo.gov.proposals.totalDeposits
+          StoredProposals.stored(nes.es.ls.utxo.gov.proposals).totalDeposits
       case ShelleyBasedEra.SDijkstra => broken("the node has no Dijkstra rules (#54)")
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage =>

@@ -1,0 +1,28 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class ledger.era.conway.VotesView",
+    "def ledger.era.conway.VotesView#contains",
+    "def ledger.era.conway.VotesView#get",
+    "def ledger.era.conway.VotesView#isEmpty",
+    "def ledger.era.conway.VotesView#iterator",
+    "def ledger.era.conway.VotesView#knownSize",
+    "def ledger.era.conway.VotesView#removed",
+    "def ledger.era.conway.VotesView#size",
+    "def ledger.era.conway.VotesView#toString",
+    "def ledger.era.conway.VotesView#updated",
+    "def ledger.era.conway.VotesView.committee",
+    "def ledger.era.conway.VotesView.committeeOf",
+    "def ledger.era.conway.VotesView.drep",
+    "def ledger.era.conway.VotesView.drepOf",
+    "def ledger.era.conway.VotesView.pool",
+    "def ledger.era.conway.VotesView.poolOf",
+    "enum ledger.era.conway.RoleVotes",
+    "object ledger.era.conway.VotesView"
+   ],
+   "reason": "Optimisation (REF-6), approved 2026-12-11: the flat governance record the pulser reads holds read-only views of the typed vote maps"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/conway/VotesView.scala"
+}

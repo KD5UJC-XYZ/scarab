@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.storage.scls
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.ledger.StoredProposals
 import xyz.kd5ujc.scarab.consensus.state.EraLedgerState
 import xyz.kd5ujc.scarab.ledger.state.{
   CompactCoin,
@@ -299,7 +300,7 @@ class SclsStateMapperSuite extends FunSuite:
       SclsValue.Entry.ProposalRoot(replacement))
     val rebuilt = right(SclsStateMapper.overlay(base, incoming.iterator))
     assertEquals(
-      ConwayNewEpochState.gov.get(rebuilt).proposals.roots.paramUpdate,
+      StoredProposals.stored(ConwayNewEpochState.gov.get(rebuilt).proposals).roots.paramUpdate,
       Some(replacement)
     )
     val projected = right(SclsStateMapper.project(rebuilt)).collect {
@@ -393,7 +394,12 @@ class SclsStateMapperSuite extends FunSuite:
   private def importedProposals(rows: (SclsKey.Key, SclsValue.Entry)*) =
     SclsStateMapper
       .overlay(base, (rootedFor(fixtureEntries, proposalValue.proposal) ++ rows).iterator)
-      .map(ConwayNewEpochState.gov.get(_).proposals.actions.map(a => a.id -> a.expiresAfter))
+      .map(n =>
+        StoredProposals
+          .stored(ConwayNewEpochState.gov.get(n).proposals)
+          .actions
+          .map(a => a.id -> a.expiresAfter)
+      )
 
   test("proposals are sorted by their order value, which need not run from 0 to n-1") {
     assertEquals(
@@ -441,7 +447,8 @@ class SclsStateMapperSuite extends FunSuite:
     // and roots (cardano-ledger@f649f975, CanonicalState/Conway/Import.hs:396-401;
     // Conway/Governance/Proposals.hs:305-354)
     val protVer = ProtVer(Word64.fromUnsigned(9L), Word64.zero)
-    val committeeRoot = ConwayNewEpochState.gov.get(base).proposals.roots.committee
+    val committeeRoot =
+      StoredProposals.stored(ConwayNewEpochState.gov.get(base).proposals).roots.committee
     val id = xyz.kd5ujc.scarab.ledger.GovActionId(Bytes.wrap(Array.fill[Byte](32)(3)), 0)
     def naming(previous: Option[xyz.kd5ujc.scarab.ledger.GovActionId]) =
       val proposal = proposalValue.proposal.copy(action =
@@ -453,7 +460,10 @@ class SclsStateMapperSuite extends FunSuite:
       )
     val attached =
       right(SclsStateMapper.overlay(base, (fixtureEntries :+ naming(committeeRoot)).iterator))
-    assertEquals(ConwayNewEpochState.gov.get(attached).proposals.actions.map(_.id), Vector(id))
+    assertEquals(
+      StoredProposals.stored(ConwayNewEpochState.gov.get(attached).proposals).actions.map(_.id),
+      Vector(id)
+    )
     val elsewhere = id.copy(index = 1)
     assertNotEquals(committeeRoot, Some(elsewhere))
     assertEquals(

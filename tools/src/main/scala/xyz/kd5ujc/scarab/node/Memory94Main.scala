@@ -236,6 +236,7 @@ object Memory94Main:
       Vote
     }
     import xyz.kd5ujc.scarab.ledger.{Credential => NodeCredential}
+    import xyz.kd5ujc.scarab.ledger.era.conway.ConwayProposals
     import xyz.kd5ujc.scarab.ledger.state.{ConwayNewEpochState, ShelleyBasedEra}
     import xyz.kd5ujc.scarab.consensus.state.ShelleyLedgerState
     import xyz.kd5ujc.scarab.storage.haskell.state.LedgerFileEra
@@ -275,8 +276,11 @@ object Memory94Main:
           case ShelleyBasedEra.SConway =>
             val gov = ShelleyLedgerState.nes[e].andThen(ConwayNewEpochState.gov)
             val old = gov.get(i.state)
+            val proposals = ConwayProposals
+              .fromStored(ConwayProposals.toStored(old.proposals).copy(actions = actions))
+              .fold(e => sys.error(e.toString), identity)
             val spammed = old.copy(
-              proposals = old.proposals.copy(actions = actions),
+              proposals = proposals,
               drepPulsing =
                 old.drepPulsing.copy(snapshot = old.drepPulsing.snapshot.copy(proposals = actions))
             )
