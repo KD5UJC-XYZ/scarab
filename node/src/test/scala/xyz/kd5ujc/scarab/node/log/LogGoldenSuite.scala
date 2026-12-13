@@ -362,8 +362,8 @@ class LogGoldenSuite extends CatsEffectSuite:
     * `DNormal`). The traces of block diffusion are `forMachine` of the same file (270-279, 515-527,
     * 766-800, 902-914) after the `peer` of the connection, and those of the ChainDB of `ChainDB.hs`
     * (735-785). `Resources` is `forMachine` of `ResourceStats` (trace-resources 0.2.4 `Types.hs`)
-    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`); those
-    * of cardano-node's `Shutdown` tracer (cardano-node 11.1.3,
+    * under the namespace cardano-node 11.1.3 gives it (`Cardano/Node/Tracing/Tracers.hs`); those of
+    * cardano-node's `Shutdown` tracer (cardano-node 11.1.3,
     * `Cardano/Node/Tracing/Tracers/Shutdown.hs` 28-41 and 64-73). The mempool's lines are of the
     * same `Consensus.hs` (1194-1226), the inbound transactions' of ouroboros-network c45735a5
     * `tracing/Ouroboros/Network/Tracing/TxSubmission/Inbound.hs` (19-33), and those of the ledger
