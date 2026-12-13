@@ -14,6 +14,14 @@ on the devnet). Its blocks and two certificates carrying its vote are in [the ev
 What remains of the reference is #1589 and #73. The sections below are the record of 2026-10-16, before the node could
 follow the chain, and are kept as recorded.
 
+## The immutable tip's block at the start
+
+The open gives chain selection the immutable tip's block, as rc-2026w49's does, so that a block certifying what the tip
+announced is selected after an import (#1690; [the received log](network-servers-duplex.md) says how). Checked on
+2026-12-13 with a copy of a testnet relay's database, imported up to block 43,967, whose successor certifies the endorser
+block it announced, and a rc-2026w49 node serving the rest. Before the change Scarab stayed at block 43,967, also after a
+restart that held the 38 blocks after it; with the change, on that same database, it selected all 38, to the node's tip.
+
 ## Leios certificates at a block's arrival
 
 A block whose Leios certificate the arrival check rejects is invalid, as rc-2026w49's `checkLeiosCert` makes it
