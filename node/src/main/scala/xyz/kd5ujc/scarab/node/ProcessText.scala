@@ -57,8 +57,9 @@ private[node] object ProcessText:
 
   object Generation:
     /** By HotSpot's name of the collector's bean. The old generation's are G1's full collections
-      * and its concurrent cycles. None for a name not here, as for ZGC's beans of its pauses, whose
-      * cycles another bean counts.
+      * and the pauses of its concurrent cycles, Remark and Cleanup, which its concurrent bean
+      * counts (so two for one cycle). None for a name not here, as for ZGC's beans of its pauses,
+      * whose cycles another bean counts.
       */
     def collectedBy(collector: String): Option[Generation] = collector match
       case "G1 Young Generation" | "PS Scavenge" | "Copy" | "ZGC Minor Cycles" => Some(Young)

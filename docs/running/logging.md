@@ -89,7 +89,7 @@ reference's evaluation tools read Scarab's log: `locli`, which analyses the benc
 instruments of the Leios feasibility report (#1742).
 
 ```
-{"at":"2026-10-16T12:00:00Z","ns":"Forge.Loop.NodeNotLeader","data":{"kind":"TraceNodeNotLeader","slot":8},"sev":"Info","thread":"41","host":"pool-1"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"Forge.Loop.NodeNotLeader","data":{"kind":"TraceNodeNotLeader","slot":8},"sev":"Info","thread":"41","host":"pool-1"}
 ```
 
 The keys are trace-dispatcher's six and no others (the envelope cardano-node's `bench/trace-schemas/TraceMessage.schema.json`
@@ -104,7 +104,9 @@ the line, one per peer's protocol among others; a JVM thread runs many fibers, s
 A kind whose line is the reference's trace of that name, with the reference's severity and every field the reference
 writes, is written under the reference's namespace, and its `data` starts with the reference's `kind`. These are the
 forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but `forgedInvalidBlock`, whose `reason`
-is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`. Every other kind is written under
+is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; and the lines of a block's way through the
+node ([block diffusion](#block-diffusion)) and `resourceStats`, under the reference's (`ChainSync.Client.DownloadedHeader`,
+`Resources` and so on). Every other kind is written under
 `Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
 reference's namespaces never takes a line of Scarab's for one of the reference's. A kind moves to the reference's
 namespace when its line is aligned with the reference's (#1742). The severity and sampling flags name Scarab's
@@ -142,10 +144,10 @@ reference's ChainDB writes it.
 A block's way through the node is seven lines, the reference's traces with their fields: `downloadedHeader`,
 `sendFetchRequest` and `completedBlockFetch` as it comes in, `addedToCurrentChain` or `switchedToAFork` as it is
 adopted, `serverHeaderUpdate` and `sendBlock` as it goes out. They are what an evaluation reads to tell where a
-block's time goes, one line per block and peer, so without a flag none is written and no line is built: the servers
+block's time goes, a line or more for each block, so without a flag none is written and no line is built: the servers
 are given nothing to tell, and the peers' observations and the adoptions are dropped before their lines are made.
-What stays is mainly a reading of the wall clock as each header, or each batch of headers, arrives and as each block
-request is sent, and the adoption's event, still built and passed to the metrics, which do not read it.
+What stays is mainly a reading of the wall clock as each header, or each batch of headers, arrives, as each block
+request is sent and as each block arrives, and the adoption's event, still built and passed to the metrics, which do not read it.
 `--log-severity file:Chain=Info` turns them on for a log file, and with `--log-file-format cardano` they carry the
 reference's namespaces. `python3 scripts/devnet.py --name <yours> pool --observability 1` records them from Scarab and from the
 Haskell pools of one devnet and compares the two logs (`scripts/devnet/observability.py`): the fields and severities
@@ -162,7 +164,7 @@ the line (`--log-severity file:Node.ResourceStats=Info`).
 | `CentiCpu`, `RSS`, `Threads`, `FsRd`, `FsWr`, `CentiBlkIO` | the kernel's figures of the process | the same |
 | `CentiGC` | CPU time of the collector's threads | CPU time of GHC's collector |
 | `CentiMut` | `CentiCpu` less `CentiGC`, so the JIT compiler's time is in it | CPU time of the program |
-| `GcsMinor`, `GcsMajor` | young collections; full collections and concurrent cycles of the old generation | collections of the young and of all generations |
+| `GcsMinor`, `GcsMajor` | young collections; full collections of the old generation, and the pauses of G1's concurrent cycles (its bean counts Remark and Cleanup, so two for one cycle) | collections of the young and of all generations |
 | `Alloc` | bytes the threads allocated on the heap | the same, of GHC's heap |
 | `Live` | heap in use after the last collection of each part of it | live data at the last collection |
 | `Heap` | committed heap | memory the GHC runtime holds |
@@ -214,7 +216,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `switchedToAFork` | `Chain.SwitchedToAFork` | Notice | `newtip`, `newSuffixSelectView`, `oldSuffixSelectView` (as above), `reason` (`reason` `Longer`, `HigherOCert` or `VRFTiebreak` with `our` and `candidate` as Haskell shows them, and the `era` of a tie-breaker; absent where the order of the two tips does not give it): chain selection replaced our chain by a fork; not written unless a `--log-severity` admits `Notice` (see [block diffusion](#block-diffusion)) |
 | `downloadedHeader` | `Chain.DownloadedHeader` | Info | `peer` (`connectionId`, our address and the peer's), `block`, `blockNo`, `slot`: a header came, and is not validated yet; `at` is its arrival; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
 | `sendFetchRequest` | `Chain.SendFetchRequest` | Info | `peer`, `head` (the hash of the last block asked for), `length`; `at` is just before the request is sent; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
-| `completedBlockFetch` | `Chain.CompletedBlockFetch` | Info | `peer`, `delay` (seconds since the onset of the block's slot), `size` (as the header announces it), `block`; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
+| `completedBlockFetch` | `Chain.CompletedBlockFetch` | Info | `peer`, `delay` (seconds from the onset of the block's slot to the block's arrival, before it is checked; the line is written once the block is stored), `size` (as the header announces it), `block`; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
 | `serverHeaderUpdate` | `Chain.ServerHeaderUpdate` | Info | `peer`, `tip` (`block`, `blockNo`, `slot`; Origin is `genesis`, -1, 0), `addBlock` or `rollBackTo`, `blockingRead` (the peer waited at our tip), `risingEdge` (`true`): just before a header is sent to a node; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
 | `sendBlock` | `Chain.SendBlock` | Info | `peer`, `block`: just before a body is sent to a node; not written unless a `--log-severity` admits `Info` (see [block diffusion](#block-diffusion)) |
 | `epoch` | `Chain.Epoch` | Notice | `epoch`, `first` |

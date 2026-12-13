@@ -257,8 +257,8 @@ object Peer:
         at: Instant
     )
 
-    /** The body of the block `header` names came from the peer. */
-    case BlockDownloaded(connection: Option[ConnectionId], header: Header)
+    /** The body of the block `header` names came from the peer at `arrived`, and is stored. */
+    case BlockDownloaded(connection: Option[ConnectionId], header: Header, arrived: Instant)
 
     /** The tip the peer announced with the last instruction of a batch of ChainSync replies. */
     case Announced(tip: ChainSync.Tip)
@@ -895,12 +895,17 @@ object Peer:
                 val receive: Bytes => F[Either[NetworkError, Unit]] = raw =>
                   Fault
                     .fiber {
-                      remaining.modify(hs => (hs.drop(1), hs.headOption)).flatMap {
-                        case None =>
+                      // the block's arrival, read before it is checked, as the reference reads
+                      // it on `MsgBlock` (ouroboros-network c45735a5 `BlockFetch/Client.hs` 239-240)
+                      (
+                        F.realTimeInstant,
+                        remaining.modify(hs => (hs.drop(1), hs.headOption))
+                      ).tupled.flatMap {
+                        case (_, None) =>
                           protocol[Unit](
                             PeerError.ProtocolProblem.BlockCount(run.length, run.length + 1)
                           )
-                        case Some(header) =>
+                        case (arrived, Some(header)) =>
                           for
                             delivered <- decodingInput(
                               PeerError.InputSite.FetchedBlock(header.point)
@@ -911,11 +916,6 @@ object Peer:
                               )(BlockPool.Delivered.checked(header, raw, predecessor, _))
                             }
                               .flatMap(_.fold(protocol[BlockPool.Delivered], F.pure))
-                            // CompletedBlockFetch (Client.hs:286, ClientState.hs:579–615): the
-                            // block's download is complete, so long after its range was sent.
-                            _ <- observe.traverse_(
-                              _(Peer.Observation.BlockDownloaded(connectionId, header))
-                            )
                             _ <- (sentAt.get, F.monotonic).tupled.flatMap { (from, now) =>
                               from.traverse_(at =>
                                 observe.traverse_(_(Peer.Observation.Fetched((now - at).toMillis)))
@@ -923,6 +923,12 @@ object Peer:
                             }
                             _ <- claims.fillDelivered(Vector(delivered))
                             _ <- fetcher.received(allocation, header.hash)
+                            // CompletedBlockFetch, traced once the block is stored and no longer
+                            // in flight (`addFetchedBlock`, then `completeBlockDownload`,
+                            // `Client.hs` 268-285; `ClientState.hs` 579-615)
+                            _ <- observe.traverse_(
+                              _(Peer.Observation.BlockDownloaded(connectionId, header, arrived))
+                            )
                           yield ()
                       }
                     }
