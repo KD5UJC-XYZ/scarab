@@ -103,3 +103,12 @@ class MempoolLinesSuite extends FunSuite:
     val (wanted, _) = Log.mempool[Logged](every).emit(invalidated).run
     assertEquals(wanted.map(_.kind), Vector(EventKind.RemoveTxs))
   }
+
+  test(
+    "a count of unspent outputs past an Int's range is written whole, as locli's Word64 reads it"
+  ) {
+    val line = LedgerLines.metrics(
+      xyz.kd5ujc.scarab.node.LedgerMetrics(BigInt(1), 3000000000L, 0, 0.0)
+    )
+    assertEquals(line.fields.toMap.get("utxoSize"), Some(Json.fromLong(3000000000L)))
+  }

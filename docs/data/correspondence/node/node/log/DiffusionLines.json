@@ -22,7 +22,7 @@
   "def node.log.DiffusionLines.line": {
    "class": "Gap",
    "digest": "4322349b671978eb",
-   "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand)",
+   "note": "one function over a typed event, where the reference has a LogFormatting instance per trace type; the fields at normal detail, without the optional events; no suite compares the lines with the reference's in CI (devnet.py pool --observability does, by hand); TxSubmission.TxInbound.Collected's count, and so Processed's rejected, is the batch handed to the mempool, the draft observability specification's E1, where the reference counts the reply's bodies: a Deviation the owner approved on 2026-12-13 (https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7678586746)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742",
    "structure": "differs",
    "upstream": [

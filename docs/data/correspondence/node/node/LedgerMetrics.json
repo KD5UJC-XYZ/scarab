@@ -2,7 +2,7 @@
  "entries": {
   "class node.LedgerMetrics": {
    "class": "Mirror",
-   "digest": "82afb16548553e26",
+   "digest": "e12d502a75d39b77",
    "note": "the line's four figures; the commented-out governance figures are not traced at the pin either",
    "structure": "same",
    "upstream": [
@@ -38,8 +38,8 @@
   },
   "def node.LedgerMetrics.of": {
    "class": "Gap",
-   "digest": "437c53208119c180",
-   "note": "the UTxO count of the tip's ledger (the reference reads the LedgerDB's table size, the same count; 0 in Byron), the delegations and the density; a ledger state that cannot be read gives no line and is not reported, where the reference's can always be read (#1742)",
+   "digest": "0016f3c0145dc699",
+   "note": "the UTxO count of the tip's ledger, whole (the reference reads the LedgerDB's table size, the same count; 0 in Byron), the delegations and the density; a ledger state that cannot be read gives no line and is not reported, where the reference's can always be read (#1742)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938671",
    "structure": "same",
    "upstream": [
@@ -57,8 +57,8 @@
   },
   "def node.LedgerMetrics.perSlot": {
    "class": "Gap",
-   "digest": "05d53172c175ebb6",
-   "note": "700 ms after each new slot, as the reference; TraceOptionLedgerMetricsFrequency (every Nth slot) is not read, so every slot has its figure",
+   "digest": "382fa7fe714bd080",
+   "note": "700 ms after each new slot, as the reference, none for a slot published again after the wall clock moved back within the rewind, as the reference waits for a slot other than the last it read; TraceOptionLedgerMetricsFrequency (every Nth slot) is not read, so every slot has its figure",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7636979438",
    "structure": "differs",
    "upstream": [

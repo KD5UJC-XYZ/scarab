@@ -22,7 +22,7 @@ import xyz.kd5ujc.scarab.node.read.{ChainRead, InEra, Read}
   */
 final case class LedgerMetrics(
     slot: BigInt,
-    utxoSize: Int,
+    utxoSize: Long,
     delegMapSize: Int,
     chainDensity: Double
 )
@@ -37,7 +37,7 @@ object LedgerMetrics:
   def of[S](slot: BigInt, chain: VolatileChain[S])(using read: ChainRead[S]): Read[LedgerMetrics] =
     chain.state
       .ledger(chain.tipRef)
-      .map(_.fold((0, 0)) { case InEra.Of(_, l) => (l.utxo.size, l.delegationCount) })
+      .map(_.fold((0L, 0)) { case InEra.Of(_, l) => (l.utxo.count, l.delegationCount) })
       .map((utxo, delegations) => LedgerMetrics(slot, utxo, delegations, density(chain)))
 
   /** `fragmentChainDensity` (cardano-node 11.1.3 `Tracers/ChainDB.hs` 2800-2822): the blocks after
@@ -53,10 +53,12 @@ object LedgerMetrics:
     }
 
   /** `figure` of each slot `time` publishes, [[AfterOnset]] after it; of the slots that begin
-    * before the previous one's figure is taken only the last has its own
-    * (`startLedgerMetricsTracer`).
+    * before the previous one's figure is taken only the last has its own, and a slot published
+    * again, as after the wall clock moved back within the permitted rewind, has none, as the
+    * reference waits for a slot other than the last it read (`startLedgerMetricsTracer`,
+    * cardano-node 938cba99 `LedgerMetrics.hs` 60-81).
     */
   def perSlot[F[_], A](time: BlockchainTime[F])(figure: BigInt => F[A])(using
       F: Temporal[F]
   ): Stream[F, A] =
-    time.published.unNone.evalMap(slot => F.sleep(AfterOnset) *> figure(slot))
+    time.published.unNone.changes.evalMap(slot => F.sleep(AfterOnset) *> figure(slot))

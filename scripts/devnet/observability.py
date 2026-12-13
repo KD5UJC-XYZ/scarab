@@ -229,16 +229,50 @@ def schema_problems(events, schemas):
     return found
 
 
-def shared_with_references(schema, references, schemas):
-    """`schema`, a log's `schema_problems`, with each problem the Haskell nodes' lines of the same namespace also
-    have moved from `problems` to `asReference`: there the specification and the reference differ (its section 8),
-    and the log writes the reference's form, such as a transaction's id cut to 8 hex digits or a snapshot's tip as
-    the `show` of a `RealPoint`. A problem no reference line shares stays one."""
-    theirs = schema_problems([e for events in references.values() for e in events], schemas)
+HEX_RUN = re.compile(r"[0-9a-f]+")
+
+
+def form(value):
+    """The form of a value: a string with each run of lowercase hex digits replaced by its length where it is 8 or
+    longer (an id, a hash) and by `h` where shorter (a number, a letter of a word); any other value its JSON type."""
+    if not isinstance(value, str):
+        return json_type(value)
+    return HEX_RUN.sub(lambda m: f"<{len(m.group())}>" if len(m.group()) >= 8 else "h", value)
+
+
+def values_at(value, parts):
+    """The values at a problem's path (`/data/txs/*/tx/txid`, split at its slashes) of one line; none where a key is
+    missing."""
+    if not parts:
+        return [value]
+    head, rest = parts[0], parts[1:]
+    if head == "*":
+        return [v for item in value for v in values_at(item, rest)] if isinstance(value, list) else []
+    return values_at(value[head], rest) if isinstance(value, dict) and head in value else []
+
+
+def problem_forms(events, schemas):
+    """{(namespace, problem): the forms of the values at its path} of the lines that have each schema problem."""
+    found = {}
+    for event in events:
+        for path, why in schemas.problems(event):
+            forms = found.setdefault((event["ns"], f"{path}: {why}"), set())
+            forms.update(form(v) for v in values_at(event, [p for p in path.split("/") if p]))
+    return found
+
+
+def shared_with_references(schema, references, schemas, events):
+    """`schema`, the `schema_problems` of `events`, with each problem the Haskell nodes' lines of the same namespace
+    also have moved from `problems` to `asReference`, where every value of ours it names has a form one of theirs has
+    (`form`): there the specification and the reference differ (its section 8), and the log writes the reference's
+    form. A problem no reference line shares, or a value of a form the reference never wrote, stays one."""
+    theirs = problem_forms([e for each in references.values() for e in each], schemas)
+    ours = problem_forms(events, schemas)
     for ns, entry in schema.items():
-        known = theirs.get(ns, {}).get("problems", {})
-        entry["asReference"] = {p: seen for p, seen in entry["problems"].items() if p in known}
-        entry["problems"] = {p: seen for p, seen in entry["problems"].items() if p not in known}
+        def shared(p):
+            return (ns, p) in theirs and ours.get((ns, p), set()) <= theirs[(ns, p)]
+        entry["asReference"] = {p: seen for p, seen in entry["problems"].items() if shared(p)}
+        entry["problems"] = {p: seen for p, seen in entry["problems"].items() if not shared(p)}
     return schema
 
 
@@ -536,7 +570,7 @@ def judge(ours, references, slot_start=None, tiers=(1, 2, 3), schemas=None, whol
     unreadable = [node for node, lines in references.items() if not lines] or ([] if references else ["any pool"])
     schemas = schemas or Schemas()
     specification = check(events, schemas, slot_start)
-    specification["schema"] = shared_with_references(specification["schema"], reference_events, schemas)
+    specification["schema"] = shared_with_references(specification["schema"], reference_events, schemas, events)
     report = {"lines": len(events), "otherLines": others, "unreadable": unreadable, "tiers": list(tiers),
               "specification": specification, "locli": locli_problems(events),
               "comparison": compare(events, reference_events, slot_start)}

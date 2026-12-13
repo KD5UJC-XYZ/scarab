@@ -3512,10 +3512,11 @@ object Main extends IOApp:
                 .background
                 .void
             )
-      // nobody stops the node from here: the forger's own clock says what is wrong with the time.
       // The clock is acquired within the fiber, as the reference's metrics thread runs apart from
       // the node's start (`async ledgerMetricsThread`, cardano-node 938cba99 `LedgerMetrics.hs`
-      // 52-53): before the system start it waits there, and the peer network starts without it
+      // 52-53): before the system start it waits there, and the peer network starts without it.
+      // The thread is linked to the node's, so a failure of its clock ends the node, as that of the
+      // Leios kernel's clock does: a relay has no forger's clock to say what is wrong with the time
       val measuring =
         if !options.log.admits(EventKind.LedgerMetrics) then Resource.unit[IO]
         else
@@ -3524,8 +3525,8 @@ object Main extends IOApp:
               SlotClock.system[IO](ref.get.map(_.state.geometry(genesis.geometry))),
               ref.get,
               chain.txClock,
-              _ => IO.unit,
-              _ => IO.unit
+              problem => fatalSink(Fatal.Internal(problem)),
+              cause => fatalSink(Fatal.Defect(cause))
             )
             .use(time =>
               LedgerMetrics

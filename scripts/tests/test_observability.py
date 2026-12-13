@@ -57,6 +57,11 @@ class SchemaTest(unittest.TestCase):
         self.assertFalse([f for f in shared["failures"] if f.startswith("Mempool.AddedTx")])
         alone = observability.judge(ours, {"other": LINES + [added % ("0a" * 32)]}, schemas=SCHEMAS)
         self.assertTrue([f for f in alone["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")], alone["failures"])
+        # both break the same pattern, but ours is not the reference's form: no waiver
+        unlike = observability.judge(LINES + [added % "not-a-txid"], {"other": LINES + [added % "abababab"]},
+                                     schemas=SCHEMAS)
+        self.assertTrue([f for f in unlike["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")],
+                        unlike["failures"])
 
     def test_a_schema_keyword_this_reader_does_not_check_is_refused(self):
         with self.assertRaises(ValueError):
