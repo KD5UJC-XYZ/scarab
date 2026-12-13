@@ -11,9 +11,11 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.ledger.{
   Committee,
   Credential as FlatCredential,
+  DRepVotingThresholds,
   GovAction,
   GovActionId,
   GovActionState as FlatGovActionState,
+  PoolVotingThresholds,
   PrevIds,
   Proposal,
   Proposals as FlatProposals,
@@ -36,7 +38,8 @@ import xyz.kd5ujc.scarab.ledger.state.conwayProposalsEq
   * only. The record of the proposals reads back into the proposals it was made of, and so do the
   * proposals EPOCH leaves after enacting and expiring actions (`proposalsApplyEnactment`); the
   * record compares as the record of the same entries in plain maps does, and the flat pulser and
-  * its RATIFY give on it what they give on that record (`ConwayPulser.freshOver`).
+  * its RATIFY give on it what they give on the record drawn in plain maps, one vote of a DRep or a
+  * pool deciding an action as there (`ConwayPulser.freshOver`).
   */
 class VotesViewSuite extends ScalaCheckSuite:
   import RewardPulserFixture.{bytes, compact, credential, ok, pool}
@@ -56,6 +59,16 @@ class VotesViewSuite extends ScalaCheckSuite:
     Gen
       .choose(0, 6)
       .flatMap(n => Gen.listOfN(n, Gen.zip(Gen.choose(0, 9), vote)))
+      .map(es => Sorted.map(es.map((k, v) => key(k) -> v)))
+
+  /** Votes of the voters `key(0)` to `key(3)`, mostly yes: the three that count in the pulser's
+    * state ([[state]]) and one that does not.
+    */
+  private def ballots[T: cats.Order](key: Int => T): Gen[SortedMap[T, Vote]] =
+    val leaning = Gen.frequency(3 -> Vote.Yes, 1 -> Vote.No, 1 -> Vote.Abstain)
+    Gen
+      .choose(0, 4)
+      .flatMap(n => Gen.listOfN(n, Gen.zip(Gen.choose(0, 3), leaning)))
       .map(es => Sorted.map(es.map((k, v) => key(k) -> v)))
 
   private def committeeVotes(base: Int) = votes(n => voter[HotCommittee](base + n))
@@ -230,9 +243,10 @@ class VotesViewSuite extends ScalaCheckSuite:
 
   /** Conway's proposals: actions of every kind with the votes of each role, under the roots `roots`
     * or earlier actions of their trees, their ids in another order than the one they were proposed
-    * in.
+    * in, some expiring after epoch 9 and the others after epoch 12; beside them the flat record
+    * they were drawn as, each vote map a plain `Map`, made without the views.
     */
-  private def proposals(roots: PrevIds): Gen[Proposals[Conway]] =
+  private def drawnRecord(roots: PrevIds): Gen[(FlatProposals, Proposals[Conway])] =
     ids.flatMap(ids =>
       ids
         .foldLeft(Gen.const(FlatProposals(Vector.empty, roots))) { (acc, id) =>
@@ -240,11 +254,12 @@ class VotesViewSuite extends ScalaCheckSuite:
             record <- acc
             kind <- Gen.choose(0, 6)
             pick <- Gen.choose(0, 7)
-            committee <- committeeVotes(50)
-            dreps <- drepVotes(60)
-            pools <- poolVotes(0)
+            committee <- ballots(n => voter[HotCommittee](50 + n))
+            dreps <- ballots(n => voter[DRepRole](60 + n))
+            pools <- ballots(n => keyHash[StakePool](n))
             deposit <- Gen.choose(0L, 1000000L)
             returnTo <- Gen.choose(0, 8)
+            expiresAfter <- Gen.oneOf(9, 12)
           yield
             val purpose =
               xyz.kd5ujc.scarab.ledger.GovActions.lineage(actionOf(kind, None)).map(_._1)
@@ -265,12 +280,15 @@ class VotesViewSuite extends ScalaCheckSuite:
                 actionOf(kind, parents(pick % parents.size))
               ),
               BigInt(8),
-              BigInt(12)
+              BigInt(expiresAfter)
             )
             record.add(gas).getOrElse(record)
         }
-        .map(StoredProposals.typed)
+        .map(record => record -> StoredProposals.typed(record))
     )
+
+  /** Conway's proposals drawn by [[drawnRecord]]. */
+  private def proposals(roots: PrevIds): Gen[Proposals[Conway]] = drawnRecord(roots).map(_._2)
 
   private val roots: Gen[PrevIds] =
     val root = Gen.option(Gen.choose(0, 250).map(b => GovActionId(bytes(b, 32), BigInt(9))))
@@ -360,7 +378,9 @@ class VotesViewSuite extends ScalaCheckSuite:
   private val epoch = 10
 
   /** A Conway state whose voters of every role count: nine accounts delegating to three pools and
-    * three DReps, a committee of three members with hot keys, and a treasury.
+    * three DReps, each of a third of the stake, a committee of three members with hot keys and a
+    * threshold of one half, the pools' and the DReps' thresholds one third for every action, and a
+    * treasury.
     */
   private val state: EpochState[Conway] =
     val nes = RewardPulserFixture.conway(epoch, accounts = 9, pools = 3)
@@ -391,8 +411,15 @@ class VotesViewSuite extends ScalaCheckSuite:
       vState = ls.cert.vState.copy(dreps = dreps, committeeState = committeeState),
       dState = ls.cert.dState.copy(accounts = accounts)
     )
-    val gov = ls.utxo.gov.copy(committee =
-      Some(Committee(members.map(c => Convert.back(c) -> BigInt(100)).toMap, Rational(1, 2)))
+    val third = Rational(1, 3)
+    val gov = ls.utxo.gov.copy(
+      committee =
+        Some(Committee(members.map(c => Convert.back(c) -> BigInt(100)).toMap, Rational(1, 2))),
+      curPParams = ls.utxo.gov.curPParams.copy(
+        poolVotingThresholds = PoolVotingThresholds(third, third, third, third, third),
+        drepVotingThresholds =
+          DRepVotingThresholds(third, third, third, third, third, third, third, third, third, third)
+      )
     )
     nes.es.copy(ls = ls.copy[Conway](cert = cert, utxo = ls.utxo.copy[Conway](gov = gov)))
 
@@ -404,10 +431,10 @@ class VotesViewSuite extends ScalaCheckSuite:
       record
     )
 
-  property("the flat pulser and its RATIFY give on the views what they give on plain maps") {
-    forAll(Gen.const(PrevIds()).flatMap(proposals)) { ps =>
+  property("the flat pulser and its RATIFY give on the views what they give on the plain record") {
+    forAll(drawnRecord(PrevIds())) { (plain, ps) =>
       val record = ConwayProposals.toStored(ps)
-      val (onViews, onPlain) = (pulsed(record), pulsed(materialised(record)))
+      val (onViews, onPlain) = (pulsed(record), pulsed(plain))
       assertEquals(onViews, onPlain, "the pulser's snapshot and ratification")
       assertEquals(
         onViews.ratify.enacted.map(_.id),
@@ -417,13 +444,63 @@ class VotesViewSuite extends ScalaCheckSuite:
       assertEquals(onViews.ratify.expired, onPlain.ratify.expired, "the actions expired")
       assertEquals(
         record.depositsByCredential,
-        materialised(record).depositsByCredential,
+        plain.depositsByCredential,
         "the deposits by credential"
       )
     }
   }
 
-  test("the pulser's scenarios enact actions and hold votes of each role that count") {
+  test(
+    "one vote of a DRep or a pool decides a hard fork on the views as on the plain record, and " +
+      "an action past its expiry expires"
+  ) {
+    val hardFork = GovActionId(bytes(1, 32), BigInt(0))
+    val info = GovActionId(bytes(2, 32), BigInt(0))
+    // two of the three members, one of the three DReps and one of the three pools: each just enough
+    def record(drepVote: Vote, poolVote: Vote): FlatProposals =
+      FlatProposals(
+        Vector(
+          FlatGovActionState(
+            hardFork,
+            Map(
+              Convert.back(voter[HotCommittee](50)) -> Vote.Yes,
+              Convert.back(voter[HotCommittee](51)) -> Vote.Yes
+            ),
+            Map(Convert.back(voter[DRepRole](61)) -> drepVote),
+            Map(pool(1).bytes -> poolVote),
+            Proposal(BigInt(0), account(0), actionOf(1, None)),
+            BigInt(8),
+            BigInt(12)
+          ),
+          FlatGovActionState(
+            info,
+            Map.empty,
+            Map.empty,
+            Map.empty,
+            Proposal(BigInt(0), account(0), GovAction.Info),
+            BigInt(8),
+            BigInt(9)
+          )
+        ),
+        PrevIds()
+      )
+    Vector(
+      (Vote.Yes, Vote.Yes, Vector(hardFork)),
+      (Vote.No, Vote.Yes, Vector.empty),
+      (Vote.Yes, Vote.No, Vector.empty)
+    ).foreach { (drepVote, poolVote, enacted) =>
+      val plain = record(drepVote, poolVote)
+      val views = ConwayProposals.toStored(StoredProposals.typed(plain))
+      Vector("the views" -> views, "the plain record" -> plain).foreach { (on, r) =>
+        val ratify = pulsed(r).ratify
+        val votes = s"$on, the DRep voting $drepVote and the pool $poolVote"
+        assertEquals(ratify.enacted.map(_.id), enacted, s"$votes: the actions enacted")
+        assertEquals(ratify.expired, Set(info), s"$votes: the actions expired")
+      }
+    }
+  }
+
+  test("the pulser's scenarios enact and expire actions and hold votes of each role that count") {
     val draws = 200
     val outcomes = (0 until draws).map { n =>
       val ps = Gen
@@ -431,8 +508,9 @@ class VotesViewSuite extends ScalaCheckSuite:
         .flatMap(proposals)
         .pureApply(org.scalacheck.Gen.Parameters.default, Seed(n.toLong))
       val record = ConwayProposals.toStored(ps)
+      val ratify = pulsed(record).ratify
       (
-        pulsed(record).ratify.enacted.nonEmpty,
+        ratify.enacted.nonEmpty,
         record.actions.exists(
           _.committeeVotes.keysIterator.exists(k =>
             Vector.range(0, 3).exists(n => Convert.back(voter[HotCommittee](50 + n)) == k)
@@ -445,14 +523,19 @@ class VotesViewSuite extends ScalaCheckSuite:
         ),
         record.actions.exists(
           _.poolVotes.keysIterator.exists(k => Vector.range(0, 3).exists(n => pool(n).bytes == k))
-        )
+        ),
+        ratify.expired.nonEmpty
       )
     }
     val counts = Vector(
       outcomes.count(_._1),
       outcomes.count(_._2),
       outcomes.count(_._3),
-      outcomes.count(_._4)
+      outcomes.count(_._4),
+      outcomes.count(_._5)
     )
-    assert(counts.forall(_ >= draws / 20), s"enacted, committee, DRep, pool votes: $counts")
+    assert(
+      counts.forall(_ >= draws / 20),
+      s"enacted, committee, DRep, pool votes, expired: $counts"
+    )
   }
