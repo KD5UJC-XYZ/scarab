@@ -126,7 +126,8 @@ class FetchCoordinatorSuite extends FailsOnUncaught:
       _ <- control.advanceAndTick(1490.millis)
       _ <- arrived.complete(())
       _ <- control.tick
-      _ <- control.advanceAndTick(10.seconds)
+      // each timer runs at its own deadline, so a decision before the grace is seen when it is due
+      _ <- control.tickFor(10.seconds)
       times <- decided.get
     // at once, at the new candidate, and 10 s after the iteration that follows it begins: the one
     // that waited began at 10 ms, so the next begins as it decides, at 1500 ms

@@ -74,8 +74,8 @@ final class FetchCoordinator[F[_]: Async] private (
     * grace is the default one too. The node builds its `BlockFetchConfiguration` with
     * `defaultBlockFetchConfiguration` in either mode (ouroboros-consensus 82ecba32 `Node.hs` 947;
     * 10 s, ouroboros-network c45735a5 `Cardano/Network/Diffusion/Configuration.hs` 85-95). The zero
-    * that `mkGenesisConfig` gives with Genesis off (`Node/Genesis.hs` 112-115) is read by its
-    * consensus tests only.
+    * that `mkGenesisConfig` gives with Genesis off (`Node/Genesis.hs` 112-115), which this loop
+    * copied before, does not reach the node's BlockFetch configuration.
     */
   private[node] def run: F[Nothing] =
     val grace = genesis.get

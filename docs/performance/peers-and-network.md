@@ -728,7 +728,7 @@ version).
 it used a grace period of zero. The reference's node uses 10 s in either mode: it builds its configuration with
 `defaultBlockFetchConfiguration` (ouroboros-consensus 82ecba32 `Node.hs` 947; ouroboros-network c45735a5
 `Cardano/Network/Diffusion/Configuration.hs` 85-95). The zero that `mkGenesisConfig` gives with Genesis off
-(`Node/Genesis.hs` 112-115), which Scarab had copied, is read by its consensus tests only. The loop now decides when the
+(`Node/Genesis.hs` 112-115), which Scarab had copied, does not reach the node's BlockFetch configuration. The loop now decides when the
 selected chain, a peer's candidate or a peer's status changes, and otherwise after 10 s. The 10 ms are the least length
 of an iteration, counted from its start with its wait included, as in the reference.
 
