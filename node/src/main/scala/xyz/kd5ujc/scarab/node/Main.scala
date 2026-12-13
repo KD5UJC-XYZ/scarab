@@ -1871,8 +1871,7 @@ object Main extends IOApp:
       assertions: Assertions[IO]
   ): IO[ExitCode] =
     val setup = loaded.copy(praos = loaded.praos.copy(verdicts = cache))
-    // the node's LeiosTxCache, before the chain database whose collections evict it
-    // (`newHashTableLeiosTxCache`, `Node.hs:560-581` at ouroboros-consensus 2416493b)
+    // the node's LeiosTxCache
     // the Plutus backend of the run, of the plutus release the build whose rules the ledger follows
     // links, its program cache bounded by the heap
     (
@@ -2134,8 +2133,7 @@ object Main extends IOApp:
           Some(scheduling.compute),
           Some(SnapshotMigration.toCurrent[IO]),
           Some(TransitionRecount.reopen[IO](genesis.geometry)),
-          run.leios,
-          run.leios.as(run.txCache.evictOlderThan)
+          run.leios
         )(ReceivedBlockRecovery.startUp(genesis.geometry.byron.epochSlots, options.referenceBuild))
         // a failed copy to the immutable store or collection of the received log stops the node,
         // as the failure of the reference's copy runner or collection ends the thread it is linked

@@ -89,11 +89,6 @@ Gaps:
   reference serves only a point it holds and disconnects a peer that asks for one it does not; and one the chain was
   promoted past without certifying it is served until it is collected, where the reference refuses it from its
   promotion.
-- The transaction cache still goes by hash and takes a body only once its announcement was seen (#1688). No transaction
-  is filled from another endorser block, and the transactions of one fetched for a certificate alone may be
-  validated in full again when a later endorser block lists them: that they were is kept only for those an announced
-  endorser block lists. The cache is evicted when the store is collected, where the reference evicts it as the immutable
-  tip advances, so that a transaction was validated can be kept a little longer.
 - The client sends a newly queued request only between answers, where the reference's pipelined client sends it at once
   (#1688).
 - Every peer has the byte cap of an ordinary peer, also a big-ledger one, whose cap is larger in the reference, and the

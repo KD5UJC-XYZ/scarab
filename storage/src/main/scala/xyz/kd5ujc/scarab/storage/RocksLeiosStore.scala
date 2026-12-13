@@ -339,8 +339,8 @@ final class RocksLeiosStore[F[_]] private (
     for
       (listed, declared) <- eb.transactions.get(fill.offset)
       source = fill.source
-      if source.offset >= 0 && source.hash.bytes.size == LeiosEb.HashBytes
-      raw <- get(Family.VolTxs, txKey(source.hash.bytes.toArray, source.offset))
+      if source.offset >= 0 && source.point.hash.bytes.size == LeiosEb.HashBytes
+      raw <- get(Family.VolTxs, txKey(source.point.hash.bytes.toArray, source.offset))
       tx = Bytes.wrap(raw)
       if tx.size.toLong == declared.toLong && LeiosEb.hashTx(tx).bytes == listed.bytes
     yield tx

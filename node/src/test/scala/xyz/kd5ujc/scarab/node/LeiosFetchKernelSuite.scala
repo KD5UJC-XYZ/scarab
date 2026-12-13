@@ -314,7 +314,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
   }
 
   test(
-    "the state, the offers and the claims are pruned below the immutable tip, and no older come"
+    "the state, the cache, the offers and the claims are pruned below the immutable tip, and no older come"
   ) {
     val (old, late) = (EbPoint(slot(5), hash(1)), EbPoint(slot(9), hash(3)))
     val (kept, next) = (EbPoint(slot(20), hash(2)), EbPoint(slot(10), hash(4)))
@@ -322,6 +322,7 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
     for
       shared <- sharing(focused(focused(empty, 5, 1), 20, 2))
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+      _ <- Vector(old, kept).traverse_(shared.txCache.insertBody(_, LeiosStoreSuite.body(1)))
       _ <- registered(shared, 1, Map(old -> offer, kept -> offer))((_, vars) =>
         for
           _ <- vars.certificationClaims.set(
@@ -347,10 +348,13 @@ class LeiosFetchKernelSuite extends FailsOnUncaught:
             Set(ElId(slot(10), issuer), ElId(slot(20), issuer))
           )
       )
+      _ <- shared.txCache.insertBody(late, LeiosStoreSuite.body(1))
+      cached <- shared.txCache.snapshot
       after <- shared.outstanding.get
     yield
       assertEquals(after.ebState.keySet.toSet, Set(kept))
       assertEquals(after.outstandingPrunedSlot, slot(10))
+      assertEquals(cached.pointState.keySet.toSet, Set(kept))
   }
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)

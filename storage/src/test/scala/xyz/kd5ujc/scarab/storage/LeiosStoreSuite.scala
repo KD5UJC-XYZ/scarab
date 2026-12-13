@@ -12,7 +12,7 @@ import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{DecodeField, LedgerDecodeError}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetch, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosFetch, LeiosTxHash, TxLocation}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** The Leios store against the reference's LeiosDB behaviour (ouroboros-consensus 2416493b
@@ -256,7 +256,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           _ <- s.writeTxs(point(1, 1), SortedMap(0 -> zero, 1 -> led))
           read <- s.batchRetrieveTxs(point(1, 1), SortedSet(0, 1))
           closure <- s.lookupEbClosure(point(1, 1))
-          fill = Vector(LocalFill(0, TxLocation(hash(1), 1)))
+          fill = Vector(LocalFill(0, TxLocation(point(1, 1), 1)))
           filled <- s.writeEbBody(point(2, 2), target, fill, SortedMap.empty)
           complete <- s.scanCompleteEbClosuresNotOlderThanSlot(slot(0))
         yield
@@ -313,7 +313,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           held <- s.writeEbBody(
             point(2, 2),
             target,
-            Vector(0, 1, 2).map(o => LocalFill(o, TxLocation(hash(1), o))),
+            Vector(0, 1, 2).map(o => LocalFill(o, TxLocation(point(1, 1), o))),
             SortedMap(0 -> tx(0), 1 -> tx(1).take(3), 3 -> tx(3))
           )
           stored <- s.stored(hash(2))
@@ -339,9 +339,9 @@ class LeiosStoreSuite extends CatsEffectSuite:
             point(2, 2),
             target,
             Vector(
-              LocalFill(1, TxLocation(hash(1), 0)),
-              LocalFill(0, TxLocation(hash(1), 1)),
-              LocalFill(5, TxLocation(hash(1), 1))
+              LocalFill(1, TxLocation(point(1, 1), 0)),
+              LocalFill(0, TxLocation(point(1, 1), 1)),
+              LocalFill(5, TxLocation(point(1, 1), 1))
             ),
             SortedMap.empty
           )
@@ -360,7 +360,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
       ok(for
         _ <- s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty)
         _ <- s.writeTxs(point(1, 1), SortedMap(0 -> tx(0)))
-        fill = Vector(LocalFill(0, TxLocation(hash(1), 0)))
+        fill = Vector(LocalFill(0, TxLocation(point(1, 1), 0)))
         written <- s.writeEbBody(point(3, 2), body(1), fill, SortedMap.empty)
         complete <- s.scanCompleteEbClosuresNotOlderThanSlot(slot(3))
       yield
@@ -524,7 +524,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         written <- s.writeEbBody(
           point(2, 2),
           body(1),
-          Vector(LocalFill(0, TxLocation(hash(1), 0))),
+          Vector(LocalFill(0, TxLocation(point(1, 1), 0))),
           SortedMap.empty
         )
         _ <- s.garbageCollect(slot(10))
@@ -1204,7 +1204,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           written <- s.writeEbBody(
             point(2, 2),
             body(1),
-            Vector(LocalFill(0, TxLocation(hash(1), 0))),
+            Vector(LocalFill(0, TxLocation(point(1, 1), 0))),
             SortedMap.empty
           )
           _ <- s.writeEbBody(point(3, 3), body(1), Vector.empty, SortedMap.empty)

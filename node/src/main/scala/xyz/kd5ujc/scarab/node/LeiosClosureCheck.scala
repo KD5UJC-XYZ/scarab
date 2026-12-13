@@ -7,7 +7,7 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import cats.{Id, Monad}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, VersionWord16, WhetherContinue}
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, TxState, VersionWord16, WhetherContinue}
 import xyz.kd5ujc.scarab.ledger.{StorageError, TxEnv, WitnessCheck}
 import xyz.kd5ujc.scarab.ledger.era.{
   BothLevels,
@@ -168,15 +168,15 @@ object LeiosClosureCheck:
     /** `decide` of a transaction against the cache's `cached` under `protVer` (`== SJust
       * (TxValidated protocolVersion)`, `Leios/Voting.hs:472-474` at ouroboros-consensus a65b396b).
       */
-    def of(cached: Option[Either[Unit, VersionWord16]], protVer: VersionWord16): Step =
-      if cached.contains(Right(protVer)) then Reapply else Apply
+    def of(cached: Option[LeiosTxCache.State], protVer: VersionWord16): Step =
+      if cached == Some(TxState.Validated(protVer)) then Reapply else Apply
 
   /** What [[goValidate]] reached: the verdict, and the transactions it validated in full that
-    * applied, which the cache records (`newly`).
+    * applied, each with its offset in the body, which the cache records (`newly`).
     */
   final case class Checked(
       verdict: EbClosureVerdict[Rejection | EbRefusal, Nothing],
-      validated: Vector[LeiosTxHash]
+      validated: Vector[(Int, LeiosTxHash)]
   )
 
   /** What the re-builder holds a closure to (`EbReBuilderState`, `ReBuilder.hs:97-111`,
@@ -355,7 +355,7 @@ object LeiosClosureCheck:
   private final case class At(
       state: DijkstraState,
       reapplied: Int,
-      validated: Vector[LeiosTxHash],
+      validated: Vector[(Int, LeiosTxHash)],
       txsSize: Long,
       units: ExUnits,
       refScripts: Long
@@ -365,7 +365,7 @@ object LeiosClosureCheck:
     def start(state: DijkstraState): At = At(state, 0, Vector.empty, 0L, ExUnits.zero, 0L)
 
   /** A refusal, and the transactions validated in full before it. */
-  private type Stop = (Rejection | EbRefusal, Vector[LeiosTxHash])
+  private type Stop = (Rejection | EbRefusal, Vector[(Int, LeiosTxHash)])
 
   /** One transaction of [[goValidate]], the `index` th, on what the ones before it reached. */
   private def applied(
@@ -403,7 +403,7 @@ object LeiosClosureCheck:
       }
     yield step match
       case Step.Reapply => counted.copy(state = next, reapplied = at.reapplied + 1)
-      case Step.Apply   => counted.copy(state = next, validated = at.validated :+ txh)
+      case Step.Apply   => counted.copy(state = next, validated = at.validated :+ (index -> txh))
 
   /** The verdict of [[goValidate]] once every transaction applied, or one did not: after the last,
     * a reference with no transaction is [[EbRefusal.MissingTxs]] (`finalizeEbReBuilder`).
@@ -568,6 +568,7 @@ object LeiosClosureCheck:
           utxoStore,
           cache,
           warm,
+          point,
           state,
           env,
           whetherContinue
@@ -585,6 +586,7 @@ object LeiosClosureCheck:
       utxoStore: Option[UtxoReadView[F]],
       cache: LeiosTxCache[F],
       warm: Vector[WitnessCheck] => F[Unit],
+      point: EbPoint,
       state: DijkstraState,
       env: DijkstraPoolEnv,
       whetherContinue: F[WhetherContinue]
@@ -614,5 +616,7 @@ object LeiosClosureCheck:
         Some(rebuild),
         whetherContinue
       )
-      _ <- cache.insertApplied(checked.validated, protVer).whenA(checked.validated.nonEmpty)
+      _ <- cache
+        .insertLandedTxs(point, checked.validated, TxState.Validated(protVer))
+        .whenA(checked.validated.nonEmpty)
     yield checked.verdict

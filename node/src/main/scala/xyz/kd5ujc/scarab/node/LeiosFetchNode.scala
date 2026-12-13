@@ -179,15 +179,12 @@ final class LeiosFetchNode[F[_]] private (
     * the central state (`validHeaderAnnouncement` and `onValidAnnouncement` of `onForgedEb`,
     * `NodeKernel.hs:672-676` at d6856cd1): counted once per election, and relayed to the peers with
     * a credit where it is at most `maxAnnouncementAgeSend` old by the clock
-    * ([[ShouldRelay.ofAge]]); a new one is put in the transaction cache. It is not queued for the
-    * fetch logic's focuser: taking in the endorser block focuses its election
-    * ([[LeiosFetchArrival.forged]]).
+    * ([[ShouldRelay.ofAge]]). It is not queued for the fetch logic's focuser: taking in the
+    * endorser block focuses its election ([[LeiosFetchArrival.forged]]).
     */
   private def announcedLocally(anc: AnnouncingHeader): F[Unit] =
     shared.validatedNow.flatMap(at =>
-      relayedNow(anc).flatMap(relay =>
-        announcedCentrally(anc, relay, shared.accepted(anc, at) *> shared.txCache.announced(anc))
-      )
+      relayedNow(anc).flatMap(relay => announcedCentrally(anc, relay, shared.accepted(anc, at)))
     )
 
   /** Whether `anc` is relayed, as old as the clock reads now from its slot's onset
@@ -351,7 +348,7 @@ object LeiosFetchNode:
       immutableTipNow: F[Option[Word64]],
       mempool: LeiosMempoolTxs[F],
       txCache: LeiosTxCache[F],
-      prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => F[Unit]] = None
+      prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit]] = None
   )(using Raise[F, LeiosStoreError]): F[LeiosFetchNode[F]] =
     (
       LeiosFetchKernel

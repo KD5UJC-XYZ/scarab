@@ -4,13 +4,8 @@ package xyz.kd5ujc.scarab.storage
 import cats.mtl.Raise
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash, TxLocation}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-
-/** Where a transaction's bytes are held: an endorser block that stores it, and its offset there
-  * (`TxLocation`, ouroboros-consensus 2416493b `Ouroboros/Consensus/Leios/Types.hs:199-204`).
-  */
-final case class TxLocation(hash: EbHash, offset: Int)
 
 /** Fill the transaction at `offset` of a body from the bytes another endorser block holds
   * (`LocalFill`, `Storage/LeiosDB/API.hs:173-175` at 2416493b).

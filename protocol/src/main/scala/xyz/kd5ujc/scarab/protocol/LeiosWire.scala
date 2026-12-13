@@ -92,6 +92,13 @@ enum LeiosWireError:
 /** A point on the Leios protocols: `[slot, eb_hash]`. */
 final case class EbPoint(slot: Word64, hash: EbHash)
 
+/** Where a transaction's durable bytes are: the point of an endorser block that lists it, and its
+  * offset there (`TxLocation`, ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Leios/Types.hs`
+  * 328-334). One that names bytes gone since is harmless: nothing is copied from it, and the
+  * transaction is fetched.
+  */
+final case class TxLocation(point: EbPoint, offset: Int) derives CanEqual
+
 /** The window bitmaps of a transaction request: 64-transaction window index (16 bits) to a 64-bit
   * presence bitmap, in wire order, the most significant bit naming the window's first transaction.
   * On the wire each bitmap is its 8 bytes, most significant first (the `txs_bitmap` of

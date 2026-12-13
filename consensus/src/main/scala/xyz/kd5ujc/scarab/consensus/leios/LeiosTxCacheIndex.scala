@@ -2,9 +2,10 @@
 package xyz.kd5ujc.scarab.consensus.leios
 
 import scala.collection.immutable.{SortedMap, SortedSet}
-import xyz.kd5ujc.scarab.crypto.bls.RbHash
+import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.{ebPointOrdering, txHashOrdering}
 import xyz.kd5ujc.scarab.ledger.era.Version
-import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash, TxLocation}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** The major protocol version a transaction was validated under, as the LeiosTxCache records it
   * (`VersionWord16`, `newtype VersionWord16 = MkVersionWord16 Word16`,
@@ -27,308 +28,216 @@ object VersionWord16:
 
   given CanEqual[VersionWord16, VersionWord16] = CanEqual.derived
 
-/** A body from which the transactions it references can be enumerated, by hash, in body order, each
-  * at most once (`ReferencesTxsByHash`, `LeiosTxCache/API.hs:133-139` at ouroboros-consensus
-  * 2416493b).
+/** Whether a transaction the cache holds was applied, and what it records of it (`TxState`,
+  * `Leios/TxCache/API.hs:155-162` at ouroboros-consensus d6856cd1).
   */
-trait ReferencesTxsByHash[B]:
-  def txReferences(body: B): Iterable[LeiosTxHash]
-
-/** A reference count, at least one: an entry that would reach zero is removed instead (`RefCount`,
-  * `LeiosTxCache/API.hs:180-183` at 2416493b).
-  */
-opaque type RefCount = Int
-
-object RefCount:
-  val one: RefCount = 1
-  extension (rc: RefCount)
-    def value: Int = rc
-    def inc: RefCount = rc + 1
-
-    /** `decRefCount`: none once it would reach zero. */
-    def dec: Option[RefCount] = Option.when(rc > 1)(rc - 1)
-
-/** `BodyState` (`LeiosTxCache/API.hs:185-190` at 2416493b). */
-enum BodyState[+B]:
-  /** An announcement of this endorser block is held, but not its body. */
-  case NotYetInserted(refs: RefCount)
-
-  /** Its body is held. */
-  case AlreadyInserted(refs: RefCount, body: B)
-
-  def refs: RefCount
-
-/** `TxState` (`LeiosTxCache/Reference.hs:85-94` at 2416493b). */
-enum TxState[+A, +V]:
-  /** A held body refers to it, but it is not inserted. */
-  case NotYetInserted(refs: RefCount)
-
-  /** Inserted (fetched), but applied neither by the mempool nor the voting thread. */
-  case AlreadyInserted(refs: RefCount, payload: A)
+enum TxState[+A, +V] derives CanEqual:
+  /** Fetched, but applied neither by the mempool nor by the voting thread. */
+  case Inserted(payload: A)
 
   /** Applied, with what it was applied under. */
-  case AlreadyValidated(refs: RefCount, validated: V)
+  case Validated(validated: V)
 
-  def refs: RefCount
-
-  def withRefs(rc: RefCount): TxState[A, V] = this match
-    case NotYetInserted(_)      => NotYetInserted(rc)
-    case AlreadyInserted(_, a)  => AlreadyInserted(rc, a)
-    case AlreadyValidated(_, v) => AlreadyValidated(rc, v)
-
-/** A transaction's state before an unapplied insert (`TxArrivalPrior`,
-  * `LeiosTxCache/API.hs:189-199` at 2416493b).
+/** What the cache held of a transaction before it landed (`TxArrivalPrior`,
+  * `Leios/TxCache/API.hs:176-186` at d6856cd1).
   */
 enum TxArrivalPrior derives CanEqual:
-  case WasUntracked, WasNotYetInserted, WasAlreadyHeld
+  /** The point it landed at is not retained: evicted, or its body ignored as too old. */
+  case Evicted
 
-/** What inserting a body found (`LeiosTxCacheInsertBodySummary`, built by
-  * `mkLeiosTxCacheInsertBodySummary`, `LeiosTxCache/API.hs:226-240` at 2416493b;
-  * `LeiosDemoTypes.hs:1605`): the body's transactions, how many of them were tracked, acquired and
-  * validated before, and the transactions tracked after.
+  case WasAbsent, WasHeld
+
+/** What the cache held of a body's transactions as it took the body in
+  * (`LeiosTxCacheInsertBodySummary`, filled by `summarise`, `Leios/TxCache/Reference.hs:189-208` at
+  * d6856cd1): the transactions it lists, how many of them are held and how many validated, and the
+  * transactions the cache holds. The capacity of the reference's hash table is left out: there is
+  * none here.
   */
-final case class InsertBodySummary(
-    txsInEb: Int,
-    tracked: Int,
-    acquired: Int,
-    validated: Int,
-    cacheTxCount: Int
+final case class InsertBodySummary(txsInEb: Int, acquired: Int, validated: Int, cacheTxCount: Int)
+    derives CanEqual
+
+/** A transaction the index holds (`TrackedTx`, `Leios/TxCache/Reference.hs:77-88` at d6856cd1).
+  *
+  * @param youngestReference
+  *   the youngest retained point it landed at, or whose body was taken in while the index held it
+  *   and lists it. Points are evicted oldest first, so it is forgotten with this one.
+  * @param location
+  *   the youngest retained point it landed at, with its offset there
+  */
+final case class TrackedTx[+A, +V](
+    youngestReference: EbPoint,
+    state: TxState[A, V],
+    location: Option[TxLocation]
 )
 
-/** The LeiosTxCache's index (`LeiosTxCacheIndex`, `LeiosTxCache/Reference.hs:96-125` at
-  * ouroboros-consensus 2416493b), the reference implementation's pure index: the endorser blocks
-  * the [[LeiosTxCacheIndex.MaxAnnouncementCount]] newest announcements name, the bodies held of
-  * them and the transactions those bodies reference, each with a reference count, so that evicting
-  * an announcement cascades through its body to the transactions no other held body references. `A`
-  * is what is recorded of a transaction inserted (fetched) but not applied, `V` of one applied, `B`
-  * of a body. The transactions' durable locations (`txLocState`, `locRing`, `locNext`) are not
-  * kept: they serve cross-EB fills, which the node does not make (#54).
+/** The LeiosTxCache's index (`LeiosTxCacheIndex`, `Leios/TxCache/Reference.hs:62-75` at
+  * ouroboros-consensus d6856cd1), the reference implementation's pure index: the bodies taken in at
+  * the [[LeiosTxCacheIndex.MaxPointCount]] youngest points, and the transactions they list that a
+  * write landed. `A` is what is recorded of a transaction fetched and not applied, `V` of one
+  * applied.
   *
-  * Invariants, as the reference's: `announcementCount` is the number of announcements and at most
-  * [[LeiosTxCacheIndex.MaxAnnouncementCount]] after every operation; a body's count is the number
-  * of announcements of its hash; a transaction's count is the number of held bodies that reference
-  * it. The constructor is private, so only the operations below make an index.
+  * Its records are hints. A location may name bytes the store deleted since, which costs a fetch:
+  * the store copies a fill only where its bytes hash to the transaction listed (`Leios/TxCache.hs`
+  * 22-34).
+  *
+  * Two points of one endorser block are two entries. Invariant: at most
+  * [[LeiosTxCacheIndex.MaxPointCount]] points. The constructor is private, so only the operations
+  * below make an index.
+  *
+  * @param prunedSlot
+  *   the greatest slot [[evictOlderThan]] has pruned to, 0 before any
+  * @param pointState
+  *   the retained points, each with the transactions its body lists, in its order
   */
-final case class LeiosTxCacheIndex[A, V, B] private (
-    announcementState: SortedMap[BigInt, SortedMap[RbHash, EbHash]],
-    announcementCount: Int,
-    bodyState: SortedMap[EbHash, BodyState[B]],
-    txState: SortedMap[LeiosTxHash, TxState[A, V]],
-    prunedSlot: BigInt
+final case class LeiosTxCacheIndex[A, V] private (
+    prunedSlot: Word64,
+    pointState: SortedMap[EbPoint, Vector[LeiosTxHash]],
+    txState: SortedMap[LeiosTxHash, TrackedTx[A, V]]
 ):
-  import LeiosTxCacheIndex.given
+  import LeiosTxCacheIndex.{MaxPointCount, released, younger}
 
-  /** `insertAnnouncement` (`Reference.hs:186-236` at 2416493b): the announcement of `eb` by the
-    * header `rb` of `slot`, bumping the body's count; a no-op for one held already or one strictly
-    * older than [[prunedSlot]]. Past [[MaxAnnouncementCount]] the oldest is evicted, cascading. The
-    * bodies and transactions evicted.
+  /** `evictOlderThan` (`Reference.hs:102-117` at d6856cd1): every point strictly older than
+    * `boundary` evicted, and [[prunedSlot]] advanced to it, never back. The points evicted.
     */
-  def insertAnnouncement(slot: BigInt, rb: RbHash, eb: EbHash)(using
-      ReferencesTxsByHash[B]
-  ): (LeiosTxCacheIndex[A, V, B], SortedSet[EbHash], SortedSet[LeiosTxHash]) =
-    val present = announcementState.get(slot).exists(_.contains(rb))
-    if slot < prunedSlot || present then (this, SortedSet.empty, SortedSet.empty)
+  def evictOlderThan(boundary: Word64): (LeiosTxCacheIndex[A, V], SortedSet[EbPoint]) =
+    val pruned = if boundary.toBigInt > prunedSlot.toBigInt then boundary else prunedSlot
+    val (old, kept) = pointState.span((p, _) => p.slot.toBigInt < pruned.toBigInt)
+    (
+      LeiosTxCacheIndex(
+        pruned,
+        kept,
+        old.foldLeft(txState) { case (txs, (p, body)) => released(p, body, txs) }
+      ),
+      SortedSet.from(old.keys)
+    )
+
+  /** `evictOldestIfFull` (`Reference.hs:119-127` at d6856cd1). */
+  private def evictOldestIfFull: LeiosTxCacheIndex[A, V] =
+    pointState.headOption
+      .filter(_ => pointState.sizeIs >= MaxPointCount)
+      .fold(this)((oldest, body) =>
+        copy(pointState = pointState - oldest, txState = released(oldest, body, txState))
+      )
+
+  /** `insertBody` (`Reference.hs:152-187` at d6856cd1): the body at `point`, which lists the
+    * transactions `txs`, taken in, with `point` the youngest reference of each the index holds, if
+    * it is younger. Where the points are full the oldest is evicted first. Nothing changes, and
+    * there is no summary, where the point is retained already, is strictly older than
+    * [[prunedSlot]], or is older than every point of a full index.
+    *
+    * Either way, where each of them landed, by its offset in the body, after the eviction: the
+    * sources of the body's fills.
+    */
+  def insertBody(
+      point: EbPoint,
+      txs: Vector[LeiosTxHash]
+  ): (LeiosTxCacheIndex[A, V], (Option[InsertBodySummary], SortedMap[Int, TxLocation])) =
+    val tooOld = point.slot.toBigInt < prunedSlot.toBigInt ||
+      (pointState.sizeIs >= MaxPointCount &&
+        pointState.headOption.exists((oldest, _) => younger(oldest, point)))
+    if tooOld || pointState.contains(point) then (this, (None, located(txs)))
     else
-      copy(
-        announcementState = announcementState.updated(
-          slot,
-          announcementState.getOrElse(slot, SortedMap.empty[RbHash, EbHash]).updated(rb, eb)
-        ),
-        announcementCount = announcementCount + 1,
-        bodyState = bodyState.updated(
-          eb,
-          bodyState.get(eb) match
-            case None                                   => BodyState.NotYetInserted(RefCount.one)
-            case Some(BodyState.NotYetInserted(rc))     => BodyState.NotYetInserted(rc.inc)
-            case Some(BodyState.AlreadyInserted(rc, b)) => BodyState.AlreadyInserted(rc.inc, b)
-        )
-      ).evictWhile(_.announcementCount > LeiosTxCacheIndex.MaxAnnouncementCount)
-
-  /** `evictOlderThan` (`Reference.hs:260-275` at 2416493b): every announcement strictly older than
-    * `boundary` evicted, cascading, and [[prunedSlot]] advanced to it, monotonically. The bodies
-    * and transactions evicted.
-    */
-  def evictOlderThan(boundary: BigInt)(using
-      ReferencesTxsByHash[B]
-  ): (LeiosTxCacheIndex[A, V, B], SortedSet[EbHash], SortedSet[LeiosTxHash]) =
-    val advanced = copy(prunedSlot = prunedSlot.max(boundary))
-    advanced.evictWhile(_.announcementState.headOption.exists(_._1 < advanced.prunedSlot))
-
-  /** `evictWhile` (`Reference.hs:235-249` at 2416493b): `evictOldest` while `shouldEvict` holds, by
-    * iteration over at most the announcements held.
-    */
-  private def evictWhile(shouldEvict: LeiosTxCacheIndex[A, V, B] => Boolean)(using
-      ReferencesTxsByHash[B]
-  ): (LeiosTxCacheIndex[A, V, B], SortedSet[EbHash], SortedSet[LeiosTxHash]) =
-    Iterator
-      .iterate((this, SortedSet.empty[EbHash], SortedSet.empty[LeiosTxHash])) { (idx, ebs, txs) =>
-        val (next, ebs1, txs1) = idx.evictOldest
-        (next, ebs ++ ebs1, txs ++ txs1)
-      }
-      .find((idx, _, _) => idx.announcementState.isEmpty || !shouldEvict(idx))
-      .getOrElse((this, SortedSet.empty, SortedSet.empty))
-
-  /** `evictOldest` (`Reference.hs:277-319` at 2416493b): the announcement of the least slot, then
-    * the least header, removed, and its body's count decremented ([[decBody]]).
-    */
-  private def evictOldest(using
-      ReferencesTxsByHash[B]
-  ): (LeiosTxCacheIndex[A, V, B], SortedSet[EbHash], SortedSet[LeiosTxHash]) =
-    announcementState.headOption
-      .flatMap((slot, byHeader) => byHeader.headOption.map(oldest => (slot, byHeader, oldest)))
-      .fold((this, SortedSet.empty[EbHash], SortedSet.empty[LeiosTxHash])) {
-        case (slot, byHeader, (rb, eb)) =>
-          val rest = byHeader - rb
-          val (bodies, txs, ebs, evicted) = decBody(eb)
-          (
-            copy(
-              announcementState =
-                if rest.isEmpty then announcementState - slot
-                else announcementState.updated(slot, rest),
-              announcementCount = announcementCount - 1,
-              bodyState = bodies,
-              txState = txs
-            ),
-            ebs,
-            evicted
+      val idx = evictOldestIfFull
+      (
+        idx.copy(
+          pointState = idx.pointState.updated(point, txs),
+          txState = txs.foldLeft(idx.txState)((held, h) =>
+            held
+              .get(h)
+              .filter(tx => younger(point, tx.youngestReference))
+              .fold(held)(tx => held.updated(h, tx.copy(youngestReference = point)))
           )
-      }
+        ),
+        (Some(idx.summary(txs)), idx.located(txs))
+      )
 
-  /** `decBody` (`Reference.hs:319-349` at 2416493b): the body's count decremented; at zero it is
-    * removed and, if it was held, each transaction it references decremented, those reaching zero
-    * removed.
+  /** `summarise` (`Reference.hs:189-208` at d6856cd1). */
+  private def summary(txs: Vector[LeiosTxHash]): InsertBodySummary =
+    txs.foldLeft(InsertBodySummary(txs.size, 0, 0, txState.size))((s, h) =>
+      txState.get(h).map(_.state) match
+        case None                      => s
+        case Some(TxState.Inserted(_)) => s.copy(acquired = s.acquired + 1)
+        case Some(TxState.Validated(_)) =>
+          s.copy(acquired = s.acquired + 1, validated = s.validated + 1)
+    )
+
+  /** `locateTxs` (`Reference.hs:258-268` at d6856cd1). */
+  private def located(txs: Vector[LeiosTxHash]): SortedMap[Int, TxLocation] =
+    SortedMap.from(txs.zipWithIndex.flatMap((h, off) => lookupTxLocation(h).map(off -> _)))
+
+  /** `insertLandedTx` (`Reference.hs:210-248` at d6856cd1): a write landed the transaction `txh`,
+    * which the body at `point` lists at `offset`. The younger of the points it is referenced from
+    * and landed at are kept, and one validated stays so. Nothing where `point` is not retained.
     */
-  private def decBody(eb: EbHash)(using
-      refs: ReferencesTxsByHash[B]
-  ): (
-      SortedMap[EbHash, BodyState[B]],
-      SortedMap[LeiosTxHash, TxState[A, V]],
-      SortedSet[EbHash],
-      SortedSet[LeiosTxHash]
-  ) =
-    bodyState.get(eb) match
-      case None => (bodyState, txState, SortedSet.empty, SortedSet.empty)
-      case Some(body) =>
-        body.refs.dec match
-          case Some(rc) =>
-            val kept = body match
-              case BodyState.NotYetInserted(_)     => BodyState.NotYetInserted(rc)
-              case BodyState.AlreadyInserted(_, b) => BodyState.AlreadyInserted(rc, b)
-            (bodyState.updated(eb, kept), txState, SortedSet.empty, SortedSet.empty)
-          case None =>
-            val (txs, evicted) = body match
-              case BodyState.NotYetInserted(_) => (txState, SortedSet.empty[LeiosTxHash])
-              case BodyState.AlreadyInserted(_, b) =>
-                refs.txReferences(b).foldLeft((txState, SortedSet.empty[LeiosTxHash])) {
-                  case ((ts, ev), txh) =>
-                    ts.get(txh) match
-                      case None => (ts, ev)
-                      case Some(tx) =>
-                        tx.refs.dec.fold((ts - txh, ev + txh))(rc =>
-                          (ts.updated(txh, tx.withRefs(rc)), ev)
-                        )
-                }
-            (bodyState - eb, txs, SortedSet(eb), evicted)
+  def insertLandedTx(
+      point: EbPoint,
+      offset: Int,
+      txh: LeiosTxHash,
+      state: TxState[A, V]
+  ): (LeiosTxCacheIndex[A, V], TxArrivalPrior) =
+    if !pointState.contains(point) then (this, TxArrivalPrior.Evicted)
+    else
+      val here = Some(TxLocation(point, offset))
+      val (tx, prior) = txState.get(txh) match
+        case None => (TrackedTx(point, state, here), TxArrivalPrior.WasAbsent)
+        case Some(held) =>
+          (
+            TrackedTx(
+              if younger(point, held.youngestReference) then point else held.youngestReference,
+              (state, held.state) match
+                case (TxState.Inserted(_), kept @ TxState.Validated(_)) => kept
+                case (TxState.Inserted(_) | TxState.Validated(_), _)    => state
+              ,
+              held.location.filter(at => younger(at.point, point)).orElse(here)
+            ),
+            TxArrivalPrior.WasHeld
+          )
+      (copy(txState = txState.updated(txh, tx)), prior)
 
-  /** `insertBody` (`Reference.hs:351-412` at 2416493b, without the fold over locations): the body
-    * of `eb` held, bumping the count of each transaction it references, with the summary of what
-    * they were before; none, and nothing changed, where no announcement names `eb` or its body is
-    * held already.
-    */
-  def insertBody(eb: EbHash, body: B)(using
-      refs: ReferencesTxsByHash[B]
-  ): (LeiosTxCacheIndex[A, V, B], Option[InsertBodySummary]) =
-    bodyState.get(eb) match
-      case None | Some(BodyState.AlreadyInserted(_, _)) => (this, None)
-      case Some(BodyState.NotYetInserted(rc)) =>
-        val ((n, tracked, acquired, validated), txs) =
-          refs.txReferences(body).foldLeft(((0, 0, 0, 0), txState)) {
-            case (((n, t, a, v), ts), txh) =>
-              val (dt, da, dv) = ts.get(txh) match
-                case None                                 => (0, 0, 0)
-                case Some(TxState.NotYetInserted(_))      => (1, 0, 0)
-                case Some(TxState.AlreadyInserted(_, _))  => (1, 1, 0)
-                case Some(TxState.AlreadyValidated(_, _)) => (1, 1, 1)
-              val bumped = ts
-                .get(txh)
-                .fold(TxState.NotYetInserted(RefCount.one): TxState[A, V])(tx =>
-                  tx.withRefs(tx.refs.inc)
-                )
-              ((n + 1, t + dt, a + da, v + dv), ts.updated(txh, bumped))
-          }
-        (
-          copy(
-            bodyState = bodyState.updated(eb, BodyState.AlreadyInserted(rc, body)),
-            txState = txs
-          ),
-          Some(InsertBodySummary(n, tracked, acquired, validated, txs.size))
-        )
+  /** `lookupTx` (`Reference.hs:250-252` at d6856cd1). */
+  def lookupTx(txh: LeiosTxHash): Option[TxState[A, V]] = txState.get(txh).map(_.state)
 
-  /** `lookupBody` (`Reference.hs:455-458` at 2416493b): the body of `eb`, if held. */
-  def lookupBody(eb: EbHash): Option[B] = bodyState.get(eb) match
-    case Some(BodyState.AlreadyInserted(_, b))    => Some(b)
-    case Some(BodyState.NotYetInserted(_)) | None => None
-
-  /** `insertUnappliedTx` (`Reference.hs:414-425` at 2416493b): a fetched transaction recorded with
-    * `a`, its count unchanged, and its state before; a transaction no held body references is not
-    * tracked.
-    */
-  def insertUnappliedTx(txh: LeiosTxHash, a: A): (LeiosTxCacheIndex[A, V, B], TxArrivalPrior) =
-    txState.get(txh) match
-      case None => (this, TxArrivalPrior.WasUntracked)
-      case Some(tx) =>
-        val prior = tx match
-          case TxState.NotYetInserted(_) => TxArrivalPrior.WasNotYetInserted
-          case TxState.AlreadyInserted(_, _) | TxState.AlreadyValidated(_, _) =>
-            TxArrivalPrior.WasAlreadyHeld
-        (copy(txState = txState.updated(txh, TxState.AlreadyInserted(tx.refs, a))), prior)
-
-  /** `insertAppliedTx` (`Reference.hs:427-443` at 2416493b): an applied transaction recorded with
-    * `v`, its count unchanged; a no-op for a transaction no held body references.
-    */
-  def insertAppliedTx(txh: LeiosTxHash, v: V): LeiosTxCacheIndex[A, V, B] =
-    txState
-      .get(txh)
-      .fold(this)(tx => copy(txState = txState.updated(txh, TxState.AlreadyValidated(tx.refs, v))))
-
-  /** `lookupTx` (`Reference.hs:445-453` at 2416493b): the payload of a transaction held, `Left`
-    * when inserted but not applied, `Right` when applied; none when it is not tracked or only
-    * referenced.
-    */
-  def lookupTx(txh: LeiosTxHash): Option[Either[A, V]] = txState.get(txh) match
-    case Some(TxState.AlreadyInserted(_, a))    => Some(Left(a))
-    case Some(TxState.AlreadyValidated(_, v))   => Some(Right(v))
-    case Some(TxState.NotYetInserted(_)) | None => None
+  /** `lookupTxLocation` (`Reference.hs:254-256` at d6856cd1). */
+  def lookupTxLocation(txh: LeiosTxHash): Option[TxLocation] = txState.get(txh).flatMap(_.location)
 
 object LeiosTxCacheIndex:
-  /** `maxAnnouncementCount` (`LeiosTxCache/API.hs:150-155` at ouroboros-consensus 2416493b): the
-    * announcements retained.
-    */
-  val MaxAnnouncementCount: Int = LeiosVoteState.Window
+  /** `maxLeiosPointCount` (`Leios/TxCache/API.hs:49-64` at ouroboros-consensus d6856cd1). */
+  val MaxPointCount: Int = 128
 
-  /** The hashes are ordered by their bytes, as the reference's `Map` s order them, never hashed: a
-    * body lists any hashes its producer chooses, and `Bytes.hashCode` collisions are cheap to make,
-    * so a hash map of them could be made to take time quadratic in a body's size under the fetch
-    * logic's lock.
-    */
-  given Ordering[RbHash] = Ordering.by[RbHash, xyz.kd5ujc.scarab.codec.Bytes](_.bytes)
-  given Ordering[EbHash] = Ordering.by[EbHash, xyz.kd5ujc.scarab.codec.Bytes](_.bytes)
-  given Ordering[LeiosTxHash] = Ordering.by[LeiosTxHash, xyz.kd5ujc.scarab.codec.Bytes](_.bytes)
+  /** Whether `a` is evicted after `b`: a greater slot, then a greater hash. */
+  private def younger(a: EbPoint, b: EbPoint): Boolean = Ordering[EbPoint].gt(a, b)
 
-  /** `emptyLeiosTxCacheIndex` (`Reference.hs:127-138` at 2416493b). */
-  def empty[A, V, B]: LeiosTxCacheIndex[A, V, B] = ordered(summon, summon)
-
-  /** The empty index whose maps are ordered by `ebs` and `txs`: [[empty]], or, in tests, orderings
-    * that count their comparisons.
+  /** `releasePoint` (`Reference.hs:133-150` at d6856cd1): what is held because of `point`, the
+    * oldest retained, forgotten: each transaction of its `body` whose youngest reference it is, and
+    * each location at it.
     */
-  def ordered[A, V, B](
-      ebs: Ordering[EbHash],
-      txs: Ordering[LeiosTxHash]
-  ): LeiosTxCacheIndex[A, V, B] =
+  private def released[A, V](
+      point: EbPoint,
+      body: Vector[LeiosTxHash],
+      txs: SortedMap[LeiosTxHash, TrackedTx[A, V]]
+  ): SortedMap[LeiosTxHash, TrackedTx[A, V]] =
+    body.foldLeft(txs)((held, h) =>
+      held.get(h) match
+        case None                                      => held
+        case Some(tx) if tx.youngestReference == point => held - h
+        case Some(tx) if tx.location.exists(_.point == point) =>
+          held.updated(h, tx.copy(location = None))
+        case Some(_) => held
+    )
+
+  /** `emptyLeiosTxCacheIndex` (`Reference.hs:90-96` at d6856cd1). The hashes are ordered by their
+    * bytes, as the reference's `Map` s order them, never hashed: a body lists any hashes its
+    * producer chooses, and `Bytes.hashCode` collisions are cheap to make, so a hash map of them
+    * could be made to take time quadratic in a body's size under the fetch logic's lock.
+    */
+  def empty[A, V]: LeiosTxCacheIndex[A, V] = ordered(summon)
+
+  /** The empty index whose transactions are ordered by `txs`: [[empty]], or, in tests, an ordering
+    * that counts its comparisons.
+    */
+  def ordered[A, V](txs: Ordering[LeiosTxHash]): LeiosTxCacheIndex[A, V] =
     LeiosTxCacheIndex(
+      Word64.fromUnsigned(0L),
       SortedMap.empty,
-      0,
-      SortedMap.empty[EbHash, BodyState[B]](using ebs),
-      SortedMap.empty[LeiosTxHash, TxState[A, V]](using txs),
-      BigInt(0)
+      SortedMap.empty[LeiosTxHash, TrackedTx[A, V]](using txs)
     )
