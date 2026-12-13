@@ -74,7 +74,7 @@ private[log] object DiffusionLines:
     )
 
   /** A duration as the reference writes a `NominalDiffTime`: its exact number of seconds. */
-  private def seconds(duration: FiniteDuration): BigDecimal =
+  private[log] def seconds(duration: FiniteDuration): BigDecimal =
     BigDecimal(
       java.math.BigDecimal.valueOf(duration.toNanos, 9).stripTrailingZeros.toPlainString
     )

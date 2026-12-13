@@ -234,13 +234,29 @@ enum DiscardReason:
     */
   case Certificate
 
+/** When a line of the forger happened: when it was made, or, for a line of a block built ahead of
+  * its slot and handed over, when the slot's onset confirmed the block, with the time the step
+  * itself ran (#1742). The confirmation is a step of its own: at the onset the forging fiber checks
+  * that forging is enabled and that the credentials, the block context and the slot's inputs are
+  * those the block was built with, and hands the block over only if they are.
+  */
+enum Stamp:
+  case Made(made: Instant)
+  case Confirmed(confirmed: Instant, built: Instant)
+
+  /** The line's time. */
+  def at: Instant = this match
+    case Made(made)              => made
+    case Confirmed(confirmed, _) => confirmed
+
 trait ForgeEvents[F[_]]:
   def emit(event: ForgeEvent): F[Unit]
 
   /** `event`, which happened at `at`: a line the forger held until its slot's outcome was final
-    * keeps the time it was made (#1101). A sink that has no use for the time drops it.
+    * keeps the time it was made (#1101), or of a block built ahead of its slot, the time of its
+    * confirmation with the time it was made (#1742). A sink that has no use for the time drops it.
     */
-  def emitAt(@unused at: Instant, event: ForgeEvent): F[Unit] = emit(event)
+  def emitAt(@unused at: Stamp, event: ForgeEvent): F[Unit] = emit(event)
 
 /** Block production for one pool, in the Praos protocol, from a leader schedule computed ahead of
   * the slots (#1101, [the design](../../../../../../../../../docs/design/leader-schedule.md)). Four
@@ -1033,9 +1049,11 @@ final class Forger[F[_]: Async, S](
       last: Instant => Vector[Held[F]]
   ): F[Vector[Held[F]]] =
     now.map { at =>
-      val start: Held[F] = Held.Line(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)), at)
+      val start: Held[F] =
+        Held.Line(ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)), Stamp.Made(at))
       val state = kes.collect {
-        case (generation, Some(info)) if reached => Held.Kes[F](slot, generation, Right(info), at)
+        case (generation, Some(info)) if reached =>
+          Held.Kes[F](slot, generation, Right(info), Stamp.Made(at))
       }
       start +: (state.toVector ++ last(at))
     }
@@ -1126,7 +1144,7 @@ final class Forger[F[_]: Async, S](
                       case Left(e) => failedEnd(slot, e, info)
                       case Right(Left(failure)) =>
                         ended(slot, info, reached = false)(at =>
-                          Vector(Held.Kes(slot, generation, Left(failure), at))
+                          Vector(Held.Kes(slot, generation, Left(failure), Stamp.Made(at)))
                         ).map(Forger.Decision.Ends(_))
                       case Right(Right(_)) =>
                         // the schedule's answer, or the check, under a lease on the credentials
@@ -1180,7 +1198,7 @@ final class Forger[F[_]: Async, S](
         ended(slot, info, reached = false)(at =>
           Vector(
             Held.Effect(liveGeometry.flatMap(g => stats.failed(g.epochOf(slot)))),
-            Held.Line(ForgeEvent.Failed(slot, e), at)
+            Held.Line(ForgeEvent.Failed(slot, e), Stamp.Made(at))
           )
         ).map(Forger.Decision.Ends(_))
       )(_.raise[F, Forger.Decision[F]])
@@ -1347,10 +1365,14 @@ final class Forger[F[_]: Async, S](
     current match
       case built: Attempted.Built[F, S] =>
         (pause(Forger.Point.Begun(slot)) *> holds(slot, built.prepared)).flatMap {
+          // confirmed at the onset: its lines are written at the confirmation, each with the time
+          // it was made ahead of the slot (#1742)
           case None =>
-            handover(slot, built).map(lines =>
-              Final.Lines(discards ++ lines, built.prepared.generation)
-            )
+            now
+              .flatMap(confirmed =>
+                handover(slot, built.copy(held = built.held.map(_.confirmedAt(confirmed))))
+              )
+              .map(lines => Final.Lines(discards ++ lines, built.prepared.generation))
           case Some(why) =>
             discarded(slot, why, built).flatMap(line =>
               admittedNow(slot).flatMap(forgeNow(slot, _)).map { again =>
@@ -1424,7 +1446,7 @@ final class Forger[F[_]: Async, S](
     val hash = a match
       case b: Attempted.Built[F, S] => Some(b.prepared.block.header.hash)
       case _: Attempted.Ended[F, S] => None
-    now.map(at => Held.Line(ForgeEvent.Discarded(slot, why, hash), at))
+    now.map(at => Held.Line(ForgeEvent.Discarded(slot, why, hash), Stamp.Made(at)))
 
   /** `slot` forged now, from the node as it is, and its final result: a block handed over, a
     * refusal, or not led; nothing while forging is disabled, as the reference runs no forging
@@ -1445,7 +1467,9 @@ final class Forger[F[_]: Async, S](
           case Attempted.Ended(_, Why.NotLed(generation, info), _) =>
             now.map(at =>
               Final.NotLed(
-                Vector(Held.Line(ForgeEvent.Discarded(slot, DiscardReason.NotLed, None), at)),
+                Vector(
+                  Held.Line(ForgeEvent.Discarded(slot, DiscardReason.NotLed, None), Stamp.Made(at))
+                ),
                 generation,
                 info
               )
@@ -1572,7 +1596,7 @@ final class Forger[F[_]: Async, S](
       case Held.Withdrawal(run) => run
     }
 
-  private def trace(t: ForgeTrace, at: Instant): F[Unit] =
+  private def trace(t: ForgeTrace, at: Stamp): F[Unit] =
     liveGeometry
       .flatMap(g => stats.record(g.epochOf(t.slot), t)) *> events.emitAt(at, ForgeEvent.Loop(t))
 
@@ -1587,9 +1611,10 @@ final class Forger[F[_]: Async, S](
     * final.
     */
   private final class Holding(held: Ref[F, Vector[Held[F]]])(using Handle[F, NodeError]):
-    def line(e: ForgeEvent): F[Unit] = now.flatMap(at => held.update(_ :+ Held.Line(e, at)))
+    def line(e: ForgeEvent): F[Unit] =
+      now.flatMap(at => held.update(_ :+ Held.Line(e, Stamp.Made(at))))
     def kes(slot: BigInt, generation: Long, r: Either[KesEvolutionError, KesInfo]): F[Unit] =
-      now.flatMap(at => held.update(_ :+ Held.Kes(slot, generation, r, at)))
+      now.flatMap(at => held.update(_ :+ Held.Kes(slot, generation, r, Stamp.Made(at))))
     def effect(run: F[Unit]): F[Unit] = held.update(_ :+ Held.Effect(run))
 
     /** The transactions the selection had no verdict on, which leave the mempool once the attempt
@@ -2664,17 +2689,28 @@ object Forger:
     * the counters and other effects of the outcome.
     */
   private[forge] enum Held[F[_]]:
-    case Line(event: ForgeEvent, at: Instant)
+    case Line(event: ForgeEvent, at: Stamp)
     case Kes(
         slot: BigInt,
         generation: Long,
         result: Either[KesEvolutionError, KesInfo],
-        at: Instant
+        at: Stamp
     )
     case Effect(run: F[Unit])
 
     /** Transactions leaving the mempool, run before a block is handed over or with the lines. */
     case Withdrawal(run: F[Unit])
+
+    /** This, of an attempt made ahead of its slot whose block the slot's onset confirmed at
+      * `confirmed` ([[holds]]): a line made before then is written at the confirmation, with the
+      * time it was made ([[Stamp.Confirmed]]); the rest is as it was.
+      */
+    def confirmedAt(confirmed: Instant): Held[F] = this match
+      case Line(event, Stamp.Made(made)) if made.isBefore(confirmed) =>
+        Line(event, Stamp.Confirmed(confirmed, made))
+      case Kes(slot, generation, result, Stamp.Made(made)) if made.isBefore(confirmed) =>
+        Kes(slot, generation, result, Stamp.Confirmed(confirmed, made))
+      case held @ (Line(_, _) | Kes(_, _, _, _) | Effect(_) | Withdrawal(_)) => held
 
   /** Why an attempt ended without a block. */
   private[forge] enum Why:
@@ -2695,7 +2731,7 @@ object Forger:
 
   /** `trace` as the one line that ends a slot, made at the time it is given. */
   private[forge] def traced[F[_]](trace: ForgeTrace): Instant => Vector[Held[F]] =
-    at => Vector(Held.Line(ForgeEvent.Loop(trace), at))
+    at => Vector(Held.Line(ForgeEvent.Loop(trace), Stamp.Made(at)))
 
   private[forge] def reasonOf(why: Why): DiscardReason = why match
     case Why.NotLed(_, _)                             => DiscardReason.NotLed

@@ -40,6 +40,13 @@
     "def node.log.Traced.approvedDeviation"
    ],
    "reason": "Scarab-only: the field of the reconnecting line that names a loss which is the firing of an approved deviation (ADR 0008, amendment of 2026-11-14, AlreadyRequested), so that its firings can be counted; the reference does not make that refusal, so it has no such trace"
+  },
+  {
+   "definitions": [
+    "class node.log.Traced.Stamped",
+    "given node.log.Traced.withStamp"
+   ],
+   "reason": "a forge line's time and, for a block built ahead of its slot, its `built` field (#1742): Scarab's own field, which the specification's extra-field rule admits and locli ignores"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Traced.scala"

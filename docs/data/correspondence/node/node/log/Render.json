@@ -36,5 +36,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.log.Render.fractional"
+   ],
+   "reason": "the time with a fraction of a second, shared by the reference format's `at` and a forge line's `built`"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/log/Render.scala"
 }

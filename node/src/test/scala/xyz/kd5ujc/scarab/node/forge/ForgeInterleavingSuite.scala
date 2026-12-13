@@ -34,7 +34,7 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
     */
   private final case class Ran(
       events: Vector[ForgeEvent],
-      stamped: Vector[(Instant, ForgeEvent)],
+      stamped: Vector[(Stamp, ForgeEvent)],
       stats: Map[BigInt, ForgeEpochStats]
   )
 
@@ -700,7 +700,8 @@ class ForgeInterleavingSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught w
       }
     yield
       val adopted = ran.stamped.collect {
-        case (at, ForgeEvent.Loop(ForgeTrace.AdoptedBlock(slot, _, _, _))) if slot == s => at
+        case (stamp, ForgeEvent.Loop(ForgeTrace.AdoptedBlock(slot, _, _, _))) if slot == s =>
+          stamp.at
       }
       assertEquals(adopted.size, 1, ran.stamped.toString)
       assert(!adopted.head.isBefore(geometry.slotStart(s)), s"handed over at ${adopted.head}")
