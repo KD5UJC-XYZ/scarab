@@ -54,6 +54,10 @@ object ReferenceName:
     case EventKind.ServerHeaderUpdate =>
       Mirrored("ChainSync.ServerHeader.Update", "ChainSyncServer.Update")
     case EventKind.SendBlock => Mirrored("BlockFetch.Server.SendBlock", "BlockFetchServer")
+    // `ShutdownTrace`, under cardano-node's `Shutdown` tracer (cardano-node 11.1.3,
+    // `Cardano/Node/Tracing/Tracers/Shutdown.hs` 36-41 and 53-62)
+    case EventKind.ShutdownArmedAt    => Mirrored("Shutdown.ArmedAt", "ShutdownArmedAt")
+    case EventKind.RequestingShutdown => Mirrored("Shutdown.Requesting", "RequestingShutdown")
     case EventKind.Started | EventKind.Blst | EventKind.PraosSyncUntrusted |
         EventKind.ReferenceBuild | EventKind.UnstableReferenceBuild |
         EventKind.OfficialConfiguration | EventKind.ConfigKeysIgnored | EventKind.Listening |

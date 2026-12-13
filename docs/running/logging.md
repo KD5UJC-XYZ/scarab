@@ -15,19 +15,19 @@ libraries' lines (`Library`) and `cpuStarvation` are the exception: they reach t
 `Dispatcher` and are stamped when it runs them, after the lines handed to it before them have been written, so a slow
 sink can still make them late (#1742). The lines of a slot the forger leads are held until the slot's outcome is final (#1101): each keeps the
 time it was made, so a block forged ahead of its slot shows a `forged` time before the slot's onset, and a slot's
-lines can follow lines of later times. **Without a `--log-*` flag** every line of the node
-goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. The scenarios of `devnet.py` and the run watchers parse
+lines can follow lines of later times. **Without a `--log-*` flag**, under `follow`, every line of the node
+goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. Under `run`, stdout writes the reference's format instead, with the thresholds of the configuration file's `TraceOptions` ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). The scenarios of `devnet.py` and the run watchers parse
 these lines; the field names and values are fixed by a golden (`fixtures/log/golden.jsonl`, `LogGoldenSuite`).
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--log-stdout json\|human\|cardano\|off` | `json` | the stdout sink and its format |
+| `--log-stdout json\|human\|cardano\|off` | `json` under `follow`, `cardano` under `run` | the stdout sink and its format |
 | `--log-stderr json\|human\|cardano\|off` | `off` | an error stream on stderr; it lets through `Warning` and above unless a `--log-severity stderr:...` says otherwise |
 | `--log-file <path>` | off | a log file, appended to (a restart continues it) and rotated by size: at `--log-file-size` it becomes `<path>.1`, the older ones move up to `<path>.<keep>`, and a new `<path>` starts |
 | `--log-file-format json\|human\|cardano` | `json` | with `--log-file` |
 | `--log-file-size N[K\|M\|G]` | `100M` | with `--log-file`: the size at which the file turns over (powers of 1024, at least `1K`); a line is never split |
 | `--log-file-keep N` | `10` | with `--log-file`: rotated files kept |
-| `--log-severity [<sink>:]<namespace>=<Severity\|Silence>` | everything but `Library` and `Forge`, which are `Info`, the Genesis traces the reference leaves out, which are `Notice`, and the [block diffusion](#block-diffusion) lines, which are `Warning` (stderr: `Warning`) | repeatable: the least severity `<sink>` (`stdout`, `stderr` or `file`; every sink without the prefix) lets through for `<namespace>`; `Silence` lets nothing through |
+| `--log-severity [<sink>:]<namespace>=<Severity\|Silence>` | under `run`, for stdout and the log file, the configuration file's `TraceOptions` ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)); under `follow`, and for stderr under `run`, everything but `Library` and `Forge`, which are `Info`, the Genesis traces the reference leaves out, which are `Notice`, and the [block diffusion](#block-diffusion) lines, which are `Warning` (stderr: `Warning`) | repeatable: the least severity `<sink>` (`stdout`, `stderr` or `file`; every sink without the prefix) lets through for `<namespace>`; `Silence` lets nothing through |
 | `--log-every [<sink>:]<namespace>=N` | `1` | repeatable: `<sink>` keeps the first line of every `N` of `<namespace>` (one count for the namespace named) |
 
 A namespace is `*` (everything), an area (`Node`, `Chain`, `Ledger`, `Rules`, `Net`, `Mempool`, `Forge`, `Storage`,
@@ -104,9 +104,10 @@ the line, one per peer's protocol among others; a JVM thread runs many fibers, s
 A kind whose line is the reference's trace of that name, with the reference's severity and every field the reference
 writes, is written under the reference's namespace, and its `data` starts with the reference's `kind`. These are the
 forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but `forgedInvalidBlock`, whose `reason`
-is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; and the lines of a block's way through the
+is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; the lines of a block's way through the
 node ([block diffusion](#block-diffusion)) and `resourceStats`, under the reference's (`ChainSync.Client.DownloadedHeader`,
-`Resources` and so on). Every other kind is written under
+`Resources` and so on); and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
+`Shutdown.ArmedAt` and `Shutdown.Requesting`. Every other kind is written under
 `Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
 reference's namespaces never takes a line of Scarab's for one of the reference's. A kind moves to the reference's
 namespace when its line is aligned with the reference's (#1742). The severity and sampling flags name Scarab's
@@ -120,8 +121,9 @@ node's are deeper (`ChainDB.AddBlockEvent.AddedToCurrentChain`), and both levels
 cannot name a namespace that does not exist. The frequency limit is a count (one line in `N`), not trace-dispatcher's
 rate limiter (messages per second, with a budget that starts and stops it and messages about the limiting): the lines
 kept do not depend on timing, so two runs of the same chain keep the same lines, and during a sync one `extended` in
-`N` is readable whatever the speed. The configuration is on the command line, not the `TraceOptions` of the
-configuration file (which is still ignored). There is no forwarder (`cardano-tracer`), no detail level and no EKG;
+`N` is readable whatever the speed. The configuration is on the command line; the `TraceOptions` of the
+configuration file are ignored under `follow`, and under `run` set the least severity each line needs to be written to stdout or the log file; stderr keeps
+Scarab's thresholds ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). There is no forwarder (`cardano-tracer`), no detail level and no EKG;
 the metrics are the Prometheus endpoint below. The JSON lines keep the node's own format, not the Haskell node's
 `{"at", "ns", "data", "sev", "thread", "host"}`.
 
@@ -144,7 +146,7 @@ reference's ChainDB writes it.
 A block's way through the node is seven lines, the reference's traces with their fields: `downloadedHeader`,
 `sendFetchRequest` and `completedBlockFetch` as it comes in, `addedToCurrentChain` or `switchedToAFork` as it is
 adopted, `serverHeaderUpdate` and `sendBlock` as it goes out. They are what an evaluation reads to tell where a
-block's time goes (`sendFetchRequest` is one for each range requested, named by its last block), so without a flag none is written and no line is built: the servers
+block's time goes (`sendFetchRequest` is one for each range requested, named by its last block), so under `follow` without a flag none is written and no line is built (under `run` the configuration file's `TraceOptions` decide, see [flags.md](flags.md#run-the-command-line-of-cardano-node-run)): the servers
 are given nothing to tell, and the peers' observations and the adoptions are dropped before their lines are made.
 What stays is mainly a reading of the wall clock as each header, or each batch of headers, arrives, as each block
 request is sent and as each block arrives, and the adoption's event, still built and passed to the metrics, which do not read it.
@@ -156,8 +158,9 @@ of each line, and the milliseconds between the steps.
 ### Resources
 
 `resourceStats` is the reference's `Resources`, what the process has used, once a second, with its fields. A reading
-is a few small files of `/proc/self` and the JVM's own counters, and none is taken unless a `--log-severity` asks for
-the line (`--log-severity file:Node.ResourceStats=Info`).
+is a few small files of `/proc/self` and the JVM's own counters, and none is taken unless a sink admits the line: under `follow` a `--log-severity`
+(`--log-severity file:Node.ResourceStats=Info`), under `run` also the configuration file's `TraceOptions`
+(`"Resources": {"severity": "Info"}`).
 
 | Field | Scarab | the Haskell node |
 |---|---|---|
@@ -196,6 +199,8 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `localSocketUp` | `Node.LocalSocketUp` | Info | `path`, `socket` |
 | `runLocalServer` | `Node.RunLocalServer` | Info | `localAddress` (as `path`) |
 | `diffusionErrored` | `Node.DiffusionErrored` | Critical | `error`, the reference's text of the failure; the node-to-client socket could not be set up (its bind, or the status of the socket or its directory, failed), the node-to-node listener could not be set up (its socket, an option or its bind failed), or the accept loop of either stopped, and the node exits with 1 |
+| `shutdownArmedAt` | `Node.ShutdownArmedAt` | Warning | `limit`, the reference's form of the limit (`{"tag":"ASlot","contents":1200}`, or `ABlock`); `--shutdown-on-slot-synced` or `--shutdown-on-block-synced` was given, and the run ends once the tip of the node's chain reaches it. The reference's `Shutdown.ArmedAt` |
+| `requestingShutdown` | `Node.RequestingShutdown` | Warning | `reason`, the reference's text with the tip's slot or block number (`spawnLimitTerminator: reached target slot SlotNo 1201`); the tip reached the limit, and the node closes its stores and exits with 0. The reference's `Shutdown.Requesting` |
 | `memory` | `Node.Memory` | Info | `sample` |
 | `resourceStats` | `Node.ResourceStats` | Info | `CentiCpu`, `CentiBlkIO` (hundredths of a second since the process began), `RSS`, `Threads`, `FsRd`, `FsWr` (the kernel's figures); `CentiGC`, `CentiMut`, `GcsMajor`, `GcsMinor`, `Alloc`, `Live`, `Heap` (the JVM's, see [resources](#resources)); `NetRd`, `NetWr` (0: not measured, as in the reference); once a second, and not taken unless a `--log-severity` admits `Info` |
 | `cpuStarvation` | `Node.CpuStarvation` | Warning | `clockDriftMs`, `threshold`, `intervalMs` |

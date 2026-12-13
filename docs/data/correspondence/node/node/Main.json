@@ -48,5 +48,25 @@
   "val node.Main.InterruptExitCode": null,
   "val node.Main.StallExitCode": null
  },
+ "entries": {
+  "def node.Main.listenAddress": {
+   "class": "Mirror",
+   "digest": "aadca6c43ef07983",
+   "note": "the node-to-node server only in InitiatorAndResponder mode: InitiatorOnly runs peer selection alone, whatever addresses are configured",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-network/lib/Ouroboros/Network/Diffusion.hs",
+     "lines": [
+      763,
+      803
+     ],
+     "repository": "IntersectMBO/ouroboros-network",
+     "revision": "c45735a56c567fa977969173d18943bac6bb3821",
+     "symbol": "runM"
+    }
+   ]
+  }
+ },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/Main.scala"
 }
