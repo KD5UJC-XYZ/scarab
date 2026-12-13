@@ -525,7 +525,51 @@ trait NodeTypeCodecs extends VocabularyCodecs:
     * ([[eraProposals]]).
     */
   def conwayProposals(using ProtVer): Codec[EraProposals[Conway]] =
-    eraProposals(eraGovActionState(conwayProposal))
+    eraProposals(
+      eraGovActionState(
+        Record
+          .of[ConwayActionStateItems](actionStateItems(conwayProposal))
+          .imap(Tuple.fromProductTyped(_))(ConwayActionStateItems.apply.tupled)
+      )
+    )
+
+  /** The items of an action's state ([[eraGovActionState]]) in the order they are written. */
+  private type ActionStateItems[E <: EraTag] = (
+      GovActionId,
+      Map[Credential, Vote],
+      Map[Credential, Vote],
+      Map[Bytes, Vote],
+      ProposalProcedure[E],
+      BigInt,
+      BigInt
+  )
+
+  /** The items of a Conway action's state, named as the flat record's reader named them
+    * ([[govActionState]]), so that a decode error's path names the item it is in, as there.
+    */
+  private final case class ConwayActionStateItems(
+      id: GovActionId,
+      committeeVotes: Map[Credential, Vote],
+      drepVotes: Map[Credential, Vote],
+      poolVotes: Map[Bytes, Vote],
+      proposal: ProposalProcedure[Conway],
+      proposedIn: BigInt,
+      expiresAfter: BigInt
+  )
+
+  /** The codecs of an action state's items, its proposal `proposal`. */
+  private def actionStateItems[E <: EraTag](proposal: Codec[ProposalProcedure[E]])(using
+      ProtVer
+  ): Tuple.Map[ActionStateItems[E], Codec] =
+    (
+      govActionId,
+      sortedMap(nodeCredential, vote),
+      sortedMap(nodeCredential, vote),
+      sortedMap(hash28, vote),
+      proposal,
+      amount,
+      amount
+    )
 
   /** `EnactState` at the Conway parameters ([[enactStateWith]]). */
   given enactState(using ProtVer): Codec[EnactState] = enactStateWith(Params.conwayCodec)
@@ -691,36 +735,14 @@ trait NodeTypeCodecs extends VocabularyCodecs:
           .orElse(anchor.check(p.pProcAnchor))
 
   /** `GovActionState era` (`Procedures.hs:295-333`, cardano-ledger f649f975, [[govActionState]]'s
-    * items), its proposal `proposal`: read into the era's ([[ConwayProposals.actionOf]]), and
+    * items, read and written by `items`): read into the era's ([[ConwayProposals.actionOf]]), and
     * written with each vote map as the flat record holds it, a view of the era's ([[VotesView]]),
     * which the writer sorts.
     */
-  private def eraGovActionState[E <: EraTag](proposal: Codec[ProposalProcedure[E]])(using
-      ProtVer
+  private def eraGovActionState[E <: EraTag](
+      items: Codec[ActionStateItems[E]]
   ): Codec[EraGovActionState[E]] =
-    eraRead(
-      Record.of[
-        (
-            GovActionId,
-            Map[Credential, Vote],
-            Map[Credential, Vote],
-            Map[Bytes, Vote],
-            ProposalProcedure[E],
-            BigInt,
-            BigInt
-        )
-      ](
-        (
-          govActionId,
-          sortedMap(nodeCredential, vote),
-          sortedMap(nodeCredential, vote),
-          sortedMap(hash28, vote),
-          proposal,
-          amount,
-          amount
-        )
-      )
-    )((id, committee, dreps, pools, p, proposedIn, expiresAfter) =>
+    eraRead(items)((id, committee, dreps, pools, p, proposedIn, expiresAfter) =>
       ConwayProposals
         .actionOf[E](id, committee, dreps, pools, p, proposedIn, expiresAfter)
         .left
@@ -768,9 +790,11 @@ trait NodeTypeCodecs extends VocabularyCodecs:
       )
     )
 
-  /** `GovActionState DijkstraEra`, its proposal [[dijkstraProposal]] ([[eraGovActionState]]). */
+  /** `GovActionState DijkstraEra`, its proposal [[dijkstraProposal]] ([[eraGovActionState]]), its
+    * items by their place.
+    */
   private def dijkstraGovActionState(using ProtVer): Codec[EraGovActionState[Dijkstra]] =
-    eraGovActionState(dijkstraProposal)
+    eraGovActionState(Record.of[ActionStateItems[Dijkstra]](actionStateItems(dijkstraProposal)))
 
   /** `Proposals DijkstraEra` ([[eraProposals]]). */
   private def dijkstraProposals(using ProtVer): Codec[EraProposals[Dijkstra]] =

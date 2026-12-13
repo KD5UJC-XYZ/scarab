@@ -105,6 +105,73 @@ class ConwayProposalsCodecSuite extends ScalaCheckSuite:
     }
   }
 
+  /** An action's state whose last item, the epoch it expires after, is a byte string. */
+  private type BadExpiry =
+    (
+        GovActionId,
+        Map[Credential, Vote],
+        Map[Credential, Vote],
+        Map[Bytes, Vote],
+        Proposal,
+        BigInt,
+        Bytes
+    )
+
+  private def badExpiry(using ProtVer): Codec[(PrevIds, Vector[BadExpiry])] =
+    val c = HaskellStateCodecs
+    Record.of[(PrevIds, Vector[BadExpiry])](
+      (
+        c.prevIds,
+        Wire.seqOf(
+          Record.of[BadExpiry](
+            (
+              c.govActionId,
+              Wire.sortedMapOf(c.nodeCredential, c.vote),
+              Wire.sortedMapOf(c.nodeCredential, c.vote),
+              Wire.sortedMapOf(Wire.hash(28), c.vote),
+              c.proposal,
+              Wire.word(64),
+              Wire.hash(28)
+            )
+          )
+        )
+      )
+    )
+
+  test(
+    "a malformed item of an action's state is named in the error's path, as the flat reader names it"
+  ) {
+    given ProtVer = version(10)
+    val bytes = badExpiry.encodeUnchecked(
+      (
+        PrevIds(),
+        Vector(
+          (
+            GovActionId(Bytes.wrap(Array.fill(32)(1.toByte)), 0),
+            Map.empty,
+            Map.empty,
+            Map.empty,
+            Proposal(
+              0,
+              RewardAccount(0, Credential.Key(Bytes.wrap(Array.fill(28)(9.toByte)))),
+              GovAction.Info
+            ),
+            BigInt(1),
+            Bytes.wrap(Array.fill(28)(7.toByte))
+          )
+        )
+      )
+    )
+    val flat = read(flatRecord, bytes).swap.map(_.deepest.path).toOption
+    assert(
+      flat.exists(_.lastOption.contains("expiresAfter")),
+      s"the flat reader's path: $flat"
+    )
+    families.foreach { (family, codec) =>
+      assertEquals(read(codec, bytes).swap.map(_.deepest.path).toOption, flat, family)
+    }
+  }
+
   // ---- Dijkstra's proposals, whose writer shares the views
 
   private type FlatDijkstraAction = (

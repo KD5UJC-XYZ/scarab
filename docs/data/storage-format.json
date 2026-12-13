@@ -9,7 +9,7 @@
   "decided_at": "2026-12-11T18:47:40Z",
   "decision": "The owner approved the change in a pull request of its own, the one-off path exception before it and its removal after it, and the shared vote maps inside it as an Optimisation (REF-6).",
   "question": "Storage format change (FMT-1, #85): may a pull request of its own make Conway's ledger state hold its proposals in the typed form Dijkstra's state already uses? What changes: the code of the governance-state codec in NodeTypeCodecs.scala and GovStateCodecs.scala, and the code, not the byte literals, of the V10BodyCases and V10BodyGoldenSuite goldens. What does not: no format version, migration, registry change or fixture regeneration; every persisted byte is unchanged, as the existing golden bytes and a new encoder-equality property show. Deployed V8 stores keep their bytes and are read through this codec after their migration on open. One change in reading: a native snapshot whose proposals the reference's construction refuses (an unattached action, a repeated id, an undecodable proposal) is refused at restore, so the node takes an older snapshot or replays, where today it is read and the node stops at the first Conway block; no written snapshot is expected to hold one, which is not verified across deployed stores. Staging: mirror-only preparatory pull requests first, then a one-off path-exception pull request (itself a storage format change) for the change's other files, removed after the change merges. The flat record's vote maps are shared with the typed ones inside the change, as an Optimisation (REF-6). Alternatives without a format change: the shared vote maps alone, or a lazily converted second record.",
-  "surface_sha256": "1ac7af030e174288e833e8c9662d5b328fef13756e7c4c5c3848e5f41a41553c"
+  "surface_sha256": "759629cdd1839f715e98f4c7c8b584856f12191ebf844762a7354a5702ff76e5"
  },
  "surface": {
   "fixtures": {
@@ -233,7 +233,7 @@
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/HaskellStateCodecs.scala": "eff5766f1249ba4843cb3e22e9819133370f4d955094cd283d6d96ee3c7ae9c9",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/LedgerFileCodecs.scala": "b978f47d5d86a5c6226cafcb27fa566e5420554c734dcee68bd0f267e98a5999",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeOrders.scala": "344093d18720fc3e064dabca426d2eb1ace16246a5b18d279407e453298b960c",
-   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeTypeCodecs.scala": "e643625f8eabc86a7e8e8473d2726dbd864fdddf5c881f29b9046d045f71dfd7",
+   "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/NodeTypeCodecs.scala": "b2701cca60aa76132a722682d36b17ea83a6059065470ac5dbdcae2fc556c553",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Params.scala": "41c5941c850388e1eb68d2ab6dfb2e3c7361167ea0eb80218c17a876f221442d",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/ProposalsReading.scala": "1db8028ebb4238a55e1dc869d46aa98db7333d7b5eb510a0763bc0aad382a1e1",
    "storage/src/main/scala/xyz/kd5ujc/scarab/storage/haskell/state/Record.scala": "3cc9db95616e5b058f27d41da49f4a273699cc46ab98cb7b2dc9f1e6a7939c46",
