@@ -63,7 +63,7 @@ class SchemaTest(unittest.TestCase):
         self.assertTrue([f for f in unlike["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")],
                         unlike["failures"])
 
-    def test_a_waiver_compares_only_the_values_that_break_the_schema_and_their_whole_form(self):
+    def test_a_waiver_takes_only_the_values_that_break_the_schema_in_the_reference_s_form(self):
         removed = '{"at":"2026-09-07T12:38:40.148260425Z","ns":"Mempool.RemoveTxs","data":{"kind":"TraceMempoolRemoveTxs",' \
             '"txs":[%s],"mempoolSize":{"bytes":0,"numTxs":0}},"sev":"Info","thread":"54","host":"node-1"}'
         tx = '{"tx":{"txid":"%s"}}'
@@ -81,6 +81,22 @@ class SchemaTest(unittest.TestCase):
                                   schemas=SCHEMAS)
         self.assertTrue([f for f in bad["failures"] if f.startswith("ChainDB.LedgerEvent.Snapshot.TookSnapshot")],
                         bad["failures"])
+        # an id of digits only is the reference's form; one too short is not, nor a slot with a leading zero
+        def judged(our_id, their_id):
+            return observability.judge(LINES + [removed % (tx % our_id)], {"other": LINES + [removed % (tx % their_id)]},
+                                       schemas=SCHEMAS)["failures"]
+        self.assertFalse([f for f in judged("12345678", "abcdef01") if f.startswith("Mempool.RemoveTxs")])
+        self.assertTrue([f for f in judged("7", "12345678") if f.startswith("Mempool.RemoveTxs")])
+        zero = observability.judge(LINES + [snapshot % ("RealPoint (SlotNo 00123) " + "ab" * 32)],
+                                   {"other": LINES + [snapshot % ("RealPoint (SlotNo 123) " + "ab" * 32)]},
+                                   schemas=SCHEMAS)
+        self.assertTrue([f for f in zero["failures"] if f.startswith("ChainDB.LedgerEvent.Snapshot.TookSnapshot")],
+                        zero["failures"])
+        good = observability.judge(LINES + [snapshot % ("RealPoint (SlotNo 124) " + "cd" * 32)],
+                                   {"other": LINES + [snapshot % ("RealPoint (SlotNo 123) " + "ab" * 32)]},
+                                   schemas=SCHEMAS)
+        self.assertFalse([f for f in good["failures"] if f.startswith("ChainDB.LedgerEvent.Snapshot.TookSnapshot")],
+                         good["failures"])
 
     def test_a_schema_keyword_this_reader_does_not_check_is_refused(self):
         with self.assertRaises(ValueError):

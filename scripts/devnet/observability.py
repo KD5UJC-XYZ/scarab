@@ -237,39 +237,48 @@ def schema_problems(events, schemas):
     return found
 
 
-RUN = re.compile(r"[0-9a-f]{8,}|[0-9]+")
+# The forms cardano-node 938cba99 writes where the specification asks another (its section 8): a point or a
+# `ChainHash` at genesis (`Render.hs` 131, 146, 177), a transaction's id cut to 8 hex digits (`Era/Shelley.hs` 99),
+# and a snapshot's tip as the `show` of a `RealPoint`; the last key of a problem's path selects the field's own.
+GENESIS = r"genesis \(origin\)|GenesisHash"
+REFERENCE_FORMS = {
+    "txid": re.compile(r"[0-9a-f]{8}"),
+    "tip": re.compile(r"RealPoint \(SlotNo (0|[1-9][0-9]*)\) [0-9a-f]{64}|" + GENESIS),
+}
+REFERENCE_GENESIS = re.compile(GENESIS)
 
 
-def form(value):
-    """The form of a value: a string with each run of 8 or more lowercase hex digits (an id, a hash) replaced by its
-    length and each other run of decimal digits (a number) by `9`, its other characters kept; a missing key
-    `missing`; any other value its JSON type."""
+def reference_form(path, value):
+    """Whether `value`, which breaks the schema at `path`, is written in a form the reference writes there: a key the
+    reference's line also lacks, or a string the field's grammar (`REFERENCE_FORMS`, else genesis's) matches whole."""
     if value is MISSING:
-        return "missing"
-    if not isinstance(value, str):
-        return json_type(value)
-    return RUN.sub(lambda m: f"<{len(m.group())}>" if len(m.group()) >= 8 and not m.group().isdigit() else "9", value)
+        return True
+    grammar = REFERENCE_FORMS.get(path.rsplit("/", 1)[-1], REFERENCE_GENESIS)
+    return isinstance(value, str) and grammar.fullmatch(value) is not None
 
 
-def problem_forms(events, schemas):
-    """{(namespace, problem): the forms of the values that break it} of the lines that have each schema problem."""
+def problems_of(events, schemas):
+    """{(namespace, problem): whether every value that breaks it is in a form the reference writes} of the lines that
+    have each schema problem."""
     found = {}
     for event in events:
         for path, why, value in schemas.located(event):
-            found.setdefault((event["ns"], f"{path}: {why}"), set()).add(form(value))
+            key = (event["ns"], f"{path}: {why}")
+            found[key] = found.get(key, True) and reference_form(path, value)
     return found
 
 
 def shared_with_references(schema, references, schemas, events):
     """`schema`, the `schema_problems` of `events`, with each problem the Haskell nodes' lines of the same namespace
-    also have moved from `problems` to `asReference`, where every value of ours it names has a form one of theirs has
-    (`form`): there the specification and the reference differ (its section 8), and the log writes the reference's
-    form. A problem no reference line shares, or a value of a form the reference never wrote, stays one."""
-    theirs = problem_forms([e for each in references.values() for e in each], schemas)
-    ours = problem_forms(events, schemas)
+    also have moved from `problems` to `asReference`, where every value of ours that breaks it is in the form the
+    reference writes there (`reference_form`): there the specification and the reference differ (its section 8), and
+    the log writes the reference's form. A problem no reference line shares, or a value in no form of the reference,
+    stays one."""
+    theirs = problems_of([e for each in references.values() for e in each], schemas)
+    ours = problems_of(events, schemas)
     for ns, entry in schema.items():
         def shared(p):
-            return (ns, p) in theirs and ours.get((ns, p), set()) <= theirs[(ns, p)]
+            return (ns, p) in theirs and ours.get((ns, p), False)
         entry["asReference"] = {p: seen for p, seen in entry["problems"].items() if shared(p)}
         entry["problems"] = {p: seen for p, seen in entry["problems"].items() if not shared(p)}
     return schema
