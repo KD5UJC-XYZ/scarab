@@ -257,7 +257,16 @@ class LogGoldenSuite extends CatsEffectSuite:
           Log
             .follower[IO](None)
             .emit(
-              FollowerEvent.SwitchedToAFork(point(4200, 0xab), praosView, praosView, Some(reason))
+              FollowerEvent.SwitchedToAFork(
+                ChainSync.Point
+                  .Block(
+                    ChainSync.UInt64.saturating(4200),
+                    Bytes.wrap(Array.fill(32)(0xab.toByte))
+                  ),
+                praosView,
+                praosView,
+                Some(reason)
+              )
             )
         )
         _ <- diffusion.traverse_(e => node(NodeEvent.Diffusion(Some(diffusionConnection), e)))
