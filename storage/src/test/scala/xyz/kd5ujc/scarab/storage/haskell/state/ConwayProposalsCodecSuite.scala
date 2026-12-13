@@ -42,9 +42,10 @@ import Wire.imap
   * writer), at each version a Conway state is written at, by the reference's and the native
   * snapshot's codecs of both layouts, for stores of actions of every purpose under roots, with the
   * votes of each role, voters of both credential kinds, several votes to an action and ids in
-  * another order than the one they were proposed in; the writer's bounds are the flat writer's; and
-  * those bytes read back into the same proposals. Dijkstra's governance state, whose writer now
-  * writes its vote maps through the same views, writes its proposals as it did
+  * another order than the one they were proposed in, and 23 and 24 actions and votes of each role,
+  * on either side of the ledger's switch to indefinite framing; the writer's bounds are the flat
+  * writer's; and those bytes read back into the same proposals. Dijkstra's governance state, whose
+  * writer now writes its vote maps through the same views, writes its proposals as it did
   * ([[flatDijkstraRecord]]). A native snapshot's proposals are read as written and then built as
   * `mkProposals` builds them (`Proposals.hs:338-354`, cardano-ledger f649f975), so an action that
   * attaches to nothing, or an id recorded twice, is refused.
@@ -169,6 +170,46 @@ class ConwayProposalsCodecSuite extends ScalaCheckSuite:
     )
     families.foreach { (family, codec) =>
       assertEquals(read(codec, bytes).swap.map(_.deepest.path).toOption, flat, family)
+    }
+  }
+
+  // ---- the framing of a long sequence of actions and of large vote maps
+
+  /** A store of `n` information actions, the first with `n` votes of each role: the ledger writes a
+    * sequence or a map of up to 23 entries with a definite head and a longer one indefinite
+    * (`Writer.variableArray`, `Writer.variableMap`).
+    */
+  private def wide(n: Int): Proposals =
+    def hash(i: Int, role: Int) = Bytes.wrap(Array.fill(28)(role.toByte).updated(0, i.toByte))
+    val voted = GovActionState(
+      id(100),
+      (0 until n).map(i => (Credential.Key(hash(i, 1)): Credential) -> Vote.Yes).toMap,
+      (0 until n).map(i => (Credential.Script(hash(i, 2)): Credential) -> Vote.No).toMap,
+      (0 until n).map(i => hash(i, 3) -> Vote.Abstain).toMap,
+      Proposal(0, RewardAccount(0, Credential.Key(hash(0, 4))), GovAction.Info),
+      1,
+      7
+    )
+    Proposals(voted +: Vector.tabulate(n - 1)(i => gas(10 + i, GovAction.Info)), PrevIds())
+
+  Vector(23, 24).foreach { n =>
+    test(s"$n actions, and $n votes of each role, are written as the flat store and read back") {
+      val store = wide(n)
+      val ps =
+        ConwayProposals.fromStored(store).fold(e => fail(s"the store does not read: $e"), identity)
+      Vector(9L, 10L, 11L).foreach { major =>
+        given ProtVer = version(major)
+        val bytes = flatRecord.encodeUnchecked(store)
+        assertEquals(bytes.value.contains(0x9f.toByte), n > 23, s"an indefinite sequence at $major")
+        assertEquals(bytes.value.contains(0xbf.toByte), n > 23, s"indefinite vote maps at $major")
+        families.foreach { (family, codec) =>
+          val written = codec.encodeUnchecked(ps)
+          assertEquals(written, bytes, s"$family bytes at version $major")
+          val back = read(codec, written)
+          assertEquals(back, Right(ps), s"$family reading at version $major")
+          assertEquals(back.map(codec.encodeUnchecked), Right(bytes), s"$family again at $major")
+        }
+      }
     }
   }
 
