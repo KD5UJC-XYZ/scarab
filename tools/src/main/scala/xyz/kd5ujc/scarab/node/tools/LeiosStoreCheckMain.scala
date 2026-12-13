@@ -40,8 +40,9 @@ object LeiosStoreCheckMain extends IOApp:
     text.split(':') match
       case Array(slot, hash) =>
         (
-          slot.toLongOption
-            .flatMap(n => Word64.from(BigInt(n)).toOption)
+          Option
+            .when(slot.nonEmpty && slot.forall(c => c >= '0' && c <= '9'))(BigInt(slot))
+            .flatMap(Word64.from(_).toOption)
             .toRight(Problem.Point(text)),
           Bytes.fromHex(hash).bimap(Problem.Hash(hash, _), EbHash.fromBytes)
         ).mapN(EbPoint(_, _))

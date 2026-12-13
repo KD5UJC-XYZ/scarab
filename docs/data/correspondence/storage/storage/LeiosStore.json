@@ -177,7 +177,7 @@
   "def storage.LeiosStore#lookupDownloadedEbClosure": {
    "class": "Mirror",
    "digest": "6bf599891c1e5b99",
-   "note": "the reference reader's read, which the forger takes to decide whether it certifies; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
+   "note": "the reference reader's read, which this pin's forger takes to decide whether it certifies, and Scarab's forger, which certifies without it as rc-2026w49's, for what the block carries; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "structure": "same",
    "upstream": [
     {

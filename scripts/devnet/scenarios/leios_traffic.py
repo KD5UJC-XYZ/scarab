@@ -542,7 +542,7 @@ def restart_verdict(events, store, restart, reference):
                 or not parent["announces"]:
             problems.append(f"target block {target['blockNo']} ({h[:16]}) is not a certifying block of the "
                             f"reference chain")
-        elif (store.get(parent["announces"]) or {}).get("closureTxs") is None:
+        elif (store.get((parent["slot"], parent["announces"])) or {}).get("closureTxs") is None:
             problems.append(f"the closure of {parent['announces']}, which target block {target['blockNo']} "
                             f"certifies, is not in the store after the restart")
     return {"verdict": "failed" if problems else "passed", "problems": problems, "resumed": resumed,
@@ -1015,7 +1015,7 @@ def _drive(args, root, started):
             judged["problems"] = judged["problems"] + restarted["problems"]
         if judged["problems"]:
             judged["verdict"] = "failed"
-        follow = {**follow, "verdict": judged, "storeChecked": len(hashes)}
+        follow = {**follow, "verdict": judged, "storeChecked": len(points)}
         if voting is not None:
             cast = follower_votes(events)
             acquired = {}

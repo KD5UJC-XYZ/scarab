@@ -38,7 +38,14 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{DijkstraClosure, LeiosClosureDefect}
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.{LeiosCommittee, LeiosSeat}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, EbHash, Era, LeiosTxHash, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{
+  DijkstraNotYet,
+  EbHash,
+  EbPoint,
+  Era,
+  LeiosTxHash,
+  ReferenceBuild
+}
 import xyz.kd5ujc.scarab.storage.MemoryUtxoStore
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
@@ -762,7 +769,6 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       DijkstraSnapshots
     }
     import xyz.kd5ujc.scarab.node.mempool.EbMeasure
-    import xyz.kd5ujc.scarab.protocol.EbPoint
     import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
     given cats.mtl.Raise[IO, StorageError] with
       def functor = cats.Functor[IO]
@@ -979,7 +985,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     "the endorser block is read where the parent's ledger announced one and the block certifies"
   ) {
     import cats.data.State
-    type Recorded[A] = State[Vector[EbHash], A]
+    type Recorded[A] = State[Vector[EbPoint], A]
     devnetStates.map { states =>
       val closure = Vector(
         LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal)) -> testnetProposal
@@ -997,7 +1003,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
               eb =>
                 State(asked =>
                   (
-                    asked :+ eb.hash,
+                    asked :+ eb,
                     stored(x => Option.when(x == announced.hash)(closure))(eb.hash)
                   )
                 )
@@ -1009,7 +1015,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       assertEquals(read(parent, certifies = false), (Vector.empty, None))
       read(parent, certifies = true) match
         case (asked, Some(MirrorDijkstra.Certified(point, Right(endorser)))) =>
-          assertEquals(asked, Vector(announced.hash))
+          assertEquals(asked, Vector(point))
           assertEquals(point.hash, announced.hash)
           assertEquals(point.slot.toBigInt, devnetChain.last._1.slot)
           assertEquals(endorser.references.hash, announced.hash)
@@ -1244,7 +1250,6 @@ object MirrorDijkstraSuite:
   final class Recording(asked: cats.effect.Ref[IO, Vector[EbHash]])
       extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
     import xyz.kd5ujc.scarab.storage.{BodyWritten, LeiosEb, LeiosStoreError, LocalFill}
-    import xyz.kd5ujc.scarab.protocol.EbPoint
     import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
     import cats.mtl.Raise
     private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the block rules"))
@@ -1272,7 +1277,6 @@ object MirrorDijkstraSuite:
   final class Holding(closures: Map[EbHash, Vector[(LeiosTxHash, Bytes)]])
       extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
     import xyz.kd5ujc.scarab.storage.{BodyWritten, LeiosEb, LeiosStoreError, LocalFill}
-    import xyz.kd5ujc.scarab.protocol.EbPoint
     import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
     import cats.mtl.Raise
     private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the certifier"))

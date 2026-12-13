@@ -119,12 +119,14 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       closures: Vector[Boolean]
   )
 
-  private def held(store: LeiosStore[IO]): IO[Held] =
+  /** What `store` holds, `first` the certified endorser block's point in it. */
+  private def held(store: LeiosStore[IO], first: EbPoint = certified): IO[Held] =
+    val asked = Vector(first, unvetoed, later)
     stored(
       (
         store.scanEbPoints,
-        Vector(certified, unvetoed, later).traverse(p => store.lookupEbBody(p).map(_.isDefined)),
-        Vector(certified, unvetoed, later).traverse(p => store.lookupEbClosure(p).map(_.isDefined))
+        asked.traverse(p => store.lookupEbBody(p).map(_.isDefined)),
+        asked.traverse(p => store.lookupEbClosure(p).map(_.isDefined))
       ).mapN(Held.apply)
     )
 
@@ -306,19 +308,21 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   Vector(
     (
       "held at its announcer's slot",
-      Vector(certified, unvetoed, later),
+      certified,
+      Vector(unvetoed, later),
       certifierRef.slot + 1,
       // the one nothing certifies is collected, and the one at the collection's slot stays
       Held(Vector(later), Vector(true, false, true), Vector(true, false, true))
     ),
     (
       "held only under a later announcement, after its certifier's slot",
-      Vector(reannounced, later),
+      reannounced,
+      Vector(later),
       reannounced.slot.toBigInt + 1,
       // every point is older than the collection's slot: the later endorser block goes too
       Held(Vector.empty, Vector(true, false, false), Vector(true, false, false))
     )
-  ).foreach { (how, seeds, collectedAt, expected) =>
+  ).foreach { (how, at, others, collectedAt, expected) =>
     test(
       s"an endorser block $how, whose promotion failed after its certifier's copy, is promoted " +
         "at the next open, so a collection past it keeps it"
@@ -344,7 +348,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           // the first run: both blocks are copied, and the certifier's promotion fails after its
           // append, which stops the copy runner and so the storage
           failed <- leiosStore.use { leios =>
-            stored(seeds.traverse_ { p =>
+            stored((at +: others).traverse_ { p =>
               leios.writeEbPoint(p, word32(1)) *> leios.writeEbBody(p, body(1), Vector.empty) *>
                 leios.writeTxs(p, Vector(0 -> tx(0)))
             }) *> typed(
@@ -369,7 +373,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           // the next run opens both stores again, then the store is collected past the certifier
           reopened <- leiosStore.use { leios =>
             typed(opened(leios).use(_.store.tip)).flatMap(tip =>
-              stored(leios.garbageCollect(word64(collectedAt))) *> held(leios).map(tip -> _)
+              stored(leios.garbageCollect(word64(collectedAt))) *>
+                held(leios, at).map(tip -> _)
             )
           }
         yield

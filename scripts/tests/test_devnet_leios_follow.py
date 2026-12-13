@@ -210,10 +210,10 @@ class RestartTest(unittest.TestCase):
 
     def test_the_restart_verdict_needs_the_target_parked_selected_again_and_its_closure_fetched(self):
         r, restart, after = self._restart()
-        store = {"e2": {"closureTxs": 4}}
+        store = {(20, "e2"): {"closureTxs": 4}}
         self.assertEqual(lt.restart_verdict(after, store, restart, r)["problems"], [])
         self.assertIn("is not in the store after the restart",
-                      lt.restart_verdict(after, {"e2": {"closureTxs": None}}, restart, r)["problems"][0])
+                      lt.restart_verdict(after, {(20, "e2"): {"closureTxs": None}}, restart, r)["problems"][0])
         forgot_none = [e | {"count": 0} if e["event"] == "forgotLeiosCertBlocks" else e for e in after]
         self.assertEqual(lt.restart_verdict(forgot_none, store, restart, r)["verdict"], "failed")
 
@@ -223,7 +223,7 @@ class RestartTest(unittest.TestCase):
         other = [{"event": "immutableOpened", "tip": {"slot": 10, "blockNo": 1, "hash": "h1"}},
                  {"event": "volatileResumed", "resumed": 2, "dropped": 1, "millis": 5},
                  {"event": "forgotLeiosCertBlocks", "count": 1}, extended(r[4])]
-        problems = lt.restart_verdict(other, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        problems = lt.restart_verdict(other, {(20, "e2"): {"closureTxs": 4}}, restart, r)["problems"]
         self.assertTrue(any("not among the blocks the start dropped" in p for p in problems), problems)
         self.assertTrue(any("was not selected again" in p for p in problems), problems)
 
@@ -232,7 +232,7 @@ class RestartTest(unittest.TestCase):
         r, restart, after = self._restart()
         early = [e | {"resumed": 0, "dropped": 3} if e["event"] == "volatileResumed" else e for e in after]
         early = early + [extended(r[2])]
-        problems = lt.restart_verdict(early, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        problems = lt.restart_verdict(early, {(20, "e2"): {"closureTxs": 4}}, restart, r)["problems"]
         self.assertTrue(any("which certifies nothing" in p for p in problems), problems)
 
     def test_a_tip_is_a_target_when_k_is_one(self):
@@ -242,14 +242,14 @@ class RestartTest(unittest.TestCase):
     def test_a_resume_that_does_not_account_for_the_logged_blocks_fails(self):
         r, restart, after = self._restart()
         short = [e | {"resumed": 0} if e["event"] == "volatileResumed" else e for e in after]
-        problems = lt.restart_verdict(short, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        problems = lt.restart_verdict(short, {(20, "e2"): {"closureTxs": 4}}, restart, r)["problems"]
         self.assertTrue(any("resumed 0 and dropped 2" in p for p in problems), problems)
 
     def test_a_target_off_the_reference_chain_fails(self):
         r, restart, after = self._restart()
         restart = restart | {"targets": [restart["logged"][4]]}
         after = after + [extended(r[4])]
-        problems = lt.restart_verdict(after, {"e2": {"closureTxs": 4}}, restart, r)["problems"]
+        problems = lt.restart_verdict(after, {(20, "e2"): {"closureTxs": 4}}, restart, r)["problems"]
         self.assertTrue(any("is not a certifying block of the reference chain" in p for p in problems), problems)
 
     def test_the_restart_needs_follow_alone(self):
@@ -262,7 +262,7 @@ class RestartTest(unittest.TestCase):
     def test_a_closure_the_run_removed_below_the_immutable_tip_is_no_problem(self):
         r = reference(("e0", False), (None, True), ("e2", False), (None, True))
         scala = [extended(b)["block"] for b in r]
-        store = {"e2": {"body": True, "closureTxs": 3}}
+        store = {(20, "e2"): {"body": True, "closureTxs": 3}}
         judged = lf.judge_follower(r, scala, store, [], [], KINDS, 5, removed_upto=1)
         self.assertFalse([p for p in judged["problems"] if "closure" in p], judged["problems"])
         strict = lf.judge_follower(r, scala, store, [], [], KINDS, 5)
@@ -271,16 +271,19 @@ class RestartTest(unittest.TestCase):
 
 class StoreLinesTest(unittest.TestCase):
     def test_rows_and_errors(self):
-        found, errors = lf.store_lines('{"hash":"ab","body":true,"closureTxs":3}\n'
-                                       '{"hash":"cd","body":false,"closureTxs":null}\n{"error":"closed"}\nnoise\n')
-        self.assertEqual(found, {"ab": {"body": True, "closureTxs": 3}, "cd": {"body": False, "closureTxs": None}})
+        found, errors = lf.store_lines('{"slot":7,"hash":"ab","body":true,"closureTxs":3}\n'
+                                       '{"slot":9,"hash":"ab","body":false,"closureTxs":null}\n'
+                                       '{"slot":9,"hash":"cd","body":false,"closureTxs":null}\n'
+                                       '{"error":"closed"}\nnoise\n')
+        absent = {"body": False, "closureTxs": None}
+        self.assertEqual(found, {(7, "ab"): {"body": True, "closureTxs": 3}, (9, "ab"): absent, (9, "cd"): absent})
         self.assertEqual(errors, ['{"error":"closed"}', "noise"])
 
 
 class JudgeFollowerTest(unittest.TestCase):
     def setUp(self):
         self.ref = reference((None, False), ("eb1", False), (None, True), (None, False))
-        self.store = {"eb1": {"body": True, "closureTxs": 12}}
+        self.store = {(10, "eb1"): {"body": True, "closureTxs": 12}}
 
     def judge(self, scala=None, store=None, events=None, other=(), whole="matched", exit_code=143):
         scala = self.ref if scala is None else scala
@@ -296,7 +299,7 @@ class JudgeFollowerTest(unittest.TestCase):
         self.assertEqual(v["certifying"], [{"block": 2, "slot": 20, "eb": "eb1", "closureTxs": 12}])
 
     def test_a_certified_closure_missing_from_the_store_fails(self):
-        v = self.judge(store={"eb1": {"body": True, "closureTxs": None}})
+        v = self.judge(store={(10, "eb1"): {"body": True, "closureTxs": None}})
         self.assertEqual(v["verdict"], "failed")
         self.assertIn("not complete in its store (body held)", v["problems"][0])
 
