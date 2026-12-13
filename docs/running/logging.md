@@ -232,7 +232,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `requestingShutdown` | `Node.RequestingShutdown` | Warning | `reason`, the reference's text with the tip's slot or block number (`spawnLimitTerminator: reached target slot SlotNo 1201`); the tip reached the limit, and the node closes its stores and exits with 0. The reference's `Shutdown.Requesting` |
 | `memory` | `Node.Memory` | Info | `sample` |
 | `resourceStats` | `Node.ResourceStats` | Info | `CentiCpu`, `CentiBlkIO` (hundredths of a second since the process began), `RSS`, `Threads`, `FsRd`, `FsWr` (the kernel's figures); `CentiGC`, `CentiMut`, `GcsMajor`, `GcsMinor`, `Alloc`, `Live`, `Heap` (the JVM's, see [resources](#resources)); `NetRd`, `NetWr` (0: not measured, as in the reference); once a second, and not taken unless a `--log-severity` admits `Info` |
-| `ledgerMetrics` | `Node.LedgerMetrics` | Info | `slot` (by the node's clock), `utxoSize`, `delegMapSize` (the credentials delegated to a registered pool), `chainDensity` (blocks per slot of the volatile chain): the ledger at the tip, 0.7 s after each slot begins; not taken unless a `--log-severity` admits `Info` (see [transactions and the ledger](#transactions-and-the-ledger)) |
+| `ledgerMetrics` | `Node.LedgerMetrics` | Info | `slot` (by the node's clock), `utxoSize`, `delegMapSize` (the credentials delegated to a registered pool), `chainDensity` (blocks per slot of the volatile chain): the ledger at the tip, 0.7 s after each slot begins; not taken unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `cpuStarvation` | `Node.CpuStarvation` | Warning | `clockDriftMs`, `threshold`, `intervalMs` |
 | `stateDump` | `Node.StateDump` | Info | `slot`, `hash`, `epoch`, `millis` |
 | `stateDumpRefused` | `Node.StateDumpRefused` | Warning | `slot`, `hash`, `epoch`, `error` |
@@ -316,7 +316,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `mempoolRemoved` | `Mempool.MempoolRemoved` | Info | `tx` |
 | `mempoolSynced` | `Mempool.MempoolSynced` | Info | `count`, `bytes`, `dropped` |
 | `getSnapshotFor` | `Mempool.GetSnapshotFor` | Debug | `timeLimit`, `slot`, `ledgerState`, `duration`, `cached`. Computed snapshots also include `steps` and `done` (`EndReached` or `TimeoutReached`). Times are seconds. |
-| `addedTx` | `Mempool.AddedTx` | Info | `tx` (`txid`: the first 8 hex digits of its id), `mempoolSize` (`numTxs`, `bytes`) after it; the reference's line beside `mempoolAdded`, not written unless a `--log-severity` admits `Info` (see [transactions and the ledger](#transactions-and-the-ledger)) |
+| `addedTx` | `Mempool.AddedTx` | Info | `tx` (`txid`: the first 8 hex digits of its id), `mempoolSize` (`numTxs`, `bytes`) after it; the reference's line beside `mempoolAdded`, not written unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `rejectedTx` | `Mempool.RejectedTx` | Info | `tx`, `mempoolSize`: a refusal by the rules, by the soft time limit or as a transaction already held, beside `mempoolRejected`; none for a transaction that is not decoded, that the validation found no verdict on or met a defect of the node's own state with, that is larger than the whole pool (the reference waits for room) or that came while the node had no ledger state, as the reference traces none |
 | `removeTxs` | `Mempool.RemoveTxs` | Info | `txs` (each `tx`), `mempoolSize`: the transactions a synchronisation with the ledger removed, those a block took among them |
 | `txSubmissionCollected` | `Mempool.TxSubmissionCollected` | Debug | `peer`, `count`: the transactions of a peer's reply go to the mempool, counted as the batch handed to it, the draft observability specification's count (its E1), where the reference counts the reply's bodies, a duplicate twice (#1742) |
@@ -385,7 +385,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `snapshotRestored` | `Storage.SnapshotRestored` | Info | `file`, `anchor` |
 | `snapshotUnbound` | `Storage.SnapshotUnbound` | Warning | `file`, `anchor`: the restored snapshot predates checkpoint binding (V5 migrated through V7, V8 and V9 to V10) and its checkpoint was admitted by directory name. |
 | `snapshotWritten` | `Storage.SnapshotWritten` | Info | `file`, `anchor`, `bytes`, `millis` |
-| `tookSnapshot` | `Storage.TookSnapshot` | Info | `snapshot` (`kind` `snapshot`), `tip` (`RealPoint (SlotNo <slot>) <hash>`), `enclosedTime` (`edge`: `Starting` as the snapshot begins, then the seconds it took): the reference's lines of a ledger snapshot, not written unless a `--log-severity` admits `Info` |
+| `tookSnapshot` | `Storage.TookSnapshot` | Info | `snapshot` (`kind` `snapshot`), `tip` (`RealPoint (SlotNo <slot>) <hash>`), `enclosedTime` (`edge`: `Starting` as the snapshot begins, then the seconds it took): the reference's lines of a ledger snapshot, not written unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `snapshotFailed` | `Storage.SnapshotFailed` | Error | `reason` |
 | `snapshotRefused` | `Storage.SnapshotRefused` | Error | `file`, `anchor`, `reason` |
 | `replayStarted` | `Storage.ReplayStarted` | Info | `from`, `immutableTip` |

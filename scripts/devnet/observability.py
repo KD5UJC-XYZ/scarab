@@ -90,6 +90,9 @@ def has_type(value, name):
     return isinstance(value, JSON_TYPES[name])
 
 
+MISSING = object()
+
+
 class Schemas:
     """The specification's schemas, read with the standard library: the devnet scripts depend on nothing else."""
 
@@ -122,31 +125,36 @@ class Schemas:
 
     def problems(self, value, schema=None, base="observables.schema.json", path=""):
         """What `value` breaks of `schema` (a whole line of a log by default): (path, why) pairs."""
+        return [(where, why) for where, why, _ in self.located(value, schema, base, path)]
+
+    def located(self, value, schema=None, base="observables.schema.json", path=""):
+        """What `value` breaks of `schema`: (path, why, the value that breaks it) triples, `MISSING` for a required
+        key that is absent."""
         schema = self.documents[base] if schema is None else schema
         if isinstance(schema, bool):
-            return [] if schema else [(path, "not allowed")]
+            return [] if schema else [(path, "not allowed", value)]
 
         def inner(v, s, where=path):
-            return self.problems(v, s, base, where)
+            return self.located(v, s, base, where)
         found = []
         if "$ref" in schema:
             target, document = self._resolve(schema["$ref"], base)
-            found += self.problems(value, target, document, path)
+            found += self.located(value, target, document, path)
         if "type" in schema and not has_type(value, schema["type"]):
-            return found + [(path, f"not of type {schema['type']}")]
+            return found + [(path, f"not of type {schema['type']}", value)]
         if "enum" in schema and value not in schema["enum"]:
-            found.append((path, f"not one of {schema['enum']}"))
+            found.append((path, f"not one of {schema['enum']}", value))
         if "const" in schema and not (type(value) is type(schema["const"]) and value == schema["const"]):
-            found.append((path, f"not {schema['const']!r}"))
+            found.append((path, f"not {schema['const']!r}", value))
         if "pattern" in schema and isinstance(value, str) and not re.search(schema["pattern"], value):
-            found.append((path, f"does not match {schema['pattern']}"))
+            found.append((path, f"does not match {schema['pattern']}", value))
         if "minLength" in schema and isinstance(value, str) and len(value) < schema["minLength"]:
-            found.append((path, "too short"))
+            found.append((path, "too short", value))
         if "minimum" in schema and has_type(value, "number") and value < schema["minimum"]:
-            found.append((path, f"below {schema['minimum']}"))
+            found.append((path, f"below {schema['minimum']}", value))
         if isinstance(value, dict):
             properties = schema.get("properties", {})
-            found += [(f"{path}/{key}", "missing") for key in schema.get("required", []) if key not in value]
+            found += [(f"{path}/{key}", "missing", MISSING) for key in schema.get("required", []) if key not in value]
             for key, v in value.items():
                 if key in properties:
                     found += inner(v, properties[key], f"{path}/{key}")
@@ -158,9 +166,9 @@ class Schemas:
         for each in schema.get("allOf", []):
             found += inner(value, each)
         if "oneOf" in schema and sum(not inner(value, s) for s in schema["oneOf"]) != 1:
-            found.append((path, "not exactly one of the alternatives"))
+            found.append((path, "not exactly one of the alternatives", value))
         if "not" in schema and not inner(value, schema["not"]):
-            found.append((path, "holds what it must not"))
+            found.append((path, "holds what it must not", value))
         if "if" in schema and "then" in schema and not inner(value, schema["if"]):
             found += inner(value, schema["then"])
         return found
@@ -229,35 +237,26 @@ def schema_problems(events, schemas):
     return found
 
 
-HEX_RUN = re.compile(r"[0-9a-f]+")
+RUN = re.compile(r"[0-9a-f]{8,}|[0-9]+")
 
 
 def form(value):
-    """The form of a value: a string with each run of lowercase hex digits replaced by its length where it is 8 or
-    longer (an id, a hash) and by `h` where shorter (a number, a letter of a word); any other value its JSON type."""
+    """The form of a value: a string with each run of 8 or more lowercase hex digits (an id, a hash) replaced by its
+    length and each other run of decimal digits (a number) by `9`, its other characters kept; a missing key
+    `missing`; any other value its JSON type."""
+    if value is MISSING:
+        return "missing"
     if not isinstance(value, str):
         return json_type(value)
-    return HEX_RUN.sub(lambda m: f"<{len(m.group())}>" if len(m.group()) >= 8 else "h", value)
-
-
-def values_at(value, parts):
-    """The values at a problem's path (`/data/txs/*/tx/txid`, split at its slashes) of one line; none where a key is
-    missing."""
-    if not parts:
-        return [value]
-    head, rest = parts[0], parts[1:]
-    if head == "*":
-        return [v for item in value for v in values_at(item, rest)] if isinstance(value, list) else []
-    return values_at(value[head], rest) if isinstance(value, dict) and head in value else []
+    return RUN.sub(lambda m: f"<{len(m.group())}>" if len(m.group()) >= 8 and not m.group().isdigit() else "9", value)
 
 
 def problem_forms(events, schemas):
-    """{(namespace, problem): the forms of the values at its path} of the lines that have each schema problem."""
+    """{(namespace, problem): the forms of the values that break it} of the lines that have each schema problem."""
     found = {}
     for event in events:
-        for path, why in schemas.problems(event):
-            forms = found.setdefault((event["ns"], f"{path}: {why}"), set())
-            forms.update(form(v) for v in values_at(event, [p for p in path.split("/") if p]))
+        for path, why, value in schemas.located(event):
+            found.setdefault((event["ns"], f"{path}: {why}"), set()).add(form(value))
     return found
 
 

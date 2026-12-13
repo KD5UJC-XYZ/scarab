@@ -341,12 +341,12 @@ class MempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ScalaC
       assertEquals(offered.map(e => e.id), Vector(parentId, childId))
       assertEquals(offered.map(_.ticket), Vector(3L, 4L))
       assertEquals(accepted, 2, "the parent's second copy is refused: the pool holds it")
-      // one for each synchronisation that removed something, also what a block took
+      // one for each synchronisation that removed something, also what a block took; the first
+      // leaves the child, whose measure is its ledger size (`sizeTxF`), not the submitted bytes,
+      // and the overhead of a transaction (`isMempoolSize`)
       assertEquals(
         log.collect { case e: MempoolEvent.Invalidated => e },
         Vector(
-          // the child's measure: its ledger size (`sizeTxF`), not the submitted bytes, and the
-          // overhead of a transaction (`isMempoolSize`)
           MempoolEvent.Invalidated(
             NonEmptyVector.one(parentId),
             1,

@@ -112,3 +112,17 @@ class MempoolLinesSuite extends FunSuite:
     )
     assertEquals(line.fields.toMap.get("utxoSize"), Some(Json.fromLong(3000000000L)))
   }
+
+  test(
+    "the density is written as the reference writes it: the double's exact value, in aeson's form"
+  ) {
+    // the first two as cardano-node 11.1.3 pools of a devnet wrote them
+    List(
+      4.0 / 119.0 -> "3.3613445378151259046450860523691517300903797149658203125e-2",
+      2.0 / 13.0 -> "0.15384615384615385469402326634735800325870513916015625",
+      0.05 -> "5.000000000000000277555756156289135105907917022705078125e-2",
+      0.5 -> "0.5",
+      0.0 -> "0",
+      2.0 -> "2"
+    ).foreach((density, text) => assertEquals(LedgerLines.exact(density).noSpaces, text, density))
+  }

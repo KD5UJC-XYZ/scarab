@@ -13,7 +13,7 @@
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Storage.ForgotLeiosCertBlocks","data":{"count":2},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.Memory","data":{"sample":{"heapUsed":1024,"rssAnon":null}},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Resources","data":{"kind":"ResourceStats","Alloc":94701592520,"CentiBlkIO":2,"CentiCpu":7912,"CentiGC":1212,"CentiMut":6700,"FsRd":4096,"FsWr":8192,"GcsMajor":11,"GcsMinor":3524,"Heap":9528410112,"Live":5630880536,"NetRd":0,"NetWr":0,"RSS":9599819776,"Threads":41},"sev":"Info","thread":"1","host":"golden"}
-{"at":"2026-10-16T12:00:00.000000Z","ns":"LedgerMetrics","data":{"kind":"LedgerMetrics","slot":4200,"utxoSize":5000053,"delegMapSize":1000000,"chainDensity":0.05},"sev":"Info","thread":"1","host":"golden"}
+{"at":"2026-10-16T12:00:00.000000Z","ns":"LedgerMetrics","data":{"kind":"LedgerMetrics","slot":4200,"utxoSize":5000053,"delegMapSize":1000000,"chainDensity":5.000000000000000277555756156289135105907917022705078125e-2},"sev":"Info","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.CpuStarvation","data":{"clockDriftMs":250,"threshold":0.1,"intervalMs":1000},"sev":"Warning","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.PraosSyncUntrusted","data":{"consensusMode":"PraosMode","start":"origin","slotsBehind":null},"sev":"Warning","thread":"1","host":"golden"}
 {"at":"2026-10-16T12:00:00.000000Z","ns":"Scarab.Node.PraosSyncUntrusted","data":{"consensusMode":"PraosMode","start":"behind","slotsBehind":432001},"sev":"Warning","thread":"1","host":"golden"}

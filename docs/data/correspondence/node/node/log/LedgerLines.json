@@ -1,8 +1,26 @@
 {
  "entries": {
+  "def node.log.LedgerLines.exact": {
+   "class": "Mirror",
+   "digest": "1359b270e762f049",
+   "note": "the density's Double as a Scientific of its exact value (toRational, fromRational), written as aeson writes a Scientific: an integer as one, the digits with a point for a decimal exponent from 0 to 7, else exponent notation; checked against a cardano-node 11.1.3 pool's lines of a devnet",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "cardano-node/src/Cardano/Node/Tracing/Tracers/LedgerMetrics.hs",
+     "lines": [
+      141,
+      141
+     ],
+     "repository": "IntersectMBO/cardano-node",
+     "revision": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb",
+     "symbol": "tsChainDensity"
+    }
+   ]
+  },
   "def node.log.LedgerLines.metrics": {
    "class": "Mirror",
-   "digest": "371ac61152c1c7bf",
+   "digest": "8c3467317af7cd86",
    "note": "forMachine of LedgerMetrics",
    "structure": "same",
    "upstream": [

@@ -63,6 +63,25 @@ class SchemaTest(unittest.TestCase):
         self.assertTrue([f for f in unlike["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")],
                         unlike["failures"])
 
+    def test_a_waiver_compares_only_the_values_that_break_the_schema_and_their_whole_form(self):
+        removed = '{"at":"2026-09-07T12:38:40.148260425Z","ns":"Mempool.RemoveTxs","data":{"kind":"TraceMempoolRemoveTxs",' \
+            '"txs":[%s],"mempoolSize":{"bytes":0,"numTxs":0}},"sev":"Info","thread":"54","host":"node-1"}'
+        tx = '{"tx":{"txid":"%s"}}'
+        # a whole id beside a cut one: only the cut one breaks the schema, and it has the reference's form
+        ours = LINES + [removed % ",".join([tx % "0a1b2c3d", tx % ("0a" * 32)])]
+        theirs = LINES + [removed % (tx % "abababab")]
+        mixed = observability.judge(ours, {"other": theirs}, schemas=SCHEMAS)
+        self.assertFalse([f for f in mixed["failures"] if f.startswith("Mempool.RemoveTxs")], mixed["failures"])
+        # a snapshot's tip whose slot is not a number is not the reference's `show` of a RealPoint
+        snapshot = '{"at":"2026-09-07T13:04:33.037388555Z","ns":"ChainDB.LedgerEvent.Snapshot.TookSnapshot","data":' \
+            '{"enclosedTime":{"edge":"Starting"},"kind":"TookSnapshot","snapshot":{"kind":"snapshot"},"tip":"%s"},' \
+            '"sev":"Info","thread":"50","host":"node-1"}'
+        bad = observability.judge(LINES + [snapshot % ("RealPoint (SlotNo abc) " + "ab" * 32)],
+                                  {"other": LINES + [snapshot % ("RealPoint (SlotNo 123) " + "ab" * 32)]},
+                                  schemas=SCHEMAS)
+        self.assertTrue([f for f in bad["failures"] if f.startswith("ChainDB.LedgerEvent.Snapshot.TookSnapshot")],
+                        bad["failures"])
+
     def test_a_schema_keyword_this_reader_does_not_check_is_refused(self):
         with self.assertRaises(ValueError):
             SCHEMAS._known({"properties": {"a": {"maxLength": 3}}})

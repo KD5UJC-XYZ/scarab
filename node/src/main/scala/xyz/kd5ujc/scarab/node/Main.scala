@@ -3541,6 +3541,8 @@ object Main extends IOApp:
                 .compile
                 .drain
             )
+            // a failure of the clock's acquisition, its first reading included, ends the node too
+            .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
             .background
             .void
       Services(local, forging, production, watching, reporting *> sampling *> measuring)
