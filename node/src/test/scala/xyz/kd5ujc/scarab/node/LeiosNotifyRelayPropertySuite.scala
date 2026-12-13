@@ -28,6 +28,7 @@ import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, Era}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
+
 import LeiosNotifyClientOracle.{Arrival, PeerState, Violation}
 import LeiosSyntheticHeaders.{Announced, announcing, base, ebHash, header, tagged}
 

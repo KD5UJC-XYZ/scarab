@@ -95,6 +95,7 @@ class LeiosFetchBookkeepingSuite extends ScalaCheckSuite:
       points.zip(missed).toMap
     )
 
+  /** `genStep`: a prune never goes past the last two points. */
   private val genStep: Gen[Step] =
     val index = Gen.choose(0, Int.MaxValue)
     Gen.frequency(
@@ -103,7 +104,6 @@ class LeiosFetchBookkeepingSuite extends ScalaCheckSuite:
       8 -> index.map(Step.TxsReply(_)),
       1 -> index.map(Step.Disconnect(_)),
       1 -> index.map(Step.LateReply(_)),
-      // never past the last two points
       1 -> Gen.choose(0L, 5L).map(n => Step.Prune(slot(n)))
     )
 

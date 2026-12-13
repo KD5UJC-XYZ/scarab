@@ -180,7 +180,8 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
         (a, b) <- Bearer.inMemory[IO](64)
         // another peer's LeiosNotify server holds three requests and is told of the endorser
         // block, whose body and closure the fetch then brings: it is offered both (the relay,
-        // `hLeiosNotifyServer`'s pump at ouroboros-consensus 2416493b)
+        // `hLeiosNotifyServer`'s pump at ouroboros-consensus 2416493b). The fetched-from peer's own
+        // offers are recorded once its client is registered, under its registration
         announcement = AnnouncingHeader(
           announcingHeader,
           AnnouncementFields(ElId(p.slot, issuer), p.hash, size)
@@ -200,8 +201,6 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                   .background
                   .surround(
                     activated(a, HotBundle.Leios, node.initiator(connection))(
-                      // the peer's offers come once its client is registered, under its
-                      // registration
                       node.shared
                         .bracketPeer(connection, IsBigLedgerPeer.NotBigLedgerPeer)((_, vars) =>
                           LeiosFetchRig
