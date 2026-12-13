@@ -157,7 +157,8 @@ trait LeiosStore[F[_]]:
     * fetched again in part, which it reads as not downloaded while the volatile partition holds
     * that body. That pin's forger reads it to decide whether it certifies (`decideLeiosCertify`,
     * `NodeKernel/Forge.hs:344-360`); Scarab's certifies without it, as rc-2026w49's, and reads it
-    * for what the certifying block carries.
+    * to tell whether the certifying block can carry transactions. The closure the forger applies,
+    * also for a block it prepares, is [[lookupEbClosure]]'s.
     */
   def lookupDownloadedEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
