@@ -57,7 +57,7 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LocalFil
   *   rather than fetched
   * @param prevalidate
   *   where a voting node offers a peer's transactions for pre-validation ([[LeiosPrevalidation]],
-  *   an Improvement, #79); the offer only queues them
+  *   an Improvement, #79), once their write landed; the offer only queues them
   */
 final class LeiosFetchArrival[F[_], P](
     shared: LeiosFetchShared[F, P],
@@ -154,7 +154,6 @@ final class LeiosFetchArrival[F[_], P](
         .flatTraverse((i, job) =>
           checked(LeiosFetchLogic.checkJobCommitment(aligned, LeiosJobId(i), job))
         )
-      _ <- prevalidate.traverse_(_(point, ingested))
       _ <- landed(
         store.writeTxs(point, SortedMap.from(ingested.map((off, _, bytes) => off -> bytes)))
       )(_ =>
@@ -163,7 +162,9 @@ final class LeiosFetchArrival[F[_], P](
           point,
           ingested.map((off, h, _) => off -> h),
           TxState.Inserted(())
-        ) *> settleTxs(peer, request)
+        ) *>
+          // and pre-validation likewise records a transaction only where a write landed it
+          prevalidate.traverse_(_(point, ingested)) *> settleTxs(peer, request)
       )
     yield ()
 

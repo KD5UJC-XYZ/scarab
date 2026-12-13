@@ -234,6 +234,18 @@ class LeiosTxCacheIndexSuite extends ScalaCheckSuite:
     assertEquals((idx.retains(1, 250), idx.retains(2, 2), summary), (false, true, None))
   }
 
+  test("a body the cache ignores is still told where its transactions landed") {
+    // as older than every point of a full cache, as retained already, and as below the pruned slot
+    val full = (2 to MaxPointCount + 1).foldLeft(empty)((i, e) => i.bodyLanded(e, e, e))
+    val held = Vector(None, Some(TxLocation(at(7, 7), 0)))
+    assertEquals(full.insert(1, 250, 250, 7)._2.isEmpty, true)
+    assertEquals(full.insert(1, 250, 250, 7)._3, held)
+    val two = empty.bodyLanded(7, 7, 7).body(8, 250, 250, 7)
+    assertEquals((two.insert(8, 250, 250, 7)._2, two.insert(8, 250, 250, 7)._3), (None, held))
+    val pruned = two.evictBelow(7)._1
+    assertEquals((pruned.insert(6, 250, 250, 7)._2, pruned.insert(6, 250, 250, 7)._3), (None, held))
+  }
+
   // --- locations ---
 
   test("landing records where a retained point holds its transactions") {

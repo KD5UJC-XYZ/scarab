@@ -79,9 +79,8 @@ import Peers.*
   *
   * The cases of the reference's own suite
   * (`ouroboros-consensus-diffusion/test/consensus-test/Test/Consensus/Leios/LeiosFetch/Replies.hs`)
-  * are here under the names it gives them, but `test_fillsFromAnotherPoint`, as nothing is filled
-  * from another point yet (#54). Where one counts an arrival's bytes by what became of them, which
-  * the node does not trace yet (#54), what became of them is checked instead.
+  * are here under the names it gives them. Where one counts an arrival's bytes by what became of
+  * them, which the node does not trace yet (#54), what became of them is checked instead.
   */
 class LeiosFetchArrivalSuite extends FailsOnUncaught:
   import LeiosStoreSuite.{ok, allowing, word32, slot, tx}
@@ -318,7 +317,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   }
 
   dirs.test(
-    "each reply's transactions are offered for pre-validation, before the cache tags them unapplied"
+    "each reply's transactions are offered for pre-validation once their write landed"
   ) { dir =>
     val txs = Vector.tabulate(70)(tx)
     val eb = body(txs)
@@ -355,13 +354,13 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         tagged <- r.shared.txCache.lookup.map(look => txs.map(t => look(LeiosEb.hashTx(t))))
       yield
         // every fetched transaction offered once, with its endorser block's point and its offset
-        // there, as it is written
+        // there, once the cache holds it as landed
         assertEquals(
           seen.map(_._2).sortBy(_._1),
           txs.zipWithIndex.map((t, off) => off -> LeiosEb.hashTx(t))
         )
         assert(seen.forall(_._1 == p), s"$seen")
-        assert(seen.forall(_._3 == None), s"$seen")
+        assert(seen.forall(_._3 == Some(TxState.Inserted(()))), s"$seen")
         assertEquals(tagged, txs.map(_ => Some(TxState.Inserted(()))))
     }
   }
@@ -1223,6 +1222,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       _ <- r.shared.outstanding.set(reasking)
       _ <- between(r, next.point)
       nextRequests <- acquired(r, second, next)
+      // the one request the decision logic makes of a peer that offers the closure
+      _ = assertEquals(nextRequests.size, 1)
       _ <- nextRequests.traverse_(req =>
         typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(secondTxs)))
       )
@@ -1267,8 +1268,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   dirs.test(
     "a transaction whose recorded place holds nothing is fetched, and the closure completed with it"
   ) { dir =>
-    // as where pre-validation records a transaction's place before its write lands (#79), or the
-    // store collected the place since
+    // as where the store collected the place since it was recorded
     val (olderEb, txs) = (body(Vector(tx(1), tx(2))), Vector(tx(0), tx(1)))
     val older = pointOf(olderEb.encoded, 5)
     val eb = body(txs)

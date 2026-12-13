@@ -355,6 +355,29 @@ class LeiosStoreSuite extends CatsEffectSuite:
       }
   }
 
+  dirs.test(
+    "a fill from a point the store no longer holds copies nothing, though its hash is held"
+  ) { dir =>
+    store(dir / "leios").use { s =>
+      val source = LocalFill(0, TxLocation(point(1, 1), 0))
+      ok(for
+        _ <- s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
+        _ <- s.garbageCollect(slot(2))
+        // the same endorser block, written again at a later point
+        _ <- s.writeEbBody(point(3, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
+        gone <- s.writeEbBody(point(4, 2), body(2), Vector(source), SortedMap.empty)
+        there <- s.writeEbBody(
+          point(5, 3),
+          body(2),
+          Vector(LocalFill(0, TxLocation(point(3, 1), 0))),
+          SortedMap.empty
+        )
+      yield
+        assertEquals(gone, SortedSet.empty[Int])
+        assertEquals(there, SortedSet(0)))
+    }
+  }
+
   dirs.test("fills that fill the whole body complete it with the body") { dir =>
     store(dir / "leios").use { s =>
       ok(for

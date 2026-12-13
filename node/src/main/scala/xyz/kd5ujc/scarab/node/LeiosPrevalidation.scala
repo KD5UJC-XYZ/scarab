@@ -59,9 +59,9 @@ import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
   * by a bounded queue that drops what does not fit, never in the vote's path: the closure check
   * reads the cache when it decides its steps, and a tag that lands later goes unused.
   *
-  * A reply is offered as its write starts, so a tag may be recorded, with the transaction's
-  * location, before the write lands. A location is only a hint: a fill from one whose bytes are not
-  * there copies nothing, and the transaction is fetched.
+  * A reply is offered once its write landed. A tag records the transaction's location too, and one
+  * recorded before the write would take the place of an older one that holds the bytes, so that a
+  * body arriving in between would fetch what it could have filled.
   */
 object LeiosPrevalidation:
   /** A transactions reply's transactions, for the endorser block at `point`, each with its offset
