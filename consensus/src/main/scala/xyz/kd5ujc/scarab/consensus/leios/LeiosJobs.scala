@@ -9,7 +9,7 @@ import xyz.kd5ujc.scarab.protocol.LeiosTxHash
 
 /** A job's commitment to the transactions it covers and their sizes: the Blake2b-256 of each one's
   * hash followed by its size in four big-endian bytes, in ascending offset order (`JobCommitment`,
-  * `jobCommitmentOfTxs`, `MiniProtocol/LeiosFetch/Jobs.hs:53-83` of ouroboros-consensus d6856cd1).
+  * `jobCommitmentOfTxs`, `MiniProtocol/LeiosFetch/Jobs.hs:69-79` of ouroboros-consensus d6856cd1).
   * It lets an answer be checked against the job without the endorser block's body. An answer whose
   * transaction is not of the size the body declares fails it, as there.
   */
@@ -26,7 +26,7 @@ object JobCommitment:
   given CanEqual[JobCommitment, JobCommitment] = CanEqual.derived
 
 /** The id of a job in its pool: 0-based, stable for the pool's lifetime (`LeiosJobId`,
-  * `Jobs.hs:103-107` at d6856cd1). A point's pool is built once, so a reply for a point names only
+  * `Jobs.hs:100-101` at d6856cd1). A point's pool is built once, so a reply for a point names only
   * that pool's jobs.
   */
 opaque type LeiosJobId = Int
@@ -37,18 +37,18 @@ object LeiosJobId:
 
 /** A unit of transaction-fetch work: the body offsets one `MsgLeiosBlockTxsRequest` fetches, the
   * size on the wire of those transactions and the commitment the answer is checked against
-  * (`LeiosJob`, `Jobs.hs:85-101` at d6856cd1). A job covers at least one transaction.
+  * (`LeiosJob`, `Jobs.hs:83-95` at d6856cd1). A job covers at least one transaction.
   */
 final case class LeiosJob(offsets: NonEmptySet[Int], bytes: BytesSize, commitment: JobCommitment)
     derives CanEqual
 
-/** A job with how many peers have a request for it in flight (`LeiosJobState`, `Jobs.hs:113-115` at
+/** A job with how many peers have a request for it in flight (`LeiosJobState`, `Jobs.hs:108-109` at
   * d6856cd1).
   */
 final case class LeiosJobState(job: LeiosJob, multiplicity: Int) derives CanEqual
 
 /** The jobs of one acquired endorser block not yet fetched, with the reverse index by multiplicity
-  * that gives a least-requested job at once (`LeiosJobPool`, `Jobs.hs:117-129` at d6856cd1). The
+  * that gives a least-requested job at once (`LeiosJobPool`, `Jobs.hs:117-123` at d6856cd1). The
   * index is the exact inverse of the multiplicities: every job is in the bucket of its own.
   */
 final case class LeiosJobPool private (
@@ -67,7 +67,7 @@ final case class LeiosJobPool private (
   def restrictToPending[A](m: SortedMap[Int, A]): SortedMap[Int, A] =
     m.filter((k, _) => jobs.contains(k))
 
-  /** `pickLeastRequestedJobExcept` (`Jobs.hs:199-253` at d6856cd1): a job of the lowest
+  /** `pickLeastRequestedJobExcept` (`Jobs.hs:189-234` at d6856cd1): a job of the lowest
     * multiplicity that is not `excluded`, drawn uniformly from those with the generator, with one
     * more request recorded for it; nothing, and no draw, if every job is excluded.
     */
@@ -91,8 +91,8 @@ final case class LeiosJobPool private (
         }
       }
 
-  /** `unpickJob` (`Jobs.hs:255-284`): one request fewer in flight for the job, floored at zero;
-    * nothing if the job has been completed.
+  /** `unpickJob` (`Jobs.hs:239-262` at d6856cd1): one request fewer in flight for the job, floored
+    * at zero; nothing if the job has been completed.
     */
   def unpick(id: LeiosJobId): LeiosJobPool =
     jobs.get(id.toInt).fold(this) { state =>
@@ -104,7 +104,7 @@ final case class LeiosJobPool private (
       )
     }
 
-  /** `completeJob` (`Jobs.hs:286-301`): the job is fetched, gone from the pool. */
+  /** `completeJob` (`Jobs.hs:265-278` at d6856cd1): the job is fetched, gone from the pool. */
   def complete(id: LeiosJobId): LeiosJobPool =
     jobs.get(id.toInt).fold(this) { state =>
       LeiosJobPool(jobs - id.toInt, bucketDelete(state.multiplicity, id.toInt, byMultiplicity))
@@ -114,7 +114,7 @@ object LeiosJobPool:
   /** `emptyJobPool`. */
   val empty: LeiosJobPool = LeiosJobPool(SortedMap.empty, SortedMap.empty)
 
-  /** `mkJobPool` (`Jobs.hs:131-170` at d6856cd1): the missing transactions, by offset, partitioned
+  /** `mkJobPool` (`Jobs.hs:135-158` at d6856cd1): the missing transactions, by offset, partitioned
     * greedily in offset order. A job grows while it holds fewer than `maxJobTxCount` transactions
     * and the next one keeps it within `maxJobBytes` (the sum a `Word32`, modulo 2^32^ as the
     * reference's), and always holds at least one. The misses are walked in ascending numeric offset

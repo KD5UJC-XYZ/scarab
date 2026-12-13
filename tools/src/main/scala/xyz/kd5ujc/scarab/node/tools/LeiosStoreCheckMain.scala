@@ -37,7 +37,8 @@ object LeiosStoreCheckMain extends IOApp:
       case Store(cause)      => cause.message
 
   private def point(text: String): Either[Problem, EbPoint] =
-    text.split(':') match
+    // the limit keeps trailing empty fields, so that a colon too many is refused
+    text.split(":", -1) match
       case Array(slot, hash) =>
         (
           Option

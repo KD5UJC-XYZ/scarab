@@ -1,0 +1,102 @@
+{
+ "entries": {
+  "class node.LeiosAcquisitions": {
+   "class": "Mirror",
+   "digest": "67b804a372627903",
+   "note": "a queue of each subscriber's own where the reference duplicates one broadcast channel; a subscriber has what is emitted after it subscribed, once and in order, either way",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Acquisitions.hs",
+     "lines": [
+      73,
+      78
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosAcquisitions"
+    }
+   ]
+  },
+  "def node.LeiosAcquisitions#emit": {
+   "class": "Mirror",
+   "digest": "99551ef40a0a3399",
+   "note": "emitLeiosAcquisition of each, in order",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Acquisitions.hs",
+     "lines": [
+      73,
+      78
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosAcquisitions"
+    }
+   ]
+  },
+  "def node.LeiosAcquisitions#subscribe": {
+   "class": "Mirror",
+   "digest": "779e95e434861946",
+   "note": "subscribeLeiosAcquisitions, ended with the resource; the reference's channel is collected once its reader is",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Acquisitions.hs",
+     "lines": [
+      73,
+      78
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosAcquisitions"
+    }
+   ]
+  },
+  "def node.LeiosAcquisitions#subscribed": {
+   "class": "Mirror",
+   "digest": "c7a8fde84ece9d1c",
+   "note": "subscribeLeiosAcquisitions",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Acquisitions.hs",
+     "lines": [
+      73,
+      78
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosAcquisitions"
+    }
+   ]
+  },
+  "def node.LeiosAcquisitions.create": {
+   "class": "Mirror",
+   "digest": "587d159c2d8043d1",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Acquisitions.hs",
+     "lines": [
+      90,
+      97
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "newLeiosAcquisitions"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object node.LeiosAcquisitions"
+   ],
+   "reason": "the Leios fetch kernel's Scala plumbing with no counterpart of its own: the companions, the order of a peer's registrations, the mempool's answer and a queued announcement as named records, and the one place that changes the fetch state and reports what that acquired in one uncancelable step"
+  }
+ ],
+ "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosAcquisitions.scala"
+}

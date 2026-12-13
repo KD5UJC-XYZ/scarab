@@ -23,16 +23,52 @@
   "object node.LeiosPeerVars": null,
   "object node.LeiosRequestsToSend": null,
   "val node.LeiosFetchShared#outstanding": null,
-  "val node.LeiosFetchShared#peers": null,
   "val node.LeiosFetchShared#ready": null,
   "val node.LeiosFetchShared#txCache": null,
   "val node.LeiosPeerVars#certificationClaims": null,
-  "val node.LeiosPeerVars#maxAcceptedJumpSlot": null,
   "val node.LeiosPeerVars#offerings": null,
   "val node.LeiosPeerVars#requestsToSend": null,
   "val node.LeiosPeerVars#whetherBigLedgerPeer": null
  },
  "entries": {
+  "class node.LeiosFetchShared.Registrations": {
+   "class": "Mirror",
+   "digest": "be312d0a19105b79",
+   "note": "lfkPeers and lfkNextLifetimeId as one value",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      152,
+      167
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosFetchKernel"
+    }
+   ]
+  },
+  "class node.LeiosPeerLifetimeId": {
+   "class": "Mirror",
+   "digest": "fcf155fd810bc6f5",
+   "evidence": [
+    "LeiosFetchArrivalSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      182,
+      183
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosPeerLifetimeId"
+    }
+   ]
+  },
   "def node.LeiosFetchShared#accepted": {
    "class": "Mirror",
    "digest": "e16da742e09c646a",
@@ -48,6 +84,112 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "onValidAnnouncement"
+    }
+   ]
+  },
+  "def node.LeiosFetchShared#noteClaim": {
+   "class": "Mirror",
+   "digest": "621503283a6a1f83",
+   "note": "the contradiction as a value, where the reference throws ExnLeiosTwoCertificationClaims; the pruned slot read as recordOffer reads it",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      373,
+      385
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "noteCertificationClaim"
+    }
+   ]
+  },
+  "def node.LeiosFetchShared#peers": {
+   "class": "Mirror",
+   "digest": "3c3ebce557b94617",
+   "note": "the registered peers (lfkPeers)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      152,
+      167
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosFetchKernel"
+    }
+   ]
+  },
+  "def node.LeiosFetchShared#prunedPeers": {
+   "class": "Mirror",
+   "digest": "2b58282bd3890df7",
+   "note": "the peers' part, the pruned slot moved first (recordOffer)",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      650,
+      670
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "pruneLeiosFetchToImmTip"
+    }
+   ]
+  },
+  "def node.LeiosFetchShared#recordOffer": {
+   "class": "Mirror",
+   "digest": "eb950e8fc5dd8722",
+   "note": "The pruned slot, read in the reference's one STM transaction, is read while the peer's offers are held, and prunedPeers moves it before it prunes them, so an older offer is refused or pruned.",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      299,
+      311
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "recordLeiosOffer"
+    }
+   ]
+  },
+  "def node.LeiosFetchShared.Registrations#registered": {
+   "class": "Mirror",
+   "digest": "e3e7d3d5a51c3839",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      254,
+      294
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "withLeiosFetchPeer"
+    }
+   ]
+  },
+  "def node.LeiosFetchShared.Registrations#unregistered": {
+   "class": "Mirror",
+   "digest": "b7e840ac48622578",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      254,
+      294
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "withLeiosFetchPeer"
     }
    ]
   },
@@ -69,22 +211,41 @@
     }
    ]
   },
-  "val node.LeiosFetchShared#credit": {
-   "class": "Gap",
-   "digest": "2cc937c65b8a4acf",
-   "note": "Local integration covers selected header, fetch, forge and next-slot caps at the Byron/Shelley and Conway/Dijkstra boundaries. The pure native credit replay does not compare the timing of ledger or fetch publication between two running nodes.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
-   "structure": "differs",
+  "val node.LeiosFetchShared#toFocus": {
+   "class": "Mirror",
+   "digest": "37127aa9f2bbda68",
+   "note": "the queue the announcement focuser takes from",
+   "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
-      538,
-      547
+      454,
+      459
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "nextClosureAcquisition"
+     "symbol": "enqueueLeiosAnnouncement"
+    }
+   ]
+  },
+  "val node.LeiosPeerVars#jumpedThrough": {
+   "class": "Mirror",
+   "digest": "764aa9ca55c269c2",
+   "evidence": [
+    "LeiosChainSyncSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      186,
+      203
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "LeiosFetchPeer"
     }
    ]
   }
@@ -95,6 +256,15 @@
     "def node.LeiosFetchShared#validatedNow"
    ],
    "reason": "Exact conversion of the wall clock for the accepted-announcement timestamp."
+  },
+  {
+   "definitions": [
+    "class node.LeiosAnnouncementToFocus",
+    "def node.LeiosFetchShared#settle",
+    "given node.LeiosPeerLifetimeId.given_Order_LeiosPeerLifetimeId_P",
+    "object node.LeiosPeerLifetimeId"
+   ],
+   "reason": "the Leios fetch kernel's Scala plumbing with no counterpart of its own: the companions, the order of a peer's registrations, the mempool's answer and a queued announcement as named records, and the one place that changes the fetch state and reports what that acquired in one uncancelable step"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchPeers.scala"

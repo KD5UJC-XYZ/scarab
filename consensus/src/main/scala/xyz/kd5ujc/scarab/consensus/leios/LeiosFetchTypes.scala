@@ -86,7 +86,7 @@ final case class AnnouncementFields(election: ElId, ebHash: EbHash, ebBodySize: 
   def point: EbPoint = EbPoint(election.slot, ebHash)
 
 /** Which halves of an endorser block one peer has offered at one point (`OfferedHalves`,
-  * `MiniProtocol/LeiosFetch/Decision.hs:125-179` of ouroboros-consensus d6856cd1): the body, at the
+  * `MiniProtocol/LeiosFetch/Decision.hs:155-176` of ouroboros-consensus d6856cd1): the body, at the
   * size the peer offered it at, the closure, or both. A peer that offered neither has no offer
   * there.
   */
@@ -128,18 +128,18 @@ object EbBounds:
       BytesSize.wrap(view.maxEbTxsSize.toLong)
     )
 
-/** What one peer has offered for one point (`PeerOffer`, `Decision.hs:181-196` at d6856cd1): the
+/** What one peer has offered for one point (`PeerOffer`, `Decision.hs:179-189` at d6856cd1): the
   * ledger's bounds, which an offer of ChainSync brings and one of LeiosNotify does not, and the
   * halves offered.
   */
 final case class PeerOffer(ebBounds: Option[EbBounds], offered: OfferedHalves) derives CanEqual:
-  /** The `Semigroup` (`Decision.hs:235-243`): each field on its own. The bounds are computed here,
-    * not claimed by the peer, so where both offers have them they agree.
+  /** The `Semigroup` (`Decision.hs:222-227` at d6856cd1): each field on its own. The bounds are
+    * computed here, not claimed by the peer, so where both offers have them they agree.
     */
   def combine(older: PeerOffer): PeerOffer =
     PeerOffer(ebBounds.orElse(older.ebBounds), offered.combine(older.offered))
 
-/** What of a peer's offer of a point can no longer help (`OfferPrune`, `Decision.hs:198-217` at
+/** What of a peer's offer of a point can no longer help (`OfferPrune`, `Decision.hs:198-205` at
   * d6856cd1). The offers are read in one step and pruned in a later one, and a closure offer may
   * merge into a body offer between them, so the whole offer goes only where no closure offer could
   * help either.
@@ -152,7 +152,7 @@ enum OfferPrune derives CanEqual:
   case OfferedBody
 
 object OfferPrune:
-  /** `pruneOffers` (`Decision.hs:219-233` at d6856cd1). */
+  /** `pruneOffers` (`Decision.hs:208-217` at d6856cd1). */
   def prune(
       prunes: collection.Map[EbPoint, OfferPrune],
       offers: SortedMap[EbPoint, PeerOffer]
@@ -170,7 +170,7 @@ object OfferPrune:
     }
 
 /** Whether the node holds an endorser block's body at a point (`EbFetchState`,
-  * `Decision.hs:353-376` at d6856cd1).
+  * `Decision.hs:325-343` at d6856cd1).
   */
 enum EbFetchState derives CanEqual:
   /** Only announced, or named by a certificate. */
@@ -182,14 +182,14 @@ enum EbFetchState derives CanEqual:
     */
   case BodyAcquired(jobs: LeiosJobPool)
 
-/** The state of one tracked point (`EbState`, `Decision.hs:338-351` at d6856cd1): the onset of its
+/** The state of one tracked point (`EbState`, `Decision.hs:312-322` at d6856cd1): the onset of its
   * slot if something supplied it, and its fetch state. The onset is a `RelativeTime` there,
   * picoseconds since the system start; here a duration since it, which only the arrival's age
   * reads.
   */
 final case class EbState(onset: Option[FiniteDuration], fetch: EbFetchState) derives CanEqual
 
-/** A request the fetch logic decided to send (`LeiosFetchRequest`, `Decision.hs:84-115` at
+/** A request the fetch logic decided to send (`LeiosFetchRequest`, `Decision.hs:97-124` at
   * d6856cd1).
   */
 enum LeiosFetchRequest derives CanEqual:
@@ -203,7 +203,7 @@ enum LeiosFetchRequest derives CanEqual:
     */
   case BlockTxs(point: EbPoint, jobs: NonEmptyMap[Int, LeiosJob])
 
-/** The fetch logic's limits (`LeiosFetchStaticEnv`, `Decision.hs:739-786` at d6856cd1). The two
+/** The fetch logic's limits (`LeiosFetchStaticEnv`, `Decision.hs:731-756` at d6856cd1). The two
   * per-peer caps are hard: a request is made only if it fits in what remains of its peer's.
   */
 final case class LeiosFetchStaticEnv(
@@ -214,7 +214,7 @@ final case class LeiosFetchStaticEnv(
     maxLeiosNotifyIngressQueue: BytesSize,
     maxLeiosFetchIngressQueue: BytesSize
 ):
-  /** `maxRequestedBytesSizePerBigLedgerPeer` (`Decision.hs:758-769`): as many bytes as the
+  /** `maxRequestedBytesSizePerBigLedgerPeer` (`Decision.hs:735` at d6856cd1): as many bytes as the
     * LeiosFetch ingress queue holds.
     */
   def maxRequestedBytesSizePerBigLedgerPeer: BytesSize = maxLeiosFetchIngressQueue
@@ -223,7 +223,7 @@ object LeiosFetchStaticEnv:
   /** `maxLeiosTxsRequestBytesSize` (`LeiosFetch/Type.hs:218-219` at d6856cd1). */
   val MaxLeiosTxsRequestBytesSize: BytesSize = BytesSize.wrap(500L * 1000L)
 
-  /** `defaultLeiosFetchStaticEnv` (`Decision.hs:788-804` at d6856cd1), the limits the node runs
+  /** `defaultLeiosFetchStaticEnv` (`Decision.hs:759-772` at d6856cd1), the limits the node runs
     * with: five million bytes per peer, the request bound, jobs of 64 KiB and at most 20,000
     * transactions, ingress queues of 1 MiB and 60 MiB.
     */

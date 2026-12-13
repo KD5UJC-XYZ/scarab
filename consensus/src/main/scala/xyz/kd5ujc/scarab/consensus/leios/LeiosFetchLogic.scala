@@ -38,17 +38,17 @@ final case class LeiosFetchDecision[P](
 )
 
 /** How far back a point is still worth voting on, with the current slot (the horizon of
-  * `leiosFetchLogicIteration`, `Decision.hs:826-830` at ouroboros-consensus d6856cd1): `window` is
+  * `leiosFetchLogicIteration`, `Decision.hs:796-800` at ouroboros-consensus d6856cd1): `window` is
   * `3 * L_hdr + L_vote + L_diff` in slots, as of the ledger at `current`.
   */
 final case class LeiosVotingHorizon(current: Word64, window: Word64) derives CanEqual
 
 /** The Leios fetch decision and its bookkeeping, pure
-  * (`MiniProtocol/LeiosFetch/Decision.hs:648-1200` and the checks of `Client/Replies.hs` at
+  * (`MiniProtocol/LeiosFetch/Decision.hs:595-1180` and the checks of `Client/Replies.hs` at
   * ouroboros-consensus d6856cd1).
   */
 object LeiosFetchLogic:
-  /** One pass over the peers' offers (`leiosFetchLogicIteration`, `Decision.hs:806-873` at
+  /** One pass over the peers' offers (`leiosFetchLogicIteration`, `Decision.hs:785-834` at
     * d6856cd1): each peer in turn, in the peers' order, is given the bodies and closure jobs of the
     * points some election fetches, until one does not fit in its budget. `forecastEbBounds` gives
     * the ledger's bounds forecast from the immutable tip to a slot, for an offer that brought none.
@@ -78,7 +78,7 @@ object LeiosFetchLogic:
           )
       }
 
-  /** `peerBudget` (`Decision.hs:875-893` at d6856cd1): the peer's cap less what it has in flight.
+  /** `peerBudget` (`Decision.hs:843-851` at d6856cd1): the peer's cap less what it has in flight.
     */
   def peerBudget[P](
       env: LeiosFetchStaticEnv,
@@ -91,7 +91,7 @@ object LeiosFetchLogic:
       case IsBigLedgerPeer.NotBigLedgerPeer => env.maxRequestedBytesSizePerPeer
     cap.toLong - acc.requestedBytesSizePerPeer.getOrElse(peer, BytesSize.zero).toLong
 
-  /** `fetchPriorityTiers` (`Decision.hs:895-926` at d6856cd1): the points still worth voting on,
+  /** `fetchPriorityTiers` (`Decision.hs:871-882` at d6856cd1): the points still worth voting on,
     * oldest first, and then the rest, freshest first. While the horizon is unknown every point is
     * in the high tier. A point is stale if its slot plus the window is before the current slot, the
     * sum a `Word64` as the reference's. Both sorts are stable, over the order the offers are given
@@ -124,13 +124,13 @@ object LeiosFetchLogic:
       copy(prunes = prunes.updated(point, prune))
 
   /** What became of one offer: the walk goes on, or a request did not fit in what remains of the
-    * peer's cap, which ends it (`WhetherPeerSaturated`, `Decision.hs:1038-1040` at d6856cd1).
+    * peer's cap, which ends it (`WhetherPeerSaturated`, `Decision.hs:983` at d6856cd1).
     */
   private enum Step[P]:
     case Continue(walk: Walk[P])
     case Saturated(walk: Walk[P])
 
-  /** `assignPeer` (`Decision.hs:928-1036` at d6856cd1): the peer's offers of focused points, the
+  /** `assignPeer` (`Decision.hs:897-979` at d6856cd1): the peer's offers of focused points, the
     * high tier and then the low, each classified until a request does not fit in the peer's budget.
     * The walk ends there rather than going on to smaller ones, so that those cannot keep it
     * waiting. An offer of a point no election focuses is skipped, not pruned.
@@ -201,7 +201,7 @@ object LeiosFetchLogic:
               ) =>
             closure(st, jobs)
 
-  /** What [[assignBody]] did (`AssignedBody`, `Decision.hs:1104-1114` at d6856cd1). */
+  /** What [[assignBody]] did (`AssignedBody`, `Decision.hs:1048-1056` at d6856cd1). */
   private enum AssignedBody[P]:
     case Requested(outstanding: LeiosOutstanding[P], request: LeiosFetchRequest.Block)
 
@@ -211,7 +211,7 @@ object LeiosFetchLogic:
     /** Not requested, as it does not fit in what remains of the peer's budget. */
     case OverBudget[P]() extends AssignedBody[P]
 
-  /** `assignBody` (`Decision.hs:1042-1102` at d6856cd1): request the body at the size the peer
+  /** `assignBody` (`Decision.hs:995-1045` at d6856cd1): request the body at the size the peer
     * offered it at, once per peer and point, if that fits in its budget. An offer with no bounds of
     * its own whose slot is beyond the forecast is left for a later pass.
     */
@@ -240,7 +240,7 @@ object LeiosFetchLogic:
             LeiosFetchRequest.Block(point, size, bounds)
           )
 
-  /** Why picking jobs stopped (`WhyPickingStopped`, `Decision.hs:1116-1121` at d6856cd1). */
+  /** Why picking jobs stopped (`WhyPickingStopped`, `Decision.hs:1059-1063` at d6856cd1). */
   enum PickingStopped derives CanEqual:
     /** Every job left is already in flight from this peer. */
     case Exhausted
@@ -248,7 +248,7 @@ object LeiosFetchLogic:
     /** The next job does not fit in what remains of the peer's budget. */
     case OverBudget
 
-  /** `assignClosure` (`Decision.hs:1123-1189` at d6856cd1): give the peer the least-requested jobs
+  /** `assignClosure` (`Decision.hs:1068-1122` at d6856cd1): give the peer the least-requested jobs
     * it does not have in flight until the next does not fit in its budget or none is left, and
     * which.
     */
@@ -282,7 +282,7 @@ object LeiosFetchLogic:
         (next, batchTxsRequests(env, point, nePicked), stopped)
     }
 
-  /** `pickJobs` (`Decision.hs:1191-1224` at d6856cd1): least-requested jobs not excluded until the
+  /** `pickJobs` (`Decision.hs:1130-1152` at d6856cd1): least-requested jobs not excluded until the
     * next one drawn does not fit in the budget or none is left, and which. A draw that does not fit
     * is undone, the generator's included.
     */
@@ -308,7 +308,7 @@ object LeiosFetchLogic:
           go(g2, excluded + id.toInt, p2, left - job.bytes.toLong, acc :+ (id -> job))
     go(prng, inflight, pool, budget, Vector.empty)
 
-  /** `batchTxsRequests` (`Decision.hs:1226-1258` at d6856cd1): the picked jobs, in order, cut into
+  /** `batchTxsRequests` (`Decision.hs:1159-1180` at d6856cd1): the picked jobs, in order, cut into
     * requests of at most `maxRequestBytesSize`; a job above it forms a request of its own.
     */
   def batchTxsRequests(
@@ -339,9 +339,9 @@ object LeiosFetchLogic:
       }
     done :+ flush(current)
 
-  /** `offsetsToBitmap` (`LeiosDemoLogic.hs` 702-712): the offsets as the wire's windows, ascending,
-    * each a 64-bit mask whose most significant bit is the window's first offset. The window is
-    * `fromIntegral` into a `Word16`.
+  /** `offsetsToBitmap` (`LeiosDemoLogic.hs` 702-712 at 2416493b): the offsets as the wire's
+    * windows, ascending, each a 64-bit mask whose most significant bit is the window's first
+    * offset. The window is `fromIntegral` into a `Word16`.
     */
   def offsetsToBitmap(offsets: SortedSet[Int]): Vector[(Int, Long)] =
     offsets
@@ -353,8 +353,8 @@ object LeiosFetchLogic:
       .toVector
       .map((q, bm) => (q & 0xffff, bm))
 
-  /** `popLeftmostOffset` (`LeiosDemoLogic.hs` 312-329): the most significant set bit's offset in
-    * the window, and the mask without it.
+  /** `popLeftmostOffset` (`LeiosDemoLogic.hs` 312-329 at 2416493b): the most significant set bit's
+    * offset in the window, and the mask without it.
     */
   def popLeftmostOffset(w: Long): Option[(Int, Long)] =
     if w == 0L then None
@@ -362,15 +362,15 @@ object LeiosFetchLogic:
       val zs = java.lang.Long.numberOfLeadingZeros(w)
       Some((zs, w & ~(1L << (63 - zs))))
 
-  /** `bitmapOffsets` (`LeiosDemoLogic.hs` 1339-1346): the offsets of the wire's windows in their
-    * order, the inverse of [[offsetsToBitmap]].
+  /** `bitmapOffsets` (`LeiosDemoLogic.hs` 1339-1346 at 2416493b): the offsets of the wire's windows
+    * in their order, the inverse of [[offsetsToBitmap]].
     */
   def bitmapOffsets(bitmaps: Vector[(Int, Long)]): Vector[Int] =
     bitmaps.flatMap { (idx, bitmap) =>
       Vector.unfold(bitmap)(popLeftmostOffset).map(i => 64 * idx + i)
     }
 
-  /** `removePeerFromOutstanding` (`Decision.hs:657-697` at d6856cd1): the peer is gone: its budget,
+  /** `removePeerFromOutstanding` (`Decision.hs:603-632` at d6856cd1): the peer is gone: its budget,
     * its body requests and its jobs in flight are released, so others may be asked for them.
     */
   def removePeer[P](peer: P, o: LeiosOutstanding[P]): LeiosOutstanding[P] =
@@ -388,7 +388,7 @@ object LeiosFetchLogic:
         })
     )
 
-  /** `refundEbRequest` (`Decision.hs:699-732` at d6856cd1): a body arrived; the peer's bytes for it
+  /** `refundEbRequest` (`Decision.hs:644-661` at d6856cd1): a body arrived; the peer's bytes for it
     * and its request are released, if the peer is still tracked (a peer removed in bulk was
     * refunded already).
     */
@@ -406,14 +406,14 @@ object LeiosFetchLogic:
         requestedEbsPerPeer = removed(o.requestedEbsPerPeer, peer, point)
       )
 
-  /** `refundTxRequest` (`Decision.hs:734-751` at d6856cd1): transactions arrived; their bytes are
+  /** `refundTxRequest` (`Decision.hs:667-679` at d6856cd1): transactions arrived; their bytes are
     * released, if the peer is still tracked.
     */
   def refundTxRequest[P](peer: P, size: BytesSize, o: LeiosOutstanding[P]): LeiosOutstanding[P] =
     if !o.requestedBytesSizePerPeer.contains(peer) then o
     else o.copy(requestedBytesSizePerPeer = refunded(o.requestedBytesSizePerPeer, peer, size))
 
-  /** `completeTxRequest` (`Decision.hs:753-785` at d6856cd1): the request's jobs are fetched, gone
+  /** `completeTxRequest` (`Decision.hs:685-708` at d6856cd1): the request's jobs are fetched, gone
     * from the point's pool for every peer and from the peer's jobs in flight.
     */
   def completeTxRequest[P](

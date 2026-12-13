@@ -1,0 +1,22 @@
+### Changed (Leios fetch, #1688)
+
+- Under the Leios build the node fetches, offers, votes on and selects an endorser block at its point, its slot and
+  hash, as rc-2026w49 does. Before, it kept them by hash alone, at the newest slot announced.
+- A peer is asked for a request only if it fits in what is left of the peer's byte cap. Before, the last request could
+  go past it.
+- The endorser block the node forges is held once it is written, and its transactions are recorded as validated.
+  Before, its closure was fetched back from the peers that offered it.
+- The slots still worth voting on follow the ledger's Leios periods. Before, they were the last ten.
+- A peer whose transactions are not of the sizes the endorser block declares is disconnected, also where the sizes of
+  a request add up.
+
+### Fixed (Leios fetch, #1688)
+
+- An endorser block announced again at another slot is acquired there only once a peer's offer there was fetched.
+  Before, the node voted on it at once where it held it at the older slot, and a closure completed at one slot opened
+  an election at the other.
+- A closure is asked for at the point the peer offered. Before, it was asked for at the newest slot of its hash, and an
+  rc-2026w49 peer answers any other point than its own by disconnecting.
+- A node that forges an endorser block it already holds offers it at the new slot.
+- Transactions that begin with a zero byte are stored and served. Before, an endorser block with one was never
+  complete.

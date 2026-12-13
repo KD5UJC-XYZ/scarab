@@ -46,9 +46,9 @@ private[node] final class W49FreshBytes[F[_]] private (
 
   /** What the node acquired: a body's closure refills the credit by its declared size, once, when
     * the node first holds the body (`NodeKernel.freshClosureBytes`, `NodeKernel.hs:741-753`, and
-    * `closureCredit`, `Leios/FreshBytes.hs:99-119`): always if the node forged it, and if it was
-    * fetched only where an announcement gave its slot's onset and that is fresh. The closure
-    * completed later adds nothing.
+    * `closureCredit`, `Leios/FreshBytes.hs:104-119`, at d6856cd1): always if the node forged it,
+    * and if it was fetched only where an announcement gave its slot's onset and that is fresh. The
+    * closure completed later adds nothing.
     */
   def acquired(acquisition: LeiosAcquisition): F[Unit] = acquisition match
     case LeiosAcquisition.EbTxs(_) => F.unit

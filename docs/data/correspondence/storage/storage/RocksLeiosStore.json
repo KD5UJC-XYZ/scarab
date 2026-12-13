@@ -2,7 +2,7 @@
  "entries": {
   "def storage.RocksLeiosStore#batchRetrieveTxs": {
    "class": "Mirror",
-   "digest": "4cbc456dd8fe80e5",
+   "digest": "316832d422d5c0f5",
    "evidence": [
     "LeiosStoreSuite"
    ],
@@ -23,7 +23,7 @@
   },
   "def storage.RocksLeiosStore#batchRetrieveTxsIn": {
    "class": "Mirror",
-   "digest": "775fb083b56fdd28",
+   "digest": "8352c043d971d22e",
    "evidence": [
     "LeiosStoreSuite"
    ],
@@ -135,7 +135,7 @@
   },
   "def storage.RocksLeiosStore#lookupEbBody": {
    "class": "Mirror",
-   "digest": "922325bfdb296783",
+   "digest": "5be543772fe6c967",
    "evidence": [
     "LeiosStoreSuite"
    ],
@@ -371,72 +371,56 @@
    ]
   },
   "def storage.RocksLeiosStore#writeEbBody": {
-   "class": "Mirror",
-   "digest": "b3b151b2e0d60739",
+   "class": "Gap",
+   "digest": "6181a17693e420ab",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
      "lines": [
-      120,
-      237
+      67,
+      157
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sqlInsertEbBody"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/InMemory.hs",
-     "lines": [
-      295,
-      305
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "point not registered"
-    }
-   ]
-  },
-  "def storage.RocksLeiosStore#writeEbPoint": {
-   "class": "Mirror",
-   "digest": "c21eef335c452bd9",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      76,
-      112
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlInsertEbPoint"
     }
    ]
   },
   "def storage.RocksLeiosStore#writeTxs": {
-   "class": "Mirror",
-   "digest": "0720ba4dda146437",
+   "class": "Gap",
+   "digest": "aa20e9b235183f50",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
      "lines": [
-      268,
-      333
+      165,
+      175
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "sqlInsertTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
+     "lines": [
+      185,
+      206
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "writeTxBytes"
     }
    ]
   }

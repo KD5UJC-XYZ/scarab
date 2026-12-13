@@ -1,36 +1,5 @@
 {
  "entries": {
-  "class storage.BodyWritten": {
-   "class": "Mirror",
-   "digest": "675e7f2e230e9abb",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "with the points sqlInsertEbBody notifies AcquiredEb for, every point of the hash where the body was stored, returned beside what the write completed rather than notified on a channel",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
-     "lines": [
-      127,
-      136
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "writeEbBody"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      120,
-      163
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlInsertEbBody"
-    }
-   ]
-  },
   "class storage.LocalFill": {
    "class": "Mirror",
    "digest": "673a62494b033081",
@@ -48,38 +17,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "LocalFill"
-    }
-   ]
-  },
-  "class storage.PointWritten": {
-   "class": "Mirror",
-   "digest": "b41557f6b96ef7b6",
-   "evidence": [
-    "LeiosStoreSuite",
-    "LeiosNotifyRelaySuite"
-   ],
-   "note": "what sqlInsertEbPoint notifies and returns: the length of the volatile body (stLookupEbBodySize) of a novel point's hash, for AcquiredEb, and CompletedEbs",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
-     "lines": [
-      118,
-      126
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "writeEbPoint"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      76,
-      111
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlInsertEbPoint"
     }
    ]
   },
@@ -103,53 +40,24 @@
     }
    ]
   },
-  "def storage.LeiosEbNotification.of": {
-   "class": "Mirror",
-   "digest": "71a1870990bde44c",
-   "evidence": [
-    "LeiosNotifyRelaySuite"
-   ],
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      76,
-      111
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlInsertEbPoint"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      120,
-      163
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlInsertEbBody"
-    }
-   ]
-  },
   "def storage.LeiosStore#batchRetrieveTxs": {
-   "class": "Mirror",
-   "digest": "88a481f0f97b3f52",
+   "class": "Gap",
+   "digest": "e76e658496bb579a",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
-   "structure": "same",
+   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      92,
-      96
+      98,
+      100
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "batchRetrieveTxs"
     }
    ]
@@ -296,62 +204,45 @@
    ]
   },
   "def storage.LeiosStore#writeEbBody": {
-   "class": "Mirror",
-   "digest": "c99255ef91a0a0e4",
+   "class": "Gap",
+   "digest": "87eff83f828beaef",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
-     "lines": [
-      127,
-      136
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "writeEbBody"
-    }
-   ]
-  },
-  "def storage.LeiosStore#writeEbPoint": {
-   "class": "Mirror",
-   "digest": "79153c75c016467f",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "returns PointWritten: the body size sqlInsertEbPoint notifies AcquiredEb with for a novel point, beside the completed points",
+   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      118,
-      126
+      125,
+      131
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "writeEbPoint"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "writeEbBody"
     }
    ]
   },
   "def storage.LeiosStore#writeTxs": {
-   "class": "Mirror",
-   "digest": "e75a3de5f6f3dc0d",
+   "class": "Gap",
+   "digest": "68dd209d155a5470",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "structure": "same",
+   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds.",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      137,
-      158
+      154,
+      156
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "writeTxs"
     }
    ]
@@ -370,57 +261,6 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
      "symbol": "status"
-    }
-   ]
-  },
-  "enum storage.LeiosEbNotification": {
-   "class": "Mirror",
-   "digest": "50171e62e8bfe4fc",
-   "evidence": [
-    "LeiosNotifyRelaySuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
-     "lines": [
-      177,
-      186
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "LeiosEbNotification"
-    }
-   ]
-  },
-  "object storage.LeiosEbNotification": {
-   "class": "Mirror",
-   "digest": "e1998bb3326fe881",
-   "evidence": [
-    "LeiosNotifyRelaySuite"
-   ],
-   "note": "the notifications of a point write and a body write in the order the inserts notify them, the body's then the closure's, made from what the write returned",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      76,
-      111
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlInsertEbPoint"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Insert.hs",
-     "lines": [
-      120,
-      163
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlInsertEbBody"
     }
    ]
   },

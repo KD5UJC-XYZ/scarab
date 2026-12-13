@@ -408,7 +408,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
 
   private def certifier(
-      closures: Map[EbHash, Vector[(xyz.kd5ujc.scarab.protocol.LeiosTxHash, Bytes)]],
+      closures: Map[EbPoint, Vector[(xyz.kd5ujc.scarab.protocol.LeiosTxHash, Bytes)]],
       vs: LeiosVotes[IO]
   ): LeiosCertifying[IO, MirrorState] =
     LeiosCertifier[IO](
@@ -449,7 +449,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
 
   private def closureOf(e: BlockBuilder.Endorsing) = Map(
-    e.forged.point.hash -> e.forged.closure.toVector
+    e.forged.point -> e.forged.closure.toVector
   )
 
   private def decide(
@@ -846,7 +846,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
         MirrorDijkstra.resolve[cats.Id](
           p,
           eb =>
-            val closure = closureOf(endorsing).get(eb.hash)
+            val closure = closureOf(endorsing).get(eb)
             (
               closure.map(c =>
                 xyz.kd5ujc.scarab.storage.LeiosEb.encode(

@@ -12,7 +12,7 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import LeiosOrders.given
 
 /** The state of the Leios fetch logic (`LeiosOutstanding`,
-  * `MiniProtocol/LeiosFetch/Decision.hs:249-317` of ouroboros-consensus d6856cd1), over the peers'
+  * `MiniProtocol/LeiosFetch/Decision.hs:238-291` of ouroboros-consensus d6856cd1), over the peers'
   * identifiers `P`:
   *
   *   - `ebState`: every tracked point. Four things add one: the announcement that takes an
@@ -40,7 +40,7 @@ final case class LeiosOutstanding[P] private[leios] (
     requestedJobsPerPeer: SortedMap[P, SortedMap[EbPoint, NonEmptySet[Int]]],
     prng: StdGen
 ):
-  /** `isFocusedPoint` (`Decision.hs:610-621` at d6856cd1): whether an election in the point's slot
+  /** `isFocusedPoint` (`Decision.hs:559-564` at d6856cd1): whether an election in the point's slot
     * is fetching its endorser block. Elections order by slot first, so a slot's are a range.
     */
   def isFocused(point: EbPoint): Boolean =
@@ -49,7 +49,7 @@ final case class LeiosOutstanding[P] private[leios] (
       .takeWhile((el, _) => el.slot == point.slot)
       .exists((_, h) => h == point.hash)
 
-  /** `acquireEbBody` (`Decision.hs:393-417` at d6856cd1): the body's write is durable, so it is
+  /** `acquireEbBody` (`Decision.hs:366-380` at d6856cd1): the body's write is durable, so it is
     * held at this point, with the jobs the write still leaves to fetch. A point pruned meanwhile is
     * left untracked, and one already held keeps its pool.
     */
@@ -59,7 +59,7 @@ final case class LeiosOutstanding[P] private[leios] (
         tracked(point, EbState(onset, EbFetchState.BodyAcquired(jobs)))
       case Some(EbState(_, EbFetchState.BodyAcquired(_))) | None => this
 
-  /** `holdForgedEb` (`Decision.hs:419-460` at d6856cd1): the node's own forge produced this
+  /** `holdForgedEb` (`Decision.hs:390-420` at d6856cd1): the node's own forge produced this
     * endorser block in this election, and its body and closure are written, so it is held with no
     * job left, and the election focuses it unless another took the focus first. Also the
     * acquisitions not yet emitted at its point: none for an election older than the pruning.
@@ -88,7 +88,7 @@ final case class LeiosOutstanding[P] private[leios] (
       val held = EbState(onset, EbFetchState.BodyAcquired(LeiosJobPool.empty))
       (tracked(point, held).focusElectionIfUnfocused(el, h), acquired)
 
-  /** `recordReferencedPoint` (`Decision.hs:462-476` at d6856cd1): the point is announced, or named
+  /** `recordReferencedPoint` (`Decision.hs:426-435` at d6856cd1): the point is announced, or named
     * by a verified certificate. A recorded onset is never replaced.
     */
   def recordReferencedPoint(
@@ -100,13 +100,13 @@ final case class LeiosOutstanding[P] private[leios] (
       case Some(EbState(None, fetch)) => tracked(point, EbState(onset, fetch))
       case Some(EbState(Some(_), _))  => this
 
-  /** `focusElectionIfUnfocused` (`Decision.hs:519-530` at d6856cd1): the first announcement of an
+  /** `focusElectionIfUnfocused` (`Decision.hs:485-489` at d6856cd1): the first announcement of an
     * election takes its focus; only a certificate overrules it.
     */
   def focusElectionIfUnfocused(el: ElId, h: EbHash): LeiosOutstanding[P] =
     if elFocus.contains(el) then this else focusElection(el, h)
 
-  /** `focusCertifiedEb` (`Decision.hs:532-553` at d6856cd1): a verified certificate moves its
+  /** `focusCertifiedEb` (`Decision.hs:503-509` at d6856cd1): a verified certificate moves its
     * election's focus onto the endorser block it names, and tracks that endorser block; nothing for
     * an election older than the pruning.
     */
@@ -114,17 +114,17 @@ final case class LeiosOutstanding[P] private[leios] (
     if isPruned(el.slot) then this
     else trackCertifiedEb(EbPoint(el.slot, h)).focusElection(el, h)
 
-  /** `trackCertifiedEb` (`Decision.hs:555-572` at d6856cd1): tracked unless too old. */
+  /** `trackCertifiedEb` (`Decision.hs:523-526` at d6856cd1): tracked unless too old. */
   def trackCertifiedEb(point: EbPoint): LeiosOutstanding[P] =
     if isPruned(point.slot) then this else recordReferencedPoint(point, None)
 
-  /** `focusElection` (`Decision.hs:574-608` at d6856cd1): this election fetches this endorser
+  /** `focusElection` (`Decision.hs:548-552` at d6856cd1): this election fetches this endorser
     * block, whatever it fetched before. Nothing else about what it fetched before changes.
     */
   def focusElection(el: ElId, h: EbHash): LeiosOutstanding[P] =
     copy(elFocus = elFocus.updated(el, h))
 
-  /** The pure part of `onNewLeiosAnnouncement` (`MiniProtocol/LeiosFetch/Kernel.hs:430-467` at
+  /** The pure part of `onNewLeiosAnnouncement` (`MiniProtocol/LeiosFetch/Kernel.hs:486-512` at
     * d6856cd1): an announcement that takes its election's focus, and is not too old, lists its
     * endorser block as one to fetch. Also whether it did: the decision loop is woken only then.
     */
@@ -138,7 +138,7 @@ final case class LeiosOutstanding[P] private[leios] (
         .focusElectionIfUnfocused(fields.election, fields.ebHash)
       (next, true)
 
-  /** `pruneOutstandingToImmTip` (`Decision.hs:632-646` at d6856cd1): the points and the elections
+  /** `pruneOutstandingToImmTip` (`Decision.hs:581-587` at d6856cd1): the points and the elections
     * below the immutable tip's slot are dropped.
     */
   def prunedToImmTip(immTip: Word64): LeiosOutstanding[P] =
@@ -157,7 +157,7 @@ final case class LeiosOutstanding[P] private[leios] (
     copy(ebState = ebState.updated(point, st))
 
 object LeiosOutstanding:
-  /** `emptyLeiosOutstanding` (`Decision.hs:319-336` at d6856cd1): nothing tracked or in flight,
+  /** `emptyLeiosOutstanding` (`Decision.hs:298-309` at d6856cd1): nothing tracked or in flight,
     * pruned up to `prunedSlot`.
     */
   def empty[P: Order](prng: StdGen, prunedSlot: Word64): LeiosOutstanding[P] =
@@ -173,7 +173,7 @@ object LeiosOutstanding:
       prng
     )
 
-  /** `initializeLeiosOutstanding` (`Decision.hs:478-517` at d6856cd1): every point whose whole
+  /** `initializeLeiosOutstanding` (`Decision.hs:468-477` at d6856cd1): every point whose whole
     * closure the store holds, no older than the immutable tip, is held with nothing left to fetch;
     * everything else is left to fresh announcements, offers and certificates.
     */

@@ -243,7 +243,7 @@
   },
   "def consensus.leios.LeiosRollForward.certRbOffer": {
    "class": "Mirror",
-   "digest": "1531e82ed53d306a",
+   "digest": "e9fcf2537bb41561",
    "evidence": [
     "LeiosChainSyncSuite",
     "LeiosRollForwardSuite"
@@ -255,21 +255,11 @@
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
      "lines": [
       322,
-      355
+      357
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "recordLeiosCertOffer"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Protocol.hs",
-     "lines": [
-      161,
-      164
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "leiosEbByteSizeBounds"
     }
    ]
   },

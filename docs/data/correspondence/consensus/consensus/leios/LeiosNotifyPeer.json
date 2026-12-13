@@ -2,7 +2,7 @@
  "entries": {
   "class consensus.leios.LeiosNotifyPeerState": {
    "class": "Mirror",
-   "digest": "783439ed60888bc9",
+   "digest": "2619a1d94f224d5b",
    "evidence": [
     "LeiosNotifyClientSuite"
    ],
@@ -87,7 +87,7 @@
   },
   "def consensus.leios.LeiosNotifyPeerState#blockOffer": {
    "class": "Mirror",
-   "digest": "b0de41055264f06b",
+   "digest": "7918c7e6cf2ada50",
    "evidence": [
     "LeiosNotifyPeerStateSuite"
    ],
@@ -108,7 +108,7 @@
   },
   "def consensus.leios.LeiosNotifyPeerState#closureOffer": {
    "class": "Mirror",
-   "digest": "2b74f02847bd55a4",
+   "digest": "f2c462f71b3dcfdf",
    "note": "Independent closure offer checked against pruning, repetition and the same peer’s announcement.",
    "structure": "same",
    "upstream": [

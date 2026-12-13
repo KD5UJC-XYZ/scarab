@@ -100,7 +100,7 @@ object LeiosFetchKernel:
     yield ()
 
   /** `onNewLeiosAnnouncement` of the next announcement to focus, waiting for one
-    * (`leiosFetchAnnouncementFocuser`, `Kernel.hs:461-512` at d6856cd1): its endorser block is
+    * (`leiosFetchAnnouncementFocuser`, `Kernel.hs:471-512` at d6856cd1): its endorser block is
     * listed to fetch if it takes its election's focus, and then the decision is woken. A second
     * announcement of an election is an equivocation, and is never tracked: a pool could double what
     * its slots cost the node. If it turns out to be the certified one, the certificate tracks it.

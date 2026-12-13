@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.consensus.leios
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.protocol.EbPoint
 
-/** Where an acquired endorser block's body came from (`AcquiredFrom`, `Leios/Acquisitions.hs:54-63`
+/** Where an acquired endorser block's body came from (`AcquiredFrom`, `Leios/Acquisitions.hs:57-64`
   * of ouroboros-consensus d6856cd1).
   */
 enum AcquiredFrom derives CanEqual:
@@ -15,7 +15,7 @@ enum AcquiredFrom derives CanEqual:
   case Fetched(onset: Option[FiniteDuration])
 
 /** Something the fetch logic acquired at a point, emitted at most once per point and only once the
-  * store holds it (`LeiosAcquisition`, `Leios/Acquisitions.hs:28-52` of ouroboros-consensus
+  * store holds it (`LeiosAcquisition`, `Leios/Acquisitions.hs:40-54` of ouroboros-consensus
   * d6856cd1). It may name a point whose writes the store dropped for being too old: what reads one
   * must accept that the store does not hold it.
   */

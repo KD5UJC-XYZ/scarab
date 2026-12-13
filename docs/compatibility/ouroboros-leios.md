@@ -59,6 +59,31 @@ never written. The Haskell case is `test_bodyTooBig`, with Scala boundary covera
 [W49 request bounds](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs#L988-L1045)
 and [W49 body checks](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs#L353-L386).
 
+## Fetching by point
+
+Under the Leios build the node tracks, requests, acquires and votes on an endorser block at its point, its slot and
+hash, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `MiniProtocol/LeiosFetch/{Decision,Jobs,Kernel}.hs` and
+`Client/Replies.hs`). The same endorser block can be announced at two slots. Each is then fetched, offered, voted on
+and selected on its own: holding it at one slot acquires nothing at the other, and a peer is asked only for the point
+it offered. `LeiosFetchArrivalSuite`, `LeiosForgedEbSuite`, `LeiosVotingRunSuite` and `LeiosEbGateSuite` cover an
+endorser block announced again; the reference's `Decision.hs` and `Replies.hs` tests are ported in
+`LeiosFetchLogicSuite` and `LeiosFetchArrivalSuite`.
+
+- A request is made only if it fits in what is left of the peer's byte cap, and a peer's walk ends at the first that
+  does not. An offer loses its body half once the body is requested or held, and goes whole once its closure cannot
+  help either.
+- A transaction of another size than its endorser block declares is refused with its job, whose commitment covers
+  hashes and sizes.
+- A slot is worth voting on for `3 L_hdr + L_vote + L_diff`, as the ledger at the current slot has them.
+- The endorser block a node forges is held once it is written, so its closure is not fetched back from a peer.
+- What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
+  the egress credit alike.
+
+Gaps, tracked in #1688: the store still holds one body and one closure per hash, so a body written at one point finds
+held the transactions another point of its hash holds; no transaction is filled from another endorser block; the
+client sends a newly queued request only between answers, where the reference's pipelined client sends it at once; and
+what the client receives is not traced as the reference traces it.
+
 ## Status as recorded (2026-10-16)
 
 not implemented in the node; read-only decoders and header rules for the public testnet's chain (`HfcHeader`, `LeiosHeader`, `LeiosBlock`, `LeiosHeaderChain`, tools `LeiosCaptureMain` and `LeiosCheckMain`); `LeiosHeader` and `LeiosBlock` read as the build the testnet runs (the Leios reference, #711), each transaction of a block decoded by that build's Dijkstra decoders at version 12 and no ledger rule applied (#750), design and results in [leios.md](../leios.md)

@@ -1,22 +1,63 @@
 {
  "entries": {
-  "def consensus.leios.LeiosFetchLogic.batchTxsRequests": {
+  "class consensus.leios.LeiosVotingHorizon": {
    "class": "Mirror",
-   "digest": "b93138e64be24cd0",
+   "digest": "b6efeb15349b836f",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "note": "each request also names the pool its jobs were picked from (LeiosJobPoolId)",
+   "note": "the pair of the current slot and the window, named",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      678,
-      699
+      871,
+      882
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "fetchPriorityTiers"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosFetchLogic.alignedReply": {
+   "class": "Mirror",
+   "digest": "1e228af68bd4ed52",
+   "evidence": [
+    "LeiosFetchLogicSuite"
+   ],
+   "note": "the count check and the alignment of the answer with the offsets asked for, as a pure function",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      651,
+      735
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "processLeiosBlockTxs"
+    }
+   ]
+  },
+  "def consensus.leios.LeiosFetchLogic.batchTxsRequests": {
+   "class": "Mirror",
+   "digest": "99e4bb220ca8367d",
+   "evidence": [
+    "LeiosFetchLogicSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1159,
+      1180
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "batchTxsRequests"
     }
    ]
@@ -41,9 +82,29 @@
     }
    ]
   },
+  "def consensus.leios.LeiosFetchLogic.checkJobCommitment": {
+   "class": "Mirror",
+   "digest": "6bc28f18a372fc50",
+   "evidence": [
+    "LeiosFetchLogicSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
+     "lines": [
+      818,
+      835
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "checkJobCommitment"
+    }
+   ]
+  },
   "def consensus.leios.LeiosFetchLogic.checkJobSize": {
    "class": "Mirror",
-   "digest": "36ee0b4d58e4fb9c",
+   "digest": "ba86dca8c102481c",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
@@ -51,86 +112,65 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      1356,
-      1369
+      799,
+      811
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "checkJobSize"
     }
    ]
   },
   "def consensus.leios.LeiosFetchLogic.completeTxRequest": {
-   "class": "Improvement",
-   "digest": "8578cf5c584d9d81",
+   "class": "Mirror",
+   "digest": "5d46c3a2f7a4c436",
    "evidence": [
     "LeiosFetchArrivalSuite",
     "LeiosFetchLogicSuite"
    ],
-   "note": "the jobs are completed in the held pool only where it is the pool the request names, and only the peer's jobs in flight from that pool are dropped; an Improvement approved on 2026-11-22: a reply after its endorser block was pruned and acquired again with another pool no longer matches that pool's jobs by number",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/54#issuecomment-7076220269",
-   "structure": "differs",
+   "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      1299,
-      1306
+      685,
+      708
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "completeTxRequest"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
-     "lines": [
-      1308,
-      1333
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "adjustOutstandingTxRequest"
     }
    ]
   },
-  "def consensus.leios.LeiosFetchLogic.ingestJob": {
+  "def consensus.leios.LeiosFetchLogic.iteration": {
    "class": "Mirror",
-   "digest": "52b1434b33c7ee11",
+   "digest": "afd1c308ddd3d298",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
-     "lines": [
-      1376,
-      1391
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "ingestJob"
-    }
-   ]
-  },
-  "def consensus.leios.LeiosFetchLogic.iteration": {
-   "class": "Gap",
-   "digest": "3bdbc9b2c8f78b3b",
-   "note": "LeiosFetchLogicSuite covers the offered point and slot-specific bound pair, ChainSync bounds taking precedence and body-only offers retained on a forecast miss. Full scheduler parity remains open: W49 keys outstanding state by point, applies the remaining byte budget before requesting a body, and distinguishes pruning a whole offer from pruning just its body across concurrent updates.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1573",
-   "structure": "differs",
-   "upstream": [
-    {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
       785,
-      833
+      834
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "leiosFetchLogicIteration"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      897,
+      979
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "assignPeer"
     },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
@@ -145,33 +185,12 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      190,
-      215
+      1068,
+      1122
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "PruneOfferedBody"
-    }
-   ]
-  },
-  "def consensus.leios.LeiosFetchLogic.mempoolPull": {
-   "class": "Mirror",
-   "digest": "d7a1c9f2ee159390",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "note": "the pure step after the index is read; the index holds only transactions with bytes, so the reference's toBytes is the identity here",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
-     "lines": [
-      1186,
-      1200
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "mkMempoolPull"
+     "symbol": "assignClosure"
     }
    ]
   },
@@ -217,31 +236,40 @@
    ]
   },
   "def consensus.leios.LeiosFetchLogic.pendingJobs": {
-   "class": "Improvement",
-   "digest": "0e62c319ba40d3e5",
+   "class": "Mirror",
+   "digest": "b461bacfd698b3f6",
    "evidence": [
     "LeiosFetchArrivalSuite",
     "LeiosFetchLogicSuite"
    ],
-   "note": "the let binding of processLeiosBlockTxs's ReceivedTxsFrom over the state read once, as a pure function: restrictToPending over the held pool only where it is the pool the request names, none otherwise; an Improvement approved on 2026-11-22: a reply after its endorser block was pruned and acquired again with another pool no longer matches that pool's jobs by number",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/54#issuecomment-7076220269",
-   "structure": "differs",
+   "note": "the pending jobs processLeiosBlockTxs reads from the state, as a pure function",
+   "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      1469,
-      1478
+      651,
+      735
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "pendingJobs"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "processLeiosBlockTxs"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
+     "lines": [
+      173,
+      174
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "restrictToPending"
     }
    ]
   },
   "def consensus.leios.LeiosFetchLogic.pickJobs": {
    "class": "Mirror",
-   "digest": "ff425275f3c1f331",
+   "digest": "7befde81770192c7",
    "evidence": [
     "LeiosFetchLogicSuite",
     "StdGenSuite"
@@ -249,13 +277,13 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      652,
-      671
+      1130,
+      1152
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "pickJobs"
     }
    ]
@@ -282,41 +310,41 @@
   },
   "def consensus.leios.LeiosFetchLogic.priorityTiers": {
    "class": "Mirror",
-   "digest": "11d653e18b96d91a",
+   "digest": "6551d9dc3699bd2f",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "note": "the prefix of Map.spanAntitone, the sum modulo 2^64 as the reference's Word64",
+   "note": "the sum modulo 2^64 as the reference's Word64",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      429,
-      440
+      871,
+      882
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "fetchPriorityTiers"
     }
    ]
   },
   "def consensus.leios.LeiosFetchLogic.refundEbRequest": {
    "class": "Mirror",
-   "digest": "486ac4e30e487269",
+   "digest": "78d0f34b7ee387f6",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      1257,
-      1272
+      644,
+      661
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "refundEbRequest"
     }
    ]
@@ -330,67 +358,85 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      1279,
-      1291
+      667,
+      679
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "refundTxRequest"
     }
    ]
   },
   "def consensus.leios.LeiosFetchLogic.removePeer": {
-   "class": "Improvement",
-   "digest": "77f2bee8b4e8719c",
+   "class": "Mirror",
+   "digest": "03f9fc96311e3742",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "note": "the peer's jobs in flight are unpicked in the held pool only where it is the pool they were picked from; an Improvement approved on 2026-11-22: a reply after its endorser block was pruned and acquired again with another pool no longer matches that pool's jobs by number",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/54#issuecomment-7076220269",
-   "structure": "differs",
+   "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      1217,
-      1243
+      603,
+      632
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "removePeerFromOutstanding"
+    }
+   ]
+  },
+  "enum consensus.leios.LeiosFetchLogic.PickingStopped": {
+   "class": "Mirror",
+   "digest": "d283dd6829e2ed57",
+   "evidence": [
+    "LeiosFetchLogicSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      1059,
+      1063
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "WhyPickingStopped"
     }
    ]
   },
   "enum consensus.leios.LeiosTxsReplyFault": {
    "class": "Mirror",
-   "digest": "01d248d47493bf0f",
+   "digest": "be892ee09afeff6f",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "note": "the Left strings of the two checks as a closed type; the reference raises them with error and the peer loses its connection",
+   "note": "the refusals of a transactions answer the pure checks give; LeiosFetchFault is the whole type",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      1356,
-      1369
+      171,
+      213
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "checkJobSize"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "ExnLeiosFetchInvalidReply"
     },
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoLogic.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs",
      "lines": [
-      1376,
-      1391
+      218,
+      219
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "ingestJob"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "JobMismatch"
     }
    ]
   }
@@ -401,7 +447,7 @@
     "class consensus.leios.LeiosFetchDecision",
     "object consensus.leios.LeiosFetchLogic"
    ],
-   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the MultiSet operations on FocusedEbs, the orders as Scala Orderings, the equalities, the job id's constructor, and the decision's result triple as a named record (#54)"
+   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the orders as Scala Orderings, the equalities, the tests of an offer's halves and of a pruned slot, the job id's constructor, and the decision's result triple as a named record (#54)"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosFetchLogic.scala"
