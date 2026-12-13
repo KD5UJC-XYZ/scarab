@@ -697,7 +697,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 eb.body,
                 eb.closure.toVector.zipWithIndex.map((tx, o) => o -> tx._2)
               ) *>
-                store.promoteToImmutable(Vector(point)) *>
+                store.promoteToImmutable(point.slot, Vector(point)) *>
                 store.garbageCollect(LeiosStoreSuite.slot(point.slot.toBigInt.toLong + 1))
             )
             evicted <- decide(parent, slot, certifying)

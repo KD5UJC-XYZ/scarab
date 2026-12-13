@@ -246,7 +246,10 @@ the fetch logic knows (#1688).
 volatile closure is copied, by the write that pins it or by a later write of its closure, as the
 reference's copier copies it: its newest row, its body and its closure go into the immutable
 partition, each only if it is not there yet, and its pinned rows become copied, so each copy cycle adds
-the newest row of its time and the immutable closure is the one first copied. `garbageCollect(slot)`
+the newest row of its time and the immutable closure is the one first copied. It is also given the
+slot of the last promoted block, which the store keeps in memory: a later write at an older point is
+dropped, unless the point is pinned and waits for its closure (`isPromoted`, `Impl/SQLite.hs:287-290`
+at d6856cd1). `garbageCollect(slot)`
 first sweeps the hashes all of whose rows are marked, as a reference database whose sweep had not run
 holds them, then marks and sweeps at once each hash with a volatile or copied row older than the slot,
 unless a row of the hash is pinned or at or after the slot: the hash's rows, body and closure go from

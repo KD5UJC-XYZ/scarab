@@ -279,7 +279,7 @@ final class RocksLeiosStore[F[_]] private (
         rowKey = pointKey(slotBits(point.slot), key)
         novel = !has(Family.VolEbs, rowKey)
       yield
-        if novel && p.collected(point.slot) then (SortedSet.empty[Int], p)
+        if p.passed(point) then (SortedSet.empty[Int], p)
         else
           val row = Row(eb.encodedSize, EbStatus.Volatile)
           val listed = if novel then p.added(point.hash, point.slot, row) else p
@@ -348,7 +348,7 @@ final class RocksLeiosStore[F[_]] private (
       for
         key <- hashKey(point.hash)
         stored <-
-          if has(Family.VolEbs, pointKey(slotBits(point.slot), key)) then
+          if !p.passed(point) && has(Family.VolEbs, pointKey(slotBits(point.slot), key)) then
             body(Partition.Volatile, point.hash, key)
           else Right(None)
         next <- stored.fold(Right(p)) { eb =>
@@ -381,8 +381,7 @@ final class RocksLeiosStore[F[_]] private (
       sweepMarked(cursor).flatMap(_.fold(F.unit)(last => marked(Some(last))))
     def after(cursor: Option[(Word64, EbHash)]): F[Unit] =
       collectBatch(slot, cursor).flatMap(_.fold(F.unit)(last => after(Some(last))))
-    writing(p => Right(((), if p.collected(slot) then p else p.copy(collectedTo = slot)))) *>
-      marked(None) *> after(None)
+    marked(None) *> after(None)
 
   /** What a sweep of `hash` removes from the volatile partition: its rows, body and closure. */
   private def swept(p: Points, hash: EbHash, key: Array[Byte]): (Vector[Op], Points) =
@@ -472,9 +471,12 @@ final class RocksLeiosStore[F[_]] private (
   /** Promote the points' endorser blocks (`sqlPromoteToImmutable`,
     * `Impl/SQLite/Maintenance.hs:96-101` at 2416493b): every volatile or marked row of each hash is
     * pinned (`sql_pin_eb`, `Impl/SQLite/Queries.hs:118-120`), and the copier copies a hash whose
-    * volatile partition holds its closure.
+    * volatile partition holds its closure. The promoted slot then moves to `slot`, never back
+    * (`Impl/SQLite/Maintenance.hs:126-128` at d6856cd1).
     */
-  def promoteToImmutable(points: Vector[EbPoint])(using Raise[F, LeiosStoreError]): F[Unit] =
+  def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+      Raise[F, LeiosStoreError]
+  ): F[Unit] =
     writing { p =>
       points
         .map(_.hash)
@@ -508,7 +510,7 @@ final class RocksLeiosStore[F[_]] private (
         }
         .map { (ops, next) =>
           commit(ops)
-          ((), next)
+          ((), next.promotedTo(slot))
         }
     }
 
@@ -903,15 +905,16 @@ object RocksLeiosStore:
 
   /** The rows of the volatile partition held in memory: each hash's, by slot; the volatile and
     * copied ones, those a mark may take (the reference's `idx_ebs_sweepable`), by slot; and the
-    * hashes a row of which is marked (its `idx_ebs_markedForGc`). With them, the slot the latest
-    * collection of this session went to, 0 before any, which is not on disk: no write waits across
-    * a reopen.
+    * hashes a row of which is marked (its `idx_ebs_markedForGc`). With them, the slot the chain was
+    * promoted to in this run (`promotedSlotVar`, `Impl/SQLite.hs:116` at d6856cd1), 0 before any
+    * promotion. It is not on disk: the chain database promotes to the immutable tip as it opens,
+    * unless its selected-chain log is empty.
     */
   private[storage] final case class Points(
       rows: Map[EbHash, SortedMap[Word64, Row]],
       sweepable: SortedSet[(Word64, EbHash)],
       marked: SortedSet[EbHash],
-      collectedTo: Word64
+      promoted: Word64
   )
 
   private object Points:
@@ -934,13 +937,20 @@ object RocksLeiosStore:
         p.sweepable -- before ++ after,
         if rows.values.exists(_.status == EbStatus.Marked) then p.marked + hash
         else p.marked - hash,
-        p.collectedTo
+        p.promoted
       )
 
-    /** Whether a collection passed `slot`, in this session: a point there without a row was
-      * collected or is not wanted any more.
+    /** Promoted to `slot`, or further already. */
+    private def promotedTo(slot: Word64): Points =
+      if slot.toBigInt > p.promoted.toBigInt then p.copy(promoted = slot) else p
+
+    /** Whether promotion passed `point`, so that its writes are dropped: it is promoted, or the
+      * immutable chain does not need it (`isPromoted`). A pinned row's closure is still taken, for
+      * the copy that waits for it.
       */
-    private def collected(slot: Word64): Boolean = slot.toBigInt < p.collectedTo.toBigInt
+    private def passed(point: EbPoint): Boolean =
+      point.slot.toBigInt < p.promoted.toBigInt &&
+        !rowsOf(point.hash).get(point.slot).exists(_.status == EbStatus.Certified)
 
     /** A row stored. */
     private def added(hash: EbHash, slot: Word64, row: Row): Points =

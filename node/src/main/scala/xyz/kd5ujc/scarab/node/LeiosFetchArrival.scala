@@ -258,17 +258,25 @@ final class LeiosFetchArrival[F[_], P](
     } *> shared.wake
 
   /** `write` on a slot of the writers' queue, waited for cancelably, then `settle` of what it gave,
-    * write and settling one uncancelable step. The slot is given back as the write lands. The
-    * store's failure goes to `fatal` in the same step, so that it is reported also where the client
-    * was stopped during the write; it stops the node, so the slot of a write that failed is not
-    * given back.
+    * write and settling one uncancelable step. The slot is given back as the write lands.
+    *
+    * The store's failure goes to `fatal` on a fiber of its own, as the reference's writer thread
+    * reports its own failure whatever becomes of the client that submitted the write
+    * (`leiosdb-writer`, `Storage/LeiosDB/Impl/SQLite.hs:302-322` at d6856cd1): a client stopped
+    * during the write neither hides the failure nor waits for its report. It stops the node, so the
+    * slot of a write that failed is not given back.
     */
   private def landed[A](write: Raise[F, LeiosStoreError] ?=> F[A])(settle: A => F[Unit]): F[Unit] =
     F.uncancelable(poll =>
       poll(slots.acquire) *> Handle
         .allow[LeiosStoreError](write.map(_.asRight[LeiosStoreError]))
         .rescue(e => F.pure(e.asLeft[A]))
-        .flatMap(_.fold(fatal, a => slots.release *> settle(a)))
+        .flatMap(
+          _.fold(
+            e => F.start(fatal(e)).flatMap(reporting => poll(reporting.joinWithUnit)),
+            a => slots.release *> settle(a)
+          )
+        )
     )
 
   private def fault[A](f: LeiosFetchFault)(using Raise[F, NetworkError]): F[A] =

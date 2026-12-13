@@ -85,16 +85,19 @@ Gaps:
 
 - The store still holds one body and one closure per hash (#1688). So a body written at one point finds held the
   transactions another point of its hash holds; after a restart, a point whose body is held is taken as whole where
-  another point of its hash is; and an endorser block in the immutable partition is served at any slot asked for, where
-  the reference serves it only at the slot it was certified at and disconnects a peer that asks for another.
+  another point of its hash is; an endorser block in the immutable partition is served at any slot asked for, where the
+  reference serves only a point it holds and disconnects a peer that asks for one it does not; and one the chain was
+  promoted past without certifying it is served until it is collected, where the reference refuses it from its
+  promotion.
 - The transaction cache still goes by hash and takes a body only once its announcement was seen (#1688). No transaction
-  is filled from another endorser block, and the transactions of one fetched for a certificate alone are validated in
-  full again when a later endorser block lists them.
+  is filled from another endorser block, and the transactions of one fetched for a certificate alone may be
+  validated in full again when a later endorser block lists them: that they were is kept only for those an announced
+  endorser block lists.
 - The client sends a newly queued request only between answers, where the reference's pipelined client sends it at once
   (#1688).
 - Every peer has the byte cap of an ordinary peer, also a big-ledger one, whose cap is larger in the reference, and the
   decision takes the peers in the order they connected, not by their addresses (#1688).
-- The LeiosNotify server drops an offer to a peer that has no credit left when the endorser block is acquired, and a
+- The LeiosNotify server drops an offer to a peer that has no credit left when the offer reaches its queue, and a
   peer that connects after it was acquired is not offered it, where the reference relays a log each peer reads at its
   own pace (#1678).
 - What the client receives is not traced as the reference traces it (#1573).

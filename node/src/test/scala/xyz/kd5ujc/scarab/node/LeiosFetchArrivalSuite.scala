@@ -181,7 +181,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
 
   /** The arrival over `store`, from `initial`, with what it acquired in order, and what reached the
-    * node's fatal sink.
+    * node's fatal sink, once `logging` is done.
     */
   private final case class Rig(
       arrival: LeiosFetchArrival[IO, Int],
@@ -198,7 +198,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       depth: Long = LeiosFetchArrival.WriterQueueDepth,
       mempool: LeiosMempoolTxs[IO] = LeiosMempoolTxs.none[IO],
       limits: LeiosFetchStaticEnv = env,
-      prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => IO[Unit]] = None
+      prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => IO[Unit]] = None,
+      logging: IO[Unit] = IO.unit
   ): IO[Rig] =
     for
       cache <- LeiosTxCache.create[IO]
@@ -212,7 +213,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         shared,
         store,
         limits,
-        e => fatal.complete(e).void,
+        e => logging *> fatal.complete(e).void,
         slots,
         mempool,
         prevalidate
@@ -1454,7 +1455,12 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       stored(dir / "leios").use { store =>
         for
           gate <- (Queue.unbounded[IO, Unit], Deferred[IO, Unit]).mapN(BodyGate.apply)
-          r <- rig(new Gated(new Failing(store, LeiosStoreError.Closed), gate), asking)
+          log <- Deferred[IO, Unit]
+          r <- rig(
+            new Gated(new Failing(store, LeiosStoreError.Closed), gate),
+            asking,
+            logging = log.get
+          )
           control <- TestControl.execute(
             typed(r.arrival.block(peer, request, eb.encoded)).start
               .flatMap(client => gate.reached.take *> client.cancel)
@@ -1462,8 +1468,10 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           // the stop waits for the write, which is at the gate
           _ <- control.tick
           waiting <- control.results
+          // it does not wait for the failure's report, whose log is held
           _ <- gate.open.complete(()) *> control.tick
           stopped <- control.results
+          _ <- log.complete(()) *> control.tick
           error <- r.fatal.tryGet
         yield
           assertEquals(waiting, None)

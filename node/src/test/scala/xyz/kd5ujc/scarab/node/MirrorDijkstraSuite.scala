@@ -1279,7 +1279,9 @@ object MirrorDijkstraSuite:
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
       unread
     def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = unread
-    def promoteToImmutable(points: Vector[EbPoint])(using Raise[IO, LeiosStoreError]) = unread
+    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+        Raise[IO, LeiosStoreError]
+    ) = unread
 
   /** An endorser-block store whose closures, downloaded and applied alike, are `closures`; nothing
     * else of it is read.
@@ -1316,4 +1318,6 @@ object MirrorDijkstraSuite:
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
       unread
     def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = unread
-    def promoteToImmutable(points: Vector[EbPoint])(using Raise[IO, LeiosStoreError]) = unread
+    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+        Raise[IO, LeiosStoreError]
+    ) = unread

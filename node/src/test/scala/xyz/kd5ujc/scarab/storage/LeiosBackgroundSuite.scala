@@ -289,8 +289,10 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
       store.scanCompleteEbClosuresNotOlderThanSlot(slot)
     def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = store.garbageCollect(slot)
-    def promoteToImmutable(points: Vector[EbPoint])(using raise: Raise[IO, LeiosStoreError]) =
-      if points.isEmpty then store.promoteToImmutable(points)
+    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+        raise: Raise[IO, LeiosStoreError]
+    ) =
+      if points.isEmpty then store.promoteToImmutable(slot, points)
       else raise.raise(LeiosStoreError.Io(boom))
 
   /** The snapshot files in `dir` deleted: this suite's states are not in a format a start reads. */

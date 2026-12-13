@@ -109,9 +109,8 @@ trait LeiosStore[F[_]]:
     * checked. Returns the offsets at which the point holds its transactions once the write is done:
     * those filled or given, and those held already.
     *
-    * Nothing is written, and no offset returned, at a point without a row that a collection passed
-    * ([[garbageCollect]]), as the reference's writer drops the writes of a point older than its
-    * promoted slot (`isPromoted`, `Impl/SQLite.hs:272-290`).
+    * Nothing is written, and no offset returned, at a point promotion passed
+    * ([[promoteToImmutable]]).
     */
   def writeEbBody(
       point: EbPoint,
@@ -197,6 +196,12 @@ trait LeiosStore[F[_]]:
     * volatile partition holds its closure is copied into the immutable partition: its newest row,
     * its body and its closure, each if not there yet, its certified rows becoming
     * [[EbStatus.Copied]]. A later write of the volatile closure of a hash with a certified row
-    * copies it the same way.
+    * copies it the same way. Promotion then has passed `slot`, the last promoted block's: for the
+    * rest of the run a write at an older point is dropped, as the immutable chain does not need it,
+    * unless the point's row is certified and waits for its closure (`isPromoted`,
+    * `Impl/SQLite.hs:287-290`, and `sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-128`,
+    * at d6856cd1).
     */
-  def promoteToImmutable(points: Vector[EbPoint])(using Raise[F, LeiosStoreError]): F[Unit]
+  def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+      Raise[F, LeiosStoreError]
+  ): F[Unit]

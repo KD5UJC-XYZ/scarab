@@ -19,7 +19,7 @@
   Before, the node voted on it at once where it held it at the older slot, and a closure completed at one slot opened
   an election at the other.
 - A closure is asked for at the point the peer offered. Before, it was asked for at the newest slot of its hash, and an
-  rc-2026w49 peer answers any other point than its own by disconnecting.
+  rc-2026w49 peer disconnects whoever asks for a point it does not hold.
 - A node that forges an endorser block it already holds offers it at the new slot.
 - Transactions that begin with a zero byte are stored and served. Before, an endorser block with one was never
   complete.
@@ -27,3 +27,5 @@
   was never voted on.
 - A failure of the endorser-block store during the write of a peer's answer stops the node also where the peer's client
   was stopped meanwhile. Before, the failure could go unreported.
+- A peer's answer written after the chain was promoted past its endorser block is dropped. Before, it brought back an
+  endorser block that had been collected.

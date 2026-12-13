@@ -384,7 +384,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
             SortedMap(0 -> tx(0))
           )
         )
-        _ <- s.promoteToImmutable(Vector(point(3, 3)))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(3, 3)))
         _ <- s.garbageCollect(slot(100))
         points <- s.scanEbPoints
         bodies <- Vector(point(1, 1), point(100, 2), point(3, 3))
@@ -410,7 +410,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
       ok(for
         _ <- s.announced(point(1, 1), 1)
         _ <- s.writeEbBody(point(1, 1), body(2), Vector.empty, SortedMap.empty)
-        _ <- s.promoteToImmutable(Vector(point(1, 1)))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(1, 1)))
         pinned <- s.stored(hash(1))
         _ <- s.garbageCollect(slot(50))
         kept <- s.scanEbPoints
@@ -438,22 +438,41 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
-  dirs.test("a write that comes after its point was collected writes nothing") { dir =>
+  dirs.test("a write at a point promotion passed is dropped, whether or not it was collected yet") {
+    dir =>
+      store(dir / "leios").use { s =>
+        ok(for
+          _ <- s.announced(point(8, 2), 1)
+          _ <- s.writeEbBody(point(8, 2), body(2), Vector.empty, SortedMap(0 -> tx(0)))
+          _ <- s.promoteToImmutable(slot(10), Vector.empty)
+          // a promotion to an older slot takes nothing back
+          _ <- s.promoteToImmutable(slot(5), Vector.empty)
+          late <- s.writeEbBody(point(9, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
+          none <- s.stored(hash(1))
+          _ <- s.writeTxs(point(8, 2), SortedMap(1 -> tx(1)))
+          partial <- s.lookupEbClosure(point(8, 2))
+          atTip <- s.writeEbBody(point(10, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
+          points <- s.scanEbPoints
+        yield
+          assertEquals(late, SortedSet.empty[Int])
+          assertEquals(none.volatile, Held(Vector.empty, None, None))
+          assertEquals(partial, None)
+          assertEquals(atTip, SortedSet(0))
+          assertEquals(points, Vector(point(8, 2), point(10, 1))))
+      }
+  }
+
+  dirs.test("a promoted point that waits for its closure still takes it") { dir =>
     store(dir / "leios").use { s =>
       ok(for
+        _ <- s.announced(point(8, 1), 1)
+        _ <- s.promoteToImmutable(slot(10), Vector(point(8, 1)))
+        held <- s.writeEbBody(point(8, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
         _ <- s.garbageCollect(slot(10))
-        // a collection to an older slot takes nothing back
-        _ <- s.garbageCollect(slot(5))
-        late <- s.writeEbBody(point(9, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
-        _ <- s.writeTxs(point(9, 1), SortedMap(0 -> tx(0)))
-        none <- s.stored(hash(1))
-        atFrontier <- s.writeEbBody(point(10, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
-        points <- s.scanEbPoints
+        closure <- s.lookupEbClosure(point(8, 1))
       yield
-        assertEquals(late, SortedSet.empty[Int])
-        assertEquals(none.volatile, Held(Vector.empty, None, None))
-        assertEquals(atFrontier, SortedSet(0))
-        assertEquals(points, Vector(point(10, 1))))
+        assertEquals(held, SortedSet(0))
+        assert(closure.nonEmpty))
     }
   }
 
@@ -464,7 +483,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         _ <- s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty)
         _ <- s.writeTxs(point(1, 1), SortedMap(0 -> tx(0)))
         _ <- s.announced(point(2, 2), 1)
-        _ <- s.promoteToImmutable(Vector(point(2, 2)))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(2, 2)))
         written <- s.writeEbBody(
           point(2, 2),
           body(1),
@@ -603,7 +622,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
               SortedMap(0 -> tx(0))
             )
           )
-          _ <- s.promoteToImmutable(Vector(point(10, 1), point(5, 2)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(10, 1), point(5, 2)))
           _ <- s.garbageCollect(slot(20))
         yield ())
       }
@@ -626,7 +645,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           _ <- s.announced(point(5, h), 1)
           _ <- s.writeEbBody(point(5, h), body(2), Vector.empty, SortedMap.empty)
           _ <- s.writeTxs(point(5, h), SortedMap(0 -> tx(0), 1 -> tx(1)))
-          _ <- s.promoteToImmutable(Vector(point(5, h)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(5, h)))
           _ <- s.garbageCollect(slot(10))
           points <- s.scanEbPoints
           closure <- s.lookupEbClosure(point(5, h))
@@ -674,7 +693,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
             _ <- s.announced(point(5, h), 1)
             _ <- s.writeEbBody(point(5, h), body(2), Vector.empty, SortedMap.empty)
             _ <- s.writeTxs(point(5, h), SortedMap(0 -> tx(0), 1 -> tx(1)))
-            _ <- s.promoteToImmutable(Vector(point(5, h)))
+            _ <- s.promoteToImmutable(slot(0), Vector(point(5, h)))
             _ <- s.garbageCollect(slot(8))
             // announced again at a new slot, fetched again whole, then collected with no promotion
             _ <- s.announced(point(10, h), 1)
@@ -792,7 +811,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
             SortedMap(0 -> tx(0))
           )
         )
-        _ <- s.promoteToImmutable(Vector(point(3, 1), point(15, 3)))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(3, 1), point(15, 3)))
         _ <- s.garbageCollect(slot(20))
         scanned <- s.scanCompleteEbClosuresNotOlderThanSlot(slot(0))
       yield assertEquals(scanned, Vector(point(15, 3), point(25, 3))))
@@ -898,7 +917,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           afterFirst <- s.scanEbPoints
           // between the writes: J is announced at the frontier, K is promoted
           _ <- s.announced(EbPoint(frontier, j), 1)
-          _ <- s.promoteToImmutable(Vector(EbPoint(slot(batch.toLong + 60), k)))
+          _ <- s.promoteToImmutable(slot(0), Vector(EbPoint(slot(batch.toLong + 60), k)))
           _ <- cursor.fold(IO.unit)(c => s.collectBatch(frontier, Some(c)).void)
           last <- s.scanEbPoints
         yield
@@ -972,7 +991,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         _ <- s.announced(point(5, h), 1)
         _ <- s.writeEbBody(point(5, h), body(2), Vector.empty, SortedMap.empty)
         _ <- s.writeTxs(point(5, h), SortedMap(0 -> tx(0), 1 -> tx(1)))
-        _ <- s.promoteToImmutable(Vector(point(5, h)))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(5, h)))
         _ <- s.garbageCollect(slot(8))
         // announced and fetched again, one transaction of two written again
         _ <- s.announced(point(10, h), 1)
@@ -1010,7 +1029,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         _ <- s.writeEbBody(point(5, h), body(2), Vector.empty, SortedMap.empty)
         _ <- s.writeTxs(point(5, h), SortedMap(0 -> tx(0), 1 -> tx(1)))
         // copied to the immutable partition, then swept from the volatile one
-        _ <- s.promoteToImmutable(Vector(point(5, h)))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(5, h)))
         _ <- s.garbageCollect(slot(8))
         evicted <- s.lookupEbClosure(point(5, h))
         evictedDownloaded <- s.lookupDownloadedEbClosure(point(5, h))
@@ -1065,7 +1084,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           scanned <- s.scanEbPoints
           reopened <- s.stored(hash(2))
           // a promotion pins a marked row (`sql_pin_eb` takes statuses 0 and 3)
-          _ <- s.promoteToImmutable(Vector(point(5, 3)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(5, 3)))
           // hash 1, all of whose rows are marked, is swept at once; hash 2 has an unmarked row,
           // and a frontier of 0 marks nothing; hash 3 is pinned
           _ <- s.garbageCollect(slot(0))
@@ -1143,7 +1162,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         // pinned before their bodies: 2 with a fill its source cannot serve, 3 with none
         _ <- s.announced(point(2, 2), 1)
         _ <- s.announced(point(3, 3), 1)
-        _ <- s.promoteToImmutable(Vector(point(2, 2), point(3, 3)))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(2, 2), point(3, 3)))
         written <- s.writeEbBody(
           point(2, 2),
           body(1),
@@ -1181,22 +1200,22 @@ class LeiosStoreSuite extends CatsEffectSuite:
         ok(for
           // one cycle after three announcements
           _ <- written(s, 1, 20, Vector(21, 30))(whole)
-          _ <- s.promoteToImmutable(Vector(point(20, 1)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(20, 1)))
           // a cycle after two, another after a third: each copies the newest row then
           _ <- written(s, 2, 20, Vector(21))(whole)
-          _ <- s.promoteToImmutable(Vector(point(20, 2)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(20, 2)))
           _ <- s.announced(point(30, 2), 1)
-          _ <- s.promoteToImmutable(Vector(point(30, 2)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(30, 2)))
           // promoted again with no new announcement: nothing is pinned, nothing copied
-          _ <- s.promoteToImmutable(Vector(point(30, 2)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(30, 2)))
           // promoted with half its closure: the copy is of that half, and stays so
           _ <- written(s, 3, 5, Vector.empty)(SortedMap(0 -> tx(0)))
-          _ <- s.promoteToImmutable(Vector(point(5, 3)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(5, 3)))
           halfway <- s.lookupEbClosure(point(5, 3))
           halfwayDownloaded <- s.lookupDownloadedEbClosure(point(5, 3))
           _ <- s.writeTxs(point(5, 3), SortedMap(1 -> tx(1)))
           _ <- s.announced(point(6, 3), 1)
-          _ <- s.promoteToImmutable(Vector(point(6, 3)))
+          _ <- s.promoteToImmutable(slot(0), Vector(point(6, 3)))
           once <- s.stored(hash(1))
           twice <- s.stored(hash(2))
           snapshot <- s.stored(hash(3))
