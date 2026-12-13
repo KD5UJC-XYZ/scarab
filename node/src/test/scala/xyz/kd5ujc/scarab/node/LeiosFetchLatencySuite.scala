@@ -4,7 +4,7 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref, Resource}
-import cats.effect.std.{AtomicCell, Semaphore}
+import cats.effect.std.{AtomicCell, Queue, Semaphore}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.Stream
@@ -16,21 +16,20 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   ElId,
   IsBigLedgerPeer,
+  LeiosAcquisition,
   LeiosFetchRequest,
   LeiosFetchStaticEnv,
   LeiosOutstanding,
-  LeiosRollForward,
+  OfferedHalves,
   PeerOffer,
-  StdGen,
-  WhetherTxsClosureOffered
+  StdGen
 }
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.Peers.typed
 import xyz.kd5ujc.scarab.protocol.EbPoint
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.node.forge.AnnouncedEb
 import xyz.kd5ujc.scarab.storage.{
   LeiosEb,
-  LeiosEbNotification,
   LeiosStore,
   LeiosStoreLocks,
   LeiosStoreSuite,
@@ -49,7 +48,6 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
 
   private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
   private val env = LeiosFetchStaticEnv.demo
-  private val peer = 1
   private val issuer = Bytes(Vector.fill(28)(5.toByte))
   private val txs = Vector.tabulate(40)(tx)
   private val eb: LeiosEb =
@@ -77,64 +75,65 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
     req.jobs.toSortedMap.values.flatMap(_.offsets.toSortedSet).toVector.sorted
 
   /** The endorser block announced, so its election fetches it, and nothing offered yet. */
-  private def announced: LeiosOutstanding[Int] =
+  private def announced: LeiosOutstanding[LeiosPeerLifetimeId[Int]] =
     LeiosOutstanding
-      .empty[Int](StdGen.mk(4), slot(0))
+      .empty[LeiosPeerLifetimeId[Int]](StdGen.mk(4), slot(0))
       .announced(AnnouncementFields(ElId(point.slot, issuer), point.hash, bodySize), None)
       ._1
 
   /** The loop, the arrival over `store` and a client that answers each request as soon as it is
-    * taken, with the mempool `pull`; the peer offers the body and the closure at the start, as
-    * LeiosNotify offers them (`recordEbBodyOffer`, `recordEbClosureOffer`), and the run ends when
-    * the store publishes the closure's acquisition, which the voting thread takes.
+    * taken, with the mempool `mempool`; the peer offers the body and the closure at the start, as
+    * LeiosNotify offers them (`recordLeiosOffer`), and the run ends when the arrival reports the
+    * closure's acquisition, which the voting thread takes.
     */
-  private def offered(store: LeiosStore[IO], pull: LeiosMempoolPull[IO]): IO[Run] =
+  private def offered(store: LeiosStore[IO], mempool: LeiosMempoolTxs[IO]): IO[Run] =
     for
-      shared <- LeiosFetchShared.create[IO, Int](announced)
-      vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
-      _ <- shared.peers.update(_.updated(peer, vars))
+      cache <- LeiosTxCache.create[IO]
+      acquisitions <- LeiosAcquisitions.create[IO]
+      published <- acquisitions.subscribed
+      shared <- LeiosFetchShared.create[IO, Int](announced, cache, acquisitions)
       slots <- Semaphore[IO](LeiosFetchArrival.WriterQueueDepth)
-      acquired <- LeiosAcquired.create[IO]
+      forgedEbs <- Queue.unbounded[IO, AnnouncedEb]
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
       asked <- Ref.of[IO, Vector[Asked]](Vector.empty)
       arrival = LeiosFetchArrival(
         shared,
-        acquired.notifying(store),
+        store,
         env,
         e => IO.raiseError(new AssertionError(e.toString)),
-        _.start.void,
         slots,
-        pull
+        mempool
       )
       start <- IO.monotonic
       since = IO.monotonic.map(_ - start)
       answered = (step: IO[Either[xyz.kd5ujc.scarab.network.NetworkError, Unit]]) =>
         step.flatMap(r => IO(assertEquals(r, Right(()))))
-      client = vars.requestsToSend.take.flatMap {
-        case LeiosRequestsToSend.Taken.Request(b: LeiosFetchRequest.Block) =>
-          since.flatMap(at => asked.update(_ :+ Asked.Body(at))) *>
-            answered(typed(arrival.block(peer, b, eb.encoded)))
-        case LeiosRequestsToSend.Taken.Request(t: LeiosFetchRequest.BlockTxs) =>
-          since.flatMap(at => asked.update(_ :+ Asked.Txs(at, offsetsOf(t)))) *>
-            answered(typed(arrival.blockTxs(peer, t, offsetsOf(t).map(txs))))
-        case LeiosRequestsToSend.Taken.Stop => IO.unit
-      }
+      client = (peer: LeiosPeerLifetimeId[Int], vars: LeiosPeerVars[IO]) =>
+        vars.requestsToSend.take.flatMap {
+          case LeiosRequestsToSend.Taken.Request(b: LeiosFetchRequest.Block) =>
+            since.flatMap(at => asked.update(_ :+ Asked.Body(at))) *>
+              answered(typed(arrival.block(peer, b, eb.encoded)))
+          case LeiosRequestsToSend.Taken.Request(t: LeiosFetchRequest.BlockTxs) =>
+            since.flatMap(at => asked.update(_ :+ Asked.Txs(at, offsetsOf(t)))) *>
+              answered(typed(arrival.blockTxs(peer, t, offsetsOf(t).map(txs))))
+          case LeiosRequestsToSend.Taken.Stop => IO.unit
+        }
       loop = LeiosFetchKernel.run[IO, Int, Unit](
         shared,
         central,
         env,
         IO.pure(Some(point.slot)),
-        IO.pure((_: Word64) => Right(EbBounds(bodySize, bound))),
+        IO.pure(LeiosFetchRig.bounded(EbBounds(bodySize, bound))),
         Stream.empty,
+        forgedEbs,
+        _ => IO.unit,
         IO.raiseError
       )
-      record = (offer: PeerOffer) =>
-        vars.offerings.update(LeiosRollForward.recordOffer(_, point, offer)) *> shared.wake
-      run <- acquired.notifications.subscribe.use(published =>
-        (loop, client.foreverM.background).tupled.surround(
-          record(PeerOffer(None, Some(bodySize), WhetherTxsClosureOffered.NotOffered)) *>
-            record(PeerOffer(None, None, WhetherTxsClosureOffered.Offered)) *>
-            published.take.iterateUntil(_ == LeiosEbNotification.AcquiredEbTxs(point)) *>
+      run <- shared.bracketPeer(1, IsBigLedgerPeer.NotBigLedgerPeer)((id, vars) =>
+        (loop, client(id, vars).foreverM.background).tupled.surround(
+          shared.recordOffer(vars, point, PeerOffer(None, OfferedHalves.Body(bodySize))) *>
+            shared.recordOffer(vars, point, PeerOffer(None, OfferedHalves.Closure)) *>
+            published.take.iterateUntil(_ == LeiosAcquisition.EbTxs(point)) *>
             (asked.get, since).mapN(Run(_, _))
         )
       )
@@ -147,7 +146,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
           .executeEmbed(
             offered(
               store,
-              LeiosMempoolPull.of(
+              LeiosMempoolTxs.of(
                 IO.pure(
                   xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex(
                     txs.map(t => LeiosEb.hashTx(t) -> t).toMap,
@@ -172,7 +171,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
   ) { dir =>
     stored(dir / "leios").use { store =>
       TestControl
-        .executeEmbed(offered(store, LeiosMempoolPull.none[IO]))
+        .executeEmbed(offered(store, LeiosMempoolTxs.none[IO]))
         .map(run =>
           assertEquals(
             run,
@@ -195,7 +194,7 @@ class LeiosFetchLatencySuite extends FailsOnUncaught:
         .executeEmbed(
           offered(
             store,
-            LeiosMempoolPull.of(
+            LeiosMempoolTxs.of(
               IO.pure(
                 xyz.kd5ujc.scarab.node.mempool.LeiosTxIndex(
                   inPool.map(txs).map(t => LeiosEb.hashTx(t) -> t).toMap,

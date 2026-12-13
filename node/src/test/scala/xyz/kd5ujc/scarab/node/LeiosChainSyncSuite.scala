@@ -2,11 +2,10 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
-import cats.effect.{IO, Resource}
+import cats.effect.IO
 import cats.effect.std.AtomicCell
 import cats.mtl.Handle
 import cats.syntax.all.*
-import fs2.io.file.Files
 import java.nio.file.Path
 import scala.collection.immutable.SortedMap
 import scala.jdk.CollectionConverters.*
@@ -17,9 +16,9 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   ElId,
   IsBigLedgerPeer,
   LeiosOutstanding,
+  OfferedHalves,
   PeerOffer,
-  StdGen,
-  WhetherTxsClosureOffered
+  StdGen
 }
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
@@ -28,17 +27,13 @@ import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.protocol.{ChainSync, EbHash, EbPoint, Era, HfcHeader, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-import xyz.kd5ujc.scarab.storage.{LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 /** The Leios build's handling of a ChainSync client's accepted headers ([[LeiosChainSync]]),
-  * against `recordLeiosOffer`, `recordLeiosCertOffer`, `noteCertificationClaim` and the jump
-  * callback (Leios fetch `Kernel.hs`, lines 299-455 at ouroboros-consensus d6856cd1). Musashi block
-  * 24,192 announces an endorser block and block 24,193 certifies it.
+  * against `recordLeiosOffer`, `recordLeiosCertOffer`, `noteCertificationClaim` and
+  * `recordLeiosJumpOffers` (Leios fetch `Kernel.hs`, lines 296-448 at ouroboros-consensus
+  * d6856cd1). Musashi block 24,192 announces an endorser block and block 24,193 certifies it.
   */
 class LeiosChainSyncSuite extends FailsOnUncaught:
-  import LeiosStoreSuite.{ok, allowing}
-
-  private val dirs = ResourceFunFixture(Files.forAsync[IO].tempDirectory)
   private val source = Path.of("fixtures/leios/testnet-w49")
   private val setup = NodeSetup
     .fromConfigFile(ReferenceBuild.Leios)(source.resolve("config/config.json"))
@@ -102,32 +97,28 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
       shared: LeiosFetchShared[IO, Int],
       vars: LeiosPeerVars[IO],
       central: LeiosChainSync.Central[IO],
-      handling: LeiosChainSync[IO],
-      store: RocksLeiosStore[IO]
+      handling: LeiosChainSync[IO]
   )
 
-  private def fixture(dir: fs2.io.file.Path): Resource[IO, Fixture] =
-    LeiosStoreLocks
-      .resource[IO]
-      .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir / "leios", locks)))
-      .evalMap { store =>
-        for
-          shared <- LeiosFetchShared.create[IO, Int](
-            LeiosOutstanding.empty[Int](StdGen.mk(4), Word64.clamped(0))
-          )
-          vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
-          central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
-          handling = LeiosChainSync(
-            shared,
-            vars,
-            central,
-            store,
-            _ => IO.pure(None),
-            LeiosNotifyRelaySuite.justBegun,
-            e => IO.raiseError(new AssertionError(e.toString))
-          )
-        yield Fixture(shared, vars, central, handling, store)
-      }
+  private val fixture: IO[Fixture] =
+    for
+      shared <- LeiosFetchShared.create[IO, Int](
+        LeiosOutstanding.empty[LeiosPeerLifetimeId[Int]](StdGen.mk(4), Word64.clamped(0))
+      )
+      vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
+      central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
+      handling = LeiosChainSync(
+        shared,
+        vars,
+        central,
+        _ => IO.pure(None),
+        LeiosNotifyRelaySuite.justBegun
+      )
+    yield Fixture(shared, vars, central, handling)
+
+  /** The fetch logic's focuser, over every announcement queued for it. */
+  private def focus(shared: LeiosFetchShared[IO, Int]): IO[Int] =
+    shared.toFocus.size.flatTap(LeiosFetchKernel.focusAnnounced(shared).replicateA_(_))
 
   private def peer[A](run: cats.mtl.Raise[IO, PeerError] ?=> IO[A]): IO[Either[PeerError, A]] =
     Handle.allow[PeerError](run.map(_.asRight[PeerError])).rescue(e => IO.pure(e.asLeft[A]))
@@ -141,41 +132,42 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
     assertEquals(certifying.prevHash, Some(announcing.hash))
   }
 
-  dirs.test("a certifying roll-forward claims, offers the body and closure at the view's bound") {
-    dir =>
-      fixture(dir).use { f =>
-        for
-          result <- peer(f.handling.rolledForward(certifying.dijkstraView, after(announcing)))
-          offers <- f.vars.offerings.get
-          claims <- f.vars.certificationClaims.get
-          wake <- woken(f.shared)
-          outstanding <- f.shared.outstanding.get
-        yield
-          assertEquals(result, Right(()))
-          assertEquals(
-            offers,
-            SortedMap(
-              point -> PeerOffer(
-                Some(bound),
-                Some(BytesSize.wrap(announcement.size)),
-                WhetherTxsClosureOffered.Offered
-              )
-            )(using xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.ebPointOrdering)
-          )
-          assertEquals(claims, SortedMap(election -> announcement.hash))
-          assert(wake)
-          // an offer never makes the fetch logic track an endorser block: what it tracks is the
-          // certifying header's own announcement, of the next endorser block
-          assert(!outstanding.ebState.contains(announcement.hash))
-          assertEquals(
-            outstanding.ebState.keySet,
-            certifying.leios.announcement.map(_.hash).toSet
-          )
-      }
+  test("a certifying roll-forward claims, offers the body and closure at the view's bound") {
+    fixture.flatMap { f =>
+      for
+        result <- peer(f.handling.rolledForward(certifying.dijkstraView, after(announcing)))
+        offers <- f.vars.offerings.get
+        claims <- f.vars.certificationClaims.get
+        wake <- woken(f.shared)
+        focused <- focus(f.shared)
+        outstanding <- f.shared.outstanding.get
+      yield
+        assertEquals(result, Right(()))
+        assertEquals(
+          offers,
+          SortedMap(
+            point -> PeerOffer(
+              Some(bound),
+              OfferedHalves.BodyAndClosure(BytesSize.wrap(announcement.size))
+            )
+          )(using xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.ebPointOrdering)
+        )
+        assertEquals(claims, SortedMap(election -> announcement.hash))
+        assert(wake)
+        // an offer never makes the fetch logic track an endorser block: what it tracks is the
+        // certifying header's own announcement, of the next endorser block
+        assertEquals(focused, 1)
+        assertEquals(
+          outstanding.ebState.keySet.toSet,
+          certifying.leios.announcement
+            .map(a => EbPoint(Word64.clamped(certifying.slot), a.hash))
+            .toSet
+        )
+    }
   }
 
-  dirs.test("a bound the node could not forecast counts the claim and offers nothing") { dir =>
-    fixture(dir).use { f =>
+  test("a bound the node could not forecast counts the claim and offers nothing") {
+    fixture.flatMap { f =>
       for
         result <- peer(
           f.handling.rolledForward(certifying.dijkstraView, after(announcing, LeiosView.Unknown))
@@ -189,53 +181,52 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
     }
   }
 
-  dirs.test("a second endorser block claimed certified for the election costs the connection") {
-    dir =>
-      fixture(dir).use { f =>
-        val rival = EbHash.fromBytes(Bytes(Vector.fill(32)(9.toByte)))
-        for
-          _ <- f.vars.certificationClaims.set(SortedMap(election -> rival))
-          result <- peer(f.handling.rolledForward(certifying.dijkstraView, after(announcing)))
-          offers <- f.vars.offerings.get
-        yield
-          assertEquals(
-            result,
-            Left(
-              PeerError.LeiosTwoCertificationClaims(
-                election.slot,
-                election.pool,
-                rival,
-                announcement.hash
-              )
+  test("a second endorser block claimed certified for the election costs the connection") {
+    fixture.flatMap { f =>
+      val rival = EbHash.fromBytes(Bytes(Vector.fill(32)(9.toByte)))
+      for
+        _ <- f.vars.certificationClaims.set(SortedMap(election -> rival))
+        result <- peer(f.handling.rolledForward(certifying.dijkstraView, after(announcing)))
+        offers <- f.vars.offerings.get
+      yield
+        assertEquals(
+          result,
+          Left(
+            PeerError.LeiosTwoCertificationClaims(
+              election.slot,
+              election.pool,
+              rival,
+              announcement.hash
             )
           )
-          assertEquals(offers.size, 0)
-      }
+        )
+        assertEquals(offers.size, 0)
+    }
   }
 
-  dirs.test("an announcing roll-forward focuses its endorser block once, and records its point") {
-    dir =>
-      fixture(dir).use { f =>
-        for
-          first <- peer(f.handling.rolledForward(announcing.dijkstraView, after(certifying)))
-          wakeFirst <- woken(f.shared)
-          again <- peer(f.handling.rolledForward(announcing.dijkstraView, after(certifying)))
-          wakeAgain <- woken(f.shared)
-          outstanding <- f.shared.outstanding.get
-          points <- ok(f.store.scanEbPoints)
-          counted <- f.central.get
-          offers <- f.vars.offerings.get
-        yield
-          assertEquals((first, again), (Right(()), Right(())))
-          assert(wakeFirst)
-          assert(!wakeAgain)
-          assertEquals(outstanding.elFocus.get(election), Some(announcement.hash))
-          assert(outstanding.isFocused(announcement.hash))
-          assertEquals(points, Vector(point))
-          assertEquals(counted.selfPeer.live.keySet, Set(election))
-          // an announcement is not this peer's offer: the roll-forward is not LeiosNotify
-          assertEquals(offers.size, 0)
-      }
+  test("an announcing roll-forward queues its endorser block once to be focused") {
+    fixture.flatMap { f =>
+      for
+        first <- peer(f.handling.rolledForward(announcing.dijkstraView, after(certifying)))
+        queuedFirst <- focus(f.shared)
+        wakeFirst <- woken(f.shared)
+        again <- peer(f.handling.rolledForward(announcing.dijkstraView, after(certifying)))
+        queuedAgain <- focus(f.shared)
+        wakeAgain <- woken(f.shared)
+        outstanding <- f.shared.outstanding.get
+        counted <- f.central.get
+        offers <- f.vars.offerings.get
+      yield
+        assertEquals((first, again), (Right(()), Right(())))
+        assertEquals((queuedFirst, queuedAgain), (1, 0))
+        assert(wakeFirst)
+        assert(!wakeAgain)
+        assertEquals(outstanding.elFocus.get(election), Some(announcement.hash))
+        assertEquals(outstanding.ebState.keySet.toSet, Set(point))
+        assertEquals(counted.selfPeer.live.keySet, Set(election))
+        // an announcement is not this peer's offer: the roll-forward is not LeiosNotify
+        assertEquals(offers.size, 0)
+    }
   }
 
   /** A point at `slot` of a chain the notable headers are not on. */
@@ -251,59 +242,57 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
   )
   private val jumpAnchor = elsewhere(announcing.slot - 1)
 
-  // `past` of `headersWithPredecessorStates` (`Kernel.hs` at d6856cd1): split after
-  // the anchor or the newest header at the accepted slot, or not at all where neither is there
-  test("a jump's fragment is split at the accepted slot, after its anchor, or kept whole") {
-    def past(through: Option[BigInt]) =
-      LeiosChainSync
-        .pastAccepted(through.map(Word64.clamped), jumpAnchor, jumpHeaders)
-        .map((h, _) => h.slot)
+  // `past` of `headersWithPredecessorStates` (`Kernel.hs:437-448` at d6856cd1): split after the
+  // anchor or the header the last jump ended at, or not at all where neither is there
+  test("a jump's fragment is split at the last jump's head, after its anchor, or kept whole") {
+    def past(through: ChainSync.Point) =
+      LeiosChainSync.pastJumped(through, jumpAnchor, jumpHeaders).map((h, _) => h.slot)
     val all = Vector(announcing.slot, certifying.slot)
-    assertEquals(past(None), all)
-    assertEquals(past(Some(announcing.slot - 1)), all)
-    assertEquals(past(Some(announcing.slot)), Vector(certifying.slot))
-    assertEquals(past(Some(certifying.slot)), Vector.empty)
-    // no header and not the anchor at the accepted slot: another chain than the last jump's
-    assertEquals(past(Some(certifying.slot + 1)), all)
-    assertEquals(past(Some(announcing.slot - 2)), all)
+    assertEquals(past(ChainSync.Point.Origin), all)
+    assertEquals(past(jumpAnchor), all)
+    assertEquals(past(announcing.dijkstraView.point), Vector(certifying.slot))
+    assertEquals(past(certifying.dijkstraView.point), Vector.empty)
+    // another chain's header, even in the slot of one of these: the whole fragment is walked
+    assertEquals(past(elsewhere(certifying.slot)), all)
+    assertEquals(past(elsewhere(announcing.slot)), all)
   }
 
-  dirs.test("a jump onto a fork without the last jump's tip slot offers its older headers") { dir =>
-    fixture(dir).use { f =>
+  test("a jump onto a fork of the last jump's chain offers its older headers") {
+    fixture.flatMap { f =>
+      val elsewhereThen = elsewhere(certifying.slot)
       for
-        // a first jump, accepted through a slot past the certifying header's on another chain
-        _ <- peer(f.handling.jumped(elsewhere(certifying.slot + 1), Vector.empty))
-        first <- f.vars.maxAcceptedJumpSlot.get
-        // then a jump onto a fork that has no header at that slot
+        // a first jump to a header on another chain, in the certifying header's slot
+        _ <- peer(f.handling.jumped(elsewhereThen, Vector.empty))
+        first <- f.vars.jumpedThrough.get
+        // then a jump onto a fork that has another header in that slot
         second <- peer(f.handling.jumped(jumpAnchor, jumpHeaders))
         offers <- f.vars.offerings.get
-        through <- f.vars.maxAcceptedJumpSlot.get
+        through <- f.vars.jumpedThrough.get
       yield
-        assertEquals(first, Some(Word64.clamped(certifying.slot + 1)))
+        assertEquals(first, elsewhereThen)
         assertEquals(second, Right(()))
         // the whole fragment is walked: the certifying header's offer is recorded
-        assertEquals(offers.keySet, Set(point))
-        // the accepted slot never decreases
-        assertEquals(through, first)
+        assertEquals(offers.keySet.toSet, Set(point))
+        assertEquals(through, certifying.dijkstraView.point)
     }
   }
 
-  dirs.test("an accepted jump offers what its headers past the last jump would have, once") { dir =>
-    fixture(dir).use { f =>
+  test("an accepted jump offers what its headers past the last jump would have, once") {
+    fixture.flatMap { f =>
       val headers = jumpHeaders
       for
         _ <- peer(f.handling.jumped(jumpAnchor, headers))
         offers <- f.vars.offerings.get
-        through <- f.vars.maxAcceptedJumpSlot.get
+        through <- f.vars.jumpedThrough.get
         _ <- f.vars.offerings.set(SortedMap.empty(using LeiosOrdersPoint))
         _ <- peer(f.handling.jumped(jumpAnchor, headers))
         again <- f.vars.offerings.get
-        outstanding <- f.shared.outstanding.get
+        queued <- focus(f.shared)
       yield
-        assertEquals(offers.keySet, Set(point))
-        assertEquals(through, Some(Word64.clamped(certifying.slot)))
+        assertEquals(offers.keySet.toSet, Set(point))
+        assertEquals(through, certifying.dijkstraView.point)
         // the jump announces nothing, and its headers are not offered twice
-        assertEquals(outstanding.ebState, Map.empty)
+        assertEquals(queued, 0)
         assertEquals(again.size, 0)
     }
   }

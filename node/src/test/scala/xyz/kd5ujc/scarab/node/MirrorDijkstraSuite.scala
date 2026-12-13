@@ -1249,21 +1249,26 @@ object MirrorDijkstraSuite:
     */
   final class Recording(asked: cats.effect.Ref[IO, Vector[EbHash]])
       extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
-    import xyz.kd5ujc.scarab.storage.{BodyWritten, LeiosEb, LeiosStoreError, LocalFill}
-    import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
+    import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LocalFill}
+    import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
     import cats.mtl.Raise
+    import scala.collection.immutable.{SortedMap, SortedSet}
     private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the block rules"))
-    def writeEbPoint(point: EbPoint, announced: Word32)(using Raise[IO, LeiosStoreError]) = unread
-    def writeEbBody(point: EbPoint, body: LeiosEb, fills: Vector[LocalFill])(using
-        Raise[IO, LeiosStoreError]
-    ): IO[BodyWritten] = unread
-    def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
+    def writeEbBody(
+        point: EbPoint,
+        body: LeiosEb,
+        fills: Vector[LocalFill],
+        txs: SortedMap[Int, Bytes]
+    )(using Raise[IO, LeiosStoreError]) = unread
+    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[IO, LeiosStoreError]) =
       unread
     def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = IO.pure(None)
     def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       asked.update(_ :+ point.hash).as(None)
     def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unread
-    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+    def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
+        Raise[IO, LeiosStoreError]
+    ) =
       unread
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = unread
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
@@ -1276,15 +1281,18 @@ object MirrorDijkstraSuite:
     */
   final class Holding(closures: Map[EbHash, Vector[(LeiosTxHash, Bytes)]])
       extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
-    import xyz.kd5ujc.scarab.storage.{BodyWritten, LeiosEb, LeiosStoreError, LocalFill}
+    import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LocalFill}
     import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
     import cats.mtl.Raise
+    import scala.collection.immutable.{SortedMap, SortedSet}
     private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the certifier"))
-    def writeEbPoint(point: EbPoint, announced: Word32)(using Raise[IO, LeiosStoreError]) = unread
-    def writeEbBody(point: EbPoint, body: LeiosEb, fills: Vector[LocalFill])(using
-        Raise[IO, LeiosStoreError]
-    ): IO[BodyWritten] = unread
-    def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
+    def writeEbBody(
+        point: EbPoint,
+        body: LeiosEb,
+        fills: Vector[LocalFill],
+        txs: SortedMap[Int, Bytes]
+    )(using Raise[IO, LeiosStoreError]) = unread
+    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[IO, LeiosStoreError]) =
       unread
     // the body as the store writes one of the closure's transactions (`LeiosEb.encode`)
     def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
@@ -1295,7 +1303,9 @@ object MirrorDijkstraSuite:
       IO.pure(closures.get(point.hash))
     def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       IO.pure(closures.get(point.hash))
-    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+    def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
+        Raise[IO, LeiosStoreError]
+    ) =
       unread
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = unread
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =

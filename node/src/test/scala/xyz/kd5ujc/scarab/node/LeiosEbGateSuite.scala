@@ -17,6 +17,7 @@ import xyz.kd5ujc.scarab.consensus.{
   LeiosForestBlock,
   VolatileChain
 }
+import xyz.kd5ujc.scarab.consensus.leios.LeiosAcquisition
 import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.crypto.bls.{
   BlsFixtures,
@@ -148,18 +149,28 @@ class LeiosEbGateSuite extends FailsOnUncaught:
           )
       )
 
-  /** The endorser block's point (at the announcing block's slot), body and transactions: the last
-    * write completes its closure.
+  /** The endorser block written whole at its point, the announcing block's slot, as the store holds
+    * one acquired.
     */
-  private def acquire(announcing: BlockPool.Delivered, s: LeiosStore[IO]): IO[Vector[EbPoint]] =
+  private def written(announcing: BlockPool.Delivered, s: LeiosStore[IO]): IO[EbPoint] =
     val point = EbPoint(
       Word64.from(announcing.header.slot).fold(e => throw new AssertionError(e.toString), identity),
       eb
     )
-    LeiosStoreSuite.ok(
-      s.writeEbPoint(point, LeiosStoreSuite.word32(100)) *>
-        s.writeEbBody(point, LeiosStoreSuite.body(1), Vector.empty) *>
-        s.writeTxs(point, Vector(0 -> LeiosStoreSuite.tx(0)))
+    LeiosStoreSuite
+      .ok(
+        LeiosFetchRig.write(s, point, LeiosStoreSuite.body(1), Vector(0 -> LeiosStoreSuite.tx(0)))
+      )
+      .as(point)
+
+  /** The endorser block [[written]], and its closure reported as the fetch logic reports it. */
+  private def acquire(
+      announcing: BlockPool.Delivered,
+      s: LeiosStore[IO],
+      leios: LeiosAcquired[IO]
+  ): IO[EbPoint] =
+    written(announcing, s).flatTap(point =>
+      leios.acquisitions.emit(Vector(LeiosAcquisition.EbTxs(point)))
     )
 
   /** `body`, its storage errors failing the test. */
@@ -266,7 +277,6 @@ class LeiosEbGateSuite extends FailsOnUncaught:
       judged = BlockRules.from[IO, BigInt]((_, h, _) => applied.update(_ :+ h.hash).as(h.blockNo))
       _ <- store.use { raw =>
         node(Vector.empty, _ => IO.unit, blockRules = judged) { n =>
-          val notified = n.pool.leios.notifying(raw)
           n.pool.session.use { sender =>
             for
               _ <- sender.claim(Vector(announcing.header.hash))
@@ -279,7 +289,7 @@ class LeiosEbGateSuite extends FailsOnUncaught:
               parked <- tip(n)
               judgedParked <- applied.get
               revision <- n.follower.headerChanges.revision
-              completed <- acquire(announcing, notified)
+              completed <- acquire(announcing, raw, n.pool.leios)
               _ <- n.follower.headerChanges.changed(revision)
               selected <- tip(n)
               judgedAfter <- applied.get
@@ -291,7 +301,7 @@ class LeiosEbGateSuite extends FailsOnUncaught:
               assertEquals(submitted.retention, Follower.Retention.Kept)
               assertEquals(parked, Some(announcing.header.hash))
               assert(!judgedParked.contains(certifying.header.hash), "applied while parked")
-              assertEquals(completed.map(_.hash), Vector(eb))
+              assertEquals(completed.hash, eb)
               assertEquals(selected, Some(certifying.header.hash))
               assert(judgedAfter.contains(certifying.header.hash), "applied once acquired")
           }
@@ -329,7 +339,6 @@ class LeiosEbGateSuite extends FailsOnUncaught:
     announcingAndCertifying.flatMap { (announcing, certifying) =>
       store.use { raw =>
         node(Vector.empty, _ => IO.unit) { n =>
-          val notified = n.pool.leios.notifying(raw)
           n.pool.session.use { sender =>
             for
               _ <- sender.claim(Vector(announcing, certifying).map(_.header.hash))
@@ -337,12 +346,12 @@ class LeiosEbGateSuite extends FailsOnUncaught:
               _ <- n.pool.admissions.reprocess
               parked <- tip(n)
               revision <- n.follower.headerChanges.revision
-              completed <- acquire(announcing, notified)
-              // the store's completion reaches the runner, which queues the reprocessing
+              completed <- acquire(announcing, raw, n.pool.leios)
+              // the acquisition reaches the runner, which queues the reprocessing
               _ <- n.follower.headerChanges.changed(revision)
               selected <- tip(n)
             yield
-              assertEquals(completed.map(_.hash), Vector(eb))
+              assertEquals(completed.hash, eb)
               assertEquals(parked, Some(announcing.header.hash))
               assertEquals(selected, Some(certifying.header.hash))
           }
@@ -422,11 +431,10 @@ class LeiosEbGateSuite extends FailsOnUncaught:
             .rescue(e => IO(fail(e.message)))
           cut <- cuts.get
           _ <- node(Vector(announcing, certifying), _ => IO.unit, resumed) { n =>
-            val notified = n.pool.leios.notifying(raw)
             for
               started <- tip(n)
               revision <- n.follower.headerChanges.revision
-              _ <- acquire(announcing, notified)
+              _ <- acquire(announcing, raw, n.pool.leios)
               _ <- n.follower.headerChanges.changed(revision)
               selected <- tip(n)
             yield
@@ -444,7 +452,7 @@ class LeiosEbGateSuite extends FailsOnUncaught:
   test("a closure the store completed before the open is acquired from the start") {
     announcingAndCertifying.flatMap { (announcing, certifying) =>
       store.use { s =>
-        acquire(announcing, s) *>
+        written(announcing, s) *>
           node(
             Vector(announcing, certifying),
             pool =>

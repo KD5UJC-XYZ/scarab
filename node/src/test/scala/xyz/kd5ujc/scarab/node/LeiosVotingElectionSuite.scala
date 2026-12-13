@@ -17,6 +17,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AcceptedVote,
   AddVoteResult,
   ElId,
+  LeiosAcquisition,
   LeiosAnnounceState,
   LeiosNotVotedReason,
   LeiosPeriods,
@@ -32,7 +33,6 @@ import xyz.kd5ujc.scarab.crypto.bls.{Committee, RbHash, Seat, Vote, Weight}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 
 /** Elections that compete, on the virtual clock: two ranking blocks of slot 100 on competing forks
   * announce two endorser blocks of one election (by two pools, or by one that equivocates), a block
@@ -417,7 +417,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
       index: Int,
       votes: LeiosVotes[IO],
       accepted: SignallingRef[IO, LeiosAnnounceState],
-      acquired: Queue[IO, LeiosEbNotification]
+      acquired: Queue[IO, LeiosAcquisition]
   )
 
   /** What a scenario leaves: every vote relayed, every vote the voter signed and offered to its
@@ -494,7 +494,7 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
     (
       LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true)),
       SignallingRef[IO, LeiosAnnounceState](LeiosAnnounceState.empty),
-      Queue.unbounded[IO, LeiosEbNotification]
+      Queue.unbounded[IO, LeiosAcquisition]
     ).mapN(Incarnation(index, _, _, _))
 
   /** The voting thread of one incarnation, its votes relayed into the world's. */
@@ -580,9 +580,8 @@ class LeiosVotingElectionSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught
             (if t == Tip.Parent then IO.unit else accept(t, at)) *> w.tip.set(announcementOf(t))
           case Step.Announce(t) => accept(t, at)
           case Step.Acquire(t) =>
-            pointOf(t).traverse_(p =>
-              current.get.flatMap(_.acquired.offer(LeiosEbNotification.AcquiredEbTxs(p)))
-            )
+            pointOf(t)
+              .traverse_(p => current.get.flatMap(_.acquired.offer(LeiosAcquisition.EbTxs(p))))
           case Step.Restart(_) => stop.offer(())) *> control.tick *> (st match
           case Step.Restart(down) => after(control, down) *> start.offer(()) *> control.tick
           case _                  => IO.unit

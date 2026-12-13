@@ -4,15 +4,13 @@ package xyz.kd5ujc.scarab.protocol
 import xyz.kd5ujc.scarab.codec.DomainError
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 
-/** Why the LeiosFetch client ends the connection over a peer's answer (`processLeiosBlock` and
-  * `processLeiosBlockTxs`, `LeiosDemoLogic.hs` 849-1172 and 1395-1588 of ouroboros-consensus
-  * 2416493b, whose thread death disconnects the peer). The reference raises the answers that are
-  * not what was asked for with `error` (`invalidReply`), and the two bodies that hash to the
-  * endorser block asked for and are still refused with `ExnLeiosWellHashedBodyRejected`
-  * (`:1972-1986`), once the body is accounted for.
+/** Why the LeiosFetch client ends the connection over a peer's answer: one an honest peer would not
+  * send (`ExnLeiosFetchInvalidReply` and `JobMismatch`,
+  * `MiniProtocol/LeiosFetch/Client/Replies.hs:169-219` of ouroboros-consensus d6856cd1, whose
+  * thread death disconnects the peer).
   */
 enum LeiosFetchFault:
-  /** `MsgLeiosBlock hash mismatch`: the body does not hash to the endorser block asked for. */
+  /** `ExnLeiosBlockWrongHash`: the body does not hash to the endorser block asked for. */
   case BodyHashMismatch(point: EbPoint, received: EbHash)
 
   /** W49 `ExnLeiosBlockTooBig` (ouroboros-consensus d6856cd1 `LeiosFetch/Client/Replies.hs`): the
@@ -26,17 +24,14 @@ enum LeiosFetchFault:
     */
   case BlockUndecodable(point: EbPoint, cause: DomainError)
 
-  /** `MsgLeiosBlockTxs count mismatch`: another number of transactions than the request names. */
+  /** `ExnLeiosBlockTxsWrongCount`: another number of transactions than the request names. */
   case TxsCountMismatch(point: EbPoint, received: Int, requested: Int)
 
-  /** `MsgLeiosBlockTxs job … count mismatch` (`checkJobSize`). */
-  case JobCountMismatch(point: EbPoint, job: Int)
-
-  /** `MsgLeiosBlockTxs job … byte-size mismatch` (`checkJobSize`). */
+  /** `ExnLeiosBlockTxsJobMismatch` of `JobBytesSizeMismatch` (`checkJobSize`). */
   case JobByteSizeMismatch(point: EbPoint, job: Int)
 
-  /** `MsgLeiosBlockTxs job … root-hash mismatch` (`ingestJob`). */
-  case JobRootHashMismatch(point: EbPoint, job: Int)
+  /** `ExnLeiosBlockTxsJobMismatch` of `JobCommitmentMismatch` (`checkJobCommitment`). */
+  case JobCommitmentMismatch(point: EbPoint, job: Int)
 
   /** `ExnLeiosBlockWrongSize`: the body is not of the size the peer offered it at. */
   case BlockWrongSize(point: EbPoint, offered: Word32, sent: Word32)
@@ -55,11 +50,9 @@ enum LeiosFetchFault:
       s"the body sent for ${LeiosFetchFault.text(p)} does not decode: $cause"
     case TxsCountMismatch(p, got, asked) =>
       s"$got transactions sent of ${LeiosFetchFault.text(p)} for $asked requested"
-    case JobCountMismatch(p, j) =>
-      s"the transactions of job $j of ${LeiosFetchFault.text(p)} are not as many as the job's"
     case JobByteSizeMismatch(p, j) =>
       s"the transactions of job $j of ${LeiosFetchFault.text(p)} are not of the job's size"
-    case JobRootHashMismatch(p, j) =>
+    case JobCommitmentMismatch(p, j) =>
       s"the transactions of job $j of ${LeiosFetchFault.text(p)} are not the ones it commits to"
     case BlockWrongSize(p, offered, sent) =>
       s"the body of ${LeiosFetchFault.text(p)} is ${sent.toLong} bytes, offered at ${offered.toLong}"

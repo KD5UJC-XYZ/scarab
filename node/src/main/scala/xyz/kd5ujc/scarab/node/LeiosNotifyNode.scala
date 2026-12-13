@@ -17,15 +17,14 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AnnouncingHeader,
   BytesSize,
   LeiosNotifyPeerState,
-  LeiosRollForward,
   LeiosVoteCheck,
+  OfferedHalves,
   PeerOffer,
   TipCommittee,
   VoteElection,
   VoteInvalid,
   VoteTally,
-  VoteWindow,
-  WhetherTxsClosureOffered
+  VoteWindow
 }
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote}
 import xyz.kd5ujc.scarab.ledger.{
@@ -41,7 +40,6 @@ import xyz.kd5ujc.scarab.ledger.{
 import xyz.kd5ujc.scarab.network.{LeiosNotification, LeiosNotifyPipelined, NetworkError}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
 /** What a LeiosNotify client of the Leios build reads of the node: the immutable tip, read once for
   * each announcement, each offer and each message of votes, as the reference's handler reads the
@@ -142,17 +140,14 @@ object LeiosNotifyArrival:
 
 /** The handling of one connection's LeiosNotify replies (`hLeiosNotifyClient`,
   * `Ouroboros/Consensus/Network/NodeToNode.hs` 615-768 at ouroboros-consensus 2416493b), over the
-  * fetch logic's `shared` state, the peer's `vars`, the node's `central` announcements, its store
-  * (whose failure goes to `fatal`), its vote state, and `peerState`, what the client remembers of
-  * the peer ([[LeiosNotifyPeerState]]).
+  * fetch logic's `shared` state, the peer's `vars`, the node's `central` announcements, its vote
+  * state, and `peerState`, what the client remembers of the peer ([[LeiosNotifyPeerState]]).
   */
 private[node] final class LeiosNotifyHandling[F[_]](
     connection: Long,
     shared: LeiosFetchShared[F, Long],
     vars: LeiosPeerVars[F],
     central: LeiosChainSync.Central[F],
-    store: LeiosStore[F],
-    fatal: LeiosStoreError => F[Unit],
     votes: LeiosVotes[F],
     view: LeiosNotifyView[F],
     clock: SlotClock[F],
@@ -211,11 +206,11 @@ private[node] final class LeiosNotifyHandling[F[_]](
             imm.bodySizeLimit(point.slot).leftMap(PeerError.LeiosOfferUndecided(point, _))
           )
         } *>
-          recordOffer(point, PeerOffer(None, Some(claimed), WhetherTxsClosureOffered.NotOffered)) *>
+          shared.recordOffer(vars, point, PeerOffer(None, OfferedHalves.Body(claimed))) *>
           events(LeiosNotifyEvent.BlockOffered(connection, point, claimed))
       case LeiosNotification.BlockTxsOffer(point) =>
         checkOffer((_, st) => st.closureOffer(point)) *>
-          recordOffer(point, PeerOffer(None, None, WhetherTxsClosureOffered.Offered)) *>
+          shared.recordOffer(vars, point, PeerOffer(None, OfferedHalves.Closure)) *>
           events(LeiosNotifyEvent.BlockTxsOffered(connection, point))
       case LeiosNotification.Canceled => refused(LeiosNotifyFault.UnexpectedCancel)
 
@@ -233,7 +228,7 @@ private[node] final class LeiosNotifyHandling[F[_]](
         .onAnnouncement[F, Validated](
           validity(imm, _),
           (a, v) =>
-            LeiosChainSync.processCentrally(shared, central, store, fatal)(
+            LeiosChainSync.processCentrally(shared, central)(
               v.relay,
               a,
               v.onset,
@@ -330,13 +325,6 @@ private[node] final class LeiosNotifyHandling[F[_]](
         peerState.set
       )
     }
-
-  /** `recordEbBodyOffer` and `recordEbClosureOffer` (`LeiosDemoLogic.hs` 1598-1619), through
-    * `recordOffer` (`:1645-1650`): the offer joined into the peer's offerings and the decision
-    * woken. An offer seeds nothing to fetch on its own: what is pursued comes from announcements.
-    */
-  private def recordOffer(point: EbPoint, offer: PeerOffer): F[Unit] =
-    vars.offerings.update(LeiosRollForward.recordOffer(_, point, offer)) *> shared.wake
 
   /** `MsgLeiosVotes` (ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/Network/NodeToNode/LeiosNotify.hs:157-171`): the time read once, then the

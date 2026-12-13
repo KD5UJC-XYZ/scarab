@@ -14,6 +14,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AddVoteResult,
   CurrentRound,
   Election,
+  LeiosAcquisition,
   LeiosAnnounceState,
   LeiosNotVotedReason,
   LeiosVoteRounds,
@@ -29,7 +30,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
 import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote, Weight}
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 
 /** What the voting thread traces (`TraceLeiosVoting`, ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/Leios/Voting.hs:152-166`, and the lines Scarab keeps beside it), `E` the
@@ -151,29 +151,29 @@ object LeiosVotingRun:
   /** `runLeiosVoting` with the voting keys `keys`: none traces [[LeiosKernelEvent.VotingDisabled]]
     * and ends, as the node kernel starts no voting thread without keys (`NodeKernel.hs:842-845` at
     * a65b396b). Otherwise the keeper and the voter run for as long as the thread does, with the
-    * store's `notifications` of acquired closures (`votingSubscribeAcquiredEbTxs`, an `AcquiredEb`
-    * arming nothing); a defect of the vote raises `defect`, which ends the thread.
+    * node's `acquisitions` (`votingSubscribeAcquiredEbTxs`, a body acquired arming nothing); a
+    * defect of the vote raises `defect`, which ends the thread.
     *
-    * The keeper ([[keeper]]) waits for an acquired closure on the store's subscription, or for a
-    * wake on a queue from anything that may change which round is current or end one (the tip, the
-    * voter's conclusion, a round's window); it takes the acquisitions from the subscription itself,
-    * so that every one published is seen before the current round changes, as the reference's
-    * transaction reads the subscription. Each round's closing timer is a fiber of the thread's own
-    * supervisor, which marks the round closed before it wakes the keeper, so that a closed round is
-    * ended before it can become current, as the reference's keeper tries `windowEnded` before
+    * The keeper ([[keeper]]) waits for an acquired closure on its subscription, or for a wake on a
+    * queue from anything that may change which round is current or end one (the tip, the voter's
+    * conclusion, a round's window); it takes the acquisitions from the subscription itself, so that
+    * every one published is seen before the current round changes, as the reference's transaction
+    * reads the subscription. Each round's closing timer is a fiber of the thread's own supervisor,
+    * which marks the round closed before it wakes the keeper, so that a closed round is ended
+    * before it can become current, as the reference's keeper tries `windowEnded` before
     * `currentRoundChanged`. The voter ([[voter]]) works on the current round.
     */
   def run[F[_], E](
       env: LeiosVoterEnv[F, E],
       keys: Vector[VotingKey],
-      notifications: Resource[F, Queue[F, LeiosEbNotification]],
+      acquisitions: Resource[F, Queue[F, LeiosAcquisition]],
       trace: LeiosKernelEvent[E] => F[Unit]
   )(using F: Temporal[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
     NonEmptyVector.fromVector(keys) match
       case None => trace(LeiosKernelEvent.VotingDisabled)
       case Some(_) =>
         (
-          notifications,
+          acquisitions,
           Supervisor[F],
           Resource.eval(Queue.unbounded[F, Unit]),
           Resource.eval(SignallingRef[F, Option[CurrentRound]](None)),
@@ -208,7 +208,7 @@ object LeiosVotingRun:
       env: LeiosVoterEnv[F, E],
       keys: Vector[VotingKey],
       trace: LeiosKernelEvent[E] => F[Unit],
-      acquired: Queue[F, LeiosEbNotification],
+      acquired: Queue[F, LeiosAcquisition],
       timers: Supervisor[F],
       wakes: Queue[F, Unit],
       current: SignallingRef[F, Option[CurrentRound]],
@@ -265,14 +265,14 @@ object LeiosVotingRun:
           case _                                                 => (wanted, Swap.Changed(wanted))
         }
       }
-    // the closure acquired next, if the subscription holds one (`acquired`, `:262`), an `AcquiredEb`
+    // the closure acquired next, if the subscription holds one (`acquired`, `:262`), a body
     // passed over
     val nextAcquired: F[Option[EbPoint]] =
       F.tailRecM(()) { _ =>
         acquired.tryTake.map {
-          case None                                           => Right(None)
-          case Some(LeiosEbNotification.AcquiredEbTxs(point)) => Right(Some(point))
-          case Some(LeiosEbNotification.AcquiredEb(_, _))     => Left(())
+          case None                                  => Right(None)
+          case Some(LeiosAcquisition.EbTxs(point))   => Right(Some(point))
+          case Some(LeiosAcquisition.Eb(_, _, _, _)) => Left(())
         }
       }
     // the keeper's transaction, with the acquisition it was woken for, if it was; the wakes queued
@@ -304,17 +304,17 @@ object LeiosVotingRun:
               }
           }
       }
-    // what woke the keeper: a notification of the store, or a wake; a notification the losing take
-    // got before it was cancelled is kept, not lost
-    val woken: F[Option[LeiosEbNotification]] =
+    // what woke the keeper: an acquisition, or a wake; an acquisition the losing take got before it
+    // was cancelled is kept, not lost
+    val woken: F[Option[LeiosAcquisition]] =
       F.racePair(acquired.take, wakes.take).flatMap {
         case Left((won, other)) => other.cancel *> settled(won)
         case Right((other, _))  => other.cancel *> other.join.flatMap(settled)
       }
     woken
       .flatMap {
-        case Some(LeiosEbNotification.AcquiredEbTxs(point))    => settle(Some(point))
-        case Some(LeiosEbNotification.AcquiredEb(_, _)) | None => settle(None)
+        case Some(LeiosAcquisition.EbTxs(point))          => settle(Some(point))
+        case Some(LeiosAcquisition.Eb(_, _, _, _)) | None => settle(None)
       }
       .foreverM[Unit]
 

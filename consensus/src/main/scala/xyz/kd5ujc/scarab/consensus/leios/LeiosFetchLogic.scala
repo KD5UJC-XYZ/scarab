@@ -498,19 +498,6 @@ object LeiosFetchLogic:
       LeiosTxsReplyFault.JobCommitmentMismatch(id)
     )
 
-  /** The pull of `mkMempoolPull` (`LeiosDemoLogic.hs` 1186-1200), from the mempool's index read
-    * once: the misses whose hash the index does not hold, still to fetch from peers, and the bytes
-    * of those it does, by hash. The index holds only transactions it has bytes for, so every miss
-    * it holds is a hit.
-    */
-  def mempoolPull(
-      index: collection.Map[LeiosTxHash, Bytes],
-      misses: SortedMap[Int, (LeiosTxHash, BytesSize)]
-  ): (SortedMap[Int, (LeiosTxHash, BytesSize)], SortedMap[LeiosTxHash, Bytes]) =
-    // the hits are keyed by the hashes the body lists, ordered as the reference's `Map` orders them
-    val hits = SortedMap.from(misses.valuesIterator.flatMap((h, _) => index.get(h).map(h -> _)))
-    (misses.filterNot((_, missed) => hits.contains(missed._1)), hits)
-
   /** The point's pool changed by `f`, where the body is held. */
   private def onPool(states: SortedMap[EbPoint, EbState], point: EbPoint)(
       f: LeiosJobPool => LeiosJobPool

@@ -12,8 +12,11 @@ import org.scalacheck.rng.Seed
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.leios.{
+  AcquiredFrom,
   AnnouncingHeader,
+  BytesSize,
   IsBigLedgerPeer,
+  LeiosAcquisition,
   LeiosOutstanding,
   StdGen
 }
@@ -25,16 +28,6 @@ import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, Era}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{
-  BodyWritten,
-  LeiosEb,
-  LeiosEbNotification,
-  LeiosStore,
-  LeiosStoreError,
-  LocalFill,
-  PointWritten
-}
-
 import LeiosNotifyClientOracle.{Arrival, PeerState, Violation}
 import LeiosSyntheticHeaders.{Announced, announcing, base, ebHash, header, tagged}
 
@@ -107,7 +100,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
   )
 
   /** One schedule run against the node's servers, `relayRule` relaying its roll-forwards and the
-    * servers hearing of the store's writes as `offers` says, every reply judged by the client
+    * servers hearing of what the node acquires as `offers` says, every reply judged by the client
     * checks, with the announcement each header carries read from the schedule.
     */
   private def run(relayRule: RelayRule, offers: Offers = Offers.AtPoint)(
@@ -181,17 +174,15 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       central <- AtomicCell[IO].of(LeiosCentral.empty[IO])
       immutable <- Ref.of[IO, Option[Word64]](None)
       shared <- LeiosFetchShared.create[IO, Int](
-        LeiosOutstanding.empty[Int](StdGen.mk(4), Word64.clamped(0))
+        LeiosOutstanding.empty[LeiosPeerLifetimeId[Int]](StdGen.mk(4), Word64.clamped(0))
       )
       vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
       chainSync = LeiosChainSync(
         shared,
         vars,
         central,
-        pointsOnly,
         _ => IO.pure(None),
-        onset,
-        e => IO.raiseError(new AssertionError(e.toString))
+        onset
       )
       servers <- Ref.of[IO, Map[Int, Server]](Map.empty)
       _ <- (Peers.traverse_(open(central, immutable, servers, _)) *>
@@ -204,7 +195,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     */
   private final case class Server(
       replies: xyz.kd5ujc.scarab.network.LeiosNotifyServer.Replies[IO],
-      acquired: Queue[IO, LeiosEbNotification],
+      acquired: Queue[IO, LeiosAcquisition],
       voted: Queue[IO, Vote],
       release: IO[Unit]
   )
@@ -215,22 +206,21 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
       servers: Ref[IO, Map[Int, Server]],
       peer: Int
   ): IO[Unit] =
-    (Queue.unbounded[IO, LeiosEbNotification], Queue.unbounded[IO, Vote]).flatMapN(
-      (acquired, voted) =>
-        LeiosNotifyRelay
-          .server(
-            central,
-            Resource.pure(acquired),
-            Resource.pure(voted),
-            immutable.get,
-            onset,
-            deadline
-          )
-          .flatTap(_.pump.background)
-          .allocated
-          .flatMap((replies, release) =>
-            servers.update(_.updated(peer, Server(replies, acquired, voted, release)))
-          )
+    (Queue.unbounded[IO, LeiosAcquisition], Queue.unbounded[IO, Vote]).flatMapN((acquired, voted) =>
+      LeiosNotifyRelay
+        .server(
+          central,
+          Resource.pure(acquired),
+          Resource.pure(voted),
+          immutable.get,
+          onset,
+          deadline
+        )
+        .flatTap(_.pump.background)
+        .allocated
+        .flatMap((replies, release) =>
+          servers.update(_.updated(peer, Server(replies, acquired, voted, release)))
+        )
     )
 
   private def served(
@@ -257,34 +247,38 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
             peerError(chainSync.rolledForwardLeios(header(a), predecessor))
           // rc-2026w47's rule, which relays the announcement of every roll-forward
           case RelayRule.Always =>
-            LeiosCentral.announced(central, ShouldRelay.DoRelay, announcing(a), IO.unit)
+            LeiosCentral.announced(central, ShouldRelay.DoRelay, announcing(a), _ => IO.unit)
       case Step.Forged(a) =>
         // the forge's rule, as `LeiosFetchNode` applies it to the header it built
-        relayedNow(a).flatMap(LeiosCentral.announced(central, _, announcing(a), IO.unit))
+        relayedNow(a).flatMap(LeiosCentral.announced(central, _, announcing(a), _ => IO.unit))
       case Step.Notified(a) =>
         // the rule of an announcement a LeiosNotify peer sent: accepted up to
         // `maxAnnouncementAgeRecv`, relayed up to `maxAnnouncementAgeSend`
         (onset(a.slot), IO.realTimeInstant).flatMapN((at, now) =>
           LeiosNotifyHandling
             .ageVerdict(LeiosNotifyHandling.age(at, now))
-            .traverse_(LeiosCentral.announced(central, _, announcing(a), IO.unit))
+            .traverse_(LeiosCentral.announced(central, _, announcing(a), _ => IO.unit))
         )
-      case Step.Wrote(point, size, sharing, kind) =>
-        // the store keeps one body and one closure per hash: a write gives them to every point of
-        // the hash announced so far, `sharing`; the servers hear what the node's own channel
-        // publishes ([[LeiosAcquired.fetched]]), or, under rc-2026w47's sharing, every point's
-        val written = kind match
-          case WriteKind.Body =>
-            BodyWritten(sharing, Vector.empty, Vector.empty)
-          case WriteKind.Txs => BodyWritten(Vector.empty, sharing, Vector.empty)
-        val heard = offers match
-          case Offers.AtPoint =>
-            kind match
-              case WriteKind.Body => LeiosAcquired.atPoint(point, Word32.wrap(size.toLong), written)
-              case WriteKind.Txs  => LeiosAcquired.closedAt(point, sharing)
-          case Offers.EveryPoint =>
-            LeiosEbNotification.of(Word32.wrap(size.toLong), written)
-        servers.get.flatMap(_.values.toVector.traverse_(s => heard.traverse_(s.acquired.offer)))
+      case Step.Acquired(point, size, sharing, part) =>
+        // the fetch logic acquires at the point it fetched; a node keyed by hash would acquire at
+        // every point of the hash announced so far, `sharing`
+        val points = offers match
+          case Offers.AtPoint    => Vector(point)
+          case Offers.EveryPoint => sharing
+        val acquired = points.map(p =>
+          part match
+            case Part.Body =>
+              LeiosAcquisition.Eb(
+                p,
+                BytesSize.wrap(size.toLong),
+                BigInt(0),
+                AcquiredFrom.Fetched(None)
+              )
+            case Part.Closure => LeiosAcquisition.EbTxs(p)
+        )
+        servers.get.flatMap(
+          _.values.toVector.traverse_(s => acquired.traverse_(s.acquired.offer))
+        )
       case Step.Voted(rb, seat) =>
         val vote = signed.copy(
           announcingRbHash = RbHash.fromBytes(tagged(0x20, rb)).getOrElse(fail("not 32 bytes")),
@@ -328,27 +322,6 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
   private def peerError(run: Raise[IO, PeerError] ?=> IO[Unit]): IO[Unit] =
     Handle.allow[PeerError](run).rescue(e => IO.raiseError(new AssertionError(e.toString)))
 
-  /** A store that keeps nothing: the ChainSync handling writes only an announced point. */
-  private val pointsOnly: LeiosStore[IO] = new LeiosStore[IO]:
-    private def unused[A]: IO[A] = IO.raiseError(new AssertionError("the store is not read"))
-    def writeEbPoint(point: EbPoint, announced: Word32)(using Raise[IO, LeiosStoreError]) =
-      IO.pure(PointWritten(None, Vector.empty))
-    def writeEbBody(point: EbPoint, eb: LeiosEb, fills: Vector[LocalFill])(using
-        Raise[IO, LeiosStoreError]
-    ) = unused
-    def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
-      unused
-    def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unused
-    def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unused
-    def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unused
-    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
-      unused
-    def scanEbPoints(using Raise[IO, LeiosStoreError]) = unused
-    def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
-      unused
-    def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = unused
-    def promoteToImmutable(points: Vector[EbPoint])(using Raise[IO, LeiosStoreError]) = unused
-
   private def generated(gen: Gen[Vector[Step]], from: Long): Vector[Vector[Step]] =
     (0 until Schedules).toVector.map(n =>
       gen
@@ -387,7 +360,7 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
   }
 
   test(
-    "a body offered at every point of its hash, as the store shares it, is refused by the checks"
+    "a body offered at every point of its hash is refused by the checks"
   ) {
     // the evasion of #1678's review: an endorser block announced at two slots, its body fetched for
     // one and offered at the other, is held there to the other slot's bound, which fell
@@ -458,16 +431,15 @@ object LeiosNotifyRelayPropertySuite:
   /** The slot from which the endorser-block bound is the lower one. */
   val BoundFalls: BigInt = Start.toSeconds + 300
 
-  /** What the servers hear of a store write: what it acquired at the point it was written for
-    * ([[LeiosAcquired.fetched]]), or what it gave every point of the hash, as the store's channel
-    * publishes it and as the servers offered before #1678's review.
+  /** Where what the node fetched for one point is acquired: there, as the fetch logic tracks it, or
+    * at every point of its hash, as an endorser block tracked by its hash would be.
     */
   enum Offers:
     case AtPoint, EveryPoint
 
-  /** A store write: a body's, or the transactions' that complete a closure. */
-  enum WriteKind:
-    case Body, Txs
+  /** What is acquired: a body, or the transactions that complete a closure. */
+  enum Part:
+    case Body, Closure
 
   /** How many slots the peers' immutable tips forecast past themselves: the stability window. */
   val Horizon: BigInt = 6480
@@ -505,7 +477,7 @@ object LeiosNotifyRelayPropertySuite:
     case RolledForward(a: Announced)
     case Forged(a: Announced)
     case Notified(a: Announced)
-    case Wrote(point: EbPoint, size: BigInt, sharing: Vector[EbPoint], kind: WriteKind)
+    case Acquired(point: EbPoint, size: BigInt, sharing: Vector[EbPoint], part: Part)
     case Voted(rb: Int, seat: Int)
     case Requests(peer: Int, n: Int)
     case Reconnect(peer: Int, lag: Int)
@@ -565,10 +537,9 @@ object LeiosNotifyRelayPropertySuite:
             .map(as => b.and(as(a)))
         )
       )
-      // what the store writes for a point it fetched, at any time after the announcement, once or
+      // what the node acquires at a point it fetched, at any time after the announcement, once or
       // again: a body of the size the point's slot allows, as the fetch holds it to its offer, or
-      // the transactions that complete its closure; the store gives them to every point of the
-      // hash announced so far
+      // the transactions that complete its closure; with the points of its hash announced so far
       val acquired = some(b.announced.filter(a => a.size <= maxEbBodySize(a.slot))).flatMap(
         _.fold(Gen.const(b)) { a =>
           val point = EbPoint(Word64.clamped(a.slot), ebHash(a.eb))
@@ -577,8 +548,8 @@ object LeiosNotifyRelayPropertySuite:
             .map(o => EbPoint(Word64.clamped(o.slot), ebHash(o.eb)))
             .distinct
           Gen
-            .oneOf(WriteKind.Body, WriteKind.Txs)
-            .map(kind => b.and(Step.Wrote(point, a.size, sharing, kind)))
+            .oneOf(Part.Body, Part.Closure)
+            .map(part => b.and(Step.Acquired(point, a.size, sharing, part)))
         }
       )
       // a vote the vote state counted: for an announcement the node accepted, within its window,

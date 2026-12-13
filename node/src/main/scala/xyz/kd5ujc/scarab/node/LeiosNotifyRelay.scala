@@ -6,7 +6,13 @@ import cats.effect.std.{AtomicCell, Queue}
 import cats.syntax.all.*
 import scala.collection.immutable.{Queue as Fifo, SortedMap}
 import scala.concurrent.duration.FiniteDuration
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, ElId, ElState, LeiosAnnouncements}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  AnnouncingHeader,
+  ElId,
+  ElState,
+  LeiosAcquisition,
+  LeiosAnnouncements
+}
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.bls.Vote
@@ -14,8 +20,7 @@ import xyz.kd5ujc.scarab.ledger.OfferedPart
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-import xyz.kd5ujc.scarab.storage.LeiosEbNotification
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 
 /** Whether an announcement or an offer is relayed downstream (`ShouldRelay`,
   * `LeiosDemoLogic/Announcements.hs` 320-328 at ouroboros-consensus 2416493b).
@@ -167,14 +172,14 @@ object LeiosNotifyOutgoing:
     def of[F[_]: Concurrent](initial: LeiosNotifyOutgoing): F[Cell[F]] =
       (Ref.of[F, LeiosNotifyOutgoing](initial), Queue.bounded[F, Unit](1)).mapN(new Cell(_, _))
 
-  /** The reply a store notification is offered as, and the part it offers (`pumpNext`,
-    * `NodeToNode.hs` 838-856).
+  /** The reply an acquisition is offered as, and the part it offers (`leiosOfferRelay`,
+    * ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/NotifyLog.hs:200-217`).
     */
-  def offer(notification: LeiosEbNotification): (EbPoint, OfferedPart, Reply) =
-    notification match
-      case LeiosEbNotification.AcquiredEb(point, size) =>
-        (point, OfferedPart.Body, Reply.BlockOffer(point, size))
-      case LeiosEbNotification.AcquiredEbTxs(point) =>
+  def offer(acquisition: LeiosAcquisition): (EbPoint, OfferedPart, Reply) =
+    acquisition match
+      case LeiosAcquisition.Eb(point, size, _, _) =>
+        (point, OfferedPart.Body, Reply.BlockOffer(point, Word32.wrap(size.toLong)))
+      case LeiosAcquisition.EbTxs(point) =>
         (point, OfferedPart.Closure, Reply.BlockTxsOffer(point))
 
 /** The node's central announcement state (`CentralState`, `LeiosDemoLogic/Announcements.hs` 238-268
@@ -211,15 +216,16 @@ object LeiosCentral:
 
   /** `onAnnouncementCentral` (`Announcements.hs` 338-414 at 2416493b): an announcement the node had
     * not counted is counted, relayed at once where `relay` says so, then published locally
-    * (`publishLocally`); a repeat, or a third for its election, changes nothing. An election's
-    * first announcement goes to every peer whose server runs and has a credit, which the gate
-    * records; its second, the equivocation, only to the peers the first went to.
+    * (`publishLocally`, given the election's announcements with this one); a repeat, or a third for
+    * its election, changes nothing. An election's first announcement goes to every peer whose
+    * server runs and has a credit, which the gate records; its second, the equivocation, only to
+    * the peers the first went to.
     */
   def announced[F[_]](
       central: AtomicCell[F, LeiosCentral[F]],
       relay: ShouldRelay,
       anc: AnnouncingHeader,
-      publishLocally: F[Unit]
+      publishLocally: ElState[AnnouncingHeader] => F[Unit]
   )(using F: Async[F]): F[Unit] =
     val el = anc.fields.election
     def tryEnqueue(queue: LeiosNotifyOutgoing.Cell[F]): F[Boolean] =
@@ -249,21 +255,21 @@ object LeiosCentral:
             val gate =
               if sent.isEmpty then st.gate
               else st.gate.updated(el, st.gate.getOrElse(el, Set.empty) ++ sent)
-            publishLocally.as(st.copy(selfPeer = self, gate = gate))
+            publishLocally(elSt).as(st.copy(selfPeer = self, gate = gate))
           }
     )
 
 /** The node's LeiosNotify servers (`hLeiosNotifyServer`, `NodeToNode.hs` 769-936 at
-  * ouroboros-consensus 2416493b) over the central announcement state, the store's notifications,
-  * the immutable tip's slot and the onset of a slot.
+  * ouroboros-consensus 2416493b) over the central announcement state, the node's acquisitions, the
+  * immutable tip's slot and the onset of a slot.
   */
 private[node] object LeiosNotifyRelay:
-  /** One run of a peer's server: the store's notifications and the vote state's votes subscribed to
+  /** One run of a peer's server: the node's acquisitions and the vote state's votes subscribed to
     * (`subscribeEbNotifications`, `subscribeVotes`) and an empty queue made, which is registered
     * with the central state for the run's life (`insertPeerCentral`, and `deletePeerCentral` in the
     * pump's `finally`). Its replies count requests into credits (`incr`) and take the queue's next
-    * reply (`next`); its pump takes whichever of a notification and a vote comes first
-    * (`pumpNext`), pruning first what the peer was announced to the immutable tip: a notification
+    * reply (`next`); its pump takes whichever of an acquisition and a vote comes first
+    * (`pumpNext`), pruning first what the peer was announced to the immutable tip: an acquisition
     * becomes an offer, dropped where the announcement at its point is relayed no more, as old by
     * the clock from the onset of its slot, `slotOnset`, in picoseconds since the Unix epoch, as
     * `maxAnnouncementAgeSend` ([[ShouldRelay.ofAge]]), where it was not announced to the peer, was
@@ -274,7 +280,7 @@ private[node] object LeiosNotifyRelay:
     */
   def server[F[_]](
       central: AtomicCell[F, LeiosCentral[F]],
-      notifications: Resource[F, Queue[F, LeiosEbNotification]],
+      acquisitions: Resource[F, Queue[F, LeiosAcquisition]],
       votes: Resource[F, Queue[F, Vote]],
       immutableTip: F[Option[Word64]],
       slotOnset: BigInt => F[BigInt],
@@ -282,7 +288,7 @@ private[node] object LeiosNotifyRelay:
       depth: Int = LeiosNotifyServer.PipelineDepth
   )(using F: Async[F]): Resource[F, LeiosNotifyServer.Replies[F]] =
     for
-      subscription <- notifications
+      subscription <- acquisitions
       voted <- votes
       queue <- Resource.eval(LeiosNotifyOutgoing.Cell.of[F](LeiosNotifyOutgoing.empty))
       peer <- Resource.eval(F.unique)
@@ -300,26 +306,26 @@ private[node] object LeiosNotifyRelay:
 
       def poll: F[Option[Reply]] = queue.poll
 
-      // `pumpNext`'s `readTChan chan <|> getNextVote` (`NodeToNode.hs` 838-859): a notification
+      // `pumpNext`'s `readTChan chan <|> getNextVote` (`NodeToNode.hs` 838-859): an acquisition
       // whenever one is ready, a vote only when none is, each taken once
       def pump: F[Unit] = F.tailRecM(Option.empty[Vote])(held => step(held).map(Left(_)))
 
       /** One turn of the pump, with the vote taken already and not yet given its turn, `held`: a
-        * notification ready is moved first and the vote kept; with none, the held vote, or a vote
+        * acquisition ready is moved first and the vote kept; with none, the held vote, or a vote
         * ready, is moved. With neither source ready, the pump waits for either; a vote the wait
-        * takes is held, so that the notifications ready by then go before it, as the reference's
+        * takes is held, so that the acquisitions ready by then go before it, as the reference's
         * left-biased choice, read again in each transaction, has them. No item is dropped here:
         * only a peer without a credit drops one (the pump's `when (c > 0)`).
         */
       private def step(held: Option[Vote]): F[Option[Vote]] =
         subscription.tryTake.flatMap {
-          case Some(notification) => moved(Left(notification)).as(held)
+          case Some(acquired) => moved(Left(acquired)).as(held)
           case None =>
             held match
               case Some(vote) => moved(Right(vote)).as(None)
               case None =>
                 voted.tryTake.flatMap {
-                  // held for one more look at the notifications
+                  // held for one more look at the acquisitions
                   case Some(vote) => F.pure(Some(vote))
                   case None =>
                     F.racePair(subscription.take, voted.take)
@@ -329,21 +335,19 @@ private[node] object LeiosNotifyRelay:
                         case Right((other, won)) =>
                           (other.cancel *> other.join.flatMap(settled), settled(won)).tupled
                       }
-                      .flatMap((notification, vote) =>
-                        notification.traverse_(n => moved(Left(n))).as(vote)
-                      )
+                      .flatMap((acquired, vote) => acquired.traverse_(n => moved(Left(n))).as(vote))
                 }
         }
 
-      /** The notification or the vote into the peer's queue, the announced points pruned first; an
+      /** The acquisition or the vote into the peer's queue, the announced points pruned first; an
         * offer judged by the age the clock gives the announcement at its point now, a vote by its
         * deadline. A vote whose announcing block this peer was sent only after the queue is read
         * here is dropped, as one that came before its announcement.
         */
-      private def moved(next: Either[LeiosEbNotification, Vote]): F[Unit] =
+      private def moved(next: Either[LeiosAcquisition, Vote]): F[Unit] =
         val relayed = next match
-          case Left(notification) =>
-            val (point, part, reply) = LeiosNotifyOutgoing.offer(notification)
+          case Left(acquired) =>
+            val (point, part, reply) = LeiosNotifyOutgoing.offer(acquired)
             (slotOnset(point.slot.toBigInt), Clock[F].realTimeInstant).mapN((onset, now) =>
               (o: LeiosNotifyOutgoing) =>
                 o.offering(

@@ -51,6 +51,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
 import xyz.kd5ujc.scarab.node.{
   Fatal,
   LeiosCertifier,
+  LeiosFetchRig,
   LeiosVotes,
   LeiosVotesDefect,
   MirrorDijkstra,
@@ -690,10 +691,12 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             certifying = storeCertifier(store, all)
             // downloaded whole, copied to the immutable partition, and swept from the volatile one
             _ <- LeiosStoreSuite.ok(
-              store.writeEbPoint(point, LeiosStoreSuite.word32(1)) *>
-                store.writeEbBody(point, eb.body, Vector.empty) *>
-                store
-                  .writeTxs(point, eb.closure.toVector.zipWithIndex.map((tx, o) => o -> tx._2)) *>
+              LeiosFetchRig.write(
+                store,
+                point,
+                eb.body,
+                eb.closure.toVector.zipWithIndex.map((tx, o) => o -> tx._2)
+              ) *>
                 store.promoteToImmutable(Vector(point)) *>
                 store.garbageCollect(LeiosStoreSuite.slot(point.slot.toBigInt.toLong + 1))
             )
@@ -701,8 +704,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             // announced again, and its body fetched again with none of its transactions
             again = EbPoint(LeiosStoreSuite.slot(point.slot.toBigInt.toLong + 2), point.hash)
             _ <- LeiosStoreSuite.ok(
-              store.writeEbPoint(again, LeiosStoreSuite.word32(1)) *>
-                store.writeEbBody(again, eb.body, Vector.empty)
+              LeiosFetchRig.write(store, again, eb.body, Vector.empty)
             )
             refetched <- decide(parent, slot, certifying)
             // the closure the certifier applies is the one block application reads, the immutable

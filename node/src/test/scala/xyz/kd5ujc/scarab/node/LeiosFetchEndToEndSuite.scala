@@ -3,10 +3,8 @@ package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Resource}
-import cats.effect.std.Supervisor
 import cats.mtl.Handle
 import cats.syntax.all.*
-import fs2.Stream
 import fs2.io.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{
@@ -17,7 +15,6 @@ import xyz.kd5ujc.scarab.consensus.{
   LeiosForestBlock,
   Praos2
 }
-import xyz.kd5ujc.scarab.consensus.leios.StdGen
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, PraosState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
@@ -157,9 +154,7 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
       .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
       .evalTap(s =>
         ok(
-          s.writeEbPoint(point, word32(eb.encoded.size.toLong)) *>
-            s.writeEbBody(point, eb, Vector.empty) *>
-            s.writeTxs(point, txs.zipWithIndex.map((t, i) => i -> t))
+          LeiosFetchRig.write(s, point, eb, txs.zipWithIndex.map((t, i) => i -> t))
         )
       )
 
@@ -191,31 +186,10 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
       (
         holding(dir / "b"),
         empty(dir / "a"),
-        Supervisor[IO](await = false),
         Resource.eval(LeiosAcquired.create[IO])
-      ).tupled.use { (b, a, settling, acquired) =>
+      ).tupled.use { (b, a, acquired) =>
         for
-          node <- ok(
-            LeiosTxCache
-              .create[IO]
-              .flatMap(txCache =>
-                LeiosFetchNode.create[IO](
-                  acquired.notifying(a),
-                  StdGen.mk(4),
-                  slot(0),
-                  settling,
-                  e => IO.raiseError(new AssertionError(e.toString)),
-                  IO.raiseError,
-                  _ => IO.pure(None),
-                  LeiosNotifyRelaySuite.justBegun,
-                  LeiosNotifyRelaySuite.neverDue,
-                  acquired.fetched.subscribe,
-                  IO.pure(None),
-                  LeiosMempoolPull.none[IO],
-                  txCache
-                )
-              )
-          )
+          node <- LeiosFetchRig.node(a, acquired.acquisitions)
           hiddenBefore = LeiosCertGate.hidden(AcquiredLeiosEbs.empty, forest)
           result <- typed(
             linked(protocols = Set(Protocols.LeiosFetch)).use { (ma, mb) =>
@@ -224,12 +198,7 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
                 cb <- mb.channel(Protocols.LeiosFetch)
                 served = LeiosFetchServer.run(cb, LeiosFetchStoreHandler(b))
                 client = node.initiator(connection).run(ca, _ => Resource.unit)
-                kernel = node.kernel[Unit](
-                  IO.pure(Some(slot(120))),
-                  IO.pure(_ => Left(())),
-                  Stream.empty,
-                  IO.raiseError
-                )
+                kernel = LeiosFetchRig.running(node, Some(slot(120)))
                 completed <- (served.background, client.background, kernel).tupled.surround(
                   node.chainSyncOf(connection) { chainSync =>
                     peer(

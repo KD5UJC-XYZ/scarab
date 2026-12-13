@@ -9,7 +9,7 @@ import fs2.concurrent.SignallingRef
 import java.lang.management.ManagementFactory
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, TipCommittee}
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, LeiosAcquisition, TipCommittee}
 import xyz.kd5ujc.scarab.crypto.bls.{
   Committee,
   RbHash,
@@ -33,7 +33,6 @@ import xyz.kd5ujc.scarab.network.{
 }
 import xyz.kd5ujc.scarab.ledger.LeiosHeader
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify}
-import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 
 /** The cost of a vote through the LeiosNotify plumbing (#1349): `votes` signed votes from the
   * node's relay server ([[LeiosNotifyRelay.server]] under [[LeiosNotifyServer.run]]) to its
@@ -180,7 +179,7 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
               gate <- SignallingRef.of[IO, Boolean](true)
               replies = LeiosNotifyRelay.server[IO](
                 central,
-                Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
+                Resource.eval(Queue.unbounded[IO, LeiosAcquisition]),
                 Resource.pure(acquired),
                 IO.pure(None),
                 justBegun,
@@ -246,7 +245,7 @@ object LeiosNotifyVoteBench extends IOApp.Simple:
                       central,
                       ShouldRelay.DoRelay,
                       anc,
-                      IO.unit
+                      _ => IO.unit
                     )
                   )
                 )

@@ -4,15 +4,13 @@ package xyz.kd5ujc.scarab.node
 import cats.effect.{Ref, Sync}
 import cats.syntax.all.*
 import java.time.Instant
-import scala.collection.immutable.{SortedMap, SortedSet}
-import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.ebPointOrdering
-import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.consensus.{BlockRef, VolatileChain}
+import xyz.kd5ujc.scarab.consensus.leios.{AcquiredFrom, LeiosAcquisition}
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, Header}
 import xyz.kd5ujc.scarab.ledger.rules.Globals
 import xyz.kd5ujc.scarab.node.read.ChainRead
 import xyz.kd5ujc.scarab.network.egress.W49PoolAllowances.Reading
-import xyz.kd5ujc.scarab.protocol.{EbPoint, Era, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** The W49 egress credits of this process (ouroboros-consensus d6856cd1,
   * `Leios/FreshBytes.hs:49-147` and `NodeKernel.hs:715-773,1278-1293`).
@@ -46,56 +44,25 @@ private[node] final class W49FreshBytes[F[_]] private (
       }
     )
 
-  /** An announcement's slot onset. A certificate alone supplies none. */
-  def announced(point: EbPoint, onset: FiniteDuration): F[Unit] =
-    state.update(s =>
-      if point.slot.toBigInt < s.immutable || s.held(point) || s.onsets.contains(point) then s
-      else s.copy(onsets = s.onsets.updated(point, onset))
-    )
-
-  def seeded(points: Vector[EbPoint]): F[Unit] = state.update(s => s.copy(held = s.held ++ points))
-
-  def pruned(slot: BigInt): F[Unit] = state.update(s =>
-    if slot <= s.immutable then s
-    else
-      s.copy(
-        immutable = slot,
-        held = s.held.dropWhile(_.slot.toBigInt < slot),
-        onsets = s.onsets.dropWhile((p, _) => p.slot.toBigInt < slot)
-      )
-  )
-
-  /** The first acquired body owns the credit for its declared transaction bytes; completing the
-    * closure later adds nothing. The same hash can be acquired at a different point.
+  /** What the node acquired: a body's closure refills the credit by its declared size, once, when
+    * the node first holds the body (`NodeKernel.freshClosureBytes`, `NodeKernel.hs:741-753`, and
+    * `closureCredit`, `Leios/FreshBytes.hs:99-119`): always if the node forged it, and if it was
+    * fetched only where an announcement gave its slot's onset and that is fresh. The closure
+    * completed later adds nothing.
     */
-  def acquired(point: EbPoint, source: Source, closure: => Long): F[Unit] =
-    wallTime.flatMap(now =>
-      state.update { s =>
-        if point.slot.toBigInt < s.immutable || s.held(point) then s
-        else
-          val counts = source match
-            case Source.Forged => true
-            case Source.Fetched =>
-              s.onsets.get(point).exists(t => fresh(now, start.plusNanos(t.toNanos)))
-          s.copy(
-            total = if counts then s.total + closure else s.total,
-            held = s.held + point,
-            onsets = s.onsets - point
-          )
+  def acquired(acquisition: LeiosAcquisition): F[Unit] = acquisition match
+    case LeiosAcquisition.EbTxs(_) => F.unit
+    case LeiosAcquisition.Eb(_, _, closure, from) =>
+      wallTime.flatMap { now =>
+        val counts = from match
+          case AcquiredFrom.Forged => true
+          case AcquiredFrom.Fetched(onset) =>
+            onset.exists(t => fresh(now, start.plusNanos(t.toNanos)))
+        state.update(s => s.copy(total = s.total + closure)).whenA(counts)
       }
-    )
 
 private[node] object W49FreshBytes:
-  enum Source:
-    case Fetched, Forged
-
-  private final case class State(
-      last: Option[BigInt],
-      total: BigInt,
-      immutable: BigInt,
-      held: SortedSet[EbPoint],
-      onsets: SortedMap[EbPoint, FiniteDuration]
-  )
+  private final case class State(last: Option[BigInt], total: BigInt)
 
   private def fresh(now: Instant, onset: Instant): Boolean = !now.isAfter(onset.plusSeconds(20))
 
@@ -179,5 +146,5 @@ private[node] object W49FreshBytes:
     case ReferenceBuild.Egress.Ordinary => Sync[F].pure(None)
     case ReferenceBuild.Egress.W49 =>
       Ref
-        .of[F, State](State(tip, 0, 0, SortedSet.empty, SortedMap.empty))
+        .of[F, State](State(tip, 0))
         .map(r => Some(new W49FreshBytes(start, r, maximum)))

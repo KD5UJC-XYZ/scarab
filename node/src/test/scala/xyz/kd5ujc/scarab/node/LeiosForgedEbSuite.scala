@@ -2,22 +2,14 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Resource}
-import cats.effect.std.Supervisor
-import cats.mtl.Handle
+import cats.effect.{Deferred, IO, Resource}
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{
-  AnnouncingHeader,
-  BytesSize,
-  EbFetchState,
-  LeiosFetchStaticEnv,
-  LeiosJobPool,
-  StdGen
-}
-import scala.collection.immutable.SortedMap
+import xyz.kd5ujc.scarab.consensus.leios.{AnnouncingHeader, BytesSize, EbFetchState, LeiosJobPool}
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.ledger.LeiosBlock
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosNotifyServer, NetworkError}
@@ -27,13 +19,22 @@ import xyz.kd5ujc.scarab.node.forge.{
   ForgeFixture,
   ForgedLeiosEb
 }
-import xyz.kd5ujc.scarab.protocol.{HfcHeader, TxBitmaps}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
+import xyz.kd5ujc.scarab.storage.{
+  LeiosEb,
+  LeiosStore,
+  LeiosStoreError,
+  LeiosStoreLocks,
+  LeiosStoreSuite,
+  LocalFill,
+  RocksLeiosStore
+}
 
-/** An endorser block the node forged, handed to its fetch's handlers (`onForgedLeiosEb`,
-  * ouroboros-consensus 2416493b `LeiosDemoLogic.hs` 2389-2460, [[LeiosFetchNode.onForged]]): the
-  * store holds its point, body and closure afterwards, the closure's completion reaches chain
+/** An endorser block the node forged, handed to its fetch (`onForgedEb` and `forgedEndorserBlocks`,
+  * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:638-677`
+  * of ouroboros-consensus d6856cd1, [[LeiosFetchNode.onForged]]): the forge waits for none of it;
+  * the store holds its point, body and closure afterwards, the closure's completion reaches chain
   * selection's set, the fetch logic holds the body and never fetches it, and the LeiosFetch server
   * answers for it from the store as it answers for one fetched from a peer
   * ([[LeiosFetchStoreHandler]]); a downstream peer's LeiosNotify server is told of its
@@ -104,39 +105,19 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
     */
   private def rig(
       dir: Path,
-      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun,
-      credit: Option[W49FreshBytes[IO]] = None
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
   ): Resource[IO, (LeiosFetchNode[IO], RocksLeiosStore[IO], LeiosAcquired[IO])] =
     (
       LeiosStoreLocks
         .resource[IO]
         .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks))),
-      Supervisor[IO](await = false),
       Resource.eval(LeiosAcquired.create[IO])
-    ).tupled.evalMap { (store, settling, acquired) =>
-      ok(
-        LeiosTxCache
-          .create[IO]
-          .flatMap(txCache =>
-            LeiosFetchNode.create[IO](
-              acquired.notifying(store),
-              StdGen.mk(4),
-              slot(0),
-              settling,
-              e => IO.raiseError(new AssertionError(e.toString)),
-              IO.raiseError,
-              _ => IO.pure(None),
-              slotOnset,
-              LeiosNotifyRelaySuite.neverDue,
-              acquired.fetched.subscribe,
-              IO.pure(None),
-              LeiosMempoolPull.none[IO],
-              txCache,
-              credit = credit
-            )
-          )
-      ).map(node => (node, store, acquired))
-    }
+    ).flatMapN((store, acquired) =>
+      Resource
+        .eval(LeiosFetchRig.node(store, acquired.acquisitions, slotOnset))
+        .flatTap(LeiosFetchRig.running(_, None))
+        .map(node => (node, store, acquired))
+    )
 
   test("adopting the announcing testnet header also credits its advertised endorser block") {
     val h = block.header
@@ -171,13 +152,13 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
           LeiosEb.hashTx(bytes) -> bytes
         }
         for
-          _ <- ok(node.onForged.forged(announcing, forged))
+          _ <- node.onForged.forged(announcing, forged)
+          // the write that completed the closure offered the point to chain selection's set
+          completed <- acquired.next
           body <- ok(store.lookupEbBody(point))
           closure <- ok(store.lookupEbClosure(point))
           points <- ok(store.scanEbPoints)
           complete <- ok(store.scanCompleteEbClosuresNotOlderThanSlot(slot(0)))
-          // the write that completed the closure offered the point to chain selection's set
-          completed <- acquired.next
           state <- node.shared.outstanding.get
           answered <- served(LeiosFetchStoreHandler(store).block(point))
           some <- served(LeiosFetchStoreHandler(store).blockTxs(point, bitmaps(0, 7, 39)))
@@ -188,22 +169,10 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
           assertEquals(points, Vector(point))
           assertEquals(complete, Vector(point))
           assertEquals(completed, point)
-          // held, so its body is never asked of a peer; its pool lists every transaction, as the
-          // reference's does: the forge pulls none from the pool (`noMempoolPull`) and the write
-          // of its closure retires no job (`ForgedTxs`)
+          // held with nothing to fetch, so it is never asked of a peer
           assertEquals(
-            state.ebState.get(point.hash).map(_.fetch).collect {
-              case EbFetchState.BodyAcquired(jobs, _) => jobs
-            },
-            Some(
-              LeiosJobPool.of(
-                LeiosFetchStaticEnv.demo.maxJobBytesSize,
-                LeiosFetchStaticEnv.demo.maxJobTxCount,
-                SortedMap.from(forged.body.transactions.toVector.zipWithIndex.map {
-                  case ((hash, size), offset) => offset -> (hash, BytesSize.wrap(size.toLong))
-                })
-              )
-            )
+            state.ebState.get(point).map(_.fetch),
+            Some(EbFetchState.BodyAcquired(LeiosJobPool.empty))
           )
           assertEquals(answered, Right(forged.body.encoded))
           assertEquals(some, Right(Vector(0, 7, 39).map(txs(_)._2)))
@@ -246,7 +215,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         AnnouncingHeader.of(decoded.header).getOrElse(fail("no EB announcement in signed header"))
       for
         _ <- rig(path).use { (node, _, acquired) =>
-          ok(node.onForged.forged(header, eb)) *> acquired.next.map(point =>
+          node.onForged.forged(header, eb) *> acquired.next.map(point =>
             assertEquals(point, eb.point)
           )
         }
@@ -266,21 +235,22 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   dirs.test(
     "the forged closure's transactions are recorded in the transaction cache as applied under the forge's major version"
   ) { dir =>
-    rig(dir / "leios").use { (node, _, _) =>
+    rig(dir / "leios").use { (node, _, acquired) =>
       val hashes = forged.closure.toVector.map(_._1)
       for
         before <- node.shared.txCache.lookup
-        _ <- ok(node.onForged.forged(announcing, forged))
+        _ <- node.onForged.forged(announcing, forged) *> acquired.next
         after <- node.shared.txCache.lookup
       yield
         assertEquals(hashes.map(before), hashes.map(_ => None))
-        // `insertApplied` of `ForgedTxs` (`LeiosDemoLogic.hs` 1565-1566 at 2416493b): the closure
+        // recorded before the closure is reported (`acquireForgedEb`, `Client/Replies.hs:629-634`
+        // at d6856cd1): the closure
         // check of the node's own endorser block then reapplies every one of them
         assertEquals(hashes.map(after), hashes.map(_ => Some(Right(forged.txsProtVer))))
     }
   }
 
-  dirs.test("the forge credits the declared closure once after both durable writes") { dir =>
+  dirs.test("a forged endorser block fills the egress credit with its closure, once") { dir =>
     val bytes = forged.body.transactions.foldLeft(BigInt(0))(_ + _._2.toLong)
     for
       start <- IO.realTimeInstant
@@ -291,28 +261,61 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         IO.pure(90112)
       )
       meter = on.getOrElse(fail("missing W49 meter"))
-      _ <- rig(dir / "leios", credit = on).use { (node, store, _) =>
+      _ <- rig(dir / "leios").use { (node, store, acquired) =>
         for
-          _ <- ok(node.onForged.forged(announcing, forged))
+          subscription <- acquired.acquisitions.subscribed
+          _ <- node.onForged.forged(announcing, forged) *> acquired.next
           closure <- ok(store.lookupEbClosure(forged.point))
-          first <- meter.read
-          _ <- ok(node.onForged.forged(announcing, forged))
-          again <- meter.read
+          acquisitions <- subscription.tryTakeN(None)
+          _ <- acquisitions.traverse_(meter.acquired)
+          credit <- meter.read
         yield
           assertEquals(closure, Some(forged.closure.toVector))
-          assertEquals(first.fresh, bytes)
-          assertEquals(again, first)
+          assertEquals(acquisitions.size, 2, "the body, then its closure")
+          assertEquals(credit.fresh, bytes)
       }
     yield ()
   }
 
+  dirs.test("the forge goes on while its endorser block's write waits, and cannot interrupt it") {
+    dir =>
+      LeiosStoreLocks
+        .resource[IO]
+        .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir / "leios", locks)))
+        .use { rocks =>
+          for
+            acquired <- LeiosAcquired.create[IO]
+            reached <- Deferred[IO, Unit]
+            open <- Deferred[IO, Unit]
+            node <- LeiosFetchRig.node(
+              new Gated(rocks, reached.complete(()) *> open.get),
+              acquired.acquisitions
+            )
+            // a forging fiber, which hands the endorser block over and is then stopped
+            _ <- LeiosFetchRig.running(node, None).surround {
+              node.onForged.forged(announcing, forged).start.flatMap(_.joinWithNever) *>
+                reached.get *> open.complete(()) *> acquired.next
+            }
+            closure <- ok(rocks.lookupEbClosure(forged.point))
+          yield assertEquals(closure, Some(forged.closure.toVector))
+        }
+  }
+
+  /** A store whose writes of a body first run `gate`. */
+  private final class Gated(underlying: LeiosStore[IO], gate: IO[Unit]) extends LeiosStore[IO]:
+    export underlying.{writeEbBody as _, *}
+    def writeEbBody(
+        point: EbPoint,
+        body: LeiosEb,
+        fills: Vector[LocalFill],
+        txs: SortedMap[Int, Bytes]
+    )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
+      gate *> underlying.writeEbBody(point, body, fills, txs)
+
   dirs.test("the announcement's point is recorded at the size of the forged body") { dir =>
-    rig(dir / "leios").use { (node, store, _) =>
+    rig(dir / "leios").use { (node, store, acquired) =>
       for
-        _ <- ok(node.onForged.forged(announcing, forged))
-        // the same block again: the announcement is a repeat, the body is held, the closure was
-        // complete, and nothing changes
-        _ <- ok(node.onForged.forged(announcing, forged))
+        _ <- node.onForged.forged(announcing, forged) *> acquired.next
         points <- ok(store.scanEbPoints)
         body <- ok(store.lookupEbBody(forged.point))
         closure <- ok(store.lookupEbClosure(forged.point))
@@ -323,7 +326,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         assertEquals(points, Vector(forged.point))
         assertEquals(body, Some(forged.body.encoded))
         assertEquals(closure, Some(forged.closure.toVector))
-        assert(counted.ebState.get(forged.point.hash).exists(_.hasBody))
+        assert(counted.ebState.get(forged.point).exists(_.fetch != EbFetchState.NoBody))
     }
   }
 
@@ -335,7 +338,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
         for
           held <- downstream.requested.replicateA(3)
-          _ <- ok(node.onForged.forged(announcing, forged))
+          _ <- node.onForged.forged(announcing, forged)
           replies <- downstream.next.replicateA(3)
         yield
           assertEquals(held, List.fill(3)(LeiosNotifyServer.Requested.NotExcessive))
@@ -367,7 +370,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use { downstream =>
         for
           _ <- downstream.requested.replicateA(3)
-          _ <- ok(node.onForged.forged(announcing, forged))
+          _ <- node.onForged.forged(announcing, forged)
           queued <- downstream.poll
         yield assertEquals(queued, None)
       }

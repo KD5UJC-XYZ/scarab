@@ -57,9 +57,18 @@ final class LeiosTxCache[F[_]: Sync] private (index: Ref[F, LeiosTxCache.Index])
   def insertBody(eb: EbHash, body: LeiosEb): F[Option[InsertBodySummary]] =
     index.modify(_.insertBody(eb, body))
 
-  /** `withLockedInsertUnappliedTx` of a peer's transactions, in one update. */
+  /** Transactions a write landed, not known to be applied, in one update. One recorded as applied
+    * already stays so (`insertLandedTxs` of `TxInserted`, `Leios/TxCache/API.hs:125-141` of
+    * ouroboros-consensus d6856cd1).
+    */
   def insertUnapplied(txs: Iterable[LeiosTxHash]): F[Unit] =
-    index.update(i => txs.foldLeft(i)((acc, h) => acc.insertUnappliedTx(h, ())._1))
+    index.update(i =>
+      txs.foldLeft(i)((acc, h) =>
+        acc.lookupTx(h) match
+          case Some(Right(_))       => acc
+          case Some(Left(_)) | None => acc.insertUnappliedTx(h, ())._1
+      )
+    )
 
   /** `withLockedInsertAppliedTx` of transactions validated under `protVer`, in one update. */
   def insertApplied(txs: Iterable[LeiosTxHash], protVer: VersionWord16): F[Unit] =

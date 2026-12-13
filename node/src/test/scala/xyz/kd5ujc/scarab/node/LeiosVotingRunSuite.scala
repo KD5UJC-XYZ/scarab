@@ -15,6 +15,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AcceptedVote,
   AddVoteResult,
   ElId,
+  LeiosAcquisition,
   LeiosAnnounceState,
   LeiosNotVotedReason,
   LeiosPeriods,
@@ -30,7 +31,6 @@ import xyz.kd5ujc.scarab.crypto.bls.{Certificate, Committee, RbHash, Seat, SeatI
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 
 /** The voting thread as rc-2026w49 runs it (`runLeiosVoting`, ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/Leios/Voting.hs:212-512`) on the virtual clock: a round kept per acquired
@@ -78,7 +78,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       traces: Ref[IO, Vector[Event]],
       validated: Ref[IO, Int],
       votes: LeiosVotes[IO],
-      acquired: Queue[IO, LeiosEbNotification],
+      acquired: Queue[IO, LeiosAcquisition],
       tip: SignallingRef[IO, Option[(EbPoint, RbHash)]],
       accepted: SignallingRef[IO, LeiosAnnounceState],
       verdict: Ref[IO, ValidationOutcome[String]],
@@ -92,14 +92,14 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     def accept(rb: RbHash, at: FiniteDuration, pool: Int = 1, of: Word64 = point.slot): IO[Unit] =
       accepted.update(_.accept(AcceptedAnnouncement(election(of, pool), rb, picos(at))))
     def announces(p: EbPoint, rb: RbHash): IO[Unit] = tip.set(Some(p -> rb))
-    def acquire(p: EbPoint): IO[Unit] = acquired.offer(LeiosEbNotification.AcquiredEbTxs(p))
+    def acquire(p: EbPoint): IO[Unit] = acquired.offer(LeiosAcquisition.EbTxs(p))
 
   private def created: IO[Run] =
     (
       Ref.of[IO, Vector[Event]](Vector.empty),
       Ref.of[IO, Int](0),
       LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true)),
-      Queue.unbounded[IO, LeiosEbNotification],
+      Queue.unbounded[IO, LeiosAcquisition],
       SignallingRef[IO, Option[(EbPoint, RbHash)]](None),
       SignallingRef[IO, LeiosAnnounceState](LeiosAnnounceState.empty),
       // a valid closure, its check timed at 42 ms by `validate` itself
