@@ -149,14 +149,15 @@ class PreviewConwayRulesSuite extends FunSuite:
       val body = c.conwayTx.body
       val proposals = body.proposalProcedures.toVector.map(_.read)
       // GOV tells the proposals after the transaction's, LEDGER and LEDGERS wrapping its event
-      // (`Conway/Rules/Gov.hs` `GovNewProposals`, cardano-ledger f649f975)
+      // (`Conway/Rules/Gov.hs` `GovNewProposals`, cardano-ledger f649f975), compared as the flat
+      // records of them, which hold each proposal as it was read
       assertEquals(
         events.collect {
           case era.rules.ConwayLedgerEvent
                 .GovEvent(era.rules.ConwayGovEvent.GovNewProposals(id, ps)) =>
-            (id.bytes, ps)
+            (id.bytes, StoredProposals.stored(ps))
         },
-        Vector((c.txId, gov(after.nes).proposals))
+        Vector((c.txId, StoredProposals.stored(gov(after.nes).proposals)))
       )
       assertEquals(fees(after.nes), body.fee.value)
       assertEquals(StoredProposals.stored(gov(after.nes).proposals).actions.size, proposals.size)
