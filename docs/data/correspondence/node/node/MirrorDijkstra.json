@@ -80,7 +80,7 @@
   },
   "def node.MirrorDijkstra.resolve": {
    "class": "Mirror",
-   "digest": "cd62d35a58b2aeb5",
+   "digest": "20e7efa8ced813cc",
    "note": "Resolve the parent’s announced EB body and its transactions from acquired data.",
    "structure": "same",
    "upstream": [

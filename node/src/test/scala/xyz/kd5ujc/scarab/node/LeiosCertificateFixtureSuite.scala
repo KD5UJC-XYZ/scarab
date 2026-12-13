@@ -31,7 +31,6 @@ import xyz.kd5ujc.scarab.ledger.{
   ValidationError
 }
 import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, DijkstraForge, DijkstraParent, LeiosCertifying}
-import xyz.kd5ujc.scarab.protocol.EbHash
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.read.InEra
@@ -340,7 +339,7 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       case other => fail(s"no Shelley-based ledger: $other")
     // the vote state holds the recorded certificate for the parent, the store the closure
     val certifyingSource = new LeiosCertifying[F, MirrorState]:
-      def closureHeld(eb: EbHash)(using Raise[F, StorageError]): F[Boolean] = Right(true)
+      def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] = Right(true)
       def certificate(rb: RbHash): F[Option[Certificate]] =
         Right(Option.when(Some(rb.bytes) == header.prevHash)(cert))
       def closed(

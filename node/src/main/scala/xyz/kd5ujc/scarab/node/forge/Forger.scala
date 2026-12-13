@@ -633,7 +633,7 @@ final class Forger[F[_]: Async, S](
                   Handle
                     .allow[StorageError](
                       certifying
-                        .closureHeld(point.hash)
+                        .closureHeld(point)
                         .ifM(
                           certifying
                             .closed(current.state, current.tipRef, unticked, point, slot)
@@ -1412,7 +1412,7 @@ final class Forger[F[_]: Async, S](
       case Some(CertifyDecision.NoCertificate(_, announcing)) =>
         certifying.certificate(announcing).map(_.isDefined)
       case Some(CertifyDecision.CertifyWithoutClosure(_, point)) =>
-        certifying.closureHeld(point.hash)
+        certifying.closureHeld(point)
       case Some(
             CertifyDecision.NothingAnnounced | CertifyDecision.TooEarly(_, _) |
             CertifyDecision.Certify(_, _)

@@ -11,7 +11,7 @@ import xyz.kd5ujc.scarab.ledger.{ChainError, NodeError, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, SlotNo, UtxoTables}
 import xyz.kd5ujc.scarab.node.forge.LeiosCertifying
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.storage.{LeiosStore, UtxoReadView, UtxoStore}
 
 /** The node's [[LeiosCertifying]]: its endorser-block store, its vote state (`queryCert`), and the
@@ -29,8 +29,8 @@ object LeiosCertifier:
       utxoStore: Option[UtxoReadView[F]],
       env: (MirrorState, BigInt) => MirrorDijkstra.Env
   ): LeiosCertifying[F, MirrorState] = new LeiosCertifying[F, MirrorState]:
-    def closureHeld(eb: EbHash)(using Raise[F, StorageError]): F[Boolean] =
-      store.lookupDownloadedEbClosure(eb)(using LeiosStorage.lifted[F]).map(_.isDefined)
+    def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] =
+      store.lookupDownloadedEbClosure(point)(using LeiosStorage.lifted[F]).map(_.isDefined)
 
     def certificate(rbHash: RbHash): F[Option[Certificate]] = certificates(rbHash)
 
@@ -42,8 +42,8 @@ object LeiosCertifier:
         slot: BigInt
     )(using Raise[F, StorageError]): F[Either[NodeError, NewEpochState[Dijkstra]]] =
       (
-        store.lookupEbBody(point.hash)(using LeiosStorage.lifted[F]),
-        store.lookupEbClosure(point.hash)(using LeiosStorage.lifted[F])
+        store.lookupEbBody(point)(using LeiosStorage.lifted[F]),
+        store.lookupEbClosure(point)(using LeiosStorage.lifted[F])
       ).tupled.flatMap { (references, stored) =>
         val resolved = DijkstraClosure.resolveEndorserBlock(point.hash, references, stored)
         val reads = resolved.fold(_ => Set.empty, eb => MirrorDijkstra.inputs(eb.transactions))

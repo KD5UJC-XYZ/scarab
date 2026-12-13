@@ -135,7 +135,9 @@ enum LeiosStoreError extends DomainError:
   * reference's `LeiosDbReader` and `LeiosDbWriter` (ouroboros-consensus 2416493b
   * `Storage/LeiosDB/API.hs`) with its SQLite backend's behaviour (`Impl/SQLite/Insert.hs`,
   * `Read.hs`, `Maintenance.hs`). Writes are serialised, as the reference's single write queue
-  * serialises them, and each returns the points whose closure it completed.
+  * serialises them, and each returns the points whose closure it completed. A read of one endorser
+  * block takes its point, as rc-2026w49's reader does (ouroboros-consensus d6856cd1), and answers
+  * by the point's hash, as 2416493b's does: the slot chooses nothing yet (#1688).
   */
 trait LeiosStore[F[_]]:
   /** Record an announced point and its announced size (`writeEbPoint`) in the volatile partition. A
@@ -170,7 +172,7 @@ trait LeiosStore[F[_]]:
   /** The body as stored, its encoding, from the volatile partition or else the immutable one
     * (`lookupEbBody`).
     */
-  def lookupEbBody(hash: EbHash)(using Raise[F, LeiosStoreError]): F[Option[Bytes]]
+  def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]]
 
   /** The transactions' hashes and bytes in body order, if the closure is complete
     * (`lookupEbClosure`): the volatile partition's if it holds the body and its whole closure, and
@@ -178,7 +180,7 @@ trait LeiosStore[F[_]]:
     * for an endorser block copied whole, evicted and fetched again in part. The closure block
     * application applies.
     */
-  def lookupEbClosure(hash: EbHash)(using
+  def lookupEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]]
 
@@ -193,10 +195,11 @@ trait LeiosStore[F[_]]:
     * reader, which reads `Missing` apart from the partitions, can answer nothing a moment longer.
     * It differs from [[lookupEbClosure]] only for an endorser block copied whole, evicted and
     * fetched again in part, which it reads as not downloaded while the volatile partition holds
-    * that body. The forger reads it to decide whether it certifies (`decideLeiosCertify`,
-    * `NodeKernel/Forge.hs:344-360`).
+    * that body. That pin's forger reads it to decide whether it certifies (`decideLeiosCertify`,
+    * `NodeKernel/Forge.hs:344-360`); Scarab's certifies without it, as rc-2026w49's, and reads it
+    * for what the certifying block carries.
     */
-  def lookupDownloadedEbClosure(hash: EbHash)(using
+  def lookupDownloadedEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]]
 
@@ -204,7 +207,7 @@ trait LeiosStore[F[_]]:
     * transaction not written; nothing if the body is not stored (`batchRetrieveTxs`). They are read
     * from the partition that holds the body, the volatile one first.
     */
-  def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using
+  def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using
       Raise[F, LeiosStoreError]
   ): F[Vector[(Int, Bytes)]]
 

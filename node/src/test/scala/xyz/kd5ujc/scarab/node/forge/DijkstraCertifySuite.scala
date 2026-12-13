@@ -843,8 +843,8 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       val certified = point.map(p =>
         MirrorDijkstra.resolve[cats.Id](
           p,
-          hash =>
-            val closure = closureOf(endorsing).get(hash)
+          eb =>
+            val closure = closureOf(endorsing).get(eb.hash)
             (
               closure.map(c =>
                 xyz.kd5ujc.scarab.storage.LeiosEb.encode(
@@ -988,7 +988,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       real = certifier(closureOf(endorsing), vs)
       // the same decision with a closure that changes nothing: the pool's transaction applies then
       unchanged = new LeiosCertifying[IO, MirrorState]:
-        def closureHeld(eb: EbHash)(using Raise[IO, StorageError]) = real.closureHeld(eb)
+        def closureHeld(point: EbPoint)(using Raise[IO, StorageError]) = real.closureHeld(point)
         def certificate(rbHash: RbHash) = real.certificate(rbHash)
         def closed(
             chain: MirrorState,
@@ -1040,7 +1040,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       runs: Ref[IO, Int],
       result: Int => Raise[IO, StorageError] ?=> IO[Either[NodeError, NewEpochState[Dijkstra]]]
   ): LeiosCertifying[IO, MirrorState] = new LeiosCertifying[IO, MirrorState]:
-    def closureHeld(eb: EbHash)(using Raise[IO, StorageError]) = IO.pure(true)
+    def closureHeld(point: EbPoint)(using Raise[IO, StorageError]) = IO.pure(true)
     def certificate(rbHash: RbHash) = IO.pure(None)
     def closed(
         chain: MirrorState,

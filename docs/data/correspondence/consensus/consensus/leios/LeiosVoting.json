@@ -20,7 +20,7 @@
   },
   "def consensus.leios.LeiosVoting.decideLeiosCertify": {
    "class": "Mirror",
-   "digest": "28d79f69ff8e402f",
+   "digest": "527f6e9a5d0e3b02",
    "note": "Check the most recent announcement, minimum age and certificate for the parent. Closure availability is tracked separately for block assembly.",
    "structure": "same",
    "upstream": [

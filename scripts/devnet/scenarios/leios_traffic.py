@@ -542,7 +542,7 @@ def restart_verdict(events, store, restart, reference):
                 or not parent["announces"]:
             problems.append(f"target block {target['blockNo']} ({h[:16]}) is not a certifying block of the "
                             f"reference chain")
-        elif (store.get(parent["announces"]) or {}).get("closureTxs") is None:
+        elif (store.get((parent["slot"], parent["announces"])) or {}).get("closureTxs") is None:
             problems.append(f"the closure of {parent['announces']}, which target block {target['blockNo']} "
                             f"certifies, is not in the store after the restart")
     return {"verdict": "failed" if problems else "passed", "problems": problems, "resumed": resumed,
@@ -999,8 +999,8 @@ def _drive(args, root, started):
         events, other = leios_follow.final_log(root)
         scala, unrecognised = leios_follow.follower_chain(events)
         tip_no = scala[-1]["blockNo"] if scala else -1
-        hashes = sorted({b["announces"] for b in common if b["announces"] and b["blockNo"] <= tip_no})
-        store, store_problems = leios_follow.store_check(args, root, hashes)
+        points = sorted({(b["slot"], b["announces"]) for b in common if b["announces"] and b["blockNo"] <= tip_no})
+        store, store_problems = leios_follow.store_check(args, root, points)
         judged = leios_follow.judge_follower(common, scala, store, events, other, severities, args.security_param,
                                              whole=follow["ledgerState"], exit_code=follow["exit"],
                                              unrecognised=unrecognised,
@@ -1015,7 +1015,7 @@ def _drive(args, root, started):
             judged["problems"] = judged["problems"] + restarted["problems"]
         if judged["problems"]:
             judged["verdict"] = "failed"
-        follow = {**follow, "verdict": judged, "storeChecked": len(hashes)}
+        follow = {**follow, "verdict": judged, "storeChecked": len(points)}
         if voting is not None:
             cast = follower_votes(events)
             acquired = {}

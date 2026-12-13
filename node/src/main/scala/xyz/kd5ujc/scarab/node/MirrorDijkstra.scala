@@ -74,7 +74,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64
 }
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, Era, LeiosTxHash}
 
 /** A Dijkstra block applied on the era types in the Leios build, as `Forker.applyBlock` applies one
   * (ouroboros-consensus e22007791 `Storage/LedgerDB/Forker.hs:474-545`). Every path of the node
@@ -177,8 +177,8 @@ private[node] object MirrorDijkstra:
     * `lookup` (`lookupEbBody`, `lookupEbClosure`), decoded once
     * ([[DijkstraClosure.resolveEndorserBlock]]).
     */
-  def resolve[F[_]: cats.Functor](point: EbPoint, lookup: EbHash => F[Stored]): F[Certified] =
-    lookup(point.hash).map((references, stored) =>
+  def resolve[F[_]: cats.Functor](point: EbPoint, lookup: EbPoint => F[Stored]): F[Certified] =
+    lookup(point).map((references, stored) =>
       Certified(point, DijkstraClosure.resolveEndorserBlock(point.hash, references, stored))
     )
 

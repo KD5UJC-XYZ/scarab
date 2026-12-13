@@ -234,7 +234,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         first <- meter.read
         duplicate <- typed(r.arrival.block(peer, req, eb.encoded))
         second <- meter.read
-        closureOnDisk <- ok(store.lookupEbClosure(req.point.hash))
+        closureOnDisk <- ok(store.lookupEbClosure(req.point))
       yield
         assertEquals(result, Right(()))
         assertEquals(duplicate, Right(()))
@@ -256,7 +256,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           bodyResult <- typed(r.arrival.block(peer, request, eb.encoded))
           _ <- r.settled.take
           afterBody <- r.shared.outstanding.get
-          body <- ok(store.lookupEbBody(p.hash))
+          body <- ok(store.lookupEbBody(p))
           (deciding, requests) = closureRequests(afterBody, p)
           _ <- r.shared.outstanding.set(deciding)
           txsResults <- requests.traverse(req =>
@@ -264,7 +264,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           )
           after <- r.shared.outstanding.get
           completed <- r.acquired.next
-          whole <- ok(store.lookupEbClosure(p.hash))
+          whole <- ok(store.lookupEbClosure(p))
           woken <- r.shared.ready.tryTake
         yield
           assertEquals(bodyResult, Right(()))
@@ -374,7 +374,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           )
           after <- r.shared.outstanding.get
           completed <- r.acquired.next
-          whole <- ok(rocks.lookupEbClosure(p.hash))
+          whole <- ok(rocks.lookupEbClosure(p))
           writes <- log.get
         yield
           assertEquals(result, Right(()))
@@ -456,7 +456,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))) <* r.settled.take
         )
         completed <- r.acquired.next
-        whole <- ok(rocks.lookupEbClosure(p.hash))
+        whole <- ok(rocks.lookupEbClosure(p))
         writes <- log.get
       yield
         assertEquals(bodyResult, Right(()))
@@ -481,7 +481,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         r <- rig(store, asking)
         result <- typed(r.arrival.block(peer, request, other.encoded))
         after <- r.shared.outstanding.get
-        body <- ok(store.lookupEbBody(request.point.hash))
+        body <- ok(store.lookupEbBody(request.point))
       yield
         assertEquals(
           result,
@@ -511,7 +511,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           r <- rig(store, asking)
           result <- typed(r.arrival.block(peer, request, raw))
           after <- r.shared.outstanding.get
-          body <- ok(store.lookupEbBody(request.point.hash))
+          body <- ok(store.lookupEbBody(request.point))
         yield
           result match
             case Left(
@@ -558,8 +558,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         _ <- requests.traverse(req =>
           typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))) <* r.settled.take
         )
-        references <- ok(store.lookupEbBody(p.hash))
-        held <- ok(store.lookupEbClosure(p.hash))
+        references <- ok(store.lookupEbBody(p))
+        held <- ok(store.lookupEbClosure(p))
       yield
         assertEquals(result, Right(()))
         assertEquals(p.hash, EbHash.fromBytes(Blake2b.hash256.hash(sent)))
@@ -609,7 +609,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         result <- typed(r.arrival.block(peer, request, eb.encoded))
         _ <- r.settled.take
         after <- r.shared.outstanding.get
-        body <- ok(store.lookupEbBody(request.point.hash))
+        body <- ok(store.lookupEbBody(request.point))
       yield
         assertEquals(
           result,
@@ -635,7 +635,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         r <- rig(store, asking)
         result <- typed(r.arrival.block(peer, request, eb.encoded))
         _ <- r.settled.take
-        body <- ok(store.lookupEbBody(request.point.hash))
+        body <- ok(store.lookupEbBody(request.point))
       yield
         assertEquals(result, Right(()))
         assertEquals(body, Some(eb.encoded))
@@ -654,7 +654,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         r <- rig(store, asking)
         result <- typed(r.arrival.block(peer, request, eb.encoded))
         after <- r.shared.outstanding.get
-        body <- ok(store.lookupEbBody(request.point.hash))
+        body <- ok(store.lookupEbBody(request.point))
       yield
         assertEquals(
           result,
@@ -683,7 +683,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         r <- rig(store, asking)
         result <- typed(r.arrival.block(peer, request, eb.encoded))
         after <- r.shared.outstanding.get
-        body <- ok(store.lookupEbBody(request.point.hash))
+        body <- ok(store.lookupEbBody(request.point))
       yield
         assertEquals(
           result,
@@ -762,7 +762,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
             r.arrival.blockTxs(peer, req, sent.updated(0, LeiosStoreSuite.sameSize(sent(0))))
           )
           after <- r.shared.outstanding.get
-          closure <- ok(store.batchRetrieveTxs(req.point.hash, offsetsOf(req)))
+          closure <- ok(store.batchRetrieveTxs(req.point, offsetsOf(req)))
         yield
           val job = req.jobs.toSortedMap.keys.head
           assertEquals(
@@ -877,7 +877,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
               typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))) <* r.settled.take
             )
             after <- r.shared.outstanding.get
-            whole <- ok(rocks.lookupEbClosure(again.point.hash))
+            whole <- ok(rocks.lookupEbClosure(again.point))
           yield
             assertEquals(stale.map(_.jobs.length), Vector(2), "one request covers both jobs")
             assertEquals(late, Vector(Right(())), "the peer answered what it was asked")
@@ -950,7 +950,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
             typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))) <* r.settled.take
           )
           after <- r.shared.outstanding.get
-          whole <- ok(rocks.lookupEbClosure(again.point.hash))
+          whole <- ok(rocks.lookupEbClosure(again.point))
         yield
           assertEquals(fresh.flatMap(offsetsOf), Vector(2, 3), "the new pool's job is asked for")
           assertEquals(offersLeft, SortedMap.empty[EbPoint, PeerOffer], "its offer is spent")
@@ -1000,7 +1000,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
               typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))) <* r.settled.take
             )
             after <- r.shared.outstanding.get
-            whole <- ok(rocks.lookupEbClosure(again.point.hash))
+            whole <- ok(rocks.lookupEbClosure(again.point))
           yield
             assertEquals(stale.map(_.jobs.length), Vector(2), "one request covers both jobs")
             assertEquals(replies, Vector(Right(())))
@@ -1043,8 +1043,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
             typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs))) <* r.settled.take
           )
           after <- r.shared.outstanding.get
-          held <- ok(store.batchRetrieveTxs(request.point.hash, txs.indices.toVector))
-          whole <- ok(store.lookupEbClosure(request.point.hash))
+          held <- ok(store.batchRetrieveTxs(request.point, txs.indices.toVector))
+          whole <- ok(store.lookupEbClosure(request.point))
         yield
           assert(requests.nonEmpty)
           assertEquals(results, requests.map(_ => Right(())), "the peer is not at fault")
@@ -1093,7 +1093,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           _ <- gate.complete(())
           _ <- r.settled.take
           after <- r.shared.outstanding.get
-          body <- ok(store.lookupEbBody(request.point.hash))
+          body <- ok(store.lookupEbBody(request.point))
         yield
           assertEquals(
             result,
@@ -1134,7 +1134,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         _ <- control.tick
         admitted <- returned.get
         ended <- control.results
-        body <- ok(store.lookupEbBody(request.point.hash))
+        body <- ok(store.lookupEbBody(request.point))
       yield
         assertEquals(stalled, Vector(Right(())), "the second answer waits for a slot")
         assertEquals(waiting, None)

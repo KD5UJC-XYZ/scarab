@@ -135,10 +135,11 @@
   },
   "def storage.LeiosStore#batchRetrieveTxs": {
    "class": "Mirror",
-   "digest": "cf051b7f261bdffd",
+   "digest": "88a481f0f97b3f52",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "structure": "same",
    "upstream": [
     {
@@ -175,8 +176,8 @@
   },
   "def storage.LeiosStore#lookupDownloadedEbClosure": {
    "class": "Mirror",
-   "digest": "a6f207a955894c9d",
-   "note": "the reference reader's read, which the forger takes to decide whether it certifies",
+   "digest": "6bf599891c1e5b99",
+   "note": "the reference reader's read, which this pin's forger takes to decide whether it certifies, and Scarab's forger, which certifies without it as rc-2026w49's, for what the block carries; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "structure": "same",
    "upstream": [
     {
@@ -193,10 +194,11 @@
   },
   "def storage.LeiosStore#lookupEbBody": {
    "class": "Mirror",
-   "digest": "891cef3bb3d6bb55",
+   "digest": "c3c37cef2181404d",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "structure": "same",
    "upstream": [
     {
@@ -213,11 +215,11 @@
   },
   "def storage.LeiosStore#lookupEbClosure": {
    "class": "Improvement",
-   "digest": "7ed300c2f346564d",
+   "digest": "5bd1154497d48dff",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes",
+   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
    "structure": "same",
    "upstream": [

@@ -3300,9 +3300,9 @@ object Main extends IOApp:
               .evalMap(stored =>
                 ntc.CertifiedEbTxs.following[IO](
                   stored,
-                  hash =>
+                  eb =>
                     Handle
-                      .allow[LeiosStoreError](leios.lookupEbClosure(hash).map(_.map(_.map(_._2))))
+                      .allow[LeiosStoreError](leios.lookupEbClosure(eb).map(_.map(_.map(_._2))))
                       .rescue(e => ends(Fatal.Storage(StorageError.LeiosStore(e))) *> IO.never),
                   point => StorageBoundary.run(ends)(server.blockAt(point)),
                   reason => ends(Fatal.Internal(reason)) *> IO.never

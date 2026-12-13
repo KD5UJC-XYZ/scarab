@@ -7,7 +7,7 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{CertRbWithoutEbTxs, LeiosBlock}
 import xyz.kd5ujc.scarab.network.ChainSyncServer
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.CardanoBlockFetch.RawNtNBlock
 import xyz.kd5ujc.scarab.protocol.ChainSync.Point
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -46,7 +46,7 @@ private[node] object CertifiedEbTxs:
     * decode is `Undecodable`; one whose envelope or header does not decode, which a stored block's
     * cannot, is sent as stored, as a block of any other era is.
     */
-  def prepared[F[_]: Monad](closure: EbHash => F[Option[Vector[Bytes]]])(
+  def prepared[F[_]: Monad](closure: EbPoint => F[Option[Vector[Bytes]]])(
       announced: Option[EbPoint],
       raw: Bytes
   ): F[Either[CertRbWithoutEbTxs, Sent]] =
@@ -59,7 +59,7 @@ private[node] object CertifiedEbTxs:
             LeiosBlock.decode(raw) match
               case Left(error) => Monad[F].pure(Left(CertRbWithoutEbTxs.Undecodable(point, error)))
               case Right(block) =>
-                closure(eb.hash).map {
+                closure(eb).map {
                   case None => Left(CertRbWithoutEbTxs.MissingEndorserBlock(point, eb))
                   case Some(txs) =>
                     LeiosBlock
@@ -80,7 +80,7 @@ private[node] object CertifiedEbTxs:
     */
   def following[F[_]: Sync](
       inner: ChainSyncServer.Source[F, RawNtNBlock],
-      closure: EbHash => F[Option[Vector[Bytes]]],
+      closure: EbPoint => F[Option[Vector[Bytes]]],
       blockAt: Point.Block => F[Option[Bytes]],
       failed: CertRbWithoutEbTxs => F[RawNtNBlock]
   ): F[ChainSyncServer.Source[F, RawNtNBlock]] =

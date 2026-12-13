@@ -38,7 +38,14 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{DijkstraClosure, LeiosClosureDefect}
 import xyz.kd5ujc.scarab.ledger.rules.EraNes
 import xyz.kd5ujc.scarab.ledger.state.{LeiosCommittee, LeiosSeat}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{DijkstraNotYet, EbHash, Era, LeiosTxHash, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{
+  DijkstraNotYet,
+  EbHash,
+  EbPoint,
+  Era,
+  LeiosTxHash,
+  ReferenceBuild
+}
 import xyz.kd5ujc.scarab.storage.MemoryUtxoStore
 import xyz.kd5ujc.scarab.ledger.ConfigError
 import xyz.kd5ujc.scarab.ledger.ConfigProblem
@@ -497,7 +504,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       MirrorStep
         .nesOf(state)
         .flatMap(MirrorDijkstra.announcedPoint(_, certifies))
-        .map(MirrorDijkstra.resolve[cats.Id](_, stored(closure))),
+        .map(MirrorDijkstra.resolve[cats.Id](_, eb => stored(closure)(eb.hash))),
       rejected
     )
 
@@ -762,7 +769,6 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       DijkstraSnapshots
     }
     import xyz.kd5ujc.scarab.node.mempool.EbMeasure
-    import xyz.kd5ujc.scarab.protocol.EbPoint
     import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
     given cats.mtl.Raise[IO, StorageError] with
       def functor = cats.Functor[IO]
@@ -979,7 +985,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
     "the endorser block is read where the parent's ledger announced one and the block certifies"
   ) {
     import cats.data.State
-    type Recorded[A] = State[Vector[EbHash], A]
+    type Recorded[A] = State[Vector[EbPoint], A]
     devnetStates.map { states =>
       val closure = Vector(
         LeiosTxHash.fromBytes(Blake2b.hash256.hash(testnetProposal)) -> testnetProposal
@@ -994,9 +1000,12 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
           .traverse(p =>
             MirrorDijkstra.resolve[Recorded](
               p,
-              h =>
+              eb =>
                 State(asked =>
-                  (asked :+ h, stored(x => Option.when(x == announced.hash)(closure))(h))
+                  (
+                    asked :+ eb,
+                    stored(x => Option.when(x == announced.hash)(closure))(eb.hash)
+                  )
                 )
             )
           )
@@ -1006,7 +1015,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       assertEquals(read(parent, certifies = false), (Vector.empty, None))
       read(parent, certifies = true) match
         case (asked, Some(MirrorDijkstra.Certified(point, Right(endorser)))) =>
-          assertEquals(asked, Vector(announced.hash))
+          assertEquals(asked, Vector(point))
           assertEquals(point.hash, announced.hash)
           assertEquals(point.slot.toBigInt, devnetChain.last._1.slot)
           assertEquals(endorser.references.hash, announced.hash)
@@ -1241,7 +1250,6 @@ object MirrorDijkstraSuite:
   final class Recording(asked: cats.effect.Ref[IO, Vector[EbHash]])
       extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
     import xyz.kd5ujc.scarab.storage.{BodyWritten, LeiosEb, LeiosStoreError, LocalFill}
-    import xyz.kd5ujc.scarab.protocol.EbPoint
     import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
     import cats.mtl.Raise
     private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the block rules"))
@@ -1251,11 +1259,11 @@ object MirrorDijkstraSuite:
     ): IO[BodyWritten] = unread
     def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
       unread
-    def lookupEbBody(hash: EbHash)(using Raise[IO, LeiosStoreError]) = IO.pure(None)
-    def lookupEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
-      asked.update(_ :+ hash).as(None)
-    def lookupDownloadedEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) = unread
-    def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+    def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = IO.pure(None)
+    def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+      asked.update(_ :+ point.hash).as(None)
+    def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unread
+    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
       unread
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = unread
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
@@ -1269,7 +1277,6 @@ object MirrorDijkstraSuite:
   final class Holding(closures: Map[EbHash, Vector[(LeiosTxHash, Bytes)]])
       extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
     import xyz.kd5ujc.scarab.storage.{BodyWritten, LeiosEb, LeiosStoreError, LocalFill}
-    import xyz.kd5ujc.scarab.protocol.EbPoint
     import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
     import cats.mtl.Raise
     private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the certifier"))
@@ -1280,15 +1287,15 @@ object MirrorDijkstraSuite:
     def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
       unread
     // the body as the store writes one of the closure's transactions (`LeiosEb.encode`)
-    def lookupEbBody(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
+    def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       IO.pure(
-        closures.get(hash).map(c => LeiosEb.encode(c.map((t, b) => t -> Word32.wrap(b.size))))
+        closures.get(point.hash).map(c => LeiosEb.encode(c.map((t, b) => t -> Word32.wrap(b.size))))
       )
-    def lookupEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
-      IO.pure(closures.get(hash))
-    def lookupDownloadedEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
-      IO.pure(closures.get(hash))
-    def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+    def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+      IO.pure(closures.get(point.hash))
+    def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+      IO.pure(closures.get(point.hash))
+    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
       unread
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = unread
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =

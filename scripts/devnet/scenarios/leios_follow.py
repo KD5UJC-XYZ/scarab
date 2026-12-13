@@ -136,7 +136,7 @@ def tip_block(events):
 
 
 def store_lines(text):
-    """{hash: {"body", "closureTxs"}} of `LeiosStoreCheckMain`'s JSON lines, and its error lines."""
+    """{(slot, hash): {"body", "closureTxs"}} of `LeiosStoreCheckMain`'s JSON lines, and its error lines."""
     found, errors = {}, []
     for line in text.splitlines():
         try:
@@ -145,8 +145,8 @@ def store_lines(text):
             if line.strip():
                 errors.append(line)
             continue
-        if isinstance(row, dict) and "hash" in row:
-            found[row["hash"]] = {"body": row.get("body"), "closureTxs": row.get("closureTxs")}
+        if isinstance(row, dict) and "slot" in row and "hash" in row:
+            found[(row["slot"], row["hash"])] = {"body": row.get("body"), "closureTxs": row.get("closureTxs")}
         else:
             errors.append(line)
     return found, errors
@@ -167,7 +167,7 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
     """The verdict on the follower. `reference` is the chain every reference node holds in its ImmutableDB (described
     blocks from Origin, `leios_traffic.describe_leios_block`), `scala` the follower's selected chain and
     `unrecognised` the roll-backs to a point it did not hold (`follower_chain`), `store` what its endorser-block store
-    holds of each EB hash (`store_lines`), `events` and `other` its log (`read_log`), `kinds` the severities of
+    holds of each EB point (`store_lines`), `events` and `other` its log (`read_log`), `kinds` the severities of
     `severities`, `whole` the result of `compare.whole_state`. `removed_upto`, after a restart whose endorser-block
     store the run removed (`leios_traffic --follow-restart`), is the follower's last immutable block then: a closure
     certified at or below it was applied before the removal and is not fetched again, so its absence is no problem.
@@ -202,13 +202,14 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
     upto = reference[:matched]
     by_no = {b["blockNo"]: b for b in upto}
     announced = [b for b in upto if b["announces"]]
+    stored = [store.get((b["slot"], b["announces"]), {}) for b in announced]
     certifying = []
     for b in upto:
         if not b["certifies"]:
             continue
         parent = by_no.get(b["blockNo"] - 1)
         eb = parent["announces"] if parent is not None and parent["hash"] == b["prevHash"] else None
-        held = store.get(eb, {}) if eb else {}
+        held = store.get((parent["slot"], eb), {}) if eb else {}
         row = {"block": b["blockNo"], "slot": b["slot"], "eb": eb, "closureTxs": held.get("closureTxs")}
         certifying.append(row)
         if eb is None:
@@ -244,8 +245,8 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
                                                      "hash": fork["hash"]},
             "tip": scala[-1] if scala else None,
             "announcedEbs": len(announced),
-            "ebBodiesHeld": sum(1 for b in announced if store.get(b["announces"], {}).get("body")),
-            "ebClosuresHeld": sum(1 for b in announced if store.get(b["announces"], {}).get("closureTxs") is not None),
+            "ebBodiesHeld": sum(1 for held in stored if held.get("body")),
+            "ebClosuresHeld": sum(1 for held in stored if held.get("closureTxs") is not None),
             "certifyingBlocksApplied": sum(1 for c in certifying if c["closureTxs"] is not None),
             "certifying": certifying, "errorLines": len(errors), "warnings": warnings, "ledger": ledger}
 
@@ -335,13 +336,14 @@ def remove(name):
 STORE_CHECK_SECONDS = 600
 
 
-def store_check(args, root, hashes, run=subprocess.run):
-    """What the stopped follower's endorser-block store holds of each of `hashes`, by `LeiosStoreCheckMain` run on
-    the run's frozen classes and the `tools` classes; ({hash: {...}}, problems). The helper container's id is
-    written to a file (`docker run --cidfile`), and on every exit, a timeout or an interruption too, that container
-    (by its id, or by its name before docker wrote one) and the copies of the classes are removed. `run` runs the
-    docker commands (`subprocess.run`)."""
-    if not hashes:
+def store_check(args, root, points, run=subprocess.run):
+    """What the stopped follower's endorser-block store holds of each of `points`, an endorser block's (slot, hash)
+    with the slot of the block that announced it, by `LeiosStoreCheckMain` run on the run's frozen classes and the
+    `tools` classes; ({(slot, hash): {...}}, problems). The helper container's id is written to a file (`docker run
+    --cidfile`), and on every exit, a timeout or an interruption too, that container (by its id, or by its name
+    before docker wrote one) and the copies of the classes are removed. `run` runs the docker commands
+    (`subprocess.run`)."""
+    if not points:
         return {}, []
     if not any(TOOLS_CLASSES.rglob("LeiosStoreCheckMain*.class")):
         return {}, [f"no compiled {STORE_CHECK}; run tools/compile in the checkout's Docker build"]
@@ -353,7 +355,8 @@ def store_check(args, root, hashes, run=subprocess.run):
         shutil.copytree(TOOLS_CLASSES, tools)
         classpath = freeze_classes(root, None, frozen=checks) + ":/run/tools"
         db = SINGLE_FOLLOWER.directory(root, "db")
-        command = scala_container(args, root, classpath, STORE_CHECK, ["--db", "/db", "--hashes", ",".join(hashes)],
+        listed = ",".join(f"{slot}:{eb}" for slot, eb in points)
+        command = scala_container(args, root, classpath, STORE_CHECK, ["--db", "/db", "--points", listed],
                                   mounts=[*database_mounts(db), f"{tools}:/run/tools:ro"], name=name, cpus=1,
                                   classes=checks)
         try:

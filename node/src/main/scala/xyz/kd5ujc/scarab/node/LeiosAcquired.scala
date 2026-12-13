@@ -10,7 +10,7 @@ import fs2.concurrent.SignallingRef
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.AcquiredLeiosEbs
 import xyz.kd5ujc.scarab.ledger.StorageError
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
   BodyWritten,
@@ -126,20 +126,20 @@ private[node] final class LeiosAcquired[F[_]] private (
           )
       )
 
-    def lookupEbBody(hash: EbHash)(using Raise[F, LeiosStoreError]): F[Option[Bytes]] =
-      store.lookupEbBody(hash)
+    def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]] =
+      store.lookupEbBody(point)
 
-    def lookupEbClosure(hash: EbHash)(using
+    def lookupEbClosure(point: EbPoint)(using
         Raise[F, LeiosStoreError]
-    ): F[Option[Vector[(LeiosTxHash, Bytes)]]] = store.lookupEbClosure(hash)
+    ): F[Option[Vector[(LeiosTxHash, Bytes)]]] = store.lookupEbClosure(point)
 
-    def lookupDownloadedEbClosure(hash: EbHash)(using
+    def lookupDownloadedEbClosure(point: EbPoint)(using
         Raise[F, LeiosStoreError]
-    ): F[Option[Vector[(LeiosTxHash, Bytes)]]] = store.lookupDownloadedEbClosure(hash)
+    ): F[Option[Vector[(LeiosTxHash, Bytes)]]] = store.lookupDownloadedEbClosure(point)
 
-    def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using
+    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using
         Raise[F, LeiosStoreError]
-    ): F[Vector[(Int, Bytes)]] = store.batchRetrieveTxs(hash, offsets)
+    ): F[Vector[(Int, Bytes)]] = store.batchRetrieveTxs(point, offsets)
 
     def scanEbPoints(using Raise[F, LeiosStoreError]): F[Vector[EbPoint]] = store.scanEbPoints
 
