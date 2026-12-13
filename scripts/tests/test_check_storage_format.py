@@ -4,6 +4,7 @@ from contextlib import redirect_stderr
 from datetime import datetime, timezone
 from pathlib import Path
 import copy
+import hashlib
 import io
 import json
 import os
@@ -445,6 +446,28 @@ class AllowlistTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(fmt.allowed(path))
         self.assertEqual(fmt.outside_format_change([fmt.MANIFEST, 'AGENTS.md', 'README.md']), ['AGENTS.md', 'README.md'])
+
+    def test_the_typed_proposals_exception_matches_its_reviewed_paths_and_repository(self):
+        paths = fmt.ONE_OFF_PATHS[1763]
+        self.assertEqual(len(set(paths)), 50)
+        packed = b''.join(path.encode('utf-8') + b'\0' for path in sorted(paths))
+        self.assertEqual(hashlib.sha256(packed).hexdigest(),
+                         'eefe6b9e77f2a8c4367f0cf074dd1981c537c7381d75bd6f2c58796b28337ee0')
+        self.assertFalse(any(fmt.allowed(p) for p in paths))
+        def pull(number=1763, head='refactor/85-conway-typed-proposals', base='main', head_repo=1410796506,
+                 base_repo=1410796506, head_name='KD5UJC-XYZ/scarab', base_name='KD5UJC-XYZ/scarab'):
+            return scoped_pull(number, head, base, head_repo, base_repo, head_name, base_name)
+
+        self.assertEqual(fmt.outside_format_change([*paths, 'AGENTS.md'], pull()), ['AGENTS.md'])
+        missing_name = pull()
+        del missing_name['head']['repo']['full_name']
+        for other in [missing_name, pull(number=1764), pull(base='dev'), pull(head='other'), pull(head_repo=42),
+                      pull(base_repo=42), pull(head_repo=42, base_repo=42), pull(head_name='fork/scarab'),
+                      pull(base_name=None), pull(head_name=None),
+                      pull(head_name='other/scarab', base_name='other/scarab'), {'number': 1763}]:
+            with self.subTest(pull=other):
+                self.assertEqual(fmt.outside_format_change(paths, other), sorted(paths))
+        self.assertEqual(set(fmt.ONE_OFF_REFS), set(fmt.ONE_OFF_PATHS))
 
     @mock.patch.dict(fmt.ONE_OFF_PATHS, {4242: SAMPLE_PATHS}, clear=True)
     @mock.patch.dict(fmt.ONE_OFF_REFS, {4242: SAMPLE_REFS}, clear=True)
