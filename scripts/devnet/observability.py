@@ -90,9 +90,6 @@ def has_type(value, name):
     return isinstance(value, JSON_TYPES[name])
 
 
-MISSING = object()
-
-
 class Schemas:
     """The specification's schemas, read with the standard library: the devnet scripts depend on nothing else."""
 
@@ -125,36 +122,31 @@ class Schemas:
 
     def problems(self, value, schema=None, base="observables.schema.json", path=""):
         """What `value` breaks of `schema` (a whole line of a log by default): (path, why) pairs."""
-        return [(where, why) for where, why, _ in self.located(value, schema, base, path)]
-
-    def located(self, value, schema=None, base="observables.schema.json", path=""):
-        """What `value` breaks of `schema`: (path, why, the value that breaks it) triples, `MISSING` for a required
-        key that is absent."""
         schema = self.documents[base] if schema is None else schema
         if isinstance(schema, bool):
-            return [] if schema else [(path, "not allowed", value)]
+            return [] if schema else [(path, "not allowed")]
 
         def inner(v, s, where=path):
-            return self.located(v, s, base, where)
+            return self.problems(v, s, base, where)
         found = []
         if "$ref" in schema:
             target, document = self._resolve(schema["$ref"], base)
-            found += self.located(value, target, document, path)
+            found += self.problems(value, target, document, path)
         if "type" in schema and not has_type(value, schema["type"]):
-            return found + [(path, f"not of type {schema['type']}", value)]
+            return found + [(path, f"not of type {schema['type']}")]
         if "enum" in schema and value not in schema["enum"]:
-            found.append((path, f"not one of {schema['enum']}", value))
+            found.append((path, f"not one of {schema['enum']}"))
         if "const" in schema and not (type(value) is type(schema["const"]) and value == schema["const"]):
-            found.append((path, f"not {schema['const']!r}", value))
+            found.append((path, f"not {schema['const']!r}"))
         if "pattern" in schema and isinstance(value, str) and not re.search(schema["pattern"], value):
-            found.append((path, f"does not match {schema['pattern']}", value))
+            found.append((path, f"does not match {schema['pattern']}"))
         if "minLength" in schema and isinstance(value, str) and len(value) < schema["minLength"]:
-            found.append((path, "too short", value))
+            found.append((path, "too short"))
         if "minimum" in schema and has_type(value, "number") and value < schema["minimum"]:
-            found.append((path, f"below {schema['minimum']}", value))
+            found.append((path, f"below {schema['minimum']}"))
         if isinstance(value, dict):
             properties = schema.get("properties", {})
-            found += [(f"{path}/{key}", "missing", MISSING) for key in schema.get("required", []) if key not in value]
+            found += [(f"{path}/{key}", "missing") for key in schema.get("required", []) if key not in value]
             for key, v in value.items():
                 if key in properties:
                     found += inner(v, properties[key], f"{path}/{key}")
@@ -166,9 +158,9 @@ class Schemas:
         for each in schema.get("allOf", []):
             found += inner(value, each)
         if "oneOf" in schema and sum(not inner(value, s) for s in schema["oneOf"]) != 1:
-            found.append((path, "not exactly one of the alternatives", value))
+            found.append((path, "not exactly one of the alternatives"))
         if "not" in schema and not inner(value, schema["not"]):
-            found.append((path, "holds what it must not", value))
+            found.append((path, "holds what it must not"))
         if "if" in schema and "then" in schema and not inner(value, schema["if"]):
             found += inner(value, schema["then"])
         return found
@@ -235,53 +227,6 @@ def schema_problems(events, schemas):
             seen = entry["problems"].setdefault(f"{path}: {why}", {"count": 0, "example": event})
             seen["count"] += 1
     return found
-
-
-# The forms cardano-node 938cba99 writes where the specification asks another (its section 8): a point or a
-# `ChainHash` at genesis (`Render.hs` 131, 146, 177), a transaction's id cut to 8 hex digits (`Era/Shelley.hs` 99),
-# and a snapshot's tip as the `show` of a `RealPoint`; the last key of a problem's path selects the field's own.
-GENESIS = r"genesis \(origin\)|GenesisHash"
-REFERENCE_FORMS = {
-    "txid": re.compile(r"[0-9a-f]{8}"),
-    "tip": re.compile(r"RealPoint \(SlotNo (0|[1-9][0-9]*)\) [0-9a-f]{64}|" + GENESIS),
-}
-REFERENCE_GENESIS = re.compile(GENESIS)
-
-
-def reference_form(path, value):
-    """Whether `value`, which breaks the schema at `path`, is written in a form the reference writes there: a key the
-    reference's line also lacks, or a string the field's grammar (`REFERENCE_FORMS`, else genesis's) matches whole."""
-    if value is MISSING:
-        return True
-    grammar = REFERENCE_FORMS.get(path.rsplit("/", 1)[-1], REFERENCE_GENESIS)
-    return isinstance(value, str) and grammar.fullmatch(value) is not None
-
-
-def problems_of(events, schemas):
-    """{(namespace, problem): whether every value that breaks it is in a form the reference writes} of the lines that
-    have each schema problem."""
-    found = {}
-    for event in events:
-        for path, why, value in schemas.located(event):
-            key = (event["ns"], f"{path}: {why}")
-            found[key] = found.get(key, True) and reference_form(path, value)
-    return found
-
-
-def shared_with_references(schema, references, schemas, events):
-    """`schema`, the `schema_problems` of `events`, with each problem the Haskell nodes' lines of the same namespace
-    also have moved from `problems` to `asReference`, where every value of ours that breaks it is in the form the
-    reference writes there (`reference_form`): there the specification and the reference differ (its section 8), and
-    the log writes the reference's form. A problem no reference line shares, or a value in no form of the reference,
-    stays one."""
-    theirs = problems_of([e for each in references.values() for e in each], schemas)
-    ours = problems_of(events, schemas)
-    for ns, entry in schema.items():
-        def shared(p):
-            return (ns, p) in theirs and ours.get((ns, p), False)
-        entry["asReference"] = {p: seen for p, seen in entry["problems"].items() if shared(p)}
-        entry["problems"] = {p: seen for p, seen in entry["problems"].items() if not shared(p)}
-    return schema
 
 
 def absent(events):
@@ -578,7 +523,6 @@ def judge(ours, references, slot_start=None, tiers=(1, 2, 3), schemas=None, whol
     unreadable = [node for node, lines in references.items() if not lines] or ([] if references else ["any pool"])
     schemas = schemas or Schemas()
     specification = check(events, schemas, slot_start)
-    specification["schema"] = shared_with_references(specification["schema"], reference_events, schemas, events)
     report = {"lines": len(events), "otherLines": others, "unreadable": unreadable, "tiers": list(tiers),
               "specification": specification, "locli": locli_problems(events),
               "comparison": compare(events, reference_events, slot_start)}

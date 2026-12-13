@@ -46,57 +46,18 @@ class SchemaTest(unittest.TestCase):
         for ns, part in ((HEADER, "/data/slot: missing"), (REQUEST, "/data/length: not of type"), (FETCHED, "/at: ")):
             self.assertTrue(any(p.startswith(part) for p in found[ns]["problems"]), (ns, found[ns]))
 
-    def test_a_form_the_reference_shares_is_no_failure_and_one_it_lacks_is(self):
-        # cardano-node 11.1.3 writes a transaction's id as its first 8 hex digits, where the specification asks for 64
+    def test_a_form_of_the_reference_s_where_the_specification_differs_fails_though_the_reference_shares_it(self):
+        # cardano-node 11.1.3 writes a transaction's id as its first 8 hex digits, where the specification asks for 64;
+        # Scarab writes the specification's form, so a line of ours in the reference's is a failure
         added = '{"at":"2026-09-07T12:38:11.444579858Z","ns":"Mempool.AddedTx","data":{"kind":"TraceMempoolAddedTx",' \
             '"tx":{"txid":"%s"},"mempoolSize":{"bytes":210,"numTxs":1}},"sev":"Info","thread":"214","host":"node-1"}'
-        ours = LINES + [added % "0a1b2c3d"]
-        shared = observability.judge(ours, {"other": ours}, schemas=SCHEMAS)
-        entry = shared["specification"]["schema"]["Mempool.AddedTx"]
-        self.assertEqual((entry["problems"], [p.split(":")[0] for p in entry["asReference"]]), ({}, ["/data/tx/txid"]))
-        self.assertFalse([f for f in shared["failures"] if f.startswith("Mempool.AddedTx")])
-        alone = observability.judge(ours, {"other": LINES + [added % ("0a" * 32)]}, schemas=SCHEMAS)
-        self.assertTrue([f for f in alone["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")], alone["failures"])
-        # both break the same pattern, but ours is not the reference's form: no waiver
-        unlike = observability.judge(LINES + [added % "not-a-txid"], {"other": LINES + [added % "abababab"]},
+        shared = observability.judge(LINES + [added % "0a1b2c3d"], {"other": LINES + [added % "abababab"]},
                                      schemas=SCHEMAS)
-        self.assertTrue([f for f in unlike["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")],
-                        unlike["failures"])
-
-    def test_a_waiver_takes_only_the_values_that_break_the_schema_in_the_reference_s_form(self):
-        removed = '{"at":"2026-09-07T12:38:40.148260425Z","ns":"Mempool.RemoveTxs","data":{"kind":"TraceMempoolRemoveTxs",' \
-            '"txs":[%s],"mempoolSize":{"bytes":0,"numTxs":0}},"sev":"Info","thread":"54","host":"node-1"}'
-        tx = '{"tx":{"txid":"%s"}}'
-        # a whole id beside a cut one: only the cut one breaks the schema, and it has the reference's form
-        ours = LINES + [removed % ",".join([tx % "0a1b2c3d", tx % ("0a" * 32)])]
-        theirs = LINES + [removed % (tx % "abababab")]
-        mixed = observability.judge(ours, {"other": theirs}, schemas=SCHEMAS)
-        self.assertFalse([f for f in mixed["failures"] if f.startswith("Mempool.RemoveTxs")], mixed["failures"])
-        # a snapshot's tip whose slot is not a number is not the reference's `show` of a RealPoint
-        snapshot = '{"at":"2026-09-07T13:04:33.037388555Z","ns":"ChainDB.LedgerEvent.Snapshot.TookSnapshot","data":' \
-            '{"enclosedTime":{"edge":"Starting"},"kind":"TookSnapshot","snapshot":{"kind":"snapshot"},"tip":"%s"},' \
-            '"sev":"Info","thread":"50","host":"node-1"}'
-        bad = observability.judge(LINES + [snapshot % ("RealPoint (SlotNo abc) " + "ab" * 32)],
-                                  {"other": LINES + [snapshot % ("RealPoint (SlotNo 123) " + "ab" * 32)]},
-                                  schemas=SCHEMAS)
-        self.assertTrue([f for f in bad["failures"] if f.startswith("ChainDB.LedgerEvent.Snapshot.TookSnapshot")],
-                        bad["failures"])
-        # an id of digits only is the reference's form; one too short is not, nor a slot with a leading zero
-        def judged(our_id, their_id):
-            return observability.judge(LINES + [removed % (tx % our_id)], {"other": LINES + [removed % (tx % their_id)]},
-                                       schemas=SCHEMAS)["failures"]
-        self.assertFalse([f for f in judged("12345678", "abcdef01") if f.startswith("Mempool.RemoveTxs")])
-        self.assertTrue([f for f in judged("7", "12345678") if f.startswith("Mempool.RemoveTxs")])
-        zero = observability.judge(LINES + [snapshot % ("RealPoint (SlotNo 00123) " + "ab" * 32)],
-                                   {"other": LINES + [snapshot % ("RealPoint (SlotNo 123) " + "ab" * 32)]},
-                                   schemas=SCHEMAS)
-        self.assertTrue([f for f in zero["failures"] if f.startswith("ChainDB.LedgerEvent.Snapshot.TookSnapshot")],
-                        zero["failures"])
-        good = observability.judge(LINES + [snapshot % ("RealPoint (SlotNo 124) " + "cd" * 32)],
-                                   {"other": LINES + [snapshot % ("RealPoint (SlotNo 123) " + "ab" * 32)]},
-                                   schemas=SCHEMAS)
-        self.assertFalse([f for f in good["failures"] if f.startswith("ChainDB.LedgerEvent.Snapshot.TookSnapshot")],
-                         good["failures"])
+        self.assertTrue([f for f in shared["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")],
+                        shared["failures"])
+        whole = observability.judge(LINES + [added % ("0a" * 32)], {"other": LINES + [added % "abababab"]},
+                                    schemas=SCHEMAS)
+        self.assertFalse([f for f in whole["failures"] if f.startswith("Mempool.AddedTx")], whole["failures"])
 
     def test_a_schema_keyword_this_reader_does_not_check_is_refused(self):
         with self.assertRaises(ValueError):
