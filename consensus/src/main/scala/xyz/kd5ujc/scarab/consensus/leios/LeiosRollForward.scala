@@ -164,7 +164,7 @@ object LeiosRollForward:
     * both halves with the announced body size and the predecessor’s ledger bounds.
     */
   def certRbOffer(fields: AnnouncementFields, bounds: EbBounds): PeerOffer =
-    PeerOffer(Some(bounds), Some(fields.ebBodySize), WhetherTxsClosureOffered.Offered)
+    PeerOffer(Some(bounds), OfferedHalves.BodyAndClosure(fields.ebBodySize))
 
   /** `recordOffer` 's update (`LeiosDemoLogic.hs` 1645-1650): `Map.insertWith (<>)`, the new offer
     * on the left.

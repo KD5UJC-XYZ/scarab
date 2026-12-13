@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
-import cats.data.{NonEmptySet, NonEmptyVector}
+import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
 import scala.collection.immutable.{SortedMap, SortedSet}
@@ -12,12 +12,10 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 import LeiosOrders.given
 
-/** The Leios fetch decision against the reference's own cases: those of `Test/LeiosDemoLogic.hs`
-  * (the body fetch, the self-forged endorser block, the priority order) and the pure ones of
-  * `Test/LeiosDemoLogic/Invariants.hs` (acquisition, pruning, onsets, the start-up seeding, the
-  * big-ledger budget, the job draw, the focus), both of ouroboros-consensus 2416493b, each built as
-  * the reference's fixture builds it; and the bookkeeping the arrivals do, as the reference's
-  * handlers call it.
+/** The Leios fetch decision against the reference's own cases, those of
+  * `Test/Consensus/Leios/LeiosFetch/Decision.hs` of ouroboros-consensus d6856cd1, each built as the
+  * reference's fixture builds it (its `prop_bookkeeping` is [[LeiosFetchBookkeepingSuite]]); and
+  * cases of Scarab's own for what each point's state, job pool and answer check do.
   */
 class LeiosFetchLogicSuite extends ScalaCheckSuite:
   private type Pid = Int
@@ -29,34 +27,59 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
   private def point(s: Long, c: Char): EbPoint = EbPoint(slot(s), eb(c))
   private def size(n: Long): BytesSize = BytesSize.wrap(n)
 
-  // `fixtureIssuer`: one pool announced everything, so an election is just its slot
-  private val fixtureIssuer = Bytes(Vector[Byte](0))
+  // `fixtureElectee`: one pool announced everything, so an election is just its slot
+  private val fixtureElectee = Bytes(Vector.fill[Byte](28)(0))
+  private def election(s: Long): ElId = ElId(slot(s), fixtureElectee)
 
   private val env = LeiosFetchStaticEnv.demo
   private def empty: LeiosOutstanding[Pid] = LeiosOutstanding.empty[Pid](StdGen.mk(0), slot(0))
-  private val anyClosureSize: Word64 => Either[Unit, EbBounds] = _ =>
-    Right(EbBounds(size(40000), size(0xffffffffL)))
+  private val maxSize = size(0xffffffffL)
+  private val anyBounds: Word64 => Either[Unit, EbBounds] = _ => Right(EbBounds(maxSize, maxSize))
 
-  /** `Scenario`: the state, the peers' offers and the size each point is offered at. */
+  /** The horizon of these tests: `priorityWindow` slots before `current`. */
+  private def horizon(current: Long): Option[LeiosVotingHorizon] =
+    Some(LeiosVotingHorizon(slot(current), slot(10)))
+
+  /** One peer's offers, decided with no big-ledger peer. */
+  private def decide(
+      o: LeiosOutstanding[Pid],
+      offers: SortedMap[EbPoint, PeerOffer],
+      current: Long = 0,
+      forecast: Word64 => Either[Unit, EbBounds] = anyBounds
+  ): LeiosFetchDecision[Pid] =
+    LeiosFetchLogic
+      .iteration(env, forecast, horizon(current), SortedMap(peerA -> offers), Map.empty, o)
+
+  private def offer(p: EbPoint, halves: OfferedHalves): SortedMap[EbPoint, PeerOffer] =
+    SortedMap(p -> PeerOffer(None, halves))
+
+  /** What `pruneOffers` leaves of the peer's offers after the decision. */
+  private def left(
+      d: LeiosFetchDecision[Pid],
+      offers: SortedMap[EbPoint, PeerOffer]
+  ): SortedMap[EbPoint, PeerOffer] =
+    OfferPrune.prune(
+      d.prunes.get(peerA).fold(Map.empty[EbPoint, OfferPrune])(_.toSortedMap),
+      offers
+    )
+
+  /** The point announced, and its election fetching it. */
+  private def announced(o: LeiosOutstanding[Pid], p: EbPoint): LeiosOutstanding[Pid] =
+    o.recordReferencedPoint(p, None).focusElectionIfUnfocused(ElId(p.slot, fixtureElectee), p.hash)
+
+  /** `Scenario`: the state, and the points each peer offers the body of, with their sizes. */
   private final case class Scenario(
       outstanding: LeiosOutstanding[Pid],
-      offerings: SortedMap[Pid, SortedMap[EbPoint, WhetherTxsClosureOffered]],
+      offerings: SortedMap[Pid, SortedSet[EbPoint]],
       sizes: Map[EbPoint, BytesSize]
   ):
-    /** `withMissingBody`: tracked and focused, as the announcement path would. */
     def withMissingBody(p: EbPoint, n: Long): Scenario =
-      copy(
-        outstanding = outstanding
-          .recordMaxAnnouncementSlot(p.hash, p.slot, None)
-          .focusElectionIfUnfocused(ElId(p.slot, fixtureIssuer), p.hash),
-        sizes = sizes.updated(p, size(n))
-      )
-    def withForgedEb(p: EbPoint): Scenario =
-      copy(outstanding = outstanding.markBodyImminent(p.hash, p.slot))
-    def alreadyRequestedEbFrom(h: EbHash, peers: Pid*): Scenario =
+      copy(outstanding = announced(outstanding, p), sizes = sizes.updated(p, size(n)))
+    def alreadyRequestedEbFrom(p: EbPoint, peer: Pid): Scenario =
       copy(outstanding =
-        outstanding.copy(requestedEbPeers =
-          outstanding.requestedEbPeers.updated(h, NonEmptySet.of(peers.head, peers.tail*))
+        outstanding.copy(
+          requestedEbPeers = outstanding.requestedEbPeers.updated(p, NonEmptySet.one(peer)),
+          requestedEbsPerPeer = outstanding.requestedEbsPerPeer.updated(peer, NonEmptySet.one(p))
         )
       )
     def withRequestedBytesPerPeer(peer: Pid, n: BytesSize): Scenario =
@@ -65,26 +88,22 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
           outstanding.requestedBytesSizePerPeer.updated(peer, n)
         )
       )
-    def offers(peer: Pid, closure: WhetherTxsClosureOffered, points: EbPoint*): Scenario =
-      val old = offerings.getOrElse(peer, SortedMap.empty[EbPoint, WhetherTxsClosureOffered])
-      copy(offerings =
-        offerings.updated(peer, points.foldLeft(old)((m, p) => m.updated(p, closure)))
-      )
     def offersBody(peer: Pid, points: EbPoint*): Scenario =
-      offers(peer, WhetherTxsClosureOffered.NotOffered, points*)
-    def offersBodyAndClosure(peer: Pid, points: EbPoint*): Scenario =
-      offers(peer, WhetherTxsClosureOffered.Offered, points*)
-
-    /** `runIteration`: any known slot, no big-ledger peer. */
-    def run: SortedMap[Pid, NonEmptyVector[LeiosFetchRequest]] =
+      val held = offerings.getOrElse(peer, SortedSet.empty[EbPoint])
+      copy(offerings = offerings.updated(peer, held ++ points))
+    def run: SortedMap[Pid, NonEmptyVector[LeiosFetchRequest]] = runAt(0)
+    def runAt(
+        current: Long,
+        forecast: Word64 => Either[Unit, EbBounds] = anyBounds
+    ): SortedMap[Pid, NonEmptyVector[LeiosFetchRequest]] =
+      def offered(p: EbPoint) =
+        p -> PeerOffer(None, OfferedHalves.Body(sizes.getOrElse(p, BytesSize.zero)))
       LeiosFetchLogic
         .iteration(
           env,
-          anyClosureSize,
-          Some(slot(0)),
-          offerings.map((peer, offers) =>
-            peer -> offers.map((p, c) => p -> PeerOffer(None, sizes.get(p), c))
-          ),
+          forecast,
+          horizon(current),
+          offerings.map((peer, points) => peer -> SortedMap.from(points.iterator.map(offered))),
           Map.empty,
           outstanding
         )
@@ -92,12 +111,33 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
 
   private val scenario = Scenario(empty, SortedMap.empty, Map.empty)
 
-  private def bodyRequests(reqs: NonEmptyVector[LeiosFetchRequest]): Vector[(EbHash, BytesSize)] =
-    reqs.toVector.collect { case LeiosFetchRequest.Block(p, sz, _) => (p.hash, sz) }
+  private def bodiesOf(
+      reqs: SortedMap[Pid, NonEmptyVector[LeiosFetchRequest]],
+      peer: Pid
+  ): Vector[(EbPoint, BytesSize)] =
+    reqs.get(peer).toVector.flatMap(_.toVector).collect { case LeiosFetchRequest.Block(p, sz, _) =>
+      (p, sz)
+    }
+
+  private def txsOf(
+      reqs: SortedMap[Pid, NonEmptyVector[LeiosFetchRequest]],
+      peer: Pid
+  ): Vector[LeiosFetchRequest.BlockTxs] =
+    reqs.get(peer).toVector.flatMap(_.toVector).collect { case r: LeiosFetchRequest.BlockTxs => r }
+
+  /** `requestedOffsets`: every offset the requests ask a peer for. */
+  private def requestedOffsets(
+      reqs: SortedMap[Pid, NonEmptyVector[LeiosFetchRequest]]
+  ): SortedSet[Int] =
+    SortedSet.from(
+      reqs.keys.toVector
+        .flatMap(txsOf(reqs, _))
+        .flatMap(_.jobs.toSortedMap.values.flatMap(_.offsets.toSortedSet))
+    )
 
   test("single missing body with one offering peer issues one request") {
     val reqs = scenario.withMissingBody(point(1, 'a'), 1024).offersBody(peerA, point(1, 'a')).run
-    assertEquals(reqs.get(peerA).map(bodyRequests), Some(Vector(eb('a') -> size(1024))))
+    assertEquals(bodiesOf(reqs, peerA), Vector(point(1, 'a') -> size(1024)))
   }
 
   test("no request when no peer offers the body") {
@@ -108,7 +148,7 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
   test("a peer already asked for a body is not asked again") {
     val reqs = scenario
       .withMissingBody(point(1, 'a'), 1024)
-      .alreadyRequestedEbFrom(eb('a'), peerA)
+      .alreadyRequestedEbFrom(point(1, 'a'), peerA)
       .offersBody(peerA, point(1, 'a'))
       .offersBody(peerB, point(1, 'a'))
       .run
@@ -134,22 +174,140 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     assertEquals(reqs.keySet, Set(peerB))
   }
 
-  test("an offer of a self-forged EB is never re-fetched") {
-    val reqs = scenario.withForgedEb(point(1, 'a')).offersBodyAndClosure(peerA, point(1, 'a')).run
+  test("a request over what remains of the peer's budget is not made, and ends the peer's walk") {
+    val cap = env.maxRequestedBytesSizePerPeer
+    // both points are in the high tier, walked oldest first: the smaller body offered after the one
+    // that does not fit is not asked for either
+    def bodiesRequested(used: BytesSize): Vector[EbPoint] =
+      bodiesOf(
+        scenario
+          .withMissingBody(point(1, 'a'), 1024)
+          .withMissingBody(point(2, 'b'), 100)
+          .withRequestedBytesPerPeer(peerA, used)
+          .offersBody(peerA, point(1, 'a'), point(2, 'b'))
+          .runAt(2),
+        peerA
+      ).map(_._1)
+    assertEquals(bodiesRequested(cap - size(1024)), Vector(point(1, 'a')))
+    assertEquals(bodiesRequested(cap - size(1023)), Vector.empty)
+  }
+
+  private val oneMiss: LeiosJobPool = LeiosJobPool
+    .of(env.maxJobBytesSize, env.maxJobTxCount, SortedMap(0 -> (txHashOf(0), size(100))))
+
+  test("a peer offering both halves is asked for the body once, and for the closure once held") {
+    val p = point(1, 'a')
+    val offers = offer(p, OfferedHalves.BodyAndClosure(size(1024)))
+    val first = decide(scenario.withMissingBody(p, 1024).outstanding, offers)
+    assertEquals(bodiesOf(first.requests, peerA), Vector(p -> size(1024)))
+    val offers1 = left(first, offers)
+    // the reply arrived, but its write has not settled, so the body is not held yet
+    val arrived = LeiosFetchLogic.refundEbRequest(peerA, p, size(1024), first.outstanding)
+    val second = decide(arrived, offers1)
+    assertEquals(second.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
+    val third = decide(arrived.acquireEbBody(p, oneMiss), offers1)
+    assertEquals(requestedOffsets(third.requests), SortedSet(0))
+  }
+
+  test("a closure offered between a decision and its pruning is still asked for") {
+    val p = point(1, 'a')
+    val missing = scenario.withMissingBody(p, 1024).outstanding
+    val bodyOffered = offer(p, OfferedHalves.Body(size(1024)))
+    def closureRequested(o: LeiosOutstanding[Pid]): SortedSet[Int] =
+      val d = decide(o, bodyOffered)
+      val merged =
+        bodyOffered.map((q, older) => q -> PeerOffer(None, OfferedHalves.Closure).combine(older))
+      val held = LeiosFetchLogic
+        .refundEbRequest(peerA, p, size(1024), d.outstanding)
+        .acquireEbBody(p, oneMiss)
+      requestedOffsets(decide(held, left(d, merged)).requests)
+    assertEquals(closureRequested(missing), SortedSet(0))
+    assertEquals(closureRequested(missing.acquireEbBody(p, oneMiss)), SortedSet(0))
+  }
+
+  test("an endorser block the node forged is not fetched, and the whole offer is pruned") {
+    val p = point(1, 'a')
+    val offers = offer(p, OfferedHalves.BodyAndClosure(size(1024)))
+    val (held, _) = scenario
+      .withMissingBody(p, 1024)
+      .outstanding
+      .holdForgedEb(election(1), eb('a'), size(1024), BigInt(0))
+    val d = decide(held, offers)
+    assertEquals(d.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
+    assertEquals(left(d, offers), SortedMap.empty[EbPoint, PeerOffer])
+  }
+
+  test("a body rejected as too big is not fetched again at its point, whatever the bounds") {
+    val p = point(1, 'a')
+    val base = scenario.withMissingBody(p, 1024)
+    val reqs = base
+      .copy(outstanding = base.outstanding.acquireEbBody(p, LeiosJobPool.empty))
+      .offersBody(peerA, p)
+      .runAt(0, _ => Right(EbBounds(size(1024), size(5000))))
     assertEquals(reqs.keySet, Set.empty[Pid])
   }
 
-  test("freshest window oldest-first, then rest freshest-first") {
-    val offers =
-      SortedMap.from(Vector[Long](0, 105, 90, 50, 100, 89, 101, 95).map(a => point(a, 'x') -> ()))
-    val (hi, lo) = LeiosFetchLogic.priorityTiers(Some(slot(100)), BigInt(10), offers)
+  test("a body beyond the forecast is not requested and its offer is kept for a later pass") {
+    val p = point(1, 'a')
+    val offers = offer(p, OfferedHalves.Body(size(1024)))
+    val beyond =
+      decide(scenario.withMissingBody(p, 1024).outstanding, offers, forecast = _ => Left(()))
+    assertEquals(beyond.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
+    assert(!beyond.prunes.contains(peerA))
     assertEquals(
-      (hi ++ lo).map(_._1.slot.toBigInt),
-      Vector[BigInt](90, 95, 100, 101, 105, 89, 50, 0)
+      bodiesOf(decide(beyond.outstanding, left(beyond, offers)).requests, peerA),
+      Vector(p -> size(1024))
     )
-    // with the slot unknown, everything is the high tier, oldest first
-    val (all, none) = LeiosFetchLogic.priorityTiers(None, BigInt(10), offers)
-    assertEquals(all.map(_._1.slot.toBigInt), Vector[BigInt](0, 50, 89, 90, 95, 100, 101, 105))
+  }
+
+  test("a body request carries the bounds of its own slot, or those its offer brought") {
+    val p = point(3, 'a')
+    val o = scenario.withMissingBody(p, 50).outstanding
+    def asked(brought: Option[EbBounds], forecast: Word64 => Either[Unit, EbBounds]) =
+      val halves = OfferedHalves.Body(size(50))
+      decide(o, SortedMap(p -> PeerOffer(brought, halves)), forecast = forecast).requests
+        .get(peerA)
+        .map(_.toVector)
+    val ofSlot3 = EbBounds(size(51), size(9))
+    assertEquals(
+      asked(None, at => Either.cond(at == slot(3), ofSlot3, ())),
+      Some(Vector(LeiosFetchRequest.Block(p, size(50), ofSlot3)))
+    )
+    val brought = EbBounds(size(73), size(11))
+    assertEquals(
+      asked(Some(brought), _ => Left(())),
+      Some(Vector(LeiosFetchRequest.Block(p, size(50), brought)))
+    )
+  }
+
+  test("one endorser block at two slots is fetched at each") {
+    val (early, late) = (point(3, 'a'), point(7, 'a'))
+    val o = announced(announced(empty, early), late).acquireEbBody(early, LeiosJobPool.empty)
+    val offers = offer(early, OfferedHalves.BodyAndClosure(size(50))) ++
+      offer(late, OfferedHalves.BodyAndClosure(size(50)))
+    val d = decide(o, offers)
+    assertEquals(bodiesOf(d.requests, peerA), Vector(late -> size(50)))
+    // the point held leaves the other's state alone
+    assertEquals(o.ebState.get(late).map(_.fetch), Some(EbFetchState.NoBody))
+    assertEquals(left(d, offers), offer(late, OfferedHalves.Closure))
+  }
+
+  test("an offer of a point no election focuses is skipped, not pruned") {
+    val p = point(3, 'a')
+    // tracked, and its endorser block is fetched, but by an election of another slot
+    val o = announced(empty.recordReferencedPoint(p, None), point(4, 'a'))
+    val d = decide(o, offer(p, OfferedHalves.Body(size(5))))
+    assertEquals(d.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
+    assertEquals(d.prunes, SortedMap.empty[Pid, NonEmptyMap[EbPoint, OfferPrune]])
+  }
+
+  test("freshest window oldest-first, then rest freshest-first") {
+    val offers = Vector[Long](0, 105, 90, 50, 100, 89, 101, 95).map(a => (slot(a), a))
+    val (hi, lo) = LeiosFetchLogic.priorityTiers(horizon(100), offers)
+    assertEquals(hi ++ lo, Vector[Long](90, 95, 100, 101, 105, 89, 50, 0))
+    // with the horizon unknown, everything is the high tier, oldest first
+    val (all, none) = LeiosFetchLogic.priorityTiers(None, offers)
+    assertEquals(all, Vector[Long](0, 50, 89, 90, 95, 100, 101, 105))
     assertEquals(none, Vector.empty)
   }
 
@@ -163,153 +321,132 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
   private def demoPool(ids: Seq[Int]): LeiosJobPool =
     LeiosJobPool.of(env.maxJobBytesSize, env.maxJobTxCount, misses(ids))
 
-  test("a body is claimed acquired only by a settled write, and once") {
-    val h = eb('a')
+  test("a body is held only by a settled write, once, at its own point") {
+    val (p, other) = (point(5, 'a'), point(6, 'a'))
     val pool = demoPool(Seq(0, 1))
-    val announced = empty.recordMaxAnnouncementSlot(h, slot(5), None)
-    assertEquals(announced.ebState.get(h).map(_.fetch), Some(EbFetchState.NoBody))
-    assertEquals(
-      announced.acquireEbBody(h, pool).ebState.get(h),
-      Some(EbState(slot(5), None, EbFetchState.BodyAcquired(pool, LeiosJobPoolId.first)))
-    )
-    // a concurrent redundant delivery keeps the pool it found, and takes no id
-    val again = announced.acquireEbBody(h, pool).acquireEbBody(h, LeiosJobPool.empty)
-    assertEquals(
-      again.ebState.get(h).map(_.fetch),
-      Some(EbFetchState.BodyAcquired(pool, LeiosJobPoolId.first))
-    )
-    assertEquals(again.nextJobPool, LeiosJobPoolId.first.next)
-    // an endorser block pruned before its write landed is not tracked again
-    assertEquals(empty.acquireEbBody(h, pool), empty)
+    val listed = empty.recordReferencedPoint(p, None).recordReferencedPoint(other, None)
+    assertEquals(listed.ebState.get(p), Some(EbState(None, EbFetchState.NoBody)))
+    val held = listed.acquireEbBody(p, pool)
+    assertEquals(held.ebState.get(p), Some(EbState(None, EbFetchState.BodyAcquired(pool))))
+    assertEquals(held.ebState.get(other), Some(EbState(None, EbFetchState.NoBody)))
+    // a concurrent redundant delivery keeps the pool it found
+    assertEquals(held.acquireEbBody(p, LeiosJobPool.empty), held)
+    // a point pruned before its write landed is not tracked again
+    assertEquals(empty.acquireEbBody(p, pool), empty)
   }
 
-  test("acquired EB kept until its greatest slot is below the immutable tip") {
-    val h = eb('a')
-    val pool = LeiosJobPool.of(size(1000), 10, SortedMap.empty)
-    val o = empty
-      .recordMaxAnnouncementSlot(h, slot(5), None)
-      .recordMaxAnnouncementSlot(h, slot(3), None)
-      .acquireEbBody(h, pool)
-    assertEquals(
-      o.ebState.get(h),
-      Some(EbState(slot(5), None, EbFetchState.BodyAcquired(pool, LeiosJobPoolId.first)))
-    )
-    assertEquals(o.prunedToImmTip(slot(4))._2.ebState.get(h), o.ebState.get(h))
-    val (dropped, pruned) = o.prunedToImmTip(slot(6))
-    assertEquals(pruned.ebState.get(h), None)
-    assertEquals(dropped, Set(h))
+  test("a point is kept until its own slot is below the immutable tip, and never listed again") {
+    val (early, late) = (point(5, 'a'), point(8, 'a'))
+    val o = announced(announced(empty, early), late)
+    assertEquals(o.prunedToImmTip(slot(5)).ebState.keySet, SortedSet(early, late))
+    val pruned = o.prunedToImmTip(slot(6))
+    assertEquals(pruned.ebState.keySet, SortedSet(late))
+    assertEquals(pruned.elFocus.keySet, SortedSet(election(8)))
     assertEquals(pruned.outstandingPrunedSlot, slot(6))
+    // the pruning never goes back
+    assertEquals(pruned.prunedToImmTip(slot(2)), pruned)
+    // no announcement, certificate or forge brings a pruned point back, so no late reply can meet
+    // another pool at its point
+    val fields = AnnouncementFields(election(5), eb('a'), size(99))
+    assertEquals(pruned.announced(fields, None), (pruned, false))
+    assertEquals(pruned.focusCertifiedEb(election(5), eb('a')), pruned)
+    assertEquals(
+      pruned.holdForgedEb(election(5), eb('a'), size(99), BigInt(0)),
+      (pruned, Vector.empty)
+    )
   }
 
-  test("an announcement raises a forged EB's max slot (so it isn't pruned early)") {
-    val h = eb('a')
-    val o = empty.markBodyImminent(h, slot(5)).recordMaxAnnouncementSlot(h, slot(10), None)
-    assertEquals(o.ebState.get(h), Some(EbState(slot(10), None, EbFetchState.BodyImminent)))
-    assert(o.prunedToImmTip(slot(9))._2.ebState.contains(h))
-    assert(!o.prunedToImmTip(slot(11))._2.ebState.contains(h))
-    // a forged body is not missing
-    assertEquals(o.numMissingBodies, 0)
-  }
-
-  test("an announcement's onset is recorded (earliest kept); an offer never clobbers it") {
+  test("the first onset recorded for a point is kept") {
     import scala.concurrent.duration.*
-    val h = eb('a')
-    def onsetOf(o: LeiosOutstanding[Pid]) = o.ebState.get(h).map(_.onset)
-    assertEquals(
-      onsetOf(empty.recordMaxAnnouncementSlot(h, slot(5), Some(5.seconds))),
-      Some(Some(5.seconds))
-    )
-    assertEquals(
-      onsetOf(
-        empty
-          .recordMaxAnnouncementSlot(h, slot(5), Some(5.seconds))
-          .recordMaxAnnouncementSlot(h, slot(8), Some(3.seconds))
-      ),
-      Some(Some(3.seconds))
-    )
-    assertEquals(
-      onsetOf(
-        empty
-          .recordMaxAnnouncementSlot(h, slot(5), Some(5.seconds))
-          .recordMaxAnnouncementSlot(h, slot(9), None)
-      ),
-      Some(Some(5.seconds))
-    )
-    assertEquals(onsetOf(empty.markBodyImminent(h, slot(5))), Some(None))
+    val p = point(5, 'a')
+    def onsetOf(onsets: Option[FiniteDuration]*) =
+      onsets.foldLeft(empty)(_.recordReferencedPoint(p, _)).ebState.get(p).map(_.onset)
+    assertEquals(onsetOf(None), Some(None))
+    assertEquals(onsetOf(None, Some(5.seconds)), Some(Some(5.seconds)))
+    assertEquals(onsetOf(Some(5.seconds), None), Some(Some(5.seconds)))
+    assertEquals(onsetOf(Some(5.seconds), Some(3.seconds)), Some(Some(5.seconds)))
   }
 
-  test("start-up seeding marks each completed EB held, with an empty pool") {
-    val (hA, hB) = (eb('a'), eb('b'))
-    val o = LeiosOutstanding.initialized[Pid](
-      StdGen.mk(0),
-      Vector(EbPoint(slot(5), hA), EbPoint(slot(8), hA), EbPoint(slot(6), hB)),
-      slot(4)
-    )
-    // hA's second point finds its body held: hB's pool takes the next id
-    val (hAPool, hBPool) = (LeiosJobPoolId.first, LeiosJobPoolId.first.next)
+  test("a forged endorser block is held, focused, and emits what its point has not emitted") {
+    import scala.concurrent.duration.*
+    val p = point(5, 'a')
+    val body = LeiosAcquisition.Eb(p, size(99), BigInt(700), AcquiredFrom.Forged)
+    val closure = LeiosAcquisition.EbTxs(p)
+    def forged(o: LeiosOutstanding[Pid]) =
+      o.holdForgedEb(election(5), eb('a'), size(99), BigInt(700))
+    def heldWith(onset: Option[FiniteDuration]) =
+      Some(EbState(onset, EbFetchState.BodyAcquired(LeiosJobPool.empty)))
+    val (fresh, all) = forged(empty)
+    assertEquals(all, Vector(body, closure))
+    assertEquals(fresh.ebState.get(p), heldWith(None))
+    assert(fresh.isFocused(p))
+    // announced first: the onset is kept
+    val (known, both) = forged(empty.recordReferencedPoint(p, Some(5.seconds)))
+    assertEquals((known.ebState.get(p), both), (heldWith(Some(5.seconds)), Vector(body, closure)))
+    // a peer's body was held first, with its closure still to fetch
+    val (partial, rest) =
+      forged(empty.recordReferencedPoint(p, None).acquireEbBody(p, demoPool(Seq(0))))
+    assertEquals((partial.ebState.get(p), rest), (heldWith(None), Vector(closure)))
+    // already whole: nothing to emit again
+    assertEquals(forged(fresh), (fresh, Vector.empty))
+    // the same endorser block forged at a later slot is another point, and is emitted there
+    val later = point(9, 'a')
+    val (_, again) = fresh.holdForgedEb(election(9), eb('a'), size(99), BigInt(700))
     assertEquals(
-      o.ebState.get(hB),
-      Some(EbState(slot(6), None, EbFetchState.BodyAcquired(LeiosJobPool.empty, hBPool)))
-    )
-    assertEquals(
-      o.ebState.get(hA),
-      Some(EbState(slot(8), None, EbFetchState.BodyAcquired(LeiosJobPool.empty, hAPool)))
-    )
-    assert(o.ebState.values.forall(_.hasBody))
-    assertEquals(o.numMissingBodies, 0)
-    assert(
-      o.requestedBytesSizePerPeer.isEmpty && o.requestedEbPeers.isEmpty && o.requestedJobsPerPeer.isEmpty
-    )
-    assertEquals(o.outstandingPrunedSlot, slot(4))
-  }
-
-  test("start-up seeding: a peer's offer of a seeded EB is not re-fetched") {
-    val points = Vector(EbPoint(slot(8), eb('a')), EbPoint(slot(6), eb('b')))
-    val o = LeiosOutstanding.initialized[Pid](StdGen.mk(0), points, slot(4))
-    val offers = SortedMap(
-      peerA -> SortedMap.from(
-        points.map(p => p -> PeerOffer(None, Some(size(99)), WhetherTxsClosureOffered.Offered))
+      again,
+      Vector(
+        LeiosAcquisition.Eb(later, size(99), BigInt(700), AcquiredFrom.Forged),
+        LeiosAcquisition.EbTxs(later)
       )
     )
-    val decision =
-      LeiosFetchLogic.iteration(env, anyClosureSize, Some(slot(10)), offers, Map.empty, o)
-    assertEquals(decision.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
+  }
+
+  test("start-up seeding holds each point the store holds whole, and nothing is fetched there") {
+    val points = Vector(point(5, 'a'), point(8, 'a'), point(6, 'b'))
+    val o = LeiosOutstanding.initialized[Pid](StdGen.mk(0), points, slot(4))
+    assertEquals(
+      o.ebState,
+      SortedMap.from(
+        points.map(_ -> EbState(None, EbFetchState.BodyAcquired(LeiosJobPool.empty)))
+      )
+    )
+    assert(
+      o.requestedBytesSizePerPeer.isEmpty && o.requestedEbPeers.isEmpty &&
+        o.requestedEbsPerPeer.isEmpty && o.requestedJobsPerPeer.isEmpty
+    )
+    assertEquals(o.outstandingPrunedSlot, slot(4))
+    val focused = points.foldLeft(o)(announced)
+    val offers = SortedMap.from(
+      points.map(_ -> PeerOffer(None, OfferedHalves.BodyAndClosure(size(99))))
+    )
+    val d = decide(focused, offers, current = 10)
+    assertEquals(d.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
+    assertEquals(left(d, offers), SortedMap.empty[EbPoint, PeerOffer])
   }
 
   test("a big-ledger peer has a larger, but still finite, closure budget") {
     val ids = Vector(0, 1, 2, 3, 4)
-    val h = eb('c')
-    val p = EbPoint(slot(10), h)
-    val offers =
-      SortedMap(peerA -> SortedMap(p -> PeerOffer(None, None, WhetherTxsClosureOffered.Offered)))
+    val p = point(10, 'c')
     def run(big: Map[Pid, IsBigLedgerPeer], used: BytesSize): SortedSet[Int] =
-      val o = empty
-        .recordMaxAnnouncementSlot(h, slot(10), None)
-        .acquireEbBody(h, demoPool(ids))
-        .focusElectionIfUnfocused(ElId(slot(10), Bytes(Vector[Byte](1))), h)
-      val withUsed = o.copy(requestedBytesSizePerPeer = SortedMap(peerA -> used))
-      val reqs = LeiosFetchLogic
-        .iteration(env, anyClosureSize, Some(slot(11)), offers, big, withUsed)
-        .requests
-      SortedSet.from(
-        reqs.values
-          .flatMap(_.toVector)
-          .collect { case LeiosFetchRequest.BlockTxs(_, _, jobs) =>
-            jobs.toSortedMap.values.flatMap(_.offsets.toSortedSet)
-          }
-          .flatten
+      val o = announced(empty, p).acquireEbBody(p, demoPool(ids))
+      requestedOffsets(
+        LeiosFetchLogic
+          .iteration(
+            env,
+            anyBounds,
+            horizon(11),
+            SortedMap(peerA -> offer(p, OfferedHalves.Closure)),
+            big,
+            o.copy(requestedBytesSizePerPeer = SortedMap(peerA -> used))
+          )
+          .requests
       )
     val ordinaryCap = env.maxRequestedBytesSizePerPeer
     val bigCap = env.maxRequestedBytesSizePerBigLedgerPeer
+    val big = Map(peerA -> IsBigLedgerPeer.BigLedgerPeer)
     assertEquals(run(Map.empty, ordinaryCap + size(1)), SortedSet.empty[Int])
-    assertEquals(
-      run(Map(peerA -> IsBigLedgerPeer.BigLedgerPeer), ordinaryCap + size(1)),
-      SortedSet.from(ids)
-    )
-    assertEquals(
-      run(Map(peerA -> IsBigLedgerPeer.BigLedgerPeer), bigCap + size(1)),
-      SortedSet.empty[Int]
-    )
+    assertEquals(run(big, ordinaryCap + size(1)), SortedSet.from(ids))
+    assertEquals(run(big, bigCap + size(1)), SortedSet.empty[Int])
   }
 
   test("job assignment draws within the least-requested bucket, at random, respecting exclusions") {
@@ -350,8 +487,8 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     assertEquals(order(0, 6), Vector(0, 1, 2, 5, 3, 4))
     assertEquals(order(4, 6), Vector(5, 3, 4, 1, 2, 0))
     assertEquals(order(7, 10), Vector(3, 0, 4, 5, 7, 8, 6, 9, 2, 1))
-    // the budget: each job is 32 bytes, so three of them spend 96, and the pool is not exhausted
-    val (picked, _, _, exhausted) =
+    // the budget: each job is 32 bytes, so a fourth does not fit in 96, and its draw is undone
+    val (picked, undone, gen, stopped) =
       LeiosFetchLogic.pickJobs(
         StdGen.mk(4),
         SortedSet.empty,
@@ -359,7 +496,12 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
         96L
       )
     assertEquals(picked.map(_._1.toInt), Vector(5, 3, 4))
-    assert(!exhausted)
+    assertEquals(stopped, LeiosFetchLogic.PickingStopped.OverBudget)
+    assertEquals(undone.jobs.filter(_._2.multiplicity > 0).keySet, SortedSet(3, 4, 5))
+    assertEquals(
+      undone.pickLeastRequestedExcept(gen, SortedSet(3, 4, 5)).map(_._1.toInt),
+      Some(1)
+    )
     val (_, rest, _, done) =
       LeiosFetchLogic.pickJobs(
         StdGen.mk(0),
@@ -367,57 +509,51 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
         LeiosJobPool.of(size(1000000), 1, misses(0 to 5)),
         Long.MaxValue
       )
-    assert(done)
+    assertEquals(done, LeiosFetchLogic.PickingStopped.Exhausted)
     assertEquals(rest.jobs.values.map(_.multiplicity).toSet, Set(1))
   }
 
   test("only the announcement that takes an election's focus is tracked") {
-    val (hFocused, hRival) = (eb('a'), eb('b'))
-    val el = ElId(slot(5), Bytes(Vector[Byte](1)))
-    val (o1, woke1) = empty.announced(AnnouncementFields(el, hFocused, size(99)), None)
-    val (o2, woke2) = o1.announced(AnnouncementFields(el, hRival, size(99)), None)
-    assert(o2.ebState.contains(hFocused))
-    assert(!o2.ebState.contains(hRival))
-    assertEquals(o2.elFocus.get(el), Some(hFocused))
+    val el = election(5)
+    val (o1, woke1) = empty.announced(AnnouncementFields(el, eb('a'), size(99)), None)
+    val (o2, woke2) = o1.announced(AnnouncementFields(el, eb('b'), size(99)), None)
+    assertEquals(o2.ebState.keySet, SortedSet(point(5, 'a')))
+    assertEquals(o2.elFocus.get(el), Some(eb('a')))
     assert(woke1 && !woke2)
-    // too old: nothing
-    val pruned = empty.prunedToImmTip(slot(6))._2
-    assertEquals(
-      pruned.announced(AnnouncementFields(el, hFocused, size(99)), None),
-      (pruned, false)
-    )
   }
 
-  test("a certificate tracks an endorser block no announcement did, and moves the focus") {
-    val h = eb('a')
-    val el = ElId(slot(7), Bytes(Vector[Byte](2)))
-    val o = empty.focusCertifiedEb(AnnouncementFields(el, h, size(99)))
-    assertEquals(o.ebState.get(h), Some(EbState(slot(7), None, EbFetchState.NoBody)))
-    assertEquals(o.elFocus.get(el), Some(h))
-    assert(o.isFocused(h))
-    // a certificate for another endorser block of the election moves the focus off the first
-    val moved = o.focusCertifiedEb(AnnouncementFields(el, eb('b'), size(99)))
-    assert(!moved.isFocused(h) && moved.isFocused(eb('b')))
+  test("a certificate moves its election's focus and lists its endorser block, unless too old") {
+    val (pA, pB) = (point(10, 'a'), point(10, 'b'))
+    val listed = announced(empty, pA).focusElectionIfUnfocused(election(10), eb('b'))
+    val certified = listed.focusCertifiedEb(election(10), eb('b'))
+    assertEquals(listed.elFocus.get(election(10)), Some(eb('a')))
+    assertEquals(certified.elFocus.get(election(10)), Some(eb('b')))
+    assertEquals(certified.ebState.get(pB), Some(EbState(None, EbFetchState.NoBody)))
+    // a peer offering both is asked for the certified one only, and its other offer is kept
+    val body = OfferedHalves.Body(size(1024))
+    val d = decide(certified, offer(pA, body) ++ offer(pB, body), current = 11)
+    assertEquals(bodiesOf(d.requests, peerA).map(_._1), Vector(pB))
+    assertEquals(d.prunes.get(peerA).map(_.keys.toSortedSet), Some(SortedSet(pB)))
+    // older than what has been pruned: nothing changes
+    val pruned = LeiosOutstanding.empty[Pid](StdGen.mk(0), slot(20))
+    assertEquals(pruned.focusCertifiedEb(election(10), eb('a')), pruned)
   }
 
   test("a certificate leaves a body we already hold held") {
-    val h = eb('a')
-    val el = ElId(slot(7), Bytes(Vector[Byte](2)))
-    val o = empty
-      .recordMaxAnnouncementSlot(h, slot(7), None)
-      .acquireEbBody(h, LeiosJobPool.of(size(1000), 10, SortedMap.empty))
-      .focusCertifiedEb(AnnouncementFields(el, h, size(99)))
-    assert(o.ebState.get(h).exists(_.hasBody))
+    val p = point(7, 'a')
+    val held = empty.recordReferencedPoint(p, None).acquireEbBody(p, demoPool(Seq(0)))
+    assertEquals(held.focusCertifiedEb(election(7), eb('a')).ebState, held.ebState)
   }
 
-  test("two elections focusing one endorser block: pruning one leaves it focused") {
-    val h = eb('a')
+  test("a point is focused by an election of its own slot only, whichever pool's it is") {
     val o = empty
-      .focusElectionIfUnfocused(ElId(slot(3), fixtureIssuer), h)
-      .focusElectionIfUnfocused(ElId(slot(9), fixtureIssuer), h)
-    val pruned = o.prunedToImmTip(slot(5))._2
-    assert(pruned.isFocused(h))
-    assert(!pruned.prunedToImmTip(slot(10))._2.isFocused(h))
+      .focusElection(ElId(slot(5), Bytes(Vector.fill[Byte](28)(1))), eb('a'))
+      .focusElection(ElId(slot(5), Bytes(Vector.fill[Byte](28)(-1))), eb('b'))
+      .focusElection(ElId(slot(6), Bytes(Vector.fill[Byte](28)(1))), eb('c'))
+    assert(o.isFocused(point(5, 'a')) && o.isFocused(point(5, 'b')) && o.isFocused(point(6, 'c')))
+    assert(
+      !o.isFocused(point(6, 'a')) && !o.isFocused(point(5, 'c')) && !o.isFocused(point(4, 'a'))
+    )
   }
 
   test("jobs partition the misses greedily by count and bytes") {
@@ -432,10 +568,10 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       byCount.jobs.values.map(_.job.bytes).toVector,
       Vector(size(64), size(64), size(32))
     )
-    // the commitment is the hash of the covered hashes in offset order
+    // the commitment covers the hashes and the sizes in offset order
     assertEquals(
-      byCount.lookup(LeiosJobId(0)).map(_.root),
-      Some(JobRootHash.of(Vector(txHashOf(0), txHashOf(1))))
+      byCount.lookup(LeiosJobId(0)).map(_.commitment),
+      Some(JobCommitment.of(Vector(txHashOf(0) -> size(32), txHashOf(1) -> size(32))))
     )
     // an oversized transaction forms a job of its own
     assertEquals(LeiosJobPool.of(size(10), 5, misses(0 to 1)).jobs.size, 2)
@@ -460,10 +596,20 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
       LeiosJobPool.of(size(1000), 10, SortedMap.from(misses(0 to 1))(using Ordering.Int.reverse))
     val smallJob = small.lookup(LeiosJobId(0)).fold(fail("no job"))(identity)
     assertEquals(
-      LeiosFetchLogic.ingestJob(sized, LeiosJobId(0), smallJob).map(_.map(_._1)),
+      LeiosFetchLogic.checkJobCommitment(sized, LeiosJobId(0), smallJob).map(_.map(_._1)),
       Right(Vector(0, 1))
     )
-    assertEquals(job.root, JobRootHash.of(Vector(txHashOf(0), txHashOf(1))))
+    assertEquals(
+      job.commitment,
+      JobCommitment.of(Vector(0, 1).map(i => txHashOf(i) -> size(30L * 1024L)))
+    )
+  }
+
+  test("a job's commitment hashes each hash followed by its size in four big-endian bytes") {
+    val bytes = txHashOf(0).bytes ++ Bytes(Vector[Byte](0, 0, 1, 2)) ++
+      txHashOf(1).bytes ++ Bytes(Vector[Byte](-1, -2, -3, -4))
+    val sizes = Vector(txHashOf(0) -> size(0x102), txHashOf(1) -> size(0xfffefdfcL))
+    assertEquals(JobCommitment.of(sizes).bytes, Blake2b.hash256.hash(bytes))
   }
 
   test(
@@ -472,20 +618,16 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     // a budget that one body request of 600 bytes exhausts: only the first point walked is asked for
     val tight = env.copy(maxRequestedBytesSizePerPeer = size(600))
     val points = Vector(95L, 100L, 90L).map(s => point(s, ('a' + s % 26).toChar))
-    val o = points.foldLeft(empty)((acc, p) =>
-      acc
-        .recordMaxAnnouncementSlot(p.hash, p.slot, None)
-        .focusElectionIfUnfocused(ElId(p.slot, fixtureIssuer), p.hash)
-    )
-    val offer = PeerOffer(None, Some(size(600)), WhetherTxsClosureOffered.NotOffered)
+    val o = points.foldLeft(empty)(announced)
+    val body = PeerOffer(None, OfferedHalves.Body(size(600)))
     def offersIn(ordering: Ordering[EbPoint]) =
-      SortedMap.from(points.map(_ -> offer))(using ordering)
+      SortedMap.from(points.map(_ -> body))(using ordering)
     def run(peerOrdering: Ordering[Pid], pointOrdering: Ordering[EbPoint]) =
       LeiosFetchLogic
         .iteration(
           tight,
-          anyClosureSize,
-          Some(slot(100)),
+          anyBounds,
+          horizon(100),
           SortedMap.from(Vector(peerA, peerB).map(_ -> offersIn(pointOrdering)))(using
             peerOrdering
           ),
@@ -493,44 +635,35 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
           o
         )
         .requests
-        .toVector
     val reference = run(Ordering.Int, ebPointOrdering)
     // the freshest window oldest first: slot 90 is walked first, for both peers
     assertEquals(
-      reference.map((peer, reqs) => peer -> bodyRequests(reqs).map(_._1)),
-      Vector(peerA -> Vector(points(2).hash), peerB -> Vector(points(2).hash))
+      Vector(peerA, peerB).map(bodiesOf(reference, _).map(_._1)),
+      Vector(Vector(points(2)), Vector(points(2)))
     )
     assertEquals(run(Ordering.Int.reverse, ebPointOrdering.reverse), reference)
     assertEquals(run(Ordering.Int, ebPointOrdering.reverse), reference)
-    // the tiers alone, from a newest-first map
-    val (hi, lo) =
-      LeiosFetchLogic.priorityTiers(Some(slot(100)), BigInt(10), offersIn(ebPointOrdering.reverse))
-    assertEquals((hi ++ lo).map(_._1.slot.toBigInt), Vector[BigInt](90, 95, 100))
   }
 
   test("the peers draw their closure jobs in their order, whatever the offerings map's own") {
     // one job per 32-byte transaction, and a budget of one job: the generator's first draw goes to
     // the peer walked first, as the reference's fold over `Map (PeerId pid)` walks them
-    val h = eb('c')
-    val p = EbPoint(slot(10), h)
-    val o = empty
-      .recordMaxAnnouncementSlot(h, slot(10), None)
-      .acquireEbBody(h, LeiosJobPool.of(size(1000), 1, misses(0 to 5)))
-      .focusElectionIfUnfocused(ElId(slot(10), fixtureIssuer), h)
-    val offer = PeerOffer(None, None, WhetherTxsClosureOffered.Offered)
+    val p = point(10, 'c')
+    val o = announced(empty, p).acquireEbBody(p, LeiosJobPool.of(size(1000), 1, misses(0 to 5)))
+    val closure = offer(p, OfferedHalves.Closure)
     def run(peerOrdering: Ordering[Pid]) =
       LeiosFetchLogic
         .iteration(
           env.copy(maxRequestedBytesSizePerPeer = size(32)),
-          anyClosureSize,
-          Some(slot(11)),
-          SortedMap.from(Vector(peerA, peerB).map(_ -> Map(p -> offer)))(using peerOrdering),
+          anyBounds,
+          horizon(11),
+          SortedMap.from(Vector(peerA, peerB).map(_ -> closure))(using peerOrdering),
           Map.empty,
           o
         )
         .requests
         .map((peer, reqs) =>
-          peer -> reqs.toVector.collect { case LeiosFetchRequest.BlockTxs(_, _, jobs) =>
+          peer -> reqs.toVector.collect { case LeiosFetchRequest.BlockTxs(_, jobs) =>
             jobs.keys.toSortedSet.toVector
           }
         )
@@ -547,12 +680,12 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     val picked =
       NonEmptyVector.fromVectorUnsafe(pool.jobs.toVector.map((i, st) => LeiosJobId(i) -> st.job))
     val small = env.copy(maxRequestBytesSize = size(130))
-    val reqs = LeiosFetchLogic.batchTxsRequests(small, point(1, 'a'), LeiosJobPoolId.first, picked)
+    val reqs = LeiosFetchLogic.batchTxsRequests(small, point(1, 'a'), picked)
     assertEquals(
-      reqs.collect { case LeiosFetchRequest.BlockTxs(_, pool, jobs) =>
-        (pool, jobs.keys.toSortedSet.toVector)
+      reqs.collect { case LeiosFetchRequest.BlockTxs(p, jobs) =>
+        (p, jobs.keys.toSortedSet.toVector)
       },
-      Vector(LeiosJobPoolId.first -> Vector(0, 1), LeiosJobPoolId.first -> Vector(2))
+      Vector(point(1, 'a') -> Vector(0, 1), point(1, 'a') -> Vector(2))
     )
   }
 
@@ -574,213 +707,106 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     }
   }
 
+  /** The point held with one job per transaction of `ids`, and the decision's transactions requests
+    * to `peerA` for it, with the state after the decision.
+    */
+  private def heldAndAsked(
+      p: EbPoint,
+      ids: Seq[Int]
+  ): (LeiosOutstanding[Pid], Vector[LeiosFetchRequest.BlockTxs]) =
+    val held = announced(empty, p).acquireEbBody(p, LeiosJobPool.of(size(64), 1, misses(ids)))
+    val d = decide(held, offer(p, OfferedHalves.Closure))
+    (d.outstanding, txsOf(d.requests, peerA))
+
+  private def poolAt(o: LeiosOutstanding[Pid], p: EbPoint): Option[LeiosJobPool] =
+    o.ebState.get(p).map(_.fetch).collect { case EbFetchState.BodyAcquired(jobs) => jobs }
+
   test("a removed peer's budget, body requests and jobs are released") {
-    val h = eb('c')
-    val o = empty
-      .recordMaxAnnouncementSlot(h, slot(10), None)
-      .acquireEbBody(h, demoPool(0 to 4))
-      .focusElectionIfUnfocused(ElId(slot(10), fixtureIssuer), h)
-      .copy(requestedEbPeers = SortedMap(eb('z') -> NonEmptySet.of(peerA, peerB)))
-    val offers = SortedMap(
-      peerA -> SortedMap(
-        EbPoint(slot(10), h) -> PeerOffer(None, None, WhetherTxsClosureOffered.Offered)
-      )
+    val (p, z) = (point(10, 'c'), point(10, 'z'))
+    val (asked, _) = heldAndAsked(p, 0 to 4)
+    val o = asked.copy(
+      requestedEbPeers = SortedMap(z -> NonEmptySet.of(peerA, peerB)),
+      requestedEbsPerPeer = SortedMap(peerA -> NonEmptySet.one(z), peerB -> NonEmptySet.one(z))
     )
-    val after = LeiosFetchLogic
-      .iteration(env, anyClosureSize, Some(slot(11)), offers, Map.empty, o)
-      .outstanding
     assertEquals(
-      after.requestedJobsPerPeer.get(peerA).map(_.keySet),
-      Some(SortedSet(LeiosJobPoolOf(h, LeiosJobPoolId.first)))
+      o.requestedJobsPerPeer.get(peerA),
+      Some(SortedMap(p -> NonEmptySet.of(0, 1, 2, 3, 4)))
     )
-    val removed = LeiosFetchLogic.removePeer(peerA, after)
+    val removed = LeiosFetchLogic.removePeer(peerA, o)
     assertEquals(removed.requestedBytesSizePerPeer.get(peerA), None)
     assertEquals(removed.requestedJobsPerPeer.get(peerA), None)
-    assertEquals(removed.requestedEbPeers.get(eb('z')).map(_.toSortedSet), Some(SortedSet(peerB)))
-    removed.ebState.get(h).map(_.fetch) match
-      case Some(EbFetchState.BodyAcquired(pool, _)) =>
-        assertEquals(pool.jobs.values.map(_.multiplicity).toSet, Set(0))
-      case other => fail(s"not held: $other")
+    assertEquals(removed.requestedEbPeers, SortedMap(z -> NonEmptySet.one(peerB)))
+    assertEquals(removed.requestedEbsPerPeer, SortedMap(peerB -> NonEmptySet.one(z)))
+    assertEquals(poolAt(removed, p).map(_.jobs.values.map(_.multiplicity).toSet), Some(Set(0)))
   }
 
   test("a refund is made once: a peer refunded in bulk is not refunded again") {
-    val h = eb('a')
+    val p = point(1, 'a')
     val o = empty.copy(
       requestedBytesSizePerPeer = SortedMap(peerA -> size(100)),
-      requestedEbPeers = SortedMap(h -> NonEmptySet.of(peerA))
+      requestedEbPeers = SortedMap(p -> NonEmptySet.one(peerA)),
+      requestedEbsPerPeer = SortedMap(peerA -> NonEmptySet.one(p))
     )
-    val once = LeiosFetchLogic.refundEbRequest(peerA, h, size(100), o)
-    assertEquals(once.requestedBytesSizePerPeer.get(peerA), None)
-    assertEquals(once.requestedEbPeers.get(h), None)
-    assertEquals(LeiosFetchLogic.refundEbRequest(peerA, h, size(100), once), once)
+    val once = LeiosFetchLogic.refundEbRequest(peerA, p, size(100), o)
+    assertEquals(once, empty)
+    assertEquals(LeiosFetchLogic.refundEbRequest(peerA, p, size(100), once), once)
     val partial = LeiosFetchLogic.refundTxRequest(peerA, size(40), o)
     assertEquals(partial.requestedBytesSizePerPeer.get(peerA), Some(size(60)))
     assertEquals(LeiosFetchLogic.refundTxRequest(peerB, size(40), o), o)
   }
 
   test("completed jobs leave the pool for every peer and the peer's jobs in flight") {
-    val h = eb('c')
-    val o = empty
-      .recordMaxAnnouncementSlot(h, slot(10), None)
-      .acquireEbBody(h, LeiosJobPool.of(size(64), 1, misses(0 to 2)))
-      .focusElectionIfUnfocused(ElId(slot(10), fixtureIssuer), h)
-    val offers = SortedMap(
-      peerA -> SortedMap(
-        EbPoint(slot(10), h) -> PeerOffer(None, None, WhetherTxsClosureOffered.Offered)
-      )
-    )
-    val decision =
-      LeiosFetchLogic.iteration(env, anyClosureSize, Some(slot(11)), offers, Map.empty, o)
-    val txsRequests = decision.requests.get(peerA).toVector.flatMap(_.toVector).collect {
-      case r: LeiosFetchRequest.BlockTxs => r
-    }
-    assertEquals(txsRequests.size, 1)
-    val done = txsRequests.foldLeft(decision.outstanding)((acc, r) =>
-      LeiosFetchLogic.completeTxRequest(peerA, r, acc)
-    )
+    val p = point(10, 'c')
+    val (asked, requests) = heldAndAsked(p, 0 to 2)
+    assertEquals(requests.size, 1)
+    val done =
+      requests.foldLeft(asked)((acc, r) => LeiosFetchLogic.completeTxRequest(peerA, r, acc))
     assertEquals(done.requestedJobsPerPeer.get(peerA), None)
-    assert(done.ebState.get(h).exists {
-      case EbState(_, _, EbFetchState.BodyAcquired(pool, _)) => pool.isEmpty
-      case _                                                 => false
-    })
-    // with nothing left to fetch the offer is dropped
-    val again =
-      LeiosFetchLogic.iteration(env, anyClosureSize, Some(slot(11)), offers, Map.empty, done)
+    assert(poolAt(done, p).exists(_.isEmpty))
+    // with nothing left to fetch the whole offer is pruned
+    val offers = offer(p, OfferedHalves.Closure)
+    val again = decide(done, offers)
     assertEquals(again.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
-    assertEquals(again.drops.get(peerA).map(_.toSortedSet), Some(SortedSet(EbPoint(slot(10), h))))
+    assertEquals(left(again, offers), SortedMap.empty[EbPoint, PeerOffer])
   }
 
-  /** `h` announced at slot `at` and held with one job per transaction of `ids`, and the decision's
-    * transactions requests to `peer` for it, with the state after the decision.
-    */
-  private def heldAndAsked(
-      o: LeiosOutstanding[Pid],
-      h: EbHash,
-      at: Long,
-      ids: Seq[Int],
-      peer: Pid = peerA
-  ): (LeiosOutstanding[Pid], Vector[LeiosFetchRequest.BlockTxs]) =
-    val held = o
-      .recordMaxAnnouncementSlot(h, slot(at), None)
-      .acquireEbBody(h, LeiosJobPool.of(size(64), 1, misses(ids)))
-      .focusElectionIfUnfocused(ElId(slot(at), fixtureIssuer), h)
-    val offers = SortedMap(
-      peer -> SortedMap(
-        EbPoint(slot(at), h) -> PeerOffer(None, None, WhetherTxsClosureOffered.Offered)
-      )
-    )
-    val decision =
-      LeiosFetchLogic.iteration(env, anyClosureSize, Some(slot(at + 1)), offers, Map.empty, held)
-    (
-      decision.outstanding,
-      decision.requests.get(peer).toVector.flatMap(_.toVector).collect {
-        case r: LeiosFetchRequest.BlockTxs => r
-      }
-    )
-
-  private def jobsOf(o: LeiosOutstanding[Pid], h: EbHash): Option[(LeiosJobPool, LeiosJobPoolId)] =
-    o.ebState.get(h).map(_.fetch).collect { case EbFetchState.BodyAcquired(jobs, pool) =>
-      (jobs, pool)
-    }
-
-  test("a pool held again after a prune takes a new id, and a peer owing the old is asked for it") {
-    val h = eb('c')
-    val (old, next) = (LeiosJobPoolId.first, LeiosJobPoolId.first.next)
-    val (asked, stale) = heldAndAsked(empty, h, 10, 0 to 1)
-    val (_, replaced) = asked.prunedToImmTip(slot(11))
-    val (again, fresh) = heldAndAsked(replaced, h, 20, 2 to 3)
-    assertEquals(stale.map(_.pool), Vector(old))
-    assertEquals(jobsOf(again, h).map(_._2), Some(next))
-    // what the peer owes the old pool does not hide the new pool's jobs of the same numbers
-    assertEquals(
-      fresh.map(r => (r.pool, r.jobs.keys.toSortedSet.toVector)),
-      Vector(next -> Vector(0, 1))
-    )
-    assertEquals(
-      again.requestedJobsPerPeer.get(peerA),
-      Some(
-        SortedMap(
-          LeiosJobPoolOf(h, old) -> NonEmptySet.of(0, 1),
-          LeiosJobPoolOf(h, next) -> NonEmptySet.of(0, 1)
-        )
-      )
-    )
-  }
-
-  test("a removed peer's jobs owed to a replaced pool are not released in the new one") {
-    val h = eb('c')
-    val (asked, _) = heldAndAsked(empty, h, 10, 0 to 1)
-    val (_, replaced) = asked.prunedToImmTip(slot(11))
-    // another peer is asked for the new pool's jobs 0 and 1
-    val (again, fresh) = heldAndAsked(replaced, h, 20, 2 to 3, peer = peerB)
-    assert(fresh.nonEmpty)
-    val multiplicities =
-      (o: LeiosOutstanding[Pid]) => jobsOf(o, h).map(_._1.jobs.view.mapValues(_.multiplicity).toMap)
-    assertEquals(multiplicities(again), Some(Map(0 -> 1, 1 -> 1)))
-    val removed = LeiosFetchLogic.removePeer(peerA, again)
-    assertEquals(multiplicities(removed), multiplicities(again))
-    assertEquals(removed.requestedJobsPerPeer.keySet, Set(peerB))
-    // the peer that holds them releases them in the pool they were picked from
-    assertEquals(
-      multiplicities(LeiosFetchLogic.removePeer(peerB, again)),
-      Some(Map(0 -> 0, 1 -> 0))
-    )
-  }
-
-  test("only the pool that issued a request has jobs pending for its answer") {
-    val h = eb('c')
-    val (asked, stale) = heldAndAsked(empty, h, 10, 0 to 1)
-    val req = stale.headOption.getOrElse(fail("no request"))
+  test("an answer's pending jobs are those of its own point still in the pool") {
+    val p = point(10, 'c')
+    val (asked, requests) = heldAndAsked(p, 0 to 1)
+    val req = requests.headOption.getOrElse(fail("no request"))
     assertEquals(LeiosFetchLogic.pendingJobs(req, asked), req.jobs.toSortedMap)
     // another peer's answer retired job 0 already
-    val oneDone = asked.copy(ebState =
-      asked.ebState.updatedWith(h)(
-        _.map(st =>
-          st.copy(fetch = st.fetch match
-            case EbFetchState.BodyAcquired(jobs, pool) =>
-              EbFetchState.BodyAcquired(jobs.complete(LeiosJobId(0)), pool)
-            case other => other)
-        )
-      )
-    )
+    val job0 = req.copy(jobs = NonEmptyMap.one(0, req.jobs(0).getOrElse(fail("no job 0"))))
+    val oneDone = LeiosFetchLogic.completeTxRequest(peerB, job0, asked)
     assertEquals(LeiosFetchLogic.pendingJobs(req, oneDone).keySet, Set(1))
-    val (_, pruned) = asked.prunedToImmTip(slot(11))
-    assertEquals(LeiosFetchLogic.pendingJobs(req, pruned), SortedMap.empty[Int, LeiosJob])
-    val (again, _) = heldAndAsked(pruned, h, 20, 2 to 3)
-    assertEquals(LeiosFetchLogic.pendingJobs(req, again), SortedMap.empty[Int, LeiosJob])
-  }
-
-  test("an answer to a replaced pool retires none of its jobs and releases the peer's") {
-    val h = eb('c')
-    val (asked, stale) = heldAndAsked(empty, h, 10, 0 to 1)
-    val (_, pruned) = asked.prunedToImmTip(slot(11))
-    val (again, _) = heldAndAsked(pruned, h, 20, 2 to 3)
-    val late = stale.foldLeft(again)((acc, r) => LeiosFetchLogic.completeTxRequest(peerA, r, acc))
-    assertEquals(jobsOf(late, h), jobsOf(again, h))
-    assertEquals(jobsOf(late, h).map(_._1.jobs.keySet), Some(SortedSet(0, 1)))
-    // the old pool's ids are released; the peer's requests for the new pool's stay in flight
+    // an answer of the same endorser block at another slot has none
     assertEquals(
-      late.requestedJobsPerPeer.get(peerA),
-      Some(SortedMap(LeiosJobPoolOf(h, LeiosJobPoolId.first.next) -> NonEmptySet.of(0, 1)))
+      LeiosFetchLogic.pendingJobs(req.copy(point = point(11, 'c')), asked),
+      SortedMap.empty[Int, LeiosJob]
     )
-    // the same request retires its jobs from the pool that issued it
-    val done = stale.foldLeft(asked)((acc, r) => LeiosFetchLogic.completeTxRequest(peerA, r, acc))
-    assert(jobsOf(done, h).exists(_._1.isEmpty))
-    assertEquals(done.requestedJobsPerPeer.get(peerA), None)
+    assertEquals(
+      LeiosFetchLogic.pendingJobs(req, asked.prunedToImmTip(slot(11))),
+      SortedMap.empty[Int, LeiosJob]
+    )
   }
 
-  test("an answer is checked against each job's count, size and commitment") {
-    val job = LeiosJobPool
-      .of(size(1000), 10, misses(0 to 2))
-      .lookup(LeiosJobId(0))
-      .fold(fail("no job"))(identity)
-    val good = SortedMap(0 -> txBytesOf(0), 1 -> txBytesOf(1), 2 -> txBytesOf(2))
+  test("an answer is checked for its count, and against each job's size and commitment") {
     val id = LeiosJobId(0)
-    assertEquals(LeiosFetchLogic.checkJobSize(good, id, job), Right(()))
-    assertEquals(LeiosFetchLogic.ingestJob(good, id, job).map(_.map(_._1)), Right(Vector(0, 1, 2)))
+    val pool = LeiosJobPool.of(size(1000), 10, misses(0 to 2))
+    val job = pool.lookup(id).fold(fail("no job"))(identity)
+    val req: LeiosFetchRequest.BlockTxs =
+      LeiosFetchRequest.BlockTxs(point(1, 'a'), NonEmptyMap.one(0, job))
+    val txs = Vector(0, 1, 2).map(txBytesOf)
+    val good = SortedMap.from(txs.zipWithIndex.map(_.swap))
+    assertEquals(LeiosFetchLogic.alignedReply(req, txs), Right(good))
     assertEquals(
-      LeiosFetchLogic.checkJobSize(good - 2, id, job),
-      Left(LeiosTxsReplyFault.JobCountMismatch(id))
+      LeiosFetchLogic.alignedReply(req, txs.init),
+      Left(LeiosTxsReplyFault.WrongCount(3, 2))
+    )
+    assertEquals(LeiosFetchLogic.checkJobSize(good, id, job), Right(()))
+    assertEquals(
+      LeiosFetchLogic.checkJobCommitment(good, id, job).map(_.map(_._1)),
+      Right(Vector(0, 1, 2))
     )
     assertEquals(
       LeiosFetchLogic
@@ -789,72 +815,19 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
     )
     // the right sizes, the wrong transaction
     assertEquals(
-      LeiosFetchLogic.ingestJob(good.updated(2, txBytesOf(7)), id, job),
-      Left(LeiosTxsReplyFault.JobRootHashMismatch(id))
+      LeiosFetchLogic.checkJobCommitment(good.updated(2, txBytesOf(7)), id, job),
+      Left(LeiosTxsReplyFault.JobCommitmentMismatch(id))
     )
-  }
-
-  test("a body request uses the offered slot and retains an offer until its bounds are forecast") {
-    val h = eb('a')
-    val o = empty
-      .recordMaxAnnouncementSlot(h, slot(3), None)
-      .recordMaxAnnouncementSlot(h, slot(7), None)
-      .focusElectionIfUnfocused(ElId(slot(3), fixtureIssuer), h)
-    def decide(offer: PeerOffer, forecast: Word64 => Either[Unit, EbBounds]) =
-      LeiosFetchLogic
-        .iteration(
-          env,
-          forecast,
-          Some(slot(7)),
-          SortedMap(peerA -> SortedMap(EbPoint(slot(3), h) -> offer)),
-          Map.empty,
-          o
-        )
-    def run(offer: PeerOffer, forecast: Word64 => Either[Unit, EbBounds]) =
-      decide(offer, forecast).requests.get(peerA).map(_.toVector)
-    val viaNotify = PeerOffer(None, Some(size(50)), WhetherTxsClosureOffered.NotOffered)
+    // the right transactions, at a size the body does not declare: the total agrees, not the sizes
+    val declared = misses(0 to 1)
+      .updated(0, (txHashOf(0), size(31)))
+      .updated(1, (txHashOf(1), size(33)))
+    val odd = LeiosJobPool.of(size(1000), 10, declared).lookup(id).fold(fail("no job"))(identity)
+    assertEquals(LeiosFetchLogic.checkJobSize(good, id, odd), Right(()))
     assertEquals(
-      run(viaNotify, at => Either.cond(at == slot(3), EbBounds(size(51), size(9)), ())),
-      Some(
-        Vector(LeiosFetchRequest.Block(EbPoint(slot(3), h), size(50), EbBounds(size(51), size(9))))
-      )
+      LeiosFetchLogic.checkJobCommitment(good, id, odd),
+      Left(LeiosTxsReplyFault.JobCommitmentMismatch(id))
     )
-    // beyond the forecast and no bound of its own: not this pass
-    val deferred = decide(viaNotify, _ => Left(()))
-    assert(!deferred.requests.contains(peerA))
-    assert(!deferred.drops.contains(peerA))
-    val viaChainSync = PeerOffer(
-      Some(EbBounds(size(73), size(11))),
-      Some(size(50)),
-      WhetherTxsClosureOffered.Offered
-    )
-    assertEquals(
-      run(viaChainSync, _ => Left(())),
-      Some(
-        Vector(LeiosFetchRequest.Block(EbPoint(slot(3), h), size(50), EbBounds(size(73), size(11))))
-      )
-    )
-    // an offer of the closure only asks for no body
-    assertEquals(
-      run(
-        PeerOffer(None, None, WhetherTxsClosureOffered.Offered),
-        _ => Right(EbBounds(size(51), size(9)))
-      ),
-      None
-    )
-  }
-
-  test("an offer of an endorser block no election focuses is skipped, not dropped") {
-    val h = eb('a')
-    val o = empty.recordMaxAnnouncementSlot(h, slot(3), None)
-    val offers = SortedMap(
-      peerA -> SortedMap(
-        EbPoint(slot(3), h) -> PeerOffer(None, Some(size(5)), WhetherTxsClosureOffered.NotOffered)
-      )
-    )
-    val d = LeiosFetchLogic.iteration(env, anyClosureSize, Some(slot(3)), offers, Map.empty, o)
-    assertEquals(d.requests, SortedMap.empty[Pid, NonEmptyVector[LeiosFetchRequest]])
-    assertEquals(d.drops, SortedMap.empty[Pid, NonEmptySet[EbPoint]])
   }
 
   test("endorser-block hashes order as the reference's PackedBytes 32") {
@@ -877,17 +850,23 @@ class LeiosFetchLogicSuite extends ScalaCheckSuite:
   }
 
   test("offers combine field by field, the newer size winning") {
-    val older = PeerOffer(None, Some(size(1)), WhetherTxsClosureOffered.Offered)
-    val newer = PeerOffer(
-      Some(EbBounds(size(41), size(9))),
-      Some(size(2)),
-      WhetherTxsClosureOffered.NotOffered
+    import OfferedHalves.*
+    val (one, two) = (size(1), size(2))
+    val cases = Vector(
+      (Body(two), Body(one), Body(two)),
+      (Body(two), Closure, BodyAndClosure(two)),
+      (Body(two), BodyAndClosure(one), BodyAndClosure(two)),
+      (Closure, Body(one), BodyAndClosure(one)),
+      (Closure, Closure, Closure),
+      (Closure, BodyAndClosure(one), BodyAndClosure(one)),
+      (BodyAndClosure(two), Body(one), BodyAndClosure(two)),
+      (BodyAndClosure(two), Closure, BodyAndClosure(two)),
+      (BodyAndClosure(two), BodyAndClosure(one), BodyAndClosure(two))
     )
-    assertEquals(
-      newer.combine(older),
-      PeerOffer(Some(EbBounds(size(41), size(9))), Some(size(2)), WhetherTxsClosureOffered.Offered)
-    )
-    assertEquals(PeerOffer.empty.combine(older), older)
+    cases.foreach((newer, older, both) => assertEquals(newer.combine(older), both))
+    val bounds = Some(EbBounds(size(41), size(9)))
+    assertEquals(PeerOffer(None, Closure).combine(PeerOffer(bounds, Closure)).ebBounds, bounds)
+    assertEquals(PeerOffer(bounds, Closure).combine(PeerOffer(None, Closure)).ebBounds, bounds)
   }
 
   test("sizes are Word32s: their sums and differences wrap") {

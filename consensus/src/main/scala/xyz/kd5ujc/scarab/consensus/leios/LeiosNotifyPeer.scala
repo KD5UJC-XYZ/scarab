@@ -108,10 +108,9 @@ final case class LeiosNotifyPeerState(
   def blockOffer[E](point: EbPoint, claimed: BytesSize)(
       forecast: => Either[E, Option[Word32]]
   ): Either[InvalidOffer | E, LeiosNotifyPeerState] =
-    val seen = offers.getOrElse(point, PeerOffer.empty)
     if point.slot.toBigInt < pruneSlot.toBigInt then
       Left(InvalidOffer.OfferTooOld(point, pruneSlot))
-    else if seen.offeredBody.isDefined then
+    else if offers.get(point).exists(_.offered.offersBody) then
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Body))
     else if !announcedIt(point) then
       Left(InvalidOffer.BlockOfferWithoutAnnouncement(point, Word32.wrap(claimed.toLong)))
@@ -121,23 +120,23 @@ final case class LeiosNotifyPeerState(
         case Some(bound) if claimed == BytesSize.zero || claimed.toLong > bound.toLong =>
           Left(InvalidOffer.BlockOfferTooBig(point, Word32.wrap(claimed.toLong), bound))
         case Some(_) =>
-          Right(copy(offers = offers.updated(point, seen.copy(offeredBody = Some(claimed)))))
+          Right(offered(point, OfferedHalves.Body(claimed)))
       }
 
   /** `checkLeiosClosureOffer` (`LeiosDemoLogic.hs` 2256-2278): held to the same announcement as the
     * body offer and otherwise independent of it.
     */
   def closureOffer(point: EbPoint): Either[InvalidOffer, LeiosNotifyPeerState] =
-    val seen = offers.getOrElse(point, PeerOffer.empty)
     if point.slot.toBigInt < pruneSlot.toBigInt then
       Left(InvalidOffer.OfferTooOld(point, pruneSlot))
-    else if seen.closure == WhetherTxsClosureOffered.Offered then
+    else if offers.get(point).exists(_.offered.offersClosure) then
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Closure))
     else if !announcedIt(point) then Left(InvalidOffer.ClosureOfferWithoutAnnouncement(point))
-    else
-      Right(
-        copy(offers = offers.updated(point, seen.copy(closure = WhetherTxsClosureOffered.Offered)))
-      )
+    else Right(offered(point, OfferedHalves.Closure))
+
+  private def offered(point: EbPoint, halves: OfferedHalves): LeiosNotifyPeerState =
+    val offer = PeerOffer(None, halves)
+    copy(offers = offers.updated(point, offers.get(point).fold(offer)(offer.combine)))
 
 object LeiosNotifyPeerState:
   /** `emptyLeiosNotifyPeerState` (`LeiosDemoLogic.hs` 2158-2164): pruned to slot 0. */

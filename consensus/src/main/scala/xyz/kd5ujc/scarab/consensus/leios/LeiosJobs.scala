@@ -5,24 +5,29 @@ import cats.data.NonEmptySet
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.LeiosTxHash
 
-/** A job's commitment to the transactions it covers: the Blake2b-256 of their hashes concatenated
-  * in ascending offset order (`JobRootHash`, `jobRootHashOfTxHashes`, `LeiosDemoTypes/LeiosJobs.hs`
-  * 48-57 of ouroboros-consensus 2416493b). It lets an answer be checked against the job without the
-  * endorser block's body.
+/** A job's commitment to the transactions it covers and their sizes: the Blake2b-256 of each one's
+  * hash followed by its size in four big-endian bytes, in ascending offset order (`JobCommitment`,
+  * `jobCommitmentOfTxs`, `MiniProtocol/LeiosFetch/Jobs.hs:53-83` of ouroboros-consensus d6856cd1).
+  * It lets an answer be checked against the job without the endorser block's body. An answer whose
+  * transaction is not of the size the body declares fails it, as there.
   */
-opaque type JobRootHash = Bytes
+opaque type JobCommitment = Bytes
 
-object JobRootHash:
-  def of(hashes: Iterable[LeiosTxHash]): JobRootHash =
-    Blake2b.hash256.hash(Bytes.wrap(hashes.iterator.flatMap(_.bytes.toArray).toArray))
+object JobCommitment:
+  def of(txs: Iterable[(LeiosTxHash, BytesSize)]): JobCommitment =
+    Blake2b.hash256.hash(
+      Bytes.wrap(txs.iterator.flatMap((h, size) => h.bytes.toArray ++ size.bigEndian).toArray)
+    )
 
-  given CanEqual[JobRootHash, JobRootHash] = CanEqual.derived
+  extension (c: JobCommitment) def bytes: Bytes = c
+
+  given CanEqual[JobCommitment, JobCommitment] = CanEqual.derived
 
 /** The id of a job in its pool: 0-based, stable for the pool's lifetime (`LeiosJobId`,
-  * `LeiosJobs.hs` 72-73 at 2416493b). Another pool of the same endorser block numbers its own jobs
-  * from 0 again, so an id means a job only together with its pool's [[LeiosJobPoolId]].
+  * `Jobs.hs:103-107` at d6856cd1). A point's pool is built once, so a reply for a point names only
+  * that pool's jobs.
   */
 opaque type LeiosJobId = Int
 
@@ -30,64 +35,20 @@ object LeiosJobId:
   def apply(id: Int): LeiosJobId = id
   extension (id: LeiosJobId) def toInt: Int = id
 
-/** Which pool of jobs the fetch logic installed for an endorser block's body: each pool takes the
-  * next, from a count that no prune resets ([[LeiosOutstanding.nextJobPool]]). A transactions
-  * request names the pool its jobs were picked from, and its reply ingests and retires only that
-  * pool's jobs.
-  *
-  * An Improvement over the reference, approved by the owner on 2026-11-22
-  * (https://github.com/KD5UJC-XYZ/scarab/issues/54#issuecomment-7076220269): the reference's
-  * request carries the jobs' ids alone (`LeiosBlockTxsRequest`, `LeiosDemoTypes.hs` 343-353 at
-  * 2416493b). Once an endorser block is pruned while a request for it is in flight, announced again
-  * and its body acquired with other mempool hits, the new pool numbers other offsets from 0, and
-  * the late reply ingests the old job's offsets and retires the new pool's jobs of the same
-  * numbers, whose transactions are then never fetched (`restrictToPending` and `completeTxRequest`,
-  * `LeiosDemoLogic.hs` 1469-1478 and 1299-1333).
-  */
-opaque type LeiosJobPoolId = BigInt
-
-object LeiosJobPoolId:
-  /** The id the first pool takes. */
-  val first: LeiosJobPoolId = BigInt(0)
-
-  extension (id: LeiosJobPoolId) private[leios] def next: LeiosJobPoolId = id + 1
-
-  given CanEqual[LeiosJobPoolId, LeiosJobPoolId] = CanEqual.derived
-
-  /** By the id's count, so pools order by when they were installed. */
-  given Ordering[LeiosJobPoolId] = Ordering.BigInt
-
-/** One pool of one endorser block's jobs: what a peer's jobs in flight are keyed by
-  * ([[LeiosOutstanding.requestedJobsPerPeer]]), so the ids a peer owes one pool are never taken for
-  * another's jobs of the same numbers. The reference keys them by the endorser block alone
-  * (`requestedJobsPerPeer`, `LeiosDemoTypes.hs` 585 at 2416493b); an Improvement with
-  * [[LeiosJobPoolId]].
-  */
-final case class LeiosJobPoolOf(eb: EbHash, pool: LeiosJobPoolId) derives CanEqual
-
-object LeiosJobPoolOf:
-  /** By the endorser block's hash bytes, then the pool's id: the order a peer's jobs in flight are
-    * kept in, independent of the JVM's hash codes, as the reference's ordered maps are.
-    */
-  given Ordering[LeiosJobPoolOf] =
-    Ordering.by[LeiosJobPoolOf, (EbHash, LeiosJobPoolId)](k => (k.eb, k.pool))(using
-      Ordering.Tuple2(using LeiosOrders.ebHashOrdering, summon[Ordering[LeiosJobPoolId]])
-    )
-
 /** A unit of transaction-fetch work: the body offsets one `MsgLeiosBlockTxsRequest` fetches, the
   * size on the wire of those transactions and the commitment the answer is checked against
-  * (`LeiosJob`, `LeiosJobs.hs` 63-68 at 2416493b). A job covers at least one transaction.
+  * (`LeiosJob`, `Jobs.hs:85-101` at d6856cd1). A job covers at least one transaction.
   */
-final case class LeiosJob(offsets: NonEmptySet[Int], bytes: BytesSize, root: JobRootHash)
+final case class LeiosJob(offsets: NonEmptySet[Int], bytes: BytesSize, commitment: JobCommitment)
     derives CanEqual
 
-/** A job with how many peers have a request for it in flight (`LeiosJobState`, `LeiosJobs.hs`
-  * 80-81).
+/** A job with how many peers have a request for it in flight (`LeiosJobState`, `Jobs.hs:113-115` at
+  * d6856cd1).
   */
 final case class LeiosJobState(job: LeiosJob, multiplicity: Int) derives CanEqual
 
 /** The jobs of one acquired endorser block not yet fetched, with the reverse index by multiplicity
-  * that gives a least-requested job at once (`LeiosJobPool`, `LeiosJobs.hs` 89-95 at 2416493b). The
+  * that gives a least-requested job at once (`LeiosJobPool`, `Jobs.hs:117-129` at d6856cd1). The
   * index is the exact inverse of the multiplicities: every job is in the bucket of its own.
   */
 final case class LeiosJobPool private (
@@ -96,7 +57,7 @@ final case class LeiosJobPool private (
 ) derives CanEqual:
   import LeiosJobPool.*
 
-  /** `nullLeiosJobPool`: no job is left, the whole closure is fetched. */
+  /** `nullJobPool`: no job is left, the whole closure is fetched. */
   def isEmpty: Boolean = jobs.isEmpty
 
   /** `lookupJob`. */
@@ -106,7 +67,7 @@ final case class LeiosJobPool private (
   def restrictToPending[A](m: SortedMap[Int, A]): SortedMap[Int, A] =
     m.filter((k, _) => jobs.contains(k))
 
-  /** `pickLeastRequestedJobExcept` (`LeiosJobs.hs` 160-205 at 2416493b): a job of the lowest
+  /** `pickLeastRequestedJobExcept` (`Jobs.hs:199-253` at d6856cd1): a job of the lowest
     * multiplicity that is not `excluded`, drawn uniformly from those with the generator, with one
     * more request recorded for it; nothing, and no draw, if every job is excluded.
     */
@@ -130,8 +91,8 @@ final case class LeiosJobPool private (
         }
       }
 
-  /** `unpickJob` (`LeiosJobs.hs` 210-233): one request fewer in flight for the job, floored at
-    * zero; nothing if the job has been completed.
+  /** `unpickJob` (`Jobs.hs:255-284`): one request fewer in flight for the job, floored at zero;
+    * nothing if the job has been completed.
     */
   def unpick(id: LeiosJobId): LeiosJobPool =
     jobs.get(id.toInt).fold(this) { state =>
@@ -143,21 +104,21 @@ final case class LeiosJobPool private (
       )
     }
 
-  /** `completeJob` (`LeiosJobs.hs` 236-249): the job is fetched, gone from the pool. */
+  /** `completeJob` (`Jobs.hs:286-301`): the job is fetched, gone from the pool. */
   def complete(id: LeiosJobId): LeiosJobPool =
     jobs.get(id.toInt).fold(this) { state =>
       LeiosJobPool(jobs - id.toInt, bucketDelete(state.multiplicity, id.toInt, byMultiplicity))
     }
 
 object LeiosJobPool:
-  /** `emptyLeiosJobPool`. */
+  /** `emptyJobPool`. */
   val empty: LeiosJobPool = LeiosJobPool(SortedMap.empty, SortedMap.empty)
 
-  /** `mkLeiosJobPool` (`LeiosJobs.hs` 105-129 at 2416493b): the missing transactions, by offset,
-    * partitioned greedily in offset order. A job grows while it holds fewer than `maxJobTxCount`
-    * transactions and the next one keeps it within `maxJobBytes` (the sum a `Word32`, modulo 2^32^
-    * as the reference's), and always holds at least one. The misses are walked in ascending numeric
-    * offset order, as `IntMap.toAscList` walks them, whatever order the given map keeps.
+  /** `mkJobPool` (`Jobs.hs:131-170` at d6856cd1): the missing transactions, by offset, partitioned
+    * greedily in offset order. A job grows while it holds fewer than `maxJobTxCount` transactions
+    * and the next one keeps it within `maxJobBytes` (the sum a `Word32`, modulo 2^32^ as the
+    * reference's), and always holds at least one. The misses are walked in ascending numeric offset
+    * order, as `IntMap.toAscList` walks them, whatever order the given map keeps.
     */
   def of(
       maxJobBytes: BytesSize,
@@ -167,19 +128,19 @@ object LeiosJobPool:
     final case class Growing(
         offsets: NonEmptySet[Int],
         bytes: BytesSize,
-        hashes: Vector[LeiosTxHash]
+        txs: Vector[(LeiosTxHash, BytesSize)]
     )
-    def flush(g: Growing): LeiosJob = LeiosJob(g.offsets, g.bytes, JobRootHash.of(g.hashes))
+    def flush(g: Growing): LeiosJob = LeiosJob(g.offsets, g.bytes, JobCommitment.of(g.txs))
     val (done, last) =
       misses.toVector
         .sortBy(_._1)(using Ordering.Int)
         .foldLeft((Vector.empty[LeiosJob], Option.empty[Growing])) {
           case ((done, None), (off, (h, sz))) =>
-            (done, Some(Growing(NonEmptySet.one(off), sz, Vector(h))))
+            (done, Some(Growing(NonEmptySet.one(off), sz, Vector(h -> sz))))
           case ((done, Some(g)), (off, (h, sz))) =>
-            if g.hashes.sizeIs < maxJobTxCount && (g.bytes + sz) <= maxJobBytes then
-              (done, Some(Growing(g.offsets.add(off), g.bytes + sz, g.hashes :+ h)))
-            else (done :+ flush(g), Some(Growing(NonEmptySet.one(off), sz, Vector(h))))
+            if g.txs.sizeIs < maxJobTxCount && (g.bytes + sz) <= maxJobBytes then
+              (done, Some(Growing(g.offsets.add(off), g.bytes + sz, g.txs :+ (h -> sz))))
+            else (done :+ flush(g), Some(Growing(NonEmptySet.one(off), sz, Vector(h -> sz))))
         }
     val all = done ++ last.map(flush)
     val ids = all.indices
