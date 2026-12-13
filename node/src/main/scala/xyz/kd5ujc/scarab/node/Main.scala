@@ -3910,6 +3910,8 @@ object Main extends IOApp:
   ): Either[ConfigError, Map[String, List[String]]] =
     def bad[A](problem: ConfigProblem): Either[ConfigError, A] =
       Left(ConfigError(ConfigProblem.WithUsage(problem, usage)))
+    def takesValue(name: String): Boolean =
+      ValueFlags.contains(name) || RepeatedFlags(name) || command.adds(name)
     @annotation.tailrec
     def go(
         rest: List[String],
@@ -3917,8 +3919,12 @@ object Main extends IOApp:
     ): Either[ConfigError, Map[String, List[String]]] =
       rest match
         case Nil => Right(acc)
+        // a value attached to an option that takes one; attached to a switch, the token is no
+        // option at all, as optparse-applicative's switch matcher refuses it
         case token :: tail if command.attached(token).isDefined =>
-          go(command.attached(token).fold(tail)((flag, value) => flag :: value :: tail), acc)
+          command.attached(token).filter((flag, _) => takesValue(flag.drop(2))) match
+            case Some((flag, value)) => go(flag :: value :: tail, acc)
+            case None                => bad(ConfigProblem.UnknownFlag(token))
         case "--forge" :: tail =>
           if acc.contains("forge") then bad(ConfigProblem.DuplicateFlag("--forge"))
           else go(tail, acc.updated("forge", List("true")))

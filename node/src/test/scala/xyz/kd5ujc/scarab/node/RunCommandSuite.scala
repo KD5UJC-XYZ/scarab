@@ -105,6 +105,11 @@ class RunCommandSuite extends munit.CatsEffectSuite with FailsOnUncaught:
     assertEquals(options.db, Some(Path.of("db=1")))
     assertEquals(options.shutdownOn, Some(ShutdownOn.Block(block(7))))
     assertEquals(problem("--port="), ConfigProblem.FlagValue("port", ""))
+    assertEquals(
+      problem("--start-as-non-producing-node=--port=3001"),
+      ConfigProblem.UnknownFlag("--start-as-non-producing-node=--port=3001")
+    )
+    assertEquals(problem("--forge=true"), ConfigProblem.UnknownFlag("--forge=true"))
     assertEquals(Command.Run.attached("--db=db"), Some(("--db", "db")))
     assertEquals(Command.Follow.attached("--db=db"), None)
     assertEquals(Command.Run.attached("--=db"), None)
