@@ -361,6 +361,33 @@ class LeiosEbGateSuite extends FailsOnUncaught:
   }
 
   test(
+    "a closure acquired at another slot of the certified endorser block leaves its block parked"
+  ) {
+    announcingAndCertifying.flatMap { (announcing, certifying) =>
+      node(Vector.empty, _ => IO.unit) { n =>
+        n.pool.session.use { sender =>
+          val certified = EbPoint(Word64.clamped(announcing.header.slot), eb)
+          val others =
+            Vector(-1, 1).map(d => EbPoint(Word64.clamped(announcing.header.slot + d), eb))
+          for
+            _ <- sender.claim(Vector(announcing, certifying).map(_.header.hash))
+            _ <- sender.fillDelivered(Vector(announcing, certifying))
+            _ <- others.traverse_(n.pool.leios.acquired)
+            _ <- n.pool.admissions.reprocess
+            parked <- tip(n)
+            revision <- n.follower.headerChanges.revision
+            _ <- n.pool.leios.acquisitions.emit(Vector(LeiosAcquisition.EbTxs(certified)))
+            _ <- n.follower.headerChanges.changed(revision)
+            selected <- tip(n)
+          yield
+            assertEquals(parked, Some(announcing.header.hash))
+            assertEquals(selected, Some(certifying.header.hash))
+        }
+      }
+    }
+  }
+
+  test(
     "at a restart, a journaled certifying block whose closure is incomplete is not replayed, " +
       "and is selected once the closure completes"
   ) {
@@ -548,6 +575,10 @@ class LeiosEbGateSuite extends FailsOnUncaught:
         kept <- acquired.snapshot.map(_.contains(EbPoint(LeiosStoreSuite.slot(3), eb)))
         _ <- acquired.pruned(BigInt(4))
         gone <- acquired.snapshot.map(_.contains(EbPoint(LeiosStoreSuite.slot(3), eb)))
-      yield assertEquals((kept, gone), (true, false))
+        // acquired after the pruning passed it, as a write that lands late is: not recorded, so
+        // nothing is selected on an endorser block the store no longer holds
+        late <- acquired.acquired(EbPoint(LeiosStoreSuite.slot(3), eb))
+        still <- acquired.snapshot.map(_.contains(EbPoint(LeiosStoreSuite.slot(3), eb)))
+      yield assertEquals((kept, gone, late, still), (true, false, false, false))
     }
   }

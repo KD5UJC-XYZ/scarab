@@ -328,6 +328,31 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       assertEquals(checked, 0)
   }
 
+  test("an endorser block announced again is voted for only once its closure is acquired there") {
+    val again = EbPoint(later.slot, point.hash)
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick
+      _ <- advance(control, 3.seconds)
+      first <- run.voted
+      // the next block announces the same endorser block, which no peer offers at its slot yet
+      _ <- run.accept(laterAnnouncing, 101500.millis, of = again.slot)
+      _ <- run.announces(again, laterAnnouncing) *> control.tick
+      _ <- advance(control, 1.second)
+      announced <- run.voted
+      _ <- run.acquire(again) *> control.tick *> advance(control, 1.second)
+      acquired <- run.voted
+    yield
+      assertEquals(first.map(_.announcingRbHash).distinct, Vector(announcing))
+      assertEquals(announced, first, "the announcement alone brings no vote")
+      assertEquals(
+        acquired.map(_.announcingRbHash).distinct,
+        Vector(announcing, laterAnnouncing)
+      )
+  }
+
   test("the tip moving off stops the check; back before the window ends, revalidated and voted") {
     for
       run <- created

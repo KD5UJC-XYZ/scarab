@@ -1269,6 +1269,75 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       }
   }
 
+  dirs.test(
+    "an endorser block held whole and announced again is acquired there only once it is fetched there"
+  ) { dir =>
+    // the announcement alone acquires nothing, so the voter does not vote again on it; once its
+    // body is fetched for the newer slot, the store already holds its transactions
+    val txs = Vector.tabulate(2)(tx)
+    val eb = body(txs)
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
+    val (again, newest) = (pointOf(eb.encoded, 12), pointOf(eb.encoded, 14))
+    def announcedAt(p: EbPoint) =
+      LeiosAnnouncementToFocus(AnnouncementFields(ElId(p.slot, issuer), p.hash, size(eb)), None)
+    stored(dir / "leios").use { store =>
+      for
+        r <- rig(store, asking)
+        requests <- acquired(r, eb, request)
+        _ <- requests.traverse_(req => typed(r.arrival.blockTxs(peer, req, txs)))
+        first <- r.acquired
+        _ <- Vector(again, newest).traverse_(p =>
+          r.shared.toFocus.offer(announcedAt(p)) *> LeiosFetchKernel.focusAnnounced(r.shared)
+        )
+        onAnnouncement <- r.acquired
+        tracked <- r.shared.outstanding.get
+        (reasking, later) = asked(eb.encoded, size(eb), closure(eb), tracked, 12)
+        _ <- r.shared.outstanding.set(reasking)
+        laterRequests <- acquired(r, eb, later)
+        offered <- r.acquired
+        after <- r.shared.outstanding.get
+        points <- ok(store.scanEbPoints)
+      yield
+        assertEquals(
+          first,
+          Vector(bodyOf(request.point, eb), LeiosAcquisition.EbTxs(request.point))
+        )
+        assertEquals(onAnnouncement, Vector.empty, "an announcement acquires nothing")
+        assertEquals(held(tracked, again), Some(EbFetchState.NoBody))
+        assertEquals(held(tracked, newest), Some(EbFetchState.NoBody))
+        assertEquals(later.point, again)
+        assertEquals(laterRequests, Vector.empty, "nothing of the closure is left to fetch")
+        assertEquals(offered, Vector(bodyOf(again, eb), LeiosAcquisition.EbTxs(again)))
+        assertEquals(held(after, newest), Some(EbFetchState.NoBody))
+        assertEquals(points, Vector(request.point, again))
+    }
+  }
+
+  dirs.test("a closure is asked for at the slot it is offered at, not its hash's newest") { dir =>
+    // a server that does not hold the endorser block at the slot asked for ends the connection
+    val txs = Vector.tabulate(2)(tx)
+    val eb = body(txs)
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
+    stored(dir / "leios").use { store =>
+      for
+        r <- rig(store, asking)
+        _ <- typed(r.arrival.block(peer, request, eb.encoded))
+        held <- r.shared.outstanding.get
+        (reasking, newer) = asked(eb.encoded, size(eb), closure(eb), held, 12)
+        _ <- r.shared.outstanding.set(reasking)
+        _ <- typed(r.arrival.block(peer, newer, eb.encoded))
+        both <- r.shared.outstanding.get
+      yield
+        assertJobsLeft(both, request.point)
+        assertJobsLeft(both, newer.point)
+        Vector(request.point, newer.point).foreach { p =>
+          val requests = closureRequests(both, p)._2
+          assert(requests.nonEmpty)
+          assertEquals(requests.map(_.point).distinct, Vector(p))
+        }
+    }
+  }
+
   /** The endorser block of [[closureTxs]], as the node's own forge produces it in slot `at`. */
   private def forgedAt(at: Long): ForgedLeiosEb =
     ForgedLeiosEb.forge(
