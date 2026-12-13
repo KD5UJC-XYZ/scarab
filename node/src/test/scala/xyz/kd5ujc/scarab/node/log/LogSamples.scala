@@ -821,6 +821,14 @@ object LogSamples:
     StorageEvent.ReceivedReadmittedForgottenBlock(hash),
     StorageEvent.ScheduledGC(BigInt(1234), scala.concurrent.duration.FiniteDuration(70, "s")),
     StorageEvent.PerformedGC(BigInt(1234)),
+    StorageEvent.EndorserBlocksIncomplete(
+      cats.data.NonEmptyVector.one(
+        xyz.kd5ujc.scarab.protocol.EbPoint(
+          xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.fromUnsigned(4200L),
+          xyz.kd5ujc.scarab.protocol.EbHash.fromBytes(hash)
+        )
+      )
+    ),
     StorageEvent.VolatileResumed(10, 1, 300L),
     StorageEvent.ShutdownSnapshot(anchor, written = true)
   )

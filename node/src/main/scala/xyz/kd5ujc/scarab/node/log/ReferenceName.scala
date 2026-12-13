@@ -113,18 +113,18 @@ object ReferenceName:
         EventKind.FormatMigrated | EventKind.ImmutableOpened | EventKind.VolatileOpened |
         EventKind.ReceivedOpened | EventKind.ReceivedTruncated |
         EventKind.ReceivedInvalidFileNames | EventKind.ReceivedBlockAlreadyHere |
-        EventKind.ScheduledGC | EventKind.PerformedGC | EventKind.ChainSelStarvationEvent |
-        EventKind.ReceivedBlockDiscarded | EventKind.VolatileResumed | EventKind.NetworkRecorded |
-        EventKind.SnapshotSkipped | EventKind.SnapshotDeleted | EventKind.SnapshotNotDeleted |
-        EventKind.CheckpointNotDeleted | EventKind.SnapshotRestored | EventKind.SnapshotUnbound |
-        EventKind.SnapshotWritten | EventKind.SnapshotFailed | EventKind.SnapshotRefused |
-        EventKind.ReplayStarted | EventKind.ReplayProgress | EventKind.ReplayFinished |
-        EventKind.ShutdownSnapshot | EventKind.LeiosKernelMsg | EventKind.LeiosVoteScheduled |
-        EventKind.LeiosEbValidated | EventKind.LeiosTxsPrevalidated |
-        EventKind.LeiosPrevalidationSkipped | EventKind.LeiosVoted | EventKind.LeiosNotVoted |
-        EventKind.LeiosValidClaim | EventKind.ForgotLeiosCertBlocks |
-        EventKind.ReadmittedForgottenBlock | EventKind.LeiosBlockForged |
-        EventKind.LeiosBlockAnnounced | EventKind.LeiosBlockCertified |
+        EventKind.ScheduledGC | EventKind.PerformedGC | EventKind.EndorserBlocksIncomplete |
+        EventKind.ChainSelStarvationEvent | EventKind.ReceivedBlockDiscarded |
+        EventKind.VolatileResumed | EventKind.NetworkRecorded | EventKind.SnapshotSkipped |
+        EventKind.SnapshotDeleted | EventKind.SnapshotNotDeleted | EventKind.CheckpointNotDeleted |
+        EventKind.SnapshotRestored | EventKind.SnapshotUnbound | EventKind.SnapshotWritten |
+        EventKind.SnapshotFailed | EventKind.SnapshotRefused | EventKind.ReplayStarted |
+        EventKind.ReplayProgress | EventKind.ReplayFinished | EventKind.ShutdownSnapshot |
+        EventKind.LeiosKernelMsg | EventKind.LeiosVoteScheduled | EventKind.LeiosEbValidated |
+        EventKind.LeiosTxsPrevalidated | EventKind.LeiosPrevalidationSkipped |
+        EventKind.LeiosVoted | EventKind.LeiosNotVoted | EventKind.LeiosValidClaim |
+        EventKind.ForgotLeiosCertBlocks | EventKind.ReadmittedForgottenBlock |
+        EventKind.LeiosBlockForged | EventKind.LeiosBlockAnnounced | EventKind.LeiosBlockCertified |
         EventKind.LeiosCertifiedAndAnnounced | EventKind.Slf4j | EventKind.LeiosAdaptiveEb |
         EventKind.LeiosVoteArrivedTooLate | EventKind.LeiosAggregationFailed |
         EventKind.GetSnapshotFor | EventKind.ForgePrepared | EventKind.ForgePreparedPartial |

@@ -221,54 +221,23 @@
    ]
   },
   "def storage.RocksLeiosStore#promoteToImmutable": {
-   "class": "Gap",
-   "digest": "ee3765cf63beeb86",
+   "class": "Mirror",
+   "digest": "49821f19bf1ca3fd",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "a closure is copied only whole, as rc-2026w49 (d6856cd1, Maintenance.hs:145-157) promotes it; a promoted row whose closure is in part waits for the rest, where the reference refuses the promotion",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "note": "asked of the endorser block's hash, whose one body and closure the layout holds, where the reference asks at the point (#1688); an incomplete one is a typed error that names every one of them, where the reference throws at the first; a copy an earlier build made of part of a closure is completed",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
      "lines": [
-      96,
-      101
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlPromoteToImmutable"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Queries.hs",
-     "lines": [
-      118,
-      127
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sql_pin_eb"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
-     "lines": [
-      112,
+      104,
       168
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "copyEbToImmutable"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
-     "lines": [
-      126,
-      128
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "promotedSlotVar"
+     "symbol": "sqlPromoteToImmutable"
     }
    ]
   },

@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Outcome, Ref}
+import cats.effect.{IO, Outcome, Ref, Resource}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
@@ -267,31 +267,10 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
   private val boom = new java.io.IOException("the Leios store's write failed")
 
   /** `store`, its promotions of any endorser block failing with [[boom]]. */
-  private def failing(store: LeiosStore[IO]): LeiosStore[IO] = new LeiosStore[IO]:
-    def writeEbBody(
-        point: EbPoint,
-        eb: LeiosEb,
-        fills: Vector[LocalFill],
-        txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]) = store.writeEbBody(point, eb, fills, txs)
-    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[IO, LeiosStoreError]) =
-      store.writeTxs(point, txs)
-    def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = store.lookupEbBody(point)
-    def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
-      store.lookupEbClosure(point)
-    def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
-      store.lookupDownloadedEbClosure(point)
-    def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
-        Raise[IO, LeiosStoreError]
-    ) =
-      store.batchRetrieveTxs(point, offsets)
-    def scanEbPoints(using Raise[IO, LeiosStoreError]) = store.scanEbPoints
-    def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
-      store.scanCompleteEbClosuresNotOlderThanSlot(slot)
-    def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = store.garbageCollect(slot)
-    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+  private def failing(store: LeiosStore[IO]): LeiosStore[IO] = new ForwardingLeiosStore(store):
+    override def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
         raise: Raise[IO, LeiosStoreError]
-    ) =
+    ): IO[Unit] =
       if points.isEmpty then store.promoteToImmutable(slot, points)
       else raise.raise(LeiosStoreError.Io(boom))
 
@@ -309,6 +288,51 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     * no point of the store is at or before the certifier's slot.
     */
   private val reannounced = EbPoint(word64(certifierRef.slot + 5), certified.hash)
+
+  /** The Leios store of `dir`. */
+  private def leiosStore(dir: Path): Resource[IO, RocksLeiosStore[IO]] =
+    LeiosStoreLocks
+      .resource[IO]
+      .flatMap(locks =>
+        LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
+      )
+
+  /** The storage of `dir`, driving `leios` if there is one. */
+  private def opened(
+      dir: Path,
+      leios: Option[LeiosStore[IO]],
+      events: StorageEvents[IO] = _ => IO.unit,
+      beforeCopyStep: Option[ChainStorage.CopyStep => IO[Unit]] = None
+  )(using Handle[IO, NodeError]) =
+    ChainStorage.open[IO, Int](
+      dir,
+      config,
+      rules,
+      0,
+      events,
+      StateBacking.none[IO, Int],
+      _ => IO.unit,
+      leios = leios,
+      beforeCopyStep = beforeCopyStep
+    )(ReceivedBlockRecovery.startUp(epochSlots))
+
+  /** Endorser blocks of one transaction, each held whole. */
+  private def wholeAt(leios: LeiosStore[IO], points: Vector[EbPoint]): IO[Unit] =
+    stored(
+      points.traverse_(p => leios.writeEbBody(p, body(1), Vector.empty, SortedMap(0 -> tx(0))).void)
+    )
+
+  /** Both blocks handed to the copy runner in one extension. */
+  private def bothAged(recovered: ChainStorage.Recovered[IO, Int])(using
+      Handle[IO, NodeError]
+  ): IO[Unit] =
+    recovered.persistence.extended(announcerRef, announcing, Vector.empty, Anchor(None, 0)) *>
+      recovered.persistence.extended(
+        certifierRef,
+        certifying,
+        Vector(announcerRef, certifierRef),
+        Anchor(Some(certifierRef), 1)
+      ) *> recovered.persistence.published
 
   Vector(
     (
@@ -329,68 +353,182 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     )
   ).foreach { (how, at, others, collectedAt, expected) =>
     test(
-      s"an endorser block $how, whose promotion failed after its certifier's copy, is promoted " +
-        "at the next open, so a collection past it keeps it"
+      s"an endorser block $how, whose certifier an earlier build copied without promoting it, is " +
+        "promoted at the next open, so a collection past it keeps it"
     ) {
       StorageTestKit.tempDir.use { dir =>
-        val leiosStore = LeiosStoreLocks
-          .resource[IO]
-          .flatMap(locks =>
-            LeiosStoreSuite.allowing(RocksLeiosStore.resource[IO](dir / "leios", locks))
-          )
-        def opened(leios: LeiosStore[IO])(using Handle[IO, NodeError]) =
-          ChainStorage.open[IO, Int](
-            dir,
-            config,
-            rules,
-            0,
-            _ => IO.unit,
-            StateBacking.none[IO, Int],
-            _ => IO.unit,
-            leios = Some(leios)
-          )(ReceivedBlockRecovery.startUp(epochSlots))
         for
-          // the first run: both blocks are copied, and the certifier's promotion fails after its
-          // append, which stops the copy runner and so the storage
-          failed <- leiosStore.use { leios =>
-            stored((at +: others).traverse_ { p =>
-              leios.writeEbBody(p, body(1), Vector.empty, SortedMap(0 -> tx(0)))
-            }) *> typed(
-              opened(failing(leios))
-                .use(recovered =>
-                  recovered.persistence.extended(
-                    announcerRef,
-                    announcing,
-                    Vector(announcerRef),
-                    Anchor(Some(announcerRef), 0)
-                  ) *> recovered.persistence.published *> recovered.persistence.extended(
-                    certifierRef,
-                    certifying,
-                    Vector(certifierRef),
-                    Anchor(Some(certifierRef), 1)
-                  ) *> recovered.persistence.published *>
-                    recovered.backgroundStopped.timeout(60.seconds)
-                )
-            )
-          }
+          // the first run copies both blocks and promotes nothing, as a build that appended before
+          // it promoted left them when it stopped in between
+          _ <- leiosStore(dir).use(wholeAt(_, at +: others))
+          _ <- typed(opened(dir, None).use(r => bothAged(r) *> r.copied))
           _ <- snapshotsDropped(dir)
+          seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
           // the next run opens both stores again, then the store is collected past the certifier
-          reopened <- leiosStore.use { leios =>
-            typed(opened(leios).use(_.store.tip)).flatMap(tip =>
-              stored(leios.garbageCollect(word64(collectedAt))) *>
-                held(leios, at).map(tip -> _)
+          reopened <- leiosStore(dir).use { leios =>
+            typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)).flatMap(
+              tip =>
+                stored(leios.garbageCollect(word64(collectedAt))) *>
+                  held(leios, at).map(tip -> _)
             )
           }
+          events <- seen.get
         yield
-          assertEquals(
-            failed,
-            ChainStorage.BackgroundStopped.Failed(StorageError.LeiosStore(LeiosStoreError.Io(boom)))
-          )
-          assertEquals(reopened._1, Some(certifierRef), "the certifier was copied before it failed")
+          assertEquals(reopened._1, Some(certifierRef), "the certifier was copied")
           // the certified endorser block's body and closure are in the immutable partition
           assertEquals(reopened._2, expected)
+          assertEquals(
+            events.collect { case e: StorageEvent.EndorserBlocksIncomplete => e },
+            Vector()
+          )
       }
     }
+  }
+
+  test("the open reports a certified endorser block the store does not hold whole, and goes on") {
+    StorageTestKit.tempDir.use { dir =>
+      for
+        _ <- leiosStore(dir).use(leios =>
+          stored(leios.writeEbBody(certified, body(2), Vector.empty, SortedMap(0 -> tx(0)))) *>
+            wholeAt(leios, Vector(later))
+        )
+        _ <- typed(opened(dir, None).use(r => bothAged(r) *> r.copied))
+        _ <- snapshotsDropped(dir)
+        seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
+        (tip, late) <- leiosStore(dir).use(leios =>
+          typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)).product(
+            // promotion passed the immutable tip all the same: a write at the older point is dropped
+            stored(
+              leios.writeTxs(certified, SortedMap(1 -> tx(1))) *>
+                leios.batchRetrieveTxs(certified, SortedSet(0, 1))
+            )
+          )
+        )
+        events <- seen.get
+      yield
+        assertEquals(tip, Some(certifierRef))
+        assertEquals(
+          events.collect { case e: StorageEvent.EndorserBlocksIncomplete => e },
+          Vector(StorageEvent.EndorserBlocksIncomplete(NonEmptyVector.one(certified)))
+        )
+        assertEquals(late, SortedMap(0 -> tx(0)))
+    }
+  }
+
+  test("a promotion that fails appends no block of its copy, and the next run copies them all") {
+    StorageTestKit.tempDir.use { dir =>
+      for
+        (stopped, held) <- leiosStore(dir).use(leios =>
+          wholeAt(leios, Vector(certified)) *> typed(
+            opened(dir, Some(failing(leios))).use(recovered =>
+              bothAged(recovered) *> recovered.backgroundStopped.timeout(60.seconds) product
+                recovered.store.tip
+            )
+          )
+        )
+        _ <- snapshotsDropped(dir)
+        resumed <- leiosStore(dir).use(leios =>
+          typed(opened(dir, Some(leios)).use(r => IO.pure(r.volatile.map(_._1))))
+        )
+      yield
+        assertEquals(
+          stopped,
+          ChainStorage.BackgroundStopped.Failed(StorageError.LeiosStore(LeiosStoreError.Io(boom)))
+        )
+        assertEquals(held, None, "not even the block before the certifying one")
+        assertEquals(resumed, Vector(announcerRef, certifierRef))
+    }
+  }
+
+  test(
+    "a certified endorser block the store does not hold whole stops the copy, appending nothing"
+  ) {
+    StorageTestKit.tempDir.use { dir =>
+      leiosStore(dir)
+        .use(leios =>
+          stored(leios.writeEbBody(certified, body(2), Vector.empty, SortedMap(0 -> tx(0)))) *>
+            typed(
+              opened(dir, Some(leios)).use(recovered =>
+                bothAged(recovered) *> recovered.backgroundStopped.timeout(60.seconds) product
+                  recovered.store.tip
+              )
+            )
+        )
+        .map { (stopped, tip) =>
+          assertEquals(
+            stopped,
+            ChainStorage.BackgroundStopped.Failed(
+              StorageError.LeiosStore(
+                LeiosStoreError.IncompleteClosures(NonEmptyVector.one(certified))
+              )
+            )
+          )
+          assertEquals(tip, None)
+        }
+    }
+  }
+
+  test(
+    "a copy stopped before any of its steps leaves no certifying block without its endorser block"
+  ) {
+    // the steps of the one round that copies both blocks, in the reference's order
+    val steps = Vector(
+      ChainStorage.CopyStep.Promote,
+      ChainStorage.CopyStep.Append(announcerRef),
+      ChainStorage.CopyStep.Append(certifierRef),
+      ChainStorage.CopyStep.Schedule(certifierRef.slot),
+      ChainStorage.CopyStep.Advance(certifierRef),
+      ChainStorage.CopyStep.Collect
+    )
+    val stop = new RuntimeException("stopped at a step of the copy")
+    steps.zipWithIndex.traverse { (at, i) =>
+      StorageTestKit.tempDir.use { dir =>
+        for
+          taken <- Ref.of[IO, Vector[ChainStorage.CopyStep]](Vector.empty)
+          before = (step: ChainStorage.CopyStep) =>
+            taken.update(_ :+ step) *> IO.raiseError(stop).whenA(step == at)
+          (stopped, tip, promoted) <- leiosStore(dir).use(leios =>
+            wholeAt(leios, Vector(certified)) *> typed(
+              opened(dir, Some(leios), beforeCopyStep = Some(before)).use(recovered =>
+                (
+                  bothAged(recovered) *> recovered.backgroundStopped.timeout(60.seconds),
+                  recovered.store.tip,
+                  stored(leios.stored(certified.hash)).map(_.immutable.closure)
+                ).tupled
+              )
+            )
+          )
+          _ <- snapshotsDropped(dir)
+          // the next run: what it finds immutable and volatile, what it can select, and the copy
+          // of the rest
+          (tipThen, volatile, acquirable) <- leiosStore(dir).use(leios =>
+            typed(
+              opened(dir, Some(leios)).use(recovered =>
+                (
+                  recovered.store.tip,
+                  IO.pure(recovered.volatile.map(_._1)),
+                  stored(leios.scanCompleteEbClosuresNotOlderThanSlot(word64(0)))
+                ).tupled
+              )
+            )
+          )
+          seen <- taken.get
+        yield
+          val where = s"stopped before $at"
+          assertEquals(stopped, ChainStorage.BackgroundStopped.Defect(stop), where)
+          assertEquals(seen, steps.take(i + 1), where)
+          assertEquals(promoted, Option.when(i >= 1)(SortedMap(0 -> tx(0))), where)
+          assertEquals(
+            tip,
+            if i >= 3 then Some(certifierRef) else Option.when(i == 2)(announcerRef),
+            where
+          )
+          assertEquals(tipThen, tip, where)
+          assertEquals(volatile, Vector(announcerRef, certifierRef), where)
+          // a block not yet immutable can be selected again: its endorser block is still listed
+          assertEquals(acquirable, Vector(certified), where)
+      }
+    }.void
   }
 
   /** Two transactions of the public Leios testnet's endorser block of slot 1,455,869, which decode

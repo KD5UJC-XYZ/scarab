@@ -242,14 +242,16 @@ transactions then held. `writeTxs` writes the volatile closure, allocating it, a
 where the store holds no body at the point, and a transaction that is not in the body or of another
 size than declared. No write says which closures it completed: what is acquired, and at which point,
 the fetch logic knows (#1688).
-`promoteToImmutable` pins every volatile or marked row of the hash; a hash with a pinned row and a
-volatile closure is copied, by the write that pins it or by a later write of its closure, as the
-reference's copier copies it: its newest row, its body and its closure go into the immutable
-partition, each only if it is not there yet, and its pinned rows become copied, so each copy cycle adds
-the newest row of its time and the immutable closure is the one first copied. It is also given the
+`promoteToImmutable` promotes the endorser blocks it is given, all of them or none, in one batch, as the
+reference's does (`sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-168` at d6856cd1). One the
+immutable partition holds whole is left as it is. One whose whole closure the volatile partition holds is
+copied: the hash's newest row, its body and the transactions the immutable closure lacks go into the
+immutable partition, and its rows become copied. If any is whole in neither partition, nothing is written
+and `IncompleteClosures` names those. It is also given the
 slot of the last promoted block, which the store keeps in memory: a later write at an older point is
-dropped, unless the point is pinned and waits for its closure (`isPromoted`, `Impl/SQLite.hs:287-290`
-at d6856cd1). `garbageCollect(slot)`
+dropped (`isPromoted`, `Impl/SQLite.hs:287-290` at d6856cd1). A row can still be pinned without its
+closure in a store of an earlier build, or one imported from the reference's earlier schema: it takes
+that write, and the write of its closure copies it. `garbageCollect(slot)`
 first sweeps the hashes all of whose rows are marked, as a reference database whose sweep had not run
 holds them, then marks and sweeps at once each hash with a volatile or copied row older than the slot,
 unless a row of the hash is pinned or at or after the slot: the hash's rows, body and closure go from
@@ -275,21 +277,22 @@ can apply a certifying block from its stored closure (`LeiosStorage.follows`). A
 and the store's typed cause.
 
 The chain database drives the open store as the reference's ChainDB background drives its LeiosDB
-(`ChainDB/Impl/Background.hs` at ouroboros-consensus 2416493b). Each copy of blocks to the immutable
-store promotes, in one `promoteToImmutable` call once the blocks are appended and before the copy's
-collection is scheduled, the endorser block each copied ranking block certifies: the one its
-predecessor announced, at the predecessor's slot, read from the copied blocks and the immutable tip
-before the copy, where the reference reads its VolatileDB (`copyToImmutableDB` and `certifiedEb`,
-230-310). Each collection of the received log then collects the store at its slot
-(`garbageCollectBlocks`, 547-559; both `LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned
+(`ChainDB/Impl/Background.hs` at ouroboros-consensus d6856cd1). Each copy of blocks to the immutable
+store first promotes, in one `promoteToImmutable` call before any of the blocks is appended, the
+endorser block each of them certifies: the one its predecessor announced, at the predecessor's slot,
+read from the blocks to copy and the immutable tip (`copyToImmutableDB` and `certifiedEbs`, 221-302).
+So a ranking block is in the immutable store only with its endorser block promoted, a promotion that
+fails appends nothing, and a run that stops in between copies the same blocks again. Each collection of
+the received log then collects the store at its slot (`garbageCollectBlocks`; both
+`LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned
 apart from it, with the fetch state, as the ledger's immutable tip moves (`pruneLeiosFetchToImmTip`,
 `MiniProtocol/LeiosFetch/Kernel.hs` 643-670 at d6856cd1). A failure of either stops the node, as the
-collection's failure does. A copy appends before it promotes, so a run that stopped in between, or
-whose promotion failed, leaves a certifying block immutable and its endorser block unpinned; the
-reference leaves it so, and its next collection can delete that endorser block. Scarab's open closes
-the window, an Improvement ([decisions register](../decisions.md#genesis-storage-and-keys),
-2026-11-21): before any collection can run it promotes what the immutable blocks certify, walking
-those at or after the slot of the oldest block of the selected-chain log, with the predecessor of the
+collection's failure does. The copies of earlier builds appended before they promoted, as the
+reference's did at 2416493b, so one that stopped in between left a certifying block immutable and its
+endorser block for the next collection to delete. Scarab's open closes that window, an Improvement
+([decisions register](../decisions.md#genesis-storage-and-keys), 2026-11-21): before any collection can
+run it promotes what the immutable blocks certify, reporting what the store does not hold whole
+(`endorserBlocksIncomplete`), walking those at or after the slot of the oldest block of the selected-chain log, with the predecessor of the
 first. Each block is logged by the extension that applies it, before its copy, and the log is
 collected only below the tip of a copy whose promotion returned, so every block of a copy whose
 promotion did not return is still logged, whatever slot its endorser block is held at

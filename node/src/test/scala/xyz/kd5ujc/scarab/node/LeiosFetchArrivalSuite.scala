@@ -56,8 +56,9 @@ import xyz.kd5ujc.scarab.protocol.{
   TxBitmaps,
   TxLocation
 }
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.storage.{
+  ForwardingLeiosStore,
   LeiosEb,
   LeiosStore,
   LeiosStoreError,
@@ -1702,9 +1703,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
 
   /** A store whose writes of a body fail with `error`. */
   private final class Failing(underlying: LeiosStore[IO], error: LeiosStoreError)
-      extends LeiosStore[IO]:
-    export underlying.{writeEbBody as _, *}
-    def writeEbBody(
+      extends ForwardingLeiosStore(underlying):
+    override def writeEbBody(
         point: EbPoint,
         body: LeiosEb,
         fills: Vector[LocalFill],
@@ -1715,9 +1715,9 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   private final case class BodyGate(reached: Queue[IO, Unit], open: Deferred[IO, Unit])
 
   /** A store whose writes of a body wait at `gate`. */
-  private final class Gated(underlying: LeiosStore[IO], gate: BodyGate) extends LeiosStore[IO]:
-    export underlying.{writeEbBody as _, *}
-    def writeEbBody(
+  private final class Gated(underlying: LeiosStore[IO], gate: BodyGate)
+      extends ForwardingLeiosStore(underlying):
+    override def writeEbBody(
         point: EbPoint,
         body: LeiosEb,
         fills: Vector[LocalFill],
@@ -1732,9 +1732,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     * for them, and wait there until it opens.
     */
   private final class GatedTxs(underlying: LeiosStore[IO], gates: Ref[IO, List[TxsGate]])
-      extends LeiosStore[IO]:
-    export underlying.{writeTxs as _, *}
-    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
+      extends ForwardingLeiosStore(underlying):
+    override def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
         Raise[IO, LeiosStoreError]
     ): IO[Unit] =
       gates
@@ -1749,9 +1748,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
 
   /** A store that records its writes in the order they land. */
   private final class Recording(underlying: LeiosStore[IO], log: Ref[IO, Vector[Written]])
-      extends LeiosStore[IO]:
-    export underlying.{writeEbBody as _, writeTxs as _, *}
-    def writeEbBody(
+      extends ForwardingLeiosStore(underlying):
+    override def writeEbBody(
         point: EbPoint,
         body: LeiosEb,
         fills: Vector[LocalFill],
@@ -1759,7 +1757,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
       underlying.writeEbBody(point, body, fills, txs) <*
         log.update(_ :+ Written.Body(txs.keys.toVector, fills))
-    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
+    override def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
         Raise[IO, LeiosStoreError]
     ): IO[Unit] =
       underlying.writeTxs(point, txs) <* log.update(_ :+ Written.Txs(txs.keys.toVector))

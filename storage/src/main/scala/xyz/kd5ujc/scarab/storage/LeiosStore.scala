@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import cats.data.NonEmptyVector
 import cats.mtl.Raise
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
@@ -59,6 +60,9 @@ enum LeiosStoreError extends DomainError:
   /** An imported body for `hash` that differs from the one stored. */
   case BodyConflict(hash: EbHash)
 
+  /** Endorser blocks to promote that neither partition holds whole. */
+  case IncompleteClosures(points: NonEmptyVector[EbPoint])
+
   /** The store was released. */
   case Closed
 
@@ -77,6 +81,9 @@ enum LeiosStoreError extends DomainError:
     case CorruptBody(hash, e) => s"the stored body of ${hash.bytes.hex} does not decode: $e"
     case BodyConflict(hash) =>
       s"the body imported for ${hash.bytes.hex} differs from the one stored"
+    case IncompleteClosures(points) =>
+      val named = points.map(p => s"${p.hash.bytes.hex} at slot ${p.slot.toBigInt}")
+      s"no complete closure to promote for ${named.toVector.mkString(", ")}"
     case Closed => "the Leios store is closed"
     case Io(e)  => s"the Leios store failed: ${e.getMessage}"
 
@@ -187,16 +194,16 @@ trait LeiosStore[F[_]]:
     */
   def garbageCollect(slot: Word64)(using Raise[F, LeiosStoreError]): F[Unit]
 
-  /** Promote the points' endorser blocks (`leiosDbPromoteToImmutable`): every [[EbStatus.Volatile]]
-    * or [[EbStatus.Marked]] row of each hash becomes [[EbStatus.Certified]], and a hash whose
-    * volatile partition holds its closure is copied into the immutable partition: its newest row,
-    * its body and its closure, each if not there yet, its certified rows becoming
-    * [[EbStatus.Copied]]. A later write of the volatile closure of a hash with a certified row
-    * copies it the same way. Promotion then has passed `slot`, the last promoted block's: for the
-    * rest of the run a write at an older point is dropped, as the immutable chain does not need it,
-    * unless the point's row is certified and waits for its closure (`isPromoted`,
-    * `Impl/SQLite.hs:287-290`, and `sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-128`,
-    * at d6856cd1).
+  /** Promote the points' endorser blocks (`leiosDbPromoteToImmutable`, ouroboros-consensus d6856cd1
+    * `Storage/LeiosDB/API.hs:59-68`): the immutable partition holds each whole once the write is
+    * done, and collection never takes it from there. One it holds whole already is left as it is.
+    * If the store holds any of them in part or not at all, nothing is promoted and
+    * [[LeiosStoreError.IncompleteClosures]] names those, as the reference throws.
+    *
+    * Promotion then has passed `slot`, the last promoted block's: for the rest of the run a write
+    * at an older point is dropped, as the immutable chain does not need it, unless the point's row
+    * is pinned ([[EbStatus.Certified]]) and waits for its closure, as an imported store or one of
+    * an earlier build can hold it (`isPromoted`, `Impl/SQLite.hs:287-290`).
     */
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[F, LeiosStoreError]

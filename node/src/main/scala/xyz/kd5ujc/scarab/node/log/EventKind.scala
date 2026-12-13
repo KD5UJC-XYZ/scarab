@@ -374,6 +374,9 @@ enum EventKind(val area: Area, val severity: Severity):
   case ScheduledGC extends EventKind(Area.Storage, Severity.Debug)
   case PerformedGC extends EventKind(Area.Storage, Severity.Debug)
 
+  /** Endorser blocks an immutable block certifies that the Leios store does not hold whole. */
+  case EndorserBlocksIncomplete extends EventKind(Area.Storage, Severity.Warning)
+
   /** Debug, as the reference's ChainDB traces `ChainSelStarvationEvent` (cardano-node 11.1.3
     * `cardano-node/src/Cardano/Node/Tracing/Tracers/ChainDB.hs` 182-183 and 212): an edge of chain
     * selection's starvation.
