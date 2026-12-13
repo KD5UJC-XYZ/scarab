@@ -144,7 +144,7 @@ reference's ChainDB writes it.
 A block's way through the node is seven lines, the reference's traces with their fields: `downloadedHeader`,
 `sendFetchRequest` and `completedBlockFetch` as it comes in, `addedToCurrentChain` or `switchedToAFork` as it is
 adopted, `serverHeaderUpdate` and `sendBlock` as it goes out. They are what an evaluation reads to tell where a
-block's time goes, a line or more for each block, so without a flag none is written and no line is built: the servers
+block's time goes (`sendFetchRequest` is one for each range requested, named by its last block), so without a flag none is written and no line is built: the servers
 are given nothing to tell, and the peers' observations and the adoptions are dropped before their lines are made.
 What stays is mainly a reading of the wall clock as each header, or each batch of headers, arrives, as each block
 request is sent and as each block arrives, and the adoption's event, still built and passed to the metrics, which do not read it.
@@ -164,7 +164,7 @@ the line (`--log-severity file:Node.ResourceStats=Info`).
 | `CentiCpu`, `RSS`, `Threads`, `FsRd`, `FsWr`, `CentiBlkIO` | the kernel's figures of the process | the same |
 | `CentiGC` | CPU time of the collector's threads | CPU time of GHC's collector |
 | `CentiMut` | `CentiCpu` less `CentiGC`, so the JIT compiler's time is in it | CPU time of the program |
-| `GcsMinor`, `GcsMajor` | young collections; full collections of the old generation, and the pauses of G1's concurrent cycles (its bean counts Remark and Cleanup, so two for one cycle) | collections of the young and of all generations |
+| `GcsMinor`, `GcsMajor` | young collections; full collections of the old generation, and the Remark and Cleanup pauses of G1's concurrent cycles | collections of the young and of all generations |
 | `Alloc` | bytes the threads allocated on the heap | the same, of GHC's heap |
 | `Live` | heap in use after the last collection of each part of it | live data at the last collection |
 | `Heap` | committed heap | memory the GHC runtime holds |
