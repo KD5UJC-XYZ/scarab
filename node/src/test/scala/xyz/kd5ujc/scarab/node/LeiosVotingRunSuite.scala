@@ -583,14 +583,14 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
           Vector(xyz.kd5ujc.scarab.protocol.LeiosTxHash.fromBytes(rbHash(36).bytes) -> endorsement)
         LeiosVoter
           .validate[IO, Unit, String](
-            h =>
-              IO(assertEquals(h, point.hash)) *> step(
+            p =>
+              IO(assertEquals(p, point)) *> step(
                 Did.ReadBody,
                 cost,
                 Option.when(body)(endorsement)
               ),
-            h =>
-              IO(assertEquals(h, point.hash)) *> step(
+            p =>
+              IO(assertEquals(p, point)) *> step(
                 Did.ReadClosure,
                 cost,
                 Option.when(closure)(txs)

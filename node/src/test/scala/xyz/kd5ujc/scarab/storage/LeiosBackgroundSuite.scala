@@ -23,7 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{Block, ChainError, DijkstraBlockDefect, NodeErr
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.{ReceivedBlockRecovery, RecordedLeiosClosure}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import fs2.io.file.Path
 
@@ -123,12 +123,8 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     stored(
       (
         store.scanEbPoints,
-        Vector(certified, unvetoed, later).traverse(p =>
-          store.lookupEbBody(p.hash).map(_.isDefined)
-        ),
-        Vector(certified, unvetoed, later).traverse(p =>
-          store.lookupEbClosure(p.hash).map(_.isDefined)
-        )
+        Vector(certified, unvetoed, later).traverse(p => store.lookupEbBody(p).map(_.isDefined)),
+        Vector(certified, unvetoed, later).traverse(p => store.lookupEbClosure(p).map(_.isDefined))
       ).mapN(Held.apply)
     )
 
@@ -277,13 +273,13 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
     ) = store.writeEbBody(point, eb, fills)
     def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
       store.writeTxs(point, txs)
-    def lookupEbBody(hash: EbHash)(using Raise[IO, LeiosStoreError]) = store.lookupEbBody(hash)
-    def lookupEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
-      store.lookupEbClosure(hash)
-    def lookupDownloadedEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) =
-      store.lookupDownloadedEbClosure(hash)
-    def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
-      store.batchRetrieveTxs(hash, offsets)
+    def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = store.lookupEbBody(point)
+    def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+      store.lookupEbClosure(point)
+    def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+      store.lookupDownloadedEbClosure(point)
+    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+      store.batchRetrieveTxs(point, offsets)
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = store.scanEbPoints
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
       store.scanCompleteEbClosuresNotOlderThanSlot(slot)
@@ -408,7 +404,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
       else
         given Raise[IO, LeiosStoreError] = LeiosBackground.lifted[IO]
         leios
-          .lookupEbClosure(certified.hash)
+          .lookupEbClosure(certified)
           .flatMap(held =>
             DijkstraClosure
               .resolveLeiosClosure(certified.hash, held)

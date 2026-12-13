@@ -172,8 +172,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         }
         for
           _ <- ok(node.onForged.forged(announcing, forged))
-          body <- ok(store.lookupEbBody(point.hash))
-          closure <- ok(store.lookupEbClosure(point.hash))
+          body <- ok(store.lookupEbBody(point))
+          closure <- ok(store.lookupEbClosure(point))
           points <- ok(store.scanEbPoints)
           complete <- ok(store.scanCompleteEbClosuresNotOlderThanSlot(slot(0)))
           // the write that completed the closure offered the point to chain selection's set
@@ -252,8 +252,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         }
         _ <- rig(path).use { (_, store, _) =>
           ok(for
-            body <- store.lookupEbBody(eb.point.hash)
-            closure <- store.lookupEbClosure(eb.point.hash)
+            body <- store.lookupEbBody(eb.point)
+            closure <- store.lookupEbClosure(eb.point)
             complete <- store.scanCompleteEbClosuresNotOlderThanSlot(slot(0))
           yield
             assertEquals(body, Some(eb.body.encoded))
@@ -294,7 +294,7 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
       _ <- rig(dir / "leios", credit = on).use { (node, store, _) =>
         for
           _ <- ok(node.onForged.forged(announcing, forged))
-          closure <- ok(store.lookupEbClosure(forged.point.hash))
+          closure <- ok(store.lookupEbClosure(forged.point))
           first <- meter.read
           _ <- ok(node.onForged.forged(announcing, forged))
           again <- meter.read
@@ -314,8 +314,8 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         // complete, and nothing changes
         _ <- ok(node.onForged.forged(announcing, forged))
         points <- ok(store.scanEbPoints)
-        body <- ok(store.lookupEbBody(forged.point.hash))
-        closure <- ok(store.lookupEbClosure(forged.point.hash))
+        body <- ok(store.lookupEbBody(forged.point))
+        closure <- ok(store.lookupEbClosure(forged.point))
         counted <- node.shared.outstanding.get
       yield
         assertEquals(announcing.fields.ebBodySize, BytesSize.wrap(forged.body.encoded.size.toLong))

@@ -33,7 +33,7 @@ import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, DijkstraState, MempoolEnv, Rejection}
 import xyz.kd5ujc.scarab.node.read.TxClock
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, Era, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.UtxoReadView
 
@@ -101,8 +101,8 @@ object LeiosVoter:
     * ([[LeiosVotingRun]]).
     */
   def validate[F[_]: Monad: Clock, T, I](
-      body: EbHash => F[Option[Bytes]],
-      closure: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]],
+      body: EbPoint => F[Option[Bytes]],
+      closure: EbPoint => F[Option[Vector[(LeiosTxHash, Bytes)]]],
       at: RbHash => F[Option[T]],
       check: (EbPoint, Bytes, Vector[(LeiosTxHash, Bytes)], T, F[WhetherContinue]) => F[
         EbClosureVerdict[I, Nothing]
@@ -113,8 +113,8 @@ object LeiosVoter:
       whetherContinue: F[WhetherContinue]
   ): F[ValidationOutcome[I]] =
     val read = for
-      endorsement <- EitherT.fromOptionF(body(point.hash), LeiosNotVotedReason.BodyUnavailable)
-      txs <- EitherT.fromOptionF(closure(point.hash), LeiosNotVotedReason.TxsUnavailable)
+      endorsement <- EitherT.fromOptionF(body(point), LeiosNotVotedReason.BodyUnavailable)
+      txs <- EitherT.fromOptionF(closure(point), LeiosNotVotedReason.TxsUnavailable)
     yield (endorsement, txs)
     read.foldF(
       reason => Monad[F].pure(ValidationOutcome.NotValid(reason)),
@@ -238,8 +238,8 @@ object LeiosVoter:
       elections: (LeiosImmutableTip, Word64) => F[LeiosVoteElections.Read],
       announced: (Word64, RbHash) => F[Boolean],
       announcementsAccepted: Signal[F, LeiosAnnounceState],
-      body: EbHash => F[Option[Bytes]],
-      closure: EbHash => F[Option[Vector[(LeiosTxHash, Bytes)]]],
+      body: EbPoint => F[Option[Bytes]],
+      closure: EbPoint => F[Option[Vector[(LeiosTxHash, Bytes)]]],
       check: (EbPoint, Bytes, Vector[(LeiosTxHash, Bytes)], VotingTip, F[WhetherContinue]) => F[
         EbClosureVerdict[Rejection | EbRefusal, Nothing]
       ],

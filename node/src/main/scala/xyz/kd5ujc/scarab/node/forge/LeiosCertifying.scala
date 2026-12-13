@@ -27,10 +27,10 @@ import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
   */
 trait LeiosCertifying[F[_], S]:
   /** `isJust <$> lookupEbClosure` (`:354`): whether the node has downloaded the whole closure of
-    * `eb`, which it has not while its store's volatile partition holds the body and not the whole
-    * closure (the store's `lookupDownloadedEbClosure`).
+    * the endorser block at `point`, which it has not while its store's volatile partition holds the
+    * body and not the whole closure (the store's `lookupDownloadedEbClosure`).
     */
-  def closureHeld(eb: EbHash)(using Raise[F, StorageError]): F[Boolean]
+  def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean]
 
   /** `queryCert` (`LeiosVoteState.hs:241-243` at 2416493b): the certificate assembled for the
     * announcing block `rbHash`, if its tally reached the quorum.
@@ -57,7 +57,7 @@ object LeiosCertifying:
     * endorser-block store.
     */
   def none[F[_]: Applicative, S]: LeiosCertifying[F, S] = new LeiosCertifying[F, S]:
-    def closureHeld(eb: EbHash)(using Raise[F, StorageError]): F[Boolean] =
+    def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] =
       Applicative[F].pure(false)
     def certificate(rbHash: RbHash): F[Option[Certificate]] = Applicative[F].pure(None)
     def closed(
@@ -129,8 +129,8 @@ object LeiosCertifying:
     type Result = Either[NodeError, NewEpochState[Dijkstra]]
     Ref.of[F, Vector[Entry[F]]](Vector.empty).map { memo =>
       new LeiosCertifying[F, S]:
-        def closureHeld(eb: EbHash)(using Raise[F, StorageError]): F[Boolean] =
-          underlying.closureHeld(eb)
+        def closureHeld(point: EbPoint)(using Raise[F, StorageError]): F[Boolean] =
+          underlying.closureHeld(point)
 
         def certificate(rbHash: RbHash): F[Option[Certificate]] = underlying.certificate(rbHash)
 

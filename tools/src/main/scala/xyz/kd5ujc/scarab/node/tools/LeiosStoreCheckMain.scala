@@ -7,48 +7,59 @@ import cats.syntax.all.*
 import fs2.io.file.Path
 import io.circe.Json
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.protocol.EbHash
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreLocks, RocksLeiosStore}
 
 /** Development tool, not part of the node: `xyz.kd5ujc.scarab.node.tools.LeiosStoreCheckMain`.
   *
-  * `--db <dir> --hashes <hex>[,<hex>...]`: opens the endorser-block store of a stopped node's
-  * database directory (`<dir>/leios`, as `follow --db` keeps it under the Leios build) and prints,
-  * for each endorser-block hash, one JSON line: whether the store holds its body (`lookupEbBody`),
-  * and the number of transactions of its closure when the closure is complete (`lookupEbClosure`),
-  * else null. `devnet.py leios-traffic --follow` asks it for the endorser blocks the reference
-  * chain announces, to judge that the node fetched each certified one's closure into its own store
-  * (#73).
+  * `--db <dir> --points <slot>:<hex>[,<slot>:<hex>...]`: opens the endorser-block store of a
+  * stopped node's database directory (`<dir>/leios`, as `follow --db` keeps it under the Leios
+  * build) and prints, for each endorser block's point, its announcing block's slot and its hash,
+  * one JSON line: whether the store holds its body (`lookupEbBody`), and the number of transactions
+  * of its closure when the closure is complete (`lookupEbClosure`), else null.
+  * `devnet.py leios-traffic --follow` asks it for the endorser blocks the reference chain
+  * announces, to judge that the node fetched each certified one's closure into its own store (#73).
   */
 object LeiosStoreCheckMain extends IOApp:
-  private val Usage = "usage: LeiosStoreCheckMain --db <dir> --hashes <hex>[,<hex>...]"
+  private val Usage =
+    "usage: LeiosStoreCheckMain --db <dir> --points <slot>:<hex>[,<slot>:<hex>...]"
 
   private enum Problem:
     case Arguments
+    case Point(text: String)
     case Hash(text: String, cause: Bytes.HexError)
     case Store(cause: LeiosStoreError)
     def message: String = this match
       case Arguments         => Usage
+      case Point(text)       => s"not a slot and an endorser-block hash: $text"
       case Hash(text, cause) => s"not an endorser-block hash: $text (${cause.message})"
       case Store(cause)      => cause.message
 
-  private def parse(args: List[String]): Either[Problem, (Path, List[EbHash])] =
+  private def point(text: String): Either[Problem, EbPoint] =
+    text.split(':') match
+      case Array(slot, hash) =>
+        (
+          slot.toLongOption
+            .flatMap(n => Word64.from(BigInt(n)).toOption)
+            .toRight(Problem.Point(text)),
+          Bytes.fromHex(hash).bimap(Problem.Hash(hash, _), EbHash.fromBytes)
+        ).mapN(EbPoint(_, _))
+      case _ => Left(Problem.Point(text))
+
+  private def parse(args: List[String]): Either[Problem, (Path, List[EbPoint])] =
     args match
-      case "--db" :: db :: "--hashes" :: hashes :: Nil =>
-        hashes
-          .split(',')
-          .toList
-          .filter(_.nonEmpty)
-          .traverse(h => Bytes.fromHex(h).bimap(Problem.Hash(h, _), EbHash.fromBytes))
-          .map(Path(db) -> _)
+      case "--db" :: db :: "--points" :: points :: Nil =>
+        points.split(',').toList.filter(_.nonEmpty).traverse(point).map(Path(db) -> _)
       case _ => Left(Problem.Arguments)
 
-  private def line(store: LeiosStore[IO], hash: EbHash)(using
+  private def line(store: LeiosStore[IO], point: EbPoint)(using
       cats.mtl.Raise[IO, LeiosStoreError]
   ): IO[Json] =
-    (store.lookupEbBody(hash), store.lookupEbClosure(hash)).mapN((body, closure) =>
+    (store.lookupEbBody(point), store.lookupEbClosure(point)).mapN((body, closure) =>
       Json.obj(
-        "hash" -> Json.fromString(hash.bytes.hex),
+        "slot" -> Json.fromBigInt(point.slot.toBigInt),
+        "hash" -> Json.fromString(point.hash.bytes.hex),
         "body" -> Json.fromBoolean(body.isDefined),
         "closureTxs" -> closure.fold(Json.Null)(txs => Json.fromInt(txs.size))
       )
@@ -57,7 +68,7 @@ object LeiosStoreCheckMain extends IOApp:
   def run(args: List[String]): IO[ExitCode] =
     parse(args) match
       case Left(problem) => IO.println(problem.message).as(ExitCode(2))
-      case Right((db, hashes)) =>
+      case Right((db, points)) =>
         Handle
           .allow[LeiosStoreError](
             LeiosStoreLocks
@@ -66,7 +77,7 @@ object LeiosStoreCheckMain extends IOApp:
                 RocksLeiosStore
                   .resource[IO](db / "leios", locks)
                   .use(store =>
-                    hashes.traverse_(h => line(store, h).flatMap(j => IO.println(j.noSpaces)))
+                    points.traverse_(p => line(store, p).flatMap(j => IO.println(j.noSpaces)))
                   )
               )
               .as(ExitCode.Success)

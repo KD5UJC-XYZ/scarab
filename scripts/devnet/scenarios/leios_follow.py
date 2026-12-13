@@ -335,13 +335,14 @@ def remove(name):
 STORE_CHECK_SECONDS = 600
 
 
-def store_check(args, root, hashes, run=subprocess.run):
-    """What the stopped follower's endorser-block store holds of each of `hashes`, by `LeiosStoreCheckMain` run on
-    the run's frozen classes and the `tools` classes; ({hash: {...}}, problems). The helper container's id is
-    written to a file (`docker run --cidfile`), and on every exit, a timeout or an interruption too, that container
-    (by its id, or by its name before docker wrote one) and the copies of the classes are removed. `run` runs the
-    docker commands (`subprocess.run`)."""
-    if not hashes:
+def store_check(args, root, points, run=subprocess.run):
+    """What the stopped follower's endorser-block store holds of each of `points`, an endorser block's (slot, hash)
+    with the slot of the block that announced it, by `LeiosStoreCheckMain` run on the run's frozen classes and the
+    `tools` classes; ({hash: {...}}, problems). The helper container's id is written to a file (`docker run
+    --cidfile`), and on every exit, a timeout or an interruption too, that container (by its id, or by its name
+    before docker wrote one) and the copies of the classes are removed. `run` runs the docker commands
+    (`subprocess.run`)."""
+    if not points:
         return {}, []
     if not any(TOOLS_CLASSES.rglob("LeiosStoreCheckMain*.class")):
         return {}, [f"no compiled {STORE_CHECK}; run tools/compile in the checkout's Docker build"]
@@ -353,7 +354,8 @@ def store_check(args, root, hashes, run=subprocess.run):
         shutil.copytree(TOOLS_CLASSES, tools)
         classpath = freeze_classes(root, None, frozen=checks) + ":/run/tools"
         db = SINGLE_FOLLOWER.directory(root, "db")
-        command = scala_container(args, root, classpath, STORE_CHECK, ["--db", "/db", "--hashes", ",".join(hashes)],
+        listed = ",".join(f"{slot}:{eb}" for slot, eb in points)
+        command = scala_container(args, root, classpath, STORE_CHECK, ["--db", "/db", "--points", listed],
                                   mounts=[*database_mounts(db), f"{tools}:/run/tools:ro"], name=name, cpus=1,
                                   classes=checks)
         try:

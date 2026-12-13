@@ -41,7 +41,7 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
   private lazy val eb: EbPoint = RecordedLeiosClosure.point
   private lazy val txs: Vector[Bytes] = RecordedLeiosClosure.stored.map(_._2)
 
-  private def closure(hash: EbHash): Id[Option[Vector[Bytes]]] = Option.when(hash == eb.hash)(txs)
+  private def closure(point: EbPoint): Id[Option[Vector[Bytes]]] = Option.when(point == eb)(txs)
 
   private def decoded(raw: Bytes): LeiosBlock =
     LeiosBlock.decode(raw).fold(e => fail(e.message), identity)
@@ -158,7 +158,7 @@ class CertifiedEbTxsSuite extends CatsEffectSuite:
       inner <- source(updates)
       outer <- CertifiedEbTxs.following[IO](
         inner,
-        hash => IO.pure(closure(hash)),
+        eb => IO.pure(closure(eb)),
         point => IO.pure(held.get(point)),
         reason => failures.update(_ :+ reason).as(raw(Bytes.empty))
       )

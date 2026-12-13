@@ -10,7 +10,8 @@ import java.security.MessageDigest
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.BlockRef
-import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet, EbHash}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.protocol.{ChainSync, DijkstraNotYet, EbHash, EbPoint}
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.node.NodeSetup
 import xyz.kd5ujc.scarab.storage.{
@@ -97,6 +98,9 @@ class HaskellImportSuite extends CatsEffectSuite:
     scala.util.Using.resource(open(fsPath(dir.resolve("leios.imm.db"))))(w49Schema)
 
   private def ebHash(eb: LeiosEb): EbHash = LeiosEb.hashOf(eb.transactions.toVector)
+
+  /** The point [[w49Db]] holds `eb` at. */
+  private def w49Point(eb: LeiosEb): EbPoint = EbPoint(Word64.fromUnsigned(7L), ebHash(eb))
 
   private def copyDir(from: JPath, to: JPath): Unit =
     val walk = JFiles.walk(from)
@@ -281,7 +285,7 @@ class HaskellImportSuite extends CatsEffectSuite:
   test(
     "an incomplete W49 immutable row preserves the destination and removes the failed import stage"
   ) {
-    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, hash, ok as leiosOk, point, tx, word32}
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk, point, tx, word32}
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.{open, w49Schema, insertMarked}
     tempDir.use { dir =>
@@ -311,7 +315,7 @@ class HaskellImportSuite extends CatsEffectSuite:
           }
         }
         result <- attempt(importing(config(source, db, previewSetup, previewChunk), _ => IO.unit))
-        kept <- leiosStore(native).use(s => leiosOk(s.lookupEbClosure(hash(1))))
+        kept <- leiosStore(native).use(s => leiosOk(s.lookupEbClosure(point(7, 1))))
       yield
         assert(baseline.isRight)
         result match
@@ -360,7 +364,9 @@ class HaskellImportSuite extends CatsEffectSuite:
         }
         again <- run
         kept <- IO.blocking(JFiles.exists(sentinel))
-        closure <- leiosStore(fsPath(native)).use(s => leiosOk(s.lookupEbClosure(ebHash(body(2)))))
+        closure <- leiosStore(fsPath(native)).use(s =>
+          leiosOk(s.lookupEbClosure(w49Point(body(2))))
+        )
       yield
         val unsupported = HaskellImportError.Leios(
           LeiosReferenceDb.Error.UnsupportedSchema(LeiosReferenceDb.Partition.Volatile)
@@ -479,7 +485,7 @@ class HaskellImportSuite extends CatsEffectSuite:
           importing(config(haskell, db, previewSetup, previewChunk), _ => IO.unit)
         )
         closure <- leiosStore(fsPath(db.resolve("leios"))).use(s =>
-          leiosOk(s.lookupEbClosure(ebHash(body(2))))
+          leiosOk(s.lookupEbClosure(w49Point(body(2))))
         )
         plain <- attempt(
           importing(
@@ -536,8 +542,8 @@ class HaskellImportSuite extends CatsEffectSuite:
         retry <- attempt(importing(config(older, db, previewSetup, previewChunk), _ => IO.unit))
         kept <- leiosStore(fsPath(db.resolve("leios"))).use(s =>
           (
-            leiosOk(s.lookupEbClosure(ebHash(body(2)))),
-            leiosOk(s.lookupEbClosure(ebHash(body(1))))
+            leiosOk(s.lookupEbClosure(w49Point(body(2)))),
+            leiosOk(s.lookupEbClosure(w49Point(body(1))))
           ).tupled
         )
       yield

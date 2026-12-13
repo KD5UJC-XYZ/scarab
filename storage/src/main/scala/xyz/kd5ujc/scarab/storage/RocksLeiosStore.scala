@@ -581,28 +581,30 @@ final class RocksLeiosStore[F[_]] private (
   private def holding(key: Array[Byte])(using ReadOptions): Option[Partition] =
     Partition.values.find(in => has(in.bodies, key))
 
-  def lookupEbBody(hash: EbHash)(using Raise[F, LeiosStoreError]): F[Option[Bytes]] =
+  def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]] =
     reading(
-      hashKey(hash).map(key => holding(key).flatMap(in => get(in.bodies, key)).map(Bytes.wrap))
+      hashKey(point.hash).map(key =>
+        holding(key).flatMap(in => get(in.bodies, key)).map(Bytes.wrap)
+      )
     )
 
-  def lookupEbClosure(hash: EbHash)(using
+  def lookupEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
-    viewing(lookupEbClosureIn(_, hash))
+    viewing(lookupEbClosureIn(_, point))
 
-  def lookupDownloadedEbClosure(hash: EbHash)(using
+  def lookupDownloadedEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
-    reading(hashKey(hash).flatMap(key => closureIn(downloaded(key), hash, key)))
+    reading(hashKey(point.hash).flatMap(key => closureIn(downloaded(key), point.hash, key)))
 
   /** The closure of the partition a closure read takes ([[closing]]), if every transaction the body
     * lists is written in it.
     */
-  private[storage] def lookupEbClosureIn(view: View, hash: EbHash)(using
+  private[storage] def lookupEbClosureIn(view: View, point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
-    in(view)(hashKey(hash).flatMap(key => closureIn(closing(key), hash, key)))
+    in(view)(hashKey(point.hash).flatMap(key => closureIn(closing(key), point.hash, key)))
 
   /** The closure the partition `within` holds, if it holds the body and every transaction the body
     * lists; none if no partition is read.
@@ -647,17 +649,17 @@ final class RocksLeiosStore[F[_]] private (
         case Partition.Immutable => true)
     )
 
-  def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using
+  def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using
       Raise[F, LeiosStoreError]
   ): F[Vector[(Int, Bytes)]] =
-    viewing(batchRetrieveTxsIn(_, hash, offsets))
+    viewing(batchRetrieveTxsIn(_, point, offsets))
 
-  private[storage] def batchRetrieveTxsIn(view: View, hash: EbHash, offsets: Vector[Int])(using
+  private[storage] def batchRetrieveTxsIn(view: View, point: EbPoint, offsets: Vector[Int])(using
       Raise[F, LeiosStoreError]
   ): F[Vector[(Int, Bytes)]] =
-    in(view)(hashKey(hash).flatMap { key =>
+    in(view)(hashKey(point.hash).flatMap { key =>
       holding(key).fold(Right(Vector.empty)) { within =>
-        body(within, hash, key).flatMap(_.fold(Right(Vector.empty)) { eb =>
+        body(within, point.hash, key).flatMap(_.fold(Right(Vector.empty)) { eb =>
           offsets.distinct.sorted.flatMap(o => eb.declared(o).map(o -> _)).traverse { (o, size) =>
             get(within.txs, txKey(key, o)) match
               case Some(raw) => Right(o -> Bytes.wrap(raw))
@@ -665,7 +667,7 @@ final class RocksLeiosStore[F[_]] private (
                 Either.cond(
                   size <= Int.MaxValue,
                   o -> Bytes.wrap(new Array[Byte](size.toInt)),
-                  LeiosStoreError.DeclaredSizeTooLarge(hash, o, size)
+                  LeiosStoreError.DeclaredSizeTooLarge(point.hash, o, size)
                 )
           }
         })

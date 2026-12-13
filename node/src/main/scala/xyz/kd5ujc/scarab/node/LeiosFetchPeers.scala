@@ -296,7 +296,7 @@ object LeiosFetchStoreHandler:
   def apply[F[_]](store: LeiosStore[F])(using F: Async[F]): LeiosFetchRequestHandler[F] =
     new LeiosFetchRequestHandler[F]:
       def block(point: EbPoint)(using Raise[F, NetworkError]): F[Bytes] =
-        stored(store.lookupEbBody(point.hash)).flatMap {
+        stored(store.lookupEbBody(point)).flatMap {
           case None        => refused(LeiosFetchRefusal.UnknownBlockRequested(point))
           case Some(bytes) => F.pure(bytes)
         }
@@ -307,7 +307,7 @@ object LeiosFetchStoreHandler:
         val offsets = LeiosFetchLogic.bitmapOffsets(
           bitmaps.windows.map((w, m) => (w.toInt, m.toBigInt.longValue))
         )
-        stored(store.batchRetrieveTxs(point.hash, offsets)).flatMap { results =>
+        stored(store.batchRetrieveTxs(point, offsets)).flatMap { results =>
           if results.sizeIs != offsets.size then
             refused(LeiosFetchRefusal.UnknownTxsRequested(point, offsets))
           else

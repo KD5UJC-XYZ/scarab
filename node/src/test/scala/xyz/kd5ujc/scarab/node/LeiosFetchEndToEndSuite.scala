@@ -243,7 +243,7 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
           )
           novel <- acquired.acquired(point)
           held <- acquired.snapshot
-          closure <- ok(a.lookupEbClosure(ebHash))
+          closure <- ok(a.lookupEbClosure(point))
         yield
           assertEquals(result, Right(point))
           assert(novel)

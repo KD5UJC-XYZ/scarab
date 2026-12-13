@@ -336,13 +336,13 @@ final class MirrorRules[F[_]: Monad](
         val txs = xyz.kd5ujc.scarab.ledger.era.EraBlockBody.dijkstra.txSeqBlockBody(block.blockBody)
         // the endorser block's references and its closure (`ResolveEndorserBlock`,
         // ouroboros-consensus e22007791 `Storage/LedgerDB/Forker.hs:639-644`)
-        val lookup: xyz.kd5ujc.scarab.protocol.EbHash => F[MirrorDijkstra.Stored] =
-          hash =>
+        val lookup: xyz.kd5ujc.scarab.protocol.EbPoint => F[MirrorDijkstra.Stored] =
+          point =>
             leios.fold[F[MirrorDijkstra.Stored]]((None, None).pure[F]) { l =>
               given Raise[F, LeiosStoreError] =
                 summon[Raise[F, xyz.kd5ujc.scarab.ledger.StorageError]]
                   .contramap(xyz.kd5ujc.scarab.ledger.StorageError.LeiosStore(_))
-              (l.store.lookupEbBody(hash), l.store.lookupEbClosure(hash)).tupled
+              (l.store.lookupEbBody(point), l.store.lookupEbClosure(point)).tupled
             }
         // a certificate whose claim chain selection does not hold established, judged before the
         // endorser block is applied, on the predecessor's committee

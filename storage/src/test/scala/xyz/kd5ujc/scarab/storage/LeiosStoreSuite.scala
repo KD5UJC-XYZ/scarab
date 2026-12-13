@@ -130,7 +130,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         ok(for
           _ <- s.writeEbPoint(point(10, 1), word32(indefinite.size.toLong))
           _ <- s.writeEbBody(point(10, 1), decoded, Vector.empty)
-          stored <- s.lookupEbBody(hash(1))
+          stored <- s.lookupEbBody(point(10, 1))
         yield assertEquals(stored, Some(indefinite)))
       }
   }
@@ -194,12 +194,12 @@ class LeiosStoreSuite extends CatsEffectSuite:
         _ <- s.writeEbPoint(point(10, 1), word32(1))
         _ <- s.writeEbPoint(point(12, 1), word32(1))
         written <- s.writeEbBody(point(10, 1), eb, Vector.empty)
-        stored <- s.lookupEbBody(hash(1))
-        before <- s.lookupEbClosure(hash(1))
+        stored <- s.lookupEbBody(point(10, 1))
+        before <- s.lookupEbClosure(point(10, 1))
         partly <- s.writeTxs(point(10, 1), Vector(0 -> tx(0), 2 -> tx(2)))
-        middle <- s.batchRetrieveTxs(hash(1), Vector(2, 1, 7, -1, 2))
+        middle <- s.batchRetrieveTxs(point(10, 1), Vector(2, 1, 7, -1, 2))
         rest <- s.writeTxs(point(12, 1), Vector(1 -> tx(1)))
-        after <- s.lookupEbClosure(hash(1))
+        after <- s.lookupEbClosure(point(10, 1))
         repeated <- s.writeTxs(point(10, 1), Vector(1 -> tx(1)))
         complete <- s.scanCompleteEbClosuresNotOlderThanSlot(slot(11))
       yield
@@ -238,7 +238,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
               1 -> sameSize(tx(1))
             )
           )
-          held <- s.batchRetrieveTxs(hash(1), Vector(0, 1))
+          held <- s.batchRetrieveTxs(point(1, 1), Vector(0, 1))
         yield
           assertEquals(none, Vector.empty)
           assertEquals(dropped, Vector.empty)
@@ -285,7 +285,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
               LocalFill(5, TxLocation(hash(1), 1))
             )
           )
-          held <- s.batchRetrieveTxs(hash(2), Vector(0, 1))
+          held <- s.batchRetrieveTxs(point(2, 2), Vector(0, 1))
           completed <- s.writeTxs(point(2, 2), Vector(1 -> tx(7)))
         yield
           assertEquals(written, BodyWritten(Vector(point(2, 2)), Vector.empty, Vector(0)))
@@ -328,8 +328,9 @@ class LeiosStoreSuite extends CatsEffectSuite:
         _ <- s.promoteToImmutable(Vector(point(3, 3)))
         _ <- s.garbageCollect(slot(100))
         points <- s.scanEbPoints
-        bodies <- Vector(1, 2, 3).traverse(i => s.lookupEbBody(hash(i)).map(_.isDefined))
-        txs <- s.batchRetrieveTxs(hash(1), Vector(0))
+        bodies <- Vector(point(1, 1), point(100, 2), point(3, 3))
+          .traverse(p => s.lookupEbBody(p).map(_.isDefined))
+        txs <- s.batchRetrieveTxs(point(1, 1), Vector(0))
         complete <- s.scanCompleteEbClosuresNotOlderThanSlot(slot(100))
         _ <- s.garbageCollect(slot(101))
         later <- s.scanEbPoints
@@ -360,8 +361,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
         // body and transactions stay in the immutable one
         _ <- s.garbageCollect(slot(50))
         collected <- s.scanEbPoints
-        stored <- s.lookupEbBody(hash(1))
-        held <- s.batchRetrieveTxs(hash(1), Vector(0))
+        stored <- s.lookupEbBody(point(1, 1))
+        held <- s.batchRetrieveTxs(point(1, 1), Vector(0))
       yield
         assertEquals(pinned.volatile.points.map(_._3), Vector(EbStatus.Certified))
         assertEquals(pinned.immutable, Held(Vector.empty, None, None))
@@ -389,7 +390,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         written <- s.writeEbBody(point(2, 2), body(1), Vector(LocalFill(0, TxLocation(hash(1), 0))))
         _ <- s.garbageCollect(slot(10))
         collected <- s.scanEbPoints
-        closure <- s.lookupEbClosure(hash(2))
+        closure <- s.lookupEbClosure(point(2, 2))
       yield
         assertEquals(written.filled, Vector(0))
         // hash 1's volatile point and hash 2's copied one both go from the volatile view
@@ -477,16 +478,16 @@ class LeiosStoreSuite extends CatsEffectSuite:
         _ <- s.writeTxs(point(1, 1), Vector(0 -> tx(0)))
         seen <- s.viewing { v =>
           for
-            before <- s.batchRetrieveTxsIn(v, hash(1), Vector(0, 1, 2))
+            before <- s.batchRetrieveTxsIn(v, point(1, 1), Vector(0, 1, 2))
             // a write of two offsets, which completes the closure, commits between the reads
             completed <- s.writeTxs(point(1, 1), Vector(1 -> tx(1), 2 -> tx(2)))
-            after <- s.batchRetrieveTxsIn(v, hash(1), Vector(0, 1, 2))
-            closure <- s.lookupEbClosureIn(v, hash(1))
+            after <- s.batchRetrieveTxsIn(v, point(1, 1), Vector(0, 1, 2))
+            closure <- s.lookupEbClosureIn(v, point(1, 1))
             complete <- s.scanCompleteIn(v, slot(0))
           yield (before, completed, after, closure, complete)
         }
-        now <- s.batchRetrieveTxs(hash(1), Vector(0, 1, 2))
-        closure <- s.lookupEbClosure(hash(1))
+        now <- s.batchRetrieveTxs(point(1, 1), Vector(0, 1, 2))
+        closure <- s.lookupEbClosure(point(1, 1))
       yield
         val (before, completed, after, inView, complete) = seen
         val unwritten = Vector(0 -> tx(0), 1 -> zeroes(tx(1).size), 2 -> zeroes(tx(2).size))
@@ -539,7 +540,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           _ <- s.promoteToImmutable(Vector(point(5, h)))
           _ <- s.garbageCollect(slot(10))
           points <- s.scanEbPoints
-          closure <- s.lookupEbClosure(hash(h))
+          closure <- s.lookupEbClosure(point(5, h))
           // announced again at the collection's slot: not complete, its body being elsewhere
           again <- s.writeEbPoint(point(10, h), word32(1))
         yield (points, closure.map(_.size), again))
@@ -552,8 +553,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
           // the reference drops transactions it has no volatile body for
           early <- s.writeTxs(point(10, h), Vector(0 -> tx(0)))
           written <- s.writeEbBody(point(10, h), body(2), Vector.empty)
-          emptied <- s.batchRetrieveTxs(hash(h), Vector(0, 1))
-          closure <- s.lookupEbClosure(hash(h))
+          emptied <- s.batchRetrieveTxs(point(10, h), Vector(0, 1))
+          closure <- s.lookupEbClosure(point(10, h))
           completed <- s.writeTxs(point(10, h), Vector(0 -> tx(0), 1 -> tx(1)))
           scanned <- s.scanCompleteEbClosuresNotOlderThanSlot(slot(10))
           points <- s.scanEbPoints
@@ -597,7 +598,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
           yield ())
         }
         found <- store(dir / "leios").use(s =>
-          ok((s.lookupEbBody(hash(h)), s.lookupEbClosure(hash(h)), s.scanEbPoints).tupled)
+          ok((s.lookupEbBody(point(5, h)), s.lookupEbClosure(point(5, h)), s.scanEbPoints).tupled)
         )
       yield
         val (stored, closure, points) = found
@@ -890,12 +891,12 @@ class LeiosStoreSuite extends CatsEffectSuite:
         _ <- s.writeEbPoint(point(10, h), word32(1))
         _ <- s.writeEbBody(point(10, h), body(2), Vector.empty)
         _ <- s.writeTxs(point(10, h), Vector(0 -> tx(0)))
-        partial <- s.lookupEbClosure(hash(h))
-        retrieved <- s.batchRetrieveTxs(hash(h), Vector(0, 1))
+        partial <- s.lookupEbClosure(point(10, h))
+        retrieved <- s.batchRetrieveTxs(point(10, h), Vector(0, 1))
         refetching <- s.stored(hash(h))
         // collected again before the rest is written again
         _ <- s.garbageCollect(slot(20))
-        closure <- s.lookupEbClosure(hash(h))
+        closure <- s.lookupEbClosure(point(5, h))
         collected <- s.stored(hash(h))
       yield
         // incomplete in the volatile partition, which holds the body: the immutable closure
@@ -924,13 +925,13 @@ class LeiosStoreSuite extends CatsEffectSuite:
         // copied to the immutable partition, then swept from the volatile one
         _ <- s.promoteToImmutable(Vector(point(5, h)))
         _ <- s.garbageCollect(slot(8))
-        evicted <- s.lookupEbClosure(hash(h))
-        evictedDownloaded <- s.lookupDownloadedEbClosure(hash(h))
+        evicted <- s.lookupEbClosure(point(5, h))
+        evictedDownloaded <- s.lookupDownloadedEbClosure(point(5, h))
         // announced again, and its body fetched again with none of its transactions
         _ <- s.writeEbPoint(point(10, h), word32(1))
         _ <- s.writeEbBody(point(10, h), body(2), Vector.empty)
-        refetched <- s.lookupEbClosure(hash(h))
-        refetchedDownloaded <- s.lookupDownloadedEbClosure(hash(h))
+        refetched <- s.lookupEbClosure(point(10, h))
+        refetchedDownloaded <- s.lookupDownloadedEbClosure(point(10, h))
         stored <- s.stored(hash(h))
         complete <- s.scanCompleteEbClosuresNotOlderThanSlot(slot(0))
       yield
@@ -1023,7 +1024,12 @@ class LeiosStoreSuite extends CatsEffectSuite:
       // a live open resumes them, with no promotion, transaction write or collection
       resumed <- store(leios).use(s =>
         ok(
-          (s.stored(hash(1)), s.stored(hash(2)), s.scanEbPoints, s.lookupEbClosure(hash(1))).tupled
+          (
+            s.stored(hash(1)),
+            s.stored(hash(2)),
+            s.scanEbPoints,
+            s.lookupEbClosure(point(1, 1))
+          ).tupled
         )
       )
     yield
@@ -1094,16 +1100,16 @@ class LeiosStoreSuite extends CatsEffectSuite:
           // promoted with half its closure: the copy is of that half, and stays so
           _ <- written(s, 3, 5, Vector.empty)(Vector(0 -> tx(0)))
           _ <- s.promoteToImmutable(Vector(point(5, 3)))
-          halfway <- s.lookupEbClosure(hash(3))
-          halfwayDownloaded <- s.lookupDownloadedEbClosure(hash(3))
+          halfway <- s.lookupEbClosure(point(5, 3))
+          halfwayDownloaded <- s.lookupDownloadedEbClosure(point(5, 3))
           _ <- s.writeTxs(point(5, 3), Vector(1 -> tx(1)))
           _ <- s.writeEbPoint(point(6, 3), word32(1))
           _ <- s.promoteToImmutable(Vector(point(6, 3)))
           once <- s.stored(hash(1))
           twice <- s.stored(hash(2))
           snapshot <- s.stored(hash(3))
-          completed <- s.lookupEbClosure(hash(3))
-          completedDownloaded <- s.lookupDownloadedEbClosure(hash(3))
+          completed <- s.lookupEbClosure(point(5, 3))
+          completedDownloaded <- s.lookupDownloadedEbClosure(point(5, 3))
         yield
           // whole in neither partition: no closure
           assertEquals(halfway, None)

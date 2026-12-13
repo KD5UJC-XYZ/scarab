@@ -2,10 +2,11 @@
  "entries": {
   "def storage.RocksLeiosStore#batchRetrieveTxs": {
    "class": "Mirror",
-   "digest": "5a42be479215dd77",
+   "digest": "4cbc456dd8fe80e5",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "structure": "differs",
    "upstream": [
     {
@@ -22,10 +23,11 @@
   },
   "def storage.RocksLeiosStore#batchRetrieveTxsIn": {
    "class": "Mirror",
-   "digest": "da45810a84254a76",
+   "digest": "775fb083b56fdd28",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "structure": "differs",
    "upstream": [
     {
@@ -102,11 +104,11 @@
   },
   "def storage.RocksLeiosStore#lookupDownloadedEbClosure": {
    "class": "Mirror",
-   "digest": "bfcd1ec714a343d1",
+   "digest": "48df5d937458785e",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "the reference reader's read, which the forger takes to decide whether it certifies: none while the volatile partition holds the body and not its whole closure (the reference's Missing), and otherwise the closure of the partition that holds the body, the volatile one first",
+   "note": "the reference reader's read, which the forger takes to decide whether it certifies: none while the volatile partition holds the body and not its whole closure (the reference's Missing), and otherwise the closure of the partition that holds the body, the volatile one first; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "structure": "differs",
    "upstream": [
     {
@@ -133,10 +135,11 @@
   },
   "def storage.RocksLeiosStore#lookupEbBody": {
    "class": "Mirror",
-   "digest": "a2e87b8b6953a80b",
+   "digest": "922325bfdb296783",
    "evidence": [
     "LeiosStoreSuite"
    ],
+   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "structure": "differs",
    "upstream": [
     {
@@ -153,12 +156,12 @@
   },
   "def storage.RocksLeiosStore#lookupEbClosure": {
    "class": "Improvement",
-   "digest": "e93525bf8047fa05",
+   "digest": "f82b4475fb32298c",
    "evidence": [
     "LeiosBackgroundSuite",
     "LeiosStoreSuite"
    ],
-   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes",
+   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
    "structure": "differs",
    "upstream": [
@@ -186,12 +189,12 @@
   },
   "def storage.RocksLeiosStore#lookupEbClosureIn": {
    "class": "Improvement",
-   "digest": "0a5a47305ba4dfb5",
+   "digest": "fcbe4c23ba6d35d5",
    "evidence": [
     "LeiosBackgroundSuite",
     "LeiosStoreSuite"
    ],
-   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes",
+   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and answers by its hash, as this pin's does (#1690)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
    "structure": "differs",
    "upstream": [

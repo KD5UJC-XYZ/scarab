@@ -116,7 +116,7 @@ class StoreCheckCleanupTest(unittest.TestCase):
             with patch.object(lf, "TOOLS_CLASSES", tools), patch.object(lf, "freeze_classes", frozen), \
                     patch.object(lf, "database_mounts", lambda db: []), \
                     patch.object(lf, "scala_container", lambda *a, **k: ["run", "--rm", "--name", "n-leios-store"]):
-                found, problems = lf.store_check(args, root, ["ab"], run=runner)
+                found, problems = lf.store_check(args, root, [(7, "ab")], run=runner)
             self.assertEqual(found, {})
             self.assertIn("did not end within", problems[0])
             self.assertEqual(calls[-1], ["docker", "rm", "-f", "abc123"])
@@ -142,7 +142,7 @@ class StoreCheckCleanupTest(unittest.TestCase):
                     patch.object(lf, "database_mounts", lambda db: []), \
                     patch.object(lf, "scala_container", lambda *a, **k: ["run", "--rm"]):
                 with self.assertRaises(KeyboardInterrupt):
-                    lf.store_check(SimpleNamespace(name="n"), root, ["ab"], run=runner)
+                    lf.store_check(SimpleNamespace(name="n"), root, [(7, "ab")], run=runner)
             self.assertEqual(calls[-1], ["docker", "rm", "-f", "n-leios-store"])
             self.assertFalse((root / "check-classes").exists())
 

@@ -259,7 +259,7 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                 ).product(downstream.next.replicateA(3))
           }
           (completed, relayed) = fetched
-          whole <- ok(ours.lookupEbClosure(p.hash))
+          whole <- ok(ours.lookupEbClosure(p))
         yield
           assertEquals(completed, Right(p))
           assertEquals(whole.map(_.map(_._2)), Some(txs))

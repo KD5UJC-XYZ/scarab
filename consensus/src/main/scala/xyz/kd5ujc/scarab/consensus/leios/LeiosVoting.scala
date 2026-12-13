@@ -14,7 +14,7 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   SecretKey,
   VerificationKey
 }
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** A voting key of the node: a `LeiosSigningKey` of `--shelley-bls-key` with the verification key
@@ -231,7 +231,7 @@ object LeiosVoting:
       announced: Option[EbPoint],
       minGap: Option[BigInt],
       tip: Option[RbHash],
-      closureHeld: EbHash => F[Boolean],
+      closureHeld: EbPoint => F[Boolean],
       queryCert: RbHash => F[Option[Certificate]]
   )(using defect: Raise[F, CertifyDefect]): F[CertifyDecision] =
     (announced, minGap).tupled match
@@ -249,7 +249,7 @@ object LeiosVoting:
               queryCert(rbHash).flatMap {
                 case None => Monad[F].pure(CertifyDecision.NoCertificate(point, rbHash))
                 case Some(certificate) =>
-                  closureHeld(point.hash).map {
+                  closureHeld(point).map {
                     case true  => CertifyDecision.Certify(certificate, point)
                     case false => CertifyDecision.CertifyWithoutClosure(certificate, point)
                   }

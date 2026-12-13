@@ -999,8 +999,8 @@ def _drive(args, root, started):
         events, other = leios_follow.final_log(root)
         scala, unrecognised = leios_follow.follower_chain(events)
         tip_no = scala[-1]["blockNo"] if scala else -1
-        hashes = sorted({b["announces"] for b in common if b["announces"] and b["blockNo"] <= tip_no})
-        store, store_problems = leios_follow.store_check(args, root, hashes)
+        points = sorted({(b["slot"], b["announces"]) for b in common if b["announces"] and b["blockNo"] <= tip_no})
+        store, store_problems = leios_follow.store_check(args, root, points)
         judged = leios_follow.judge_follower(common, scala, store, events, other, severities, args.security_param,
                                              whole=follow["ledgerState"], exit_code=follow["exit"],
                                              unrecognised=unrecognised,

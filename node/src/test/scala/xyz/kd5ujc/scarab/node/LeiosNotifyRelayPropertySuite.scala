@@ -23,7 +23,7 @@ import xyz.kd5ujc.scarab.ledger.PeerError
 import xyz.kd5ujc.scarab.ledger.state.{SlotNo, WithOrigin}
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.network.LeiosNotifyServer.{Reply, Requested}
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, Era}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
   BodyWritten,
@@ -338,10 +338,10 @@ class LeiosNotifyRelayPropertySuite extends FailsOnUncaught:
     ) = unused
     def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
       unused
-    def lookupEbBody(hash: EbHash)(using Raise[IO, LeiosStoreError]) = unused
-    def lookupEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) = unused
-    def lookupDownloadedEbClosure(hash: EbHash)(using Raise[IO, LeiosStoreError]) = unused
-    def batchRetrieveTxs(hash: EbHash, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+    def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unused
+    def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unused
+    def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unused
+    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
       unused
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = unused
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =

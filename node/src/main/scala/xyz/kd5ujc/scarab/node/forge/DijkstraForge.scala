@@ -96,7 +96,7 @@ object DijkstraForge:
       slotMillis: BigInt,
       parent: DijkstraParent[S],
       certifying: LeiosCertifying[F, S],
-      closure: xyz.kd5ujc.scarab.protocol.EbHash => F[Boolean]
+      closure: xyz.kd5ujc.scarab.protocol.EbPoint => F[Boolean]
   )(using fatal: Raise[F, Fatal]): F[CertifyDecision] =
     def stop[A](problem: ForgeCertifyProblem): F[A] =
       fatal.raise[Fatal, A](Fatal.Internal(ForgeError.Certify(problem)))
