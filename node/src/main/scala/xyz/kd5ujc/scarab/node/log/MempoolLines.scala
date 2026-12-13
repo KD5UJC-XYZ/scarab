@@ -65,10 +65,11 @@ private[log] object MempoolLines:
         Rejection.EarlierUnjudged(_, _) =>
       false
 
-  /** A `GenTx` at normal detail: the first 8 hex digits of its id (cardano-node 11.1.3
-    * `Cardano/Node/Tracing/Era/Shelley.hs`, the `LogFormatting` of `GenTx`).
+  /** A `GenTx` at normal detail (cardano-node 11.1.3 `Cardano/Node/Tracing/Era/Shelley.hs`, the
+    * `LogFormatting` of `GenTx`) with its whole id, the draft observability specification's `TxRef`
+    * (its S8), where the reference cuts the id to its first 8 hex digits (#1742).
     */
-  private def tx(id: Bytes): Json = Json.obj("txid" -> id.hex.take(8).asJson)
+  private def tx(id: Bytes): Json = Json.obj("txid" -> id.hex.asJson)
 
   private def size(count: Int, bytes: Long): Json =
     Json.obj("numTxs" -> count.asJson, "bytes" -> bytes.asJson)

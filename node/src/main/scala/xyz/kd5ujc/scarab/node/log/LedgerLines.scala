@@ -47,12 +47,14 @@ private[log] object LedgerLines:
       Json.fromJsonNumber(io.circe.JsonNumber.fromDecimalStringUnsafe(text))
 
   /** `TookSnapshot` (cardano-node 11.1.3 `Tracers/ChainDB.hs` 1862-1867) of the state at `at`: that
-    * writing it begins, or that it took `duration`. The point is the `show` of a `RealPoint`.
+    * writing it begins, or that it took `duration`. The tip is a point, `<hash>@<slot>`, the draft
+    * observability specification's form (its S2), where the reference writes the `show` of a
+    * `RealPoint` (#1742).
     */
   def snapshot(at: BlockRef, duration: Option[FiniteDuration]): Line =
     EventKind.TookSnapshot.line(
       "snapshot" -> Json.obj("kind" -> "snapshot".asJson),
-      "tip" -> s"RealPoint (SlotNo ${at.slot}) ${at.hash.hex}".asJson,
+      "tip" -> s"${at.hash.hex}@${at.slot}".asJson,
       "enclosedTime" -> Json.obj(
         "edge" -> duration.fold("Starting".asJson)(DiffusionLines.seconds(_).asJson)
       )

@@ -448,6 +448,13 @@ class LogGoldenSuite extends CatsEffectSuite:
       List("newtip", "newSuffixSelectView", "oldSuffixSelectView")
   )
 
+  /** The fields a line writes after the reference's: the draft observability specification's names
+    * of the same values (its S5 to S7, #1742).
+    */
+  private val specified: Map[String, List[String]] = Map(
+    "Forge.Loop.BlockContext" -> List("slot", "blockNo", "prev")
+  )
+
   test("a mirrored kind writes the reference's kind, severity and fields under its namespace") {
     logged.map { lines =>
       val mirrored = lines.flatMap(line =>
@@ -462,7 +469,8 @@ class LogGoldenSuite extends CatsEffectSuite:
         // the kind's usual severity and the one the line is written with
         assertEquals((line.kind.severity, line.severity), (severity, severity), namespace)
         val written = line.fields.map(_._1)
-        if !variants.get(namespace).contains(written) then assertEquals(written, fields, namespace)
+        if !variants.get(namespace).contains(written) then
+          assertEquals(written, fields ++ specified.getOrElse(namespace, Nil), namespace)
       }
     }
   }

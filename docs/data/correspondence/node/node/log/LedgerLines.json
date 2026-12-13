@@ -49,8 +49,8 @@
   },
   "def node.log.LedgerLines.snapshot": {
    "class": "Gap",
-   "digest": "fdffdbba29ce0ced",
-   "note": "forMachine of TookSnapshot: the tip as the show of a RealPoint, the edge or the seconds; the closing time is the storage's whole milliseconds from before the sync of the chain to after the old snapshots are pruned, where the reference encloses only the write (#1742)",
+   "digest": "d26e3cab123cb762",
+   "note": "forMachine of TookSnapshot: the tip as a point, <hash>@<slot>, the draft observability specification's form (its S2) where the reference writes the show of a RealPoint, a Deviation the owner approved on 2026-12-13 (https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7678586746), the edge or the seconds; the closing time is the storage's whole milliseconds from before the sync of the chain to after the old snapshots are pruned, where the reference encloses only the write (#1742)",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1742#issuecomment-7637938170",
    "structure": "same",
    "upstream": [

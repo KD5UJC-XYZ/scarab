@@ -52,11 +52,13 @@ object Traced:
       Json.obj("slot" -> slot.value.asJson, "hash" -> hash.hex.asJson)
 
   /** A point as the reference renders it at the default detail level (`DNormal`): the full hash,
-    * `@`, the slot, or `genesis (origin)` (cardano-node 11.1.3 `Cardano/Node/Tracing/Render.hs`
-    * 123-135 `renderPointForDetails`, 180-184 `trimHashTextForDetails`).
+    * `@`, the slot (cardano-node 11.1.3 `Cardano/Node/Tracing/Render.hs` 123-135
+    * `renderPointForDetails`, 180-184 `trimHashTextForDetails`); the origin is `genesis`, the
+    * benchmarking team's draft observability specification's `Point` (its S1), where the reference
+    * writes `genesis (origin)` (#1742).
     */
   private[log] def pointForDetails(p: ChainSync.Point): String = p match
-    case ChainSync.Point.Origin            => "genesis (origin)"
+    case ChainSync.Point.Origin            => "genesis"
     case ChainSync.Point.Block(slot, hash) => s"${hash.hex}@${slot.value}"
 
   private[log] def block(b: BlockRef): Json =
@@ -498,10 +500,12 @@ object Traced:
       )
       EventKind.GetSnapshotFor.line(fields*)
 
-  /** A `ChainHash` as the reference renders it: the full hash, or `GenesisHash` (cardano-node
-    * 11.1.3 `Cardano/Node/Tracing/Render.hs` 176-178).
+  /** A `ChainHash`: the full hash as the reference renders it (cardano-node 11.1.3
+    * `Cardano/Node/Tracing/Render.hs` 176-178), or `genesis`, the draft observability
+    * specification's `ChainHash` (its S3), where the reference writes `GenesisHash` (#1742). Every
+    * line that names a `ChainHash` writes it so, `getSnapshotFor` 's `ledgerState` included.
     */
-  private[log] def chainHash(h: Option[Bytes]): Json = h.fold("GenesisHash")(_.hex).asJson
+  private[log] def chainHash(h: Option[Bytes]): Json = h.fold("genesis")(_.hex).asJson
 
   /** `HotKey.KESInfo` as cardano-node 11.1.3 renders it (`Tracers/KESInfo.hs` 60-86), its labels
     * included: `endPeriod` is the key's period and `evolution` the end of its window.
@@ -558,11 +562,16 @@ object Traced:
       )
     case ForgeTrace.BlockFromFuture(slot, tip) =>
       EventKind.BlockFromFuture.line("current slot" -> slot.asJson, "tip" -> tip.asJson)
+    // both key sets: the reference's, which locli reads, and the draft observability
+    // specification's `slot`, `blockNo` and `prev` (its S5 to S7, #1742)
     case ForgeTrace.BlockContext(slot, blockNo, prev) =>
       EventKind.BlockContext.line(
         "current slot" -> slot.asJson,
         "tip" -> pointForDetails(prev).asJson,
-        "tipBlockNo" -> blockNo.asJson
+        "tipBlockNo" -> blockNo.asJson,
+        "slot" -> slot.asJson,
+        "blockNo" -> blockNo.asJson,
+        "prev" -> pointForDetails(prev).asJson
       )
     case ForgeTrace.LedgerState(slot, _)  => EventKind.LedgerState.line("slot" -> slot.asJson)
     case ForgeTrace.NoLedgerView(slot, _) => EventKind.NoLedgerView.line("slot" -> slot.asJson)

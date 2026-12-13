@@ -72,9 +72,7 @@ class MempoolLinesSuite extends FunSuite:
       line.fields.toMap.get("txs"),
       Some(
         Json.arr(
-          Vector(other, id).map(i =>
-            Json.obj("tx" -> Json.obj("txid" -> Json.fromString(i.hex.take(8))))
-          )*
+          Vector(other, id).map(i => Json.obj("tx" -> Json.obj("txid" -> Json.fromString(i.hex))))*
         )
       )
     )
