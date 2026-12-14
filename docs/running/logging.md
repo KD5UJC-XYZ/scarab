@@ -119,7 +119,8 @@ writes, is written under the reference's namespace, and its `data` starts with t
 forging loop's lines today: `startLeadershipCheck` to `adoptedBlock` above, but `forgedInvalidBlock`, whose `reason`
 is Scarab's own, under `Forge.Loop.<Name>` with the `kind` `Trace<Name>`; the lines of a block's way through the
 node ([block diffusion](#block-diffusion)) and `resourceStats`, under the reference's (`ChainSync.Client.DownloadedHeader`,
-`Resources` and so on); and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
+`Resources` and so on); the lines of [transactions and the ledger](#transactions-and-the-ledger) (`Mempool.AddedTx`,
+`LedgerMetrics` and so on); and the two lines of `run`'s sync limit, `shutdownArmedAt` and `requestingShutdown`, under
 `Shutdown.ArmedAt` and `Shutdown.Requesting`. Every other kind is written under
 `Scarab.<Area>.<Kind>` (`Scarab.Chain.Extended`), its `data` its fields alone, so that a tool reading the
 reference's namespaces never takes a line of Scarab's for one of the reference's. A kind moves to the reference's

@@ -95,11 +95,27 @@ class SnapshotFailureSuite extends FailsOnUncaught:
           ).use { recovered =>
             for
               _ <- extend(recovered, 1)
-              failure <- events.take
-                .iterateUntil(_.isInstanceOf[StorageEvent.SnapshotFailed])
+              seen <- fs2.Stream
+                .repeatEval(events.take)
+                .takeThrough(!_.isInstanceOf[StorageEvent.SnapshotFailed])
+                .compile
+                .toVector
                 .timeout(3.seconds)
               _ <- IO(
-                assertEquals(failure, StorageEvent.SnapshotFailed(SnapshotFailure.Storage(error)))
+                assertEquals(
+                  seen.lastOption,
+                  Some(StorageEvent.SnapshotFailed(SnapshotFailure.Storage(error)))
+                )
+              )
+              // The snapshot was written before its retention failed, so both of its edges were reported
+              _ <- IO(
+                assertEquals(
+                  seen.collect {
+                    case StorageEvent.SnapshotStarted(at)                => Left(at)
+                    case StorageEvent.SnapshotWritten(_, Some(at), _, _) => Right(at)
+                  },
+                  Vector(Left(point(1)), Right(point(1)))
+                )
               )
               _ <- extend(recovered, 2)
               _ <- events.take

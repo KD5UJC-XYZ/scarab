@@ -1417,10 +1417,11 @@ object ChainStorage:
               )
               .as(false),
           written0 =>
+            // Reported once written, before the retention that follows it can fail, as the reference's
+            // `takeSnapshot` traces `TookSnapshot` before `trimSnapshots` (ouroboros-consensus 82ecba32
+            // `Storage/LedgerDB/V2.hs` 400-409)
             for
               _ <- written.set(Some(ref))
-              names <- snapshots.list
-              _ <- backing.retain(names.map(_.stripSuffix(".bin")).toSet)
               t1 <- Clock[F].monotonic
               _ <- events.emit(
                 StorageEvent.SnapshotWritten(
@@ -1430,6 +1431,8 @@ object ChainStorage:
                   (t1 - t0).toMillis
                 )
               )
+              names <- snapshots.list
+              _ <- backing.retain(names.map(_.stripSuffix(".bin")).toSet)
             yield true
         )
       yield done
