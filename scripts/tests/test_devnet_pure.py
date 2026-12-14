@@ -1347,7 +1347,8 @@ class NodeImageTest(unittest.TestCase):
 
             def ran(*args, socket=None, queried=None, cwd=None, cdpath=None):
                 env = {"PATH": "/usr/bin:/bin", **({"CARDANO_NODE_SOCKET_PATH": socket} if socket else {}),
-                       **({"DEVNET_QUERIED_SOCKET": queried} if queried else {}), **({"CDPATH": cdpath} if cdpath else {})}
+                       **({"DEVNET_QUERIED_SOCKET": queried} if queried else {}),
+                       **({"CDPATH": cdpath} if cdpath else {})}
                 return subprocess.run(["/bin/sh", str(path), *args], capture_output=True, text=True,
                                       env=env, cwd=cwd, check=True).stdout.split()[0]
             self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock"), "theirs")
