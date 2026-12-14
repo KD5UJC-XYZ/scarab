@@ -75,7 +75,8 @@ beside two 11.1.3 pools. Genesis, configuration, `cardano-cli` and `cardano-test
 for both, `N=` for one; the pool whose keys the Scala node holds runs no Haskell node), so Scarab forges among
 11.2.1 pools; `pool-summary.json` names each pool's release under `nodes`. The scenario's ledger checks query the
 pools with 11.1.3's `cardano-cli`, which reads no other release's ledger state, so against 11.2.1 pools the
-blocks-made count, the ledger comparisons and `DebugNewEpochState` fail by construction. The block path is what such a
+blocks-made count and the ledger comparisons fail by construction, and `DebugNewEpochState` differs as the `11.1`
+build's ledger state is not 11.2.1's. The block path is what such a
 run shows: the pools' logs (`AddedToCurrentChain` of the Scala node's blocks, and no refusal) and the whole UTxO
 ([#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7692609447)).
 
