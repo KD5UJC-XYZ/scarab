@@ -1004,13 +1004,14 @@ def _drive(args, root, started):
     chains = {n: immutable_chain(args.name, n) for n in ports}
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         closures = {n: leios_closures(args.name, n, pathlib.Path(scratch)) for n in ports}
-    kinds, reasons, outcomes, refused = {}, {}, {}, {}
+    kinds, reasons, outcomes, refused, certified = {}, {}, {}, {}, set()
     for n in ports:
         lines = subprocess.run(["docker", "exec", ref(args.name), "cat", f"/work/node{n}.log"],
                                capture_output=True, text=True, check=True).stdout.splitlines()
         kinds[n], reasons[n] = trace_kinds(lines)
         outcomes[n] = eb_outcomes(lines)
         refused[n] = leios_follow.refused_requests(lines, ports.values())
+        certified |= leios_follow.certified_points(lines)
     verdict = judge(chains, closures, kinds, certificates=args.certificates)
     # the certifying blocks the reference nodes forged, apart from the follower's: those on the chain may be all
     # a forging follower's
@@ -1028,8 +1029,11 @@ def _drive(args, root, started):
                                              removed_upto=(immutable_tip(events[restart["from"]:])
                                                            if restart is not None else None))
         judged["problems"] = ([follow["failure"]] if follow["failure"] else []) + store_problems + judged["problems"]
-        refusals = leios_follow.refused_verdict(refused, events, common)
+        refusals = leios_follow.refused_verdict(refused, events, common, certified, one_peer=voting is None)
         judged["problems"] = judged["problems"] + refusals["problems"]
+        judged["incomplete"] = judged["incomplete"] + refusals["incomplete"]
+        if refusals["incomplete"] and judged["verdict"] == "passed":
+            judged["verdict"] = "incomplete"
         follow["refusedRequests"] = refusals
         if restarting:
             restarted = (restart_verdict(events[restart["from"]:], store, restart, common) if restart is not None
