@@ -12,7 +12,8 @@ import time
 from .. import metrics as node_metrics
 from .. import eratx, ntcquery, observability, reference_tracing
 from . import dynamic_forging, kes_rotate, pool_plutus
-from ..cluster import database_mounts, freeze_classes, scala_container, start_nodes, start_reference, wait_listening
+from ..cluster import (database_mounts, freeze_classes, install_node_images, node_images, node_path, scala_container,
+                       start_nodes, start_reference, wait_listening)
 from ..compare import Comparisons, compare_or_error, whole_failures, whole_state
 from ..scenarios.relay import SCALA_PORT, log_counts, tip_at
 from .. import util
@@ -599,14 +600,25 @@ def pool(args):
     root = data_root(args.name)
     if root.exists():
         raise SystemExit(f"{root} exists; run `devnet.py --name {args.name} down` first")
-    (root / "genesis").mkdir(parents=True)
-    (root / "keys").mkdir(mode=0o700)
-    start_reference(args.name)
     ours = args.pool
     others = [n for n in (1, 2, 3) if n != ours]
+    try:
+        images = node_images(getattr(args, "node_image", None), pools=tuple(others))
+    except ValueError as error:
+        raise SystemExit(str(error))
+    (root / "genesis").mkdir(parents=True)
+    (root / "keys").mkdir(mode=0o700)
+    try:
+        start_reference(args.name, install_node_images(args.name, root, images) if images else None)
+    except BaseException:
+        # the run's own teardown below is not reached: the copies of other releases' nodes go here
+        if not args.keep:
+            shutil.rmtree(root / "node-bin", ignore_errors=True)
+        raise
     observer = others[0]
     util.SOCKET = f"--testnet-magic {MAGIC} --socket-path {ENV}/socket/node{observer}/sock"
     failures, summary, scala, loader, plutus, plutus_evidence, joined_after = [], {}, None, None, None, None, None
+    nodes = {}  # the release each Haskell pool runs, once they are started
     rotate = getattr(args, "rotate", False)  # the kes-rotate scenario: this run with the rotation driver
     sockets_dir = "ipc" if rotate else "scala-sock"  # the Scala node's node-to-client socket, in the run dir
     driver = kes_rotate.Driver(args, root) if rotate else None
@@ -654,6 +666,10 @@ def pool(args):
                 path.write_bytes(raw)
                 path.chmod(0o600 if key == "kes.skey" else 0o400)  # the node writes the evolved KES key back
         start_nodes(args.name, tuple(others))
+        # the first line of each Haskell pool's `--version`: the release it runs
+        nodes = {n: in_ref(args.name, f"{node_path(n, images)} --version").stdout.splitlines()[0] for n in others}
+        print(json.dumps({"nodes": nodes}), flush=True)
+        summary["nodes"] = nodes  # kept by a run that fails before its verdict too
         # every epoch's schedule, from now to the forging cutoff
         collector = ScheduleCollector(lambda: tip_at(args.name, f"{ENV}/socket/node{observer}/sock"),
                                       take_schedule).start()
@@ -849,6 +865,7 @@ def pool(args):
         kinds = None if plutus_evidence is None else pool_plutus.block_kinds(forged, observed, plutus_evidence)
         adoption = adoption_latency(events)
         summary = {
+            "nodes": nodes,
             "oracle": {**oracle, "scheduleCollectorErrors": collector.errors[:5]},
             "pool": {"id": pool_id, "number": ours, "stakeFraction": round(sigma, 4)},
             "slotsPerKesPeriod": POOL_KES_SLOTS,
@@ -1019,4 +1036,5 @@ def pool(args):
             shutil.rmtree(root / "classes", ignore_errors=True)
             shutil.rmtree(root / "keys", ignore_errors=True)
             shutil.rmtree(root / "cold", ignore_errors=True)
+            shutil.rmtree(root / "node-bin", ignore_errors=True)  # `--node-image`'s copies of other releases' nodes
     sys.exit(0 if not failures else 2 if inconclusive else 1)
