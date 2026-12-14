@@ -201,9 +201,9 @@ class UpstreamTxSubmission2BehaviorSuite extends FailsOnUncaught:
           )
       sink = new TxSubmission2Runtime.Sink[IO, Bytes, Bytes]:
         def known(id: Bytes): IO[Boolean] = IO.pure(false)
-        def submit(originals: Vector[Bytes])(using
+        def submit(reply: TxSubmission2Runtime.Reply[Bytes])(using
             cats.mtl.Raise[IO, xyz.kd5ujc.scarab.network.NetworkError]
-        ): IO[Unit] = received.update(_ ++ originals)
+        ): IO[Unit] = received.update(_ ++ reply.ready)
       clientChannelAndServerChannel <- linked(protocols = Set(4)).use { (clientPeer, serverPeer) =>
         for
           clientChannel <- clientPeer.channel(4)

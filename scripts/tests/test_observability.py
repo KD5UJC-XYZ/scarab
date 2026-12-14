@@ -46,18 +46,19 @@ class SchemaTest(unittest.TestCase):
         for ns, part in ((HEADER, "/data/slot: missing"), (REQUEST, "/data/length: not of type"), (FETCHED, "/at: ")):
             self.assertTrue(any(p.startswith(part) for p in found[ns]["problems"]), (ns, found[ns]))
 
-    def test_a_form_of_the_reference_s_where_the_specification_differs_fails_though_the_reference_shares_it(self):
-        # cardano-node 11.1.3 writes a transaction's id as its first 8 hex digits, where the specification asks for 64;
-        # a line in that form is a failure, though the reference's lines share it
+    def test_a_schema_difference_is_reported_and_fails_nothing(self):
+        # cardano-node 11.1.3 writes a transaction's id as its first 8 hex digits, where the draft asks for 64
         added = '{"at":"2026-09-07T12:38:11.444579858Z","ns":"Mempool.AddedTx","data":{"kind":"TraceMempoolAddedTx",' \
             '"tx":{"txid":"%s"},"mempoolSize":{"bytes":210,"numTxs":1}},"sev":"Info","thread":"214","host":"node-1"}'
-        shared = observability.judge(LINES + [added % "0a1b2c3d"], {"other": LINES + [added % "abababab"]},
-                                     schemas=SCHEMAS)
-        self.assertTrue([f for f in shared["failures"] if f.startswith("Mempool.AddedTx /data/tx/txid")],
-                        shared["failures"])
-        whole = observability.judge(LINES + [added % ("0a" * 32)], {"other": LINES + [added % "abababab"]},
-                                    schemas=SCHEMAS)
-        self.assertFalse([f for f in whole["failures"] if f.startswith("Mempool.AddedTx")], whole["failures"])
+        # whether the Haskell pool's line has the difference too (8 digits) or not (64): reported, never failing
+        for theirs in ("abababab", "ab" * 32):
+            with self.subTest(theirs=theirs):
+                report = observability.judge(LINES + [added % "0a1b2c3d"], {"other": LINES + [added % theirs]},
+                                             schemas=SCHEMAS)
+                self.assertIn("/data/tx/txid: does not match ^[0-9a-f]{64}$",
+                              report["specification"]["schema"]["Mempool.AddedTx"]["problems"])
+                self.assertFalse([f for f in report["failures"] if f.startswith("Mempool.AddedTx")],
+                                 report["failures"])
 
     def test_a_schema_keyword_this_reader_does_not_check_is_refused(self):
         with self.assertRaises(ValueError):

@@ -41,16 +41,15 @@ enum DiffusionEvent:
     */
   case SendBlock(hash: Bytes)
 
-  /** `count` transactions the peer sent go to the mempool now (`TraceTxSubmissionCollected`,
-    * ouroboros-network c45735a5 `TxSubmission/Inbound/V1.hs` 310). `count` is the batch handed to
-    * the mempool, the draft observability specification's count (its E1), where the reference
-    * counts the bodies of the peer's reply, a duplicate twice: a Deviation the owner approved on
-    * 2026-12-13 (#1742).
+  /** The transactions of a peer's reply go to the mempool now (`TraceTxSubmissionCollected`,
+    * ouroboros-network c45735a5 `TxSubmission/Inbound/V1.hs` 310). `count` is the bodies of the
+    * reply, a body sent twice counted twice, as the reference lists the reply's ids.
     */
   case TransactionsCollected(count: Int)
 
-  /** The mempool has answered for all of them, `accepted` of them now held
-    * (`TraceTxSubmissionProcessed`, `TxSubmission/Inbound/V1.hs` 325).
+  /** The mempool has answered for all of them, `accepted` of them now held, and `rejected` the
+    * reply's bodies less those (`TraceTxSubmissionProcessed`, `TxSubmission/Inbound/V1.hs`
+    * 325-329).
     */
   case TransactionsProcessed(accepted: Int, rejected: Int)
 

@@ -8,6 +8,11 @@ events are vendored in `fixtures/reference/observability-spec`. Where the specif
 (its section 8), a line can hold both forms, as unknown fields are ignored: `check` reads the specification's form and
 `locli_problems` the form `locli` reads (cardano-node 2d43d1c5 `bench/locli/src/Cardano/Unlog/LogObject.hs` 159-330).
 
+The specification is a draft proposal, given little weight for now, and Scarab writes cardano-node's forms where the
+two differ (#1742, the decision of 2026-12-14): a line's differences from the schemas are reported and fail nothing.
+What fails a run is a difference from the Haskell nodes' lines, a key `locli` needs, an ordering rule and an absent
+observable.
+
 Three judgements, each over the parsed lines of a log:
 
 - `check`: each line against the schemas, the observables of each tier that are absent, and the ordering rules of the
@@ -493,9 +498,8 @@ def compare(ours, references, slot_start=None):
 
 def failures(report):
     """Why a `judge` report is not a pass, as text."""
+    # the schemas' problems, report["specification"]["schema"], are reported and fail nothing
     found = []
-    for ns, entry in report["specification"]["schema"].items():
-        found += [f"{ns} {problem} ({seen['count']} lines)" for problem, seen in entry["problems"].items()]
     found += [f"tier {tier}: no {ns}" for tier, names in report["specification"]["absent"].items()
               for ns in names if tier in report["tiers"]]
     rules = {}

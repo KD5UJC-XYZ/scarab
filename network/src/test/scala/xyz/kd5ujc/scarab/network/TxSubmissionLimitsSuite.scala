@@ -917,6 +917,7 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
       TestControl
         .executeEmbed(for
           taken <- Ref.of[IO, Vector[Vector[EraTx]]](Vector.empty)
+          traced <- Ref.of[IO, Vector[DiffusionEvent]](Vector.empty)
           sink = new TxSubmissionServer.Sink[IO]:
             def reader = TxSubmission2Fixtures.structural
             def known(txId: Bytes) = IO.pure(false)
@@ -929,7 +930,12 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
                 c <- client.channel(4)
                 s <- server.channel(4)
                 next <- Resource
-                  .make(typed(TxSubmissionServer.run(s, sink)).start)(_.cancel)
+                  .make(
+                    typed(
+                      TxSubmissionServer
+                        .run(s, sink, trace = Some(event => traced.update(_ :+ event)))
+                    ).start
+                  )(_.cancel)
                   .use { _ =>
                     for
                       _ <- send(c, State.Init, Role.Client, Message.Init)
@@ -951,10 +957,20 @@ class TxSubmissionLimitsSuite extends FailsOnUncaught with ScalaCheckSuite:
             }
           }
           got <- taken.get
-        yield (next, got))
-        .map { (next, got) =>
+          events <- traced.get
+        yield (next, got, events))
+        .map { (next, got, events) =>
           assertEquals(next, Right(Message.RequestIds(true, 1, 3)))
           assertEquals(got, Vector(Vector(reply.last)))
+          // the trace counts the reply's two bodies, as the reference lists the reply's ids
+          // (`Inbound/V1.hs` 311, 327, ouroboros-network c45735a5): one taken, the other rejected
+          assertEquals(
+            events,
+            Vector(
+              DiffusionEvent.TransactionsCollected(2),
+              DiffusionEvent.TransactionsProcessed(1, 1)
+            )
+          )
         }
     }.void
 

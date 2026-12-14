@@ -200,9 +200,9 @@ defaults, which an empty `TraceOptions` keeps, already admit `addedTx`, `rejecte
 and `tookSnapshot` (`ChainDB`, Info), but not the two Debug lines of the inbound transactions nor `ledgerMetrics`
 (`LedgerMetrics`, Silence; see [flags.md](flags.md#run-the-command-line-of-cardano-node-run)).
 A transaction is named by the first 8 hex digits of its id, and a snapshot's tip as the `show` of a `RealPoint`, as
-cardano-node 11.1.3 writes them; the benchmarking specification's draft asks for the whole id and `hash@slot`, and
-`devnet.py pool --observability 3` counts each difference of Scarab's lines from its schemas as a failure, those the
-Haskell pools' lines share included.
+cardano-node 11.1.3 writes them. The benchmarking specification's draft asks for the whole id and `hash@slot`; it
+is a proposal, given little weight for now (#1742), and `devnet.py pool --observability 3` reports the differences
+from its schemas without failing on them.
 
 ### Log events
 
@@ -320,7 +320,7 @@ table and the code differ). The severity is the kind's; the rows marked so are r
 | `addedTx` | `Mempool.AddedTx` | Info | `tx` (`txid`: the first 8 hex digits of its id), `mempoolSize` (`numTxs`, `bytes`) after it; the reference's line beside `mempoolAdded`, not written unless a sink admits it (see [transactions and the ledger](#transactions-and-the-ledger)) |
 | `rejectedTx` | `Mempool.RejectedTx` | Info | `tx`, `mempoolSize`: a refusal by the rules, by the soft time limit or as a transaction already held, beside `mempoolRejected`; none for a transaction that is not decoded, that the validation found no verdict on or met a defect of the node's own state with, that is larger than the whole pool (the reference waits for room) or that came while the node had no ledger state, as the reference traces none |
 | `removeTxs` | `Mempool.RemoveTxs` | Info | `txs` (each `tx`), `mempoolSize`: the transactions a synchronisation with the ledger removed, those a block took among them |
-| `txSubmissionCollected` | `Mempool.TxSubmissionCollected` | Debug | `peer`, `count`: the transactions of a peer's reply go to the mempool, counted as the batch handed to it, the draft observability specification's count (its E1), where the reference counts the reply's bodies, a duplicate twice (#1742) |
+| `txSubmissionCollected` | `Mempool.TxSubmissionCollected` | Debug | `peer`, `count`: the transactions of a peer's reply go to the mempool, counted as the reply's bodies, a body sent twice counted twice, as the reference counts them |
 | `txSubmissionProcessed` | `Mempool.TxSubmissionProcessed` | Debug | `peer`, `accepted`, `rejected`: the mempool has answered for them; `rejected` is `count` less `accepted` |
 | `forgeStarted` | `Forge.ForgeStarted` | Notice | `pool`, `vrfKeyHash`, `kesStart`, `kesEvolutions`, `opCertCounter`, `kesPeriod`, `remainingKesPeriods` |
 | `blockForgingUpdate` | `Forge.BlockForgingUpdate` | Info | `enabled` |

@@ -36,9 +36,16 @@ private[network] object TxSubmission2Runtime:
   )(requests: Vector[(I, Long)]): F[Vector[B]] =
     requests.flatTraverse((id, _) => lookup(id).map(_.toVector))
 
+  /** One `MsgReplyTxs` as the mempool takes it: `ready`, the bodies it submits, one an id in the
+    * order the ids were advertised, and `received`, how many bodies the reply held, a body sent
+    * twice counted twice, as the reference's `TraceTxSubmissionCollected` lists the reply's ids
+    * (ouroboros-network c45735a5 `TxSubmission/Inbound/V1.hs` 310-311).
+    */
+  final case class Reply[B](ready: Vector[B], received: Int)
+
   trait Sink[F[_], I, B]:
     def known(id: I): F[Boolean]
-    def submit(originals: Vector[B])(using Raise[F, NetworkError]): F[Unit]
+    def submit(reply: Reply[B])(using Raise[F, NetworkError]): F[Unit]
 
   type Advertised[I] = TxSubmissionPolicy.Advertised[I]
 
@@ -291,7 +298,7 @@ private[network] object TxSubmission2Runtime:
                           else illegal(NetworkError.RuntimeViolation.TransactionNotRequested)
                       )
                   )
-                  .flatMap(received => sink.submit(ordered(group, received)))
+                  .flatMap(received => sink.submit(Reply(ordered(group, received), received.size)))
               case other => illegal(unexpected(other))
             }
         }
