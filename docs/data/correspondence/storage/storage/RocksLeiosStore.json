@@ -444,6 +444,7 @@
     "def storage.RocksLeiosStore.importStage",
     "def storage.RocksLeiosStore.replacing",
     "def storage.RocksLeiosStore.staging",
+    "def storage.RocksLeiosStore.stagingWith",
     "val storage.RocksLeiosStore.Staged#publish",
     "val storage.RocksLeiosStore.Staged#value"
    ],
@@ -491,8 +492,8 @@
    "definitions": [
     "class storage.Held",
     "class storage.StoredEb",
-    "def storage.RocksLeiosStore#importBody",
-    "def storage.RocksLeiosStore#importImmutable",
+    "def storage.RocksLeiosStore#forced",
+    "def storage.RocksLeiosStore#importEb",
     "def storage.RocksLeiosStore#importVolatile",
     "def storage.RocksLeiosStore#stored",
     "def storage.RocksLeiosStore.verbatim"

@@ -209,8 +209,8 @@ when it is collected, and what it logs as it does are on the
 immutable store and the UTxO store, and not part of the ledger snapshot: the store of the reference's
 LeiosDB (ouroboros-consensus 2416493b `Storage/LeiosDB`, `API.hs`), with its SQLite backend's
 behaviour. Its layout is a prototype format of the Leios testnet build, unstable as that build's other
-layouts are: a store of another magic or version is refused (`LeiosStoreError.UnknownFormat`), and
-nothing migrates it. It holds the two partitions of the earlier reference schema, `leios.vol.db` and `leios.imm.db`,
+layouts are: a store of another magic or version is refused (`LeiosStoreError.UnknownFormat`,
+whatever its column families), and nothing migrates it. It holds the two partitions of the earlier reference schema, `leios.vol.db` and `leios.imm.db`,
 table for table (`Impl/SQLite/Schema.hs` at 2416493b, the same at rc-2026w47's d91b3557), each in column families
 of its own:
 
@@ -305,8 +305,9 @@ promotion did not return is still logged, whatever slot its endorser block is he
 `import-haskell-db` reads a Leios node's `leios.imm.db` and `leios.vol.db` in the W49 schema, when
 the database has them, into this store before it imports the blocks (`leiosPoints`, `leiosBodies` and
 `leiosTransactions` on its `done` line), into a new store at `leios.import/` beside it that replaces
-the previous one, under its lock, only once both files are read, so an import again never merges into
-what an earlier one left. The files are opened as immutable, so nothing is written beside them,
+the previous one, under its lock, only once both files are read and what was written is forced to disk,
+so an import again never merges into what an earlier one left, and a power loss after it loses none of
+it. A previous store of another version is not replaced: the import ends with `UnknownFormat`. The files are opened as immutable, so nothing is written beside them,
 unless a write-ahead log beside one holds frames, which are then read through SQLite's shared memory
 file. Stop the source first or supply a filesystem snapshot taken atomically across the database
 and its WAL files. SQLite opens a file with no WAL frames in immutable mode, which disables locking
@@ -317,7 +318,8 @@ The W49 SQLite schema stores each point's body, bounds, closure and written-offs
 stored body's byte length to the native point and the ordinary volatile status to volatile rows.
 It retains each marked transaction at its offset, including one that begins with a zero byte.
 The native store looks up bodies and closures by hash. If two points for one hash hold different
-closure states, the importer refuses the staged database, including differences between partitions.
+closure states, it refuses the second (`LeiosStoreError.PointStatesDiffer`), in one partition or
+across the two, and the staged store is discarded.
 The remaining differences in live lookups, immutable promotion and crash recovery are tracked in
 [#1690](https://github.com/KD5UJC-XYZ/scarab/issues/1690).
 

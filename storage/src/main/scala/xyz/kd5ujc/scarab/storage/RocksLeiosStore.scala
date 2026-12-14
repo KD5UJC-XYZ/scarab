@@ -746,7 +746,7 @@ final class RocksLeiosStore[F[_]] private (
 
   // --- what the import from the reference's database writes ---
 
-  /** Store rows read from the volatile partition of the reference's database, as read. */
+  /** Rows of the volatile partition as a store of an earlier build can hold them, in any status. */
   private[storage] def importVolatile(rows: Vector[(EbPoint, Long, EbStatus)])(using
       Raise[F, LeiosStoreError]
   ): F[Unit] =
@@ -763,54 +763,65 @@ final class RocksLeiosStore[F[_]] private (
         }
     }
 
-  /** Store rows read from the immutable partition of the reference's database, as read. */
-  private[storage] def importImmutable(rows: Vector[(EbPoint, Long)])(using
-      Raise[F, LeiosStoreError]
-  ): F[Unit] =
-    writing { p =>
-      rows
-        .traverse((point, size) =>
-          hashKey(point.hash).map(key =>
-            Op.Put(Family.ImmEbs, pointKey(slotBits(point.slot), key), be(size, SizeBytes))
-          )
-        )
-        .map { ops =>
-          commit(ops)
-          ((), p)
-        }
-    }
-
-  /** Store a body read from a partition of the reference's database, with its closure if one is
-    * allocated there and the transactions written in it. The body must be the one the partition
-    * stores, if it stores one. A volatile closure every transaction of the body is written in is
-    * complete.
+  /** Store an endorser block read from a partition of the reference's database: its point, its body
+    * and the transactions written in it there, in one batch, and nothing resumed or copied. A
+    * volatile one every transaction of which is written is complete.
+    *
+    * The store holds one body and one closure per hash, where the reference holds them per point.
+    * So a point whose hash the store holds already, in either partition, must hold what is there
+    * ([[LeiosStoreError.PointStatesDiffer]], #1690).
     */
-  private[storage] def importBody(
+  private[storage] def importEb(
       within: Partition,
-      hash: EbHash,
+      point: EbPoint,
       eb: LeiosEb,
-      closure: Option[SortedMap[Int, Bytes]]
-  )(using
-      Raise[F, LeiosStoreError]
-  ): F[Unit] =
+      txs: SortedMap[Int, Bytes]
+  )(using Raise[F, LeiosStoreError]): F[Unit] =
     writing { p =>
       for
-        key <- hashKey(hash)
-        _ <- get(within.bodies, key).fold(Right(())) { stored =>
-          Either.cond(Bytes.wrap(stored) == eb.encoded, (), LeiosStoreError.BodyConflict(hash))
-        }
-        held <- transactions(within, key)
-      yield
-        val txs = closure.getOrElse(SortedMap.empty[Int, Bytes])
-        val complete = within == Partition.Volatile && (held ++ txs).sizeIs == eb.size
-        commit(
-          Vector(Op.Put(within.bodies, key, eb.encoded.toArray)) ++
-            closure.map(_ => Op.Put(within.closures, key, Empty)) ++
-            txs.toVector.map((o, tx) => Op.Put(within.txs, txKey(key, o), tx.toArray)) ++
-            Option.when(complete)(Op.Put(Family.VolComplete, key, Empty))
+        key <- hashKey(point.hash)
+        _ <- Partition.values.toVector.traverse_(held =>
+          get(held.bodies, key).traverse_(stored =>
+            transactions(held, key).flatMap(closure =>
+              Either.cond(
+                Bytes.wrap(stored) == eb.encoded && closure == txs,
+                (),
+                LeiosStoreError.PointStatesDiffer(point)
+              )
+            )
+          )
         )
-        ((), p)
+      yield
+        val at = pointKey(slotBits(point.slot), key)
+        val (row, next) = within match
+          case Partition.Volatile =>
+            (
+              Op.Put(Family.VolEbs, at, volValue(eb.encodedSize, EbStatus.Volatile)),
+              p.added(point.hash, point.slot, Row(eb.encodedSize, EbStatus.Volatile))
+            )
+          case Partition.Immutable =>
+            (Op.Put(Family.ImmEbs, at, be(eb.encodedSize, SizeBytes)), p)
+        commit(
+          Vector(
+            row,
+            Op.Put(within.bodies, key, eb.encoded.toArray),
+            Op.Put(within.closures, key, Empty)
+          ) ++ txs.toVector.map((o, tx) => Op.Put(within.txs, txKey(key, o), tx.toArray)) ++
+            Option.when(within == Partition.Volatile && txs.sizeIs == eb.size)(
+              Op.Put(Family.VolComplete, key, Empty)
+            )
+        )
+        ((), next)
     }
+
+  /** Force every write so far to disk. The store's writes are not synced one by one, so a store
+    * that is to replace another is forced first ([[RocksLeiosStore.staging]]).
+    */
+  private[storage] def forced(using Raise[F, LeiosStoreError]): F[Unit] =
+    writing(p =>
+      db.syncWal()
+      Right(((), p))
+    )
 
   /** `use` with every hash the store holds a row or a body of, in either partition, in byte order,
     * and what it holds of each: all read from one view, so that what is enumerated and what is read
@@ -1075,6 +1086,7 @@ object RocksLeiosStore:
       .toRight(LeiosStoreError.Corrupt(LeiosRecord.TxKey, Bytes.wrap(key)))
 
   private val DefaultFamily: Bytes = Bytes.wrap(RocksDB.DEFAULT_COLUMN_FAMILY)
+  private val MetaFamily: Bytes = Bytes.wrap(Family.Meta.label.getBytes(US_ASCII))
   private val FamilyNames: Vector[Bytes] =
     DefaultFamily +: Family.values.toVector.map(f => Bytes.wrap(f.label.getBytes(US_ASCII)))
 
@@ -1092,13 +1104,37 @@ object RocksLeiosStore:
       families.all.foreach(_.close())
       db.close()
 
-  // RocksJava returns the handles by filling a list it is given (FUN-2 (b)).
   private def openAt(dir: java.nio.file.Path, natives: Natives): Opened =
-    val descriptors =
-      FamilyNames.map(n => new ColumnFamilyDescriptor(n.toArray, natives.families))
+    openWith(FamilyNames, natives)(RocksDB.open(natives.db, dir.toString, _, _))
+
+  // RocksJava returns the handles by filling a list it is given (FUN-2 (b)).
+  private def openWith(names: Vector[Bytes], natives: Natives)(
+      open: (java.util.List[ColumnFamilyDescriptor], java.util.List[ColumnFamilyHandle]) => RocksDB
+  ): Opened =
     val handles = new java.util.ArrayList[ColumnFamilyHandle]()
-    val db = RocksDB.open(natives.db, dir.toString, descriptors.asJava, handles)
+    val db =
+      open(names.map(n => new ColumnFamilyDescriptor(n.toArray, natives.families)).asJava, handles)
     new Opened(db, new Families(handles.asScala.toVector))
+
+  /** Whether `record`, the one a store holds, is this build's. */
+  private def ofThisBuild(record: Option[Bytes]): Either[LeiosStoreError, Unit] =
+    record
+      .toRight(LeiosStoreError.FormatMissing)
+      .flatMap(found =>
+        Either.cond(found == FormatRecord, (), LeiosStoreError.UnknownFormat(found))
+      )
+
+  /** The format record of the database in `dir`, whatever its other families: it is opened for
+    * reading with the default and the `meta` family alone, and nothing is written to it.
+    */
+  private def recordIn(dir: java.nio.file.Path): Option[Bytes] =
+    Using.resource(new Natives(create = false))(natives =>
+      Using.resource(
+        openWith(Vector(DefaultFamily, MetaFamily), natives)(
+          RocksDB.openReadOnly(natives.db, dir.toString, _, _)
+        )
+      )(opened => Option(opened.db.get(opened.families.meta, FormatKey)).map(Bytes.wrap))
+    )
 
   /** Where the first opens of `dir` stage a new store, each in a directory of its own. */
   private[storage] def stagingRoot(dir: java.nio.file.Path): java.nio.file.Path =
@@ -1234,11 +1270,19 @@ object RocksLeiosStore:
             F.blocking(lock.release())
           )
         )
+    // A store of another version can have other families, and it is its version that is reported:
+    // its format record is read before its families are judged.
     val validated: F[Unit] =
       io(Using.resource(new Options())(o => RocksDB.listColumnFamilies(o, nio.toString)))
         .map(_.asScala.toVector.map(Bytes.wrap))
         .flatMap(found =>
-          F.unlessA(found.toSet == FamilyNames.toSet)(fail(LeiosStoreError.ForeignDatabase(found)))
+          F.unlessA(found.toSet == FamilyNames.toSet)(
+            io(Option.when(found.contains(MetaFamily))(recordIn(nio)).flatten).flatMap {
+              case Some(record) if record != FormatRecord =>
+                fail(LeiosStoreError.UnknownFormat(record))
+              case _ => fail(LeiosStoreError.ForeignDatabase(found))
+            }
+          )
         )
     val made: F[Unit] =
       SecureRandom
@@ -1311,12 +1355,12 @@ object RocksLeiosStore:
     dir.resolveSibling(s"${dir.getFileName}.import")
 
   /** A store that replaces the one in `dir` once `fill` succeeds: built from nothing at
-    * [[importStage]] ([[verbatim]], so it holds what `fill` writes as it writes it), then, under
-    * the lock of a first open of `dir` ([[firstOpen]]), published in place of the store there by a
-    * rename, the parent synced. What an interrupted import left at the stage is removed first; if
-    * `fill` fails, the store in `dir` stays as it was. An interruption between the removal of the
-    * old store and the rename leaves no store in `dir` and the whole new one at the stage, which
-    * the next import removes and builds again.
+    * [[importStage]] ([[verbatim]], so it holds what `fill` writes as it writes it), forced to
+    * disk, then, under the lock of a first open of `dir` ([[firstOpen]]), published in place of the
+    * store there by a rename, the parent synced. What an interrupted import left at the stage is
+    * removed first; if `fill` fails, the store in `dir` stays as it was. An interruption between
+    * the removal of the old store and the rename leaves no store in `dir` and the whole new one at
+    * the stage, which the next import removes and builds again.
     */
   private[storage] def replacing[F[_]: Async, A](dir: Path, locks: LeiosStoreLocks[F])(
       fill: RocksLeiosStore[F] => F[A]
@@ -1333,12 +1377,22 @@ object RocksLeiosStore:
   )
 
   /** [[replacing]] up to its publication: the store is built at [[importStage]] by `fill` (what an
-    * interrupted import left there removed first), and published or discarded by the caller once it
-    * knows whether the import it belongs to succeeds.
+    * interrupted import left there removed first) and forced to disk, and published or discarded by
+    * the caller once it knows whether the import it belongs to succeeds.
     */
   private[storage] def staging[F[_]: Async, A](dir: Path, locks: LeiosStoreLocks[F])(
       fill: RocksLeiosStore[F] => F[A]
   )(using Raise[F, LeiosStoreError]): Resource[F, Staged[F, A]] =
+    stagingWith(dir, locks, _.forced)(fill)
+
+  /** [[staging]], the filled store forced to disk with `force`. */
+  private[storage] def stagingWith[F[_]: Async, A](
+      dir: Path,
+      locks: LeiosStoreLocks[F],
+      force: RocksLeiosStore[F] => F[Unit]
+  )(fill: RocksLeiosStore[F] => F[A])(using
+      Raise[F, LeiosStoreError]
+  ): Resource[F, Staged[F, A]] =
     val F = Async[F]
     val nio = dir.toNioPath
     val stage = importStage(nio)
@@ -1358,7 +1412,9 @@ object RocksLeiosStore:
         channel => F.blocking(Option(channel.tryLock())),
         poll
       )(
-        onRelease.set(unlocked) *> cleared(nio) *>
+        // a store of another version is kept, and the stage discarded
+        io(ofThisBuild(recordIn(nio))).flatMap(_.fold(_.raise[F, Unit], F.pure)) *>
+          onRelease.set(unlocked) *> cleared(nio) *>
           io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *> io(syncParent(nio))
       )
     )
@@ -1366,7 +1422,9 @@ object RocksLeiosStore:
       onRelease <- Resource.make(cleared(stage) *> Ref.of[F, F[Unit]](cleared(stage) *> unlocked))(
         _.get.flatten
       )
-      filled <- Resource.eval(verbatim[F](Path.fromNioPath(stage), locks).use(fill))
+      filled <- Resource.eval(
+        verbatim[F](Path.fromNioPath(stage), locks).use(s => fill(s) <* force(s))
+      )
     yield Staged(filled, publish(onRelease))
 
   /** [[resource]], attempting the first open's lock with `attemptLock`. */
@@ -1408,11 +1466,8 @@ object RocksLeiosStore:
       db = opened.db
       families = opened.families
       _ <- Resource.eval(
-        io(Option(db.get(families.meta, FormatKey)).map(Bytes.wrap)).flatMap {
-          case Some(found) =>
-            F.unlessA(found == FormatRecord)(fail[Unit](LeiosStoreError.UnknownFormat(found)))
-          case None => fail[Unit](LeiosStoreError.FormatMissing)
-        }
+        io(ofThisBuild(Option(db.get(families.meta, FormatKey)).map(Bytes.wrap)))
+          .flatMap(_.fold(fail, F.pure))
       )
       loaded <- Resource.eval(io(Using.resource(db.newIterator(families(Family.VolEbs))) { it =>
         @tailrec def go(p: Points): Either[LeiosStoreError, Points] =

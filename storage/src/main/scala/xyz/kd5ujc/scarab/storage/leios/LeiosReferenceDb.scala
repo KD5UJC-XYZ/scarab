@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage.leios
 
-import cats.{Functor, Order}
+import cats.Functor
 import cats.effect.{Async, Resource}
 import cats.mtl.Raise
 import cats.mtl.syntax.all.*
@@ -15,7 +15,7 @@ import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-import xyz.kd5ujc.scarab.storage.{EbStatus, LeiosEb, LeiosStoreError, RocksLeiosStore}
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, RocksLeiosStore}
 
 /** The reference node's Leios database: the SQLite files `leios.vol.db` and `leios.imm.db` in its
   * database directory (ouroboros-consensus d6856cd1 `Ouroboros/Consensus/Node.hs:1316-1320` of
@@ -62,7 +62,6 @@ object LeiosReferenceDb:
     /** A hash of `found` bytes where the schema holds 32. */
     case BadHash(partition: Partition, found: Int)
 
-    case MissingPointRow(partition: Partition, rowId: Long)
     case BadStorageClasses(partition: Partition, rowId: Long)
     case IncompleteImmutable(point: EbPoint, offset: Int)
     case BodyBytesChanged(point: EbPoint)
@@ -70,7 +69,6 @@ object LeiosReferenceDb:
     case MarkerCount(point: EbPoint, expected: Int, found: Int)
     case TransactionHashMismatch(point: EbPoint, offset: Int)
     case UnmarkedData(point: EbPoint, offset: Int)
-    case DistinctPointStates(first: EbPoint, second: EbPoint)
 
     case BadBody(partition: Partition, hash: EbHash, cause: LeiosEb.Error)
 
@@ -93,7 +91,6 @@ object LeiosReferenceDb:
         s"${p.file}: row $id must have an INTEGER slot and BLOB hash, markers, bounds, body and closure"
       case IncompleteImmutable(p, offset) =>
         s"leios.imm.db: ${p.hash.bytes.hex} at slot ${p.slot.toBigInt} is missing transaction $offset"
-      case MissingPointRow(p, id) => s"${p.file}: point row $id is missing from its read snapshot"
       case BodyBytesChanged(p) =>
         s"the native decoder cannot preserve the body bytes at ${p.slot.toBigInt}/${p.hash.bytes.hex}"
       case BodyHashMismatch(p) =>
@@ -104,8 +101,6 @@ object LeiosReferenceDb:
         s"the written transaction at ${p.hash.bytes.hex} offset $offset has the wrong hash"
       case UnmarkedData(p, offset) =>
         s"the unmarked transaction at ${p.hash.bytes.hex} offset $offset contains data"
-      case DistinctPointStates(first, second) =>
-        s"the native store cannot preserve different closure states for ${first.hash.bytes.hex} at slots ${first.slot.toBigInt} and ${second.slot.toBigInt}"
       case BadBody(p, hash, e) => s"${p.file}: the body of ${hash.bytes.hex} does not decode: $e"
       case BoundsDisagree(p, hash) =>
         s"${p.file}: the txBounds of ${hash.bytes.hex} are not its transactions' declared sizes"
@@ -199,9 +194,8 @@ object LeiosReferenceDb:
       txs: Bytes
   )
 
-  /** W49 SQLite/Schema.hs:21-47 and Insert.hs:139-153,195-204 (d6856cd1). The sorted point streams
-    * let us compare one previous hash's state across both partitions. Different written sets at the
-    * same hash cannot share the native body's hash-only lookup (#1690).
+  /** W49 SQLite/Schema.hs:21-47 and Insert.hs:139-153,195-204 (d6856cd1): each row is an endorser
+    * block at its point, stored as one ([[RocksLeiosStore.importEb]]).
     */
   private def importMarked[F[_]: Async](
       vol: Connection,
@@ -212,65 +206,35 @@ object LeiosReferenceDb:
       Raise[F, LeiosStoreError]
   ): F[Counts] =
     def scan(c: Connection, partition: Partition): Stream[F, MarkedRow] =
-      // The reference has an index by (slot, hash), not by hash. Sort only hash/rowid:
-      // including the closure in ORDER BY's projection makes SQLite spool every payload.
-      val byId = Resource.make(
-        blocking(partition)(
-          c.prepareStatement(
-            """SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs,
-              |       typeof(ebSlot) = 'integer' AND typeof(ebHashBytes) = 'blob'
-              |       AND typeof(txWritten) = 'blob' AND typeof(txBounds) = 'blob'
-              |       AND typeof(body) = 'blob' AND typeof(txs) = 'blob'
-              |FROM ebs WHERE rowid = ?""".stripMargin
-          )
+      rows(
+        c,
+        partition,
+        """SELECT ebSlot, ebHashBytes, txWritten, txBounds, body, txs,
+          |       typeof(ebSlot) = 'integer' AND typeof(ebHashBytes) = 'blob'
+          |       AND typeof(txWritten) = 'blob' AND typeof(txBounds) = 'blob'
+          |       AND typeof(body) = 'blob' AND typeof(txs) = 'blob', rowid
+          |FROM ebs""".stripMargin
+      )(r =>
+        Either.cond(
+          r.getBoolean(7),
+          MarkedRow(
+            partition,
+            r.getLong(1),
+            Bytes.wrap(blob(r, 2)),
+            Bytes.wrap(blob(r, 3)),
+            Bytes.wrap(blob(r, 4)),
+            Bytes.wrap(blob(r, 5)),
+            Bytes.wrap(blob(r, 6))
+          ),
+          Error.BadStorageClasses(partition, r.getLong(8))
         )
-      )(statement => Async[F].blocking(statement.close()))
-      Stream.resource(byId).flatMap { statement =>
-        rows(c, partition, "SELECT rowid FROM ebs ORDER BY ebHashBytes")(_.getLong(1)).evalMap {
-          id =>
-            blocking(partition) {
-              statement.setLong(1, id)
-              scala.util.Using.resource(statement.executeQuery()) { r =>
-                if !r.next() then Left(Error.MissingPointRow(partition, id))
-                else if !r.getBoolean(7) then Left(Error.BadStorageClasses(partition, id))
-                else
-                  Right(
-                    MarkedRow(
-                      partition,
-                      r.getLong(1),
-                      Bytes.wrap(blob(r, 2)),
-                      Bytes.wrap(blob(r, 3)),
-                      Bytes.wrap(blob(r, 4)),
-                      Bytes.wrap(blob(r, 5)),
-                      Bytes.wrap(blob(r, 6))
-                    )
-                  )
-              }
-            }.flatMap(checked(_))
-        }
-      }
-    given Order[MarkedRow] = Order.from((a, b) => a.hash.compareTo(b.hash))
-    scan(vol, Partition.Volatile)
-      .interleaveOrdered(scan(imm, Partition.Immutable))
-      .evalMapAccumulate(Option.empty[(EbPoint, Bytes, SortedMap[Int, Bytes])]) { (previous, row) =>
-        for
-          parsed <- checked(markedBody(row))
-          (point, eb, txs) = parsed
-          _ <- previous
-            .collect {
-              case (first, body, held)
-                  if first.hash == point.hash && (body != row.body || held != txs) =>
-                Error.DistinctPointStates(first, point)
-            }
-            .traverse_(_.raise[F, Unit])
-          _ <- row.partition match
-            case Partition.Volatile =>
-              store.importVolatile(Vector((point, eb.encodedSize, EbStatus.Volatile)))
-            case Partition.Immutable => store.importImmutable(Vector(point -> eb.encodedSize))
-          _ <- store.importBody(held(row.partition), point.hash, eb, Some(txs))
-        yield (Some((point, row.body, txs)), Counts(1L, 1L, txs.size.toLong))
-      }
-      .map(_._2)
+      ).evalMap(checked(_))
+    (scan(vol, Partition.Volatile) ++ scan(imm, Partition.Immutable))
+      .evalMap(row =>
+        checked(markedBody(row)).flatMap((point, eb, txs) =>
+          store.importEb(held(row.partition), point, eb, txs).as(Counts(1L, 1L, txs.size.toLong))
+        )
+      )
       .compile
       .fold(Counts.zero)(_ + _)
 

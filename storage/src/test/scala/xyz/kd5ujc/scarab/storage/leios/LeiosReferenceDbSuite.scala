@@ -9,12 +9,13 @@ import fs2.io.file.{Files, Path}
 import java.sql.Connection
 import org.sqlite.SQLiteConfig
 import munit.CatsEffectSuite
+import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
-import xyz.kd5ujc.scarab.storage.{EbStatus, LeiosEb, LeiosStoreLocks, RocksLeiosStore, StoredEb}
-import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.*
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LeiosStoreLocks, RocksLeiosStore}
+import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{point as _, *}
 
 /** The import of the reference's Leios database (`leios.vol.db`, `leios.imm.db`) in the W49 schema
   * (ouroboros-consensus d6856cd1 `Storage/LeiosDB/Impl/SQLite/Schema.hs`): a database written as
@@ -32,9 +33,22 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
       .resource[IO]
       .flatMap(locks => allowing(RocksLeiosStore.verbatim[IO](dir, locks)))
 
-  /** Everything the store holds, hash by hash. */
-  private def contents(s: RocksLeiosStore[IO]): IO[Vector[StoredEb]] =
-    ok(s.exporting((hashes, stored) => hashes.traverse(stored)))
+  /** What the store reads at `point`: the body, its whole closure and the transactions written. */
+  private def readAt(s: RocksLeiosStore[IO], point: EbPoint): IO[Read] =
+    ok(
+      (
+        s.lookupEbBody(point),
+        s.lookupEbClosure(point).map(_.map(_.map(_._2))),
+        s.batchRetrieveTxs(point, SortedSet.from(0 until 4))
+      ).mapN(Read.apply)
+    )
+
+  /** What the store reads at each of `points`, and the points of its volatile partition. */
+  private def contents(
+      s: RocksLeiosStore[IO],
+      points: Vector[EbPoint]
+  ): IO[(Vector[EbPoint], Vector[Read])] =
+    (ok(s.scanEbPoints), points.traverse(readAt(s, _))).tupled
 
   dirs.test("W49 partitions preserve bodies, points and explicitly written offsets after reopen") {
     dir =>
@@ -64,20 +78,15 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
           }
         }
         counts <- store(dir / "result").use(imported(from, _))
-        read <- store(dir / "result").use(contents)
+        points = Vector(point(15, vHash), point(21, vHash), point(4, iHash))
+        (volatile, read) <- store(dir / "result").use(contents(_, points))
       yield
         assertEquals(counts, LeiosReferenceDb.Counts(3, 3, 5))
-        val v = read.find(_.hash == vHash).getOrElse(fail("missing volatile body")).volatile
-        val i = read.find(_.hash == iHash).getOrElse(fail("missing immutable body")).immutable
-        assertEquals(
-          v.points,
-          Vector(slot(15), slot(21)).map((_, volEb.encodedSize, EbStatus.Volatile))
-        )
-        assertEquals(v.body, Some(volEb.encoded))
-        assertEquals(v.closure.map(_.toMap), Some(Map(0 -> volTxs(0), 2 -> volTxs(2))))
-        assertEquals(i.points, Vector(slot(4) -> immEb.encodedSize))
-        assertEquals(i.body, Some(immEb.encoded))
-        assertEquals(i.closure.map(_.toMap), Some(Map(0 -> immTxs(0))))
+        // the immutable partition's point is not scanned: a closure read from there is whole
+        assertEquals(volatile, points.take(2))
+        val partial = Read(Some(volEb.encoded), None, SortedMap(0 -> volTxs(0), 2 -> volTxs(2)))
+        val whole = Read(Some(immEb.encoded), Some(immTxs), SortedMap(0 -> immTxs(0)))
+        assertEquals(read, Vector(partial, partial, whole))
   }
 
   dirs.test("a slot past 2^63, bound as SQLite's signed integer, reads as its 64 bits") { dir =>
@@ -121,8 +130,8 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
           }
           result <- store(from / "result").use(attemptImport(from, _))
         yield result match
-          case Left(LeiosReferenceDb.Error.DistinctPointStates(a, b)) =>
-            assertEquals(Set(a, b), Set(EbPoint(slot(12), hash), EbPoint(slot(18), hash)))
+          case Left(LeiosReferenceDb.Error.Store(LeiosStoreError.PointStatesDiffer(second))) =>
+            assertEquals(second, EbPoint(slot(18), hash))
           case other => fail(s"expected different point states, got $other")
       }
   }
@@ -259,7 +268,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
               java.nio.file.Files.delete((from / "leios.imm.db").toNioPath)
               Using.resource(open(from / "leios.imm.db"))(w47Schema(_, volatile = false))
             } *> LeiosReferenceDb.importInto(found, s)
-          }).product(contents(s))
+          }).product(ok(s.exporting((hashes, _) => IO.pure(hashes))))
         }
       yield
         assertEquals(
@@ -267,7 +276,7 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
           Left(LeiosReferenceDb.Error.UnsupportedSchema(LeiosReferenceDb.Partition.Immutable))
         )
         // both files' schemas are checked before any row is read
-        assertEquals(result._2, Vector.empty)
+        assertEquals(result._2, Vector.empty[EbHash])
   }
 
   dirs.test("a database with one of its two files is refused, and one with neither is none") {
@@ -403,8 +412,11 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
         }
         once <- importing(first)
         twice <- importing(second)
-        after <- store(leios).use(contents)
-        alone <- store(dir / "alone").use(s => imported(second, s) *> contents(s))
+        points = Vector(1L -> 2, 99L -> 2, 7L -> 1, 5L -> 3, 12L -> 3).map((at, n) =>
+          point(at, LeiosEb.hashOf(body(n).transactions.toVector))
+        )
+        after <- store(leios).use(contents(_, points))
+        alone <- store(dir / "alone").use(s => imported(second, s) *> contents(s, points))
         staged <- IO.blocking(
           java.nio.file.Files.exists(RocksLeiosStore.importStage(leios.toNioPath))
         )
@@ -412,7 +424,10 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
         assert(once.isRight && twice.isRight, s"$once $twice")
         assert(!staged, "the stage was published")
         assertEquals(after, alone)
-        assertEquals(after.map(_.hash), Vector(LeiosEb.hashOf(body(3).transactions.toVector)))
+        assertEquals(after._1, points.takeRight(1))
+        // a point only the first source held, and one whose hash the second holds in part
+        assertEquals(after._2.take(3), Vector.fill(3)(Read(None, None, SortedMap.empty)))
+        assertEquals(after._2(4).txs, SortedMap(1 -> tx(1)))
   }
 
   dirs.test("a file's scans read one snapshot of it, whatever a writer commits meanwhile") { dir =>
@@ -452,6 +467,15 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
   }
 
 object LeiosReferenceDbSuite:
+  /** What a store reads at a point. */
+  final case class Read(
+      body: Option[Bytes],
+      closure: Option[Vector[Bytes]],
+      txs: SortedMap[Int, Bytes]
+  ) derives CanEqual
+
+  private def point(at: Long, hash: EbHash): EbPoint = EbPoint(slot(at), hash)
+
   def attemptRaise[A](
       body: Handle[IO, LeiosReferenceDb.Error] ?=> IO[A]
   ): IO[Either[LeiosReferenceDb.Error, A]] =

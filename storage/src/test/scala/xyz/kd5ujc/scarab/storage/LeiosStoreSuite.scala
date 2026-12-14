@@ -2,8 +2,9 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Resource}
+import cats.effect.{IO, Ref, Resource}
 import cats.mtl.Handle
+import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import fs2.io.file.{Files, Path}
 import munit.CatsEffectSuite
@@ -606,6 +607,132 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
+  dirs.test("an imported endorser block is complete once every transaction of it is written") {
+    dir =>
+      val volatile = RocksLeiosStore.Partition.Volatile
+      for
+        _ <- verbatim(dir / "leios").use(s =>
+          ok(
+            s.importEb(volatile, point(12, 1), body(2), SortedMap(0 -> tx(0), 1 -> tx(1))) *>
+              s.importEb(volatile, point(13, 2), body(2), SortedMap(0 -> tx(0)))
+          )
+        )
+        (complete, closures) <- store(dir / "leios").use(s =>
+          ok(
+            (
+              s.scanCompleteEbClosuresNotOlderThanSlot(slot(0)),
+              Vector(point(12, 1), point(13, 2)).traverse(s.lookupEbClosure(_))
+            ).tupled
+          )
+        )
+      yield
+        assertEquals(complete, Vector(point(12, 1)))
+        assertEquals(closures.map(_.map(_.map(_._2))), Vector(Some(Vector(tx(0), tx(1))), None))
+  }
+
+  dirs.test("an import refuses a point whose hash the store holds with another content") { dir =>
+    import RocksLeiosStore.Partition.{Immutable, Volatile}
+    val first = SortedMap(0 -> tx(0))
+    (Vector(Volatile, Immutable), Vector(Volatile, Immutable)).tupled.traverse_ { (held, next) =>
+      store(dir / s"$held-$next").use { s =>
+        for
+          _ <- ok(s.importEb(held, point(12, 1), body(2), first))
+          same <- attempt(s.importEb(next, point(18, 1), body(2), first))
+          txs <- attempt(s.importEb(next, point(20, 1), body(2), SortedMap(1 -> tx(1))))
+          other <- attempt(s.importEb(next, point(22, 1), body(3), first))
+          // nothing of what was refused is stored
+          kept <- ok(s.stored(hash(1)))
+        yield
+          assertEquals(same, Right(()))
+          assertEquals(txs, Left(LeiosStoreError.PointStatesDiffer(point(20, 1))))
+          assertEquals(other, Left(LeiosStoreError.PointStatesDiffer(point(22, 1))))
+          val slots = kept.volatile.points.map(_._1) ++ kept.immutable.points.map(_._1)
+          assertEquals(slots.map(_.toBigInt).toSet, Set(BigInt(12), BigInt(18)))
+      }
+    }
+  }
+
+  dirs.test("a store that replaces another is forced to disk before it takes its place") { dir =>
+    val leios = dir / "leios"
+    def writeOf(n: Int)(s: RocksLeiosStore[IO]): IO[Unit] =
+      ok(s.writeEbBody(point(n.toLong, n), body(1), Vector.empty, SortedMap(0 -> tx(0)))).void
+    val there = IO.blocking(java.nio.file.Files.exists((leios / "CURRENT").toNioPath))
+    LeiosStoreLocks.make[IO].flatMap { locks =>
+      for
+        seen <- Ref.of[IO, Vector[(Boolean, Vector[EbPoint])]](Vector.empty)
+        _ <- ok(
+          RocksLeiosStore
+            .stagingWith[IO, Unit](
+              leios,
+              locks,
+              // at the force: whether the store is in its place, and what the staged one holds
+              s =>
+                (there, s.scanEbPoints)
+                  .flatMapN((placed, held) => seen.update(_ :+ (placed, held))) *> s.forced
+            )(writeOf(1))
+            .use(_.publish)
+        )
+        // a force that fails leaves the store there as it was
+        failed <- attempt(
+          RocksLeiosStore
+            .stagingWith[IO, Unit](
+              leios,
+              locks,
+              _ => LeiosStoreError.Closed.raise[IO, Unit]
+            )(writeOf(2))
+            .use(_.publish)
+        )
+        events <- seen.get
+        held <- store(leios).use(s => ok(s.scanEbPoints))
+      yield
+        assertEquals(events, Vector((false, Vector(point(1, 1)))))
+        assertEquals(failed, Left(LeiosStoreError.Closed))
+        assertEquals(held, Vector(point(1, 1)))
+    }
+  }
+
+  dirs.test("a store of another version is not replaced, and the stage is discarded") { dir =>
+    val leios = dir / "leios"
+    val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 2))
+    for
+      _ <- store(leios).use_
+      _ <- IO.blocking(rewriteFormat(leios, record))
+      locks <- LeiosStoreLocks.make[IO]
+      refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+      staged <- IO.blocking(
+        java.nio.file.Files.exists(RocksLeiosStore.importStage(leios.toNioPath))
+      )
+      reopened <- attemptOpen(leios)
+    yield
+      assertEquals(refused, Left(LeiosStoreError.UnknownFormat(record)))
+      assert(!staged, "the stage was discarded")
+      assertEquals(reopened, Left(LeiosStoreError.UnknownFormat(record)))
+  }
+
+  dirs.test(
+    "a store of another version is refused as such, whatever its families, and not changed"
+  ) { dir =>
+    val other = dir / "other"
+    val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 2))
+    val contents = IO.blocking(
+      scala.util.Using.resource(java.nio.file.Files.list(other.toNioPath))(
+        _.iterator.asScala
+          .filterNot(_.getFileName.toString == "LOCK")
+          .map(p => p.getFileName.toString -> Bytes.wrap(java.nio.file.Files.readAllBytes(p)))
+          .toMap
+      )
+    )
+    for
+      _ <- IO.blocking(olderLayout(other))
+      _ <- IO.blocking(olderRecord(other, record))
+      before <- contents
+      refused <- attemptOpen(other)
+      after <- contents
+    yield
+      assertEquals(refused, Left(LeiosStoreError.UnknownFormat(record)))
+      assertEquals(after, before)
+  }
+
   dirs.test("a store of another version, or a foreign database, is not opened") { dir =>
     val other = dir / "other"
     val foreign = dir / "foreign"
@@ -1138,10 +1265,11 @@ class LeiosStoreSuite extends CatsEffectSuite:
     "marked rows read from the reference stay marked until swept with their hash or pinned again"
   ) { dir =>
     val leios = dir / "leios"
+    val volatile = RocksLeiosStore.Partition.Volatile
     for
       _ <- verbatim(leios).use { s =>
         ok(
-          s.importVolatile(
+          s.importEb(volatile, point(1, 1), body(1), SortedMap(0 -> tx(0))) *> s.importVolatile(
             Vector(
               (point(1, 1), 1L, EbStatus.Marked),
               (point(2, 1), 1L, EbStatus.Marked),
@@ -1149,11 +1277,6 @@ class LeiosStoreSuite extends CatsEffectSuite:
               (point(4, 2), 1L, EbStatus.Volatile),
               (point(5, 3), 1L, EbStatus.Marked)
             )
-          ) *> s.importBody(
-            RocksLeiosStore.Partition.Volatile,
-            hash(1),
-            body(1),
-            Some(SortedMap(0 -> tx(0)))
           )
         )
       }
@@ -1190,17 +1313,16 @@ class LeiosStoreSuite extends CatsEffectSuite:
       // and its sweep: hash 1 pinned with its closure, hash 2 all marked, hash 3 marked in part
       _ <- verbatim(leios).use { s =>
         ok(
-          s.importVolatile(
-            Vector(
-              (point(1, 1), 1L, EbStatus.Certified),
-              (point(2, 2), 1L, EbStatus.Marked),
-              (point(3, 2), 1L, EbStatus.Marked),
-              (point(4, 3), 1L, EbStatus.Marked),
-              (point(5, 3), 1L, EbStatus.Volatile)
+          s.importEb(volatile, point(1, 1), body(2), SortedMap(0 -> tx(0), 1 -> tx(1))) *>
+            s.importEb(volatile, point(2, 2), body(1), SortedMap(0 -> tx(0))) *> s.importVolatile(
+              Vector(
+                (point(1, 1), 1L, EbStatus.Certified),
+                (point(2, 2), 1L, EbStatus.Marked),
+                (point(3, 2), 1L, EbStatus.Marked),
+                (point(4, 3), 1L, EbStatus.Marked),
+                (point(5, 3), 1L, EbStatus.Volatile)
+              )
             )
-          ) *>
-            s.importBody(volatile, hash(1), body(2), Some(SortedMap(0 -> tx(0), 1 -> tx(1)))) *>
-            s.importBody(volatile, hash(2), body(1), Some(SortedMap(0 -> tx(0))))
         )
       }
       // an open as the import's keeps them as they are
@@ -1335,11 +1457,9 @@ class LeiosStoreSuite extends CatsEffectSuite:
     store(dir / "leios").use { s =>
       for
         _ <- ok(
-          s.importVolatile(Vector((point(5, 3), 1L, EbStatus.Copied))) *>
-            s.importImmutable(Vector((point(5, 3), 1L))) *>
-            RocksLeiosStore.Partition.values.toVector.traverse_(
-              s.importBody(_, hash(3), body(2), Some(whole.take(1)))
-            )
+          RocksLeiosStore.Partition.values.toVector.traverse_(
+            s.importEb(_, point(5, 3), body(2), whole.take(1))
+          ) *> s.importVolatile(Vector((point(5, 3), 1L, EbStatus.Copied)))
         )
         partial <- ok(s.stored(hash(3)))
         refused <- attempt(s.promoteToImmutable(slot(0), Vector(point(5, 3))))
@@ -1590,6 +1710,12 @@ object LeiosStoreSuite:
     * format record, version 1.
     */
   def olderLayout(dir: Path): Unit =
+    olderRecord(dir, Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 1)))
+
+  /** `record` as the format record of a store of [[olderLayout]]'s families, made if it is not
+    * there.
+    */
+  def olderRecord(dir: Path, record: Bytes): Unit =
     val names = Vector("default", "meta", "points", "bodies", "txs", "complete")
     scala.util.Using.resource(
       new DBOptions().setCreateIfMissing(true).setCreateMissingColumnFamilies(true)
@@ -1601,7 +1727,7 @@ object LeiosStoreSuite:
         names.map(n => new ColumnFamilyDescriptor(n.getBytes)).asJava,
         handles
       )
-      db.put(handles.get(1), "format".getBytes, "SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 1))
+      db.put(handles.get(1), "format".getBytes, record.toArray)
       handles.asScala.foreach(_.close())
       db.close()
     }
