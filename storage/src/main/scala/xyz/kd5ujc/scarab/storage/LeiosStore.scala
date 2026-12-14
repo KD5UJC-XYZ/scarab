@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.storage
 
 import cats.data.NonEmptyVector
 import cats.mtl.Raise
+import fs2.io.file.Path
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash, TxLocation}
@@ -42,6 +43,9 @@ enum LeiosStoreError extends DomainError:
   /** Endorser blocks to promote that neither partition holds whole at their point. */
   case IncompleteClosures(points: NonEmptyVector[EbPoint])
 
+  /** The directory an import would build the new store in holds something no import left. */
+  case StageOccupied(stage: Path)
+
   /** The store was released. */
   case Closed
 
@@ -57,6 +61,8 @@ enum LeiosStoreError extends DomainError:
       val expected = LeiosStoreLayout.FormatRecord.hex
       s"the Leios store records format ${found.hex}, this build reads $expected"
     case Corrupt(record, key) => s"a Leios store record ($record) does not decode at key ${key.hex}"
+    case StageOccupied(stage) =>
+      s"an import builds the new Leios store at $stage, which holds something else: move it away"
     case CorruptBody(hash, e) => s"the stored body of ${hash.bytes.hex} does not decode: $e"
     case IncompleteClosures(points) =>
       val named = points.map(p => s"${p.hash.bytes.hex} at slot ${p.slot.toBigInt}")
@@ -172,6 +178,6 @@ trait LeiosStore[F[_]]:
     * reads the store, so that the immutable partition does not run ahead of the chain, as a crash
     * between a promotion and its blocks leaves it. The volatile partition keeps its endorser
     * blocks, so one deleted here that is still there is promoted again, and any other is fetched
-    * again. Returns the points deleted.
+    * again.
     */
-  def truncateImmutable(slot: Word64)(using Raise[F, LeiosStoreError]): F[Vector[EbPoint]]
+  def truncateImmutable(slot: Word64)(using Raise[F, LeiosStoreError]): F[Unit]

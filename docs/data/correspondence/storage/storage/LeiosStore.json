@@ -146,12 +146,8 @@
   },
   "def storage.LeiosStore#truncateImmutable": {
    "class": "Mirror",
-   "digest": "185686cfd8ab7ef3",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "returns the points deleted, whose number the reference traces",
-   "structure": "differs",
+   "digest": "30320dd6bb117d8a",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",

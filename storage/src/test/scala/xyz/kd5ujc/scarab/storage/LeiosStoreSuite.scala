@@ -303,16 +303,15 @@ class LeiosStoreSuite extends CatsEffectSuite:
             s.promoteToImmutable(highest, Vector(at))
         )
       )
-      (read, named, left) <- store(dir / "leios").use(s =>
+      (read, left) <- store(dir / "leios").use(s =>
         ok(
           (
             s.lookupEbClosure(at).map(_.isDefined),
-            s.truncateImmutable(highest),
-            s.points(Immutable)
+            s.truncateImmutable(highest) *> s.points(Immutable)
           ).tupled
         )
       )
-    yield assertEquals((read, named, left), (true, Vector(at), Vector.empty))
+    yield assertEquals((read, left), (true, Vector.empty))
   }
 
   dirs.test("a released store refuses calls") { dir =>
@@ -409,6 +408,36 @@ class LeiosStoreSuite extends CatsEffectSuite:
       yield
         assertEquals(refused, Left(LeiosStoreError.ForeignDatabase(Vector.empty)))
         assert(!staged, "refused before the stage is filled")
+  }
+
+  dirs.test("an import refuses a store moved to where it stages, and replaces its own leftover") {
+    dir =>
+      val leios = dir / "leios"
+      val stage = RocksLeiosStore.importStage(leios.toNioPath)
+      val at = point(1, 1)
+      for
+        _ <- store(leios).use(s => ok(s.writeEbBody(at, body(1), Vector.empty, txsOf(1))))
+        _ <- IO.blocking(java.nio.file.Files.move(leios.toNioPath, stage))
+        locks <- LeiosStoreLocks.make[IO]
+        refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+        kept <- store(Path.fromNioPath(stage)).use(s => ok(s.scanEbPoints))
+        // what an import cut short leaves holds the marker
+        _ <- IO.blocking(
+          java.nio.file.Files.createFile(stage.resolve(RocksLeiosStore.StagingMarker))
+        )
+        replaced <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+        (held, marked, left) <- (
+          store(leios).use(s => ok(s.scanEbPoints)),
+          IO.blocking(
+            java.nio.file.Files.exists((leios / RocksLeiosStore.StagingMarker).toNioPath)
+          ),
+          IO.blocking(java.nio.file.Files.exists(stage))
+        ).tupled
+      yield
+        assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(stage))))
+        assertEquals(kept, Vector(at))
+        assertEquals((replaced, held), (Right(()), Vector.empty))
+        assert(!marked && !left, "the stage was published without its marker")
   }
 
   dirs.test("a store of another version is not replaced, and nothing is staged for it") { dir =>
@@ -741,6 +770,76 @@ class LeiosStoreSuite extends CatsEffectSuite:
     yield
       assertEquals(strayed, Left(LeiosStoreError.ForeignDatabase(Vector.empty)))
       assertEquals(missing, Left(LeiosStoreError.FormatMissing))
+  }
+
+  private def txsOf(n: Int): SortedMap[Int, Bytes] =
+    SortedMap.from((0 until n).map(o => o -> tx(o)))
+
+  dirs.test("a read that began before the last transaction and a promotion overtook is whole") {
+    dir =>
+      val at = point(5, 1)
+      store(dir / "leios")
+        .use(s =>
+          ok(
+            s.writeEbBody(at, body(2), Vector.empty, txsOf(1)) *>
+              s.viewingFrom(slot(0))(v =>
+                s.writeTxs(at, txsOf(2)) *> s.promoteToImmutable(slot(6), Vector(at)) *>
+                  s.garbageCollect *> s.lookupEbClosureIn(v, at)
+              )
+          )
+        )
+        .map(closure => assertEquals(closure.map(_.map(_._2)), Some(Vector(tx(0), tx(1)))))
+  }
+
+  dirs.test("a write made during a promotion does not wait for it") { dir =>
+    val (promoted, other) = (point(5, 1), point(5, 2))
+    store(dir / "leios").use(s =>
+      ok(
+        for
+          _ <- s.writeEbBody(promoted, body(2), Vector.empty, txsOf(2))
+          held <- IO.deferred[SortedSet[Int]]
+          _ <- s.promoteToImmutableThen(slot(6), Vector(promoted))(
+            s.writeEbBody(other, body(3), Vector.empty, txsOf(1)).flatMap(held.complete(_).void)
+          )
+          during <- held.get
+          after <- s.writeEbBody(other, body(3), Vector.empty, txsOf(3))
+          _ <- s.garbageCollect
+          left <- (s.points(Volatile), s.points(Immutable)).tupled
+        yield
+          assertEquals((during, after), (SortedSet(0), SortedSet.empty[Int]))
+          assertEquals(left, (Vector.empty, Vector(promoted)))
+      )
+    )
+  }
+
+  dirs.test("the copies of a promotion cut short are dropped at the next open, and made again") {
+    dir =>
+      val points = Vector(point(5, 1), point(6, 2))
+      object Cut extends RuntimeException with scala.util.control.NoStackTrace
+      for
+        (cut, copied, held) <- store(dir / "leios").use(s =>
+          ok(
+            for
+              _ <- points.traverse_(s.writeEbBody(_, body(2), Vector.empty, txsOf(2)))
+              cut <- s.promoteToImmutableThen(slot(7), points)(IO.raiseError(Cut)).attempt
+              copied <- s.points(Immutable)
+              // the promoted slot has not moved: a write there is still taken
+              held <- s.writeEbBody(points(0), body(2), Vector.empty, SortedMap.empty)
+            yield (cut, copied, held)
+          )
+        )
+        (left, closures) <- store(dir / "leios").use(s =>
+          ok(
+            (
+              s.truncateImmutable(slot(5)) *> s.points(Immutable),
+              s.promoteToImmutable(slot(7), points) *> s.garbageCollect *>
+                points.traverse(s.lookupEbClosure(_).map(_.isDefined))
+            ).tupled
+          )
+        )
+      yield
+        assertEquals((cut, copied, held), (Left(Cut), points, SortedSet(0, 1)))
+        assertEquals((left, closures), (Vector.empty, Vector(true, true)))
   }
 
   dirs.test("a promotion copies each point named, once, and leaves one already there as it is") {

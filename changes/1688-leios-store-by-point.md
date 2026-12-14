@@ -6,6 +6,8 @@
   converts it. Move `leios/` away and run
   `import-haskell-db` on a reference node's database, or sync from an empty database directory. Ledger
   snapshots and the databases of mainnet, preprod and preview are not affected.
+- `import-haskell-db` refuses to start when `leios.import/`, where it builds the new store, holds something an earlier
+  import did not leave there (`StageOccupied`). It deleted whatever was there before.
 - Opening the chain database deletes the promoted endorser blocks from the immutable tip's slot on, as the reference does.
 - The start does not yet repair a chain whose certified endorser block the store lacks, or holds in part, which it now
   reports only. Until it does, do not start a build

@@ -21,14 +21,22 @@ snapshot holds any of it, and a release build opens no such store.
 With it go two gaps that [the Leios page](ouroboros-leios.md) still lists: one body and one closure per hash, and the scan
 of complete endorser blocks, which now lists the volatile points from the promoted slot on and the immutable ones before
 it. So does the read of `lookupEbClosure` from the immutable partition while the volatile one held a closure in part, an
-Improvement over an earlier revision: by point, that state does not arise.
+Improvement over an earlier revision: the point's slot alone now decides which partition answers, in both. An imported
+database can hold a point whole in the immutable partition and in part in the volatile one, and each copy is kept as it
+is (`LeiosImportByPointSuite`).
+
+A promotion copies its endorser blocks in a batch each, where the reference copies them in one transaction, so that one
+closure at a time is in memory. No read shows the difference: the slot that sends reads to the copies moves after the last
+of them, and the copies a crash cuts short are deleted at the next open.
 
 ## Evidence
 
-- `LeiosDbCasesSuite`: the reference's own LeiosDB test suite at `d6856cd1`, ported whole, each case run against this store
-  and an in-memory model of the reference's, and a property that the two give equal answers over generated sequences of
+- `LeiosDbCasesSuite`: the reference's own LeiosDB test suite at `d6856cd1`, ported but for three cases about SQLite's
+  files, each case run against this store, and a property that the store and an in-memory model of the reference's give
+  equal answers over generated sequences of
   writes, promotions, collections, truncations and reads, with one hash at several slots among them.
-- `LeiosStoreSuite`: opening, refusal, staging, and reads that a promotion and a collection overtake.
+- `LeiosStoreSuite`: opening, refusal, staging, reads that a promotion and a collection overtake, writes made during a promotion,
+  and a promotion cut short.
 - `LeiosStoreLayoutSuite`: the bytes of every key and record of the layout.
 - `LeiosImportByPointSuite` and `LeiosReferenceDbSuite`: databases in the reference's schema, read back point by point.
 - `LeiosBackgroundSuite`: a copy to the immutable store stopped before each of its steps, and reopened.
@@ -41,4 +49,7 @@ Improvement over an earlier revision: by point, that state does not arise.
   the chain was checked yet.
 - A promotion is not forced to disk before the blocks that need it are appended (#1690), so a power loss can leave such a
   block.
+- A slot of 2^63 or more. Keys order slots as the unsigned numbers they are; the reference binds them to SQLite's signed
+  integers, so it orders such a slot before every other (`Impl/SQLite/Maintenance.hs:190-245` at `d6856cd1`). No block of a
+  chain has one, at a slot a second.
 - The port runs against the model, not against the reference's SQLite implementation.

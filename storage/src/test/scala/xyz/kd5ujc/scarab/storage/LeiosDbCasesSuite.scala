@@ -455,13 +455,12 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
       _ <- Vector(kept, dropped).traverse_(s.whole(_, testEb(2)))
       _ <- s.promoteToImmutable(slot(6), Vector(kept, dropped))
       _ <- s.garbageCollect
-      named <- s.truncateImmutable(slot(5))
+      _ <- s.truncateImmutable(slot(5))
       immutable <- s.points(Immutable)
       closures <- Vector(kept, dropped).traverse(s.closure(_))
       _ <- s.whole(dropped, testEb(2))
       again <- s.closure(dropped)
     yield
-      assertEquals(named, Vector(dropped))
       assertEquals(immutable, Vector(kept))
       assertEquals(closures, Vector(whole, None))
       assertEquals(again, whole)
@@ -531,12 +530,11 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
       _ <- Vector(kept, again, dropped).traverse_(
         s.importEb(Immutable, _, testEb(2), allTxs(testEb(2)))
       )
-      named <- s.truncateImmutable(slot(11))
+      _ <- s.truncateImmutable(slot(11))
       left <- s.points(Immutable)
       gone <- Vector(again, dropped).traverse(s.stored(Immutable, _))
       read <- s.read(kept, testEb(2))
     yield
-      assertEquals(named.toSet, Set(again, dropped))
       assertEquals(left, Vector(kept))
       assertEquals(gone, Vector(None, None))
       assertEquals(
@@ -626,7 +624,7 @@ class LeiosDbCasesSuite extends CatsEffectSuite:
           case Left(other) => IO(fail(other.message))
         }
       case Op.Collect      => s.garbageCollect.as(Result.Done)
-      case Op.Truncate(at) => s.truncateImmutable(slot(at)).map(Result.Dropped(_))
+      case Op.Truncate(at) => s.truncateImmutable(slot(at)).as(Result.Done)
 
   /** The store reads as the model does, at every point and of every offset, and in each partition.
     */
@@ -757,7 +755,6 @@ object LeiosDbCasesSuite:
     case Done
     case Holds(offsets: SortedSet[Int])
     case Incomplete(points: Vector[EbPoint])
-    case Dropped(points: Vector[EbPoint])
 
   private val slots = Vector(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L)
 
@@ -892,10 +889,8 @@ object LeiosDbCasesSuite:
         model
           .promoteToImmutable(to, points)
           .fold(lacking => model -> Result.Incomplete(lacking), _ -> Result.Done)
-      case Op.Collect => model.garbageCollect -> Result.Done
-      case Op.Truncate(at) =>
-        val next = model.truncateImmutable(at)
-        next -> Result.Dropped((model.immutable.keySet -- next.immutable.keySet).toVector)
+      case Op.Collect      => model.garbageCollect -> Result.Done
+      case Op.Truncate(at) => model.truncateImmutable(at) -> Result.Done
 
   /** The reference's in-memory LeiosDB (ouroboros-consensus d6856cd1
     * `Storage/LeiosDB/Impl/InMemory.hs:68-330`): a row per point in each partition, and the

@@ -64,7 +64,8 @@ private[storage] object LeiosStoreLayout:
     case Immutable extends Partition(Family.ImmEbs, Family.ImmTxs)
 
   private val SlotBytes = 8
-  private val PointBytes = SlotBytes + LeiosEb.HashBytes
+  private val HashBytes = 32
+  private val PointBytes = SlotBytes + HashBytes
   private val OffsetBytes = 4
 
   /** The key of a point's row, and the prefix of the keys of its transactions. */
@@ -74,7 +75,7 @@ private[storage] object LeiosStoreLayout:
     /** The key of `point`, whose hash must be 32 bytes. */
     def of(point: EbPoint): Either[LeiosStoreError, PointKey] =
       Either.cond(
-        point.hash.bytes.size == LeiosEb.HashBytes,
+        point.hash.bytes.size == HashBytes,
         slotKey(point.slot) ++ point.hash.bytes.toArray,
         LeiosStoreError.HashLength(point.hash.bytes.size)
       )

@@ -290,11 +290,32 @@
   },
   "def storage.RocksLeiosStore#promoteToImmutable": {
    "class": "Mirror",
-   "digest": "f6fe7008b4071a07",
+   "digest": "f267cf8bfbdae798",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "in one write with the store's others, where the reference promotes on a connection of its own; an incomplete endorser block is a typed error that names every one of them, where the reference throws at the first",
+   "note": "a batch for each endorser block, where the reference copies them in one transaction: the promoted slot moves after the last, and the open deletes what was cut short; an incomplete endorser block is a typed error that names every one of them, where the reference throws at the first",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
+     "lines": [
+      104,
+      168
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "sqlPromoteToImmutable"
+    }
+   ]
+  },
+  "def storage.RocksLeiosStore#promoteToImmutableThen": {
+   "class": "Mirror",
+   "digest": "21a7f6872fcb480d",
+   "evidence": [
+    "LeiosStoreSuite"
+   ],
+   "note": "promoteToImmutable, with an action a test runs before the promoted slot moves",
    "structure": "differs",
    "upstream": [
     {
@@ -332,7 +353,7 @@
   },
   "def storage.RocksLeiosStore#scanCompleteIn": {
    "class": "Mirror",
-   "digest": "1da077f80a81193a",
+   "digest": "11cbf211d1e5a3d8",
    "evidence": [
     "LeiosStoreSuite"
    ],
@@ -353,11 +374,11 @@
   },
   "def storage.RocksLeiosStore#truncateImmutable": {
    "class": "Mirror",
-   "digest": "8560dbd1fc6ea57c",
+   "digest": "542672b44fc0fa3f",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "returns the points deleted, whose number the reference traces",
+   "note": "the rows deleted are not counted, where the reference traces their number",
    "structure": "differs",
    "upstream": [
     {

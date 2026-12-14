@@ -235,8 +235,10 @@ and each one's entry in its parent synced. Under the lock, a store found at `lei
 parent directory synced before it is taken; an absent or empty `leios/` gets a new store, made in a
 marked staging directory (`leios.staging/<random UUID>/`), its format record synced, published by an
 atomic rename and the parent synced: a first open interrupted before the rename leaves nothing at
-`leios/`. Marked staging directories earlier opens left are removed. Writes are serialised, as the reference's one write queue serialises them, and
-each is one RocksDB batch with the write-ahead log on: the store has no checkpoint to be rebuilt from.
+`leios/`. Marked staging directories earlier opens left are removed. Writes to the volatile partition are serialised, as the
+reference's one write queue serialises them, and promotions and truncations apart from them, as the
+reference runs them on a connection of their own, so that no write waits for a promotion. Each is made
+of atomic RocksDB batches with the write-ahead log on: the store has no checkpoint to be rebuilt from.
 A read sees the store at one moment, through a RocksDB snapshot, as the reference reads inside one
 SQLite transaction. `writeEbBody` writes
 an endorser block's body at its point, once, in one batch with the transactions its writer
@@ -245,11 +247,14 @@ transactions the point then holds. `writeTxs` writes the volatile partition, and
 where the store holds no body at the point, and a transaction that is not in the body or of another
 size than declared. Neither writes at another point of the same endorser block. No write says which closures it completed: what is acquired, and at which point,
 the fetch logic knows (#1688).
-`promoteToImmutable` promotes the endorser blocks it is given, all of them or none, in one batch, as the
+`promoteToImmutable` promotes the endorser blocks it is given or refuses them all, as the
 reference's does (`sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-168` at d6856cd1). One the
 immutable partition has a row of is left as it is; any other is copied from the volatile partition at its
 point. If that does not hold one whole there, nothing is written and `IncompleteClosures` names each such
-point. It is also given the slot of the last promoted block, the promoted slot, which the store keeps in
+point. Otherwise each is copied in a batch of its own, so that one closure at a time is in memory, where
+the reference copies them in one transaction: no read finds a copy until the promoted slot moves, after
+the last, and the next open deletes the copies of a promotion cut short with the other rows from the
+immutable tip on. It is also given the slot of the last promoted block, the promoted slot, which the store keeps in
 memory. A write at an older point is dropped from then on (`isPromoted`, `Impl/SQLite.hs:287-290` at
 d6856cd1), and that slot alone decides which partition a read goes to: the immutable one for a point
 older than it, the volatile one for any other (`readPartition`, `Impl/SQLite/Read.hs:115-139` at
@@ -299,7 +304,9 @@ the database has them, into this store before it imports the blocks (`leiosPoint
 `leiosTransactions` on its `done` line), into a new store at `leios.import/` beside it that replaces
 the previous one, under its lock, only once both files are read and what was written is forced to disk,
 so an import again never merges into what an earlier one left, and a power loss after it loses none of
-it. A previous store of another version is not replaced: the import ends with `UnknownFormat` before it stores a block. The files are opened as immutable, so nothing is written beside them,
+it. The directory it builds in holds a marker file until then: an import removes what an earlier one
+left there, and refuses a `leios.import/` without the marker, which is not an import's
+(`LeiosStoreError.StageOccupied`). A previous store of another version is not replaced: the import ends with `UnknownFormat` before it stores a block. The files are opened as immutable, so nothing is written beside them,
 unless a write-ahead log beside one holds frames, which are then read through SQLite's shared memory
 file. Stop the source first or supply a filesystem snapshot taken atomically across the database
 and its WAL files. SQLite opens a file with no WAL frames in immutable mode, which disables locking

@@ -41,7 +41,7 @@ class ForwardingLeiosStore(underlying: LeiosStore[IO]) extends LeiosStore[IO]:
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[IO, LeiosStoreError]
   ): IO[Unit] = underlying.promoteToImmutable(slot, points)
-  def truncateImmutable(slot: Word64)(using Raise[IO, LeiosStoreError]): IO[Vector[EbPoint]] =
+  def truncateImmutable(slot: Word64)(using Raise[IO, LeiosStoreError]): IO[Unit] =
     underlying.truncateImmutable(slot)
 
 /** A store none of whose operations is expected: each fails the test, saying `why`, but those a
@@ -77,5 +77,5 @@ class UnexpectedLeiosStore(why: String) extends LeiosStore[IO]:
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[IO, LeiosStoreError]
   ): IO[Unit] = unexpected
-  def truncateImmutable(slot: Word64)(using Raise[IO, LeiosStoreError]): IO[Vector[EbPoint]] =
+  def truncateImmutable(slot: Word64)(using Raise[IO, LeiosStoreError]): IO[Unit] =
     unexpected
