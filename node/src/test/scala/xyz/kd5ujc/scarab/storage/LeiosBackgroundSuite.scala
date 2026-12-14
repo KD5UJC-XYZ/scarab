@@ -350,8 +350,9 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
 
   /** What a run goes on with after its open under the Leios build: the blocks of the log it
     * selects, with the endorser blocks its store lists from the immutable tip's slot acquired (the
-    * origin's is 0), as the node's start seeds them; then the immutable tip once a further block
-    * has aged them.
+    * origin's is 0), as the node's start seeds them; then the immutable tip once they are handed to
+    * the copy runner. They are handed over as aged outright, with a block logged after them: a
+    * chain of this length would age none of them yet.
     */
   private def carriedOn(recovered: ChainStorage.Recovered[IO, Int], leios: LeiosStore[IO])(using
       Handle[IO, NodeError]
