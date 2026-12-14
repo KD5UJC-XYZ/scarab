@@ -18,7 +18,8 @@ time it was made, and a slot's lines can follow lines of later times. Under the 
 block it leads up to 50 ms before its slot and hands it over at the slot's onset ([block production](../architecture/block-production.md)):
 its lines, `startLeadershipCheck` to `forgedBlock` and Scarab's `forged`, come before the onset, at the times their
 steps ran, so `locli` reads its leadership check as started before the slot; `adoptedBlock` and what follows come no
-earlier than the onset, and `devnet.py pool --observability` fails a run where one comes earlier (#1742). **Without a `--log-*` flag**, under `follow`, every line of the node
+earlier than the onset, and `devnet.py pool --observability` fails a run where one comes earlier, or where a
+leadership check comes more than 50 ms ahead, which holds while the wall clock runs forward (#1742). **Without a `--log-*` flag**, under `follow`, every line of the node
 goes, as JSON, to stdout, except that the libraries' lines (`Library`) and the forging loop's (`Forge`, as the reference's default `Forge.Loop` setting) go from `Info` up, the Genesis traces the reference's mainnet configuration leaves out (all but `peerStarvedUs`, see [Genesis traces](#genesis-traces)) go from `Notice` up, so not at all, and nothing goes to stderr. Under `run`, stdout writes the reference's format instead, with the thresholds of the configuration file's `TraceOptions` ([flags.md](flags.md#run-the-command-line-of-cardano-node-run)). The scenarios of `devnet.py` and the run watchers parse
 these lines; the field names and values are fixed by a golden (`fixtures/log/golden.jsonl`, `LogGoldenSuite`).
 

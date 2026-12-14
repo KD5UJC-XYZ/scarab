@@ -266,8 +266,10 @@ MICROSECOND = 1e-6
 
 def forge_order_problems(events, slot_start):
     """The forge loop's order in each slot (section 6, 1 to 3): each event no earlier than the one before it. Where a
-    slot's start is known (`slot_start`: the time a slot starts, or None), nothing leaves the node before it: its
-    `AdoptedBlock` comes no earlier than the slot's start, and its work no earlier than `LEAD` before it. The
+    slot's start is known (`slot_start`: None, or a function giving the time a slot starts, or None for a slot whose
+    start it does not know), nothing leaves the node before it: its `AdoptedBlock` comes no earlier than the slot's
+    start, and its work no earlier than `LEAD` before it, which holds while the wall clock runs forward (a clock set
+    back between the wake and the onset can start a retry earlier; a devnet's clock is not set back). The
     specification's rule that the leadership check comes no earlier than the slot is not applied: a node may build a
     block ahead, and its lines say when the work was done (#1742, the decision of 2026-12-14)."""
     slots = {}
@@ -283,6 +285,8 @@ def forge_order_problems(events, slot_start):
         if not slot_start:
             continue
         start, first, adopted = slot_start(slot), seen.get(BEFORE_CHECK[0]), seen.get("Forge.Loop.AdoptedBlock")
+        if start is None:
+            continue
         if first and at(first) < start - LEAD - MICROSECOND:
             problems.append({"rule": f"StartLeadershipCheck no more than {round(LEAD * 1000)} ms before its slot",
                              "slot": slot, "seconds": round(start - at(first), 6)})
@@ -292,16 +296,32 @@ def forge_order_problems(events, slot_start):
     return problems
 
 
+def served(data):
+    """The block a `ServerHeader.Update` rolls a peer forward to, whether the server waited for it or not."""
+    return point_hash(data["addBlock"]) if "addBlock" in data else None
+
+
 def leaving_problems(events, times, slot_start):
-    """Nothing leaves the node before its slot: a block it forged is adopted, announced and sent no earlier than the
-    start of the block's slot (`times`: `block_times(events)`)."""
+    """Nothing leaves the node before its slot: a block it forged, or forged and then discarded at the onset
+    (`Scarab.Forge.ForgeDiscarded`, when the log holds it), is adopted, offered to a peer by ChainSync (any roll
+    forward, not only the announcement `locli` reads) and sent no earlier than the start of its slot (`times`:
+    `block_times(events)`; `slot_start` as in `forge_order_problems`, a slot whose start it does not know skipped)."""
     if not slot_start:
         return []
-    slots = {e["data"]["block"]: slot_of(e) for e in events if e["ns"] == "Forge.Loop.ForgedBlock"}
-    return [{"rule": f"{step} no earlier than its slot", "block": block, "slot": slot,
-             "seconds": round(slot_start(slot) - times[step][block], 6)}
-            for block, slot in sorted(slots.items()) for step in ("adopted", "announced", "sent")
-            if block in times[step] and times[step][block] < slot_start(slot) - MICROSECOND]
+    slots = {e["data"]["hash"]: e["data"]["slot"] for e in events
+             if e["ns"] == "Scarab.Forge.ForgeDiscarded" and e["data"].get("hash")}
+    slots |= {e["data"]["block"]: slot_of(e) for e in events if e["ns"] == "Forge.Loop.ForgedBlock"}
+    steps = {"adopted": times["adopted"], "announced": first_per_block(events, "ChainSync.ServerHeader.Update", served),
+             "sent": times["sent"]}
+    problems = []
+    for block, slot in sorted(slots.items()):
+        start = slot_start(slot)
+        if start is None:
+            continue
+        problems += [{"rule": f"{step} no earlier than its slot", "block": block, "slot": slot,
+                      "seconds": round(start - when[block], 6)}
+                     for step, when in steps.items() if block in when and when[block] < start - MICROSECOND]
+    return problems
 
 
 def first_per_block(events, ns, block):

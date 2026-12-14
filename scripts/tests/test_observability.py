@@ -95,17 +95,42 @@ class OrderTest(unittest.TestCase):
         self.assertNotIn("AdoptedBlock no earlier than its slot", rules(events, lambda slot: adopted))
         self.assertIn("AdoptedBlock no earlier than its slot", rules(events, lambda slot: adopted + 0.001))
 
-    def test_a_forged_block_announced_or_sent_before_its_slot_has_left_the_node(self):
+    def test_a_forged_block_adopted_or_sent_before_its_slot_has_left_the_node(self):
         events = example()
         forged = first(events, "Forge.Loop.ForgedBlock")
         block, slot = forged["data"]["block"], observability.slot_of(forged)
-        for step in ("adopted", "announced", "sent"):
-            times = {"adopted": {}, "announced": {}, "sent": {}, step: {block: 100.0}}
+        for step in ("adopted", "sent"):
+            times = {"adopted": {}, "sent": {}, step: {block: 100.0}}
             self.assertEqual(observability.leaving_problems(events, times, lambda s: 100.0), [])
             self.assertEqual(observability.leaving_problems(events, times, None), [])
+            self.assertEqual(observability.leaving_problems(events, times, lambda s: None), [],
+                             "a slot whose start is not known is skipped")
             found = observability.leaving_problems(events, times, lambda s: 100.5)
             self.assertEqual([(p["rule"], p["block"], p["slot"]) for p in found],
                              [(f"{step} no earlier than its slot", block, slot)])
+
+    def test_a_header_offered_before_its_slot_has_left_the_node_whether_the_server_waited_or_not(self):
+        events = example()
+        forged = first(events, "Forge.Loop.ForgedBlock")
+        block, slot = forged["data"]["block"], observability.slot_of(forged)
+        update = {**first(events, "ChainSync.ServerHeader.Update")}
+        for waited in (True, False):
+            offer = {**update, "at": "2026-01-01T00:00:01.000000Z",
+                     "data": {**update["data"], "addBlock": f"{block}@{slot}", "blockingRead": waited, "risingEdge": True}}
+            times = {"adopted": {}, "sent": {}}
+            start = observability.at(offer)
+            self.assertEqual(observability.leaving_problems(events + [offer], times, lambda s: start), [])
+            found = observability.leaving_problems(events + [offer], times, lambda s: start + 0.005)
+            self.assertEqual([(p["rule"], p["block"]) for p in found], [("announced no earlier than its slot", block)])
+
+    def test_a_block_discarded_at_the_onset_counts_as_the_nodes_own(self):
+        discarded = {"at": "2026-01-01T00:00:00.000000Z", "ns": "Scarab.Forge.ForgeDiscarded", "sev": "Debug",
+                     "data": {"slot": 4207, "reason": "blockContext", "hash": "cd" * 32}}
+        nothing = {**discarded, "data": {**discarded["data"], "hash": None}}
+        times = {"adopted": {}, "sent": {"cd" * 32: 100.0}}
+        found = observability.leaving_problems([discarded, nothing], times, lambda s: 100.01)
+        self.assertEqual([(p["rule"], p["block"], p["slot"]) for p in found],
+                         [("sent no earlier than its slot", "cd" * 32, 4207)])
 
     def test_resources_off_their_period(self):
         one = first(example(), "Resources")
