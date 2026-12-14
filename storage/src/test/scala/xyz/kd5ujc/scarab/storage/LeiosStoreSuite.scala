@@ -1364,6 +1364,22 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
+  dirs.test("an incomplete promotion names every point of it, also two of one hash") { dir =>
+    val (first, second, held) = (point(5, 3), point(7, 3), point(6, 1))
+    store(dir / "leios").use { s =>
+      for
+        _ <- ok(
+          s.writeEbBody(first, body(2), Vector.empty, whole.take(1)) *>
+            s.writeEbBody(held, body(2), Vector.empty, whole)
+        )
+        refused <- attempt(s.promoteToImmutable(slot(8), Vector(first, held, second, first)))
+      yield assertEquals(
+        refused,
+        Left(LeiosStoreError.IncompleteClosures(NonEmptyVector.of(first, second)))
+      )
+    }
+  }
+
   dirs.test("promotes an EB again after a crash lost the volatile txs that completed it") { dir =>
     val at = point(5, 1)
     for

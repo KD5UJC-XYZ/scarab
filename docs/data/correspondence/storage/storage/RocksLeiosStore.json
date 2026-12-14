@@ -222,7 +222,7 @@
   },
   "def storage.RocksLeiosStore#promoteToImmutable": {
    "class": "Mirror",
-   "digest": "49821f19bf1ca3fd",
+   "digest": "076f6aa775110a4c",
    "evidence": [
     "LeiosStoreSuite"
    ],

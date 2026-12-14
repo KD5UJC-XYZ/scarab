@@ -517,24 +517,23 @@ final class RocksLeiosStore[F[_]] private (
         }
       points
         .distinctBy(_.hash)
-        .foldLeftM((Vector.empty[Op], p, Vector.empty[EbPoint])) {
-          case ((ops, q, incomplete), point) =>
-            for
-              key <- hashKey(point.hash)
-              done <- promoted(point.hash, key)
-              step <-
-                if done then Right((ops, q, incomplete))
-                else
-                  copy(q, point.hash, key).map(
-                    _.fold((ops, q, incomplete :+ point))((more, next) =>
-                      (ops ++ more, next, incomplete)
-                    )
+        .foldLeftM((Vector.empty[Op], p, Set.empty[EbHash])) { case ((ops, q, incomplete), point) =>
+          for
+            key <- hashKey(point.hash)
+            done <- promoted(point.hash, key)
+            step <-
+              if done then Right((ops, q, incomplete))
+              else
+                copy(q, point.hash, key).map(
+                  _.fold((ops, q, incomplete + point.hash))((more, next) =>
+                    (ops ++ more, next, incomplete)
                   )
-            yield step
+                )
+          yield step
         }
         .flatMap { (ops, next, incomplete) =>
           NonEmptyVector
-            .fromVector(incomplete)
+            .fromVector(points.distinct.filter(p => incomplete(p.hash)))
             .fold[Either[LeiosStoreError, Unit]](Right(commit(ops)))(points =>
               Left(LeiosStoreError.IncompleteClosures(points))
             )
