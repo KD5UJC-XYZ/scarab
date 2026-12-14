@@ -123,7 +123,7 @@ def created_container(name, image, pool, out=None):
             yield container
         finally:
             try:
-                listed = docker("ps", "-aq", "--filter", f"label={own}", check=False)
+                listed = docker("ps", "-aq", "--no-trunc", "--filter", f"label={own}", check=False)
                 problem = None if listed.returncode == 0 else listed.stderr.strip()
             except (OSError, subprocess.SubprocessError) as error:
                 listed, problem = None, repr(error)

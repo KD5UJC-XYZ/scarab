@@ -1175,7 +1175,7 @@ class ExtractionContainerTest(unittest.TestCase):
                                     "/bin/true"))
         self.assertEqual(own[0], "--label")
         self.assertRegex(own[1], r"^xyz\.kd5ujc\.scarab\.invocation=[0-9a-f]{32}$")
-        self.assertEqual(calls[-2], ("ps", "-aq", "--filter", f"label={own[1]}"), "the call's own containers, by its id")
+        self.assertEqual(calls[-2], ("ps", "-aq", "--no-trunc", "--filter", f"label={own[1]}"), "the call's own containers, by its id")
         self.assertEqual(calls[-1], ("rm", "-f", "c0ffee"))
 
     def test_an_interruption_before_create_returns_still_removes_the_named_container(self):
