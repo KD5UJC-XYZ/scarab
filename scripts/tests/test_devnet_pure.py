@@ -1345,8 +1345,9 @@ class NodeImageTest(unittest.TestCase):
             path.write_text(script.replace("exec /opt/node-bin/2/cardano-cli", "echo theirs")
                             .replace("exec /opt/reference/bin/cardano-cli", "echo own"))
 
-            def ran(*args, socket=None):
-                env = {"PATH": "/usr/bin:/bin", **({"CARDANO_NODE_SOCKET_PATH": socket} if socket else {})}
+            def ran(*args, socket=None, queried=None):
+                env = {"PATH": "/usr/bin:/bin", **({"CARDANO_NODE_SOCKET_PATH": socket} if socket else {}),
+                       **({"DEVNET_QUERIED_SOCKET": queried} if queried else {})}
                 return subprocess.run(["/bin/sh", str(path), *args], capture_output=True, text=True,
                                       env=env, check=True).stdout.split()[0]
             self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock"), "theirs")
@@ -1355,6 +1356,10 @@ class NodeImageTest(unittest.TestCase):
             self.assertEqual(ran("query", "tip", "--socket-path", "/data/sockets/node.socket"), "own",
                              "the Scala node's socket is no pool's")
             self.assertEqual(ran("address", "build"), "own")
+            proxied = ("query", "ledger-state", "--socket-path", "/work/pin/ls.sock")
+            self.assertEqual(ran(*proxied), "own")
+            self.assertEqual(ran(*proxied, queried="/work/env/socket/node2/sock"), "theirs",
+                             "a proxy's query goes to the release of the node the proxy fronts")
         self.assertEqual(cluster.cli_path(2, {2: "ref:11"}), "/opt/node-bin/2/cardano-cli")
         self.assertEqual(cluster.cli_path(1, {2: "ref:11"}), "/opt/reference/bin/cardano-cli")
 

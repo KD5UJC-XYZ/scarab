@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from . import util
 from cleanup import LABEL, container_labels
 import jit_workaround
-from .util import ENV, SINGLE_FOLLOWER, cache_dir, jdk_image, MAGIC, REFERENCE_IMAGE, REPO, TX, USER, adapt_reference_config, data_root, docker, in_ref, put_file, query, read_json, ref, without_resource_statistics
+from .util import ENV, QUERIED_SOCKET, SINGLE_FOLLOWER, cache_dir, jdk_image, MAGIC, REFERENCE_IMAGE, REPO, TX, USER, adapt_reference_config, data_root, docker, in_ref, put_file, query, read_json, ref, without_resource_statistics
 
 
 # Where `up --node-image` mounts the other images' `cardano-node` and `cardano-cli` binaries and the scripts that pick
@@ -81,10 +81,11 @@ def cli_path(pool, images):
 
 def cli_dispatcher(images):
     """The `cardano-cli` of a cluster whose pools in `images` run another image's node: a command that names the
-    socket of one of those pools, among its arguments or as `CARDANO_NODE_SOCKET_PATH`, runs that release's
-    `cardano-cli`, whose node-to-client versions and answers are the node's; anything else runs the image's own."""
+    socket of one of those pools, among its arguments, as `CARDANO_NODE_SOCKET_PATH` or, for a query through a
+    proxy socket such as `pinnedquery`'s, as QUERIED_SOCKET, runs that release's `cardano-cli`, whose
+    node-to-client versions and answers are the node's; anything else runs the image's own."""
     arms = [f'  */socket/node{pool}/sock*) exec {cli_path(pool, images)} "$@" ;;' for pool in sorted(images)]
-    return "\n".join(["#!/bin/sh", 'case "$* ${CARDANO_NODE_SOCKET_PATH:-}" in', *arms, "esac",
+    return "\n".join(["#!/bin/sh", f'case "$* ${{CARDANO_NODE_SOCKET_PATH:-}} ${{{QUERIED_SOCKET}:-}}" in', *arms, "esac",
                       f'exec {OWN_CLI} "$@"', ""])
 
 
