@@ -329,7 +329,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           (
               EbPoint,
               (Int, LeiosTxHash),
-              Option[LeiosTxCache.State]
+              Option[LeiosTxCache.State],
+              Option[Bytes]
           )
         ]](Vector.empty)
         cacheOf <- Deferred[IO, LeiosTxCache[IO]]
@@ -337,11 +338,14 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           store,
           asking,
           prevalidate = Some((point, offered) =>
-            cacheOf.get
-              .flatMap(_.lookup)
-              .flatMap(look =>
-                offers.update(_ ++ offered.map((off, h, _) => (point, off -> h, look(h))))
+            (
+              cacheOf.get.flatMap(_.lookup),
+              ok(store.batchRetrieveTxs(point, SortedSet.from(offered.map(_._1))))
+            ).flatMapN((look, held) =>
+              offers.update(
+                _ ++ offered.map((off, h, _) => (point, off -> h, look(h), held.get(off)))
               )
+            )
           )
         )
         _ <- cacheOf.complete(r.shared.txCache)
@@ -354,13 +358,14 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         tagged <- r.shared.txCache.lookup.map(look => txs.map(t => look(LeiosEb.hashTx(t))))
       yield
         // every fetched transaction offered once, with its endorser block's point and its offset
-        // there, once the cache holds it as landed
+        // there, once the store holds it and the cache has it as landed
         assertEquals(
           seen.map(_._2).sortBy(_._1),
           txs.zipWithIndex.map((t, off) => off -> LeiosEb.hashTx(t))
         )
         assert(seen.forall(_._1 == p), s"$seen")
         assert(seen.forall(_._3 == Some(TxState.Inserted(()))), s"$seen")
+        assertEquals(seen.sortBy(_._2._1).flatMap(_._4), txs)
         assertEquals(tagged, txs.map(_ => Some(TxState.Inserted(()))))
     }
   }
@@ -1216,6 +1221,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       requests <- acquired(r, first, request)
       _ <- requests.traverse_(req =>
         typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(firstTxs)))
+          .map(assertEquals(_, Right(())))
       )
       held <- r.shared.outstanding.get
       (reasking, next) = asked(second.encoded, size(second), closure(second), held, 12)
@@ -1226,6 +1232,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       _ = assertEquals(nextRequests.size, 1)
       _ <- nextRequests.traverse_(req =>
         typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(secondTxs)))
+          .map(assertEquals(_, Right(())))
       )
       notes <- r.acquired
       whole <- ok(store.lookupEbClosure(next.point))
