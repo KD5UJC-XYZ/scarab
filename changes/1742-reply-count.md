@@ -6,5 +6,5 @@
 ### Changed (devnet, #1742)
 
 - `devnet.py pool --observability` reports a line's differences from the draft observability specification's schemas
-  and no longer fails on them; a difference from the Haskell pools' lines, a key locli needs, an ordering rule or an
-  absent observable still fails the run.
+  and no longer fails on them; a line whose kind, severity or fields' presence and types differ from the Haskell
+  pools' lines, a key locli needs, an ordering rule or an absent observable still fails the run.
