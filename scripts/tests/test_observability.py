@@ -82,12 +82,30 @@ class OrderTest(unittest.TestCase):
         request["at"] = "2026-01-01T00:00:00.000001Z"
         self.assertIn("noticed before requested", rules(events))
 
-    def test_a_check_before_its_slot(self):
+    def test_work_ahead_of_its_slot_is_within_the_lead(self):
         events = example()
         check = first(events, "Forge.Loop.StartLeadershipCheck")
-        self.assertEqual(rules(events, lambda slot: observability.at(check) - 1), set())
-        self.assertIn("StartLeadershipCheck no earlier than its slot",
-                      rules(events, lambda slot: observability.at(check) + 1))
+        ahead = {"StartLeadershipCheck no more than 50 ms before its slot"}
+        self.assertEqual(rules(events, lambda slot: observability.at(check) + 0.05) & ahead, set())
+        self.assertEqual(rules(events, lambda slot: observability.at(check) + 0.051) & ahead, ahead)
+
+    def test_a_block_adopted_before_its_slot_has_left_the_node(self):
+        events = example()
+        adopted = observability.at(first(events, "Forge.Loop.AdoptedBlock"))
+        self.assertNotIn("AdoptedBlock no earlier than its slot", rules(events, lambda slot: adopted))
+        self.assertIn("AdoptedBlock no earlier than its slot", rules(events, lambda slot: adopted + 0.001))
+
+    def test_a_forged_block_announced_or_sent_before_its_slot_has_left_the_node(self):
+        events = example()
+        forged = first(events, "Forge.Loop.ForgedBlock")
+        block, slot = forged["data"]["block"], observability.slot_of(forged)
+        for step in ("adopted", "announced", "sent"):
+            times = {"adopted": {}, "announced": {}, "sent": {}, step: {block: 100.0}}
+            self.assertEqual(observability.leaving_problems(events, times, lambda s: 100.0), [])
+            self.assertEqual(observability.leaving_problems(events, times, None), [])
+            found = observability.leaving_problems(events, times, lambda s: 100.5)
+            self.assertEqual([(p["rule"], p["block"], p["slot"]) for p in found],
+                             [(f"{step} no earlier than its slot", block, slot)])
 
     def test_resources_off_their_period(self):
         one = first(example(), "Resources")

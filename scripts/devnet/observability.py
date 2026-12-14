@@ -15,8 +15,9 @@ observable.
 
 Three judgements, each over the parsed lines of a log:
 
-- `check`: each line against the schemas, the observables of each tier that are absent, and the ordering rules of the
-  specification's section 6 that one log can show;
+- `check`: each line against the schemas, the observables of each tier that are absent, the ordering rules of the
+  specification's section 6 that one log can show, less its rule that a leadership check comes no earlier than its
+  slot, and the rule that nothing leaves the node before its slot (#1742, the decision of 2026-12-14);
 - `locli_problems`: each line of a namespace `locli` reads holds what its parser requires;
 - `compare`: each namespace a log shares with a Haskell node's log of the same run has the reference's `kind`,
   severities and fields, and the lines of one block agree on it.
@@ -257,9 +258,18 @@ def point_hash(point):
     return point.partition("@")[0]
 
 
+# How long before a led slot's onset a release build of Scarab starts forging it (`Forger.WakeMargin`, #1101 Q6). The
+# reference forges at the onset, so its lines never come earlier; a line stamped to the microsecond may come 1 µs early.
+LEAD = 0.05
+MICROSECOND = 1e-6
+
+
 def forge_order_problems(events, slot_start):
-    """The forge loop's order in each slot (section 6, 1 to 3): each event no earlier than the one before it, and
-    none before its slot starts (`slot_start`: the time a slot starts, or None where it is not known)."""
+    """The forge loop's order in each slot (section 6, 1 to 3): each event no earlier than the one before it. Where a
+    slot's start is known (`slot_start`: the time a slot starts, or None), nothing leaves the node before it: its
+    `AdoptedBlock` comes no earlier than the slot's start, and its work no earlier than `LEAD` before it. The
+    specification's rule that the leadership check comes no earlier than the slot is not applied: a node may build a
+    block ahead, and its lines say when the work was done (#1742, the decision of 2026-12-14)."""
     slots = {}
     for event in events:
         if event["ns"] in BEFORE_CHECK + FORGING + ("Forge.Loop.NodeNotLeader",):
@@ -270,11 +280,28 @@ def forge_order_problems(events, slot_start):
         order = [seen[ns] for ns in BEFORE_CHECK + end if ns in seen]
         problems += [{"rule": f"{a['ns']} before {b['ns']}", "slot": slot, "seconds": round(at(a) - at(b), 6)}
                      for a, b in zip(order, order[1:]) if at(a) > at(b)]
-        first = seen.get(BEFORE_CHECK[0])
-        if first and slot_start and at(first) < slot_start(slot):
-            problems.append({"rule": "StartLeadershipCheck no earlier than its slot", "slot": slot,
-                             "seconds": round(slot_start(slot) - at(first), 6)})
+        if not slot_start:
+            continue
+        start, first, adopted = slot_start(slot), seen.get(BEFORE_CHECK[0]), seen.get("Forge.Loop.AdoptedBlock")
+        if first and at(first) < start - LEAD - MICROSECOND:
+            problems.append({"rule": f"StartLeadershipCheck no more than {round(LEAD * 1000)} ms before its slot",
+                             "slot": slot, "seconds": round(start - at(first), 6)})
+        if adopted and at(adopted) < start - MICROSECOND:
+            problems.append({"rule": "AdoptedBlock no earlier than its slot", "slot": slot,
+                             "seconds": round(start - at(adopted), 6)})
     return problems
+
+
+def leaving_problems(events, times, slot_start):
+    """Nothing leaves the node before its slot: a block it forged is adopted, announced and sent no earlier than the
+    start of the block's slot (`times`: `block_times(events)`)."""
+    if not slot_start:
+        return []
+    slots = {e["data"]["block"]: slot_of(e) for e in events if e["ns"] == "Forge.Loop.ForgedBlock"}
+    return [{"rule": f"{step} no earlier than its slot", "block": block, "slot": slot,
+             "seconds": round(slot_start(slot) - times[step][block], 6)}
+            for block, slot in sorted(slots.items()) for step in ("adopted", "announced", "sent")
+            if block in times[step] and times[step][block] < slot_start(slot) - MICROSECOND]
 
 
 def first_per_block(events, ns, block):
@@ -363,8 +390,8 @@ def check(events, schemas, slot_start=None):
     """A log against the specification."""
     times = block_times(events)
     return {"schema": schema_problems(events, schemas), "absent": absent(events),
-            "order": forge_order_problems(events, slot_start) + block_order_problems(times)
-            + alternation_problems(events) + sampling_problems(events)}
+            "order": forge_order_problems(events, slot_start) + leaving_problems(events, times, slot_start)
+            + block_order_problems(times) + alternation_problems(events) + sampling_problems(events)}
 
 
 def locli_problems(events):
