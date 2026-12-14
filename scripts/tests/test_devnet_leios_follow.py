@@ -6,6 +6,7 @@ follower and the command line. No Docker.
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -17,7 +18,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from devnet import cbor, cli, ntcquery  # noqa: E402
+from devnet import cbor, cli, cluster, ntcquery  # noqa: E402
+from devnet.scenarios import leios_elections as elections  # noqa: E402
 from devnet.scenarios import leios_follow as lf  # noqa: E402
 from devnet.scenarios import leios_traffic as lt  # noqa: E402
 
@@ -267,6 +269,151 @@ class RestartTest(unittest.TestCase):
         self.assertFalse([p for p in judged["problems"] if "closure" in p], judged["problems"])
         strict = lf.judge_follower(r, scala, store, [], [], KINDS, 5)
         self.assertTrue([p for p in strict["problems"] if "closure of EB" in p], strict["problems"])
+
+
+class RequireClassesTest(unittest.TestCase):
+    """A run with a follower is refused before its cluster starts when the checkout's build lacks what it runs."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name)
+        self.tools = self.tmp / "tools"
+        self.started = []
+        for patched in (patch.object(cluster, "REPO", self.tmp), patch.object(lf, "TOOLS_CLASSES", self.tools),
+                        patch.object(lt, "data_root", lambda name: self.tmp / "run"),
+                        patch.object(lt, "start_reference", lambda *a, **k: self.started.append(a)),
+                        patch.dict("os.environ")):
+            patched.start()
+            self.addCleanup(patched.stop)
+        os.environ.pop("SCARAB_FOLLOW_CLASSES", None)
+
+    def refusal(self):
+        with self.assertRaises(SystemExit) as refused:
+            lt.leios_traffic(SimpleNamespace(name="t", follow=True))
+        self.assertEqual(self.started, [])
+        self.assertFalse((self.tmp / "run").exists())
+        return str(refused.exception)
+
+    def test_no_runtime_classpath_then_no_store_check(self):
+        self.assertIn("run node/runtimeClasspathFile", self.refusal())
+        classes = self.tmp / "node/target/classes"
+        classes.mkdir(parents=True)
+        (classes / "Main.class").write_bytes(b"compiled")
+        (self.tmp / "node/target/runtime-classpath.txt").write_text("/work/node/target/classes")
+        self.assertIn("run tools/compile", self.refusal())
+        main = self.tools / "xyz/kd5ujc/scarab/node/tools"
+        main.mkdir(parents=True)
+        (self.tools / "LeiosStoreCheckMain.class").write_bytes(b"compiled")
+        (main / "LeiosStoreCheckMain$.class").write_bytes(b"compiled")
+        self.assertIn("run tools/compile", self.refusal())
+        (main / "LeiosStoreCheckMain.class").write_bytes(b"compiled")
+        lf.require_classes(SimpleNamespace())
+
+    def test_another_builds_classes_stand_in_for_the_checkouts_unless_the_store_is_checked(self):
+        (self.tmp / "node/target").mkdir(parents=True)
+        (self.tmp / "node/target/runtime-classpath.txt").write_text("/work/node/target/classes")
+        pinned = self.tmp / "pinned"
+        (pinned / "node").mkdir(parents=True)
+        (pinned / "node/Main.class").write_bytes(b"compiled")
+        with patch.dict("os.environ", {"SCARAB_FOLLOW_CLASSES": str(pinned)}):
+            lf.require_classes(SimpleNamespace(), store_check=False)
+            with self.assertRaisesRegex(SystemExit, "missing compiled classes"):
+                lf.require_classes(SimpleNamespace())
+
+    def test_leios_elections_is_refused_the_same_and_judges_no_run(self):
+        with patch.object(elections, "judge_run", lambda *a: self.fail("there is no run to judge")), \
+                patch.object(elections, "data_root", lambda name: self.tmp / "run"), \
+                self.assertRaisesRegex(SystemExit, "run node/runtimeClasspathFile"):
+            elections.leios_elections(SimpleNamespace(name="t", forger=2))
+
+    def test_a_run_directory_made_by_another_run_meanwhile_is_not_judged(self):
+        def made_meanwhile(args):
+            (self.tmp / "run").mkdir()
+
+        with patch.object(elections, "judge_run", lambda *a: self.fail("the run is another's")), \
+                patch.object(elections, "data_root", lambda name: self.tmp / "run"), \
+                patch.object(lf, "require_classes", made_meanwhile), patch.object(lt, "dijkstra_plan", lambda *a: None), \
+                self.assertRaisesRegex(lt.NotStarted, "run exists"):
+            elections.leios_elections(SimpleNamespace(name="t", forger=2, dijkstra_epoch=1, genesis_protocol_major=9))
+        self.assertEqual(list((self.tmp / "run").iterdir()), [])
+
+
+class NearTipTest(unittest.TestCase):
+    """The wait before the ledger states are compared, on a follower whose log, process, reference and clock are stood
+    in for: each query of the reference takes `query` seconds, and a sleep what it asks."""
+    def wait(self, follower, reference, seconds=60.0, query=7.0, ended=None):
+        logged, self.timeouts, self.now, queried = [], [], 0.0, []
+        tips, references = iter(follower), iter(reference)
+
+        def reference_tip(timeout):
+            self.timeouts.append(timeout)
+            self.now += query
+            queried.append(ended)
+            return next(references)
+
+        def sleep(asked):
+            self.now += asked
+
+        with patch.object(lf, "problem", lambda *a: queried[-1] if queried else None), \
+                patch.object(lf, "read_log", lambda path: ([], [])), \
+                patch.object(lf, "tip_block", lambda events: next(tips)), \
+                patch.object(lf.time, "sleep", sleep), patch.object(lf.time, "monotonic", lambda: self.now):
+            result = lf.near_tip(pathlib.Path("run"), None, {}, reference_tip, seconds, logged.append)
+        return result, logged, list(tips)
+
+    def test_it_waits_until_the_follower_is_within_a_block_of_the_reference_as_it_moves(self):
+        self.assertEqual(self.wait([None, 179, 184, 185, 190], [185, None, 186, 186, 186]), (None, [], [190]))
+        self.assertEqual(self.timeouts, [60.0, 52.0, 44.0, 36.0])
+
+    def test_a_follower_still_behind_is_logged_and_left_to_the_comparison(self):
+        result, logged, _ = self.wait([179] * 9, [186] * 9)
+        self.assertIsNone(result)
+        self.assertEqual(logged, [{"followerBehind": {"tip": 179, "referenceTip": 186, "seconds": 60.0}}])
+        self.assertEqual((self.timeouts[-1], self.now), (4.0, 63.0), "the last query is given the time left")
+
+    def test_the_wait_ends_at_its_limit_and_with_no_time_left_looks_once(self):
+        self.assertEqual(self.wait([179] * 3, [186] * 3, seconds=1.0, query=0.9)[0], None)
+        self.assertEqual((self.timeouts, self.now), ([1.0], 1.0))
+        self.assertEqual(self.wait([186], [186], seconds=0.0, query=0.5), (None, [], []))
+        self.assertEqual(self.timeouts, [1.0])
+
+    def test_a_follower_that_ended_during_the_query_failed_however_near_its_tip_is(self):
+        self.assertEqual(self.wait([186], [186], ended="the follower ended with 143"),
+                         ("the follower ended with 143", [], []))
+
+
+class FollowEndTest(unittest.TestCase):
+    """The order of the follower's end: the load's block, the reference's tip, the comparison, the stop."""
+    def end(self, caught=None, near=None, left=100.0):
+        calls = []
+
+        def step(name, result):
+            return lambda *a, **k: (calls.append(name), result)[1]
+
+        def near_tip(root, process, kinds, reference_tip, seconds, log):
+            calls.append(("near_tip", reference_tip(5), seconds))
+            return near
+
+        with patch.multiple(lf, catch_up=step("catch_up", caught), near_tip=near_tip, stop=step("stop", 143),
+                            ledger_state=step("ledger_state", matched()), final_log=lambda root: ([], [])), \
+                patch.object(lt, "tip", lambda name, timeout: {"block": 190}), \
+                patch.object(lt.time, "monotonic", lambda: 1000.0):
+            ended = lt._follow_end(SimpleNamespace(name="t", follow_node=1, follow_catch_up=300), pathlib.Path("run"),
+                                   None, {}, 180, None, lambda m: None, 1000.0 + left)
+        return calls, ended
+
+    def test_the_ledger_states_are_compared_once_the_follower_is_at_the_tip(self):
+        calls, ended = self.end()
+        self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "ledger_state", "stop"])
+        self.assertEqual((ended["failure"], ended["ledgerState"]), (None, matched()))
+        self.assertEqual(self.end(left=900.0)[0][1], ("near_tip", 190, 300))
+        self.assertEqual(self.end(left=-5.0)[0][1], ("near_tip", 190, 0.0))
+
+    def test_a_follower_that_failed_is_not_compared(self):
+        self.assertEqual(self.end(caught="late")[0], ["catch_up", "stop"])
+        calls, ended = self.end(near="ended")
+        self.assertEqual(calls, ["catch_up", ("near_tip", 190, 100.0), "stop"])
+        self.assertEqual((ended["failure"], ended["ledgerState"]), ("ended", None))
 
 
 class StoreLinesTest(unittest.TestCase):

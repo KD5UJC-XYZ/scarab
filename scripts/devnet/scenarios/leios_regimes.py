@@ -763,6 +763,7 @@ def leios_regimes(args):
     root = data_root(args.name)
     if root.exists():
         raise SystemExit(f"{root} exists; run `devnet.py down` first")
+    leios_follow.require_classes(args, store_check=False)
     early, late = registration_waves(args.pools, args.forger, args.keyed_early)
     dijkstra_plan(args.dijkstra_epoch, args.genesis_protocol_major)
     (root / "genesis").mkdir(parents=True)

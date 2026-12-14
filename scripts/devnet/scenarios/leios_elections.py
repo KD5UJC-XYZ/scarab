@@ -252,6 +252,8 @@ def leios_elections(args):
     try:
         lt.leios_traffic(traffic)
         traffic_verdict = "passed"
+    except lt.NotStarted:
+        raise  # there is no run to judge, and a directory already there is another's
     except SystemExit as stopped:
         traffic_verdict = str(stopped.code)
     verdict = judge_run(root, args.pools, args.forger)
