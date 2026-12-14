@@ -663,6 +663,7 @@ def pool(args):
         # the first line of each Haskell pool's `--version`: the release it runs
         nodes = {n: in_ref(args.name, f"{node_path(n, images)} --version").stdout.splitlines()[0] for n in others}
         print(json.dumps({"nodes": nodes}), flush=True)
+        summary["nodes"] = nodes  # kept by a run that fails before its verdict too
         # every epoch's schedule, from now to the forging cutoff
         collector = ScheduleCollector(lambda: tip_at(args.name, f"{ENV}/socket/node{observer}/sock"),
                                       take_schedule).start()
@@ -1029,4 +1030,5 @@ def pool(args):
             shutil.rmtree(root / "classes", ignore_errors=True)
             shutil.rmtree(root / "keys", ignore_errors=True)
             shutil.rmtree(root / "cold", ignore_errors=True)
+            shutil.rmtree(root / "node-bin", ignore_errors=True)  # `--node-image`'s copies of other releases' nodes
     sys.exit(0 if not failures else 2 if inconclusive else 1)
