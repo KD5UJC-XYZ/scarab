@@ -271,6 +271,58 @@ class LeiosTxCacheIndexSuite extends ScalaCheckSuite:
     assertEquals((youngerFirst.location(10), olderFirst.location(10)), (expected, expected))
   }
 
+  // the cases on locations of the reference's hash-table handle (`Test/Consensus/Leios/TxCache/
+  // Optimized.hs:258-309`, ouroboros-consensus d6856cd1)
+  test("an older arrival preserves the younger location and its offset, also within a slot") {
+    for
+      (older, younger) <- Vector(((1, 1), (2, 2)), ((1, 1), (1, 2)))
+      arrivals <- Vector(Vector(older -> 0, younger -> 1), Vector(younger -> 1, older -> 0))
+    do
+      val base = empty.body(older._1, older._2, 1).body(younger._1, younger._2, 0, 1)
+      val landed = arrivals.foldLeft(base) { case (idx, ((s, e), off)) => idx.land(s, e, off -> 1) }
+      assertEquals(
+        landed.insert(3, 3, 1)._3,
+        Vector(Some(TxLocation(at(younger._1, younger._2), 1)))
+      )
+  }
+
+  test("validation survives replacing and clearing locations") {
+    for version <- Vector(0, 0xffff) do
+      val (held, replaced) = (Validated(version), Validated(0xffff - version))
+      def landed(idx: Idx, s: Int, off: Int, state: TxState[Int, Int]): Idx =
+        idx.insertLandedTx(at(s, s), off, tx(1), state)._1
+      val inserted = landed(empty.body(1, 1, 0, 1), 1, 1, Inserted(0))
+      val validated = landed(inserted, 1, 1, held)
+      val (younger, _, located) = validated.insert(2, 2, 1)
+      val cleared = younger.evictBelow(2)._1
+      val (probed, _, gone) = cleared.insert(3, 3, 1)
+      val other = landed(probed, 2, 0, replaced)
+      val back = landed(other, 2, 0, held)
+      assertEquals(located, Vector(Some(TxLocation(at(1, 1), 1))))
+      assertEquals(gone, Vector(None))
+      assertEquals(
+        Vector(
+          inserted,
+          validated,
+          cleared,
+          other,
+          back,
+          back.evictBelow(3)._1,
+          back.evictBelow(4)._1
+        )
+          .map(_.lookupTx(tx(1))),
+        Vector(
+          Some(Inserted(0)),
+          Some(held),
+          Some(held),
+          Some(replaced),
+          Some(held),
+          Some(held),
+          None
+        )
+      )
+  }
+
   test("evicting the point a location names drops the location") {
     val idx = empty.bodyLanded(1, 1, 10).body(2, 2, 10).evictBelow(2)._1
     assertEquals((idx.youngest(10), idx.location(10)), (Some(at(2, 2)), None))
