@@ -6,8 +6,8 @@ import cats.mtl.Tell
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.consensus.{FollowerEvent, FollowerEvents, SchedulingStats}
 import xyz.kd5ujc.scarab.node.InboundEvents
-import xyz.kd5ujc.scarab.node.forge.{ForgeEvent, ForgeEvents, Stamp}
-import xyz.kd5ujc.scarab.node.log.Traced.{FollowerLine, Scheduled, Stamped}
+import xyz.kd5ujc.scarab.node.forge.{ForgeEvent, ForgeEvents}
+import xyz.kd5ujc.scarab.node.log.Traced.{FollowerLine, Scheduled, Timed}
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, MempoolEvents}
 import xyz.kd5ujc.scarab.node.metrics.EventSink
 import xyz.kd5ujc.scarab.storage.{StorageEvent, StorageEvents}
@@ -52,14 +52,12 @@ object Log:
     case FollowerEvent.Immutable(_) => Monad[F].unit
     case e: FollowerLine            => log.emit[FollowerLine](e)
 
-  /** The forger's events, then `also` 's: a line the forger held keeps the time it was made, or of
-    * a block built ahead of its slot, the time of its confirmation with the time it was made.
-    */
+  /** The forger's events, then `also`'s: a line the forger held keeps the time it was made. */
   def forge[F[_]: Apply](also: ForgeEvents[F])(using log: Log[F]): ForgeEvents[F] =
     new ForgeEvents[F]:
       def emit(event: ForgeEvent) = log.emit(event) *> also.emit(event)
-      override def emitAt(at: Stamp, event: ForgeEvent) =
-        log.emit(Stamped(event, at)) *> also.emitAt(at, event)
+      override def emitAt(at: java.time.Instant, event: ForgeEvent) =
+        log.emit(Timed(event, at)) *> also.emitAt(at, event)
 
   /** The storage's events, and the reference's line beside each snapshot written ([[LedgerLines]]):
     * both edges of `TookSnapshot` built only where `wanted` asks for it, as the mempool's lines.
