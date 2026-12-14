@@ -514,10 +514,12 @@
   {
    "definitions": [
     "class storage.RocksLeiosStore.Staged",
+    "def storage.RocksLeiosStore.importRoot",
     "def storage.RocksLeiosStore.importStage",
     "def storage.RocksLeiosStore.replacing",
     "def storage.RocksLeiosStore.staging",
     "def storage.RocksLeiosStore.stagingWith",
+    "val storage.RocksLeiosStore.ImportMarker",
     "val storage.RocksLeiosStore.Staged#publish",
     "val storage.RocksLeiosStore.Staged#value"
    ],
