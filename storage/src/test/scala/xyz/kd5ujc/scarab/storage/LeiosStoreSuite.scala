@@ -617,17 +617,23 @@ class LeiosStoreSuite extends CatsEffectSuite:
               s.importEb(volatile, point(13, 2), body(2), SortedMap(0 -> tx(0)))
           )
         )
-        (complete, closures) <- store(dir / "leios").use(s =>
+        (complete, closures, rows) <- store(dir / "leios").use(s =>
           ok(
             (
               s.scanCompleteEbClosuresNotOlderThanSlot(slot(0)),
-              Vector(point(12, 1), point(13, 2)).traverse(s.lookupEbClosure(_))
+              Vector(point(12, 1), point(13, 2)).traverse(s.lookupEbClosure(_)),
+              Vector(hash(1), hash(2)).traverse(s.stored(_).map(_.volatile.points))
             ).tupled
           )
         )
       yield
         assertEquals(complete, Vector(point(12, 1)))
         assertEquals(closures.map(_.map(_.map(_._2))), Vector(Some(Vector(tx(0), tx(1))), None))
+        // each row has the body's size in bytes, and neither is pinned
+        assertEquals(
+          rows,
+          Vector(12L, 13L).map(n => Vector((slot(n), body(2).encodedSize, EbStatus.Volatile)))
+        )
   }
 
   dirs.test("an import refuses a point whose hash the store holds with another content") { dir =>
@@ -637,9 +643,10 @@ class LeiosStoreSuite extends CatsEffectSuite:
       store(dir / s"$held-$next").use { s =>
         for
           _ <- ok(s.importEb(held, point(12, 1), body(2), first))
-          same <- attempt(s.importEb(next, point(18, 1), body(2), first))
+          // first, while `next` holds nothing of the hash that could refuse them
           txs <- attempt(s.importEb(next, point(20, 1), body(2), SortedMap(1 -> tx(1))))
           other <- attempt(s.importEb(next, point(22, 1), body(3), first))
+          same <- attempt(s.importEb(next, point(18, 1), body(2), first))
           // nothing of what was refused is stored
           kept <- ok(s.stored(hash(1)))
         yield
