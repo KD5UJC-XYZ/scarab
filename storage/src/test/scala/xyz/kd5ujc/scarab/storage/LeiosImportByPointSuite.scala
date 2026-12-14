@@ -41,14 +41,14 @@ class LeiosImportByPointSuite extends CatsEffectSuite:
     "one endorser block at five points, each in a state of its own, is read point by point"
   ) { dir =>
     val from = dir / "reference"
-    // the slot, the partition and the written marks of each row
+    // the slot, the partition and the written marks of each row; the last is as a collection that had
+    // not run yet leaves a promoted row
     val rows = Vector(
       (3L, Immutable, Array[Byte](1, 1)),
       (7L, Immutable, Array[Byte](1, 1)),
       (12L, Volatile, Array[Byte](1, 0)),
       (18L, Volatile, Array[Byte](1, 1)),
       (21L, Volatile, Array[Byte](0, 0)),
-      // as a collection that had not run yet leaves a promoted row
       (7L, Volatile, Array[Byte](0, 1))
     )
     val points = Vector(3L, 7L, 12L, 18L, 21L).map(n => EbPoint(slot(n), hash))
