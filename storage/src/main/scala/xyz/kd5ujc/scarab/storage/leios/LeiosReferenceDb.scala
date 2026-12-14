@@ -30,10 +30,9 @@ import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, RocksLeiosStore}
   * schema of rc-2026w47, is refused when the database is found ([[found]]), before any store is
   * staged ([[Error.UnsupportedSchema]]).
   *
-  * Import reads each file into the same partition of the store: every point, with its body's length
-  * as its size and, in the volatile file, the ordinary volatile status; every body; and every
-  * marked transaction at its offset, one that begins with a zero byte included. It refuses
-  * different states for points that share a native hash key (#1690). It writes neither file nor
+  * Import reads each file into the same partition of the store: every point, its body, and every
+  * marked transaction at its offset, one that begins with a zero byte included
+  * ([[RocksLeiosStore.importEb]], which says what the store refuses). It writes neither file nor
   * anything beside them while neither has a write-ahead log with frames (see `Access`). Each file
   * is read inside one read transaction ([[snapshot]]). Supply a stopped source or a frozen copy of
   * the whole database. SQLite's immutable mode skips locking and change detection, and acquiring

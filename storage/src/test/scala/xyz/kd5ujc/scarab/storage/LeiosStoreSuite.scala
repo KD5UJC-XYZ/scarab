@@ -1636,6 +1636,26 @@ object LeiosStoreSuite:
     def pinned(at: EbPoint, size: Long)(using Handle[IO, LeiosStoreError]): IO[Unit] =
       s.importVolatile(Vector((at, size, EbStatus.Certified)))
 
+  /** The points a partition of the store holds, by slot. */
+  def pointsIn(s: RocksLeiosStore[IO], within: RocksLeiosStore.Partition): IO[Vector[EbPoint]] =
+    ok(s.exporting { (hashes, stored) =>
+      hashes.flatTraverse(h =>
+        stored(h).map(held =>
+          (within match
+            case RocksLeiosStore.Partition.Volatile  => held.volatile.points.map(_._1)
+            case RocksLeiosStore.Partition.Immutable => held.immutable.points.map(_._1)
+          ).map(EbPoint(_, h))
+        )
+      )
+    }).map(_.sortBy(_.slot.toBigInt))
+
+  /** Promote the endorser block at `at`, the store's newest, and collect its volatile row, so that
+    * the immutable partition alone holds it.
+    */
+  def promotedAlone(s: RocksLeiosStore[IO], at: EbPoint): IO[Unit] =
+    val after = Word64.clamped(at.slot.toBigInt + 1)
+    ok(s.promoteToImmutable(after, Vector(at)) *> s.garbageCollect(after))
+
   /** A body of transactions `0` to `n - 1`. */
   def body(n: Int): LeiosEb =
     eb(NonEmptyVector.fromVectorUnsafe(Vector.tabulate(n)(i => entry(tx(i)))))
