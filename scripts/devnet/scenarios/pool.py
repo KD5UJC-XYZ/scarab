@@ -184,15 +184,16 @@ def final_comparisons(compare, attempts=3):
 
 
 def unreached(comparison, label):
-    """The failure of a comparison in which the Scala node never reached the reference's tip, or None. The comparison
-    has already waited out its retries (`compare.compare_followers_detailed`), so the node has left the pools' chain or
-    stopped; every comparison after it would wait them out again (#1742), so the run takes no more and fails here."""
+    """The failure of a comparison in which the Scala node never answered for the reference's block, or None. The
+    comparison has already waited out its retries (`compare.compare_followers_detailed`); a node that has left the
+    pools' chain or stopped would make every comparison after it wait them out again (#1742), so the run takes no
+    more and fails here."""
     if comparison.get("reached") is not False:
         return None
     tip = comparison.get("tip") or {}
-    return (f"{label}: the Scala node did not reach the reference's block {tip.get('block')} (slot {tip.get('slot')}) "
-            f"within the comparison's retries; it left the pools' chain or stopped, and the run takes no more "
-            f"comparisons")
+    return (f"{label}: the Scala node's /state never answered for the reference's block {tip.get('block')} "
+            f"(slot {tip.get('slot')}) within the comparison's retries (a node off the pools' chain or stopped, or "
+            f"one whose query failed); the run takes no more comparisons")
 
 
 def leadership_schedule(name, socket, pool_number):
@@ -762,11 +763,11 @@ def pool(args):
                 r = compare_or_error(args.name)
                 comparisons.append(r)
                 print(json.dumps({k: r.get(k) for k in ("tip", "matched", "differenceCount", "error")}), flush=True)
-                compare_whole(f"sample {len(comparisons)}")
                 if stranded := unreached(r, f"sample {len(comparisons)}"):
                     failures.append(stranded)
                     print(json.dumps({"stopped": stranded}), flush=True)
                     break
+                compare_whole(f"sample {len(comparisons)}")
         loader.terminate()
         loader.wait()
         loader = None
@@ -778,8 +779,8 @@ def pool(args):
         def settled():
             return settled_tips(args.name, others)
 
-        final = settled()
         if not stranded:
+            final = settled()
             for r in final_comparisons(lambda: compare_or_error(args.name)):
                 comparisons.append(r)
                 print(json.dumps({k: r.get(k) for k in ("tip", "matched", "differenceCount", "error")}), flush=True)

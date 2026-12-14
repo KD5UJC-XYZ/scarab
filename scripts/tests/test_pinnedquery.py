@@ -246,6 +246,7 @@ class UnreachedTest(unittest.TestCase):
                                   "reference tip", "reached": False}, "sample 9")
         self.assertTrue(failure.startswith("sample 9: "), failure)
         self.assertIn("block 257 (slot 6279)", failure)
+        self.assertIn("no more comparisons", failure)
 
 
 class CompareOnceForeignTest(unittest.TestCase):
