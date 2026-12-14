@@ -43,7 +43,9 @@ enum LeiosStoreError extends DomainError:
   /** Endorser blocks to promote that neither partition holds whole at their point. */
   case IncompleteClosures(points: NonEmptyVector[EbPoint])
 
-  /** The directory an import would build the new store in holds something no import left. */
+  /** The directory an import works in holds what it may not remove: a store someone moved there, or
+    * the stores of an import cut short while it put the new one in place.
+    */
   case StageOccupied(stage: Path)
 
   /** The store was released. */
@@ -62,7 +64,7 @@ enum LeiosStoreError extends DomainError:
       s"the Leios store records format ${found.hex}, this build reads $expected"
     case Corrupt(record, key) => s"a Leios store record ($record) does not decode at key ${key.hex}"
     case StageOccupied(stage) =>
-      s"an import builds the new Leios store at $stage, which holds something else: move it away"
+      s"an import works in $stage, which may hold a Leios store to keep: move it away first"
     case CorruptBody(hash, e) => s"the stored body of ${hash.bytes.hex} does not decode: $e"
     case IncompleteClosures(points) =>
       val named = points.map(p => s"${p.hash.bytes.hex} at slot ${p.slot.toBigInt}")

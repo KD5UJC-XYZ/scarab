@@ -410,34 +410,88 @@ class LeiosStoreSuite extends CatsEffectSuite:
         assert(!staged, "refused before the stage is filled")
   }
 
-  dirs.test("an import refuses a store moved to where it stages, and replaces its own leftover") {
+  dirs.test("an import refuses a store moved to where it works, whatever the store carries") {
     dir =>
       val leios = dir / "leios"
-      val stage = RocksLeiosStore.importStage(leios.toNioPath)
+      val root = RocksLeiosStore.importRoot(leios.toNioPath)
       val at = point(1, 1)
       for
         _ <- store(leios).use(s => ok(s.writeEbBody(at, body(1), Vector.empty, txsOf(1))))
-        _ <- IO.blocking(java.nio.file.Files.move(leios.toNioPath, stage))
+        _ <- IO.blocking {
+          // a first open cut short after its rename leaves its marker in the store
+          java.nio.file.Files
+            .createFile((leios / RocksLeiosStore.StagingMarker).toNioPath)
+          java.nio.file.Files.move(leios.toNioPath, root)
+        }
         locks <- LeiosStoreLocks.make[IO]
         refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
-        kept <- store(Path.fromNioPath(stage)).use(s => ok(s.scanEbPoints))
-        // what an import cut short leaves holds the marker
-        _ <- IO.blocking(
-          java.nio.file.Files.createFile(stage.resolve(RocksLeiosStore.StagingMarker))
-        )
-        replaced <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
-        (held, marked, left) <- (
-          store(leios).use(s => ok(s.scanEbPoints)),
-          IO.blocking(
-            java.nio.file.Files.exists((leios / RocksLeiosStore.StagingMarker).toNioPath)
-          ),
-          IO.blocking(java.nio.file.Files.exists(stage))
-        ).tupled
+        kept <- store(Path.fromNioPath(root)).use(s => ok(s.scanEbPoints))
       yield
-        assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(stage))))
+        assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
         assertEquals(kept, Vector(at))
-        assertEquals((replaced, held), (Right(()), Vector.empty))
-        assert(!marked && !left, "the stage was published without its marker")
+  }
+
+  dirs.test("an import removes what one cut short left, and leaves nothing of its own") { dir =>
+    val leios = dir / "leios"
+    val root = RocksLeiosStore.importRoot(leios.toNioPath)
+    def names(of: java.nio.file.Path) = IO.blocking(
+      scala.util.Using.resource(java.nio.file.Files.list(of))(
+        _.iterator.asScala.map(_.getFileName.toString).toSet
+      )
+    )
+    for
+      _ <- store(leios).use(s => ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, txsOf(1))))
+      // cut short once filled, and cut short before it was marked
+      _ <- store(Path.fromNioPath(RocksLeiosStore.importStage(leios.toNioPath))).use_
+      _ <- IO.blocking(
+        java.nio.file.Files.createFile(root.resolve(RocksLeiosStore.ImportMarker))
+      )
+      locks <- LeiosStoreLocks.make[IO]
+      during <- Ref.of[IO, Set[String]](Set.empty)
+      filled = (s: RocksLeiosStore[IO]) =>
+        names(root).flatMap(during.set) *>
+          ok(s.writeEbBody(point(2, 2), body(1), Vector.empty, txsOf(1))).void
+      first <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(filled))
+      one <- store(leios).use(s => ok(s.scanEbPoints))
+      _ <- IO.blocking(java.nio.file.Files.createDirectory(root))
+      second <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+      two <- store(leios).use(s => ok(s.scanEbPoints))
+      marked <- during.get.map(_.contains(RocksLeiosStore.ImportMarker))
+      inStore <- names(leios.toNioPath)
+      left <- IO.blocking(java.nio.file.Files.exists(root))
+    yield
+      assertEquals((first, one), (Right(()), Vector(point(2, 2))))
+      assertEquals((second, two), (Right(()), Vector.empty))
+      assert(marked, "the directory is marked while the store is built")
+      assert(!inStore.contains(RocksLeiosStore.ImportMarker))
+      assert(!left, "the import's directory is gone")
+  }
+
+  dirs.test(
+    "a publication that fails keeps both stores, and the next import does not remove them"
+  ) { dir =>
+    val leios = dir / "leios"
+    val root = RocksLeiosStore.importRoot(leios.toNioPath)
+    val stage = RocksLeiosStore.importStage(leios.toNioPath)
+    val aside = (dir / "aside").toNioPath
+    for
+      _ <- store(leios).use(s => ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, txsOf(1))))
+      locks <- LeiosStoreLocks.make[IO]
+      // the new store is gone when it is to take the old one's place
+      failed <- attempt(
+        RocksLeiosStore
+          .staging[IO, Unit](leios, locks)(_ => IO.unit)
+          .use(staged => IO.blocking(java.nio.file.Files.move(stage, aside)) *> staged.publish)
+      )
+      refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+      kept <- store(Path.fromNioPath(root.resolve("previous"))).use(s => ok(s.scanEbPoints))
+    yield
+      assert(
+        failed.left.exists { case LeiosStoreError.Io(_) => true; case _ => false },
+        s"$failed"
+      )
+      assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
+      assertEquals(kept, Vector(point(1, 1)))
   }
 
   dirs.test("a store of another version is not replaced, and nothing is staged for it") { dir =>

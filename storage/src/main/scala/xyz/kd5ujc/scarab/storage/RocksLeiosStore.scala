@@ -696,9 +696,8 @@ object RocksLeiosStore:
   private[storage] def stagingRoot(dir: java.nio.file.Path): java.nio.file.Path =
     dir.resolveSibling(s"${dir.getFileName}.staging")
 
-  /** The file a staging directory of this store holds: only a directory that holds it is ever
-    * removed as a leftover of a first open, which writes it before anything else in it, or of an
-    * import ([[importStage]]).
+  /** The file a staging directory of this store holds, written before anything else in it: only a
+    * directory that holds it is ever removed as a leftover of a first open.
     */
   private[storage] val StagingMarker: String = ".scarab-leios-staging"
 
@@ -876,21 +875,31 @@ object RocksLeiosStore:
   ): Resource[F, RocksLeiosStore[F]] =
     resourceWith(dir, locks, channel => Async[F].blocking(Option(channel.tryLock())))
 
-  /** Where an import of `dir` builds the store that replaces it. It holds [[StagingMarker]] from
-    * before the import fills it until it is published. An import refuses a directory there without
-    * it ([[LeiosStoreError.StageOccupied]]): a store someone moved out of the way, or the empty one
-    * of an import cut short before it wrote the marker.
+  /** The directory an import of `dir` works in. It holds [[ImportMarker]] while nothing in it is
+    * needed, which is all the time but for the publication: only then is it removed by the next
+    * import. One without the marker that is not empty is refused
+    * ([[LeiosStoreError.StageOccupied]]): a store someone moved there, or the stores of a
+    * publication cut short.
     */
-  private[storage] def importStage(dir: java.nio.file.Path): java.nio.file.Path =
+  private[storage] def importRoot(dir: java.nio.file.Path): java.nio.file.Path =
     dir.resolveSibling(s"${dir.getFileName}.import")
+
+  /** The file that says an import's directory can be removed. It is never in a store's own
+    * directory, so no store that is moved can carry it.
+    */
+  private[storage] val ImportMarker: String = ".scarab-leios-import"
+
+  /** Where an import of `dir` builds the store that replaces it, in [[importRoot]]. */
+  private[storage] def importStage(dir: java.nio.file.Path): java.nio.file.Path =
+    importRoot(dir).resolve(dir.getFileName)
 
   /** A store that replaces the one in `dir` once `fill` succeeds: built from nothing at
     * [[importStage]], forced to disk, then, under the lock of a first open of `dir`
-    * ([[firstOpen]]), published in place of the store there by a rename, the parent synced. What an
-    * interrupted import left at the stage is removed first; if `fill` fails, the store in `dir`
-    * stays as it was. An interruption between the removal of the old store and the rename leaves no
-    * store in `dir` and the whole new one at the stage, which the next import removes and builds
-    * again.
+    * ([[firstOpen]]), published in place of the store there by renames, the parent synced. What an
+    * interrupted import left in [[importRoot]] is removed first; if `fill` fails, the store in
+    * `dir` stays as it was. The store there is moved into [[importRoot]], and deleted once the new
+    * one is in its place: an interruption in between can leave no store in `dir`, and both in
+    * [[importRoot]], which the next import then refuses to remove.
     */
   private[storage] def replacing[F[_]: Async, A](dir: Path, locks: LeiosStoreLocks[F])(
       fill: RocksLeiosStore[F] => F[A]
@@ -925,19 +934,20 @@ object RocksLeiosStore:
   ): Resource[F, Staged[F, A]] =
     val F = Async[F]
     val nio = dir.toNioPath
+    val root = importRoot(nio)
     val stage = importStage(nio)
+    val marker = root.resolve(ImportMarker)
     def io[B](body: => B): F[B] =
       F.blocking(body).attempt.flatMap(_.fold(e => LeiosStoreError.Io(e).raise[F, B], F.pure))
-    def cleared(path: java.nio.file.Path): F[Unit] =
-      io(if Files.exists(path) then RocksUtxoStore.deleteTree(path))
+    val cleared: F[Unit] = io(RocksUtxoStore.deleteTree(root))
+    val marked: F[Unit] = io(Files.write(marker, Array.emptyByteArray)).void
     val unoccupied: F[Unit] =
-      io(Files.notExists(stage) || Files.isRegularFile(stage.resolve(StagingMarker))).flatMap(
-        F.unlessA(_)(LeiosStoreError.StageOccupied(Path.fromNioPath(stage)).raise[F, Unit])
-      )
-    // the stage's own lock file, once nothing holds it
-    val unlocked = F.blocking(Files.deleteIfExists(lockFile(stage))).attempt.void
-    // Once the destination lock is ours, a failed rename after removing the old store leaves
-    // the stage as the remaining complete copy. Retain it and release only its lock file.
+      io(
+        Files.notExists(root) || Files.isRegularFile(marker) ||
+          Files.isDirectory(root) && Using.resource(Files.list(root))(_.findAny().isEmpty)
+      ).flatMap(F.unlessA(_)(LeiosStoreError.StageOccupied(Path.fromNioPath(root)).raise[F, Unit]))
+    // From the marker's removal to its return the directory can hold the only copy of a store: a
+    // failure in between keeps it.
     def publish(onRelease: Ref[F, F[Unit]]) = F.uncancelable(poll =>
       firstOpen[F, Unit](
         dir,
@@ -946,9 +956,13 @@ object RocksLeiosStore:
         channel => F.blocking(Option(channel.tryLock())),
         poll
       )(
-        onRelease.set(unlocked) *> cleared(nio) *>
-          io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *> io(syncParent(nio)) *>
-          io(Files.delete(nio.resolve(StagingMarker)))
+        onRelease.set(F.unit) *> io {
+          Files.delete(marker)
+          syncParent(marker)
+          Files.move(nio, root.resolve("previous"), StandardCopyOption.ATOMIC_MOVE)
+          Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)
+          syncParent(nio)
+        } *> marked *> onRelease.set(cleared)
       )
     )
     // What is there and cannot be replaced is refused before anything is staged, so that the caller
@@ -956,13 +970,11 @@ object RocksLeiosStore:
     val replaceable: F[Unit] = io(placeAt(nio)).flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
     for
       _ <- Resource.eval(replaceable *> unoccupied)
-      onRelease <- Resource.make(cleared(stage) *> Ref.of[F, F[Unit]](cleared(stage) *> unlocked))(
-        _.get.flatten
-      )
+      onRelease <- Resource.make(
+        cleared *> io(Files.createDirectories(root)) *> marked *> Ref.of[F, F[Unit]](cleared)
+      )(_.get.flatten)
       filled <- Resource.eval(
-        resource[F](Path.fromNioPath(stage), locks).use(s =>
-          io(Files.write(stage.resolve(StagingMarker), Array.emptyByteArray)) *> fill(s) <* force(s)
-        )
+        resource[F](Path.fromNioPath(stage), locks).use(s => fill(s) <* force(s))
       )
     yield Staged(filled, publish(onRelease))
 
