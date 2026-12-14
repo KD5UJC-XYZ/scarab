@@ -1138,8 +1138,25 @@ object RocksLeiosStore:
           _ <- record.toRight(LeiosStoreError.FormatMissing)
         yield ()
 
-  /** Whether `dir` holds a database. */
-  private def holdsDatabase(dir: java.nio.file.Path): Boolean = Files.exists(dir.resolve("CURRENT"))
+  /** What a directory that a store may be made or opened in holds. */
+  private enum Place:
+    /** Nothing: it is absent or an empty directory. */
+    case Vacant
+
+    /** A store of this build. */
+    case Held
+
+  /** What `dir` holds, refused if it is anything but a store of this build or nothing. */
+  private def placeAt(dir: java.nio.file.Path): Either[LeiosStoreError, Place] =
+    if Files.exists(dir.resolve("CURRENT")) then judged(dir).as(Place.Held)
+    else
+      Either.cond(
+        Files.notExists(dir) || Files.isDirectory(dir) && Using.resource(Files.list(dir))(
+          _.findAny().isEmpty
+        ),
+        Place.Vacant,
+        LeiosStoreError.ForeignDatabase(Vector.empty)
+      )
 
   /** The format record of the database in `dir`, whatever its other families: it is opened for
     * reading with the default and the `meta` family alone, and nothing is written to it.
@@ -1287,7 +1304,6 @@ object RocksLeiosStore:
             F.blocking(lock.release())
           )
         )
-    val validated: F[Unit] = io(judged(nio)).flatMap(_.fold(fail, F.pure))
     val made: F[Unit] =
       SecureRandom
         .javaSecuritySecureRandom[F]
@@ -1306,15 +1322,9 @@ object RocksLeiosStore:
             }
         }
     val prepared: F[Unit] =
-      io(holdsDatabase(nio)).flatMap {
-        case true => synced *> validated
-        case false =>
-          io(
-            Files.notExists(nio) || Files.isDirectory(nio) && Using.resource(Files.list(nio))(
-              _.findAny().isEmpty
-            )
-          )
-            .ifM(made, fail(LeiosStoreError.ForeignDatabase(Vector.empty)))
+      io(placeAt(nio)).flatMap(_.fold(fail, F.pure)).flatMap {
+        case Place.Held   => synced
+        case Place.Vacant => made
       }
     // Looking for leftovers and removing them are a best effort: an unreadable staging root keeps
     // no valid store from opening, and what is left goes next time.
@@ -1420,11 +1430,9 @@ object RocksLeiosStore:
           io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *> io(syncParent(nio))
       )
     )
-    // A store there that is not this build's is refused before anything is staged, so that the
-    // caller has written nothing for it yet, and again under the lock ([[firstOpen]]).
-    val replaceable: F[Unit] =
-      io(if holdsDatabase(nio) then judged(nio) else Right(()))
-        .flatMap(_.fold(_.raise[F, Unit], F.pure))
+    // What is there and cannot be replaced is refused before anything is staged, so that the caller
+    // has written nothing for it yet, and again under the lock ([[firstOpen]]).
+    val replaceable: F[Unit] = io(placeAt(nio)).flatMap(_.fold(_.raise[F, Unit], _ => F.unit))
     for
       _ <- Resource.eval(replaceable)
       onRelease <- Resource.make(cleared(stage) *> Ref.of[F, F[Unit]](cleared(stage) *> unlocked))(

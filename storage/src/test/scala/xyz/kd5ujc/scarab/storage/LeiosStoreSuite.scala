@@ -691,6 +691,23 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
+  dirs.test("a store without its CURRENT file is not replaced, and nothing is staged for it") {
+    dir =>
+      val leios = dir / "leios"
+      for
+        _ <- store(leios).use_
+        _ <- IO.blocking(java.nio.file.Files.delete((leios / "CURRENT").toNioPath))
+        locks <- LeiosStoreLocks.make[IO]
+        filled <- Ref.of[IO, Boolean](false)
+        refused <- attempt(
+          RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => filled.set(true))
+        )
+        staged <- filled.get
+      yield
+        assertEquals(refused, Left(LeiosStoreError.ForeignDatabase(Vector.empty)))
+        assert(!staged, "refused before the stage is filled")
+  }
+
   dirs.test("a store of another version is not replaced, and nothing is staged for it") { dir =>
     val leios = dir / "leios"
     val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 2))
