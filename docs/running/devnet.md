@@ -76,8 +76,9 @@ it has. `pool`, `kes-rotate` and `dynamic-forging` also take `--plutus-load` (th
 
 `pool --observability <tier>` compares the nodes' logs (#1742): the Haskell pools trace with the cardano-node
 workbench's own `TraceOptions`, Scarab writes its log in the reference's format, and `observability.json` in the run
-directory says what each of Scarab's lines lacks against the benchmarking team's specification (its tiers 1 to
-`<tier>` must all be there) and against the Haskell pools' lines of the same run, and how long a block took from each
+directory says what each of Scarab's lines lacks against the benchmarking team's draft specification (its tiers 1 to
+`<tier>` must all be there; a difference from its schemas that the Haskell pools' lines show too is reported as the
+reference's form, `asReference`, and fails nothing) and against the Haskell pools' lines of the same run, and how long a block took from each
 step to the next on every node. A difference fails the run, and so does a Haskell pool's log that cannot be read,
 a line of Scarab's the pools never wrote (but for those of events a short run may not have) and a `Resources`
 sample that stops early. The logs stay beside it in `observability/`.
