@@ -522,6 +522,115 @@ class JudgeFollowerTest(unittest.TestCase):
         self.assertIn("applied no block", self.judge(scala=[], events=[])["problems"][0])
 
 
+class RefusedRequestsTest(unittest.TestCase):
+    EB, OTHER = "ab" * 32, "cd" * 32
+    AT = "2026-12-13T19:58:46.724213241Z"
+    STARTED = {"event": "started", "at": "2026-12-13T19:50:00.1Z"}
+
+    def line(self, error=None, port=59522, kind="LeiosInvalidRequest", **peer):
+        """A reference node's line as cardano-node writes it."""
+        return json.dumps({"at": self.AT, "ns": "Consensus.LeiosPeer.InvalidRequest", "sev": "Warning", "data": {
+            "error": error or f"ExnLeiosUnknownBlockRequested (10, {self.EB})", "kind": kind,
+            "peer": peer or {"connectionId": f"127.0.0.1:3001 127.0.0.1:{port}"}}})
+
+    def txs(self, offsets="[0]"):
+        return self.line(f"ExnLeiosUnknownTxsRequested (10, {self.EB}) {offsets}")
+
+    def announced(self, connection=1, at="2026-12-13T19:58:46.6Z"):
+        return {"event": "leiosNotifyAnnouncement", "at": at, "connection": connection}
+
+    def offer(self, slot=10, eb=None, part="body", connection=1, at="2026-12-13T19:58:46.64Z"):
+        return {"event": "leiosNotifyOffer", "at": at, "connection": connection, "slot": slot,
+                "ebHash": eb or self.EB, "part": part}
+
+    def judge(self, line, events, certifies=False, certified=frozenset(), counts=None, one_peer=True):
+        ref = reference((None, False), (self.EB, False), (None, certifies))
+        return lf.refused_verdict({1: lf.refused_requests([line], [3001, 3002])}, [self.STARTED, *events], ref,
+                                  certified, counts, one_peer)
+
+    def outcome(self, *args, **kw):
+        """Which of the verdict's lists the one refusal is in."""
+        v = self.judge(*args, **kw)
+        self.assertEqual(sum(len(found) for found in v.values()), 1, v)
+        return next(name for name, found in v.items() if found)
+
+    def test_the_followers_refusals_are_read_and_another_nodes_left_out(self):
+        got = lf.refused_requests([self.line(), self.line(port=3002), self.line(kind="LeiosBlockRequested"), "noise",
+                                   "LeiosInvalidRequest cut off", self.txs("[0,3]")], [3001, 3002])
+        block = {"at": self.AT, "slot": 10, "ebHash": self.EB}
+        self.assertEqual(got, [{**block, "request": "ExnLeiosUnknownBlockRequested"},
+                               {**block, "request": "ExnLeiosUnknownTxsRequested", "offsets": [0, 3]}])
+
+    def test_a_request_for_what_the_connection_offered_is_explained(self):
+        v = self.judge(self.line(), [self.announced(), self.offer()])
+        self.assertEqual((v["problems"], v["incomplete"]), ([], []))
+        self.assertEqual([(r["node"], r["slot"], r["ebHash"]) for r in v["explained"]], [(1, 10, self.EB)])
+        # the offer's line comes after the refusal's time: the fetch logic knew the offer before its line
+        late = self.offer(at="2026-12-13T19:58:46.73Z")
+        self.assertEqual(self.outcome(self.line(), [self.announced(), late]), "explained")
+
+    def test_a_request_for_what_was_not_offered_is_a_problem(self):
+        for name, events in (("no offer", []), ("another slot", [self.offer(slot=11)]),
+                             ("another block", [self.offer(eb=self.OTHER)]), ("the closure", [self.offer(part="closure")])):
+            with self.subTest(name):
+                self.assertEqual(self.outcome(self.line(), [self.announced(), *events]), "problems")
+        self.assertEqual(self.outcome(self.txs(), [self.announced(), self.offer()]), "problems")
+        self.assertEqual(self.outcome(self.txs(), [self.announced(), self.offer(part="closure")]), "explained")
+
+    def test_an_offer_of_another_connection_does_not_count(self):
+        before = [self.announced(at="2026-12-13T19:58:40Z"), self.offer(at="2026-12-13T19:58:40.1Z")]
+        now = [self.announced(2), self.offer(slot=11, connection=2)]
+        after = [self.announced(3, "2026-12-13T19:58:50Z"), self.offer(connection=3, at="2026-12-13T19:58:50.1Z")]
+        self.assertEqual(self.outcome(self.line(), [*before, *now]), "problems")
+        self.assertEqual(self.outcome(self.line(), [*now, *after]), "problems")
+        self.assertEqual(self.outcome(self.line(), [*before, *now, self.offer(connection=2)]), "explained")
+        # a restart numbers its connections from one again
+        again = [self.STARTED, self.announced(), self.offer(slot=11)]
+        self.assertEqual(self.outcome(self.line(), [*before, *again]), "problems")
+        # nor does one count after a restart that has logged no offer of its own yet
+        self.assertEqual(self.outcome(self.line(), [*before, {**self.STARTED, "at": "2026-12-13T19:58:45Z"}]),
+                         "problems")
+
+    def test_with_more_peers_every_connection_since_the_start_counts(self):
+        events = [self.announced(at="2026-12-13T19:58:40Z"), self.offer(at="2026-12-13T19:58:40.1Z"),
+                  self.announced(2), self.offer(slot=11, connection=2)]
+        self.assertEqual(self.outcome(self.line(), events, one_peer=False), "explained")
+        self.assertEqual(self.outcome(self.line(), [*events[:2], self.STARTED, *events[2:]], one_peer=False),
+                         "problems")
+
+    def test_an_offset_the_endorser_block_does_not_have_is_a_problem(self):
+        counts = lf.forged_counts([json.dumps({"at": self.AT, "ns": "Consensus.LeiosKernel.BlockForged", "data": {
+            "closureSize": 55372, "ebSize": 149, "hash": self.EB, "kind": "LeiosBlockForged", "numTxs": 4,
+            "slot": 10}})])
+        self.assertEqual(counts, {self.EB: 4})
+        events = [self.announced(), self.offer(part="closure")]
+        self.assertEqual(self.outcome(self.txs("[3]"), events, counts=counts), "explained")
+        self.assertEqual(self.outcome(self.txs("[3,4]"), events, counts=counts), "problems")
+
+    def test_a_block_certified_on_a_fork_without_an_offer_is_incomplete(self):
+        certified = lf.certified_points([json.dumps({"data": {"kind": "LeiosBlockCertified", "atSlot": 30, "ebSlot": 10,
+                                                              "ebHash": self.EB}}), "noise LeiosBlockCertified"])
+        self.assertEqual(certified, {(10, self.EB)})
+        self.assertEqual(self.outcome(self.line(), [], certified=certified), "incomplete")
+        self.assertEqual(self.outcome(self.line(), [self.announced(), self.offer()], certified=certified), "explained")
+        self.assertEqual(self.outcome(self.line(), [], certified={(11, self.EB)}), "problems")
+
+    def test_a_refusal_of_a_block_the_chain_certifies_is_incomplete(self):
+        self.assertEqual(self.outcome(self.line(), [self.announced(), self.offer()], certifies=True), "incomplete")
+        self.assertEqual(self.outcome(self.txs("[4]"), [], certifies=True, counts={self.EB: 4}), "problems")
+
+    def test_what_the_follower_forged_is_read_from_its_log(self):
+        events = [{"event": "leiosBlockForged", "slot": 10, "hash": self.EB, "numTxs": 4},
+                  {"event": "leiosBlockCertified", "atSlot": 30, "ebSlot": 10, "ebHash": self.EB}, self.offer()]
+        self.assertEqual(lf.forged_by_follower(events), ({(10, self.EB)}, {self.EB: 4}))
+
+    def test_a_trace_without_a_peer_or_a_point_is_a_problem(self):
+        for line in (self.line("ExnLeiosSomethingElse"), self.line(connection="127.0.0.1"),
+                     self.line(connectionId="127.0.0.1:3001")):
+            with self.subTest(line):
+                self.assertEqual(self.outcome(line, [self.announced(), self.offer()]), "problems")
+
+
 class CommonChainTest(unittest.TestCase):
     def test_the_part_every_node_holds(self):
         r = reference((None, False), (None, False), (None, False))

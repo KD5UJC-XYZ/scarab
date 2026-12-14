@@ -26,6 +26,10 @@ line's own `level`, the node's overrides by kind and field, else the kind's seve
 unparsed output; and when the same-point ledger state is equal on every byte. A fork within `k` blocks of the tip
 (kept as `forkAtStop`), a gap in the follower's chain, a roll-back to a point it did not hold, an uncompared ledger
 state or no certifying block is incomplete, never a pass (CNF-2); a deeper fork fails.
+
+A reference node ends its connection with a peer that asks it for an endorser block, or for transactions of one, it
+does not hold. Each such refusal of a request of the follower's is read from the nodes' logs (`refused_requests`)
+and judged (`refused_verdict`): one for what nothing offered the follower on that connection fails the run.
 """
 import json
 import re
@@ -60,6 +64,12 @@ OVERRIDES = {
 }
 # the hard-fork era indexes of a block query: Shelley to Conway, and Dijkstra (7) under the Leios build
 LEIOS_ERAS = range(1, 8)
+# A refused LeiosFetch request in a reference node's log: the `error` of its `LeiosInvalidRequest` line, the `show` of
+# `ExnLeiosInvalidRequest` (ouroboros-consensus d6856cd1
+# `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Server.hs:58-66`), which names the point asked for and the
+# offsets it lacked; and the part of the endorser block a peer has to have offered before each is asked for (`part` of the follower's `leiosNotifyOffer`).
+REFUSED_REQUEST = re.compile(r"(ExnLeiosUnknown(?:Block|Txs)Requested) \((\d+), ([0-9a-f]{64})\)(?: (\[[\d,]*\]))?")
+OFFERED_PART = {"ExnLeiosUnknownBlockRequested": "body", "ExnLeiosUnknownTxsRequested": "closure"}
 STOP_SECONDS = 30
 
 
@@ -252,6 +262,128 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
             "ebClosuresHeld": sum(1 for held in stored if held.get("closureTxs") is not None),
             "certifyingBlocksApplied": sum(1 for c in certifying if c["closureTxs"] is not None),
             "certifying": certifying, "errorLines": len(errors), "warnings": warnings, "ledger": ledger}
+
+
+def node_traces(lines, kind):
+    """The (`at`, `data`) of a reference node's JSON log lines of the trace `kind`."""
+    for line in lines:
+        if kind not in line:
+            continue
+        try:
+            trace = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        data = trace.get("data") if isinstance(trace, dict) else None
+        if isinstance(data, dict) and data.get("kind") == kind:
+            yield trace.get("at"), data
+
+
+def refused_requests(lines, ports):
+    """The requests of the follower's that a reference node refused, from its JSON log lines: [{at, request, slot,
+    ebHash}], with the `offsets` the node lacked for a request of transactions; `request` is the exception's
+    constructor, or None with the trace's `error` where the trace names no peer or no point this reads. A refusal of
+    another reference node is left out: those connect from the ports they listen on (`ports`), the follower from
+    another."""
+    refused = []
+    for at, data in node_traces(lines, "LeiosInvalidRequest"):
+        peer = data.get("peer")
+        remote = re.fullmatch(r"\S+ \S+:(\d+)", str(peer.get("connectionId")) if isinstance(peer, dict) else "")
+        if remote and int(remote[1]) in set(ports):
+            continue
+        m = REFUSED_REQUEST.fullmatch(str(data.get("error")))
+        if remote is None or m is None:
+            refused.append({"at": at, "request": None, "error": json.dumps(data)[:300]})
+            continue
+        offsets = {} if m[4] is None else {"offsets": json.loads(m[4])}
+        refused.append({"at": at, "request": m[1], "slot": int(m[2]), "ebHash": m[3], **offsets})
+    return refused
+
+
+def certified_points(lines):
+    """{(ebSlot, ebHash)} of the endorser blocks the certifying blocks a reference node forged certify, from its
+    `LeiosBlockCertified` lines: those of a block that a fork left behind are among them."""
+    return {(data.get("ebSlot"), data.get("ebHash")) for _, data in node_traces(lines, "LeiosBlockCertified")}
+
+
+def forged_counts(lines):
+    """{ebHash: transactions} of the endorser blocks a reference node forged, from its `LeiosBlockForged` lines."""
+    return {data["hash"]: data["numTxs"] for _, data in node_traces(lines, "LeiosBlockForged")}
+
+
+def forged_by_follower(events):
+    """(`certified_points`, `forged_counts`) of the follower's own forging, from its log."""
+    return ({(e.get("ebSlot"), e.get("ebHash")) for e in events if e.get("event") == "leiosBlockCertified"},
+            {e["hash"]: e["numTxs"] for e in events if e.get("event") == "leiosBlockForged"})
+
+
+def offers_at(events, at, one_peer):
+    """{(slot, ebHash, part)} the follower was offered on the connection it had at the time `at`, by its log. A
+    restart begins anew, and with `one_peer` so does each connection, as such a follower has one at a time; the log
+    does not say which peer a connection is to, so with more peers the offers of every connection since the start
+    count. The connection is found by its first LeiosNotify line, an announcement, which the follower writes before
+    it takes an offer (but for one whose operational certificate's counter is behind, which it only counts); the
+    offers are all of that connection's, as the follower writes an offer just after its fetch logic knows it."""
+    at = str(at).rstrip("Z")
+    run, open_at = 0, None
+    offers = {}
+    for e in events:
+        kind, begun = e.get("event"), str(e.get("at")).rstrip("Z") <= at
+        if kind == "started":
+            run += 1
+            open_at = None if begun else open_at
+        elif str(kind).startswith("leiosNotify"):
+            session = (run, e.get("connection") if one_peer else None)
+            if session not in offers:
+                offers[session] = set()
+                if begun:
+                    open_at = session
+            if kind == "leiosNotifyOffer":
+                offers[session].add((e.get("slot"), e.get("ebHash"), e.get("part")))
+    return offers.get(open_at, set())
+
+
+def refused_verdict(refused, events, reference, certified=frozenset(), counts=None, one_peer=True):
+    """Whether the reference nodes' refusals of the follower's requests ({node: `refused_requests`}) are explained:
+    {"problems", "incomplete", "explained"}. `events` is the follower's log, `reference` the chain every reference
+    node holds, `certified` the points the nodes' certifying blocks certified, on that chain or not
+    (`certified_points`), and `counts` the transactions of the endorser blocks they forged (`forged_counts`), the
+    follower's own among both; `one_peer` as `offers_at` takes it. The first of these that holds decides:
+
+    - The request names an offset the endorser block does not have: a problem.
+    - The reference chain certifies the endorser block: incomplete, as the nodes keep those and no log says why one
+      lacked it.
+    - The follower was offered that part on that connection: explained. The node refuses what it offered, for one,
+      where its chain has settled past the point and left the endorser block uncertified: it then reads the point in
+      its immutable partition, which holds certified ones alone (`readPartition`, ouroboros-consensus d6856cd1
+      `Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs:115-139`). The trace does not say that this is why.
+    - Another certifying block certifies it: incomplete. A certifying header the peer rolls forward offers the
+      endorser block it certifies too (`recordLeiosCertOffer`, ouroboros-consensus d6856cd1
+      `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs:313-357`), and no log says whether this peer had.
+    - Any other is a problem."""
+    counts = counts or {}
+    kept = {(parent["slot"], parent["announces"]) for parent, b in zip(reference, reference[1:]) if b["certifies"]}
+    problems, incomplete, explained = [], [], []
+    for node, requests in sorted(refused.items()):
+        for r in requests:
+            if r["request"] is None:
+                problems.append(f"node {node} refused a request, and its trace names no peer or no point this reads: "
+                                f"{r['error']}")
+                continue
+            part, point = OFFERED_PART[r["request"]], (r["slot"], r["ebHash"])
+            where = f"node {node} refused the {part} of endorser block ({r['slot']}, {r['ebHash'][:16]}) at {r['at']}"
+            beyond = [o for o in r.get("offsets", ()) if o >= counts.get(r["ebHash"], o + 1)]
+            if beyond:
+                problems.append(f"{where}: it has {counts[r['ebHash']]} transactions, none at offsets {beyond}")
+            elif point in kept:
+                incomplete.append(f"{where}, which a block of the reference chain certifies")
+            elif (*point, part) in offers_at(events, r["at"], one_peer):
+                explained.append({"node": node, **r})
+            elif point in certified:
+                incomplete.append(f"{where}, which the follower was not offered on that connection but by a "
+                                  f"certifying block off the reference chain, if this peer sent it")
+            else:
+                problems.append(f"{where}, which the follower was not offered on that connection")
+    return {"problems": problems, "incomplete": incomplete, "explained": explained}
 
 
 def whole_verdict(whole):
