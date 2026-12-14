@@ -573,6 +573,17 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
   }
 
+  test("a transaction recorded as applied stays so when a write lands it again") {
+    for
+      cache <- cacheOf(r.stored, Vector(r.stored(0)._1), protVer)
+      _ <- cache.insertUnapplied(r.stored.take(2).map(_._1))
+      look <- cache.lookup
+    yield assertEquals(
+      r.stored.take(2).map(t => look(t._1)),
+      Vector(Some(Right(protVer)), Some(Left(())))
+    )
+  }
+
   test("evicting the announcement prunes the cache: its transactions are misses again") {
     for
       cache <- cacheOf(r.stored, r.stored.map(_._1), protVer)

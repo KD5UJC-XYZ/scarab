@@ -134,16 +134,15 @@ class LeiosRollForwardSuite extends munit.FunSuite:
       offer,
       PeerOffer(
         Some(EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000))),
-        Some(BytesSize.wrap(9)),
-        WhetherTxsClosureOffered.Offered
+        OfferedHalves.BodyAndClosure(BytesSize.wrap(9))
       )
     )
     // an offer of the body alone first: the new one's sizes win, the closure is offered by either
     val point = fields.point
-    val older = PeerOffer(None, Some(BytesSize.wrap(5)), WhetherTxsClosureOffered.NotOffered)
+    val older = PeerOffer(None, OfferedHalves.Body(BytesSize.wrap(5)))
     val recorded = LeiosRollForward.recordOffer(SortedMap(point -> older), point, offer)
     assertEquals(recorded, SortedMap(point -> offer))
-    val later = PeerOffer(None, None, WhetherTxsClosureOffered.NotOffered)
+    val later = PeerOffer(None, OfferedHalves.Closure)
     assertEquals(
       LeiosRollForward.recordOffer(recorded, point, later),
       SortedMap(point -> offer)

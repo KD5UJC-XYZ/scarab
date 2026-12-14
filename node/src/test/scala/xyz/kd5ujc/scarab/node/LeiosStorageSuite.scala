@@ -10,7 +10,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.StorageError
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreLocks}
+import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError, LeiosStoreLocks, LeiosStoreSuite}
 
 /** The node's endorser-block store ([[LeiosStorage]]): the Leios build's run opens it at `leios/`
   * in its database directory and closes it with the run, as cardano-node b004fe0c opens and closes
@@ -51,7 +51,7 @@ class LeiosStorageSuite extends CatsEffectSuite:
         case None => IO.raiseError(new AssertionError("no store under the Leios build"))
         case Some(s) =>
           for
-            _ <- ok(s.writeEbPoint(point, word32(100)))
+            _ <- ok(LeiosFetchRig.write(s, point, LeiosStoreSuite.body(1), Vector.empty))
             points <- ok(s.scanEbPoints)
             opened <- exists(db / "leios")
           yield (points, opened)

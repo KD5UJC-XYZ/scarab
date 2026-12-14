@@ -176,7 +176,7 @@ class PeerDefectPolicySuite extends FailsOnUncaught:
     Vector(
       LeiosFetchFault.BodyHashMismatch(point, point.hash),
       LeiosFetchFault.TxsCountMismatch(point, 1, 2),
-      LeiosFetchFault.JobRootHashMismatch(point, 0),
+      LeiosFetchFault.JobCommitmentMismatch(point, 0),
       LeiosFetchFault.BlockWrongSize(point, size, size),
       LeiosFetchFault.ClosureTooBig(point, 11L, size)
     ).foreach { fault =>

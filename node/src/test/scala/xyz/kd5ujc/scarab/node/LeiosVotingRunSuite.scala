@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import cats.effect.{IO, Ref, Resource}
+import cats.data.NonEmptyVector
+import cats.effect.{IO, Ref}
 import cats.effect.std.Queue
 import cats.effect.testkit.TestControl
 import cats.mtl.Handle
@@ -15,6 +16,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   AcceptedVote,
   AddVoteResult,
   ElId,
+  LeiosAcquisition,
   LeiosAnnounceState,
   LeiosNotVotedReason,
   LeiosPeriods,
@@ -30,7 +32,6 @@ import xyz.kd5ujc.scarab.crypto.bls.{Certificate, Committee, RbHash, Seat, SeatI
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.{key, rbHash, right}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.storage.LeiosEbNotification
 
 /** The voting thread as rc-2026w49 runs it (`runLeiosVoting`, ouroboros-consensus a65b396b
   * `Ouroboros/Consensus/Leios/Voting.hs:212-512`) on the virtual clock: a round kept per acquired
@@ -78,7 +79,8 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       traces: Ref[IO, Vector[Event]],
       validated: Ref[IO, Int],
       votes: LeiosVotes[IO],
-      acquired: Queue[IO, LeiosEbNotification],
+      acquisitions: LeiosAcquisitions[IO],
+      acquired: Queue[IO, LeiosAcquisition],
       tip: SignallingRef[IO, Option[(EbPoint, RbHash)]],
       accepted: SignallingRef[IO, LeiosAnnounceState],
       verdict: Ref[IO, ValidationOutcome[String]],
@@ -92,21 +94,23 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     def accept(rb: RbHash, at: FiniteDuration, pool: Int = 1, of: Word64 = point.slot): IO[Unit] =
       accepted.update(_.accept(AcceptedAnnouncement(election(of, pool), rb, picos(at))))
     def announces(p: EbPoint, rb: RbHash): IO[Unit] = tip.set(Some(p -> rb))
-    def acquire(p: EbPoint): IO[Unit] = acquired.offer(LeiosEbNotification.AcquiredEbTxs(p))
+    def acquire(p: EbPoint): IO[Unit] = acquisitions.emit(Vector(LeiosAcquisition.EbTxs(p)))
 
   private def created: IO[Run] =
     (
       Ref.of[IO, Vector[Event]](Vector.empty),
       Ref.of[IO, Int](0),
       LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true)),
-      Queue.unbounded[IO, LeiosEbNotification],
+      LeiosAcquisitions.create[IO].flatMap(a => a.subscribed.tupleLeft(a)),
       SignallingRef[IO, Option[(EbPoint, RbHash)]](None),
       SignallingRef[IO, LeiosAnnounceState](LeiosAnnounceState.empty),
       // a valid closure, its check timed at 42 ms by `validate` itself
       Ref.of[IO, ValidationOutcome[String]](ValidationOutcome.Valid(2, 3, 42.millis)),
       Ref.of[IO, Int](0),
       Queue.unbounded[IO, Unit]
-    ).mapN(Run.apply)
+    ).mapN { case (traces, validated, votes, (all, mine), tip, accepted, verdict, txs, applied) =>
+      Run(traces, validated, votes, all, mine, tip, accepted, verdict, txs, applied)
+    }
 
   /** The node over `run`: its elections seated as `seated` says, the tip, the closure check and the
     * vote state the run's.
@@ -169,8 +173,7 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       .allow[LeiosVotingDefect](
         LeiosVotingRun.run[IO, String](
           env(run, seated),
-          keys,
-          Resource.pure(run.acquired),
+          NonEmptyVector.fromVector(keys).map(LeiosVotingRun.Voting(_, run.acquired)),
           e => run.traces.update(_ :+ e)
         )
       )
@@ -326,6 +329,42 @@ class LeiosVotingRunSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     yield
       assertEquals(reasons, Vector(point -> LeiosNotVotedReason.TipDoesNotAnnounce))
       assertEquals(checked, 0)
+  }
+
+  test("an endorser block acquired before the voting thread starts is voted for") {
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      // the thread runs from the first tick
+      _ <- control.advance(100500.millis) *> usual(run)
+      _ <- advance(control, 3.seconds)
+      voted <- run.voted
+    yield assertEquals(voted.map(_.announcingRbHash).distinct, Vector(announcing))
+  }
+
+  test("an endorser block announced again is voted for only once its closure is acquired there") {
+    val again = EbPoint(later.slot, point.hash)
+    for
+      run <- created
+      control <- TestControl.execute(thread(run, ours))
+      _ <- control.tick *> advance(control, 100500.millis)
+      _ <- usual(run) *> control.tick
+      _ <- advance(control, 3.seconds)
+      first <- run.voted
+      // the next block announces the same endorser block, which no peer offers at its slot yet
+      _ <- run.accept(laterAnnouncing, 101500.millis, of = again.slot)
+      _ <- run.announces(again, laterAnnouncing) *> control.tick
+      _ <- advance(control, 1.second)
+      announced <- run.voted
+      _ <- run.acquire(again) *> control.tick *> advance(control, 1.second)
+      acquired <- run.voted
+    yield
+      assertEquals(first.map(_.announcingRbHash).distinct, Vector(announcing))
+      assertEquals(announced, first, "the announcement alone brings no vote")
+      assertEquals(
+        acquired.map(_.announcingRbHash).distinct,
+        Vector(announcing, laterAnnouncing)
+      )
   }
 
   test("the tip moving off stops the check; back before the window ends, revalidated and voted") {

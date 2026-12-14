@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import java.time.Instant
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.{AcquiredFrom, BytesSize, LeiosAcquisition}
 import xyz.kd5ujc.scarab.ledger.{EpochGeometry, TestGeometry}
 import xyz.kd5ujc.scarab.network.{FailsOnUncaught, W49ObservationTimes}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, ReferenceBuild}
@@ -60,34 +61,28 @@ class W49FreshBytesSuite extends FailsOnUncaught:
     }
   }
 
-  test(
-    "an acquired body credits its closure once per point, including forge, onset, seed and pruning"
-  ) {
+  test("a body acquired credits its closure, and its closure acquired later nothing more") {
     W49ObservationTimes.replay(Vector(22.seconds, 22.seconds + 1.millisecond)) { at =>
       val hash = EbHash.fromBytes(Bytes(Vector.fill(32)(7.toByte)))
-      def p(n: Int) = EbPoint(Word64.clamped(n), hash)
-      import W49FreshBytes.Source.*
+      def acquired(n: Int, closure: Int, from: AcquiredFrom) =
+        val point = EbPoint(Word64.clamped(n), hash)
+        Vector(
+          LeiosAcquisition.Eb(point, BytesSize.wrap(9), closure, from),
+          LeiosAcquisition.EbTxs(point)
+        )
       for
         meter <- W49FreshBytes
           .create[IO](ReferenceBuild.Egress.W49, None, Instant.EPOCH, IO.pure(90112))
           .map(_.getOrElse(fail("missing W49 meter")))
-        _ <- meter.seeded(Vector(p(1)))
-        _ <- meter.acquired(p(1), Forged, 1000)
-        _ <- meter.announced(p(2), 2.seconds)
         _ <- at(22.seconds)
-        _ <- meter.acquired(p(2), Fetched, 33)
-        _ <- meter.acquired(p(2), Forged, 33)
-        _ <- meter.announced(p(3), 2.seconds)
+        // the same hash at two points is two endorser blocks
+        _ <- acquired(2, 33, AcquiredFrom.Fetched(Some(2.seconds))).traverse_(meter.acquired)
+        _ <- acquired(3, 40, AcquiredFrom.Fetched(Some(2.seconds))).traverse_(meter.acquired)
         _ <- at(22.seconds + 1.millisecond)
-        _ <- meter.acquired(p(3), Fetched, 5000)
-        _ <- meter.acquired(p(4), Fetched, 5000)
-        _ <- meter.announced(p(4), 4.seconds)
-        _ <- meter.acquired(p(4), Fetched, 5000)
-        _ <- meter.acquired(p(5), Forged, 100)
-        _ <- meter.pruned(5)
-        _ <- meter.acquired(p(1), Forged, 1000)
+        _ <- acquired(4, 5000, AcquiredFrom.Fetched(Some(2.seconds))).traverse_(meter.acquired)
+        _ <- acquired(5, 100, AcquiredFrom.Forged).traverse_(meter.acquired)
         reading <- meter.read
-      yield assertEquals(reading.fresh, BigInt(133))
+      yield assertEquals(reading.fresh, BigInt(173))
     }
   }
 
@@ -95,22 +90,21 @@ class W49FreshBytesSuite extends FailsOnUncaught:
     W49ObservationTimes.replay(Vector(22.seconds)) { at =>
       val hash = EbHash.fromBytes(Bytes(Vector.fill(32)(3.toByte)))
       val sources = Vector(
-        (W49FreshBytes.Source.Forged, None),
-        (W49FreshBytes.Source.Fetched, None),
-        (W49FreshBytes.Source.Fetched, Some(2.seconds)),
-        (W49FreshBytes.Source.Fetched, Some(2.seconds - 1.nanosecond)),
-        (W49FreshBytes.Source.Fetched, Some(23.seconds))
+        AcquiredFrom.Forged,
+        AcquiredFrom.Fetched(None),
+        AcquiredFrom.Fetched(Some(2.seconds)),
+        AcquiredFrom.Fetched(Some(2.seconds - 1.nanosecond)),
+        AcquiredFrom.Fetched(Some(23.seconds))
       )
       for
         _ <- at(22.seconds)
-        readings <- sources.zipWithIndex.traverse { case ((source, onset), i) =>
+        readings <- sources.zipWithIndex.traverse { case (from, i) =>
           val point = EbPoint(Word64.clamped(i), hash)
           for
             on <- W49FreshBytes
               .create[IO](ReferenceBuild.Egress.W49, None, Instant.EPOCH, IO.pure(90112))
             meter = on.getOrElse(fail("missing W49 meter"))
-            _ <- onset.fold(IO.unit)(t => meter.announced(point, t))
-            _ <- meter.acquired(point, source, 33)
+            _ <- meter.acquired(LeiosAcquisition.Eb(point, BytesSize.wrap(9), 33, from))
             reading <- meter.read
           yield reading.fresh
         }

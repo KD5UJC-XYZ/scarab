@@ -14,8 +14,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosValidClaims
 }
 
-/** The Recovery Path (`NodeKernel.leiosFocus`, ouroboros-consensus 2416493b
-  * `Ouroboros/Consensus/NodeKernel.hs:737-768`): each change of the ChainDB's certified claims
+/** The Recovery Path (`leiosFetchCertificateFocuser`, `MiniProtocol/LeiosFetch/Kernel.hs:613-641`
+  * of ouroboros-consensus d6856cd1): each change of the ChainDB's certified claims
   * ([[LeiosValidClaims]], recorded by [[LeiosClaimCheck]]) moves the focus of each election whose
   * certified endorser block is new or changed onto that endorser block
   * ([[LeiosOutstanding.focusCertifiedEb]]), which lists it to fetch, and wakes the decision loop.
@@ -54,7 +54,10 @@ object LeiosFocus:
       .evalScan(SortedMap.empty[ElId, AnnouncementFields]) { (last, now) =>
         val certified = now.certifiedEbs
         outstanding
-          .update(o => arrived(last, certified).foldLeft(o)(_.focusCertifiedEb(_)))
+          .update(o =>
+            arrived(last, certified)
+              .foldLeft(o)((acc, fields) => acc.focusCertifiedEb(fields.election, fields.ebHash))
+          )
           .productR(wake)
           .as(certified)
       }

@@ -5,12 +5,9 @@ import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Outcome, Resource}
 import cats.effect.testkit.TestControl
-import cats.effect.std.{Queue, Supervisor}
 import cats.mtl.Raise
 import cats.syntax.all.*
-import fs2.Stream
 import fs2.io.file.{Files, Path}
-import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
@@ -21,9 +18,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   BytesSize,
   ElId,
   IsBigLedgerPeer,
-  PeerOffer,
-  StdGen,
-  WhetherTxsClosureOffered
+  OfferedHalves,
+  PeerOffer
 }
 import xyz.kd5ujc.scarab.network.{
   Bearer,
@@ -58,14 +54,7 @@ import xyz.kd5ujc.scarab.protocol.{
   ProtocolError,
   TxSubmission2Fixtures
 }
-import xyz.kd5ujc.scarab.storage.{
-  LeiosEb,
-  LeiosEbNotification,
-  LeiosStoreLocks,
-  LeiosStoreSuite,
-  RocksLeiosStore
-}
-import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 import Peers.*
 
@@ -177,185 +166,89 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
     val p = EbPoint(slot(10), LeiosEb.hashOf(eb.transactions.toVector))
     val size = BytesSize.wrap(eb.encoded.size.toLong)
     val closure = BytesSize.wrap(txs.map(_.size.toLong).sum)
-    (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
-      (ours, theirs, settling) =>
-        for
-          _ <- ok(
-            theirs
-              .writeEbPoint(p, word32(size.toLong)) *> theirs.writeEbBody(p, eb, Vector.empty) *>
-              theirs.writeTxs(p, txs.zipWithIndex.map((t, i) => i -> t))
-          )
-          acquired <- LeiosAcquired.create[IO]
-          node <- ok(
-            LeiosTxCache
-              .create[IO]
-              .flatMap(txCache =>
-                LeiosFetchNode.create[IO](
-                  acquired.notifying(ours),
-                  StdGen.mk(4),
-                  slot(0),
-                  settling,
-                  e => IO.raiseError(new AssertionError(e.toString)),
-                  IO.raiseError,
-                  _ => IO.pure(None),
-                  LeiosNotifyRelaySuite.justBegun,
-                  LeiosNotifyRelaySuite.neverDue,
-                  acquired.fetched.subscribe,
-                  IO.pure(None),
-                  LeiosMempoolPull.none[IO],
-                  txCache
-                )
-              )
-          )
-          // the endorser block is focused, and the peer offers its body and its closure
-          _ <- node.shared.outstanding.update(
-            _.announced(AnnouncementFields(ElId(p.slot, issuer), p.hash, size), None)._1
-          )
-          vars <- LeiosPeerVars.create[IO](IsBigLedgerPeer.NotBigLedgerPeer)
-          _ <- vars.offerings.set(
-            SortedMap(
-              p -> PeerOffer(
-                Some(EbBounds(size, closure)),
-                Some(size),
-                WhetherTxsClosureOffered.Offered
-              )
-            )
-          )
-          _ <- node.shared.peers.update(_.updated(connection, vars))
-          (a, b) <- Bearer.inMemory[IO](64)
-          // another peer's LeiosNotify server holds three requests and is told of the endorser
-          // block, whose body and closure the fetch then brings: it is offered both (the relay,
-          // `hLeiosNotifyServer`'s pump at ouroboros-consensus 2416493b)
-          announcement = AnnouncingHeader(
-            announcingHeader,
-            AnnouncementFields(ElId(p.slot, issuer), p.hash, size)
-          )
-          fetched <- node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use {
-            downstream =>
-              downstream.requested.replicateA_(3) *>
-                node.announcedCentrally(announcement, ShouldRelay.DoRelay, IO.unit) *>
-                typed(
-                  Served
-                    .accept(
-                      b,
-                      magic,
-                      handlers(Some(LeiosFetchStoreHandler(theirs))),
-                      NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+    (store(dir / "a"), store(dir / "b")).tupled.use { (ours, theirs) =>
+      for
+        _ <- ok(
+          LeiosFetchRig.write(theirs, p, eb, txs.zipWithIndex.map((t, i) => i -> t))
+        )
+        acquired <- LeiosAcquired.create[IO]
+        node <- LeiosFetchRig.node(ours, acquired.acquisitions)
+        // the endorser block is focused, and the peer offers its body and its closure
+        _ <- node.shared.outstanding.update(
+          _.announced(AnnouncementFields(ElId(p.slot, issuer), p.hash, size), None)._1
+        )
+        (a, b) <- Bearer.inMemory[IO](64)
+        // another peer's LeiosNotify server holds three requests and is told of the endorser
+        // block, whose body and closure the fetch then brings: it is offered both (the relay,
+        // `hLeiosNotifyServer`'s pump at ouroboros-consensus 2416493b). The fetched-from peer's own
+        // offers are recorded once its client is registered, under its registration
+        announcement = AnnouncingHeader(
+          announcingHeader,
+          AnnouncementFields(ElId(p.slot, issuer), p.hash, size)
+        )
+        fetched <- node.notifier(LeiosVotesSuite.noVotes).flatTap(_.pump.background).use {
+          downstream =>
+            downstream.requested.replicateA_(3) *>
+              node.announcedCentrally(announcement, ShouldRelay.DoRelay, IO.unit) *>
+              typed(
+                Served
+                  .accept(
+                    b,
+                    magic,
+                    handlers(Some(LeiosFetchStoreHandler(theirs))),
+                    NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+                  )
+                  .background
+                  .surround(
+                    activated(a, HotBundle.Leios, node.initiator(connection))(
+                      node.shared
+                        .bracketPeer(connection, IsBigLedgerPeer.NotBigLedgerPeer)((_, vars) =>
+                          LeiosFetchRig
+                            .running(node, Some(p.slot))
+                            .surround(
+                              node.shared.recordOffer(
+                                vars,
+                                p,
+                                PeerOffer(
+                                  Some(EbBounds(size, closure)),
+                                  OfferedHalves.BodyAndClosure(size)
+                                )
+                              ) *> acquired.next
+                            )
+                        )
+                        .timeout(30.seconds)
                     )
-                    .background
-                    .surround(
-                      activated(a, HotBundle.Leios, node.initiator(connection))(
-                        node
-                          .kernel[Unit](
-                            IO.pure(Some(p.slot)),
-                            IO.pure(_ => Left(())),
-                            Stream.empty,
-                            IO.raiseError
-                          )
-                          .surround(node.shared.wake *> acquired.next)
-                          .timeout(30.seconds)
-                      )
-                    )
-                ).product(downstream.next.replicateA(3))
-          }
-          (completed, relayed) = fetched
-          whole <- ok(ours.lookupEbClosure(p))
-        yield
-          assertEquals(completed, Right(p))
-          assertEquals(whole.map(_.map(_._2)), Some(txs))
-          assertEquals(
-            relayed,
-            List(
-              LeiosNotifyServer.Reply.Announcement(HfcHeader.Dijkstra(announcingHeader.raw)),
-              LeiosNotifyServer.Reply.BlockOffer(p, word32(size.toLong)),
-              LeiosNotifyServer.Reply.BlockTxsOffer(p)
-            )
+                  )
+              ).product(downstream.next.replicateA(3))
+        }
+        (completed, relayed) = fetched
+        whole <- ok(ours.lookupEbClosure(p))
+      yield
+        assertEquals(completed, Right(p))
+        assertEquals(whole.map(_.map(_._2)), Some(txs))
+        assertEquals(
+          relayed,
+          List(
+            LeiosNotifyServer.Reply.Announcement(HfcHeader.Dijkstra(announcingHeader.raw)),
+            LeiosNotifyServer.Reply.BlockOffer(p, word32(size.toLong)),
+            LeiosNotifyServer.Reply.BlockTxsOffer(p)
           )
+        )
     }
   }
 
   dirs.test("the hot protocols' Terminate lets the LeiosFetch client finish before the release") {
     dir =>
-      (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
-        (ours, theirs, settling) =>
-          for
-            node <- ok(
-              LeiosTxCache
-                .create[IO]
-                .flatMap(txCache =>
-                  LeiosFetchNode.create[IO](
-                    ours,
-                    StdGen.mk(4),
-                    slot(0),
-                    settling,
-                    e => IO.raiseError(new AssertionError(e.toString)),
-                    IO.raiseError,
-                    _ => IO.pure(None),
-                    LeiosNotifyRelaySuite.justBegun,
-                    LeiosNotifyRelaySuite.neverDue,
-                    Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
-                    IO.pure(None),
-                    LeiosMempoolPull.none[IO],
-                    txCache
-                  )
-                )
-            )
-            (a, b) <- Bearer.inMemory[IO](64)
-            // the activation is released as soon as the hot protocols are told to stop
-            stoppedAtOnce = (net: Net) ?=>
-              activatedWith(a, HotBundle.Leios, node.initiator(connection))(results =>
-                results.terminateHot.as(results)
-              ).flatMap(_.snapshot.map(_.entries.get(Protocols.LeiosFetch).map(_.result)))
-            ended <- typed(
-              Served
-                .accept(
-                  b,
-                  magic,
-                  handlers(Some(LeiosFetchStoreHandler(theirs))),
-                  NodeToNodeServer.Settings(bundle = HotBundle.Leios)
-                )
-                .background
-                .surround(stoppedAtOnce)
-            )
-            left <- node.shared.peers.get
-          yield
-            assertEquals(ended, Right(Some(ProtocolResults.Result.Returned(()))))
-            // the client's bracket is released: the peer is no longer live
-            assert(left.isEmpty)
-      }
-  }
-
-  dirs.test(
-    "a hot session that ends cleanly, the governor not yet told, ends its LeiosFetch client"
-  ) { dir =>
-    (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
-      (ours, theirs, settling) =>
+      (store(dir / "a"), store(dir / "b")).tupled.use { (ours, theirs) =>
         for
-          node <- ok(
-            LeiosTxCache
-              .create[IO]
-              .flatMap(txCache =>
-                LeiosFetchNode.create[IO](
-                  ours,
-                  StdGen.mk(4),
-                  slot(0),
-                  settling,
-                  e => IO.raiseError(new AssertionError(e.toString)),
-                  IO.raiseError,
-                  _ => IO.pure(None),
-                  LeiosNotifyRelaySuite.justBegun,
-                  LeiosNotifyRelaySuite.neverDue,
-                  Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
-                  IO.pure(None),
-                  LeiosMempoolPull.none[IO],
-                  txCache
-                )
-              )
-          )
+          node <- LeiosAcquisitions.create[IO].flatMap(LeiosFetchRig.node(ours, _))
           (a, b) <- Bearer.inMemory[IO](64)
-          // ChainSync returned: the session ends the hot protocols on the wire and releases the
-          // activation, and only then does the governor tell them to stop and wait for them all
-          program = typed(
+          // the activation is released as soon as the hot protocols are told to stop
+          stoppedAtOnce = (net: Net) ?=>
+            activatedWith(a, HotBundle.Leios, node.initiator(connection))(results =>
+              results.terminateHot.as(results)
+            ).flatMap(_.snapshot.map(_.entries.get(Protocols.LeiosFetch).map(_.result)))
+          ended <- typed(
             Served
               .accept(
                 b,
@@ -364,113 +257,120 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
                 NodeToNodeServer.Settings(bundle = HotBundle.Leios)
               )
               .background
-              .surround(
-                NodeToNode
-                  .warmOverWithResults[IO, Bytes, Unit](
-                    a,
-                    magic,
-                    ChainSyncFixtures.rawItem,
-                    (),
-                    NodeToNode.Settings(bundle = HotBundle.Leios)
-                  )
-                  .use(warm =>
-                    (warm.applications.activateHot *>
-                      warm.applications.startHot(false, leiosFetch = true)).flatMap(results =>
-                      warm
-                        .startHotProtocols(
-                          results,
-                          None,
-                          None,
-                          ChainSyncTimeouts.PeerTrust.Untrustable,
-                          None,
-                          leiosFetch = Some(node.initiator(connection))
-                        )
-                        .use(_.finishGracefully(false))
-                    ) *> warm.applications.terminateHot *>
-                      warm.applications.awaitAll(Set(ProtocolResults.Temperature.Hot))
-                  )
-              )
+              .surround(stoppedAtOnce)
           )
-          // no time passes: every result is in at once, none waits out the deactivation's 300 s
-          control <- TestControl.execute(program)
-          _ <- control.tick
-          outcome <- control.results
-          left <- node.shared.peers.get
+          left <- node.shared.peers
         yield
-          outcome match
-            case Some(Outcome.Succeeded(results)) =>
-              assertEquals(
-                results,
-                Right(
-                  ProtocolResults.LastToFinish.AllSucceeded(
-                    Map(
-                      Protocols.ChainSync -> (),
-                      Protocols.BlockFetch -> (),
-                      Protocols.LeiosFetch -> ()
-                    )
+          assertEquals(ended, Right(Some(ProtocolResults.Result.Returned(()))))
+          // the client's bracket is released: the peer is no longer live
+          assert(left.isEmpty)
+      }
+  }
+
+  dirs.test(
+    "a hot session that ends cleanly, the governor not yet told, ends its LeiosFetch client"
+  ) { dir =>
+    (store(dir / "a"), store(dir / "b")).tupled.use { (ours, theirs) =>
+      for
+        node <- LeiosAcquisitions.create[IO].flatMap(LeiosFetchRig.node(ours, _))
+        (a, b) <- Bearer.inMemory[IO](64)
+        // ChainSync returned: the session ends the hot protocols on the wire and releases the
+        // activation, and only then does the governor tell them to stop and wait for them all
+        program = typed(
+          Served
+            .accept(
+              b,
+              magic,
+              handlers(Some(LeiosFetchStoreHandler(theirs))),
+              NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+            )
+            .background
+            .surround(
+              NodeToNode
+                .warmOverWithResults[IO, Bytes, Unit](
+                  a,
+                  magic,
+                  ChainSyncFixtures.rawItem,
+                  (),
+                  NodeToNode.Settings(bundle = HotBundle.Leios)
+                )
+                .use(warm =>
+                  (warm.applications.activateHot *>
+                    warm.applications.startHot(false, leiosFetch = true)).flatMap(results =>
+                    warm
+                      .startHotProtocols(
+                        results,
+                        None,
+                        None,
+                        ChainSyncTimeouts.PeerTrust.Untrustable,
+                        None,
+                        leiosFetch = Some(node.initiator(connection))
+                      )
+                      .use(_.finishGracefully(false))
+                  ) *> warm.applications.terminateHot *>
+                    warm.applications.awaitAll(Set(ProtocolResults.Temperature.Hot))
+                )
+            )
+        )
+        // no time passes: every result is in at once, none waits out the deactivation's 300 s
+        control <- TestControl.execute(program)
+        _ <- control.tick
+        outcome <- control.results
+        left <- node.shared.peers
+      yield
+        outcome match
+          case Some(Outcome.Succeeded(results)) =>
+            assertEquals(
+              results,
+              Right(
+                ProtocolResults.LastToFinish.AllSucceeded(
+                  Map(
+                    Protocols.ChainSync -> (),
+                    Protocols.BlockFetch -> (),
+                    Protocols.LeiosFetch -> ()
                   )
                 )
               )
-            case other => fail(s"the hot protocols' results are not all in: $other")
-          assert(left.isEmpty)
+            )
+          case other => fail(s"the hot protocols' results are not all in: $other")
+        assert(left.isEmpty)
     }
   }
 
   dirs.test("an activation released with its LeiosFetch client running ends it with the cause") {
     dir =>
-      (store(dir / "a"), store(dir / "b"), Supervisor[IO](await = true)).tupled.use {
-        (ours, theirs, settling) =>
-          for
-            node <- ok(
-              LeiosTxCache
-                .create[IO]
-                .flatMap(txCache =>
-                  LeiosFetchNode.create[IO](
-                    ours,
-                    StdGen.mk(4),
-                    slot(0),
-                    settling,
-                    e => IO.raiseError(new AssertionError(e.toString)),
-                    IO.raiseError,
-                    _ => IO.pure(None),
-                    LeiosNotifyRelaySuite.justBegun,
-                    LeiosNotifyRelaySuite.neverDue,
-                    Resource.eval(Queue.unbounded[IO, LeiosEbNotification]),
-                    IO.pure(None),
-                    LeiosMempoolPull.none[IO],
-                    txCache
-                  )
-                )
-            )
-            (a, b) <- Bearer.inMemory[IO](64)
-            // released neither ended on the wire nor told to stop
-            released = (net: Net) ?=>
-              activatedWith(a, HotBundle.Leios, node.initiator(connection))(IO.pure)
-                .flatMap(_.snapshot.map(_.entries.get(Protocols.LeiosFetch).map(_.result)))
-            ended <- typed(
-              Served
-                .accept(
-                  b,
-                  magic,
-                  handlers(Some(LeiosFetchStoreHandler(theirs))),
-                  NodeToNodeServer.Settings(bundle = HotBundle.Leios)
-                )
-                .background
-                .surround(released)
-            )
-            left <- node.shared.peers.get
-          yield
-            assertEquals(
-              ended,
-              Right(
-                Some(
-                  ProtocolResults.Result.Errored(
-                    NetworkError.BearerClosed(NetworkError.Closure.Aborted)
-                  )
+      (store(dir / "a"), store(dir / "b")).tupled.use { (ours, theirs) =>
+        for
+          node <- LeiosAcquisitions.create[IO].flatMap(LeiosFetchRig.node(ours, _))
+          (a, b) <- Bearer.inMemory[IO](64)
+          // released neither ended on the wire nor told to stop
+          released = (net: Net) ?=>
+            activatedWith(a, HotBundle.Leios, node.initiator(connection))(IO.pure)
+              .flatMap(_.snapshot.map(_.entries.get(Protocols.LeiosFetch).map(_.result)))
+          ended <- typed(
+            Served
+              .accept(
+                b,
+                magic,
+                handlers(Some(LeiosFetchStoreHandler(theirs))),
+                NodeToNodeServer.Settings(bundle = HotBundle.Leios)
+              )
+              .background
+              .surround(released)
+          )
+          left <- node.shared.peers
+        yield
+          assertEquals(
+            ended,
+            Right(
+              Some(
+                ProtocolResults.Result.Errored(
+                  NetworkError.BearerClosed(NetworkError.Closure.Aborted)
                 )
               )
             )
-            assert(left.isEmpty)
+          )
+          assert(left.isEmpty)
       }
   }
 

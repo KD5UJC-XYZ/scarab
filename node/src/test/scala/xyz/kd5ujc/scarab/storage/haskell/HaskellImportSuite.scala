@@ -24,6 +24,7 @@ import xyz.kd5ujc.scarab.storage.{
 }
 import xyz.kd5ujc.scarab.storage.StorageTestKit.{ok, tempDir}
 import munit.CatsEffectSuite
+import scala.collection.immutable.SortedMap
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
@@ -285,7 +286,7 @@ class HaskellImportSuite extends CatsEffectSuite:
   test(
     "an incomplete W49 immutable row preserves the destination and removes the failed import stage"
   ) {
-    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk, point, tx, word32}
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, ok as leiosOk, point, tx}
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
     import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDbSuite.{open, w49Schema, insertMarked}
     tempDir.use { dir =>
@@ -299,12 +300,7 @@ class HaskellImportSuite extends CatsEffectSuite:
         baseline <- attempt(importing(config(source, db, previewSetup, previewChunk), _ => IO.unit))
         _ <- leiosStore(native).use(s =>
           leiosOk(
-            s.writeEbPoint(point(7, 1), word32(1)) *> s.writeEbBody(
-              point(7, 1),
-              eb,
-              Vector.empty
-            ) *>
-              s.writeTxs(point(7, 1), Vector(0 -> tx(0)))
+            s.writeEbBody(point(7, 1), eb, Vector.empty, SortedMap(0 -> tx(0)))
           )
         )
         _ <- IO.blocking {

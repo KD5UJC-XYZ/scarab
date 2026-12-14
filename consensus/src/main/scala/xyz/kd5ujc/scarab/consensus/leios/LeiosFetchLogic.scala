@@ -6,72 +6,80 @@ import cats.data.{NonEmptyMap, NonEmptySet, NonEmptyVector}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 import LeiosOrders.given
 
-/** Why an answer to a transactions request does not keep a job's commitment (the `Left` s of
-  * `checkJobSize` and `ingestJob`, `LeiosDemoLogic.hs` 1356-1391 of ouroboros-consensus 2416493b,
-  * which the reference raises with `error` and which cost the peer its connection).
+/** Why an answer to a transactions request is not one an honest peer sends
+  * (`ExnLeiosBlockTxsWrongCount` and `ExnLeiosBlockTxsJobMismatch`,
+  * `MiniProtocol/LeiosFetch/Client/Replies.hs` of ouroboros-consensus d6856cd1); it costs the peer
+  * its connection.
   */
 enum LeiosTxsReplyFault extends DomainError:
-  /** The answer holds another number of the job's transactions than the job covers. */
-  case JobCountMismatch(job: LeiosJobId)
+  /** Not as many transactions arrived as were requested. */
+  case WrongCount(requested: Int, arrived: Int)
 
-  /** The job's transactions are of another total size than the job's. */
+  /** The job's transactions are of another total size than the job's (`JobBytesSizeMismatch`). */
   case JobByteSizeMismatch(job: LeiosJobId)
 
-  /** The hashes of the job's transactions are not the ones the job commits to. */
-  case JobRootHashMismatch(job: LeiosJobId)
+  /** The job's transactions are not the ones, at the sizes, the job commits to
+    * (`JobCommitmentMismatch`).
+    */
+  case JobCommitmentMismatch(job: LeiosJobId)
 
 /** What one pass of the decision gives (`leiosFetchLogicIteration`'s result): the new state, the
-  * requests to send to each peer and each peer's offers to drop.
+  * requests to send to each peer and what of each peer's offers to prune ([[OfferPrune.prune]]).
   */
 final case class LeiosFetchDecision[P](
     outstanding: LeiosOutstanding[P],
     requests: SortedMap[P, NonEmptyVector[LeiosFetchRequest]],
-    drops: SortedMap[P, NonEmptySet[EbPoint]]
+    prunes: SortedMap[P, NonEmptyMap[EbPoint, OfferPrune]]
 )
 
-/** The Leios fetch decision and its bookkeeping, pure (`LeiosDemoLogic.hs` 347-720 and 1204-1393 at
-  * ouroboros-consensus 2416493b).
+/** How far back a point is still worth voting on, with the current slot (the horizon of
+  * `leiosFetchLogicIteration`, `Decision.hs:796-800` at ouroboros-consensus d6856cd1): `window` is
+  * `3 * L_hdr + L_vote + L_diff` in slots, as of the ledger at `current`.
+  */
+final case class LeiosVotingHorizon(current: Word64, window: Word64) derives CanEqual
+
+/** The Leios fetch decision and its bookkeeping, pure
+  * (`MiniProtocol/LeiosFetch/Decision.hs:595-1180` and the checks of `Client/Replies.hs` at
+  * ouroboros-consensus d6856cd1).
   */
 object LeiosFetchLogic:
-  private val Word64Modulus = BigInt(1) << 64
-
-  /** One pass over the peers' offers (`leiosFetchLogicIteration`, `LeiosDemoLogic.hs` 347-393):
-    * each peer in turn, in the peers' order, is given the bodies and closure jobs of the endorser
-    * blocks some election fetches, freshest first, until its budget is spent. `forecastEbBounds`
-    * returns the body and closure bounds forecast from the immutable tip to a slot, for an offer
-    * that brought none. `currentSlot` is unknown while the node syncs, and then the oldest are
-    * fetched first.
+  /** One pass over the peers' offers (`leiosFetchLogicIteration`, `Decision.hs:785-834` at
+    * d6856cd1): each peer in turn, in the peers' order, is given the bodies and closure jobs of the
+    * points some election fetches, until one does not fit in its budget. `forecastEbBounds` gives
+    * the ledger's bounds forecast from the immutable tip to a slot, for an offer that brought none.
+    * `horizon` is unknown while the node syncs, and then the oldest are fetched first.
     */
   def iteration[P: Order, E](
       env: LeiosFetchStaticEnv,
       forecastEbBounds: Word64 => Either[E, EbBounds],
-      currentSlot: Option[Word64],
+      horizon: Option[LeiosVotingHorizon],
       offerings: collection.Map[P, collection.Map[EbPoint, PeerOffer]],
-      bigLedgerPeers: Map[P, IsBigLedgerPeer],
+      bigLedgerPeers: collection.Map[P, IsBigLedgerPeer],
       outstanding: LeiosOutstanding[P]
   ): LeiosFetchDecision[P] =
     given Ordering[P] = Order[P].toOrdering
-    // the peers in their `Order`, as the reference's `Map (PeerId pid)` folds them, whatever order
-    // the given map keeps
+    // the peers in their `Order`, as the reference's `Map` folds them, whatever order the given map
+    // keeps
     offerings.toVector
       .sortBy(_._1)
       .foldLeft(LeiosFetchDecision(outstanding, SortedMap.empty, SortedMap.empty)) {
-        case (LeiosFetchDecision(acc, reqs, drops), (peer, offers)) =>
+        case (LeiosFetchDecision(acc, reqs, prunes), (peer, offers)) =>
           val isBig = bigLedgerPeers.getOrElse(peer, IsBigLedgerPeer.NotBigLedgerPeer)
-          val walked = assignPeer(env, forecastEbBounds, currentSlot, isBig, peer, offers, acc)
+          val walked = assignPeer(env, forecastEbBounds, horizon, isBig, peer, offers, acc)
           LeiosFetchDecision(
             walked.outstanding,
             NonEmptyVector.fromVector(walked.requests).fold(reqs)(reqs.updated(peer, _)),
-            NonEmptySet.fromSet(walked.drops).fold(drops)(drops.updated(peer, _))
+            NonEmptyMap.fromMap(walked.prunes).fold(prunes)(prunes.updated(peer, _))
           )
       }
 
-  /** `peerBudget` (`LeiosDemoLogic.hs` 402-410): the peer's cap less what it has in flight. */
+  /** `peerBudget` (`Decision.hs:843-851` at d6856cd1): the peer's cap less what it has in flight.
+    */
   def peerBudget[P](
       env: LeiosFetchStaticEnv,
       isBig: IsBigLedgerPeer,
@@ -83,58 +91,70 @@ object LeiosFetchLogic:
       case IsBigLedgerPeer.NotBigLedgerPeer => env.maxRequestedBytesSizePerPeer
     cap.toLong - acc.requestedBytesSizePerPeer.getOrElse(peer, BytesSize.zero).toLong
 
-  /** `fetchPriorityTiers` (`LeiosDemoLogic.hs` 429-440): the high tier oldest first, the low tier
-    * freshest first. While the slot is unknown every offer is high; else the low tier is the prefix
-    * of points whose slot `a` has `a + l < s`, the sum a `Word64` modulo 2^64^ as the reference's.
-    * That predicate is antitone in the slot except past `2^64 - l`, which no validated header's
-    * slot reaches, so the prefix is what `Map.spanAntitone` gives.
+  /** `fetchPriorityTiers` (`Decision.hs:871-882` at d6856cd1): the points still worth voting on,
+    * oldest first, and then the rest, freshest first. While the horizon is unknown every point is
+    * in the high tier. A point is stale if its slot plus the window is before the current slot, the
+    * sum a `Word64` as the reference's. Both sorts are stable, over the order the offers are given
+    * in.
     */
   def priorityTiers[V](
-      currentSlot: Option[Word64],
-      l: BigInt,
-      offers: collection.Map[EbPoint, V]
-  ): (Vector[(EbPoint, V)], Vector[(EbPoint, V)]) =
-    // in the reference's point order (`LeiosPoint`'s `Ord`), whatever order the given map keeps
-    val ascending = offers.toVector.sortBy(_._1)(using ebPointOrdering)
-    currentSlot match
-      case None => (ascending, Vector.empty)
-      case Some(s) =>
-        val (stale, fresh) =
-          ascending.span((p, _) => (p.slot.toBigInt + l).mod(Word64Modulus) < s.toBigInt)
-        (fresh, stale.reverse)
+      horizon: Option[LeiosVotingHorizon],
+      offers: Vector[(Word64, V)]
+  ): (Vector[V], Vector[V]) =
+    def stale(slot: Word64): Boolean =
+      horizon.exists(h =>
+        (slot.toBigInt + h.window.toBigInt).mod(Word64Modulus) < h.current.toBigInt
+      )
+    val (low, high) = offers.partition((slot, _) => stale(slot))
+    (
+      high.sortBy(_._1.toBigInt).map(_._2),
+      low.sortBy(_._1.toBigInt)(using Ordering[BigInt].reverse).map(_._2)
+    )
 
-  /** A peer's walk: the state, its requests in the order decided and the offers to drop. */
+  private val Word64Modulus = BigInt(1) << 64
+
+  /** A peer's walk: the state, its requests in the order decided and what of its offers to prune.
+    */
   private final case class Walk[P](
       outstanding: LeiosOutstanding[P],
       requests: Vector[LeiosFetchRequest],
-      drops: SortedSet[EbPoint]
-  )
+      prunes: SortedMap[EbPoint, OfferPrune]
+  ):
+    def pruning(point: EbPoint, prune: OfferPrune): Walk[P] =
+      copy(prunes = prunes.updated(point, prune))
 
-  /** `assignPeer` (`LeiosDemoLogic.hs` 452-526): the peer's offers of focused endorser blocks, the
-    * high tier and then the low, each classified until the peer's budget is spent. An offer of an
-    * endorser block no election focuses is skipped, not dropped.
+  /** What became of one offer: the walk goes on, or a request did not fit in what remains of the
+    * peer's cap, which ends it (`WhetherPeerSaturated`, `Decision.hs:983` at d6856cd1).
+    */
+  private enum Step[P]:
+    case Continue(walk: Walk[P])
+    case Saturated(walk: Walk[P])
+
+  /** `assignPeer` (`Decision.hs:897-979` at d6856cd1): the peer's offers of focused points, the
+    * high tier and then the low, each classified until a request does not fit in the peer's budget.
+    * The walk ends there rather than going on to smaller ones, so that those cannot keep it
+    * waiting. An offer of a point no election focuses is skipped, not pruned.
     */
   private def assignPeer[P: Order, E](
       env: LeiosFetchStaticEnv,
       forecast: Word64 => Either[E, EbBounds],
-      currentSlot: Option[Word64],
+      horizon: Option[LeiosVotingHorizon],
       isBig: IsBigLedgerPeer,
       peer: P,
       offers: collection.Map[EbPoint, PeerOffer],
       acc: LeiosOutstanding[P]
   ): Walk[P] =
-    val focused = offers.filter((point, _) => acc.isFocused(point.hash))
-    val (high, low) = priorityTiers(currentSlot, env.fetchPriorityWindowSlots, focused)
-    def go(st: Walk[P], tier: Vector[(EbPoint, PeerOffer)]): Walk[P] =
-      tier
-        .foldLeft[Either[Walk[P], Walk[P]]](Right(st)) {
-          case (Left(done), _) => Left(done)
-          case (Right(walk), (point, offer)) =>
-            if peerBudget(env, isBig, walk.outstanding, peer) <= 0 then Left(walk)
-            else Right(classify(env, forecast, isBig, peer, point, offer, walk))
-        }
-        .merge
-    go(go(Walk(acc, Vector.empty, SortedSet.empty), high), low)
+    // in the points' order, as the reference's `Map` lists them, whatever order the given map keeps
+    val focused = offers.toVector.filter((point, _) => acc.isFocused(point)).sortBy(_._1)
+    val (high, low) = priorityTiers(horizon, focused.map(o => (o._1.slot, o)))
+    @scala.annotation.tailrec
+    def go(walk: Walk[P], rest: List[(EbPoint, PeerOffer)]): Walk[P] = rest match
+      case Nil => walk
+      case (point, offer) :: more =>
+        classify(env, forecast, isBig, peer, point, offer, walk) match
+          case Step.Saturated(ended) => ended
+          case Step.Continue(next)   => go(next, more)
+    go(Walk(acc, Vector.empty, SortedMap.empty), (high ++ low).toList)
 
   private def classify[P: Order, E](
       env: LeiosFetchStaticEnv,
@@ -144,121 +164,134 @@ object LeiosFetchLogic:
       point: EbPoint,
       offer: PeerOffer,
       walk: Walk[P]
-  ): Walk[P] =
-    val h = point.hash
-    def pruneThisOffer = walk.copy(drops = walk.drops + point)
-    walk.outstanding.ebState.get(h) match
-      case None => pruneThisOffer
-      case Some(EbState(_, _, fetch)) =>
-        (fetch, offer.closure) match
-          case (EbFetchState.BodyImminent, _) => pruneThisOffer
-          case (EbFetchState.NoBody, closure) =>
-            assignBody(forecast, peer, point, offer, walk.outstanding).fold(walk) {
-              case (acc, request) =>
-                val drops = closure match
-                  case WhetherTxsClosureOffered.Offered    => walk.drops
-                  case WhetherTxsClosureOffered.NotOffered => walk.drops + point
-                Walk(acc, walk.requests :+ request, drops)
-            }
-          case (EbFetchState.BodyAcquired(_, _), WhetherTxsClosureOffered.NotOffered) =>
-            pruneThisOffer
-          case (EbFetchState.BodyAcquired(pool, _), WhetherTxsClosureOffered.Offered) =>
-            if pool.isEmpty then pruneThisOffer
-            else
-              val (acc, reqs, exhausted) =
-                assignClosure(env, isBig, peer, h, walk.outstanding, walk.requests)
-              Walk(acc, reqs, if exhausted then walk.drops + point else walk.drops)
+  ): Step[P] =
+    def body(size: BytesSize): Step[P] =
+      assignBody(forecast, env, isBig, peer, point, offer.ebBounds, size, walk.outstanding) match
+        case AssignedBody.NotRequested() => Step.Continue(walk)
+        case AssignedBody.OverBudget()   => Step.Saturated(walk)
+        // only the body half goes: the closure is asked of this peer once the body is held
+        case AssignedBody.Requested(next, request) =>
+          Step.Continue(
+            walk
+              .copy(outstanding = next, requests = walk.requests :+ request)
+              .pruning(point, OfferPrune.OfferedBody)
+          )
+    def closure(st: EbState, jobs: LeiosJobPool): Step[P] =
+      if jobs.isEmpty then Step.Continue(walk.pruning(point, OfferPrune.Offer))
+      else
+        val (next, requests, stopped) =
+          assignClosure(env, isBig, peer, point, st, jobs, walk.outstanding)
+        val assigned = walk.copy(outstanding = next, requests = walk.requests ++ requests)
+        stopped match
+          case PickingStopped.Exhausted =>
+            Step.Continue(assigned.pruning(point, OfferPrune.Offer))
+          case PickingStopped.OverBudget => Step.Saturated(assigned)
+    walk.outstanding.ebState.get(point) match
+      case None => Step.Continue(walk.pruning(point, OfferPrune.Offer))
+      case Some(st @ EbState(_, fetch)) =>
+        (fetch, offer.offered) match
+          case (EbFetchState.NoBody, OfferedHalves.Body(size))           => body(size)
+          case (EbFetchState.NoBody, OfferedHalves.Closure)              => Step.Continue(walk)
+          case (EbFetchState.NoBody, OfferedHalves.BodyAndClosure(size)) => body(size)
+          case (EbFetchState.BodyAcquired(_), OfferedHalves.Body(_)) =>
+            Step.Continue(walk.pruning(point, OfferPrune.OfferedBody))
+          case (
+                EbFetchState.BodyAcquired(jobs),
+                OfferedHalves.Closure | OfferedHalves.BodyAndClosure(_)
+              ) =>
+            closure(st, jobs)
 
-  /** `assignBody` (ouroboros-consensus d6856cd1, `LeiosFetch/Decision.hs:995-1045`). The offered
-    * point fixes both the wire request and the slot used to forecast its bounds. A body-only offer
-    * outside the forecast horizon remains available for the next iteration.
+  /** What [[assignBody]] did (`AssignedBody`, `Decision.hs:1048-1056` at d6856cd1). */
+  private enum AssignedBody[P]:
+    case Requested(outstanding: LeiosOutstanding[P], request: LeiosFetchRequest.Block)
+
+    /** Not requested, nor would it be with more budget. */
+    case NotRequested[P]() extends AssignedBody[P]
+
+    /** Not requested, as it does not fit in what remains of the peer's budget. */
+    case OverBudget[P]() extends AssignedBody[P]
+
+  /** `assignBody` (`Decision.hs:995-1045` at d6856cd1): request the body at the size the peer
+    * offered it at, once per peer and point, if that fits in its budget. An offer with no bounds of
+    * its own whose slot is beyond the forecast is left for a later pass.
     */
   private def assignBody[P: Order, E](
       forecast: Word64 => Either[E, EbBounds],
+      env: LeiosFetchStaticEnv,
+      isBig: IsBigLedgerPeer,
       peer: P,
       point: EbPoint,
-      offer: PeerOffer,
+      offerBounds: Option[EbBounds],
+      size: BytesSize,
       acc: LeiosOutstanding[P]
-  ): Option[(LeiosOutstanding[P], LeiosFetchRequest.Block)] =
-    val h = point.hash
-    if acc.requestedEbPeers.get(h).exists(_.contains(peer)) then None
+  ): AssignedBody[P] =
+    if acc.requestedEbPeers.get(point).exists(_.contains(peer)) then AssignedBody.NotRequested()
     else
-      for
-        size <- offer.offeredBody
-        bounds <- offer.ebBounds.orElse(forecast(point.slot).toOption)
-      yield
-        val next = acc.copy(
-          requestedEbPeers = acc.requestedEbPeers.updated(
-            h,
-            acc.requestedEbPeers.get(h).fold(NonEmptySet.one(peer))(_.add(peer))
-          ),
-          requestedBytesSizePerPeer = acc.requestedBytesSizePerPeer.updated(
-            peer,
-            acc.requestedBytesSizePerPeer.getOrElse(peer, BytesSize.zero) + size
+      offerBounds.orElse(forecast(point.slot).toOption) match
+        case None => AssignedBody.NotRequested()
+        case Some(_) if size.toLong > peerBudget(env, isBig, acc, peer) => AssignedBody.OverBudget()
+        case Some(bounds) =>
+          AssignedBody.Requested(
+            acc.copy(
+              requestedEbPeers = added(acc.requestedEbPeers, point, NonEmptySet.one(peer)),
+              requestedEbsPerPeer = added(acc.requestedEbsPerPeer, peer, NonEmptySet.one(point)),
+              requestedBytesSizePerPeer = charged(acc.requestedBytesSizePerPeer, peer, size)
+            ),
+            LeiosFetchRequest.Block(point, size, bounds)
           )
-        )
-        (next, LeiosFetchRequest.Block(point, size, bounds))
 
-  /** `assignClosure` (`LeiosDemoLogic.hs` 589-644): give the peer the least-requested jobs it does
-    * not have in flight until its budget is spent or none is left, and whether none is left. The
-    * requests name the pool the jobs were picked from, and only the peer's jobs in flight from that
-    * pool are excluded: what it owes a pool since replaced does not hide the new pool's jobs of the
-    * same numbers (an Improvement, [[LeiosJobPoolId]]).
+  /** Why picking jobs stopped (`WhyPickingStopped`, `Decision.hs:1059-1063` at d6856cd1). */
+  enum PickingStopped derives CanEqual:
+    /** Every job left is already in flight from this peer. */
+    case Exhausted
+
+    /** The next job does not fit in what remains of the peer's budget. */
+    case OverBudget
+
+  /** `assignClosure` (`Decision.hs:1068-1122` at d6856cd1): give the peer the least-requested jobs
+    * it does not have in flight until the next does not fit in its budget or none is left, and
+    * which.
     */
   private def assignClosure[P](
       env: LeiosFetchStaticEnv,
       isBig: IsBigLedgerPeer,
       peer: P,
-      h: EbHash,
-      acc: LeiosOutstanding[P],
-      reqs: Vector[LeiosFetchRequest]
-  ): (LeiosOutstanding[P], Vector[LeiosFetchRequest], Boolean) =
-    acc.ebState.get(h) match
-      case Some(EbState(slot, onset, EbFetchState.BodyAcquired(pool, id))) =>
-        val key = LeiosJobPoolOf(h, id)
-        val inflight = acc.requestedJobsPerPeer
-          .get(peer)
-          .flatMap(_.get(key))
-          .fold(SortedSet.empty[Int])(_.toSortedSet)
-        val (picked, pool2, prng2, exhausted) =
-          pickJobs(acc.prng, inflight, pool, peerBudget(env, isBig, acc, peer))
-        NonEmptyVector.fromVector(picked) match
-          case None => (acc, reqs, exhausted)
-          case Some(nePicked) =>
-            val ids = NonEmptySet.of(nePicked.head._1.toInt, nePicked.tail.map(_._1.toInt)*)
-            val perPeer =
-              acc.requestedJobsPerPeer.getOrElse(
-                peer,
-                SortedMap.empty[LeiosJobPoolOf, NonEmptySet[Int]]
-              )
-            val next = acc.copy(
-              ebState =
-                acc.ebState.updated(h, EbState(slot, onset, EbFetchState.BodyAcquired(pool2, id))),
-              requestedJobsPerPeer = acc.requestedJobsPerPeer.updated(
-                peer,
-                perPeer.updated(key, perPeer.get(key).fold(ids)(_ | ids))
-              ),
-              requestedBytesSizePerPeer = acc.requestedBytesSizePerPeer.updated(
-                peer,
-                acc.requestedBytesSizePerPeer.getOrElse(peer, BytesSize.zero) +
-                  nePicked.foldLeft(BytesSize.zero)(_ + _._2.bytes)
-              ),
-              prng = prng2
-            )
-            (next, reqs ++ batchTxsRequests(env, EbPoint(slot, h), id, nePicked), exhausted)
-      case Some(EbState(_, _, EbFetchState.NoBody | EbFetchState.BodyImminent)) | None =>
-        (acc, reqs, false)
+      point: EbPoint,
+      st: EbState,
+      pool: LeiosJobPool,
+      acc: LeiosOutstanding[P]
+  ): (LeiosOutstanding[P], Vector[LeiosFetchRequest], PickingStopped) =
+    val perPeer =
+      acc.requestedJobsPerPeer.getOrElse(peer, SortedMap.empty[EbPoint, NonEmptySet[Int]])
+    val inflight = perPeer.get(point).fold(SortedSet.empty[Int])(_.toSortedSet)
+    val (picked, left, prng, stopped) =
+      pickJobs(acc.prng, inflight, pool, peerBudget(env, isBig, acc, peer))
+    NonEmptyVector.fromVector(picked).fold((acc, Vector.empty[LeiosFetchRequest], stopped)) {
+      nePicked =>
+        val ids = NonEmptySet.of(nePicked.head._1.toInt, nePicked.tail.map(_._1.toInt)*)
+        val next = acc.copy(
+          ebState = acc.ebState.updated(point, st.copy(fetch = EbFetchState.BodyAcquired(left))),
+          requestedJobsPerPeer = acc.requestedJobsPerPeer.updated(peer, added(perPeer, point, ids)),
+          requestedBytesSizePerPeer = charged(
+            acc.requestedBytesSizePerPeer,
+            peer,
+            nePicked.foldLeft(BytesSize.zero)(_ + _._2.bytes)
+          ),
+          prng = prng
+        )
+        (next, batchTxsRequests(env, point, nePicked), stopped)
+    }
 
-  /** `pickJobs` (`LeiosDemoLogic.hs` 652-671): least-requested jobs not excluded until the budget
-    * is spent or none is left, and whether none is left. The generator is the one returned by the
-    * last draw.
+  /** `pickJobs` (`Decision.hs:1130-1152` at d6856cd1): least-requested jobs not excluded until the
+    * next one drawn does not fit in the budget or none is left, and which. A draw that does not fit
+    * is undone, the generator's included.
     */
   def pickJobs(
       prng: StdGen,
       inflight: SortedSet[Int],
       pool: LeiosJobPool,
       budget: Long
-  ): (Vector[(LeiosJobId, LeiosJob)], LeiosJobPool, StdGen, Boolean) =
+  ): (Vector[(LeiosJobId, LeiosJob)], LeiosJobPool, StdGen, PickingStopped) =
     @scala.annotation.tailrec
     def go(
         g: StdGen,
@@ -266,30 +299,27 @@ object LeiosFetchLogic:
         p: LeiosJobPool,
         left: Long,
         acc: Vector[(LeiosJobId, LeiosJob)]
-    ): (Vector[(LeiosJobId, LeiosJob)], LeiosJobPool, StdGen, Boolean) =
-      if left <= 0 then (acc, p, g, false)
-      else
-        p.pickLeastRequestedExcept(g, excluded) match
-          case None => (acc, p, g, true)
-          case Some((id, job, p2, g2)) =>
-            go(g2, excluded + id.toInt, p2, left - job.bytes.toLong, acc :+ (id -> job))
+    ): (Vector[(LeiosJobId, LeiosJob)], LeiosJobPool, StdGen, PickingStopped) =
+      p.pickLeastRequestedExcept(g, excluded) match
+        case None => (acc, p, g, PickingStopped.Exhausted)
+        case Some((_, job, _, _)) if job.bytes.toLong > left =>
+          (acc, p, g, PickingStopped.OverBudget)
+        case Some((id, job, p2, g2)) =>
+          go(g2, excluded + id.toInt, p2, left - job.bytes.toLong, acc :+ (id -> job))
     go(prng, inflight, pool, budget, Vector.empty)
 
-  /** `batchTxsRequests` (`LeiosDemoLogic.hs` 678-699): the picked jobs, in order, cut into requests
-    * of at most `maxRequestBytesSize`; a job above it forms a request of its own. Each request
-    * names `pool`, the pool the jobs were picked from.
+  /** `batchTxsRequests` (`Decision.hs:1159-1180` at d6856cd1): the picked jobs, in order, cut into
+    * requests of at most `maxRequestBytesSize`; a job above it forms a request of its own.
     */
   def batchTxsRequests(
       env: LeiosFetchStaticEnv,
       point: EbPoint,
-      pool: LeiosJobPoolId,
       picked: NonEmptyVector[(LeiosJobId, LeiosJob)]
   ): Vector[LeiosFetchRequest] =
     val cap = env.maxRequestBytesSize.toLong
     def flush(batch: NonEmptyVector[(LeiosJobId, LeiosJob)]): LeiosFetchRequest =
       LeiosFetchRequest.BlockTxs(
         point,
-        pool,
         NonEmptyMap.of(
           batch.head._1.toInt -> batch.head._2,
           batch.tail.map((i, j) => i.toInt -> j)*
@@ -309,9 +339,9 @@ object LeiosFetchLogic:
       }
     done :+ flush(current)
 
-  /** `offsetsToBitmap` (`LeiosDemoLogic.hs` 702-712): the offsets as the wire's windows, ascending,
-    * each a 64-bit mask whose most significant bit is the window's first offset. The window is
-    * `fromIntegral` into a `Word16`.
+  /** `offsetsToBitmap` (`LeiosDemoLogic.hs` 702-712 at 2416493b): the offsets as the wire's
+    * windows, ascending, each a 64-bit mask whose most significant bit is the window's first
+    * offset. The window is `fromIntegral` into a `Word16`.
     */
   def offsetsToBitmap(offsets: SortedSet[Int]): Vector[(Int, Long)] =
     offsets
@@ -323,8 +353,8 @@ object LeiosFetchLogic:
       .toVector
       .map((q, bm) => (q & 0xffff, bm))
 
-  /** `popLeftmostOffset` (`LeiosDemoLogic.hs` 312-329): the most significant set bit's offset in
-    * the window, and the mask without it.
+  /** `popLeftmostOffset` (`LeiosDemoLogic.hs` 312-329 at 2416493b): the most significant set bit's
+    * offset in the window, and the mask without it.
     */
   def popLeftmostOffset(w: Long): Option[(Int, Long)] =
     if w == 0L then None
@@ -332,47 +362,39 @@ object LeiosFetchLogic:
       val zs = java.lang.Long.numberOfLeadingZeros(w)
       Some((zs, w & ~(1L << (63 - zs))))
 
-  /** `bitmapOffsets` (`LeiosDemoLogic.hs` 1339-1346): the offsets of the wire's windows in their
-    * order, the inverse of [[offsetsToBitmap]].
+  /** `bitmapOffsets` (`LeiosDemoLogic.hs` 1339-1346 at 2416493b): the offsets of the wire's windows
+    * in their order, the inverse of [[offsetsToBitmap]].
     */
   def bitmapOffsets(bitmaps: Vector[(Int, Long)]): Vector[Int] =
     bitmaps.flatMap { (idx, bitmap) =>
       Vector.unfold(bitmap)(popLeftmostOffset).map(i => 64 * idx + i)
     }
 
-  /** `removePeerFromOutstanding` (`LeiosDemoLogic.hs` 1209-1243): the peer is gone: its budget, its
-    * body requests and its jobs in flight are released, so others may be asked for them. Its jobs
-    * in flight are released in the pool they were picked from only: a pool since replaced has no
-    * request of the peer's for its jobs of the same numbers (an Improvement, [[LeiosJobPoolId]]).
+  /** `removePeerFromOutstanding` (`Decision.hs:603-632` at d6856cd1): the peer is gone: its budget,
+    * its body requests and its jobs in flight are released, so others may be asked for them.
     */
   def removePeer[P](peer: P, o: LeiosOutstanding[P]): LeiosOutstanding[P] =
-    val held =
-      o.requestedJobsPerPeer.getOrElse(peer, SortedMap.empty[LeiosJobPoolOf, NonEmptySet[Int]])
     o.copy(
       requestedBytesSizePerPeer = o.requestedBytesSizePerPeer - peer,
-      requestedEbPeers = o.requestedEbPeers.flatMap((h, peers) =>
-        NonEmptySet.fromSet(peers.toSortedSet - peer).map(h -> _)
-      ),
+      requestedEbPeers = o.requestedEbsPerPeer
+        .get(peer)
+        .fold(o.requestedEbPeers)(_.foldLeft(o.requestedEbPeers)(removed(_, _, peer))),
+      requestedEbsPerPeer = o.requestedEbsPerPeer - peer,
       requestedJobsPerPeer = o.requestedJobsPerPeer - peer,
-      ebState = held.foldLeft(o.ebState) { case (states, (LeiosJobPoolOf(h, pool), ids)) =>
-        states
-          .get(h)
-          .fold(states)(st =>
-            states.updated(
-              h,
-              onPoolOf(pool, st)(p => ids.foldLeft(p)((q, i) => q.unpick(LeiosJobId(i))))
-            )
-          )
-      }
+      ebState = o.requestedJobsPerPeer
+        .get(peer)
+        .fold(o.ebState)(_.foldLeft(o.ebState) { case (states, (point, ids)) =>
+          onPool(states, point)(p => ids.foldLeft(p)((q, i) => q.unpick(LeiosJobId(i))))
+        })
     )
 
-  /** `refundEbRequest` (`LeiosDemoLogic.hs` 1245-1272): a body arrived; the peer's bytes for it and
-    * its request are released, if the peer is still tracked (a peer removed in bulk was refunded
-    * already).
+  /** `refundEbRequest` (`Decision.hs:644-661` at d6856cd1): a body arrived; the peer's bytes for it
+    * and its request are released, if the peer is still tracked (a peer removed in bulk was
+    * refunded already).
     */
   def refundEbRequest[P](
       peer: P,
-      h: EbHash,
+      point: EbPoint,
       size: BytesSize,
       o: LeiosOutstanding[P]
   ): LeiosOutstanding[P] =
@@ -380,25 +402,19 @@ object LeiosFetchLogic:
     else
       o.copy(
         requestedBytesSizePerPeer = refunded(o.requestedBytesSizePerPeer, peer, size),
-        requestedEbPeers = o.requestedEbPeers.get(h).fold(o.requestedEbPeers) { peers =>
-          NonEmptySet
-            .fromSet(peers.toSortedSet - peer)
-            .fold(o.requestedEbPeers - h)(o.requestedEbPeers.updated(h, _))
-        }
+        requestedEbPeers = removed(o.requestedEbPeers, point, peer),
+        requestedEbsPerPeer = removed(o.requestedEbsPerPeer, peer, point)
       )
 
-  /** `refundTxRequest` (`LeiosDemoLogic.hs` 1274-1291): transactions arrived; their bytes are
+  /** `refundTxRequest` (`Decision.hs:667-679` at d6856cd1): transactions arrived; their bytes are
     * released, if the peer is still tracked.
     */
   def refundTxRequest[P](peer: P, size: BytesSize, o: LeiosOutstanding[P]): LeiosOutstanding[P] =
     if !o.requestedBytesSizePerPeer.contains(peer) then o
     else o.copy(requestedBytesSizePerPeer = refunded(o.requestedBytesSizePerPeer, peer, size))
 
-  /** `completeTxRequest` (`LeiosDemoLogic.hs` 1293-1333): the request's jobs are fetched, gone from
-    * the pool for every peer and from the peer's jobs in flight. Only the pool that issued the
-    * request loses them, and only the peer's jobs in flight from that pool are released: one
-    * installed since, after a prune, numbers other jobs with the same ids, and keeps them and the
-    * peer's requests for them (an Improvement, [[LeiosJobPoolId]]).
+  /** `completeTxRequest` (`Decision.hs:685-708` at d6856cd1): the request's jobs are fetched, gone
+    * from the point's pool for every peer and from the peer's jobs in flight.
     */
   def completeTxRequest[P](
       peer: P,
@@ -406,63 +422,68 @@ object LeiosFetchLogic:
       o: LeiosOutstanding[P]
   ): LeiosOutstanding[P] =
     val ids = request.jobs.keys
-    val h = request.point.hash
-    val key = LeiosJobPoolOf(h, request.pool)
     o.copy(
-      ebState = o.ebState.get(h).fold(o.ebState) { st =>
-        o.ebState.updated(
-          h,
-          onPoolOf(request.pool, st)(p => ids.foldLeft(p)((q, i) => q.complete(LeiosJobId(i))))
-        )
-      },
+      ebState =
+        onPool(o.ebState, request.point)(p => ids.foldLeft(p)((q, i) => q.complete(LeiosJobId(i)))),
       requestedJobsPerPeer =
         o.requestedJobsPerPeer.get(peer).fold(o.requestedJobsPerPeer) { perPeer =>
-          val inner = perPeer.get(key).fold(perPeer) { held =>
+          val inner = perPeer.get(request.point).fold(perPeer) { held =>
             NonEmptySet
               .fromSet(held.toSortedSet -- ids.toSortedSet)
-              .fold(perPeer - key)(perPeer.updated(key, _))
+              .fold(perPeer - request.point)(perPeer.updated(request.point, _))
           }
           if inner.isEmpty then o.requestedJobsPerPeer - peer
           else o.requestedJobsPerPeer.updated(peer, inner)
         }
     )
 
-  /** The `pendingJobs` of `processLeiosBlockTxs` (`LeiosDemoLogic.hs` 1469-1478): the request's
-    * jobs still in the pool, which alone are hashed and ingested; none where the body is not held.
-    * Only the pool that issued the request answers for them: where another is held, installed after
-    * a prune, none is pending (an Improvement, [[LeiosJobPoolId]]).
+  /** The `pendingJobs` of `processLeiosBlockTxs` (`Client/Replies.hs` at d6856cd1): the request's
+    * jobs still in the point's pool, which alone are hashed and ingested; none where the body is
+    * not held there.
     */
   def pendingJobs[P](
       request: LeiosFetchRequest.BlockTxs,
       o: LeiosOutstanding[P]
   ): SortedMap[Int, LeiosJob] =
-    o.ebState.get(request.point.hash).map(_.fetch) match
-      case Some(EbFetchState.BodyAcquired(jobs, pool)) if pool == request.pool =>
+    o.ebState.get(request.point).map(_.fetch) match
+      case Some(EbFetchState.BodyAcquired(jobs)) =>
         jobs.restrictToPending(request.jobs.toSortedMap)
-      case Some(EbFetchState.BodyAcquired(_, _) | EbFetchState.NoBody | EbFetchState.BodyImminent) |
-          None =>
-        SortedMap.empty
+      case Some(EbFetchState.NoBody) | None => SortedMap.empty
 
-  /** `checkJobSize` (`LeiosDemoLogic.hs` 1349-1369): the answer's transactions for the job, by
-    * offset, are as many as the job covers and their sizes sum to the job's, the sum a `Word32` as
-    * the reference's. No hashing, so that a redundant answer costs no CPU.
+  /** The answer's transactions by the offset each is for: the union of the covered jobs' offsets,
+    * ascending, is the order the peer read the request's bitmap in (`processLeiosBlockTxs`,
+    * `Client/Replies.hs` at d6856cd1). An answer of another number of transactions is refused.
+    */
+  def alignedReply(
+      request: LeiosFetchRequest.BlockTxs,
+      txs: Vector[Bytes]
+  ): Either[LeiosTxsReplyFault, SortedMap[Int, Bytes]] =
+    val offsets =
+      request.jobs.foldLeft(SortedSet.empty[Int])((acc, job) => acc ++ job.offsets.toSortedSet)
+    if txs.sizeIs != offsets.size then Left(LeiosTxsReplyFault.WrongCount(offsets.size, txs.size))
+    else Right(SortedMap.from(offsets.iterator.zip(txs)))
+
+  /** `checkJobSize` (`Client/Replies.hs` at d6856cd1): the sizes of the job's transactions in the
+    * answer sum to the job's, the sum a `Word32` as the reference's. No hashing, so that a
+    * redundant answer costs no CPU.
     */
   def checkJobSize(
       aligned: SortedMap[Int, Bytes],
       id: LeiosJobId,
       job: LeiosJob
   ): Either[LeiosTxsReplyFault, Unit] =
-    val sub = job.offsets.toSortedSet.toVector.flatMap(aligned.get)
-    if sub.sizeIs != job.offsets.length then Left(LeiosTxsReplyFault.JobCountMismatch(id))
-    else if BytesSize.wrap(sub.iterator.map(_.size.toLong).sum) != job.bytes then
-      Left(LeiosTxsReplyFault.JobByteSizeMismatch(id))
-    else Right(())
+    val sizes = job.offsets.toSortedSet.iterator.flatMap(aligned.get).map(_.size.toLong)
+    Either.cond(
+      BytesSize.wrap(sizes.sum) == job.bytes,
+      (),
+      LeiosTxsReplyFault.JobByteSizeMismatch(id)
+    )
 
-  /** `ingestJob` (`LeiosDemoLogic.hs` 1371-1391): the job's transactions, ascending by offset, each
-    * with its hash, if their hashes are the ones the job commits to. Only the first answer for a
-    * job is hashed.
+  /** `checkJobCommitment` (`Client/Replies.hs` at d6856cd1): the job's transactions, ascending by
+    * offset, each with its hash, if their hashes and sizes are the ones the job commits to. Only
+    * the first answer for a job is hashed.
     */
-  def ingestJob(
+  def checkJobCommitment(
       aligned: SortedMap[Int, Bytes],
       id: LeiosJobId,
       job: LeiosJob
@@ -470,34 +491,44 @@ object LeiosFetchLogic:
     val hashed = job.offsets.toSortedSet.toVector.flatMap(off =>
       aligned.get(off).map(bs => (off, LeiosTxHash.fromBytes(Blake2b.hash256.hash(bs)), bs))
     )
-    if JobRootHash.of(hashed.map(_._2)) != job.root then
-      Left(LeiosTxsReplyFault.JobRootHashMismatch(id))
-    else Right(hashed)
+    Either.cond(
+      JobCommitment.of(hashed.map((_, h, bs) => (h, BytesSize.wrap(bs.size.toLong)))) ==
+        job.commitment,
+      hashed,
+      LeiosTxsReplyFault.JobCommitmentMismatch(id)
+    )
 
-  /** The pull of `mkMempoolPull` (`LeiosDemoLogic.hs` 1186-1200), from the mempool's index read
-    * once: the misses whose hash the index does not hold, still to fetch from peers, and the bytes
-    * of those it does, by hash. The index holds only transactions it has bytes for, so every miss
-    * it holds is a hit.
-    */
-  def mempoolPull(
-      index: collection.Map[LeiosTxHash, Bytes],
-      misses: SortedMap[Int, (LeiosTxHash, BytesSize)]
-  ): (SortedMap[Int, (LeiosTxHash, BytesSize)], SortedMap[LeiosTxHash, Bytes]) =
-    // the hits are keyed by the hashes the body lists, ordered as the reference's `Map` orders them
-    val hits = SortedMap.from(misses.valuesIterator.flatMap((h, _) => index.get(h).map(h -> _)))
-    (misses.filterNot((_, missed) => hits.contains(missed._1)), hits)
-
-  private def onPool(st: EbState)(f: LeiosJobPool => LeiosJobPool): EbState = st.fetch match
-    case EbFetchState.BodyAcquired(jobs, pool) =>
-      st.copy(fetch = EbFetchState.BodyAcquired(f(jobs), pool))
-    case EbFetchState.NoBody | EbFetchState.BodyImminent => st
-
-  /** [[onPool]] where the held pool is `issuer`; any other is left as it is. */
-  private def onPoolOf(issuer: LeiosJobPoolId, st: EbState)(
+  /** The point's pool changed by `f`, where the body is held. */
+  private def onPool(states: SortedMap[EbPoint, EbState], point: EbPoint)(
       f: LeiosJobPool => LeiosJobPool
-  ): EbState = st.fetch match
-    case EbFetchState.BodyAcquired(_, pool) if pool == issuer => onPool(st)(f)
-    case EbFetchState.BodyAcquired(_, _) | EbFetchState.NoBody | EbFetchState.BodyImminent => st
+  ): SortedMap[EbPoint, EbState] =
+    states.get(point) match
+      case Some(EbState(onset, EbFetchState.BodyAcquired(jobs))) =>
+        states.updated(point, EbState(onset, EbFetchState.BodyAcquired(f(jobs))))
+      case Some(EbState(_, EbFetchState.NoBody)) | None => states
+
+  private def added[K, V](
+      m: SortedMap[K, NonEmptySet[V]],
+      key: K,
+      values: NonEmptySet[V]
+  ): SortedMap[K, NonEmptySet[V]] =
+    m.updated(key, m.get(key).fold(values)(_ | values))
+
+  private def removed[K, V](
+      m: SortedMap[K, NonEmptySet[V]],
+      key: K,
+      value: V
+  ): SortedMap[K, NonEmptySet[V]] =
+    m.get(key).fold(m) { values =>
+      NonEmptySet.fromSet(values.toSortedSet - value).fold(m - key)(m.updated(key, _))
+    }
+
+  private def charged[P](
+      m: SortedMap[P, BytesSize],
+      peer: P,
+      size: BytesSize
+  ): SortedMap[P, BytesSize] =
+    m.updated(peer, m.getOrElse(peer, BytesSize.zero) + size)
 
   private def refunded[P](
       m: SortedMap[P, BytesSize],

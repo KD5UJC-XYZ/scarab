@@ -2,21 +2,21 @@
  "entries": {
   "class consensus.leios.LeiosJob": {
    "class": "Mirror",
-   "digest": "98cab77afc3a19ec",
+   "digest": "b718a1882cb583cb",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "note": "the offsets a NonEmptySet, since every job covers at least one transaction (mkLeiosJobPool)",
+   "note": "the offsets a NonEmptySet, since every job covers at least one transaction (mkJobPool)",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      63,
-      68
+      83,
+      95
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosJob"
     }
    ]
@@ -31,13 +31,13 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      89,
-      95
+      117,
+      123
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosJobPool"
     }
    ]
@@ -52,34 +52,34 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      80,
-      81
+      108,
+      109
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosJobState"
     }
    ]
   },
-  "def consensus.leios.JobRootHash.of": {
+  "def consensus.leios.JobCommitment.of": {
    "class": "Mirror",
-   "digest": "42fd9f539a44212c",
+   "digest": "dc5ff8b1d6d959e8",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      51,
-      57
+      72,
+      79
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "jobRootHashOfTxHashes"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "jobCommitmentOfTxs"
     }
    ]
   },
@@ -92,13 +92,13 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      236,
-      249
+      265,
+      278
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "completeJob"
     }
    ]
@@ -112,14 +112,14 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      132,
-      133
+      161,
+      162
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "nullLeiosJobPool"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "nullJobPool"
     }
    ]
   },
@@ -132,13 +132,13 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      136,
-      138
+      165,
+      167
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "lookupJob"
     }
    ]
@@ -154,13 +154,13 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      160,
-      205
+      189,
+      234
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "pickLeastRequestedJobExcept"
     }
    ]
@@ -174,13 +174,13 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      144,
-      145
+      173,
+      174
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "restrictToPending"
     }
    ]
@@ -194,20 +194,20 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      210,
-      233
+      239,
+      262
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "unpickJob"
     }
    ]
   },
   "def consensus.leios.LeiosJobPool.of": {
    "class": "Mirror",
-   "digest": "53c301daccf813d6",
+   "digest": "85373366657727eb",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
@@ -215,34 +215,34 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      105,
-      129
+      135,
+      158
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "mkLeiosJobPool"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "mkJobPool"
     }
    ]
   },
-  "type consensus.leios.JobRootHash": {
+  "type consensus.leios.JobCommitment": {
    "class": "Mirror",
-   "digest": "06519340fc5ad6e7",
+   "digest": "00f467ef9c15dda4",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      48,
-      49
+      69,
+      70
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "JobRootHash"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "JobCommitment"
     }
    ]
   },
@@ -255,13 +255,13 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      72,
-      73
+      100,
+      101
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosJobId"
     }
    ]
@@ -275,14 +275,14 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes/LeiosJobs.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Jobs.hs",
      "lines": [
-      148,
-      149
+      177,
+      178
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "emptyLeiosJobPool"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "emptyJobPool"
     }
    ]
   }
@@ -290,32 +290,15 @@
  "glue": [
   {
    "definitions": [
+    "def consensus.leios.JobCommitment.bytes",
     "def consensus.leios.LeiosJobId.apply",
     "def consensus.leios.LeiosJobId.toInt",
-    "given consensus.leios.JobRootHash.given_CanEqual_JobRootHash_JobRootHash",
-    "object consensus.leios.JobRootHash",
+    "given consensus.leios.JobCommitment.given_CanEqual_JobCommitment_JobCommitment",
+    "object consensus.leios.JobCommitment",
     "object consensus.leios.LeiosJobId",
     "object consensus.leios.LeiosJobPool"
    ],
-   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the MultiSet operations on FocusedEbs, the orders as Scala Orderings, the equalities, the job id's constructor, and the decision's result triple as a named record (#54)"
-  },
-  {
-   "definitions": [
-    "class consensus.leios.LeiosJobPoolOf",
-    "given consensus.leios.LeiosJobPoolId.given_CanEqual_LeiosJobPoolId_LeiosJobPoolId",
-    "object consensus.leios.LeiosJobPoolId",
-    "type consensus.leios.LeiosJobPoolId",
-    "val consensus.leios.LeiosJobPoolId.first"
-   ],
-   "reason": "the id of a pool of an endorser block's jobs and the key of a peer's jobs in flight by endorser block and pool, the Improvement approved on 2026-11-22 (https://github.com/KD5UJC-XYZ/scarab/issues/54#issuecomment-7076220269): the reference's transactions request names its jobs by number alone and keys a peer's jobs in flight by the endorser block alone, so these types, the first id and the equality have no counterpart (#54)"
-  },
-  {
-   "definitions": [
-    "given consensus.leios.LeiosJobPoolId.given_Ordering_LeiosJobPoolId",
-    "given consensus.leios.LeiosJobPoolOf.given_Ordering_LeiosJobPoolOf",
-    "object consensus.leios.LeiosJobPoolOf"
-   ],
-   "reason": "the orders a peer's jobs in flight are kept in (requestedJobsPerPeer as an ordered map, as the reference's Map): a pool id by its count, and a pool of an endorser block by the block's hash bytes then the pool's id; Scala plumbing with no counterpart of its own, the pool id being part of the approved Improvement of LeiosJobPoolId (#54)"
+   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the orders as Scala Orderings, the equalities, the tests of an offer's halves and of a pruned slot, the job id's constructor, and the decision's result triple as a named record (#54)"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosJobs.scala"

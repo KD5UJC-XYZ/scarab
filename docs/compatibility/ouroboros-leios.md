@@ -59,6 +59,57 @@ never written. The Haskell case is `test_bodyTooBig`, with Scala boundary covera
 [W49 request bounds](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs#L988-L1045)
 and [W49 body checks](https://github.com/IntersectMBO/ouroboros-consensus/blob/d6856cd1/ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Client/Replies.hs#L353-L386).
 
+## Fetching by point
+
+Under the Leios build the node tracks, requests, acquires and votes on an endorser block at its point, its slot and
+hash, as rc-2026w49 does (ouroboros-consensus `d6856cd1` `MiniProtocol/LeiosFetch/{Decision,Jobs,Kernel}.hs` and
+`Client/Replies.hs`). The same endorser block can be announced at two slots. Each is then fetched, offered, voted on
+and selected on its own: holding it at one slot acquires nothing at the other, and a peer is asked only for the point
+it offered. `LeiosFetchArrivalSuite`, `LeiosForgedEbSuite`, `LeiosVotingRunSuite` and `LeiosEbGateSuite` cover an
+endorser block announced again. The reference's `Decision.hs` tests are ported in `LeiosFetchLogicSuite` and
+`LeiosFetchBookkeepingSuite`, and its `Replies.hs` tests in `LeiosFetchArrivalSuite`, but for the two on filling a body
+from another point and the counts of needed, redundant and evicted bytes, which are Gaps below. Its `Node.hs` tests,
+which run a whole node against a simulated peer, are not ported.
+
+- A request is made only if it fits in what is left of the peer's byte cap, and a peer's walk ends at the first that
+  does not. An offer loses its body half once the body is requested or held, and goes whole once its closure cannot
+  help either.
+- A transaction of another size than its endorser block declares is refused with its job, whose commitment covers
+  hashes and sizes.
+- A slot is worth voting on for `3 L_hdr + L_vote + L_diff`, as the ledger at the current slot has them.
+- The endorser block a node forges is held once it is written, so its closure is not fetched back from a peer.
+- What is acquired is reported once its write has landed, to chain selection, the voter, the LeiosNotify servers and
+  the egress credit alike.
+
+Gaps:
+
+- The store still holds one body and one closure per hash (#1688). So a body written at one point finds held the
+  transactions another point of its hash holds; after a restart, a point whose body is held is taken as whole where
+  another point of its hash is; an endorser block in the immutable partition is served at any slot asked for, where the
+  reference serves only a point it holds and disconnects a peer that asks for one it does not; and one the chain was
+  promoted past without certifying it is served until it is collected, where the reference refuses it from its
+  promotion.
+- The transaction cache still goes by hash and takes a body only once its announcement was seen (#1688). No transaction
+  is filled from another endorser block, and the transactions of one fetched for a certificate alone may be
+  validated in full again when a later endorser block lists them: that they were is kept only for those an announced
+  endorser block lists. The cache is evicted when the store is collected, where the reference evicts it as the immutable
+  tip advances, so that a transaction was validated can be kept a little longer.
+- The client sends a newly queued request only between answers, where the reference's pipelined client sends it at once
+  (#1688).
+- Every peer has the byte cap of an ordinary peer, also a big-ledger one, whose cap is larger in the reference, and the
+  decision takes the peers in the order they connected, not by their addresses (#1688).
+- The LeiosNotify server drops an offer to a peer that has no credit left when the offer reaches its queue, and a
+  peer that connects after it was acquired is not offered it, where the reference relays a log each peer reads at its
+  own pace (#1678).
+- An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
+  slot before it relays (#1678). The fetch refuses its point.
+- A certified endorser block that the store does not hold whole, as after a lost write, stays in the volatile partition
+  and waits for transactions nothing fetches any more, and a copy an earlier build made in part stays so, where the
+  reference refuses to promote an incomplete one (#1688).
+- The store's scan of the complete endorser blocks lists the volatile points only, where the reference's also lists the
+  immutable ones (#1688). The node scans from the slot it was promoted to, so it misses none it needs.
+- What the client receives is not traced as the reference traces it (#1573).
+
 ## Status as recorded (2026-10-16)
 
 not implemented in the node; read-only decoders and header rules for the public testnet's chain (`HfcHeader`, `LeiosHeader`, `LeiosBlock`, `LeiosHeaderChain`, tools `LeiosCaptureMain` and `LeiosCheckMain`); `LeiosHeader` and `LeiosBlock` read as the build the testnet runs (the Leios reference, #711), each transaction of a block decoded by that build's Dijkstra decoders at version 12 and no ledger rule applied (#750), design and results in [leios.md](../leios.md)

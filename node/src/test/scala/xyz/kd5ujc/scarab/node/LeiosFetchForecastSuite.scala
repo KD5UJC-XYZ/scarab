@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
-import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{Anchor, BlockRef}
-import xyz.kd5ujc.scarab.consensus.leios.BytesSize
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds, LeiosVotingHorizon}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.Block
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
@@ -69,6 +68,35 @@ class LeiosFetchForecastSuite extends FailsOnUncaught:
     forecast(1000000) match
       case Left(LeiosFetchNode.Unforecast.View(Praos2Headers.Unforecast.Horizon)) => ()
       case other => fail(s"expected the horizon, got $other")
+  }
+
+  private def forecasts = LeiosFetchNode.forecasts(rules(ReferenceBuild.Leios), immutable, 1000)
+
+  test("a pass forecasts a slot older than the immutable tip as the tip's own") {
+    assertEquals(forecasts.ebBounds(Word64.clamped(5)), forecasts.ebBounds(Word64.clamped(199)))
+    assertEquals(forecasts.ebBounds(Word64.clamped(202)), forecast(202))
+  }
+
+  test("the voting horizon is the certification gap from the current slot, where it has Leios") {
+    val view = rules(ReferenceBuild.Leios)
+      .leiosView(immutable.state, immutable.block, 202)
+      .flatMap(_.toOption.flatten)
+      .getOrElse(fail("slot 202 has no Leios view"))
+    val gap = xyz.kd5ujc.scarab.consensus.Praos2
+      .certificationGap(
+        1000,
+        view.announcementPeriodMillis.toLong,
+        view.votePeriodMillis.toLong,
+        view.diffusionPeriodMillis.toLong
+      )
+      .fold(e => fail(e.toString), identity)
+    assertEquals(
+      forecasts.votingHorizon(Word64.clamped(202)),
+      Some(LeiosVotingHorizon(Word64.clamped(202), Word64.clamped(gap)))
+    )
+    // a slot in Conway, and one past the forecast's range
+    assertEquals(forecasts.votingHorizon(Word64.clamped(199)), None)
+    assertEquals(forecasts.votingHorizon(Word64.clamped(1000000)), None)
   }
 
   test("a build without Praos2 forecasts no Leios view") {

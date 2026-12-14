@@ -178,7 +178,7 @@
    "definitions": [
     "object consensus.leios.StdGen"
    ],
-   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the MultiSet operations on FocusedEbs, the orders as Scala Orderings, the equalities, the job id's constructor, and the decision's result triple as a named record (#54)"
+   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the orders as Scala Orderings, the equalities, the tests of an offer's halves and of a pruned slot, the job id's constructor, and the decision's result triple as a named record (#54)"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/StdGen.scala"

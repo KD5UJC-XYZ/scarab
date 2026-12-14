@@ -235,17 +235,21 @@ atomic rename and the parent synced: a first open interrupted before the rename 
 `leios/`. Marked staging directories earlier opens left are removed. Writes are serialised, as the reference's one write queue serialises them, and
 each is one RocksDB batch with the write-ahead log on: the store has no checkpoint to be rebuilt from.
 A read sees the store at one moment, through a RocksDB snapshot, as the reference reads inside one
-SQLite transaction. Each write returns
-the points whose closure it completed. `writeEbPoint` adds a row to the volatile partition once;
-`writeEbBody` needs its point there and stores the body there once, allocating the closure when it has
-fills, whether they fill anything or not, with the fills whose source holds a transaction of the
-listed hash; `writeTxs` writes the volatile closure, allocating it, and drops a transaction that is
-not in the body, of another size than declared, empty or zero-led, or repeated in the write.
+SQLite transaction. `writeEbBody` writes
+an endorser block's point and its body in one batch, the body once, with the transactions its writer
+gives and the fills whose source holds a transaction of the listed hash; it returns the offsets of the
+transactions then held. `writeTxs` writes the volatile closure, allocating it, and drops everything
+where the store holds no body at the point, and a transaction that is not in the body or of another
+size than declared. No write says which closures it completed: what is acquired, and at which point,
+the fetch logic knows (#1688).
 `promoteToImmutable` pins every volatile or marked row of the hash; a hash with a pinned row and a
 volatile closure is copied, by the write that pins it or by a later write of its closure, as the
 reference's copier copies it: its newest row, its body and its closure go into the immutable
 partition, each only if it is not there yet, and its pinned rows become copied, so each copy cycle adds
-the newest row of its time and the immutable closure is the one first copied. `garbageCollect(slot)`
+the newest row of its time and the immutable closure is the one first copied. It is also given the
+slot of the last promoted block, which the store keeps in memory: a later write at an older point is
+dropped, unless the point is pinned and waits for its closure (`isPromoted`, `Impl/SQLite.hs:287-290`
+at d6856cd1). `garbageCollect(slot)`
 first sweeps the hashes all of whose rows are marked, as a reference database whose sweep had not run
 holds them, then marks and sweeps at once each hash with a volatile or copied row older than the slot,
 unless a row of the hash is pinned or at or after the slot: the hash's rows, body and closure go from

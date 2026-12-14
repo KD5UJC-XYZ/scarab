@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+package xyz.kd5ujc.scarab.node
+
+import cats.data.NonEmptyVector
+import cats.effect.{IO, Resource}
+import cats.mtl.Raise
+import fs2.Stream
+import scala.collection.immutable.SortedMap
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.leios.{EbBounds, LeiosVotingHorizon, StdGen}
+import xyz.kd5ujc.scarab.protocol.EbPoint
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
+import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStore, LeiosStoreError, LeiosStoreSuite}
+
+/** The node's Leios fetch as the suites run it: over a store, with no mempool, and with what it
+  * acquires readable in order.
+  */
+object LeiosFetchRig:
+  /** The node's fetch over `store`, from its complete closures, acquiring on `acquisitions`. */
+  def node(
+      store: LeiosStore[IO],
+      acquisitions: LeiosAcquisitions[IO],
+      slotOnset: BigInt => IO[BigInt] = LeiosNotifyRelaySuite.justBegun
+  ): IO[LeiosFetchNode[IO]] =
+    LeiosStoreSuite.ok(
+      LeiosTxCache
+        .create[IO]
+        .flatMap(txCache =>
+          LeiosFetchNode.create[IO](
+            store,
+            StdGen.mk(4),
+            LeiosStoreSuite.slot(0),
+            e => IO.raiseError(new AssertionError(e.toString)),
+            _ => IO.pure(None),
+            slotOnset,
+            LeiosNotifyRelaySuite.neverDue,
+            acquisitions,
+            IO.pure(None),
+            LeiosMempoolTxs.none[IO],
+            txCache
+          )
+        )
+    )
+
+  /** Forecasts of no bounds, every slot within ten of the current one worth voting on. */
+  val unbounded: LeiosFetchKernel.Forecasts[Unit] =
+    LeiosFetchKernel.Forecasts(_ => Left(()), horizon)
+
+  /** Forecasts of `bounds` at every slot, with the same horizon. */
+  def bounded(bounds: EbBounds): LeiosFetchKernel.Forecasts[Unit] =
+    LeiosFetchKernel.Forecasts(_ => Right(bounds), horizon)
+
+  private def horizon(current: Word64): Option[LeiosVotingHorizon] =
+    Some(LeiosVotingHorizon(current, LeiosStoreSuite.slot(10)))
+
+  /** The fetch's threads at `slot`, its immutable tip staying where it is. */
+  def running(node: LeiosFetchNode[IO], slot: Option[Word64]): Resource[IO, Unit] =
+    node.kernel[Unit](IO.pure(slot), IO.pure(unbounded), Stream.empty, IO.raiseError)
+
+  /** `eb` 's body and the transactions `txs`, at their offsets, written at `point`. */
+  def write(store: LeiosStore[IO], point: EbPoint, eb: LeiosEb, txs: Vector[(Int, Bytes)])(using
+      Raise[IO, LeiosStoreError]
+  ): IO[Unit] = store.writeEbBody(point, eb, Vector.empty, SortedMap.from(txs)).void
+
+  /** The endorser block of `txs`. */
+  def endorsing(txs: NonEmptyVector[Bytes]): LeiosEb =
+    LeiosStoreSuite.eb(txs.map(LeiosStoreSuite.entry))

@@ -436,6 +436,6 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
       wakes <- woken.get
     yield
       assertEquals(after.elFocus.get(el), Some(fields.ebHash))
-      assert(after.ebState.contains(fields.ebHash))
+      assert(after.ebState.contains(fields.point))
       // the start's empty claims, the repeated claims and a pruning are no pass: one
       assertEquals(wakes, 1)

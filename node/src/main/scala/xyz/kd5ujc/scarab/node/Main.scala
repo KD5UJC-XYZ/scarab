@@ -25,7 +25,7 @@ import xyz.kd5ujc.scarab.ledger.{
   PlutusReleases,
   StorageError
 }
-import cats.data.{EitherT, NonEmptyList}
+import cats.data.{EitherT, NonEmptyList, NonEmptyVector}
 import cats.effect.{Deferred, ExitCode, IO, IOApp, Ref, Resource}
 import cats.effect.std.{Mutex, Supervisor}
 import cats.effect.metrics.CpuStarvationWarningMetrics
@@ -1664,15 +1664,12 @@ object Main extends IOApp:
         utxoBacking(options),
         VerificationCache.resource[IO](setup.layout),
         Scheduling.resource[IO](options.cpuThreads),
-        Supervisor[IO](await = false),
-        // the node's own fibers that write endorser-block answers and claim them: released before
-        // the store, a write in progress ends first, as it cannot be cancelled
         Supervisor[IO](await = false)
       ).tupled
     ).tupled.use {
       case (
             hup,
-            (leiosStore, (store, warm, checkpoints), cache, scheduling, supervisor, settling)
+            (leiosStore, (store, warm, checkpoints), cache, scheduling, supervisor)
           ) =>
         followWith(
           options,
@@ -1686,7 +1683,6 @@ object Main extends IOApp:
           cache,
           scheduling,
           StallDiagnostics.abandoning(supervisor),
-          settling,
           credentials,
           layout,
           listening,
@@ -1711,7 +1707,6 @@ object Main extends IOApp:
       txCache: LeiosTxCache[IO],
       cache: VerificationCache,
       scheduling: Scheduling[IO],
-      settling: Supervisor[IO],
       credentials: Option[PoolCredentials],
       listening: Option[Listening],
       hangup: StartupHangup,
@@ -1820,13 +1815,12 @@ object Main extends IOApp:
   )
 
   /** The blocks fetched ahead, shared by every session, the Genesis runtime when it runs, and the
-    * endorser-block store whose completions chain selection reads ([[LeiosAcquired.notifying]]):
-    * the store its writers use, and the Leios build's endorser-block fetch over it.
+    * Leios build's endorser-block fetch, whose completions chain selection reads
+    * ([[LeiosAcquired]]).
     */
   private final case class Supply(
       blockPool: BlockPool[IO],
       genesisRuntime: Option[GenesisRuntime[IO]],
-      leios: Option[LeiosStore[IO]],
       leiosFetch: Option[LeiosFetchNode[IO]],
       leiosVotes: Option[LeiosVotes[IO]],
       leiosElections: Option[LeiosVoteElections[IO]],
@@ -1867,7 +1861,6 @@ object Main extends IOApp:
       cache: VerificationCache,
       scheduling: Scheduling[IO],
       background: IO[Unit] => IO[Unit],
-      settling: Supervisor[IO],
       credentials: Option[PoolCredentials],
       layout: ReferenceLayout,
       listening: Option[Listening],
@@ -1900,7 +1893,6 @@ object Main extends IOApp:
             txCache,
             cache,
             scheduling,
-            settling,
             credentials,
             listening,
             hangup,
@@ -2240,7 +2232,7 @@ object Main extends IOApp:
           instruments,
           chain,
           globals,
-          supply.leios,
+          run.leios,
           supply.leiosFetch,
           supply.leiosVotes,
           supply.caughtUp.get
@@ -2605,7 +2597,6 @@ object Main extends IOApp:
         chain.ref.get.map(_.state.geometry(genesis.geometry)),
         headers.nodeChain
       )
-      leios = run.leios.map(blockPool.leios.notifying)
       // the fetch logic's state from the store's complete closures at or after the immutable tip,
       // its generator a draw of the node's (`initInternalState`, `NodeKernel.hs:938-951` at
       // ouroboros-consensus 2416493b)
@@ -2670,36 +2661,33 @@ object Main extends IOApp:
       // a voting node's queue of fetched closure transactions to pre-validate ([[LeiosPrevalidation]],
       // an Improvement, #79); a node that never votes pre-validates nothing
       prevalidation <- Option
-        .when(leios.isDefined && run.credentials.exists(_.voting.nonEmpty))(())
+        .when(run.leios.isDefined && run.credentials.exists(_.voting.nonEmpty))(())
         .traverse(_ =>
           cats.effect.std.Queue
             .bounded[IO, LeiosPrevalidation.Arrived](LeiosPrevalidation.QueueDepth)
         )
-      leiosFetch <- leios.traverse { store =>
+      leiosFetch <- run.leios.traverse { store =>
         (
           cats.effect.std.Random.scalaUtilRandom[IO].flatMap(_.nextLong),
           chain.ref.get.map(_.anchor.block.map(_.slot).getOrElse(BigInt(0)))
         ).flatMapN { (seed, tip) =>
           // a slot past every `Word64` has no endorser block at or after it, and prunes all; a
-          // body's transactions are pulled from the mempool's index of them by the hash an endorser
-          // block lists them by (`mkMempoolPull` of `getLeiosTxIndex`, `NodeToNode.hs:950-952` at
-          // 2416493b)
+          // body's transactions are looked up in the mempool's index of them by the hash an endorser
+          // block lists them by (`leiosTxsInMempool`, `NodeKernel.hs:1065-1079` at
+          // ouroboros-consensus d6856cd1)
           LeiosFetchNode.create[IO](
             store,
             xyz.kd5ujc.scarab.consensus.leios.StdGen.mk(seed),
             xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(tip),
-            run.settling,
             e => fatalSink(Fatal.Storage(StorageError.LeiosStore(e))),
-            cause => fatalSink(Fatal.Defect(cause)),
             onset,
             slotOnset,
             voteDeadline,
-            blockPool.leios.fetched.subscribe,
+            blockPool.leios.acquisitions,
             immutableTipSlot,
-            LeiosMempoolPull.of(chain.mempool.leiosTxIndex),
+            LeiosMempoolTxs.of(chain.mempool.leiosTxIndex),
             run.txCache,
-            prevalidation.map(LeiosPrevalidation.offer[IO]),
-            chain.credit
+            prevalidation.map(LeiosPrevalidation.offer[IO])
           )(using summon, LeiosStorage.lifted[IO])
         }
       }
@@ -2744,15 +2732,21 @@ object Main extends IOApp:
       // immutable tip forecasts it (`castVotes`, ouroboros-consensus a65b396b
       // `Ouroboros/Consensus/Leios/Voting.hs:477-508`); the keeper and the voter read the chain as
       // it is committed, its tip, its changes and the state a closure is checked on alike
+      // the voter's subscription to what is acquired, made before anything can be
+      votingWith <- NonEmptyVector
+        .fromVector(run.credentials.fold(Vector.empty)(_.voting))
+        .filter(_ => leiosFetch.isDefined)
+        .traverse(keys =>
+          blockPool.leios.acquisitions.subscribed.map(LeiosVotingRun.Voting(keys, _))
+        )
       voting = (
-        leios,
+        run.leios,
         leiosVotes,
         leiosFetch,
         leiosElections,
         headers.rules.announcementRules,
         headers.rules.leiosViews
       ).tupled.fold(Resource.unit[IO]) { (store, vs, fetch, elections, check, views) =>
-        val keys = run.credentials.fold(Vector.empty)(_.voting)
         Handle
           .allow[LeiosVotingFault] {
             val fault = summon[cats.mtl.Raise[IO, LeiosVotingFault]]
@@ -2780,8 +2774,7 @@ object Main extends IOApp:
                 ),
                 vs
               ),
-              keys,
-              blockPool.leios.notifications.subscribe,
+              votingWith,
               event => Log[IO].emit(event)
             )
           }
@@ -2817,6 +2810,17 @@ object Main extends IOApp:
           .background
           .void
       )
+      // the fetched closures' part of the egress credits, subscribed to before anything is acquired
+      // (`freshClosureBytes`, `NodeKernel.hs:741-753` at ouroboros-consensus d6856cd1)
+      credited <- chain.credit.traverse(credit =>
+        blockPool.leios.acquisitions.subscribed.map(_.take.flatMap(credit.acquired))
+      )
+      crediting = credited.traverse_(next =>
+        next.foreverM.void
+          .handleErrorWith(cause => fatalSink(Fatal.Defect(cause)))
+          .background
+          .void
+      )
       // the vote state's pruning (ouroboros-consensus a65b396b): the votes of every election whose
       // deadline passed, every second (`leiosDeadlinePruner`, `leiosDeadlinePrunerInterval = 1`,
       // `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1131-1149`),
@@ -2826,7 +2830,7 @@ object Main extends IOApp:
         (
           (IO.realTimeInstant.map(LeiosNotifyHandling.picos).flatMap(vs.pruneVotes) *>
             IO.sleep(1.second)).foreverM,
-          blockPool.leios.immutableSlots
+          immutableTips(chain)
             .evalMap(slot =>
               vs.pruneCertificates(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(slot))
             )
@@ -2848,14 +2852,21 @@ object Main extends IOApp:
     yield Supply(
       blockPool,
       genesisRuntime,
-      leios,
       leiosFetch,
       leiosVotes,
       leiosElections,
-      voting.flatMap(_ => prevalidating).flatMap(_ => pruning),
+      crediting *> voting.flatMap(_ => prevalidating).flatMap(_ => pruning),
       leiosClaims,
       caughtUp
     )
+
+  /** The slot of the ledger's immutable tip each time it moves, which what the node relays, votes
+    * on and fetches is pruned at as soon as it does (`leiosImmutableTipPruner`,
+    * `NodeKernel.hs:1104-1128` at ouroboros-consensus d6856cd1). What the ChainDB keeps is pruned
+    * as a collection is scheduled instead ([[LeiosAcquired.immutableSlots]]).
+    */
+  private def immutableTips(chain: Chain): fs2.Stream[IO, BigInt] =
+    chain.follower.committedChain.discrete.map(_.anchor.block.map(_.slot)).unNone.changes
 
   /** The node's connections: the manager, the inbound governor, the outbound peer network and the
     * relay's listener.
@@ -3066,9 +3077,13 @@ object Main extends IOApp:
             node.kernel[LeiosFetchNode.Unforecast](
               time.currentSlot.map(_.map(xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped)),
               ref.get.map(current =>
-                slot => LeiosFetchNode.forecast(headers.rules, current.anchor, slot)
+                LeiosFetchNode.forecasts(
+                  headers.rules,
+                  current.anchor,
+                  genesis.geometry.slotLengthMillis
+                )
               ),
-              blockPool.leios.immutableSlots,
+              immutableTips(chain),
               cause => fatalSink(Fatal.Defect(cause))
             ) *>
               // the Recovery Path (`NodeKernel.leiosFocus`, `NodeKernel.hs:737-768` at 2416493b):

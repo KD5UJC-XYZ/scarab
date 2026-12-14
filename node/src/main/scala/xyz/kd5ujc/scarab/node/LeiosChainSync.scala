@@ -4,16 +4,19 @@ package xyz.kd5ujc.scarab.node
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.effect.{Async, Clock}
 import cats.effect.std.AtomicCell
-import cats.mtl.{Handle, Raise}
+import cats.mtl.Raise
 import cats.mtl.syntax.all.*
 import cats.syntax.all.*
 import scala.concurrent.duration.FiniteDuration
-import xyz.kd5ujc.scarab.consensus.leios.{AnnouncementFields, AnnouncingHeader, LeiosRollForward}
+import xyz.kd5ujc.scarab.consensus.leios.{
+  AnnouncementFields,
+  AnnouncingHeader,
+  ElState,
+  LeiosRollForward
+}
 import xyz.kd5ujc.scarab.consensus.state.ChainDepState
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader, PeerError}
 import xyz.kd5ujc.scarab.protocol.{ChainSync, Era}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
 /** What a ChainSync client of the Leios build does with the headers it accepts, for one connection:
   * the roll-forward of a validated header and the headers of an accepted jump.
@@ -35,12 +38,11 @@ trait LeiosChainSync[F[_]](using F: cats.Monad[F]):
       Raise[F, PeerError]
   ): F[Unit]
 
-  /** `leiosJumpAcceptedCallback` (`NodeToNode.hs` 510-526 at 2416493b): the dynamo's candidate
-    * fragment an accepted jump offered, its `anchor` and its headers oldest first, each with the
-    * header state as of its predecessor where it is known. The headers past the newest slot this
-    * peer accepted a jump through ([[LeiosChainSync.pastAccepted]]) are counted as its offers, as
-    * their roll-forwards would have been, and announce nothing; then that slot becomes the
-    * fragment's head slot where it is newer.
+  /** `recordLeiosJumpOffers` (`MiniProtocol/LeiosFetch/Kernel.hs:395-413` of ouroboros-consensus
+    * d6856cd1): the dynamo's candidate fragment an accepted jump offered, its `anchor` and its
+    * headers oldest first, each with the header state as of its predecessor where it is known. The
+    * headers this peer's earlier jump did not cover ([[LeiosChainSync.pastJumped]]) are counted as
+    * its offers, as their roll-forwards would have been, and announce nothing.
     */
   def jumped(anchor: ChainSync.Point, headers: Vector[(Header, Option[NodeHeaderState])])(using
       Raise[F, PeerError]
@@ -53,19 +55,16 @@ object LeiosChainSync:
   type Central[F[_]] = AtomicCell[F, LeiosCentral[F]]
 
   /** The handling of `vars` ' connection, over the fetch logic's `shared` state, the node's
-    * `central` announcements and its store, whose failure goes to `fatal`; `onset` places a slot on
-    * the wall clock since the system start, for the age of the endorser blocks it announces, and
-    * `slotOnset` in picoseconds since the Unix epoch, for the age of an announcement, which decides
-    * whether it is relayed.
+    * `central` announcements; `onset` places a slot on the wall clock since the system start, for
+    * the age of the endorser blocks it announces, and `slotOnset` in picoseconds since the Unix
+    * epoch, for the age of an announcement, which decides whether it is relayed.
     */
   def apply[F[_], P](
       shared: LeiosFetchShared[F, P],
       vars: LeiosPeerVars[F],
       central: Central[F],
-      store: LeiosStore[F],
       onset: BigInt => F[Option[FiniteDuration]],
-      slotOnset: BigInt => F[BigInt],
-      fatal: LeiosStoreError => F[Unit]
+      slotOnset: BigInt => F[BigInt]
   )(using F: Async[F]): LeiosChainSync[F] = new LeiosChainSync[F]:
     def rolledForwardLeios(header: LeiosHeader, predecessor: NodeHeaderState)(using
         Raise[F, PeerError]
@@ -75,21 +74,17 @@ object LeiosChainSync:
     def jumped(anchor: ChainSync.Point, headers: Vector[(Header, Option[NodeHeaderState])])(using
         Raise[F, PeerError]
     ): F[Unit] =
-      vars.maxAcceptedJumpSlot.get.flatMap { acceptedThrough =>
-        pastAccepted(acceptedThrough, anchor, headers)
+      vars.jumpedThrough.get.flatMap { jumpedThrough =>
+        pastJumped(jumpedThrough, anchor, headers)
           .collect { case (h, Some(predecessor)) => h -> predecessor }
           .traverse_((h, predecessor) => leiosHeader(h).traverse_(offers(_, predecessor))) *>
-          // `max (AF.headSlot (jTheirFragment jumpInfo))`, Origin below every slot
-          headSlot(anchor, headers).traverse_(slot =>
-            vars.maxAcceptedJumpSlot.update(old =>
-              Some(old.fold(slot)(o => if o.toBigInt > slot.toBigInt then o else slot))
-            )
-          )
+          // `AF.headPoint (jTheirFragment jumpInfo)`
+          vars.jumpedThrough.set(headers.lastOption.fold(anchor)((h, _) => h.point))
       }
 
-    /** `checkMsgRollForwardForLeiosOffers` (`LeiosDemoLogic.hs` 1671-1696 at 2416493b): a
-      * certifying header's claim is counted, then the endorser block its predecessor announced is
-      * recorded as offered, at the bound of the predecessor's view, and the decision woken.
+    /** `recordLeiosCertOffer` (`MiniProtocol/LeiosFetch/Kernel.hs:313-357` of ouroboros-consensus
+      * d6856cd1): a certifying header's claim is counted, then the endorser block its predecessor
+      * announced is recorded as offered, body and closure, at the bound of the predecessor's view.
       */
     private def offers(header: LeiosHeader, predecessor: NodeHeaderState)(using
         Raise[F, PeerError]
@@ -106,21 +101,22 @@ object LeiosChainSync:
           )
         case _: NodeHeaderState.Byron => (None, Some(EbBounds.zero))
       state.flatMap(LeiosRollForward.certifiedAnnouncement(header, _)).traverse_ { fields =>
-        // a bound the node could not forecast is its own defect: the claim is counted, and no
-        // offer is recorded against a bound that is not the reference's
-        claim(fields) *> bound.traverse_(b =>
-          vars.offerings.update(
-            LeiosRollForward.recordOffer(_, fields.point, LeiosRollForward.certRbOffer(fields, b))
-          ) *> shared.wake
+        // without the predecessor's view neither is recorded (`SJust llv`, `Kernel.hs:337-354` at
+        // d6856cd1)
+        bound.traverse_(b =>
+          claim(fields) *>
+            shared.recordOffer(vars, fields.point, LeiosRollForward.certRbOffer(fields, b))
         )
       }
 
-    /** `noteCertificationClaim` (`LeiosDemoLogic.hs` 1696-1731). */
+    /** `noteCertificationClaim` ([[LeiosFetchShared.noteClaim]]): a second endorser block claimed
+      * certified for one election ends the connection.
+      */
     private def claim(fields: AnnouncementFields)(using Raise[F, PeerError]): F[Unit] =
-      vars.certificationClaims.evalUpdate(claimed =>
-        LeiosRollForward
-          .noteCertificationClaim(claimed, fields.election, fields.ebHash)
-          .fold(
+      shared
+        .noteClaim(vars, fields.election, fields.ebHash)
+        .flatMap(
+          _.fold(
             two =>
               PeerError
                 .LeiosTwoCertificationClaims(
@@ -132,7 +128,7 @@ object LeiosChainSync:
                 .raise,
             F.pure
           )
-      )
+        )
 
     /** `processAnnouncementCentrally` for an announcement received over ChainSync
       * (`LeiosDemoLogic.hs` 1777-1853 at 2416493b): counted once per election, at most twice, and
@@ -145,9 +141,7 @@ object LeiosChainSync:
       * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/Network/NodeToNode.hs:479-490`;
       * [[ShouldRelay.ofAge]]): a downstream peer disconnects one that relays an announcement older
       * than its `maxAnnouncementAgeRecv`, or of a slot before its immutable tip, as a catching-up
-      * node's roll-forwards are; a new one then records its endorser block as awaited
-      * (`recordAnnouncedEb`), in the transaction cache (`recordAnnouncementInTxCache`) and its
-      * point in the store (`writeEbPoint`).
+      * node's roll-forwards are ([[processCentrally]]).
       */
     private def announced(header: LeiosHeader, anc: AnnouncingHeader): F[Unit] =
       // its age read once the header is validated (`validHeaderAnnouncement`, ouroboros-consensus
@@ -156,7 +150,7 @@ object LeiosChainSync:
       // is accepted at
       (onset(header.slot), slotOnset(header.slot), Clock[F].realTimeInstant).flatMapN(
         (at, slotAt, now) =>
-          processCentrally(shared, central, store, fatal)(
+          processCentrally(shared, central)(
             ShouldRelay.ofAge(LeiosNotifyHandling.age(slotAt, now)),
             anc,
             at,
@@ -164,39 +158,24 @@ object LeiosChainSync:
           )
       )
 
-  /** `processAnnouncementCentrally` of an announcement a peer relayed, over ChainSync or
-    * LeiosNotify (`ReceivedViaChainSync`, `ReceivedViaLeiosNotify`, `LeiosDemoLogic.hs` 1777-1853
-    * at ouroboros-consensus 2416493b): counted once per election, at most twice, and relayed where
-    * `relay` says so to the peers the node's LeiosNotify servers run for (`onAnnouncementCentral`,
-    * `Announcements.hs` 338-414; [[LeiosCentral.announced]]); a new one then records its endorser
-    * block as awaited, with the onset `at` of its slot (`recordAnnouncedEb`), in the transaction
-    * cache (`recordAnnouncementInTxCache`), and its point in the store (`writeEbPoint`), whose
-    * failure goes to `fatal`.
+  /** An announcement a peer relayed, over ChainSync or LeiosNotify, once validated
+    * (`onValidAnnouncement`, `Ouroboros/Consensus/Leios/AnnounceState.hs` of ouroboros-consensus
+    * d6856cd1): counted once per election, at most twice, and relayed where `relay` says so to the
+    * peers the node's LeiosNotify servers run for ([[LeiosCentral.announced]]). A new one is
+    * accepted, put in the transaction cache, and, if it is its election's first, queued for the
+    * fetch logic's focuser with the onset `at` of its slot (`enqueueLeiosAnnouncement`,
+    * `MiniProtocol/LeiosFetch/Kernel.hs:450-459`), all in the step that counts it.
     */
   def processCentrally[F[_], P](
       shared: LeiosFetchShared[F, P],
-      central: Central[F],
-      store: LeiosStore[F],
-      fatal: LeiosStoreError => F[Unit]
+      central: Central[F]
   )(relay: ShouldRelay, anc: AnnouncingHeader, at: Option[FiniteDuration], acceptedAt: BigInt)(using
       F: Async[F]
   ): F[Unit] =
-    val fields = anc.fields
-    // `recordAnnouncedEb` (`LeiosDemoLogic.hs` 2097-2138): the decision is woken only when the
-    // announcement gives it something new to do
-    val recordAnnounced =
-      shared.outstanding
-        .modify(_.announced(fields, at))
-        .flatMap(changed => shared.wake.whenA(changed))
-    val writePoint =
-      Handle
-        .allow[LeiosStoreError](
-          store
-            .writeEbPoint(fields.point, Word32.wrap(fields.ebBodySize.toLong))
-            .as(().asRight[LeiosStoreError])
-        )
-        .rescue(e => F.pure(e.asLeft[Unit]))
-        .flatMap(_.fold(fatal, F.pure))
+    val toFocus: ElState[AnnouncingHeader] => F[Unit] =
+      case ElState.OneAnnouncement(_) =>
+        shared.toFocus.offer(LeiosAnnouncementToFocus(anc.fields, at))
+      case ElState.TwoAnnouncements(_, _) => F.unit
     // accepted at `acceptedAt`, the time its age was read at (`announcementAge`, ouroboros-consensus
     // a65b396b `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:
     // 335-346, 355-377`): a LeiosNotify announcement's before its header is validated, one over
@@ -205,44 +184,22 @@ object LeiosChainSync:
       central,
       relay,
       anc,
-      shared.accepted(anc, acceptedAt) *>
-        shared.credit.traverse_(m =>
-          at.traverse_(m.announced(fields.point, _))
-        ) *> recordAnnounced *> shared.txCache.announced(anc) *>
-        writePoint
+      state => shared.accepted(anc, acceptedAt) *> shared.txCache.announced(anc) *> toFocus(state)
     )
 
-  /** `past` of `headersWithPredecessorStates` (`NodeToNode.hs` 2128-2144 at 2416493b): the headers
-    * of a fragment from `anchor` after the slot `acceptedThrough` (none: Origin), split with
-    * `splitAfterMeasure`. The fragment is split after its anchor where the anchor is at that slot,
-    * which keeps every header, or after its newest header at that slot; where neither is, the whole
-    * fragment is kept, as a jump onto another chain than the last one's needs.
+  /** `past` of `headersWithPredecessorStates` (`MiniProtocol/LeiosFetch/Kernel.hs:415-448` at
+    * d6856cd1): the headers of a fragment from `anchor` after the point `jumpedThrough`. Successive
+    * jumps along one chain overlap in all but their newest headers, so if this fragment holds the
+    * newest header of the previous jump, the headers up to it were covered then. If it does not
+    * hold that point, all of the fragment is walked.
     */
-  def pastAccepted[A](
-      acceptedThrough: Option[Word64],
+  def pastJumped[A](
+      jumpedThrough: ChainSync.Point,
       anchor: ChainSync.Point,
       headers: Vector[(Header, A)]
   ): Vector[(Header, A)] =
-    val through = acceptedThrough.map(_.toBigInt)
-    if anchorSlot(anchor) == through then headers
-    else
-      through.fold(headers) { slot =>
-        val newest = headers.lastIndexWhere((h, _) => h.slot == slot)
-        if newest >= 0 then headers.drop(newest + 1) else headers
-      }
-
-  /** `AF.headSlot` of a fragment from `anchor` with `headers`: its newest header's slot, or its
-    * anchor's where it has none; none at Origin.
-    */
-  private def headSlot[A](anchor: ChainSync.Point, headers: Vector[(Header, A)]): Option[Word64] =
-    headers.lastOption
-      .map((h, _) => h.slot)
-      .orElse(anchorSlot(anchor))
-      .map(Word64.clamped)
-
-  private def anchorSlot(anchor: ChainSync.Point): Option[BigInt] = anchor match
-    case ChainSync.Point.Origin         => None
-    case ChainSync.Point.Block(slot, _) => Some(slot.value)
+    if anchor == jumpedThrough then headers
+    else headers.drop(headers.lastIndexWhere((h, _) => h.point == jumpedThrough) + 1)
 
   /** The Leios header of a Dijkstra header the gate validated, which decoded it as this does; none
     * for a header of another era, which neither offers nor announces.

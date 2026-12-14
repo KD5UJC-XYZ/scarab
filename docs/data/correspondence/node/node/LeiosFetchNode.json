@@ -66,6 +66,27 @@
      "symbol": "leiosEbByteSizeBounds"
     }
    ]
+  },
+  "def node.LeiosFetchNode.forecasts": {
+   "class": "Mirror",
+   "digest": "d9aa92fc050fa585",
+   "evidence": [
+    "LeiosFetchForecastSuite"
+   ],
+   "note": "forecastLeiosView, forecastEbBounds and mbHorizon of one pass, a slot older than the immutable tip given the tip's view",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      529,
+      611
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosFetchDecisionLoop"
+    }
+   ]
   }
  },
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/LeiosFetchNode.scala"

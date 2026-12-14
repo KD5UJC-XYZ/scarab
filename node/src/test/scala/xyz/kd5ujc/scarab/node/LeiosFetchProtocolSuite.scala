@@ -10,13 +10,7 @@ import fs2.io.file.{Files, Path}
 import org.scalacheck.Gen
 import org.scalacheck.rng.Seed
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{
-  BytesSize,
-  JobRootHash,
-  LeiosFetchRequest,
-  LeiosJob,
-  LeiosJobPoolId
-}
+import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, JobCommitment, LeiosFetchRequest, LeiosJob}
 import xyz.kd5ujc.scarab.network.{
   FailsOnUncaught,
   Fibers,
@@ -79,8 +73,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
       .evalTap { s =>
         ok(bodies.traverse_ { (p, eb) =>
-          s.writeEbPoint(p, word32(eb.encoded.size.toLong)) *> s.writeEbBody(p, eb, Vector.empty) *>
-            s.writeTxs(p, Vector.tabulate(eb.size)(i => i -> transaction(i)))
+          LeiosFetchRig.write(s, p, eb, Vector.tabulate(eb.size)(i => i -> transaction(i)))
         })
       }
 
@@ -200,12 +193,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
     val unknown = EbPoint(slot(1), EbHash.fromBytes(Bytes(Vector.fill(32)(8))))
     val partial = EbPoint(slot(2), EbHash.fromBytes(Bytes(Vector.fill(32)(7))))
     filled(dir / "leios", Vector(held -> eb))
-      .evalTap(s =>
-        ok(
-          s.writeEbPoint(partial, word32(1)) *> s.writeEbBody(partial, eb, Vector.empty) *> s
-            .writeTxs(partial, Vector(0 -> tx(0)))
-        )
-      )
+      .evalTap(s => ok(LeiosFetchRig.write(s, partial, eb, Vector(0 -> tx(0)))))
       .use { store =>
         def refusal(job: LeiosFetchJob[IO]) =
           connected(store)(ch => fetch(ch, Vector(job))).map {
@@ -218,7 +206,7 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
           unwritten <- refusal(LeiosFetchJob.BlockTxs[IO](partial, bitmaps(0, 1), _ => IO.unit))
         yield
           assertEquals(block, Some(LeiosFetchRefusal.UnknownBlockRequested(unknown)))
-          assertEquals(beyond, Some(LeiosFetchRefusal.UnknownTxsRequested(held, Vector(0, 3))))
+          assertEquals(beyond, Some(LeiosFetchRefusal.UnknownTxsRequested(held, Vector(3))))
           assertEquals(unwritten, Some(LeiosFetchRefusal.UnknownTxsRequested(partial, Vector(1))))
       }
   }
@@ -264,13 +252,12 @@ class LeiosFetchProtocolSuite extends FailsOnUncaught:
       LeiosJob(
         NonEmptySet.of(offsets.head, offsets.tail*),
         BytesSize.wrap(1),
-        JobRootHash.of(Vector.empty)
+        JobCommitment.of(Vector.empty)
       )
     val p = EbPoint(slot(1), EbHash.fromBytes(Bytes(Vector.fill(32)(1))))
     val request: LeiosFetchRequest.BlockTxs =
       LeiosFetchRequest.BlockTxs(
         p,
-        LeiosJobPoolId.first,
         NonEmptyMap.of(0 -> job(0, 63), 1 -> job(64, 130))
       )
     assertEquals(LeiosFetchJobs.bitmaps(request), Right(bitmaps(0, 63, 64, 130)))

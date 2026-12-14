@@ -8,6 +8,7 @@ import cats.effect.testkit.TestControl
 import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
 import java.nio.file.{Files as JFiles, Path as JPath}
+import scala.collection.immutable.{SortedMap, SortedSet}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import xyz.kd5ujc.scarab.codec.Bytes
@@ -24,7 +25,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraClosure
 import xyz.kd5ujc.scarab.network.FailsOnUncaught
 import xyz.kd5ujc.scarab.node.{ReceivedBlockRecovery, RecordedLeiosClosure}
 import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import fs2.io.file.Path
 
 /** The chain database drives the Leios store as ouroboros-consensus d6856cd1's background drives
@@ -36,7 +37,7 @@ import fs2.io.file.Path
   * operations only.
   */
 class LeiosBackgroundSuite extends FailsOnUncaught:
-  import LeiosStoreSuite.{body, hash, ok as stored, tx, word32}
+  import LeiosStoreSuite.{body, hash, ok as stored, tx}
 
   private given SnapshotFormat[IO, Int] with
     def encode(snapshot: StateSnapshot[Int]) = IO.pure(Right(Array(snapshot.state.toByte)))
@@ -150,8 +151,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           )
         program = session.use { leios =>
           stored(Vector(certified, unvetoed, later).traverse_ { p =>
-            leios.writeEbPoint(p, word32(1)) *> leios.writeEbBody(p, body(1), Vector.empty) *>
-              leios.writeTxs(p, Vector(0 -> tx(0)))
+            leios.writeEbBody(p, body(1), Vector.empty, SortedMap(0 -> tx(0)))
           }) *> typed(
             ChainStorage
               .open[IO, Int](
@@ -268,26 +268,31 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
 
   /** `store`, its promotions of any endorser block failing with [[boom]]. */
   private def failing(store: LeiosStore[IO]): LeiosStore[IO] = new LeiosStore[IO]:
-    def writeEbPoint(point: EbPoint, announced: Word32)(using Raise[IO, LeiosStoreError]) =
-      store.writeEbPoint(point, announced)
-    def writeEbBody(point: EbPoint, eb: LeiosEb, fills: Vector[LocalFill])(using
-        Raise[IO, LeiosStoreError]
-    ) = store.writeEbBody(point, eb, fills)
-    def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
+    def writeEbBody(
+        point: EbPoint,
+        eb: LeiosEb,
+        fills: Vector[LocalFill],
+        txs: SortedMap[Int, Bytes]
+    )(using Raise[IO, LeiosStoreError]) = store.writeEbBody(point, eb, fills, txs)
+    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[IO, LeiosStoreError]) =
       store.writeTxs(point, txs)
     def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = store.lookupEbBody(point)
     def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       store.lookupEbClosure(point)
     def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       store.lookupDownloadedEbClosure(point)
-    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+    def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
+        Raise[IO, LeiosStoreError]
+    ) =
       store.batchRetrieveTxs(point, offsets)
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = store.scanEbPoints
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
       store.scanCompleteEbClosuresNotOlderThanSlot(slot)
     def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = store.garbageCollect(slot)
-    def promoteToImmutable(points: Vector[EbPoint])(using raise: Raise[IO, LeiosStoreError]) =
-      if points.isEmpty then store.promoteToImmutable(points)
+    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+        raise: Raise[IO, LeiosStoreError]
+    ) =
+      if points.isEmpty then store.promoteToImmutable(slot, points)
       else raise.raise(LeiosStoreError.Io(boom))
 
   /** The snapshot files in `dir` deleted: this suite's states are not in a format a start reads. */
@@ -349,8 +354,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
           // append, which stops the copy runner and so the storage
           failed <- leiosStore.use { leios =>
             stored((at +: others).traverse_ { p =>
-              leios.writeEbPoint(p, word32(1)) *> leios.writeEbBody(p, body(1), Vector.empty) *>
-                leios.writeTxs(p, Vector(0 -> tx(0)))
+              leios.writeEbBody(p, body(1), Vector.empty, SortedMap(0 -> tx(0)))
             }) *> typed(
               opened(failing(leios))
                 .use(recovered =>
@@ -451,9 +455,12 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         // with none of its transactions
         _ <- leiosStore.use { leios =>
           stored(
-            leios.writeEbPoint(certified, word32(1)) *>
-              leios.writeEbBody(certified, closureBody, Vector.empty) *>
-              leios.writeTxs(certified, closureTxs.zipWithIndex.map(_.swap))
+            leios.writeEbBody(
+              certified,
+              closureBody,
+              Vector.empty,
+              SortedMap.from(closureTxs.zipWithIndex.map(_.swap))
+            )
           ) *> typed(
             opened(leios, rules).use(recovered =>
               recovered.persistence.extended(
@@ -470,8 +477,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
             )
           ) *> stored(
             leios.garbageCollect(word64(certifierRef.slot + 1)) *>
-              leios.writeEbPoint(reannounced, word32(1)) *>
-              leios.writeEbBody(reannounced, closureBody, Vector.empty)
+              leios.writeEbBody(reannounced, closureBody, Vector.empty, SortedMap.empty)
           )
         }
         // the node stops with no snapshot at or after the certifier, so the next start replays it

@@ -86,7 +86,7 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
     val offered = st.blockOffer(point, size)(forecastLimit).fold(e => fail(e.toString), identity)
     assertEquals(
       offered.offers(point),
-      PeerOffer(None, Some(size), WhetherTxsClosureOffered.NotOffered)
+      PeerOffer(None, OfferedHalves.Body(size))
     )
     assertEquals(
       offered.blockOffer(point, size)(forecastLimit),
@@ -149,7 +149,7 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
   test("a closure offer is held to the announcement and offered once, the body's aside") {
     val st = withAnnounced(a)
     val closure = st.closureOffer(point).fold(e => fail(e.toString), identity)
-    assertEquals(closure.offers(point).closure, WhetherTxsClosureOffered.Offered)
+    assert(closure.offers(point).offered.offersClosure)
     assertEquals(
       closure.closureOffer(point),
       Left(InvalidOffer.RepeatedOffer(point, OfferedPart.Closure))

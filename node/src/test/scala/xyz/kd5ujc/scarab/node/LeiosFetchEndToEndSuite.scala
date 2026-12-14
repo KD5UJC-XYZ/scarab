@@ -2,11 +2,9 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Resource}
-import cats.effect.std.Supervisor
-import cats.mtl.Handle
+import cats.effect.{IO, Ref, Resource}
+import cats.mtl.{Handle, Raise}
 import cats.syntax.all.*
-import fs2.Stream
 import fs2.io.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{
@@ -17,7 +15,6 @@ import xyz.kd5ujc.scarab.consensus.{
   LeiosForestBlock,
   Praos2
 }
-import xyz.kd5ujc.scarab.consensus.leios.StdGen
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, PraosState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.ledger.{
@@ -31,9 +28,15 @@ import xyz.kd5ujc.scarab.ledger.{
   VrfCert
 }
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, KeyHash, SlotNo, Sorted, WithOrigin}
-import xyz.kd5ujc.scarab.network.{FailsOnUncaught, LeiosFetchServer, Protocols}
+import xyz.kd5ujc.scarab.network.{
+  FailsOnUncaught,
+  LeiosFetchRequestHandler,
+  LeiosFetchServer,
+  NetworkError,
+  Protocols
+}
 import xyz.kd5ujc.scarab.network.Peers.*
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
+import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
@@ -157,9 +160,7 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
       .flatMap(locks => allowing(RocksLeiosStore.resource[IO](dir, locks)))
       .evalTap(s =>
         ok(
-          s.writeEbPoint(point, word32(eb.encoded.size.toLong)) *>
-            s.writeEbBody(point, eb, Vector.empty) *>
-            s.writeTxs(point, txs.zipWithIndex.map((t, i) => i -> t))
+          LeiosFetchRig.write(s, point, eb, txs.zipWithIndex.map((t, i) => i -> t))
         )
       )
 
@@ -185,70 +186,66 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
   private def peer[A](run: cats.mtl.Raise[IO, PeerError] ?=> IO[A]): IO[Either[PeerError, A]] =
     Handle.allow[PeerError](run.map(_.asRight[PeerError])).rescue(e => IO.pure(e.asLeft[A]))
 
+  /** `handler`, with the points whose bodies it is asked for, in order. */
+  private final class Asked(handler: LeiosFetchRequestHandler[IO], bodies: Ref[IO, Vector[EbPoint]])
+      extends LeiosFetchRequestHandler[IO]:
+    def block(point: EbPoint)(using Raise[IO, NetworkError]): IO[Bytes] =
+      bodies.update(_ :+ point) *> handler.block(point)
+    def blockTxs(point: EbPoint, bitmaps: TxBitmaps)(using
+        Raise[IO, NetworkError]
+    ): IO[Vector[Bytes]] = handler.blockTxs(point, bitmaps)
+
+  /** A's node follows the two blocks over ChainSync, its store `a` as given, and fetches the
+    * endorser block from B.
+    */
+  private def followed(a: RocksLeiosStore[IO], b: RocksLeiosStore[IO]): IO[Unit] =
+    val connection = 1L
+    for
+      acquired <- LeiosAcquired.create[IO]
+      node <- LeiosFetchRig.node(a, acquired.acquisitions)
+      asked <- Ref.of[IO, Vector[EbPoint]](Vector.empty)
+      hiddenBefore = LeiosCertGate.hidden(AcquiredLeiosEbs.empty, forest)
+      result <- typed(
+        linked(protocols = Set(Protocols.LeiosFetch)).use { (ma, mb) =>
+          for
+            ca <- ma.channel(Protocols.LeiosFetch)
+            cb <- mb.channel(Protocols.LeiosFetch)
+            served = LeiosFetchServer.run(cb, Asked(LeiosFetchStoreHandler(b), asked))
+            client = node.initiator(connection).run(ca, _ => Resource.unit)
+            kernel = LeiosFetchRig.running(node, Some(slot(120)))
+            completed <- (served.background, client.background, kernel).tupled.surround(
+              node.chainSyncOf(connection) { chainSync =>
+                peer(
+                  chainSync.rolledForwardLeios(announcing, after(None)) *>
+                    chainSync.rolledForwardLeios(certifying, after(Some(announcing)))
+                ).flatMap(r => IO(assertEquals(r, Right(())))) *> acquired.next
+              }
+            )
+          yield completed
+        }
+      )
+      novel <- acquired.acquired(point)
+      held <- acquired.snapshot
+      closure <- ok(a.lookupEbClosure(point))
+      bodies <- asked.get
+    yield
+      assertEquals(result, Right(point))
+      assertEquals(bodies, Vector(point))
+      assert(novel)
+      assert(closure.nonEmpty)
+      assertEquals(hiddenBefore, Set(certifying.hash))
+      assertEquals(LeiosCertGate.hidden(held, forest), Set.empty[Bytes])
+
   dirs.test("an endorser block announced, then certified, over ChainSync is fetched and selected") {
-    dir =>
-      val connection = 1L
-      (
-        holding(dir / "b"),
-        empty(dir / "a"),
-        Supervisor[IO](await = false),
-        Resource.eval(LeiosAcquired.create[IO])
-      ).tupled.use { (b, a, settling, acquired) =>
-        for
-          node <- ok(
-            LeiosTxCache
-              .create[IO]
-              .flatMap(txCache =>
-                LeiosFetchNode.create[IO](
-                  acquired.notifying(a),
-                  StdGen.mk(4),
-                  slot(0),
-                  settling,
-                  e => IO.raiseError(new AssertionError(e.toString)),
-                  IO.raiseError,
-                  _ => IO.pure(None),
-                  LeiosNotifyRelaySuite.justBegun,
-                  LeiosNotifyRelaySuite.neverDue,
-                  acquired.fetched.subscribe,
-                  IO.pure(None),
-                  LeiosMempoolPull.none[IO],
-                  txCache
-                )
-              )
-          )
-          hiddenBefore = LeiosCertGate.hidden(AcquiredLeiosEbs.empty, forest)
-          result <- typed(
-            linked(protocols = Set(Protocols.LeiosFetch)).use { (ma, mb) =>
-              for
-                ca <- ma.channel(Protocols.LeiosFetch)
-                cb <- mb.channel(Protocols.LeiosFetch)
-                served = LeiosFetchServer.run(cb, LeiosFetchStoreHandler(b))
-                client = node.initiator(connection).run(ca, _ => Resource.unit)
-                kernel = node.kernel[Unit](
-                  IO.pure(Some(slot(120))),
-                  IO.pure(_ => Left(())),
-                  Stream.empty,
-                  IO.raiseError
-                )
-                completed <- (served.background, client.background, kernel).tupled.surround(
-                  node.chainSyncOf(connection) { chainSync =>
-                    peer(
-                      chainSync.rolledForwardLeios(announcing, after(None)) *>
-                        chainSync.rolledForwardLeios(certifying, after(Some(announcing)))
-                    ).flatMap(r => IO(assertEquals(r, Right(())))) *> acquired.next
-                  }
-                )
-              yield completed
-            }
-          )
-          novel <- acquired.acquired(point)
-          held <- acquired.snapshot
-          closure <- ok(a.lookupEbClosure(point))
-        yield
-          assertEquals(result, Right(point))
-          assert(novel)
-          assert(closure.nonEmpty)
-          assertEquals(hiddenBefore, Set(certifying.hash))
-          assertEquals(LeiosCertGate.hidden(held, forest), Set.empty[Bytes])
-      }
+    dir => (empty(dir / "a"), holding(dir / "b")).tupled.use(followed(_, _))
+  }
+
+  dirs.test(
+    "an endorser block held whole at an older slot is fetched again where it is certified, and selected"
+  ) { dir =>
+    (empty(dir / "a"), holding(dir / "b")).tupled.use { (a, b) =>
+      val older = EbPoint(slot(90), ebHash)
+      ok(LeiosFetchRig.write(a, older, eb, txs.zipWithIndex.map((t, i) => i -> t))) *>
+        followed(a, b) *> ok(a.scanEbPoints).map(assertEquals(_, Vector(older, point)))
+    }
   }

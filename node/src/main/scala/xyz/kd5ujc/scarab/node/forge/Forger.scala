@@ -56,7 +56,6 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosCertification
 }
 import xyz.kd5ujc.scarab.ledger.StorageError
-import xyz.kd5ujc.scarab.storage.LeiosStoreError
 import xyz.kd5ujc.scarab.protocol.{ChainSync, ReferenceBuild}
 import xyz.kd5ujc.scarab.storage.UtxoStore
 import scala.concurrent.duration.*
@@ -2032,36 +2031,25 @@ final class Forger[F[_]: Async, S](
         }
     }
 
-  /** The block's endorser block kept ([[stored]]), then the block handed to chain selection, as the
-    * forge runs `onForgedLeiosEb` before `addBlockToChainDB` (`NodeKernel/Forge.hs:283-305` at
-    * ouroboros-consensus 2416493b).
+  /** The block's endorser block given to the node ([[OnForgedLeiosEb]]), then the block handed to
+    * chain selection, as the forge runs `onForgedLeiosEb` before `addBlockToChainDB`
+    * (`NodeKernel/Forge.hs:257-297` at ouroboros-consensus d6856cd1). The block does not wait for
+    * the endorser block's write: a node that stops in between keeps a valid block whose endorser
+    * block nothing will certify.
     */
   private def adopted(slot: BigInt, prepared: Prepared[S], hold: Holding)(using
       Handle[F, NodeError]
   ): F[Unit] =
     val block = prepared.block
     val epoch = prepared.inputs.epoch
-    block.endorsed.traverse_(stored) *> follower.submitForged(block.header, block.raw).flatMap {
-      submitted =>
-        adoption(slot, epoch, prepared, hold, submitted.adoption) *>
-          Forger
-            .notKept(slot, block.header.hash, submitted.retention)
-            .traverse_(event => hold.line(event))
+    block.endorsed.traverse_(e =>
+      onForgedEb.traverse_(_.forged(e.announcing, e.forged))
+    ) *> follower.submitForged(block.header, block.raw).flatMap { submitted =>
+      adoption(slot, epoch, prepared, hold, submitted.adoption) *>
+        Forger
+          .notKept(slot, block.header.hash, submitted.retention)
+          .traverse_(event => hold.line(event))
     }
-
-  /** `onForgedLeiosEb` of the endorser block forged with a block: its announcement, body and
-    * closure through the handlers a peer's are taken by ([[OnForgedLeiosEb]]), all written before
-    * the block is handed over, as the forge must not announce what it has not stored. The store's
-    * failure is the node's storage error: it comes back from the handover as a value, outside the
-    * key's lock, and stops the node ([[Forger.scoped]]), as a failed write of the reference's
-    * single writer does.
-    */
-  private def stored(e: AnnouncedEb)(using Handle[F, NodeError]): F[Unit] =
-    onForgedEb.traverse_(on =>
-      Handle
-        .allow[LeiosStoreError](on.forged(e.announcing, e.forged))
-        .rescue(error => (StorageError.LeiosStore(error): NodeError).raise[F, Unit])
-    )
 
   /** What the forger does with what chain selection made of its block. */
   private def adoption(

@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.Order
 import cats.effect.{Async, Resource}
+import cats.effect.std.Queue
 import cats.effect.syntax.all.*
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -13,132 +14,152 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   LeiosFetchLogic,
   LeiosFetchStaticEnv,
   LeiosOutstanding,
+  LeiosVotingHorizon,
+  OfferPrune,
   StdGen
 }
+import xyz.kd5ujc.scarab.node.forge.AnnouncedEb
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.{LeiosStore, LeiosStoreError}
 
-/** The node's Leios fetch logic (`NodeKernel.hs` 543-653 and 711-736, `initInternalState` 938-951
-  * of ouroboros-consensus 2416493b): the decision loop, which assigns the peers' offers to requests
-  * whenever it is woken, and its pruning at the immutable tip.
+/** The threads of the node's Leios fetch logic (`MiniProtocol/LeiosFetch/Kernel.hs:450-670` of
+  * ouroboros-consensus d6856cd1): the decision loop, which assigns the peers' offers to requests
+  * whenever it is woken; the focuser of announcements; the worker that takes in what the node's
+  * forge produced; and the pruning at the immutable tip. The focuser of certificates is
+  * [[LeiosFocus]].
   */
 object LeiosFetchKernel:
-  /** The loop's pace: at most one decision per 20 ms (`loopInterval`, `NodeKernel.hs:643` at
-    * ouroboros-consensus d91b3557; half a second until rc-2026w47).
+  /** The loop's pace: at most one decision per 20 ms (`loopInterval`, `Kernel.hs:610-611` at
+    * d6856cd1).
     */
   val LoopInterval: FiniteDuration = 20.millis
 
-  /** The fetch logic's state at the start (`initializeLeiosOutstanding`, `NodeKernel.hs:938-951` at
-    * 2416493b): every endorser block whose whole closure the store holds, announced no earlier than
-    * the immutable tip (the origin's is slot 0), held with nothing to fetch; everything pruned
-    * below the tip. It reads the store and writes nothing.
+  /** What one pass of the decision forecasts from the immutable tip, all from one reading of it
+    * (`forecastEbBounds` and `mbHorizon`, `Kernel.hs:549-580` at d6856cd1): the ledger's bounds on
+    * an endorser block of a slot, `E` why they cannot be forecast; and, for the current slot, how
+    * far back a point is still worth voting on, none where the ledger does not reach that far.
+    */
+  final case class Forecasts[+E](
+      ebBounds: Word64 => Either[E, EbBounds],
+      votingHorizon: Word64 => Option[LeiosVotingHorizon]
+  )
+
+  /** The fetch logic's state at the start (`newLeiosFetchKernel`, `Kernel.hs:205-239` at d6856cd1):
+    * every endorser block whose whole closure the store holds, announced no earlier than the
+    * immutable tip (the origin's is slot 0), held with nothing to fetch, so that none is fetched or
+    * reported again; everything pruned below the tip. It reads the store and writes nothing.
     */
   def initialized[F[_]: Async, P: Order](
       store: LeiosStore[F],
       prng: StdGen,
-      immutableTip: Word64,
-      credit: Option[W49FreshBytes[F]] = None
-  )(using Raise[F, LeiosStoreError]): F[LeiosOutstanding[P]] =
+      immutableTip: Word64
+  )(using Raise[F, LeiosStoreError]): F[LeiosOutstanding[LeiosPeerLifetimeId[P]]] =
     store
       .scanCompleteEbClosuresNotOlderThanSlot(immutableTip)
-      .flatTap(points => credit.traverse_(m => m.pruned(immutableTip.toBigInt) *> m.seeded(points)))
-      .map(LeiosOutstanding.initialized[P](prng, _, immutableTip))
+      .map(LeiosOutstanding.initialized[LeiosPeerLifetimeId[P]](prng, _, immutableTip))
 
-  /** One decision, once woken (the body of `NodeKernel.leiosFetchLogic`): the live peers and their
-    * offers are read, then, holding the state, the live peers again, so that a peer gone meanwhile
-    * is assigned nothing whose answer would never come; the offers the decision finds dead are
-    * dropped and its requests queued, each on the peers read first. `forecast` is the closure's
-    * bound forecast from the immutable tip, read once for the pass; `currentSlot` is unknown while
-    * the clock is.
+  /** One decision, once woken (the body of `leiosFetchDecisionLoop`, `Kernel.hs:540-603` at
+    * d6856cd1). The registered peers, their offers, the current slot and the immutable tip are read
+    * while the state is held, so that nothing is assigned to a peer whose unregistering already
+    * released its requests ([[LeiosFetchShared.bracketPeer]]).
     *
-    * A peer is still live only with the vars read first: a connection demoted and activated again
-    * meanwhile keeps its identity with fresh vars, and the decision leaves it to the next pass
-    * rather than charge the new activation with requests queued on the old one's vars, which no
-    * client reads. The reference re-reads the live peers by their keys alone (`Map.restrictKeys
-    * offerings (Map.keysSet stillLivePeers)`, `NodeKernel.hs` 571-603 at 2416493b), so the race its
-    * re-read closes stays open there for a reactivation.
+    * The prunes and requests are published after the state is released, on the vars of exactly the
+    * peers read. A peer that unregistered meanwhile still gets them, harmlessly: its LeiosFetch
+    * client takes nothing more once it is told to stop, and a later registration has vars of its
+    * own.
     */
   def step[F[_], P: Order, E](
       shared: LeiosFetchShared[F, P],
       env: LeiosFetchStaticEnv,
       currentSlot: F[Option[Word64]],
-      forecast: F[Word64 => Either[E, EbBounds]]
+      forecasts: F[Forecasts[E]]
   )(using F: Async[F]): F[Unit] =
     for
-      peers <- shared.peers.get
-      offerings <- peers.toVector.traverse((p, vars) => vars.offerings.get.tupleLeft(p))
-      decision <- shared.outstanding.evalModify { outstanding =>
+      (decision, peers) <- shared.outstanding.evalModify { outstanding =>
         for
-          stillLive <- shared.peers.get
-          // the peers live with the vars the offers were read from
-          same = peers.filter((p, vars) => stillLive.get(p).exists(_ eq vars))
+          peers <- shared.peers
+          offerings <- peers.toVector.traverse((id, vars) => vars.offerings.get.tupleLeft(id))
           slot <- currentSlot
-          bound <- forecast
+          forecast <- forecasts
           decided = LeiosFetchLogic.iteration(
             env,
-            bound,
-            slot,
-            offerings.filter((p, _) => same.contains(p)).toMap,
-            same.view.mapValues(_.whetherBigLedgerPeer).toMap,
+            forecast.ebBounds,
+            slot.flatMap(forecast.votingHorizon),
+            offerings.toMap,
+            peers.view.mapValues(_.whetherBigLedgerPeer).toMap,
             outstanding
           )
-        yield (decided.outstanding, decided)
+        yield (decided.outstanding, (decided, peers))
       }
-      _ <- decision.drops.toVector.traverse_((p, dropped) =>
-        peers.get(p).traverse_(_.offerings.update(_ -- dropped.toSortedSet))
+      _ <- decision.prunes.toVector.traverse_((id, prunes) =>
+        peers.get(id).traverse_(_.offerings.update(OfferPrune.prune(prunes.toSortedMap, _)))
       )
-      _ <- decision.requests.toVector.traverse_((p, requests) =>
-        peers.get(p).traverse_(_.requestsToSend.offer(requests))
+      _ <- decision.requests.toVector.traverse_((id, requests) =>
+        peers.get(id).traverse_(_.requestsToSend.offer(requests))
       )
     yield ()
 
-  /** The central announcements' dedup (`pruneCentralState`, `Announcements.hs` 286-293 at
-    * 2416493b), then `pruneOutstandingToImmTip`, and the peers' offers and certification claims
-    * below the immutable tip's slot: all are keyed slot first, so those are a prefix.
+  /** `onNewLeiosAnnouncement` of the next announcement to focus, waiting for one
+    * (`leiosFetchAnnouncementFocuser`, `Kernel.hs:471-512` at d6856cd1): its endorser block is
+    * listed to fetch if it takes its election's focus, and then the decision is woken. A second
+    * announcement of an election is an equivocation, and is never tracked: a pool could double what
+    * its slots cost the node. If it turns out to be the certified one, the certificate tracks it.
+    */
+  def focusAnnounced[F[_]: Async, P](shared: LeiosFetchShared[F, P]): F[Unit] =
+    shared.toFocus.take.flatMap(anc =>
+      shared.outstanding.modify(_.announced(anc.fields, anc.onset)).flatMap(shared.wake.whenA(_))
+    )
+
+  /** `pruneLeiosFetchToImmTip` (`Kernel.hs:643-670` at d6856cd1), after what the LeiosNotify side
+    * holds until the immutable tip passes it (`leiosImmutableTipPruner`,
+    * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1104-1128`).
+    * The transaction cache is still evicted when the store is collected (#1688).
     */
   def pruned[F[_], P](
       shared: LeiosFetchShared[F, P],
       central: LeiosChainSync.Central[F],
       immutableTip: Word64
   )(using F: Async[F]): F[Unit] =
-    val tip = immutableTip.toBigInt
-    shared.credit.traverse_(_.pruned(tip)) *> central.update(_.prunedToImmTip(immutableTip)) *>
+    central.update(_.prunedToImmTip(immutableTip)) *>
       shared.announcements.update(_.pruned(immutableTip)) *>
-      shared.outstanding.update(_.prunedToImmTip(immutableTip)._2) *>
-      shared.peers.get.flatMap(
-        _.values.toVector.traverse_(vars =>
-          vars.offerings.update(_.dropWhile((point, _) => point.slot.toBigInt < tip)) *>
-            vars.certificationClaims.update(_.dropWhile((el, _) => el.slot.toBigInt < tip))
-        )
-      )
+      shared.outstanding.update(_.prunedToImmTip(immutableTip)) *>
+      shared.prunedPeers(immutableTip)
 
-  /** The decision loop and the pruning, for the life of the resource: the loop waits to be woken,
-    * decides, and waits out the rest of [[LoopInterval]] since it was woken; the pruning follows
-    * `immutableSlots`, a slot past every `Word64` pruning nothing. Neither raises; an exception in
-    * either goes to `defect`, which stops the node, as the reference's threads are linked to it
-    * (`forkLinkedThread`, `forkLinkedWatcher`).
+  /** The threads, for the life of the resource. The loop waits to be woken, decides, and waits out
+    * the rest of [[LoopInterval]] since it was woken. The pruning follows `immutableTips`, the slot
+    * of the ledger's immutable tip each time it moves, a slot past every `Word64` pruning nothing.
+    * `forged` holds the endorser blocks the forge queued, taken in one at a time with
+    * `acquireForged` (`NodeKernel.forgedEndorserBlocks`, `NodeKernel.hs:638-677` at d6856cd1).
+    *
+    * None raises; an exception in any goes to `defect`, which stops the node, as the reference's
+    * threads are linked to it (`forkLinkedThread`). So an announcement accepted or an endorser
+    * block forged is acted on for as long as the node runs.
     */
   def run[F[_], P: Order, E](
       shared: LeiosFetchShared[F, P],
       central: LeiosChainSync.Central[F],
       env: LeiosFetchStaticEnv,
       currentSlot: F[Option[Word64]],
-      forecast: F[Word64 => Either[E, EbBounds]],
-      immutableSlots: Stream[F, BigInt],
+      forecasts: F[Forecasts[E]],
+      immutableTips: Stream[F, BigInt],
+      forged: Queue[F, AnnouncedEb],
+      acquireForged: AnnouncedEb => F[Unit],
       defect: Throwable => F[Unit]
   )(using F: Async[F]): Resource[F, Unit] =
-    val loop: F[Unit] =
+    val deciding: F[Unit] =
       (shared.ready.take *> F.monotonic).flatMap { start =>
-        step(shared, env, currentSlot, forecast) *> F.monotonic.flatMap(end =>
+        step(shared, env, currentSlot, forecasts) *> F.monotonic.flatMap(end =>
           F.sleep((LoopInterval - (end - start)).max(Duration.Zero))
         )
       }
     val pruning: F[Unit] =
-      immutableSlots
+      immutableTips
         .evalMap(slot => Word64.from(slot).fold(_ => F.unit, pruned(shared, central, _)))
         .compile
         .drain
-    (
-      loop.foreverM[Unit].handleErrorWith(defect).background,
-      pruning.handleErrorWith(defect).background
-    ).tupled.void
+    Vector(
+      deciding.foreverM[Unit],
+      focusAnnounced(shared).foreverM[Unit],
+      forged.take.flatMap(acquireForged).foreverM[Unit],
+      pruning
+    ).traverse_(_.handleErrorWith(defect).background.void)

@@ -64,7 +64,7 @@
   },
   "class consensus.leios.EbState": {
    "class": "Mirror",
-   "digest": "e6130a0b183f63ce",
+   "digest": "4b369c97da528965",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
@@ -72,13 +72,13 @@
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      616,
-      628
+      312,
+      322
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "EbState"
     }
    ]
@@ -105,53 +105,43 @@
   },
   "class consensus.leios.LeiosFetchStaticEnv": {
    "class": "Mirror",
-   "digest": "0fa3415ece43cd5c",
+   "digest": "5454a43f58f865ce",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "structure": "same",
+   "note": "the ingress queues' sizes are fields too, and the cap of a big-ledger peer is read from LeiosFetch's, the bound the reference's field documents",
+   "structure": "differs",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      1149,
-      1176
+      731,
+      756
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosFetchStaticEnv"
     }
    ]
   },
   "class consensus.leios.PeerOffer": {
    "class": "Mirror",
-   "digest": "dfe5e36614957a2c",
+   "digest": "33e8c5dd53186396",
    "evidence": [
     "LeiosFetchLogicSuite",
     "LeiosRollForwardSuite"
    ],
-   "note": "Merge halves with the leftmost offered size. Keep the first known pair of ledger limits. The earlier record layout can also represent an empty offer.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      178,
-      188
+      179,
+      189
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "PeerOffer"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      218,
-      228
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "Semigroup PeerOffer"
     }
    ]
   },
@@ -217,46 +207,6 @@
     }
    ]
   },
-  "def consensus.leios.EbState#hasBody": {
-   "class": "Mirror",
-   "digest": "092674372b4e77e6",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      671,
-      675
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "ebStateHasBody"
-    }
-   ]
-  },
-  "def consensus.leios.EbState#wantsBody": {
-   "class": "Mirror",
-   "digest": "745e79d09f582f18",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      1013,
-      1017
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "wantsBody"
-    }
-   ]
-  },
   "def consensus.leios.LeiosFetchStaticEnv#maxRequestedBytesSizePerBigLedgerPeer": {
    "class": "Mirror",
    "digest": "59873550b7e1d2f7",
@@ -277,31 +227,60 @@
     }
    ]
   },
-  "def consensus.leios.PeerOffer#combine": {
+  "def consensus.leios.OfferPrune.prune": {
    "class": "Mirror",
-   "digest": "605395d5d3720939",
+   "digest": "00205c921049154a",
    "evidence": [
-    "LeiosFetchLogicSuite",
-    "LeiosRollForwardSuite"
+    "LeiosFetchLogicSuite"
    ],
-   "note": "Merge halves with the leftmost offered size. Keep the first known pair of ledger limits. The earlier record layout can also represent an empty offer.",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      178,
-      188
+      208,
+      217
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "PeerOffer"
-    },
+     "symbol": "pruneOffers"
+    }
+   ]
+  },
+  "def consensus.leios.OfferedHalves#combine": {
+   "class": "Mirror",
+   "digest": "71bb015553c830cb",
+   "evidence": [
+    "LeiosFetchLogicSuite"
+   ],
+   "structure": "same",
+   "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      218,
-      228
+      167,
+      176
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "Semigroup OfferedHalves"
+    }
+   ]
+  },
+  "def consensus.leios.PeerOffer#combine": {
+   "class": "Mirror",
+   "digest": "a7e764b3f16a1491",
+   "evidence": [
+    "LeiosFetchLogicSuite",
+    "LeiosRollForwardSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      222,
+      227
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
@@ -309,45 +288,23 @@
     }
    ]
   },
-  "def consensus.leios.WhetherTxsClosureOffered#combine": {
+  "enum consensus.leios.EbFetchState": {
    "class": "Mirror",
-   "digest": "97ff68dd31c6774d",
+   "digest": "47744ea5f518c267",
    "evidence": [
+    "LeiosFetchArrivalSuite",
     "LeiosFetchLogicSuite"
    ],
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      384,
-      386
+      325,
+      343
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "Semigroup WhetherTxsClosureOffered"
-    }
-   ]
-  },
-  "enum consensus.leios.EbFetchState": {
-   "class": "Improvement",
-   "digest": "43d42331e58d6079",
-   "evidence": [
-    "LeiosFetchArrivalSuite",
-    "LeiosFetchLogicSuite"
-   ],
-   "note": "BodyAcquired holds, beside the pool, the id of that pool (LeiosJobPoolId), which the transactions requests picked from it name; an Improvement approved on 2026-11-22: a reply after its endorser block was pruned and acquired again with another pool no longer matches that pool's jobs by number",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/54#issuecomment-7076220269",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      631,
-      659
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "EbFetchState"
     }
    ]
@@ -374,52 +331,62 @@
   },
   "enum consensus.leios.LeiosFetchRequest": {
    "class": "Mirror",
-   "digest": "908bd6d6810424c8",
+   "digest": "b8ce5a6b5e17f230",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
-   "note": "A body request carries the offered point, advertised size and both ledger bounds. The peer is asked for the point; sizes are retained locally for the answer. The other constructor carries transaction jobs.",
+   "note": "the two request records as the constructors' fields; only the point, or the union of the jobs' offsets, goes on the wire",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      96,
-      109
+      97,
+      124
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "LeiosBlockRequest"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      995,
-      1045
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "assignBody"
+     "symbol": "LeiosFetchRequest"
     }
    ]
   },
-  "enum consensus.leios.WhetherTxsClosureOffered": {
+  "enum consensus.leios.OfferPrune": {
    "class": "Mirror",
-   "digest": "dc6cc33438294548",
+   "digest": "5b765aa65c39a16d",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      380,
-      381
+      198,
+      205
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "WhetherTxsClosureOffered"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "OfferPrune"
+    }
+   ]
+  },
+  "enum consensus.leios.OfferedHalves": {
+   "class": "Mirror",
+   "digest": "aa9aeb807b827b29",
+   "evidence": [
+    "LeiosFetchLogicSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
+     "lines": [
+      155,
+      162
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "OfferedHalves"
     }
    ]
   },
@@ -570,41 +537,22 @@
   },
   "val consensus.leios.LeiosFetchStaticEnv.demo": {
    "class": "Mirror",
-   "digest": "52a9cb45e2101285",
+   "digest": "ea5afbfdb42971fe",
    "evidence": [
     "LeiosFetchLogicSuite"
    ],
+   "note": "the cap of a big-ledger peer, a parameter there, follows from the ingress queue's size",
    "structure": "same",
    "upstream": [
     {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
      "lines": [
-      1178,
-      1195
+      759,
+      772
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "demoLeiosFetchStaticEnv"
-    }
-   ]
-  },
-  "val consensus.leios.PeerOffer.empty": {
-   "class": "Mirror",
-   "digest": "d5ddc9b802c64594",
-   "evidence": [
-    "LeiosFetchLogicSuite"
-   ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      442,
-      443
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "Monoid PeerOffer"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "defaultLeiosFetchStaticEnv"
     }
    ]
   }
@@ -622,8 +570,11 @@
     "def consensus.leios.BytesSize.-",
     "def consensus.leios.BytesSize.<=",
     "def consensus.leios.BytesSize.>",
+    "def consensus.leios.BytesSize.bigEndian",
     "def consensus.leios.BytesSize.toLong",
     "def consensus.leios.BytesSize.wrap",
+    "def consensus.leios.OfferedHalves#offersBody",
+    "def consensus.leios.OfferedHalves#offersClosure",
     "given consensus.leios.BytesSize.given_CanEqual_BytesSize_BytesSize",
     "given consensus.leios.BytesSize.given_Ordering_BytesSize",
     "given consensus.leios.ElId.given_Ordering_ElId",
@@ -636,10 +587,10 @@
     "object consensus.leios.ElId",
     "object consensus.leios.LeiosFetchStaticEnv",
     "object consensus.leios.LeiosOrders",
-    "object consensus.leios.PeerOffer",
+    "object consensus.leios.OfferPrune",
     "val consensus.leios.BytesSize.zero"
    ],
-   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the MultiSet operations on FocusedEbs, the orders as Scala Orderings, the equalities, the job id's constructor, and the decision's result triple as a named record (#54)"
+   "reason": "the Leios fetch state's Scala plumbing with no counterpart of its own: the companions, Word32's conversions and order on BytesSize, the orders as Scala Orderings, the equalities, the tests of an offer's halves and of a pruned slot, the job id's constructor, and the decision's result triple as a named record (#54)"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/leios/LeiosFetchTypes.scala"

@@ -794,7 +794,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val point = EbPoint(Word64.clamped(tip.slot), announced.hash)
       val slot = BigInt(272)
       def certifier(stored: Option[Vector[(LeiosTxHash, Bytes)]]) = LeiosCertifier[IO](
-        MirrorDijkstraSuite.Holding(stored.map(announced.hash -> _).toMap),
+        MirrorDijkstraSuite.Holding(stored.map(point -> _).toMap),
         _ => IO.pure(None),
         None,
         (state, at) =>
@@ -1033,6 +1033,11 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       val block = certifying(BigInt(272), signedOver(Bytes.fromArray(Array.fill(32)(9.toByte))))
       val announcer =
         RbHash.fromBytes(devnetChain.last._1.hash).getOrElse(fail("not 32 bytes"))
+      // the store is asked at the announcing parent's slot, not the certifying block's
+      val announcedAt = EbPoint(
+        xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(devnetChain.last._1.slot),
+        eb
+      )
       // chain selection's claim for the announcing block, as its check of the block records one
       val held = LeiosValidClaims.empty.inserted(
         xyz.kd5ujc.scarab.protocol.LeiosWord.Word64.clamped(devnetChain.last._1.slot),
@@ -1041,7 +1046,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       )
       def applied(state: MirrorState, claims: LeiosValidClaims = LeiosValidClaims.empty) =
         for
-          asked <- cats.effect.Ref.of[IO, Vector[EbHash]](Vector.empty)
+          asked <- cats.effect.Ref.of[IO, Vector[EbPoint]](Vector.empty)
           committees <- cats.effect.Ref
             .of[IO, MirrorRules.SeatedCommittees](MirrorRules.SeatedCommittees.empty)
           utxo <- MemoryUtxoStore[IO]
@@ -1073,7 +1078,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
       yield
         // the claim held established: the certificate is not judged again; the store holds none
         // of the endorser block, and the node stops, as `ResolveEndorserBlock` says it must exist
-        assertEquals(announcedRun._1, Vector(eb))
+        assertEquals(announcedRun._1, Vector(announcedAt))
         announcedRun._2 match
           case Some(
                 ChainError.DijkstraBlock(
@@ -1086,7 +1091,7 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
         // no claim held: the certificate, over another block's hash, is judged on the
         // predecessor's committee before the endorser block is applied, and refuses the block as
         // chain selection's check refuses it
-        assertEquals(judgedRun._1, Vector(eb))
+        assertEquals(judgedRun._1, Vector(announcedAt))
         judgedRun._2 match
           case Some(
                 xyz.kd5ujc.scarab.ledger.ValidationError(
@@ -1247,58 +1252,72 @@ object MirrorDijkstraSuite:
   /** An endorser-block store that records each closure asked for and holds none; nothing else of it
     * is read.
     */
-  final class Recording(asked: cats.effect.Ref[IO, Vector[EbHash]])
+  final class Recording(asked: cats.effect.Ref[IO, Vector[EbPoint]])
       extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
-    import xyz.kd5ujc.scarab.storage.{BodyWritten, LeiosEb, LeiosStoreError, LocalFill}
-    import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
+    import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LocalFill}
+    import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
     import cats.mtl.Raise
+    import scala.collection.immutable.{SortedMap, SortedSet}
     private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the block rules"))
-    def writeEbPoint(point: EbPoint, announced: Word32)(using Raise[IO, LeiosStoreError]) = unread
-    def writeEbBody(point: EbPoint, body: LeiosEb, fills: Vector[LocalFill])(using
-        Raise[IO, LeiosStoreError]
-    ): IO[BodyWritten] = unread
-    def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
+    def writeEbBody(
+        point: EbPoint,
+        body: LeiosEb,
+        fills: Vector[LocalFill],
+        txs: SortedMap[Int, Bytes]
+    )(using Raise[IO, LeiosStoreError]) = unread
+    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[IO, LeiosStoreError]) =
       unread
     def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = IO.pure(None)
     def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
-      asked.update(_ :+ point.hash).as(None)
+      asked.update(_ :+ point).as(None)
     def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unread
-    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+    def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
+        Raise[IO, LeiosStoreError]
+    ) =
       unread
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = unread
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
       unread
     def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = unread
-    def promoteToImmutable(points: Vector[EbPoint])(using Raise[IO, LeiosStoreError]) = unread
+    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+        Raise[IO, LeiosStoreError]
+    ) = unread
 
   /** An endorser-block store whose closures, downloaded and applied alike, are `closures`; nothing
     * else of it is read.
     */
-  final class Holding(closures: Map[EbHash, Vector[(LeiosTxHash, Bytes)]])
+  final class Holding(closures: Map[EbPoint, Vector[(LeiosTxHash, Bytes)]])
       extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
-    import xyz.kd5ujc.scarab.storage.{BodyWritten, LeiosEb, LeiosStoreError, LocalFill}
+    import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LocalFill}
     import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
     import cats.mtl.Raise
+    import scala.collection.immutable.{SortedMap, SortedSet}
     private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the certifier"))
-    def writeEbPoint(point: EbPoint, announced: Word32)(using Raise[IO, LeiosStoreError]) = unread
-    def writeEbBody(point: EbPoint, body: LeiosEb, fills: Vector[LocalFill])(using
-        Raise[IO, LeiosStoreError]
-    ): IO[BodyWritten] = unread
-    def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using Raise[IO, LeiosStoreError]) =
+    def writeEbBody(
+        point: EbPoint,
+        body: LeiosEb,
+        fills: Vector[LocalFill],
+        txs: SortedMap[Int, Bytes]
+    )(using Raise[IO, LeiosStoreError]) = unread
+    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[IO, LeiosStoreError]) =
       unread
     // the body as the store writes one of the closure's transactions (`LeiosEb.encode`)
     def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       IO.pure(
-        closures.get(point.hash).map(c => LeiosEb.encode(c.map((t, b) => t -> Word32.wrap(b.size))))
+        closures.get(point).map(c => LeiosEb.encode(c.map((t, b) => t -> Word32.wrap(b.size))))
       )
     def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
-      IO.pure(closures.get(point.hash))
+      IO.pure(closures.get(point))
     def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
-      IO.pure(closures.get(point.hash))
-    def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using Raise[IO, LeiosStoreError]) =
+      IO.pure(closures.get(point))
+    def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
+        Raise[IO, LeiosStoreError]
+    ) =
       unread
     def scanEbPoints(using Raise[IO, LeiosStoreError]) = unread
     def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
       unread
     def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = unread
-    def promoteToImmutable(points: Vector[EbPoint])(using Raise[IO, LeiosStoreError]) = unread
+    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+        Raise[IO, LeiosStoreError]
+    ) = unread

@@ -5,7 +5,6 @@
   "def node.LeiosChainSync#rolledForwardLeios": null,
   "def node.LeiosChainSync.apply": null,
   "def node.LeiosChainSync.leiosHeader": null,
-  "def node.LeiosChainSync.pastAccepted": null,
   "def node.LeiosChainSync.processCentrally": null,
   "object node.LeiosChainSync": null,
   "trait node.LeiosChainSync": null,
@@ -41,6 +40,27 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "leiosEbByteSizeBounds"
+    }
+   ]
+  },
+  "def node.LeiosChainSync.pastJumped": {
+   "class": "Mirror",
+   "digest": "3b10c982c232e584",
+   "evidence": [
+    "LeiosChainSyncSuite"
+   ],
+   "note": "its past: the headers after the last jump accepted",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs",
+     "lines": [
+      422,
+      448
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "headersWithPredecessorStates"
     }
    ]
   }

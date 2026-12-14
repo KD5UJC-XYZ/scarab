@@ -224,32 +224,36 @@ final class RocksLeiosStore[F[_]] private (
       txOffset(k).map(held.updated(_, Bytes.wrap(v)))
     }
 
-  /** The reference's copier, for a hash whose volatile partition will hold `body` and a closure of
-    * `txs` once this write is done: unless no row of the hash is pinned, the newest row, the body
-    * and the closure go into the immutable partition, each only if it is not there yet
-    * (`copyEbToImmutable`, `Impl/SQLite/Maintenance.hs:112-168`; `sql_copy_insert_eb`,
-    * `sql_copy_insert_ebBody` and `sql_copy_insert_ebClosures`, `Impl/SQLite/Queries.hs:142-164` at
-    * 2416493b), and the pinned rows become copied (`sql_mark_as_copied`, `Queries.hs:125-127`).
+  /** The reference's copier, for a hash whose volatile partition will hold the body `eb` and a
+    * closure of `txs` once this write is done: if a row of the hash is pinned and the closure is
+    * whole, the newest row, the body and the closure go into the immutable partition, each only if
+    * it is not there yet (`copyEbToImmutable`, `Impl/SQLite/Maintenance.hs:112-168`;
+    * `sql_copy_insert_eb`, `sql_copy_insert_ebBody` and `sql_copy_insert_ebClosures`,
+    * `Impl/SQLite/Queries.hs:142-164` at 2416493b), and the pinned rows become copied
+    * (`sql_mark_as_copied`, `Queries.hs:125-127`). While the closure is in part the row stays
+    * pinned, and its point takes the rest (`passed`): a closure is promoted whole or not at all
+    * (`Impl/SQLite/Maintenance.hs:145-157` at d6856cd1).
     */
   private def copied(
       p: Points,
       hash: EbHash,
       key: Array[Byte],
-      body: Bytes,
+      eb: LeiosEb,
       txs: SortedMap[Int, Bytes]
   )(using
       ReadOptions
   ): (Vector[Op], Points) =
     val rows = p.rowsOf(hash)
     val pinned = rows.filter(_._2.status == EbStatus.Certified)
-    rows.lastOption.filter(_ => pinned.nonEmpty).fold((Vector.empty[Op], p)) { (newest, row) =>
+    val due = pinned.nonEmpty && txs.sizeIs == eb.size
+    rows.lastOption.filter(_ => due).fold((Vector.empty[Op], p)) { (newest, row) =>
       val newestKey = pointKey(slotBits(newest), key)
       val point =
         Option.unless(has(Family.ImmEbs, newestKey))(
           Op.Put(Family.ImmEbs, newestKey, be(row.size, SizeBytes))
         )
       val stored =
-        Option.unless(has(Family.ImmBodies, key))(Op.Put(Family.ImmBodies, key, body.toArray))
+        Option.unless(has(Family.ImmBodies, key))(Op.Put(Family.ImmBodies, key, eb.encoded.toArray))
       val closure =
         if has(Family.ImmClosures, key) then Vector.empty
         else
@@ -266,72 +270,70 @@ final class RocksLeiosStore[F[_]] private (
 
   // --- writes ---
 
-  def writeEbPoint(point: EbPoint, announced: Word32)(using
-      Raise[F, LeiosStoreError]
-  ): F[PointWritten] =
-    writing { p =>
-      hashKey(point.hash).map { key =>
-        val k = pointKey(slotBits(point.slot), key)
-        if has(Family.VolEbs, k) then (PointWritten(None, Vector.empty), p)
-        else
-          // the reference gives a novel point the body its volatile partition holds
-          // (`stLookupEbBodySize`), and completes it where the closure is complete there; read
-          // before the commit, so that nothing after it can fail and leave the rows held in memory
-          // behind the store
-          val bodied = get(Family.VolBodies, key).map(b => Word32.wrap(b.length.toLong))
-          val completed =
-            if has(Family.VolComplete, key) then Vector(point) else Vector.empty
-          commit(
-            Vector(Op.Put(Family.VolEbs, k, volValue(announced.toLong, EbStatus.Volatile)))
-          )
-          (
-            PointWritten(bodied, completed),
-            p.added(point.hash, point.slot, Row(announced.toLong, EbStatus.Volatile))
-          )
-      }
-    }
-
-  def writeEbBody(point: EbPoint, eb: LeiosEb, fills: Vector[LocalFill])(using
-      Raise[F, LeiosStoreError]
-  ): F[BodyWritten] =
+  def writeEbBody(
+      point: EbPoint,
+      eb: LeiosEb,
+      fills: Vector[LocalFill],
+      txs: SortedMap[Int, Bytes]
+  )(using Raise[F, LeiosStoreError]): F[SortedSet[Int]] =
     writing { p =>
       for
         key <- hashKey(point.hash)
-        _ <- Either.cond(
-          has(Family.VolEbs, pointKey(slotBits(point.slot), key)),
-          (),
-          LeiosStoreError.PointNotWritten(point)
-        )
+        held <- transactions(Partition.Volatile, key)
+        rowKey = pointKey(slotBits(point.slot), key)
+        novel = !has(Family.VolEbs, rowKey)
       yield
-        if has(Family.VolBodies, key) then
-          (BodyWritten(Vector.empty, Vector.empty, Vector.empty), p)
+        if p.passed(point) then (SortedSet.empty[Int], p)
         else
+          val row = Row(eb.encodedSize, EbStatus.Volatile)
+          val listed = if novel then p.added(point.hash, point.slot, row) else p
+          // a transaction given is taken before a fill at its offset, also when its size drops it
+          val sized = txs.filter((o, tx) => eb.declared(o).contains(tx.size.toLong))
           val filled = fills.foldLeft(SortedMap.empty[Int, Bytes]) { (acc, fill) =>
-            if acc.contains(fill.offset) then acc
+            if acc.contains(fill.offset) || txs.contains(fill.offset) then acc
             else filledFrom(eb, fill).fold(acc)(acc.updated(fill.offset, _))
           }
-          // the reference allocates the closure whenever there are fills, filled or not
-          // (`fillLocally`, `Impl/SQLite/Insert.hs:184-195` at 2416493b)
-          val allocated = fills.nonEmpty
-          val complete = filled.sizeIs == eb.size
+          val fresh = (filled ++ sized).filterNot((o, _) => held.contains(o))
+          val all = held ++ fresh
+          // the closure is allocated whenever there is something to fill it with, filled or not
+          val allocated = fills.nonEmpty || txs.nonEmpty
           val (copy, next) =
-            if allocated then copied(p, point.hash, key, eb.encoded, filled) else (Vector.empty, p)
+            if allocated then copied(listed, point.hash, key, eb, all)
+            else (Vector.empty, listed)
           commit(
-            Vector(Op.Put(Family.VolBodies, key, eb.encoded.toArray)) ++
-              Option.when(allocated)(Op.Put(Family.VolClosures, key, Empty)) ++
-              filled.toVector.map((o, tx) => Op.Put(Family.VolTxs, txKey(key, o), tx.toArray)) ++
-              Option.when(complete)(Op.Put(Family.VolComplete, key, Empty)) ++ copy
+            Option
+              .when(novel)(Op.Put(Family.VolEbs, rowKey, volValue(row.size, row.status)))
+              .toVector ++
+              Option.unless(has(Family.VolBodies, key))(
+                Op.Put(Family.VolBodies, key, eb.encoded.toArray)
+              ) ++
+              written(key, eb, allocated, fresh, all) ++ copy
           )
-          // every point of the hash has its body now (`lookupPoints`, `Insert.hs:143` at
-          // ouroboros-consensus 2416493b)
-          val points = p.pointsOf(point.hash)
-          val completed = if complete then points else Vector.empty
-          (BodyWritten(points, completed, filled.keys.toVector), next)
+          (all.keySet, next)
     }
 
+  /** The rows of a volatile closure that a write makes `all`, `fresh` being what it adds: the
+    * closure's own if it is `allocated` and has none yet, the transactions', and the one that says
+    * the closure is whole.
+    */
+  private def written(
+      key: Array[Byte],
+      eb: LeiosEb,
+      allocated: Boolean,
+      fresh: SortedMap[Int, Bytes],
+      all: SortedMap[Int, Bytes]
+  )(using ReadOptions): Vector[Op] =
+    Option
+      .when(allocated && !has(Family.VolClosures, key))(Op.Put(Family.VolClosures, key, Empty))
+      .toVector ++
+      fresh.toVector.map((o, tx) => Op.Put(Family.VolTxs, txKey(key, o), tx.toArray)) ++
+      Option.when(all.sizeIs == eb.size && !has(Family.VolComplete, key))(
+        Op.Put(Family.VolComplete, key, Empty)
+      )
+
   /** The bytes a fill copies, if the volatile partition holds a transaction of the declared size at
-    * the source whose hash is the one the body lists at the fill's offset (`fillFrom`,
-    * `Impl/SQLite/Insert.hs:204-237` at 2416493b).
+    * the source whose hash is the one the body lists at the fill's offset (`readLocalFills`,
+    * ouroboros-consensus d6856cd1 `Storage/LeiosDB/Impl/SQLite/Insert.hs:100-116`).
     */
   private def filledFrom(eb: LeiosEb, fill: LocalFill)(using ReadOptions): Option[Bytes] =
     for
@@ -340,42 +342,32 @@ final class RocksLeiosStore[F[_]] private (
       if source.offset >= 0 && source.hash.bytes.size == LeiosEb.HashBytes
       raw <- get(Family.VolTxs, txKey(source.hash.bytes.toArray, source.offset))
       tx = Bytes.wrap(raw)
-      if tx.size.toLong == declared.toLong && LeiosEb.written(tx) &&
-        LeiosEb.hashTx(tx).bytes == listed.bytes
+      if tx.size.toLong == declared.toLong && LeiosEb.hashTx(tx).bytes == listed.bytes
     yield tx
 
-  def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using
+  def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
       Raise[F, LeiosStoreError]
-  ): F[Vector[EbPoint]] =
+  ): F[Unit] =
     writing { p =>
       for
         key <- hashKey(point.hash)
-        // the reference drops what its volatile partition holds no body for
-        stored <- body(Partition.Volatile, point.hash, key)
-        result <- stored.fold(Right((Vector.empty[EbPoint], p))) { eb =>
-          // the first of each offset, as the reference keeps it (`Insert.hs:287-297` at 2416493b)
-          val accepted = txs.foldLeft(SortedMap.empty[Int, Bytes]) { case (acc, (o, tx)) =>
-            if acc.contains(o) || !eb.declared(o).contains(tx.size.toLong) || !LeiosEb.written(tx)
-            then acc
-            else acc.updated(o, tx)
-          }
-          if accepted.isEmpty then Right((Vector.empty[EbPoint], p))
+        stored <-
+          if !p.passed(point) && has(Family.VolEbs, pointKey(slotBits(point.slot), key)) then
+            body(Partition.Volatile, point.hash, key)
+          else Right(None)
+        next <- stored.fold(Right(p)) { eb =>
+          val accepted = txs.filter((o, tx) => eb.declared(o).contains(tx.size.toLong))
+          if accepted.isEmpty then Right(p)
           else
             transactions(Partition.Volatile, key).map { held =>
-              val fresh = accepted.view.filterKeys(o => !held.contains(o)).toVector
-              val completes = !has(Family.VolComplete, key) && held.size + fresh.size == eb.size
-              val (copy, next) = copied(p, point.hash, key, eb.encoded, held ++ fresh)
-              commit(
-                Option
-                  .unless(has(Family.VolClosures, key))(Op.Put(Family.VolClosures, key, Empty))
-                  .toVector ++
-                  fresh.map((o, tx) => Op.Put(Family.VolTxs, txKey(key, o), tx.toArray)) ++
-                  Option.when(completes)(Op.Put(Family.VolComplete, key, Empty)) ++ copy
-              )
-              (if completes then p.pointsOf(point.hash) else Vector.empty, next)
+              val fresh = accepted.filterNot((o, _) => held.contains(o))
+              val all = held ++ fresh
+              val (copy, marked) = copied(p, point.hash, key, eb, all)
+              commit(written(key, eb, allocated = true, fresh, all) ++ copy)
+              marked
             }
         }
-      yield result
+      yield ((), next)
     }
 
   /** Collection, as the reference's mark (`sql_gc_mark`, `Impl/SQLite/Queries.hs:193-206` at
@@ -483,9 +475,12 @@ final class RocksLeiosStore[F[_]] private (
   /** Promote the points' endorser blocks (`sqlPromoteToImmutable`,
     * `Impl/SQLite/Maintenance.hs:96-101` at 2416493b): every volatile or marked row of each hash is
     * pinned (`sql_pin_eb`, `Impl/SQLite/Queries.hs:118-120`), and the copier copies a hash whose
-    * volatile partition holds its closure.
+    * volatile partition holds its closure. The promoted slot then moves to `slot`, never back
+    * (`Impl/SQLite/Maintenance.hs:126-128` at d6856cd1).
     */
-  def promoteToImmutable(points: Vector[EbPoint])(using Raise[F, LeiosStoreError]): F[Unit] =
+  def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+      Raise[F, LeiosStoreError]
+  ): F[Unit] =
     writing { p =>
       points
         .map(_.hash)
@@ -509,9 +504,7 @@ final class RocksLeiosStore[F[_]] private (
               else
                 (body(Partition.Volatile, hash, key), transactions(Partition.Volatile, key)).mapN {
                   (eb, txs) =>
-                    eb.fold((Vector.empty[Op], pinned))(b =>
-                      copied(pinned, hash, key, b.encoded, txs)
-                    )
+                    eb.fold((Vector.empty[Op], pinned))(b => copied(pinned, hash, key, b, txs))
                 }
             // a pin and the copy's mark of the same row: the mark is the later put
             copying.map((copy, next) => (ops ++ pinOps ++ copy, next))
@@ -519,7 +512,7 @@ final class RocksLeiosStore[F[_]] private (
         }
         .map { (ops, next) =>
           commit(ops)
-          ((), next)
+          ((), next.promotedTo(slot))
         }
     }
 
@@ -560,7 +553,7 @@ final class RocksLeiosStore[F[_]] private (
               (body(Partition.Volatile, hash, key), transactions(Partition.Volatile, key)).mapN {
                 (eb, txs) =>
                   eb.fold((ops, q)) { b =>
-                    val (copy, next) = copied(q, hash, key, b.encoded, txs)
+                    val (copy, next) = copied(q, hash, key, b, txs)
                     (ops ++ copy, next)
                   }
               }
@@ -574,17 +567,24 @@ final class RocksLeiosStore[F[_]] private (
 
   // --- reads ---
 
-  /** The partition whose body a read takes: the volatile one if it holds the body, the immutable
-    * one otherwise, as the reference's reads fall back to the immutable partition for what its
-    * volatile one does not hold (`Impl/SQLite/Read.hs` at 2416493b).
+  /** The partition an endorser block is served from at a point: the volatile one if it holds the
+    * body at that very point, and otherwise the immutable one if it holds the hash's body, whatever
+    * the slot of its row, which is the hash's newest and not the certified one ([[copied]]). The
+    * reference's reads fall back to the immutable partition for what the volatile one does not hold
+    * (`Impl/SQLite/Read.hs` at 2416493b).
     */
-  private def holding(key: Array[Byte])(using ReadOptions): Option[Partition] =
-    Partition.values.find(in => has(in.bodies, key))
+  private def serving(point: EbPoint, key: Array[Byte])(using ReadOptions): Option[Partition] =
+    Partition.values.find(serves(_, point, key))
+
+  private def serves(in: Partition, point: EbPoint, key: Array[Byte])(using ReadOptions): Boolean =
+    has(in.bodies, key) && (in match
+      case Partition.Volatile  => has(Family.VolEbs, pointKey(slotBits(point.slot), key))
+      case Partition.Immutable => true)
 
   def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]] =
     reading(
       hashKey(point.hash).map(key =>
-        holding(key).flatMap(in => get(in.bodies, key)).map(Bytes.wrap)
+        serving(point, key).flatMap(in => get(in.bodies, key)).map(Bytes.wrap)
       )
     )
 
@@ -596,7 +596,7 @@ final class RocksLeiosStore[F[_]] private (
   def lookupDownloadedEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
-    reading(hashKey(point.hash).flatMap(key => closureIn(downloaded(key), point.hash, key)))
+    reading(hashKey(point.hash).flatMap(key => closureIn(downloaded(point, key), point.hash, key)))
 
   /** The closure of the partition a closure read takes ([[closing]]), if every transaction the body
     * lists is written in it.
@@ -604,7 +604,7 @@ final class RocksLeiosStore[F[_]] private (
   private[storage] def lookupEbClosureIn(view: View, point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]] =
-    in(view)(hashKey(point.hash).flatMap(key => closureIn(closing(key), point.hash, key)))
+    in(view)(hashKey(point.hash).flatMap(key => closureIn(closing(point, key), point.hash, key)))
 
   /** The closure the partition `within` holds, if it holds the body and every transaction the body
     * lists; none if no partition is read.
@@ -620,59 +620,56 @@ final class RocksLeiosStore[F[_]] private (
       }
     }
 
-  /** The partition whose closure the reference's reader takes: none while the volatile partition
-    * holds the body and not its whole closure (`Missing`, `Impl/SQLite.hs:227-239` at 2416493b),
-    * and otherwise the one that holds the body, the volatile one first (`sqlLookupEbClosure`,
-    * `Impl/SQLite/Read.hs:136-139`).
+  /** The partition whose closure the reference's reader takes at a point: none while the volatile
+    * partition holds the body there and not its whole closure (`Missing`, `Impl/SQLite.hs:227-239`
+    * at 2416493b), and otherwise the one that serves the body ([[serving]]), the volatile one first
+    * (`sqlLookupEbClosure`, `Impl/SQLite/Read.hs:136-139`).
     */
-  private def downloaded(key: Array[Byte])(using ReadOptions): Option[Partition] =
-    holding(key).filter {
+  private def downloaded(point: EbPoint, key: Array[Byte])(using
+      ReadOptions
+  ): Option[Partition] =
+    serving(point, key).filter {
       case Partition.Volatile  => has(Family.VolComplete, key)
       case Partition.Immutable => true
     }
 
-  /** The partition whose closure a read takes: the volatile one if it holds the body and its whole
-    * closure, and otherwise the immutable one if it holds the body. The reference reads the
-    * volatile partition whenever it holds the body, and the immutable one only when it does not
-    * (`sqlLookupEbClosure`, `Impl/SQLite/Read.hs:136-139` at 2416493b, whose TODO at
-    * `Read.hs:96-100` names this case), and answers nothing while a transaction of the hash is
+  /** The partition whose closure a read takes at a point: the volatile one if it holds the body
+    * there and its whole closure, and otherwise the immutable one if it holds the body. The
+    * reference reads the volatile partition whenever it holds the body, and the immutable one only
+    * when it does not (`sqlLookupEbClosure`, `Impl/SQLite/Read.hs:136-139` at 2416493b, whose TODO
+    * at `Read.hs:96-100` names this case), and answers nothing while a transaction of the hash is
     * unwritten (`lookupEbClosure`, `Impl/SQLite.hs:227-239`). So an endorser block copied whole,
     * evicted and fetched again in part, whose volatile partition holds the body and not its whole
     * closure, reads the closure the immutable partition holds, where the reference reads none (as
     * [[downloaded]] does): an Improvement (GHSA-cx3p-jjjx-9j9q). The choice reads the store and
     * changes nothing in it.
     */
-  private def closing(key: Array[Byte])(using ReadOptions): Option[Partition] =
+  private def closing(point: EbPoint, key: Array[Byte])(using ReadOptions): Option[Partition] =
     Partition.values.find(in =>
-      has(in.bodies, key) && (in match
+      serves(in, point, key) && (in match
         case Partition.Volatile  => has(Family.VolComplete, key)
         case Partition.Immutable => true)
     )
 
-  def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using
+  def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
       Raise[F, LeiosStoreError]
-  ): F[Vector[(Int, Bytes)]] =
+  ): F[SortedMap[Int, Bytes]] =
     viewing(batchRetrieveTxsIn(_, point, offsets))
 
-  private[storage] def batchRetrieveTxsIn(view: View, point: EbPoint, offsets: Vector[Int])(using
+  private[storage] def batchRetrieveTxsIn(view: View, point: EbPoint, offsets: SortedSet[Int])(using
       Raise[F, LeiosStoreError]
-  ): F[Vector[(Int, Bytes)]] =
-    in(view)(hashKey(point.hash).flatMap { key =>
-      holding(key).fold(Right(Vector.empty)) { within =>
-        body(within, point.hash, key).flatMap(_.fold(Right(Vector.empty)) { eb =>
-          offsets.distinct.sorted.flatMap(o => eb.declared(o).map(o -> _)).traverse { (o, size) =>
-            get(within.txs, txKey(key, o)) match
-              case Some(raw) => Right(o -> Bytes.wrap(raw))
-              case None =>
-                Either.cond(
-                  size <= Int.MaxValue,
-                  o -> Bytes.wrap(new Array[Byte](size.toInt)),
-                  LeiosStoreError.DeclaredSizeTooLarge(point.hash, o, size)
-                )
-          }
-        })
-      }
-    })
+  ): F[SortedMap[Int, Bytes]] =
+    in(view)(
+      hashKey(point.hash).map(key =>
+        serving(point, key).fold(SortedMap.empty[Int, Bytes])(within =>
+          SortedMap.from(
+            offsets.iterator
+              .filter(_ >= 0)
+              .flatMap(o => get(within.txs, txKey(key, o)).map(raw => o -> Bytes.wrap(raw)))
+          )
+        )
+      )
+    )
 
   def scanEbPoints(using Raise[F, LeiosStoreError]): F[Vector[EbPoint]] =
     reading(
@@ -908,22 +905,25 @@ object RocksLeiosStore:
 
   /** The rows of the volatile partition held in memory: each hash's, by slot; the volatile and
     * copied ones, those a mark may take (the reference's `idx_ebs_sweepable`), by slot; and the
-    * hashes a row of which is marked (its `idx_ebs_markedForGc`).
+    * hashes a row of which is marked (its `idx_ebs_markedForGc`). With them, the slot the chain was
+    * promoted to in this run (`promotedSlotVar`, `Impl/SQLite.hs:116` at d6856cd1), 0 before any
+    * promotion. It is not on disk: the chain database promotes to the immutable tip as it opens,
+    * unless its selected-chain log is empty.
     */
   private[storage] final case class Points(
       rows: Map[EbHash, SortedMap[Word64, Row]],
       sweepable: SortedSet[(Word64, EbHash)],
-      marked: SortedSet[EbHash]
+      marked: SortedSet[EbHash],
+      promoted: Word64
   )
 
   private object Points:
-    val empty: Points = Points(Map.empty, SortedSet.empty, SortedSet.empty)
+    val empty: Points =
+      Points(Map.empty, SortedSet.empty, SortedSet.empty, Word64.fromUnsigned(0L))
 
   extension (p: Points)
     private def rowsOf(hash: EbHash): SortedMap[Word64, Row] =
       p.rows.getOrElse(hash, SortedMap.empty)
-    private def pointsOf(hash: EbHash): Vector[EbPoint] =
-      rowsOf(hash).keys.toVector.map(EbPoint(_, hash))
 
     /** The indexes of `hash` once its rows are `rows`. */
     private def indexed(hash: EbHash, rows: SortedMap[Word64, Row]): Points =
@@ -935,8 +935,22 @@ object RocksLeiosStore:
       Points(
         if rows.isEmpty then p.rows - hash else p.rows.updated(hash, rows),
         p.sweepable -- before ++ after,
-        if rows.values.exists(_.status == EbStatus.Marked) then p.marked + hash else p.marked - hash
+        if rows.values.exists(_.status == EbStatus.Marked) then p.marked + hash
+        else p.marked - hash,
+        p.promoted
       )
+
+    /** Promoted to `slot`, or further already. */
+    private def promotedTo(slot: Word64): Points =
+      if slot.toBigInt > p.promoted.toBigInt then p.copy(promoted = slot) else p
+
+    /** Whether promotion passed `point`, so that its writes are dropped: it is promoted, or the
+      * immutable chain does not need it (`isPromoted`). A pinned row's closure is still taken, for
+      * the copy that waits for it.
+      */
+    private def passed(point: EbPoint): Boolean =
+      point.slot.toBigInt < p.promoted.toBigInt &&
+        !rowsOf(point.hash).get(point.slot).exists(_.status == EbStatus.Certified)
 
     /** A row stored. */
     private def added(hash: EbHash, slot: Word64, row: Row): Points =

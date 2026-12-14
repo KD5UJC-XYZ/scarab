@@ -23,22 +23,32 @@
   },
   "def node.W49FreshBytes#acquired": {
    "class": "Mirror",
-   "digest": "c20c20b86699502c",
+   "digest": "80853f08d7e9d2b8",
    "evidence": [
     "W49FreshBytesSuite"
    ],
-   "note": "The two production credit decisions match ten values from the SHA-verified Haskell observer; the suite also exercises per-point deduplication and pruning.",
+   "note": "The two production credit decisions match ten values from the SHA-verified Haskell observer. Each point is credited once because it is reported once.",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/FreshBytes.hs",
      "lines": [
-      103,
-      123
+      104,
+      119
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "closureCredit"
+    },
+    {
+     "file": "ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs",
+     "lines": [
+      741,
+      753
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "nextClosureAcquisition"
     }
    ]
   },
@@ -63,40 +73,6 @@
     }
    ]
   },
-  "def node.W49FreshBytes#announced": {
-   "class": "Mirror",
-   "digest": "42d0de723c364873",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      426,
-      435
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "recordReferencedPoint"
-    }
-   ]
-  },
-  "def node.W49FreshBytes#pruned": {
-   "class": "Mirror",
-   "digest": "59331138ecd86bcd",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      579,
-      603
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "pruneOutstandingToImmTip"
-    }
-   ]
-  },
   "def node.W49FreshBytes#read": {
    "class": "Mirror",
    "digest": "286e99c7c0d00543",
@@ -114,26 +90,9 @@
     }
    ]
   },
-  "def node.W49FreshBytes#seeded": {
-   "class": "Mirror",
-   "digest": "808fea3d1c5c54f8",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/MiniProtocol/LeiosFetch/Decision.hs",
-     "lines": [
-      440,
-      477
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "initializeLeiosOutstanding"
-    }
-   ]
-  },
   "def node.W49FreshBytes.create": {
    "class": "Mirror",
-   "digest": "ccd212f2308375e9",
+   "digest": "7cced1a05b2ec9ea",
    "structure": "same",
    "upstream": [
     {
@@ -186,26 +145,9 @@
     }
    ]
   },
-  "enum node.W49FreshBytes.Source": {
-   "class": "Mirror",
-   "digest": "1714e0e0db686a26",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Acquisitions.hs",
-     "lines": [
-      56,
-      64
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "AcquiredFrom"
-    }
-   ]
-  },
   "object node.W49FreshBytes": {
    "class": "Mirror",
-   "digest": "d37f573c141f4133",
+   "digest": "37f0d51db07d2458",
    "evidence": [
     "W49FreshBytesSuite"
    ],

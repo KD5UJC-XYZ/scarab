@@ -755,6 +755,19 @@ object ChainStorage:
         )
     )
 
+  /** The chain promoted in `eb` to `last`, its newest immutable block, with the endorser blocks
+    * `points` that the promoted blocks certify. A slot outside a `Word64` is no block's.
+    */
+  private def promotedTo[F[_]: Async](
+      eb: LeiosStore[F],
+      last: LeiosBackground.Info,
+      points: Vector[EbPoint]
+  )(using Raise[F, StorageError]): F[Unit] =
+    Word64
+      .from(last.slot)
+      .toOption
+      .traverse_(eb.promoteToImmutable(_, points)(using LeiosBackground.lifted[F]))
+
   /** Promote in `eb` the endorser blocks that the immutable blocks certify, as the copies promote
     * them ([[Persistence]]), for the blocks whose promotion a run may not have reached: a copy
     * appends its blocks before it promotes, so a run that stopped in between, or whose promotion
@@ -802,17 +815,18 @@ object ChainStorage:
             .filter(_ > 0)
             .flatTraverse(n => store.byBlockNo(n - 1))
             .flatMap(_.traverse(s => info(s.raw)))
-          points <- walked
+          (tip, points) <- walked
             .evalMap(info)
             .evalScan((before, Option.empty[EbPoint])) { case ((previous, _), next) =>
               F.pure((Some(next), certified(previous, next)))
             }
-            .collect { case (_, Some(point)) => point }
             .compile
-            .toVector
-        yield points
+            .fold((before, Vector.empty[EbPoint])) { case ((_, points), (last, point)) =>
+              (last, points ++ point)
+            }
+        yield tip.map(_ -> points)
       }
-      _ <- found.traverse_(points => eb.promoteToImmutable(points)(using LeiosBackground.lifted[F]))
+      _ <- found.flatten.traverse_((tip, points) => promotedTo(eb, tip, points))
     yield ()
 
   /** Rebuild the volatile chain from the log: apply the logged blocks after the immutable tip, in
@@ -1312,10 +1326,8 @@ object ChainStorage:
           .flatTraverse(tip => store.get(tip.point))
           .flatMap(_.traverse(info))
         held = (before.toVector ++ copied).map(i => i.hash -> i).toMap
-        _ <- eb.promoteToImmutable(
-          copied.flatMap(i => LeiosBackground.certifiedEb(held.get)(i.hash))
-        )(using
-          LeiosBackground.lifted[F]
+        _ <- copied.lastOption.traverse_(last =>
+          promotedTo(eb, last, copied.flatMap(i => LeiosBackground.certifiedEb(held.get)(i.hash)))
         )
       yield ()
 

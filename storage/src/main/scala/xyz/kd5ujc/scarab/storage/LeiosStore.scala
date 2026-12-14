@@ -2,9 +2,10 @@
 package xyz.kd5ujc.scarab.storage
 
 import cats.mtl.Raise
+import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, LeiosTxHash}
-import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** Where a transaction's bytes are held: an endorser block that stores it, and its offset there
   * (`TxLocation`, ouroboros-consensus 2416493b `Ouroboros/Consensus/Leios/Types.hs:199-204`).
@@ -15,40 +16,6 @@ final case class TxLocation(hash: EbHash, offset: Int)
   * (`LocalFill`, `Storage/LeiosDB/API.hs:173-175` at 2416493b).
   */
 final case class LocalFill(offset: Int, source: TxLocation)
-
-/** What a point write did: `bodied`, the size of the body the volatile partition holds for a novel
-  * point's endorser block, for which the reference notifies `AcquiredEb` at this point; and the
-  * points it completed, this one where that body's closure is complete (`sqlInsertEbPoint`,
-  * `Storage/LeiosDB/Impl/SQLite/Insert.hs:76-111` at ouroboros-consensus 2416493b).
-  */
-final case class PointWritten(bodied: Option[Word32], completed: Vector[EbPoint])
-
-/** What a body write did: `bodied`, every point of the hash where it stored the body, for each of
-  * which the reference notifies `AcquiredEb` (`sqlInsertEbBody`, `Insert.hs:120-163` at
-  * ouroboros-consensus 2416493b); the points it completed; and the offsets its fills filled.
-  */
-final case class BodyWritten(
-    bodied: Vector[EbPoint],
-    completed: Vector[EbPoint],
-    filled: Vector[Int]
-)
-
-/** What the store tells its subscribers a write acquired (`LeiosEbNotification`,
-  * `Storage/LeiosDB/API.hs:177-186` at ouroboros-consensus 2416493b): a body written, with its size
-  * in bytes, or a closure complete.
-  */
-enum LeiosEbNotification derives CanEqual:
-  case AcquiredEb(point: EbPoint, size: Word32)
-  case AcquiredEbTxs(point: EbPoint)
-
-object LeiosEbNotification:
-  /** A point write's notifications, in the reference's order: the body's, then the closure's. */
-  def of(point: EbPoint, written: PointWritten): Vector[LeiosEbNotification] =
-    written.bodied.toVector.map(AcquiredEb(point, _)) ++ written.completed.map(AcquiredEbTxs(_))
-
-  /** A body write's notifications: each point's body, then each completed point's closure. */
-  def of(size: Word32, written: BodyWritten): Vector[LeiosEbNotification] =
-    written.bodied.map(AcquiredEb(_, size)) ++ written.completed.map(AcquiredEbTxs(_))
 
 /** The status of a row of the volatile partition: the `status` column of the reference's
   * `leios.vol.db` (`Storage/LeiosDB/Impl/SQLite/Schema.hs:20-23` at 2416493b). A row is
@@ -77,12 +44,6 @@ enum LeiosStoreError extends DomainError:
   /** An endorser-block hash that is not 32 bytes: the store's keys hold `PackedBytes 32` hashes. */
   case HashLength(found: Int)
 
-  /** A body written before its point: the point must be written first, as the reference's in-memory
-    * store requires (`writeEbBody: point not registered`, `Storage/LeiosDB/Impl/InMemory.hs`,
-    * `imInsertEbBody`).
-    */
-  case PointNotWritten(point: EbPoint)
-
   /** The directory holds a RocksDB database whose column families are not the store's. */
   case ForeignDatabase(families: Vector[Bytes])
 
@@ -103,9 +64,6 @@ enum LeiosStoreError extends DomainError:
   /** An imported body for `hash` that differs from the one stored. */
   case BodyConflict(hash: EbHash)
 
-  /** A transaction declared larger than the JVM can hold in one array. */
-  case DeclaredSizeTooLarge(hash: EbHash, offset: Int, size: Long)
-
   /** The store was released. */
   case Closed
 
@@ -114,8 +72,6 @@ enum LeiosStoreError extends DomainError:
 
   def message: String = this match
     case HashLength(n) => s"an endorser-block hash of $n bytes, not 32"
-    case PointNotWritten(p) =>
-      s"the body of ${p.hash.bytes.hex} at slot ${p.slot.toBigInt} before its point"
     case ForeignDatabase(found) =>
       s"not a Leios store: its column families are ${found.map(_.hex).mkString(", ")}"
     case FormatMissing => "the Leios store has no format record"
@@ -126,59 +82,63 @@ enum LeiosStoreError extends DomainError:
     case CorruptBody(hash, e) => s"the stored body of ${hash.bytes.hex} does not decode: $e"
     case BodyConflict(hash) =>
       s"the body imported for ${hash.bytes.hex} differs from the one stored"
-    case DeclaredSizeTooLarge(hash, o, size) =>
-      s"transaction $o of ${hash.bytes.hex} is declared at $size bytes, more than an array holds"
     case Closed => "the Leios store is closed"
     case Io(e)  => s"the Leios store failed: ${e.getMessage}"
 
-/** The store of endorser blocks: announced points, bodies and their transactions, mirroring the
-  * reference's `LeiosDbReader` and `LeiosDbWriter` (ouroboros-consensus 2416493b
-  * `Storage/LeiosDB/API.hs`) with its SQLite backend's behaviour (`Impl/SQLite/Insert.hs`,
-  * `Read.hs`, `Maintenance.hs`). Writes are serialised, as the reference's single write queue
-  * serialises them, and each returns the points whose closure it completed. A read of one endorser
-  * block takes its point, as rc-2026w49's reader does (ouroboros-consensus d6856cd1), and answers
-  * by the point's hash, as 2416493b's does: the slot chooses nothing yet (#1688).
+/** The store of endorser blocks: their points, bodies and transactions, mirroring the reference's
+  * `LeiosDbReader` and `LeiosDbWriter` (ouroboros-consensus d6856cd1
+  * `Storage/LeiosDB/API.hs:82-171`). Writes are serialised, as the reference's single write queue
+  * serialises them, and return once they are done, as its `Promise` s do. A write never says which
+  * endorser blocks it completed: what is acquired, and at which point, is for LeiosFetch to know
+  * (`API.hs:157-159`).
+  *
+  * A point's row is its own, but the layout still holds one body and one closure per hash, where
+  * the reference holds them per point (#1688). So a body written at a point finds held what another
+  * point of its hash holds, and says so.
   */
 trait LeiosStore[F[_]]:
-  /** Record an announced point and its announced size (`writeEbPoint`) in the volatile partition. A
-    * point the volatile partition holds changes nothing. A novel point of a hash whose body the
-    * volatile partition holds has that body on arrival, whose size is returned; where its closure
-    * is complete there, the point is complete on arrival, and is returned.
+  /** Store a body at this point, recording the point in the volatile partition whether or not the
+    * body is held already, and fill what it can from local bytes in the same write (`writeEbBody`,
+    * `sqlInsertEbBody`, ouroboros-consensus d6856cd1 `Storage/LeiosDB/API.hs:125-153` and
+    * `Impl/SQLite/Insert.hs:67-157`): `txs`, the transactions the writer holds, by offset, each
+    * written as [[writeTxs]] would; and at the other offsets the `fills`, each copied only if the
+    * source's bytes hash to the transaction this body lists there. Fills allocate the closure,
+    * whether they fill anything or not.
+    *
+    * The bytes of `txs` must hash to the transactions the body lists at their offsets: it is not
+    * checked. Returns the offsets at which the point holds its transactions once the write is done:
+    * those filled or given, and those held already.
+    *
+    * Nothing is written, and no offset returned, at a point promotion passed
+    * ([[promoteToImmutable]]).
     */
-  def writeEbPoint(point: EbPoint, announced: Word32)(using
-      Raise[F, LeiosStoreError]
-  ): F[PointWritten]
+  def writeEbBody(
+      point: EbPoint,
+      body: LeiosEb,
+      fills: Vector[LocalFill],
+      txs: SortedMap[Int, Bytes]
+  )(using Raise[F, LeiosStoreError]): F[SortedSet[Int]]
 
-  /** Store a body in the volatile partition, and fill what its fills can from transactions the
-    * volatile partition holds for other endorser blocks (`writeEbBody`, `sqlInsertEbBody`). The
-    * point must be in the volatile partition. A body stored gives every point of its hash. A body
-    * the volatile partition holds changes nothing, gives no point and completes nothing. Fills
-    * allocate the closure, whether they fill anything or not.
+  /** Store transactions of the endorser block at this point in its volatile closure, by offset,
+    * allocating the closure if none is (`writeTxs`, `sqlInsertTxs`, ouroboros-consensus d6856cd1
+    * `Storage/LeiosDB/API.hs:154-169` and `Impl/SQLite/Insert.hs:159-206`). All are dropped if the
+    * volatile partition holds no body at the point; one is dropped if its offset is not in the
+    * body, or its size is not the one the body declares. Nothing else is checked: the bytes must
+    * hash to the transaction the body lists at their offset.
     */
-  def writeEbBody(point: EbPoint, body: LeiosEb, fills: Vector[LocalFill])(using
-      Raise[F, LeiosStoreError]
-  ): F[BodyWritten]
+  def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[F, LeiosStoreError]): F[Unit]
 
-  /** Store transactions of the point's endorser block in its volatile closure, by offset
-    * (`writeTxs`, `sqlInsertTxs`), allocating the closure if none is. A transaction is dropped if
-    * the volatile partition holds no body, its offset is not in the body or came earlier in the
-    * same write, its size is not the declared one, or its bytes are empty or start with a zero
-    * byte. Returns every point of the hash when this write completed its closure.
-    */
-  def writeTxs(point: EbPoint, txs: Vector[(Int, Bytes)])(using
-      Raise[F, LeiosStoreError]
-  ): F[Vector[EbPoint]]
-
-  /** The body as stored, its encoding, from the volatile partition or else the immutable one
-    * (`lookupEbBody`).
+  /** The body as stored, its encoding (`lookupEbBody`): the volatile partition's if it holds it at
+    * this very point, and otherwise the immutable one's, which is found by the point's hash, as
+    * that partition keeps a row of the hash's newest slot and not of the certified one (#1688).
     */
   def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]]
 
   /** The transactions' hashes and bytes in body order, if the closure is complete
-    * (`lookupEbClosure`): the volatile partition's if it holds the body and its whole closure, and
-    * otherwise the immutable partition's, if it holds the body and every transaction, as it does
-    * for an endorser block copied whole, evicted and fetched again in part. The closure block
-    * application applies.
+    * (`lookupEbClosure`): the volatile partition's if it holds the body at this very point and its
+    * whole closure, and otherwise the immutable partition's, if it holds the body and every
+    * transaction, as it does for an endorser block copied whole, evicted and fetched again in part.
+    * The closure block application applies.
     */
   def lookupEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
@@ -186,30 +146,32 @@ trait LeiosStore[F[_]]:
 
   /** The closure if the node has downloaded it, as the reference's reader gives it
     * (`lookupEbClosure`, `Impl/SQLite.hs:227-239` at ouroboros-consensus 2416493b): none while the
-    * volatile partition holds the body and not its whole closure (the reference's `Missing`, which
-    * an endorser block enters with its body, `Impl/SQLite/Insert.hs:143-150`, and leaves when its
-    * closure is complete, `:312-320`, or it is swept, `Impl/SQLite.hs:453-457`), and otherwise the
-    * closure of the partition that holds the body, the volatile one first (`sqlLookupEbClosure`,
-    * `Impl/SQLite/Read.hs:136-139`), if every transaction is written in it. That is the reference's
-    * answer for what the store holds once each write has landed; around a write, the reference's
-    * reader, which reads `Missing` apart from the partitions, can answer nothing a moment longer.
-    * It differs from [[lookupEbClosure]] only for an endorser block copied whole, evicted and
-    * fetched again in part, which it reads as not downloaded while the volatile partition holds
-    * that body. That pin's forger reads it to decide whether it certifies (`decideLeiosCertify`,
-    * `NodeKernel/Forge.hs:344-360`); Scarab's certifies without it, as rc-2026w49's, and reads it
-    * for what the certifying block carries.
+    * volatile partition holds the body at this point and not its whole closure (the reference's
+    * `Missing`, which an endorser block enters with its body, `Impl/SQLite/Insert.hs:143-150`, and
+    * leaves when its closure is complete, `:312-320`, or it is swept, `Impl/SQLite.hs:453-457`),
+    * and otherwise the closure of the partition that holds the body, the volatile one first
+    * (`sqlLookupEbClosure`, `Impl/SQLite/Read.hs:136-139`), if every transaction is written in it.
+    * That is the reference's answer for what the store holds once each write has landed; around a
+    * write, the reference's reader, which reads `Missing` apart from the partitions, can answer
+    * nothing a moment longer. It differs from [[lookupEbClosure]] only for an endorser block copied
+    * whole, evicted and fetched again in part, which it reads as not downloaded while the volatile
+    * partition holds that body. That pin's forger reads it to decide whether it certifies
+    * (`decideLeiosCertify`, `NodeKernel/Forge.hs:344-360`); Scarab's certifies without it, as
+    * rc-2026w49's, and reads it to tell whether the certifying block can carry transactions. The
+    * closure the forger applies, also for a block it prepares, is [[lookupEbClosure]]'s.
     */
   def lookupDownloadedEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
   ): F[Option[Vector[(LeiosTxHash, Bytes)]]]
 
-  /** The bytes of the given offsets that the body lists, ascending and once each, zeroes for a
-    * transaction not written; nothing if the body is not stored (`batchRetrieveTxs`). They are read
-    * from the partition that holds the body, the volatile one first.
+  /** The transactions at the given offsets that the endorser block at this point holds
+    * (`batchRetrieveTxs`, ouroboros-consensus d6856cd1 `Storage/LeiosDB/API.hs:98-102`): an offset
+    * the body does not list, or whose transaction is not written, is absent. They are read from the
+    * partition [[lookupEbBody]] reads the body from.
     */
-  def batchRetrieveTxs(point: EbPoint, offsets: Vector[Int])(using
+  def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
       Raise[F, LeiosStoreError]
-  ): F[Vector[(Int, Bytes)]]
+  ): F[SortedMap[Int, Bytes]]
 
   /** Every point of the volatile partition, by slot (`testScanEbPoints`). */
   def scanEbPoints(using Raise[F, LeiosStoreError]): F[Vector[EbPoint]]
@@ -235,6 +197,12 @@ trait LeiosStore[F[_]]:
     * volatile partition holds its closure is copied into the immutable partition: its newest row,
     * its body and its closure, each if not there yet, its certified rows becoming
     * [[EbStatus.Copied]]. A later write of the volatile closure of a hash with a certified row
-    * copies it the same way.
+    * copies it the same way. Promotion then has passed `slot`, the last promoted block's: for the
+    * rest of the run a write at an older point is dropped, as the immutable chain does not need it,
+    * unless the point's row is certified and waits for its closure (`isPromoted`,
+    * `Impl/SQLite.hs:287-290`, and `sqlPromoteToImmutable`, `Impl/SQLite/Maintenance.hs:104-128`,
+    * at d6856cd1).
     */
-  def promoteToImmutable(points: Vector[EbPoint])(using Raise[F, LeiosStoreError]): F[Unit]
+  def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
+      Raise[F, LeiosStoreError]
+  ): F[Unit]
