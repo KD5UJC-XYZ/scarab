@@ -1345,11 +1345,11 @@ class NodeImageTest(unittest.TestCase):
             path.write_text(script.replace("exec /opt/node-bin/2/cardano-cli", "echo theirs")
                             .replace("exec /opt/reference/bin/cardano-cli", "echo own"))
 
-            def ran(*args, socket=None, queried=None):
+            def ran(*args, socket=None, queried=None, cwd=None):
                 env = {"PATH": "/usr/bin:/bin", **({"CARDANO_NODE_SOCKET_PATH": socket} if socket else {}),
                        **({"DEVNET_QUERIED_SOCKET": queried} if queried else {})}
                 return subprocess.run(["/bin/sh", str(path), *args], capture_output=True, text=True,
-                                      env=env, check=True).stdout.split()[0]
+                                      env=env, cwd=cwd, check=True).stdout.split()[0]
             self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock"), "theirs")
             self.assertEqual(ran("query", "tip", socket="/work/env/socket/node2/sock"), "theirs")
             self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node1/sock"), "own")
@@ -1369,8 +1369,11 @@ class NodeImageTest(unittest.TestCase):
                                  queried="/work/env/socket/node1/sock"), "own",
                              "a proxy's hint names the node behind it, whatever socket the command is given")
             self.assertEqual(ran("query", "tip", "--socket-path=/work/env/socket/node2/sock"), "theirs")
-            self.assertEqual(ran("query", "tip", "--socket-path", "socket/node2/sock"), "theirs",
-                             "a relative socket is taken from the working directory")
+            pool2 = pathlib.Path(d) / "env" / "socket" / "node2"
+            pool2.mkdir(parents=True)
+            for spelling in ("node2/sock", "./node2/sock", "node2/../node2/sock", f"{pool2}/./sock"):
+                self.assertEqual(ran("query", "tip", "--socket-path", spelling, cwd=pool2.parent), "theirs",
+                                 f"{spelling} names pool 2's socket from {pool2.parent}")
             self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock.bak"), "own")
             self.assertEqual(ran("query", "tip", "--socket-path", "a b/socket/node2/sock"), "theirs",
                              "a path with a space is one argument")
