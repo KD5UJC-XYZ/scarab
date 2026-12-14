@@ -98,9 +98,10 @@ Gaps:
   own pace (#1678).
 - An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
   slot before it relays (#1678). The fetch refuses its point.
-- The store's scan of the complete endorser blocks lists the volatile points only, where the reference's also lists the
-  immutable ones older than the promoted slot (#1688). At a start both list the volatile points only: the reference drops
-  the immutable rows from its tip on and scans from there (`Storage/ChainDB/Impl.hs:192`, `:252-260` at `d6856cd1`).
+- The store's scan of the complete endorser blocks lists the volatile points only, whatever their slot. The reference's
+  lists the volatile ones from the promoted slot on and the immutable ones before it (#1688). At a start both list
+  the volatile points only: the reference drops the immutable rows from its tip on and scans from there
+  (`Storage/ChainDB/Impl.hs:192`, `:252-260` at `d6856cd1`).
 - What the client receives is not traced as the reference traces it (#1573).
 
 ## Copying to the immutable store

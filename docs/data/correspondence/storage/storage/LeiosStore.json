@@ -129,7 +129,7 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "a point's endorser block is looked up by its hash, whose one body and closure the layout holds, so one held whole only at another point of the hash is promoted, where the reference refuses it; that nothing is written then and the promoted slot stays is as in the reference, and the error names every incomplete one where the reference throws at the first",
+   "note": "a point's endorser block is looked up by its hash, whose one body and closure the layout holds, so one held whole only at another point of the hash is promoted, where the reference refuses it; a refused promotion writes nothing and leaves the promoted slot, as the reference's does, and its error names every incomplete one, where the reference throws at the first",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
