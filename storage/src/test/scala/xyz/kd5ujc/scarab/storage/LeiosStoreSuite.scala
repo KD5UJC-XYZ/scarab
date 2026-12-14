@@ -1408,7 +1408,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         )
       yield
         assertEquals(left, Vector(point(5, 1)))
-        assertEquals(points.filter(_.hash == hash(2)), Vector.empty)
+        assertEquals(points, Vector.empty, "the copy ended the pin, so no row stays")
         assertEquals(closures, Vector(Some(whole), None, None))
   }
 

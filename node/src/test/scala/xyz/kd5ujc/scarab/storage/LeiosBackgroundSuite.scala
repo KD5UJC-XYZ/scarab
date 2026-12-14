@@ -463,7 +463,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         )
         _ <- snapshotsDropped(dir)
         seen <- Ref.of[IO, Vector[StorageEvent]](Vector.empty)
-        (tip, left, whole) <- leiosStore(dir).use(leios =>
+        (tip, left, whole, passed) <- leiosStore(dir).use(leios =>
           (
             typed(opened(dir, Some(leios), e => seen.update(_ :+ e)).use(_.store.tip)),
             // a collection past the tip leaves the whole one, and what is held of the other
@@ -476,6 +476,11 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
               leios.writeTxs(certified, SortedMap(1 -> tx(1))) *>
                 leios.garbageCollect(word64(nextCertifierRef.slot + 1)) *>
                 Vector(certified, certifiedNext).traverse(leios.lookupEbClosure(_).map(_.isDefined))
+            ),
+            // where it did pass, a write at a point nothing keeps is dropped
+            stored(
+              leios.writeEbBody(unvetoed, body(1), Vector.empty, SortedMap(0 -> tx(0))) *>
+                leios.lookupEbBody(unvetoed)
             )
           ).tupled
         )
@@ -488,6 +493,7 @@ class LeiosBackgroundSuite extends FailsOnUncaught:
         )
         assertEquals(left, SortedMap(0 -> tx(0)))
         assertEquals(whole, Vector(true, true))
+        assertEquals(passed, None)
     }
   }
 

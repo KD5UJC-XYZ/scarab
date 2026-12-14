@@ -284,8 +284,8 @@ read from the blocks to copy and the immutable tip (`copyToImmutableDB` and `cer
 So a ranking block is in the immutable store only with its endorser block promoted, a promotion that
 fails appends nothing, and a run that stops in between copies the same blocks again, once the volatile
 partition lists their endorser blocks whole: one that only the immutable partition still holds, its volatile
-copy lost with the last writes, is fetched again first, since the start lists the volatile points only
-([#1688](https://github.com/KD5UJC-XYZ/scarab/issues/1688)). Each collection of
+copy lost with the last writes, is fetched again first, since the start lists the volatile points only, as the
+reference's does, which drops the immutable rows from its tip on (`ChainDB/Impl.hs:192`, `:252-260`). Each collection of
 the received log then collects the store at its slot (`garbageCollectBlocks`; both
 `LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned
 apart from it, with the fetch state, as the ledger's immutable tip moves (`pruneLeiosFetchToImmTip`,

@@ -99,8 +99,8 @@ Gaps:
 - An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
   slot before it relays (#1678). The fetch refuses its point.
 - The store's scan of the complete endorser blocks lists the volatile points only, where the reference's also lists the
-  immutable ones (#1688). So if a block was not yet copied and the last writes lost its endorser block's volatile copy,
-  the block waits at the next start until that endorser block is fetched again, though the immutable partition has it.
+  immutable ones older than the promoted slot (#1688). At a start both list the volatile points only: the reference drops
+  the immutable rows from its tip on and scans from there (`Storage/ChainDB/Impl.hs:192`, `:252-260` at `d6856cd1`).
 - What the client receives is not traced as the reference traces it (#1573).
 
 ## Copying to the immutable store
@@ -116,7 +116,8 @@ Gaps:
 - The open does not cut the immutable store before a block whose endorser block is missing, as the reference's does
   (`Storage/ChainDB/Impl.hs:179-193`). It promotes what an earlier build left unpromoted, logs what it cannot, and
   keeps what it holds of that until the rest is written. So if a power loss keeps a copied block and loses its endorser
-  block's promotion, the block stays (#1688).
+  block's promotion, the block stays (#1688). And if an earlier build copied only part of a closure and the rest has been
+  collected, fetching it whole again does not complete that copy.
 
 ## Status as recorded (2026-10-16)
 
