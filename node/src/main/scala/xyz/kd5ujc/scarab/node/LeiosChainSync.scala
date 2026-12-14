@@ -101,10 +101,11 @@ object LeiosChainSync:
           )
         case _: NodeHeaderState.Byron => (None, Some(EbBounds.zero))
       state.flatMap(LeiosRollForward.certifiedAnnouncement(header, _)).traverse_ { fields =>
-        // a bound the node could not forecast is its own defect: the claim is counted, and no
-        // offer is recorded against a bound that is not the reference's
-        claim(fields) *> bound.traverse_(b =>
-          shared.recordOffer(vars, fields.point, LeiosRollForward.certRbOffer(fields, b))
+        // without the predecessor's view neither is recorded (`SJust llv`, `Kernel.hs:337-354` at
+        // d6856cd1)
+        bound.traverse_(b =>
+          claim(fields) *>
+            shared.recordOffer(vars, fields.point, LeiosRollForward.certRbOffer(fields, b))
         )
       }
 

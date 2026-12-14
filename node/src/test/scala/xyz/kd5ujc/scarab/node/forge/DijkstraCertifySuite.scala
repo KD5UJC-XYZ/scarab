@@ -701,10 +701,9 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 store.garbageCollect(LeiosStoreSuite.slot(point.slot.toBigInt.toLong + 1))
             )
             evicted <- decide(parent, slot, certifying)
-            // announced again, and its body fetched again with none of its transactions
-            again = EbPoint(LeiosStoreSuite.slot(point.slot.toBigInt.toLong + 2), point.hash)
+            // its body fetched again at the certified point, with none of its transactions
             _ <- LeiosStoreSuite.ok(
-              LeiosFetchRig.write(store, again, eb.body, Vector.empty)
+              LeiosFetchRig.write(store, point, eb.body, Vector.empty)
             )
             refetched <- decide(parent, slot, certifying)
             // the closure the certifier applies is the one block application reads, the immutable

@@ -166,7 +166,9 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
     }
   }
 
-  test("a bound the node could not forecast counts the claim and offers nothing") {
+  test(
+    "a certifying roll-forward whose predecessor's view is unknown records neither claim nor offer"
+  ) {
     fixture.flatMap { f =>
       for
         result <- peer(
@@ -177,7 +179,7 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
       yield
         assertEquals(result, Right(()))
         assertEquals(offers.size, 0)
-        assertEquals(claims, SortedMap(election -> announcement.hash))
+        assertEquals(claims.size, 0)
     }
   }
 

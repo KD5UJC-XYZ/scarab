@@ -135,10 +135,10 @@ trait LeiosStore[F[_]]:
   def lookupEbBody(point: EbPoint)(using Raise[F, LeiosStoreError]): F[Option[Bytes]]
 
   /** The transactions' hashes and bytes in body order, if the closure is complete
-    * (`lookupEbClosure`): the volatile partition's if it holds the body and its whole closure, and
-    * otherwise the immutable partition's, if it holds the body and every transaction, as it does
-    * for an endorser block copied whole, evicted and fetched again in part. The closure block
-    * application applies.
+    * (`lookupEbClosure`): the volatile partition's if it holds the body at this very point and its
+    * whole closure, and otherwise the immutable partition's, if it holds the body and every
+    * transaction, as it does for an endorser block copied whole, evicted and fetched again in part.
+    * The closure block application applies.
     */
   def lookupEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]
@@ -146,19 +146,19 @@ trait LeiosStore[F[_]]:
 
   /** The closure if the node has downloaded it, as the reference's reader gives it
     * (`lookupEbClosure`, `Impl/SQLite.hs:227-239` at ouroboros-consensus 2416493b): none while the
-    * volatile partition holds the body and not its whole closure (the reference's `Missing`, which
-    * an endorser block enters with its body, `Impl/SQLite/Insert.hs:143-150`, and leaves when its
-    * closure is complete, `:312-320`, or it is swept, `Impl/SQLite.hs:453-457`), and otherwise the
-    * closure of the partition that holds the body, the volatile one first (`sqlLookupEbClosure`,
-    * `Impl/SQLite/Read.hs:136-139`), if every transaction is written in it. That is the reference's
-    * answer for what the store holds once each write has landed; around a write, the reference's
-    * reader, which reads `Missing` apart from the partitions, can answer nothing a moment longer.
-    * It differs from [[lookupEbClosure]] only for an endorser block copied whole, evicted and
-    * fetched again in part, which it reads as not downloaded while the volatile partition holds
-    * that body. That pin's forger reads it to decide whether it certifies (`decideLeiosCertify`,
-    * `NodeKernel/Forge.hs:344-360`); Scarab's certifies without it, as rc-2026w49's, and reads it
-    * to tell whether the certifying block can carry transactions. The closure the forger applies,
-    * also for a block it prepares, is [[lookupEbClosure]]'s.
+    * volatile partition holds the body at this point and not its whole closure (the reference's
+    * `Missing`, which an endorser block enters with its body, `Impl/SQLite/Insert.hs:143-150`, and
+    * leaves when its closure is complete, `:312-320`, or it is swept, `Impl/SQLite.hs:453-457`),
+    * and otherwise the closure of the partition that holds the body, the volatile one first
+    * (`sqlLookupEbClosure`, `Impl/SQLite/Read.hs:136-139`), if every transaction is written in it.
+    * That is the reference's answer for what the store holds once each write has landed; around a
+    * write, the reference's reader, which reads `Missing` apart from the partitions, can answer
+    * nothing a moment longer. It differs from [[lookupEbClosure]] only for an endorser block copied
+    * whole, evicted and fetched again in part, which it reads as not downloaded while the volatile
+    * partition holds that body. That pin's forger reads it to decide whether it certifies
+    * (`decideLeiosCertify`, `NodeKernel/Forge.hs:344-360`); Scarab's certifies without it, as
+    * rc-2026w49's, and reads it to tell whether the certifying block can carry transactions. The
+    * closure the forger applies, also for a block it prepares, is [[lookupEbClosure]]'s.
     */
   def lookupDownloadedEbClosure(point: EbPoint)(using
       Raise[F, LeiosStoreError]

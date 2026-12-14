@@ -27,5 +27,9 @@
   was never voted on.
 - A failure of the endorser-block store during the write of a peer's answer stops the node also where the peer's client
   was stopped meanwhile. Before, the failure could go unreported.
-- A peer's answer written after the chain was promoted past its endorser block is dropped. Before, it brought back an
-  endorser block that had been collected.
+- A peer's answer written after the chain was promoted past its endorser block is dropped, unless the chain certified the
+  endorser block and still waits for its transactions. Before, it brought back an endorser block that had been collected.
+- An endorser block is copied to the immutable partition only once all its transactions are held. Before, one copied in
+  part was never completed.
+- A header that claims a certificate, on a block whose Leios parameters the node does not know, no longer counts against
+  the peer that sent it.

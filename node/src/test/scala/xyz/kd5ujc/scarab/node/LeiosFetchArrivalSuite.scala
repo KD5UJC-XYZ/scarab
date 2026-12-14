@@ -1104,7 +1104,8 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   }
 
   /** The answer with `eb` 's body, whose write waits while `meanwhile` changes the state: what was
-    * acquired, and the state after.
+    * acquired, and the state after. The body's settlement wakes the decision again, whatever it
+    * finds (`test_prunedWhileWriting`, which takes the arrival's own signal first).
     */
   private def writing(
       dir: Path,
@@ -1120,13 +1121,16 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         r <- rig(new Gated(store, gate), asking)
         client <- typed(r.arrival.block(peer, request, eb.encoded)).start
         _ <- gate.reached.take
+        _ <- r.shared.ready.tryTake
         _ <- r.shared.outstanding.update(meanwhile)
         _ <- gate.open.complete(())
         result <- client.joinWithNever
+        woken <- r.shared.ready.tryTake
         notes <- r.acquired
         after <- r.shared.outstanding.get
       yield
         assertEquals(result, Right(()))
+        assert(woken.nonEmpty, "the settlement wakes the decision")
         (notes, after)
     }
 
