@@ -1345,9 +1345,9 @@ class NodeImageTest(unittest.TestCase):
             path.write_text(script.replace("exec /opt/node-bin/2/cardano-cli", "echo theirs")
                             .replace("exec /opt/reference/bin/cardano-cli", "echo own"))
 
-            def ran(*args, socket=None, queried=None, cwd=None):
+            def ran(*args, socket=None, queried=None, cwd=None, cdpath=None):
                 env = {"PATH": "/usr/bin:/bin", **({"CARDANO_NODE_SOCKET_PATH": socket} if socket else {}),
-                       **({"DEVNET_QUERIED_SOCKET": queried} if queried else {})}
+                       **({"DEVNET_QUERIED_SOCKET": queried} if queried else {}), **({"CDPATH": cdpath} if cdpath else {})}
                 return subprocess.run(["/bin/sh", str(path), *args], capture_output=True, text=True,
                                       env=env, cwd=cwd, check=True).stdout.split()[0]
             self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock"), "theirs")
@@ -1374,6 +1374,12 @@ class NodeImageTest(unittest.TestCase):
             for spelling in ("node2/sock", "./node2/sock", "node2/../node2/sock", f"{pool2}/./sock"):
                 self.assertEqual(ran("query", "tip", "--socket-path", spelling, cwd=pool2.parent), "theirs",
                                  f"{spelling} names pool 2's socket from {pool2.parent}")
+            elsewhere = pathlib.Path(d) / "elsewhere"
+            (elsewhere / "node2").mkdir(parents=True)
+            self.assertEqual(ran("query", "tip", "--socket-path", "node2/sock", cwd=pool2.parent,
+                                 cdpath=str(elsewhere)), "theirs", "an exported CDPATH does not move the socket")
+            self.assertEqual(ran("query", "tip", "--socket-path", "/sock", cwd=pool2), "own",
+                             "a socket at the root is not one in the working directory")
             self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock.bak"), "own")
             self.assertEqual(ran("query", "tip", "--socket-path", "a b/socket/node2/sock"), "theirs",
                              "a path with a space is one argument")
