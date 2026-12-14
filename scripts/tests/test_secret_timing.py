@@ -140,7 +140,7 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(decision.counted, {}, "nothing counts towards a leak")
         self.assertEqual(decision.known, {"kb-zero": [1, 2, 3], "kh-zero": [2, 3]}, "every known count is kept")
         why = timing.summary(runs, decision)["why"]
-        self.assertIn("a known reading of its CPU model, counted towards no leak", why, "the reason is named")
+        self.assertIn("a known reading of its CPU model, excluded from leak confirmation", why, "the reason is named")
         self.assertIn("`kb-zero` in runs 1, 2, 3 on AMD EPYC 7763 64-Core Processor", why, "with its runs and CPU")
         self.assertIn("`kh-zero` 12.4 in run 2, 10.6 in run 3", why, "and the readings above the threshold")
 
@@ -161,6 +161,20 @@ class RuleTest(unittest.TestCase):
             with self.subTest(cpu=cpu):
                 runs = [parsed({"kh-zero": 25.0}, {"cpu": cpu}), parsed({"kh-zero": 20.0}, {"cpu": cpu}), parsed()]
                 self.assertEqual(timing.decide(runs).status, timing.LEAK, "only the model as the probe names it")
+
+    def test_a_listed_target_above_the_threshold_that_does_not_count_is_no_known_reading(self):
+        cases = {"in a blind run": {"kb-zero": 25.0, "control-vartime": 5.0},
+                 "within five times a noisy run's floor": {"kb-zero": 25.0, "control-field": 12.0}}
+        for case, statistics in cases.items():
+            with self.subTest(case=case):
+                runs = [parsed(statistics, EPYC_7763), parsed(None, EPYC_7763), parsed(None, EPYC_7763)]
+                decision = timing.decide(runs)
+                self.assertEqual(decision.status, timing.INCONCLUSIVE, "above 10, so no pass")
+                self.assertEqual(decision.above, {"kb-zero": [(1, 25.0)]}, "the reading is named as above")
+                self.assertEqual((decision.known, decision.counted), ({}, {}), "and is neither known nor counted")
+                self.assertIn("| the kb-zero | secret | *25.0* | 2.0 | 2.0 |  |", timing.markdown(runs, decision),
+                              "so it is in italics with no known marker")
+                self.assertNotIn("known reading", timing.summary(runs, decision)["why"], "nor the known reason")
 
     def test_every_known_reading_names_a_secret_target(self):
         for model, targets in timing.KNOWN_READINGS.items():
@@ -324,7 +338,7 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("## Secret-path timing: inconclusive", text, "the verdict heads it")
         self.assertIn("| the kb-zero | secret | *25.4* (known) | *19.2* (known) | 2.0 |  |", text,
                       "a known count in italics, marked, and in no run's count")
-        self.assertIn("a count that is a known reading of its CPU model counts towards none", text, "the rule says so")
+        self.assertIn("a count that is a known reading of its CPU model is excluded", text, "the rule says so")
         data = timing.summary(runs, decision)
         self.assertEqual(data["known"], {"kb-zero": [1, 2]}, "the summary keeps the known counts")
         self.assertEqual(data["known_readings"], {"AMD EPYC 7763 64-Core Processor": ["kb-zero", "kh-zero"]},

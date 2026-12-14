@@ -39,8 +39,10 @@ it, or the record is refused):
     when it is above the threshold and above `FACTOR` times the floor, the rule `TimingProbeMain` gives a target
     against its noise control ("t > 10 && t > 5 * noise");
   - a count of a target that `KNOWN_READINGS` lists for its run's CPU model is a known reading of that model: it is
-    named and counts towards no leak, and the target's reading is above the threshold, so no leak cannot be said;
-  - a leak is confirmed when one secret target counts in at least `CONFIRMATIONS` runs; a ratio of t statistics
+    named and excluded from leak confirmation, and the target's reading is above the threshold, so no leak cannot be
+    said;
+  - a leak is confirmed when one secret target counts in at least `CONFIRMATIONS` runs, known readings excluded; a
+    ratio of t statistics
     bounds no timing effect, so the summary says when a confirmation rests on noisy runs only;
   - otherwise the result is inconclusive when any secret target's statistic is above the threshold in any run (the
     summary names it and its readings), or when fewer than `CONFIRMATIONS` runs are clean;
@@ -129,9 +131,10 @@ REMOVE_TIMEOUT = 60
 SIZES = ("measurements", "proofs", "calibration_share", "pool", "crops", "min_crop_class")
 NO_LEAK, LEAK, INCONCLUSIVE, ERROR = 0, 1, 2, 3
 # The readings a CPU model gives on unchanged code, by its name as the probe reports it, and the targets each covers:
-# on that model a count of one of them is set aside as a known reading, never a leak. On the AMD EPYC 7763 the
-# all-zero scalar's multiplications read above the threshold every night the check ran there, and on no other model,
-# while the targets that use a secret as the node does read as the controls (#1734; docs/running/secret-timing.md).
+# on that model a count of one of them is set aside as a known reading, never a leak. On the AMD EPYC 7763, `kb-zero`
+# was confirmed every night the check ran there and `kh-zero` read above the threshold on two of them, on no other
+# model, while the targets that use a secret as the node does read as the controls (#1734;
+# docs/running/secret-timing.md).
 KNOWN_READINGS: dict[str, frozenset[str]] = {
     "AMD EPYC 7763 64-Core Processor": frozenset({"kb-zero", "kh-zero"}),
 }
@@ -437,10 +440,11 @@ def _known_text(runs: list[Run], decision: Decision) -> str:
     """The known readings set aside, each with its runs and their CPU models; empty when there are none."""
     if not decision.known:
         return ""
-    return "a known reading of its CPU model, counted towards no leak (docs/running/secret-timing.md): " + "; ".join(
-        f"`{ident}` in runs " + ", ".join(map(str, indices)) + " on "
-        + ", ".join(sorted({runs[index - 1].cpu or "unknown" for index in indices}))
-        for ident, indices in sorted(decision.known.items()))
+    readings = "; ".join(f"`{ident}` in runs " + ", ".join(map(str, indices)) + " on "
+                         + ", ".join(sorted({runs[index - 1].cpu or "unknown" for index in indices}))
+                         for ident, indices in sorted(decision.known.items()))
+    return ("a known reading of its CPU model, excluded from leak confirmation (docs/running/secret-timing.md): "
+            + readings)
 
 
 def _why(runs: list[Run], decision: Decision) -> str:
@@ -523,7 +527,7 @@ def markdown(runs: list[Run], decision: Decision) -> str:
         f"| Rule | a run is blind when its variable-time control is not above {limit}, noisy when its random/random, "
         f"same-seed or field-arithmetic control is above {limit}, clean otherwise; a secret target counts above {limit} in a "
         f"clean run, above {limit} and {FACTOR:g} times the floor in a noisy one; a leak is one target counted in "
-        f"{CONFIRMATIONS} runs; a count that is a known reading of its CPU model counts towards none; any secret "
+        f"{CONFIRMATIONS} runs; a count that is a known reading of its CPU model is excluded; any secret "
         f"target's reading above {limit} that is not a confirmed leak is inconclusive; docs/running/secret-timing.md |",
         "",
         "| Target | Role | " + " | ".join(f"Run {i}" for i in range(1, len(runs) + 1)) + " | Counted in runs |",

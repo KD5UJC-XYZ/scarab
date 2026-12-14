@@ -138,10 +138,10 @@ measurements is refused):
    noisy runs only.
 3. A count of a target that the program's table of known readings (`KNOWN_READINGS`) lists for its run's CPU model,
    as the probe names it, is a **known reading** of that model: the summary names it and marks it "(known)", and it
-   counts towards no leak. The table lists `kb-zero` and `kh-zero` on the AMD EPYC 7763 and nothing else
+   is excluded from leak confirmation. The table lists `kb-zero` and `kh-zero` on the AMD EPYC 7763 and nothing else
    ([why](#the-nightly-check)); a model or a target is added only by the owner's decision, recorded in the
    [decisions register](../decisions/process.md).
-4. A **leak is confirmed** when one secret target counts in two runs.
+4. A **leak is confirmed** when one secret target counts in two runs, known readings excluded.
 5. Otherwise the result is **inconclusive** when any secret target's statistic was above 10 in any run, counted or
    not, a known reading included, in a run of any kind (the summary names the target and its readings), or when
    fewer than two runs were clean.
@@ -229,9 +229,9 @@ the unchanged source under the merged method had by that date run only on the tw
 
 **The nightly check on that model** ([#1734](https://github.com/KD5UJC-XYZ/scarab/issues/1734)). Of sixteen nightly
 jobs from 2026-11-27 to 2026-12-13, the six that ran on the AMD EPYC 7763 ended in a confirmed leak of `kb-zero`
-(and of `kh-zero` too on 12-09), and the ten on other models found none. Between them nothing changed in the vendored
-curve code, the `vrf`, `kes` or `secret` packages, `SecretPathTiming`, this check's program or the JDK image, and
-every run on that model was clean.
+(and of `kh-zero` too on 12-09, the one other night it read above 10 being 12-01, in one run), and the ten on other
+models found none. Between them nothing changed in the vendored curve code, the `vrf`, `kes` or `secret` packages,
+`SecretPathTiming`, this check's program or the JDK image, and every run on that model was clean.
 
 | Nightly jobs, 2026-11-27 to 12-13 | AMD EPYC 7763, 6 nights | Xeon 6975P-C, EPYC 9V45, EPYC 9V74, 10 nights |
 |---|---|---|
@@ -242,18 +242,21 @@ every run on that model was clean.
 | proving, the output, KES signing | 1.2 to 3.6 | 0.8 to 4.3 |
 | the random/random, same-seed and field-arithmetic controls | 1.4 to 3.9 | 1.1 to 3.9 |
 
-The 7763 is the only model of those runners without AVX-512, so the JIT compiles other vector code for it, but that
-code is not the cause: jobs forced to AVX2 code (`-XX:UseAVX=2`) on the models that have AVX-512, and three runs on a
-machine without AVX-512 (an Intel Core Ultra 9 285K), found no leak, `kb-zero` reading 1.3 to 5.7. The effect needs
-that processor, or the virtual machine GitHub runs on it; the runners give no performance counters to tell which. On
-it the targets that use a secret as the node does read as the controls did, and no key or nonce is the all-zero
-scalar.
+The 7763 is the only model of those runners without AVX-512, so the JIT compiles other vector code for it. Taking
+AVX-512 away elsewhere did not reproduce the reading: jobs forced to AVX2 code (`-XX:UseAVX=2`) on the models that
+have AVX-512, and three runs on a machine without AVX-512 (an Intel Core Ultra 9 285K), found no leak, `kb-zero`
+reading 1.3 to 5.7. That does not rule out code the JIT compiles for the 7763 alone. Whether the cause is the
+processor, the virtual machine GitHub runs on it, the JIT's code for it or the multiplication is not known; the
+runners give no performance counters to tell. On that model the targets that use a secret as the node does read as
+the controls did. A clamped key is never the all-zero scalar, and a reduced nonce is only by a chance of about one in
+2^252.
 
 Since 2026-12-14 the check sets aside, on that model only, a count of `kb-zero` or `kh-zero` as a known reading
 ([rule step 3](#the-nightly-check)): the night ends inconclusive, green with a warning that names it, unless another
 target is confirmed. Every other target on that model, `kh-once` among them, counts as on any model, and on every
-other model nothing changed. A defect in the multiplications would not hide behind it: each deliberate leak of
-[Showing that it can fail](#running-it-by-hand) was confirmed on targets other than those two, proving among them.
+other model nothing changed. The check is blinder there: a change that showed on that model in those two targets
+alone would end inconclusive, not red. Each deliberate leak of [Showing that it can fail](#running-it-by-hand) was
+also confirmed on other targets, proving among them, but those were the only leaks tried.
 
 ## What a result means, and what to do
 
