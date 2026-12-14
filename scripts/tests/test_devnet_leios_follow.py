@@ -522,6 +522,59 @@ class JudgeFollowerTest(unittest.TestCase):
         self.assertIn("applied no block", self.judge(scala=[], events=[])["problems"][0])
 
 
+class RefusedRequestsTest(unittest.TestCase):
+    EB, OTHER = "ab" * 32, "cd" * 32
+    AT = "2026-12-13T19:58:46.724213241Z"
+
+    def line(self, error=None, port=59522, kind="LeiosInvalidRequest"):
+        """A reference node's line as cardano-node writes it."""
+        return json.dumps({"at": self.AT, "ns": "Consensus.LeiosPeer.InvalidRequest", "sev": "Warning", "data": {
+            "error": error or f"ExnLeiosUnknownBlockRequested (10, {self.EB})", "kind": kind,
+            "peer": {"connectionId": f"127.0.0.1:3001 127.0.0.1:{port}"}}})
+
+    def offer(self, slot=10, eb=None, part="body"):
+        return {"event": "leiosNotifyOffer", "connection": 3, "slot": slot, "ebHash": eb or self.EB, "part": part}
+
+    def judge(self, lines, events, certifies=False):
+        ref = reference((None, False), (self.EB, False), (None, certifies))
+        return lf.refused_verdict({1: lf.refused_requests(lines, [3001, 3002])}, events, ref)
+
+    def test_the_followers_refusals_are_read_and_another_nodes_left_out(self):
+        txs = f"ExnLeiosUnknownTxsRequested (12, {self.OTHER}) [0,3]"
+        got = lf.refused_requests([self.line(), self.line(port=3002), self.line(kind="LeiosBlockRequested"), "noise",
+                                   "LeiosInvalidRequest cut off", self.line(txs)], [3001, 3002])
+        self.assertEqual(got, [
+            {"at": self.AT, "request": "ExnLeiosUnknownBlockRequested", "slot": 10, "ebHash": self.EB},
+            {"at": self.AT, "request": "ExnLeiosUnknownTxsRequested", "slot": 12, "ebHash": self.OTHER}])
+
+    def test_an_uncertified_block_the_follower_was_offered_was_dropped(self):
+        v = self.judge([self.line()], [self.offer()])
+        self.assertEqual(v["problems"], [])
+        self.assertEqual([(d["node"], d["slot"], d["ebHash"]) for d in v["dropped"]], [(1, 10, self.EB)])
+
+    def test_a_request_for_what_was_not_offered_is_a_problem(self):
+        for name, events in (("no offer", []), ("another slot", [self.offer(slot=11)]),
+                             ("another block", [self.offer(eb=self.OTHER)]), ("the closure", [self.offer(part="closure")])):
+            with self.subTest(name):
+                v = self.judge([self.line()], events)
+                self.assertEqual(v["dropped"], [])
+                self.assertEqual(len(v["problems"]), 1)
+                self.assertIn("was not offered", v["problems"][0])
+
+    def test_transactions_need_the_closures_offer(self):
+        txs = self.line(f"ExnLeiosUnknownTxsRequested (10, {self.EB}) [0]")
+        self.assertIn("was not offered", self.judge([txs], [self.offer()])["problems"][0])
+        self.assertEqual(self.judge([txs], [self.offer(part="closure")])["problems"], [])
+
+    def test_a_refusal_of_a_certified_block_is_a_problem(self):
+        v = self.judge([self.line()], [self.offer()], certifies=True)
+        self.assertIn("certifies", v["problems"][0])
+
+    def test_an_error_this_does_not_read_is_a_problem(self):
+        v = self.judge([self.line("ExnLeiosSomethingElse")], [self.offer()])
+        self.assertIn("ExnLeiosSomethingElse", v["problems"][0])
+
+
 class CommonChainTest(unittest.TestCase):
     def test_the_part_every_node_holds(self):
         r = reference((None, False), (None, False), (None, False))

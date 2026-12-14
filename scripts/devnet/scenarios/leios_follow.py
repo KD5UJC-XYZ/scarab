@@ -26,6 +26,10 @@ line's own `level`, the node's overrides by kind and field, else the kind's seve
 unparsed output; and when the same-point ledger state is equal on every byte. A fork within `k` blocks of the tip
 (kept as `forkAtStop`), a gap in the follower's chain, a roll-back to a point it did not hold, an uncompared ledger
 state or no certifying block is incomplete, never a pass (CNF-2); a deeper fork fails.
+
+A reference node ends its connection with a peer that asks it for an endorser block, or for transactions of one, it
+does not hold. Each such refusal of a request of the follower's is read from the nodes' logs (`refused_requests`)
+and has to be explained (`refused_verdict`): one at a point the follower was never offered fails the run.
 """
 import json
 import re
@@ -60,6 +64,12 @@ OVERRIDES = {
 }
 # the hard-fork era indexes of a block query: Shelley to Conway, and Dijkstra (7) under the Leios build
 LEIOS_ERAS = range(1, 8)
+# A refused LeiosFetch request in a reference node's log: the `error` of its `LeiosInvalidRequest` line, the `show` of
+# `ExnLeiosInvalidRequest` (ouroboros-consensus d6856cd1
+# `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Server.hs:58-66`), which names the point asked for; and the part of
+# the endorser block a peer has to have offered before each is asked for (`part` of the follower's `leiosNotifyOffer`).
+REFUSED_REQUEST = re.compile(r"(ExnLeiosUnknown(?:Block|Txs)Requested) \((\d+), ([0-9a-f]{64})\)")
+OFFERED_PART = {"ExnLeiosUnknownBlockRequested": "body", "ExnLeiosUnknownTxsRequested": "closure"}
 STOP_SECONDS = 30
 
 
@@ -252,6 +262,67 @@ def judge_follower(reference, scala, store, events, other, kinds, security_param
             "ebClosuresHeld": sum(1 for held in stored if held.get("closureTxs") is not None),
             "certifyingBlocksApplied": sum(1 for c in certifying if c["closureTxs"] is not None),
             "certifying": certifying, "errorLines": len(errors), "warnings": warnings, "ledger": ledger}
+
+
+def refused_requests(lines, ports):
+    """The requests of the follower's that a reference node refused, from its JSON log lines: [{at, request, slot,
+    ebHash}], `request` the exception's constructor, or None with the trace's `error` where it is not one this reads.
+    A refusal of another reference node is left out: those connect from the ports they listen on (`ports`), the
+    follower from one of its own."""
+    refused = []
+    for line in lines:
+        if "LeiosInvalidRequest" not in line:
+            continue
+        try:
+            trace = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        data = trace.get("data") if isinstance(trace, dict) else None
+        if not isinstance(data, dict) or data.get("kind") != "LeiosInvalidRequest":
+            continue
+        remote = str((data.get("peer") or {}).get("connectionId")).rpartition(":")[2]
+        if remote in {str(p) for p in ports}:
+            continue
+        error = str(data.get("error"))
+        m = REFUSED_REQUEST.match(error)
+        refused.append({"at": trace.get("at"), "request": m[1], "slot": int(m[2]), "ebHash": m[3]} if m else
+                       {"at": trace.get("at"), "request": None, "error": error[:300]})
+    return refused
+
+
+def refused_verdict(refused, events, reference):
+    """Whether the reference nodes' refusals of the follower's requests ({node: `refused_requests`}) are explained:
+    {"problems", "dropped"}. `events` is the follower's log and `reference` the chain every reference node holds.
+
+    A refusal is explained where the follower was offered that part of the endorser block at that point, and no block
+    of the reference chain certifies it. A node reads a point older than its last promotion in its immutable
+    partition, which holds certified endorser blocks alone (`readPartition`, ouroboros-consensus d6856cd1
+    `Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs:115-139`), so it refuses what it offered once its chain
+    has settled past it. Those are `dropped`. Any other is a problem: a point never offered, or an endorser block the
+    node keeps.
+
+    Not checked: which peer offered it, as the follower's log names its connections by numbers of its own; that the
+    offer came first, as the follower writes it just after its fetch logic knows it; and that the node had settled
+    past the point when it refused it."""
+    offers = {(e.get("slot"), e.get("ebHash"), e.get("part")) for e in events if e.get("event") == "leiosNotifyOffer"}
+    certified = {(parent["slot"], parent["announces"]) for parent, b in zip(reference, reference[1:])
+                 if b["certifies"]}
+    problems, dropped = [], []
+    for node, requests in sorted(refused.items()):
+        for r in requests:
+            if r["request"] is None:
+                problems.append(f"node {node} refused a request of the follower's, and the trace names no point this "
+                                f"reads: {r['error']}")
+                continue
+            part = OFFERED_PART[r["request"]]
+            where = f"node {node} refused the {part} of endorser block ({r['slot']}, {r['ebHash'][:16]}) at {r['at']}"
+            if (r["slot"], r["ebHash"]) in certified:
+                problems.append(f"{where}, which a block of the reference chain certifies")
+            elif (r["slot"], r["ebHash"], part) not in offers:
+                problems.append(f"{where}, which the follower was not offered")
+            else:
+                dropped.append({"node": node, **r})
+    return {"problems": problems, "dropped": dropped}
 
 
 def whole_verdict(whole):
