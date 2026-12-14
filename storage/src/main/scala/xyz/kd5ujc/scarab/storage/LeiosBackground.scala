@@ -10,11 +10,11 @@ import xyz.kd5ujc.scarab.protocol.{EbPoint, ReferenceBuild}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** What the chain database's background reads to drive the Leios store, as ouroboros-consensus
-  * 2416493b's does (`Storage/ChainDB/Impl/Background.hs`): the endorser blocks that a copy to the
-  * immutable store certifies, which it promotes (`copyToImmutableDB`, 230-292), and the store's
-  * errors as the chain database's. [[ChainStorage]] makes the calls: the promotion once the copied
-  * blocks are appended, before the copy's collection is scheduled, and the store's collection after
-  * the received log's, at the same slot (`garbageCollectBlocks`, 547-559).
+  * d6856cd1's does (`Storage/ChainDB/Impl/Background.hs`): the endorser blocks that the blocks of a
+  * copy to the immutable store certify, which it promotes (`copyToImmutableDB`, 221-302), and the
+  * store's errors as the chain database's. [[ChainStorage]] makes the calls: the promotion before
+  * any of the blocks is appended, and the store's collection after the received log's, at the same
+  * slot (`garbageCollectBlocks`).
   */
 object LeiosBackground:
   /** The fields of a block that the promotion reads: those of the reference's VolatileDB

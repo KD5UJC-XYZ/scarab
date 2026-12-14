@@ -1249,75 +1249,30 @@ class MirrorDijkstraSuite extends CatsEffectSuite:
 end MirrorDijkstraSuite
 
 object MirrorDijkstraSuite:
+  import cats.mtl.Raise
+  import xyz.kd5ujc.scarab.protocol.LeiosWord.Word32
+  import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, UnexpectedLeiosStore}
+
   /** An endorser-block store that records each closure asked for and holds none; nothing else of it
     * is read.
     */
   final class Recording(asked: cats.effect.Ref[IO, Vector[EbPoint]])
-      extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
-    import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LocalFill}
-    import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
-    import cats.mtl.Raise
-    import scala.collection.immutable.{SortedMap, SortedSet}
-    private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the block rules"))
-    def writeEbBody(
-        point: EbPoint,
-        body: LeiosEb,
-        fills: Vector[LocalFill],
-        txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]) = unread
-    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[IO, LeiosStoreError]) =
-      unread
-    def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = IO.pure(None)
-    def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+      extends UnexpectedLeiosStore("not read by the block rules"):
+    override def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) = IO.pure(None)
+    override def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       asked.update(_ :+ point).as(None)
-    def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) = unread
-    def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
-        Raise[IO, LeiosStoreError]
-    ) =
-      unread
-    def scanEbPoints(using Raise[IO, LeiosStoreError]) = unread
-    def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
-      unread
-    def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = unread
-    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
-        Raise[IO, LeiosStoreError]
-    ) = unread
 
   /** An endorser-block store whose closures, downloaded and applied alike, are `closures`; nothing
     * else of it is read.
     */
   final class Holding(closures: Map[EbPoint, Vector[(LeiosTxHash, Bytes)]])
-      extends xyz.kd5ujc.scarab.storage.LeiosStore[IO]:
-    import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LocalFill}
-    import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
-    import cats.mtl.Raise
-    import scala.collection.immutable.{SortedMap, SortedSet}
-    private def unread[A]: IO[A] = IO.raiseError(new AssertionError("not read by the certifier"))
-    def writeEbBody(
-        point: EbPoint,
-        body: LeiosEb,
-        fills: Vector[LocalFill],
-        txs: SortedMap[Int, Bytes]
-    )(using Raise[IO, LeiosStoreError]) = unread
-    def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using Raise[IO, LeiosStoreError]) =
-      unread
+      extends UnexpectedLeiosStore("not read by the certifier"):
     // the body as the store writes one of the closure's transactions (`LeiosEb.encode`)
-    def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+    override def lookupEbBody(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       IO.pure(
         closures.get(point).map(c => LeiosEb.encode(c.map((t, b) => t -> Word32.wrap(b.size))))
       )
-    def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+    override def lookupEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       IO.pure(closures.get(point))
-    def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
+    override def lookupDownloadedEbClosure(point: EbPoint)(using Raise[IO, LeiosStoreError]) =
       IO.pure(closures.get(point))
-    def batchRetrieveTxs(point: EbPoint, offsets: SortedSet[Int])(using
-        Raise[IO, LeiosStoreError]
-    ) =
-      unread
-    def scanEbPoints(using Raise[IO, LeiosStoreError]) = unread
-    def scanCompleteEbClosuresNotOlderThanSlot(slot: Word64)(using Raise[IO, LeiosStoreError]) =
-      unread
-    def garbageCollect(slot: Word64)(using Raise[IO, LeiosStoreError]) = unread
-    def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
-        Raise[IO, LeiosStoreError]
-    ) = unread

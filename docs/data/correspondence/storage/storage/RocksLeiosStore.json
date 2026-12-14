@@ -222,53 +222,23 @@
   },
   "def storage.RocksLeiosStore#promoteToImmutable": {
    "class": "Gap",
-   "digest": "ee3765cf63beeb86",
+   "digest": "076f6aa775110a4c",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "a closure is copied only whole, as rc-2026w49 (d6856cd1, Maintenance.hs:145-157) promotes it; a promoted row whose closure is in part waits for the rest, where the reference refuses the promotion",
+   "note": "asked of the endorser block's hash, whose one body and closure the layout holds: one held whole only at another point of the hash is promoted, where the reference asks at the point and refuses it; an incomplete one is a typed error that names every one of them, where the reference throws at the first; a copy an earlier build made of part of a closure is completed",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
      "lines": [
-      96,
-      101
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sqlPromoteToImmutable"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Queries.hs",
-     "lines": [
-      118,
-      127
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "sql_pin_eb"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
-     "lines": [
-      112,
+      104,
       168
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "copyEbToImmutable"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Maintenance.hs",
-     "lines": [
-      126,
-      128
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "promotedSlotVar"
+     "symbol": "sqlPromoteToImmutable"
     }
    ]
   },
@@ -488,6 +458,12 @@
     "val storage.RocksLeiosStore.GcBatch"
    ],
    "reason": "how the store's RocksDB keeps the reference's guarantees: a read through a snapshot (the reference reads inside one SQLite transaction, dbWithTransaction), the volatile partition's rows held in memory with the volatile and copied ones a mark visits and the hashes with a marked row (its idx_ebs_sweepable and idx_ebs_markedForGc indexes), the size of a collection's batch, and the staging directory a new store is made in and published from by an atomic rename"
+  },
+  {
+   "definitions": [
+    "def storage.RocksLeiosStore#keepIncomplete"
+   ],
+   "reason": "part of the Improvement at the open approved on 2026-11-21 (docs/decisions.md): what the store holds of a certified endorser block it lacks in part is pinned until its closure is written; the reference has no such state, as it cuts its immutable store before the block that certifies such a one (ChainDB/Impl.hs:179-193 at d6856cd1)"
   },
   {
    "definitions": [

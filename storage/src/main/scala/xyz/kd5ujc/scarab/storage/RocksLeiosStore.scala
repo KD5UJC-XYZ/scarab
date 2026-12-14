@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.storage
 
+import cats.data.NonEmptyVector
 import cats.effect.{Async, Poll, Ref, Resource}
 import cats.effect.std.{Mutex, SecureRandom, Semaphore, UUIDGen}
 import cats.mtl.Raise
@@ -227,12 +228,12 @@ final class RocksLeiosStore[F[_]] private (
   /** The reference's copier, for a hash whose volatile partition will hold the body `eb` and a
     * closure of `txs` once this write is done: if a row of the hash is pinned and the closure is
     * whole, the newest row, the body and the closure go into the immutable partition, each only if
-    * it is not there yet (`copyEbToImmutable`, `Impl/SQLite/Maintenance.hs:112-168`;
-    * `sql_copy_insert_eb`, `sql_copy_insert_ebBody` and `sql_copy_insert_ebClosures`,
-    * `Impl/SQLite/Queries.hs:142-164` at 2416493b), and the pinned rows become copied
-    * (`sql_mark_as_copied`, `Queries.hs:125-127`). While the closure is in part the row stays
-    * pinned, and its point takes the rest (`passed`): a closure is promoted whole or not at all
-    * (`Impl/SQLite/Maintenance.hs:145-157` at d6856cd1).
+    * it is not there yet, so a copy an earlier build made of part of a closure is completed
+    * (`copyEbToImmutable`, `Impl/SQLite/Maintenance.hs:112-168`; `sql_copy_insert_eb`,
+    * `sql_copy_insert_ebBody` and `sql_copy_insert_ebClosures`, `Impl/SQLite/Queries.hs:142-164` at
+    * 2416493b), and the pinned rows become copied (`sql_mark_as_copied`, `Queries.hs:125-127`).
+    * While the closure is in part the row stays pinned, and its point takes the rest (`passed`): a
+    * closure is promoted whole or not at all (`Impl/SQLite/Maintenance.hs:145-157` at d6856cd1).
     */
   private def copied(
       p: Points,
@@ -254,11 +255,13 @@ final class RocksLeiosStore[F[_]] private (
         )
       val stored =
         Option.unless(has(Family.ImmBodies, key))(Op.Put(Family.ImmBodies, key, eb.encoded.toArray))
+      val begun = has(Family.ImmClosures, key)
       val closure =
-        if has(Family.ImmClosures, key) then Vector.empty
-        else
-          Op.Put(Family.ImmClosures, key, Empty) +:
-            txs.toVector.map((o, tx) => Op.Put(Family.ImmTxs, txKey(key, o), tx.toArray))
+        Option.unless(begun)(Op.Put(Family.ImmClosures, key, Empty)).toVector ++
+          txs.toVector.collect {
+            case (o, tx) if !begun || !has(Family.ImmTxs, txKey(key, o)) =>
+              Op.Put(Family.ImmTxs, txKey(key, o), tx.toArray)
+          }
       val marks = pinned.toVector.map((slot, r) =>
         Op.Put(Family.VolEbs, pointKey(slotBits(slot), key), volValue(r.size, EbStatus.Copied))
       )
@@ -476,47 +479,86 @@ final class RocksLeiosStore[F[_]] private (
         }
     }
 
-  /** Promote the points' endorser blocks (`sqlPromoteToImmutable`,
-    * `Impl/SQLite/Maintenance.hs:96-101` at 2416493b): every volatile or marked row of each hash is
-    * pinned (`sql_pin_eb`, `Impl/SQLite/Queries.hs:118-120`), and the copier copies a hash whose
-    * volatile partition holds its closure. The promoted slot then moves to `slot`, never back
-    * (`Impl/SQLite/Maintenance.hs:126-128` at d6856cd1).
+  /** Whether the immutable partition holds the body and every transaction the body lists. */
+  private def promoted(hash: EbHash, key: Array[Byte])(using
+      ReadOptions
+  ): Either[LeiosStoreError, Boolean] =
+    body(Partition.Immutable, hash, key).map(
+      _.exists(eb => (0 until eb.size).forall(o => has(Family.ImmTxs, txKey(key, o))))
+    )
+
+  /** Promote the points' endorser blocks, all of them or none, in one write
+    * (`sqlPromoteToImmutable`, ouroboros-consensus d6856cd1 `Impl/SQLite/Maintenance.hs:104-168`).
+    * One the immutable partition holds whole needs no copy, whatever the volatile one still holds
+    * of it. One whose whole closure the volatile partition holds is copied ([[copied]]), every row
+    * of its hash pinned and then copied in the one batch; what an earlier copy made of part of the
+    * closure lacks is added to it. Any other is incomplete: nothing is written, and the promoted
+    * slot stays. Otherwise the promoted slot moves to `slot`, never back (126-128).
+    *
+    * The reference asks at the point; this layout holds one closure per hash, so it is asked of the
+    * hash (#1688).
     */
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[F, LeiosStoreError]
   ): F[Unit] =
     writing { p =>
+      def copy(q: Points, hash: EbHash, key: Array[Byte]) =
+        (body(Partition.Volatile, hash, key), transactions(Partition.Volatile, key)).mapN {
+          (stored, txs) =>
+            stored
+              .filter(eb => txs.sizeIs == eb.size && q.rowsOf(hash).nonEmpty)
+              .map { eb =>
+                val pinned =
+                  q.rowsOf(hash)
+                    .keys
+                    .foldLeft(q)((acc, s) => acc.restated(hash, s, EbStatus.Certified))
+                copied(pinned, hash, key, eb, txs)
+              }
+        }
       points
+        .distinctBy(_.hash)
+        .foldLeftM((Vector.empty[Op], p, Set.empty[EbHash])) { case ((ops, q, incomplete), point) =>
+          for
+            key <- hashKey(point.hash)
+            done <- promoted(point.hash, key)
+            step <-
+              if done then Right((ops, q, incomplete))
+              else
+                copy(q, point.hash, key).map(
+                  _.fold((ops, q, incomplete + point.hash))((more, next) =>
+                    (ops ++ more, next, incomplete)
+                  )
+                )
+          yield step
+        }
+        .flatMap { (ops, next, incomplete) =>
+          NonEmptyVector
+            .fromVector(points.distinct.filter(p => incomplete(p.hash)))
+            .fold[Either[LeiosStoreError, Unit]](Right(commit(ops)))(points =>
+              Left(LeiosStoreError.IncompleteClosures(points))
+            )
+            .as(((), next.promotedTo(slot)))
+        }
+    }
+
+  def keepIncomplete(points: NonEmptyVector[EbPoint])(using Raise[F, LeiosStoreError]): F[Unit] =
+    writing { p =>
+      points.toVector
         .map(_.hash)
         .distinct
-        .foldLeftM((Vector.empty[Op], p)) { case ((ops, q), hash) =>
-          hashKey(hash).flatMap { key =>
-            val pins = q.rowsOf(hash).toVector.collect {
-              case (slot, r) if r.status == EbStatus.Volatile || r.status == EbStatus.Marked =>
-                (slot, r)
-            }
-            val pinned = pins.foldLeft(q)((acc, s) => acc.restated(hash, s._1, EbStatus.Certified))
-            val pinOps = pins.map((slot, r) =>
-              Op.Put(
-                Family.VolEbs,
-                pointKey(slotBits(slot), key),
-                volValue(r.size, EbStatus.Certified)
+        .traverse(hash => hashKey(hash).map(hash -> _))
+        .map { keyed =>
+          val (ops, next) = keyed.foldLeft((Vector.empty[Op], p)) { case (acc, (hash, key)) =>
+            acc._2.rowsOf(hash).foldLeft(acc) { case ((ops, q), (slot, row)) =>
+              val pin = volValue(row.size, EbStatus.Certified)
+              (
+                ops :+ Op.Put(Family.VolEbs, pointKey(slotBits(slot), key), pin),
+                q.restated(hash, slot, EbStatus.Certified)
               )
-            )
-            val copying =
-              if !has(Family.VolClosures, key) then Right((Vector.empty[Op], pinned))
-              else
-                (body(Partition.Volatile, hash, key), transactions(Partition.Volatile, key)).mapN {
-                  (eb, txs) =>
-                    eb.fold((Vector.empty[Op], pinned))(b => copied(pinned, hash, key, b, txs))
-                }
-            // a pin and the copy's mark of the same row: the mark is the later put
-            copying.map((copy, next) => (ops ++ pinOps ++ copy, next))
+            }
           }
-        }
-        .map { (ops, next) =>
           commit(ops)
-          ((), next.promotedTo(slot))
+          ((), next)
         }
     }
 

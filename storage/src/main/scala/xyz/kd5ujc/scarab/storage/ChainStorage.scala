@@ -147,6 +147,12 @@ enum StorageEvent:
     */
   case PerformedGC(slot: BigInt)
 
+  /** Endorser blocks that immutable blocks certify and that the Leios store holds whole in neither
+    * partition, found by the open's promotion ([[ChainStorage.open]]): they are left out of it, and
+    * cannot be served or applied again from this database.
+    */
+  case EndorserBlocksIncomplete(points: cats.data.NonEmptyVector[EbPoint])
+
   /** The volatile chain was rebuilt from the log: `resumed` blocks applied on top of the immutable
     * state, `dropped` logged blocks after the immutable tip that were not (they do not apply, or
     * there were more than `k`) and will be fetched again.
@@ -671,7 +677,8 @@ object ChainStorage:
             _,
             config.byronEpochSlots,
             logged.chain.headOption.map(_._1.slot),
-            config.referenceBuild
+            config.referenceBuild,
+            events
           )
         )
       )
@@ -757,20 +764,31 @@ object ChainStorage:
       last: LeiosBackground.Info,
       points: Vector[EbPoint]
   )(using Raise[F, StorageError]): F[Unit] =
-    Word64
-      .from(last.slot)
-      .toOption
-      .traverse_(eb.promoteToImmutable(_, points)(using LeiosBackground.lifted[F]))
+    given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
+    promoting(eb, last, points)
 
-  /** Promote in `eb` the endorser blocks that the immutable blocks certify, as the copies promote
-    * them ([[Persistence]]), for the blocks whose promotion a run may not have reached: a copy
-    * appends its blocks before it promotes, so a run that stopped in between, or whose promotion
-    * failed, left a certifying block immutable and its endorser block unpinned. The reference has
-    * that window (`copyToImmutableDB`, `Storage/ChainDB/Impl/Background.hs` 262 and 285 at
-    * ouroboros-consensus 2416493b) and nothing at its open closes it (`openDBInternal`,
-    * `ChainDB/Impl.hs` 180-300; its copier resumes pinned rows only, `LeiosDB/Impl/SQLite.hs`
-    * 157-161), so its next collection can delete the endorser block; this open closes it, an
-    * Improvement (the decisions register, docs/decisions.md, 2026-11-21, #830).
+  /** [[promotedTo]], the store's error raised as it is. */
+  private def promoting[F[_]: Async](
+      eb: LeiosStore[F],
+      last: LeiosBackground.Info,
+      points: Vector[EbPoint]
+  )(using Raise[F, LeiosStoreError]): F[Unit] =
+    Word64.from(last.slot).toOption.traverse_(eb.promoteToImmutable(_, points))
+
+  /** Promote in `eb` the endorser blocks that the immutable blocks certify, for a database an
+    * earlier build left with one not promoted: its copies appended their blocks before they
+    * promoted, so a run that stopped in between, or whose promotion failed, left a certifying block
+    * immutable and its endorser block unpinned, for the next collection to delete. A copy now
+    * promotes first ([[Persistence]]), as the reference's does. This step is an Improvement on the
+    * reference of ouroboros-consensus 2416493b, which had the window and nothing at its open to
+    * close it (the decisions register, docs/decisions.md, 2026-11-21, #830).
+    *
+    * One the store no longer holds whole cannot be promoted: it is reported
+    * ([[StorageEvent.EndorserBlocksIncomplete]]), what the store holds of it is kept from
+    * collection until its closure is whole ([[LeiosStore.keepIncomplete]]), and the others are
+    * promoted without it. The reference instead cuts its ImmutableDB before the block that
+    * certifies such a one (`immCheckExternalCompleteness`, `ChainDB/Impl.hs` 179-193 at d6856cd1),
+    * which this open does not do yet (#1688).
     *
     * The blocks walked are the immutable blocks at or after the slot of the oldest block the
     * selected-chain log holds (`floor`), with the predecessor of the first. Each block is logged by
@@ -779,15 +797,16 @@ object ChainStorage:
     * Every block of a copy whose promotion did not return is above the tip before that copy, so it
     * is still logged, and walked, however many blocks the copy held and whatever slot its endorser
     * block is held at: the walk is bounded by what an interrupted copy could have appended, not by
-    * the slots of the store's points. Promotion changes nothing for an endorser block already
-    * promoted or copied. An empty log walks nothing.
+    * the slots of the store's points. Promotion changes nothing for an endorser block the immutable
+    * partition holds whole. An empty log walks nothing.
     */
   private def reconciled[F[_]: Async](
       store: ImmutableStore[F],
       eb: LeiosStore[F],
       byronEpochSlots: BigInt,
       floor: Option[BigInt],
-      referenceBuild: Option[ReferenceBuild]
+      referenceBuild: Option[ReferenceBuild],
+      events: StorageEvents[F]
   )(using Raise[F, StorageError], Raise[F, ChainError]): F[Unit] =
     val F = Async[F]
     def info(raw: Bytes): F[LeiosBackground.Info] =
@@ -820,7 +839,18 @@ object ChainStorage:
             }
         yield tip.map(_ -> points)
       }
-      _ <- found.flatten.traverse_((tip, points) => promotedTo(eb, tip, points))
+      _ <- found.flatten.traverse_((tip, points) =>
+        Handle
+          .allow[LeiosStoreError](promoting(eb, tip, points))
+          .rescue {
+            case LeiosStoreError.IncompleteClosures(lacking) =>
+              given Raise[F, LeiosStoreError] = LeiosBackground.lifted[F]
+              events.emit(StorageEvent.EndorserBlocksIncomplete(lacking)) *>
+                eb.keepIncomplete(lacking) *>
+                promotedTo(eb, tip, points.filterNot(lacking.toVector.contains))
+            case other => StorageError.LeiosStore(other).raise[F, Unit]
+          }
+      )
     yield ()
 
   /** Rebuild the volatile chain from the log: apply the logged blocks after the immutable tip, in
@@ -965,13 +995,13 @@ object ChainStorage:
     case Undecodable(error: ChainError)
     case Defect(cause: Throwable)
 
-  /** A step of the copy runner's round ([[Persistence]]): the append of a block, the promotion of
-    * the endorser blocks the copied blocks certify, the collection scheduled, the ledger's work for
-    * one aged extension, the collection of the selected-chain log.
+  /** A step of the copy runner's round ([[Persistence]]), in the round's order: the promotion of
+    * the endorser blocks the blocks to copy certify, the append of a block, the collection
+    * scheduled, the ledger's work for one aged extension, the collection of the selected-chain log.
     */
   enum CopyStep:
-    case Append(ref: BlockRef)
     case Promote
+    case Append(ref: BlockRef)
     case Schedule(slot: BigInt)
     case Advance(ref: BlockRef)
     case Collect
@@ -1093,8 +1123,8 @@ object ChainStorage:
     * schedules one collection of the VolatileDB for the slot of the new ImmutableDB tip
     * (`scheduleGC`, 284 and 557-576). Here the worker's [[extended]] logs the block (the
     * VolatileDB's write) and stages what it ages; [[published]], once the follower has published
-    * the chain, makes the staged blocks the copy runner's ([[copies]]), which copies them, promotes
-    * the endorser blocks they certify, schedules one collection of the received log, and then
+    * the chain, makes the staged blocks the copy runner's ([[copies]]), which promotes the endorser
+    * blocks they certify, copies them, schedules one collection of the received log, and then
     * advances the backing store and takes a snapshot for each aged extension in order
     * ([[advanced]]), before it collects the selected-chain log. The selected chain's blocks that
     * are aged but not yet copied stay in `pending`, in front of the ones still volatile, and the
@@ -1118,7 +1148,7 @@ object ChainStorage:
     * @param stopped
     *   Completed when the copy runner or the received log's collections stopped on a failure.
     * @param leios
-    *   The run's endorser-block store, in which each copy promotes what it certifies.
+    *   The run's endorser-block store, in which each copy first promotes what it certifies.
     * @param staged
     *   The extensions since the chain was last published that aged blocks past `k`, oldest first.
     * @param copier
@@ -1232,13 +1262,15 @@ object ChainStorage:
 
     /** Copy the blocks of `aged`, oldest first, and then do what follows a copy, in the reference's
       * order (`copyAndTrigger`, `Storage/ChainDB/Impl/Background.hs` 270-284, ouroboros-consensus
-      * 82ecba329): the copy ([[copiedOne]], one block at a time), the endorser blocks the copied
-      * blocks certify promoted (`copyToImmutableDB` at 2416493b, 230-292), one collection of the
-      * received log scheduled for the slot of the new immutable tip, timed from now, then the
-      * ledger's work for each aged extension in order (the backing store brought to it and a
-      * snapshot when one is due, [[advanced]]), as the reference triggers its LedgerDB's snapshot
-      * and collection once the copy returns, and last the collection of the selected-chain log.
-      * Each step is masked, so a stop lands between steps.
+      * 82ecba329): the endorser blocks the blocks certify promoted, before any of the blocks is
+      * appended (`copyToImmutableDB`, 221-268 at d6856cd1), so that every block the immutable store
+      * holds has its certified endorser block promoted and a promotion that fails appends nothing;
+      * the copy ([[copiedOne]], one block at a time); one collection of the received log scheduled
+      * for the slot of the new immutable tip, timed from now, then the ledger's work for each aged
+      * extension in order (the backing store brought to it and a snapshot when one is due,
+      * [[advanced]]), as the reference triggers its LedgerDB's snapshot and collection once the
+      * copy returns, and last the collection of the selected-chain log. Each step is masked, so a
+      * stop lands between steps.
       */
     private def copyAndTrigger(aged: cats.data.NonEmptyVector[Aged[S]])(using
         cats.mtl.Raise[F, StorageError],
@@ -1249,10 +1281,12 @@ object ChainStorage:
       for
         // the immutable tip before the copy, the predecessor of its first block
         previous <- leios.flatTraverse(_ => store.tip)
-        batch <- blocks.traverse(ref => beforeStep(CopyStep.Append(ref)) *> copiedOne(ref))
         _ <- leios.traverse_(eb =>
-          beforeStep(CopyStep.Promote) *> F.uncancelable(_ => promoted(eb, previous, batch))
+          beforeStep(CopyStep.Promote) *> F.uncancelable(_ =>
+            oldest(blocks).flatMap(promoted(eb, previous, _))
+          )
         )
+        _ <- blocks.traverse_(ref => beforeStep(CopyStep.Append(ref)) *> copiedOne(ref))
         _ <- tip.traverse_(t =>
           beforeStep(CopyStep.Schedule(t.slot)) *> F.uncancelable(_ =>
             collections
@@ -1268,36 +1302,39 @@ object ChainStorage:
         _ <- beforeStep(CopyStep.Collect) *> F.uncancelable(_ => collect(blocks.size, tip))
       yield ()
 
-    /** Copy `ref`, the oldest pending block, to the immutable store, and then drop it from the
-      * pending blocks, as the reference appends a block to its ImmutableDB and then removes it from
-      * `cdbChain` (`copyToImmutableDB`, `Background.hs` 188-206, ouroboros-consensus 82ecba329).
-      * The pending blocks begin with the aged ones in the order they aged, so a block that is not
-      * there is a defect of the storage's order.
+    /** The oldest pending blocks, which are `refs`. The pending blocks begin with the aged ones in
+      * the order they aged, so any other is a defect of the storage's order.
       */
-    private def copiedOne(ref: BlockRef)(using
+    private def oldest(refs: Vector[BlockRef])(using
         cats.mtl.Raise[F, StorageError]
-    ): F[(BlockRef, Bytes)] =
-      F.uncancelable { _ =>
-        pending.get.map(_.headOption).flatMap {
-          case Some((oldest, raw)) if oldest == ref =>
-            store.append(ref, raw) *>
-              pending
-                .update(p => if p.headOption.exists(_._1 == ref) then p.drop(1) else p)
-                .as(ref -> raw)
-          case _ =>
-            StorageError
-              .OutOfOrder(StorageStructureError.VolatileImmutableMismatch)
-              .raise[F, (BlockRef, Bytes)]
-        }
+    ): F[Vector[(BlockRef, Bytes)]] =
+      pending.get.map(_.take(refs.size)).flatMap { batch =>
+        if batch.map(_._1) == refs then F.pure(batch)
+        else
+          StorageError
+            .OutOfOrder(StorageStructureError.VolatileImmutableMismatch)
+            .raise[F, Vector[(BlockRef, Bytes)]]
       }
 
-    /** Promote in `eb` the endorser blocks that the copied `batch` certifies, in one call, once the
-      * blocks are appended and before the copy's collection is scheduled, as the reference's copy
-      * does before it returns (`copyToImmutableDB`, `Storage/ChainDB/Impl/Background.hs` 230-292,
-      * and `copyToImmutableDBRunner`, 364-389, at ouroboros-consensus 2416493b). A copied block's
-      * predecessor is another copied block or `previous`, the immutable tip before the copy, whose
-      * fields are read from the immutable store only when a copied block carries a certificate; the
-      * reference reads both from its VolatileDB ([[LeiosBackground.certifiedEb]]).
+    /** Copy `ref`, the [[oldest]] pending block, to the immutable store, and then drop it from the
+      * pending blocks, as the reference appends a block to its ImmutableDB and then removes it from
+      * `cdbChain` (`copyToImmutableDB`, `Background.hs` 188-206, ouroboros-consensus 82ecba329).
+      */
+    private def copiedOne(ref: BlockRef)(using cats.mtl.Raise[F, StorageError]): F[Unit] =
+      F.uncancelable(_ =>
+        oldest(Vector(ref)).flatMap(
+          _.traverse_(store.append(_, _)) *>
+            pending.update(p => if p.headOption.exists(_._1 == ref) then p.drop(1) else p)
+        )
+      )
+
+    /** Promote in `eb` the endorser blocks that the blocks of `batch`, the next to be copied,
+      * certify, in one call and before any of them is appended, as the reference's copy does
+      * (`copyToImmutableDB` and `certifiedEbs`, `Storage/ChainDB/Impl/Background.hs` 245-291 at
+      * ouroboros-consensus d6856cd1). An endorser block the store does not hold whole fails the
+      * promotion, and with it the copy. A block's predecessor is another block of the batch or
+      * `previous`, the immutable tip, whose fields are read from the immutable store only when a
+      * block of the batch carries a certificate ([[LeiosBackground.certifiedEb]]).
       */
     private def promoted(
         eb: LeiosStore[F],
@@ -1309,15 +1346,15 @@ object ChainStorage:
           .of(config.byronEpochSlots, config.referenceBuild)(raw)
           .fold(_.raise[F, LeiosBackground.Info], F.pure)
       for
-        copied <- batch.traverse((_, raw) => info(raw))
-        certifying = copied.exists(_.leios.cert == LeiosCert.Carried)
+        copying <- batch.traverse((_, raw) => info(raw))
+        certifying = copying.exists(_.leios.cert == LeiosCert.Carried)
         before <- previous
           .filter(_ => certifying)
           .flatTraverse(tip => store.get(tip.point))
           .flatMap(_.traverse(info))
-        held = (before.toVector ++ copied).map(i => i.hash -> i).toMap
-        _ <- copied.lastOption.traverse_(last =>
-          promotedTo(eb, last, copied.flatMap(i => LeiosBackground.certifiedEb(held.get)(i.hash)))
+        held = (before.toVector ++ copying).map(i => i.hash -> i).toMap
+        _ <- copying.lastOption.traverse_(last =>
+          promotedTo(eb, last, copying.flatMap(i => LeiosBackground.certifiedEb(held.get)(i.hash)))
         )
       yield ()
 

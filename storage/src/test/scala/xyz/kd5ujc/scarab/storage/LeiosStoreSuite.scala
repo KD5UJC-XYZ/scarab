@@ -446,13 +446,12 @@ class LeiosStoreSuite extends CatsEffectSuite:
   }
 
   dirs.test(
-    "promotion pins without transactions and marks copied with all of them; pinned points survive"
+    "a pinned point without transactions survives collection and is copied with them"
   ) { dir =>
     store(dir / "leios").use { s =>
       ok(for
-        _ <- s.announced(point(1, 1), 1)
+        _ <- s.pinned(point(1, 1), 1)
         _ <- s.writeEbBody(point(1, 1), body(2), Vector.empty, SortedMap.empty)
-        _ <- s.promoteToImmutable(slot(0), Vector(point(1, 1)))
         pinned <- s.stored(hash(1))
         _ <- s.garbageCollect(slot(50))
         kept <- s.scanEbPoints
@@ -508,12 +507,12 @@ class LeiosStoreSuite extends CatsEffectSuite:
       }
   }
 
-  dirs.test("a promoted point that waits for its closure takes it in parts, and is copied whole") {
+  dirs.test("a pinned point that waits for its closure takes it in parts, and is copied whole") {
     dir =>
       store(dir / "leios").use { s =>
         ok(for
-          _ <- s.announced(point(8, 1), 2)
-          _ <- s.promoteToImmutable(slot(10), Vector(point(8, 1)))
+          _ <- s.pinned(point(8, 1), 2)
+          _ <- s.promoteToImmutable(slot(10), Vector.empty)
           _ <- s.writeEbBody(point(8, 1), body(2), Vector.empty, SortedMap(0 -> tx(0)))
           partial <- s.stored(hash(1))
           _ <- s.writeTxs(point(8, 1), SortedMap(1 -> tx(1)))
@@ -541,18 +540,19 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
-  dirs.test("a promoted point that waits for its closure still takes it") { dir =>
-    store(dir / "leios").use { s =>
-      ok(for
-        _ <- s.announced(point(8, 1), 1)
-        _ <- s.promoteToImmutable(slot(10), Vector(point(8, 1)))
-        held <- s.writeEbBody(point(8, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
-        _ <- s.garbageCollect(slot(10))
-        closure <- s.lookupEbClosure(point(8, 1))
-      yield
-        assertEquals(held, SortedSet(0))
-        assert(closure.nonEmpty))
-    }
+  dirs.test("a pinned point that waits for its closure still takes it once promotion passed it") {
+    dir =>
+      store(dir / "leios").use { s =>
+        ok(for
+          _ <- s.pinned(point(8, 1), 1)
+          _ <- s.promoteToImmutable(slot(10), Vector.empty)
+          held <- s.writeEbBody(point(8, 1), body(1), Vector.empty, SortedMap(0 -> tx(0)))
+          _ <- s.garbageCollect(slot(10))
+          closure <- s.lookupEbClosure(point(8, 1))
+        yield
+          assertEquals(held, SortedSet(0))
+          assert(closure.nonEmpty))
+      }
   }
 
   dirs.test("a pinned point copied by a local fill is collected in the same session") { dir =>
@@ -561,8 +561,7 @@ class LeiosStoreSuite extends CatsEffectSuite:
         _ <- s.announced(point(1, 1), 1)
         _ <- s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty)
         _ <- s.writeTxs(point(1, 1), SortedMap(0 -> tx(0)))
-        _ <- s.announced(point(2, 2), 1)
-        _ <- s.promoteToImmutable(slot(0), Vector(point(2, 2)))
+        _ <- s.pinned(point(2, 2), 1)
         written <- s.writeEbBody(
           point(2, 2),
           body(1),
@@ -994,9 +993,9 @@ class LeiosStoreSuite extends CatsEffectSuite:
           ).traverse_(p => s.announced(p, 1))
           cursor <- s.collectBatch(frontier, None)
           afterFirst <- s.scanEbPoints
-          // between the writes: J is announced at the frontier, K is promoted
+          // between the writes: J is announced at the frontier, K is pinned
           _ <- s.announced(EbPoint(frontier, j), 1)
-          _ <- s.promoteToImmutable(slot(0), Vector(EbPoint(slot(batch.toLong + 60), k)))
+          _ <- s.pinned(EbPoint(slot(batch.toLong + 60), k), 1)
           _ <- cursor.fold(IO.unit)(c => s.collectBatch(frontier, Some(c)).void)
           last <- s.scanEbPoints
         yield
@@ -1162,8 +1161,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
         ok(for
           scanned <- s.scanEbPoints
           reopened <- s.stored(hash(2))
-          // a promotion pins a marked row (`sql_pin_eb` takes statuses 0 and 3)
-          _ <- s.promoteToImmutable(slot(0), Vector(point(5, 3)))
+          // the row is pinned again (`sql_pin_eb` takes statuses 0 and 3)
+          _ <- s.pinned(point(5, 3), 1)
           // hash 1, all of whose rows are marked, is swept at once; hash 2 has an unmarked row,
           // and a frontier of 0 marks nothing; hash 3 is pinned
           _ <- s.garbageCollect(slot(0))
@@ -1240,9 +1239,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
           _ <- s.announced(point(1, 1), 1)
           _ <- s.writeEbBody(point(1, 1), body(1), Vector.empty, SortedMap.empty)
           // pinned before their bodies: 2 with a fill its source cannot serve, 3 with none
-          _ <- s.announced(point(2, 2), 1)
-          _ <- s.announced(point(3, 3), 1)
-          _ <- s.promoteToImmutable(slot(0), Vector(point(2, 2), point(3, 3)))
+          _ <- s.pinned(point(2, 2), 1)
+          _ <- s.pinned(point(3, 3), 1)
           written <- s.writeEbBody(
             point(2, 2),
             body(1),
@@ -1264,55 +1262,194 @@ class LeiosStoreSuite extends CatsEffectSuite:
       }
   }
 
-  dirs.test("the copier copies the newest row of each cycle, and never refreshes what it copied") {
+  private val whole = SortedMap(0 -> tx(0), 1 -> tx(1))
+
+  dirs.test(
+    "a promotion copies a hash once: promoted again, also at a later point, it is as it was"
+  ) { dir =>
+    store(dir / "leios").use { s =>
+      ok(for
+        _ <- Vector(21L, 30L).traverse_(n => s.announced(point(n, 1), 1))
+        _ <- s.writeEbBody(point(20, 1), body(2), Vector.empty, whole)
+        _ <- s.promoteToImmutable(slot(0), Vector(point(20, 1)))
+        once <- s.stored(hash(1))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(20, 1)))
+        _ <- s.announced(point(31, 1), 1)
+        _ <- s.promoteToImmutable(slot(0), Vector(point(31, 1)))
+        again <- s.stored(hash(1))
+      yield
+        // the copy takes the newest row of its time
+        assertEquals(once.immutable.points.map(_._1), Vector(slot(30)))
+        assertEquals(once.immutable.closure, Some(whole))
+        assertEquals(once.volatile.points.map(_._3), Vector.fill(3)(EbStatus.Copied))
+        assertEquals(again.immutable, once.immutable))
+    }
+  }
+
+  dirs.test(
+    "a promotion with an incomplete endorser block names it and changes nothing, the slot included"
+  ) { dir =>
+    store(dir / "leios").use { s =>
+      for
+        // 1 whole, 2 half written, 3 its body alone, 4 its point alone, 5 unknown
+        _ <- ok(
+          s.writeEbBody(point(5, 1), body(2), Vector.empty, whole) *>
+            s.writeEbBody(point(6, 2), body(2), Vector.empty, whole.take(1)) *>
+            s.writeEbBody(point(7, 3), body(2), Vector.empty, SortedMap.empty) *>
+            s.announced(point(8, 4), 1)
+        )
+        before <- ok(Vector(1, 2, 3, 4, 5).traverse(h => s.stored(hash(h))))
+        refused <- attempt(
+          s.promoteToImmutable(
+            slot(100),
+            Vector(point(5, 1), point(6, 2), point(7, 3), point(8, 4), point(9, 5))
+          )
+        )
+        after <- ok(Vector(1, 2, 3, 4, 5).traverse(h => s.stored(hash(h))))
+        // the promoted slot did not move: a write at an older point lands
+        late <- ok(s.writeEbBody(point(6, 2), body(2), Vector.empty, whole))
+        _ <- ok(s.promoteToImmutable(slot(100), Vector(point(5, 1), point(6, 2))))
+        _ <- ok(s.garbageCollect(slot(100)))
+        kept <- ok(Vector(point(5, 1), point(6, 2)).traverse(s.lookupEbClosure(_)))
+      yield
+        assertEquals(
+          refused,
+          Left(
+            LeiosStoreError.IncompleteClosures(
+              NonEmptyVector.of(point(6, 2), point(7, 3), point(8, 4), point(9, 5))
+            )
+          )
+        )
+        assertEquals(after, before)
+        assertEquals(late, SortedSet(0, 1))
+        assertEquals(
+          kept.map(_.map(_.map(_._2))),
+          Vector.fill(2)(Some(Vector(tx(0), tx(1))))
+        )
+    }
+  }
+
+  dirs.test(
+    "a closure an earlier build copied in part is incomplete until the volatile one completes it"
+  ) { dir =>
+    store(dir / "leios").use { s =>
+      for
+        _ <- ok(
+          s.importVolatile(Vector((point(5, 3), 1L, EbStatus.Copied))) *>
+            s.importImmutable(Vector((point(5, 3), 1L))) *>
+            RocksLeiosStore.Partition.values.toVector.traverse_(
+              s.importBody(_, hash(3), body(2), Some(whole.take(1)))
+            )
+        )
+        partial <- ok(s.stored(hash(3)))
+        refused <- attempt(s.promoteToImmutable(slot(0), Vector(point(5, 3))))
+        _ <- ok(s.writeTxs(point(5, 3), whole.drop(1)))
+        written <- ok(s.stored(hash(3)))
+        _ <- ok(s.promoteToImmutable(slot(0), Vector(point(5, 3))))
+        completed <- ok(s.stored(hash(3)))
+        // the immutable partition holds it whole, so it needs the volatile one no more
+        _ <- ok(s.garbageCollect(slot(10)))
+        _ <- ok(s.promoteToImmutable(slot(0), Vector(point(5, 3))))
+        kept <- ok(s.lookupEbClosure(point(5, 3)))
+      yield
+        assertEquals(partial.immutable.closure, Some(whole.take(1)))
+        assertEquals(partial.volatile.points.map(_._3), Vector(EbStatus.Copied))
+        assertEquals(
+          refused,
+          Left(LeiosStoreError.IncompleteClosures(NonEmptyVector.one(point(5, 3))))
+        )
+        assertEquals(written.immutable.closure, Some(whole.take(1)))
+        assertEquals(completed.immutable.closure, Some(whole))
+        assertEquals(kept.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
+    }
+  }
+
+  dirs.test("a promotion copies a hash with a marked row, and no row of it stays marked") { dir =>
+    store(dir / "leios").use { s =>
+      ok(for
+        _ <- s.importVolatile(
+          Vector((point(5, 3), 1L, EbStatus.Marked), (point(6, 3), 1L, EbStatus.Volatile))
+        )
+        _ <- s.importBody(RocksLeiosStore.Partition.Volatile, hash(3), body(2), Some(whole))
+        _ <- s.promoteToImmutable(slot(0), Vector(point(5, 3)))
+        promoted <- s.stored(hash(3))
+        _ <- s.garbageCollect(slot(10))
+        collected <- s.stored(hash(3))
+      yield
+        assertEquals(promoted.volatile.points.map(_._3), Vector.fill(2)(EbStatus.Copied))
+        assertEquals(collected.volatile, Held(Vector.empty, None, None))
+        assertEquals(collected.immutable.closure, Some(whole)))
+    }
+  }
+
+  dirs.test("an incomplete endorser block kept is collected only once its closure is copied") {
     dir =>
-      def written(s: RocksLeiosStore[IO], h: Int, first: Long, more: Vector[Long])(
-          txs: SortedMap[Int, Bytes]
-      )(using Handle[IO, LeiosStoreError]) =
-        (first +: more).traverse_(n => s.announced(point(n, h), 1)) *>
-          s.writeEbBody(point(first, h), body(2), Vector.empty, SortedMap.empty) *>
-          s.writeTxs(point(first, h), txs)
-      val whole = SortedMap(0 -> tx(0), 1 -> tx(1))
-      store(dir / "leios").use { s =>
+      for
+        // 1 and 2 hold half of their closures, and 2 is not kept; 3 is unknown
+        _ <- store(dir / "leios").use(s =>
+          ok(
+            Vector(1, 2).traverse_(h =>
+              s.writeEbBody(point(5, h), body(2), Vector.empty, whole.take(1))
+            ) *> s.keepIncomplete(NonEmptyVector.of(point(5, 1), point(7, 3)))
+          )
+        )
+        (left, points, closures) <- store(dir / "leios").use(s =>
+          ok(for
+            _ <- s.garbageCollect(slot(10))
+            left <- s.scanEbPoints
+            // both are announced again and fetched whole, then collected past their new slot
+            _ <- Vector(1, 2).traverse_(h =>
+              s.writeEbBody(point(20, h), body(2), Vector.empty, whole)
+            )
+            _ <- s.garbageCollect(slot(30))
+            points <- s.scanEbPoints
+            closures <- Vector(1, 2, 3).traverse(h => s.stored(hash(h)).map(_.immutable.closure))
+          yield (left, points, closures))
+        )
+      yield
+        assertEquals(left, Vector(point(5, 1)))
+        assertEquals(points, Vector.empty, "the copy ended the pin, so no row stays")
+        assertEquals(closures, Vector(Some(whole), None, None))
+  }
+
+  dirs.test("an incomplete promotion names every point of it, also two of one hash") { dir =>
+    val (first, second, held) = (point(5, 3), point(7, 3), point(6, 1))
+    store(dir / "leios").use { s =>
+      for
+        _ <- ok(
+          s.writeEbBody(first, body(2), Vector.empty, whole.take(1)) *>
+            s.writeEbBody(held, body(2), Vector.empty, whole)
+        )
+        refused <- attempt(s.promoteToImmutable(slot(8), Vector(first, held, second, first)))
+      yield assertEquals(
+        refused,
+        Left(LeiosStoreError.IncompleteClosures(NonEmptyVector.of(first, second)))
+      )
+    }
+  }
+
+  dirs.test("promotes an EB again after a crash lost the volatile txs that completed it") { dir =>
+    val at = point(5, 1)
+    for
+      _ <- store(dir / "leios").use(s =>
+        ok(
+          s.writeEbBody(at, body(2), Vector.empty, whole) *>
+            s.promoteToImmutable(slot(6), Vector(at)) *> s.garbageCollect(slot(6))
+        )
+      )
+      // what the crash leaves of the volatile partition: the body, but no transactions
+      (left, closure) <- store(dir / "leios").use(s =>
         ok(for
-          // one cycle after three announcements
-          _ <- written(s, 1, 20, Vector(21, 30))(whole)
-          _ <- s.promoteToImmutable(slot(0), Vector(point(20, 1)))
-          // a cycle after two, another after a third: each copies the newest row then
-          _ <- written(s, 2, 20, Vector(21))(whole)
-          _ <- s.promoteToImmutable(slot(0), Vector(point(20, 2)))
-          _ <- s.announced(point(30, 2), 1)
-          _ <- s.promoteToImmutable(slot(0), Vector(point(30, 2)))
-          // promoted again with no new announcement: nothing is pinned, nothing copied
-          _ <- s.promoteToImmutable(slot(0), Vector(point(30, 2)))
-          // promoted with half its closure: copied only once it holds the other half
-          _ <- written(s, 3, 5, Vector.empty)(SortedMap(0 -> tx(0)))
-          _ <- s.promoteToImmutable(slot(0), Vector(point(5, 3)))
-          halfway <- s.lookupEbClosure(point(5, 3))
-          halfwayDownloaded <- s.lookupDownloadedEbClosure(point(5, 3))
-          waiting <- s.stored(hash(3))
-          _ <- s.writeTxs(point(5, 3), SortedMap(1 -> tx(1)))
-          _ <- s.announced(point(6, 3), 1)
-          _ <- s.promoteToImmutable(slot(0), Vector(point(6, 3)))
-          once <- s.stored(hash(1))
-          twice <- s.stored(hash(2))
-          snapshot <- s.stored(hash(3))
-          completed <- s.lookupEbClosure(point(5, 3))
-          completedDownloaded <- s.lookupDownloadedEbClosure(point(5, 3))
-        yield
-          // whole in neither partition: no closure
-          assertEquals(halfway, None)
-          assertEquals(halfwayDownloaded, None)
-          assertEquals(waiting.immutable, Held(Vector.empty, None, None))
-          assertEquals(completed.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
-          assertEquals(completedDownloaded, completed)
-          assertEquals(once.immutable.points, Vector(slot(30) -> 1L))
-          assertEquals(once.volatile.points.map(_._3), Vector.fill(3)(EbStatus.Copied))
-          assertEquals(twice.immutable.points, Vector(slot(21) -> 1L, slot(30) -> 1L))
-          assertEquals(snapshot.immutable.points, Vector(slot(5) -> 1L, slot(6) -> 1L))
-          assertEquals(snapshot.immutable.closure, Some(SortedMap(0 -> tx(0), 1 -> tx(1))))
-          assertEquals(snapshot.volatile.closure, Some(SortedMap(0 -> tx(0), 1 -> tx(1)))))
-      }
+          _ <- s.writeEbBody(at, body(2), Vector.empty, SortedMap.empty)
+          left <- s.stored(hash(1))
+          _ <- s.promoteToImmutable(slot(6), Vector(at))
+          closure <- s.lookupEbClosure(at)
+        yield (left, closure))
+      )
+    yield
+      assertEquals(left.volatile.body, Some(body(2).encoded))
+      assertEquals(left.volatile.closure.foldMap(_.size), 0)
+      assertEquals(closure.map(_.map(_._2)), Some(Vector(tx(0), tx(1))))
   }
 
   dirs.test("a store of the layout before the immutable partition is refused") { dir =>
@@ -1355,6 +1492,12 @@ object LeiosStoreSuite:
       */
     def announced(at: EbPoint, size: Long)(using Handle[IO, LeiosStoreError]): IO[Unit] =
       s.importVolatile(Vector((at, size, EbStatus.Volatile)))
+
+    /** A point pinned and waiting for its closure, as a store of the reference's earlier schema or
+      * of an earlier build holds it; promotion pins nothing without its closure.
+      */
+    def pinned(at: EbPoint, size: Long)(using Handle[IO, LeiosStoreError]): IO[Unit] =
+      s.importVolatile(Vector((at, size, EbStatus.Certified)))
 
   /** A body of transactions `0` to `n - 1`. */
   def body(n: Int): LeiosEb =

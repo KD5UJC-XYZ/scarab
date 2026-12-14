@@ -47,28 +47,18 @@
    "evidence": [
     "LeiosBackgroundSuite"
    ],
-   "note": "ChainStorage's copy promotes, in one promoteToImmutable call after the blocks are appended and before the copy's collection is scheduled, what each copied block certifies (copyToImmutableDB, Background.hs 230-292), its lookup the copied blocks and the immutable tip before the copy where the reference reads its VolatileDB, which holds the same blocks then (#830)",
-   "structure": "same",
+   "note": "ChainStorage's copy promotes, in one promoteToImmutable call before any of the blocks is appended, what each of them certifies (copyToImmutableDB, Background.hs 245-246), its lookup the blocks to copy and the immutable tip, as the reference reads its predecessors from the copied headers and the ImmutableDB's tip (#830, #1688)",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/ChainDB/Impl/Background.hs",
      "lines": [
-      291,
-      310
+      276,
+      302
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "certifiedEb"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/LeiosDemoTypes.hs",
-     "lines": [
-      1768,
-      1770
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "announcementLeiosPoint"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "certifiedEbs"
     }
    ]
   }

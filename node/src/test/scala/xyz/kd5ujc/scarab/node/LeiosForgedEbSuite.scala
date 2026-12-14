@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.node.forge.{
 import xyz.kd5ujc.scarab.protocol.{EbPoint, HfcHeader, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
+  ForwardingLeiosStore,
   LeiosEb,
   LeiosStore,
   LeiosStoreError,
@@ -307,9 +308,9 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
   }
 
   /** A store whose writes of a body first run `gate`. */
-  private final class Gated(underlying: LeiosStore[IO], gate: IO[Unit]) extends LeiosStore[IO]:
-    export underlying.{writeEbBody as _, *}
-    def writeEbBody(
+  private final class Gated(underlying: LeiosStore[IO], gate: IO[Unit])
+      extends ForwardingLeiosStore(underlying):
+    override def writeEbBody(
         point: EbPoint,
         body: LeiosEb,
         fills: Vector[LocalFill],

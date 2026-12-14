@@ -124,28 +124,20 @@
    ]
   },
   "def storage.LeiosStore#promoteToImmutable": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "717c46302844da4d",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "structure": "same",
+   "note": "a point's endorser block is looked up by its hash, whose one body and closure the layout holds, so one held whole only at another point of the hash is promoted, where the reference refuses it; a refused promotion writes nothing and leaves the promoted slot, as the reference's does, and its error names every incomplete one, where the reference throws at the first",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      67,
-      71
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "leiosDbPromoteToImmutable"
-    },
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
-     "lines": [
       59,
-      59
+      68
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
@@ -300,6 +292,12 @@
     "enum storage.LeiosStoreError"
    ],
    "reason": "closed typed errors and their messages, where the reference throws a LeiosDbException with a message (ERR-1)"
+  },
+  {
+   "definitions": [
+    "def storage.LeiosStore#keepIncomplete"
+   ],
+   "reason": "part of the Improvement at the open approved on 2026-11-21 (docs/decisions.md): what the store holds of a certified endorser block it lacks in part is pinned until its closure is written; the reference has no such state, as it cuts its immutable store before the block that certifies such a one (ChainDB/Impl.hs:179-193 at d6856cd1)"
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LeiosStore.scala"
