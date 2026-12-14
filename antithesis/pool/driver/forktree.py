@@ -4,8 +4,9 @@
     python3 -I forktree.py STATE LOG...
 
 Each log is a pool's log in /logs: cardano-node's JSON traces or Scarab's JSON events. Every forged block is logged
-with its parent by the pool that forged it (cardano-node `Forge.Loop.ForgedBlock`: `block`, `blockNo`, `blockPrev`;
-Scarab `forged`: `hash`, `blockNo`, `prev`), and every change of a pool's tip by that pool (cardano-node
+with its parent by the pool that forged it (cardano-node `Forge.Loop.ForgedBlock`: `block`, `blockNo`, `blockPrev`,
+at the root `GenesisHash`, or `genesis` in Scarab's lines of that format; Scarab `forged`: `hash`, `blockNo`,
+`prev`), and every change of a pool's tip by that pool (cardano-node
 `ChainDB.AddBlockEvent.AddedToCurrentChain` and `SwitchedToAFork`, `newtip` "hash@slot"; Scarab `extended` and
 `rolledBack`). From the parents the blocks form a tree; a pool's fork depth is its tip's block number less that of
 its tip's last common ancestor with the longest tip, so a pool whose tip is an ancestor of the longest tip is behind,
@@ -54,7 +55,8 @@ def absorb(state, pool, line):
     if ns == "Forge.Loop.ForgedBlock":
         d = e.get("data", {})
         prev = d.get("blockPrev")
-        parents[d["block"]] = None if prev == "GenesisHash" else prev
+        # cardano-node writes the genesis parent `GenesisHash`; Scarab writes the observability specification's `genesis`
+        parents[d["block"]] = None if prev in ("GenesisHash", "genesis") else prev
         numbers[d["block"]] = d.get("blockNo")
         forgers[d["block"]] = pool
     elif ns.endswith(("AddedToCurrentChain", "SwitchedToAFork")):
