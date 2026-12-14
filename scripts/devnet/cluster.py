@@ -80,13 +80,28 @@ def cli_path(pool, images):
 
 
 def cli_dispatcher(images):
-    """The `cardano-cli` of a cluster whose pools in `images` run another image's node: a command that names the
-    socket of one of those pools, among its arguments, as `CARDANO_NODE_SOCKET_PATH` or, for a query through a
-    proxy socket such as `pinnedquery`'s, as QUERIED_SOCKET, runs that release's `cardano-cli`, whose
-    node-to-client versions and answers are the node's; anything else runs the image's own."""
-    arms = [f'  */socket/node{pool}/sock*) exec {cli_path(pool, images)} "$@" ;;' for pool in sorted(images)]
-    return "\n".join(["#!/bin/sh", f'case "$* ${{CARDANO_NODE_SOCKET_PATH:-}} ${{{QUERIED_SOCKET}:-}}" in', *arms, "esac",
-                      f'exec {OWN_CLI} "$@"', ""])
+    """The `cardano-cli` of a cluster whose pools in `images` run another image's node. It takes the socket a command
+    reads: QUERIED_SOCKET, which a query through a proxy socket such as `pinnedquery`'s sets to the node behind it, else
+    the last `--socket-path` among the arguments, which `cardano-cli` prefers to its environment, else
+    `CARDANO_NODE_SOCKET_PATH`; a relative path is taken from the working directory. If that is the socket of a pool in
+    `images`, that release's `cardano-cli` runs, whose node-to-client versions and answers are the node's; anything
+    else runs the image's own. The arguments are passed on as given."""
+    arms = [f'  */socket/node{pool}/sock) exec {cli_path(pool, images)} "$@" ;;' for pool in sorted(images)]
+    return "\n".join([
+        "#!/bin/sh",
+        f'socket="${{{QUERIED_SOCKET}:-}}"',
+        'if [ -z "$socket" ]; then',
+        "  previous=",
+        '  for argument in "$@"; do',
+        '    case "$previous" in --socket-path) socket="$argument" ;; esac',
+        '    case "$argument" in --socket-path=*) socket="${argument#--socket-path=}" ;; esac',
+        '    previous="$argument"',
+        "  done",
+        "fi",
+        '[ -n "$socket" ] || socket="${CARDANO_NODE_SOCKET_PATH:-}"',
+        'case "$socket" in /*|"") ;; *) socket="$PWD/$socket" ;; esac',
+        'case "$socket" in', *arms, "esac",
+        f'exec {OWN_CLI} "$@"', ""])
 
 
 def extraction_container(name, pool):

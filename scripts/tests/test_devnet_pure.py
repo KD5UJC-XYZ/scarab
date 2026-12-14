@@ -1360,6 +1360,20 @@ class NodeImageTest(unittest.TestCase):
             self.assertEqual(ran(*proxied), "own")
             self.assertEqual(ran(*proxied, queried="/work/env/socket/node2/sock"), "theirs",
                              "a proxy's query goes to the release of the node the proxy fronts")
+            self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node1/sock",
+                                 socket="/work/env/socket/node2/sock"), "own",
+                             "the explicit socket, which cardano-cli prefers, decides over the environment")
+            self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock",
+                                 socket="/work/env/socket/node1/sock"), "theirs")
+            self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock",
+                                 queried="/work/env/socket/node1/sock"), "own",
+                             "a proxy's hint names the node behind it, whatever socket the command is given")
+            self.assertEqual(ran("query", "tip", "--socket-path=/work/env/socket/node2/sock"), "theirs")
+            self.assertEqual(ran("query", "tip", "--socket-path", "socket/node2/sock"), "theirs",
+                             "a relative socket is taken from the working directory")
+            self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock.bak"), "own")
+            self.assertEqual(ran("query", "tip", "--socket-path", "a b/socket/node2/sock"), "theirs",
+                             "a path with a space is one argument")
         self.assertEqual(cluster.cli_path(2, {2: "ref:11"}), "/opt/node-bin/2/cardano-cli")
         self.assertEqual(cluster.cli_path(1, {2: "ref:11"}), "/opt/reference/bin/cardano-cli")
 
