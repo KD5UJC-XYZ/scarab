@@ -80,8 +80,11 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
         counts <- store(dir / "result").use(imported(from, _))
         points = Vector(point(15, vHash), point(21, vHash), point(4, iHash))
         (volatile, read) <- store(dir / "result").use(contents(_, points))
+        promoted <- store(dir / "result").use(s => ok(s.stored(iHash)))
       yield
         assertEquals(counts, LeiosReferenceDb.Counts(3, 3, 5))
+        // a read of the immutable partition goes by hash, so its row is checked for the slot
+        assertEquals(promoted.immutable.points, Vector(slot(4) -> immEb.encodedSize))
         // the immutable partition's point is not scanned: a closure read from there is whole
         assertEquals(volatile, points.take(2))
         val partial = Read(Some(volEb.encoded), None, SortedMap(0 -> volTxs(0), 2 -> volTxs(2)))
@@ -131,7 +134,9 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
           result <- store(from / "result").use(attemptImport(from, _))
         yield result match
           case Left(LeiosReferenceDb.Error.Store(LeiosStoreError.PointStatesDiffer(second))) =>
-            assertEquals(second, EbPoint(slot(18), hash))
+            // the volatile file is read first; the order of the rows in one file is not promised
+            val either = Vector(18L) ++ Option.when(samePartition)(12L)
+            assert(either.map(s => EbPoint(slot(s), hash)).contains(second), second)
           case other => fail(s"expected different point states, got $other")
       }
   }

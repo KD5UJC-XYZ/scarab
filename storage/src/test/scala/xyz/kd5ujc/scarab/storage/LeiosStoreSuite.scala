@@ -691,31 +691,33 @@ class LeiosStoreSuite extends CatsEffectSuite:
     }
   }
 
-  dirs.test("a store of another version is not replaced, and the stage is discarded") { dir =>
+  dirs.test("a store of another version is not replaced, and nothing is staged for it") { dir =>
     val leios = dir / "leios"
     val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 2))
     for
       _ <- store(leios).use_
       _ <- IO.blocking(rewriteFormat(leios, record))
       locks <- LeiosStoreLocks.make[IO]
-      refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
-      staged <- IO.blocking(
-        java.nio.file.Files.exists(RocksLeiosStore.importStage(leios.toNioPath))
+      filled <- Ref.of[IO, Boolean](false)
+      refused <- attempt(
+        RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => filled.set(true))
       )
+      staged <- filled.get
       reopened <- attemptOpen(leios)
     yield
       assertEquals(refused, Left(LeiosStoreError.UnknownFormat(record)))
-      assert(!staged, "the stage was discarded")
+      assert(!staged, "refused before the stage is filled")
       assertEquals(reopened, Left(LeiosStoreError.UnknownFormat(record)))
   }
 
   dirs.test(
     "a store of another version is refused as such, whatever its families, and not changed"
   ) { dir =>
-    val other = dir / "other"
+    val others = dir / "other families"
+    val same = dir / "the same families"
     val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 2))
-    val contents = IO.blocking(
-      scala.util.Using.resource(java.nio.file.Files.list(other.toNioPath))(
+    def contents(of: Path) = IO.blocking(
+      scala.util.Using.resource(java.nio.file.Files.list(of.toNioPath))(
         _.iterator.asScala
           .filterNot(_.getFileName.toString == "LOCK")
           .map(p => p.getFileName.toString -> Bytes.wrap(java.nio.file.Files.readAllBytes(p)))
@@ -723,13 +725,13 @@ class LeiosStoreSuite extends CatsEffectSuite:
       )
     )
     for
-      _ <- IO.blocking(olderLayout(other))
-      _ <- IO.blocking(olderRecord(other, record))
-      before <- contents
-      refused <- attemptOpen(other)
-      after <- contents
+      _ <- IO.blocking(olderLayout(others)) *> IO.blocking(olderRecord(others, record))
+      _ <- store(same).use_ *> IO.blocking(rewriteFormat(same, record))
+      before <- Vector(others, same).traverse(contents)
+      refused <- Vector(others, same).traverse(attemptOpen(_))
+      after <- Vector(others, same).traverse(contents)
     yield
-      assertEquals(refused, Left(LeiosStoreError.UnknownFormat(record)))
+      assertEquals(refused, Vector.fill(2)(Left(LeiosStoreError.UnknownFormat(record))))
       assertEquals(after, before)
   }
 

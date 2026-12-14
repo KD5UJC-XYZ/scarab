@@ -307,7 +307,7 @@ the database has them, into this store before it imports the blocks (`leiosPoint
 `leiosTransactions` on its `done` line), into a new store at `leios.import/` beside it that replaces
 the previous one, under its lock, only once both files are read and what was written is forced to disk,
 so an import again never merges into what an earlier one left, and a power loss after it loses none of
-it. A previous store of another version is not replaced: the import ends with `UnknownFormat`. The files are opened as immutable, so nothing is written beside them,
+it. A previous store of another version is not replaced: the import ends with `UnknownFormat` before it stores a block. The files are opened as immutable, so nothing is written beside them,
 unless a write-ahead log beside one holds frames, which are then read through SQLite's shared memory
 file. Stop the source first or supply a filesystem snapshot taken atomically across the database
 and its WAL files. SQLite opens a file with no WAL frames in immutable mode, which disables locking

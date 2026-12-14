@@ -554,6 +554,39 @@ class HaskellImportSuite extends CatsEffectSuite:
     }
   }
 
+  test("an endorser-block store of another version is refused before any block is stored") {
+    import xyz.kd5ujc.scarab.storage.LeiosStoreError
+    import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{body, rewriteFormat}
+    import xyz.kd5ujc.scarab.storage.leios.LeiosReferenceDb
+    tempDir.use { dir =>
+      val haskell = dir.toNioPath.resolve("haskell")
+      val db = dir.toNioPath.resolve("scala-db")
+      val record = Bytes.wrap("SCRBLEIO".getBytes ++ Array[Byte](0, 0, 0, 2))
+      val run = config(haskell, db, previewSetup, previewChunk)
+      copyDir(previewRoot, haskell)
+      for
+        // a first run stops before the chain's end, so that the second has blocks to store
+        _ <- attempt(importing(run.copy(stopSlot = Some(golden(9).slot)), _ => IO.unit))
+        before <- stored(db)
+        _ <- IO.blocking(w49Db(haskell, body(2)))
+        _ <- leiosStore(fsPath(db.resolve("leios"))).use_
+        _ <- IO.blocking(rewriteFormat(fsPath(db.resolve("leios")), record))
+        refused <- attempt(importing(run, _ => IO.unit))
+        after <- stored(db)
+      yield
+        refused match
+          case Left(
+                HaskellImportError.Leios(
+                  LeiosReferenceDb.Error.Store(LeiosStoreError.UnknownFormat(found))
+                )
+              ) =>
+            assertEquals(found, record)
+          case other => fail(s"expected the store's version to be refused, got $other")
+        assert(before.nonEmpty && before.size < golden.size, before.size)
+        assertEquals(after.map(_.ref), before.map(_.ref))
+    }
+  }
+
   test("a database of another protocol magic is refused before anything is written") {
     tempDir.use { dir =>
       val haskell = dir.toNioPath.resolve("haskell")

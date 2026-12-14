@@ -1116,13 +1116,30 @@ object RocksLeiosStore:
       open(names.map(n => new ColumnFamilyDescriptor(n.toArray, natives.families)).asJava, handles)
     new Opened(db, new Families(handles.asScala.toVector))
 
-  /** Whether `record`, the one a store holds, is this build's. */
-  private def ofThisBuild(record: Option[Bytes]): Either[LeiosStoreError, Unit] =
-    record
-      .toRight(LeiosStoreError.FormatMissing)
-      .flatMap(found =>
-        Either.cond(found == FormatRecord, (), LeiosStoreError.UnknownFormat(found))
-      )
+  /** Whether the database in `dir` is a store of this build, judged before it is opened for
+    * writing. A store of another version can have other families, and it is its version that is
+    * reported: its record is judged before its families.
+    */
+  private def judged(dir: java.nio.file.Path): Either[LeiosStoreError, Unit] =
+    val found = Using
+      .resource(new Options())(o => RocksDB.listColumnFamilies(o, dir.toString))
+      .asScala
+      .toVector
+      .map(Bytes.wrap)
+    Option.when(found.contains(MetaFamily))(recordIn(dir)).flatten match
+      case Some(record) if record != FormatRecord => Left(LeiosStoreError.UnknownFormat(record))
+      case record =>
+        for
+          _ <- Either.cond(
+            found.toSet == FamilyNames.toSet,
+            (),
+            LeiosStoreError.ForeignDatabase(found)
+          )
+          _ <- record.toRight(LeiosStoreError.FormatMissing)
+        yield ()
+
+  /** Whether `dir` holds a database. */
+  private def holdsDatabase(dir: java.nio.file.Path): Boolean = Files.exists(dir.resolve("CURRENT"))
 
   /** The format record of the database in `dir`, whatever its other families: it is opened for
     * reading with the default and the `meta` family alone, and nothing is written to it.
@@ -1270,20 +1287,7 @@ object RocksLeiosStore:
             F.blocking(lock.release())
           )
         )
-    // A store of another version can have other families, and it is its version that is reported:
-    // its format record is read before its families are judged.
-    val validated: F[Unit] =
-      io(Using.resource(new Options())(o => RocksDB.listColumnFamilies(o, nio.toString)))
-        .map(_.asScala.toVector.map(Bytes.wrap))
-        .flatMap(found =>
-          F.unlessA(found.toSet == FamilyNames.toSet)(
-            io(Option.when(found.contains(MetaFamily))(recordIn(nio)).flatten).flatMap {
-              case Some(record) if record != FormatRecord =>
-                fail(LeiosStoreError.UnknownFormat(record))
-              case _ => fail(LeiosStoreError.ForeignDatabase(found))
-            }
-          )
-        )
+    val validated: F[Unit] = io(judged(nio)).flatMap(_.fold(fail, F.pure))
     val made: F[Unit] =
       SecureRandom
         .javaSecuritySecureRandom[F]
@@ -1302,7 +1306,7 @@ object RocksLeiosStore:
             }
         }
     val prepared: F[Unit] =
-      io(Files.exists(nio.resolve("CURRENT"))).flatMap {
+      io(holdsDatabase(nio)).flatMap {
         case true => synced *> validated
         case false =>
           io(
@@ -1412,13 +1416,17 @@ object RocksLeiosStore:
         channel => F.blocking(Option(channel.tryLock())),
         poll
       )(
-        // a store of another version is kept, and the stage discarded
-        io(ofThisBuild(recordIn(nio))).flatMap(_.fold(_.raise[F, Unit], F.pure)) *>
-          onRelease.set(unlocked) *> cleared(nio) *>
+        onRelease.set(unlocked) *> cleared(nio) *>
           io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *> io(syncParent(nio))
       )
     )
+    // A store there that is not this build's is refused before anything is staged, so that the
+    // caller has written nothing for it yet, and again under the lock ([[firstOpen]]).
+    val replaceable: F[Unit] =
+      io(if holdsDatabase(nio) then judged(nio) else Right(()))
+        .flatMap(_.fold(_.raise[F, Unit], F.pure))
     for
+      _ <- Resource.eval(replaceable)
       onRelease <- Resource.make(cleared(stage) *> Ref.of[F, F[Unit]](cleared(stage) *> unlocked))(
         _.get.flatten
       )
@@ -1465,10 +1473,6 @@ object RocksLeiosStore:
       )(o => F.blocking(o.close()))
       db = opened.db
       families = opened.families
-      _ <- Resource.eval(
-        io(ofThisBuild(Option(db.get(families.meta, FormatKey)).map(Bytes.wrap)))
-          .flatMap(_.fold(fail, F.pure))
-      )
       loaded <- Resource.eval(io(Using.resource(db.newIterator(families(Family.VolEbs))) { it =>
         @tailrec def go(p: Points): Either[LeiosStoreError, Points] =
           if !it.isValid then Right(p)
