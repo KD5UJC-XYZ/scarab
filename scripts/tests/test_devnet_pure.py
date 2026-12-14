@@ -1296,6 +1296,22 @@ class NodeImageTest(unittest.TestCase):
         self.assertEqual(cluster.node_path(1, {2: "ref:11"}), "/opt/reference/bin/cardano-node")
 
 
+    def test_pool_names_only_its_haskell_pools(self):
+        # `pool --node-image`: the Scala node holds one pool's keys, and only the other two run a Haskell node
+        self.assertEqual(cluster.node_images(["ref:11"], pools=(2, 3)), {2: "ref:11", 3: "ref:11"})
+        with self.assertRaises(ValueError):
+            cluster.node_images(["1=ref:11"], pools=(2, 3))
+
+    def test_a_started_pool_runs_the_dispatcher_with_its_directory_among_the_arguments(self):
+        commands = []
+        with patch.object(cluster, "in_ref", return_value=unittest.mock.Mock(stdout="3002")), \
+                patch.object(cluster, "docker", side_effect=lambda *a, **k: commands.append(a[-1])):
+            cluster.start_nodes("repin0", (2,))
+        self.assertEqual(len(commands), 1)
+        self.assertIn('exec "$CARDANO_NODE" run ', commands[0])
+        self.assertIn("/node-data/node2/", commands[0], "the dispatcher picks a pool's node by its directory")
+
+
 class RestartScenarioTest(unittest.TestCase):
     def test_a_stop_that_reached_the_limit_is_a_hang(self):
         from devnet.scenarios.restart import stop_problem

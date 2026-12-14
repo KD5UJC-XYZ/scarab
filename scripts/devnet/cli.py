@@ -545,6 +545,10 @@ def main():
                         help="hold the Scala node's log in the reference's format to the performance observability "
                              "specification up to this tier, and to the Haskell pools' logs of the same run "
                              "(scripts/devnet/observability.py); every node writes what the benchmarking workbench asks")
+        pl.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
+                        help="Haskell pool N (both without N=) runs the cardano-node of IMAGE, a reference image of "
+                             "scripts/prepare_reference_image.py; genesis, configuration and the other tools stay the "
+                             "reference image's, as with up --node-image (repeatable)")
         pl.add_argument("--keep", action="store_true", help="leave the cluster running")
 
     pl = sub.add_parser("pool", parents=[scala_options], help="the Scala node as a block-producing pool among two Haskell pools")

@@ -269,7 +269,7 @@ def start_nodes(name, which=(1, 2, 3)):
         in_ref(name, f"mkdir -p {ENV}/socket/node{n}")
         pool = f"{ENV}/pools-keys/pool{n}"
         docker("exec", "-d", ref(name), "/bin/sh", "-c",
-               f"cd {ENV} && cardano-node run --config {ENV}/configuration.yaml "
+               f"cd {ENV} && exec \"$CARDANO_NODE\" run --config {ENV}/configuration.yaml "
                f"--topology {ENV}/node-data/node{n}/topology.json --database-path {ENV}/node-data/node{n}/db "
                f"--shelley-kes-key {pool}/kes.skey --shelley-vrf-key {pool}/vrf.skey "
                f"--shelley-operational-certificate {pool}/opcert.cert "
