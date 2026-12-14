@@ -765,9 +765,13 @@ def _json(name, command, timeout=60):
     return json.loads(in_ref(name, command, timeout=timeout).stdout)
 
 
+class NotStarted(SystemExit):
+    """A run refused before anything of it exists (`require_start`), so there is nothing of it to judge."""
+
+
 def require_start(args):
-    """Refuse a run that could not start or end, before anything of it exists: its flags, a run directory already
-    there, and with a follower the classes it runs (`leios_follow.require_classes`)."""
+    """Refuse a run that could not start or end: its flags, a run directory already there, with a follower the
+    classes it runs (`leios_follow.require_classes`), and its epochs."""
     if getattr(args, "follow_restart", False) and (not getattr(args, "follow", False)
                                                    or getattr(args, "follow_vote", None) is not None
                                                    or getattr(args, "follow_forge", None) is not None):
@@ -777,14 +781,21 @@ def require_start(args):
         raise SystemExit(f"{root} exists; run `devnet.py down` first")
     if getattr(args, "follow", False):
         leios_follow.require_classes(args)
+    dijkstra_plan(args.dijkstra_epoch, args.genesis_protocol_major)
 
 
 def leios_traffic(args):
-    require_start(args)
+    try:
+        require_start(args)
+    except SystemExit as refused:
+        raise NotStarted(refused.code) from refused
     started = time.monotonic()
     root = data_root(args.name)
-    dijkstra_plan(args.dijkstra_epoch, args.genesis_protocol_major)
-    (root / "genesis").mkdir(parents=True)
+    try:
+        root.mkdir(parents=True)  # only ever a new one: another run may have made it since it was looked for
+    except FileExistsError as exists:
+        raise NotStarted(f"{root} exists; run `devnet.py down` first") from exists
+    (root / "genesis").mkdir()
     start_reference(args.name, cpus=args.cpus, memory=args.memory, work=args.work_size)
     try:
         _drive(args, root, started)

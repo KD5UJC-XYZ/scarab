@@ -6,6 +6,7 @@ follower and the command line. No Docker.
 Run from the repository root:  python3 -m unittest discover -s scripts/tests -v
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -280,9 +281,11 @@ class RequireClassesTest(unittest.TestCase):
         self.started = []
         for patched in (patch.object(cluster, "REPO", self.tmp), patch.object(lf, "TOOLS_CLASSES", self.tools),
                         patch.object(lt, "data_root", lambda name: self.tmp / "run"),
-                        patch.object(lt, "start_reference", lambda *a, **k: self.started.append(a))):
+                        patch.object(lt, "start_reference", lambda *a, **k: self.started.append(a)),
+                        patch.dict("os.environ")):
             patched.start()
             self.addCleanup(patched.stop)
+        os.environ.pop("SCARAB_FOLLOW_CLASSES", None)
 
     def refusal(self):
         with self.assertRaises(SystemExit) as refused:
@@ -323,36 +326,59 @@ class RequireClassesTest(unittest.TestCase):
                 self.assertRaisesRegex(SystemExit, "run node/runtimeClasspathFile"):
             elections.leios_elections(SimpleNamespace(name="t", forger=2))
 
+    def test_a_run_directory_made_by_another_run_meanwhile_is_not_judged(self):
+        def made_meanwhile(args):
+            (self.tmp / "run").mkdir()
+
+        with patch.object(elections, "judge_run", lambda *a: self.fail("the run is another's")), \
+                patch.object(elections, "data_root", lambda name: self.tmp / "run"), \
+                patch.object(lf, "require_classes", made_meanwhile), patch.object(lt, "dijkstra_plan", lambda *a: None), \
+                self.assertRaisesRegex(lt.NotStarted, "run exists"):
+            elections.leios_elections(SimpleNamespace(name="t", forger=2, dijkstra_epoch=1, genesis_protocol_major=9))
+        self.assertEqual(list((self.tmp / "run").iterdir()), [])
+
 
 class NearTipTest(unittest.TestCase):
-    """The wait before the ledger states are compared, on a follower whose log and reference are stood in for."""
-    def wait(self, follower, reference, seconds=60, failures=()):
-        logged, clock, self.timeouts = [], iter(range(0, 10_000, 7)), []
-        tips, references, failed = iter(follower), iter(reference), iter(failures)
+    """The wait before the ledger states are compared, on a follower whose log, process, reference and clock are stood
+    in for: each query of the reference takes `query` seconds, and a sleep what it asks."""
+    def wait(self, follower, reference, seconds=60.0, query=7.0, ended=None):
+        logged, self.timeouts, self.now, queried = [], [], 0.0, []
+        tips, references = iter(follower), iter(reference)
 
         def reference_tip(timeout):
             self.timeouts.append(timeout)
+            self.now += query
+            queried.append(ended)
             return next(references)
 
-        with patch.object(lf, "problem", lambda *a: next(failed, None)), patch.object(lf, "read_log", lambda path: ([], [])), \
+        def sleep(asked):
+            self.now += asked
+
+        with patch.object(lf, "problem", lambda *a: queried[-1] if queried else None), \
+                patch.object(lf, "read_log", lambda path: ([], [])), \
                 patch.object(lf, "tip_block", lambda events: next(tips)), \
-                patch.object(lf.time, "sleep", lambda s: None), \
-                patch.object(lf.time, "monotonic", lambda: next(clock)):
+                patch.object(lf.time, "sleep", sleep), patch.object(lf.time, "monotonic", lambda: self.now):
             result = lf.near_tip(pathlib.Path("run"), None, {}, reference_tip, seconds, logged.append)
         return result, logged, list(tips)
 
     def test_it_waits_until_the_follower_is_within_a_block_of_the_reference_as_it_moves(self):
         self.assertEqual(self.wait([None, 179, 184, 185, 190], [185, None, 186, 186, 186]), (None, [], [190]))
-        self.assertEqual(self.timeouts, [53, 39, 25, 11])
+        self.assertEqual(self.timeouts, [60.0, 52.0, 44.0, 36.0])
 
     def test_a_follower_still_behind_is_logged_and_left_to_the_comparison(self):
         result, logged, _ = self.wait([179] * 9, [186] * 9)
         self.assertIsNone(result)
-        self.assertEqual(logged, [{"followerBehind": {"tip": 179, "referenceTip": 186, "seconds": 60}}])
-        self.assertEqual(self.timeouts[-1], 1.0, "the last query is cut short, not the time limit")
+        self.assertEqual(logged, [{"followerBehind": {"tip": 179, "referenceTip": 186, "seconds": 60.0}}])
+        self.assertEqual((self.timeouts[-1], self.now), (4.0, 63.0), "the last query is given the time left")
+
+    def test_the_wait_ends_at_its_limit_and_with_no_time_left_looks_once(self):
+        self.assertEqual(self.wait([179] * 3, [186] * 3, seconds=1.0, query=0.9)[0], None)
+        self.assertEqual((self.timeouts, self.now), ([1.0], 1.0))
+        self.assertEqual(self.wait([186], [186], seconds=0.0, query=0.5), (None, [], []))
+        self.assertEqual(self.timeouts, [1.0])
 
     def test_a_follower_that_ended_during_the_query_failed_however_near_its_tip_is(self):
-        self.assertEqual(self.wait([186], [186], failures=["the follower ended with 143"]),
+        self.assertEqual(self.wait([186], [186], ended="the follower ended with 143"),
                          ("the follower ended with 143", [], []))
 
 

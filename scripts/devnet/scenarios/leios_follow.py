@@ -333,9 +333,10 @@ def near_tip(root, process, kinds, reference_tip, seconds, log):
     meanwhile, or None. One still behind at the end is logged, not failed: whether its state can be compared is for
     the comparison to say, and one that was not is incomplete (`judge_follower`)."""
     deadline = time.monotonic() + seconds
-    while True:
-        # at least a second for the query, so that a wait with no time left still looks once
-        reference = reference_tip(max(1.0, deadline - time.monotonic()))
+    reference, last = None, None
+    left = max(1.0, seconds)  # a wait with no time left still looks once, for a second at most
+    while left > 0:
+        reference = reference_tip(left)
         last = tip_block(read_log(SINGLE_FOLLOWER.log(root))[0])
         # after the query, which can take long: a follower that ended meanwhile has failed, however near its tip is
         failed = problem(root, process, kinds)
@@ -343,10 +344,10 @@ def near_tip(root, process, kinds, reference_tip, seconds, log):
             return failed
         if reference is not None and last is not None and last >= reference - NEAR_TIP:
             return None
-        if time.monotonic() >= deadline:
-            log({"followerBehind": {"tip": last, "referenceTip": reference, "seconds": seconds}})
-            return None
-        time.sleep(1)
+        time.sleep(max(0.0, min(1.0, deadline - time.monotonic())))
+        left = deadline - time.monotonic()
+    log({"followerBehind": {"tip": last, "referenceTip": reference, "seconds": seconds}})
+    return None
 
 
 def ledger_state(args):
