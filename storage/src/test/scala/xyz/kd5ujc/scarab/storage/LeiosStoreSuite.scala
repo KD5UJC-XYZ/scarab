@@ -659,13 +659,13 @@ class LeiosStoreSuite extends CatsEffectSuite:
     val there = IO.blocking(java.nio.file.Files.exists((leios / "CURRENT").toNioPath))
     LeiosStoreLocks.make[IO].flatMap { locks =>
       for
+        // at each force: whether the store is in its place, and what the staged one holds
         seen <- Ref.of[IO, Vector[(Boolean, Vector[EbPoint])]](Vector.empty)
         _ <- ok(
           RocksLeiosStore
             .stagingWith[IO, Unit](
               leios,
               locks,
-              // at the force: whether the store is in its place, and what the staged one holds
               s =>
                 (there, s.scanEbPoints)
                   .flatMapN((placed, held) => seen.update(_ :+ (placed, held))) *> s.forced
