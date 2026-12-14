@@ -8,10 +8,10 @@ events are vendored in `fixtures/reference/observability-spec`. Where the specif
 (its section 8), a line can hold both forms, as unknown fields are ignored: `check` reads the specification's form and
 `locli_problems` the form `locli` reads (cardano-node 2d43d1c5 `bench/locli/src/Cardano/Unlog/LogObject.hs` 159-330).
 
-The specification is a draft proposal, and Scarab writes cardano-node's forms where the two differ (#1742, the
-decision of 2026-12-14): a difference from the schemas that the Haskell nodes' lines of the same run show too, the
-same problem at the same place of the same namespace, is reported as the reference's form (`asReference`) and fails
-nothing. Only the problem is matched, not the value that has it.
+The specification is a draft proposal, given little weight for now, and Scarab writes cardano-node's forms where the
+two differ (#1742, the decision of 2026-12-14): a line's differences from the schemas are reported and fail nothing.
+What fails a run is a difference from the Haskell nodes' lines, a key `locli` needs, an ordering rule and an absent
+observable.
 
 Three judgements, each over the parsed lines of a log:
 
@@ -496,23 +496,10 @@ def compare(ours, references, slot_start=None):
     }
 
 
-def as_reference(schema, reference_schema):
-    """`schema`, a log's `schema_problems`, with each problem that `reference_schema`, the Haskell nodes' of the same
-    run, has too in the same namespace moved to that namespace's `asReference`."""
-    found = {}
-    for ns, entry in schema.items():
-        shared = reference_schema.get(ns, {}).get("problems", {})
-        found[ns] = {"valid": entry["valid"],
-                     "problems": {k: v for k, v in entry["problems"].items() if k not in shared},
-                     "asReference": {k: v for k, v in entry["problems"].items() if k in shared}}
-    return found
-
-
 def failures(report):
     """Why a `judge` report is not a pass, as text."""
+    # the schemas' problems, report["specification"]["schema"], are reported and fail nothing
     found = []
-    for ns, entry in report["specification"]["schema"].items():
-        found += [f"{ns} {problem} ({seen['count']} lines)" for problem, seen in entry["problems"].items()]
     found += [f"tier {tier}: no {ns}" for tier, names in report["specification"]["absent"].items()
               for ns in names if tier in report["tiers"]]
     rules = {}
@@ -540,9 +527,6 @@ def judge(ours, references, slot_start=None, tiers=(1, 2, 3), schemas=None, whol
     unreadable = [node for node, lines in references.items() if not lines] or ([] if references else ["any pool"])
     schemas = schemas or Schemas()
     specification = check(events, schemas, slot_start)
-    specification["schema"] = as_reference(
-        specification["schema"],
-        schema_problems([e for each in reference_events.values() for e in each], schemas))
     report = {"lines": len(events), "otherLines": others, "unreadable": unreadable, "tiers": list(tiers),
               "specification": specification, "locli": locli_problems(events),
               "comparison": compare(events, reference_events, slot_start)}

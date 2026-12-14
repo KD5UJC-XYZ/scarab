@@ -5,5 +5,6 @@
 
 ### Changed (devnet, #1742)
 
-- `devnet.py pool --observability` reports a difference from the draft observability specification's schemas that
-  the Haskell pools' lines show too as the reference's form (`asReference`); only one they do not show fails the run.
+- `devnet.py pool --observability` reports a line's differences from the draft observability specification's schemas
+  and no longer fails on them; a difference from the Haskell pools' lines, a key locli needs, an ordering rule or an
+  absent observable still fails the run.

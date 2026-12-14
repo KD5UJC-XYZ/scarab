@@ -46,18 +46,15 @@ class SchemaTest(unittest.TestCase):
         for ns, part in ((HEADER, "/data/slot: missing"), (REQUEST, "/data/length: not of type"), (FETCHED, "/at: ")):
             self.assertTrue(any(p.startswith(part) for p in found[ns]["problems"]), (ns, found[ns]))
 
-    def test_a_schema_difference_the_reference_shares_is_its_form_and_one_it_does_not_fails(self):
-        # cardano-node 11.1.3 writes a transaction's id as its first 8 hex digits, where the specification asks for 64
+    def test_a_schema_difference_is_reported_and_fails_nothing(self):
+        # cardano-node 11.1.3 writes a transaction's id as its first 8 hex digits, where the draft asks for 64
         added = '{"at":"2026-09-07T12:38:11.444579858Z","ns":"Mempool.AddedTx","data":{"kind":"TraceMempoolAddedTx",' \
             '"tx":{"txid":"%s"},"mempoolSize":{"bytes":210,"numTxs":1}},"sev":"Info","thread":"214","host":"node-1"}'
-        problem = "/data/tx/txid: does not match ^[0-9a-f]{64}$"
-        shared = observability.judge(LINES + [added % "0a1b2c3d"], {"other": LINES + [added % "abababab"]},
+        report = observability.judge(LINES + [added % "0a1b2c3d"], {"other": LINES + [added % "abababab"]},
                                      schemas=SCHEMAS)
-        self.assertFalse([f for f in shared["failures"] if f.startswith("Mempool.AddedTx")], shared["failures"])
-        self.assertIn(problem, shared["specification"]["schema"]["Mempool.AddedTx"]["asReference"])
-        ours = observability.judge(LINES + [added % "0a1b2c3d"], {"other": LINES + [added % ("ab" * 32)]},
-                                   schemas=SCHEMAS)
-        self.assertIn(f"Mempool.AddedTx {problem} (1 lines)", ours["failures"])
+        self.assertIn("/data/tx/txid: does not match ^[0-9a-f]{64}$",
+                      report["specification"]["schema"]["Mempool.AddedTx"]["problems"])
+        self.assertFalse([f for f in report["failures"] if f.startswith("Mempool.AddedTx")], report["failures"])
 
     def test_a_schema_keyword_this_reader_does_not_check_is_refused(self):
         with self.assertRaises(ValueError):

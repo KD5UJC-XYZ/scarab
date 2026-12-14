@@ -201,8 +201,8 @@ and `tookSnapshot` (`ChainDB`, Info), but not the two Debug lines of the inbound
 (`LedgerMetrics`, Silence; see [flags.md](flags.md#run-the-command-line-of-cardano-node-run)).
 A transaction is named by the first 8 hex digits of its id, and a snapshot's tip as the `show` of a `RealPoint`, as
 cardano-node 11.1.3 writes them. The benchmarking specification's draft asks for the whole id and `hash@slot`; it
-is a proposal, given little weight for now (#1742), and `devnet.py pool --observability 3` reports a difference from
-its schemas that the Haskell pools' lines show too as the reference's form, failing only on one they do not.
+is a proposal, given little weight for now (#1742), and `devnet.py pool --observability 3` reports the differences
+from its schemas without failing on them.
 
 ### Log events
 
