@@ -6,7 +6,7 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "one RocksDB snapshot, where the reference reads each partition in a transaction of its own",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
@@ -37,7 +37,7 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "one RocksDB snapshot, where the reference reads each partition in a transaction of its own",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
@@ -150,7 +150,7 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "one RocksDB snapshot, where the reference reads each partition in a transaction of its own",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
@@ -181,7 +181,7 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "one RocksDB snapshot, where the reference reads each partition in a transaction of its own",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
@@ -212,7 +212,7 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "one RocksDB snapshot, where the reference reads each partition in a transaction of its own",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
@@ -253,7 +253,7 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "one RocksDB snapshot, where the reference reads each partition in a transaction of its own",
+   "note": "a RocksDB snapshot for each partition it reads, where the reference has a transaction",
    "structure": "differs",
    "upstream": [
     {
@@ -294,7 +294,7 @@
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "a batch for each endorser block, where the reference copies them in one transaction: the promoted slot moves after the last, and the open deletes what was cut short; an incomplete endorser block is a typed error that names every one of them, where the reference throws at the first",
+   "note": "an incomplete endorser block is a typed error that names every one of them, where the reference throws at the first",
    "structure": "differs",
    "upstream": [
     {

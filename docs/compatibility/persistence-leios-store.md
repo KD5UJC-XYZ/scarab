@@ -25,10 +25,6 @@ Improvement over an earlier revision: the point's slot alone now decides which p
 database can hold a point whole in the immutable partition and in part in the volatile one, and each copy is kept as it
 is (`LeiosImportByPointSuite`).
 
-A promotion copies its endorser blocks in a batch each, where the reference copies them in one transaction, so that one
-closure at a time is in memory. No read shows the difference: the slot that sends reads to the copies moves after the last
-of them, and the copies a crash cuts short are deleted at the next open.
-
 ## Evidence
 
 - `LeiosDbCasesSuite`: the reference's own LeiosDB test suite at `d6856cd1`, ported but for three cases about SQLite's
@@ -36,7 +32,7 @@ of them, and the copies a crash cuts short are deleted at the next open.
   equal answers over generated sequences of
   writes, promotions, collections, truncations and reads, with one hash at several slots among them.
 - `LeiosStoreSuite`: opening, refusal, staging, reads that a promotion and a collection overtake, writes made during a promotion,
-  and a promotion cut short.
+  a promotion cut short, and an import that finds its staging directory taken.
 - `LeiosStoreLayoutSuite`: the bytes of every key and record of the layout.
 - `LeiosImportByPointSuite` and `LeiosReferenceDbSuite`: databases in the reference's schema, read back point by point.
 - `LeiosBackgroundSuite`: a copy to the immutable store stopped before each of its steps, and reopened.
@@ -51,5 +47,5 @@ of them, and the copies a crash cuts short are deleted at the next open.
   block.
 - A slot of 2^63 or more. Keys order slots as the unsigned numbers they are; the reference binds them to SQLite's signed
   integers, so it orders such a slot before every other (`Impl/SQLite/Maintenance.hs:190-245` at `d6856cd1`). No block of a
-  chain has one, at a slot a second.
+  chain has one, at a slot a second (#1688).
 - The port runs against the model, not against the reference's SQLite implementation.

@@ -50,18 +50,19 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   * Writes to the volatile partition are serialised (`writes`), as the reference's one write queue
   * serialises them, and promotions and the truncation of the immutable partition apart from them
   * (`promotions`), as the reference runs them on a connection of their own, so that no write waits
-  * for a promotion. Each is made of atomic batches with RocksDB's write-ahead log on: the store has
-  * no checkpoint to be rebuilt from. The log is not synced at every write, so a crash of the
-  * process loses no write, and power loss can lose the latest writes while the store recovers to a
-  * consistent state, as the reference's SQLite files run in WAL mode with `synchronous = normal`
-  * (`Impl/SQLite/Connection.hs`). A read sees the store at one moment, through a RocksDB snapshot
-  * ([[RocksLeiosStore.View]]), as the reference reads inside one SQLite transaction. Every call
-  * holds a permit of `gate` while it runs and the release takes all of them, so the database is
-  * never closed under a call. A first open holds an exclusive lock of the operating system on
-  * `<dir>.lock`, beside the store, while it makes, syncs, checks and opens the store
-  * ([[RocksLeiosStore.firstOpen]]), after the permit of that file among the process's opens
-  * ([[LeiosStoreLocks]], which the caller makes once for the process and gives every open); the
-  * lock file is not part of the store, as the reference's SQLite files have SQLite's own locking.
+  * for a promotion. Each is one atomic batch with RocksDB's write-ahead log on, a collection one
+  * for each [[RocksLeiosStore.GcBatch]] rows: the store has no checkpoint to be rebuilt from. The
+  * log is not synced at every write, so a crash of the process loses no write, and power loss can
+  * lose the latest writes while the store recovers to a consistent state, as the reference's SQLite
+  * files run in WAL mode with `synchronous = normal` (`Impl/SQLite/Connection.hs`). A read sees the
+  * store at one moment, through a RocksDB snapshot ([[RocksLeiosStore.View]]), as the reference
+  * reads inside one SQLite transaction. Every call holds a permit of `gate` while it runs and the
+  * release takes all of them, so the database is never closed under a call. A first open holds an
+  * exclusive lock of the operating system on `<dir>.lock`, beside the store, while it makes, syncs,
+  * checks and opens the store ([[RocksLeiosStore.firstOpen]]), after the permit of that file among
+  * the process's opens ([[LeiosStoreLocks]], which the caller makes once for the process and gives
+  * every open); the lock file is not part of the store, as the reference's SQLite files have
+  * SQLite's own locking.
   */
 final class RocksLeiosStore[F[_]] private (
     db: RocksDB,
@@ -353,18 +354,13 @@ final class RocksLeiosStore[F[_]] private (
       }
     }
 
-  /** Promote the points' endorser blocks, or refuse them all (`sqlPromoteToImmutable`,
-    * ouroboros-consensus d6856cd1 `Storage/LeiosDB/Impl/SQLite/Maintenance.hs:95-168`). One the
-    * immutable partition has a row of needs no copy, whatever the volatile one still holds of it.
-    * Any other is copied from the volatile partition at its point, and is incomplete if that does
-    * not hold it whole there: then nothing is written, and the promoted slot stays. Otherwise the
-    * slot moves to `slot`, never back.
-    *
-    * Each is looked at before any is written, and then copied in a batch of its own, so that one
-    * closure at a time is in memory; the reference copies the rows in one SQLite transaction. No
-    * read finds a copy before the slot has moved, and copies that a crash or a failed write cut
-    * short are whole endorser blocks, which the next open deletes with any other at or after the
-    * immutable tip's slot ([[truncateImmutable]]) and the next promotion takes as they are.
+  /** Promote the points' endorser blocks, all of them or none, in one batch
+    * (`sqlPromoteToImmutable`, ouroboros-consensus d6856cd1
+    * `Storage/LeiosDB/Impl/SQLite/Maintenance.hs:95-168`). One the immutable partition has a row of
+    * needs no copy, whatever the volatile one still holds of it. Any other is copied from the
+    * volatile partition at its point, and is incomplete if that does not hold it whole there: then
+    * nothing is written, and the promoted slot stays. Otherwise the slot moves to `slot`, never
+    * back.
     */
   def promoteToImmutable(slot: Word64, points: Vector[EbPoint])(using
       Raise[F, LeiosStoreError]
@@ -385,29 +381,30 @@ final class RocksLeiosStore[F[_]] private (
   private def copyToImmutable(points: Vector[EbPoint])(using
       ReadOptions
   ): Either[LeiosStoreError, Unit] =
-    for
-      keyed <- points.traverse(point => PointKey.of(point).map(_ -> point))
-      due = keyed.filterNot((key, _) => has(Family.ImmEbs, key))
-      lacking <- due.filterA((key, point) =>
-        body(Partition.Volatile, point, key)
-          .flatMap(_.traverse(holdsAll(_, key)).map(!_.contains(true)))
-      )
-      _ <- NonEmptyVector
-        .fromVector(lacking.map(_._2))
-        .map(LeiosStoreError.IncompleteClosures(_))
-        .toLeft(())
-      _ <- due.traverse_((key, point) =>
-        for
-          closure <- whole(Partition.Volatile, point, key)
-          (eb, txs) <- closure.toRight(
-            LeiosStoreError.IncompleteClosures(NonEmptyVector.one(point))
+    points
+      .foldLeftM((Vector.empty[Op], Vector.empty[EbPoint])) { case ((ops, lacking), point) =>
+        PointKey.of(point).flatMap { key =>
+          if has(Family.ImmEbs, key) then Right((ops, lacking))
+          else
+            whole(Partition.Volatile, point, key).map(
+              _.fold((ops, lacking :+ point))((eb, txs) =>
+                (
+                  (ops :+ Op.Put(Family.ImmEbs, key, eb.encoded.toArray)) ++
+                    txs.zipWithIndex
+                      .map((tx, o) => Op.Put(Family.ImmTxs, txKey(key, o), tx.toArray)),
+                  lacking
+                )
+              )
+            )
+        }
+      }
+      .flatMap((ops, lacking) =>
+        NonEmptyVector
+          .fromVector(lacking)
+          .fold[Either[LeiosStoreError, Unit]](Right(commit(ops)))(lacking =>
+            Left(LeiosStoreError.IncompleteClosures(lacking))
           )
-        yield commit(
-          Op.Put(Family.ImmEbs, key, eb.encoded.toArray) +:
-            txs.zipWithIndex.map((tx, o) => Op.Put(Family.ImmTxs, txKey(key, o), tx.toArray))
-        )
       )
-    yield ()
 
   def truncateImmutable(slot: Word64)(using Raise[F, LeiosStoreError]): F[Unit] =
     moving(_ =>
@@ -880,8 +877,9 @@ object RocksLeiosStore:
     resourceWith(dir, locks, channel => Async[F].blocking(Option(channel.tryLock())))
 
   /** Where an import of `dir` builds the store that replaces it. It holds [[StagingMarker]] from
-    * before the import fills it until its publication. An import refuses a directory there without
-    * it ([[LeiosStoreError.StageOccupied]]), which can be a store someone moved out of the way.
+    * before the import fills it until it is published. An import refuses a directory there without
+    * it ([[LeiosStoreError.StageOccupied]]): a store someone moved out of the way, or the empty one
+    * of an import cut short before it wrote the marker.
     */
   private[storage] def importStage(dir: java.nio.file.Path): java.nio.file.Path =
     dir.resolveSibling(s"${dir.getFileName}.import")
@@ -932,9 +930,8 @@ object RocksLeiosStore:
       F.blocking(body).attempt.flatMap(_.fold(e => LeiosStoreError.Io(e).raise[F, B], F.pure))
     def cleared(path: java.nio.file.Path): F[Unit] =
       io(if Files.exists(path) then RocksUtxoStore.deleteTree(path))
-    val marker = stage.resolve(StagingMarker)
     val unoccupied: F[Unit] =
-      io(Files.notExists(stage) || Files.isRegularFile(marker)).flatMap(
+      io(Files.notExists(stage) || Files.isRegularFile(stage.resolve(StagingMarker))).flatMap(
         F.unlessA(_)(LeiosStoreError.StageOccupied(Path.fromNioPath(stage)).raise[F, Unit])
       )
     // the stage's own lock file, once nothing holds it
@@ -949,8 +946,9 @@ object RocksLeiosStore:
         channel => F.blocking(Option(channel.tryLock())),
         poll
       )(
-        onRelease.set(unlocked) *> cleared(nio) *> io(Files.delete(marker)) *>
-          io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *> io(syncParent(nio))
+        onRelease.set(unlocked) *> cleared(nio) *>
+          io(Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)) *> io(syncParent(nio)) *>
+          io(Files.delete(nio.resolve(StagingMarker)))
       )
     )
     // What is there and cannot be replaced is refused before anything is staged, so that the caller
@@ -963,7 +961,7 @@ object RocksLeiosStore:
       )
       filled <- Resource.eval(
         resource[F](Path.fromNioPath(stage), locks).use(s =>
-          io(Files.write(marker, Array.emptyByteArray)) *> fill(s) <* force(s)
+          io(Files.write(stage.resolve(StagingMarker), Array.emptyByteArray)) *> fill(s) <* force(s)
         )
       )
     yield Staged(filled, publish(onRelease))
