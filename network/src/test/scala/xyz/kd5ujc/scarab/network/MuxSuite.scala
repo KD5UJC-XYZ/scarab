@@ -874,7 +874,7 @@ class MuxSuite extends FailsOnUncaught with ScalaCheckSuite:
     val eraCodec = TxSubmission2.eraCodec(TxSubmission2Fixtures.structural)
     val sink = new TxSubmission2Runtime.Sink[IO, TxSubmission2.EraTxId, TxSubmission2.EraTx]:
       def known(tid: TxSubmission2.EraTxId): IO[Boolean] = IO.pure(false)
-      def submit(originals: Vector[TxSubmission2.EraTx])(using
+      def submit(reply: TxSubmission2Runtime.Reply[TxSubmission2.EraTx])(using
           cats.mtl.Raise[IO, NetworkError]
       ): IO[Unit] = IO.unit
     val clientIdleDec = eraCodec.muxIncremental(TxSubmission2.State.Idle, ChainSync.Role.Server)

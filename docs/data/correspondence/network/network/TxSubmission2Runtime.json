@@ -46,6 +46,12 @@
  "glue": [
   {
    "definitions": [
+    "class network.TxSubmission2Runtime.Reply"
+   ],
+   "reason": "one MsgReplyTxs as the server hands it to its sink: the bodies the mempool takes (the reference's txsReady) and the count of the reply's bodies that its TraceTxSubmissionCollected lists, a body sent twice counted twice (TxSubmission/Inbound/V1.hs 291-311 at ouroboros-network c45735a5)"
+  },
+  {
+   "definitions": [
     "def network.TxSubmission2Runtime.Rules#requested",
     "def network.TxSubmission2Runtime.immutableBodies",
     "val network.TxSubmission2Runtime.eraRules"

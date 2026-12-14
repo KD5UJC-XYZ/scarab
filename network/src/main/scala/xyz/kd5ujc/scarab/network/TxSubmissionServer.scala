@@ -51,11 +51,11 @@ object TxSubmissionServer:
   )(using Raise[F, NetworkError]): F[Unit] =
     val typedSink = new TxSubmission2Runtime.Sink[F, EraTxId, EraTx]:
       def known(id: EraTxId) = sink.known(id.id)
-      def submit(originals: Vector[EraTx])(using Raise[F, NetworkError]) =
-        trace.traverse_(_(DiffusionEvent.TransactionsCollected(originals.size))) *>
-          sink.submit(originals).flatMap { accepted =>
+      def submit(reply: TxSubmission2Runtime.Reply[EraTx])(using Raise[F, NetworkError]) =
+        trace.traverse_(_(DiffusionEvent.TransactionsCollected(reply.received))) *>
+          sink.submit(reply.ready).flatMap { accepted =>
             trace.traverse_(
-              _(DiffusionEvent.TransactionsProcessed(accepted, originals.size - accepted))
+              _(DiffusionEvent.TransactionsProcessed(accepted, reply.received - accepted))
             )
           }
     // The configured UInt16 request count is independent of the reply-list batch ceiling.
