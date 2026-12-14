@@ -1506,10 +1506,8 @@ class LeiosStoreSuite extends CatsEffectSuite:
   dirs.test("a promotion copies a hash with a marked row, and no row of it stays marked") { dir =>
     store(dir / "leios").use { s =>
       ok(for
-        _ <- s.importVolatile(
-          Vector((point(5, 3), 1L, EbStatus.Marked), (point(6, 3), 1L, EbStatus.Volatile))
-        )
-        _ <- s.importBody(RocksLeiosStore.Partition.Volatile, hash(3), body(2), Some(whole))
+        _ <- s.writeEbBody(point(6, 3), body(2), Vector.empty, whole)
+        _ <- s.importVolatile(Vector((point(5, 3), 1L, EbStatus.Marked)))
         _ <- s.promoteToImmutable(slot(0), Vector(point(5, 3)))
         promoted <- s.stored(hash(3))
         _ <- s.garbageCollect(slot(10))
