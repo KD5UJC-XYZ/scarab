@@ -403,10 +403,7 @@ class LogRouterSuite extends CatsEffectSuite:
             new xyz.kd5ujc.scarab.node.forge.ForgeEvents[IO]:
               def emit(event: ForgeEvent) = IO.unit
           )
-          forge.emitAt(
-            xyz.kd5ujc.scarab.node.forge.Stamp.Made(made),
-            ForgeEvent.Loop(ForgeTrace.NodeIsLeader(7))
-          ) *>
+          forge.emitAt(made, ForgeEvent.Loop(ForgeTrace.NodeIsLeader(7))) *>
             forge.emit(ForgeEvent.Loop(ForgeTrace.NodeNotLeader(8)))
         }
         .map { _ =>
@@ -418,37 +415,6 @@ class LogRouterSuite extends CatsEffectSuite:
           assertNotEquals(at(1), made.toString)
         }
     }
-  }
-
-  test(
-    "a forge line of a block built ahead of its slot is written at its confirmation, with when it was built"
-  ) {
-    val built = java.time.Instant.parse("2026-10-16T11:59:59.953Z")
-    val confirmed = java.time.Instant.parse("2026-10-16T12:00:00.000120Z")
-    val line = summon[Traced[Traced.Stamped[ForgeEvent]]].line(
-      Traced.Stamped(
-        ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(7)),
-        xyz.kd5ujc.scarab.node.forge.Stamp.Confirmed(confirmed, built)
-      )
-    )
-    assertEquals(line.time, Some(confirmed))
-    assertEquals(
-      line.fields.toMap.get("built"),
-      Some(
-        io.circe.Json.obj(
-          "at" -> io.circe.Json.fromString("2026-10-16T11:59:59.953Z"),
-          "ahead" -> io.circe.Json.fromBigDecimal(BigDecimal("0.04712"))
-        )
-      )
-    )
-    // a line made at its own time says nothing more
-    val made = summon[Traced[Traced.Stamped[ForgeEvent]]].line(
-      Traced.Stamped(
-        ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(7)),
-        xyz.kd5ujc.scarab.node.forge.Stamp.Made(built)
-      )
-    )
-    assertEquals((made.time, made.fields.toMap.get("built")), (Some(built), None))
   }
 
   test("the human format: time, namespace, severity, event and fields") {

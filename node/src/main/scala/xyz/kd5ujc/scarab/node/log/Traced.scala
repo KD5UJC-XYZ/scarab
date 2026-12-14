@@ -18,8 +18,7 @@ import xyz.kd5ujc.scarab.node.forge.{
   ForgeTrace,
   KesEvolutionError,
   KesInfo,
-  LeiosForgeTrace,
-  Stamp
+  LeiosForgeTrace
 }
 import xyz.kd5ujc.scarab.node.mempool.{MempoolEvent, Rejection}
 import xyz.kd5ujc.scarab.node.{LeiosKernelEvent, LeiosVoter}
@@ -77,29 +76,6 @@ object Traced:
 
   given withTime[E](using traced: Traced[E]): Traced[Timed[E]] = timed =>
     traced.line(timed.event).copy(time = Some(timed.at))
-
-  /** An event of the forger, logged later: its line keeps the time the event happened as its `at`
-    * ([[Stamp]]). A line of a block built ahead of its slot and confirmed at the slot's onset is
-    * written at the confirmation and says when its step ran: `built`, with that time (`at`) and the
-    * seconds from it to the confirmation (`ahead`) (#1742).
-    */
-  final case class Stamped[E](event: E, stamp: Stamp)
-
-  given withStamp[E](using traced: Traced[E]): Traced[Stamped[E]] = stamped =>
-    val line = traced.line(stamped.event).copy(time = Some(stamped.stamp.at))
-    stamped.stamp match
-      case Stamp.Made(_) => line
-      case Stamp.Confirmed(confirmed, built) =>
-        val ahead = scala.concurrent.duration.FiniteDuration(
-          java.time.Duration.between(built, confirmed).toNanos,
-          java.util.concurrent.TimeUnit.NANOSECONDS
-        )
-        line.copy(fields =
-          line.fields :+ ("built" -> Json.obj(
-            "at" -> Render.fractional(built).asJson,
-            "ahead" -> DiffusionLines.seconds(ahead).asJson
-          ))
-        )
 
   /** The follower's events that make a line: [[FollowerEvent.Immutable]] is bookkeeping for the
     * metrics (a block moved past `k`), one per block, and has none.

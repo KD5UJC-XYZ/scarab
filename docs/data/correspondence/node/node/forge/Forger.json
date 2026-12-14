@@ -208,14 +208,6 @@
     "def node.forge.Forger.TipLedger#afterVoting"
    ],
    "reason": "Read the stored hard-fork voting-deadline count from the forger’s typed ledger context."
-  },
-  {
-   "definitions": [
-    "def node.forge.Forger.Held#confirmedAt",
-    "def node.forge.Stamp#at",
-    "enum node.forge.Stamp"
-   ],
-   "reason": "the time of a held forge line: the reference forges no block ahead of its slot, so it has no line confirmed at the slot's onset; a line of a block built ahead is written at that confirmation with the time it was built (#1742, the owner's decision of 2026-12-13)"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/Forger.scala"

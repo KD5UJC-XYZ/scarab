@@ -65,7 +65,7 @@ object Render:
     * benchmarking team's specification of the format requires one, of microseconds at least
     * (cardano-node f96cc4d3 `bench/perf-observables-spec/perf-observables-spec.typ`, section 3).
     */
-  private[log] def fractional(at: Instant): String =
+  private def fractional(at: Instant): String =
     if at.getNano == 0 then s"${at.toString.stripSuffix("Z")}.000000Z" else at.toString
 
   def apply(format: Format, line: Line, at: Instant, thread: Long, host: HostName): String =

@@ -1040,9 +1040,7 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
     })
   }
 
-  test(
-    "a block forged ahead of its slot is written at its confirmation at the onset, built before it"
-  ) {
+  test("a block forged ahead of its slot keeps its time: forged before the onset, adopted after") {
     val p = pool(kesStart = 50, seed = 9)
     cats.effect.testkit.TestControl.executeEmbed(
       withHandle {
@@ -1052,58 +1050,15 @@ class ScheduledForgerSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught wit
           _ <- h.settled(5020).timeout(2.minutes).guarantee(fiber.cancel)
           stamped <- h.stamped.get
         yield
-          def notBefore(slot: BigInt, at: java.time.Instant) =
-            !at.isBefore(geometry.slotStart(slot))
-          val forged = stamped.collect { case (stamp, f: ForgeEvent.Forged) => f.slot -> stamp }
+          val forged = stamped.collect { case (at, f: ForgeEvent.Forged) => f.slot -> at }
           val adopted = stamped.collect {
-            case (stamp, ForgeEvent.Loop(ForgeTrace.AdoptedBlock(slot, _, _, _))) => slot -> stamp
+            case (at, ForgeEvent.Loop(ForgeTrace.AdoptedBlock(slot, _, _, _))) => slot -> at
           }
-          val checks = stamped.collect {
-            case (stamp, ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot))) => slot -> stamp
-          }
-          // the first slot is forged at once; the later led slots ahead of their onsets, each
-          // written at its confirmation at the onset with the time it was built
-          val ahead = forged.collect { case (slot, Stamp.Confirmed(at, built)) =>
-            (slot, at, built)
-          }
+          // the first slot is forged at once; the later led slots ahead of their onsets
+          val ahead = forged.filter((slot, at) => at.isBefore(geometry.slotStart(slot)))
           assert(ahead.size >= forged.size - 1 && ahead.nonEmpty, forged.toString)
           assert(
-            ahead.forall((slot, at, built) =>
-              built.isBefore(geometry.slotStart(slot)) && notBefore(slot, at)
-            ),
-            ahead.toString
-          )
-          // no slot's leadership check is written before the slot starts, nor an adoption
-          assert(checks.forall((slot, stamp) => notBefore(slot, stamp.at)), checks.toString)
-          assert(adopted.forall((slot, stamp) => notBefore(slot, stamp.at)), adopted.toString)
-          // every line of an early slot's attempt, its key's state among them, shares the
-          // confirmation; the adoption that follows keeps its own time
-          ahead.foreach { (slot, at, _) =>
-            val attempt = stamped
-              .dropWhile((_, e) => e != ForgeEvent.Loop(ForgeTrace.StartLeadershipCheck(slot)))
-              .takeWhile {
-                case (_, f: ForgeEvent.Forged) => f.slot != slot
-                case _                         => true
-              }
-            assert(attempt.exists((_, e) => e.isInstanceOf[ForgeEvent.StateInfo]), attempt.toString)
-            assert(
-              attempt.forall {
-                case (Stamp.Confirmed(confirmed, _), _) => confirmed == at
-                case (Stamp.Made(_), _)                 => false
-              },
-              attempt.toString
-            )
-          }
-          assert(
-            adopted.forall {
-              case (_, Stamp.Made(_))         => true
-              case (_, Stamp.Confirmed(_, _)) => false
-            },
-            adopted.toString
-          )
-          // and each early slot has its one adoption among the stamped lines
-          assert(
-            ahead.forall((slot, _, _) => adopted.count((s, _) => s == slot) == 1),
+            adopted.forall((slot, at) => !at.isBefore(geometry.slotStart(slot))),
             adopted.toString
           )
       }
