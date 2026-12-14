@@ -995,7 +995,11 @@ object Targets:
             (HfcHeader.decode(a), HfcHeader.decode(b)) match
               case (Right(x), Right(y)) => x == y
               case _                    => false
-          case _ => left == right
+          // A vote is re-encoded from its fields, as `encodeLeiosVote` writes it (ouroboros-consensus
+          // a65b396b `Leios/Types.hs:274-279`); `raw` keeps the bytes it came as, so a seat written
+          // wider than it needs is not part of the comparison.
+          case (LeiosNotify.Message.Votes(a, _), LeiosNotify.Message.Votes(b, _)) => a == b
+          case _                                                                  => left == right
     ),
     roundTrip(
       "local-state-query",
