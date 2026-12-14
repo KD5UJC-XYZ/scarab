@@ -298,6 +298,8 @@ class LeiosTxCacheIndexSuite extends ScalaCheckSuite:
       val (probed, _, gone) = cleared.insert(3, 3, 1)
       val other = landed(probed, 2, 0, replaced)
       val back = landed(other, 2, 0, held)
+      val withoutYounger = back.evictBelow(3)._1
+      val forgotten = withoutYounger.evictBelow(4)._1
       assertEquals(located, Vector(Some(TxLocation(at(1, 1), 1))))
       assertEquals(gone, Vector(None))
       assertEquals(
@@ -307,8 +309,8 @@ class LeiosTxCacheIndexSuite extends ScalaCheckSuite:
           cleared,
           other,
           back,
-          back.evictBelow(3)._1,
-          back.evictBelow(4)._1
+          withoutYounger,
+          forgotten
         )
           .map(_.lookupTx(tx(1))),
         Vector(
