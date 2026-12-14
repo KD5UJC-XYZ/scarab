@@ -6,5 +6,4 @@
 ### Changed (devnet, #1742)
 
 - `devnet.py pool --observability` reports a line's differences from the draft observability specification's schemas
-  and no longer fails on them; the other checks of `observability.failures` still fail the run. A value's form, such
-  as a transaction id's spelling, is compared with neither.
+  and no longer fails on them; the other checks of `observability.failures` still fail the run.
