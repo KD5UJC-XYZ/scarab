@@ -12,10 +12,15 @@ from .util import ENTRY, SINGLE_FOLLOWER, data_root, docker, read_log, stall_dum
 STOP_SECONDS = 30  # `docker stop -t`: SIGTERM, a kill after this long; the node ends far sooner (issue 89)
 
 
+def given_classes(args):
+    """The directory of another build's classes that the follower runs (`--classes`, `SCARAB_FOLLOW_CLASSES`), or
+    None when it runs this checkout's."""
+    return getattr(args, "classes", None) or os.environ.get("SCARAB_FOLLOW_CLASSES")
+
+
 def own_build(args):
-    """True when the follower runs the classes of this checkout, not another build's (`--classes`,
-    `SCARAB_FOLLOW_CLASSES`)."""
-    return not (getattr(args, "classes", None) or os.environ.get("SCARAB_FOLLOW_CLASSES"))
+    """True when the follower runs the classes of this checkout, not another build's (`given_classes`)."""
+    return not given_classes(args)
 
 
 def follow(args):
@@ -23,8 +28,7 @@ def follow(args):
     ports = json.loads((root / "ports.json").read_text())
     site = SINGLE_FOLLOWER
     classes = site.directory(root, "classes")
-    classpath = freeze_classes(root, getattr(args, "classes", None) or os.environ.get("SCARAB_FOLLOW_CLASSES"),
-                               frozen=classes)
+    classpath = freeze_classes(root, given_classes(args), frozen=classes)
     log = site.log(root)
     mode = getattr(args, "consensus_mode", None)
     port = ports[str(args.node)]

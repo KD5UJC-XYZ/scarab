@@ -35,6 +35,7 @@ import sys
 import time
 from .. import compare, ledgercompare
 from ..cluster import class_sources, database_mounts, freeze_classes, scala_container
+from ..follower import given_classes
 from ..util import ENTRY, REPO, SINGLE_FOLLOWER, docker, read_final_log, read_log
 
 BUILD = "leios-rc-2026w49"
@@ -270,12 +271,16 @@ def whole_verdict(whole):
 
 # ---------------------------------------------------------------- the follower's run
 
-def require_classes():
-    """Refuse a run whose follower or store check could not start, before the cluster does: the checkout's compiled
-    classes, and those of `tools`, which `store_check` runs at the end."""
-    class_sources()
-    if not any(TOOLS_CLASSES.rglob("LeiosStoreCheckMain*.class")):
-        raise SystemExit(f"no compiled {STORE_CHECK}; run tools/compile in the checkout's Docker build")
+def require_classes(args, store_check=True):
+    """Refuse a run whose follower could not start, before its cluster does: the classes the follower runs
+    (`follower.given_classes`, else the checkout's). With `store_check`, those `store_check` runs at the end too:
+    the checkout's and the `tools` program's, its class and the object's beside it."""
+    class_sources(given_classes(args))
+    if store_check:
+        class_sources()
+        main = TOOLS_CLASSES / STORE_CHECK.replace(".", "/")
+        if not all(main.with_name(main.name + suffix).is_file() for suffix in (".class", "$.class")):
+            raise SystemExit(f"no compiled {STORE_CHECK}; run tools/compile in the checkout's Docker build")
 
 
 def start(args, voter=None, forges=False, *, trust_node=False):
@@ -322,20 +327,23 @@ NEAR_TIP = 1
 
 
 def near_tip(root, process, kinds, reference_tip, seconds, log):
-    """Wait until the follower's tip is at most `NEAR_TIP` blocks behind the reference's (`reference_tip()`, a block
-    number, or None while it does not answer), at most `seconds`: a reference node acquires no state more than `k`
+    """Wait until the follower's tip is at most `NEAR_TIP` blocks behind the reference's (`reference_tip(timeout)`, a
+    block number, or None when it does not answer within the seconds left), at most `seconds`: a reference node acquires no state more than `k`
     blocks back, so a follower further behind has no ledger state to compare. Returns the reason the follower failed
     meanwhile, or None. One still behind at the end is logged, not failed: whether its state can be compared is for
     the comparison to say, and one that was not is incomplete (`judge_follower`)."""
     deadline = time.monotonic() + seconds
     while True:
+        # at least a second for the query, so that a wait with no time left still looks once
+        reference = reference_tip(max(1.0, deadline - time.monotonic()))
+        last = tip_block(read_log(SINGLE_FOLLOWER.log(root))[0])
+        # after the query, which can take long: a follower that ended meanwhile has failed, however near its tip is
         failed = problem(root, process, kinds)
         if failed:
             return failed
-        reference, last = reference_tip(), tip_block(read_log(SINGLE_FOLLOWER.log(root))[0])
         if reference is not None and last is not None and last >= reference - NEAR_TIP:
             return None
-        if time.monotonic() > deadline:
+        if time.monotonic() >= deadline:
             log({"followerBehind": {"tip": last, "referenceTip": reference, "seconds": seconds}})
             return None
         time.sleep(1)

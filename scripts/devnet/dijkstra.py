@@ -154,9 +154,10 @@ def genesis_hashes(name):
     return hashes
 
 
-def tip(name, node=1):
+def tip(name, node=1, timeout=60):
     """The node's tip (`cardano-cli query tip` is answered in every era), or None while it does not answer."""
-    r = in_ref(name, f"cardano-cli query tip --testnet-magic {MAGIC} --socket-path {socket(node)}", check=False)
+    r = in_ref(name, f"cardano-cli query tip --testnet-magic {MAGIC} --socket-path {socket(node)}", check=False,
+               timeout=timeout)
     try:
         return json.loads(r.stdout) if r.returncode == 0 else None
     except json.JSONDecodeError:

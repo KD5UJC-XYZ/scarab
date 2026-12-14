@@ -249,6 +249,8 @@ def leios_elections(args):
     root = data_root(args.name)
     traffic = SimpleNamespace(**{**vars(args), "follow": True, "follow_forge": args.forger, "follow_vote": None,
                                  "follow_node": 1, "quiet_pool": [], "follow_restart": False, "keep": False})
+    # its refusal to start is this scenario's: there is then no run to judge, and never an earlier one's
+    lt.require_start(traffic)
     try:
         lt.leios_traffic(traffic)
         traffic_verdict = "passed"
