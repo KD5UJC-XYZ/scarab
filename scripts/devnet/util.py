@@ -270,6 +270,8 @@ def adapt_reference_config(name, path):
 
 
 CLI = "cardano-cli conway"
+# The variable that names the node a `cardano-cli` command queries when its socket is a proxy's (`cluster.cli_dispatcher`).
+QUERIED_SOCKET = "DEVNET_QUERIED_SOCKET"
 SOCKET = f"--testnet-magic {MAGIC} --socket-path {ENV}/socket/node1/sock"
 LOAD = "/work/load"
 

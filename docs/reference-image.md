@@ -69,13 +69,16 @@ form that 11.1.3's `create-env` writes is still read by cardano-node 11.2.1, as 
 say. So the devnet runs 11.2.1 pools with the 11.1.3 image's tools:
 `python3 scripts/devnet.py --name <yours> up --node-image cardano-reference-11.2.1:local` runs every
 pool on 11.2.1's `cardano-node`, and `--node-image 2=cardano-reference-11.2.1:local` only pool 2,
-beside two 11.1.3 pools. Genesis, configuration, `cardano-cli` and `cardano-testnet` stay 11.1.3's;
+beside two 11.1.3 pools. Genesis, configuration and `cardano-testnet` stay 11.1.3's, and so does the `cardano-cli`
+that `cardano-testnet` runs itself (`CARDANO_CLI`). A `cardano-cli` on the container's `PATH` that reads an 11.2.1
+pool's socket (`--socket-path`, `CARDANO_NODE_SOCKET_PATH`, or the pool behind a proxy socket) runs 11.2.1's,
+copied from the same image, so the scenarios read a pool with the tools of its own release; any other runs 11.1.3's.
 `up` prints and keeps (`nodes.json`) the version of each pool's node. `pool`, `kes-rotate` and
 `dynamic-forging` take the same option for their two Haskell pools (`--node-image cardano-reference-11.2.1:local`
 for both, `N=` for one; the pool whose keys the Scala node holds runs no Haskell node), so Scarab forges among
-11.2.1 pools; `pool-summary.json` names each pool's release under `nodes`. The scenario's ledger checks query the
-observer (the first Haskell pool) with 11.1.3's `cardano-cli`. Against an 11.2.1 observer its `query ledger-state`
-returned no JSON, so the blocks-made count and the ledger comparisons failed; and, apart from the tools,
+11.2.1 pools; `pool-summary.json` names each pool's release under `nodes`. Until the scenarios' queries took the pool's own
+`cardano-cli` (#1742), the scenario's ledger checks and its leadership oracle read an 11.2.1 observer with 11.1.3's:
+its `query ledger-state` returned no JSON, so the blocks-made count and the ledger comparisons failed; and, apart from the tools,
 `DebugNewEpochState` differed from the Scala node's in every sample, the `11.1` build's state not being 11.2.1's. What
 such a run shows is the block path: the pools' logs (`AddedToCurrentChain` of the Scala node's blocks, and no refusal)
 and the whole UTxO ([#1002](https://github.com/KD5UJC-XYZ/scarab/issues/1002#issuecomment-7692609447)).

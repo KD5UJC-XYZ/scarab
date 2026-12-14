@@ -155,7 +155,8 @@ def main():
     u = sub.add_parser("up", help="create genesis and start the 3-pool reference cluster")
     u.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
                    help="pool N (every pool without N=) runs the cardano-node of IMAGE, a reference image of "
-                        "scripts/prepare_reference_image.py; genesis, configuration and the other tools stay the "
+                        "scripts/prepare_reference_image.py, and a cardano-cli on the PATH that reads pool N's socket "
+                        "runs IMAGE's; genesis, configuration, cardano-testnet and its own CARDANO_CLI stay the "
                         "reference image's (repeatable)")
     u.set_defaults(run=up)
     def eras_options():
@@ -547,8 +548,9 @@ def main():
                              "(scripts/devnet/observability.py); every node writes what the benchmarking workbench asks")
         pl.add_argument("--node-image", action="append", metavar="[N=]IMAGE",
                         help="Haskell pool N (both without N=) runs the cardano-node of IMAGE, a reference image of "
-                             "scripts/prepare_reference_image.py; genesis, configuration and the other tools stay the "
-                             "reference image's, as with up --node-image (repeatable)")
+                             "scripts/prepare_reference_image.py, and a cardano-cli on the PATH that reads pool N's "
+                             "socket runs IMAGE's; genesis, configuration, cardano-testnet and its own CARDANO_CLI stay "
+                             "the reference image's, as with up --node-image (repeatable)")
         pl.add_argument("--keep", action="store_true", help="leave the cluster running")
 
     pl = sub.add_parser("pool", parents=[scala_options], help="the Scala node as a block-producing pool among two Haskell pools")

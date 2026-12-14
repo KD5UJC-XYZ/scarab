@@ -21,7 +21,7 @@ from . import govview
 from . import pinnedquery
 from .encoding import address_hex
 from . import util
-from .util import CLI, ENV, ERAS, MAGIC, SINGLE_FOLLOWER, docker, in_ref, ref
+from .util import CLI, ENV, ERAS, MAGIC, QUERIED_SOCKET, SINGLE_FOLLOWER, docker, in_ref, ref
 
 
 PROJECTION_SCOPE = {
@@ -206,7 +206,9 @@ def query_bundle(name):
         for key, command in BUNDLE:
             extra = " --output-json" if key == "utxo" else ""
             socket = f"--testnet-magic {MAGIC} --socket-path {pin.path(key)}"
-            lines.append(f"(s=$(date +%s%N); {CLI} {command} {socket}{extra} > {q}/{key} 2> {q}/{key}.err; "
+            # the proxy socket names no pool: QUERIED_SOCKET tells the cardano-cli dispatcher which node it reads
+            lines.append(f"(s=$(date +%s%N); {QUERIED_SOCKET}={reference_socket()} {CLI} {command} {socket}{extra} "
+                         f"> {q}/{key} 2> {q}/{key}.err; "
                          f"echo $? > {q}/{key}.rc; echo $(( ($(date +%s%N) - s) / 1000000 )) > {q}/{key}.ms) &")
         lines.append("wait")
         lines.append(f"for f in {' '.join(keys)}; do for s in '' .err .rc .ms; do echo \"@@$f$s\"; cat {q}/$f$s; done; done")

@@ -15,25 +15,30 @@ from datetime import datetime, timezone
 from . import util
 from cleanup import LABEL, container_labels
 import jit_workaround
-from .util import ENV, SINGLE_FOLLOWER, cache_dir, jdk_image, MAGIC, REFERENCE_IMAGE, REPO, TX, USER, adapt_reference_config, data_root, docker, in_ref, put_file, query, read_json, ref, without_resource_statistics
+from .util import ENV, QUERIED_SOCKET, SINGLE_FOLLOWER, cache_dir, jdk_image, MAGIC, REFERENCE_IMAGE, REPO, TX, USER, adapt_reference_config, data_root, docker, in_ref, put_file, query, read_json, ref, without_resource_statistics
 
 
-# Where `up --node-image` mounts the other images' `cardano-node` binaries and the script that picks one per pool.
+# Where `up --node-image` mounts the other images' `cardano-node` and `cardano-cli` binaries and the scripts that pick
+# one per pool.
 NODE_BIN = "/opt/node-bin"
 OWN_NODE = "/opt/reference/bin/cardano-node"
+OWN_CLI = "/opt/reference/bin/cardano-cli"
 POOLS = (1, 2, 3)
 
 
 def reference_args(name, node_bin=None):
     """The reference container. With `node_bin` (a directory of `install_node_images`), mounted read-only at NODE_BIN,
-    `CARDANO_NODE` is its dispatcher, so the pools it names run another release's node; the tools are the image's."""
+    `CARDANO_NODE` is its node dispatcher, so the pools it names run another release's node, and NODE_BIN comes first
+    on the PATH, so a `cardano-cli` that names one of their sockets is that release's; cardano-testnet's own
+    `CARDANO_CLI` stays the image's."""
     mount = [] if node_bin is None else ["-v", f"{node_bin}:{NODE_BIN}:ro"]
     node = OWN_NODE if node_bin is None else f"{NODE_BIN}/cardano-node"
+    path = "/opt/reference/bin:/usr/local/bin:/usr/bin:/bin"
     return ["--name", ref(name), "--pull=never", *container_labels("devnet", name),
            "--cpus=3", "--memory=6g", "--user", USER,
            "--tmpfs", f"/work:rw,exec,size=2g,uid={os.getuid()},gid={os.getgid()}", *mount,
-           "-e", "PATH=/opt/reference/bin:/usr/local/bin:/usr/bin:/bin",
-           "-e", "CARDANO_CLI=/opt/reference/bin/cardano-cli",
+           "-e", f"PATH={path if node_bin is None else f'{NODE_BIN}:{path}'}",
+           "-e", f"CARDANO_CLI={OWN_CLI}",
            "-e", f"CARDANO_NODE={node}",
            "--entrypoint", "/bin/sh", REFERENCE_IMAGE, "-c", "sleep infinity"]
 
@@ -67,6 +72,42 @@ def node_dispatcher(images):
     the image's own node, so cardano-testnet writes the configuration of its own release."""
     arms = [f'  *node-data/node{pool}/*) exec {node_path(pool, images)} "$@" ;;' for pool in sorted(images)]
     return "\n".join(["#!/bin/sh", 'case "$*" in', *arms, "esac", f'exec {OWN_NODE} "$@"', ""])
+
+
+def cli_path(pool, images):
+    """The `cardano-cli` that queries pool `pool`'s node inside the reference container: its own release's."""
+    return f"{NODE_BIN}/{pool}/cardano-cli" if pool in images else OWN_CLI
+
+
+def cli_dispatcher(images):
+    """The `cardano-cli` of a cluster whose pools in `images` run another image's node. It takes the socket a command
+    reads: QUERIED_SOCKET, which a query through a proxy socket such as `pinnedquery`'s sets to the node behind it, else
+    the last `--socket-path` among the arguments, which `cardano-cli` prefers to its environment, else
+    `CARDANO_NODE_SOCKET_PATH`. Its directory is resolved as `cd` does (`.`, `..`, a relative path; links kept;
+    `CDPATH` not consulted), and left as it is when it cannot be. If that is the socket of a pool in `images`, that
+    release's `cardano-cli` runs, whose node-to-client versions and answers are the node's; anything else runs the
+    image's own. The arguments are passed on as given."""
+    arms = [f'  */socket/node{pool}/sock) exec {cli_path(pool, images)} "$@" ;;' for pool in sorted(images)]
+    return "\n".join([
+        "#!/bin/sh",
+        f'socket="${{{QUERIED_SOCKET}:-}}"',
+        'if [ -z "$socket" ]; then',
+        "  previous=",
+        '  for argument in "$@"; do',
+        '    case "$previous" in --socket-path) socket="$argument" ;; esac',
+        '    case "$argument" in --socket-path=*) socket="${argument#--socket-path=}" ;; esac',
+        '    previous="$argument"',
+        "  done",
+        "fi",
+        '[ -n "$socket" ] || socket="${CARDANO_NODE_SOCKET_PATH:-}"',
+        'case "$socket" in',
+        '  */*) directory="${socket%/*}"',
+        '       directory=$(CDPATH= cd -- "${directory:-/}" 2>/dev/null && pwd) &&',
+        '       socket="${directory%/}/${socket##*/}" ;;',
+        '  ?*) socket="$(pwd)/$socket" ;;',
+        "esac",
+        'case "$socket" in', *arms, "esac",
+        f'exec {OWN_CLI} "$@"', ""])
 
 
 def extraction_container(name, pool):
@@ -137,16 +178,18 @@ def created_container(name, image, pool, out=None):
 
 
 def install_node_images(name, root, images):
-    """Copy the `cardano-node` of each image in `images` ({pool: image}) to `root/node-bin/<pool>/`, beside the
-    dispatcher, and return that directory, to mount at NODE_BIN."""
+    """Copy the `cardano-node` and `cardano-cli` of each image in `images` ({pool: image}) to `root/node-bin/<pool>/`,
+    beside the dispatchers, and return that directory, to mount at NODE_BIN."""
     target = root / "node-bin"
     for pool, image in images.items():
         (target / str(pool)).mkdir(parents=True)
         with created_container(name, image, pool) as created:
             docker("cp", f"{created}:{OWN_NODE}", str(target / str(pool) / "cardano-node"))
-    put = target / "cardano-node"
-    put.write_text(node_dispatcher(images))
-    put.chmod(0o755)
+            docker("cp", f"{created}:{OWN_CLI}", str(target / str(pool) / "cardano-cli"))
+    for tool, script in (("cardano-node", node_dispatcher(images)), ("cardano-cli", cli_dispatcher(images))):
+        put = target / tool
+        put.write_text(script)
+        put.chmod(0o755)
     return target
 
 
