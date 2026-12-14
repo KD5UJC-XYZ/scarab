@@ -877,9 +877,9 @@ object RocksLeiosStore:
 
   /** The directory an import of `dir` works in. It holds [[ImportMarker]] while nothing in it is
     * needed, which is all the time but for the publication: only then is it removed by the next
-    * import. One without the marker that is not empty is refused
-    * ([[LeiosStoreError.StageOccupied]]): a store someone moved there, or the stores of a
-    * publication cut short.
+    * import. One without the marker that is not empty is refused, and so is one with an entry that
+    * is not an import's ([[LeiosStoreError.StageOccupied]]): a store someone moved there, or the
+    * stores of a publication cut short.
     */
   private[storage] def importRoot(dir: java.nio.file.Path): java.nio.file.Path =
     dir.resolveSibling(s"${dir.getFileName}.import")
@@ -891,7 +891,11 @@ object RocksLeiosStore:
 
   /** Where an import of `dir` builds the store that replaces it, in [[importRoot]]. */
   private[storage] def importStage(dir: java.nio.file.Path): java.nio.file.Path =
-    importRoot(dir).resolve(dir.getFileName)
+    importRoot(dir).resolve("new")
+
+  /** Where an import of `dir` moves the store it replaces, in [[importRoot]]. */
+  private def importPrevious(dir: java.nio.file.Path): java.nio.file.Path =
+    importRoot(dir).resolve("previous")
 
   /** A store that replaces the one in `dir` once `fill` succeeds: built from nothing at
     * [[importStage]], forced to disk, then, under the lock of a first open of `dir`
@@ -943,8 +947,12 @@ object RocksLeiosStore:
     val marked: F[Unit] = io(Files.write(marker, Array.emptyByteArray)).void
     val unoccupied: F[Unit] =
       io(
-        Files.notExists(root) || Files.isRegularFile(marker) ||
-          Files.isDirectory(root) && Using.resource(Files.list(root))(_.findAny().isEmpty)
+        Files.notExists(root) || Files.isDirectory(root) && {
+          val found = Using.resource(Files.list(root))(_.iterator.asScala.toSet)
+          found.isEmpty || found.contains(marker) && found.subsetOf(
+            Set(marker, stage, lockFile(stage), stagingRoot(stage), importPrevious(nio))
+          )
+        }
       ).flatMap(F.unlessA(_)(LeiosStoreError.StageOccupied(Path.fromNioPath(root)).raise[F, Unit]))
     // From the marker's removal to its return the directory can hold the only copy of a store: a
     // failure in between keeps it.
@@ -959,7 +967,7 @@ object RocksLeiosStore:
         onRelease.set(F.unit) *> io {
           Files.delete(marker)
           syncParent(marker)
-          Files.move(nio, root.resolve("previous"), StandardCopyOption.ATOMIC_MOVE)
+          Files.move(nio, importPrevious(nio), StandardCopyOption.ATOMIC_MOVE)
           Files.move(stage, nio, StandardCopyOption.ATOMIC_MOVE)
           syncParent(nio)
         } *> marked *> onRelease.set(cleared)

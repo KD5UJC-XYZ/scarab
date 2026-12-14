@@ -431,6 +431,25 @@ class LeiosStoreSuite extends CatsEffectSuite:
         assertEquals(kept, Vector(at))
   }
 
+  dirs.test("an import refuses a store moved into what one cut short left") { dir =>
+    val leios = dir / "leios"
+    val root = RocksLeiosStore.importRoot(leios.toNioPath)
+    val saved = root.resolve("leios")
+    for
+      _ <- store(leios).use(s => ok(s.writeEbBody(point(1, 1), body(1), Vector.empty, txsOf(1))))
+      _ <- IO.blocking {
+        java.nio.file.Files.createDirectory(root)
+        java.nio.file.Files.createFile(root.resolve(RocksLeiosStore.ImportMarker))
+        java.nio.file.Files.move(leios.toNioPath, saved)
+      }
+      locks <- LeiosStoreLocks.make[IO]
+      refused <- attempt(RocksLeiosStore.replacing[IO, Unit](leios, locks)(_ => IO.unit))
+      kept <- store(Path.fromNioPath(saved)).use(s => ok(s.scanEbPoints))
+    yield
+      assertEquals(refused, Left(LeiosStoreError.StageOccupied(Path.fromNioPath(root))))
+      assertEquals(kept, Vector(point(1, 1)))
+  }
+
   dirs.test("an import removes what one cut short left, and leaves nothing of its own") { dir =>
     val leios = dir / "leios"
     val root = RocksLeiosStore.importRoot(leios.toNioPath)

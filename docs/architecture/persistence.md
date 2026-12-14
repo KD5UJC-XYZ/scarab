@@ -303,8 +303,8 @@ the previous one, under its lock, only once both files are read and what was wri
 so an import again never merges into what an earlier one left, and a power loss after it loses none of
 it. `leios.import/` holds a marker file while nothing in it is
 needed: an import removes what an earlier one left there with the marker, and refuses to start on one
-without it (`LeiosStoreError.StageOccupied`), which is a store moved out of the way or the stores of an
-import cut short while it put the new one in place. A previous store of another version is not replaced: the import ends with `UnknownFormat` before it stores a block. The files are opened as immutable, so nothing is written beside them,
+that holds anything without it, or anything not an import's (`LeiosStoreError.StageOccupied`): a store
+moved out of the way, or the stores of an import cut short while it put the new one in place. A previous store of another version is not replaced: the import ends with `UnknownFormat` before it stores a block. The files are opened as immutable, so nothing is written beside them,
 unless a write-ahead log beside one holds frames, which are then read through SQLite's shared memory
 file. Stop the source first or supply a filesystem snapshot taken atomically across the database
 and its WAL files. SQLite opens a file with no WAL frames in immutable mode, which disables locking
