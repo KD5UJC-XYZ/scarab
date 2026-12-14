@@ -14,7 +14,13 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Using
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint}
-import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreError, LeiosStoreLocks, RocksLeiosStore}
+import xyz.kd5ujc.scarab.storage.{
+  EbStatus,
+  LeiosEb,
+  LeiosStoreError,
+  LeiosStoreLocks,
+  RocksLeiosStore
+}
 import xyz.kd5ujc.scarab.storage.LeiosStoreSuite.{point as _, *}
 
 /** The import of the reference's Leios database (`leios.vol.db`, `leios.imm.db`) in the W49 schema
@@ -80,9 +86,15 @@ class LeiosReferenceDbSuite extends CatsEffectSuite:
         counts <- store(dir / "result").use(imported(from, _))
         points = Vector(point(15, vHash), point(21, vHash), point(4, iHash))
         (volatile, read) <- store(dir / "result").use(contents(_, points))
-        promoted <- store(dir / "result").use(s => ok(s.stored(iHash)))
+        (written, promoted) <- store(dir / "result").use(s =>
+          (ok(s.stored(vHash)), ok(s.stored(iHash))).tupled
+        )
       yield
         assertEquals(counts, LeiosReferenceDb.Counts(3, 3, 5))
+        assertEquals(
+          written.volatile.points,
+          Vector(slot(15), slot(21)).map((_, volEb.encodedSize, EbStatus.Volatile))
+        )
         // a read of the immutable partition goes by hash, so its row is checked for the slot
         assertEquals(promoted.immutable.points, Vector(slot(4) -> immEb.encodedSize))
         // the immutable partition's point is not scanned: a closure read from there is whole

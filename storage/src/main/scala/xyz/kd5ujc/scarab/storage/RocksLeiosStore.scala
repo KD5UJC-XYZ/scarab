@@ -1159,7 +1159,9 @@ object RocksLeiosStore:
       )
 
   /** The format record of the database in `dir`, whatever its other families: it is opened for
-    * reading with the default and the `meta` family alone, and nothing is written to it.
+    * reading with the default and the `meta` family alone, and nothing is written to it. RocksDB
+    * gives such a reader no guarantee beside a live writer: the node and the import hold the
+    * database's ownership ([[DatabaseOwnership]]) before they open this store, so there is none.
     */
   private def recordIn(dir: java.nio.file.Path): Option[Bytes] =
     Using.resource(new Natives(create = false))(natives =>
