@@ -57,8 +57,10 @@ enum LeiosStoreError extends DomainError:
   /** A stored body that does not decode. */
   case CorruptBody(hash: EbHash, cause: LeiosEb.Error)
 
-  /** An imported body for `hash` that differs from the one stored. */
-  case BodyConflict(hash: EbHash)
+  /** An import of `point`, whose body or written transactions are not those the store holds for its
+    * hash: it holds one set per hash (#1690).
+    */
+  case PointStatesDiffer(point: EbPoint)
 
   /** Endorser blocks to promote that neither partition holds whole. */
   case IncompleteClosures(points: NonEmptyVector[EbPoint])
@@ -79,8 +81,9 @@ enum LeiosStoreError extends DomainError:
       s"the Leios store records format ${found.hex}, this build reads $expected"
     case Corrupt(record, key) => s"a Leios store record ($record) does not decode at key ${key.hex}"
     case CorruptBody(hash, e) => s"the stored body of ${hash.bytes.hex} does not decode: $e"
-    case BodyConflict(hash) =>
-      s"the body imported for ${hash.bytes.hex} differs from the one stored"
+    case PointStatesDiffer(point) =>
+      s"the store cannot keep ${point.hash.bytes.hex} at slot ${point.slot.toBigInt}: another of its " +
+        "points holds another body or other transactions"
     case IncompleteClosures(points) =>
       val named = points.map(p => s"${p.hash.bytes.hex} at slot ${p.slot.toBigInt}")
       s"no complete closure to promote for ${named.toVector.mkString(", ")}"

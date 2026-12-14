@@ -77,9 +77,19 @@ import xyz.kd5ujc.scarab.node.mempool.{
 }
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, Era, HfcHeader, NtNHeader, ReferenceBuild}
+import xyz.kd5ujc.scarab.protocol.{
+  EbHash,
+  EbPoint,
+  Era,
+  HfcHeader,
+  LeiosTxHash,
+  NtNHeader,
+  ReferenceBuild
+}
 import xyz.kd5ujc.scarab.storage.{
+  ForwardingLeiosStore,
   LeiosStore,
+  LeiosStoreError,
   LeiosStoreLocks,
   LeiosStoreSuite,
   RocksLeiosStore,
@@ -408,7 +418,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     )
 
   private def certifier(
-      closures: Map[EbPoint, Vector[(xyz.kd5ujc.scarab.protocol.LeiosTxHash, Bytes)]],
+      closures: Map[EbPoint, Vector[(LeiosTxHash, Bytes)]],
       vs: LeiosVotes[IO]
   ): LeiosCertifying[IO, MirrorState] =
     LeiosCertifier[IO](
@@ -667,10 +677,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   // closure its store's reader gives (`certifying`, ouroboros-consensus a65b396b
   // `NodeKernel/Forge.hs:477-492`), which gives none while the volatile partition holds the body
   // and not its whole closure (`Missing`, `Impl/SQLite.hs:226-239` at 2416493b), even though the
-  // immutable partition holds it whole
+  // immutable partition holds it whole. Which reads the store gives is `LeiosStoreSuite`'s
   test(
-    "an endorser block held whole only in the immutable partition, its body fetched again alone: " +
-      "the block certifies without the closure, as the closure is not downloaded"
+    "a closure the store holds and does not read as downloaded: the block certifies without it, " +
+      "and block application applies it"
   ) {
     StorageTestKit.tempDir.use { dir =>
       LeiosStoreLocks
@@ -689,6 +699,14 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
             slot = forged.slot + gap
             parent = parentOf(after, refOf(forged.header), slot)
             certifying = storeCertifier(store, all)
+            undownloaded = storeCertifier(
+              new ForwardingLeiosStore(store):
+                override def lookupDownloadedEbClosure(point: EbPoint)(using
+                    Raise[IO, LeiosStoreError]
+                ): IO[Option[Vector[(LeiosTxHash, Bytes)]]] = IO.none
+              ,
+              all
+            )
             // downloaded whole, copied to the immutable partition, and swept from the volatile one
             _ <- LeiosStoreSuite.ok(
               LeiosFetchRig.write(
@@ -701,14 +719,10 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
                 store.garbageCollect(LeiosStoreSuite.slot(point.slot.toBigInt.toLong + 1))
             )
             evicted <- decide(parent, slot, certifying)
-            // its body fetched again at the certified point, with none of its transactions
-            _ <- LeiosStoreSuite.ok(
-              LeiosFetchRig.write(store, point, eb.body, Vector.empty)
-            )
-            refetched <- decide(parent, slot, certifying)
+            missing <- decide(parent, slot, undownloaded)
             // the closure the certifier applies is the one block application reads, the immutable
             // partition's: as a certifier that holds the closure applies it
-            applied <- certifying.closed(parent.chain, parent.tip, parent.unticked, point, slot)
+            applied <- undownloaded.closed(parent.chain, parent.tip, parent.unticked, point, slot)
             held <- certifier(closureOf(endorsing), all)
               .closed(parent.chain, parent.tip, parent.unticked, point, slot)
           yield
@@ -718,7 +732,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               CertifyDecision.Certify(certificate, point),
               "held only immutably"
             )
-            assertEquals(refetched, CertifyDecision.CertifyWithoutClosure(certificate, point))
+            assertEquals(missing, CertifyDecision.CertifyWithoutClosure(certificate, point))
             assert(held.isRight, held.toString)
             assertEquals(applied, held)
         }
