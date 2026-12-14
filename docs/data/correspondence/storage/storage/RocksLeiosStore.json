@@ -221,12 +221,13 @@
    ]
   },
   "def storage.RocksLeiosStore#promoteToImmutable": {
-   "class": "Mirror",
+   "class": "Gap",
    "digest": "ee3765cf63beeb86",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "a closure is copied only whole, as rc-2026w49 (d6856cd1, Maintenance.hs:145-157) promotes it; a promoted row whose closure is in part waits for the rest, where the reference refuses the promotion (#1688)",
+   "note": "a closure is copied only whole, as rc-2026w49 (d6856cd1, Maintenance.hs:145-157) promotes it; a promoted row whose closure is in part waits for the rest, where the reference refuses the promotion",
+   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
    "structure": "differs",
    "upstream": [
     {

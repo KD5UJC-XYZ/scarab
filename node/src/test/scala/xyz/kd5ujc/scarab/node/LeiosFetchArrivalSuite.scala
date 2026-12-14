@@ -1121,7 +1121,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         r <- rig(new Gated(store, gate), asking)
         client <- typed(r.arrival.block(peer, request, eb.encoded)).start
         _ <- gate.reached.take
-        _ <- r.shared.ready.tryTake
+        arrived <- r.shared.ready.tryTake
         _ <- r.shared.outstanding.update(meanwhile)
         _ <- gate.open.complete(())
         result <- client.joinWithNever
@@ -1130,6 +1130,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         after <- r.shared.outstanding.get
       yield
         assertEquals(result, Right(()))
+        assert(arrived.nonEmpty, "the arrival wakes the decision")
         assert(woken.nonEmpty, "the settlement wakes the decision")
         (notes, after)
     }

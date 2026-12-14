@@ -103,6 +103,9 @@ Gaps:
   own pace (#1678).
 - An announcement whose election is pruned while it is validated is still relayed, where the reference checks the pruned
   slot before it relays (#1678). The fetch refuses its point.
+- A certified endorser block that the store does not hold whole, as after a lost write, stays in the volatile partition
+  and waits for transactions nothing fetches any more, and a copy an earlier build made in part stays so, where the
+  reference refuses to promote an incomplete one (#1688).
 - The store's scan of the complete endorser blocks lists the volatile points only, where the reference's also lists the
   immutable ones (#1688). The node scans from the slot it was promoted to, so it misses none it needs.
 - What the client receives is not traced as the reference traces it (#1573).
