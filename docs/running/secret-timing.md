@@ -242,14 +242,14 @@ models found none. Between them nothing changed in the vendored curve code, the 
 | proving, the output, KES signing | 1.2 to 3.6 | 0.8 to 4.3 |
 | the random/random, same-seed and field-arithmetic controls | 1.4 to 3.9 | 1.1 to 3.9 |
 
-The 7763 is the only model of those runners without AVX-512, so the JIT compiles other vector code for it. Taking
-AVX-512 away elsewhere did not reproduce the reading: jobs forced to AVX2 code (`-XX:UseAVX=2`) on the models that
-have AVX-512, and three runs on a machine without AVX-512 (an Intel Core Ultra 9 285K), found no leak, `kb-zero`
-reading 1.3 to 5.7. That does not rule out code the JIT compiles for the 7763 alone. Whether the cause is the
-processor, the virtual machine GitHub runs on it, the JIT's code for it or the multiplication is not known; the
-runners give no performance counters to tell. On that model the targets that use a secret as the node does read as
-the controls did. A clamped key is never the all-zero scalar, and a reduced nonce is only by a chance of about one in
-2^252.
+The 7763 is the only model of those runners without AVX-512, so the JIT may generate different code for it; the code it
+emitted for the timed paths was not inspected. Taking AVX-512 away elsewhere did not reproduce the reading: jobs forced
+to AVX2 code (`-XX:UseAVX=2`) on the models that have AVX-512, and three runs on a machine without AVX-512 (an Intel
+Core Ultra 9 285K), found no leak, `kb-zero` reading 1.3 to 5.7. That does not rule out code the JIT compiles for the
+7763 alone. Whether the cause is the processor, the virtual machine GitHub runs on it, the JIT's code for it or the
+multiplication is not known; the runners give no performance counters to tell. On that model the targets that use a
+secret as the node does read as the controls did. A clamped key is never the all-zero scalar, and a reduced nonce is
+only by a chance of about one in 2^252.
 
 Since 2026-12-14 the check sets aside, on that model only, a count of `kb-zero` or `kh-zero` as a known reading
 ([rule step 3](#the-nightly-check)): the night ends inconclusive, green with a warning that names it, unless another
