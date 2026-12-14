@@ -1030,8 +1030,9 @@ def _drive(args, root, started):
                                              removed_upto=(immutable_tip(events[restart["from"]:])
                                                            if restart is not None else None))
         judged["problems"] = ([follow["failure"]] if follow["failure"] else []) + store_problems + judged["problems"]
-        refusals = leios_follow.refused_verdict(refused, events, common, certified, counts,
-                                                one_peer=voting is None)
+        own_certified, own_counts = leios_follow.forged_by_follower(events)
+        refusals = leios_follow.refused_verdict(refused, events, common, certified | own_certified,
+                                                counts | own_counts, one_peer=voting is None)
         judged["problems"] = judged["problems"] + refusals["problems"]
         judged["incomplete"] = judged["incomplete"] + refusals["incomplete"]
         if refusals["incomplete"] and judged["verdict"] == "passed":

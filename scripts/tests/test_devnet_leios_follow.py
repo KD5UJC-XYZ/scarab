@@ -617,6 +617,12 @@ class RefusedRequestsTest(unittest.TestCase):
 
     def test_a_refusal_of_a_block_the_chain_certifies_is_incomplete(self):
         self.assertEqual(self.outcome(self.line(), [self.announced(), self.offer()], certifies=True), "incomplete")
+        self.assertEqual(self.outcome(self.txs("[4]"), [], certifies=True, counts={self.EB: 4}), "problems")
+
+    def test_what_the_follower_forged_is_read_from_its_log(self):
+        events = [{"event": "leiosBlockForged", "slot": 10, "hash": self.EB, "numTxs": 4},
+                  {"event": "leiosBlockCertified", "atSlot": 30, "ebSlot": 10, "ebHash": self.EB}, self.offer()]
+        self.assertEqual(lf.forged_by_follower(events), ({(10, self.EB)}, {self.EB: 4}))
 
     def test_a_trace_without_a_peer_or_a_point_is_a_problem(self):
         for line in (self.line("ExnLeiosSomethingElse"), self.line(connection="127.0.0.1"),

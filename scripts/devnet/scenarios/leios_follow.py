@@ -310,6 +310,12 @@ def forged_counts(lines):
     return {data["hash"]: data["numTxs"] for _, data in node_traces(lines, "LeiosBlockForged")}
 
 
+def forged_by_follower(events):
+    """(`certified_points`, `forged_counts`) of the follower's own forging, from its log."""
+    return ({(e.get("ebSlot"), e.get("ebHash")) for e in events if e.get("event") == "leiosBlockCertified"},
+            {e["hash"]: e["numTxs"] for e in events if e.get("event") == "leiosBlockForged"})
+
+
 def offers_at(events, at, one_peer):
     """{(slot, ebHash, part)} the follower was offered on the connection it had at the time `at`, by its log. A
     restart begins anew, and with `one_peer` so does each connection, as such a follower has one at a time; the log
@@ -340,21 +346,20 @@ def refused_verdict(refused, events, reference, certified=frozenset(), counts=No
     """Whether the reference nodes' refusals of the follower's requests ({node: `refused_requests`}) are explained:
     {"problems", "incomplete", "explained"}. `events` is the follower's log, `reference` the chain every reference
     node holds, `certified` the points the nodes' certifying blocks certified, on that chain or not
-    (`certified_points`), and `counts` the transactions of the endorser blocks they forged (`forged_counts`);
-    `one_peer` as `offers_at` takes it.
+    (`certified_points`), and `counts` the transactions of the endorser blocks they forged (`forged_counts`), the
+    follower's own among both; `one_peer` as `offers_at` takes it. The first of these that holds decides:
 
-    The follower may ask for what it was offered on that connection, at an offset the endorser block has. A request
-    for anything else is a problem, but for one at a certified point: a certifying header the peer rolls forward
-    offers the endorser block it certifies too (`recordLeiosCertOffer`, ouroboros-consensus d6856cd1
-    `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs:313-357`), and no log says whether this peer had, so the
-    evidence is incomplete.
-
-    A request it may make is refused, for one, where the node's chain has settled past the point and left the
-    endorser block uncertified: the node then reads the point in its immutable partition, which holds certified ones
-    alone (`readPartition`, ouroboros-consensus d6856cd1
-    `Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs:115-139`). The trace does not say that this is why, so such
-    a refusal is listed as `explained` and no more. One of an endorser block the reference chain certifies, which the
-    nodes keep, is incomplete evidence."""
+    - The request names an offset the endorser block does not have: a problem.
+    - The reference chain certifies the endorser block: incomplete, as the nodes keep those and no log says why one
+      lacked it.
+    - The follower was offered that part on that connection: explained. The node refuses what it offered, for one,
+      where its chain has settled past the point and left the endorser block uncertified: it then reads the point in
+      its immutable partition, which holds certified ones alone (`readPartition`, ouroboros-consensus d6856cd1
+      `Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Read.hs:115-139`). The trace does not say that this is why.
+    - Another certifying block certifies it: incomplete. A certifying header the peer rolls forward offers the
+      endorser block it certifies too (`recordLeiosCertOffer`, ouroboros-consensus d6856cd1
+      `Ouroboros/Consensus/MiniProtocol/LeiosFetch/Kernel.hs:313-357`), and no log says whether this peer had.
+    - Any other is a problem."""
     counts = counts or {}
     kept = {(parent["slot"], parent["announces"]) for parent, b in zip(reference, reference[1:]) if b["certifies"]}
     problems, incomplete, explained = [], [], []
