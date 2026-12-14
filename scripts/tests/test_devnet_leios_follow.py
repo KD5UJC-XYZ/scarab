@@ -543,10 +543,10 @@ class RefusedRequestsTest(unittest.TestCase):
         return {"event": "leiosNotifyOffer", "at": at, "connection": connection, "slot": slot,
                 "ebHash": eb or self.EB, "part": part}
 
-    def judge(self, line, events, certifies=False, certified=frozenset(), one_peer=True):
+    def judge(self, line, events, certifies=False, certified=frozenset(), counts=None, one_peer=True):
         ref = reference((None, False), (self.EB, False), (None, certifies))
         return lf.refused_verdict({1: lf.refused_requests([line], [3001, 3002])}, [self.STARTED, *events], ref,
-                                  certified, one_peer)
+                                  certified, counts, one_peer)
 
     def outcome(self, *args, **kw):
         """Which of the verdict's lists the one refusal is in."""
@@ -587,6 +587,9 @@ class RefusedRequestsTest(unittest.TestCase):
         # a restart numbers its connections from one again
         again = [self.STARTED, self.announced(), self.offer(slot=11)]
         self.assertEqual(self.outcome(self.line(), [*before, *again]), "problems")
+        # nor does one count after a restart that has logged no offer of its own yet
+        self.assertEqual(self.outcome(self.line(), [*before, {**self.STARTED, "at": "2026-12-13T19:58:45Z"}]),
+                         "problems")
 
     def test_with_more_peers_every_connection_since_the_start_counts(self):
         events = [self.announced(at="2026-12-13T19:58:40Z"), self.offer(at="2026-12-13T19:58:40.1Z"),
@@ -595,11 +598,21 @@ class RefusedRequestsTest(unittest.TestCase):
         self.assertEqual(self.outcome(self.line(), [*events[:2], self.STARTED, *events[2:]], one_peer=False),
                          "problems")
 
-    def test_a_block_certified_on_a_fork_may_be_asked_for_without_an_offer(self):
+    def test_an_offset_the_endorser_block_does_not_have_is_a_problem(self):
+        counts = lf.forged_counts([json.dumps({"at": self.AT, "ns": "Consensus.LeiosKernel.BlockForged", "data": {
+            "closureSize": 55372, "ebSize": 149, "hash": self.EB, "kind": "LeiosBlockForged", "numTxs": 4,
+            "slot": 10}})])
+        self.assertEqual(counts, {self.EB: 4})
+        events = [self.announced(), self.offer(part="closure")]
+        self.assertEqual(self.outcome(self.txs("[3]"), events, counts=counts), "explained")
+        self.assertEqual(self.outcome(self.txs("[3,4]"), events, counts=counts), "problems")
+
+    def test_a_block_certified_on_a_fork_without_an_offer_is_incomplete(self):
         certified = lf.certified_points([json.dumps({"data": {"kind": "LeiosBlockCertified", "atSlot": 30, "ebSlot": 10,
                                                               "ebHash": self.EB}}), "noise LeiosBlockCertified"])
         self.assertEqual(certified, {(10, self.EB)})
-        self.assertEqual(self.outcome(self.line(), [], certified=certified), "explained")
+        self.assertEqual(self.outcome(self.line(), [], certified=certified), "incomplete")
+        self.assertEqual(self.outcome(self.line(), [self.announced(), self.offer()], certified=certified), "explained")
         self.assertEqual(self.outcome(self.line(), [], certified={(11, self.EB)}), "problems")
 
     def test_a_refusal_of_a_block_the_chain_certifies_is_incomplete(self):

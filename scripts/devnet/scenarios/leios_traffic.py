@@ -1004,7 +1004,7 @@ def _drive(args, root, started):
     chains = {n: immutable_chain(args.name, n) for n in ports}
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         closures = {n: leios_closures(args.name, n, pathlib.Path(scratch)) for n in ports}
-    kinds, reasons, outcomes, refused, certified = {}, {}, {}, {}, set()
+    kinds, reasons, outcomes, refused, certified, counts = {}, {}, {}, {}, set(), {}
     for n in ports:
         lines = subprocess.run(["docker", "exec", ref(args.name), "cat", f"/work/node{n}.log"],
                                capture_output=True, text=True, check=True).stdout.splitlines()
@@ -1012,6 +1012,7 @@ def _drive(args, root, started):
         outcomes[n] = eb_outcomes(lines)
         refused[n] = leios_follow.refused_requests(lines, ports.values())
         certified |= leios_follow.certified_points(lines)
+        counts |= leios_follow.forged_counts(lines)
     verdict = judge(chains, closures, kinds, certificates=args.certificates)
     # the certifying blocks the reference nodes forged, apart from the follower's: those on the chain may be all
     # a forging follower's
@@ -1029,7 +1030,8 @@ def _drive(args, root, started):
                                              removed_upto=(immutable_tip(events[restart["from"]:])
                                                            if restart is not None else None))
         judged["problems"] = ([follow["failure"]] if follow["failure"] else []) + store_problems + judged["problems"]
-        refusals = leios_follow.refused_verdict(refused, events, common, certified, one_peer=voting is None)
+        refusals = leios_follow.refused_verdict(refused, events, common, certified, counts,
+                                                one_peer=voting is None)
         judged["problems"] = judged["problems"] + refusals["problems"]
         judged["incomplete"] = judged["incomplete"] + refusals["incomplete"]
         if refusals["incomplete"] and judged["verdict"] == "passed":
