@@ -1294,6 +1294,11 @@ class ExtractionContainerTest(unittest.TestCase):
             self.assertEqual((target / "3" / "cardano-node").read_bytes(), b"node")
             self.assertEqual((target / "cardano-node").read_text(), cluster.node_dispatcher({1: "ref:a", 3: "ref:b"}))
             self.assertEqual((target / "cardano-node").stat().st_mode & 0o777, 0o755)
+            self.assertEqual((target / "3" / "cardano-cli").read_bytes(), b"node")
+            self.assertEqual((target / "cardano-cli").read_text(), cluster.cli_dispatcher({1: "ref:a", 3: "ref:b"}))
+            self.assertEqual((target / "cardano-cli").stat().st_mode & 0o777, 0o755)
+        self.assertEqual(sorted(c[1].rpartition(":")[2] for c in calls if c[0] == "cp"),
+                         ["/opt/reference/bin/cardano-cli"] * 2 + ["/opt/reference/bin/cardano-node"] * 2)
         self.assertEqual([(c[0], c[-1]) for c in calls if c[0] == "rm"],
                          [("rm", "c0ffee"), ("rm", "c0ffee")])
 
@@ -1332,6 +1337,34 @@ class NodeImageTest(unittest.TestCase):
         self.assertEqual(cluster.node_path(2, {2: "ref:11"}), "/opt/node-bin/2/cardano-node")
         self.assertEqual(cluster.node_path(1, {2: "ref:11"}), "/opt/reference/bin/cardano-node")
 
+
+    def test_a_cli_command_naming_a_pools_socket_runs_that_pools_release(self):
+        script = cluster.cli_dispatcher({2: "ref:11"})
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "cardano-cli"
+            path.write_text(script.replace("exec /opt/node-bin/2/cardano-cli", "echo theirs")
+                            .replace("exec /opt/reference/bin/cardano-cli", "echo own"))
+
+            def ran(*args, socket=None):
+                env = {"PATH": "/usr/bin:/bin", **({"CARDANO_NODE_SOCKET_PATH": socket} if socket else {})}
+                return subprocess.run(["/bin/sh", str(path), *args], capture_output=True, text=True,
+                                      env=env, check=True).stdout.split()[0]
+            self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node2/sock"), "theirs")
+            self.assertEqual(ran("query", "tip", socket="/work/env/socket/node2/sock"), "theirs")
+            self.assertEqual(ran("query", "tip", "--socket-path", "/work/env/socket/node1/sock"), "own")
+            self.assertEqual(ran("query", "tip", "--socket-path", "/data/sockets/node.socket"), "own",
+                             "the Scala node's socket is no pool's")
+            self.assertEqual(ran("address", "build"), "own")
+        self.assertEqual(cluster.cli_path(2, {2: "ref:11"}), "/opt/node-bin/2/cardano-cli")
+        self.assertEqual(cluster.cli_path(1, {2: "ref:11"}), "/opt/reference/bin/cardano-cli")
+
+    def test_the_reference_container_puts_the_dispatchers_first_only_with_node_images(self):
+        def env(args):
+            return dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "-e")
+        plain, other = env(cluster.reference_args("repin0")), env(cluster.reference_args("repin0", "/tmp/x"))
+        self.assertTrue(plain["PATH"].startswith("/opt/reference/bin:"))
+        self.assertTrue(other["PATH"].startswith("/opt/node-bin:/opt/reference/bin:"))
+        self.assertEqual(plain["CARDANO_CLI"], other["CARDANO_CLI"], "cardano-testnet keeps the image's cli")
 
     def test_pool_names_only_its_haskell_pools(self):
         # `pool --node-image`: the Scala node holds one pool's keys, and only the other two run a Haskell node
