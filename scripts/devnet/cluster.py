@@ -10,9 +10,10 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from . import util
-from cleanup import container_labels
+from cleanup import LABEL, container_labels
 import jit_workaround
 from .util import ENV, SINGLE_FOLLOWER, cache_dir, jdk_image, MAGIC, REFERENCE_IMAGE, REPO, TX, USER, adapt_reference_config, data_root, docker, in_ref, put_file, query, read_json, ref, without_resource_statistics
 
@@ -109,15 +110,30 @@ def remove_container(container, image, name, out=None):
 @contextlib.contextmanager
 def created_container(name, image, pool, out=None):
     """A container of `image` that never runs, named `extraction_container(name, pool)` and labelled as devnet
-    `name`'s. It is created inside the guarded block under that known name, so an interruption at any point (before
-    `docker create` returns included) or a SIGTERM still removes it; `down` removes one that a SIGKILL left."""
+    `name`'s and with an id of this call's own. It is created inside the guarded block, and the block's end removes
+    the containers that carry that id, so an interruption at any point (before `docker create` returns included) or a
+    SIGTERM still removes it, and a `create` refused because another run holds the name (the same devnet name under
+    another data directory) removes nothing of that run's; `down` removes one that a SIGKILL left."""
     container = extraction_container(name, pool)
+    own = f"{LABEL}.invocation={uuid.uuid4().hex}"
     with terminated_as_exit():
         try:
-            docker("create", "--pull=never", "--name", container, *container_labels("devnet", name), image, "/bin/true")
+            docker("create", "--pull=never", "--name", container, *container_labels("devnet", name), "--label", own,
+                   image, "/bin/true")
             yield container
         finally:
-            remove_container(container, image, name, out)
+            try:
+                listed = docker("ps", "-aq", "--filter", f"label={own}", check=False)
+                problem = None if listed.returncode == 0 else listed.stderr.strip()
+            except (OSError, subprocess.SubprocessError) as error:
+                listed, problem = None, repr(error)
+            if problem is not None:
+                # the name alone may be another run's: nothing is removed by it
+                print(f"the container {container} of {image} could not be looked up ({problem}); "
+                      f"`python3 scripts/cleanup.py --owner {name} --apply` removes it", file=out or sys.stderr, flush=True)
+            else:
+                for each in listed.stdout.split():
+                    remove_container(each, image, name, out)
 
 
 def install_node_images(name, root, images):

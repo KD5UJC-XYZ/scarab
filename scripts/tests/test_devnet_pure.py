@@ -1170,8 +1170,13 @@ class ExtractionContainerTest(unittest.TestCase):
             with cluster.created_container("repin0", "ref:11", 2) as created:
                 self.assertEqual(created, "repin0-extract-2")
         labels = container_labels("devnet", "repin0")
-        self.assertEqual(calls[0], ("create", "--pull=never", "--name", "repin0-extract-2", *labels, "ref:11", "/bin/true"))
-        self.assertEqual(calls[-1], ("rm", "-f", "repin0-extract-2"))
+        own = calls[0][4 + len(labels):6 + len(labels)]
+        self.assertEqual(calls[0], ("create", "--pull=never", "--name", "repin0-extract-2", *labels, *own, "ref:11",
+                                    "/bin/true"))
+        self.assertEqual(own[0], "--label")
+        self.assertRegex(own[1], r"^xyz\.kd5ujc\.scarab\.invocation=[0-9a-f]{32}$")
+        self.assertEqual(calls[-2], ("ps", "-aq", "--filter", f"label={own[1]}"), "the call's own containers, by its id")
+        self.assertEqual(calls[-1], ("rm", "-f", "c0ffee"))
 
     def test_an_interruption_before_create_returns_still_removes_the_named_container(self):
         def interrupted(_):
@@ -1181,7 +1186,7 @@ class ExtractionContainerTest(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 with cluster.created_container("repin0", "ref:11", 2):
                     self.fail("the block must not run when the creation was interrupted")
-        self.assertEqual(calls[-1], ("rm", "-f", "repin0-extract-2"))
+        self.assertEqual(calls[-1], ("rm", "-f", "c0ffee"))
 
     def test_an_interruption_during_the_copy_removes_the_container_and_propagates(self):
         def interrupted(_):
@@ -1190,8 +1195,8 @@ class ExtractionContainerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, patch.object(cluster, "docker", docker):
             with self.assertRaises(KeyboardInterrupt):
                 cluster.install_node_images("repin0", pathlib.Path(d), {2: "ref:11"})
-        self.assertEqual([c[0] for c in calls], ["create", "cp", "rm"])
-        self.assertEqual(calls[-1], ("rm", "-f", "repin0-extract-2"))
+        self.assertEqual([c[0] for c in calls], ["create", "cp", "ps", "rm"])
+        self.assertEqual(calls[-1], ("rm", "-f", "c0ffee"))
 
     def test_sigterm_inside_the_block_removes_the_container_and_exits_143(self):
         program = textwrap.dedent("""
@@ -1201,7 +1206,7 @@ class ExtractionContainerTest(unittest.TestCase):
             log = open(sys.argv[2], "w")
             def docker(*args, check=True, **_):
                 log.write(json.dumps(args) + "\\n"); log.flush()
-                return subprocess.CompletedProcess(args, 0, "", "")
+                return subprocess.CompletedProcess(args, 0, "c0ffee\\n" if args[0] == "ps" else "", "")
             cluster.docker = docker
             with cluster.created_container("repin0", "ref:11", 2):
                 os.kill(os.getpid(), signal.SIGTERM)
@@ -1213,8 +1218,9 @@ class ExtractionContainerTest(unittest.TestCase):
                                    str(calls)], capture_output=True, text=True, timeout=60)
             recorded = [json.loads(line) for line in calls.read_text().splitlines()]
         self.assertEqual(done.returncode, 143, done.stderr)
-        self.assertEqual([c[0] for c in recorded], ["create", "rm"], "the block stops at the signal, then the removal")
-        self.assertEqual(recorded[-1], ["rm", "-f", "repin0-extract-2"])
+        self.assertEqual([c[0] for c in recorded], ["create", "ps", "rm"],
+                         "the block stops at the signal, then the removal")
+        self.assertEqual(recorded[-1], ["rm", "-f", "c0ffee"])
 
     def test_a_removal_that_raises_reports_itself_and_keeps_the_blocks_own_error(self):
         def raises(_):
@@ -1225,8 +1231,39 @@ class ExtractionContainerTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "the copy failed"):
                 with cluster.created_container("repin0", "ref:11", 2, out=out):
                     raise SystemExit("the copy failed")
-        self.assertIn("repin0-extract-2", out.getvalue())
+        self.assertIn("c0ffee", out.getvalue())
         self.assertIn("docker went away", out.getvalue())
+        self.assertIn("cleanup.py --owner repin0 --apply", out.getvalue())
+
+    def test_a_create_refused_for_a_name_another_run_holds_removes_nothing_of_that_run(self):
+        # the same devnet name under another data directory: the name is taken, and no container carries this call's id
+        def taken(args):
+            raise subprocess.CalledProcessError(125, args, "", "Conflict. The container name is already in use")
+
+        def none_of_ours(args):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        calls, docker = self.fake(create=taken)
+        listing = docker
+
+        def docker_with_empty_listing(*args, **kw):
+            return none_of_ours(args) if args[0] == "ps" else listing(*args, **kw)
+        with patch.object(cluster, "docker", docker_with_empty_listing):
+            with self.assertRaises(subprocess.CalledProcessError):
+                with cluster.created_container("repin0", "ref:11", 2):
+                    self.fail("the block must not run when the creation failed")
+        self.assertFalse([c for c in calls if c[0] == "rm"], "nothing is removed by the name another run holds")
+
+    def test_a_listing_that_fails_removes_nothing_and_says_so(self):
+        out = io.StringIO()
+        calls, docker = self.fake()
+
+        def refused_listing(*args, **kw):
+            return subprocess.CompletedProcess(args, 1, "", "daemon unavailable") if args[0] == "ps" else docker(*args, **kw)
+        with patch.object(cluster, "docker", refused_listing):
+            with cluster.created_container("repin0", "ref:11", 2, out=out):
+                pass
+        self.assertFalse([c for c in calls if c[0] == "rm"])
+        self.assertIn("daemon unavailable", out.getvalue())
         self.assertIn("cleanup.py --owner repin0 --apply", out.getvalue())
 
     def test_a_failed_removal_is_reported_and_a_missing_container_is_not(self):
@@ -1258,7 +1295,7 @@ class ExtractionContainerTest(unittest.TestCase):
             self.assertEqual((target / "cardano-node").read_text(), cluster.node_dispatcher({1: "ref:a", 3: "ref:b"}))
             self.assertEqual((target / "cardano-node").stat().st_mode & 0o777, 0o755)
         self.assertEqual([(c[0], c[-1]) for c in calls if c[0] == "rm"],
-                         [("rm", "repin0-extract-1"), ("rm", "repin0-extract-3")])
+                         [("rm", "c0ffee"), ("rm", "c0ffee")])
 
     def test_down_removes_a_leftover_extraction_container(self):
         calls, docker = self.fake()

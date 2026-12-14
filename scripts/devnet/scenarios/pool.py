@@ -608,7 +608,13 @@ def pool(args):
         raise SystemExit(str(error))
     (root / "genesis").mkdir(parents=True)
     (root / "keys").mkdir(mode=0o700)
-    start_reference(args.name, install_node_images(args.name, root, images) if images else None)
+    try:
+        start_reference(args.name, install_node_images(args.name, root, images) if images else None)
+    except BaseException:
+        # the run's own teardown below is not reached: the copies of other releases' nodes go here
+        if not args.keep:
+            shutil.rmtree(root / "node-bin", ignore_errors=True)
+        raise
     observer = others[0]
     util.SOCKET = f"--testnet-magic {MAGIC} --socket-path {ENV}/socket/node{observer}/sock"
     failures, summary, scala, loader, plutus, plutus_evidence, joined_after = [], {}, None, None, None, None, None
