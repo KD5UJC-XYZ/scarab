@@ -21,20 +21,15 @@
    ]
   },
   "def storage.LeiosStore#batchRetrieveTxs": {
-   "class": "Gap",
+   "class": "Mirror",
    "digest": "e76e658496bb579a",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
-   "structure": "differs",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
       98,
-      100
+      102
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
@@ -44,38 +39,35 @@
   },
   "def storage.LeiosStore#garbageCollect": {
    "class": "Mirror",
-   "digest": "b8a13cad830a9060",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
+   "digest": "09bb0c4eaaec7834",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      60,
-      66
+      55,
+      58
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "leiosDbGarbageCollect"
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "garbageCollect"
     }
    ]
   },
   "def storage.LeiosStore#lookupDownloadedEbClosure": {
    "class": "Mirror",
    "digest": "6bf599891c1e5b99",
-   "note": "the reference reader's read, which this pin's forger takes to decide whether it certifies, and Scarab's forger, which certifies without it as rc-2026w49's, to tell whether the block can carry transactions, the closure it applies being lookupEbClosure's; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
+   "note": "the same read as lookupEbClosure; a name the layout by hash needed, which goes with the check at open (#1690)",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      83,
-      91
+      95,
+      97
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "lookupEbClosure"
     }
    ]
@@ -83,54 +75,44 @@
   "def storage.LeiosStore#lookupEbBody": {
    "class": "Mirror",
    "digest": "c3c37cef2181404d",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      80,
-      82
+      90,
+      94
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "lookupEbBody"
     }
    ]
   },
   "def storage.LeiosStore#lookupEbClosure": {
-   "class": "Improvement",
+   "class": "Mirror",
    "digest": "5bd1154497d48dff",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "while the volatile partition holds the body and not its whole closure (an endorser block copied, evicted and fetched again in part), the closure the immutable partition holds whole is read; an Improvement approved on 2026-12-02; nothing written changes; takes the endorser block's point, as the reader of rc-2026w49 (d6856cd1) does, and reads the volatile partition only where it holds the body at that point; the immutable one answers by its hash, as this pin's does (#1690)",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/security/advisories/GHSA-cx3p-jjjx-9j9q",
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      83,
-      91
+      95,
+      97
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "lookupEbClosure"
     }
    ]
   },
   "def storage.LeiosStore#promoteToImmutable": {
-   "class": "Gap",
+   "class": "Mirror",
    "digest": "717c46302844da4d",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "note": "a point's endorser block is looked up by its hash, whose one body and closure the layout holds, so one held whole only at another point of the hash is promoted, where the reference refuses it; a refused promotion writes nothing and leaves the promoted slot, as the reference's does, and its error names every incomplete one, where the reference throws at the first",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "note": "a refused promotion writes nothing and leaves the promoted slot, as the reference's does, and its error names every incomplete endorser block, where the reference throws at the first",
    "structure": "differs",
    "upstream": [
     {
@@ -148,58 +130,51 @@
   "def storage.LeiosStore#scanCompleteEbClosuresNotOlderThanSlot": {
    "class": "Mirror",
    "digest": "7b3f58f5e8406b1a",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
    "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      102,
-      107
+      106,
+      115
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "scanCompleteEbClosuresNotOlderThanSlot"
     }
    ]
   },
-  "def storage.LeiosStore#scanEbPoints": {
+  "def storage.LeiosStore#truncateImmutable": {
    "class": "Mirror",
-   "digest": "6c07b85698b9ef35",
+   "digest": "185686cfd8ab7ef3",
    "evidence": [
     "LeiosStoreSuite"
    ],
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
-     "lines": [
-      97,
-      101
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "testScanEbPoints"
-    }
-   ]
-  },
-  "def storage.LeiosStore#writeEbBody": {
-   "class": "Gap",
-   "digest": "87eff83f828beaef",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
+   "note": "returns the points deleted, whose number the reference traces",
    "structure": "differs",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
+      69,
+      76
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "leiosDbTruncateImmutable"
+    }
+   ]
+  },
+  "def storage.LeiosStore#writeEbBody": {
+   "class": "Mirror",
+   "digest": "87eff83f828beaef",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
+     "lines": [
       125,
-      131
+      153
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
@@ -208,41 +183,19 @@
    ]
   },
   "def storage.LeiosStore#writeTxs": {
-   "class": "Gap",
+   "class": "Mirror",
    "digest": "68dd209d155a5470",
-   "evidence": [
-    "LeiosStoreSuite"
-   ],
-   "note": "The layout still holds one body and one closure per hash, where the reference holds them per point, so a write at one point finds, and gives, what another point of its hash holds.",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1688",
-   "structure": "differs",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
       154,
-      156
+      169
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "writeTxs"
-    }
-   ]
-  },
-  "enum storage.EbStatus": {
-   "class": "Mirror",
-   "digest": "33b2f63321506a80",
-   "structure": "same",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/Impl/SQLite/Schema.hs",
-     "lines": [
-      20,
-      23
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
-     "symbol": "status"
     }
    ]
   },
@@ -257,34 +210,27 @@
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      78,
-      108
+      88,
+      117
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosDbReader"
     },
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Storage/LeiosDB/API.hs",
      "lines": [
-      115,
-      159
+      122,
+      171
      ],
      "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "2416493bfdbe93b761b3a4bb1ccf2b4a913e5e4b",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
      "symbol": "LeiosDbWriter"
     }
    ]
   }
  },
  "glue": [
-  {
-   "definitions": [
-    "def storage.EbStatus.fromCode",
-    "object storage.EbStatus"
-   ],
-   "reason": "accessors of a body and of a status byte, which the reference reads inline from the vector of its LeiosEb and from the status column"
-  },
   {
    "definitions": [
     "def storage.LeiosStoreError#message",
@@ -295,9 +241,9 @@
   },
   {
    "definitions": [
-    "def storage.LeiosStore#keepIncomplete"
+    "def storage.LeiosStore#scanEbPoints"
    ],
-   "reason": "part of the Improvement at the open approved on 2026-11-21 (docs/decisions.md): what the store holds of a certified endorser block it lacks in part is pinned until its closure is written; the reference has no such state, as it cuts its immutable store before the block that certifies such a one (ChainDB/Impl.hs:179-193 at d6856cd1)"
+   "reason": "the volatile points, for the tests; the reader of the pin has no such read (its 2416493b had testScanEbPoints)"
   }
  ],
  "source": "storage/src/main/scala/xyz/kd5ujc/scarab/storage/LeiosStore.scala"

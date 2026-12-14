@@ -19,7 +19,8 @@ points to FMT-1 (docs/design-rules.md). The surface is:
 - `format_sources`: a code digest of each source that is nothing but persisted-format code: the readers and writers
   of the snapshot versions (`SnapshotV<n>.scala`), the sidecar schema, the checkpoint binding and its digest, the
   snapshot migration, the generic migration and atomic replacement, the storage codec and its instances, the
-  network identity record and its file, and the codecs of the Haskell ledger state that a V10 snapshot's body holds
+  network identity record and its file, the layout of the Leios endorser-block store (`LeiosStoreLayout`: its
+  version, families, keys and records), and the codecs of the Haskell ledger state that a V10 snapshot's body holds
   (`HASKELL_STATE_SOURCES`, in `haskell/state`: the codec traits from `VocabularyCodecs` to `LedgerFileCodecs`, the
   objects they write with, `Envelope`, `Wire`, `Record`, `Params`, `ConwayCodecs` and `NodeOrders`, and the choice of
   those codecs by layout, `HaskellStateCodecs`, `HaskellLedgerFile`, `HaskellState`, `ReferenceLayout` and
@@ -137,6 +138,7 @@ FORMAT_SOURCES = (
     f'{STORAGE_MAIN}/Codec.scala',
     f'{STORAGE_MAIN}/NodeCodecs.scala',
     f'{STORAGE_MAIN}/ProductFields.scala',
+    f'{STORAGE_MAIN}/LeiosStoreLayout.scala',
 )
 HASKELL_STATE = f'{STORAGE_MAIN}/haskell/state'
 # The codecs of the Haskell ledger state that a V10 snapshot's body holds (`SnapshotV5.parts` and `decodeBody`, through
