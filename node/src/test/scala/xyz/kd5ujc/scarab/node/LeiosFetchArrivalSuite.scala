@@ -29,6 +29,7 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   OfferedHalves,
   PeerOffer,
   StdGen,
+  TxState,
   VersionWord16
 }
 import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.given
@@ -52,7 +53,8 @@ import xyz.kd5ujc.scarab.protocol.{
   LeiosFetch,
   LeiosFetchFault,
   LeiosTxHash,
-  TxBitmaps
+  TxBitmaps,
+  TxLocation
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{
@@ -77,9 +79,8 @@ import Peers.*
   *
   * The cases of the reference's own suite
   * (`ouroboros-consensus-diffusion/test/consensus-test/Test/Consensus/Leios/LeiosFetch/Replies.hs`)
-  * are here under the names it gives them, but `test_fillsFromAnotherPoint`, as nothing is filled
-  * from another point yet (#54). Where one counts an arrival's bytes by what became of them, which
-  * the node does not trace yet (#54), what became of them is checked instead.
+  * are here under the names it gives them. Where one counts an arrival's bytes by what became of
+  * them, which the node does not trace yet (#54), what became of them is checked instead.
   */
 class LeiosFetchArrivalSuite extends FailsOnUncaught:
   import LeiosStoreSuite.{ok, allowing, word32, slot, tx}
@@ -198,7 +199,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       depth: Long = LeiosFetchArrival.WriterQueueDepth,
       mempool: LeiosMempoolTxs[IO] = LeiosMempoolTxs.none[IO],
       limits: LeiosFetchStaticEnv = env,
-      prevalidate: Option[(EbPoint, Vector[(LeiosTxHash, Bytes)]) => IO[Unit]] = None,
+      prevalidate: Option[(EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => IO[Unit]] = None,
       logging: IO[Unit] = IO.unit
   ): IO[Rig] =
     for
@@ -316,7 +317,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
   }
 
   dirs.test(
-    "each reply's transactions are offered for pre-validation, before the cache tags them unapplied"
+    "each reply's transactions are offered for pre-validation once their write landed"
   ) { dir =>
     val txs = Vector.tabulate(70)(tx)
     val eb = body(txs)
@@ -327,8 +328,9 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         offers <- Ref.of[IO, Vector[
           (
               EbPoint,
-              LeiosTxHash,
-              Option[Either[Unit, VersionWord16]]
+              (Int, LeiosTxHash),
+              Option[LeiosTxCache.State],
+              Option[Bytes]
           )
         ]](Vector.empty)
         cacheOf <- Deferred[IO, LeiosTxCache[IO]]
@@ -336,19 +338,17 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           store,
           asking,
           prevalidate = Some((point, offered) =>
-            cacheOf.get
-              .flatMap(_.lookup)
-              .flatMap(look => offers.update(_ ++ offered.map((h, _) => (point, h, look(h)))))
+            (
+              cacheOf.get.flatMap(_.lookup),
+              ok(store.batchRetrieveTxs(point, SortedSet.from(offered.map(_._1))))
+            ).flatMapN((look, held) =>
+              offers.update(
+                _ ++ offered.map((off, h, _) => (point, off -> h, look(h), held.get(off)))
+              )
+            )
           )
         )
         _ <- cacheOf.complete(r.shared.txCache)
-        // announced first, as the node takes an announcement before it fetches its body, so the
-        // cache tracks the body's transactions
-        _ <- r.shared.txCache.insertAnnouncement(
-          p.slot.toBigInt,
-          xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash(1),
-          p.hash
-        )
         _ <- typed(r.arrival.block(peer, request, eb.encoded))
         afterBody <- r.shared.outstanding.get
         (deciding, requests) = closureRequests(afterBody, p)
@@ -357,14 +357,16 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         seen <- offers.get
         tagged <- r.shared.txCache.lookup.map(look => txs.map(t => look(LeiosEb.hashTx(t))))
       yield
-        // every fetched transaction offered once, with its endorser block's point, as it is written
+        // every fetched transaction offered once, with its endorser block's point and its offset
+        // there, once the store holds it and the cache has it as landed
         assertEquals(
-          seen.map(_._2).sortBy(_.bytes.hex),
-          txs.map(LeiosEb.hashTx).sortBy(_.bytes.hex)
+          seen.map(_._2).sortBy(_._1),
+          txs.zipWithIndex.map((t, off) => off -> LeiosEb.hashTx(t))
         )
         assert(seen.forall(_._1 == p), s"$seen")
-        assert(seen.forall(_._3 == None), s"$seen")
-        assertEquals(tagged, txs.map(_ => Some(Left(()))))
+        assert(seen.forall(_._3 == Some(TxState.Inserted(()))), s"$seen")
+        assertEquals(seen.sortBy(_._2._1).flatMap(_._4), txs)
+        assertEquals(tagged, txs.map(_ => Some(TxState.Inserted(()))))
     }
   }
 
@@ -422,12 +424,6 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
       for
         log <- Ref.of[IO, Vector[Written]](Vector.empty)
         r <- rig(new Recording(rocks, log), asking, mempool = mempoolOf(txs))
-        // the announcement, as the node takes it before the body (`recordAnnouncementInTxCache`)
-        _ <- r.shared.txCache.insertAnnouncement(
-          p.slot.toBigInt,
-          xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash(3),
-          p.hash
-        )
         // read as the completion is published: a vote that the completion wakes finds them tagged
         found <- typed(r.arrival.block(peer, request, eb.encoded)).background.use(ended =>
           r.acquisitions.take.iterateUntil(_ == LeiosAcquisition.EbTxs(p)) *>
@@ -439,14 +435,14 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
           eb.transactions.toVector.map(e => found(e._1)),
           Vector.fill(5)(
             Some(
-              Right(
+              TxState.Validated(
                 VersionWord16
                   .toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12))
               )
             )
           )
         )
-        assertEquals(index.lookupBody(p.hash), Some(eb))
+        assertEquals(index.pointState.get(p), Some(eb.transactions.toVector.map(_._1)))
     }
   }
 
@@ -1209,38 +1205,149 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
     }
   }
 
-  dirs.test(
-    "the client fetches all of a body's transactions once the point holding some of them leaves the LeiosTxCache"
-  ) { dir =>
-    // the second endorser block lists a transaction of the first's and one of its own. Nothing is
-    // filled from another point yet (#1688), so this holds whether or not the first has left: it
-    // says something of the cache only once fills are ported
+  /** Acquire an endorser block and then, after `between`, one at a newer point that lists a
+    * transaction of the first's and one of its own, a peer sending whatever is asked for
+    * (`acquireSharing`, `Test/Consensus/Leios/LeiosFetch/Replies.hs` of `ouroboros-consensus-
+    * diffusion/test/consensus-test` at ouroboros-consensus d6856cd1): the offsets asked for of the
+    * second's closure, with what the store then holds of it and what the transaction cache says of
+    * where the shared one is.
+    */
+  private def acquireSharing(store: LeiosStore[IO])(between: (Rig, EbPoint) => IO[Unit]) =
     val (firstTxs, secondTxs) = (Vector(tx(0), tx(1)), Vector(tx(1), tx(2)))
     val (first, second) = (body(firstTxs), body(secondTxs))
     val (asking, request) = asked(first.encoded, size(first), closure(first))
-    stored(dir / "leios").use { store =>
+    for
+      r <- rig(store, asking)
+      requests <- acquired(r, first, request)
+      _ <- requests.traverse_(req =>
+        typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(firstTxs)))
+          .map(assertEquals(_, Right(())))
+      )
+      held <- r.shared.outstanding.get
+      (reasking, next) = asked(second.encoded, size(second), closure(second), held, 12)
+      _ <- r.shared.outstanding.set(reasking)
+      _ <- between(r, next.point)
+      nextRequests <- acquired(r, second, next)
+      // the one request the decision logic makes of a peer that offers the closure
+      _ = assertEquals(nextRequests.size, 1)
+      _ <- nextRequests.traverse_(req =>
+        typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(secondTxs)))
+          .map(assertEquals(_, Right(())))
+      )
+      notes <- r.acquired
+      whole <- ok(store.lookupEbClosure(next.point))
+      index <- r.shared.txCache.snapshot
+    yield
+      assertEquals(
+        notes,
+        Vector(
+          bodyOf(request.point, first),
+          LeiosAcquisition.EbTxs(request.point),
+          bodyOf(next.point, second),
+          LeiosAcquisition.EbTxs(next.point)
+        )
+      )
+      assertEquals(whole.map(_.map(_._2)), Some(secondTxs))
+      // a fill lands like a transaction fetched, so the next body fills from here
+      assertEquals(
+        index.lookupTxLocation(LeiosEb.hashTx(tx(1))),
+        Some(TxLocation(next.point, 0))
+      )
+      nextRequests.flatMap(offsetsOf)
+
+  dirs.test(
+    "the client fills a transaction another endorser block landed, and fetches the rest"
+  )(dir =>
+    stored(dir / "leios").use(
+      acquireSharing(_)((_, _) => IO.unit).map(assertEquals(_, Vector(1)))
+    )
+  )
+
+  dirs.test(
+    "the client fetches all of a body's transactions once the point holding some of them leaves the LeiosTxCache"
+  )(dir =>
+    stored(dir / "leios").use(
+      acquireSharing(_)((r, next) => r.shared.txCache.evictOlderThan(next.slot))
+        .map(assertEquals(_, Vector(0, 1)))
+    )
+  )
+
+  dirs.test(
+    "a transaction whose recorded place holds nothing is fetched, and the closure completed with it"
+  ) { dir =>
+    // as where the store collected the place since it was recorded
+    val (olderEb, txs) = (body(Vector(tx(1), tx(2))), Vector(tx(0), tx(1)))
+    val older = pointOf(olderEb.encoded, 5)
+    val eb = body(txs)
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
+    stored(dir / "leios").use { rocks =>
       for
-        r <- rig(store, asking)
-        requests <- acquired(r, first, request)
-        _ <- requests.traverse_(req => typed(r.arrival.blockTxs(peer, req, firstTxs)))
-        held <- r.shared.outstanding.get
-        (reasking, next) = asked(second.encoded, size(second), closure(second), held, 12)
-        _ <- r.shared.outstanding.set(reasking)
-        _ <- r.shared.txCache.evictOlderThan(next.point.slot.toBigInt)
-        nextRequests <- acquired(r, second, next)
-        _ <- nextRequests.traverse_(req => typed(r.arrival.blockTxs(peer, req, secondTxs)))
+        log <- Ref.of[IO, Vector[Written]](Vector.empty)
+        r <- rig(new Recording(rocks, log), asking)
+        _ <- r.shared.txCache.insertBody(older, olderEb)
+        _ <- r.shared.txCache.insertValidatedCounted(
+          older,
+          Vector(0 -> LeiosEb.hashTx(tx(1))),
+          VersionWord16.toVersionWord16(xyz.kd5ujc.scarab.ledger.era.Version.lit(12))
+        )
+        requests <- acquired(r, eb, request)
+        writes <- log.get
+        _ <- requests.traverse_(req =>
+          typed(r.arrival.blockTxs(peer, req, offsetsOf(req).map(txs)))
+        )
         notes <- r.acquired
+        whole <- ok(rocks.lookupEbClosure(request.point))
       yield
-        assertEquals(nextRequests.flatMap(offsetsOf), Vector(0, 1))
+        // the fill was tried, and found nothing
+        assertEquals(
+          writes,
+          Vector(Written.Body(Vector.empty, Vector(LocalFill(1, TxLocation(older, 0)))))
+        )
+        assertEquals(requests.flatMap(offsetsOf), Vector(0, 1))
         assertEquals(
           notes,
-          Vector(
-            bodyOf(request.point, first),
-            LeiosAcquisition.EbTxs(request.point),
-            bodyOf(next.point, second),
-            LeiosAcquisition.EbTxs(next.point)
+          Vector(bodyOf(request.point, eb), LeiosAcquisition.EbTxs(request.point))
+        )
+        assertEquals(whole.map(_.map(_._2)), Some(txs))
+    }
+  }
+
+  dirs.test("a transaction the mempool holds is given to the write rather than filled") { dir =>
+    val txs = Vector(tx(0), tx(1), tx(2))
+    val eb = body(txs)
+    val (asking, request) = asked(eb.encoded, size(eb), closure(eb))
+    val olderEb = body(Vector(tx(1), tx(2)))
+    val older = pointOf(olderEb.encoded, 5)
+    stored(dir / "leios").use { rocks =>
+      for
+        _ <- ok(
+          rocks.writeEbBody(
+            older,
+            olderEb,
+            Vector.empty,
+            SortedMap(0 -> tx(1), 1 -> tx(2))
           )
         )
+        log <- Ref.of[IO, Vector[Written]](Vector.empty)
+        r <- rig(new Recording(rocks, log), asking, mempool = mempoolOf(Vector(tx(1))))
+        _ <- r.shared.txCache.insertBody(older, olderEb)
+        _ <- r.shared.txCache.insertLandedTxs(
+          older,
+          Vector(0, 1).map(o => o -> LeiosEb.hashTx(tx(o + 1))),
+          TxState.Inserted(())
+        )
+        requests <- acquired(r, eb, request)
+        writes <- log.get
+        look <- r.shared.txCache.lookup
+      yield
+        assertEquals(
+          writes,
+          Vector(Written.Body(Vector(1), Vector(LocalFill(2, TxLocation(older, 1)))))
+        )
+        assertEquals(requests.flatMap(offsetsOf), Vector(0))
+        // the mempool's is recorded as it validated it, the fill as the cache held it
+        assert(look(LeiosEb.hashTx(tx(1))).exists(_ != TxState.Inserted(())))
+        assertEquals(look(LeiosEb.hashTx(tx(2))), Some(TxState.Inserted(())))
     }
   }
 
@@ -1635,9 +1742,9 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         .flatMap(_.traverse_(g => g.reached.complete(()) *> g.open.get)) *>
         underlying.writeTxs(point, txs)
 
-  /** A write of [[Recording]], with the offsets of the transactions written. */
+  /** A write of [[Recording]], with the offsets of the transactions given and the fills. */
   private enum Written derives CanEqual:
-    case Body(offsets: Vector[Int])
+    case Body(offsets: Vector[Int], fills: Vector[LocalFill] = Vector.empty)
     case Txs(offsets: Vector[Int])
 
   /** A store that records its writes in the order they land. */
@@ -1651,7 +1758,7 @@ class LeiosFetchArrivalSuite extends FailsOnUncaught:
         txs: SortedMap[Int, Bytes]
     )(using Raise[IO, LeiosStoreError]): IO[SortedSet[Int]] =
       underlying.writeEbBody(point, body, fills, txs) <*
-        log.update(_ :+ Written.Body(txs.keys.toVector))
+        log.update(_ :+ Written.Body(txs.keys.toVector, fills))
     def writeTxs(point: EbPoint, txs: SortedMap[Int, Bytes])(using
         Raise[IO, LeiosStoreError]
     ): IO[Unit] =

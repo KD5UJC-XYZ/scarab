@@ -246,7 +246,12 @@ class LeiosForgedEbSuite extends FailsOnUncaught:
         // recorded before the closure is reported (`acquireForgedEb`, `Client/Replies.hs:629-634`
         // at d6856cd1): the closure
         // check of the node's own endorser block then reapplies every one of them
-        assertEquals(hashes.map(after), hashes.map(_ => Some(Right(forged.txsProtVer))))
+        assertEquals(
+          hashes.map(after),
+          hashes.map(_ =>
+            Some(xyz.kd5ujc.scarab.consensus.leios.TxState.Validated(forged.txsProtVer))
+          )
+        )
     }
   }
 

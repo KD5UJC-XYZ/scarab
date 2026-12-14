@@ -7,7 +7,7 @@ import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.concurrent.duration.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, VersionWord16, WhetherContinue}
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, TxState, VersionWord16, WhetherContinue}
 import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures.rbHash
 import xyz.kd5ujc.scarab.ledger.{
   EbAnnouncement as ReferencesAnnouncement,
@@ -80,9 +80,18 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     val v12 = VersionWord16.toVersionWord16(Version.lit(12))
     // `== SJust (TxValidated protocolVersion)`, `Leios/Voting.hs:472-474` at ouroboros-consensus
     // a65b396b, where 2416493b compared the protVer
-    assertEquals(LeiosClosureCheck.Step.of(Some(Right(v12)), v12), LeiosClosureCheck.Step.Reapply)
-    assertEquals(LeiosClosureCheck.Step.of(Some(Right(v10)), v12), LeiosClosureCheck.Step.Apply)
-    assertEquals(LeiosClosureCheck.Step.of(Some(Left(())), v12), LeiosClosureCheck.Step.Apply)
+    assertEquals(
+      LeiosClosureCheck.Step.of(Some(TxState.Validated(v12)), v12),
+      LeiosClosureCheck.Step.Reapply
+    )
+    assertEquals(
+      LeiosClosureCheck.Step.of(Some(TxState.Validated(v10)), v12),
+      LeiosClosureCheck.Step.Apply
+    )
+    assertEquals(
+      LeiosClosureCheck.Step.of(Some(TxState.Inserted(())), v12),
+      LeiosClosureCheck.Step.Apply
+    )
     assertEquals(LeiosClosureCheck.Step.of(None, v12), LeiosClosureCheck.Step.Apply)
   }
 
@@ -100,8 +109,8 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def withForged: Vector[(LeiosTxHash, Bytes)] = r.stored.updated(6, forged)
 
-  /** A cache that holds an announcement and the body of `closure`, so its transactions are tracked
-    * (`insertAnnouncement`, `insertBody`), and the transactions `applied` validated under `under`.
+  /** A cache that holds the body of `closure` at the recorded point, and those of its transactions
+    * in `applied` landed there, validated under `under`.
     */
   private def cacheOf(
       closure: Vector[(LeiosTxHash, Bytes)],
@@ -109,13 +118,23 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       under: VersionWord16
   ): IO[LeiosTxCache[IO]] =
     val body = LeiosEb.of(NonEmptyVector.fromVectorUnsafe(closure.map(_._2)))
-    val eb = LeiosEb.hashOf(body.transactions.toVector)
     for
       cache <- LeiosTxCache.create[IO]
-      _ <- cache.insertAnnouncement(r.point.slot.toBigInt, rbHash(1), eb)
-      _ <- cache.insertBody(eb, body)
-      _ <- cache.insertApplied(applied, under)
+      _ <- cache.insertBody(pointOf(closure), body)
+      _ <- cache.insertLandedTxs(
+        pointOf(closure),
+        offsets(closure).filter((_, h) => applied.contains(h)),
+        TxState.Validated(under)
+      )
     yield cache
+
+  /** The point of the endorser block that lists `closure`, at the recorded closure's slot. */
+  private def pointOf(closure: Vector[(LeiosTxHash, Bytes)]): EbPoint =
+    announced(state, EbReferencesOf(closure))._1
+
+  /** The transactions of `closure`, each with its offset in the body that lists them. */
+  private def offsets(closure: Vector[(LeiosTxHash, Bytes)]): Vector[(Int, LeiosTxHash)] =
+    closure.zipWithIndex.map { case ((h, _), off) => off -> h }
 
   /** The check of `closure` with `cache`; with `witnesses`, its witness signatures verified in
     * parallel first and handed to the rules by that cache, as the node runs it; asking
@@ -168,7 +187,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       warm <- check(r.stored, cache)
     yield
       assertEquals(cold, EbClosureVerdict.Valid(0, 323))
-      assertEquals(held, Vector.fill(323)(Some(Right(protVer))))
+      assertEquals(held, Vector.fill(323)(Some(TxState.Validated(protVer))))
       assertEquals(warm, EbClosureVerdict.Valid(323, 0))
   }
 
@@ -202,7 +221,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       held <- validated(cache, withForged)
     yield
       refusedWitness(verdict)
-      assertEquals(held.take(6), Vector.fill(6)(Some(Right(protVer))))
+      assertEquals(held.take(6), Vector.fill(6)(Some(TxState.Validated(protVer))))
       assertEquals(held.drop(6), Vector.fill(317)(None))
   }
 
@@ -236,7 +255,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     yield
       assertEquals((whole, wholeAsked), (EbClosureVerdict.Valid(0, 323), 323))
       assertEquals((stopped, stoppedAsked), (EbClosureVerdict.Stopped, 11))
-      assertEquals(held.take(10), Vector.fill(10)(Some(Right(protVer))))
+      assertEquals(held.take(10), Vector.fill(10)(Some(TxState.Validated(protVer))))
       assertEquals(held.drop(10), Vector.fill(313)(None))
       // validating it again reapplies what the stopped check validated
       assertEquals(again, EbClosureVerdict.Valid(10, 313))
@@ -340,7 +359,11 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
               IO(fail(s"closure check ended before reading the UTxO: $verdict"))
           }
           // tagged while the outputs are read, after the warming chose what to verify ahead
-          _ <- cache.insertApplied(Vector(r.stored(0)._1), protVer)
+          _ <- cache.insertLandedTxs(
+            pointOf(r.stored),
+            offsets(r.stored).take(1),
+            TxState.Validated(protVer)
+          )
           _ <- release.complete(())
           verdict <- running.joinWithNever
         yield assertEquals(verdict, EbClosureVerdict.Valid(1, 322))
@@ -403,10 +426,10 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   /** The recorded closure decoded. */
-  private lazy val decoded: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])] =
+  private lazy val decoded: Vector[(Int, LeiosTxHash, Tx[TxLevel.Top, Dijkstra])] =
     DijkstraClosure
       .resolveLeiosClosure(r.point.hash, Some(r.stored))
-      .fold(e => fail(e.toString), identity)
+      .fold(e => fail(e.toString), _.zipWithIndex.map { case ((h, tx), off) => (off, h, tx) })
 
   /** Pre-validation of `closure` on the recorded state at the closure's slot, with `cache`, after
     * the cache records its transactions as fetched, as the arrival does before it offers them; the
@@ -421,10 +444,17 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     Ref
       .of[IO, Vector[LeiosKernelEvent[Nothing]]](Vector.empty)
       .flatMap(events =>
-        cache.insertUnapplied(closure.map(_._1)) *> LeiosPrevalidation
+        cache.insertLandedTxs(
+          pointOf(closure),
+          offsets(closure),
+          TxState.Inserted(())
+        ) *> LeiosPrevalidation
           .prevalidateOn[IO](
             LeiosPrevalidation.Work(store, cache, 4, e => events.update(_ :+ e)),
-            LeiosPrevalidation.Arrived(r.point, closure),
+            LeiosPrevalidation.Arrived(
+              pointOf(closure),
+              closure.zipWithIndex.map { case ((h, raw), off) => (off, h, raw) }
+            ),
             LeiosPrevalidation.Base(on, r.env, protVer),
             Duration.Zero
           ) *> events.get
@@ -434,7 +464,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     // the fixture's own structure: 27 transactions spend an output of an earlier one of the closure,
     // which an input names by its body's id, not by the hash an endorser block lists it by
     val ids = decoded
-      .map((_, tx) =>
+      .map((_, _, tx) =>
         EraTx.dijkstra.bodyOf
           .id[TxLevel.Top](EraTx.dijkstra.body[TxLevel.Top](tx)(using BothLevels.Top))(using
             EraTx.dijkstra.bodyOf.top
@@ -442,7 +472,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       )
       .toSet
     val dependent =
-      decoded.filter((_, tx) => MirrorDijkstra.inputs(Vector(tx)).exists(i => ids(i.id)))
+      decoded.filter((_, _, tx) => MirrorDijkstra.inputs(Vector(tx)).exists(i => ids(i.id)))
     assertEquals(dependent.size, 27)
     assertEquals(LeiosPrevalidation.independent(decoded, state.utxo).size, 296)
     assert(
@@ -460,12 +490,12 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       held <- validated(cache, r.stored)
       verdict <- check(r.stored, cache)
     yield
-      assertEquals(held.count(_.contains(Right(protVer))), 296)
+      assertEquals(held.count(_.contains(TxState.Validated(protVer))), 296)
       // the 27 fed by the closure are left as they were, for the check to validate in full
       assertEquals(verdict, EbClosureVerdict.Valid(296, 27))
       events match
         case Vector(LeiosKernelEvent.TxsPrevalidated(p, offered, independent, tagged, _)) =>
-          assertEquals((p, offered, independent, tagged), (r.point, 323, 296, 296))
+          assertEquals((p, offered, independent, tagged), (pointOf(r.stored), 323, 296, 296))
         case other => fail(s"not one TxsPrevalidated: $other")
   }
 
@@ -478,7 +508,10 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       plain <- cacheOf(withForged, Vector.empty, protVer).flatMap(check(withForged, _))
     yield
       // its signature fails, so pre-validation leaves it as the cache held it: not validated
-      assert(!look(forged._1).contains(Right(protVer)), "the forged transaction is not tagged")
+      assert(
+        !look(forged._1).contains(TxState.Validated(protVer)),
+        "the forged transaction is not tagged"
+      )
       refusedWitness(verdict)
       assertEquals(verdict, plain)
   }
@@ -486,7 +519,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test("a reply whose endorser block was evicted while it waited is not validated at all") {
     for
       cache <- cacheOf(r.stored, Vector.empty, protVer)
-      _ <- cache.evictOlderThan(r.point.slot.toBigInt + 1)
+      _ <- cache.evictOlderThan(Word64.clamped(r.slot + 1))
       events <- prevalidated(r.stored, cache)
       held <- validated(cache, r.stored)
     yield
@@ -498,14 +531,14 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   }
 
   test("tags count only what the cache newly holds: none once evicted, none already held") {
-    val txs = r.stored.map(_._1)
+    val (p, txs) = (pointOf(r.stored), offsets(r.stored))
     for
       cache <- cacheOf(r.stored, Vector.empty, protVer)
-      first <- cache.insertAppliedCounted(txs.take(10), protVer)
-      again <- cache.insertAppliedCounted(txs.take(20), protVer)
+      first <- cache.insertValidatedCounted(p, txs.take(10), protVer)
+      again <- cache.insertValidatedCounted(p, txs.take(20), protVer)
       // evicted between the validation and the tagging
-      _ <- cache.evictOlderThan(r.point.slot.toBigInt + 1)
-      evicted <- cache.insertAppliedCounted(txs, protVer)
+      _ <- cache.evictOlderThan(Word64.clamped(r.slot + 1))
+      evicted <- cache.insertValidatedCounted(p, txs, protVer)
     yield assertEquals((first, again, evicted), (10, 10, 0))
   }
 
@@ -527,7 +560,7 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
       events <- prevalidated(r.stored, cache, Some(failing), stripped)
       held <- validated(cache, r.stored)
     yield
-      assertEquals(held.count(_.contains(Right(protVer))), 0)
+      assertEquals(held.count(_.contains(TxState.Validated(protVer))), 0)
       events match
         case Vector(
               LeiosKernelEvent.PrevalidationSkipped(_, LeiosPrevalidation.Skip.Store(_))
@@ -561,11 +594,15 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test("a transaction only the mempool held and a fetched one: applied and unapplied") {
     for
       cache <- cacheOf(r.stored, Vector(r.stored(0)._1), protVer)
-      _ <- cache.insertUnapplied(Vector(r.stored(1)._1))
+      _ <- cache.insertLandedTxs(
+        pointOf(r.stored),
+        offsets(r.stored).slice(1, 2),
+        TxState.Inserted(())
+      )
       look <- cache.lookup
     yield
-      assertEquals(look(r.stored(0)._1), Some(Right(protVer)))
-      assertEquals(look(r.stored(1)._1), Some(Left(())))
+      assertEquals(look(r.stored(0)._1), Some(TxState.Validated(protVer)))
+      assertEquals(look(r.stored(1)._1), Some(TxState.Inserted(())))
       assertEquals(look(r.stored(2)._1), None)
       assertEquals(
         LeiosClosureCheck.Step.of(look(r.stored(1)._1), protVer),
@@ -576,24 +613,28 @@ class LeiosTxCacheSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
   test("a transaction recorded as applied stays so when a write lands it again") {
     for
       cache <- cacheOf(r.stored, Vector(r.stored(0)._1), protVer)
-      _ <- cache.insertUnapplied(r.stored.take(2).map(_._1))
+      _ <- cache.insertLandedTxs(
+        pointOf(r.stored),
+        offsets(r.stored).take(2),
+        TxState.Inserted(())
+      )
       look <- cache.lookup
     yield assertEquals(
       r.stored.take(2).map(t => look(t._1)),
-      Vector(Some(Right(protVer)), Some(Left(())))
+      Vector(Some(TxState.Validated(protVer)), Some(TxState.Inserted(())))
     )
   }
 
-  test("evicting the announcement prunes the cache: its transactions are misses again") {
+  test("evicting the point prunes the cache: its transactions are misses again") {
     for
       cache <- cacheOf(r.stored, r.stored.map(_._1), protVer)
-      _ <- cache.evictOlderThan(r.point.slot.toBigInt + 1)
+      _ <- cache.evictOlderThan(Word64.clamped(r.slot + 1))
       held <- validated(cache, r.stored)
       index <- cache.snapshot
       verdict <- check(r.stored, cache)
     yield
       assertEquals(held, Vector.fill(323)(None))
-      assertEquals(index.announcementCount, 0)
+      assertEquals(index.pointState.size, 0)
       // evicted past the endorser block's slot: the check records nothing it cannot track
       assertEquals(verdict, EbClosureVerdict.Valid(0, 323))
   }

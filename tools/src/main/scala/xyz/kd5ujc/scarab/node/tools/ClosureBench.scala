@@ -10,8 +10,7 @@ import io.circe.Json
 import java.nio.file.{Files as JFiles, Path}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value as CborValue}
 import xyz.kd5ujc.scarab.consensus.{ByronState, ConsensusExtras, FollowState}
-import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, WhetherContinue}
-import xyz.kd5ujc.scarab.crypto.bls.RbHash
+import xyz.kd5ujc.scarab.consensus.leios.{EbClosureVerdict, TxState, WhetherContinue}
 import xyz.kd5ujc.scarab.consensus.state.{EraLedgerState, MirrorExtras, ProtocolExtras}
 import xyz.kd5ujc.scarab.ledger.{
   Address,
@@ -433,11 +432,6 @@ object ClosureBench extends IOApp:
         )
       )
       protVer = LeiosClosureCheck.protVerOf(versionState)
-      // the announcing block's hash stands for no real block: any 32 bytes key the announcement
-      announcing <- RbHash
-        .fromBytes(eb.bytes)
-        .toRight(Problem.Transactions("an endorser block hash is not 32 bytes"))
-        .liftTo[IO]
       // the state as the announcing block leaves it: its announcement of the endorser block, which
       // the voter's re-build checks first (`LeiosClosureCheck.initChecks`)
       announcedIn <- xyz.kd5ujc.scarab.ledger.state.Hash32
@@ -454,9 +448,12 @@ object ClosureBench extends IOApp:
         VerificationCache.resource[IO](setup.layout).use { witnesses =>
           for
             cache <- LeiosTxCache.create[IO]
-            _ <- cache.insertAnnouncement(snapshotSlot, announcing, eb)
-            _ <- cache.insertBody(eb, body)
-            _ <- cache.insertApplied(cachedSet, protVer)
+            _ <- cache.insertBody(point, body)
+            _ <- cache.insertLandedTxs(
+              point,
+              positions.map(i => i -> hashes(i)),
+              TxState.Validated(protVer)
+            )
             start <- IO.monotonic
             ticked <- tick
             // the bench's closure check is never stopped, as a voter's current round goes on

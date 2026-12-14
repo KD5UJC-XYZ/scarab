@@ -162,9 +162,9 @@ object LeiosChainSync:
     * (`onValidAnnouncement`, `Ouroboros/Consensus/Leios/AnnounceState.hs` of ouroboros-consensus
     * d6856cd1): counted once per election, at most twice, and relayed where `relay` says so to the
     * peers the node's LeiosNotify servers run for ([[LeiosCentral.announced]]). A new one is
-    * accepted, put in the transaction cache, and, if it is its election's first, queued for the
-    * fetch logic's focuser with the onset `at` of its slot (`enqueueLeiosAnnouncement`,
-    * `MiniProtocol/LeiosFetch/Kernel.hs:450-459`), all in the step that counts it.
+    * accepted and, if it is its election's first, queued for the fetch logic's focuser with the
+    * onset `at` of its slot (`enqueueLeiosAnnouncement`, `MiniProtocol/LeiosFetch/Kernel.hs:
+    * 450-459`), all in the step that counts it.
     */
   def processCentrally[F[_], P](
       shared: LeiosFetchShared[F, P],
@@ -184,7 +184,7 @@ object LeiosChainSync:
       central,
       relay,
       anc,
-      state => shared.accepted(anc, acceptedAt) *> shared.txCache.announced(anc) *> toFocus(state)
+      state => shared.accepted(anc, acceptedAt) *> toFocus(state)
     )
 
   /** `past` of `headersWithPredecessorStates` (`MiniProtocol/LeiosFetch/Kernel.hs:415-448` at

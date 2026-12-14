@@ -281,8 +281,9 @@ collection is scheduled, the endorser block each copied ranking block certifies:
 predecessor announced, at the predecessor's slot, read from the copied blocks and the immutable tip
 before the copy, where the reference reads its VolatileDB (`copyToImmutableDB` and `certifiedEb`,
 230-310). Each collection of the received log then collects the store at its slot
-(`garbageCollectBlocks`, 547-559; both `LeiosBackgroundSuite`); the reference prunes its in-memory
-LeiosTxCache just before, which Scarab does not have. A failure of either stops the node, as the
+(`garbageCollectBlocks`, 547-559; both `LeiosBackgroundSuite`). The in-memory LeiosTxCache is pruned
+apart from it, with the fetch state, as the ledger's immutable tip moves (`pruneLeiosFetchToImmTip`,
+`MiniProtocol/LeiosFetch/Kernel.hs` 643-670 at d6856cd1). A failure of either stops the node, as the
 collection's failure does. A copy appends before it promotes, so a run that stopped in between, or
 whose promotion failed, leaves a certifying block immutable and its endorser block unpinned; the
 reference leaves it so, and its next collection can delete that endorser block. Scarab's open closes

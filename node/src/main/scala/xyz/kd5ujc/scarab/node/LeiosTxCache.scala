@@ -3,103 +3,85 @@ package xyz.kd5ujc.scarab.node
 
 import cats.effect.{Ref, Sync}
 import cats.syntax.all.*
+import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.consensus.leios.{
-  AnnouncingHeader,
   InsertBodySummary,
   LeiosTxCacheIndex,
-  ReferencesTxsByHash,
+  TxState,
   VersionWord16
 }
-import xyz.kd5ujc.scarab.crypto.bls.RbHash
-import xyz.kd5ujc.scarab.protocol.{EbHash, LeiosTxHash}
+import xyz.kd5ujc.scarab.protocol.{EbPoint, LeiosTxHash, TxLocation}
+import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 import xyz.kd5ujc.scarab.storage.LeiosEb
 
-/** The node's LeiosTxCache (`LeiosTxCache`, `LeiosTxCache.hs` at ouroboros-consensus 2416493b, the
-  * reference implementation's handle `newPureLeiosTxCache`, `:84-123`): the in-memory index of the
-  * recent endorser blocks' announcements, bodies and transactions ([[LeiosTxCacheIndex]]) behind
-  * one reference, each operation one atomic update of it. A transaction is recorded with nothing
-  * when it is fetched (`()`) and with the major protocol version it was validated under
-  * ([[VersionWord16]], rc-2026w49's key, ouroboros-consensus a65b396b) when the mempool, the forge
-  * or the voting thread applied it; a body is recorded as the store holds it ([[LeiosEb]]), which
-  * lists its transactions.
+/** The node's LeiosTxCache (`LeiosTxCache`, `Ouroboros/Consensus/Leios/TxCache/API.hs:85-153` at
+  * ouroboros-consensus d6856cd1, the reference implementation's handle `newPureLeiosTxCache`,
+  * `Leios/TxCache.hs:52-93`): the in-memory index of the recent endorser blocks' bodies and
+  * transactions ([[LeiosTxCacheIndex]]) behind one reference, each operation one atomic update of
+  * it. A transaction is recorded with nothing when it is fetched (`()`) and with the major protocol
+  * version it was validated under ([[VersionWord16]]) when the mempool, the forge or the voting
+  * thread applied it.
   *
-  * Its sites, as the reference's: an announcement is inserted where the node first takes it
-  * (`recordAnnouncementInTxCache`, `LeiosDemoLogic.hs:179-187`, from
-  * `processAnnouncementCentrally`, `:1830`); a novel body under the fetch logic's lock
-  * (`insertBody`, `:1003-1012`); a peer's transactions unapplied, and the mempool's applied with
-  * the mempool's version (`processLeiosBlockTxs`, `:1561-1572`); the closure's transactions the
-  * voting thread validated in full (`recordValidated`, `LeiosVoting.hs:558-565`); and the
-  * announcements older than the slot the Leios store is collected at are evicted first
-  * (`cdbsLeiosEvictTxCache`, `Background.hs:551-559`).
+  * Its sites, as the reference's: a body under the fetch logic's lock, or the forge's before its
+  * write, and the transactions of each write once it landed (`MiniProtocol/LeiosFetch/Client/
+  * Replies.hs`); the transactions the voting thread validated in full (`recordTxCache`,
+  * `Leios/Voting.hs:457-466`); and it is evicted as the fetch state is pruned to the ledger's
+  * immutable tip (`pruneLeiosFetchToImmTip`, `MiniProtocol/LeiosFetch/Kernel.hs:643-670`).
   */
 final class LeiosTxCache[F[_]: Sync] private (index: Ref[F, LeiosTxCache.Index]):
-  import LeiosTxCache.given
-
-  /** `insertAnnouncement` of the header `rb` of `slot` announcing `eb`; what it evicts is dropped.
-    */
-  def insertAnnouncement(slot: BigInt, rb: RbHash, eb: EbHash): F[Unit] =
-    index.update(_.insertAnnouncement(slot, rb, eb)._1)
-
-  /** `recordAnnouncementInTxCache` (`LeiosDemoLogic.hs:179-187` at 2416493b): the announcement of
-    * `anc`, keyed by its endorser block's slot, the announcing header's hash and the endorser
-    * block's hash. A header's hash is a Blake2b-256 digest, so it is always an [[RbHash]].
-    */
-  def announced(anc: AnnouncingHeader): F[Unit] =
-    val point = anc.fields.point
-    RbHash
-      .fromBytes(anc.headerHash)
-      .traverse_(rb => insertAnnouncement(point.slot.toBigInt, rb, point.hash))
-
   /** `evictOlderThan` `slot`; what it evicts is dropped. */
-  def evictOlderThan(slot: BigInt): F[Unit] = index.update(_.evictOlderThan(slot)._1)
+  def evictOlderThan(slot: Word64): F[Unit] = index.update(_.evictOlderThan(slot)._1)
 
-  /** `insertBody` of `eb`'s body, with what its transactions were before. */
-  def insertBody(eb: EbHash, body: LeiosEb): F[Option[InsertBodySummary]] =
-    index.modify(_.insertBody(eb, body))
-
-  /** Transactions a write landed, not known to be applied, in one update. One recorded as applied
-    * already stays so (`insertLandedTxs` of `TxInserted`, `Leios/TxCache/API.hs:125-141` of
-    * ouroboros-consensus d6856cd1).
+  /** `insertBody` of `eb` 's body at `point`: what the cache held of its transactions, and where
+    * each landed at a retained point, by its offset in the body.
     */
-  def insertUnapplied(txs: Iterable[LeiosTxHash]): F[Unit] =
-    index.update(i =>
-      txs.foldLeft(i)((acc, h) =>
-        acc.lookupTx(h) match
-          case Some(Right(_))       => acc
-          case Some(Left(_)) | None => acc.insertUnappliedTx(h, ())._1
-      )
-    )
+  def insertBody(
+      point: EbPoint,
+      eb: LeiosEb
+  ): F[(Option[InsertBodySummary], SortedMap[Int, TxLocation])] =
+    index.modify(_.insertBody(point, eb.transactions.toVector.map(_._1)))
 
-  /** `withLockedInsertAppliedTx` of transactions validated under `protVer`, in one update. */
-  def insertApplied(txs: Iterable[LeiosTxHash], protVer: VersionWord16): F[Unit] =
-    index.update(i => txs.foldLeft(i)(_.insertAppliedTx(_, protVer)))
-
-  /** [[insertApplied]], and how many of `txs` it newly records as validated under `protVer`: not
-    * one the index no longer tracks (its endorser blocks evicted), which `insertAppliedTx` leaves
-    * out, nor one it already held so.
+  /** `insertLandedTxs`: a write landed these transactions at `point`, each at its offset in the
+    * body, all with the state `state`. Nothing where the point is not retained.
     */
-  def insertAppliedCounted(txs: Iterable[LeiosTxHash], protVer: VersionWord16): F[Int] =
+  def insertLandedTxs(
+      point: EbPoint,
+      txs: Iterable[(Int, LeiosTxHash)],
+      state: LeiosTxCache.State
+  ): F[Unit] = index.update(LeiosTxCache.landed(_, point, txs, state))
+
+  /** [[insertLandedTxs]] of transactions validated under `protVer`, and how many of them it newly
+    * records so: not one of a point no longer retained, nor one already held so.
+    */
+  def insertValidatedCounted(
+      point: EbPoint,
+      txs: Iterable[(Int, LeiosTxHash)],
+      protVer: VersionWord16
+  ): F[Int] =
+    val state = TxState.Validated(protVer)
     index.modify { before =>
-      val after = txs.foldLeft(before)(_.insertAppliedTx(_, protVer))
-      val held = Right(protVer)
-      (
-        after,
-        txs.count(h => after.lookupTx(h).contains(held) && !before.lookupTx(h).contains(held))
-      )
+      val after = LeiosTxCache.landed(before, point, txs, state)
+      val held = Some(state)
+      (after, txs.count((_, h) => after.lookupTx(h) == held && before.lookupTx(h) != held))
     }
 
   /** `withLookupTx`: the index as one read sees it, to look transactions up in. */
-  def lookup: F[LeiosTxHash => Option[Either[Unit, VersionWord16]]] =
-    index.get.map(i => i.lookupTx)
+  def lookup: F[LeiosTxHash => Option[LeiosTxCache.State]] = index.get.map(i => i.lookupTx)
 
   /** The index, for tests and introspection. */
   def snapshot: F[LeiosTxCache.Index] = index.get
 
 object LeiosTxCache:
-  type Index = LeiosTxCacheIndex[Unit, VersionWord16, LeiosEb]
+  type Index = LeiosTxCacheIndex[Unit, VersionWord16]
+  type State = TxState[Unit, VersionWord16]
 
-  /** A body's transactions are those its entries list, in its order. */
-  given ReferencesTxsByHash[LeiosEb] = _.transactions.toVector.map(_._1)
+  private def landed(
+      index: Index,
+      point: EbPoint,
+      txs: Iterable[(Int, LeiosTxHash)],
+      state: State
+  ): Index =
+    txs.foldLeft(index) { case (acc, (off, h)) => acc.insertLandedTx(point, off, h, state)._1 }
 
   /** An empty cache (`emptyLeiosTxCacheIndex`). */
   def create[F[_]: Sync]: F[LeiosTxCache[F]] =

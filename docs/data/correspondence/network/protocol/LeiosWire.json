@@ -17,6 +17,24 @@
   "val protocol.LeiosWire.EncodingLimits": null
  },
  "entries": {
+  "class protocol.TxLocation": {
+   "class": "Mirror",
+   "digest": "88fd4b2059af1869",
+   "note": "the point and the offset there",
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/Leios/Types.hs",
+     "lines": [
+      328,
+      334
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
+     "symbol": "TxLocation"
+    }
+   ]
+  },
   "def protocol.LeiosWire.bitmapBytes": {
    "class": "Mirror",
    "digest": "7fde11cff9798af7",

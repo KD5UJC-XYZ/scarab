@@ -9,7 +9,7 @@ import cats.syntax.all.*
 import scala.concurrent.duration.FiniteDuration
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.VolatileChain
-import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
+import xyz.kd5ujc.scarab.consensus.leios.{TxState, VersionWord16}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorState, MirrorStep}
 import xyz.kd5ujc.scarab.ledger.{StorageError, TxEnv, Verdicts}
 import xyz.kd5ujc.scarab.ledger.era.{Tx, TxLevel}
@@ -58,10 +58,16 @@ import xyz.kd5ujc.scarab.storage.{UtxoReadView, UtxoStore}
   * verdicts are the voter's and the block validation's. The work runs on one background fiber fed
   * by a bounded queue that drops what does not fit, never in the vote's path: the closure check
   * reads the cache when it decides its steps, and a tag that lands later goes unused.
+  *
+  * A reply is offered once its write landed. A tag records the transaction's location too, and one
+  * recorded before the write would take the place of an older one that holds the bytes, so that a
+  * body arriving in between would fetch what it could have filled.
   */
 object LeiosPrevalidation:
-  /** A transactions reply's transactions, for the endorser block at `point`. */
-  final case class Arrived(point: EbPoint, txs: Vector[(LeiosTxHash, Bytes)])
+  /** A transactions reply's transactions, for the endorser block at `point`, each with its offset
+    * in the body.
+    */
+  final case class Arrived(point: EbPoint, txs: Vector[(Int, LeiosTxHash, Bytes)])
 
   /** Why nothing of a reply was pre-validated. */
   enum Skip:
@@ -154,10 +160,10 @@ object LeiosPrevalidation:
     * at every level): those no transaction off the chain feeds.
     */
   def independent(
-      decoded: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])],
+      decoded: Vector[(Int, LeiosTxHash, Tx[TxLevel.Top, Dijkstra])],
       utxo: xyz.kd5ujc.scarab.ledger.Utxo
-  ): Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])] =
-    decoded.filter((_, tx) => MirrorDijkstra.inputs(Vector(tx)).forall(utxo.get(_).isDefined))
+  ): Vector[(Int, LeiosTxHash, Tx[TxLevel.Top, Dijkstra])] =
+    decoded.filter((_, _, tx) => MirrorDijkstra.inputs(Vector(tx)).forall(utxo.get(_).isDefined))
 
   /** Pre-validate one reply ([[Arrived]]) and trace what it came to. */
   def prevalidate[F[_]: Async](env: Env[F])(arrived: Arrived): F[Unit] =
@@ -180,17 +186,21 @@ object LeiosPrevalidation:
       start: FiniteDuration
   ): F[Unit] =
     for
-      cached <- env.cache.lookup
-      // only a transaction the cache tracks and does not yet hold validated under this version: one
-      // whose endorser blocks were evicted while the reply waited would not be recorded; one that
-      // does not decode is the closure check's to report
+      index <- env.cache.snapshot
+      // only what the cache would record: nothing at a point evicted while the reply waited, and no
+      // transaction held as validated under this version already; one that does not decode is the
+      // closure check's to report
+      retained = index.pointState.contains(arrived.point)
+      already = Some(TxState.Validated(b.protVer))
       decoded = arrived.txs
-        .filter((h, _) => cached(h).exists(_ != Right(b.protVer)))
-        .flatMap((h, raw) => DijkstraClosure.deserializeTxForLeios(raw).toOption.map(h -> _))
+        .filter((_, h, _) => retained && index.lookupTx(h) != already)
+        .flatMap((off, h, raw) =>
+          DijkstraClosure.deserializeTxForLeios(raw).toOption.map((off, h, _))
+        )
       read <- Handle
         .allow[StorageError](
           UtxoStore
-            .complete(env.utxoStore, b.state.utxo, MirrorDijkstra.inputs(decoded.map(_._2)))
+            .complete(env.utxoStore, b.state.utxo, MirrorDijkstra.inputs(decoded.map(_._3)))
             .map(_.asRight[StorageError])
         )
         .rescue(error => Async[F].pure(error.asLeft))
@@ -205,24 +215,24 @@ object LeiosPrevalidation:
       arrived: Arrived,
       b: Base,
       utxo: xyz.kd5ujc.scarab.ledger.Utxo,
-      ready: Vector[(LeiosTxHash, Tx[TxLevel.Top, Dijkstra])],
+      ready: Vector[(Int, LeiosTxHash, Tx[TxLevel.Top, Dijkstra])],
       start: FiniteDuration
   ): F[Unit] =
     val on = b.state.withUtxo(utxo)
     for
       // each on the same immutable state; a throw of the rules is no verdict here, and the closure
       // check that meets the transaction meets it too
-      passed <- ready.parTraverseN(env.parallelism.max(1))((h, tx) =>
+      passed <- ready.parTraverseN(env.parallelism.max(1))((off, h, tx) =>
         Async[F].blocking(
           Either
             .catchNonFatal(on.rebuild(tx, b.env, TxEnv.Validation.All))
             .toOption
             .flatMap(_.toOption)
             .flatMap(_.toOption)
-            .as(h)
+            .as(off -> h)
         )
       )
-      tagged <- env.cache.insertAppliedCounted(passed.flatten, b.protVer)
+      tagged <- env.cache.insertValidatedCounted(arrived.point, passed.flatten, b.protVer)
       end <- Clock[F].monotonic
       _ <- env.trace(
         LeiosKernelEvent.TxsPrevalidated(
@@ -240,6 +250,7 @@ object LeiosPrevalidation:
     queue.take.flatMap(prevalidate(env)).foreverM
 
   /** A reply offered to the queue, dropped when it is full (pre-validation is an optimisation). */
-  def offer[F[_]: Async](queue: Queue[F, Arrived]): (EbPoint, Vector[(LeiosTxHash, Bytes)]) => F[
-    Unit
-  ] = (point, txs) => queue.tryOffer(Arrived(point, txs)).void.whenA(txs.nonEmpty)
+  def offer[F[_]: Async](
+      queue: Queue[F, Arrived]
+  ): (EbPoint, Vector[(Int, LeiosTxHash, Bytes)]) => F[Unit] = (point, txs) =>
+    queue.tryOffer(Arrived(point, txs)).void.whenA(txs.nonEmpty)

@@ -331,16 +331,20 @@ final class RocksLeiosStore[F[_]] private (
         Op.Put(Family.VolComplete, key, Empty)
       )
 
-  /** The bytes a fill copies, if the volatile partition holds a transaction of the declared size at
-    * the source whose hash is the one the body lists at the fill's offset (`readLocalFills`,
-    * ouroboros-consensus d6856cd1 `Storage/LeiosDB/Impl/SQLite/Insert.hs:100-116`).
+  /** The bytes a fill copies, if the volatile partition holds the source's point, and there a
+    * transaction of the declared size whose hash is the one the body lists at the fill's offset
+    * (`readLocalFills` and `readFromSource`, ouroboros-consensus d6856cd1
+    * `Storage/LeiosDB/Impl/SQLite/Insert.hs:100-135`). The closure is the hash's, so without the
+    * point's row it may be another point's, which the reference does not read.
     */
   private def filledFrom(eb: LeiosEb, fill: LocalFill)(using ReadOptions): Option[Bytes] =
     for
       (listed, declared) <- eb.transactions.get(fill.offset)
       source = fill.source
-      if source.offset >= 0 && source.hash.bytes.size == LeiosEb.HashBytes
-      raw <- get(Family.VolTxs, txKey(source.hash.bytes.toArray, source.offset))
+      if source.offset >= 0 && source.point.hash.bytes.size == LeiosEb.HashBytes
+      key = source.point.hash.bytes.toArray
+      if has(Family.VolEbs, pointKey(slotBits(source.point.slot), key))
+      raw <- get(Family.VolTxs, txKey(key, source.offset))
       tx = Bytes.wrap(raw)
       if tx.size.toLong == declared.toLong && LeiosEb.hashTx(tx).bytes == listed.bytes
     yield tx

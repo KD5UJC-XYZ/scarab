@@ -113,7 +113,6 @@ object LeiosFetchKernel:
   /** `pruneLeiosFetchToImmTip` (`Kernel.hs:643-670` at d6856cd1), after what the LeiosNotify side
     * holds until the immutable tip passes it (`leiosImmutableTipPruner`,
     * `ouroboros-consensus-diffusion/src/ouroboros-consensus-diffusion/Ouroboros/Consensus/NodeKernel.hs:1104-1128`).
-    * The transaction cache is still evicted when the store is collected (#1688).
     */
   def pruned[F[_], P](
       shared: LeiosFetchShared[F, P],
@@ -122,6 +121,7 @@ object LeiosFetchKernel:
   )(using F: Async[F]): F[Unit] =
     central.update(_.prunedToImmTip(immutableTip)) *>
       shared.announcements.update(_.pruned(immutableTip)) *>
+      shared.txCache.evictOlderThan(immutableTip) *>
       shared.outstanding.update(_.prunedToImmTip(immutableTip)) *>
       shared.prunedPeers(immutableTip)
 
